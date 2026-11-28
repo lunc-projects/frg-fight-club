@@ -1713,11 +1713,21 @@ if (typeof document !== "undefined") {
     if (lastHs) runHousehold(lastHs.text, lastHs.name, lastHs.fromLib);
   }
   document.getElementById("lang").addEventListener("change", function(ev){ LANG = ev.target.value; applyLang(); });
-  /* init */
+  /* init — ALWAYS open at the very top (Tom's bug report Nov 28, 2026:
+     the page opened scrolled down at the Animal Checker because the
+     browser restored his earlier scroll position and nothing forced
+     it back). Manual scroll restoration + a forced scroll-to-top at
+     init and once more when the page has fully loaded (the logo
+     image landing late can shift layout after init). In-page anchor
+     taps after load are unaffected — this runs only on page open. */
+  try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) {}
+  function scrollToTop(){ try { window.scrollTo(0, 0); } catch (e) {} }
   applyTheme(theme);
   renderProfRow();
   renderFamEditors();
   renderGrid("");
+  scrollToTop();
+  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("load", scrollToTop);
 }
 </script>
 </body>
