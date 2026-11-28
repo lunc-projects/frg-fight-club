@@ -71,6 +71,7 @@
   .stamp { display: inline-block; font-size: 1.35rem; font-weight: 800; letter-spacing: 1px; padding: 8px 18px; border-radius: 10px; border: 3px solid; transform: rotate(-2deg); margin: 10px 0 4px; }
   .stamp.yes { color: #1b5e20; border-color: #2e7d32; background: #e8f5e9; }
   .stamp.no { color: #b71c1c; border-color: #d32f2f; background: #fdecea; }
+  .stamp.warn { color: #8d6e00; border-color: #f9a825; background: #fff8e1; }
   .scale { margin: 12px 0; }
   .scale .slabel { display: flex; justify-content: space-between; font-weight: 700; font-size: .98rem; margin-bottom: 5px; }
   .scale .slabel .lvl { font-weight: 800; }
@@ -190,6 +191,7 @@
   html[data-theme="scanner"] .verdict.unknown { background: #1a2126; border-color: #607d8b; } html[data-theme="scanner"] .verdict.unknown .vlabel { color: #b0bec5; }
   html[data-theme="scanner"] .stamp.yes { background: #0f2c17; color: #4dff7a; border-color: #2fe05c; }
   html[data-theme="scanner"] .stamp.no { background: #330f0f; color: #ff7b7b; border-color: #ff5252; }
+  html[data-theme="scanner"] .stamp.warn { background: #2c2307; color: #ffd54f; border-color: #f9a825; }
   html[data-theme="scanner"] .flagrow { background: #12161a; border-color: #2b333a; }
   html[data-theme="scanner"] .flagrow.hard { background: #1d1214; }
   html[data-theme="scanner"] .chip { background: #330f0f; color: #ff9a9a; border-color: #ff5252; }
@@ -457,6 +459,7 @@ var I18N = {
     clean:"CLEAN", some:"SOME FLAGS", many:"MANY FLAGS",
     flagsTitle:"Flagged ingredients", allergensTitle:"Allergens found", sugarsLine:"Added-sugar names found",
     noFlags:"Nothing on our flag list was found in this label.", noAllergens:"None of the big-9 allergens were found.",
+    allergensIncomplete:"Allergen data incomplete — check the label to be sure.",
     foodFooter:"Starter list for testing — not medical advice.",
     regionLbl:"Select your region", regionUS:"United States", regionCA:"Canada", regionAU:"Australia", regionUK:"United Kingdom", regionFR:"France", regionDE:"Germany", regionES:"Spain", regionWorld:"World (everywhere else)",
     scanBtn:"SCAN BARCODE", petFoodBtn:"For My Animal",
@@ -470,7 +473,7 @@ var I18N = {
     lookingUp:"Looking up…", offName:"Scanned product",
     offNoIng:"No ingredient list in the database for this one yet — paste the ingredients from the label instead.",
     offNotFound:"That barcode isn't in the free Open Food Facts database yet — try the product name or paste the ingredients.",
-    recYes:"RECOMMENDED", recNo:"NOT RECOMMENDED", overall:"Overall safety",
+    recYes:"RECOMMENDED", recNo:"NOT RECOMMENDED", recCheck:"CHECK THE LABEL", overall:"Overall safety",
     catAdd:"Additives & Chemicals", catSugar:"Added Sugars", catFat:"Fats & Processing",
     lvlLow:"LOW", lvlMed:"MEDIUM", lvlHigh:"HIGH", saferEnd:"Safer", riskEnd:"Riskier",
     styleLbl:"Style", whoLbl:"Who's eating?", nobody:"Nobody", familyBtn:"Family",
@@ -529,6 +532,7 @@ var I18N = {
     clean:"LIMPIO", some:"ALGUNAS ALERTAS", many:"MUCHAS ALERTAS",
     flagsTitle:"Ingredientes marcados", allergensTitle:"Alérgenos encontrados", sugarsLine:"Nombres de azúcar añadido encontrados",
     noFlags:"No se encontró nada de nuestra lista de alertas en esta etiqueta.", noAllergens:"No se encontró ninguno de los 9 alérgenos principales.",
+    allergensIncomplete:"Datos de alérgenos incompletos: revisa la etiqueta para estar seguro.",
     foodFooter:"Lista inicial para pruebas — no es consejo médico.",
     regionLbl:"Elige tu región", regionUS:"Estados Unidos", regionCA:"Canadá", regionAU:"Australia", regionUK:"Reino Unido", regionFR:"Francia", regionDE:"Alemania", regionES:"España", regionWorld:"Mundo (todos los demás)",
     scanBtn:"ESCANEAR CÓDIGO", petFoodBtn:"Para mi animal",
@@ -542,7 +546,7 @@ var I18N = {
     lookingUp:"Buscando…", offName:"Producto escaneado",
     offNoIng:"Aún no hay lista de ingredientes en la base de datos para este producto — pega los ingredientes de la etiqueta.",
     offNotFound:"Ese código aún no está en la base de datos gratuita Open Food Facts — prueba con el nombre del producto o pega los ingredientes.",
-    recYes:"RECOMENDADO", recNo:"NO RECOMENDADO", overall:"Seguridad general",
+    recYes:"RECOMENDADO", recNo:"NO RECOMENDADO", recCheck:"REVISA LA ETIQUETA", overall:"Seguridad general",
     catAdd:"Aditivos y químicos", catSugar:"Azúcares añadidos", catFat:"Grasas y procesamiento",
     lvlLow:"BAJO", lvlMed:"MEDIO", lvlHigh:"ALTO", saferEnd:"Más seguro", riskEnd:"Más riesgoso",
     styleLbl:"Estilo", whoLbl:"¿Quién va a comer?", nobody:"Nadie", familyBtn:"Familia",
@@ -744,6 +748,59 @@ var ALLERGENS = [
  { name:"Sesame", rx:/sesame|tahini/i }
 ];
 var ALLERGEN_NAMES = ALLERGENS.map(function(a){ return a.name; });
+/* ============ STRUCTURED ALLERGEN DATA (Open Food Facts tags) ============
+   Ingredient TEXT alone is not enough: some OFF entries carry a thin
+   ingredient list ("sugar, palm oil") while the structured allergen
+   tags name milk / nuts / soy. Reading only the text printed a false
+   "None of the big-9 allergens were found" — the worst failure for an
+   allergy app. These helpers map OFF tags ("en:milk") onto the app's
+   big-9 names and merge them with the text parse. */
+var ALLERGEN_TAG_MAP = {
+  "milk":"Milk", "eggs":"Egg", "egg":"Egg",
+  "peanuts":"Peanut", "peanut":"Peanut",
+  "nuts":"Tree Nuts", "almonds":"Tree Nuts", "hazelnuts":"Tree Nuts", "walnuts":"Tree Nuts",
+  "cashew-nuts":"Tree Nuts", "pecan-nuts":"Tree Nuts", "pistachios":"Tree Nuts",
+  "macadamia-nuts":"Tree Nuts", "brazil-nuts":"Tree Nuts", "chestnuts":"Tree Nuts", "pine-nuts":"Tree Nuts",
+  "soybeans":"Soy", "soy":"Soy", "soya":"Soy",
+  "gluten":"Wheat / Gluten", "wheat":"Wheat / Gluten",
+  "fish":"Fish",
+  "crustaceans":"Shellfish", "crustacean":"Shellfish", "shellfish":"Shellfish", "molluscs":"Shellfish", "mollusks":"Shellfish",
+  "sesame-seeds":"Sesame", "sesame":"Sesame"
+};
+function allergensFromText(text){
+  var raw = " " + String(text || "") + " ", out = [], i;
+  for (i = 0; i < ALLERGENS.length; i++){ if (ALLERGENS[i].rx.test(raw)) out.push(ALLERGENS[i].name); }
+  return out;
+}
+function allergensFromTags(tags){
+  var found = [];
+  if (!Array.isArray(tags)) return found;
+  tags.forEach(function(tg){
+    var key = String(tg || "").trim().toLowerCase().replace(/^[a-z]{2}:/, "");
+    var name = ALLERGEN_TAG_MAP[key];
+    if (name && found.indexOf(name) === -1) found.push(name);
+  });
+  return ALLERGEN_NAMES.filter(function(n){ return found.indexOf(n) !== -1; });
+}
+function mergeAllergenLists(a, b){
+  var seen = [];
+  [a, b].forEach(function(list){
+    if (!Array.isArray(list)) return;
+    list.forEach(function(n){ if (ALLERGEN_NAMES.indexOf(n) !== -1 && seen.indexOf(n) === -1) seen.push(n); });
+  });
+  return ALLERGEN_NAMES.filter(function(n){ return seen.indexOf(n) !== -1; });
+}
+/* All structured allergen tags on an OFF product: allergens_tags plus
+   allergens_from_ingredients (array, or a comma-separated string). */
+function offAllergenTags(prod){
+  var tags = [];
+  if (!prod) return tags;
+  if (Array.isArray(prod.allergens_tags)) tags = tags.concat(prod.allergens_tags);
+  var afi = prod.allergens_from_ingredients;
+  if (Array.isArray(afi)) tags = tags.concat(afi);
+  else if (typeof afi === "string" && afi.trim()) tags = tags.concat(afi.split(",").map(function(s){ return s.trim(); }));
+  return tags;
+}
 var SAMPLES = {
   candy: "Sugar, Corn Syrup, High Fructose Corn Syrup, Modified Corn Starch, Citric Acid, Natural and Artificial Flavors, Red 40, Yellow 5, Yellow 6, Blue 1, Carnauba Wax.",
   soda: "Carbonated Water, High Fructose Corn Syrup, Caramel Color, Phosphoric Acid, Natural Flavors, Caffeine.",
@@ -780,7 +837,7 @@ function findProduct(query){
   return null;
 }
 function productName(p){ return p.name[LANG] || p.name.en; }
-function analyzeFood(text){
+function analyzeFood(text, extra){
   var raw = " " + String(text || "") + " ";
   var flags = [], i;
   for (i = 0; i < FOOD_FLAGS.length; i++){ if (FOOD_FLAGS[i].rx.test(raw)) flags.push(FOOD_FLAGS[i]); }
@@ -790,8 +847,18 @@ function analyzeFood(text){
     if (work.indexOf(nm) !== -1){ sugars.push(nm); work = work.split(nm).join(" "); }
   }
   sugars = sugars.filter(function(s){ return s !== "high fructose corn syrup"; });
-  var allergens = [];
-  for (i = 0; i < ALLERGENS.length; i++){ if (ALLERGENS[i].rx.test(raw)) allergens.push(ALLERGENS[i].name); }
+  var allergens = allergensFromText(text);
+  /* Allergen data counts as CHECKED when the caller parsed a real
+     ingredient list (pasted label / built-in product) — the default —
+     or when the caller passes an explicit flag. OFF flows pass false
+     whenever the product carries no allergens_tags field at all: OFF
+     ingredient text can be partial, so an unchecked product must
+     never earn the "none found" all-clear or the green stamp. */
+  var allergensChecked = !!String(text || "").trim();
+  if (extra){
+    if (Array.isArray(extra.allergens)) allergens = mergeAllergenLists(allergens, extra.allergens);
+    if (typeof extra.allergensChecked === "boolean") allergensChecked = extra.allergensChecked;
+  }
   var score = 0;
   flags.forEach(function(f){ score += (f.level === "flag" ? 2 : 1); });
   score += Math.min(sugars.length, 3);
@@ -813,6 +880,7 @@ function analyzeFood(text){
   };
   var recommended = !hasHard && score < 4;
   return { verdict: verdict, score: score, flags: flags, sugars: sugars, allergens: allergens,
+           allergensChecked: allergensChecked,
            cats: cats, recommended: recommended, pos: Math.min(score, 10) / 10, ingredients: parseIngredients(text) };
 }
 
@@ -1090,7 +1158,7 @@ function personalLine(profile, allergens){
 /* ============ SPEECH (built-in, on-device) ============ */
 function lvlWord(l){ return l === 2 ? t("lvlHigh") : (l === 1 ? t("lvlMed") : t("lvlLow")); }
 function foodSpeechText(r, profile){
-  var parts = [ r.recommended ? t("recYes") : t("recNo") ];
+  var parts = [ t(stampFor(r).key) ];
   var highs = [];
   if (r.cats.sugar.level === 2) highs.push(t("highSugar"));
   if (r.cats.add.level === 2) highs.push(t("highAdd"));
@@ -1131,7 +1199,7 @@ function speakText(text){
 /* ============ SHARE ============ */
 function buildShareText(r, opts){
   opts = opts || {};
-  var lines = [ "Safe Foods — Food Scanning App", opts.foodName || t("pastedLbl"), r.recommended ? t("recYes") : t("recNo"), "" ];
+  var lines = [ "Safe Foods — Food Scanning App", opts.foodName || t("pastedLbl"), t(stampFor(r).key), "" ];
   lines.push(t("overall") + ": " + lvlWord(r.pos >= 0.5 ? 2 : (r.pos > 0 ? 1 : 0)));
   lines.push(t("catAdd") + ": " + lvlWord(r.cats.add.level));
   lines.push(t("catSugar") + ": " + lvlWord(r.cats.sugar.level));
@@ -1148,10 +1216,22 @@ function scaleBarHTML(label, level, posPct){
          '<div class="track"><div class="mark" style="left:' + pct + '%"></div></div>' +
          '<div class="ends"><span>' + esc(t("saferEnd")) + '</span><span>' + esc(t("riskEnd")) + '</span></div></div>';
 }
+/* The one stamp decision for a food result, shared by the result HTML,
+   the spoken verdict, the share text and the share card image: a
+   would-be RECOMMENDED result whose allergen data was never checked
+   shows the amber CHECK THE LABEL stamp instead of the green one. */
+function stampFor(r){
+  if (!r.recommended) return { cls: "no", key: "recNo" };
+  if (r.allergensChecked === false) return { cls: "warn", key: "recCheck" };
+  return { cls: "yes", key: "recYes" };
+}
 function foodResultHTML(r, opts){
   opts = opts || {};
-  var html = scaleBarHTML(t("overall"), r.pos >= 0.5 ? 2 : (r.pos > 0 ? 1 : 0), Math.round(r.pos * 100));
-  html += '<div style="text-align:center"><span class="stamp ' + (r.recommended ? "yes" : "no") + '">' + esc(r.recommended ? t("recYes") : t("recNo")) + '</span></div>';
+  var html = "";
+  if (opts.foodName) html += '<div class="vitem" style="font-weight:700;margin-bottom:6px">' + esc(opts.foodName) + (opts.brand ? ' <span style="font-weight:400">· ' + esc(opts.brand) + '</span>' : '') + '</div>';
+  html += scaleBarHTML(t("overall"), r.pos >= 0.5 ? 2 : (r.pos > 0 ? 1 : 0), Math.round(r.pos * 100));
+  var st = stampFor(r);
+  html += '<div style="text-align:center"><span class="stamp ' + st.cls + '">' + esc(t(st.key)) + '</span></div>';
   html += '<div class="btnrow"><button type="button" id="btnListenFood">🔊 ' + esc(t("listenBtn")) + '</button><button type="button" id="btnShareFood">📤 ' + esc(t("shareBtn")) + '</button></div>';
   var pl = personalLine(opts.profile, r.allergens);
   if (pl) html += '<div class="personline">' + esc(pl) + '</div>';
@@ -1174,7 +1254,8 @@ function foodResultHTML(r, opts){
   r.flags.forEach(function(f){ html += '<div class="flagrow' + (f.level === "flag" ? " hard" : "") + '"><b>' + esc(f.label) + '</b><span>' + esc(f.reason) + '</span></div>'; });
   if (r.sugars.length) html += '<div class="flagrow"><b>' + esc(t("sugarsLine")) + ': ' + r.sugars.length + '</b><span>' + esc(r.sugars.join(", ")) + '</span></div>';
   html += '<h3>' + esc(t("allergensTitle")) + '</h3>';
-  if (r.allergens.length === 0) html += '<p class="none">' + esc(t("noAllergens")) + '</p>';
+  if (r.allergens.length === 0 && r.allergensChecked === false) html += '<p class="none">' + esc(t("allergensIncomplete")) + '</p>';
+  else if (r.allergens.length === 0) html += '<p class="none">' + esc(t("noAllergens")) + '</p>';
   else { html += '<div class="chips">'; r.allergens.forEach(function(a){ html += '<span class="chip">' + esc(a) + '</span>'; }); html += '</div>'; }
   return html;
 }
@@ -1304,15 +1385,28 @@ if (typeof document !== "undefined") {
   document.getElementById("btnDog").addEventListener("click", function(){ setPet("dog"); });
   document.getElementById("btnCat").addEventListener("click", function(){ setPet("cat"); });
   document.getElementById("btnRabbit").addEventListener("click", function(){ setPet("rabbit"); });
-  document.getElementById("petSearch").addEventListener("input", function(ev){ renderGrid(ev.target.value.trim()); });
+  document.getElementById("petSearch").addEventListener("input", function(ev){
+    var f = ev.target.value.trim();
+    renderGrid(f);
+    /* A verdict card for an animal the search no longer matches is a
+       stale answer to a different question — clear it. */
+    if (f && currentItem) {
+      var hay = (currentItem.n + " " + (currentItem.aka || "")).toLowerCase();
+      if (hay.indexOf(f.toLowerCase()) === -1) {
+        currentItem = null;
+        var vb = document.getElementById("petVerdict");
+        vb.className = "verdict"; vb.innerHTML = "";
+      }
+    }
+  });
   /* food analyzer */
   var lastFood = null;
-  function runFood(sampleKey, foodName){
-    var r = analyzeFood(document.getElementById("foodText").value);
+  function runFood(sampleKey, foodName, extra){
+    var r = analyzeFood(document.getElementById("foodText").value, extra || null);
     var prof = currentProfile();
-    lastFood = { r: r, sampleKey: sampleKey || null, foodName: foodName || sampleName(sampleKey), profile: prof };
+    lastFood = { r: r, sampleKey: sampleKey || null, foodName: foodName || sampleName(sampleKey), profile: prof, extra: extra || null };
     var box = document.getElementById("foodResult");
-    box.innerHTML = foodResultHTML(r, { sampleKey: sampleKey, profile: prof });
+    box.innerHTML = foodResultHTML(r, { sampleKey: sampleKey, profile: prof, foodName: lastFood.foodName, brand: extra && extra.brand ? extra.brand : "" });
     box.className = "fresult show";
     var lb = document.getElementById("btnListenFood");
     if (lb) lb.addEventListener("click", function(){ speakText(foodSpeechText(r, prof)); });
@@ -1361,9 +1455,10 @@ if (typeof document !== "undefined") {
         cx.fillStyle = "#4c5f4e"; cx.font = "700 38px Arial";
         cx.fillText("Food Scanning App", 450, 352);
         cx.fillText(lf.foodName || sampleName(lf.sampleKey), 450, 424);
-        cx.fillStyle = r.recommended ? "#1b5e20" : "#b71c1c";
-        cx.strokeStyle = r.recommended ? "#2e7d32" : "#d32f2f"; cx.lineWidth = 8;
-        var stamp = r.recommended ? t("recYes") : t("recNo");
+        var stc = stampFor(r);
+        cx.fillStyle = stc.cls === "yes" ? "#1b5e20" : (stc.cls === "warn" ? "#8d6e00" : "#b71c1c");
+        cx.strokeStyle = stc.cls === "yes" ? "#2e7d32" : (stc.cls === "warn" ? "#f9a825" : "#d32f2f"); cx.lineWidth = 8;
+        var stamp = t(stc.key);
         cx.font = "800 58px Arial";
         var w = cx.measureText(stamp).width + 70;
         cx.strokeRect(450 - w / 2, 466, w, 105);
@@ -1482,9 +1577,22 @@ if (typeof document !== "undefined") {
       .then(function(d){ return (d && d.ok && d.hit && d.product && String(d.product.ingredients || "").trim()) ? d.product : null; })
       .catch(function(){ return null; });
   }
-  function sfCachePut(kind, code, name, ingredients, src){
+  function sfCachePut(kind, code, name, ingredients, src, allergens, allergensChecked){
     if (!String(ingredients || "").trim()) return;
-    sfPost({ action: "sfPut", kind: kind, code: code, name: name || "", ingredients: ingredients, src: src || "off" }).catch(function(){});
+    var payload = { action: "sfPut", kind: kind, code: code, name: name || "", ingredients: ingredients, src: src || "off" };
+    /* Food records also carry the merged allergen list + whether the
+       allergen data was actually checked, so a library hit renders
+       exactly like the live lookup did. */
+    if (Array.isArray(allergens)) { payload.allergens = allergens; payload.allergensChecked = allergensChecked === true; }
+    sfPost(payload).catch(function(){});
+  }
+  /* Allergen extras for a library hit. Records stored before the
+     allergen fields existed have no allergensChecked flag: treat them
+     as text-only (analyzeFood then derives checked-ness from the
+     ingredient list itself). */
+  function sfHitExtra(hit){
+    if (!hit || typeof hit.allergensChecked !== "boolean") return null;
+    return { allergens: Array.isArray(hit.allergens) ? hit.allergens : [], allergensChecked: hit.allergensChecked };
   }
   function offUrl(host, code){ return "https://" + host + ".openfoodfacts.org/api/v2/product/" + encodeURIComponent(code) + ".json"; }
   function offFetch(host, code){
@@ -1515,9 +1623,13 @@ if (typeof document !== "undefined") {
         return;
       }
       closeScanPanel();
-      sfCachePut("food", code, name, ing, "off");
+      var tagAllergens = allergensFromTags(offAllergenTags(prod));
+      var algChecked = Array.isArray(prod.allergens_tags);
+      var mergedAlg = mergeAllergenLists(allergensFromText(ing), tagAllergens);
+      var brand = prod.brands ? String(prod.brands).split(",")[0].trim() : "";
+      sfCachePut("food", code, name, ing, "off", mergedAlg, algChecked);
       document.getElementById("foodText").value = ing;
-      runFood(null, name);
+      runFood(null, name, { allergens: mergedAlg, allergensChecked: algChecked, brand: brand });
       document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
     sfCacheGet("food", code).then(function(hit){
@@ -1525,7 +1637,7 @@ if (typeof document !== "undefined") {
         scanStatus("");
         closeScanPanel();
         document.getElementById("foodText").value = hit.ingredients;
-        runFood(null, hit.name || t("offName"));
+        runFood(null, hit.name || t("offName"), sfHitExtra(hit));
         document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
         return;
       }
@@ -1708,7 +1820,7 @@ if (typeof document !== "undefined") {
     document.querySelectorAll("[data-i18n-ph]").forEach(function(el){ el.setAttribute("placeholder", t(el.getAttribute("data-i18n-ph"))); });
     renderProfRow(); renderFamEditors();
     if (currentItem) showVerdict(currentItem);
-    if (lastFood) runFood(lastFood.sampleKey, lastFood.foodName);
+    if (lastFood) runFood(lastFood.sampleKey, lastFood.foodName, lastFood.extra);
     if (lastCos) runCosmetics(lastCos.text, lastCos.name, lastCos.fromLib);
     if (lastHs) runHousehold(lastHs.text, lastHs.name, lastHs.fromLib);
   }

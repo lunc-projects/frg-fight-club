@@ -10570,6 +10570,12 @@ export async function dgHandler(req, res) {
      with a 180-day TTL so the cache stays fresh and bounded.
      Ingredients are required: a record without an ingredient list
      can never produce a verdict, so it is never stored.
+     Food records may also carry allergens (the merged big-9 list the
+     page computed from the label + OFF's structured tags) and
+     allergensChecked (whether OFF actually supplied allergen data);
+     both are label facts, stored verbatim so a cache hit renders
+     exactly like the live lookup. Older records without them stay
+     valid — the page treats them as text-only.
    The seed (top scanned products per region, from the Open Food
    Facts / Open Beauty Facts exports) is loaded by the offline
    script ~/workspace/safe-foods-data/seed-library.mjs through this
@@ -10612,6 +10618,10 @@ export async function sfHandler(req, res) {
       const ingredients = String(body.ingredients || '').slice(0, 8000);
       if (!ingredients.trim()) return res.status(400).json({ ok: false, error: 'ingredients required' });
       const rec = { name, ingredients, src: String(body.src || 'off').slice(0, 24), ts: Date.now() };
+      if (Array.isArray(body.allergens)) {
+        rec.allergens = body.allergens.filter((a) => typeof a === 'string').map((a) => a.slice(0, 40)).slice(0, 12);
+        rec.allergensChecked = body.allergensChecked === true;
+      }
       await upstashPipeline([['SET', sfProdKey(kind, code), JSON.stringify(rec), 'EX', '15552000']]);
       return res.status(200).json({ ok: true, stored: true });
     }
