@@ -159,12 +159,22 @@
   html[data-theme="big"] .scanhead { font-size: 1.4rem; }
   html[data-theme="big"] .scanhead button { font-size: 1.2rem; min-height: 60px; }
   html[data-theme="big"] .scancamnote, html[data-theme="big"] .scanstatus { font-size: 1.15rem; }
+  .stamp.unk { color: #455a64; border-color: #78909c; background: #eceff1; }
+  .tint5 { background: #d9f2e4; border-color: #b5e3c8; }
+  .tint6 { background: #fdeec9; border-color: #f7dd9a; }
+  .mixwarn { background: #fdecea; border: 2.5px solid #d32f2f; color: #7f1010; border-radius: 12px; padding: 13px 15px; margin: 12px 0; font-weight: 700; }
+  .libnote { background: #eef4ee; border: 1.5px dashed #9db89e; border-radius: 10px; padding: 9px 12px; font-size: .9rem; color: #40543f; margin: 10px 0 2px; }
+  section.card.safetyband { border-top: 8px solid #f9a825; }
   /* ================= STYLE B — SCANNER (dark) ================= */
   html[data-theme="scanner"] body { background: #0e1013; color: #e6f2e6; }
   html[data-theme="scanner"] h1 { color: #39e75f; }
   html[data-theme="scanner"] .sub, html[data-theme="scanner"] .langbox label, html[data-theme="scanner"] section.card .desc, html[data-theme="scanner"] .secbtn p, html[data-theme="scanner"] .flagrow span, html[data-theme="scanner"] .none { color: #9fb3a1; }
   html[data-theme="scanner"] .bar, html[data-theme="scanner"] section.card, html[data-theme="scanner"] .secbtn { background: #171b1f; border-color: #262d33; box-shadow: none; }
-  html[data-theme="scanner"] .tint1, html[data-theme="scanner"] .tint2, html[data-theme="scanner"] .tint3, html[data-theme="scanner"] .tint4 { background: #171b1f; border-color: #262d33; }
+  html[data-theme="scanner"] .tint1, html[data-theme="scanner"] .tint2, html[data-theme="scanner"] .tint3, html[data-theme="scanner"] .tint4, html[data-theme="scanner"] .tint5, html[data-theme="scanner"] .tint6 { background: #171b1f; border-color: #262d33; }
+  html[data-theme="scanner"] .stamp.unk { background: #1a2126; color: #b0bec5; border-color: #607d8b; }
+  html[data-theme="scanner"] .mixwarn { background: #330f0f; color: #ffb3b3; border-color: #ff5252; }
+  html[data-theme="scanner"] .libnote { background: #10160f; border-color: #2b4d2e; color: #b9d6ba; }
+  html[data-theme="scanner"] section.card.safetyband { border-top-color: #f9a825; }
   html[data-theme="scanner"] .scanbtn { background: #2fe05c; color: #06130a; box-shadow: 0 0 26px rgba(57,231,95,.45); border-radius: 14px; }
   html[data-theme="scanner"] select#lang, html[data-theme="scanner"] select#region, html[data-theme="scanner"] input[type="search"], html[data-theme="scanner"] input[type="text"], html[data-theme="scanner"] textarea { background: #0f1215; border-color: #2b333a; color: #e6f2e6; }
   html[data-theme="scanner"] select#lang, html[data-theme="scanner"] select#region { border-color: #2fe05c; }
@@ -321,6 +331,16 @@
       <div><h2 data-i18n="allergiesBtn">Allergies</h2>
       <p data-i18n="dairyNote">Checking for dairy or allergens in your own food?</p></div>
     </a>
+    <a class="secbtn tint5" href="#cosmetics">
+      <div class="big">🧴</div>
+      <div><h2 data-i18n="cosBtn">Cosmetics</h2>
+      <p data-i18n="cosBtnDesc">Creams, shampoo, makeup — what's in it?</p></div>
+    </a>
+    <a class="secbtn tint6" href="#household">
+      <div class="big">🧼</div>
+      <div><h2 data-i18n="hsBtn">Other Safety</h2>
+      <p data-i18n="hsBtnDesc">Cleaning &amp; household — safe to use, safe to mix?</p></div>
+    </a>
   </div>
 
   <div class="panel" id="recallsPanel"><b>⚠️ <span data-i18n="recallsBtn">Recalls</span></b><br><span data-i18n="recallsText">Coming in the full version: the latest food and pet-food recall alerts.</span></div>
@@ -367,6 +387,40 @@
     <button class="analyze" id="btnAnalyze" type="button" data-i18n="analyze">Analyze</button>
     <div class="fresult" id="foodResult"></div>
     <p class="foot" data-i18n="foodFooter">Starter list for testing — not medical advice.</p>
+  </section>
+
+  <section class="card" id="cosmetics">
+    <h2>🧴 <span data-i18n="cosTitle">Cosmetics Checker</span></h2>
+    <p class="desc" data-i18n="cosDesc">Scan a barcode or paste the ingredient list from any cream, shampoo, soap or makeup.</p>
+    <div class="entryrow">
+      <button class="scanmini" id="btnScanCos" type="button">📷 <span data-i18n="scanBtn">SCAN BARCODE</span></button>
+      <div class="prodwrap">
+        <input type="text" inputmode="numeric" autocomplete="off" id="cosBarcode" data-i18n-ph="barcodePh" placeholder="Type the barcode numbers…">
+        <button id="btnCosGo" type="button" data-i18n="barcodeGo">Look up</button>
+      </div>
+    </div>
+    <p class="scannote" data-i18n="cosNote">Barcodes are looked up in our own library first, then the free Open Beauty Facts database. Anything we have no data for shows UNKNOWN — we never guess a safe.</p>
+    <textarea id="cosText" data-i18n-ph="cosPh" placeholder="Paste the ingredient list from the cosmetic label…"></textarea>
+    <button class="analyze" id="btnCosAnalyze" type="button" data-i18n="analyze">Analyze</button>
+    <div class="fresult" id="cosResult"></div>
+    <p class="foot" data-i18n="cosFooter">Starter list for testing — flagged ingredients follow published lists (EU cosmetics rules and published research). Not medical advice.</p>
+  </section>
+
+  <section class="card safetyband" id="household">
+    <h2>🧼 <span data-i18n="hsTitle">Other Safety — Household &amp; Cleaning</span></h2>
+    <p class="desc" data-i18n="hsDesc">Check a cleaning or household product before you use it — and before you mix it with anything.</p>
+    <div class="entryrow">
+      <button class="scanmini" id="btnScanHs" type="button">📷 <span data-i18n="scanBtn">SCAN BARCODE</span></button>
+      <div class="prodwrap">
+        <input type="text" inputmode="numeric" autocomplete="off" id="hsBarcode" data-i18n-ph="barcodePh" placeholder="Type the barcode numbers…">
+        <button id="btnHsGo" type="button" data-i18n="barcodeGo">Look up</button>
+      </div>
+    </div>
+    <p class="scannote" data-i18n="hsNote">Barcodes are looked up in our own library first, then tried in the free Open Products Facts database. Many household products are not in it — then paste the ingredients instead.</p>
+    <textarea id="hsText" data-i18n-ph="hsPh" placeholder="Paste the ingredient list from the product label…"></textarea>
+    <button class="analyze" id="btnHsAnalyze" type="button" data-i18n="analyze">Analyze</button>
+    <div class="fresult" id="hsResult"></div>
+    <p class="foot" data-i18n="hsFooter">Starter list for testing — always follow the product's own label directions. In an emergency, call Poison Control (US: 1-800-222-1222).</p>
   </section>
 
   <section class="card" id="family" hidden>
@@ -442,7 +496,25 @@ var I18N = {
     flaggedWord:"Flagged", okWord:"No known concerns", allergenWord:"Major allergen", unknownWord:"Not in the starter dictionary",
     allergenWhat:"One of the 9 major food allergens.", allergenReason:"People with a {a} allergy must avoid it — it has to be declared on food labels.",
     okReason:"No known concerns at normal food amounts.",
-    unknownWhat:"Not in our starter dictionary yet.", unknownReason:"We don't have a card for this one yet. No recorded concern is not a guarantee — check the official label if unsure." },
+    unknownWhat:"Not in our starter dictionary yet.", unknownReason:"We don't have a card for this one yet. No recorded concern is not a guarantee — check the official label if unsure.",
+    cosBtn:"Cosmetics", cosBtnDesc:"Creams, shampoo, makeup — what's in it?",
+    cosTitle:"Cosmetics Checker", cosDesc:"Scan a barcode or paste the ingredient list from any cream, shampoo, soap or makeup.",
+    cosPh:"Paste the ingredient list from the cosmetic label…",
+    cosNote:"Barcodes are looked up in our own library first, then the free Open Beauty Facts database. Anything we have no data for shows UNKNOWN — we never guess a safe.",
+    cosFooter:"Starter list for testing — flagged ingredients follow published lists (EU cosmetics rules and published research). Not medical advice.",
+    hsBtn:"Other Safety", hsBtnDesc:"Cleaning & household — safe to use, safe to mix?",
+    hsTitle:"Other Safety — Household & Cleaning", hsDesc:"Check a cleaning or household product before you use it — and before you mix it with anything.",
+    hsPh:"Paste the ingredient list from the product label…",
+    hsNote:"Barcodes are looked up in our own library first, then tried in the free Open Products Facts database. Many household products are not in it — then paste the ingredients instead.",
+    hsFooter:"Starter list for testing — always follow the product's own label directions. In an emergency, call Poison Control (US: 1-800-222-1222).",
+    recUnk:"UNKNOWN",
+    unkNoData:"We don't have this product in the database yet, so we can't check it. Paste the ingredient list from the label instead.",
+    unkNoIng:"This product is in the database, but its ingredient list is missing — we never guess a safe. Paste the ingredients from the label instead.",
+    flagsCosTitle:"Flagged ingredients", flagsHsTitle:"Safety flags",
+    noFlagsCos:"Nothing on our cosmetics starter flag list was found in this label.",
+    noFlagsHs:"No safety flags from our starter list were found in this label.",
+    mixWarn:"NEVER MIX: this label lists bleach (sodium hypochlorite) together with ammonia or an acid. Mixing them makes a poisonous gas. Never combine bleach with any other cleaner.",
+    fromLib:"From the Safe Foods library — a product checked before." },
   es: { title:"Safe Foods", subtitle:"¿Esta comida es segura? Pregúntale a Safe Foods.", language:"Idioma",
     petTitle:"Revisor de Animales", petDesc:"¿Mi animal puede comer esto?", foodTitle:"Analizador de Alimentos", foodDesc:"¿Qué hay realmente en esta etiqueta?",
     dairyNote:"¿Buscas lácteos o alérgenos en tu propia comida?",
@@ -496,7 +568,25 @@ var I18N = {
     flaggedWord:"Marcado", okWord:"Sin preocupaciones conocidas", allergenWord:"Alérgeno principal", unknownWord:"No está en el diccionario inicial",
     allergenWhat:"Uno de los 9 alérgenos alimentarios principales.", allergenReason:"Las personas con alergia a {a} deben evitarlo — tiene que declararse en las etiquetas.",
     okReason:"Sin preocupaciones conocidas en cantidades normales de comida.",
-    unknownWhat:"Aún no está en nuestro diccionario inicial.", unknownReason:"Todavía no tenemos una tarjeta para este. Que no haya una preocupación registrada no es una garantía — revisa la etiqueta oficial si tienes dudas." }
+    unknownWhat:"Aún no está en nuestro diccionario inicial.", unknownReason:"Todavía no tenemos una tarjeta para este. Que no haya una preocupación registrada no es una garantía — revisa la etiqueta oficial si tienes dudas.",
+    cosBtn:"Cosméticos", cosBtnDesc:"Cremas, champú, maquillaje — ¿qué contienen?",
+    cosTitle:"Revisor de Cosméticos", cosDesc:"Escanea un código de barras o pega la lista de ingredientes de cualquier crema, champú, jabón o maquillaje.",
+    cosPh:"Pega la lista de ingredientes de la etiqueta del cosmético…",
+    cosNote:"Los códigos se buscan primero en nuestra propia biblioteca y luego en la base de datos gratuita Open Beauty Facts. Lo que no tenga datos mostrará SIN INFORMACIÓN — nunca adivinamos que algo es seguro.",
+    cosFooter:"Lista inicial para pruebas — los ingredientes marcados siguen listas publicadas (normas de cosméticos de la UE e investigaciones publicadas). No es consejo médico.",
+    hsBtn:"Otra Seguridad", hsBtnDesc:"Limpieza y hogar — ¿seguro de usar, seguro de mezclar?",
+    hsTitle:"Otra Seguridad — Hogar y Limpieza", hsDesc:"Revisa un producto de limpieza o del hogar antes de usarlo — y antes de mezclarlo con cualquier otra cosa.",
+    hsPh:"Pega la lista de ingredientes de la etiqueta del producto…",
+    hsNote:"Los códigos se buscan primero en nuestra propia biblioteca y luego en la base de datos gratuita Open Products Facts. Muchos productos del hogar no están en ella — en ese caso pega los ingredientes.",
+    hsFooter:"Lista inicial para pruebas — sigue siempre las instrucciones de la etiqueta del producto. En una emergencia, llama a tu centro de toxicología local.",
+    recUnk:"SIN INFORMACIÓN",
+    unkNoData:"Aún no tenemos este producto en la base de datos, así que no podemos revisarlo. Mejor pega la lista de ingredientes de la etiqueta.",
+    unkNoIng:"Este producto está en la base de datos, pero falta su lista de ingredientes — nunca adivinamos que algo es seguro. Pega los ingredientes de la etiqueta.",
+    flagsCosTitle:"Ingredientes marcados", flagsHsTitle:"Alertas de seguridad",
+    noFlagsCos:"No se encontró nada de nuestra lista inicial de cosméticos en esta etiqueta.",
+    noFlagsHs:"No se encontraron alertas de seguridad de nuestra lista inicial en esta etiqueta.",
+    mixWarn:"NUNCA MEZCLAR: esta etiqueta incluye lejía (hipoclorito de sodio) junto con amoníaco o un ácido. Mezclarlos crea un gas venenoso. Nunca combines lejía con ningún otro limpiador.",
+    fromLib:"De la biblioteca de Safe Foods — un producto ya revisado antes." }
 };
 var LANG = "en";
 var LANG_CODES = { en:"en-US", es:"es-ES", fr:"fr-FR", de:"de-DE", pt:"pt-PT", it:"it-IT", nl:"nl-NL", pl:"pl-PL", tr:"tr-TR", ru:"ru-RU", uk:"uk-UA", ar:"ar-SA", hi:"hi-IN", zh:"zh-CN", ja:"ja-JP", ko:"ko-KR", id:"id-ID", vi:"vi-VN" };
@@ -824,6 +914,143 @@ function ingredientCardHTML(info){
 function parseIngredients(text){
   return String(text || "").split(/[,;]/).map(function(s){ return s.replace(/^ingredients\s*:/i, "").trim().replace(/\.$/, ""); })
     .filter(function(s){ return s.length > 0; }).slice(0, 40);
+}
+
+/* ============ COSMETICS DATA (starter list — published sources: EU cosmetics
+   regulation restricted/banned lists and published research round-ups.
+   "flag" = restricted or banned in the EU or flagged high-concern in published
+   lists; "careful" = flagged for review / common sensitivity. Not medical advice.) ============ */
+var COSMETIC_FLAGS = [
+ { label:"Methylisothiazolinone (MI/MCI)", rx:/methylisothiazolinone|methylchloroisothiazolinone/i, level:"flag", reason:"Preservative — banned in leave-on cosmetics in the EU; a well-known skin sensitizer." },
+ { label:"Formaldehyde", rx:/\bformaldehyde\b/i, level:"flag", reason:"Flagged in published lists as a carcinogen and skin sensitizer; restricted in cosmetics." },
+ { label:"Formaldehyde Releaser", rx:/dmdm hydantoin|quaternium-15|diazolidinyl urea|imidazolidinyl urea|bronopol|methenamine|sodium hydroxymethylglycinate/i, level:"flag", reason:"Preservative that slowly releases formaldehyde — flagged in published lists; restricted in the EU." },
+ { label:"Oxybenzone (Benzophenone-3)", rx:/oxybenzone|benzophenone-3/i, level:"flag", reason:"UV filter flagged in published research as a possible endocrine disruptor; restricted in several places." },
+ { label:"Triclosan", rx:/triclosan/i, level:"flag", reason:"Antibacterial flagged in published research as a possible endocrine disruptor; banned from US consumer soaps and restricted in the EU." },
+ { label:"Hydroquinone", rx:/hydroquinone/i, level:"flag", reason:"Skin lightener banned in EU cosmetics (except regulated professional uses)." },
+ { label:"Coal Tar", rx:/coal tar/i, level:"flag", reason:"Flagged in published lists as a carcinogen; banned in EU cosmetics." },
+ { label:"Lead Acetate", rx:/lead acetate/i, level:"flag", reason:"Banned in cosmetics in the US and EU." },
+ { label:"Toluene", rx:/\btoluene\b/i, level:"flag", reason:"Solvent (nail products) flagged in published lists; restricted in EU cosmetics." },
+ { label:"Dibutyl Phthalate (DBP)", rx:/dibutyl phthalate/i, level:"flag", reason:"Plasticizer banned in EU cosmetics; flagged as an endocrine disruptor in published lists." },
+ { label:"Resorcinol", rx:/resorcinol/i, level:"flag", reason:"Hair-dye ingredient restricted in the EU; flagged as a possible endocrine disruptor." },
+ { label:"Parabens", rx:/paraben/i, level:"careful", reason:"Preservative family flagged for review in published lists — several parabens are banned or restricted in the EU; the evidence is debated." },
+ { label:"Fragrance / Parfum", rx:/\bparfum\b|fragrance/i, level:"careful", reason:"A blend that can hide many chemicals — a common allergen. The EU requires the most common fragrance allergens to be named on the label." },
+ { label:"Retinyl Palmitate", rx:/retinyl palmitate/i, level:"careful", reason:"Vitamin A form flagged for review in published sunscreen research." },
+ { label:"Sodium Lauryl Sulfate (SLS)", rx:/sodium lauryl sulfate/i, level:"careful", reason:"Strong cleanser that can irritate skin, especially sensitive skin." },
+ { label:"Cocamide DEA", rx:/cocamide dea/i, level:"careful", reason:"Foam booster listed as a possible carcinogen in California (Prop 65)." },
+ { label:"BHA / BHT (cosmetics)", rx:/butylated hydroxyanisole|butylated hydroxytoluene/i, level:"careful", reason:"Preservative flagged for review in published lists." },
+ { label:"Phenoxyethanol", rx:/phenoxyethanol/i, level:"careful", reason:"Common preservative — allowed in the EU up to 1%; some people are sensitive to it." },
+ { label:"Talc", rx:/\btalc\b/i, level:"careful", reason:"Flagged for review in published lists — the concern is contamination found in some sources; cosmetic-grade talc is permitted." }
+];
+var COSMETIC_WHAT = {
+ "Methylisothiazolinone (MI/MCI)":"A preservative used to stop bacteria growing in creams and wipes.",
+ "Formaldehyde":"A gas used as a preservative — also found in some hair-straightening products.",
+ "Formaldehyde Releaser":"A preservative that slowly gives off formaldehyde over time.",
+ "Oxybenzone (Benzophenone-3)":"A chemical sunscreen filter that absorbs UV light.",
+ "Triclosan":"An antibacterial chemical once common in soaps and toothpaste.",
+ "Hydroquinone":"A chemical that lightens skin by slowing melanin.",
+ "Coal Tar":"A thick liquid from coal, used in some anti-dandruff and skin products.",
+ "Lead Acetate":"A lead compound once used in progressive hair dyes.",
+ "Toluene":"A solvent used in nail polish and hair dyes.",
+ "Dibutyl Phthalate (DBP)":"A plasticizer once used to keep nail polish flexible.",
+ "Resorcinol":"A chemical used in permanent hair dyes and acne products.",
+ "Parabens":"A family of preservatives (names ending in -paraben) that stop mold and bacteria.",
+ "Fragrance / Parfum":"A scent blend — the exact chemicals inside do not have to be listed.",
+ "Retinyl Palmitate":"A form of vitamin A used in skin products and sunscreens.",
+ "Sodium Lauryl Sulfate (SLS)":"A strong foaming cleanser used in shampoos and body washes.",
+ "Cocamide DEA":"A foam-boosting ingredient made from coconut oil and diethanolamine.",
+ "BHA / BHT (cosmetics)":"Lab-made preservatives that keep oils from going rancid.",
+ "Phenoxyethanol":"A widely used preservative in creams and lotions.",
+ "Talc":"A soft mineral powder used in makeup and body powder."
+};
+/* ============ HOUSEHOLD DATA (starter list — published poison-control and
+   label-safety guidance. The big one: bleach must NEVER be mixed with
+   ammonia or acids — that mix makes a poisonous gas.) ============ */
+var HOUSEHOLD_FLAGS = [
+ { label:"Sodium Hydroxide (lye)", rx:/sodium hydroxide/i, level:"flag", reason:"Caustic soda — can burn skin and eyes. Common in drain and oven cleaners. Use gloves and keep away from children." },
+ { label:"Perchloroethylene", rx:/perchloroethylene|tetrachloroethylene/i, level:"flag", reason:"Dry-cleaning solvent flagged in published lists as a likely carcinogen." },
+ { label:"Triclosan", rx:/triclosan/i, level:"flag", reason:"Antibacterial flagged in published research as a possible endocrine disruptor; banned from US consumer soaps." },
+ { label:"Sodium Hypochlorite (bleach)", rx:/sodium hypochlorite/i, level:"careful", reason:"Bleach. Fine on its own when used as the label directs — NEVER mix it with ammonia or any acid, including other cleaners." },
+ { label:"Ammonia", rx:/ammonia|ammonium hydroxide/i, level:"careful", reason:"Strong fumes that irritate lungs and eyes. NEVER mix with bleach — the mix makes a poisonous gas." },
+ { label:"Hydrochloric Acid", rx:/hydrochloric acid/i, level:"careful", reason:"Strong acid in some toilet-bowl cleaners and descalers. NEVER mix with bleach." },
+ { label:"Sulfuric / Phosphoric Acid", rx:/sulfuric acid|phosphoric acid/i, level:"careful", reason:"Strong acid used in heavy-duty cleaners and descalers. NEVER mix with bleach." },
+ { label:"Benzalkonium Chloride (quats)", rx:/benzalkonium|alkyl dimethyl benzyl ammonium|didecyl dimethyl ammonium/i, level:"careful", reason:"Disinfectant that can irritate skin and lungs. Keep off food surfaces unless the label says it is food-safe." },
+ { label:"2-Butoxyethanol", rx:/butoxyethanol/i, level:"careful", reason:"Solvent in some glass and all-purpose cleaners — can irritate eyes and skin; use with ventilation." },
+ { label:"Phosphates", rx:/phosphate/i, level:"careful", reason:"Can harm rivers and lakes, so many regions restrict phosphates in cleaning products." },
+ { label:"Fragrance / Parfum", rx:/\bparfum\b|fragrance/i, level:"careful", reason:"A scent blend that can trigger allergies and asthma in some people." },
+ { label:"Chlorine", rx:/\bchlorine\b/i, level:"careful", reason:"Strong disinfectant — fumes irritate lungs. Never mix chlorine products with acids or ammonia." }
+];
+var HOUSEHOLD_WHAT = {
+ "Sodium Hydroxide (lye)":"A very strong alkali used to dissolve grease and blockages.",
+ "Perchloroethylene":"A solvent used by dry cleaners, sometimes in stain removers.",
+ "Triclosan":"An antibacterial chemical once common in soaps.",
+ "Sodium Hypochlorite (bleach)":"The active ingredient in household bleach.",
+ "Ammonia":"A strong-smelling cleaning chemical found in glass and floor cleaners.",
+ "Hydrochloric Acid":"A strong acid that dissolves limescale and rust.",
+ "Sulfuric / Phosphoric Acid":"Strong acids used in heavy-duty descalers and cleaners.",
+ "Benzalkonium Chloride (quats)":"A disinfectant used in sprays, wipes and hand sanitizers.",
+ "2-Butoxyethanol":"A solvent that helps cleaners cut grease.",
+ "Phosphates":"Minerals once common in detergents to soften water.",
+ "Fragrance / Parfum":"A scent blend — the exact chemicals inside do not have to be listed.",
+ "Chlorine":"A disinfectant gas/chemical used in pools and some cleaners."
+};
+function analyzeAgainst(text, flagset){
+  var raw = " " + String(text || "") + " ";
+  var flags = [], hard = false, careful = 0, i;
+  for (i = 0; i < flagset.length; i++){
+    if (flagset[i].rx.test(raw)) { flags.push(flagset[i]); if (flagset[i].level === "flag") hard = true; else careful++; }
+  }
+  return { flags: flags, hard: hard, careful: careful, recommended: !hard && careful <= 2, ingredients: parseIngredients(text) };
+}
+function analyzeCosmetics(text){ return analyzeAgainst(text, COSMETIC_FLAGS); }
+function analyzeHousehold(text){
+  var r = analyzeAgainst(text, HOUSEHOLD_FLAGS);
+  var raw = " " + String(text || "") + " ";
+  var bleach = /sodium hypochlorite/i.test(raw);
+  var ammonia = /ammonia|ammonium hydroxide/i.test(raw);
+  var acid = /hydrochloric acid|sulfuric acid|phosphoric acid|acetic acid|\bvinegar\b|descaler|toilet bowl/i.test(raw);
+  r.mix = !!(bleach && (ammonia || acid));
+  if (r.mix) { r.hard = true; r.recommended = false; }
+  return r;
+}
+function lookupInSet(rawName, flagset, whatMap){
+  var name = String(rawName || "").trim();
+  if (!name) return null;
+  var probe = " " + name.replace(/\([^)]*\)/g, " ") + " ";
+  for (var i = 0; i < flagset.length; i++){
+    if (flagset[i].rx.test(probe)) return { name: flagset[i].label, level: flagset[i].level, what: whatMap[flagset[i].label] || "", reason: flagset[i].reason };
+  }
+  return { name: name, level: "unknown", what: t("unknownWhat"), reason: t("unknownReason") };
+}
+function lookupCosmetic(name){ return lookupInSet(name, COSMETIC_FLAGS, COSMETIC_WHAT); }
+function lookupHousehold(name){ return lookupInSet(name, HOUSEHOLD_FLAGS, HOUSEHOLD_WHAT); }
+/* Shared result builder for the cosmetics + household checkers: stamp
+   (RECOMMENDED / NOT RECOMMENDED / UNKNOWN), optional mix warning,
+   flag rows, tappable ingredient chips (caller binds the clicks). */
+function simpleResultHTML(r, opts){
+  opts = opts || {};
+  var html = "";
+  if (r.unknown) {
+    html += '<div style="text-align:center"><span class="stamp unk">' + esc(t("recUnk")) + '</span></div>';
+    html += '<div class="scanmsg">' + esc(r.unknown === "noing" ? t("unkNoIng") : t("unkNoData")) + '</div>';
+    if (opts.fromLib) html += '<div class="libnote">📚 ' + esc(t("fromLib")) + '</div>';
+    return html;
+  }
+  html += '<div style="text-align:center"><span class="stamp ' + (r.recommended ? "yes" : "no") + '">' + esc(r.recommended ? t("recYes") : t("recNo")) + '</span></div>';
+  if (opts.fromLib) html += '<div class="libnote">📚 ' + esc(t("fromLib")) + '</div>';
+  if (r.mix) html += '<div class="mixwarn">⚠️ ' + esc(t("mixWarn")) + '</div>';
+  if (r.ingredients && r.ingredients.length && opts.lookup) {
+    html += '<h3>' + esc(t("ingListTitle")) + '</h3><div class="ingchips">';
+    r.ingredients.forEach(function(ing){
+      var info = opts.lookup(ing);
+      var cls = !info ? "" : (info.level === "flag" ? " bad" : (info.level === "careful" ? " mid" : ""));
+      html += '<button type="button" class="ingchip' + cls + '" data-ing="' + esc(ing) + '">' + esc(ing) + '</button>';
+    });
+    html += '</div><div class="ingcard" id="' + esc(opts.slotId || "ingCardSlot") + '"></div>';
+  }
+  html += '<h3>' + esc(opts.flagsTitle || t("flagsCosTitle")) + '</h3>';
+  if (!r.flags.length) html += '<p class="none">' + esc(opts.noFlagsText || t("noFlagsCos")) + '</p>';
+  r.flags.forEach(function(f){ html += '<div class="flagrow' + (f.level === "flag" ? " hard" : "") + '"><b>' + esc(f.label) + '</b><span>' + esc(f.reason) + '</span></div>'; });
+  return html;
 }
 
 var SWAP_MAP = { soda:"swapSoda", candy:"swapCandy", chips:"swapChips", chocolate:"swapChoc" };
@@ -1190,10 +1417,17 @@ if (typeof document !== "undefined") {
     scanStatus("");
     document.getElementById("scanPanel").className = "scanpanel";
   }
-  function openScanPanel(){
+  var scanTarget = "food";
+  function openScanPanel(target){
+    scanTarget = target || "food";
     document.getElementById("scanPanel").className = "scanpanel show";
     document.getElementById("scanPanel").scrollIntoView({ block: "nearest", behavior: "smooth" });
     startScanCamera();
+  }
+  function routeScan(code){
+    if (scanTarget === "cos") lookupCosBarcode(code);
+    else if (scanTarget === "hs") lookupHsBarcode(code);
+    else lookupBarcode(code);
   }
   function startScanCamera(){
     stopScanCamera();
@@ -1221,7 +1455,7 @@ if (typeof document !== "undefined") {
         scanDetector.detect(v).then(function(codes){
           if (codes && codes.length && codes[0].rawValue) {
             var code = String(codes[0].rawValue).replace(/\D/g, "");
-            if (code) { stopScanCamera(); lookupBarcode(code); }
+            if (code) { stopScanCamera(); routeScan(code); }
           }
         }).catch(function(){});
       }
@@ -1234,6 +1468,23 @@ if (typeof document !== "undefined") {
     box.innerHTML = html;
     box.className = "fresult show";
     document.getElementById("food").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  /* ============ OUR OWN LIBRARY (server cache via ?sf=1) ============
+     Every product fetched from an Open * Facts database is stored in
+     the Safe Foods library; repeat scans answer from OUR copy first.
+     Any failure here just falls through to the live lookup. */
+  function sfPost(payload){
+    return fetch("/api/luna-games?sf=1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+      .then(function(res){ return res.json(); });
+  }
+  function sfCacheGet(kind, code){
+    return sfPost({ action: "sfGet", kind: kind, code: code })
+      .then(function(d){ return (d && d.ok && d.hit && d.product && String(d.product.ingredients || "").trim()) ? d.product : null; })
+      .catch(function(){ return null; });
+  }
+  function sfCachePut(kind, code, name, ingredients, src){
+    if (!String(ingredients || "").trim()) return;
+    sfPost({ action: "sfPut", kind: kind, code: code, name: name || "", ingredients: ingredients, src: src || "off" }).catch(function(){});
   }
   function offUrl(host, code){ return "https://" + host + ".openfoodfacts.org/api/v2/product/" + encodeURIComponent(code) + ".json"; }
   function offFetch(host, code){
@@ -1264,20 +1515,153 @@ if (typeof document !== "undefined") {
         return;
       }
       closeScanPanel();
+      sfCachePut("food", code, name, ing, "off");
       document.getElementById("foodText").value = ing;
       runFood(null, name);
       document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
-    offFetch(startRegion, code).then(offHandle).catch(function(){
-      if (startRegion !== "world") offFetch("world", code).then(offHandle).catch(offNotFound);
-      else offNotFound();
+    sfCacheGet("food", code).then(function(hit){
+      if (hit) {
+        scanStatus("");
+        closeScanPanel();
+        document.getElementById("foodText").value = hit.ingredients;
+        runFood(null, hit.name || t("offName"));
+        document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
+        return;
+      }
+      offFetch(startRegion, code).then(offHandle).catch(function(){
+        if (startRegion !== "world") offFetch("world", code).then(offHandle).catch(offNotFound);
+        else offNotFound();
+      });
     });
   }
-  document.getElementById("btnScan").addEventListener("click", openScanPanel);
-  document.getElementById("btnScan2").addEventListener("click", openScanPanel);
+  /* ============ COSMETICS + HOUSEHOLD CHECKERS ============ */
+  var lastCos = null, lastHs = null;
+  function bindChips(box, lookupFn, slotId){
+    box.querySelectorAll(".ingchip").forEach(function(chip){
+      chip.addEventListener("click", function(){
+        var slot = document.getElementById(slotId);
+        if (!slot) return;
+        var info = lookupFn(chip.getAttribute("data-ing"));
+        slot.innerHTML = ingredientCardHTML(info);
+        slot.className = "ingcard show";
+      });
+    });
+  }
+  function runCosmetics(text, name, fromLib){
+    var box = document.getElementById("cosResult");
+    var r = analyzeCosmetics(text);
+    lastCos = { text: text, name: name || "", fromLib: !!fromLib };
+    box.innerHTML = (name ? '<div class="vitem" style="font-weight:700;margin-bottom:6px">' + esc(name) + '</div>' : "") +
+      simpleResultHTML(r, { lookup: lookupCosmetic, slotId: "cosIngSlot", flagsTitle: t("flagsCosTitle"), noFlagsText: t("noFlagsCos"), fromLib: !!fromLib });
+    box.className = "fresult show";
+    bindChips(box, lookupCosmetic, "cosIngSlot");
+  }
+  function runHousehold(text, name, fromLib){
+    var box = document.getElementById("hsResult");
+    var r = analyzeHousehold(text);
+    lastHs = { text: text, name: name || "", fromLib: !!fromLib };
+    box.innerHTML = (name ? '<div class="vitem" style="font-weight:700;margin-bottom:6px">' + esc(name) + '</div>' : "") +
+      simpleResultHTML(r, { lookup: lookupHousehold, slotId: "hsIngSlot", flagsTitle: t("flagsHsTitle"), noFlagsText: t("noFlagsHs"), fromLib: !!fromLib });
+    box.className = "fresult show";
+    bindChips(box, lookupHousehold, "hsIngSlot");
+  }
+  function showUnknown(boxId, kind, name){
+    var box = document.getElementById(boxId);
+    box.innerHTML = (name ? '<div class="vitem" style="font-weight:700;margin-bottom:6px">' + esc(name) + '</div>' : "") +
+      simpleResultHTML({ unknown: kind }, {});
+    box.className = "fresult show";
+    box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  function obfUrl(host, code){ return "https://" + host + ".openbeautyfacts.org/api/v2/product/" + encodeURIComponent(code) + ".json"; }
+  function obfFetch(host, code){
+    return fetch(obfUrl(host, code)).then(function(res){ return res.json(); }).then(function(data){
+      var prod = (data && data.status === 1 && data.product) ? data.product : null;
+      if (!prod && host !== "world") return obfFetch("world", code);
+      return data;
+    });
+  }
+  function lookupCosBarcode(code){
+    code = String(code || "").replace(/\D/g, "");
+    if (!code) return;
+    scanStatus(t("lookingUp"));
+    function done(){ scanStatus(""); }
+    sfCacheGet("beauty", code).then(function(hit){
+      if (hit) {
+        done(); closeScanPanel();
+        document.getElementById("cosText").value = hit.ingredients;
+        runCosmetics(hit.ingredients, hit.name || t("offName"), true);
+        document.getElementById("cosResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
+        return;
+      }
+      obfFetch(region, code).then(function(data){
+        done();
+        var prod = (data && data.status === 1 && data.product) ? data.product : null;
+        if (!prod) { closeScanPanel(); showUnknown("cosResult", "nodata"); return; }
+        var name = prod.product_name || prod.product_name_en || t("offName");
+        var ing = prod.ingredients_text_en || prod.ingredients_text || "";
+        if (!String(ing).trim()) { closeScanPanel(); showUnknown("cosResult", "noing", name); return; }
+        closeScanPanel();
+        sfCachePut("beauty", code, name, ing, "obf");
+        document.getElementById("cosText").value = ing;
+        runCosmetics(ing, name, false);
+        document.getElementById("cosResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }).catch(function(){ done(); closeScanPanel(); showUnknown("cosResult", "nodata"); });
+    });
+  }
+  function lookupHsBarcode(code){
+    code = String(code || "").replace(/\D/g, "");
+    if (!code) return;
+    scanStatus(t("lookingUp"));
+    function done(){ scanStatus(""); }
+    sfCacheGet("product", code).then(function(hit){
+      if (hit) {
+        done(); closeScanPanel();
+        document.getElementById("hsText").value = hit.ingredients;
+        runHousehold(hit.ingredients, hit.name || t("offName"), true);
+        document.getElementById("hsResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
+        return;
+      }
+      fetch("https://world.openproductsfacts.org/api/v2/product/" + encodeURIComponent(code) + ".json")
+        .then(function(res){ return res.json(); })
+        .then(function(data){
+          done();
+          var prod = (data && data.status === 1 && data.product) ? data.product : null;
+          if (!prod) { closeScanPanel(); showUnknown("hsResult", "nodata"); return; }
+          var name = prod.product_name || prod.product_name_en || t("offName");
+          var ing = prod.ingredients_text_en || prod.ingredients_text || "";
+          if (!String(ing).trim()) { closeScanPanel(); showUnknown("hsResult", "noing", name); return; }
+          closeScanPanel();
+          sfCachePut("product", code, name, ing, "opf");
+          document.getElementById("hsText").value = ing;
+          runHousehold(ing, name, false);
+          document.getElementById("hsResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }).catch(function(){ done(); closeScanPanel(); showUnknown("hsResult", "nodata"); });
+    });
+  }
+  document.getElementById("btnScanCos").addEventListener("click", function(){ openScanPanel("cos"); });
+  document.getElementById("btnScanHs").addEventListener("click", function(){ openScanPanel("hs"); });
+  document.getElementById("btnCosGo").addEventListener("click", function(){ lookupCosBarcode(document.getElementById("cosBarcode").value); });
+  document.getElementById("cosBarcode").addEventListener("keydown", function(ev){ if (ev.key === "Enter") lookupCosBarcode(ev.target.value); });
+  document.getElementById("btnHsGo").addEventListener("click", function(){ lookupHsBarcode(document.getElementById("hsBarcode").value); });
+  document.getElementById("hsBarcode").addEventListener("keydown", function(ev){ if (ev.key === "Enter") lookupHsBarcode(ev.target.value); });
+  document.getElementById("btnCosAnalyze").addEventListener("click", function(){
+    var v = document.getElementById("cosText").value;
+    if (!String(v).trim()) { lastCos = null; showUnknown("cosResult", "nodata"); return; }
+    runCosmetics(v, "", false);
+    document.getElementById("cosResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+  document.getElementById("btnHsAnalyze").addEventListener("click", function(){
+    var v = document.getElementById("hsText").value;
+    if (!String(v).trim()) { lastHs = null; showUnknown("hsResult", "nodata"); return; }
+    runHousehold(v, "", false);
+    document.getElementById("hsResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+  document.getElementById("btnScan").addEventListener("click", function(){ openScanPanel("food"); });
+  document.getElementById("btnScan2").addEventListener("click", function(){ openScanPanel("food"); });
   document.getElementById("btnScanClose").addEventListener("click", closeScanPanel);
-  document.getElementById("btnBarcodeGo").addEventListener("click", function(){ lookupBarcode(document.getElementById("barcodeInput").value); });
-  document.getElementById("barcodeInput").addEventListener("keydown", function(ev){ if (ev.key === "Enter") lookupBarcode(ev.target.value); });
+  document.getElementById("btnBarcodeGo").addEventListener("click", function(){ routeScan(document.getElementById("barcodeInput").value); });
+  document.getElementById("barcodeInput").addEventListener("keydown", function(ev){ if (ev.key === "Enter") routeScan(ev.target.value); });
   function runProductSearch(){
     var p = findProduct(document.getElementById("prodName").value);
     var miss = document.getElementById("prodMiss");
@@ -1325,6 +1709,8 @@ if (typeof document !== "undefined") {
     renderProfRow(); renderFamEditors();
     if (currentItem) showVerdict(currentItem);
     if (lastFood) runFood(lastFood.sampleKey, lastFood.foodName);
+    if (lastCos) runCosmetics(lastCos.text, lastCos.name, lastCos.fromLib);
+    if (lastHs) runHousehold(lastHs.text, lastHs.name, lastHs.fromLib);
   }
   document.getElementById("lang").addEventListener("change", function(ev){ LANG = ev.target.value; applyLang(); });
   /* init */

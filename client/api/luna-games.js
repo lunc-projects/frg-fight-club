@@ -10550,6 +10550,79 @@ export async function dgHandler(req, res) {
 }
 /* do-generate:end */
 
+/* safe-foods:start — SAFE FOODS own product library
+   (client/public/safe-check/). Tom's order Nov 28, 2026: build OUR
+   OWN product library so repeat scans answer from our copy first,
+   instead of depending on a live Open Food Facts lookup every time.
+   Folded into this router for the same 12-function-cap reason as
+   every block above. Records live in the Upstash store behind
+   upstashPipeline (Tom's "Lunc dev" DB via UPSTASH_REDIS_REST_*,
+   NEONRUSH fallback), namespaced sf:prod:<kind>:<barcode> where
+   kind is food | beauty | product. Each record is
+   {name, ingredients, src, ts} — label facts only (barcode, name,
+   ingredient list), the same public facts Open Food Facts publishes
+   under its open licence; verdicts are always computed on the page
+   by Safe Foods' own engine, never stored.
+   Actions (both PUBLIC — a product cache holds no secrets):
+   - sfGet {kind, code} — 200 {ok:true, hit:true, product} or
+     {ok:true, hit:false}.
+   - sfPut {kind, code, name, ingredients, src} — stores the record
+     with a 180-day TTL so the cache stays fresh and bounded.
+     Ingredients are required: a record without an ingredient list
+     can never produce a verdict, so it is never stored.
+   The seed (top scanned products per region, from the Open Food
+   Facts / Open Beauty Facts exports) is loaded by the offline
+   script ~/workspace/safe-foods-data/seed-library.mjs through this
+   same sfPut action. */
+const SF_KINDS = { food: 1, beauty: 1, product: 1 };
+function sfProdKey(kind, code) { return 'sf:prod:' + kind + ':' + code; }
+
+export async function sfHandler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  if (!((process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) ||
+        (process.env.NEONRUSH_UPSTASH_URL && process.env.NEONRUSH_UPSTASH_TOKEN))) {
+    return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }
+  if (!body || typeof body !== 'object') return res.status(400).json({ ok: false, error: 'bad body' });
+  const action = String(body.action || '');
+  const kind = String(body.kind || '');
+  const code = String(body.code || '').replace(/\D/g, '');
+  if (!SF_KINDS[kind] || code.length < 6 || code.length > 14) {
+    return res.status(400).json({ ok: false, error: 'bad product key' });
+  }
+  try {
+    if (action === 'sfGet') {
+      const out = await upstashPipeline([['GET', sfProdKey(kind, code)]]);
+      const raw = out && out[0] && out[0].result;
+      if (raw) {
+        try {
+          const p = JSON.parse(raw);
+          if (p && typeof p === 'object' && String(p.ingredients || '').trim()) {
+            return res.status(200).json({ ok: true, hit: true, product: p });
+          }
+        } catch (e) { /* corrupt record: treat as a miss */ }
+      }
+      return res.status(200).json({ ok: true, hit: false });
+    }
+    if (action === 'sfPut') {
+      const name = String(body.name || '').slice(0, 200);
+      const ingredients = String(body.ingredients || '').slice(0, 8000);
+      if (!ingredients.trim()) return res.status(400).json({ ok: false, error: 'ingredients required' });
+      const rec = { name, ingredients, src: String(body.src || 'off').slice(0, 24), ts: Date.now() };
+      await upstashPipeline([['SET', sfProdKey(kind, code), JSON.stringify(rec), 'EX', '15552000']]);
+      return res.status(200).json({ ok: true, stored: true });
+    }
+    return res.status(400).json({ ok: false, error: 'unknown action' });
+  } catch (e) {
+    console.error('sf action failed', action, e && e.message);
+    return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
+  }
+}
+/* safe-foods:end */
+
 /* lunc-dev-nfts:start — LUNC DEV NFTS (client/public/lunc-dev-nfts/).
    Tom's order Nov 24, 2026: a public NFT launchpad page in the
    Miata / Big Bang launchpad pattern — anyone connects their own
@@ -11679,6 +11752,10 @@ export default async function handler(req, res) {
      (see the do-generate block above). Same ambassador code gate
      pattern as Auto Generate, for the DO community. */
   if (req.query && req.query.dg !== undefined) return dgHandler(req, res);
+  /* Safe Foods own product library: the page calls
+     /api/luna-games?sf=1 directly (see the safe-foods block above).
+     Public product cache — label facts only, no secrets. */
+  if (req.query && req.query.sf !== undefined) return sfHandler(req, res);
   /* LUNC Dev NFTs launchpad: the page calls /api/luna-games?ldnft=1
      directly (see the lunc-dev-nfts block above). Image + metadata
      serving, and the on-chain-verified showcase index. */
