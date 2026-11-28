@@ -359,6 +359,15 @@ body.playing .topbar{display:none;}
           <button type="button" class="btn" id="ffadmLoadBtn"><span data-i="ffadmLoadBtn">OPEN SETTINGS</span></button>
         </div>
         <div id="ffadmGateLine" class="note" style="margin-top:6px"></div>
+        <div id="ffadmSetBox" style="display:none;margin-top:8px">
+          <p class="note">🔑 No owner code exists yet — create yours now. You will use it every time you open these settings. / Aún no existe un código de dueño — crea el tuyo ahora. Lo usarás cada vez que abras estos ajustes.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input type="password" id="ffadmNewCode" placeholder="new code / código nuevo" autocomplete="off" style="width:150px">
+            <input type="password" id="ffadmNewCode2" placeholder="repeat / repetir" autocomplete="off" style="width:150px">
+            <button type="button" class="btn gold" id="ffadmSetBtn">SET MY CODE / CREAR MI CÓDIGO</button>
+          </div>
+          <div id="ffadmSetLine" class="note" style="margin-top:6px"></div>
+        </div>
         <div id="ffadmMain" style="display:none">
           <div id="ffadmState" class="note" style="margin:8px 0"></div>
           <div id="ffadmStatus" class="note" style="margin:8px 0;line-height:1.7"></div>
@@ -3215,13 +3224,24 @@ function ffadmRefresh(){
     .replace('{w}', ((ffadmCfgCache && ffadmCfgCache.payoutWallet) || FFADM_REWARDS_FALLBACK).slice(0, 18) + '…')
     .replace('{b}', ffadmCfgCache && ffadmCfgCache.walletBalanceLunc != null ? ffadmCfgCache.walletBalanceLunc + ' LUNC' : '…');
 }
+const FFADM_WRONG_CODE = '❌ Wrong owner code — it is case-sensitive: check capitals and try again. / Código de dueño incorrecto — distingue mayúsculas y minúsculas: revisa y prueba otra vez.';
+const FFADM_CONN_ERR = '⚠️ Connection problem — the settings service did not answer. Check your internet and tap OPEN SETTINGS again. / Problema de conexión — el servicio de ajustes no respondió. Revisa tu internet y toca ABRIR AJUSTES otra vez.';
 async function ffadmLoad(silent){
   const code = ($('ffadmCode').value || '').trim();
   const line = $('ffadmGateLine');
-  if (!code){ if (!silent) line.textContent = '🔑 Owner code / Código de dueño'; return; }
   const j = await ffrCall('ffrAdminState', { code });
-  if (!j || !j.ok){ if (!silent) line.textContent = '❌ ' + ((j && j.error) || 'error'); return; }
+  if (!j){ if (!silent) line.textContent = FFADM_CONN_ERR; return; }
+  if (j.codeSet === false){
+    if (!silent){
+      line.textContent = '🔑 No owner code exists yet — create yours below. Only its fingerprint is stored, never the code itself. / Aún no existe un código de dueño — crea el tuyo abajo. Solo se guarda su huella, nunca el código.';
+      const sbx = $('ffadmSetBox'); if (sbx) sbx.style.display = '';
+    }
+    return;
+  }
+  if (!code){ if (!silent) line.textContent = '🔑 Owner code / Código de dueño'; return; }
+  if (!j.ok){ if (!silent) line.textContent = j.error === 'wrong owner code' ? FFADM_WRONG_CODE : ('❌ ' + (j.error || 'error')); return; }
   line.textContent = '';
+  const sbx = $('ffadmSetBox'); if (sbx) sbx.style.display = 'none';
   const cfg = j.config || {};
   ffadmCfgCache = { ...cfg, walletBalanceLunc: j.walletBalanceLunc };
   $('ffadmPerRound').value = cfg.perRound; $('ffadmKing').value = cfg.kingBonus;
@@ -3251,7 +3271,8 @@ async function ffadmSave(){
   const config = { perRound: num('ffadmPerRound'), kingBonus: num('ffadmKing'), minWithdraw: num('ffadmMinW'), maxWithdraw: num('ffadmMaxW'), payWeekday: parseInt($('ffadmWeekday').value, 10), payTimeET: $('ffadmTime').value || '12:00', paused: $('ffadmPaused').checked };
   Object.keys(config).forEach(k => { if (config[k] === undefined) delete config[k]; });
   const j = await ffrCall('ffrAdminSaveConfig', { code, config });
-  if (!j || !j.ok){ line.textContent = '❌ ' + ((j && j.error) || 'error'); return; }
+  if (!j){ line.textContent = FFADM_CONN_ERR; return; }
+  if (!j.ok){ line.textContent = j.error === 'wrong owner code' ? FFADM_WRONG_CODE : ('❌ ' + (j.error || 'error')); return; }
   line.textContent = tt('ffadmSaved');
   await ffadmLoad(true);
 }
@@ -3270,9 +3291,26 @@ async function ffadmDeposit(){
     setTimeout(() => ffadmLoad(true), 5000);
   } catch (e) { line.textContent = '❌ ' + ((e && e.message) || e); }
 }
+async function ffadmSetCode(){
+  const line = $('ffadmSetLine');
+  const c1 = $('ffadmNewCode').value || '';
+  const c2 = $('ffadmNewCode2').value || '';
+  if (c1.length < 4 || c1.length > 64 || c1 !== c1.trim()){ line.textContent = '❌ The code must be 4–64 characters, with no spaces at the start or end. / El código debe tener entre 4 y 64 caracteres, sin espacios al inicio ni al final.'; return; }
+  if (c1 !== c2){ line.textContent = '❌ The two codes do not match. / Los dos códigos no coinciden.'; return; }
+  const j = await ffrCall('ffrAdminSetCode', { code: c1 });
+  if (!j){ line.textContent = FFADM_CONN_ERR; return; }
+  if (!j.ok){ line.textContent = '❌ ' + (j.error || 'error'); return; }
+  $('ffadmCode').value = c1;
+  $('ffadmNewCode').value = ''; $('ffadmNewCode2').value = '';
+  line.textContent = '';
+  const sbx = $('ffadmSetBox'); if (sbx) sbx.style.display = 'none';
+  $('ffadmGateLine').textContent = '✅ Code created — opening your settings… / Código creado — abriendo tus ajustes…';
+  await ffadmLoad(false);
+}
 { const lb = $('ffadmLoadBtn'); if (lb) lb.addEventListener('click', () => ffadmLoad(false));
   const sb = $('ffadmSaveBtn'); if (sb) sb.addEventListener('click', ffadmSave);
   const db = $('ffadmDepBtn'); if (db) db.addEventListener('click', ffadmDeposit); }
+{ const nb = $('ffadmSetBtn'); if (nb) nb.addEventListener('click', ffadmSetCode); }
 setInterval(ffadmRefresh, 2500); ffadmRefresh();
 /* ================= GAME CONTROLS (frogctl) — GOLIATH RUNS IT ALL =================
    Every frog:settings control from the full-control store, inside
