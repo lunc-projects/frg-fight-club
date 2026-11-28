@@ -207,7 +207,7 @@ let kitWalletName = '';      /* 'keplr-extension' | 'keplr-mobile' | 'station-ex
 let kitPrettyName = '';      /* its pretty name ('Galaxy Station', 'Station', …) */
 function gdKitHint(msg){ const st = $('nftStatus'); if (st) st.textContent = msg; }
 function gdShowPairFail(msg){
-  const b = $('nftPairBox'); if (b) b.classList.remove('on');
+  const b = $('nftPairBox'); if (b){ b.classList.remove('on'); b.style.display = 'none'; }
   const inp = $('nftPairUri'); if (inp) inp.value = '';
   gdPairExtras(false);
   gdKitHint(msg);
@@ -218,11 +218,13 @@ function showPairBox(uri){
   const inp = $('nftPairUri');
   if (inp) inp.value = uri;
   const b = $('nftPairBox');
-  if (b) b.classList.add('on');
+  /* class AND inline display: the sheet must actually appear —
+     it carries the OPEN LUNCDASH handoff button (Nov 28, 2026). */
+  if (b){ b.classList.add('on'); b.style.display = 'block'; }
 }
 function hidePairBox(){
   const b = $('nftPairBox');
-  if (b) b.classList.remove('on');
+  if (b){ b.classList.remove('on'); b.style.display = 'none'; }
   const inp = $('nftPairUri');
   if (inp) inp.value = '';
   gdPairExtras(false);
@@ -349,8 +351,15 @@ function gdDashRenderQr(uri){
       .catch(err => { gdDashQrPromise = null; throw err; });
   }
   gdDashQrPromise.then(QR => {
-    if (!QR || typeof QR.toCanvas !== 'function') return;
-    QR.toCanvas(cv, uri, { width: 180, margin: 1 }, err => { if (!err) cv.style.display = 'block'; });
+    if (!QR) return;
+    /* #nftPairQr is an <img> in the page, not a <canvas> — render
+       a data URL into it. toCanvas on an <img> silently failed, so
+       the pairing QR never appeared (Nov 28, 2026). */
+    if (cv.tagName === 'CANVAS' && typeof QR.toCanvas === 'function'){
+      QR.toCanvas(cv, uri, { width: 180, margin: 1 }, err => { if (!err) cv.style.display = 'block'; });
+    } else if (typeof QR.toDataURL === 'function'){
+      QR.toDataURL(uri, { width: 180, margin: 1 }, (err, url) => { if (!err && url){ cv.src = url; cv.style.display = 'block'; } });
+    }
   }).catch(() => { /* QR is a bonus \u2014 the raw link + COPY LINK still work */ });
 }
 /* The LUNCDash app's own deep link — the cosmes LUNC Dash scheme
