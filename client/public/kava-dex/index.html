@@ -2522,22 +2522,35 @@ async function refreshBalances(){
   renderSwapHead();
   loadPositions();
 }
+let poolsLoadSeq = 0;
 async function loadPools(){
-  POOLS = [];
-  if (!deployed) { renderPools(); return; }
+  if (!deployed) { POOLS = []; renderPools(); return; }
+  // Build the next list in a LOCAL array and swap POOLS in with a single
+  // assignment at the end. loadPools has several callers that can overlap
+  // (page init, loadFactoryTokens, the 45s price refresh): the old code
+  // reset and pushed into the shared POOLS array across every awaited RPC
+  // call, so overlapping runs interleaved — the same pair landed twice
+  // with identical reserves and seed offers ended up stranded mid-list.
+  // Only the newest run may publish; a superseded run discards its list.
+  const seq = ++poolsLoadSeq;
+  const out = [];
   try {
     const factory = new ethers.Contract(CFG.factory, FACTORY_ABI, readProvider());
     const n = Number(await factory.allPairsLength());
+    const seenPair = new Set();
     for (let i = 0; i < n; i++){
       const pairAddr = await factory.allPairs(i).catch(() => null);
       if (!pairAddr) continue;
+      const paLc = pairAddr.toLowerCase();
+      if (seenPair.has(paLc)) continue;   // one entry per pair contract
+      seenPair.add(paLc);
       const pair = new ethers.Contract(pairAddr, PAIR_ABI, readProvider());
       const [t0, t1] = [await pair.token0(), await pair.token1()];
       const [r0, r1] = await pair.getReserves();
       const keyOf = a => Object.keys(TOKENS).find(k => TOKENS[k].addr && TOKENS[k].addr.toLowerCase() === a.toLowerCase()) || null;
       const ka = keyOf(t0), kb = keyOf(t1);
       if (!ka || !kb) continue;
-      POOLS.push({a: ka, b: kb, addr: pairAddr,
+      out.push({a: ka, b: kb, addr: pairAddr,
         resA: parseFloat(ethers.formatUnits(r0, TOKENS[ka].dec)),
         resB: parseFloat(ethers.formatUnits(r1, TOKENS[kb].dec))});
     }
@@ -2545,8 +2558,8 @@ async function loadPools(){
     // keep it on the board as a not-yet-created entry (zero reserves) so the
     // Add Liquidity list offers it and anyone can seed it. Its addr stays
     // null; the router creates the pair inside the seed transaction itself.
-    if (!POOLS.some(x => (x.a === "USDT" || x.b === "USDT"))){
-      POOLS.push({a: "WKAVA", b: "USDT", addr: null, resA: 0, resB: 0, uncreated: true});
+    if (!out.some(x => (x.a === "USDT" || x.b === "USDT"))){
+      out.push({a: "WKAVA", b: "USDT", addr: null, resA: 0, resB: 0, uncreated: true});
     }
     // Same seed offer for every factory-created token that has no WKAVA
     // pair yet: its creator must be able to make the first pool from this
@@ -2556,15 +2569,36 @@ async function loadPools(){
     for (const ft of factoryTokens){
       const key = "FT" + ft.addr.slice(2, 8).toUpperCase();
       if (!TOKENS[key]) continue;
-      if (POOLS.some(x => (x.a === key && x.b === "WKAVA") || (x.a === "WKAVA" && x.b === key))) continue;
-      POOLS.push({a: key, b: "WKAVA", addr: null, resA: 0, resB: 0, uncreated: true});
+      if (out.some(x => (x.a === key && x.b === "WKAVA") || (x.a === "WKAVA" && x.b === key))) continue;
+      out.push({a: key, b: "WKAVA", addr: null, resA: 0, resB: 0, uncreated: true});
     }
+    // Display dedupe: two different token contracts can carry the same
+    // symbol (anyone can create a token called "MOON"), which would put
+    // the same symbol pair on the board twice. When that happens, the
+    // entry with liquidity is the pool — empty namesakes (0/0 pairs and
+    // seed offers) are dropped; if every namesake is empty, keep one.
+    const symKey = p => [TOKENS[p.a].disp, TOKENS[p.b].disp].sort().join("/");
+    const hasLiq = p => p.resA > 0 || p.resB > 0;
+    const groups = new Map();
+    for (const p of out){
+      const sk = symKey(p);
+      if (!groups.has(sk)) groups.set(sk, []);
+      groups.get(sk).push(p);
+    }
+    const finalOut = out.filter(p => {
+      const g = groups.get(symKey(p));
+      if (g.length === 1) return true;
+      if (g.some(hasLiq)) return hasLiq(p);
+      return g[0] === p;
+    });
+    if (seq !== poolsLoadSeq) return;   // a newer run superseded this one
+    POOLS = finalOut;
     // every token price (KTEST, factory tokens, USDT-in-KAVA) is derived
     // from these live reserves x the live KAVA/USD feed — see deriveTokenPrices
     deriveTokenPrices();
     renderTfList();
     if (lbData) renderLaunchesRows();
-  } catch(e){}
+  } catch(e){ if (seq !== poolsLoadSeq) return; }
   renderPools();
 }
 async function checkDeployed(){
