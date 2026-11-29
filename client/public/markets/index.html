@@ -274,6 +274,14 @@ function pumpPrices(){
           var key = x.info.native_token ? "n:" + x.info.native_token.denom : "c:" + x.info.token.contract_addr;
           amt[key] = Number(x.amount);
         });
+        if(pool.asset1 && pool.asset2){
+          /* Garuda pair_base shape: no assets array — reserves arrive as reserve1/reserve2,
+             each tagged by its own asset1/asset2 ({cw20:addr} / {native:denom}) */
+          [[pool.asset1, pool.reserve1], [pool.asset2, pool.reserve2]].forEach(function(ar){
+            var key = ar[0].native !== undefined ? "n:" + ar[0].native : "c:" + ar[0].cw20;
+            amt[key] = Number(ar[1]);
+          });
+        }
         function amtOf(s){ return amt[s.kind === "native" ? "n:" + s.denom : "c:" + s.contract]; }
         var rb = amtOf(pair.sides[bi]), rq = amtOf(pair.sides[qi]);
         if(rb > 0 && rq > 0){
