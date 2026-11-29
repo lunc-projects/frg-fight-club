@@ -134,7 +134,7 @@
   #scanVideo { display: none; width: 100%; max-height: 320px; border-radius: 12px; background: #000; object-fit: cover; margin-bottom: 12px; }
   #scanVideo.on { display: block; }
   .scancamnote { display: none; font-size: .95rem; color: #4c5f4e; margin-bottom: 12px; }
-  .scancamnote.show { display: block; }
+  .scancamnote.show { display: block; font-size: 1.05rem; font-weight: 700; color: #5d4037; background: #fff8e1; border: 2px solid #ffe082; border-radius: 12px; padding: 12px 14px; }
   .scanrow { margin-bottom: 0; }
   .scanstatus { display: none; font-weight: 700; margin-top: 10px; }
   .scanstatus.show { display: block; }
@@ -473,6 +473,7 @@ var I18N = {
     lookingUp:"Looking up…", offName:"Scanned product",
     offNoIng:"No ingredient list in the database for this one yet — paste the ingredients from the label instead.",
     offNotFound:"That barcode isn't in the free Open Food Facts database yet — try the product name or paste the ingredients.",
+    offNotFoundStore:"That looks like a store-printed barcode (fresh counter / deli items) — those aren't in any product database. Check the printed label, or paste the ingredients from it instead.",
     recYes:"RECOMMENDED", recNo:"NOT RECOMMENDED", recCheck:"CHECK THE LABEL", overall:"Overall safety",
     catAdd:"Additives & Chemicals", catSugar:"Added Sugars", catFat:"Fats & Processing",
     lvlLow:"LOW", lvlMed:"MEDIUM", lvlHigh:"HIGH", saferEnd:"Safer", riskEnd:"Riskier",
@@ -546,6 +547,7 @@ var I18N = {
     lookingUp:"Buscando…", offName:"Producto escaneado",
     offNoIng:"Aún no hay lista de ingredientes en la base de datos para este producto — pega los ingredientes de la etiqueta.",
     offNotFound:"Ese código aún no está en la base de datos gratuita Open Food Facts — prueba con el nombre del producto o pega los ingredientes.",
+    offNotFoundStore:"Ese parece un código impreso por la tienda (productos frescos / delicatessen) — esos no están en ninguna base de datos. Revisa la etiqueta impresa o pega los ingredientes de la etiqueta.",
     recYes:"RECOMENDADO", recNo:"NO RECOMENDADO", recCheck:"REVISA LA ETIQUETA", overall:"Seguridad general",
     catAdd:"Aditivos y químicos", catSugar:"Azúcares añadidos", catFat:"Grasas y procesamiento",
     lvlLow:"BAJO", lvlMed:"MEDIO", lvlHigh:"ALTO", saferEnd:"Más seguro", riskEnd:"Más riesgoso",
@@ -1495,6 +1497,11 @@ if (typeof document !== "undefined") {
   document.getElementById("btnAnalyze").addEventListener("click", function(){ runFood(null); });
   /* ============ BARCODE SCANNER (camera BarcodeDetector + manual entry, Open Food Facts) ============ */
   var scanStream = null, scanDetector = null, scanRAF = 0;
+  var scanZxingReader = null, scanZxingLoading = false;
+  /* Tunables (also read by the test harness): a camera that never
+     answers and a detector that only ever errors must FAIL LOUDLY —
+     a dead black panel is the one outcome this scanner must never give. */
+  var SCAN_CAM_TIMEOUT_MS = 7000, SCAN_ZXING_TIMEOUT_MS = 12000, SCAN_DETECT_MAX_ERRORS = 12;
   function scanStatus(msg){
     var s = document.getElementById("scanStatus");
     s.textContent = msg || "";
@@ -1502,6 +1509,7 @@ if (typeof document !== "undefined") {
   }
   function stopScanCamera(){
     if (scanRAF) { cancelAnimationFrame(scanRAF); scanRAF = 0; }
+    if (scanZxingReader) { try { scanZxingReader.reset(); } catch (e) {} scanZxingReader = null; }
     if (scanStream) { scanStream.getTracks().forEach(function(tr){ tr.stop(); }); scanStream = null; }
     var v = document.getElementById("scanVideo");
     v.className = "";
@@ -1527,35 +1535,96 @@ if (typeof document !== "undefined") {
   function startScanCamera(){
     stopScanCamera();
     var note = document.getElementById("scanCamNote");
-    var v = document.getElementById("scanVideo");
+    /* FAIL LOUDLY: big amber note + the cursor lands in the barcode
+       box, so the next step (type the numbers) is right there. */
     function camFail(){
+      stopScanCamera();
       note.textContent = t("camOff");
       note.className = "scancamnote show";
+      var inp = document.getElementById("barcodeInput");
+      if (inp) { try { inp.focus(); } catch (e) {} }
     }
     note.className = "scancamnote"; note.textContent = "";
-    if (typeof window === "undefined" || !("BarcodeDetector" in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camFail(); return; }
+    if (typeof window === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camFail(); return; }
+    if ("BarcodeDetector" in window) { startNativeScanner(camFail); return; }
+    startZxingScanner(camFail);
+  }
+  function startNativeScanner(camFail){
+    var v = document.getElementById("scanVideo");
     try { scanDetector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"] }); }
-    catch (e) { camFail(); return; }
+    catch (e) {
+      try { scanDetector = new window.BarcodeDetector(); }
+      catch (e2) { camFail(); return; }
+    }
+    var settled = false;
+    /* Some browsers/WebViews leave getUserMedia hanging forever —
+       race it against a timeout so the panel never sits dead. */
+    var timer = setTimeout(function(){ if (!settled) { settled = true; camFail(); } }, SCAN_CAM_TIMEOUT_MS);
     navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function(stream){
+      if (settled) { stream.getTracks().forEach(function(tr){ tr.stop(); }); return; }
+      settled = true; clearTimeout(timer);
       if (document.getElementById("scanPanel").className.indexOf("show") === -1) { stream.getTracks().forEach(function(tr){ tr.stop(); }); return; }
       scanStream = stream;
       v.srcObject = stream;
       v.className = "on";
-      var lastTry = 0;
+      /* srcObject alone does not always start playback; without frames
+         the detector never runs and the scanner looks dead. */
+      try { var pr = v.play(); if (pr && pr.catch) pr.catch(function(){ camFail(); }); } catch (e) {}
+      var lastTry = 0, errCount = 0;
       function loop(ts){
         if (!scanStream) return;
         scanRAF = requestAnimationFrame(loop);
         if (!ts || ts - lastTry < 250 || v.readyState < 2) return;
         lastTry = ts;
         scanDetector.detect(v).then(function(codes){
+          errCount = 0;
           if (codes && codes.length && codes[0].rawValue) {
             var code = String(codes[0].rawValue).replace(/\D/g, "");
             if (code) { stopScanCamera(); routeScan(code); }
           }
-        }).catch(function(){});
+        }).catch(function(){
+          /* A detector that rejects on every frame used to spin
+             silently forever. Count the failures and say so. */
+          errCount++;
+          if (errCount >= SCAN_DETECT_MAX_ERRORS) camFail();
+        });
       }
       scanRAF = requestAnimationFrame(loop);
-    }).catch(function(){ camFail(); });
+    }).catch(function(){ if (!settled) { settled = true; clearTimeout(timer); camFail(); } });
+  }
+  /* Fallback decoder for browsers/WebViews that have a camera but no
+     BarcodeDetector (Firefox, many in-app browsers): ZXing, loaded
+     lazily from a CDN ONLY in that case. Any failure — CDN blocked,
+     camera denied, API changed — lands on the same loud camFail. */
+  function startZxingScanner(camFail){
+    var v = document.getElementById("scanVideo");
+    function begin(){
+      if (document.getElementById("scanPanel").className.indexOf("show") === -1) return;
+      try {
+        var Reader = window.ZXing && window.ZXing.BrowserMultiFormatReader;
+        if (!Reader) { camFail(); return; }
+        scanZxingReader = new Reader();
+        v.className = "on";
+        var p = scanZxingReader.decodeFromVideoDevice(null, v, function(result){
+          if (!result) return;
+          var raw = "";
+          try { raw = result.getText ? result.getText() : String(result.text || ""); } catch (e) {}
+          var code = String(raw || "").replace(/\D/g, "");
+          if (code) { stopScanCamera(); routeScan(code); }
+        });
+        if (p && p.catch) p.catch(function(){ camFail(); });
+      } catch (e) { camFail(); }
+    }
+    if (window.ZXing && window.ZXing.BrowserMultiFormatReader) { begin(); return; }
+    if (scanZxingLoading) return;
+    scanZxingLoading = true;
+    var done = false;
+    var timer = setTimeout(function(){ if (!done) { done = true; scanZxingLoading = false; camFail(); } }, SCAN_ZXING_TIMEOUT_MS);
+    var s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/zxing.min.js";
+    s.onload = function(){ if (done) return; done = true; scanZxingLoading = false; clearTimeout(timer); begin(); };
+    s.onerror = function(){ if (done) return; done = true; scanZxingLoading = false; clearTimeout(timer); camFail(); };
+    (document.head || document.body).appendChild(s);
   }
   function showScanMessage(html){
     closeScanPanel();
@@ -1608,14 +1677,20 @@ if (typeof document !== "undefined") {
     document.getElementById("prodMiss").className = "prodmiss";
     scanStatus(t("lookingUp"));
     var startRegion = region;
+    /* Barcodes starting with 2 are printed by the store itself
+       (fresh counter / deli / variable-weight items) — they exist in
+       NO product database, so say that instead of a bare "not found". */
+    function notFoundMsg(){
+      return (code && code.charAt(0) === "2") ? t("offNotFoundStore") : t("offNotFound");
+    }
     function offNotFound(){
       scanStatus("");
-      showScanMessage('<div class="scanmsg">' + esc(t("offNotFound")) + "</div>");
+      showScanMessage('<div class="scanmsg">' + esc(notFoundMsg()) + "</div>");
     }
     function offHandle(data){
       scanStatus("");
       var prod = (data && data.status === 1 && data.product) ? data.product : null;
-      if (!prod) { showScanMessage('<div class="scanmsg">' + esc(t("offNotFound")) + "</div>"); return; }
+      if (!prod) { showScanMessage('<div class="scanmsg">' + esc(notFoundMsg()) + "</div>"); return; }
       var name = prod.product_name || prod.product_name_en || t("offName");
       var ing = prod.ingredients_text_en || prod.ingredients_text || "";
       if (!String(ing).trim()) {
