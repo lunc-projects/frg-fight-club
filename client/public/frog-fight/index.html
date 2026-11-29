@@ -359,6 +359,7 @@ body.playing .topbar{display:none;}
           <button type="button" class="btn" id="ffadmLoadBtn"><span data-i="ffadmLoadBtn">OPEN SETTINGS</span></button>
         </div>
         <div id="ffadmGateLine" class="note" style="margin-top:6px"></div>
+        <button type="button" class="btn" id="ffadmRetryBtn" style="display:none;margin-top:6px">🔁 RETRY / REINTENTAR</button>
         <div id="ffadmSetBox" style="display:none;margin-top:8px">
           <p class="note">🔑 No owner code exists yet — create yours now. You will use it every time you open these settings. / Aún no existe un código de dueño — crea el tuyo ahora. Lo usarás cada vez que abras estos ajustes.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -3206,9 +3207,28 @@ const FFADM_REWARDS_FALLBACK = 'terra1h8drf2d0rqckx65rzd5ll4ljdyuhd6mjw0glav';
 let ffadmCfgCache = null, ffadmDepArm = 0;
 async function ffrCall(action, extra){
   try {
-    const r = await fetch('https://frg-fight-club.vercel.app/api/luna-games?ffrewards=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...(extra || {}) }) });
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 25000);
+    let r;
+    try {
+      r = await fetch('https://frg-fight-club.vercel.app/api/luna-games?ffrewards=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...(extra || {}) }), signal: ctl.signal });
+    } finally { clearTimeout(to); }
     return await r.json().catch(() => null);
   } catch (e) { return null; }
+}
+/* Gate read with patience for slow connections (GG-1EEC20 hardening,
+   Nov 29, 2026): up to 3 attempts before reporting a connection
+   problem, so one dropped request never shows as an error. */
+async function ffrGateCall(code, line){
+  for (let i = 0; i < 3; i++){
+    const j = await ffrCall('ffrAdminState', { code });
+    if (j) return j;
+    if (i < 2){
+      if (line) line.textContent = '⏳ Still contacting the settings service… / Siguiendo contactando el servicio de ajustes…';
+      await new Promise(r => setTimeout(r, 2500));
+    }
+  }
+  return null;
 }
 function ffadmWalletOk(){ const W = window.__ffwallet; if (!W || !W.state) return false; const st = W.state(); return !!(st && st.connected && st.addr === FFADM_WALLET); }
 function ffadmRefresh(){
@@ -3226,11 +3246,25 @@ function ffadmRefresh(){
 }
 const FFADM_WRONG_CODE = '❌ Wrong owner code — it is case-sensitive: check capitals and try again. / Código de dueño incorrecto — distingue mayúsculas y minúsculas: revisa y prueba otra vez.';
 const FFADM_CONN_ERR = '⚠️ Connection problem — the settings service did not answer. Check your internet and tap OPEN SETTINGS again. / Problema de conexión — el servicio de ajustes no respondió. Revisa tu internet y toca ABRIR AJUSTES otra vez.';
+const FFADM_SVC_ERR = '⚠️ The settings service has a problem on our side right now — your code and your settings are safe. Wait a few minutes and try again. / El servicio de ajustes tiene un problema de nuestro lado ahora mismo — tu código y tus ajustes están seguros. Espera unos minutos y prueba otra vez.';
+/* Every failure class gets plain words in both languages — never a
+   bare "error" (GG-1EEC20 hardening, Nov 29, 2026). */
+function ffadmErrText(j){
+  if (!j) return FFADM_CONN_ERR;
+  if (j.error === 'wrong owner code') return FFADM_WRONG_CODE;
+  if (j.error === 'service unavailable') return FFADM_SVC_ERR;
+  if (j.error) return '⚠️ The settings service said: “' + j.error + '” — try again, and if it keeps happening tell Tom. / El servicio de ajustes dijo: “' + j.error + '” — prueba otra vez, y si sigue pasando avisa a Tom.';
+  return FFADM_CONN_ERR;
+}
+function ffadmRetryShow(show){
+  const rb = $('ffadmRetryBtn'); if (rb) rb.style.display = show ? '' : 'none';
+}
 async function ffadmLoad(silent){
   const code = ($('ffadmCode').value || '').trim();
   const line = $('ffadmGateLine');
-  const j = await ffrCall('ffrAdminState', { code });
-  if (!j){ if (!silent) line.textContent = FFADM_CONN_ERR; return; }
+  if (!silent){ line.textContent = '⏳ Contacting the settings service… / Contactando el servicio de ajustes…'; ffadmRetryShow(false); }
+  const j = await ffrGateCall(code, silent ? null : line);
+  if (!j){ if (!silent){ line.textContent = FFADM_CONN_ERR; ffadmRetryShow(true); } return; }
   if (j.codeSet === false){
     if (!silent){
       line.textContent = '🔑 No owner code exists yet — create yours below. Only its fingerprint is stored, never the code itself. / Aún no existe un código de dueño — crea el tuyo abajo. Solo se guarda su huella, nunca el código.';
@@ -3239,8 +3273,9 @@ async function ffadmLoad(silent){
     return;
   }
   if (!code){ if (!silent) line.textContent = '🔑 Owner code / Código de dueño'; return; }
-  if (!j.ok){ if (!silent) line.textContent = j.error === 'wrong owner code' ? FFADM_WRONG_CODE : ('❌ ' + (j.error || 'error')); return; }
+  if (!j.ok){ if (!silent){ line.textContent = ffadmErrText(j); ffadmRetryShow(true); } return; }
   line.textContent = '';
+  ffadmRetryShow(false);
   const sbx = $('ffadmSetBox'); if (sbx) sbx.style.display = 'none';
   const cfg = j.config || {};
   ffadmCfgCache = { ...cfg, walletBalanceLunc: j.walletBalanceLunc };
@@ -3271,8 +3306,7 @@ async function ffadmSave(){
   const config = { perRound: num('ffadmPerRound'), kingBonus: num('ffadmKing'), minWithdraw: num('ffadmMinW'), maxWithdraw: num('ffadmMaxW'), payWeekday: parseInt($('ffadmWeekday').value, 10), payTimeET: $('ffadmTime').value || '12:00', paused: $('ffadmPaused').checked };
   Object.keys(config).forEach(k => { if (config[k] === undefined) delete config[k]; });
   const j = await ffrCall('ffrAdminSaveConfig', { code, config });
-  if (!j){ line.textContent = FFADM_CONN_ERR; return; }
-  if (!j.ok){ line.textContent = j.error === 'wrong owner code' ? FFADM_WRONG_CODE : ('❌ ' + (j.error || 'error')); return; }
+  if (!j || !j.ok){ line.textContent = ffadmErrText(j); return; }
   line.textContent = tt('ffadmSaved');
   await ffadmLoad(true);
 }
@@ -3298,8 +3332,7 @@ async function ffadmSetCode(){
   if (c1.length < 4 || c1.length > 64 || c1 !== c1.trim()){ line.textContent = '❌ The code must be 4–64 characters, with no spaces at the start or end. / El código debe tener entre 4 y 64 caracteres, sin espacios al inicio ni al final.'; return; }
   if (c1 !== c2){ line.textContent = '❌ The two codes do not match. / Los dos códigos no coinciden.'; return; }
   const j = await ffrCall('ffrAdminSetCode', { code: c1 });
-  if (!j){ line.textContent = FFADM_CONN_ERR; return; }
-  if (!j.ok){ line.textContent = '❌ ' + (j.error || 'error'); return; }
+  if (!j || !j.ok){ line.textContent = ffadmErrText(j); return; }
   $('ffadmCode').value = c1;
   $('ffadmNewCode').value = ''; $('ffadmNewCode2').value = '';
   line.textContent = '';
@@ -3311,6 +3344,7 @@ async function ffadmSetCode(){
   const sb = $('ffadmSaveBtn'); if (sb) sb.addEventListener('click', ffadmSave);
   const db = $('ffadmDepBtn'); if (db) db.addEventListener('click', ffadmDeposit); }
 { const nb = $('ffadmSetBtn'); if (nb) nb.addEventListener('click', ffadmSetCode); }
+{ const rb = $('ffadmRetryBtn'); if (rb) rb.addEventListener('click', () => ffadmLoad(false)); }
 setInterval(ffadmRefresh, 2500); ffadmRefresh();
 /* ================= GAME CONTROLS (frogctl) — GOLIATH RUNS IT ALL =================
    Every frog:settings control from the full-control store, inside

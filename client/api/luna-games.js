@@ -8109,6 +8109,26 @@ async function ffrAdminOk(code) {
   if (h.length !== stored.length) return false;
   try { return crypto.timingSafeEqual(Buffer.from(h), Buffer.from(stored)); } catch (e) { return false; }
 }
+
+/* Manual payout (owner panel button, Nov 29, 2026): the panel
+   sets ffr:manualpayout; the rewards runner checks it each pass
+   and, when set, runs a normal payout pass immediately (the
+   weekday/time gates are bypassed; every other rule unchanged).
+   The runner clears the flag only when it reports the outcome
+   into ffr:manualpayout:last, so a crashed or offline pass
+   leaves the request standing for the next pass — and a request
+   can never be paid twice (ffrRequests serves pending only,
+   ffrReqDone is idempotent, and the runner's own state file
+   adopts sends whose API write was lost). */
+const FFR_MANUAL_KEY = 'ffr:manualpayout';
+const FFR_MANUAL_LAST_KEY = 'ffr:manualpayout:last';
+async function ffrManualState() {
+  const out = await packPipeline([['GET', FFR_MANUAL_KEY], ['GET', FFR_MANUAL_LAST_KEY]]);
+  let req = null, last = null;
+  try { req = out && out[0] && out[0].result ? JSON.parse(out[0].result) : null; } catch (e) {}
+  try { last = out && out[1] && out[1].result ? JSON.parse(out[1].result) : null; } catch (e) {}
+  return { requested: !!req, requestedTs: req && req.ts ? Number(req.ts) : 0, last };
+}
 /* Validate an owner config patch. Returns {patch} or {error}.
    Ranges are sanity bounds, not policy: amounts positive and
    finite, weekday 0..6, time HH:MM 24h, wallet a strict Terra
@@ -8978,6 +8998,7 @@ export async function ffrHandler(req, res) {
         pot: { totalLunc: Math.round(potTotal * 1e6) / 1e6, players: pending.length },
         history: await ffrHistoryList(),
         keyStatus: await ffrKeyStatus(cfg),
+        manualPayout: await ffrManualState(),
         walletBalanceLunc,
       });
     }
@@ -8991,7 +9012,16 @@ export async function ffrHandler(req, res) {
       await packPipeline([['SET', 'ffr:config', JSON.stringify(cfg)]]);
       return res.status(200).json({ ok: true, config: cfg });
     }
-    /* ----- Runner: owner-config read + signing-key report ----- */
+        if (action === 'ffrAdminManualPayout') {
+      const stored = await ffrAdminStoredHash();
+      if (!stored) return res.status(403).json({ ok: false, error: 'owner code not set yet', codeSet: false });
+      if (!(await ffrAdminOk(body.code))) return res.status(403).json({ ok: false, error: 'wrong owner code', codeSet: true });
+      const ts = Date.now();
+      await packPipeline([['SET', FFR_MANUAL_KEY, JSON.stringify({ ts, by: 'panel' })]]);
+      return res.status(200).json({ ok: true, manualPayout: { requested: true, requestedTs: ts } });
+    }
+
+/* ----- Runner: owner-config read + signing-key report ----- */
     if (action === 'ffrRunnerConfig') {
       if (!(await ffrRunnerOk(body.bhash))) return res.status(403).json({ ok: false, error: 'runner not authorized' });
       return res.status(200).json({ ok: true, config: await ffrGetConfig() });
@@ -9043,6 +9073,24 @@ export async function ffrHandler(req, res) {
        Stage B staged proof on Nov 24, 2026 — expired lots zeroed
        on both the lazy-touch and sweep paths, then it was removed
        in the same batch. The shipped surface has no test hooks.) */
+        if (action === 'ffrManualPayout') {
+      if (!(await ffrRunnerOk(body.bhash))) return res.status(403).json({ ok: false, error: 'runner not authorized' });
+      if (body.mode === 'report') {
+        const num = (v, max) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0; };
+        const last = {
+          ts: Date.now(),
+          paid: Math.floor(num(body.paid, 100000)),
+          waiting: Math.floor(num(body.waiting, 100000)),
+          totalLunc: Math.round(num(body.totalLunc, 1e12) * 1e6) / 1e6,
+          note: String(body.note || '').slice(0, 140),
+        };
+        await packPipeline([['DEL', FFR_MANUAL_KEY], ['SET', FFR_MANUAL_LAST_KEY, JSON.stringify(last)]]);
+        return res.status(200).json({ ok: true, last });
+      }
+      const st = await ffrManualState();
+      return res.status(200).json({ ok: true, requested: st.requested, ts: st.requestedTs });
+    }
+
     if (action === 'ffrRequests' || action === 'ffrReqDone' || action === 'ffrReqWait') {
       if (!(await ffrRunnerOk(body.bhash))) return res.status(403).json({ ok: false, error: 'runner not authorized' });
       if (action === 'ffrRequests') {

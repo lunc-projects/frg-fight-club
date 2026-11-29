@@ -169,6 +169,15 @@ a{color:var(--cyan,#3fe3ff);}
     </div>
 
     <div class="card">
+      <h2 data-s="payTitle">PAGO MANUAL</h2>
+      <p class="note" data-s="payNote">Paga ahora todas las recompensas pendientes que se puedan pagar, con exactamente las mismas reglas del pago automático del lunes (mínimo, fondos, una sola vez por solicitud). El servidor de pagos recoge la orden en su próxima pasada (cada ~30 minutos) — esta página nunca mueve fondos por sí misma.</p>
+      <button type="button" class="btn" id="payNowBtn" data-s="payBtn">💸 PAGAR RECOMPENSAS AHORA</button>
+      <p class="okmsg" id="payMsg"></p>
+      <p class="err" id="payErr"></p>
+      <p class="note center" id="payLast"></p>
+    </div>
+
+    <div class="card">
       <h2 data-s="historyTitle">HISTORIAL DE PAGOS</h2>
       <div id="historyRows"></div>
       <p class="note center hide" id="historyEmpty" data-s="historyEmpty">Todavía no hay pagos registrados.</p>
@@ -245,6 +254,16 @@ var STR = {
     saveBtn: 'Guardar ajustes',
     pendingTitle: 'PENDIENTE DE PAGO',
     potPlayers: '{a} jugadores con recompensas',
+    payTitle: 'PAGO MANUAL',
+    payNote: 'Paga ahora todas las recompensas pendientes que se puedan pagar, con exactamente las mismas reglas del pago automático del lunes (mínimo, fondos, una sola vez por solicitud). El servidor de pagos recoge la orden en su próxima pasada (cada ~30 minutos) — esta página nunca mueve fondos por sí misma.',
+    payBtn: '💸 PAGAR RECOMPENSAS AHORA',
+    paySent: 'Orden enviada ✓ — el servidor de pagos la ejecutará en su próxima pasada.',
+    payRequested: '⏳ Hay una orden de pago manual esperando al servidor de pagos…',
+    payLastPaid: 'Último pago manual: {a} pago(s), {b} LUNC en total.',
+    payLastWaitSuffix: ' {b} sigue(n) esperando fondos.',
+    payLastWaitOnly: 'Último pago manual: no se pagó nada — {b} pago(s) esperando fondos en la billetera de recompensas.',
+    payLastNone: 'Último pago manual: no había nada por pagar.',
+    payPaused: 'Los pagos están en PAUSA — quita la pausa en Ajustes y vuelve a intentarlo.',
     historyTitle: 'HISTORIAL DE PAGOS',
     historyEmpty: 'Todavía no hay pagos registrados.',
     refreshBtn: 'Actualizar',
@@ -319,6 +338,16 @@ var STR = {
     saveBtn: 'Save settings',
     pendingTitle: 'PENDING PAYOUTS',
     potPlayers: '{a} players with rewards',
+    payTitle: 'MANUAL PAYOUT',
+    payNote: 'Pay out every payable pending reward right now, under exactly the same rules as the automatic Monday payout (minimum, funds, once per request). The payout server picks the order up on its next pass (every ~30 minutes) — this page never moves funds itself.',
+    payBtn: '💸 PAY REWARDS NOW',
+    paySent: 'Request sent ✓ — the payout server will run it on its next pass.',
+    payRequested: '⏳ A manual payout request is waiting for the payout server…',
+    payLastPaid: 'Last manual payout: {a} payment(s), {b} LUNC total.',
+    payLastWaitSuffix: ' {b} still waiting for funds.',
+    payLastWaitOnly: 'Last manual payout: nothing was paid — {b} payment(s) waiting for funds in the rewards wallet.',
+    payLastNone: 'Last manual payout: nothing was payable.',
+    payPaused: 'Payouts are PAUSED — turn the pause off in Settings and try again.',
     historyTitle: 'PAYOUT HISTORY',
     historyEmpty: 'No payouts recorded yet.',
     refreshBtn: 'Refresh',
@@ -430,6 +459,49 @@ function render(d) {
   }).join('');
   $('historyRows').innerHTML = hist;
   $('historyEmpty').classList.toggle('hide', (d.history || []).length > 0);
+  renderManual(d.manualPayout);
+}
+
+/* Manual payout (Nov 29, 2026): the button only SETS a request
+   flag in the store, behind the same owner code as everything
+   else on this page. The payout runner picks it up on its next
+   pass and pays with the automatic payout's exact rules; the
+   outcome it reports back is shown here. This page holds no key
+   and never signs or sends anything itself. */
+function renderManual(mp) {
+  var el = $('payLast');
+  if (!el) return;
+  if (!mp) { el.textContent = ''; return; }
+  var lines = [];
+  if (mp.requested) lines.push(t('payRequested'));
+  var L = mp.last;
+  if (L) {
+    var when = L.ts ? new Date(L.ts).toLocaleString() : '';
+    var s = '';
+    if (L.paid > 0) {
+      s = t('payLastPaid').replace('{a}', fmt(L.paid)).replace('{b}', fmt(L.totalLunc));
+      if (L.waiting > 0) s += t('payLastWaitSuffix').replace('{b}', fmt(L.waiting));
+    } else if (L.waiting > 0) {
+      s = t('payLastWaitOnly').replace('{b}', fmt(L.waiting));
+    } else {
+      s = t('payLastNone');
+      if (L.note) s += ' (' + L.note + ')';
+    }
+    if (when) s += ' · ' + when;
+    lines.push(s);
+  }
+  el.textContent = lines.join(' ');
+}
+var manualPoll = null;
+function pollManual() {
+  if (manualPoll) return;
+  var tries = 0;
+  manualPoll = setInterval(function () {
+    tries++;
+    if (tries > 20) { clearInterval(manualPoll); manualPoll = null; return; }
+    loadState();
+    if (state && state.manualPayout && !state.manualPayout.requested) { clearInterval(manualPoll); manualPoll = null; }
+  }, 30000);
 }
 
 $('langEs').addEventListener('click', function () { setLang('es'); });
@@ -480,6 +552,27 @@ $('walletBtn').addEventListener('click', async function () {
   $('walletMsg').textContent = t('walletSaved');
   $('newWalletIn').value = '';
   loadState();
+});
+$('payNowBtn').addEventListener('click', async function () {
+  $('payMsg').textContent = ''; $('payErr').textContent = '';
+  if (state && state.config && state.config.paused) { $('payErr').textContent = t('payPaused'); return; }
+  var btn = $('payNowBtn');
+  btn.disabled = true;
+  var res;
+  try { res = await api({ action: 'ffrAdminManualPayout', code: code }); }
+  catch (e) { btn.disabled = false; $('payErr').textContent = t('networkErr'); return; }
+  btn.disabled = false;
+  if (!res.d || res.d.ok !== true) { $('payErr').textContent = (res.d && res.d.error) || t('networkErr'); return; }
+  $('payMsg').textContent = t('paySent');
+  if (state) {
+    state.manualPayout = {
+      requested: true,
+      requestedTs: (res.d.manualPayout && res.d.manualPayout.requestedTs) || Date.now(),
+      last: state.manualPayout ? state.manualPayout.last : null
+    };
+    renderManual(state.manualPayout);
+  }
+  pollManual();
 });
 $('refreshBtn').addEventListener('click', loadState);
 
