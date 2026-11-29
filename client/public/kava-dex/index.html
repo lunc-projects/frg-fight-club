@@ -200,6 +200,9 @@ tr.newpair{background:#fffaf0;}
 .result .rrow b{color:var(--ink); text-align:end; word-break:break-all;}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px;}
 /* token profile / launches board / airdrop (upgrades 1–3) */
+textarea.adpaste{width:100%; border:1.5px solid var(--line); border-radius:12px; background:#fff; color:var(--ink);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; padding:10px 12px; resize:vertical;}
+textarea.adpaste:focus{outline:2px solid var(--violet);}
 .secttl{font-size:16.5px; font-weight:800; color:var(--ink); margin:20px 0 6px;}
 canvas.pchart{width:100%; height:120px; display:block; background:#faf9fd; border:1.5px solid var(--line); border-radius:12px;}
 .trow{display:flex; justify-content:space-between; gap:8px 14px; font-size:13.5px; padding:7px 2px; border-bottom:1px solid var(--line); color:var(--ink-2); flex-wrap:wrap;}
@@ -896,12 +899,27 @@ footer{ padding-bottom:26px; }
   <!-- ============ AIRDROP VIEW ============ -->
   <section class="view" id="view-airdrop">
     <h1 class="vt" data-i18n="ad_title">Airdrop</h1>
-    <p class="vs" data-i18n="ad_sub">Send a token to all of its holders at once. The holder list is rebuilt from the token's transfers on-chain, you review everything before anything is sent, and every transfer is signed in your own wallet — this page never holds your tokens.</p>
+    <p class="vs" data-i18n="ad_sub2">Send a token to all of its holders at once. The holder list is rebuilt from the token's transfers on-chain, you review everything before anything is sent, and every transfer is signed in your own wallet — this page never holds your tokens.</p>
     <div class="card">
       <div class="field">
         <label for="adAddr" data-i18n="ad_token">Token contract</label>
         <input type="text" id="adAddr" placeholder="0x…" autocomplete="off" spellcheck="false" style="font-family:monospace;font-size:14px;">
       </div>
+      <div class="radios">
+        <label><input type="radio" name="adSrc" value="paste" checked> <span data-i18n="ad_src_paste">Paste a list</span></label>
+        <label><input type="radio" name="adSrc" value="holders"> <span data-i18n="ad_src_holders">Send to holders</span></label>
+      </div>
+      <div id="adPasteBox">
+        <div class="field">
+          <label for="adPaste" data-i18n="ad_paste_l">Recipients — one per line: address, amount</label>
+          <textarea class="adpaste" id="adPaste" rows="7" spellcheck="false" placeholder="0x0000000000000000000000000000000000000000, 100"></textarea>
+        </div>
+        <div id="adPasteInfo"></div>
+        <div id="adPasteList"></div>
+        <button class="btn big" id="adPasteReview" data-i18n="ad_review_btn">Review &amp; send</button>
+        <p class="prog" data-i18n="ad_paste_note">Sent in batches of 50: you approve the token once, then sign one transaction per batch in your own wallet. Any transfer that fails is listed and never retried automatically.</p>
+      </div>
+      <div id="adSnapBox" style="display:none;">
       <button class="btn big" id="adSnap" data-i18n="ad_snapshot_btn">Snapshot holders</button>
       <div id="adSnapInfo"></div>
       <div id="adForm" style="display:none;">
@@ -917,6 +935,7 @@ footer{ padding-bottom:26px; }
         <div id="adList"></div>
         <button class="btn big" id="adReview" data-i18n="ad_review_btn">Review &amp; send</button>
         <p class="prog" data-i18n="ad_note">You sign every transfer in your own wallet, one by one. Failed transfers are listed and never retried automatically.</p>
+      </div>
       </div>
       <div id="adProgress"></div>
     </div>
@@ -1073,7 +1092,7 @@ const LANGS = [
  ["ko","한국어"],["ja","日本語"],["zh","中文"]
 ];
 const I18N = {
-en:{px_no_price:"No price yet — no pool",px_feed_down:"Price feed unavailable — showing KAVA prices only",px_feed_short:"feed unavailable",px_peg:"$1 peg",px_kava_usd:"KAVA price (USD)",px_price_usd:"Price (USD)",nav_burn:"Burn",grid_sub_burn:"Burned Forever",burn_title:"Burn Tracker",burn_sub:"KAVA and DEX tokens sent to the burn addresses are gone forever. Every total below is read live from the chain.",burn_total_lbl:"Total KAVA burned",burn_dead_lbl:"Burn address (dEaD)",burn_zero_lbl:"Zero address",burn_tokens_title:"DEX tokens burned",burn_note:"Anyone can burn: send KAVA or a token to either burn address and it is gone forever — no way back, and no one can ever spend from these addresses.",burn_loading:"Reading the chain…",burn_err:"Could not read the chain right now. Please try again.",burn_retry:"Try again",nav_home:"Home",nav_more:"More",nav_farm:"Farm",hero_tag:"Trade • Launch • Create • Earn",hero_line:"Real Uniswap V2 contracts on Kava EVM — live and on-chain.",btn_start:"Start Trading",btn_create:"Create Token",live_title:"Live on Kava EVM",live_badge:"✓ On-Chain Verified",live_body:"Swaps, pools and token creation are real transactions on the Kava EVM. Nothing on this page is simulated.",grid_guide:"Guide",grid_sub_swap:"Trade Tokens",grid_sub_launches:"New Tokens",grid_sub_factory:"Create a Token",grid_sub_staking:"Earn Rewards",grid_sub_airdrop:"Claim Tokens",grid_sub_wallet:"Verify Wallet",grid_sub_token:"Token Info",grid_sub_pools:"Liquidity Pools",grid_sub_guide:"How It Works",nav_launches:"Launches",nav_airdrop:"Airdrop",ad_title:"Airdrop",ad_token:"Token contract",lb_title:"Latest Launches",lb_burned:"LP BURNED",pf_trades:"Recent trades",pf_holders:"Top holders",pf_chart:"Price chart (KAVA)",pf_col_block:"Block",ad_snapshot_btn:"Snapshot holders",ad_review_btn:"Review & send",ad_col_wallet:"Wallet",ad_col_amount:"Amount",lb_sub:"Tokens launched on this DEX, newest first — prices and pool sizes are read live from the chain.",lb_empty:"No launches yet.",lb_loading:"Loading launches…",pf_none:"No trades yet.",pf_scanning:"Reading the chain… {a}%",pf_cov_full:"Full history — balances rebuilt from every transfer since the token's mint (block {b}).",pf_cov_part:"Partial scan — balances rebuilt from transfers in blocks {a}–{b} only. Wallets that received earlier and never moved may be missing.",pf_pool_tag:"Pool",pf_burn_tag:"Burned",ad_sub:"Send a token to all of its holders at once. The holder list is rebuilt from the token's transfers on-chain, you review everything before anything is sent, and every transfer is signed in your own wallet — this page never holds your tokens.",ad_ph:"Paste a token contract address…",ad_mode_fixed:"Fixed amount per wallet",ad_mode_pro:"Split a total by balance (pro-rata)",ad_amt_fixed:"Amount per wallet",ad_amt_total:"Total amount to split",ad_excl:"Exclude the pool and burn addresses",ad_note:"You sign every transfer in your own wallet, one by one. Failed transfers are listed and never retried automatically.",ad_snap_first:"Take a holder snapshot first.",ad_no_holders:"No holders found in the scanned blocks.",ad_recipients:"Recipients",ad_total_send:"Total to send",ad_from:"From",ad_sending:"Sending {a} of {b}…",ad_done_line:"Done — {a} sent, {b} failed.",ad_failed_lbl:"Failed",ad_err_bal:"Your wallet balance is below the total to send.",ad_dust:"Pro-rata amounts are rounded down — a little dust stays in your wallet.",ad_view_tx:"View tx",ad_many:"…and {a} more",ad_holders_found:"{a} holders found",sc_title:"Safety check — what we could verify",sc_supply_fixed:"Supply was fixed at creation",tc_copy_link:"Copy token link",tc_trade:"Trade",th_price:"Price",pool_box_title:"About this pool",pool_holds:"Pool holds",pool_price:"Price",pool_move:"Your trade moves the price about",pool_none:"No pool yet for this pair.",pool_big:"That's a big move for this pool — consider a smaller trade.",sc_mint_yes:"A mint function exists in the contract code",sc_mint_no:"No mint function found in the contract code",sc_owner_renounced:"Owner renounced (no one controls it)",sc_owner_none:"No owner() function — no single owner",sc_factory_ok:"FACTORY VERIFIED — created by this Token Factory: fixed supply, no mint function, no tax, no owner controls",sc_factory_no:"Not created by this Token Factory — check the points below.",sc_owner_line:"Owner: {a} — this wallet can use any owner powers the contract has",sc_note:"This is an automatic read of the contract code — not an audit.",byline:"by LUNC Dev Studio",connect:"Connect Wallet",connected:"Connected",
+en:{px_no_price:"No price yet — no pool",px_feed_down:"Price feed unavailable — showing KAVA prices only",px_feed_short:"feed unavailable",px_peg:"$1 peg",px_kava_usd:"KAVA price (USD)",px_price_usd:"Price (USD)",nav_burn:"Burn",grid_sub_burn:"Burned Forever",burn_title:"Burn Tracker",burn_sub:"KAVA and DEX tokens sent to the burn addresses are gone forever. Every total below is read live from the chain.",burn_total_lbl:"Total KAVA burned",burn_dead_lbl:"Burn address (dEaD)",burn_zero_lbl:"Zero address",burn_tokens_title:"DEX tokens burned",burn_note:"Anyone can burn: send KAVA or a token to either burn address and it is gone forever — no way back, and no one can ever spend from these addresses.",burn_loading:"Reading the chain…",burn_err:"Could not read the chain right now. Please try again.",burn_retry:"Try again",nav_home:"Home",nav_more:"More",nav_farm:"Farm",hero_tag:"Trade • Launch • Create • Earn",hero_line:"Real Uniswap V2 contracts on Kava EVM — live and on-chain.",btn_start:"Start Trading",btn_create:"Create Token",live_title:"Live on Kava EVM",live_badge:"✓ On-Chain Verified",live_body:"Swaps, pools and token creation are real transactions on the Kava EVM. Nothing on this page is simulated.",grid_guide:"Guide",grid_sub_swap:"Trade Tokens",grid_sub_launches:"New Tokens",grid_sub_factory:"Create a Token",grid_sub_staking:"Earn Rewards",grid_sub_airdrop:"Claim Tokens",grid_sub_wallet:"Verify Wallet",grid_sub_token:"Token Info",grid_sub_pools:"Liquidity Pools",grid_sub_guide:"How It Works",nav_launches:"Launches",nav_airdrop:"Airdrop",ad_title:"Airdrop",ad_token:"Token contract",lb_title:"Latest Launches",lb_burned:"LP BURNED",pf_trades:"Recent trades",pf_holders:"Top holders",pf_chart:"Price chart (KAVA)",pf_col_block:"Block",ad_snapshot_btn:"Snapshot holders",ad_review_btn:"Review & send",ad_col_wallet:"Wallet",ad_col_amount:"Amount",lb_sub:"Tokens launched on this DEX, newest first — prices and pool sizes are read live from the chain.",lb_empty:"No launches yet.",lb_loading:"Loading launches…",pf_none:"No trades yet.",pf_scanning:"Reading the chain… {a}%",pf_cov_full:"Full history — balances rebuilt from every transfer since the token's mint (block {b}).",pf_cov_part:"Partial scan — balances rebuilt from transfers in blocks {a}–{b} only. Wallets that received earlier and never moved may be missing.",pf_pool_tag:"Pool",pf_burn_tag:"Burned",ad_sub:"Send a token to all of its holders at once. The holder list is rebuilt from the token's transfers on-chain, you review everything before anything is sent, and every transfer is signed in your own wallet — this page never holds your tokens.",ad_ph:"Paste a token contract address…",ad_mode_fixed:"Fixed amount per wallet",ad_mode_pro:"Split a total by balance (pro-rata)",ad_amt_fixed:"Amount per wallet",ad_amt_total:"Total amount to split",ad_excl:"Exclude the pool and burn addresses",ad_note:"You sign every transfer in your own wallet, one by one. Failed transfers are listed and never retried automatically.",ad_snap_first:"Take a holder snapshot first.",ad_no_holders:"No holders found in the scanned blocks.",ad_recipients:"Recipients",ad_total_send:"Total to send",ad_from:"From",ad_sending:"Sending {a} of {b}…",ad_done_line:"Done — {a} sent, {b} failed.",ad_failed_lbl:"Failed",ad_err_bal:"Your wallet balance is below the total to send.",ad_dust:"Pro-rata amounts are rounded down — a little dust stays in your wallet.",ad_view_tx:"View tx",ad_many:"…and {a} more",ad_holders_found:"{a} holders found",ad_sub2:"Send a token to many wallets at once — paste your own list of wallets and amounts, or send to everyone who already holds the token. You review everything before anything is sent, and every transfer is signed in your own wallet — this page never holds your tokens.",ad_src_paste:"Paste a list",ad_src_holders:"Send to holders",ad_paste_l:"Recipients — one per line: address, amount",ad_paste_note:"Sent in batches of 50: you approve the token once, then sign one transaction per batch in your own wallet. Any transfer that fails is listed and never retried automatically.",ad_bad_lines:"{a} line(s) could not be used:",ad_dupes:"{a} duplicate address(es) were merged into one line each.",ad_approving:"Approving the batch sender for the total… (sign in your wallet)",ad_approved:"Token approved for the batch sender ✓",ad_batch:"Batch {a} of {b}",ad_batches:"Batches",ad_batch_failed:"batch failed",ad_zero:"the zero address cannot receive tokens",ad_err_paste_empty:"Paste at least one line: an address, a comma, and an amount.",ad_err_paste_none:"No usable lines — fix the list and try again.",ad_ms_off:"The batch sender is not live yet — paste mode is off for now.",sc_title:"Safety check — what we could verify",sc_supply_fixed:"Supply was fixed at creation",tc_copy_link:"Copy token link",tc_trade:"Trade",th_price:"Price",pool_box_title:"About this pool",pool_holds:"Pool holds",pool_price:"Price",pool_move:"Your trade moves the price about",pool_none:"No pool yet for this pair.",pool_big:"That's a big move for this pool — consider a smaller trade.",sc_mint_yes:"A mint function exists in the contract code",sc_mint_no:"No mint function found in the contract code",sc_owner_renounced:"Owner renounced (no one controls it)",sc_owner_none:"No owner() function — no single owner",sc_factory_ok:"FACTORY VERIFIED — created by this Token Factory: fixed supply, no mint function, no tax, no owner controls",sc_factory_no:"Not created by this Token Factory — check the points below.",sc_owner_line:"Owner: {a} — this wallet can use any owner powers the contract has",sc_note:"This is an automatic read of the contract code — not an audit.",byline:"by LUNC Dev Studio",connect:"Connect Wallet",connected:"Connected",
 ribbon1:"KAVA DEV DEX — real Uniswap V2 contracts on Kava EVM",ribbon2:"The contracts are confirmed live on-chain — swaps, pools and token creation on this page are real transactions on Kava EVM.",
 secstrip:"🔒 <b>Security:</b> this page never asks for a seed phrase or private key — and never will. Trades happen only when you review and sign them in your own wallet.",
 nav_swap:"Swap",nav_pools:"Pools",nav_factory:"Token Factory",nav_guide:"Create Your Chain",nav_staking:"Staking & Farming",sf_amount:"Amount",sf_board_title:"Staking pools & farms",sf_claim_btn:"Claim rewards",sf_claimed_ok:"Rewards claimed.",sf_create_btn:"Create staking pool",sf_create_title:"Create a staking pool / farm",sf_created_ok:"Your staking pool is created:",sf_creator:"Creator",sf_days:"Duration (days)",sf_emg_btn:"Emergency withdraw",sf_emg_note:"Emergency withdraw returns ALL your staked tokens right away and gives up your unclaimed rewards. It always works, even if the pool is paused.",sf_emg_ok:"Emergency withdraw done — your staked tokens are back in your wallet.",sf_ended:"Ended",sf_ends:"Ends",sf_fee_tpl:"Creation fee: {fee} KAVA — goes to the Kava Launchpad treasury.",sf_fund_btn:"Fund {amt} {sym} & start",sf_fund_note:"You created this pool. Fund it with the reward tokens to start the reward clock — this cannot be undone.",sf_funded_ok:"Pool funded — the reward clock is running.",sf_live:"Live",sf_mine_label:"Quick pick — factory tokens & DEX pairs (LP = farm):",sf_my_earned:"Your earned rewards",sf_my_stake:"Your stake",sf_next_fund:"Next step: fund it — open the pool below and press the fund button to send the rewards and start the clock.",sf_none:"No staking pools yet — be the first to create one.",sf_not_started:"Not funded yet",sf_note:"Safety: every pool is its own contract, run by its creator. Stakers can withdraw their own tokens at any time — a pause never blocks withdrawals — and an emergency withdraw is always available. The pool creator can only ever take back reward tokens that were never distributed (funds held inside the contract only), never anyone's stake or earned rewards.",sf_open:"Open pool",sf_paused:"Staking pool creation is currently paused by the page owner. Existing pools are unaffected.",sf_pool_paused:"Paused (no new stakes)",sf_reward_amt:"Total rewards",sf_reward_hint:"Paid out pro-rata over the whole duration. You send these tokens in the funding step right after creation.",sf_reward_token:"Reward token address",sf_rewards_left:"Rewards in pool",sf_stake_btn:"Stake",sf_stake_hint:"The token users stake. To make a FARM, paste an LP pair token from this DEX here — staking the LP token is farming.",sf_stake_token:"Stake token address",sf_staked_ok:"Staked.",sf_status:"Status",sf_sub:"Create your own staking pool — or a farm — for any token. You set the rewards and the duration; the contract pays stakers their share automatically.",sf_title:"Staking & Farming",sf_total_staked:"Total staked",sf_unstake_btn:"Unstake",sf_unstaked_ok:"Unstaked — tokens returned to your wallet.",pool_none_pair:"No {pair} pool yet — be the first to add liquidity",liq_seed_btn:"Seed this pool",liq_seed_note:"This pool is new — the two amounts you enter set its starting price. Match the market: your ratio becomes the opening price, and traders can trade against it right away.",liq_ref_price:"Reference",liq_pair_new:"Created with your seed",pos_title:"Your positions",pos_connect:"Connect your wallet to see your liquidity positions.",pos_none:"You don't hold any LP tokens yet — add liquidity to a pool and your position will appear here.",pos_share:"Your share",pos_under:"Your underlying",pos_total:"Est. total value",rm_title:"Remove liquidity",rm_withdraw:"Withdraw",rm_expl:"Withdrawing burns your LP tokens and returns your share of both tokens in the pool.",rm_burn:"LP tokens to burn",rm_remain_lp:"LP tokens left",rm_receive_as:"Receive the KAVA side as",rm_howget:"How you receive",rm_wrapped_note:"You receive WKAVA (wrapped KAVA) in your wallet.",rm_ok:"Liquidity removed.",rm_received:"You received",tg_join:"Join the LaunchPad TG",liq_howpay:"How you pay",liq_native_note:"You pay with KAVA from your wallet — it is wrapped into the pool automatically in the same transaction.",swap_native_in:"You pay with KAVA from your wallet — it is wrapped automatically in the same transaction.",swap_native_out:"You receive KAVA straight to your wallet — it is unwrapped automatically in the same transaction.",liq_auto:"Auto — filled from the pool's live ratio",liq_newpool:"New pool: you set the starting price with these two amounts.",liq_pool_now:"The pool right now",liq_youput:"You put in",liq_receive:"You receive (estimate)",liq_est_note:"Estimate only — the exact amount is confirmed in your transaction receipt.",liq_share:"Your share of the pool after",liq_lp_lbl:"Your LP tokens",liq_lp_note:"They go to your wallet — they are your receipt. Keep them to withdraw your share later.",liq_router:"Router contract",liq_pair:"Pair contract",liq_received:"LP tokens received",liq_noload:"Couldn't load",nav_token:"Token Checker",nav_wallet:"Wallet Checker",tc_btn:"Check token",tc_sub:"Paste any ERC20 token contract on Kava EVM — see what it is, who created it, and whether it has a pool here. Read-only.",tf_list_title:"Tokens created with this factory",tf_note:"Emergency stop: new creations can be paused by the page owner. Tokens already created are separate contracts with no admin functions — a pause can never affect them.",tf_fee:"Creation fee: 10 KAVA — goes to the Kava Launchpad treasury.",tf_fee_short:"Creation fee",wc_btn:"Check wallet",wc_sub:"Paste any Kava EVM address to see its balances. Read-only — no wallet connection, nothing to sign.",wc_title:"Wallet Checker",tc_title:"Token Checker",checking:"Checking…",f_symbol:"Token symbol / ticker",tc_creator:"Creator",tc_invalid:"That doesn't look like a valid 0x address.",tc_made:"Created by this Token Factory",tc_nopool:"No pool yet on this DEX",tc_noterc:"No ERC20 token found at that address.",tc_notmade:"Not created by this Token Factory",tc_ph:"Paste a token contract address…",tc_pool:"Pool on this DEX",tf_copied:"Copied ✓",tf_copy:"Copy address",tf_creator:"Creator",tf_liq_btn:"Add liquidity with KAVA",tf_none:"No tokens created yet — yours could be the first.",tf_paused:"Token creation is currently paused by the page owner. Existing tokens are unaffected.",tf_supply_hint:"Whole tokens — the 18 decimals are handled for you.",tf_view_tc:"Check this token",wc_invalid:"That doesn't look like a valid 0x address.",wc_native:"KAVA (native)",wc_note:"Balances are read live from Kava EVM. This checker never connects a wallet and never signs anything.",wc_ph:"Paste a 0x address…",
@@ -1128,7 +1147,7 @@ addr_l:"Token address",new_pair_tag:"New",connecting:"Connecting…",
 swap_ok:"Swap complete.",liq_title:"Add Liquidity",liq_ok:"Liquidity added.",
 chain_ok:"Your chain plan is saved in the guide. Here is what happens next:",
 cn1:"Validators come online",cn2:"Block explorer goes live",cn3:"IBC channel to Kava opens",cn4:"Your token can list on this DEX"},
-es:{px_no_price:"Aún sin precio — sin pool",px_feed_down:"Fuente de precios no disponible — solo precios en KAVA",px_feed_short:"fuente no disponible",px_peg:"Paridad de $1",px_kava_usd:"Precio de KAVA (USD)",px_price_usd:"Precio (USD)",nav_burn:"Quemar",grid_sub_burn:"Quemados para siempre",burn_title:"Registro de quema",burn_sub:"El KAVA y los tokens del DEX enviados a las direcciones de quema desaparecen para siempre. Cada total se lee en vivo desde la cadena.",burn_total_lbl:"Total de KAVA quemado",burn_dead_lbl:"Dirección de quema (dEaD)",burn_zero_lbl:"Dirección cero",burn_tokens_title:"Tokens del DEX quemados",burn_note:"Cualquiera puede quemar: envía KAVA o un token a cualquiera de las dos direcciones y desaparece para siempre — no hay vuelta atrás y nadie podrá gastar desde estas direcciones.",burn_loading:"Leyendo la cadena…",burn_err:"No se pudo leer la cadena ahora. Inténtalo de nuevo.",burn_retry:"Reintentar",nav_home:"Inicio",nav_more:"Más",nav_farm:"Farming",hero_tag:"Intercambia • Lanza • Crea • Gana",hero_line:"Contratos reales de Uniswap V2 en Kava EVM — en vivo y on-chain.",btn_start:"Empezar a intercambiar",btn_create:"Crear token",live_title:"En vivo en Kava EVM",live_badge:"✓ Verificado on-chain",live_body:"Los intercambios, los pools y la creación de tokens son transacciones reales en Kava EVM. Nada en esta página es simulado.",grid_guide:"Guía",grid_sub_swap:"Intercambiar tokens",grid_sub_launches:"Tokens nuevos",grid_sub_factory:"Crea un token",grid_sub_staking:"Gana recompensas",grid_sub_airdrop:"Reclama tokens",grid_sub_wallet:"Verificar cartera",grid_sub_token:"Info del token",grid_sub_pools:"Pools de liquidez",grid_sub_guide:"Cómo funciona",nav_launches:"Lanzamientos",nav_airdrop:"Airdrop",ad_title:"Airdrop",ad_token:"Contrato del token",lb_title:"Últimos lanzamientos",lb_burned:"LP QUEMADO",pf_trades:"Operaciones recientes",pf_holders:"Principales tenedores",pf_chart:"Gráfico de precio (KAVA)",pf_col_block:"Bloque",ad_snapshot_btn:"Capturar tenedores",ad_review_btn:"Revisar y enviar",ad_col_wallet:"Cartera",ad_col_amount:"Cantidad",sc_title:"Comprobación de seguridad — lo que pudimos verificar",sc_supply_fixed:"Suministro fijado en la creación",tc_copy_link:"Copiar enlace del token",tc_trade:"Operar",th_price:"Precio",pool_box_title:"Sobre este pool",pool_holds:"El pool contiene",pool_price:"Precio",pool_move:"Tu operación mueve el precio aprox.",pool_none:"Aún no hay pool para este par.",pool_big:"Es un movimiento grande para este pool — considera una operación más pequeña.",sc_mint_yes:"Existe una función mint en el código del contrato",sc_mint_no:"No se encontró función mint en el código del contrato",sc_owner_renounced:"Propietario renunciado — nadie lo controla",sc_owner_none:"Sin función owner() — sin propietario único",byline:"por LUNC Dev Studio",connect:"Conectar cartera",connected:"Conectado",
+es:{px_no_price:"Aún sin precio — sin pool",px_feed_down:"Fuente de precios no disponible — solo precios en KAVA",px_feed_short:"fuente no disponible",px_peg:"Paridad de $1",px_kava_usd:"Precio de KAVA (USD)",px_price_usd:"Precio (USD)",nav_burn:"Quemar",grid_sub_burn:"Quemados para siempre",burn_title:"Registro de quema",burn_sub:"El KAVA y los tokens del DEX enviados a las direcciones de quema desaparecen para siempre. Cada total se lee en vivo desde la cadena.",burn_total_lbl:"Total de KAVA quemado",burn_dead_lbl:"Dirección de quema (dEaD)",burn_zero_lbl:"Dirección cero",burn_tokens_title:"Tokens del DEX quemados",burn_note:"Cualquiera puede quemar: envía KAVA o un token a cualquiera de las dos direcciones y desaparece para siempre — no hay vuelta atrás y nadie podrá gastar desde estas direcciones.",burn_loading:"Leyendo la cadena…",burn_err:"No se pudo leer la cadena ahora. Inténtalo de nuevo.",burn_retry:"Reintentar",nav_home:"Inicio",nav_more:"Más",nav_farm:"Farming",hero_tag:"Intercambia • Lanza • Crea • Gana",hero_line:"Contratos reales de Uniswap V2 en Kava EVM — en vivo y on-chain.",btn_start:"Empezar a intercambiar",btn_create:"Crear token",live_title:"En vivo en Kava EVM",live_badge:"✓ Verificado on-chain",live_body:"Los intercambios, los pools y la creación de tokens son transacciones reales en Kava EVM. Nada en esta página es simulado.",grid_guide:"Guía",grid_sub_swap:"Intercambiar tokens",grid_sub_launches:"Tokens nuevos",grid_sub_factory:"Crea un token",grid_sub_staking:"Gana recompensas",grid_sub_airdrop:"Reclama tokens",grid_sub_wallet:"Verificar cartera",grid_sub_token:"Info del token",grid_sub_pools:"Pools de liquidez",grid_sub_guide:"Cómo funciona",nav_launches:"Lanzamientos",nav_airdrop:"Airdrop",ad_title:"Airdrop",ad_token:"Contrato del token",lb_title:"Últimos lanzamientos",lb_burned:"LP QUEMADO",pf_trades:"Operaciones recientes",pf_holders:"Principales tenedores",pf_chart:"Gráfico de precio (KAVA)",pf_col_block:"Bloque",ad_snapshot_btn:"Capturar tenedores",ad_review_btn:"Revisar y enviar",ad_col_wallet:"Cartera",ad_col_amount:"Cantidad",ad_sub2:"Envía un token a muchas carteras a la vez: pega tu propia lista de carteras y cantidades, o envía a todos los que ya tienen el token. Revisas todo antes de enviar nada, y cada transferencia se firma en tu propia cartera — esta página nunca guarda tus tokens.",ad_src_paste:"Pegar una lista",ad_src_holders:"Enviar a los tenedores",ad_paste_l:"Destinatarios — uno por línea: cartera, cantidad",ad_paste_note:"Se envía en lotes de 50: apruebas el token una vez y luego firmas una transacción por lote en tu propia cartera. Toda transferencia que falle queda listada y nunca se reintenta automáticamente.",ad_bad_lines:"{a} línea(s) no se pudieron usar:",ad_dupes:"{a} dirección(es) duplicada(s) se combinaron en una sola línea cada una.",ad_approving:"Aprobando el envío por lotes por el total… (firma en tu cartera)",ad_approved:"Token aprobado para el envío por lotes ✓",ad_batch:"Lote {a} de {b}",ad_batches:"Lotes",ad_batch_failed:"el lote falló",ad_zero:"la dirección cero no puede recibir tokens",ad_err_paste_empty:"Pega al menos una línea: una cartera, una coma y una cantidad.",ad_err_paste_none:"No hay líneas válidas — corrige la lista e inténtalo de nuevo.",ad_ms_off:"El envío por lotes aún no está activo.",sc_title:"Comprobación de seguridad — lo que pudimos verificar",sc_supply_fixed:"Suministro fijado en la creación",tc_copy_link:"Copiar enlace del token",tc_trade:"Operar",th_price:"Precio",pool_box_title:"Sobre este pool",pool_holds:"El pool contiene",pool_price:"Precio",pool_move:"Tu operación mueve el precio aprox.",pool_none:"Aún no hay pool para este par.",pool_big:"Es un movimiento grande para este pool — considera una operación más pequeña.",sc_mint_yes:"Existe una función mint en el código del contrato",sc_mint_no:"No se encontró función mint en el código del contrato",sc_owner_renounced:"Propietario renunciado — nadie lo controla",sc_owner_none:"Sin función owner() — sin propietario único",byline:"por LUNC Dev Studio",connect:"Conectar cartera",connected:"Conectado",
 ribbon1:"KAVA DEV DEX — contratos reales de Uniswap V2 en Kava EVM",ribbon2:"Los contratos están confirmados en vivo en la cadena: los intercambios, pools y la creación de tokens en esta página son transacciones reales en Kava EVM.",
 secstrip:"🔒 <b>Seguridad:</b> esta página nunca pide tu frase semilla ni tu clave privada, y nunca lo hará. Las operaciones solo ocurren cuando las revisas y las firmas en tu propia cartera.",
 nav_swap:"Intercambiar",nav_pools:"Pools",nav_factory:"Fábrica de tokens",nav_guide:"Crea tu cadena",nav_staking:"Staking y Farming",sf_amount:"Cantidad",sf_board_title:"Pools de staking y farms",sf_claim_btn:"Reclamar recompensas",sf_claimed_ok:"Recompensas reclamadas.",sf_create_btn:"Crear pool de staking",sf_create_title:"Crear un pool de staking / farm",sf_created_ok:"Tu pool de staking está creado:",sf_creator:"Creador",sf_days:"Duración (días)",sf_emg_btn:"Retiro de emergencia",sf_emg_note:"El retiro de emergencia devuelve TODOS tus tokens en staking de inmediato y renuncia a tus recompensas no reclamadas. Siempre funciona, incluso si el pool está pausado.",sf_emg_ok:"Retiro de emergencia completado — tus tokens en staking están de vuelta en tu cartera.",sf_ended:"Terminado",sf_ends:"Termina",sf_fee_tpl:"Comisión de creación: {fee} KAVA — va a la tesorería de Kava Launchpad.",sf_fund_btn:"Financiar {amt} {sym} y empezar",sf_fund_note:"Tú creaste este pool. Fináncialo con los tokens de recompensa para iniciar el reloj de recompensas — esto no se puede deshacer.",sf_funded_ok:"Pool financiado — el reloj de recompensas está en marcha.",sf_live:"Activo",sf_mine_label:"Selección rápida — tokens de la fábrica y pares del DEX (LP = farm):",sf_my_earned:"Tus recompensas ganadas",sf_my_stake:"Tu stake",sf_next_fund:"Siguiente paso: fináncialo — abre el pool abajo y pulsa el botón de financiar para enviar las recompensas e iniciar el reloj.",sf_none:"Aún no hay pools de staking — sé el primero en crear uno.",sf_not_started:"Aún sin financiar",sf_note:"Seguridad: cada pool es su propio contrato, gestionado por su creador. Los stakers pueden retirar sus tokens en cualquier momento — una pausa nunca bloquea los retiros — y siempre hay un retiro de emergencia. El creador solo puede recuperar tokens de recompensa nunca distribuidos (solo fondos dentro del contrato), jamás el stake ni las recompensas ganadas de nadie.",sf_open:"Abrir pool",sf_paused:"La creación de pools de staking está pausada por el propietario de la página. Los pools existentes no se ven afectados.",sf_pool_paused:"Pausado (sin nuevos stakes)",sf_reward_amt:"Recompensas totales",sf_reward_hint:"Se paga proporcionalmente durante toda la duración. Envías estos tokens en el paso de financiación justo después de crear el pool.",sf_reward_token:"Dirección del token de recompensa",sf_rewards_left:"Recompensas en el pool",sf_stake_btn:"Poner en staking",sf_stake_hint:"El token que los usuarios ponen en staking. Para hacer una FARM, pega aquí un token LP de un par de este DEX: poner el LP en staking es farming.",sf_stake_token:"Dirección del token en staking",sf_staked_ok:"En staking.",sf_status:"Estado",sf_sub:"Crea tu propio pool de staking — o una farm — para cualquier token. Tú fijas las recompensas y la duración; el contrato paga a los stakers su parte automáticamente.",sf_title:"Staking y Farming",sf_total_staked:"Total en staking",sf_unstake_btn:"Retirar stake",sf_unstaked_ok:"Stake retirado — tokens devueltos a tu cartera.",pool_none_pair:"Todavía no hay pool {pair} — sé el primero en añadir liquidez",liq_seed_btn:"Crear este pool",liq_seed_note:"Este pool es nuevo: las dos cantidades que ingresas fijan su precio inicial. Igualá el mercado: tu proporción se convierte en el precio de apertura y los operadores podrán operar contra él de inmediato.",liq_ref_price:"Referencia",liq_pair_new:"Se crea con tu aporte inicial",pos_title:"Tus posiciones",pos_connect:"Conecta tu cartera para ver tus posiciones de liquidez.",pos_none:"Aún no tienes tokens LP — agrega liquidez a un pool y tu posición aparecerá aquí.",pos_share:"Tu parte",pos_under:"Tu parte en tokens",pos_total:"Valor total estimado",rm_title:"Retirar liquidez",rm_withdraw:"Retirar",rm_expl:"Al retirar, quemas tus tokens LP y recibes tu parte de ambos tokens del pool.",rm_burn:"Tokens LP a quemar",rm_remain_lp:"Tokens LP restantes",rm_receive_as:"Recibir el lado KAVA como",rm_howget:"Cómo recibes",rm_wrapped_note:"Recibes WKAVA (KAVA envuelto) en tu cartera.",rm_ok:"Liquidez retirada.",rm_received:"Recibiste",tg_join:"Únete al TG de LaunchPad",liq_howpay:"Cómo pagas",liq_native_note:"Pagas con KAVA desde tu cartera: se envuelve y entra en el pool automáticamente en la misma transacción.",swap_native_in:"Pagas con KAVA desde tu cartera: se envuelve automáticamente en la misma transacción.",swap_native_out:"Recibes KAVA directamente en tu cartera: se desenvuelve automáticamente en la misma transacción.",liq_auto:"Automático — calculado con la proporción actual del pool",liq_newpool:"Pool nuevo: tú fijas el precio inicial con estas dos cantidades.",liq_pool_now:"El pool ahora mismo",liq_youput:"Tú aportas",liq_receive:"Recibes (estimación)",liq_est_note:"Solo una estimación — la cantidad exacta se confirma en el recibo de la transacción.",liq_share:"Tu parte del pool después",liq_lp_lbl:"Tus tokens LP",liq_lp_note:"Van a tu cartera — son tu recibo. Guárdalos para retirar tu parte más adelante.",liq_router:"Contrato del router",liq_pair:"Contrato del par",liq_received:"Tokens LP recibidos",liq_noload:"No se pudo cargar",nav_token:"Revisor de tokens",nav_wallet:"Revisor de cartera",tc_btn:"Revisar token",tc_sub:"Pega cualquier contrato de token ERC20 en Kava EVM: mira qué es, quién lo creó y si tiene un pool aquí. Solo lectura.",tf_list_title:"Tokens creados con esta fábrica",tf_note:"Parada de emergencia: el propietario de la página puede pausar las nuevas creaciones. Los tokens ya creados son contratos separados sin funciones de administración: una pausa nunca puede afectarlos.",tf_fee:"Tarifa de creación: 10 KAVA — va a la tesorería de Kava Launchpad.",tf_fee_short:"Tarifa de creación",wc_btn:"Revisar cartera",wc_sub:"Pega cualquier dirección de Kava EVM para ver sus saldos. Solo lectura: sin conectar cartera, sin firmar nada.",wc_title:"Revisor de cartera",tc_title:"Revisor de tokens",
@@ -2137,6 +2156,7 @@ const CFG = {
   explorer: "https://kavascan.com",
   factory: "0x0d33aaAD44d4543F8ef49F4b149602CfA5036bE1",
   tokenFactory: "0xaF3B359f0ce573d602283D405865d3BDA9e8dEae",
+  multiSend: "0x9c647e849FD39d93B9983255A201BA1411683CC3", // KavaMultiSend batch airdrop contract (deployed 2026-11-29; holds no funds, no owner, no fees)
   tokenFactoryV1: "0xC699d69d54Fb54fd2c376D6D3542BA1C68861677",
   stakingFactory: "0x8A8DA37952c41fd1e25585a363Bc2Aba188BB7a1",
   router:  "0xC8d2eD40fc62368682a0aD2be47CD87C89c4735E",
@@ -2155,6 +2175,10 @@ const OWNER_ABI = ["function owner() view returns (address)"];
 /* upgrades 1–3: profile (trades/holders), launches board, airdrop */
 const PAIRX_ABI = PAIR_ABI.concat(["function balanceOf(address) view returns (uint256)"]);
 const AD_ERC20_ABI = ["function name() view returns (string)","function symbol() view returns (string)","function decimals() view returns (uint8)","function totalSupply() view returns (uint256)","function balanceOf(address) view returns (uint256)","function transfer(address,uint256) returns (bool)"];
+const MS_ABI = ["function disperse(address,address[],uint256[])",
+  "event Sent(address indexed token, address indexed to, uint256 amount)",
+  "event Failed(address indexed token, address indexed to, uint256 amount)"];
+const AD_BATCH = 50;   // recipients per disperse() transaction in paste mode
 const SWAP_IFACE = new ethers.Interface(["event Swap(address indexed sender, uint256 amount0In, uint256 amount1In, uint256 amount0Out, uint256 amount1Out, address indexed to)"]);
 const TOPIC_TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const TOPIC_SWAP = "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822";
@@ -2337,6 +2361,7 @@ function applyLang(){
   if (window.__cvRender) window.__cvRender();
   if (window.__burnRender) window.__burnRender();
   if (adScan && adMeta){ renderAdInfo(); renderAdList(); }
+  if (adpMeta) renderPaste();
   try { localStorage.setItem("kavaDexLang", lang); } catch(e){}
 }
 
@@ -3965,6 +3990,166 @@ async function sendAirdrop(calc){
     t("ad_done_line").replace("{a}", String(ok)).replace("{b}", String(bad)) + "</b></p>";
 }
 
+/* ---- upgrade 4: airdrop paste list — batched multisend ----
+   The creator pastes address,amount lines; the page parses and reviews them,
+   then sends through the KavaMultiSend contract: one approve (if needed) and
+   one disperse() transaction per batch of AD_BATCH recipients, each signed in
+   the creator's own wallet. The contract moves tokens sender -> recipient and
+   holds nothing; per-recipient Sent/Failed events drive the progress log. */
+let adpMeta = null;   // {addr, name, symbol, dec} for the token in adAddr
+let adpCalc = null;   // last parse: {addr, list, total, errs, dupes}
+function adSrcMode(){
+  const m = document.querySelector('input[name="adSrc"]:checked');
+  return m ? m.value : "paste";
+}
+function adSetSrc(){
+  const paste = adSrcMode() === "paste";
+  $("adPasteBox").style.display = paste ? "" : "none";
+  $("adSnapBox").style.display = paste ? "none" : "";
+  $("adProgress").innerHTML = "";
+}
+async function adLoadMeta(addr){
+  if (adpMeta && adpMeta.addr.toLowerCase() === addr.toLowerCase()) return adpMeta;
+  const c = new ethers.Contract(addr, AD_ERC20_ABI, readProvider());
+  const [nm, sy, dc] = await Promise.all([c.name(), c.symbol(), c.decimals()]);
+  adpMeta = {addr, name: nm, symbol: sy, dec: Number(dc)};
+  return adpMeta;
+}
+function parsePaste(){
+  if (!adpMeta) return null;
+  const errs = []; const map = new Map(); let dupes = 0;
+  ($("adPaste").value || "").split(/\r?\n/).forEach((ln, i) => {
+    const s = ln.trim(); if (!s) return;
+    let addrPart = null, amtPart = null;
+    const ci = s.indexOf(",");
+    if (ci >= 0){ addrPart = s.slice(0, ci).trim(); amtPart = s.slice(ci + 1).trim(); }
+    else { const toks = s.split(/\s+/); if (toks.length === 2){ addrPart = toks[0]; amtPart = toks[1]; } }
+    if (!addrPart || !amtPart){ errs.push({line: i + 1, why: "address, amount"}); return; }
+    if (!ethers.isAddress(addrPart)){ errs.push({line: i + 1, why: t("tc_invalid")}); return; }
+    const addr = ethers.getAddress(addrPart);
+    if (addr === ethers.ZeroAddress){ errs.push({line: i + 1, why: t("ad_zero")}); return; }
+    const raw = amtPart.replace(/[\s,]/g, "");
+    if (!/^\d+(\.\d+)?$/.test(raw)){ errs.push({line: i + 1, why: t("enter_amount")}); return; }
+    let amt; try { amt = ethers.parseUnits(raw, adpMeta.dec); } catch(e){ errs.push({line: i + 1, why: t("enter_amount")}); return; }
+    if (amt <= 0n){ errs.push({line: i + 1, why: t("enter_amount")}); return; }
+    const key = addr.toLowerCase();
+    if (map.has(key)){ map.get(key).amt += amt; dupes++; }
+    else map.set(key, {addr, amt});
+  });
+  const list = [...map.values()];
+  return {addr: adpMeta.addr, list, total: list.reduce((s2, x) => s2 + x.amt, 0n), errs, dupes};
+}
+function renderPaste(){
+  const info = $("adPasteInfo"), listEl = $("adPasteList");
+  if (!info || !listEl) return;
+  if (!adpMeta){ info.innerHTML = ""; listEl.innerHTML = ""; adpCalc = null; return; }
+  const calc = parsePaste(); adpCalc = calc;
+  if (!calc || (!calc.list.length && !calc.errs.length)){ info.innerHTML = ""; listEl.innerHTML = ""; return; }
+  const sym = esc(adpMeta.symbol);
+  let html = rowsHTML([
+    [t("f_name"), esc(adpMeta.name)],
+    [t("f_symbol"), sym],
+    [t("ad_recipients"), String(calc.list.length)],
+    [t("ad_total_send"), fmtSupplyStr(ethers.formatUnits(calc.total, adpMeta.dec)) + " " + sym]
+  ]);
+  if (calc.dupes) html += '<p class="prog">' + t("ad_dupes").replace("{a}", String(calc.dupes)) + "</p>";
+  if (calc.errs.length){
+    html += '<div class="notebox show">' + esc(t("ad_bad_lines").replace("{a}", String(calc.errs.length))) +
+      calc.errs.slice(0, 10).map(e => "<br>#" + e.line + " — " + esc(e.why)).join("") + "</div>";
+  }
+  info.innerHTML = html;
+  if (calc.list.length){
+    listEl.innerHTML = '<div><div class="hrow"><span><b>' + t("ad_col_wallet") + "</b></span><b>" + t("ad_col_amount") + "</b></div>" +
+      calc.list.slice(0, 100).map(x =>
+        '<div class="hrow"><span class="mono">' + shortAddr(x.addr) + "</span><b>" +
+        fmtSupplyStr(ethers.formatUnits(x.amt, adpMeta.dec)) + " " + sym + "</b></div>").join("") + "</div>" +
+      (calc.list.length > 100 ? '<p class="prog">' + t("ad_many").replace("{a}", String(calc.list.length - 100)) + "</p>" : "");
+  } else listEl.innerHTML = "";
+}
+async function doPasteReview(){
+  const a = $("adAddr").value.trim();
+  if (!ethers.isAddress(a)){ flowMessage(t("ad_title"), t("tc_invalid")); return; }
+  if (!CFG.multiSend){ flowMessage(t("ad_title"), t("ad_ms_off")); return; }
+  if (!($("adPaste").value || "").trim()){ flowMessage(t("ad_title"), t("ad_err_paste_empty")); return; }
+  try { await adLoadMeta(a); } catch(e){ flowMessage(t("ad_title"), t("tc_noterc")); return; }
+  renderPaste();
+  const calc = adpCalc;
+  if (!calc || !calc.list.length){ flowMessage(t("ad_title"), t("ad_err_paste_none")); return; }
+  if (calc.errs.length){ flowMessage(t("ad_title"), t("ad_bad_lines").replace("{a}", String(calc.errs.length)) + " " + t("ad_err_paste_none")); return; }
+  if (!walletAddr){ if (!(await connectReal())) return; }
+  try {
+    const sg = await signer(); if (!sg) throw new Error(t("no_wallet"));
+    const c = new ethers.Contract(a, AD_ERC20_ABI, sg);
+    const bal = await c.balanceOf(walletAddr);
+    if (bal < calc.total){ flowMessage(t("ad_title"), t("ad_err_bal")); return; }
+    const rows = [
+      [t("f_name"), esc(adpMeta.name) + " (" + esc(adpMeta.symbol) + ")"],
+      [t("ad_recipients"), String(calc.list.length)],
+      [t("ad_total_send"), fmtSupplyStr(ethers.formatUnits(calc.total, adpMeta.dec)) + " " + esc(adpMeta.symbol)],
+      [t("ad_batches"), String(Math.ceil(calc.list.length / AD_BATCH)) + " × ≤" + AD_BATCH],
+      [t("ad_from"), shortAddr(walletAddr)]
+    ];
+    flowReview(t("review_title") + " · " + t("ad_title"), rows, t("ad_review_btn"),
+      async () => { closeSheet(); await sendPaste(calc); });
+  } catch(e){ flowMessage(t("ad_title"), errText(e)); }
+}
+async function sendPaste(calc){
+  const prog = $("adProgress");
+  const sym = esc(adpMeta.symbol);
+  const batches = Math.ceil(calc.list.length / AD_BATCH);
+  prog.innerHTML = '<p class="prog" id="adProgLine">' +
+    t("ad_sending").replace("{a}", "0").replace("{b}", String(calc.list.length)) +
+    '</p><div class="txlist" id="adTxList"></div>';
+  const list = $("adTxList");
+  const txLink = h => ' · <a href="' + CFG.explorer + "/tx/" + h + '" target="_blank" rel="noopener">' + t("ad_view_tx") + " ↗</a>";
+  let ok = 0, bad = 0, done = 0;
+  try {
+    const sg = await signer(); if (!sg) throw new Error(t("no_wallet"));
+    await ensureKavaNetwork();
+    const token = new ethers.Contract(calc.addr, ERC20_ABI, sg);
+    const ms = new ethers.Contract(CFG.multiSend, MS_ABI, sg);
+    const allow = await token.allowance(walletAddr, CFG.multiSend);
+    if (allow < calc.total){
+      list.innerHTML += '<div>⏳ ' + esc(t("ad_approving")) + "</div>";
+      const atx = await token.approve(CFG.multiSend, calc.total);
+      await atx.wait();
+      list.innerHTML += '<div class="ok">✓ ' + esc(t("ad_approved")) + txLink(atx.hash) + "</div>";
+    }
+    for (let b = 0; b < batches; b++){
+      const chunk = calc.list.slice(b * AD_BATCH, (b + 1) * AD_BATCH);
+      const bLabel = t("ad_batch").replace("{a}", String(b + 1)).replace("{b}", String(batches));
+      try {
+        const tx = await ms.disperse(calc.addr, chunk.map(x => x.addr), chunk.map(x => x.amt));
+        const rc = await tx.wait();
+        const failed = new Set();
+        for (const lg of rc.logs){
+          try { const p = ms.interface.parseLog(lg); if (p && p.name === "Failed") failed.add(p.args.to.toLowerCase()); } catch(e){}
+        }
+        for (const x of chunk){
+          const amtTxt = fmtSupplyStr(ethers.formatUnits(x.amt, adpMeta.dec)) + " " + sym;
+          if (failed.has(x.addr.toLowerCase())){
+            bad++;
+            list.innerHTML += '<div class="bad">✗ ' + bLabel + ' · <span class="mono">' + shortAddr(x.addr) + "</span> · " + amtTxt + " · " + t("ad_failed_lbl") + txLink(tx.hash) + "</div>";
+          } else {
+            ok++;
+            list.innerHTML += '<div class="ok">✓ ' + bLabel + ' · <span class="mono">' + shortAddr(x.addr) + "</span> · " + amtTxt + txLink(tx.hash) + "</div>";
+          }
+          done++;
+        }
+      } catch(e){
+        bad += chunk.length; done += chunk.length;
+        list.innerHTML += '<div class="bad">✗ ' + bLabel + " · " + t("ad_batch_failed") + ": " + esc(errText(e)) + "</div>";
+      }
+      const pl = $("adProgLine");
+      if (pl) pl.textContent = t("ad_sending").replace("{a}", String(done)).replace("{b}", String(calc.list.length));
+    }
+  } catch(e){
+    list.innerHTML += '<div class="bad">✗ ' + esc(errText(e)) + "</div>";
+  }
+  prog.innerHTML += '<p class="prog"><b>' +
+    t("ad_done_line").replace("{a}", String(ok)).replace("{b}", String(bad)) + "</b></p>";
+}
+
 /* ---------- staking & farming (live StakingFactory) ---------- */
 /* Creators deploy their OWN staking pool (stake an LP pair token = a farm)
    for the factory creation fee. Every pool is a separate contract owned by
@@ -4236,6 +4421,22 @@ function init(){
   /* upgrades: airdrop + launches wiring */
   $("adSnap").onclick = doAdSnapshot;
   $("adReview").onclick = doAirdropReview;
+  /* upgrade 4: paste-list mode wiring */
+  $("adPasteReview").onclick = doPasteReview;
+  document.querySelectorAll('input[name="adSrc"]').forEach(r => r.addEventListener("change", adSetSrc));
+  $("adPaste").addEventListener("input", () => {
+    if (adpMeta && $("adAddr").value.trim().toLowerCase() === adpMeta.addr.toLowerCase()) renderPaste();
+  });
+  $("adAddr").addEventListener("change", () => {
+    const a = $("adAddr").value.trim();
+    if (adSrcMode() === "paste" && ethers.isAddress(a)) adLoadMeta(a).then(() => renderPaste()).catch(() => {});
+  });
+  $("adAddr").addEventListener("keydown", e => { if (e.key === "Enter"){
+    if (adSrcMode() === "paste"){
+      const a = $("adAddr").value.trim();
+      if (ethers.isAddress(a)) adLoadMeta(a).then(() => renderPaste()).catch(() => {});
+    } else doAdSnapshot();
+  } });
   $("adAddr").addEventListener("keydown", e => { if (e.key === "Enter") doAdSnapshot(); });
   $("adExcl").addEventListener("change", () => { renderAdInfo(); renderAdList(); });
   $("adAmt").addEventListener("input", renderAdList);
