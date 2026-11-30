@@ -78,6 +78,9 @@
   .track { position: relative; height: 18px; border-radius: 999px; background: linear-gradient(to right, #43a047, #fdd835, #e53935); }
   .track .mark { position: absolute; top: -6px; width: 4px; height: 30px; background: #263238; border-radius: 2px; transform: translateX(-2px); }
   .scale .ends { display: flex; justify-content: space-between; font-size: .75rem; color: #66766a; margin-top: 3px; }
+  .ironbar .track { background: #e6ede6; }
+  .ironbar .fill { position: absolute; left: 0; top: 0; bottom: 0; background: #b0492f; border-radius: 999px; }
+  .ironrow { margin: 12px 0; }
   .btnrow { display: flex; gap: 10px; margin: 12px 0 4px; }
   .btnrow button { flex: 1; font-size: 1.05rem; font-weight: 800; padding: 14px; border-radius: 12px; border: 2px solid #2e7d32; background: #e8f5e9; color: #1b5e20; cursor: pointer; min-height: 52px; }
   .personline { background: #fdecea; border: 2px solid #d32f2f; color: #b71c1c; font-weight: 700; border-radius: 12px; padding: 12px 14px; margin: 12px 0; font-size: 1.02rem; }
@@ -198,6 +201,7 @@
   html[data-theme="scanner"] .personline { background: #330f0f; color: #ff9a9a; border-color: #ff5252; }
   html[data-theme="scanner"] .swapcard { background: #0f2c17; border-color: #2fe05c; } html[data-theme="scanner"] .swapcard h3 { color: #4dff7a; }
   html[data-theme="scanner"] .track .mark { background: #fff; }
+  html[data-theme="scanner"] .ironbar .track { background: #262d33; }
   html[data-theme="scanner"] .scale .ends, html[data-theme="scanner"] .foot, html[data-theme="scanner"] .testtag { color: #8fa392; }
   html[data-theme="scanner"] .foot { border-top-color: #2b333a; }
   html[data-theme="scanner"] .famed { border-color: #2b333a; } html[data-theme="scanner"] .famed label.chk { border-color: #2b333a; }
@@ -476,6 +480,7 @@ var I18N = {
     offNotFoundStore:"That looks like a store-printed barcode (fresh counter / deli items) — those aren't in any product database. Check the printed label, or paste the ingredients from it instead.",
     recYes:"RECOMMENDED", recNo:"NOT RECOMMENDED", recCheck:"CHECK THE LABEL", overall:"Overall safety",
     catAdd:"Additives & Chemicals", catSugar:"Added Sugars", catFat:"Fats & Processing",
+    iron:"Iron", ironPerServing:"per serving", ironPer100g:"per 100 g", ironDV:"{p}% of the daily value", ironNone:"Iron: not listed for this product",
     lvlLow:"LOW", lvlMed:"MEDIUM", lvlHigh:"HIGH", saferEnd:"Safer", riskEnd:"Riskier",
     styleLbl:"Style", whoLbl:"Who's eating?", nobody:"Nobody", familyBtn:"Family",
     familyTitle:"Family", familyDesc:"Up to 3 people, saved on this device only. Pick the allergens each person must avoid, then tap their name at the top before checking a food.",
@@ -550,6 +555,7 @@ var I18N = {
     offNotFoundStore:"Ese parece un código impreso por la tienda (productos frescos / delicatessen) — esos no están en ninguna base de datos. Revisa la etiqueta impresa o pega los ingredientes de la etiqueta.",
     recYes:"RECOMENDADO", recNo:"NO RECOMENDADO", recCheck:"REVISA LA ETIQUETA", overall:"Seguridad general",
     catAdd:"Aditivos y químicos", catSugar:"Azúcares añadidos", catFat:"Grasas y procesamiento",
+    iron:"Hierro", ironPerServing:"por porción", ironPer100g:"por 100 g", ironDV:"{p}% del valor diario", ironNone:"Hierro: no figura en este producto",
     lvlLow:"BAJO", lvlMed:"MEDIO", lvlHigh:"ALTO", saferEnd:"Más seguro", riskEnd:"Más riesgoso",
     styleLbl:"Estilo", whoLbl:"¿Quién va a comer?", nobody:"Nadie", familyBtn:"Familia",
     familyTitle:"Familia", familyDesc:"Hasta 3 personas, guardado solo en este dispositivo. Elige los alérgenos que cada persona debe evitar y toca su nombre arriba antes de revisar un alimento.",
@@ -881,9 +887,14 @@ function analyzeFood(text, extra){
     fat:   { points: catFat, level: lvl(catFat, 1, 2) }
   };
   var recommended = !hasHard && score < 4;
-  return { verdict: verdict, score: score, flags: flags, sugars: sugars, allergens: allergens,
+  var out = { verdict: verdict, score: score, flags: flags, sugars: sugars, allergens: allergens,
            allergensChecked: allergensChecked,
            cats: cats, recommended: recommended, pos: Math.min(score, 10) / 10, ingredients: parseIngredients(text) };
+  /* Iron rides along ONLY when the caller read a real product record
+     (barcode lookup): an object = the bar, null = the product listed
+     no iron data. No key at all (pasted labels, samples) = no row. */
+  if (extra && "iron" in extra) out.iron = extra.iron || null;
+  return out;
 }
 
 /* ============ INGREDIENT DICTIONARY ============ */
@@ -1212,6 +1223,44 @@ function buildShareText(r, opts){
 }
 
 /* ============ RESULT HTML BUILDERS ============ */
+/* Iron from an Open Food Facts product's nutriments, normalized to
+   milligrams. OFF reports iron_100g / iron_serving in the unit named
+   by iron_unit — most often grams (0.0027 g = 2.7 mg), sometimes mg.
+   Returns { mg, basis: "serving"|"100g" } (serving preferred when the
+   product gives serving data), or null when the product lists no
+   usable iron value — the result then shows a plain not-listed line,
+   never 0 mg and never an estimate. */
+var IRON_DV_MG = 18; /* FDA adult daily value for iron */
+function ironToMg(v, unit){
+  if (typeof v !== "number" || !isFinite(v) || v <= 0) return null;
+  var u = String(unit || "g").toLowerCase();
+  if (u === "g") return v * 1000;
+  if (u === "mg") return v;
+  if (u === "µg" || u === "μg" || u === "ug" || u === "mcg") return v / 1000;
+  return null;
+}
+function ironFromNutriments(nutr){
+  if (!nutr || typeof nutr !== "object") return null;
+  var mg = ironToMg(nutr.iron_serving, nutr.iron_unit);
+  if (mg !== null) return { mg: Math.round(mg * 100) / 100, basis: "serving" };
+  mg = ironToMg(nutr.iron_100g, nutr.iron_unit);
+  if (mg === null && typeof nutr.iron === "number") mg = ironToMg(nutr.iron, "g"); /* legacy per-100g grams field */
+  if (mg !== null) return { mg: Math.round(mg * 100) / 100, basis: "100g" };
+  return null;
+}
+function fmtMg(mg){
+  if (mg >= 10) return String(Math.round(mg * 10) / 10).replace(/\.0$/, "");
+  return String(Math.round(mg * 100) / 100);
+}
+function ironHTML(iron){
+  if (!iron) return '<p class="none ironrow">' + esc(t("ironNone")) + '</p>';
+  var pct = Math.round(iron.mg / IRON_DV_MG * 100);
+  var fill = Math.max(2, Math.min(100, pct));
+  var basis = iron.basis === "serving" ? t("ironPerServing") : t("ironPer100g");
+  return '<div class="scale ironbar"><div class="slabel"><span>' + esc(t("iron")) + '</span><span class="lvl">' +
+    esc(fmtMg(iron.mg)) + ' mg ' + esc(basis) + ' · ' + esc(t("ironDV").replace("{p}", String(pct))) + '</span></div>' +
+    '<div class="track"><div class="fill" style="width:' + fill + '%"></div></div></div>';
+}
 function scaleBarHTML(label, level, posPct){
   var pct = (typeof posPct === "number") ? posPct : (level === 2 ? 92 : (level === 1 ? 52 : 10));
   return '<div class="scale"><div class="slabel"><span>' + esc(label) + '</span><span class="lvl">' + esc(lvlWord(level)) + '</span></div>' +
@@ -1242,6 +1291,7 @@ function foodResultHTML(r, opts){
   html += scaleBarHTML(t("catAdd"), r.cats.add.level);
   html += scaleBarHTML(t("catSugar"), r.cats.sugar.level);
   html += scaleBarHTML(t("catFat"), r.cats.fat.level);
+  if ("iron" in r) html += ironHTML(r.iron);
   if (r.ingredients && r.ingredients.length) {
     html += '<h3>' + esc(t("ingListTitle")) + '</h3><div class="ingchips">';
     r.ingredients.forEach(function(ing){
@@ -1646,13 +1696,16 @@ if (typeof document !== "undefined") {
       .then(function(d){ return (d && d.ok && d.hit && d.product && String(d.product.ingredients || "").trim()) ? d.product : null; })
       .catch(function(){ return null; });
   }
-  function sfCachePut(kind, code, name, ingredients, src, allergens, allergensChecked){
+  function sfCachePut(kind, code, name, ingredients, src, allergens, allergensChecked, iron){
     if (!String(ingredients || "").trim()) return;
     var payload = { action: "sfPut", kind: kind, code: code, name: name || "", ingredients: ingredients, src: src || "off" };
     /* Food records also carry the merged allergen list + whether the
        allergen data was actually checked, so a library hit renders
        exactly like the live lookup did. */
     if (Array.isArray(allergens)) { payload.allergens = allergens; payload.allergensChecked = allergensChecked === true; }
+    /* Iron rides along too (object, or null = the product listed no
+       iron data) so a library hit shows the same iron row. */
+    if (iron !== undefined) payload.iron = iron || null;
     sfPost(payload).catch(function(){});
   }
   /* Allergen extras for a library hit. Records stored before the
@@ -1661,7 +1714,11 @@ if (typeof document !== "undefined") {
      ingredient list itself). */
   function sfHitExtra(hit){
     if (!hit || typeof hit.allergensChecked !== "boolean") return null;
-    return { allergens: Array.isArray(hit.allergens) ? hit.allergens : [], allergensChecked: hit.allergensChecked };
+    var ex = { allergens: Array.isArray(hit.allergens) ? hit.allergens : [], allergensChecked: hit.allergensChecked };
+    /* Records stored before iron existed have no iron key — those
+       hits simply render without the iron row. */
+    if ("iron" in hit) ex.iron = (hit.iron && typeof hit.iron.mg === "number" && hit.iron.mg > 0) ? hit.iron : null;
+    return ex;
   }
   function offUrl(host, code){ return "https://" + host + ".openfoodfacts.org/api/v2/product/" + encodeURIComponent(code) + ".json"; }
   function offFetch(host, code){
@@ -1702,9 +1759,10 @@ if (typeof document !== "undefined") {
       var algChecked = Array.isArray(prod.allergens_tags);
       var mergedAlg = mergeAllergenLists(allergensFromText(ing), tagAllergens);
       var brand = prod.brands ? String(prod.brands).split(",")[0].trim() : "";
-      sfCachePut("food", code, name, ing, "off", mergedAlg, algChecked);
+      var ironInfo = ironFromNutriments(prod.nutriments);
+      sfCachePut("food", code, name, ing, "off", mergedAlg, algChecked, ironInfo);
       document.getElementById("foodText").value = ing;
-      runFood(null, name, { allergens: mergedAlg, allergensChecked: algChecked, brand: brand });
+      runFood(null, name, { allergens: mergedAlg, allergensChecked: algChecked, brand: brand, iron: ironInfo });
       document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
     sfCacheGet("food", code).then(function(hit){
