@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Safe Foods — Food Scanning App</title>
-<meta name="description" content="Is this food safe? Ask Safe Foods — quick plain-word checkers for your food and your animals.">
+<meta name="description" content="Is this food safe? Ask Safe Foods — a quick plain-word checker for your food.">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #f4f7f4; color: #1c2b1e; line-height: 1.45; }
@@ -35,33 +35,13 @@
   .tint1 { background: #dcecfb; border-color: #bcd7f5; }
   .tint2 { background: #ffe3c2; border-color: #ffd3a1; }
   .tint3 { background: #e6defa; border-color: #d3c6f5; }
-  .tint4 { background: #fadbe8; border-color: #f5c2d6; }
   .panel { display: none; background: #fff8e1; border: 2px solid #ffe082; border-radius: 14px; padding: 14px 16px; margin: 0 0 22px; font-size: .98rem; }
   .panel.show { display: block; }
   section.card { background: #fff; border: 2px solid #d8e4d8; border-radius: 16px; padding: 18px; margin-bottom: 22px; box-shadow: 0 2px 8px rgba(30,60,30,.05); }
   section.card h2 { font-size: 1.4rem; margin-bottom: 4px; }
   section.card .desc { color: #4c5f4e; margin-bottom: 14px; }
-  .toggle { display: flex; gap: 10px; margin-bottom: 12px; }
-  .toggle button { flex: 1; font-size: 1.1rem; font-weight: 700; padding: 14px; border-radius: 12px; border: 2px solid #c9d8c9; background: #f4f7f4; cursor: pointer; min-height: 54px; color: inherit; }
-  .toggle button.on { background: #2e7d32; border-color: #2e7d32; color: #fff; }
   input[type="search"], input[type="text"], textarea { width: 100%; font-size: 1rem; padding: 13px; border-radius: 12px; border: 2px solid #c9d8c9; background: #fff; color: inherit; }
   textarea { min-height: 110px; resize: vertical; }
-  .grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .grid button { font-size: .95rem; padding: 10px 12px; border-radius: 999px; border: 2px solid #c9d8c9; background: #f9fbf9; cursor: pointer; min-height: 44px; color: inherit; }
-  .verdict { border-radius: 14px; padding: 16px; margin-top: 16px; display: none; }
-  .verdict.show { display: block; }
-  .verdict .vlabel { font-size: 1.5rem; font-weight: 800; }
-  .verdict .vitem { font-size: 1.05rem; font-weight: 700; margin-bottom: 4px; }
-  .verdict p { margin-top: 4px; }
-  .verdict.safe { background: #e8f5e9; border: 2px solid #43a047; }
-  .verdict.safe .vlabel { color: #1b5e20; }
-  .verdict.careful { background: #fff8e1; border: 2px solid #f9a825; }
-  .verdict.careful .vlabel { color: #8d6e00; }
-  .verdict.danger { background: #fdecea; border: 2px solid #d32f2f; }
-  .verdict.danger .vlabel { color: #b71c1c; }
-  .verdict.unknown { background: #eceff1; border: 2px solid #90a4ae; }
-  .verdict.unknown .vlabel { color: #455a64; }
-  .verdict .vet { font-weight: 700; margin-top: 8px; }
   .samples { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
   .samples button { font-size: .95rem; font-weight: 600; padding: 11px 14px; border-radius: 999px; border: 2px solid #c9d8c9; background: #f9fbf9; cursor: pointer; min-height: 46px; color: inherit; }
   button.analyze { width: 100%; font-size: 1.1rem; font-weight: 800; padding: 15px; border: none; border-radius: 12px; background: #2e7d32; color: #fff; cursor: pointer; min-height: 54px; }
@@ -163,35 +143,21 @@
   html[data-theme="big"] .scanhead { font-size: 1.4rem; }
   html[data-theme="big"] .scanhead button { font-size: 1.2rem; min-height: 60px; }
   html[data-theme="big"] .scancamnote, html[data-theme="big"] .scanstatus { font-size: 1.15rem; }
-  .stamp.unk { color: #455a64; border-color: #78909c; background: #eceff1; }
-  .tint5 { background: #d9f2e4; border-color: #b5e3c8; }
-  .tint6 { background: #fdeec9; border-color: #f7dd9a; }
-  .mixwarn { background: #fdecea; border: 2.5px solid #d32f2f; color: #7f1010; border-radius: 12px; padding: 13px 15px; margin: 12px 0; font-weight: 700; }
-  .libnote { background: #eef4ee; border: 1.5px dashed #9db89e; border-radius: 10px; padding: 9px 12px; font-size: .9rem; color: #40543f; margin: 10px 0 2px; }
-  section.card.safetyband { border-top: 8px solid #f9a825; }
   /* ================= STYLE B — SCANNER (dark) ================= */
   html[data-theme="scanner"] body { background: #0e1013; color: #e6f2e6; }
   html[data-theme="scanner"] h1 { color: #39e75f; }
   html[data-theme="scanner"] .sub, html[data-theme="scanner"] .langbox label, html[data-theme="scanner"] section.card .desc, html[data-theme="scanner"] .secbtn p, html[data-theme="scanner"] .flagrow span, html[data-theme="scanner"] .none { color: #9fb3a1; }
   html[data-theme="scanner"] .bar, html[data-theme="scanner"] section.card, html[data-theme="scanner"] .secbtn { background: #171b1f; border-color: #262d33; box-shadow: none; }
-  html[data-theme="scanner"] .tint1, html[data-theme="scanner"] .tint2, html[data-theme="scanner"] .tint3, html[data-theme="scanner"] .tint4, html[data-theme="scanner"] .tint5, html[data-theme="scanner"] .tint6 { background: #171b1f; border-color: #262d33; }
-  html[data-theme="scanner"] .stamp.unk { background: #1a2126; color: #b0bec5; border-color: #607d8b; }
-  html[data-theme="scanner"] .mixwarn { background: #330f0f; color: #ffb3b3; border-color: #ff5252; }
-  html[data-theme="scanner"] .libnote { background: #10160f; border-color: #2b4d2e; color: #b9d6ba; }
-  html[data-theme="scanner"] section.card.safetyband { border-top-color: #f9a825; }
+  html[data-theme="scanner"] .tint1, html[data-theme="scanner"] .tint2, html[data-theme="scanner"] .tint3 { background: #171b1f; border-color: #262d33; }
   html[data-theme="scanner"] .scanbtn { background: #2fe05c; color: #06130a; box-shadow: 0 0 26px rgba(57,231,95,.45); border-radius: 14px; }
   html[data-theme="scanner"] select#lang, html[data-theme="scanner"] select#region, html[data-theme="scanner"] input[type="search"], html[data-theme="scanner"] input[type="text"], html[data-theme="scanner"] textarea { background: #0f1215; border-color: #2b333a; color: #e6f2e6; }
   html[data-theme="scanner"] select#lang, html[data-theme="scanner"] select#region { border-color: #2fe05c; }
-  html[data-theme="scanner"] .styrow button, html[data-theme="scanner"] .profrow button, html[data-theme="scanner"] .grid button, html[data-theme="scanner"] .samples button, html[data-theme="scanner"] .toggle button { background: #12161a; border-color: #2b333a; color: #e6f2e6; }
-  html[data-theme="scanner"] .styrow button.on, html[data-theme="scanner"] .profrow button.on, html[data-theme="scanner"] .toggle button.on { background: #2fe05c; border-color: #2fe05c; color: #06130a; }
+  html[data-theme="scanner"] .styrow button, html[data-theme="scanner"] .profrow button, html[data-theme="scanner"] .samples button { background: #12161a; border-color: #2b333a; color: #e6f2e6; }
+  html[data-theme="scanner"] .styrow button.on, html[data-theme="scanner"] .profrow button.on { background: #2fe05c; border-color: #2fe05c; color: #06130a; }
   html[data-theme="scanner"] button.analyze { background: #2fe05c; color: #06130a; }
   html[data-theme="scanner"] .btnrow button { background: #0f2c17; border-color: #2fe05c; color: #4dff7a; }
   html[data-theme="scanner"] .scannote { background: #10160f; border-color: #2b4d2e; color: #b9d6ba; }
   html[data-theme="scanner"] .panel { background: #1d1a0d; border-color: #8d6e00; color: #f5e9c9; }
-  html[data-theme="scanner"] .verdict.safe { background: #0f2c17; border-color: #2fe05c; } html[data-theme="scanner"] .verdict.safe .vlabel { color: #4dff7a; }
-  html[data-theme="scanner"] .verdict.careful { background: #2c2307; border-color: #f9a825; } html[data-theme="scanner"] .verdict.careful .vlabel { color: #ffd54f; }
-  html[data-theme="scanner"] .verdict.danger { background: #330f0f; border-color: #ff5252; } html[data-theme="scanner"] .verdict.danger .vlabel { color: #ff7b7b; }
-  html[data-theme="scanner"] .verdict.unknown { background: #1a2126; border-color: #607d8b; } html[data-theme="scanner"] .verdict.unknown .vlabel { color: #b0bec5; }
   html[data-theme="scanner"] .stamp.yes { background: #0f2c17; color: #4dff7a; border-color: #2fe05c; }
   html[data-theme="scanner"] .stamp.no { background: #330f0f; color: #ff7b7b; border-color: #ff5252; }
   html[data-theme="scanner"] .stamp.warn { background: #2c2307; color: #ffd54f; border-color: #f9a825; }
@@ -223,11 +189,8 @@
   html[data-theme="big"] .secbtn p { font-size: 1.05rem; }
   html[data-theme="big"] .styrow button, html[data-theme="big"] .profrow button { font-size: 1.15rem; padding: 15px 18px; min-height: 56px; }
   html[data-theme="big"] .styrow button.on, html[data-theme="big"] .profrow button.on { background: #1d9e4b; border-color: #1d9e4b; }
-  html[data-theme="big"] .toggle button { font-size: 1.35rem; padding: 19px; min-height: 64px; }
-  html[data-theme="big"] .toggle button.on { background: #1d9e4b; border-color: #1d9e4b; }
   html[data-theme="big"] input[type="search"], html[data-theme="big"] input[type="text"], html[data-theme="big"] textarea { font-size: 1.25rem; padding: 17px; }
   html[data-theme="big"] select#region { font-size: 1.25rem; min-height: 62px; }
-  html[data-theme="big"] .grid button { font-size: 1.2rem; padding: 15px 19px; min-height: 56px; }
   html[data-theme="big"] .samples button { font-size: 1.15rem; padding: 15px 18px; min-height: 56px; }
   html[data-theme="big"] button.analyze { font-size: 1.4rem; padding: 19px; background: #1d9e4b; }
   html[data-theme="big"] .btnrow button { font-size: 1.25rem; padding: 18px; min-height: 62px; }
@@ -235,8 +198,6 @@
   html[data-theme="big"] .track .mark { height: 44px; top: -7px; width: 6px; }
   html[data-theme="big"] .scale .slabel { font-size: 1.2rem; }
   html[data-theme="big"] .stamp { font-size: 1.9rem; padding: 13px 24px; }
-  html[data-theme="big"] .verdict .vlabel { font-size: 2.1rem; }
-  html[data-theme="big"] .verdict .vitem { font-size: 1.3rem; }
   html[data-theme="big"] section.card h2 { font-size: 1.8rem; }
   html[data-theme="big"] .famed label.chk { font-size: 1.1rem; padding: 13px 16px; }
   html[data-theme="big"] .personline, html[data-theme="big"] .swapcard { font-size: 1.15rem; }
@@ -317,54 +278,25 @@
   </div>
 
   <div class="secgrid">
-    <a class="secbtn tint1" href="#pet">
-      <div class="big">🐾</div>
-      <div><h2 data-i18n="petFoodBtn">For My Animal</h2>
-      <p data-i18n="petDesc">Can my animal eat this?</p></div>
-    </a>
-    <button class="secbtn tint2" id="btnRecalls" type="button">
+    <button class="secbtn tint1" id="btnRecalls" type="button">
       <div class="big">⚠️</div>
       <div><h2 data-i18n="recallsBtn">Recalls</h2>
-      <p data-i18n="recallsDesc">Food &amp; pet-food recall alerts.</p></div>
+      <p data-i18n="recallsDesc">Food recall alerts.</p></div>
     </button>
-    <button class="secbtn tint3" id="btnStill" type="button">
+    <button class="secbtn tint2" id="btnStill" type="button">
       <div class="big">🕐</div>
       <div><h2 data-i18n="stillBtn">Still Good?</h2>
       <p data-i18n="stillDesc">Past its date — still safe to eat?</p></div>
     </button>
-    <a class="secbtn tint4" href="/dairy-check/">
+    <a class="secbtn tint3" href="/dairy-check/">
       <div class="big">🤧</div>
       <div><h2 data-i18n="allergiesBtn">Allergies</h2>
       <p data-i18n="dairyNote">Checking for dairy or allergens in your own food?</p></div>
     </a>
-    <a class="secbtn tint5" href="#cosmetics">
-      <div class="big">🧴</div>
-      <div><h2 data-i18n="cosBtn">Cosmetics</h2>
-      <p data-i18n="cosBtnDesc">Creams, shampoo, makeup — what's in it?</p></div>
-    </a>
-    <a class="secbtn tint6" href="#household">
-      <div class="big">🧼</div>
-      <div><h2 data-i18n="hsBtn">Other Safety</h2>
-      <p data-i18n="hsBtnDesc">Cleaning &amp; household — safe to use, safe to mix?</p></div>
-    </a>
   </div>
 
-  <div class="panel" id="recallsPanel"><b>⚠️ <span data-i18n="recallsBtn">Recalls</span></b><br><span data-i18n="recallsText">Coming in the full version: the latest food and pet-food recall alerts.</span></div>
+  <div class="panel" id="recallsPanel"><b>⚠️ <span data-i18n="recallsBtn">Recalls</span></b><br><span data-i18n="recallsText">Coming in the full version: the latest food recall alerts.</span></div>
   <div class="panel" id="stillPanel"><b>🕐 <span data-i18n="stillBtn">Still Good?</span></b><br><span data-i18n="stillText">Coming in the full version: check whether food past its date is still safe to eat.</span></div>
-
-  <section class="card" id="pet">
-    <h2>🐾 <span data-i18n="petTitle">Animal Checker</span></h2>
-    <p class="desc" data-i18n="petDesc">Can my animal eat this?</p>
-    <div class="toggle">
-      <button id="btnDog" class="on" type="button">🐶 <span data-i18n="dog">Dog</span></button>
-      <button id="btnCat" type="button">🐱 <span data-i18n="cat">Cat</span></button>
-      <button id="btnRabbit" type="button">🐰 <span data-i18n="rabbit">Rabbit</span></button>
-    </div>
-    <input type="search" id="petSearch" data-i18n-ph="petSearchPh" placeholder="Search a food or plant…">
-    <div class="grid" id="petGrid"></div>
-    <div class="verdict" id="petVerdict"></div>
-    <p class="foot"><span data-i18n="petFooter">Starter list for testing — not veterinary advice. If your pet ate something dangerous, call your vet now.</span><br><span data-i18n="petHonest">If we don't have solid information for an animal, we say UNKNOWN — we never guess a safe.</span></p>
-  </section>
 
   <section class="card" id="food">
     <h2>🧪 <span data-i18n="foodTitle">Food Analyzer</span></h2>
@@ -395,40 +327,6 @@
     <p class="foot" data-i18n="foodFooter">Starter list for testing — not medical advice.</p>
   </section>
 
-  <section class="card" id="cosmetics">
-    <h2>🧴 <span data-i18n="cosTitle">Cosmetics Checker</span></h2>
-    <p class="desc" data-i18n="cosDesc">Scan a barcode or paste the ingredient list from any cream, shampoo, soap or makeup.</p>
-    <div class="entryrow">
-      <button class="scanmini" id="btnScanCos" type="button">📷 <span data-i18n="scanBtn">SCAN BARCODE</span></button>
-      <div class="prodwrap">
-        <input type="text" inputmode="numeric" autocomplete="off" id="cosBarcode" data-i18n-ph="barcodePh" placeholder="Type the barcode numbers…">
-        <button id="btnCosGo" type="button" data-i18n="barcodeGo">Look up</button>
-      </div>
-    </div>
-    <p class="scannote" data-i18n="cosNote">Barcodes are looked up in our own library first, then the free Open Beauty Facts database. Anything we have no data for shows UNKNOWN — we never guess a safe.</p>
-    <textarea id="cosText" data-i18n-ph="cosPh" placeholder="Paste the ingredient list from the cosmetic label…"></textarea>
-    <button class="analyze" id="btnCosAnalyze" type="button" data-i18n="analyze">Analyze</button>
-    <div class="fresult" id="cosResult"></div>
-    <p class="foot" data-i18n="cosFooter">Starter list for testing — flagged ingredients follow published lists (EU cosmetics rules and published research). Not medical advice.</p>
-  </section>
-
-  <section class="card safetyband" id="household">
-    <h2>🧼 <span data-i18n="hsTitle">Other Safety — Household &amp; Cleaning</span></h2>
-    <p class="desc" data-i18n="hsDesc">Check a cleaning or household product before you use it — and before you mix it with anything.</p>
-    <div class="entryrow">
-      <button class="scanmini" id="btnScanHs" type="button">📷 <span data-i18n="scanBtn">SCAN BARCODE</span></button>
-      <div class="prodwrap">
-        <input type="text" inputmode="numeric" autocomplete="off" id="hsBarcode" data-i18n-ph="barcodePh" placeholder="Type the barcode numbers…">
-        <button id="btnHsGo" type="button" data-i18n="barcodeGo">Look up</button>
-      </div>
-    </div>
-    <p class="scannote" data-i18n="hsNote">Barcodes are looked up in our own library first, then tried in the free Open Products Facts database. Many household products are not in it — then paste the ingredients instead.</p>
-    <textarea id="hsText" data-i18n-ph="hsPh" placeholder="Paste the ingredient list from the product label…"></textarea>
-    <button class="analyze" id="btnHsAnalyze" type="button" data-i18n="analyze">Analyze</button>
-    <div class="fresult" id="hsResult"></div>
-    <p class="foot" data-i18n="hsFooter">Starter list for testing — always follow the product's own label directions. In an emergency, call Poison Control (US: 1-800-222-1222).</p>
-  </section>
-
   <section class="card" id="family" hidden>
     <h2>👨‍👩‍👧 <span data-i18n="familyTitle">Family</span></h2>
     <p class="desc" data-i18n="familyDesc">Up to 3 people, saved on this device only. Pick the allergens each person must avoid, then tap their name at the top before checking a food.</p>
@@ -440,7 +338,6 @@
 
 <nav class="tabbar">
   <a href="#top"><span class="ti">🏠</span><span data-i18n="tabHome">Home</span></a>
-  <a href="#pet"><span class="ti">🐾</span><span data-i18n="tabPets">Pets</span></a>
   <a href="#food"><span class="ti">🧪</span><span data-i18n="tabFood">Food</span></a>
   <a href="/dairy-check/"><span class="ti">🤧</span><span data-i18n="tabAllergy">Allergy</span></a>
 </nav>
@@ -450,14 +347,8 @@
 /* ============ i18n (EN complete, ES complete for main labels, others fall back to EN) ============ */
 var I18N = {
   en: { title:"Safe Foods", subtitle:"Is this food safe? Ask Safe Foods.", language:"Language",
-    petTitle:"Animal Checker", petDesc:"Can my animal eat this?", foodTitle:"Food Analyzer", foodDesc:"What is really in this food label?",
+    foodTitle:"Food Analyzer", foodDesc:"What is really in this food label?",
     dairyNote:"Checking for dairy or allergens in your own food?",
-    dog:"Dog", cat:"Cat", rabbit:"Rabbit", petSearchPh:"Search a food or plant…",
-    unknownPet:"UNKNOWN", unknownPetTxt:"No solid information for this animal yet — ask a vet before feeding.",
-    petHonest:"If we don't have solid information for an animal, we say UNKNOWN — we never guess a safe.",
-    safe:"SAFE", careful:"BE CAREFUL", danger:"DANGER",
-    vetLine:"If your pet already ate this, call your vet now.",
-    petFooter:"Starter list for testing — not veterinary advice. If your pet ate something dangerous, call your vet now.",
     foodPh:"Paste the ingredient list from any food label…",
     sampleCandy:"Try: Candy", sampleSoda:"Try: Soda", sampleYogurt:"Try: Plain Yogurt", analyze:"Analyze",
     clean:"CLEAN", some:"SOME FLAGS", many:"MANY FLAGS",
@@ -466,8 +357,8 @@ var I18N = {
     allergensIncomplete:"Allergen data incomplete — check the label to be sure.",
     foodFooter:"Starter list for testing — not medical advice.",
     regionLbl:"Select your region", regionUS:"United States", regionCA:"Canada", regionAU:"Australia", regionUK:"United Kingdom", regionFR:"France", regionDE:"Germany", regionES:"Spain", regionWorld:"World (everywhere else)",
-    scanBtn:"SCAN BARCODE", petFoodBtn:"For My Animal",
-    recallsBtn:"Recalls", recallsDesc:"Food & pet-food recall alerts.", recallsText:"Coming in the full version: the latest food and pet-food recall alerts.",
+    scanBtn:"SCAN BARCODE",
+    recallsBtn:"Recalls", recallsDesc:"Food recall alerts.", recallsText:"Coming in the full version: the latest food recall alerts.",
     stillBtn:"Still Good?", stillDesc:"Past its date — still safe to eat?", stillText:"Coming in the full version: check whether food past its date is still safe to eat.",
     allergiesBtn:"Allergies",
     scanNote:"Scan a barcode, type a product name, or paste ingredients. Scanned barcodes are looked up live in the free Open Food Facts database.",
@@ -495,8 +386,7 @@ var I18N = {
     swapSugarGeneric:"Look for the same food with no added sugar — check the label for sugar, syrups and juices.",
     swapAddGeneric:"Look for a version with a short ingredient list you recognize.",
     swapFatGeneric:"Look for a version without partially hydrogenated oils or palm oil.",
-    pastedLbl:"Food label", tabHome:"Home", tabPets:"Pets", tabFood:"Food", tabAllergy:"Allergy",
-    forPet:"for your",
+    pastedLbl:"Food label", tabHome:"Home", tabFood:"Food", tabAllergy:"Allergy",
     prodPh:"Type a product name…", prodGo:"Check",
     prodNote:"Name search checks the built-in starter products. Barcode scans search the whole Open Food Facts database.",
     prodMiss:"Not in the test set yet — paste its ingredients below instead.",
@@ -505,34 +395,10 @@ var I18N = {
     flaggedWord:"Flagged", okWord:"No known concerns", allergenWord:"Major allergen", unknownWord:"Not in the starter dictionary",
     allergenWhat:"One of the 9 major food allergens.", allergenReason:"People with a {a} allergy must avoid it — it has to be declared on food labels.",
     okReason:"No known concerns at normal food amounts.",
-    unknownWhat:"Not in our starter dictionary yet.", unknownReason:"We don't have a card for this one yet. No recorded concern is not a guarantee — check the official label if unsure.",
-    cosBtn:"Cosmetics", cosBtnDesc:"Creams, shampoo, makeup — what's in it?",
-    cosTitle:"Cosmetics Checker", cosDesc:"Scan a barcode or paste the ingredient list from any cream, shampoo, soap or makeup.",
-    cosPh:"Paste the ingredient list from the cosmetic label…",
-    cosNote:"Barcodes are looked up in our own library first, then the free Open Beauty Facts database. Anything we have no data for shows UNKNOWN — we never guess a safe.",
-    cosFooter:"Starter list for testing — flagged ingredients follow published lists (EU cosmetics rules and published research). Not medical advice.",
-    hsBtn:"Other Safety", hsBtnDesc:"Cleaning & household — safe to use, safe to mix?",
-    hsTitle:"Other Safety — Household & Cleaning", hsDesc:"Check a cleaning or household product before you use it — and before you mix it with anything.",
-    hsPh:"Paste the ingredient list from the product label…",
-    hsNote:"Barcodes are looked up in our own library first, then tried in the free Open Products Facts database. Many household products are not in it — then paste the ingredients instead.",
-    hsFooter:"Starter list for testing — always follow the product's own label directions. In an emergency, call Poison Control (US: 1-800-222-1222).",
-    recUnk:"UNKNOWN",
-    unkNoData:"We don't have this product in the database yet, so we can't check it. Paste the ingredient list from the label instead.",
-    unkNoIng:"This product is in the database, but its ingredient list is missing — we never guess a safe. Paste the ingredients from the label instead.",
-    flagsCosTitle:"Flagged ingredients", flagsHsTitle:"Safety flags",
-    noFlagsCos:"Nothing on our cosmetics starter flag list was found in this label.",
-    noFlagsHs:"No safety flags from our starter list were found in this label.",
-    mixWarn:"NEVER MIX: this label lists bleach (sodium hypochlorite) together with ammonia or an acid. Mixing them makes a poisonous gas. Never combine bleach with any other cleaner.",
-    fromLib:"From the Safe Foods library — a product checked before." },
+    unknownWhat:"Not in our starter dictionary yet.", unknownReason:"We don't have a card for this one yet. No recorded concern is not a guarantee — check the official label if unsure." },
   es: { title:"Safe Foods", subtitle:"¿Esta comida es segura? Pregúntale a Safe Foods.", language:"Idioma",
-    petTitle:"Revisor de Animales", petDesc:"¿Mi animal puede comer esto?", foodTitle:"Analizador de Alimentos", foodDesc:"¿Qué hay realmente en esta etiqueta?",
+    foodTitle:"Analizador de Alimentos", foodDesc:"¿Qué hay realmente en esta etiqueta?",
     dairyNote:"¿Buscas lácteos o alérgenos en tu propia comida?",
-    dog:"Perro", cat:"Gato", rabbit:"Conejo", petSearchPh:"Busca un alimento o planta…",
-    unknownPet:"SIN INFORMACIÓN", unknownPetTxt:"Aún no hay información sólida para este animal — pregunta a un veterinario antes de darle de comer.",
-    petHonest:"Si no tenemos información sólida para un animal, decimos SIN INFORMACIÓN — nunca adivinamos que algo es seguro.",
-    safe:"SEGURO", careful:"CON CUIDADO", danger:"PELIGRO",
-    vetLine:"Si tu mascota ya comió esto, llama a tu veterinario ahora.",
-    petFooter:"Lista inicial para pruebas — no es consejo veterinario. Si tu mascota comió algo peligroso, llama a tu veterinario ahora.",
     foodPh:"Pega la lista de ingredientes de cualquier etiqueta…",
     sampleCandy:"Probar: Dulce", sampleSoda:"Probar: Refresco", sampleYogurt:"Probar: Yogur natural", analyze:"Analizar",
     clean:"LIMPIO", some:"ALGUNAS ALERTAS", many:"MUCHAS ALERTAS",
@@ -541,8 +407,8 @@ var I18N = {
     allergensIncomplete:"Datos de alérgenos incompletos: revisa la etiqueta para estar seguro.",
     foodFooter:"Lista inicial para pruebas — no es consejo médico.",
     regionLbl:"Elige tu región", regionUS:"Estados Unidos", regionCA:"Canadá", regionAU:"Australia", regionUK:"Reino Unido", regionFR:"Francia", regionDE:"Alemania", regionES:"España", regionWorld:"Mundo (todos los demás)",
-    scanBtn:"ESCANEAR CÓDIGO", petFoodBtn:"Para mi animal",
-    recallsBtn:"Retiradas", recallsDesc:"Alertas de retirada de alimentos y comida de mascotas.", recallsText:"En la versión completa: las últimas alertas de retirada de alimentos y comida de mascotas.",
+    scanBtn:"ESCANEAR CÓDIGO",
+    recallsBtn:"Retiradas", recallsDesc:"Alertas de retirada de alimentos.", recallsText:"En la versión completa: las últimas alertas de retirada de alimentos.",
     stillBtn:"¿Aún sirve?", stillDesc:"Pasado de fecha — ¿aún se puede comer?", stillText:"En la versión completa: comprueba si un alimento pasado de fecha aún se puede comer.",
     allergiesBtn:"Alergias",
     scanNote:"Escanea un código de barras, escribe el nombre de un producto o pega los ingredientes. Los códigos escaneados se buscan en vivo en la base de datos gratuita Open Food Facts.",
@@ -570,8 +436,7 @@ var I18N = {
     swapSugarGeneric:"Busca el mismo alimento sin azúcar añadido — revisa la etiqueta en busca de azúcar, jarabes y jugos.",
     swapAddGeneric:"Busca una versión con una lista corta de ingredientes que reconozcas.",
     swapFatGeneric:"Busca una versión sin aceites parcialmente hidrogenados ni aceite de palma.",
-    pastedLbl:"Etiqueta de comida", tabHome:"Inicio", tabPets:"Mascotas", tabFood:"Comida", tabAllergy:"Alergia",
-    forPet:"para tu",
+    pastedLbl:"Etiqueta de comida", tabHome:"Inicio", tabFood:"Comida", tabAllergy:"Alergia",
     prodPh:"Escribe el nombre de un producto…", prodGo:"Revisar",
     prodNote:"La búsqueda por nombre revisa los productos iniciales incluidos. Los códigos de barras se buscan en toda la base de datos Open Food Facts.",
     prodMiss:"Aún no está en el set de prueba — mejor pega sus ingredientes abajo.",
@@ -580,25 +445,7 @@ var I18N = {
     flaggedWord:"Marcado", okWord:"Sin preocupaciones conocidas", allergenWord:"Alérgeno principal", unknownWord:"No está en el diccionario inicial",
     allergenWhat:"Uno de los 9 alérgenos alimentarios principales.", allergenReason:"Las personas con alergia a {a} deben evitarlo — tiene que declararse en las etiquetas.",
     okReason:"Sin preocupaciones conocidas en cantidades normales de comida.",
-    unknownWhat:"Aún no está en nuestro diccionario inicial.", unknownReason:"Todavía no tenemos una tarjeta para este. Que no haya una preocupación registrada no es una garantía — revisa la etiqueta oficial si tienes dudas.",
-    cosBtn:"Cosméticos", cosBtnDesc:"Cremas, champú, maquillaje — ¿qué contienen?",
-    cosTitle:"Revisor de Cosméticos", cosDesc:"Escanea un código de barras o pega la lista de ingredientes de cualquier crema, champú, jabón o maquillaje.",
-    cosPh:"Pega la lista de ingredientes de la etiqueta del cosmético…",
-    cosNote:"Los códigos se buscan primero en nuestra propia biblioteca y luego en la base de datos gratuita Open Beauty Facts. Lo que no tenga datos mostrará SIN INFORMACIÓN — nunca adivinamos que algo es seguro.",
-    cosFooter:"Lista inicial para pruebas — los ingredientes marcados siguen listas publicadas (normas de cosméticos de la UE e investigaciones publicadas). No es consejo médico.",
-    hsBtn:"Otra Seguridad", hsBtnDesc:"Limpieza y hogar — ¿seguro de usar, seguro de mezclar?",
-    hsTitle:"Otra Seguridad — Hogar y Limpieza", hsDesc:"Revisa un producto de limpieza o del hogar antes de usarlo — y antes de mezclarlo con cualquier otra cosa.",
-    hsPh:"Pega la lista de ingredientes de la etiqueta del producto…",
-    hsNote:"Los códigos se buscan primero en nuestra propia biblioteca y luego en la base de datos gratuita Open Products Facts. Muchos productos del hogar no están en ella — en ese caso pega los ingredientes.",
-    hsFooter:"Lista inicial para pruebas — sigue siempre las instrucciones de la etiqueta del producto. En una emergencia, llama a tu centro de toxicología local.",
-    recUnk:"SIN INFORMACIÓN",
-    unkNoData:"Aún no tenemos este producto en la base de datos, así que no podemos revisarlo. Mejor pega la lista de ingredientes de la etiqueta.",
-    unkNoIng:"Este producto está en la base de datos, pero falta su lista de ingredientes — nunca adivinamos que algo es seguro. Pega los ingredientes de la etiqueta.",
-    flagsCosTitle:"Ingredientes marcados", flagsHsTitle:"Alertas de seguridad",
-    noFlagsCos:"No se encontró nada de nuestra lista inicial de cosméticos en esta etiqueta.",
-    noFlagsHs:"No se encontraron alertas de seguridad de nuestra lista inicial en esta etiqueta.",
-    mixWarn:"NUNCA MEZCLAR: esta etiqueta incluye lejía (hipoclorito de sodio) junto con amoníaco o un ácido. Mezclarlos crea un gas venenoso. Nunca combines lejía con ningún otro limpiador.",
-    fromLib:"De la biblioteca de Safe Foods — un producto ya revisado antes." }
+    unknownWhat:"Aún no está en nuestro diccionario inicial.", unknownReason:"Todavía no tenemos una tarjeta para este. Que no haya una preocupación registrada no es una garantía — revisa la etiqueta oficial si tienes dudas." }
 };
 var LANG = "en";
 var LANG_CODES = { en:"en-US", es:"es-ES", fr:"fr-FR", de:"de-DE", pt:"pt-PT", it:"it-IT", nl:"nl-NL", pl:"pl-PL", tr:"tr-TR", ru:"ru-RU", uk:"uk-UA", ar:"ar-SA", hi:"hi-IN", zh:"zh-CN", ja:"ja-JP", ko:"ko-KR", id:"id-ID", vi:"vi-VN" };
@@ -608,104 +455,6 @@ function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
 /* ============ THEMES ============ */
 var THEMES = ["clean", "scanner", "big"];
 function sanitizeTheme(v){ return THEMES.indexOf(v) !== -1 ? v : "clean"; }
-
-/* ============ PET DATA (starter list, ASPCA-style published toxicity knowledge) ============ */
-var PET_ITEMS = [
- { n:"Chocolate", e:"🍫", aka:"cocoa cacao candy", both:["danger","Contains theobromine and caffeine — toxic to pets. Dark chocolate and cocoa powder are the most dangerous."] },
- { n:"Grapes & Raisins", e:"🍇", aka:"grape raisin currant", both:["danger","Can cause sudden kidney failure, even in small amounts."] },
- { n:"Xylitol (Birch Sugar)", e:"🍬", aka:"xylitol birch sugar gum", dog:["danger","Can cause a dangerous blood-sugar crash and liver failure in dogs — even one pack of gum."], cat:["careful","Not proven safe for cats — keep it away from them too."] },
- { n:"Onion", e:"🧅", aka:"onion powder", both:["danger","Damages red blood cells and can cause anemia — raw, cooked or powdered."] },
- { n:"Garlic", e:"🧄", aka:"garlic powder", both:["danger","Same family as onion — damages red blood cells, even in small amounts."] },
- { n:"Chives", e:"🌿", aka:"chive scallion", both:["danger","Allium family, like onion and garlic — toxic to red blood cells."] },
- { n:"Macadamia Nuts", e:"🥜", aka:"macadamia nut", dog:["danger","Can cause weakness, shaking, vomiting and overheating in dogs."], cat:["careful","Not well studied in cats — safest to avoid."] },
- { n:"Avocado", e:"🥑", aka:"avocado guacamole", both:["careful","The flesh can upset stomachs, and the pit is a choking and blockage risk."] },
- { n:"Coffee & Caffeine", e:"☕", aka:"coffee caffeine espresso energy drink", both:["danger","Caffeine is toxic to pets — can cause a racing heart, tremors and seizures."] },
- { n:"Alcohol", e:"🍺", aka:"alcohol beer wine liquor", both:["danger","Even small amounts can cause dangerous drops in blood sugar, temperature and breathing."] },
- { n:"Cooked Bones", e:"🦴", aka:"bone bones chicken bone rib", both:["danger","Cooked bones splinter — they can choke a pet or tear the stomach and intestines."] },
- { n:"Raw Yeast Dough", e:"🍞", aka:"dough yeast bread dough pizza dough", both:["danger","Yeast dough expands in the stomach and produces alcohol as it rises."] },
- { n:"Lilies", e:"🌸", aka:"lily lilies easter lily tiger lily", dog:["careful","True lilies are much less dangerous to dogs, but can still upset the stomach."], cat:["danger","Extremely toxic to cats — even licking pollen or drinking the vase water can cause kidney failure."] },
- { n:"Tulips", e:"🌷", aka:"tulip bulb", both:["careful","The bulb is the most toxic part — can cause drooling, vomiting and diarrhea."] },
- { n:"Aloe Vera", e:"🪴", aka:"aloe plant", both:["careful","Can cause vomiting, diarrhea and shaking."] },
- { n:"Tomato", e:"🍅", aka:"tomato plant", both:["careful","Green parts, stems and leaves contain solanine. Ripe red tomato in small bits is fine."] },
- { n:"Apple", e:"🍎", aka:"apple seeds core", both:["careful","The flesh is a fine treat — but the seeds contain a cyanide compound and the core can choke."] },
- { n:"Banana", e:"🍌", aka:"banana", both:["safe","Safe treat — high in natural sugar, so keep the pieces small."] },
- { n:"Carrot", e:"🥕", aka:"carrot", both:["safe","Safe, crunchy and good for teeth."] },
- { n:"Peanut Butter", e:"🥜", aka:"peanut butter", both:["careful","Fine ONLY if it is xylitol-free — always check the label first. High in fat, so small amounts."] },
- { n:"Milk", e:"🥛", aka:"milk lactose dairy", both:["careful","Most adult dogs and cats cannot digest lactose well — it often causes diarrhea."] },
- { n:"Cheese", e:"🧀", aka:"cheese", both:["careful","Small amounts are usually OK — it is high in fat and lactose."] },
- { n:"Cooked Chicken", e:"🍗", aka:"chicken cooked plain", both:["safe","Plain, cooked, boneless and skinless is a great treat. No seasoning, no bones."] },
- { n:"Raw Chicken", e:"🍗", aka:"chicken raw", both:["careful","Raw meat can carry salmonella and other bacteria — risky for pets and for people."] },
- { n:"Cooked Salmon", e:"🐟", aka:"salmon fish cooked", both:["safe","Cooked, plain and boneless is fine. Never feed raw salmon — it can carry a dangerous parasite."] },
- { n:"Cooked Eggs", e:"🥚", aka:"egg eggs cooked", both:["safe","Cooked eggs are a healthy protein treat. Avoid raw eggs — salmonella risk."] },
- { n:"Blueberries", e:"🫐", aka:"blueberry berries", both:["safe","Safe, healthy little treats full of antioxidants."] },
- { n:"Watermelon", e:"🍉", aka:"watermelon melon", both:["safe","Safe and hydrating — remove the seeds and rind first."] },
- { n:"Cucumber", e:"🥒", aka:"cucumber", both:["safe","Safe, low-calorie crunchy treat."] },
- { n:"Popcorn", e:"🍿", aka:"popcorn", both:["careful","Plain air-popped only. Unpopped kernels can choke, and butter and salt are unhealthy."] },
- { n:"Plain Bread", e:"🍞", aka:"bread toast", both:["careful","Small amounts will not hurt, but it is empty calories. Never feed raw dough."] },
- { n:"Corn", e:"🌽", aka:"corn cob", both:["careful","Kernels off the cob are fine — the cob itself can block the intestines."] },
- { n:"Wild Mushrooms", e:"🍄", aka:"mushroom wild toadstool", both:["danger","Some wild mushrooms are deadly. Never let a pet eat mushrooms found outside."] },
- { n:"Nutmeg", e:"🌰", aka:"nutmeg spice", both:["danger","Contains myristicin — can cause hallucinations, a racing heart and seizures."] },
- { n:"Salt", e:"🧂", aka:"salt salty sodium", both:["careful","A little in food is fine — too much salt can cause dangerous sodium poisoning."] },
- { n:"Ice Cream", e:"🍦", aka:"ice cream", both:["careful","Sugar and lactose upset stomachs — and chocolate or xylitol flavors are dangerous."] },
- { n:"Hot Dogs", e:"🌭", aka:"hot dog sausage frankfurter", both:["careful","Very high in salt and fat, and often contain onion and garlic powder."] },
- { n:"Green Beans", e:"🫛", aka:"green beans beans", both:["safe","Safe, filling and low in calories."] },
- { n:"Pumpkin (plain)", e:"🎃", aka:"pumpkin", both:["safe","Plain cooked pumpkin is good for digestion. Never use spiced pie filling."] },
- { n:"Sweet Potato", e:"🍠", aka:"sweet potato yam", both:["safe","Cooked, plain sweet potato is a healthy treat."] },
- { n:"Spinach", e:"🥬", aka:"spinach", both:["careful","Fine in small amounts — high in oxalic acid, so not an everyday food."] },
- { n:"Cinnamon", e:"🫚", aka:"cinnamon", both:["careful","A tiny sprinkle is OK — large amounts or cinnamon oil can irritate the mouth and stomach."] },
- { n:"Honey", e:"🍯", aka:"honey", both:["careful","Safe in tiny amounts — it is pure sugar, so keep it rare."] },
- { n:"Cooked Shrimp", e:"🍤", aka:"shrimp prawn cooked", both:["safe","Cooked, peeled and plain shrimp is fine in small amounts."] },
- { n:"Tuna", e:"🐠", aka:"tuna fish canned", both:["careful","Occasional small amounts are OK — too much can mean too much mercury, and tuna alone is not complete nutrition."] },
- { n:"Iceberg Lettuce", e:"🥬", aka:"iceberg lettuce", both:["careful","Mostly water with little nutrition — too much can cause diarrhea. Dark leafy greens are better."] },
- { n:"Raw Potato", e:"🥔", aka:"raw potato potato", both:["careful","Raw and green potatoes contain solanine — avoid. Plain cooked potato in small amounts is a different story."] },
- { n:"Rhubarb", e:"🌱", aka:"rhubarb", both:["danger","Rhubarb leaves contain oxalic acid — toxic to dogs and cats."] }
-];
-/* Rabbit verdicts — ONLY well-established facts. Anything not listed here shows UNKNOWN (never guessed). */
-var RABBIT_VERDICTS = {
- "Chocolate": ["danger","Chocolate is toxic to rabbits — theobromine can cause heart and gut failure."],
- "Grapes & Raisins": ["careful","Very high in sugar — a rare tiny treat only, never a regular food. Hay is the staple."],
- "Xylitol (Birch Sugar)": ["danger","Artificial sweeteners are dangerous for rabbits — never feed sugar-free products."],
- "Onion": ["danger","Onions are toxic to rabbits — they damage red blood cells."],
- "Garlic": ["danger","Garlic is toxic to rabbits — same family as onion."],
- "Chives": ["danger","Chives are in the onion family — toxic to rabbits."],
- "Avocado": ["danger","Avocado is toxic and far too fatty for rabbits — never feed it."],
- "Coffee & Caffeine": ["danger","Caffeine is toxic to rabbits — never feed coffee, tea or energy drinks."],
- "Alcohol": ["danger","Alcohol is poisonous to rabbits, even in small amounts."],
- "Raw Yeast Dough": ["danger","Dough and bread can cause dangerous gut stasis in rabbits."],
- "Tomato": ["careful","Ripe tomato flesh is an occasional treat — the leaves, stems and green fruit are toxic."],
- "Apple": ["careful","High in sugar — a small slice as a rare treat. Always remove the seeds and core."],
- "Banana": ["careful","Very high in sugar — a thin slice as a rare treat only."],
- "Carrot": ["careful","Famous but sugary — a small piece as a treat, not a staple. Hay should be the main food."],
- "Milk": ["careful","Rabbits cannot digest lactose — dairy upsets the gut. Not a suitable food."],
- "Cheese": ["careful","Rabbits cannot digest dairy — not a suitable food."],
- "Cooked Chicken": ["careful","Rabbits are strict herbivores — never feed meat."],
- "Raw Chicken": ["careful","Rabbits are strict herbivores — never feed meat."],
- "Cooked Salmon": ["careful","Rabbits are strict herbivores — never feed fish."],
- "Cooked Eggs": ["careful","Rabbits are strict herbivores — never feed eggs or dairy."],
- "Cooked Shrimp": ["careful","Rabbits are strict herbivores — never feed seafood."],
- "Tuna": ["careful","Rabbits are strict herbivores — never feed fish."],
- "Hot Dogs": ["careful","Rabbits are strict herbivores — never feed meat products."],
- "Blueberries": ["careful","A blueberry or two as a rare treat — fruit is sugary for rabbits."],
- "Watermelon": ["careful","Very sugary and watery — a tiny piece as a rare treat, seeds and rind removed."],
- "Cucumber": ["careful","Fine in small amounts as an occasional treat — too much can cause soft stools."],
- "Plain Bread": ["danger","Bread and starchy foods can cause dangerous gut stasis in rabbits."],
- "Corn": ["careful","Corn hulls are hard for rabbits to digest and can cause blockages — not recommended."],
- "Wild Mushrooms": ["danger","Never let any animal eat wild mushrooms — some are deadly."],
- "Salt": ["careful","Rabbits get enough salt from a normal hay-based diet — never add extra."],
- "Ice Cream": ["careful","Dairy, sugar and fat — not suitable for rabbits."],
- "Green Beans": ["careful","Fine in small amounts as part of a varied vegetable mix."],
- "Pumpkin (plain)": ["careful","Small amounts of plain pumpkin flesh are OK as a treat — remove the seeds."],
- "Sweet Potato": ["careful","Starchy and sugary — a tiny piece as a rare treat only."],
- "Spinach": ["careful","Fine occasionally in small amounts — high in oxalates, so rotate with other greens."],
- "Honey": ["careful","Pure sugar — sweet foods disrupt a rabbit's gut. Best avoided."],
- "Iceberg Lettuce": ["careful","Mostly water with very little fiber or nutrition — dark leafy greens are far better for rabbits."],
- "Raw Potato": ["danger","Raw potato contains solanine and is hard to digest — toxic for rabbits."],
- "Rhubarb": ["danger","Rhubarb leaves contain oxalic acid — poisonous to rabbits."]
-};
-function getPetVerdict(item, pet){
-  if (pet === "rabbit") { var rv = RABBIT_VERDICTS[item.n]; return rv ? { level: rv[0], reason: rv[1] } : null; }
-  var v = item[pet] || item.both; return { level: v[0], reason: v[1] };
-}
 
 /* ============ FOOD ANALYZER DATA ============ */
 var FOOD_FLAGS = [
@@ -997,143 +746,6 @@ function parseIngredients(text){
     .filter(function(s){ return s.length > 0; }).slice(0, 40);
 }
 
-/* ============ COSMETICS DATA (starter list — published sources: EU cosmetics
-   regulation restricted/banned lists and published research round-ups.
-   "flag" = restricted or banned in the EU or flagged high-concern in published
-   lists; "careful" = flagged for review / common sensitivity. Not medical advice.) ============ */
-var COSMETIC_FLAGS = [
- { label:"Methylisothiazolinone (MI/MCI)", rx:/methylisothiazolinone|methylchloroisothiazolinone/i, level:"flag", reason:"Preservative — banned in leave-on cosmetics in the EU; a well-known skin sensitizer." },
- { label:"Formaldehyde", rx:/\bformaldehyde\b/i, level:"flag", reason:"Flagged in published lists as a carcinogen and skin sensitizer; restricted in cosmetics." },
- { label:"Formaldehyde Releaser", rx:/dmdm hydantoin|quaternium-15|diazolidinyl urea|imidazolidinyl urea|bronopol|methenamine|sodium hydroxymethylglycinate/i, level:"flag", reason:"Preservative that slowly releases formaldehyde — flagged in published lists; restricted in the EU." },
- { label:"Oxybenzone (Benzophenone-3)", rx:/oxybenzone|benzophenone-3/i, level:"flag", reason:"UV filter flagged in published research as a possible endocrine disruptor; restricted in several places." },
- { label:"Triclosan", rx:/triclosan/i, level:"flag", reason:"Antibacterial flagged in published research as a possible endocrine disruptor; banned from US consumer soaps and restricted in the EU." },
- { label:"Hydroquinone", rx:/hydroquinone/i, level:"flag", reason:"Skin lightener banned in EU cosmetics (except regulated professional uses)." },
- { label:"Coal Tar", rx:/coal tar/i, level:"flag", reason:"Flagged in published lists as a carcinogen; banned in EU cosmetics." },
- { label:"Lead Acetate", rx:/lead acetate/i, level:"flag", reason:"Banned in cosmetics in the US and EU." },
- { label:"Toluene", rx:/\btoluene\b/i, level:"flag", reason:"Solvent (nail products) flagged in published lists; restricted in EU cosmetics." },
- { label:"Dibutyl Phthalate (DBP)", rx:/dibutyl phthalate/i, level:"flag", reason:"Plasticizer banned in EU cosmetics; flagged as an endocrine disruptor in published lists." },
- { label:"Resorcinol", rx:/resorcinol/i, level:"flag", reason:"Hair-dye ingredient restricted in the EU; flagged as a possible endocrine disruptor." },
- { label:"Parabens", rx:/paraben/i, level:"careful", reason:"Preservative family flagged for review in published lists — several parabens are banned or restricted in the EU; the evidence is debated." },
- { label:"Fragrance / Parfum", rx:/\bparfum\b|fragrance/i, level:"careful", reason:"A blend that can hide many chemicals — a common allergen. The EU requires the most common fragrance allergens to be named on the label." },
- { label:"Retinyl Palmitate", rx:/retinyl palmitate/i, level:"careful", reason:"Vitamin A form flagged for review in published sunscreen research." },
- { label:"Sodium Lauryl Sulfate (SLS)", rx:/sodium lauryl sulfate/i, level:"careful", reason:"Strong cleanser that can irritate skin, especially sensitive skin." },
- { label:"Cocamide DEA", rx:/cocamide dea/i, level:"careful", reason:"Foam booster listed as a possible carcinogen in California (Prop 65)." },
- { label:"BHA / BHT (cosmetics)", rx:/butylated hydroxyanisole|butylated hydroxytoluene/i, level:"careful", reason:"Preservative flagged for review in published lists." },
- { label:"Phenoxyethanol", rx:/phenoxyethanol/i, level:"careful", reason:"Common preservative — allowed in the EU up to 1%; some people are sensitive to it." },
- { label:"Talc", rx:/\btalc\b/i, level:"careful", reason:"Flagged for review in published lists — the concern is contamination found in some sources; cosmetic-grade talc is permitted." }
-];
-var COSMETIC_WHAT = {
- "Methylisothiazolinone (MI/MCI)":"A preservative used to stop bacteria growing in creams and wipes.",
- "Formaldehyde":"A gas used as a preservative — also found in some hair-straightening products.",
- "Formaldehyde Releaser":"A preservative that slowly gives off formaldehyde over time.",
- "Oxybenzone (Benzophenone-3)":"A chemical sunscreen filter that absorbs UV light.",
- "Triclosan":"An antibacterial chemical once common in soaps and toothpaste.",
- "Hydroquinone":"A chemical that lightens skin by slowing melanin.",
- "Coal Tar":"A thick liquid from coal, used in some anti-dandruff and skin products.",
- "Lead Acetate":"A lead compound once used in progressive hair dyes.",
- "Toluene":"A solvent used in nail polish and hair dyes.",
- "Dibutyl Phthalate (DBP)":"A plasticizer once used to keep nail polish flexible.",
- "Resorcinol":"A chemical used in permanent hair dyes and acne products.",
- "Parabens":"A family of preservatives (names ending in -paraben) that stop mold and bacteria.",
- "Fragrance / Parfum":"A scent blend — the exact chemicals inside do not have to be listed.",
- "Retinyl Palmitate":"A form of vitamin A used in skin products and sunscreens.",
- "Sodium Lauryl Sulfate (SLS)":"A strong foaming cleanser used in shampoos and body washes.",
- "Cocamide DEA":"A foam-boosting ingredient made from coconut oil and diethanolamine.",
- "BHA / BHT (cosmetics)":"Lab-made preservatives that keep oils from going rancid.",
- "Phenoxyethanol":"A widely used preservative in creams and lotions.",
- "Talc":"A soft mineral powder used in makeup and body powder."
-};
-/* ============ HOUSEHOLD DATA (starter list — published poison-control and
-   label-safety guidance. The big one: bleach must NEVER be mixed with
-   ammonia or acids — that mix makes a poisonous gas.) ============ */
-var HOUSEHOLD_FLAGS = [
- { label:"Sodium Hydroxide (lye)", rx:/sodium hydroxide/i, level:"flag", reason:"Caustic soda — can burn skin and eyes. Common in drain and oven cleaners. Use gloves and keep away from children." },
- { label:"Perchloroethylene", rx:/perchloroethylene|tetrachloroethylene/i, level:"flag", reason:"Dry-cleaning solvent flagged in published lists as a likely carcinogen." },
- { label:"Triclosan", rx:/triclosan/i, level:"flag", reason:"Antibacterial flagged in published research as a possible endocrine disruptor; banned from US consumer soaps." },
- { label:"Sodium Hypochlorite (bleach)", rx:/sodium hypochlorite/i, level:"careful", reason:"Bleach. Fine on its own when used as the label directs — NEVER mix it with ammonia or any acid, including other cleaners." },
- { label:"Ammonia", rx:/ammonia|ammonium hydroxide/i, level:"careful", reason:"Strong fumes that irritate lungs and eyes. NEVER mix with bleach — the mix makes a poisonous gas." },
- { label:"Hydrochloric Acid", rx:/hydrochloric acid/i, level:"careful", reason:"Strong acid in some toilet-bowl cleaners and descalers. NEVER mix with bleach." },
- { label:"Sulfuric / Phosphoric Acid", rx:/sulfuric acid|phosphoric acid/i, level:"careful", reason:"Strong acid used in heavy-duty cleaners and descalers. NEVER mix with bleach." },
- { label:"Benzalkonium Chloride (quats)", rx:/benzalkonium|alkyl dimethyl benzyl ammonium|didecyl dimethyl ammonium/i, level:"careful", reason:"Disinfectant that can irritate skin and lungs. Keep off food surfaces unless the label says it is food-safe." },
- { label:"2-Butoxyethanol", rx:/butoxyethanol/i, level:"careful", reason:"Solvent in some glass and all-purpose cleaners — can irritate eyes and skin; use with ventilation." },
- { label:"Phosphates", rx:/phosphate/i, level:"careful", reason:"Can harm rivers and lakes, so many regions restrict phosphates in cleaning products." },
- { label:"Fragrance / Parfum", rx:/\bparfum\b|fragrance/i, level:"careful", reason:"A scent blend that can trigger allergies and asthma in some people." },
- { label:"Chlorine", rx:/\bchlorine\b/i, level:"careful", reason:"Strong disinfectant — fumes irritate lungs. Never mix chlorine products with acids or ammonia." }
-];
-var HOUSEHOLD_WHAT = {
- "Sodium Hydroxide (lye)":"A very strong alkali used to dissolve grease and blockages.",
- "Perchloroethylene":"A solvent used by dry cleaners, sometimes in stain removers.",
- "Triclosan":"An antibacterial chemical once common in soaps.",
- "Sodium Hypochlorite (bleach)":"The active ingredient in household bleach.",
- "Ammonia":"A strong-smelling cleaning chemical found in glass and floor cleaners.",
- "Hydrochloric Acid":"A strong acid that dissolves limescale and rust.",
- "Sulfuric / Phosphoric Acid":"Strong acids used in heavy-duty descalers and cleaners.",
- "Benzalkonium Chloride (quats)":"A disinfectant used in sprays, wipes and hand sanitizers.",
- "2-Butoxyethanol":"A solvent that helps cleaners cut grease.",
- "Phosphates":"Minerals once common in detergents to soften water.",
- "Fragrance / Parfum":"A scent blend — the exact chemicals inside do not have to be listed.",
- "Chlorine":"A disinfectant gas/chemical used in pools and some cleaners."
-};
-function analyzeAgainst(text, flagset){
-  var raw = " " + String(text || "") + " ";
-  var flags = [], hard = false, careful = 0, i;
-  for (i = 0; i < flagset.length; i++){
-    if (flagset[i].rx.test(raw)) { flags.push(flagset[i]); if (flagset[i].level === "flag") hard = true; else careful++; }
-  }
-  return { flags: flags, hard: hard, careful: careful, recommended: !hard && careful <= 2, ingredients: parseIngredients(text) };
-}
-function analyzeCosmetics(text){ return analyzeAgainst(text, COSMETIC_FLAGS); }
-function analyzeHousehold(text){
-  var r = analyzeAgainst(text, HOUSEHOLD_FLAGS);
-  var raw = " " + String(text || "") + " ";
-  var bleach = /sodium hypochlorite/i.test(raw);
-  var ammonia = /ammonia|ammonium hydroxide/i.test(raw);
-  var acid = /hydrochloric acid|sulfuric acid|phosphoric acid|acetic acid|\bvinegar\b|descaler|toilet bowl/i.test(raw);
-  r.mix = !!(bleach && (ammonia || acid));
-  if (r.mix) { r.hard = true; r.recommended = false; }
-  return r;
-}
-function lookupInSet(rawName, flagset, whatMap){
-  var name = String(rawName || "").trim();
-  if (!name) return null;
-  var probe = " " + name.replace(/\([^)]*\)/g, " ") + " ";
-  for (var i = 0; i < flagset.length; i++){
-    if (flagset[i].rx.test(probe)) return { name: flagset[i].label, level: flagset[i].level, what: whatMap[flagset[i].label] || "", reason: flagset[i].reason };
-  }
-  return { name: name, level: "unknown", what: t("unknownWhat"), reason: t("unknownReason") };
-}
-function lookupCosmetic(name){ return lookupInSet(name, COSMETIC_FLAGS, COSMETIC_WHAT); }
-function lookupHousehold(name){ return lookupInSet(name, HOUSEHOLD_FLAGS, HOUSEHOLD_WHAT); }
-/* Shared result builder for the cosmetics + household checkers: stamp
-   (RECOMMENDED / NOT RECOMMENDED / UNKNOWN), optional mix warning,
-   flag rows, tappable ingredient chips (caller binds the clicks). */
-function simpleResultHTML(r, opts){
-  opts = opts || {};
-  var html = "";
-  if (r.unknown) {
-    html += '<div style="text-align:center"><span class="stamp unk">' + esc(t("recUnk")) + '</span></div>';
-    html += '<div class="scanmsg">' + esc(r.unknown === "noing" ? t("unkNoIng") : t("unkNoData")) + '</div>';
-    if (opts.fromLib) html += '<div class="libnote">📚 ' + esc(t("fromLib")) + '</div>';
-    return html;
-  }
-  html += '<div style="text-align:center"><span class="stamp ' + (r.recommended ? "yes" : "no") + '">' + esc(r.recommended ? t("recYes") : t("recNo")) + '</span></div>';
-  if (opts.fromLib) html += '<div class="libnote">📚 ' + esc(t("fromLib")) + '</div>';
-  if (r.mix) html += '<div class="mixwarn">⚠️ ' + esc(t("mixWarn")) + '</div>';
-  if (r.ingredients && r.ingredients.length && opts.lookup) {
-    html += '<h3>' + esc(t("ingListTitle")) + '</h3><div class="ingchips">';
-    r.ingredients.forEach(function(ing){
-      var info = opts.lookup(ing);
-      var cls = !info ? "" : (info.level === "flag" ? " bad" : (info.level === "careful" ? " mid" : ""));
-      html += '<button type="button" class="ingchip' + cls + '" data-ing="' + esc(ing) + '">' + esc(ing) + '</button>';
-    });
-    html += '</div><div class="ingcard" id="' + esc(opts.slotId || "ingCardSlot") + '"></div>';
-  }
-  html += '<h3>' + esc(opts.flagsTitle || t("flagsCosTitle")) + '</h3>';
-  if (!r.flags.length) html += '<p class="none">' + esc(opts.noFlagsText || t("noFlagsCos")) + '</p>';
-  r.flags.forEach(function(f){ html += '<div class="flagrow' + (f.level === "flag" ? " hard" : "") + '"><b>' + esc(f.label) + '</b><span>' + esc(f.reason) + '</span></div>'; });
-  return html;
-}
-
 var SWAP_MAP = { soda:"swapSoda", candy:"swapCandy", chips:"swapChips", chocolate:"swapChoc" };
 function swapSuggestion(r, sampleKey){
   if (r.recommended) return null;
@@ -1182,13 +794,6 @@ function foodSpeechText(r, profile){
   if (pl) parts.push(pl.replace("⚠️ ", ""));
   parts = parts.map(function(p){ return p.replace(/\.+$/, ""); });
   return parts.join(". ") + ".";
-}
-function petSpeechText(item, pet){
-  var v = getPetVerdict(item, pet);
-  var petName = pet === "dog" ? t("dog") : (pet === "cat" ? t("cat") : t("rabbit"));
-  if (!v) return t("unknownPet") + ". " + item.n + " — " + petName + ". " + t("unknownPetTxt");
-  var label = v.level === "safe" ? t("safe") : (v.level === "careful" ? t("careful") : t("danger"));
-  return label + ". " + item.n + " " + t("forPet") + " " + petName + ". " + v.reason;
 }
 function speakText(text){
   try {
@@ -1311,22 +916,6 @@ function foodResultHTML(r, opts){
   else { html += '<div class="chips">'; r.allergens.forEach(function(a){ html += '<span class="chip">' + esc(a) + '</span>'; }); html += '</div>'; }
   return html;
 }
-function petVerdictHTML(item, pet){
-  var v = getPetVerdict(item, pet);
-  var petName = pet === "dog" ? t("dog") : (pet === "cat" ? t("cat") : t("rabbit"));
-  if (!v) {
-    return '<div class="vitem">' + esc(item.e + " " + item.n) + " — " + petName + '</div>' +
-           '<div class="vlabel">' + esc(t("unknownPet")) + '</div><p>' + esc(t("unknownPetTxt")) + '</p>' +
-           '<div class="btnrow"><button type="button" id="btnListenPet">🔊 ' + esc(t("listenBtn")) + '</button></div>';
-  }
-  var label = v.level === "safe" ? t("safe") : (v.level === "careful" ? t("careful") : t("danger"));
-  var html = '<div class="vitem">' + esc(item.e + " " + item.n) + " — " + petName + '</div>' +
-             '<div class="vlabel">' + esc(label) + '</div><p>' + esc(v.reason) + '</p>';
-  if (v.level === "danger") html += '<p class="vet">🚨 ' + esc(t("vetLine")) + '</p>';
-  html += '<div class="btnrow"><button type="button" id="btnListenPet">🔊 ' + esc(t("listenBtn")) + '</button></div>';
-  return html;
-}
-
 /* ============ PAGE WIRING ============ */
 if (typeof document !== "undefined") {
   function storeGet(k){ try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -1405,52 +994,6 @@ if (typeof document !== "undefined") {
       host.appendChild(box);
     });
   }
-  /* pet checker */
-  var pet = "dog", currentItem = null;
-  function renderGrid(filter){
-    var grid = document.getElementById("petGrid"); grid.innerHTML = "";
-    PET_ITEMS.forEach(function(item){
-      if (filter){ var hay = (item.n + " " + (item.aka || "")).toLowerCase(); if (hay.indexOf(filter.toLowerCase()) === -1) return; }
-      var b = document.createElement("button"); b.type = "button";
-      b.textContent = item.e + " " + item.n;
-      b.addEventListener("click", function(){ showVerdict(item); });
-      grid.appendChild(b);
-    });
-  }
-  function showVerdict(item){
-    currentItem = item;
-    var box = document.getElementById("petVerdict");
-    var v = getPetVerdict(item, pet);
-    box.className = "verdict show " + (v ? v.level : "unknown");
-    box.innerHTML = petVerdictHTML(item, pet);
-    var lb = document.getElementById("btnListenPet");
-    if (lb) lb.addEventListener("click", function(){ speakText(petSpeechText(item, pet)); });
-    box.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }
-  function setPet(p){
-    pet = p;
-    document.getElementById("btnDog").className = p === "dog" ? "on" : "";
-    document.getElementById("btnCat").className = p === "cat" ? "on" : "";
-    document.getElementById("btnRabbit").className = p === "rabbit" ? "on" : "";
-    if (currentItem) showVerdict(currentItem);
-  }
-  document.getElementById("btnDog").addEventListener("click", function(){ setPet("dog"); });
-  document.getElementById("btnCat").addEventListener("click", function(){ setPet("cat"); });
-  document.getElementById("btnRabbit").addEventListener("click", function(){ setPet("rabbit"); });
-  document.getElementById("petSearch").addEventListener("input", function(ev){
-    var f = ev.target.value.trim();
-    renderGrid(f);
-    /* A verdict card for an animal the search no longer matches is a
-       stale answer to a different question — clear it. */
-    if (f && currentItem) {
-      var hay = (currentItem.n + " " + (currentItem.aka || "")).toLowerCase();
-      if (hay.indexOf(f.toLowerCase()) === -1) {
-        currentItem = null;
-        var vb = document.getElementById("petVerdict");
-        vb.className = "verdict"; vb.innerHTML = "";
-      }
-    }
-  });
   /* food analyzer */
   var lastFood = null;
   function runFood(sampleKey, foodName, extra){
@@ -1570,18 +1113,12 @@ if (typeof document !== "undefined") {
     scanStatus("");
     document.getElementById("scanPanel").className = "scanpanel";
   }
-  var scanTarget = "food";
-  function openScanPanel(target){
-    scanTarget = target || "food";
+  function openScanPanel(){
     document.getElementById("scanPanel").className = "scanpanel show";
     document.getElementById("scanPanel").scrollIntoView({ block: "nearest", behavior: "smooth" });
     startScanCamera();
   }
-  function routeScan(code){
-    if (scanTarget === "cos") lookupCosBarcode(code);
-    else if (scanTarget === "hs") lookupHsBarcode(code);
-    else lookupBarcode(code);
-  }
+  function routeScan(code){ lookupBarcode(code); }
   function startScanCamera(){
     stopScanCamera();
     var note = document.getElementById("scanCamNote");
@@ -1780,130 +1317,8 @@ if (typeof document !== "undefined") {
       });
     });
   }
-  /* ============ COSMETICS + HOUSEHOLD CHECKERS ============ */
-  var lastCos = null, lastHs = null;
-  function bindChips(box, lookupFn, slotId){
-    box.querySelectorAll(".ingchip").forEach(function(chip){
-      chip.addEventListener("click", function(){
-        var slot = document.getElementById(slotId);
-        if (!slot) return;
-        var info = lookupFn(chip.getAttribute("data-ing"));
-        slot.innerHTML = ingredientCardHTML(info);
-        slot.className = "ingcard show";
-      });
-    });
-  }
-  function runCosmetics(text, name, fromLib){
-    var box = document.getElementById("cosResult");
-    var r = analyzeCosmetics(text);
-    lastCos = { text: text, name: name || "", fromLib: !!fromLib };
-    box.innerHTML = (name ? '<div class="vitem" style="font-weight:700;margin-bottom:6px">' + esc(name) + '</div>' : "") +
-      simpleResultHTML(r, { lookup: lookupCosmetic, slotId: "cosIngSlot", flagsTitle: t("flagsCosTitle"), noFlagsText: t("noFlagsCos"), fromLib: !!fromLib });
-    box.className = "fresult show";
-    bindChips(box, lookupCosmetic, "cosIngSlot");
-  }
-  function runHousehold(text, name, fromLib){
-    var box = document.getElementById("hsResult");
-    var r = analyzeHousehold(text);
-    lastHs = { text: text, name: name || "", fromLib: !!fromLib };
-    box.innerHTML = (name ? '<div class="vitem" style="font-weight:700;margin-bottom:6px">' + esc(name) + '</div>' : "") +
-      simpleResultHTML(r, { lookup: lookupHousehold, slotId: "hsIngSlot", flagsTitle: t("flagsHsTitle"), noFlagsText: t("noFlagsHs"), fromLib: !!fromLib });
-    box.className = "fresult show";
-    bindChips(box, lookupHousehold, "hsIngSlot");
-  }
-  function showUnknown(boxId, kind, name){
-    var box = document.getElementById(boxId);
-    box.innerHTML = (name ? '<div class="vitem" style="font-weight:700;margin-bottom:6px">' + esc(name) + '</div>' : "") +
-      simpleResultHTML({ unknown: kind }, {});
-    box.className = "fresult show";
-    box.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }
-  function obfUrl(host, code){ return "https://" + host + ".openbeautyfacts.org/api/v2/product/" + encodeURIComponent(code) + ".json"; }
-  function obfFetch(host, code){
-    return fetch(obfUrl(host, code)).then(function(res){ return res.json(); }).then(function(data){
-      var prod = (data && data.status === 1 && data.product) ? data.product : null;
-      if (!prod && host !== "world") return obfFetch("world", code);
-      return data;
-    });
-  }
-  function lookupCosBarcode(code){
-    code = String(code || "").replace(/\D/g, "");
-    if (!code) return;
-    scanStatus(t("lookingUp"));
-    function done(){ scanStatus(""); }
-    sfCacheGet("beauty", code).then(function(hit){
-      if (hit) {
-        done(); closeScanPanel();
-        document.getElementById("cosText").value = hit.ingredients;
-        runCosmetics(hit.ingredients, hit.name || t("offName"), true);
-        document.getElementById("cosResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
-        return;
-      }
-      obfFetch(region, code).then(function(data){
-        done();
-        var prod = (data && data.status === 1 && data.product) ? data.product : null;
-        if (!prod) { closeScanPanel(); showUnknown("cosResult", "nodata"); return; }
-        var name = prod.product_name || prod.product_name_en || t("offName");
-        var ing = prod.ingredients_text_en || prod.ingredients_text || "";
-        if (!String(ing).trim()) { closeScanPanel(); showUnknown("cosResult", "noing", name); return; }
-        closeScanPanel();
-        sfCachePut("beauty", code, name, ing, "obf");
-        document.getElementById("cosText").value = ing;
-        runCosmetics(ing, name, false);
-        document.getElementById("cosResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
-      }).catch(function(){ done(); closeScanPanel(); showUnknown("cosResult", "nodata"); });
-    });
-  }
-  function lookupHsBarcode(code){
-    code = String(code || "").replace(/\D/g, "");
-    if (!code) return;
-    scanStatus(t("lookingUp"));
-    function done(){ scanStatus(""); }
-    sfCacheGet("product", code).then(function(hit){
-      if (hit) {
-        done(); closeScanPanel();
-        document.getElementById("hsText").value = hit.ingredients;
-        runHousehold(hit.ingredients, hit.name || t("offName"), true);
-        document.getElementById("hsResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
-        return;
-      }
-      fetch("https://world.openproductsfacts.org/api/v2/product/" + encodeURIComponent(code) + ".json")
-        .then(function(res){ return res.json(); })
-        .then(function(data){
-          done();
-          var prod = (data && data.status === 1 && data.product) ? data.product : null;
-          if (!prod) { closeScanPanel(); showUnknown("hsResult", "nodata"); return; }
-          var name = prod.product_name || prod.product_name_en || t("offName");
-          var ing = prod.ingredients_text_en || prod.ingredients_text || "";
-          if (!String(ing).trim()) { closeScanPanel(); showUnknown("hsResult", "noing", name); return; }
-          closeScanPanel();
-          sfCachePut("product", code, name, ing, "opf");
-          document.getElementById("hsText").value = ing;
-          runHousehold(ing, name, false);
-          document.getElementById("hsResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
-        }).catch(function(){ done(); closeScanPanel(); showUnknown("hsResult", "nodata"); });
-    });
-  }
-  document.getElementById("btnScanCos").addEventListener("click", function(){ openScanPanel("cos"); });
-  document.getElementById("btnScanHs").addEventListener("click", function(){ openScanPanel("hs"); });
-  document.getElementById("btnCosGo").addEventListener("click", function(){ lookupCosBarcode(document.getElementById("cosBarcode").value); });
-  document.getElementById("cosBarcode").addEventListener("keydown", function(ev){ if (ev.key === "Enter") lookupCosBarcode(ev.target.value); });
-  document.getElementById("btnHsGo").addEventListener("click", function(){ lookupHsBarcode(document.getElementById("hsBarcode").value); });
-  document.getElementById("hsBarcode").addEventListener("keydown", function(ev){ if (ev.key === "Enter") lookupHsBarcode(ev.target.value); });
-  document.getElementById("btnCosAnalyze").addEventListener("click", function(){
-    var v = document.getElementById("cosText").value;
-    if (!String(v).trim()) { lastCos = null; showUnknown("cosResult", "nodata"); return; }
-    runCosmetics(v, "", false);
-    document.getElementById("cosResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
-  });
-  document.getElementById("btnHsAnalyze").addEventListener("click", function(){
-    var v = document.getElementById("hsText").value;
-    if (!String(v).trim()) { lastHs = null; showUnknown("hsResult", "nodata"); return; }
-    runHousehold(v, "", false);
-    document.getElementById("hsResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
-  });
-  document.getElementById("btnScan").addEventListener("click", function(){ openScanPanel("food"); });
-  document.getElementById("btnScan2").addEventListener("click", function(){ openScanPanel("food"); });
+  document.getElementById("btnScan").addEventListener("click", function(){ openScanPanel(); });
+  document.getElementById("btnScan2").addEventListener("click", function(){ openScanPanel(); });
   document.getElementById("btnScanClose").addEventListener("click", closeScanPanel);
   document.getElementById("btnBarcodeGo").addEventListener("click", function(){ routeScan(document.getElementById("barcodeInput").value); });
   document.getElementById("barcodeInput").addEventListener("keydown", function(ev){ if (ev.key === "Enter") routeScan(ev.target.value); });
@@ -1952,14 +1367,11 @@ if (typeof document !== "undefined") {
     document.querySelectorAll("[data-i18n]").forEach(function(el){ el.textContent = t(el.getAttribute("data-i18n")); });
     document.querySelectorAll("[data-i18n-ph]").forEach(function(el){ el.setAttribute("placeholder", t(el.getAttribute("data-i18n-ph"))); });
     renderProfRow(); renderFamEditors();
-    if (currentItem) showVerdict(currentItem);
     if (lastFood) runFood(lastFood.sampleKey, lastFood.foodName, lastFood.extra);
-    if (lastCos) runCosmetics(lastCos.text, lastCos.name, lastCos.fromLib);
-    if (lastHs) runHousehold(lastHs.text, lastHs.name, lastHs.fromLib);
   }
   document.getElementById("lang").addEventListener("change", function(ev){ LANG = ev.target.value; applyLang(); });
   /* init — ALWAYS open at the very top (Tom's bug report Nov 28, 2026:
-     the page opened scrolled down at the Animal Checker because the
+     the page opened scrolled down because the
      browser restored his earlier scroll position and nothing forced
      it back). Manual scroll restoration + a forced scroll-to-top at
      init and once more when the page has fully loaded (the logo
@@ -1970,7 +1382,6 @@ if (typeof document !== "undefined") {
   applyTheme(theme);
   renderProfRow();
   renderFamEditors();
-  renderGrid("");
   scrollToTop();
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("load", scrollToTop);
 }
