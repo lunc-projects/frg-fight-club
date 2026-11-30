@@ -10711,9 +10711,20 @@ async function migPipe(creds, cmds) {
   if (!Array.isArray(out)) throw new Error('store bad reply');
   return out;
 }
+async function migRaw(creds, cmd) {
+  const r = await fetch(creds.url + '/', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + creds.tok, 'Content-Type': 'application/json' },
+    body: JSON.stringify(cmd),
+  });
+  const text = await r.text();
+  return { status: r.status, text: text.slice(0, 300) };
+}
 async function migScanPage(creds, pattern, cursor) {
   const out = await migPipe(creds, [['SCAN', String(cursor || '0'), 'MATCH', pattern, 'COUNT', '200']]);
-  const res = out && out[0] && out[0].result;
+  const first = out && out[0];
+  if (first && first.error) throw new Error('scan cmd error: ' + first.error);
+  const res = first && first.result;
   if (!res || !Array.isArray(res[1])) throw new Error('scan bad reply');
   return { next: String(res[0]), keys: res[1] };
 }
@@ -10726,6 +10737,18 @@ export async function migHandler(req, res) {
   if (digest !== MIG_TOKEN_SHA256) return res.status(403).json({ ok: false, error: 'forbidden' });
   const action = String(body.action || '');
   try {
+    if (action === 'ping') {
+      const creds = migStoreCreds(String(body.store || ''));
+      const one = await migRaw(creds, ['PING']);
+      let pipeErr = null;
+      try {
+        const out = await migPipe(creds, [['PING'], ['SCAN', '0', 'COUNT', '1']]);
+        pipeErr = out.map((it) => (it && it.error) || null);
+        return res.status(200).json({ ok: true, store: body.store, raw: one, pipe: out, pipeErr });
+      } catch (e) {
+        return res.status(200).json({ ok: true, store: body.store, raw: one, pipeError: String((e && e.message) || e) });
+      }
+    }
     if (action === 'scan') {
       const creds = migStoreCreds(String(body.store || ''));
       const pattern = String(body.pattern || '*');
