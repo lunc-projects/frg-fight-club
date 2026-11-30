@@ -252,7 +252,14 @@ function loadPair(){
   }
   if(VENUE_LABEL[VENUE]){ var b=document.getElementById("venueBadge"); b.textContent = VENUE_LABEL[VENUE]; b.style.display=""; }
   document.getElementById("statusBox").textContent = t.loadingPair;
-  smart(PAIR, {pair:{}}).then(function(p){
+  smart(PAIR, {pair:{}}).catch(function(){
+    /* Garuda pair_base has no pair query — its pool answer carries the same facts:
+       asset1/asset2 ({cw20:addr} / {native:denom}) + liquidity_token */
+    return smart(PAIR, {pool:{}}).then(function(pool){
+      function infoOf(a){ return a.cw20 !== undefined ? {token:{contract_addr:a.cw20}} : {native_token:{denom:a.native}}; }
+      return { asset_infos:[infoOf(pool.asset1), infoOf(pool.asset2)], liquidity_token: pool.liquidity_token || null };
+    });
+  }).then(function(p){
     var sides = (p.asset_infos||[]).map(function(info){
       var key = assetKeyFromInfo(info);
       if(info.native_token) return {key:key, kind:"native", denom:info.native_token.denom, symbol:nativeSymbol(info.native_token.denom), decimals:6};
@@ -274,7 +281,7 @@ function loadPair(){
       renderPairHead();
       return smart(PAIR, {pool:{}}).catch(function(){ return null; });
     }).then(function(pool){
-      if(pool && pool.assets){ renderSpot(pool); }
+      if(pool && (pool.assets || pool.asset1)){ renderSpot(pool); }
       renderContracts();
       loadHistory();
     });
@@ -291,6 +298,14 @@ function renderSpot(pool){
   var a = pairInfo.sides[pairInfo.baseIdx], q = pairInfo.sides[pairInfo.quoteIdx];
   var amt = {};
   (pool.assets||[]).forEach(function(x){ amt[assetKeyFromInfo(x.info)] = Number(x.amount); });
+  if(pool.asset1 && pool.asset2){
+    /* Garuda pair_base shape: no assets array — reserves arrive as reserve1/reserve2,
+       each tagged by its own asset1/asset2 ({cw20:addr} / {native:denom}) */
+    [[pool.asset1, pool.reserve1], [pool.asset2, pool.reserve2]].forEach(function(ar){
+      var key = ar[0].native !== undefined ? "n:" + ar[0].native : "c:" + ar[0].cw20;
+      amt[key] = Number(ar[1]);
+    });
+  }
   var rb = amt[a.key], rq = amt[q.key];
   if(rb > 0 && rq >= 0){
     var price = (rq / Math.pow(10, q.decimals)) / (rb / Math.pow(10, a.decimals));
