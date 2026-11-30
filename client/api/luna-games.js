@@ -122,6 +122,12 @@ const GAMES = {
      gprixn<level>: — same per-level scheme, caps and rate window as
      gprix, fully separate boards. Same-origin like gprix (no CORS). */
   gprixn: { prefix: 'gprixn', maxScore: 100000, minSec: 40, maxSec: 3600, rateMul: 200, rateBase: 2000, levels: 6 },
+  /* LUNC Grand Prix — BigBangX edition (Cristiano's copy of the
+     racer, gp-bigbang/): free board "gpbbx" + NFT board "gpbbxn",
+     same per-level scheme, caps and rate window as gprix, fully
+     separate boards. Same-origin like gprix (no CORS). */
+  gpbbx: { prefix: 'gpbbx', maxScore: 100000, minSec: 40, maxSec: 3600, rateMul: 200, rateBase: 2000, levels: 6 },
+  gpbbxn: { prefix: 'gpbbxn', maxScore: 100000, minSec: 40, maxSec: 3600, rateMul: 200, rateBase: 2000, levels: 6 },
   ogprix: { prefix: 'ogprix', maxScore: 100000, minSec: 40, maxSec: 3600, rateMul: 200, rateBase: 2000, levels: 6 },
   /* LUNC Dev Studio preview games (game-previews/<slug>/): web builds,
      one board each under their slug. Caps are generous first-pass rails
