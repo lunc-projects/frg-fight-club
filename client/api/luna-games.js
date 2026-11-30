@@ -10681,6 +10681,134 @@ export async function sfHandler(req, res) {
 }
 /* safe-foods:end */
 
+/* store-migration:start — TEMPORARY one-time migration action
+   (Nov 29, 2026): copies store data into Tom's "Lunc dev" Upstash DB
+   after the UPSTASH_REDIS_REST_* env fix, so packPipeline and
+   boardPipeline can flip precedence to Tom's DB. Guarded by a
+   one-time token whose sha256 is pinned below (the token itself
+   never ships in code). This whole block AND its dispatch line are
+   REMOVED in the same session, right after the copy verifies.
+   POST /api/luna-games?mig=1 {token, action:'scan'|'copy', ...} */
+const MIG_TOKEN_SHA256 = '8e134f77050550e1883532013673be01ae1402f6e5a66ac41c0a08e8c3521305';
+function migStoreCreds(name) {
+  const pair = {
+    tom: [process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN],
+    neon: [process.env.NEONRUSH_UPSTASH_URL, process.env.NEONRUSH_UPSTASH_TOKEN],
+    kick: [process.env.KICKBACK_UPSTASH_URL, process.env.KICKBACK_UPSTASH_TOKEN],
+  }[name];
+  if (!pair) throw new Error('bad store');
+  if (!pair[0] || !pair[1]) throw new Error('store env missing: ' + name);
+  return { url: String(pair[0]).replace(/\/$/, ''), tok: String(pair[1]) };
+}
+async function migPipe(creds, cmds) {
+  const r = await fetch(creds.url + '/pipeline', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + creds.tok, 'Content-Type': 'application/json' },
+    body: JSON.stringify(cmds),
+  });
+  if (!r.ok) throw new Error('store http ' + r.status);
+  const out = await r.json();
+  if (!Array.isArray(out)) throw new Error('store bad reply');
+  return out;
+}
+async function migScanPage(creds, pattern, cursor) {
+  const out = await migPipe(creds, [['SCAN', String(cursor || '0'), 'MATCH', pattern, 'COUNT', '200']]);
+  const res = out && out[0] && out[0].result;
+  if (!res || !Array.isArray(res[1])) throw new Error('scan bad reply');
+  return { next: String(res[0]), keys: res[1] };
+}
+export async function migHandler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }
+  if (!body || typeof body !== 'object') return res.status(400).json({ ok: false, error: 'bad body' });
+  const digest = crypto.createHash('sha256').update(String(body.token || '')).digest('hex');
+  if (digest !== MIG_TOKEN_SHA256) return res.status(403).json({ ok: false, error: 'forbidden' });
+  const action = String(body.action || '');
+  try {
+    if (action === 'scan') {
+      const creds = migStoreCreds(String(body.store || ''));
+      const pattern = String(body.pattern || '*');
+      let cursor = '0';
+      const all = [];
+      const deadline = Date.now() + 40000;
+      do {
+        const page = await migScanPage(creds, pattern, cursor);
+        cursor = page.next;
+        for (const k of page.keys) all.push(k);
+        if (all.length > 30000) break;
+      } while (cursor !== '0' && Date.now() < deadline);
+      const info = {};
+      for (let i = 0; i < all.length; i += 200) {
+        const chunk = all.slice(i, i + 200);
+        const tOut = await migPipe(creds, chunk.map((k) => ['TYPE', k]));
+        const types = chunk.map((k, j) => (tOut[j] && tOut[j].result) || 'none');
+        const sizeCmds = chunk.map((k, j) => {
+          const t = types[j];
+          return t === 'hash' ? ['HLEN', k] : t === 'zset' ? ['ZCARD', k] : t === 'list' ? ['LLEN', k] : t === 'set' ? ['SCARD', k] : t === 'string' ? ['STRLEN', k] : ['PTTL', k];
+        });
+        const sOut = await migPipe(creds, sizeCmds);
+        chunk.forEach((k, j) => { info[k] = { t: types[j], n: (sOut[j] && sOut[j].result) || 0 }; });
+      }
+      const byPrefix = {};
+      for (const k of all) { const p = k.split(':')[0]; byPrefix[p] = (byPrefix[p] || 0) + 1; }
+      return res.status(200).json({ ok: true, store: body.store, pattern, total: all.length, complete: cursor === '0', byPrefix, keys: info });
+    }
+    if (action === 'copy') {
+      const src = migStoreCreds(String(body.from || ''));
+      const dst = migStoreCreds('tom');
+      const pattern = String(body.pattern || '');
+      if (!pattern || pattern === '*') return res.status(400).json({ ok: false, error: 'pattern required' });
+      const page = await migScanPage(src, pattern, String(body.cursor || '0'));
+      const keys = page.keys;
+      let copied = 0;
+      let skipped = 0;
+      const errors = [];
+      for (let i = 0; i < keys.length; i += 25) {
+        const chunk = keys.slice(i, i + 25);
+        const p1 = [];
+        for (const k of chunk) { p1.push(['TYPE', k]); p1.push(['PTTL', k]); }
+        const o1 = await migPipe(src, p1);
+        const meta = chunk.map((k, j) => ({ k, t: o1[2 * j] && o1[2 * j].result, ttl: o1[2 * j + 1] && o1[2 * j + 1].result }));
+        const readCmds = [];
+        const readable = [];
+        for (const m of meta) {
+          if (m.t === 'string') { readCmds.push(['GET', m.k]); readable.push(m); }
+          else if (m.t === 'hash') { readCmds.push(['HGETALL', m.k]); readable.push(m); }
+          else if (m.t === 'zset') { readCmds.push(['ZRANGE', m.k, '0', '-1', 'WITHSCORES']); readable.push(m); }
+          else if (m.t === 'list') { readCmds.push(['LRANGE', m.k, '0', '-1']); readable.push(m); }
+          else if (m.t === 'set') { readCmds.push(['SMEMBERS', m.k]); readable.push(m); }
+          else skipped++;
+        }
+        if (!readable.length) continue;
+        const o2 = await migPipe(src, readCmds);
+        const w = [];
+        readable.forEach((m, j) => {
+          const v = o2[j] && o2[j].result;
+          if (v === null || v === undefined || (Array.isArray(v) && !v.length)) { skipped++; return; }
+          w.push(['DEL', m.k]);
+          if (m.t === 'string') w.push(['SET', m.k, String(v)]);
+          else if (m.t === 'hash') { const c = ['HSET', m.k]; for (let x = 0; x + 1 < v.length; x += 2) { c.push(v[x]); c.push(v[x + 1]); } w.push(c); }
+          else if (m.t === 'zset') { const c = ['ZADD', m.k]; for (let x = 0; x + 1 < v.length; x += 2) { c.push(v[x + 1]); c.push(v[x]); } w.push(c); }
+          else if (m.t === 'list') w.push(['RPUSH', m.k, ...v]);
+          else if (m.t === 'set') w.push(['SADD', m.k, ...v]);
+          if (typeof m.ttl === 'number' && m.ttl > 0) w.push(['PEXPIRE', m.k, String(m.ttl)]);
+          copied++;
+        });
+        if (w.length) {
+          const ow = await migPipe(dst, w);
+          for (const item of ow) if (item && item.error) errors.push(String(item.error));
+        }
+      }
+      return res.status(200).json({ ok: true, from: body.from, pattern, pageKeys: keys.length, copied, skipped, errors: errors.slice(0, 10), next: page.next });
+    }
+    return res.status(400).json({ ok: false, error: 'unknown action' });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: String((e && e.message) || e) });
+  }
+}
+/* store-migration:end */
+
 /* lunc-dev-nfts:start — LUNC DEV NFTS (client/public/lunc-dev-nfts/).
    Tom's order Nov 24, 2026: a public NFT launchpad page in the
    Miata / Big Bang launchpad pattern — anyone connects their own
@@ -11814,6 +11942,9 @@ export default async function handler(req, res) {
      /api/luna-games?sf=1 directly (see the safe-foods block above).
      Public product cache — label facts only, no secrets. */
   if (req.query && req.query.sf !== undefined) return sfHandler(req, res);
+  /* TEMP store migration (Nov 29, 2026): removed in the same session
+     once the copy into Tom's DB verifies. Token-gated, POST only. */
+  if (req.query && req.query.mig !== undefined) return migHandler(req, res);
   /* LUNC Dev NFTs launchpad: the page calls /api/luna-games?ldnft=1
      directly (see the lunc-dev-nfts block above). Image + metadata
      serving, and the on-chain-verified showcase index. */
