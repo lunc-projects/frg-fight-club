@@ -1612,10 +1612,13 @@ if (typeof document !== "undefined") {
       });
     });
   }
-  function rcptOffSearch(query){
+  function rcptOffSearch(query, attempt){
     var url = "https://world.openfoodfacts.org/api/v2/search?search_terms=" + encodeURIComponent(query) +
       "&page_size=5&fields=code,product_name,product_name_en,ingredients_text_en,ingredients_text,allergens_tags,brands,nutriments";
-    return fetch(url).then(function(r){ return r.json(); }).then(function(d){
+    return fetch(url).then(function(r){
+      if (!r.ok) throw new Error("off search " + r.status);
+      return r.json();
+    }).then(function(d){
       var best = null;
       ((d && d.products) || []).forEach(function(p){
         var ing = p.ingredients_text_en || p.ingredients_text || "";
@@ -1625,7 +1628,12 @@ if (typeof document !== "undefined") {
         if (sc >= 0.7 && (!best || sc > best.sc)) best = { p: p, ing: ing, nm: nm };
       });
       return best;
-    }).catch(function(){ return null; });
+    }).catch(function(){
+      /* OFF's search endpoint is intermittently 503 — one retry
+         before the item honestly lands as unmatched. */
+      if (!attempt) return new Promise(function(res){ setTimeout(res, 1500); }).then(function(){ return rcptOffSearch(query, 1); });
+      return null;
+    });
   }
   function rcptMatchAll(items){
     return sfPost({ action: "sfMatchNames", names: items.map(function(it){ return it.query; }) }).then(function(d){
