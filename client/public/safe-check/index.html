@@ -3,8 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Safe Foods — Food Scanning App</title>
-<meta name="description" content="Is this food safe? Ask Safe Foods — a quick plain-word checker for your food.">
+<title>Is this food safe? — Safe Foods Barcode Scanner</title>
+<meta name="description" content="Is this food safe? Scan any barcode with Safe Foods and get the answer in plain words: what's in it, allergen warnings for your family, and a clear RECOMMENDED or NOT RECOMMENDED stamp.">
+<meta property="og:title" content="Is this food safe? — Safe Foods">
+<meta property="og:description" content="Scan a barcode and find out in plain words: ingredients, allergens for your family, and a clear RECOMMENDED or NOT RECOMMENDED stamp.">
+<meta property="og:type" content="website">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #f4f7f4; color: #1c2b1e; line-height: 1.45; }
@@ -52,6 +55,14 @@
   .stamp.yes { color: #1b5e20; border-color: #2e7d32; background: #e8f5e9; }
   .stamp.no { color: #b71c1c; border-color: #d32f2f; background: #fdecea; }
   .stamp.warn { color: #8d6e00; border-color: #f9a825; background: #fff8e1; }
+  .stamp.mini { font-size: .72rem; padding: 3px 8px; border-width: 2px; margin: 0; transform: none; letter-spacing: .5px; white-space: nowrap; }
+  .histrow { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #e2eadf; }
+  .histrow:last-child { border-bottom: none; }
+  .histrow .hmain { flex: 1; min-width: 0; cursor: pointer; }
+  .histrow .hname { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .histrow .hmeta { font-size: .8rem; color: #4c5f4e; }
+  .histfav { background: none; border: none; font-size: 1.35rem; line-height: 1; cursor: pointer; padding: 8px 6px; color: #b8860b; min-width: 40px; min-height: 44px; }
+  #btnHistClear { margin-top: 12px; padding: 10px 16px; border-radius: 10px; border: 2px solid #b0bec5; background: #fff; font-size: .95rem; font-weight: 700; cursor: pointer; min-height: 44px; }
   .scale { margin: 12px 0; }
   .scale .slabel { display: flex; justify-content: space-between; font-weight: 700; font-size: .98rem; margin-bottom: 5px; }
   .scale .slabel .lvl { font-weight: 800; }
@@ -160,6 +171,9 @@
   html[data-theme="scanner"] .panel { background: #1d1a0d; border-color: #8d6e00; color: #f5e9c9; }
   html[data-theme="scanner"] .stamp.yes { background: #0f2c17; color: #4dff7a; border-color: #2fe05c; }
   html[data-theme="scanner"] .stamp.no { background: #330f0f; color: #ff7b7b; border-color: #ff5252; }
+  html[data-theme="scanner"] .histrow { border-color: #2b333a; }
+  html[data-theme="scanner"] .histrow .hmeta { color: #9fb3a1; }
+  html[data-theme="scanner"] #btnHistClear { background: #0f1215; color: #e6f2e6; border-color: #2b333a; }
   html[data-theme="scanner"] .stamp.warn { background: #2c2307; color: #ffd54f; border-color: #f9a825; }
   html[data-theme="scanner"] .flagrow { background: #12161a; border-color: #2b333a; }
   html[data-theme="scanner"] .flagrow.hard { background: #1d1214; }
@@ -208,8 +222,8 @@
   <img class="logo" src="logo.webp" alt="Safe Foods — Food Scanning App">
   <header class="top">
     <div>
-      <h1 data-i18n="title">Safe Foods</h1>
-      <p class="sub" data-i18n="subtitle">Is this food safe? Ask Safe Foods.</p>
+      <h1 data-i18n="headline">Is this food safe?</h1>
+      <p class="sub" data-i18n="subtitle">Safe Foods scans the barcode and answers in plain words.</p>
     </div>
     <div class="langbox">
       <label for="lang" data-i18n="language">Language</label>
@@ -327,6 +341,13 @@
     <p class="foot" data-i18n="foodFooter">Starter list for testing — not medical advice.</p>
   </section>
 
+  <section class="card" id="historyCard">
+    <h2>🕘 <span data-i18n="histTitle">Scan history</span></h2>
+    <p class="desc" data-i18n="histNote">Saved on this device only. Tap ★ to keep a favorite — tap an item to check it again.</p>
+    <div id="histList"></div>
+    <button type="button" id="btnHistClear" data-i18n="histClear">Clear history (keeps ★ favorites)</button>
+  </section>
+
   <section class="card" id="family" hidden>
     <h2>👨‍👩‍👧 <span data-i18n="familyTitle">Family</span></h2>
     <p class="desc" data-i18n="familyDesc">Up to 3 people, saved on this device only. Pick the allergens each person must avoid, then tap their name at the top before checking a food.</p>
@@ -346,7 +367,8 @@
 "use strict";
 /* ============ i18n (EN complete, ES complete for main labels, others fall back to EN) ============ */
 var I18N = {
-  en: { title:"Safe Foods", subtitle:"Is this food safe? Ask Safe Foods.", language:"Language",
+  en: { title:"Safe Foods", headline:"Is this food safe?", subtitle:"Safe Foods scans the barcode and answers in plain words.", language:"Language",
+    histTitle:"Scan history", histNote:"Saved on this device only. Tap ★ to keep a favorite — tap an item to check it again.", histEmpty:"No scans yet. Scan a barcode and it will show up here.", histClear:"Clear history (keeps ★ favorites)",
     foodTitle:"Food Analyzer", foodDesc:"What is really in this food label?",
     dairyNote:"Checking for dairy or allergens in your own food?",
     foodPh:"Paste the ingredient list from any food label…",
@@ -396,7 +418,8 @@ var I18N = {
     allergenWhat:"One of the 9 major food allergens.", allergenReason:"People with a {a} allergy must avoid it — it has to be declared on food labels.",
     okReason:"No known concerns at normal food amounts.",
     unknownWhat:"Not in our starter dictionary yet.", unknownReason:"We don't have a card for this one yet. No recorded concern is not a guarantee — check the official label if unsure." },
-  es: { title:"Safe Foods", subtitle:"¿Esta comida es segura? Pregúntale a Safe Foods.", language:"Idioma",
+  es: { title:"Safe Foods", headline:"¿Es segura esta comida?", subtitle:"Safe Foods escanea el código de barras y responde en palabras simples.", language:"Idioma",
+    histTitle:"Historial de escaneos", histNote:"Guardado solo en este dispositivo. Toca ★ para guardar un favorito; toca un producto para revisarlo otra vez.", histEmpty:"Aún no hay escaneos. Escanea un código de barras y aparecerá aquí.", histClear:"Borrar historial (conserva los ★ favoritos)",
     foodTitle:"Analizador de Alimentos", foodDesc:"¿Qué hay realmente en esta etiqueta?",
     dairyNote:"¿Buscas lácteos o alérgenos en tu propia comida?",
     foodPh:"Pega la lista de ingredientes de cualquier etiqueta…",
@@ -1016,6 +1039,57 @@ if (typeof document !== "undefined") {
         slot.scrollIntoView({ block: "nearest", behavior: "smooth" });
       });
     });
+    return r;
+  }
+  /* ============ SCAN HISTORY + FAVORITES (this device only) ============
+     Every barcode lookup (library hit or live) is recorded here with
+     the product name, barcode, verdict stamp and time. Stored only in
+     this browser — no account, nothing leaves the device. */
+  var HIST_KEY = "sfHistoryV1";
+  function loadHistory(){
+    try { var a = JSON.parse(storeGet(HIST_KEY) || "[]"); return Array.isArray(a) ? a : []; }
+    catch (e) { return []; }
+  }
+  function saveHistory(a){ storeSet(HIST_KEY, JSON.stringify(a)); }
+  function recordScan(code, name, r){
+    if (!r) return;
+    var st = stampFor(r);
+    var a = loadHistory();
+    a.unshift({ code: String(code || ""), name: String(name || ""), stamp: st.key, cls: st.cls, ts: Date.now(), fav: false });
+    if (a.length > 60) a = a.slice(0, 60);
+    saveHistory(a);
+    renderHistory();
+  }
+  function renderHistory(){
+    var box = document.getElementById("histList");
+    if (!box) return;
+    var a = loadHistory();
+    if (!a.length) { box.innerHTML = '<p class="desc">' + esc(t("histEmpty")) + "</p>"; return; }
+    var ordered = a.filter(function(x){ return x.fav; }).concat(a.filter(function(x){ return !x.fav; }));
+    var html = "";
+    ordered.forEach(function(it){
+      var idx = a.indexOf(it);
+      html += '<div class="histrow">'
+        + '<button type="button" class="histfav" data-hfav="' + idx + '" aria-label="Favorite">' + (it.fav ? "★" : "☆") + "</button>"
+        + '<div class="hmain" data-hopen="' + idx + '"><div class="hname">' + esc(it.name || "—") + "</div>"
+        + '<div class="hmeta">' + esc(it.code || "") + (it.code ? " · " : "") + esc(new Date(it.ts).toLocaleString()) + "</div></div>"
+        + '<span class="stamp mini ' + esc(it.cls) + '">' + esc(t(it.stamp)) + "</span></div>";
+    });
+    box.innerHTML = html;
+    box.querySelectorAll("[data-hfav]").forEach(function(b){
+      b.addEventListener("click", function(){
+        var arr = loadHistory();
+        var i = Number(b.getAttribute("data-hfav"));
+        if (arr[i]) { arr[i].fav = !arr[i].fav; saveHistory(arr); renderHistory(); }
+      });
+    });
+    box.querySelectorAll("[data-hopen]").forEach(function(el){
+      el.addEventListener("click", function(){
+        var arr = loadHistory();
+        var it = arr[Number(el.getAttribute("data-hopen"))];
+        if (it && it.code) lookupBarcode(it.code);
+      });
+    });
   }
   function shareFood(){
     if (!lastFood) return;
@@ -1299,7 +1373,7 @@ if (typeof document !== "undefined") {
       var ironInfo = ironFromNutriments(prod.nutriments);
       sfCachePut("food", code, name, ing, "off", mergedAlg, algChecked, ironInfo);
       document.getElementById("foodText").value = ing;
-      runFood(null, name, { allergens: mergedAlg, allergensChecked: algChecked, brand: brand, iron: ironInfo });
+      recordScan(code, name, runFood(null, name, { allergens: mergedAlg, allergensChecked: algChecked, brand: brand, iron: ironInfo }));
       document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
     sfCacheGet("food", code).then(function(hit){
@@ -1307,7 +1381,7 @@ if (typeof document !== "undefined") {
         scanStatus("");
         closeScanPanel();
         document.getElementById("foodText").value = hit.ingredients;
-        runFood(null, hit.name || t("offName"), sfHitExtra(hit));
+        recordScan(code, hit.name || t("offName"), runFood(null, hit.name || t("offName"), sfHitExtra(hit)));
         document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
         return;
       }
@@ -1345,6 +1419,10 @@ if (typeof document !== "undefined") {
     card.className = "ingcard show";
     card.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
+  document.getElementById("btnHistClear").addEventListener("click", function(){
+    saveHistory(loadHistory().filter(function(x){ return x.fav; }));
+    renderHistory();
+  });
   document.getElementById("btnIngLookup").addEventListener("click", runLookup);
   document.getElementById("ingSearch").addEventListener("keydown", function(ev){ if (ev.key === "Enter") runLookup(); });
   function togglePanel(id){
@@ -1366,7 +1444,7 @@ if (typeof document !== "undefined") {
   function applyLang(){
     document.querySelectorAll("[data-i18n]").forEach(function(el){ el.textContent = t(el.getAttribute("data-i18n")); });
     document.querySelectorAll("[data-i18n-ph]").forEach(function(el){ el.setAttribute("placeholder", t(el.getAttribute("data-i18n-ph"))); });
-    renderProfRow(); renderFamEditors();
+    renderProfRow(); renderFamEditors(); renderHistory();
     if (lastFood) runFood(lastFood.sampleKey, lastFood.foodName, lastFood.extra);
   }
   document.getElementById("lang").addEventListener("change", function(ev){ LANG = ev.target.value; applyLang(); });
@@ -1382,6 +1460,7 @@ if (typeof document !== "undefined") {
   applyTheme(theme);
   renderProfRow();
   renderFamEditors();
+  renderHistory();
   scrollToTop();
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("load", scrollToTop);
 }
