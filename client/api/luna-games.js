@@ -318,28 +318,56 @@ async function upstashPipeline(cmds) {
   return r.json();
 }
 
-/* Game leaderboards (submit/board below) moved to the KICKBACK Upstash
-   store Nov 22, 2026: the NEONRUSH store hit its 500k monthly command cap
-   and every board read empty. Pre-cap scores stay frozen in the old store
-   until its quota resets Dec 1, 2026; boards here start fresh. Other
-   features sharing upstashPipeline stay on NEONRUSH by design. Throws on
-   any per-command error so failures are loud, never silent-empty. */
-async function boardPipeline(cmds) {
-  const url = process.env.KICKBACK_UPSTASH_URL || process.env.NEONRUSH_UPSTASH_URL;
-  const tok = process.env.KICKBACK_UPSTASH_TOKEN || process.env.NEONRUSH_UPSTASH_TOKEN;
-  if (!url || !tok) throw new Error('board store not configured');
-  const r = await fetch(url.replace(/\/$/, '') + '/pipeline', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
-    body: JSON.stringify(cmds),
-  });
-  if (!r.ok) throw new Error('board store http ' + r.status);
-  const out = await r.json();
-  if (!Array.isArray(out)) throw new Error('board store bad reply');
-  for (const item of out) {
-    if (item && item.error) throw new Error('board store cmd failed: ' + item.error);
+/* Shared store precedence for the pack/board/chatx/dairy surface
+   (store migration, Nov 30, 2026): Tom's "Lunc dev" Upstash DB
+   (UPSTASH_REDIS_REST_*) is PRIMARY; the KICKBACK store, then the
+   NEONRUSH store, remain as fallbacks with their data untouched.
+   History: boards/packs/chat/dairy moved to the KICKBACK store
+   Nov 21-22, 2026 when NEONRUSH hit its 500k monthly command cap;
+   on Nov 30, 2026 both stores were copied into Tom's DB and this
+   precedence flipped. Only complete URL+token pairs are candidates,
+   so one store's URL never mixes with another's token. A candidate
+   that answers an HTTP error status falls through to the next; a
+   network failure (outcome unknown — the write may have landed) and
+   any per-command error throw loudly, never silent-empty, exactly
+   like the single-store code did. */
+function storePairs() {
+  const raw = [
+    ['tom', process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN],
+    ['kick', process.env.KICKBACK_UPSTASH_URL, process.env.KICKBACK_UPSTASH_TOKEN],
+    ['neon', process.env.NEONRUSH_UPSTASH_URL, process.env.NEONRUSH_UPSTASH_TOKEN],
+  ];
+  const out = [];
+  for (const [name, u, t] of raw) {
+    if (u && t) out.push({ name, url: String(u).replace(/\/$/, ''), tok: String(t) });
   }
   return out;
+}
+async function storePipeline(cmds, label) {
+  const pairs = storePairs();
+  if (!pairs.length) throw new Error(label + ' not configured');
+  let lastStatus = 0;
+  for (const p of pairs) {
+    const r = await fetch(p.url + '/pipeline', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + p.tok, 'Content-Type': 'application/json' },
+      body: JSON.stringify(cmds),
+    });
+    if (!r.ok) { lastStatus = r.status; continue; }
+    const out = await r.json();
+    if (!Array.isArray(out)) throw new Error(label + ' bad reply');
+    for (const item of out) {
+      if (item && item.error) throw new Error(label + ' cmd failed: ' + item.error);
+    }
+    return out;
+  }
+  throw new Error(label + ' http ' + lastStatus);
+}
+
+/* Game leaderboards (submit/board below). Throws on any per-command
+   error so failures are loud, never silent-empty. */
+async function boardPipeline(cmds) {
+  return storePipeline(cmds, 'board store');
 }
 
 function pairs(flat) {
@@ -6557,19 +6585,27 @@ const CHATX_ROOM_RE = /^[A-Za-z0-9_-]{10,64}$/;
 const CHATX_B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 async function chatxPipeline(cmds) {
-  // Safe Chat lives on the KICKBACK store — the NEONRUSH store hit its
-  // 500K/month cap on 2026-11-21 and silently ate every post and list.
-  const url = process.env.KICKBACK_UPSTASH_URL || process.env.NEONRUSH_UPSTASH_URL;
-  const token = process.env.KICKBACK_UPSTASH_TOKEN || process.env.NEONRUSH_UPSTASH_TOKEN;
-  const r = await fetch(`${url}/pipeline`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(cmds),
-  });
-  if (!r.ok) throw new Error(`upstash ${r.status}`);
-  const out = await r.json();
-  for (const c of out || []) { if (c && c.error) throw new Error('upstash: ' + c.error); }
-  return out;
+  // Safe Chat rides the shared store precedence (storePairs above):
+  // Tom's DB primary since Nov 30, 2026; before that the KICKBACK
+  // store — the NEONRUSH store hit its 500K/month cap on 2026-11-21
+  // and silently ate every post and list. Same fallthrough rule as
+  // storePipeline: HTTP error status tries the next store, anything
+  // else throws.
+  const pairs = storePairs();
+  if (!pairs.length) throw new Error('upstash not configured');
+  let lastStatus = 0;
+  for (const p of pairs) {
+    const r = await fetch(p.url + '/pipeline', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + p.tok, 'Content-Type': 'application/json' },
+      body: JSON.stringify(cmds),
+    });
+    if (!r.ok) { lastStatus = r.status; continue; }
+    const out = await r.json();
+    for (const c of out || []) { if (c && c.error) throw new Error('upstash: ' + c.error); }
+    return out;
+  }
+  throw new Error(`upstash ${lastStatus}`);
 }
 export async function chatxHandler(req, res) {
   if (req.method !== 'POST') {
@@ -7377,18 +7413,26 @@ export async function jsaHandler(req, res) {
 const DAIRY_JOB_TTL = 600;
 const DAIRY_IMAGE_MAX_B64 = 2000100; /* ~1.5 MB decoded */
 
-/* Dairy rides the KICKBACK Upstash store: the NEONRUSH store hit its
-   500k request cap on 2026-11-21 (every command errored, silently). */
+/* Dairy rides the shared store precedence (storePairs above): Tom's
+   DB primary since Nov 30, 2026; before that the KICKBACK store —
+   the NEONRUSH store hit its 500k request cap on 2026-11-21 (every
+   command errored, silently). Like the original, per-command results
+   are returned raw for callers to inspect; only HTTP-level failures
+   fall through to the next store. */
 async function dairyPipeline(cmds) {
-  const url = process.env.KICKBACK_UPSTASH_URL || process.env.NEONRUSH_UPSTASH_URL;
-  const token = process.env.KICKBACK_UPSTASH_TOKEN || process.env.NEONRUSH_UPSTASH_TOKEN;
-  const r = await fetch(`${url}/pipeline`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(cmds),
-  });
-  if (!r.ok) throw new Error(`upstash ${r.status}`);
-  return r.json();
+  const pairs = storePairs();
+  if (!pairs.length) throw new Error('upstash not configured');
+  let lastStatus = 0;
+  for (const p of pairs) {
+    const r = await fetch(p.url + '/pipeline', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + p.tok, 'Content-Type': 'application/json' },
+      body: JSON.stringify(cmds),
+    });
+    if (!r.ok) { lastStatus = r.status; continue; }
+    return r.json();
+  }
+  throw new Error(`upstash ${lastStatus}`);
 }
 
 async function dairyRunnerOk(bhash) {
@@ -7505,9 +7549,9 @@ export async function dairyHandler(req, res) {
    boost minter: this router only RECORDS orders; the VM pack runner
    (~/workspace/tda-v2-work/builder-runner/lunc-pack/) verifies the BSC
    payment from the chain itself and sends the LUNC.
-   Orders live in the KICKBACK Upstash store (packPipeline below — same
-   target + throw-on-error discipline as chatxPipeline; the NEONRUSH store
-   is over its free request cap, see the chatx block). Keys:
+   Orders live in the shared-precedence store (packPipeline below —
+   Tom's DB primary since Nov 30, 2026, KICKBACK/NEONRUSH fallback;
+   same throw-on-error discipline as chatxPipeline). Keys:
    pack:order:<bscTxHashLower> (JSON, 30-day TTL), pack:orders (recent
    hash list), pack:runnerhash (runner gate — dairyRunnerOk pattern:
    sha256 of a file-only secret, self-registers on first use).
@@ -7535,21 +7579,7 @@ const PACK_MAX_PACKS_PER_ORDER = 20;
 const PACK_MAX_CUSHION_ULUNA_PER_PACK = 2500 * 1000000;
 
 async function packPipeline(cmds) {
-  const url = process.env.KICKBACK_UPSTASH_URL || process.env.NEONRUSH_UPSTASH_URL;
-  const tok = process.env.KICKBACK_UPSTASH_TOKEN || process.env.NEONRUSH_UPSTASH_TOKEN;
-  if (!url || !tok) throw new Error('store not configured');
-  const r = await fetch(url.replace(/\/$/, '') + '/pipeline', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
-    body: JSON.stringify(cmds),
-  });
-  if (!r.ok) throw new Error('store http ' + r.status);
-  const out = await r.json();
-  if (!Array.isArray(out)) throw new Error('store bad reply');
-  for (const item of out) {
-    if (item && item.error) throw new Error('store cmd failed: ' + item.error);
-  }
-  return out;
+  return storePipeline(cmds, 'store');
 }
 
 async function packRunnerOk(bhash) {

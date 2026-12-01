@@ -1,6 +1,6 @@
 // HOOPS — leaderboard read (Vercel serverless function).
 // Returns the top 20 of the all-time and current-week sorted sets with
-// display names. Env: KICKBACK_UPSTASH_URL, KICKBACK_UPSTASH_TOKEN (boards moved Nov 22, 2026; NEONRUSH fallback).
+// display names. Env: UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN (Tom's DB primary since Nov 30, 2026; KICKBACK, then NEONRUSH fallback).
 function weekKey(d = new Date()) {
   const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   const day = (date.getUTCDay() + 6) % 7;
@@ -13,10 +13,10 @@ function weekKey(d = new Date()) {
 }
 
 async function upstashPipeline(cmds) {
-  const r = await fetch(`${(process.env.KICKBACK_UPSTASH_URL || process.env.NEONRUSH_UPSTASH_URL).replace(/\/$/, '')}/pipeline`, {
+  const r = await fetch(`${(process.env.UPSTASH_REDIS_REST_URL || process.env.KICKBACK_UPSTASH_URL || process.env.NEONRUSH_UPSTASH_URL).replace(/\/$/, '')}/pipeline`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${process.env.KICKBACK_UPSTASH_TOKEN || process.env.NEONRUSH_UPSTASH_TOKEN}`,
+      Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KICKBACK_UPSTASH_TOKEN || process.env.NEONRUSH_UPSTASH_TOKEN}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(cmds),
@@ -37,7 +37,7 @@ function pairs(flat) {
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'method not allowed' });
-  if (!((process.env.KICKBACK_UPSTASH_URL && process.env.KICKBACK_UPSTASH_TOKEN) || (process.env.NEONRUSH_UPSTASH_URL && process.env.NEONRUSH_UPSTASH_TOKEN))) {
+  if (!((process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) || (process.env.KICKBACK_UPSTASH_URL && process.env.KICKBACK_UPSTASH_TOKEN) || (process.env.NEONRUSH_UPSTASH_URL && process.env.NEONRUSH_UPSTASH_TOKEN))) {
     return res.status(503).json({ error: 'leaderboard not configured' });
   }
   const wk = `hoops:week:${weekKey()}`;
