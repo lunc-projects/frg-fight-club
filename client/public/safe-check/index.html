@@ -63,6 +63,39 @@
   .histrow .hmeta { font-size: .8rem; color: #4c5f4e; }
   .histfav { background: none; border: none; font-size: 1.35rem; line-height: 1; cursor: pointer; padding: 8px 6px; color: #b8860b; min-width: 40px; min-height: 44px; }
   #btnHistClear { margin-top: 12px; padding: 10px 16px; border-radius: 10px; border: 2px solid #b0bec5; background: #fff; font-size: .95rem; font-weight: 700; cursor: pointer; min-height: 44px; }
+  /* account + premium (chunk 2) */
+  input[type="email"], input[type="password"] { width: 100%; font-size: 1rem; padding: 13px; border-radius: 12px; border: 2px solid #c9d8c9; background: #fff; color: inherit; margin-bottom: 10px; }
+  .acctline { font-size: .98rem; margin-bottom: 10px; }
+  .pill { display: inline-block; font-size: .78rem; font-weight: 800; letter-spacing: .5px; padding: 3px 10px; border-radius: 999px; background: #e8f5e9; color: #1b5e20; border: 1.5px solid #2e7d32; vertical-align: middle; }
+  .pill.free { background: #eceff1; color: #455a64; border-color: #90a4ae; }
+  .pill.test { background: #fff8e1; color: #8d6e00; border-color: #f9a825; }
+  .acctbtns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .acctbtns button { font-size: .98rem; font-weight: 700; padding: 11px 14px; border-radius: 999px; border: 2px solid #2e7d32; background: #e8f5e9; color: #1b5e20; cursor: pointer; min-height: 46px; }
+  .acctbtns button.plain { border-color: #b0bec5; background: #fff; color: inherit; }
+  .autherr { display: none; background: #fdecea; border: 2px solid #d32f2f; color: #b71c1c; border-radius: 10px; padding: 10px 12px; font-weight: 700; margin-bottom: 10px; }
+  .autherr.show { display: block; }
+  .tiergrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
+  @media (max-width: 520px) { .tiergrid { grid-template-columns: 1fr; } }
+  .tiercard { border: 2px solid #c9d8c9; border-radius: 14px; padding: 14px 16px; background: #f9fbf9; }
+  .tiercard.current { border-color: #2e7d32; background: #e8f5e9; }
+  .tiercard h3 { font-size: 1.15rem; margin-bottom: 2px; }
+  .tiercard .price { font-size: 1.5rem; font-weight: 800; color: #1b5e20; }
+  .tiercard ul { margin: 8px 0 12px 18px; font-size: .95rem; }
+  .tiercard button { width: 100%; font-size: 1rem; font-weight: 800; padding: 13px; border: none; border-radius: 12px; background: #2e7d32; color: #fff; cursor: pointer; min-height: 52px; }
+  .tiercard button:disabled { background: #b0bec5; cursor: default; }
+  .testbanner { background: #fff8e1; border: 2px solid #f9a825; color: #5d4037; border-radius: 12px; padding: 10px 12px; font-weight: 700; font-size: .95rem; margin-bottom: 12px; }
+  .gateNote { display: none; background: #fff8e1; border: 2px solid #ffe082; border-radius: 10px; padding: 10px 12px; font-weight: 600; margin-top: 10px; }
+  .gateNote.show { display: block; }
+  .libres { margin-top: 10px; }
+  .libres button { display: block; width: 100%; text-align: left; font-size: 1rem; font-weight: 700; padding: 12px 14px; border-radius: 12px; border: 2px solid #c9d8c9; background: #f9fbf9; cursor: pointer; min-height: 48px; margin-bottom: 8px; color: inherit; }
+  .libres button span { display: block; font-weight: 400; font-size: .85rem; color: #4c5f4e; }
+  html[data-theme="scanner"] input[type="email"], html[data-theme="scanner"] input[type="password"] { background: #0f1215; border-color: #2b333a; color: #e6f2e6; }
+  html[data-theme="scanner"] .tiercard { background: #12161a; border-color: #2b333a; }
+  html[data-theme="scanner"] .tiercard.current { background: #0f2c17; border-color: #2fe05c; }
+  html[data-theme="scanner"] .tiercard .price { color: #4dff7a; }
+  html[data-theme="scanner"] .acctbtns button { background: #0f2c17; border-color: #2fe05c; color: #4dff7a; }
+  html[data-theme="scanner"] .acctbtns button.plain { background: #0f1215; color: #e6f2e6; border-color: #2b333a; }
+  html[data-theme="scanner"] .libres button { background: #12161a; border-color: #2b333a; color: #e6f2e6; }
   .scale { margin: 12px 0; }
   .scale .slabel { display: flex; justify-content: space-between; font-weight: 700; font-size: .98rem; margin-bottom: 5px; }
   .scale .slabel .lvl { font-weight: 800; }
@@ -278,6 +311,11 @@
     <div class="profrow" id="profRow"></div>
   </div>
 
+  <div class="bar" id="acctBar">
+    <span class="barlabel">👤 <span data-i18n="acctTitle">Account</span></span>
+    <div id="acctState"></div>
+  </div>
+
   <button class="scanbtn" id="btnScan" type="button">📷 <span data-i18n="scanBtn">SCAN BARCODE</span></button>
 
   <div class="scanpanel" id="scanPanel">
@@ -324,6 +362,7 @@
     </div>
     <p class="prodnote" data-i18n="prodNote">Name search checks the built-in starter products. Barcode scans search the whole Open Food Facts database.</p>
     <div class="prodmiss" id="prodMiss" data-i18n="prodMiss">Not in the test set yet — paste its ingredients below instead.</div>
+    <div class="libres" id="libResults"></div>
     <div class="lookuprow">
       <input type="text" id="ingSearch" data-i18n-ph="lookupPh" placeholder="Look up an ingredient…">
       <button id="btnIngLookup" type="button" data-i18n="lookupBtn">Look up</button>
@@ -344,8 +383,73 @@
   <section class="card" id="historyCard">
     <h2>🕘 <span data-i18n="histTitle">Scan history</span></h2>
     <p class="desc" data-i18n="histNote">Saved on this device only. Tap ★ to keep a favorite — tap an item to check it again.</p>
+    <p class="desc" id="histCapNote"></p>
+    <div class="gateNote" id="favNote"></div>
     <div id="histList"></div>
     <button type="button" id="btnHistClear" data-i18n="histClear">Clear history (keeps ★ favorites)</button>
+  </section>
+
+  <section class="card" id="authCard" hidden>
+    <h2>👤 <span id="authTitle">Create your free account</span></h2>
+    <p class="desc" data-i18n="authDesc">A free account starts a 7-day Premium trial. Your password is stored only as a scrambled hash — never in plain text.</p>
+    <div class="autherr" id="authErr"></div>
+    <input type="email" id="authEmail" autocomplete="email" data-i18n-ph="emailPh" placeholder="Email address">
+    <input type="password" id="authPass" autocomplete="current-password" data-i18n-ph="passPh" placeholder="Password (8+ characters)">
+    <button class="analyze" id="btnAuthGo" type="button">Create account</button>
+    <p class="foot"><a href="#" id="authToggle">Already have an account? Sign in</a></p>
+  </section>
+
+  <section class="card" id="premiumCard">
+    <h2>⭐ <span data-i18n="premiumTitle">Safe Foods Plans</span></h2>
+    <p class="desc" data-i18n="premiumDesc">Scanning, verdicts and every allergen warning stay free forever. The paid plans add the big history, unlimited favorites and name search across the whole library — and the Premium plan also works with no internet at all.</p>
+    <div class="testbanner" data-i18n="testBanner">🧪 TEST MODE — checkout is a placeholder while payments are being connected. No real payment is taken.</div>
+    <div class="tiergrid">
+      <div class="tiercard" id="tierStandard">
+        <h3>Standard</h3>
+        <div class="price">$10<span style="font-size:.95rem;font-weight:600"> /year</span></div>
+        <ul>
+          <li data-i18n="stdF1">Name search across the whole library</li>
+          <li data-i18n="stdF2">History up to 300 scans</li>
+          <li data-i18n="stdF3">Unlimited ★ favorites</li>
+          <li data-i18n="stdF4">Needs internet</li>
+        </ul>
+        <button type="button" id="btnGetStandard">Get Standard — $10/yr</button>
+      </div>
+      <div class="tiercard" id="tierPremium">
+        <h3>Premium</h3>
+        <div class="price">$20<span style="font-size:.95rem;font-weight:600"> /year</span></div>
+        <ul>
+          <li data-i18n="offF1">Everything in Standard</li>
+          <li data-i18n="offF2">Download the library to this device</li>
+          <li data-i18n="offF3">Scans work with NO internet</li>
+          <li data-i18n="offF4">Pack updates itself when you're back online</li>
+        </ul>
+        <button type="button" id="btnGetPremium">Get Premium — $20/yr</button>
+      </div>
+    </div>
+    <div class="tiercard" id="addonReceipt" style="margin-bottom:12px">
+      <h3>🧾 <span data-i18n="rcptTitle">Receipt scanner — add-on</span></h3>
+      <div class="price">+$5<span style="font-size:.95rem;font-weight:600"> /year</span></div>
+      <p style="font-size:.95rem;margin:8px 0 12px" data-i18n="rcptDesc">For Standard or Premium members: scan a grocery receipt and check everything on it at once. Free users get one free receipt scan to try it. Coming with the receipt release — not buyable yet.</p>
+      <button type="button" id="btnGetReceipt" disabled data-i18n="rcptBtn">Coming soon</button>
+    </div>
+    <div id="checkoutPanel" hidden>
+      <h3 id="checkoutTitle">Checkout</h3>
+      <p class="desc" id="checkoutDesc"></p>
+      <input type="text" id="ccNum" value="4242 4242 4242 4242" aria-label="Card number">
+      <div class="entryrow">
+        <input type="text" id="ccExp" value="12/34" aria-label="Expiry">
+        <input type="text" id="ccCvc" value="424" aria-label="CVC">
+      </div>
+      <button class="analyze" id="btnPayTest" type="button">Pay — TEST MODE</button>
+      <p class="foot" data-i18n="ccNote">Test checkout only — this card is Stripe's public test card. Nothing is charged.</p>
+    </div>
+    <div id="packArea">
+      <h3 style="margin:14px 0 6px">📥 <span data-i18n="packTitle">Offline pack</span></h3>
+      <p class="desc" data-i18n="packDesc">The whole Safe Foods library, saved on this device. Once it's downloaded, barcode checks work with no internet at all.</p>
+      <button class="analyze" id="btnPack" type="button" data-i18n="packBtn">Download offline pack</button>
+      <p class="foot" id="packStatus"></p>
+    </div>
   </section>
 
   <section class="card" id="family" hidden>
@@ -417,7 +521,33 @@ var I18N = {
     flaggedWord:"Flagged", okWord:"No known concerns", allergenWord:"Major allergen", unknownWord:"Not in the starter dictionary",
     allergenWhat:"One of the 9 major food allergens.", allergenReason:"People with a {a} allergy must avoid it — it has to be declared on food labels.",
     okReason:"No known concerns at normal food amounts.",
-    unknownWhat:"Not in our starter dictionary yet.", unknownReason:"We don't have a card for this one yet. No recorded concern is not a guarantee — check the official label if unsure." },
+    unknownWhat:"Not in our starter dictionary yet.", unknownReason:"We don't have a card for this one yet. No recorded concern is not a guarantee — check the official label if unsure.",
+    acctTitle:"Account", acctFreeNote:"Free plan — scanning, verdicts and allergen warnings are free forever. Create a free account to start a 7-day Premium trial.",
+    createAcct:"Create free account", signInBtn:"Sign in", signOutBtn:"Sign out", upgradeBtn:"Upgrade",
+    authCreateTitle:"Create your free account", authSigninTitle:"Sign in",
+    authDesc:"A free account starts a 7-day Premium trial. Your password is stored only as a scrambled hash — never in plain text.",
+    emailPh:"Email address", passPh:"Password (8+ characters)", authGoCreate:"Create account", authGoSignin:"Sign in",
+    authToSignin:"Already have an account? Sign in", authToCreate:"New here? Create a free account",
+    planFree:"FREE", planTrial:"TRIAL", planStandard:"STANDARD", planPremium:"PREMIUM",
+    trialLeft:"{d} day(s) of Premium trial left", planUntil:"Plan active until {d}",
+    premiumTitle:"Safe Foods Plans",
+    premiumDesc:"Scanning, verdicts and every allergen warning stay free forever. The paid plans add the big history, unlimited favorites and name search across the whole library — and the Premium plan also works with no internet at all.",
+    testBanner:"🧪 TEST MODE — checkout is a placeholder while payments are being connected. No real payment is taken.",
+    stdF1:"Name search across the whole library", stdF2:"History up to 300 scans", stdF3:"Unlimited ★ favorites", stdF4:"Needs internet",
+    offF1:"Everything in Standard", offF2:"Download the library to this device", offF3:"Scans work with NO internet", offF4:"Pack updates itself when you're back online",
+    getStandard:"Get Standard — $10/yr", getPremium:"Get Premium — $20/yr", upgradePremium:"Upgrade to Premium — $20/yr", currentPlanBtn:"Current plan",
+    rcptTitle:"Receipt scanner — add-on", rcptDesc:"For Standard or Premium members: scan a grocery receipt and check everything on it at once. Free users get one free receipt scan to try it. Coming with the receipt release — not buyable yet.", rcptBtn:"Coming soon",
+    checkoutStd:"Standard — $10 for 12 months (test mode)", checkoutPrm:"Premium — $20 for 12 months (test mode)",
+    checkoutUpg:"Upgrade to Premium — $20 for 12 months (test mode). In test mode the switch is instant and starts a fresh year.",
+    payTestBtn:"Pay — TEST MODE", ccNote:"Test checkout only — this card is Stripe's public test card. Nothing is charged.",
+    packTitle:"Offline pack", packDesc:"The whole Safe Foods library, saved on this device. Once it's downloaded, barcode checks work with no internet at all.",
+    packBtn:"Download offline pack", packHave:"Offline pack on this device: {n} products · updated {d}", packNone:"No offline pack on this device yet.",
+    packLocked:"The offline pack comes with the Premium plan ($20/yr).", packFail:"Download failed — check your connection and try again.",
+    histCapFree:"Free plan keeps your last 25 scans and 5 ★ favorites.", histCapPremium:"Premium: history up to 300 scans, unlimited ★ favorites.",
+    favCap:"Free plan keeps 5 ★ favorites — Premium makes them unlimited.",
+    prodMissPremium:"Name search across the whole library is a Premium feature — barcode scanning stays free. Create a free account to try Premium for 7 days.",
+    libSearching:"Searching the library…", libNone:"Nothing in the library matches that name yet — try the barcode instead.",
+    offOfflineMiss:"You're offline and that barcode isn't in your offline pack. It will check live when you're back online." },
   es: { title:"Safe Foods", headline:"¿Es segura esta comida?", subtitle:"Safe Foods escanea el código de barras y responde en palabras simples.", language:"Idioma",
     histTitle:"Historial de escaneos", histNote:"Guardado solo en este dispositivo. Toca ★ para guardar un favorito; toca un producto para revisarlo otra vez.", histEmpty:"Aún no hay escaneos. Escanea un código de barras y aparecerá aquí.", histClear:"Borrar historial (conserva los ★ favoritos)",
     foodTitle:"Analizador de Alimentos", foodDesc:"¿Qué hay realmente en esta etiqueta?",
@@ -468,7 +598,33 @@ var I18N = {
     flaggedWord:"Marcado", okWord:"Sin preocupaciones conocidas", allergenWord:"Alérgeno principal", unknownWord:"No está en el diccionario inicial",
     allergenWhat:"Uno de los 9 alérgenos alimentarios principales.", allergenReason:"Las personas con alergia a {a} deben evitarlo — tiene que declararse en las etiquetas.",
     okReason:"Sin preocupaciones conocidas en cantidades normales de comida.",
-    unknownWhat:"Aún no está en nuestro diccionario inicial.", unknownReason:"Todavía no tenemos una tarjeta para este. Que no haya una preocupación registrada no es una garantía — revisa la etiqueta oficial si tienes dudas." }
+    unknownWhat:"Aún no está en nuestro diccionario inicial.", unknownReason:"Todavía no tenemos una tarjeta para este. Que no haya una preocupación registrada no es una garantía — revisa la etiqueta oficial si tienes dudas.",
+    acctTitle:"Cuenta", acctFreeNote:"Plan gratuito: escanear, los veredictos y las alertas de alérgenos son gratis para siempre. Crea una cuenta gratis y empieza una prueba Premium de 7 días.",
+    createAcct:"Crear cuenta gratis", signInBtn:"Iniciar sesión", signOutBtn:"Cerrar sesión", upgradeBtn:"Mejorar plan",
+    authCreateTitle:"Crea tu cuenta gratis", authSigninTitle:"Iniciar sesión",
+    authDesc:"Una cuenta gratis empieza una prueba Premium de 7 días. Tu contraseña se guarda solo como un código cifrado, nunca en texto plano.",
+    emailPh:"Correo electrónico", passPh:"Contraseña (8+ caracteres)", authGoCreate:"Crear cuenta", authGoSignin:"Iniciar sesión",
+    authToSignin:"¿Ya tienes cuenta? Inicia sesión", authToCreate:"¿Nuevo aquí? Crea una cuenta gratis",
+    planFree:"GRATIS", planTrial:"PRUEBA", planStandard:"STANDARD", planPremium:"PREMIUM",
+    trialLeft:"Te quedan {d} día(s) de prueba Premium", planUntil:"Plan activo hasta el {d}",
+    premiumTitle:"Planes de Safe Foods",
+    premiumDesc:"Escanear, los veredictos y todas las alertas de alérgenos son gratis para siempre. Los planes de pago añaden el historial grande, favoritos ilimitados y búsqueda por nombre en toda la biblioteca — y el plan Premium también funciona sin internet.",
+    testBanner:"🧪 MODO DE PRUEBA — el pago es un marcador mientras se conectan los pagos. No se cobra nada real.",
+    stdF1:"Búsqueda por nombre en toda la biblioteca", stdF2:"Historial de hasta 300 escaneos", stdF3:"★ favoritos ilimitados", stdF4:"Necesita internet",
+    offF1:"Todo lo de Standard", offF2:"Descarga la biblioteca a este dispositivo", offF3:"Los escaneos funcionan SIN internet", offF4:"El paquete se actualiza solo cuando vuelves a conectarte",
+    getStandard:"Obtener Standard — $10/año", getPremium:"Obtener Premium — $20/año", upgradePremium:"Mejorar a Premium — $20/año", currentPlanBtn:"Plan actual",
+    rcptTitle:"Escáner de recibos — extra", rcptDesc:"Para miembros Standard o Premium: escanea un recibo de compras y revisa todo de una vez. Los usuarios gratis tendrán un escaneo de recibo gratis para probarlo. Llega con el lanzamiento de recibos — aún no se puede comprar.", rcptBtn:"Muy pronto",
+    checkoutStd:"Standard — $10 por 12 meses (modo de prueba)", checkoutPrm:"Premium — $20 por 12 meses (modo de prueba)",
+    checkoutUpg:"Mejora a Premium — $20 por 12 meses (modo de prueba). En modo de prueba el cambio es instantáneo y empieza un año nuevo.",
+    payTestBtn:"Pagar — MODO DE PRUEBA", ccNote:"Pago de prueba solamente — esta es la tarjeta pública de prueba de Stripe. No se cobra nada.",
+    packTitle:"Paquete sin conexión", packDesc:"Toda la biblioteca de Safe Foods, guardada en este dispositivo. Una vez descargada, las revisiones de códigos funcionan sin internet.",
+    packBtn:"Descargar paquete sin conexión", packHave:"Paquete sin conexión en este dispositivo: {n} productos · actualizado el {d}", packNone:"Aún no hay paquete sin conexión en este dispositivo.",
+    packLocked:"El paquete sin conexión viene con el plan Premium ($20/año).", packFail:"La descarga falló — revisa tu conexión e inténtalo otra vez.",
+    histCapFree:"El plan gratis guarda tus últimos 25 escaneos y 5 ★ favoritos.", histCapPremium:"Premium: historial de hasta 300 escaneos, ★ favoritos ilimitados.",
+    favCap:"El plan gratis guarda 5 ★ favoritos — Premium los hace ilimitados.",
+    prodMissPremium:"La búsqueda por nombre en toda la biblioteca es una función Premium — escanear códigos sigue siendo gratis. Crea una cuenta gratis y prueba Premium por 7 días.",
+    libSearching:"Buscando en la biblioteca…", libNone:"Nada en la biblioteca coincide con ese nombre aún — prueba con el código de barras.",
+    offOfflineMiss:"Estás sin conexión y ese código no está en tu paquete sin conexión. Se revisará en vivo cuando vuelvas a conectarte." }
 };
 var LANG = "en";
 var LANG_CODES = { en:"en-US", es:"es-ES", fr:"fr-FR", de:"de-DE", pt:"pt-PT", it:"it-IT", nl:"nl-NL", pl:"pl-PL", tr:"tr-TR", ru:"ru-RU", uk:"uk-UA", ar:"ar-SA", hi:"hi-IN", zh:"zh-CN", ja:"ja-JP", ko:"ko-KR", id:"id-ID", vi:"vi-VN" };
@@ -972,7 +1128,7 @@ if (typeof document !== "undefined") {
   var activeProfile = parseInt(storeGet("safeCheckActiveProfile") || "-1", 10);
   if (isNaN(activeProfile) || activeProfile < -1 || activeProfile > 2) activeProfile = -1;
   function currentProfile(){ return activeProfile >= 0 ? profiles[activeProfile] : null; }
-  function saveProfiles(){ storeSet("safeCheckProfiles", JSON.stringify(profiles)); storeSet("safeCheckActiveProfile", String(activeProfile)); }
+  function saveProfiles(){ storeSet("safeCheckProfiles", JSON.stringify(profiles)); storeSet("safeCheckActiveProfile", String(activeProfile)); if (typeof sfScheduleProfilePush === "function") sfScheduleProfilePush(); }
   function renderProfRow(){
     var row = document.getElementById("profRow"); row.innerHTML = "";
     function chip(label, idx){
@@ -1056,13 +1212,18 @@ if (typeof document !== "undefined") {
     var st = stampFor(r);
     var a = loadHistory();
     a.unshift({ code: String(code || ""), name: String(name || ""), stamp: st.key, cls: st.cls, ts: Date.now(), fav: false });
-    if (a.length > 60) a = a.slice(0, 60);
+    /* Free keeps the last 25 scans; Premium keeps 300. Favorites are
+       never trimmed to make room. */
+    var cap = (typeof sfIsPremium === "function" && sfIsPremium()) ? 300 : 25;
+    for (var i = a.length - 1; i >= 0 && a.length > cap; i--) { if (!a[i].fav) a.splice(i, 1); }
     saveHistory(a);
     renderHistory();
   }
   function renderHistory(){
     var box = document.getElementById("histList");
     if (!box) return;
+    var capNote = document.getElementById("histCapNote");
+    if (capNote) capNote.textContent = (typeof sfIsPremium === "function" && sfIsPremium()) ? t("histCapPremium") : t("histCapFree");
     var a = loadHistory();
     if (!a.length) { box.innerHTML = '<p class="desc">' + esc(t("histEmpty")) + "</p>"; return; }
     var ordered = a.filter(function(x){ return x.fav; }).concat(a.filter(function(x){ return !x.fav; }));
@@ -1080,7 +1241,16 @@ if (typeof document !== "undefined") {
       b.addEventListener("click", function(){
         var arr = loadHistory();
         var i = Number(b.getAttribute("data-hfav"));
-        if (arr[i]) { arr[i].fav = !arr[i].fav; saveHistory(arr); renderHistory(); }
+        if (!arr[i]) return;
+        if (!arr[i].fav && !(typeof sfIsPremium === "function" && sfIsPremium())) {
+          var favCount = arr.filter(function(x){ return x.fav; }).length;
+          if (favCount >= 5) {
+            var note = document.getElementById("favNote");
+            if (note) { note.textContent = t("favCap"); note.className = "gateNote show"; }
+            return;
+          }
+        }
+        arr[i].fav = !arr[i].fav; saveHistory(arr); renderHistory();
       });
     });
     box.querySelectorAll("[data-hopen]").forEach(function(el){
@@ -1091,6 +1261,213 @@ if (typeof document !== "undefined") {
       });
     });
   }
+  /* ============ ACCOUNTS + TRIAL + TIERS (chunk 2) ============
+     Email accounts live server-side (sf: namespace); the device
+     holds only a session token. Free scanning + verdicts + ALL
+     allergen/family warnings are never gated. Premium gates only:
+     library name search, history beyond 25, favorites beyond 5.
+     The Offline pack needs the Premium plan ($20/yr). Checkout is a
+     TEST-MODE stub until Stripe is connected — no real payment. */
+  var SF_TOKEN_KEY = "sfTokenV1", SF_ACCT_KEY = "sfAcctV1", SF_PACK_KEY = "sfOfflinePackV1";
+  var sfToken = storeGet(SF_TOKEN_KEY) || "";
+  var sfAcct = null;
+  try { sfAcct = JSON.parse(storeGet(SF_ACCT_KEY) || "null"); } catch (e) { sfAcct = null; }
+  var authMode = "signup", pendingPlan = null, sfProfPushTimer = 0;
+  function sfIsPremium(){ return !!(sfAcct && sfAcct.premium); }
+  function sfIsOffline(){ return !!(sfAcct && sfAcct.offline); }
+  function sfSetAcct(a){
+    sfAcct = a || null;
+    if (sfAcct) storeSet(SF_ACCT_KEY, JSON.stringify(sfAcct)); else storeSet(SF_ACCT_KEY, "");
+    renderAcct(); renderTiers(); renderPackStatus(); renderHistory();
+  }
+  function sfPlanLabel(){
+    if (!sfAcct) return t("planFree");
+    if (sfAcct.plan === "standard") return t("planStandard");
+    if (sfAcct.plan === "premium") return t("planPremium");
+    if (sfAcct.plan === "trial") return t("planTrial");
+    return t("planFree");
+  }
+  function renderAcct(){
+    var host = document.getElementById("acctState");
+    if (!host) return;
+    if (!sfToken || !sfAcct) {
+      host.innerHTML = '<p class="acctline">' + esc(t("acctFreeNote")) + '</p>' +
+        '<div class="acctbtns"><button type="button" id="acctCreate">' + esc(t("createAcct")) + '</button>' +
+        '<button type="button" class="plain" id="acctSignin">' + esc(t("signInBtn")) + '</button></div>';
+      document.getElementById("acctCreate").addEventListener("click", function(){ openAuth("signup"); });
+      document.getElementById("acctSignin").addEventListener("click", function(){ openAuth("signin"); });
+      return;
+    }
+    var line2 = "";
+    if (sfAcct.plan === "trial") {
+      var days = Math.max(0, Math.ceil((sfAcct.trialEnds - Date.now()) / 86400000));
+      line2 = t("trialLeft").replace("{d}", String(days));
+    } else if (sfAcct.planExpires) {
+      line2 = t("planUntil").replace("{d}", new Date(sfAcct.planExpires).toLocaleDateString());
+    }
+    host.innerHTML = '<p class="acctline"><b>' + esc(sfAcct.email) + '</b> · <span class="pill' + (sfAcct.plan === "free" ? " free" : "") + '">' + esc(sfPlanLabel()) + '</span>' +
+      (sfAcct.testMode ? ' <span class="pill test">TEST</span>' : '') + (line2 ? '<br>' + esc(line2) : '') + '</p>' +
+      '<div class="acctbtns">' +
+      (sfAcct.plan !== "premium" ? '<button type="button" id="acctUpgrade">' + esc(t("upgradeBtn")) + '</button>' : '') +
+      '<button type="button" class="plain" id="acctSignout">' + esc(t("signOutBtn")) + '</button></div>';
+    var up = document.getElementById("acctUpgrade");
+    if (up) up.addEventListener("click", function(){ document.getElementById("premiumCard").scrollIntoView({ block: "nearest", behavior: "smooth" }); });
+    document.getElementById("acctSignout").addEventListener("click", function(){
+      var tok = sfToken;
+      sfToken = ""; storeSet(SF_TOKEN_KEY, "");
+      sfSetAcct(null);
+      document.getElementById("authCard").hidden = true;
+      document.getElementById("checkoutPanel").hidden = true;
+      if (tok) sfPost({ action: "sfSignout", token: tok }).catch(function(){});
+    });
+  }
+  function renderTiers(){
+    var stdBtn = document.getElementById("btnGetStandard"), prmBtn = document.getElementById("btnGetPremium");
+    if (!stdBtn || !prmBtn) return;
+    var plan = sfAcct ? sfAcct.plan : "free";
+    document.getElementById("tierStandard").className = "tiercard" + (plan === "standard" ? " current" : "");
+    document.getElementById("tierPremium").className = "tiercard" + (plan === "premium" ? " current" : "");
+    if (plan === "standard") {
+      stdBtn.disabled = true; stdBtn.textContent = t("currentPlanBtn");
+      prmBtn.disabled = false; prmBtn.textContent = t("upgradePremium");
+    } else if (plan === "premium") {
+      prmBtn.disabled = true; prmBtn.textContent = t("currentPlanBtn");
+      stdBtn.disabled = true; stdBtn.textContent = t("offF1");
+    } else {
+      stdBtn.disabled = false; stdBtn.textContent = t("getStandard");
+      prmBtn.disabled = false; prmBtn.textContent = t("getPremium");
+    }
+  }
+  function openAuth(mode){
+    authMode = mode === "signin" ? "signin" : "signup";
+    var card = document.getElementById("authCard");
+    card.hidden = false;
+    document.getElementById("authTitle").textContent = t(authMode === "signin" ? "authSigninTitle" : "authCreateTitle");
+    document.getElementById("btnAuthGo").textContent = t(authMode === "signin" ? "authGoSignin" : "authGoCreate");
+    document.getElementById("authToggle").textContent = t(authMode === "signin" ? "authToCreate" : "authToSignin");
+    document.getElementById("authErr").className = "autherr";
+    card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  function authError(msg){
+    var e = document.getElementById("authErr");
+    e.textContent = msg || "";
+    e.className = "autherr" + (msg ? " show" : "");
+  }
+  function submitAuth(){
+    var email = document.getElementById("authEmail").value, pw = document.getElementById("authPass").value;
+    authError("");
+    sfPost({ action: authMode === "signin" ? "sfSignin" : "sfSignup", email: email, password: pw }).then(function(d){
+      if (!d || !d.ok) { authError((d && d.error) || "—"); return; }
+      sfToken = d.token; storeSet(SF_TOKEN_KEY, sfToken);
+      document.getElementById("authCard").hidden = true;
+      sfSetAcct(d.account);
+      sfSyncProfiles(d.account);
+      refreshAccount();
+    }).catch(function(){ authError("—"); });
+  }
+  /* Profiles: on sign-in, the account's saved profiles win; if the
+     account has none yet, this device's profiles are pushed up. */
+  function sfSyncProfiles(){
+    sfPost({ action: "sfMe", token: sfToken }).then(function(d){
+      if (!d || !d.ok) return;
+      if (d.profiles) {
+        profiles = sanitizeProfiles(d.profiles);
+        if (activeProfile > 2) activeProfile = -1;
+        storeSet("safeCheckProfiles", JSON.stringify(profiles));
+        renderProfRow(); renderFamEditors();
+      } else {
+        sfPushProfilesNow();
+      }
+    }).catch(function(){});
+  }
+  function sfPushProfilesNow(){
+    if (!sfToken) return;
+    sfPost({ action: "sfSaveProfiles", token: sfToken, profiles: profiles }).catch(function(){});
+  }
+  function sfScheduleProfilePush(){
+    if (!sfToken) return;
+    if (sfProfPushTimer) clearTimeout(sfProfPushTimer);
+    sfProfPushTimer = setTimeout(sfPushProfilesNow, 900);
+  }
+  function refreshAccount(){
+    if (!sfToken) { renderAcct(); renderTiers(); renderPackStatus(); return; }
+    sfPost({ action: "sfMe", token: sfToken }).then(function(d){
+      if (d && d.ok) { sfSetAcct(d.account); return; }
+      if (d && !d.ok) { sfToken = ""; storeSet(SF_TOKEN_KEY, ""); sfSetAcct(null); }
+    }).catch(function(){ /* offline: keep the last known account view */ });
+  }
+  /* ---------- TEST-MODE checkout stub ---------- */
+  function openCheckout(plan){
+    if (!sfToken) { openAuth("signup"); return; }
+    sfPost({ action: "sfCheckout", token: sfToken, plan: plan }).then(function(d){
+      if (!d || !d.ok) return;
+      pendingPlan = plan;
+      document.getElementById("checkoutTitle").textContent = d.action === "upgrade" ? t("upgradeBtn") : t("premiumTitle");
+      document.getElementById("checkoutDesc").textContent =
+        d.action === "upgrade" ? t("checkoutUpg") : (plan === "premium" ? t("checkoutPrm") : t("checkoutStd"));
+      document.getElementById("btnPayTest").textContent = t("payTestBtn") + " · $" + d.price;
+      var p = document.getElementById("checkoutPanel");
+      p.hidden = false;
+      p.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }).catch(function(){});
+  }
+  function payTest(){
+    if (!pendingPlan || !sfToken) return;
+    sfPost({ action: "sfActivateTest", token: sfToken, plan: pendingPlan }).then(function(d){
+      if (!d || !d.ok) return;
+      pendingPlan = null;
+      document.getElementById("checkoutPanel").hidden = true;
+      sfSetAcct(d.account);
+      document.getElementById("acctBar").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }).catch(function(){});
+  }
+  /* ---------- offline pack ---------- */
+  function sfLoadPack(){
+    try { var p = JSON.parse(storeGet(SF_PACK_KEY) || "null"); return (p && p.products && typeof p.products === "object") ? p : null; }
+    catch (e) { return null; }
+  }
+  function sfPackGet(code){
+    var p = sfLoadPack();
+    if (!p) return null;
+    var rec = p.products[String(code || "")];
+    return (rec && String(rec.ingredients || "").trim()) ? rec : null;
+  }
+  function renderPackStatus(msg){
+    var el = document.getElementById("packStatus");
+    if (!el) return;
+    if (msg) { el.textContent = msg; return; }
+    var p = sfLoadPack();
+    el.textContent = p
+      ? t("packHave").replace("{n}", String(Object.keys(p.products).length)).replace("{d}", new Date(p.ts).toLocaleDateString())
+      : t("packNone");
+  }
+  function downloadPack(){
+    if (!sfToken) { openAuth("signup"); return; }
+    if (!sfIsOffline()) { renderPackStatus(t("packLocked")); return; }
+    renderPackStatus(t("libSearching"));
+    sfPost({ action: "sfLibrary", token: sfToken }).then(function(d){
+      if (!d || !d.ok || !Array.isArray(d.products)) { renderPackStatus(t("packFail")); return; }
+      var map = {};
+      d.products.forEach(function(x){ map[x.code] = x.product; });
+      storeSet(SF_PACK_KEY, JSON.stringify({ ts: Date.now(), products: map }));
+      if (!sfLoadPack()) { renderPackStatus(t("packFail")); return; }
+      renderPackStatus();
+    }).catch(function(){ renderPackStatus(t("packFail")); });
+  }
+  function renderLibraryProduct(code, hit){
+    scanStatus("");
+    closeScanPanel();
+    document.getElementById("foodText").value = hit.ingredients;
+    recordScan(code, hit.name || t("offName"), runFood(null, hit.name || t("offName"), sfHitExtra(hit)));
+    document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  document.getElementById("authToggle").addEventListener("click", function(ev){ ev.preventDefault(); openAuth(authMode === "signin" ? "signup" : "signin"); });
+  document.getElementById("btnAuthGo").addEventListener("click", submitAuth);
+  document.getElementById("authPass").addEventListener("keydown", function(ev){ if (ev.key === "Enter") submitAuth(); });
+  document.getElementById("btnGetStandard").addEventListener("click", function(){ openCheckout("standard"); });
+  document.getElementById("btnGetPremium").addEventListener("click", function(){ openCheckout("premium"); });
+  document.getElementById("btnPayTest").addEventListener("click", payTest);
+  document.getElementById("btnPack").addEventListener("click", downloadPack);
   function shareFood(){
     if (!lastFood) return;
     var text = buildShareText(lastFood.r, { foodName: lastFood.foodName, profile: lastFood.profile });
@@ -1353,6 +1730,10 @@ if (typeof document !== "undefined") {
     }
     function offNotFound(){
       scanStatus("");
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        showScanMessage('<div class="scanmsg">' + esc(t("offOfflineMiss")) + "</div>");
+        return;
+      }
       showScanMessage('<div class="scanmsg">' + esc(notFoundMsg()) + "</div>");
     }
     function offHandle(data){
@@ -1376,13 +1757,13 @@ if (typeof document !== "undefined") {
       recordScan(code, name, runFood(null, name, { allergens: mergedAlg, allergensChecked: algChecked, brand: brand, iron: ironInfo }));
       document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
+    /* The on-device offline pack answers FIRST when it has the
+       product — that's what makes scans work with zero network. */
+    var packHit = (typeof sfPackGet === "function") ? sfPackGet(code) : null;
+    if (packHit) { renderLibraryProduct(code, packHit); return; }
     sfCacheGet("food", code).then(function(hit){
       if (hit) {
-        scanStatus("");
-        closeScanPanel();
-        document.getElementById("foodText").value = hit.ingredients;
-        recordScan(code, hit.name || t("offName"), runFood(null, hit.name || t("offName"), sfHitExtra(hit)));
-        document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
+        renderLibraryProduct(code, hit);
         return;
       }
       offFetch(startRegion, code).then(offHandle).catch(function(){
@@ -1397,13 +1778,47 @@ if (typeof document !== "undefined") {
   document.getElementById("btnBarcodeGo").addEventListener("click", function(){ routeScan(document.getElementById("barcodeInput").value); });
   document.getElementById("barcodeInput").addEventListener("keydown", function(ev){ if (ev.key === "Enter") routeScan(ev.target.value); });
   function runProductSearch(){
-    var p = findProduct(document.getElementById("prodName").value);
+    var query = document.getElementById("prodName").value;
+    var p = findProduct(query);
     var miss = document.getElementById("prodMiss");
+    var libBox = document.getElementById("libResults");
+    libBox.innerHTML = "";
     if (!p) {
-      miss.className = "prodmiss show";
-      document.getElementById("foodText").focus({ preventScroll: true });
+      /* Built-in starter list missed. Name search across the whole
+         library is a Premium feature (barcode scanning stays free);
+         free users get the plain-language gate note instead. */
+      if (!sfIsPremium()) {
+        miss.textContent = t("prodMissPremium");
+        miss.className = "prodmiss show";
+        return;
+      }
+      miss.className = "prodmiss";
+      libBox.innerHTML = '<p class="desc">' + esc(t("libSearching")) + "</p>";
+      sfPost({ action: "sfSearch", token: sfToken, q: query }).then(function(d){
+        libBox.innerHTML = "";
+        if (!d || !d.ok || !d.results || !d.results.length) {
+          miss.textContent = t("libNone");
+          miss.className = "prodmiss show";
+          return;
+        }
+        d.results.forEach(function(r){
+          var b = document.createElement("button");
+          b.type = "button";
+          b.innerHTML = esc(r.product.name || t("offName")) + "<span>" + esc(r.code) + "</span>";
+          b.addEventListener("click", function(){
+            libBox.innerHTML = "";
+            renderLibraryProduct(r.code, r.product);
+          });
+          libBox.appendChild(b);
+        });
+      }).catch(function(){
+        libBox.innerHTML = "";
+        miss.textContent = t("prodMiss");
+        miss.className = "prodmiss show";
+      });
       return;
     }
+    miss.textContent = t("prodMiss");
     miss.className = "prodmiss";
     document.getElementById("foodText").value = p.ingredients;
     runFood(p.swap, productName(p));
@@ -1445,6 +1860,7 @@ if (typeof document !== "undefined") {
     document.querySelectorAll("[data-i18n]").forEach(function(el){ el.textContent = t(el.getAttribute("data-i18n")); });
     document.querySelectorAll("[data-i18n-ph]").forEach(function(el){ el.setAttribute("placeholder", t(el.getAttribute("data-i18n-ph"))); });
     renderProfRow(); renderFamEditors(); renderHistory();
+    renderAcct(); renderTiers(); renderPackStatus();
     if (lastFood) runFood(lastFood.sampleKey, lastFood.foodName, lastFood.extra);
   }
   document.getElementById("lang").addEventListener("change", function(ev){ LANG = ev.target.value; applyLang(); });
@@ -1461,6 +1877,15 @@ if (typeof document !== "undefined") {
   renderProfRow();
   renderFamEditors();
   renderHistory();
+  renderAcct();
+  renderTiers();
+  renderPackStatus();
+  refreshAccount();
+  /* Offline shell: cache this page so the app itself opens with no
+     internet (the Premium offline pack covers the product data). */
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator && location.protocol === "https:") {
+    try { navigator.serviceWorker.register("sw.js").catch(function(){}); } catch (e) {}
+  }
   scrollToTop();
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("load", scrollToTop);
 }

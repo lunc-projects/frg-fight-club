@@ -10663,9 +10663,144 @@ export async function dgHandler(req, res) {
    The seed (top scanned products per region, from the Open Food
    Facts / Open Beauty Facts exports) is loaded by the offline
    script ~/workspace/safe-foods-data/seed-library.mjs through this
-   same sfPut action. */
+   same sfPut action.
+   ACCOUNTS + TIERS (chunk 2, Nov 30, 2026): email accounts under
+   sf:user:<email> (password stored ONLY as a scrypt hash), device
+   sessions under sf:sess:<sha256(token)>, family profiles mirrored
+   per account under sf:prof:<email>. A new account gets a 7-day
+   free Premium trial. Two paid tiers (Tom's FINAL pricing, Nov 30,
+   20:40 ET): Standard $10/yr (premium scanning, needs internet)
+   and Premium $20/yr (everything in Standard + scanning with NO
+   internet — the downloadable offline pack). Plus a Receipt
+   scanner ADD-ON at +$5/yr, buyable on either paid tier once the
+   receipt feature ships — modeled here (SF_ADDONS, account.addons)
+   but NOT buyable yet: checkout rejects it until the receipt
+   release, and free users will get one free demo receipt scan
+   then. Upgrades: Free -> Standard, Free -> Premium,
+   Standard -> Premium (plan switch). PAYMENTS ARE
+   TEST-MODE STUB ONLY: Stripe is not connected yet, so sfCheckout
+   returns a marked stub and sfActivateTest flips the plan with
+   subSource 'test-stub' and a fresh 12 months (a plan switch starts
+   a fresh year — real Stripe will prorate the difference instead;
+   see the chunk-2 report). No real payment can be taken here.
+   Premium gates: name search across the library (sfSearch) and the
+   offline pack download (sfLibrary, Offline tier only). Barcode
+   scanning, verdicts and ALL allergen / family safety warnings are
+   NEVER paywalled. */
 const SF_KINDS = { food: 1, beauty: 1, product: 1 };
 function sfProdKey(kind, code) { return 'sf:prod:' + kind + ':' + code; }
+
+/* ---- Safe Foods accounts ---- */
+const SF_TRIAL_MS = 7 * 24 * 3600 * 1000;
+const SF_YEAR_MS = 365 * 24 * 3600 * 1000;
+const SF_SESSION_TTL_S = 30 * 24 * 3600;
+const SF_PLANS = { standard: { price: 10 }, premium: { price: 20 } };
+/* Add-ons are modeled in the account record (u.addons.<key> =
+   {expires}) but stay unbuyable until their feature ships —
+   available:false means sfCheckout/sfActivateTest refuse them. */
+const SF_ADDONS = { receipt: { price: 5, available: false } };
+const SF_ALLERGEN_NAMES = ['Milk', 'Egg', 'Peanut', 'Tree Nuts', 'Soy', 'Wheat / Gluten', 'Fish', 'Shellfish', 'Sesame'];
+function sfUserKey(email) { return 'sf:user:' + email; }
+function sfSessKey(token) { return 'sf:sess:' + crypto.createHash('sha256').update(String(token)).digest('hex'); }
+function sfProfKey(email) { return 'sf:prof:' + email; }
+function sfFailKey(email) { return 'sf:fail:' + email; }
+function sfNormEmail(v) {
+  const e = String(v || '').trim().toLowerCase().slice(0, 120);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) ? e : null;
+}
+function sfScrypt(password, salt) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(String(password), salt, 64, (e, dk) => (e ? reject(e) : resolve(dk)));
+  });
+}
+async function sfHashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const dk = await sfScrypt(password, salt);
+  return salt.toString('hex') + ':' + dk.toString('hex');
+}
+async function sfCheckPassword(password, stored) {
+  const parts = String(stored || '').split(':');
+  if (parts.length !== 2) return false;
+  const dk = await sfScrypt(password, Buffer.from(parts[0], 'hex'));
+  const want = Buffer.from(parts[1], 'hex');
+  return dk.length === want.length && crypto.timingSafeEqual(dk, want);
+}
+function sfAccountView(u) {
+  const now = Date.now();
+  const trial = (u.trialEnds || 0) > now;
+  const paid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
+  return {
+    email: u.email,
+    plan: paid ? u.plan : (trial ? 'trial' : 'free'),
+    premium: trial || paid,
+    offline: paid && u.plan === 'premium',
+    addons: { receipt: !!(u.addons && u.addons.receipt && (u.addons.receipt.expires || 0) > now) },
+    receiptAddon: SF_ADDONS.receipt.available ? 'buyable' : 'coming',
+    trialEnds: u.trialEnds || 0,
+    planExpires: paid ? u.planExpires : 0,
+    testMode: u.subSource === 'test-stub',
+  };
+}
+async function sfLoadUser(email) {
+  const out = await upstashPipeline([['GET', sfUserKey(email)]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return null;
+  try { const u = JSON.parse(raw); return (u && typeof u === 'object') ? u : null; } catch (e) { return null; }
+}
+async function sfSaveUser(u) {
+  await upstashPipeline([['SET', sfUserKey(u.email), JSON.stringify(u)]]);
+}
+async function sfNewSession(email) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  await upstashPipeline([['SET', sfSessKey(token), email, 'EX', String(SF_SESSION_TTL_S)]]);
+  return token;
+}
+async function sfSessionUser(token) {
+  if (!token || typeof token !== 'string' || token.length < 20) return null;
+  const out = await upstashPipeline([['GET', sfSessKey(token)]]);
+  const email = out && out[0] && out[0].result ? String(out[0].result) : null;
+  if (!email) return null;
+  return sfLoadUser(email);
+}
+function sfSanitizeProfiles(list) {
+  const out = [];
+  if (Array.isArray(list)) {
+    list.slice(0, 3).forEach((p) => {
+      if (!p) return;
+      const al = Array.isArray(p.allergens) ? p.allergens.filter((a) => SF_ALLERGEN_NAMES.indexOf(a) !== -1) : [];
+      out.push({ name: String(p.name || '').slice(0, 24), allergens: al });
+    });
+  }
+  while (out.length < 3) out.push({ name: '', allergens: [] });
+  return out;
+}
+/* Walk the whole sf:prod:<kind>:* keyspace (small — hundreds of
+   records) and return [{code, rec}] for records with ingredients. */
+async function sfScanLibrary(kind) {
+  const out = [];
+  let cursor = '0';
+  for (let i = 0; i < 20; i++) {
+    const res = await upstashPipeline([['SCAN', cursor, 'MATCH', 'sf:prod:' + kind + ':*', 'COUNT', '200']]);
+    const r = res && res[0] && res[0].result;
+    if (!Array.isArray(r)) break;
+    cursor = String(r[0]);
+    const keys = Array.isArray(r[1]) ? r[1] : [];
+    if (keys.length) {
+      const got = await upstashPipeline([['MGET'].concat(keys)]);
+      const vals = (got && got[0] && got[0].result) || [];
+      keys.forEach((k, j) => {
+        try {
+          const rec = JSON.parse(vals[j]);
+          if (rec && typeof rec === 'object' && String(rec.ingredients || '').trim()) {
+            out.push({ code: k.slice(('sf:prod:' + kind + ':').length), rec });
+          }
+        } catch (e) { /* skip corrupt record */ }
+      });
+    }
+    if (cursor === '0' || out.length >= 1000) break;
+  }
+  return out;
+}
 
 export async function sfHandler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
@@ -10678,26 +10813,27 @@ export async function sfHandler(req, res) {
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }
   if (!body || typeof body !== 'object') return res.status(400).json({ ok: false, error: 'bad body' });
   const action = String(body.action || '');
-  const kind = String(body.kind || '');
-  const code = String(body.code || '').replace(/\D/g, '');
-  if (!SF_KINDS[kind] || code.length < 6 || code.length > 14) {
-    return res.status(400).json({ ok: false, error: 'bad product key' });
-  }
   try {
-    if (action === 'sfGet') {
-      const out = await upstashPipeline([['GET', sfProdKey(kind, code)]]);
-      const raw = out && out[0] && out[0].result;
-      if (raw) {
-        try {
-          const p = JSON.parse(raw);
-          if (p && typeof p === 'object' && String(p.ingredients || '').trim()) {
-            return res.status(200).json({ ok: true, hit: true, product: p });
-          }
-        } catch (e) { /* corrupt record: treat as a miss */ }
+    /* ---------- product library (public) ---------- */
+    if (action === 'sfGet' || action === 'sfPut') {
+      const kind = String(body.kind || '');
+      const code = String(body.code || '').replace(/\D/g, '');
+      if (!SF_KINDS[kind] || code.length < 6 || code.length > 14) {
+        return res.status(400).json({ ok: false, error: 'bad product key' });
       }
-      return res.status(200).json({ ok: true, hit: false });
-    }
-    if (action === 'sfPut') {
+      if (action === 'sfGet') {
+        const out = await upstashPipeline([['GET', sfProdKey(kind, code)]]);
+        const raw = out && out[0] && out[0].result;
+        if (raw) {
+          try {
+            const p = JSON.parse(raw);
+            if (p && typeof p === 'object' && String(p.ingredients || '').trim()) {
+              return res.status(200).json({ ok: true, hit: true, product: p });
+            }
+          } catch (e) { /* corrupt record: treat as a miss */ }
+        }
+        return res.status(200).json({ ok: true, hit: false });
+      }
       const name = String(body.name || '').slice(0, 200);
       const ingredients = String(body.ingredients || '').slice(0, 8000);
       if (!ingredients.trim()) return res.status(400).json({ ok: false, error: 'ingredients required' });
@@ -10706,8 +10842,113 @@ export async function sfHandler(req, res) {
         rec.allergens = body.allergens.filter((a) => typeof a === 'string').map((a) => a.slice(0, 40)).slice(0, 12);
         rec.allergensChecked = body.allergensChecked === true;
       }
+      /* Iron rides along verbatim (object, or null = the product
+         listed no iron data) so library hits and the offline pack
+         render exactly like the live lookup. */
+      if (body.iron && typeof body.iron === 'object' && typeof body.iron.mg === 'number' && body.iron.mg > 0) {
+        rec.iron = { mg: body.iron.mg, basis: body.iron.basis === 'serving' ? 'serving' : '100g' };
+      } else if (body.iron === null) {
+        rec.iron = null;
+      }
       await upstashPipeline([['SET', sfProdKey(kind, code), JSON.stringify(rec), 'EX', '15552000']]);
       return res.status(200).json({ ok: true, stored: true });
+    }
+    /* ---------- accounts ---------- */
+    if (action === 'sfSignup') {
+      const email = sfNormEmail(body.email);
+      const pw = String(body.password || '');
+      if (!email) return res.status(400).json({ ok: false, error: 'bad email' });
+      if (pw.length < 8 || pw.length > 200) return res.status(400).json({ ok: false, error: 'password must be at least 8 characters' });
+      if (await sfLoadUser(email)) return res.status(409).json({ ok: false, error: 'account exists — sign in instead' });
+      const now = Date.now();
+      const u = { email, ph: await sfHashPassword(pw), created: now, trialEnds: now + SF_TRIAL_MS, plan: null, planExpires: 0, subSource: null };
+      await sfSaveUser(u);
+      const token = await sfNewSession(email);
+      return res.status(200).json({ ok: true, token, account: sfAccountView(u) });
+    }
+    if (action === 'sfSignin') {
+      const email = sfNormEmail(body.email);
+      const pw = String(body.password || '');
+      if (!email || !pw) return res.status(400).json({ ok: false, error: 'bad sign-in' });
+      const fails = await upstashPipeline([['GET', sfFailKey(email)]]);
+      if (Number(fails && fails[0] && fails[0].result) >= 10) {
+        return res.status(429).json({ ok: false, error: 'too many tries — wait 15 minutes' });
+      }
+      const u = await sfLoadUser(email);
+      if (!u || !(await sfCheckPassword(pw, u.ph))) {
+        await upstashPipeline([['INCR', sfFailKey(email)], ['EXPIRE', sfFailKey(email), '900']]);
+        return res.status(401).json({ ok: false, error: 'wrong email or password' });
+      }
+      await upstashPipeline([['DEL', sfFailKey(email)]]);
+      const token = await sfNewSession(email);
+      return res.status(200).json({ ok: true, token, account: sfAccountView(u) });
+    }
+    if (action === 'sfSignout') {
+      if (body.token) await upstashPipeline([['DEL', sfSessKey(String(body.token))]]);
+      return res.status(200).json({ ok: true });
+    }
+    if (action === 'sfMe') {
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      const out = await upstashPipeline([['GET', sfProfKey(u.email)]]);
+      const raw = out && out[0] && out[0].result;
+      let profiles = null;
+      if (raw) { try { profiles = sfSanitizeProfiles(JSON.parse(raw)); } catch (e) { profiles = null; } }
+      return res.status(200).json({ ok: true, account: sfAccountView(u), profiles });
+    }
+    if (action === 'sfSaveProfiles') {
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      const profs = sfSanitizeProfiles(body.profiles);
+      await upstashPipeline([['SET', sfProfKey(u.email), JSON.stringify(profs)]]);
+      return res.status(200).json({ ok: true });
+    }
+    /* ---------- premium: name search across the library ---------- */
+    if (action === 'sfSearch') {
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      if (!sfAccountView(u).premium) return res.status(403).json({ ok: false, error: 'premium required', premium: false });
+      const q = String(body.q || '').trim().toLowerCase();
+      if (q.length < 2) return res.status(400).json({ ok: false, error: 'bad query' });
+      const lib = await sfScanLibrary('food');
+      const hits = lib.filter((x) => String(x.rec.name || '').toLowerCase().indexOf(q) !== -1).slice(0, 10)
+        .map((x) => ({ code: x.code, product: x.rec }));
+      return res.status(200).json({ ok: true, results: hits });
+    }
+    /* ---------- offline pack (Offline tier only) ---------- */
+    if (action === 'sfLibrary') {
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      if (!sfAccountView(u).offline) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
+      const lib = await sfScanLibrary('food');
+      return res.status(200).json({ ok: true, count: lib.length, products: lib.map((x) => ({ code: x.code, product: x.rec })) });
+    }
+    /* ---------- TEST-MODE checkout stub (Stripe not connected) ----------
+       sfCheckout describes the (stub) checkout; sfActivateTest is the
+       stub "payment" — it flips the plan and stamps subSource
+       'test-stub' so a test activation can never be mistaken for a
+       real paying customer. Plan switches (Standard -> Premium)
+       start a fresh 12 months in test mode; real Stripe proration
+       replaces this when Stripe is connected. */
+    if (action === 'sfCheckout' || action === 'sfActivateTest') {
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      const plan = String(body.plan || '');
+      if (SF_ADDONS[plan]) return res.status(400).json({ ok: false, error: 'receipt add-on is not buyable yet — it comes with the receipt release' });
+      if (!SF_PLANS[plan]) return res.status(400).json({ ok: false, error: 'bad plan' });
+      const view = sfAccountView(u);
+      const isUpgrade = !!(view.plan === 'standard' && plan === 'premium');
+      if (action === 'sfCheckout') {
+        return res.status(200).json({ ok: true, testMode: true, stub: true, plan, price: SF_PLANS[plan].price, action: isUpgrade ? 'upgrade' : 'subscribe' });
+      }
+      const now = Date.now();
+      const from = view.plan;
+      u.plan = plan;
+      u.planExpires = now + SF_YEAR_MS;
+      u.subSource = 'test-stub';
+      u.lastPlanChange = { from, to: plan, at: now, test: true };
+      await sfSaveUser(u);
+      return res.status(200).json({ ok: true, testMode: true, account: sfAccountView(u) });
     }
     return res.status(400).json({ ok: false, error: 'unknown action' });
   } catch (e) {
