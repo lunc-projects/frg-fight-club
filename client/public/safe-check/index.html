@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Is this food safe? — Safe Foods Barcode Scanner</title>
-<meta name="description" content="Is this food safe? Scan any barcode with Safe Foods and get the answer in plain words: what's in it, allergen warnings for your family, and a clear RECOMMENDED or NOT RECOMMENDED stamp.">
+<meta name="description" content="Is this food safe? Scan any barcode with Safe Foods and get the answer in plain words: what's in it, what the label declares, and a clear RECOMMENDED or NOT RECOMMENDED stamp.">
 <meta property="og:title" content="Is this food safe? — Safe Foods">
-<meta property="og:description" content="Scan a barcode and find out in plain words: ingredients, allergens for your family, and a clear RECOMMENDED or NOT RECOMMENDED stamp.">
+<meta property="og:description" content="Scan a barcode and find out in plain words: ingredients, what the label declares, and a clear RECOMMENDED or NOT RECOMMENDED stamp.">
 <meta property="og:type" content="website">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -108,6 +108,8 @@
   .btnrow { display: flex; gap: 10px; margin: 12px 0 4px; }
   .btnrow button { flex: 1; font-size: 1.05rem; font-weight: 800; padding: 14px; border-radius: 12px; border: 2px solid #2e7d32; background: #e8f5e9; color: #1b5e20; cursor: pointer; min-height: 52px; }
   .personline { background: #fdecea; border: 2px solid #d32f2f; color: #b71c1c; font-weight: 700; border-radius: 12px; padding: 12px 14px; margin: 12px 0; font-size: 1.02rem; }
+  .srcline { margin-top: 12px; font-size: .92rem; color: #66766a; }
+  .srcline a { color: #2e7d32; font-weight: 700; }
   .swapcard { background: #e8f5e9; border: 2px solid #43a047; border-radius: 14px; padding: 14px 16px; margin: 14px 0; }
   .swapcard h3 { margin: 0 0 4px; font-size: 1.1rem; color: #1b5e20; }
   .fresult h3 { margin: 16px 0 8px; font-size: 1.05rem; }
@@ -319,22 +321,9 @@
     </div>
   </div>
 
-  <div class="bar">
-    <span class="barlabel">👤 <span data-i18n="whoLbl">Who's eating?</span></span>
-    <div class="profrow" id="profRow"></div>
-  </div>
-
   <div class="bar" id="acctBar">
     <span class="barlabel">👤 <span data-i18n="acctTitle">Account</span></span>
     <div id="acctState"></div>
-  </div>
-
-  <div class="secgrid">
-    <a class="secbtn tint3" href="/dairy-check/">
-      <div class="big">🤧</div>
-      <div><h2 data-i18n="allergiesBtn">Allergies</h2>
-      <p data-i18n="dairyNote">Checking for dairy or allergens in your own food?</p></div>
-    </a>
   </div>
 
   <section class="card" id="food">
@@ -388,7 +377,7 @@
 
   <section class="card" id="premiumCard">
     <h2>⭐ <span data-i18n="premiumTitle">Safe Foods Plans</span></h2>
-    <p class="desc" data-i18n="premiumDesc">Scanning, verdicts and every allergen warning stay free forever. The paid plans add the big history, unlimited favorites and name search across the whole library — and the Premium plan also works with no internet at all.</p>
+    <p class="desc" data-i18n="premiumDesc">Scanning, verdicts and label data stay free forever. The paid plans add the big history, unlimited favorites and name search across the whole library — and the Premium plan also works with no internet at all.</p>
     <div class="testbanner" data-i18n="testBanner">🧪 TEST MODE — checkout is a placeholder while payments are being connected. No real payment is taken.</div>
     <div class="tiergrid">
       <div class="tiercard" id="tierStandard">
@@ -433,12 +422,6 @@
     </div>
   </section>
 
-  <section class="card" id="family" hidden>
-    <h2>👨‍👩‍👧 <span data-i18n="familyTitle">Family</span></h2>
-    <p class="desc" data-i18n="familyDesc">Up to 3 people, saved on this device only. Pick the allergens each person must avoid, then tap their name at the top before checking a food.</p>
-    <div id="famEditors"></div>
-  </section>
-
   <p class="foot" style="text-align:center;font-size:1rem"><a id="linkHow" href="how-we-check/" data-i18n="howLink">How we check</a> · <a id="linkWhats" href="whats-in-your-food/" data-i18n="whatsLink">What's in your food?</a></p>
 
 </div>
@@ -460,8 +443,8 @@ var I18N = {
     foodPh:"Paste the ingredient list from any food label…",
     sampleCandy:"Try: Candy", sampleSoda:"Try: Soda", sampleYogurt:"Try: Plain Yogurt", analyze:"Analyze",
     clean:"CLEAN", some:"SOME FLAGS", many:"MANY FLAGS",
-    flagsTitle:"Flagged ingredients", allergensTitle:"Allergens found", sugarsLine:"Added-sugar names found",
-    noFlags:"Nothing on our flag list was found in this label.", noAllergens:"None of the big-9 allergens were found in the label data.",
+    flagsTitle:"Flagged ingredients", allergensTitle:"Declared on the label", sugarsLine:"Added-sugar names found",
+    noFlags:"Nothing on our flag list was found in this label.", noAllergens:"No allergens are declared in this product's label data.",
     allergensIncomplete:"Allergen data incomplete — check the label to be sure.",
     foodFooter:"Starter list for testing — not medical advice.",
     regionLbl:"Select your region", regionUS:"United States", regionCA:"Canada", regionAU:"Australia", regionUK:"United Kingdom", regionFR:"France", regionDE:"Germany", regionES:"Spain", regionWorld:"World (everywhere else)",
@@ -477,7 +460,7 @@ var I18N = {
     offNoIng:"No ingredient list in the database for this one yet — paste the ingredients from the label instead.",
     offNotFound:"That barcode isn't in the free Open Food Facts database yet — try the product name or paste the ingredients.",
     offNotFoundStore:"That looks like a store-printed barcode (fresh counter / deli items) — those aren't in any product database. Check the printed label, or paste the ingredients from it instead.",
-    recYes:"RECOMMENDED", recNo:"NOT RECOMMENDED", recCheck:"CHECK THE LABEL", overall:"Overall flag score", basisNote:"Based on this product's label data — ingredients and declared allergens.",
+    recYes:"RECOMMENDED", recNo:"NOT RECOMMENDED", recCheck:"CHECK THE LABEL", overall:"Overall flag score", basisNote:"Based on this product's label data — ingredients and declared allergens.", sourceLbl:"Source",
     catAdd:"Additives & Chemicals", catSugar:"Added Sugars", catFat:"Fats & Processing",
     iron:"Iron", ironPerServing:"per serving", ironPer100g:"per 100 g", ironDV:"{p}% of the daily value", ironNone:"Iron: not listed for this product",
     lvlLow:"LOW", lvlMed:"MEDIUM", lvlHigh:"HIGH", saferEnd:"Fewer flags", riskEnd:"More flags",
@@ -504,7 +487,7 @@ var I18N = {
     allergenWhat:"One of the 9 major food allergens.", allergenReason:"People with a {a} allergy must avoid it — it has to be declared on food labels.",
     okReason:"Nothing on our flag list matches this ingredient.",
     unknownWhat:"Not in our starter dictionary yet.", unknownReason:"We don't have a card for this one yet. No recorded concern is not a guarantee — check the official label if unsure.",
-    acctTitle:"Account", acctFreeNote:"Free plan — scanning, verdicts and allergen warnings are free forever. Create a free account to start a 7-day Premium trial.",
+    acctTitle:"Account", acctFreeNote:"Free plan — scanning, verdicts and label data are free forever. Create a free account to start a 7-day Premium trial.",
     createAcct:"Create free account", signInBtn:"Sign in", signOutBtn:"Sign out", upgradeBtn:"Upgrade",
     authCreateTitle:"Create your free account", authSigninTitle:"Sign in",
     authDesc:"A free account starts a 7-day Premium trial. Your password is stored only as a scrambled hash — never in plain text.",
@@ -513,7 +496,7 @@ var I18N = {
     planFree:"FREE", planTrial:"TRIAL", planStandard:"STANDARD", planPremium:"PREMIUM",
     trialLeft:"{d} day(s) of Premium trial left", planUntil:"Plan active until {d}",
     premiumTitle:"Safe Foods Plans",
-    premiumDesc:"Scanning, verdicts and every allergen warning stay free forever. The paid plans add the big history, unlimited favorites and name search across the whole library — and the Premium plan also works with no internet at all.",
+    premiumDesc:"Scanning, verdicts and label data stay free forever. The paid plans add the big history, unlimited favorites and name search across the whole library — and the Premium plan also works with no internet at all.",
     testBanner:"🧪 TEST MODE — checkout is a placeholder while payments are being connected. No real payment is taken.",
     stdF1:"Name search across the whole library", stdF2:"History up to 300 scans", stdF3:"Unlimited ★ favorites", stdF4:"Needs internet",
     offF1:"Everything in Standard", offF2:"Download the library to this device", offF3:"Scans work with NO internet", offF4:"Pack updates itself when you're back online",
@@ -1719,7 +1702,7 @@ function personalLine(profile, allergens){
 
 /* ============ SPEECH (built-in, on-device) ============ */
 function lvlWord(l){ return l === 2 ? t("lvlHigh") : (l === 1 ? t("lvlMed") : t("lvlLow")); }
-function foodSpeechText(r, profile){
+function foodSpeechText(r){
   var parts = [ t(stampFor(r).key) ];
   var highs = [];
   if (r.cats.sugar.level === 2) highs.push(t("highSugar"));
@@ -1727,8 +1710,6 @@ function foodSpeechText(r, profile){
   if (r.cats.fat.level === 2) highs.push(t("highFat"));
   highs.slice(0, 2).forEach(function(h){ parts.push(h); });
   if (!highs.length && r.flags.length) parts.push(t("flaggedN").replace("{n}", String(r.flags.length)));
-  var pl = personalLine(profile, r.allergens);
-  if (pl) parts.push(pl.replace("⚠️ ", ""));
   parts = parts.map(function(p){ return p.replace(/\.+$/, ""); });
   return parts.join(". ") + ".";
 }
@@ -1759,8 +1740,6 @@ function buildShareText(r, opts){
   lines.push(t("catAdd") + ": " + lvlWord(r.cats.add.level));
   lines.push(t("catSugar") + ": " + lvlWord(r.cats.sugar.level));
   lines.push(t("catFat") + ": " + lvlWord(r.cats.fat.level));
-  var pl = personalLine(opts.profile, r.allergens);
-  if (pl) lines.push(pl);
   return lines.join("\n");
 }
 
@@ -1827,8 +1806,6 @@ function foodResultHTML(r, opts){
   html += '<div style="text-align:center"><span class="stamp ' + st.cls + '">' + esc(t(st.key)) + '</span></div>';
   html += '<div style="text-align:center;font-size:.85rem;color:#66766a;margin:2px 0 8px">' + esc(t("basisNote")) + '</div>';
   html += '<div class="btnrow"><button type="button" id="btnListenFood">🔊 ' + esc(t("listenBtn")) + '</button><button type="button" id="btnShareFood">📤 ' + esc(t("shareBtn")) + '</button></div>';
-  var pl = personalLine(opts.profile, r.allergens);
-  if (pl) html += '<div class="personline">' + esc(pl) + '</div>';
   var swap = swapSuggestion(r, opts.sampleKey);
   if (swap) html += '<div class="swapcard"><h3>🔄 ' + esc(t("swapTitle")) + '</h3><p>' + esc(swap) + '</p></div>';
   html += scaleBarHTML(t("catAdd"), r.cats.add.level);
@@ -1852,6 +1829,7 @@ function foodResultHTML(r, opts){
   if (r.allergens.length === 0 && r.allergensChecked === false) html += '<p class="none">' + esc(t("allergensIncomplete")) + '</p>';
   else if (r.allergens.length === 0) html += '<p class="none">' + esc(t("noAllergens")) + '</p>';
   else { html += '<div class="chips">'; r.allergens.forEach(function(a){ html += '<span class="chip">' + esc(aName(a)) + '</span>'; }); html += '</div>'; }
+  if (opts.sourceUrl) html += '<p class="srcline">' + esc(t("sourceLbl")) + ': <a href="' + esc(opts.sourceUrl) + '" target="_blank" rel="noopener">Open Food Facts</a></p>';
   return html;
 }
 /* ============ PAGE WIRING ============ */
@@ -1882,67 +1860,16 @@ if (typeof document !== "undefined") {
     regionSel.value = region;
     storeSet("safeCheckRegion", region);
   });
-  /* profiles */
-  var profiles = sanitizeProfiles(JSON.parse(storeGet("safeCheckProfiles") || "null"));
-  var activeProfile = parseInt(storeGet("safeCheckActiveProfile") || "-1", 10);
-  if (isNaN(activeProfile) || activeProfile < -1 || activeProfile > 2) activeProfile = -1;
-  function currentProfile(){ return activeProfile >= 0 ? profiles[activeProfile] : null; }
-  function saveProfiles(){ storeSet("safeCheckProfiles", JSON.stringify(profiles)); storeSet("safeCheckActiveProfile", String(activeProfile)); if (typeof sfScheduleProfilePush === "function") sfScheduleProfilePush(); }
-  function renderProfRow(){
-    var row = document.getElementById("profRow"); row.innerHTML = "";
-    function chip(label, idx){
-      var b = document.createElement("button"); b.type = "button"; b.textContent = label;
-      if (activeProfile === idx) b.className = "on";
-      b.addEventListener("click", function(){ activeProfile = idx; saveProfiles(); renderProfRow(); });
-      row.appendChild(b);
-    }
-    chip("🙂 " + t("nobody"), -1);
-    profiles.forEach(function(p, i){ if (p.name) chip("👤 " + p.name, i); });
-    var fb = document.createElement("button"); fb.type = "button"; fb.textContent = "⚙️ " + t("familyBtn");
-    fb.addEventListener("click", function(){
-      var fam = document.getElementById("family");
-      fam.hidden = !fam.hidden;
-      if (!fam.hidden) fam.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    });
-    row.appendChild(fb);
-  }
-  function renderFamEditors(){
-    var host = document.getElementById("famEditors"); host.innerHTML = "";
-    profiles.forEach(function(p, i){
-      var box = document.createElement("div"); box.className = "famed";
-      var h = document.createElement("h3"); h.textContent = t("personLbl") + " " + (i + 1); box.appendChild(h);
-      var inp = document.createElement("input"); inp.type = "text"; inp.value = p.name; inp.placeholder = t("namePh"); inp.maxLength = 24;
-      inp.addEventListener("change", function(){ profiles[i].name = inp.value.trim().slice(0, 24); saveProfiles(); renderProfRow(); });
-      box.appendChild(inp);
-      var wl = document.createElement("p"); wl.style.marginTop = "10px"; wl.style.fontWeight = "700"; wl.textContent = t("watchLbl"); box.appendChild(wl);
-      var checks = document.createElement("div"); checks.className = "checks";
-      ALLERGEN_NAMES.forEach(function(a){
-        var lab = document.createElement("label"); lab.className = "chk";
-        var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = p.allergens.indexOf(a) !== -1;
-        cb.addEventListener("change", function(){
-          var set = profiles[i].allergens;
-          if (cb.checked && set.indexOf(a) === -1) set.push(a);
-          if (!cb.checked) profiles[i].allergens = set.filter(function(x){ return x !== a; });
-          saveProfiles();
-        });
-        lab.appendChild(cb); lab.appendChild(document.createTextNode(aName(a)));
-        checks.appendChild(lab);
-      });
-      box.appendChild(checks);
-      host.appendChild(box);
-    });
-  }
   /* food analyzer */
   var lastFood = null;
   function runFood(sampleKey, foodName, extra){
     var r = analyzeFood(document.getElementById("foodText").value, extra || null);
-    var prof = currentProfile();
-    lastFood = { r: r, sampleKey: sampleKey || null, foodName: foodName || sampleName(sampleKey), profile: prof, extra: extra || null };
+    lastFood = { r: r, sampleKey: sampleKey || null, foodName: foodName || sampleName(sampleKey), extra: extra || null };
     var box = document.getElementById("foodResult");
-    box.innerHTML = foodResultHTML(r, { sampleKey: sampleKey, profile: prof, foodName: lastFood.foodName, brand: extra && extra.brand ? extra.brand : "" });
+    box.innerHTML = foodResultHTML(r, { sampleKey: sampleKey, foodName: lastFood.foodName, brand: extra && extra.brand ? extra.brand : "", sourceUrl: extra && extra.sourceUrl ? extra.sourceUrl : "" });
     box.className = "fresult show";
     var lb = document.getElementById("btnListenFood");
-    if (lb) lb.addEventListener("click", function(){ speakText(foodSpeechText(r, prof)); });
+    if (lb) lb.addEventListener("click", function(){ speakText(foodSpeechText(r)); });
     var sb = document.getElementById("btnShareFood");
     if (sb) sb.addEventListener("click", shareFood);
     box.querySelectorAll(".ingchip").forEach(function(chip){
@@ -2120,33 +2047,8 @@ if (typeof document !== "undefined") {
       sfToken = d.token; storeSet(SF_TOKEN_KEY, sfToken);
       document.getElementById("authCard").hidden = true;
       sfSetAcct(d.account);
-      sfSyncProfiles(d.account);
       refreshAccount();
     }).catch(function(){ authError("—"); });
-  }
-  /* Profiles: on sign-in, the account's saved profiles win; if the
-     account has none yet, this device's profiles are pushed up. */
-  function sfSyncProfiles(){
-    sfPost({ action: "sfMe", token: sfToken }).then(function(d){
-      if (!d || !d.ok) return;
-      if (d.profiles) {
-        profiles = sanitizeProfiles(d.profiles);
-        if (activeProfile > 2) activeProfile = -1;
-        storeSet("safeCheckProfiles", JSON.stringify(profiles));
-        renderProfRow(); renderFamEditors();
-      } else {
-        sfPushProfilesNow();
-      }
-    }).catch(function(){});
-  }
-  function sfPushProfilesNow(){
-    if (!sfToken) return;
-    sfPost({ action: "sfSaveProfiles", token: sfToken, profiles: profiles }).catch(function(){});
-  }
-  function sfScheduleProfilePush(){
-    if (!sfToken) return;
-    if (sfProfPushTimer) clearTimeout(sfProfPushTimer);
-    sfProfPushTimer = setTimeout(sfPushProfilesNow, 900);
   }
   function refreshAccount(){
     if (!sfToken) { renderAcct(); renderTiers(); renderPackStatus(); return; }
@@ -2217,7 +2119,8 @@ if (typeof document !== "undefined") {
     scanStatus("");
     closeScanPanel();
     document.getElementById("foodText").value = hit.ingredients;
-    recordScan(code, hit.name || t("offName"), runFood(null, hit.name || t("offName"), sfHitExtra(hit)));
+    var hitExtra = sfHitExtra(hit) || {}; hitExtra.sourceUrl = "https://world.openfoodfacts.org/product/" + encodeURIComponent(code);
+    recordScan(code, hit.name || t("offName"), runFood(null, hit.name || t("offName"), hitExtra));
     document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
   document.getElementById("authToggle").addEventListener("click", function(ev){ ev.preventDefault(); openAuth(authMode === "signin" ? "signup" : "signin"); });
@@ -2496,7 +2399,7 @@ if (typeof document !== "undefined") {
      button/change wiring that used to stand here. */
   function shareFood(){
     if (!lastFood) return;
-    var text = buildShareText(lastFood.r, { foodName: lastFood.foodName, profile: lastFood.profile });
+    var text = buildShareText(lastFood.r, { foodName: lastFood.foodName });
     if (typeof navigator !== "undefined" && navigator.share) {
       navigator.share({ title: "Safe Foods", text: text }).catch(function(){});
       return;
@@ -2546,8 +2449,6 @@ if (typeof document !== "undefined") {
           if (cx.roundRect) { cx.beginPath(); cx.roundRect(70, y + 22, 760, 34, 17); cx.fill(); } else cx.fillRect(70, y + 22, 760, 34);
           cx.fillStyle = "#263238"; cx.fillRect(70 + 7.6 * pct - 3, y + 12, 6, 54);
         });
-        var pl = personalLine(lf.profile, r.allergens);
-        if (pl) { cx.fillStyle = "#b71c1c"; cx.font = "700 36px Arial"; cx.fillText(pl, 70, 1150); }
         if (cv.toBlob) {
           cv.toBlob(function(blob){
             if (!blob) return;
@@ -2788,7 +2689,7 @@ if (typeof document !== "undefined") {
       var ironInfo = ironFromNutriments(prod.nutriments);
       sfCachePut("food", code, name, ing, "off", mergedAlg, algChecked, ironInfo);
       document.getElementById("foodText").value = ing;
-      recordScan(code, name, runFood(null, name, { allergens: mergedAlg, allergensChecked: algChecked, brand: brand, iron: ironInfo }));
+      recordScan(code, name, runFood(null, name, { allergens: mergedAlg, allergensChecked: algChecked, brand: brand, iron: ironInfo, sourceUrl: "https://world.openfoodfacts.org/product/" + encodeURIComponent(code) }));
       document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
     /* The on-device offline pack answers FIRST when it has the
@@ -2855,7 +2756,7 @@ if (typeof document !== "undefined") {
     miss.textContent = t("prodMiss");
     miss.className = "prodmiss";
     document.getElementById("foodText").value = p.ingredients;
-    runFood(p.swap, productName(p));
+    runFood(p.swap, productName(p), { sourceUrl: "https://world.openfoodfacts.org/cgi/search.pl?search_terms=" + encodeURIComponent(productName(p)) });
     document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
   document.getElementById("btnProdGo").addEventListener("click", runProductSearch);
@@ -2889,7 +2790,7 @@ if (typeof document !== "undefined") {
     if (lh) lh.href = "how-we-check/" + lq;
     if (lw) lw.href = "whats-in-your-food/" + lq;
     document.querySelectorAll("[data-i18n-ph]").forEach(function(el){ el.setAttribute("placeholder", t(el.getAttribute("data-i18n-ph"))); });
-    renderProfRow(); renderFamEditors(); renderHistory();
+    renderHistory();
     renderAcct(); renderTiers(); renderPackStatus();
     if (lastFood) runFood(lastFood.sampleKey, lastFood.foodName, lastFood.extra);
   }
@@ -2904,8 +2805,6 @@ if (typeof document !== "undefined") {
   try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) {}
   function scrollToTop(){ try { window.scrollTo(0, 0); } catch (e) {} }
   applyTheme(theme);
-  renderProfRow();
-  renderFamEditors();
   renderHistory();
   renderAcct();
   renderTiers();
