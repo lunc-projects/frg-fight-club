@@ -10686,7 +10686,16 @@ export async function dgHandler(req, res) {
    Premium gates: name search across the library (sfSearch) and the
    offline pack download (sfLibrary, Offline tier only). Barcode
    scanning, verdicts and ALL allergen / family safety warnings are
-   NEVER paywalled. */
+   NEVER paywalled.
+   RECEIPT SCAN (Nov 30, 2026): the page OCRs a grocery receipt ON
+   THE PHONE (tesseract.js — the photo never leaves the device) and
+   matches item names via sfMatchNames (public, same public cache as
+   sfGet; token-overlap scoring) before falling back to Open Food
+   Facts name search from the browser. sfReceiptDemo tracks the one
+   free demo scan per account (signed-out users are tracked on the
+   device). The +$5/yr receipt add-on stays NOT buyable
+   (SF_ADDONS.receipt.available false) until Tom phone-tests the
+   feature and orders the release. */
 const SF_KINDS = { food: 1, beauty: 1, product: 1 };
 function sfProdKey(kind, code) { return 'sf:prod:' + kind + ':' + code; }
 
@@ -10699,6 +10708,8 @@ const SF_PLANS = { standard: { price: 10 }, premium: { price: 20 } };
    {expires}) but stay unbuyable until their feature ships —
    available:false means sfCheckout/sfActivateTest refuse them. */
 const SF_ADDONS = { receipt: { price: 5, available: false } };
+const SF_MATCH_STOP = { the: 1, and: 1, with: 1, for: 1, of: 1, in: 1 };
+const SF_MATCH_SIZE = { oz: 1, lb: 1, lbs: 1, g: 1, kg: 1, ml: 1, l: 1, cl: 1, ct: 1, gal: 1, gallon: 1, gallons: 1, dozen: 1, dz: 1, pack: 1, pk: 1, x: 1, count: 1 };
 const SF_ALLERGEN_NAMES = ['Milk', 'Egg', 'Peanut', 'Tree Nuts', 'Soy', 'Wheat / Gluten', 'Fish', 'Shellfish', 'Sesame'];
 function sfUserKey(email) { return 'sf:user:' + email; }
 function sfSessKey(token) { return 'sf:sess:' + crypto.createHash('sha256').update(String(token)).digest('hex'); }
@@ -10902,6 +10913,62 @@ export async function sfHandler(req, res) {
       const profs = sfSanitizeProfiles(body.profiles);
       await upstashPipeline([['SET', sfProfKey(u.email), JSON.stringify(profs)]]);
       return res.status(200).json({ ok: true });
+    }
+    /* ---------- receipt scan: name matching across the library ----
+       The receipt feature (page chunk, Nov 30, 2026) OCRs a grocery
+       receipt on the phone, cleans each item line and sends the names
+       here. The library is the same PUBLIC product cache sfGet/sfPut
+       serve (label facts only, no secrets), so this action is public
+       like sfGet; the receipt feature's own gate (one free demo scan,
+       then the +$5/yr add-on) is what limits its use — the premium
+       sfSearch UI gate is unchanged. Scoring is plain token overlap:
+       every query token found in a product name counts; a match needs
+       >= 0.7 of the query tokens present, ties break toward the
+       shortest product name (the plain product, not a variant). */
+    if (action === 'sfMatchNames') {
+      const names = Array.isArray(body.names) ? body.names.slice(0, 40) : [];
+      const lib = await sfScanLibrary('food');
+      const toks = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/)
+        .filter((w) => w && !/^\d+$/.test(w) && !SF_MATCH_STOP[w] && !SF_MATCH_SIZE[w]);
+      const matches = names.map((q) => {
+        const qt = [...new Set(toks(q))];
+        if (!qt.length) return { name: q, hit: null };
+        let best = null;
+        for (const x of lib) {
+          const rt = new Set(toks(x.rec.name));
+          if (!rt.size) continue;
+          let m = 0;
+          for (const w of qt) if (rt.has(w)) m++;
+          const score = m / qt.length;
+          if (score < 0.7) continue;
+          if (!best || score > best.score ||
+              (score === best.score && rt.size < best.rtSize) ||
+              (score === best.score && rt.size === best.rtSize && String(x.rec.name).length < String(best.product.name).length)) {
+            best = { code: x.code, product: x.rec, score, rtSize: rt.size };
+          }
+        }
+        return best ? { name: q, hit: { code: best.code, product: best.product, score: Math.round(best.score * 100) / 100 } } : { name: q, hit: null };
+      });
+      return res.status(200).json({ ok: true, matches });
+    }
+    /* ---------- receipt scan: free demo tracking (account) ---------
+       One free demo receipt scan per user (Tom's pricing). Holders of
+       the receipt add-on scan freely. peek (consume:false) only
+       reports; consume:true spends the demo. Signed-out users are
+       tracked on-device by the page instead. */
+    if (action === 'sfReceiptDemo') {
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      const view = sfAccountView(u);
+      if (view.addons.receipt) return res.status(200).json({ ok: true, allowed: true, via: 'addon' });
+      const used = u.receiptDemoUsed || 0;
+      if (used >= 1) return res.status(200).json({ ok: true, allowed: false, via: 'demo', used });
+      if (body.consume) {
+        u.receiptDemoUsed = used + 1;
+        await sfSaveUser(u);
+        return res.status(200).json({ ok: true, allowed: true, via: 'demo', used: used + 1 });
+      }
+      return res.status(200).json({ ok: true, allowed: true, via: 'demo', used });
     }
     /* ---------- premium: name search across the library ---------- */
     if (action === 'sfSearch') {
