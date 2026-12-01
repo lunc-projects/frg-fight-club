@@ -380,18 +380,6 @@
     <p class="foot" data-i18n="foodFooter">Starter list for testing — not medical advice.</p>
   </section>
 
-  <section class="card" id="receiptCard">
-    <h2>🧾 <span data-i18n="rcptScanTitle">Scan my receipt</span> <span class="pill test" data-i18n="rcptBadge">NEW — IN TESTING</span></h2>
-    <p class="desc" data-i18n="rcptScanDesc">Take a photo of your grocery receipt and Safe Foods checks every item on it at once — a verdict for each item plus family allergen warnings. The photo is read right on your phone; it is never uploaded or stored.</p>
-    <input type="file" id="rcptFile" accept="image/*" hidden>
-    <input type="file" id="rcptFileCam" accept="image/*" capture="environment" hidden>
-    <button class="analyze" id="btnReceiptCam" type="button">📷 <span data-i18n="rcptCamBtn">Take a photo</span></button>
-    <button class="analyze" id="btnReceiptGal" type="button">🖼️ <span data-i18n="rcptGalBtn">Choose from my photos</span></button>
-    <p class="desc" id="rcptGateNote"></p>
-    <p class="scanstatus" id="rcptStatus"></p>
-    <div id="rcptResults"></div>
-  </section>
-
   <section class="card" id="historyCard">
     <h2>🕘 <span data-i18n="histTitle">Scan history</span></h2>
     <p class="desc" data-i18n="histNote">Saved on this device only. Tap ★ to keep a favorite — tap an item to check it again.</p>
@@ -438,12 +426,6 @@
         </ul>
         <button type="button" id="btnGetPremium">Get Premium — $20/yr</button>
       </div>
-    </div>
-    <div class="tiercard" id="addonReceipt" style="margin-bottom:12px">
-      <h3>🧾 <span data-i18n="rcptTitle">Receipt scanner — add-on</span></h3>
-      <div class="price">+$5<span style="font-size:.95rem;font-weight:600"> /year</span></div>
-      <p style="font-size:.95rem;margin:8px 0 12px" data-i18n="rcptDesc">For Standard or Premium members: scan a grocery receipt and check everything on it at once. Every user gets one free receipt scan to try it. The receipt scanner is live below in testing — the +$5/yr add-on opens with the full receipt release, not buyable yet.</p>
-      <button type="button" id="btnGetReceipt" disabled data-i18n="rcptBtn">Coming soon</button>
     </div>
     <div id="checkoutPanel" hidden>
       <h3 id="checkoutTitle">Checkout</h3>
@@ -2271,8 +2253,12 @@ if (typeof document !== "undefined") {
   document.getElementById("btnGetPremium").addEventListener("click", function(){ openCheckout("premium"); });
   document.getElementById("btnPayTest").addEventListener("click", payTest);
   document.getElementById("btnPack").addEventListener("click", downloadPack);
-  /* ============ RECEIPT SCAN (in testing — NOT released) ============
-     Tom ordered Nov 30, 2026: build it, self-test it, and it only
+  /* ============ RECEIPT SCAN (OFF THE LIVE PAGE since Nov 30, 2026) ============
+     Tom ordered Nov 30, 2026 (21:40 ET): "Take it off until we can do
+     more testing and figure out if it's stable enough to add." The
+     section, its pricing add-on card and all wiring are removed; the
+     functions below are kept unused for the off-page testing round.
+     Original build note: Tom ordered Nov 30, 2026: build it, self-test it, and it only
      releases after HE phone-tests it — so the section carries a
      NEW — IN TESTING badge. OCR is tesseract.js running ON THE PHONE
      (chosen over a cloud vision model after a head-to-head test:
@@ -2527,16 +2513,13 @@ if (typeof document !== "undefined") {
       done();
     });
   }
-  document.getElementById("btnReceiptCam").addEventListener("click", function(){ document.getElementById("rcptFileCam").click(); });
-  document.getElementById("btnReceiptGal").addEventListener("click", function(){ document.getElementById("rcptFile").click(); });
-  function onRcptPick(ev){
-    var f = ev.target.files && ev.target.files[0];
-    ev.target.value = "";
-    if (f) runReceipt(f);
-  }
-  document.getElementById("rcptFileCam").addEventListener("change", onRcptPick);
-  document.getElementById("rcptFile").addEventListener("change", onRcptPick);
-  renderRcptGate();
+  /* WIRING REMOVED Nov 30, 2026 (Tom's order): the receipt section
+     markup, its file inputs/buttons and the pricing add-on card are
+     OFF the live page while stability testing continues off-page.
+     The pipeline functions above stay in the file, unused and
+     unreachable — nothing receipt-related renders or can trigger.
+     To revive: restore the section markup + pricing card + the
+     button/change wiring that used to stand here. */
   function shareFood(){
     if (!lastFood) return;
     var text = buildShareText(lastFood.r, { foodName: lastFood.foodName, profile: lastFood.profile });
