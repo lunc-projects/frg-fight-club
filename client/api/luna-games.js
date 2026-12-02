@@ -12044,7 +12044,9 @@ export async function ldtokHandler(req, res) {
      POST /api/admin-auth + GET /api/admin-auth?action=me (rewritten to
           /api/luna-games?frogauth=1) — his challenge -> ADR-36 verify ->
           session handler. Production: 503. Preview without the flag:
-          404 before Redis. Origin pinned to the deployment host.
+          404 before Redis. Origin pinned by strict exact-host allowlist
+          to the Vercel-injected deployment hosts (VERCEL_URL and
+          VERCEL_BRANCH_URL — see ffaAllowedHosts below).
    The code below is Goliath's lib/terra-signatures.js, lib/redis-adapter.js
    and lib/admin-auth.js inlined with ffa-prefixed identifiers (this file
    is ESM; his modules are CJS). Two deliberate adaptations, both
@@ -12429,12 +12431,29 @@ async function ffaParseBody(req) {
   return body;
 }
 
+/* Strict exact-host allowlist built ONLY from the hosts Vercel injects
+   for this deployment: VERCEL_URL (unique deployment host) and
+   VERCEL_BRANCH_URL (branch alias host, the URL the test page is shared
+   with). Exact hostname equality after lowercasing — no wildcards, no
+   suffix/subdomain matching, nothing hardcoded. The original code
+   checked VERCEL_URL only, so opening the page via the branch alias
+   failed the Host check and every challenge returned
+   403 origin_not_allowed. */
+function ffaAllowedHosts() {
+  const hosts = [];
+  for (const value of [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL]) {
+    const host = String(value || "").replace(/^https?:\/\//i, "").replace(/\/$/, "").toLowerCase();
+    if (host && !hosts.includes(host)) hosts.push(host);
+  }
+  return hosts;
+}
+
 function ffaTrustedHost(req) {
   const host = String(req.headers && req.headers.host || "").split(",")[0].trim().toLowerCase();
   if (!host) return "";
-  const configured = String(process.env.VERCEL_URL || "").replace(/^https?:\/\//i, "").replace(/\/$/, "").toLowerCase();
-  if (process.env.VERCEL && !configured) return "";
-  if (configured && host !== configured) return "";
+  const allowed = ffaAllowedHosts();
+  if (process.env.VERCEL && !allowed.length) return "";
+  if (allowed.length && !allowed.includes(host)) return "";
   return host;
 }
 
