@@ -10861,12 +10861,13 @@ export async function sfHandler(req, res) {
       } else if (body.iron === null) {
         rec.iron = null;
       }
-      /* Nutrition score rides along too (validated {grade, computed}
-         object, or null = the record carried no usable grade) so
-         library hits and the offline pack render the same nutrition
-         bar as the live lookup. */
-      if (body.nutriscore && typeof body.nutriscore === 'object' && /^[a-e]$/.test(String(body.nutriscore.grade || ''))) {
-        rec.nutriscore = { grade: String(body.nutriscore.grade), computed: body.nutriscore.computed === true };
+      /* Nutrition score rides along too (validated {score100,
+         computed, grade} object, or null = the record carried no
+         usable score) so library hits and the offline pack render
+         the same 0-100 gauge as the live lookup. The grade is kept
+         for internal use only; it is never displayed. */
+      if (body.nutriscore && typeof body.nutriscore === 'object' && typeof body.nutriscore.score100 === 'number' && isFinite(body.nutriscore.score100)) {
+        rec.nutriscore = { score100: Math.max(0, Math.min(100, Math.round(body.nutriscore.score100))), computed: body.nutriscore.computed === true, grade: /^[a-e]$/.test(String(body.nutriscore.grade || '')) ? String(body.nutriscore.grade) : '' };
       } else if (body.nutriscore === null) {
         rec.nutriscore = null;
       }

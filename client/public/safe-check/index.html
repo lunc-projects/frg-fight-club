@@ -98,9 +98,8 @@
   .track .mark { position: absolute; top: -6px; width: 4px; height: 30px; background: #263238; border-radius: 2px; transform: translateX(-2px); }
   .scale .ends { display: flex; justify-content: space-between; font-size: .75rem; color: #66766a; margin-top: 3px; }
   .ironbar .track { background: #e6ede6; }
-  .nsrow { display: flex; gap: 4px; }
-  .nsseg { flex: 1; text-align: center; font-weight: 800; font-size: 1rem; padding: 6px 0; border-radius: 6px; color: #fff; opacity: .25; }
-  .nsseg.on { opacity: 1; outline: 3px solid #263238; outline-offset: 1px; }
+  .nsgaugebox { display: flex; justify-content: center; padding: 2px 0 0; }
+  .nsgaugebox svg { width: 210px; max-width: 70vw; height: auto; display: block; }
   .g-a { background: #038141; } .g-b { background: #85bb2f; } .g-c { background: #fecb02; color: #4a3b00; } .g-d { background: #ee8100; } .g-e { background: #e63e11; }
   .nschip { display: inline-block; min-width: 26px; text-align: center; font-weight: 800; font-size: .8rem; color: #fff; border-radius: 6px; padding: 3px 7px; white-space: nowrap; }
   .nschip.g-c { color: #4a3b00; }
@@ -1543,7 +1542,7 @@ function analyzeFood(text, extra){
   if (extra && "iron" in extra) out.iron = extra.iron || null;
   /* Nutrition score rides along under the same rule as iron: only
      when the caller read a real product record. An object = the
-     A-E bar, null = the record carried no usable nutrition grade. */
+     0-100 gauge, null = the record carried no usable score data. */
   if (extra && "nutriscore" in extra) out.nutriscore = nutriClean(extra.nutriscore);
   return out;
 }
@@ -1678,7 +1677,7 @@ function sanitizeProfiles(list){
 function lvlWord(l){ return l === 2 ? t("lvlHigh") : (l === 1 ? t("lvlMed") : t("lvlLow")); }
 function foodSpeechText(r){
   var parts = [];
-  if (r.nutriscore && r.nutriscore.grade) parts.push(t("nutriScore") + ": " + r.nutriscore.grade.toUpperCase());
+  if (r.nutriscore && typeof r.nutriscore.score100 === "number") parts.push(t("nutriScore") + ": " + r.nutriscore.score100);
   var highs = [];
   if (r.cats.sugar.level === 2) highs.push(t("highSugar"));
   if (r.cats.add.level === 2) highs.push(t("highAdd"));
@@ -1712,7 +1711,7 @@ function speakText(text){
 function buildShareText(r, opts){
   opts = opts || {};
   var lines = [ "Scan This Item — Food Scanning App", opts.foodName || t("pastedLbl"), "" ];
-  if (r.nutriscore && r.nutriscore.grade) lines.push(t(r.nutriscore.computed ? "nutriScoreComputed" : "nutriScore") + ": " + r.nutriscore.grade.toUpperCase());
+  if (r.nutriscore && typeof r.nutriscore.score100 === "number") lines.push(t(r.nutriscore.computed ? "nutriScoreComputed" : "nutriScore") + ": " + r.nutriscore.score100 + "/100");
   lines.push(t("catAdd") + ": " + lvlWord(r.cats.add.level));
   lines.push(t("catSugar") + ": " + lvlWord(r.cats.sugar.level));
   lines.push(t("catFat") + ": " + lvlWord(r.cats.fat.level));
@@ -1749,19 +1748,30 @@ function fmtMg(mg){
   if (mg >= 10) return String(Math.round(mg * 10) / 10).replace(/\.0$/, "");
   return String(Math.round(mg * 100) / 100);
 }
-/* ============ NUTRITION SCORE (Nutri-Score A-E) ============
+/* ============ NUTRITION SCORE (0-100 gauge) ============
    Mirrors the Open Food Facts record: the record's own
-   nutriscore_grade when it carries one. When the grade is absent
-   but the record's nutriments are present, the grade is computed
+   nutriscore_score (Nutri-Score points, about -15 best to +40
+   worst) mapped linearly onto 0-100. When the record carries no
+   points but its nutriments are present, the points are computed
    with the published Nutri-Score formula (points per 100 g for
    energy, sugars, saturated fat and sodium, minus points for
    fiber, protein and fruit/vegetable/nut content) and labeled as
-   computed. Neither available = no grade. */
+   computed. Neither available = no score. The A-E grade is still
+   derived for internal use only (chip colors); never displayed. */
+function nutriMap100(points){ return Math.max(0, Math.min(100, Math.round((40 - points) / 55 * 100))); }
+function nutriGradeFromPoints(score){
+  return score <= -1 ? "a" : (score <= 2 ? "b" : (score <= 10 ? "c" : (score <= 18 ? "d" : "e")));
+}
+function nutriBandClass(score100){
+  return score100 >= 75 ? "g-a" : (score100 >= 69 ? "g-b" : (score100 >= 55 ? "g-c" : (score100 >= 40 ? "g-d" : "g-e")));
+}
 function nutriClean(v){
-  return (v && typeof v.grade === "string" && /^[a-e]$/.test(v.grade)) ? { grade: v.grade, computed: v.computed === true } : null;
+  if (!v || typeof v.score100 !== "number" || !isFinite(v.score100)) return null;
+  return { score100: Math.max(0, Math.min(100, Math.round(v.score100))), computed: v.computed === true,
+           grade: (typeof v.grade === "string" && /^[a-e]$/.test(v.grade)) ? v.grade : "" };
 }
 function nutriPts(v, th){ var p = 0; for (var i = 0; i < th.length; i++) { if (v > th[i]) p++; } return p; }
-function nutriScoreCompute(nutr){
+function nutriScorePoints(nutr){
   if (!nutr || typeof nutr !== "object") return null;
   function num(v){ return (typeof v === "number" && isFinite(v) && v >= 0) ? v : null; }
   var kj = num(nutr["energy-kj_100g"]);
@@ -1782,21 +1792,30 @@ function nutriScoreCompute(nutr){
   var fruitPts = fruit > 80 ? 5 : (fruit > 60 ? 2 : (fruit > 40 ? 1 : 0));
   var proteinPts = nutriPts(protein, [1.6, 3.2, 4.8, 6.4, 8.0]);
   var pos = fiberPts + fruitPts + ((neg >= 11 && fruitPts < 5) ? 0 : proteinPts);
-  var score = neg - pos;
-  return score <= -1 ? "a" : (score <= 2 ? "b" : (score <= 10 ? "c" : (score <= 18 ? "d" : "e")));
+  return neg - pos;
 }
 function nutriScoreFromProduct(prod){
   if (!prod) return null;
-  var g = prod.nutriscore_grade;
-  if (typeof g === "string" && /^[a-e]$/.test(g)) return { grade: g, computed: false };
-  var c = nutriScoreCompute(prod.nutriments);
-  return c ? { grade: c, computed: true } : null;
+  var pts = null, computed = false;
+  if (typeof prod.nutriscore_score === "number" && isFinite(prod.nutriscore_score)) pts = prod.nutriscore_score;
+  else if (prod.nutriscore_data && typeof prod.nutriscore_data.score === "number" && isFinite(prod.nutriscore_data.score)) pts = prod.nutriscore_data.score;
+  if (pts === null) { pts = nutriScorePoints(prod.nutriments); computed = pts !== null; }
+  if (pts === null) return null;
+  return { score100: nutriMap100(pts), computed: computed, grade: nutriGradeFromPoints(pts) };
 }
 function nutriScoreHTML(ns){
   if (!ns) return '<div class="scale nsbar"><div class="slabel"><span>' + esc(t("nutriScore")) + '</span></div><p class="none" style="margin:0">' + esc(t("allergensIncomplete")) + '</p></div>';
-  var segs = "";
-  ["a", "b", "c", "d", "e"].forEach(function(g){ segs += '<span class="nsseg g-' + g + (g === ns.grade ? " on" : "") + '">' + g.toUpperCase() + "</span>"; });
-  return '<div class="scale nsbar"><div class="slabel"><span>' + esc(t(ns.computed ? "nutriScoreComputed" : "nutriScore")) + '</span><span class="lvl">' + esc(ns.grade.toUpperCase()) + '</span></div><div class="nsrow">' + segs + "</div></div>";
+  var ang = (-90 + ns.score100 * 1.8).toFixed(1);
+  return '<div class="scale nsbar"><div class="slabel"><span>' + esc(t(ns.computed ? "nutriScoreComputed" : "nutriScore")) + '</span><span class="lvl">' + ns.score100 + '/100</span></div>'
+    + '<div class="nsgaugebox"><svg viewBox="0 0 200 118" aria-hidden="true">'
+    + '<defs><linearGradient id="nsGaugeGrad" x1="0" y1="0" x2="1" y2="0">'
+    + '<stop offset="0" stop-color="#e63e11"/><stop offset="0.35" stop-color="#ee8100"/><stop offset="0.62" stop-color="#fecb02"/><stop offset="1" stop-color="#038141"/>'
+    + '</linearGradient></defs>'
+    + '<path d="M 20 104 A 80 80 0 0 1 180 104" fill="none" stroke="url(#nsGaugeGrad)" stroke-width="18" stroke-linecap="round"/>'
+    + '<line x1="100" y1="104" x2="100" y2="48" stroke="#263238" stroke-width="5" stroke-linecap="round" transform="rotate(' + ang + ' 100 104)"/>'
+    + '<text x="100" y="90" text-anchor="middle" font-size="34" font-weight="800" fill="#16283f" style="paint-order:stroke" stroke="#ffffff" stroke-width="5">' + ns.score100 + '</text>'
+    + '<circle cx="100" cy="104" r="8" fill="#263238"/>'
+    + '</svg></div></div>';
 }
 function ironHTML(iron){
   if (!iron) return '<p class="none ironrow">' + esc(t("ironNone")) + '</p>';
@@ -1909,7 +1928,7 @@ if (typeof document !== "undefined") {
   function recordScan(code, name, r){
     if (!r) return;
     var a = loadHistory();
-    a.unshift({ code: String(code || ""), name: String(name || ""), grade: (r.nutriscore && r.nutriscore.grade) || "", ts: Date.now(), fav: false });
+    a.unshift({ code: String(code || ""), name: String(name || ""), nscore: (r.nutriscore && typeof r.nutriscore.score100 === "number") ? r.nutriscore.score100 : null, ts: Date.now(), fav: false });
     /* Free keeps the last 25 scans; Premium keeps 300. Favorites are
        never trimmed to make room. */
     var cap = (typeof sfIsPremium === "function" && sfIsPremium()) ? 300 : 25;
@@ -1932,7 +1951,7 @@ if (typeof document !== "undefined") {
         + '<button type="button" class="histfav" data-hfav="' + idx + '" aria-label="Favorite">' + (it.fav ? "★" : "☆") + "</button>"
         + '<div class="hmain" data-hopen="' + idx + '"><div class="hname">' + esc(it.name || "—") + "</div>"
         + '<div class="hmeta">' + esc(it.code || "") + (it.code ? " · " : "") + esc(new Date(it.ts).toLocaleString()) + "</div></div>"
-        + (it.grade ? '<span class="nschip g-' + esc(it.grade) + '">' + esc(String(it.grade).toUpperCase()) + "</span>" : "") + "</div>";
+        + (typeof it.nscore === "number" ? '<span class="nschip ' + nutriBandClass(it.nscore) + '">' + it.nscore + "</span>" : "") + "</div>";
     });
     box.innerHTML = html;
     box.querySelectorAll("[data-hfav]").forEach(function(b){
@@ -2280,7 +2299,7 @@ if (typeof document !== "undefined") {
   }
   function rcptOffSearch(query, attempt){
     var url = "https://world.openfoodfacts.org/api/v2/search?search_terms=" + encodeURIComponent(query) +
-      "&page_size=5&fields=code,product_name,product_name_en,ingredients_text_en,ingredients_text,allergens_tags,brands,nutriments";
+      "&page_size=5&fields=code,product_name,product_name_en,ingredients_text_en,ingredients_text,allergens_tags,brands,nutriments,nutriscore_score,nutriscore_grade";
     return fetch(url).then(function(r){
       if (!r.ok) throw new Error("off search " + r.status);
       return r.json();
@@ -2338,7 +2357,7 @@ if (typeof document !== "undefined") {
     matched.forEach(function(it){
       html += '<div class="histrow"><div class="hmain"><div class="hname">' + esc(it.name) + '</div>' +
         '<div class="hmeta">' + esc(t("rcptMatchedAs").replace("{n}", it.matched.name || "")) + '</div></div>' +
-        (it.r.nutriscore && it.r.nutriscore.grade ? '<span class="nschip g-' + it.r.nutriscore.grade + '">' + esc(it.r.nutriscore.grade.toUpperCase()) + '</span>' : '') + '</div>';
+        (it.r.nutriscore && typeof it.r.nutriscore.score100 === "number" ? '<span class="nschip ' + nutriBandClass(it.r.nutriscore.score100) + '">' + it.r.nutriscore.score100 + '</span>' : '') + '</div>';
       if (it.r.allergens.length) {
         html += '<div class="chips" style="margin:2px 0 8px">' + it.r.allergens.map(function(a){ return '<span class="chip">' + esc(aName(a)) + '</span>'; }).join("") + '</div>';
       }
@@ -2423,20 +2442,17 @@ if (typeof document !== "undefined") {
         cx.fillStyle = "#4c5f4e"; cx.font = "700 38px Arial";
         cx.fillText("Food Scanning App", 450, 352);
         cx.fillText(lf.foodName || sampleName(lf.sampleKey), 450, 424);
-        if (r.nutriscore && r.nutriscore.grade) {
-          var nsGrades = ["a", "b", "c", "d", "e"];
-          var nsCols = { a: "#038141", b: "#85bb2f", c: "#fecb02", d: "#ee8100", e: "#e63e11" };
+        if (r.nutriscore && typeof r.nutriscore.score100 === "number") {
           cx.fillStyle = "#4c5f4e"; cx.font = "700 34px Arial"; cx.textAlign = "center";
-          cx.fillText(t(r.nutriscore.computed ? "nutriScoreComputed" : "nutriScore"), 450, 508);
-          var segW = 118, segGap = 14, segX = 450 - (segW * 5 + segGap * 4) / 2;
-          nsGrades.forEach(function(g, gi){
-            var x = segX + gi * (segW + segGap);
-            cx.fillStyle = nsCols[g];
-            if (cx.roundRect) { cx.beginPath(); cx.roundRect(x, 528, segW, 62, 10); cx.fill(); } else cx.fillRect(x, 528, segW, 62);
-            if (g === r.nutriscore.grade) { cx.strokeStyle = "#263238"; cx.lineWidth = 6; if (cx.roundRect) { cx.beginPath(); cx.roundRect(x, 528, segW, 62, 10); cx.stroke(); } else cx.strokeRect(x, 528, segW, 62); }
-            cx.fillStyle = g === "c" ? "#4a3b00" : "#ffffff"; cx.font = "800 38px Arial";
-            cx.fillText(g.toUpperCase(), x + segW / 2, 573);
-          });
+          cx.fillText(t(r.nutriscore.computed ? "nutriScoreComputed" : "nutriScore"), 450, 500);
+          var nsBandCols = { "g-a": "#038141", "g-b": "#85bb2f", "g-c": "#c9a100", "g-d": "#ee8100", "g-e": "#e63e11" };
+          cx.fillStyle = nsBandCols[nutriBandClass(r.nutriscore.score100)]; cx.font = "800 76px Arial";
+          cx.fillText(r.nutriscore.score100 + "/100", 450, 582);
+          var nsGrad = cx.createLinearGradient(70, 0, 830, 0);
+          nsGrad.addColorStop(0, "#e63e11"); nsGrad.addColorStop(0.35, "#ee8100"); nsGrad.addColorStop(0.62, "#fecb02"); nsGrad.addColorStop(1, "#038141");
+          cx.fillStyle = nsGrad;
+          if (cx.roundRect) { cx.beginPath(); cx.roundRect(70, 606, 760, 26, 13); cx.fill(); } else cx.fillRect(70, 606, 760, 26);
+          cx.fillStyle = "#263238"; cx.fillRect(70 + 7.6 * r.nutriscore.score100 - 3, 596, 6, 46);
         }
         var cats = [ [t("catAdd"), r.cats.add.level], [t("catSugar"), r.cats.sugar.level], [t("catFat"), r.cats.fat.level] ];
         cx.textAlign = "left";
@@ -2621,9 +2637,9 @@ if (typeof document !== "undefined") {
     /* Iron rides along too (object, or null = the product listed no
        iron data) so a library hit shows the same iron row. */
     if (iron !== undefined) payload.iron = iron || null;
-    /* Nutrition score rides along too (validated {grade, computed}
-       object, or null = the record carried no usable grade) so a
-       library hit shows the same nutrition bar. */
+    /* Nutrition score rides along too (validated {score100,
+       computed, grade} object, or null = the record carried no
+       usable score) so a library hit shows the same gauge. */
     if (nutriscore !== undefined) payload.nutriscore = nutriClean(nutriscore);
     sfPost(payload).catch(function(){});
   }
