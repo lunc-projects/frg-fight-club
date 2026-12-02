@@ -12034,6 +12034,753 @@ export async function ldtokHandler(req, res) {
 }
 /* lunc-dev-tokens:end */
 
+/* frog-auth:start — Frog Fight owner-auth PREVIEW test (Goliath handover,
+   Dec 2, 2026). Two routes folded into this router because the Hobby
+   12-function cap leaves no room for separate api files:
+     GET  /api/admin-auth-test-page  (vercel.json rewrites it to
+          /api/luna-games?frogauthpage=1) — Goliath's isolated owner-auth
+          test page; serves his PAGE_HTML only on Vercel Preview with
+          FROG_FIGHT_ADMIN_AUTH_ENABLED=1, otherwise 404 before anything.
+     POST /api/admin-auth + GET /api/admin-auth?action=me (rewritten to
+          /api/luna-games?frogauth=1) — his challenge -> ADR-36 verify ->
+          session handler. Production: 503. Preview without the flag:
+          404 before Redis. Origin pinned to the deployment host.
+   The code below is Goliath's lib/terra-signatures.js, lib/redis-adapter.js
+   and lib/admin-auth.js inlined with ffa-prefixed identifiers (this file
+   is ESM; his modules are CJS). Two deliberate adaptations, both
+   behaviour-preserving for the commands admin-auth uses (GET / SET EX NX /
+   DEL / EVAL):
+     - admin-owner: his lib/admin-owner.js was intentionally not shipped;
+       its value is the constant below (Goliath's wallet — the same
+       address as FROG_CTL_GOLIATH / FFX_GOLIATH above).
+     - redis transport: his adapter ran on the @upstash/redis SDK, which
+       this project does not depend on; the adapter's command allowlist
+       and argument validation are kept verbatim and the transport is the
+       Upstash REST API (single-command POST), which this router already
+       uses elsewhere. Raw Redis replies match the SDK shapes his handler
+       consumes ("OK"/null for SET, string/null for GET, integer for
+       EVAL/DEL).
+   Env (Vercel PREVIEW only): FROG_FIGHT_ADMIN_AUTH_ENABLED=1 and
+   FROG_FIGHT_UPSTASH_URL / FROG_FIGHT_UPSTASH_TOKEN for Goliath's own
+   database (his redisConfig falls back to UPSTASH_REDIS_REST_URL /
+   UPSTASH_REDIS_REST_TOKEN). Nothing here reads the NEONRUSH/KICKBACK
+   stores, and no other gate or flag in this router is touched. */
+const FFA_OWNER_ADDRESS = 'terra183yjyennklj77uc47txds9mmpu6vlaecaxk66g';
+
+/* --- terra-signatures (ported from Goliath's lib/terra-signatures.js) --- */
+const FFA_BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+const FFA_BECH32_GENERATORS = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+const FFA_SECP256K1_SPKI_PREFIX = Buffer.from("3036301006072a8648ce3d020106052b8104000a032200", "hex");
+
+function ffaBech32Polymod(values) {
+  let chk = 1;
+  for (const value of values) {
+    const top = chk >>> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ value;
+    for (let i = 0; i < FFA_BECH32_GENERATORS.length; i++) {
+      if ((top >>> i) & 1) chk ^= FFA_BECH32_GENERATORS[i];
+    }
+  }
+  return chk >>> 0;
+}
+
+function ffaExpandHrp(hrp) {
+  return [...hrp].map((char) => char.charCodeAt(0) >>> 5)
+    .concat([0], [...hrp].map((char) => char.charCodeAt(0) & 31));
+}
+
+function ffaConvertBits(data, fromBits, toBits, pad) {
+  let accumulator = 0;
+  let bits = 0;
+  const result = [];
+  const maxValue = (1 << toBits) - 1;
+  for (const value of data) {
+    if (value < 0 || value >>> fromBits !== 0) throw new Error("invalid_bech32_data");
+    accumulator = (accumulator << fromBits) | value;
+    bits += fromBits;
+    while (bits >= toBits) {
+      bits -= toBits;
+      result.push((accumulator >>> bits) & maxValue);
+    }
+  }
+  if (pad) {
+    if (bits > 0) result.push((accumulator << (toBits - bits)) & maxValue);
+  } else if (bits >= fromBits || ((accumulator << (toBits - bits)) & maxValue)) {
+    throw new Error("invalid_bech32_padding");
+  }
+  return result;
+}
+
+function ffaBech32Encode(hrp, bytes) {
+  if (!/^[a-z0-9]{1,83}$/.test(hrp)) throw new Error("invalid_bech32_prefix");
+  const words = ffaConvertBits([...bytes], 8, 5, true);
+  const polymod = ffaBech32Polymod(ffaExpandHrp(hrp).concat(words, [0, 0, 0, 0, 0, 0])) ^ 1;
+  const checksum = [];
+  for (let i = 0; i < 6; i++) checksum.push((polymod >>> (5 * (5 - i))) & 31);
+  return `${hrp}1${words.concat(checksum).map((word) => FFA_BECH32[word]).join("")}`;
+}
+
+function ffaPublicKeyBytesFromBase64(value) {
+  if (typeof value !== "string" || value.length > 128 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
+  const bytes = Buffer.from(value, "base64");
+  if (bytes.toString("base64") !== value || bytes.length !== 33 || (bytes[0] !== 0x02 && bytes[0] !== 0x03)) return null;
+  return bytes;
+}
+
+function ffaSignatureBytesFromBase64(value) {
+  if (typeof value !== "string" || value.length > 128 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
+  const bytes = Buffer.from(value, "base64");
+  if (bytes.toString("base64") !== value || bytes.length !== 64) return null;
+  return bytes;
+}
+
+function ffaTerraAddressFromPubKey(pubKeyBytes) {
+  const key = Buffer.from(pubKeyBytes || []);
+  if (key.length !== 33 || (key[0] !== 0x02 && key[0] !== 0x03)) throw new Error("invalid_secp256k1_pubkey");
+  const sha = crypto.createHash("sha256").update(key).digest();
+  const addressData = crypto.createHash("ripemd160").update(sha).digest();
+  return ffaBech32Encode("terra", addressData);
+}
+
+function ffaImportSecp256k1PublicKey(pubKeyBytes) {
+  return crypto.createPublicKey({
+    key: Buffer.concat([FFA_SECP256K1_SPKI_PREFIX, Buffer.from(pubKeyBytes)]),
+    format: "der",
+    type: "spki",
+  });
+}
+
+function ffaSortedJsonValue(value) {
+  if (Array.isArray(value)) return value.map(ffaSortedJsonValue);
+  if (value && typeof value === "object") {
+    const sorted = {};
+    for (const key of Object.keys(value).sort()) sorted[key] = ffaSortedJsonValue(value[key]);
+    return sorted;
+  }
+  return value;
+}
+
+function ffaSerializeADR36SignDoc(signer, data) {
+  const signDoc = {
+    chain_id: "",
+    account_number: "0",
+    sequence: "0",
+    fee: { gas: "0", amount: [] },
+    msgs: [{ type: "sign/MsgSignData", value: { signer, data: Buffer.from(data, "utf8").toString("base64") } }],
+    memo: "",
+  };
+  const json = JSON.stringify(ffaSortedJsonValue(signDoc))
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026");
+  return Buffer.from(json, "utf8");
+}
+
+function ffaValidExpectedAddress(value) {
+  return typeof value === "string" && value === value.toLowerCase() && /^terra1[0-9a-z]{38}$/.test(value);
+}
+
+function ffaVerifyTerraBytes({ message, publicKey, signature, expectedAddress }) {
+  try {
+    if (typeof message !== "string" || !message || Buffer.byteLength(message, "utf8") > 2048) return false;
+    if (!ffaValidExpectedAddress(expectedAddress)) return false;
+    const pubKeyBytes = ffaPublicKeyBytesFromBase64(publicKey);
+    const signatureBytes = ffaSignatureBytesFromBase64(signature);
+    if (!pubKeyBytes || !signatureBytes) return false;
+    if (ffaTerraAddressFromPubKey(pubKeyBytes) !== expectedAddress) return false;
+    const key = ffaImportSecp256k1PublicKey(pubKeyBytes);
+    return crypto.verify("sha256", Buffer.from(message, "utf8"), { key, dsaEncoding: "ieee-p1363" }, signatureBytes);
+  } catch (_err) {
+    return false;
+  }
+}
+
+function ffaVerifyADR36({ signer, message, publicKey, signature, expectedAddress }) {
+  try {
+    if (!ffaValidExpectedAddress(expectedAddress) || signer !== expectedAddress) return false;
+    if (typeof message !== "string" || !message || Buffer.byteLength(message, "utf8") > 2048) return false;
+    const pubKeyBytes = ffaPublicKeyBytesFromBase64(publicKey);
+    const signatureBytes = ffaSignatureBytesFromBase64(signature);
+    if (!pubKeyBytes || !signatureBytes) return false;
+    if (ffaTerraAddressFromPubKey(pubKeyBytes) !== expectedAddress) return false;
+    const key = ffaImportSecp256k1PublicKey(pubKeyBytes);
+    const signBytes = ffaSerializeADR36SignDoc(expectedAddress, message);
+    return crypto.verify("sha256", signBytes, { key, dsaEncoding: "ieee-p1363" }, signatureBytes);
+  } catch (_err) {
+    return false;
+  }
+}
+
+/* --- redis adapter (ported from Goliath's lib/redis-adapter.js;
+   allowlist + validation verbatim, transport swapped from the
+   @upstash/redis SDK to the Upstash REST single-command POST) --- */
+const FFA_REDIS_TIMEOUT_MS = 5000;
+
+async function ffaRedisRest(config, rawCommand) {
+  if (!config || typeof config.url !== "string" || typeof config.token !== "string") {
+    throw new Error("redis_not_configured");
+  }
+  const r = await fetch(config.url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(rawCommand),
+    signal: AbortSignal.timeout(FFA_REDIS_TIMEOUT_MS),
+  });
+  const data = await r.json().catch(() => null);
+  if (!r.ok || !data || data.error) throw new Error("redis_rest_error");
+  return data.result;
+}
+
+function ffaRedisInteger(value) {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) throw new Error("invalid_redis_argument");
+  return parsed;
+}
+
+async function ffaExecuteRedisCommand(config, commandArgs) {
+  if (!Array.isArray(commandArgs) || typeof commandArgs[0] !== "string") {
+    throw new Error("invalid_redis_command");
+  }
+  const command = commandArgs[0].toUpperCase();
+  const args = commandArgs.slice(1);
+  const send = (raw) => ffaRedisRest(config, raw.map(String));
+
+  switch (command) {
+    case "PING":
+      if (args.length !== 0) throw new Error("invalid_redis_command");
+      return send(["PING"]);
+    case "GET":
+      if (args.length !== 1) throw new Error("invalid_redis_command");
+      return send(["GET", args[0]]);
+    case "SET": {
+      if (args.length < 2) throw new Error("invalid_redis_command");
+      const seenOptions = {};
+      for (let i = 2; i < args.length;) {
+        const option = String(args[i]).toUpperCase();
+        if (option === "EX" && i + 1 < args.length && seenOptions.ex === undefined) {
+          seenOptions.ex = ffaRedisInteger(args[i + 1]);
+          i += 2;
+        } else if (option === "NX" && seenOptions.nx === undefined) {
+          seenOptions.nx = true;
+          i += 1;
+        } else {
+          throw new Error("unsupported_redis_command_options");
+        }
+      }
+      return send(["SET", ...args]);
+    }
+    case "DEL":
+      if (args.length < 1) throw new Error("invalid_redis_command");
+      return send(["DEL", ...args]);
+    case "EVAL": {
+      if (args.length < 2) throw new Error("invalid_redis_command");
+      const script = String(args[0]);
+      const keyCount = ffaRedisInteger(args[1]);
+      const values = args.slice(2);
+      if (keyCount < 0 || keyCount > values.length) throw new Error("invalid_redis_command");
+      return send(["EVAL", script, String(keyCount), ...values]);
+    }
+    case "EXPIRE":
+      if (args.length !== 2) throw new Error("invalid_redis_command");
+      return send(["EXPIRE", args[0], String(ffaRedisInteger(args[1]))]);
+    case "MGET":
+      if (args.length < 1) throw new Error("invalid_redis_command");
+      return send(["MGET", ...args]);
+    case "SCAN": {
+      if (args.length < 1) throw new Error("invalid_redis_command");
+      const raw = ["SCAN", String(args[0])];
+      const seenOptions = {};
+      for (let i = 1; i < args.length;) {
+        const option = String(args[i]).toUpperCase();
+        if (option === "MATCH" && i + 1 < args.length && seenOptions.match === undefined) {
+          seenOptions.match = String(args[i + 1]);
+          raw.push("MATCH", seenOptions.match);
+          i += 2;
+        } else if (option === "COUNT" && i + 1 < args.length && seenOptions.count === undefined) {
+          seenOptions.count = ffaRedisInteger(args[i + 1]);
+          raw.push("COUNT", String(seenOptions.count));
+          i += 2;
+        } else {
+          throw new Error("unsupported_redis_command_options");
+        }
+      }
+      return send(raw);
+    }
+    case "ZADD": {
+      if (args.length !== 4 || String(args[1]).toUpperCase() !== "GT") {
+        throw new Error("unsupported_redis_command_options");
+      }
+      const score = Number(args[2]);
+      if (!Number.isFinite(score)) throw new Error("invalid_redis_argument");
+      return send(["ZADD", args[0], "GT", args[2], args[3]]);
+    }
+    case "ZCARD":
+      if (args.length !== 1) throw new Error("invalid_redis_command");
+      return send(["ZCARD", args[0]]);
+    case "ZREMRANGEBYRANK":
+      if (args.length !== 3) throw new Error("invalid_redis_command");
+      return send(["ZREMRANGEBYRANK", args[0], String(ffaRedisInteger(args[1])), String(ffaRedisInteger(args[2]))]);
+    case "ZREVRANGE": {
+      if (args.length !== 4 || String(args[3]).toUpperCase() !== "WITHSCORES") {
+        throw new Error("unsupported_redis_command_options");
+      }
+      return send(["ZREVRANGE", args[0], String(ffaRedisInteger(args[1])), String(ffaRedisInteger(args[2])), "WITHSCORES"]);
+    }
+    case "ZREVRANK":
+      if (args.length !== 2) throw new Error("invalid_redis_command");
+      return send(["ZREVRANK", args[0], args[1]]);
+    default:
+      throw new Error("unsupported_redis_command");
+  }
+}
+
+async function ffaRedisCommand(config, commandArgs) {
+  return ffaExecuteRedisCommand(config, commandArgs);
+}
+
+/* --- admin-auth (ported from Goliath's lib/admin-auth.js) --- */
+const FFA_ADMIN_PREFIX = "frog-fight:v1:admin";
+const FFA_CHALLENGE_TTL_SECONDS = 300;
+const FFA_SESSION_TTL_SECONDS = 1800;
+const FFA_RATE_WINDOW_SECONDS = 600;
+const FFA_RATE_LIMIT = 8;
+const FFA_BODY_LIMIT = 4096;
+const FFA_COOKIE_NAME = "__Host-frog-fight-admin";
+const FFA_RATE_LIMIT_SCRIPT = [
+  "local n=redis.call('INCR',KEYS[1]);",
+  "if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]); end;",
+  "return n",
+].join(" ");
+const FFA_CONSUME_CHALLENGE_SCRIPT = [
+  "local current=redis.call('GET',KEYS[1]);",
+  "if current~=ARGV[1] then return 0 end;",
+  "local stored=redis.call('SET',KEYS[2],ARGV[2],'EX',ARGV[3],'NX');",
+  "if not stored then return -1 end;",
+  "redis.call('DEL',KEYS[1]);",
+  "return 1",
+].join(" ");
+
+function ffaSendJson(res, status, body) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.end(JSON.stringify(body));
+}
+
+function ffaClearSessionCookie(res) {
+  res.setHeader("Set-Cookie", `${FFA_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None`);
+}
+
+function ffaSetSessionCookie(res, token) {
+  res.setHeader("Set-Cookie", `${FFA_COOKIE_NAME}=${token}; Path=/; Max-Age=${FFA_SESSION_TTL_SECONDS}; HttpOnly; Secure; SameSite=None`);
+}
+
+function ffaAdminPreviewEnabled(env = process.env) {
+  return env.VERCEL_ENV === "preview" && env.FROG_FIGHT_ADMIN_AUTH_ENABLED === "1";
+}
+
+function ffaRedisConfig() {
+  const rawUrl = process.env.FROG_FIGHT_UPSTASH_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.FROG_FIGHT_UPSTASH_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!rawUrl || !token) return null;
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== "https:") return null;
+    return { url: url.toString().replace(/\/$/, ""), token };
+  } catch (_err) {
+    return null;
+  }
+}
+
+async function ffaParseBody(req) {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
+    if (Array.isArray(req.body)) throw new Error("invalid_json");
+    return req.body;
+  }
+  let raw = "";
+  if (Buffer.isBuffer(req.body)) raw = req.body.toString("utf8");
+  else if (typeof req.body === "string") raw = req.body;
+  else if (typeof req.on === "function") {
+    raw = await new Promise((resolve, reject) => {
+      let text = "";
+      let size = 0;
+      req.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > FFA_BODY_LIMIT) {
+          reject(new Error("body_too_large"));
+          req.destroy();
+          return;
+        }
+        text += chunk.toString("utf8");
+      });
+      req.on("end", () => resolve(text));
+      req.on("error", reject);
+    });
+  }
+  if (Buffer.byteLength(raw, "utf8") > FFA_BODY_LIMIT) throw new Error("body_too_large");
+  if (!raw) return {};
+  const body = JSON.parse(raw);
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("invalid_json");
+  return body;
+}
+
+function ffaTrustedHost(req) {
+  const host = String(req.headers && req.headers.host || "").split(",")[0].trim().toLowerCase();
+  if (!host) return "";
+  const configured = String(process.env.VERCEL_URL || "").replace(/^https?:\/\//i, "").replace(/\/$/, "").toLowerCase();
+  if (process.env.VERCEL && !configured) return "";
+  if (configured && host !== configured) return "";
+  return host;
+}
+
+function ffaTrustedOrigin(req, requireHeader = true) {
+  const host = ffaTrustedHost(req);
+  if (!host) return "";
+  const raw = req.headers && req.headers.origin;
+  if (!raw) return requireHeader ? "" : `https://${host}`;
+  try {
+    const origin = new URL(raw);
+    if (origin.protocol !== "https:" || origin.host.toLowerCase() !== host) return "";
+    return origin.origin;
+  } catch (_err) {
+    return "";
+  }
+}
+
+function ffaClientIp(req) {
+  const forwarded = req.headers && req.headers["x-forwarded-for"];
+  const first = Array.isArray(forwarded) ? forwarded[0] : String(forwarded || "").split(",")[0];
+  const raw = String(first || req.socket && req.socket.remoteAddress || "unknown").trim().slice(0, 128) || "unknown";
+  return crypto.createHash("sha256").update(raw).digest("hex").slice(0, 32);
+}
+
+async function ffaAllowRequest(config, redis, req, action) {
+  const ipHash = ffaClientIp(req);
+  const key = `${FFA_ADMIN_PREFIX}:rate:${action}:${ipHash}`;
+  const count = Number(await redis(config, ["EVAL", FFA_RATE_LIMIT_SCRIPT, "1", key, String(FFA_RATE_WINDOW_SECONDS)]));
+  return Number.isSafeInteger(count) && count <= FFA_RATE_LIMIT;
+}
+
+function ffaReadCookie(req) {
+  const raw = String(req.headers && req.headers.cookie || "");
+  const escaped = FFA_COOKIE_NAME.replace(/[.*+?^${}()|[\]\\]/g, "\\export default async function handler(req, res) {");
+  const match = raw.match(new RegExp(`(?:^|;\\s*)${escaped}=([A-Za-z0-9_-]{43})(?:;|$)`));
+  return match ? match[1] : "";
+}
+
+function ffaSessionKey(token) {
+  return `${FFA_ADMIN_PREFIX}:session:${crypto.createHash("sha256").update(token).digest("hex")}`;
+}
+
+async function ffaReadAdminSession(req, config, redis, options = {}) {
+  const token = ffaReadCookie(req);
+  if (!token) return { ok: false, status: 401, error: "admin_session_required" };
+  let raw;
+  try { raw = await redis(config, ["GET", ffaSessionKey(token)]); }
+  catch (_err) { return { ok: false, status: 503, error: "admin_session_unavailable" }; }
+  if (!raw) return { ok: false, status: 401, error: "admin_session_expired" };
+  let session;
+  try { session = JSON.parse(raw); } catch (_err) { return { ok: false, status: 503, error: "admin_session_invalid" }; }
+  const now = typeof options.now === "function" ? options.now() : Date.now();
+  const owner = options.ownerAddress || FFA_OWNER_ADDRESS;
+  if (!session || session.owner !== owner || !Number.isSafeInteger(session.expiresAt) || session.expiresAt <= now) {
+    return { ok: false, status: 401, error: "admin_session_expired" };
+  }
+  return { ok: true, owner, expiresAt: session.expiresAt, scope: "frog-fight:admin" };
+}
+
+async function ffaCreateChallenge(config, redis, owner, origin, now) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const id = crypto.randomBytes(16).toString("base64url");
+    const nonce = crypto.randomBytes(32).toString("base64url");
+    const expiresAt = now + FFA_CHALLENGE_TTL_SECONDS * 1000;
+    const message = [
+      "Frog Fight owner authentication",
+      "Purpose: Open the Frog Fight owner panel only. No transaction or asset transfer.",
+      `Chain ID: columbus-5`,
+      `Origin: ${origin}`,
+      `Owner wallet: ${owner}`,
+      `Nonce: ${nonce}`,
+      `Issued at: ${new Date(now).toISOString()}`,
+      `Expires at: ${new Date(expiresAt).toISOString()}`,
+    ].join("\n");
+    const record = { id, nonce, owner, origin, message, issuedAt: now, expiresAt };
+    const result = await redis(config, ["SET", `${FFA_ADMIN_PREFIX}:challenge:${id}`, JSON.stringify(record), "EX", String(FFA_CHALLENGE_TTL_SECONDS), "NX"]);
+    if (result === "OK") return { id, message, expiresAt };
+  }
+  throw new Error("challenge_creation_failed");
+}
+
+async function ffaConsumeChallengeAndCreateSession(config, redis, record, raw, token, now) {
+  const expiresAt = now + FFA_SESSION_TTL_SECONDS * 1000;
+  const session = JSON.stringify({ owner: record.owner, createdAt: now, expiresAt });
+  const result = Number(await redis(config, [
+    "EVAL", FFA_CONSUME_CHALLENGE_SCRIPT, "2",
+    `${FFA_ADMIN_PREFIX}:challenge:${record.id}`,
+    ffaSessionKey(token),
+    raw,
+    session,
+    String(FFA_SESSION_TTL_SECONDS),
+  ]));
+  return { result, expiresAt };
+}
+
+function ffaParseChallenge(raw) {
+  if (typeof raw !== "string" || raw.length > 4096) return null;
+  try {
+    const value = JSON.parse(raw);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    if (typeof value.id !== "string" || typeof value.owner !== "string" || typeof value.origin !== "string" || typeof value.message !== "string") return null;
+    if (!Number.isSafeInteger(value.issuedAt) || !Number.isSafeInteger(value.expiresAt)) return null;
+    return value;
+  } catch (_err) {
+    return null;
+  }
+}
+
+function ffaCreateAuthHandler(defaultHelpers = {}) {
+  return async function frogAuthInjectedHandler(req, res, injectedHelpers = {}) {
+    const helpers = { ...defaultHelpers, ...injectedHelpers };
+    const configFn = helpers.redisConfig || ffaRedisConfig;
+    const redis = helpers.redisCommand || ffaRedisCommand;
+    const owner = helpers.ownerAddress || FFA_OWNER_ADDRESS;
+    const nowFn = helpers.now || Date.now;
+    const now = nowFn();
+
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+
+    if (process.env.VERCEL_ENV === "production") {
+      ffaClearSessionCookie(res);
+      return ffaSendJson(res, 503, { ok: false, error: "admin_auth_preview_only" });
+    }
+    if (!ffaAdminPreviewEnabled()) {
+      ffaClearSessionCookie(res);
+      return ffaSendJson(res, 404, { ok: false, error: "admin_auth_preview_disabled", previewOnly: true });
+    }
+    if (!["GET", "POST"].includes(req.method)) {
+      res.setHeader("Allow", "GET, POST, OPTIONS");
+      return ffaSendJson(res, 405, { ok: false, error: "method_not_allowed" });
+    }
+
+    const origin = ffaTrustedOrigin(req, req.method === "POST");
+    if (!origin) return ffaSendJson(res, 403, { ok: false, error: "origin_not_allowed" });
+
+    let action = "";
+    let body = {};
+    if (req.method === "GET") {
+      try { action = new URL(req.url || "/", origin).searchParams.get("action") || ""; }
+      catch (_err) { return ffaSendJson(res, 400, { ok: false, error: "invalid_request_url" }); }
+    } else {
+      try { body = await ffaParseBody(req); }
+      catch (err) {
+        const large = err && err.message === "body_too_large";
+        return ffaSendJson(res, large ? 413 : 400, { ok: false, error: large ? "body_too_large" : "invalid_json" });
+      }
+      action = String(body.action || "");
+    }
+
+    if (req.method === "GET" && action !== "me") return ffaSendJson(res, 405, { ok: false, error: "get_action_not_allowed" });
+    if (req.method === "POST" && !["challenge", "verify", "logout"].includes(action)) return ffaSendJson(res, 400, { ok: false, error: "unknown_action" });
+
+    const config = configFn();
+    if (!config) return ffaSendJson(res, 503, { ok: false, error: "redis_not_configured", previewOnly: true });
+
+    if (action === "me") {
+      const session = await ffaReadAdminSession(req, config, redis, { ownerAddress: owner, now: nowFn });
+      if (!session.ok && session.status === 503) return ffaSendJson(res, 503, { ok: false, error: session.error });
+      return ffaSendJson(res, 200, { ok: true, authenticated: !!session.ok, expiresAt: session.ok ? session.expiresAt : 0 });
+    }
+
+    if (action === "logout") {
+      const token = ffaReadCookie(req);
+      ffaClearSessionCookie(res);
+      if (!token) return ffaSendJson(res, 200, { ok: true, authenticated: false });
+      try {
+        await redis(config, ["DEL", ffaSessionKey(token)]);
+        return ffaSendJson(res, 200, { ok: true, authenticated: false });
+      } catch (_err) {
+        return ffaSendJson(res, 503, { ok: false, error: "admin_logout_unavailable" });
+      }
+    }
+
+    let allowed;
+    try { allowed = await ffaAllowRequest(config, redis, req, action); }
+    catch (_err) { return ffaSendJson(res, 503, { ok: false, error: "admin_auth_unavailable", retryable: true }); }
+    if (!allowed) {
+      res.setHeader("Retry-After", String(FFA_RATE_WINDOW_SECONDS));
+      return ffaSendJson(res, 429, { ok: false, error: "admin_auth_rate_limited" });
+    }
+
+    if (action === "challenge") {
+      try {
+        const challenge = await ffaCreateChallenge(config, redis, owner, origin, now);
+        return ffaSendJson(res, 200, { ok: true, chainId: "columbus-5", challengeId: challenge.id, message: challenge.message, expiresAt: challenge.expiresAt, expiresInSeconds: FFA_CHALLENGE_TTL_SECONDS, noTransaction: true });
+      } catch (_err) {
+        return ffaSendJson(res, 503, { ok: false, error: "admin_challenge_unavailable", retryable: true });
+      }
+    }
+
+    const id = String(body.challengeId || "");
+    if (!/^[A-Za-z0-9_-]{22}$/.test(id)) return ffaSendJson(res, 400, { ok: false, error: "invalid_challenge" });
+    const challengeKey = `${FFA_ADMIN_PREFIX}:challenge:${id}`;
+    let raw;
+    try { raw = await redis(config, ["GET", challengeKey]); }
+    catch (_err) { return ffaSendJson(res, 503, { ok: false, error: "admin_challenge_unavailable", retryable: true }); }
+    const record = ffaParseChallenge(raw);
+    if (!record || record.id !== id || record.owner !== owner || record.origin !== origin) {
+      return ffaSendJson(res, 409, { ok: false, error: "challenge_expired_or_used" });
+    }
+    if (record.expiresAt <= now || now - record.issuedAt > FFA_CHALLENGE_TTL_SECONDS * 1000) {
+      try { await redis(config, ["DEL", challengeKey]); } catch (_err) {}
+      return ffaSendJson(res, 409, { ok: false, error: "challenge_expired" });
+    }
+
+    const format = String(body.format || "");
+    const signatureArgs = { message: record.message, publicKey: String(body.publicKey || ""), signature: String(body.signature || ""), expectedAddress: owner };
+    const valid = format === "adr36"
+      ? ffaVerifyADR36({ ...signatureArgs, signer: owner })
+      : format === "terra-bytes" ? ffaVerifyTerraBytes(signatureArgs) : false;
+    if (!valid) return ffaSendJson(res, 401, { ok: false, error: "invalid_owner_signature" });
+
+    let token = "";
+    let consumed;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      token = crypto.randomBytes(32).toString("base64url");
+      try { consumed = await ffaConsumeChallengeAndCreateSession(config, redis, record, raw, token, now); }
+      catch (_err) { return ffaSendJson(res, 503, { ok: false, error: "admin_session_unavailable", retryable: true }); }
+      if (consumed.result !== -1) break;
+    }
+    if (!consumed || consumed.result !== 1) return ffaSendJson(res, 409, { ok: false, error: "challenge_expired_or_used" });
+
+    ffaSetSessionCookie(res, token);
+    return ffaSendJson(res, 200, { ok: true, authenticated: true, expiresAt: consumed.expiresAt, sessionSeconds: FFA_SESSION_TTL_SECONDS });
+  };
+}
+
+const ffaAuthHandlerInstance = ffaCreateAuthHandler();
+
+export async function frogAuthHandler(req, res) {
+  /* The client calls GET /api/admin-auth?action=me; the vercel.json
+     rewrite adds ?frogauth=1 and his handler reads `action` from
+     req.url — re-attach it if the rewrite dropped it. */
+  if (req.method === "GET" && req.query && req.query.action && typeof req.url === "string" && !/[?&]action=/.test(req.url)) {
+    req.url += (req.url.includes("?") ? "&" : "?") + "action=" + encodeURIComponent(String(req.query.action));
+  }
+  return ffaAuthHandlerInstance(req, res);
+}
+
+/* --- admin-auth test page (ported from Goliath's
+   api/admin-auth-test-page.js + lib/admin-auth-test-page.js;
+   PAGE_HTML below is his page verbatim) --- */
+const FFA_PAGE_HTML = `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Frog Fight — prueba de autenticación del propietario</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101714; color: #eaf4ed; }
+    body { margin: 0; padding: 2rem 1rem; }
+    main { max-width: 44rem; margin: 0 auto; }
+    h1 { line-height: 1.2; }
+    p, li { line-height: 1.55; }
+    .notice { padding: 1rem; border: 1px solid #688c73; border-radius: .6rem; background: #17241b; }
+    .controls { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.25rem 0; }
+    button { padding: .75rem 1rem; border: 0; border-radius: .4rem; background: #8fda8d; color: #102013; font: inherit; font-weight: 700; cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .45; }
+    pre { overflow-wrap: anywhere; white-space: pre-wrap; padding: 1rem; border-radius: .5rem; background: #080d0a; border: 1px solid #394c3e; }
+    [hidden] { display: none !important; }
+    #status { min-height: 3em; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Prueba única de autenticación del propietario</h1>
+    <p class="notice">Esta página aislada no carga el juego ni el panel admin. Al abrirla no consulta sesión, settings, health, ledger ni recompensas. El único flujo de red, iniciado manualmente, es: <code>challenge</code> → firma ADR-36 en Keplr → <code>verify</code> → comprobación <code>me</code>. No es una transacción y no mueve fondos.</p>
+    <ol>
+      <li>Conecta la cuenta propietaria en Keplr sobre <code>columbus-5</code>.</li>
+      <li>Solicita el único challenge. Revisa el mensaje exacto que se mostrará y firmará.</li>
+      <li>Firma una sola vez en Keplr. La página comprobará la sesión temporal y se detendrá.</li>
+    </ol>
+    <p id="status" role="status" aria-live="polite">No se ha solicitado ningún challenge.</p>
+    <p id="wallet" hidden></p>
+    <div class="controls">
+      <button id="connect-wallet" type="button">Conectar Keplr</button>
+      <button id="request-challenge" type="button" disabled>Solicitar único challenge</button>
+      <button id="sign-challenge" type="button" disabled>Firmar mensaje ADR-36 y verificar</button>
+    </div>
+    <section id="message-section" hidden aria-labelledby="message-heading">
+      <h2 id="message-heading">Mensaje exacto del challenge</h2>
+      <pre id="challenge-message"></pre>
+    </section>
+    <script src="/admin-auth-test-client.js" defer></script>
+  </main>
+</body>
+</html>`;
+
+function ffaPreviewTestEnabled(env) {
+  return env && env.VERCEL_ENV === "preview" && env.FROG_FIGHT_ADMIN_AUTH_ENABLED === "1";
+}
+
+function ffaCreateTestPageHandler(env = process.env) {
+  return function adminAuthTestPageHandler(req, res) {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+
+    if (!ffaPreviewTestEnabled(env)) {
+      res.statusCode = 404;
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.end("not_found");
+      return;
+    }
+
+    if (req.method !== "GET") {
+      res.statusCode = 405;
+      res.setHeader("Allow", "GET");
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.end("method_not_allowed");
+      return;
+    }
+
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; script-src 'self' chrome-extension: moz-extension:; style-src 'unsafe-inline'; connect-src 'self'");
+    res.end(FFA_PAGE_HTML);
+  };
+}
+
+export function frogAuthTestPageHandler(req, res) {
+  return ffaCreateTestPageHandler()(req, res);
+}
+
+/* Test surface for the local harness (mirrors his modules' _test
+   exports): lets verification inject a stubbed redisCommand and a
+   fixed env without touching production dispatch. */
+export const __ffaTest = {
+  FFA_OWNER_ADDRESS,
+  FFA_PAGE_HTML,
+  ffaCreateAuthHandler,
+  ffaCreateTestPageHandler,
+  ffaAdminPreviewEnabled,
+  ffaPreviewTestEnabled,
+  ffaRedisConfig,
+  ffaSerializeADR36SignDoc,
+  ffaTerraAddressFromPubKey,
+  ffaVerifyADR36,
+  ffaVerifyTerraBytes,
+};
+/* frog-auth:end */
+
 export default async function handler(req, res) {
   /* Wallet Scope counter: /api/scope-count is rewritten to
      /api/luna-games?scope=1 (see the wallet-scope block above). Runs
@@ -12101,6 +12848,11 @@ export default async function handler(req, res) {
   if (req.query && req.query.frogadmin !== undefined) return frogAdminHandler(req, res);
   if (req.query && req.query.frogsettings !== undefined) return frogSettingsHandler(req, res);
   if (req.query && req.query.frogctl !== undefined) return frogCtlHandler(req, res);
+  /* Frog Fight owner-auth Preview test: /api/admin-auth-test-page is
+     rewritten to ?frogauthpage=1 and /api/admin-auth to ?frogauth=1
+     (see the frog-auth block above). Both fail closed off Preview. */
+  if (req.query && req.query.frogauthpage !== undefined) return frogAuthTestPageHandler(req, res);
+  if (req.query && req.query.frogauth !== undefined) return frogAuthHandler(req, res);
   /* NEW FROG Fighters token metadata: ?ffmeta=1&id=<n> (Stage D). */
   if (req.query && req.query.ffmeta !== undefined) return ffmetaHandler(req, res);
   /* Frog Fight extras: ?ffx=1 — P2P fighter market (Stage E),
