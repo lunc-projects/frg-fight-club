@@ -1,4 +1,4 @@
-/* Safe Foods offline shell — caches this page (and its logo) so the
+/* Scan This Item offline shell — caches this page (and its logo) so the
    app opens with no internet. Product data offline comes from the
    Premium offline pack stored on the device by the page itself;
    this worker only handles the page shell. Network-first so updates
