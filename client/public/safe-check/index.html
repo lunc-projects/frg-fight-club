@@ -2660,12 +2660,74 @@ if (typeof document !== "undefined") {
     if ("nutriscore" in hit) ex.nutriscore = nutriClean(hit.nutriscore);
     return ex;
   }
+  /* A library/pack record is SCORE-STALE when it was stored before
+     the 0-100 gauge existed: either it has no nutriscore key at all
+     (pre-score era), or its nutriscore is a grade-only object left by
+     the short-lived A-E bar build ({grade, computed} with no
+     score100), which nutriClean() now reads as null. Either way the
+     record would render "not provided" forever, even when the live
+     Open Food Facts record HAS a score (e.g. Ripples chips, stored
+     as {grade:"d"} during the bar window). A stored null is NOT
+     stale: a live lookup already found no usable score then.
+     Stale records get one live refresh — which also backfills the
+     library via sfCachePut — and if the live lookup fails, the
+     stored copy still renders as before. */
+  function sfHitScoreStale(hit){
+    if (!hit) return false;
+    if (!("nutriscore" in hit)) return true;
+    var ns = hit.nutriscore;
+    return !!(ns && typeof ns === "object" && nutriClean(ns) === null);
+  }
   function offUrl(host, code){ return "https://" + host + ".openfoodfacts.org/api/v2/product/" + encodeURIComponent(code) + ".json"; }
   function offFetch(host, code){
     return fetch(offUrl(host, code)).then(function(res){ return res.json(); }).then(function(data){
       var prod = (data && data.status === 1 && data.product) ? data.product : null;
       if (!prod && host !== "world") return offFetch("world", code);
       return data;
+    });
+  }
+  /* Last-resort product lookup on Open Food Facts' newer search
+     backend (search.openfoodfacts.org), which stays up when the
+     classic endpoints answer 503 "Page temporarily unavailable".
+     Resolves to a product-shaped {status:1, product} or null. The
+     backend does not return the allergen tag fields, so a product
+     found this way renders its allergens UNCHECKED (the
+     incomplete-data note) rather than as an all-clear. */
+  function offSearchBackendFetch(code){
+    /* The backend's text search does not normalize UPC-A (12
+       digits) to EAN-13 (a leading zero), so try both spellings. */
+    var queries = [String(code || "")];
+    if (/^\d{12}$/.test(queries[0])) queries.push("0" + queries[0]);
+    else if (/^0\d{12}$/.test(queries[0])) queries.push(queries[0].slice(1));
+    function attempt(qi){
+      var url = "https://search.openfoodfacts.org/search?q=" + encodeURIComponent(queries[qi]) +
+        "&fields=code,product_name,product_name_en,ingredients_text,ingredients_text_en,brands,nutriments,nutriscore_score,nutriscore_grade&page_size=3";
+      return fetch(url).then(function(res){
+        if (!res.ok) throw new Error("search backend " + res.status);
+        return res.json();
+      }).then(function(d){
+        var hits = (d && Array.isArray(d.hits)) ? d.hits : [];
+        var want = String(code || "").replace(/^0+/, "");
+        var hit = null;
+        for (var i = 0; i < hits.length; i++){
+          if (String(hits[i].code || "").replace(/^0+/, "") === want) { hit = hits[i]; break; }
+        }
+        if (!hit && hits.length === 1) hit = hits[0];
+        if (!hit && qi + 1 < queries.length) return attempt(qi + 1);
+        return hit;
+      });
+    }
+    return attempt(0).then(function(hit){
+      if (!hit) return null;
+      return { status: 1, code: String(hit.code || code), product: {
+        product_name: hit.product_name || hit.product_name_en || "",
+        product_name_en: hit.product_name_en || hit.product_name || "",
+        ingredients_text: hit.ingredients_text || "",
+        ingredients_text_en: hit.ingredients_text_en || hit.ingredients_text || "",
+        brands: Array.isArray(hit.brands) ? hit.brands.join(", ") : String(hit.brands || ""),
+        nutriments: (hit.nutriments && typeof hit.nutriments === "object") ? hit.nutriments : {},
+        nutriscore_score: (typeof hit.nutriscore_score === "number" && isFinite(hit.nutriscore_score)) ? hit.nutriscore_score : undefined
+      } };
     });
   }
   function lookupBarcode(code){
@@ -2717,17 +2779,39 @@ if (typeof document !== "undefined") {
       document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
     /* The on-device offline pack answers FIRST when it has the
-       product — that's what makes scans work with zero network. */
+       product — that's what makes scans work with zero network.
+       One exception: a score-stale record (sfHitScoreStale) falls
+       through to a single live refresh so its gauge can appear;
+       the refresh also backfills the library via sfCachePut. */
     var packHit = (typeof sfPackGet === "function") ? sfPackGet(code) : null;
-    if (packHit) { renderLibraryProduct(code, packHit); return; }
+    if (packHit && !sfHitScoreStale(packHit)) { renderLibraryProduct(code, packHit); return; }
     sfCacheGet("food", code).then(function(hit){
-      if (hit) {
+      if (hit && !sfHitScoreStale(hit)) {
         renderLibraryProduct(code, hit);
         return;
       }
-      offFetch(startRegion, code).then(offHandle).catch(function(){
-        if (startRegion !== "world") offFetch("world", code).then(offHandle).catch(offNotFound);
-        else offNotFound();
+      /* Best stored copy to fall back on if the live lookup fails:
+         a stale record still renders its ingredients and bars —
+         only its score was out of date. */
+      var staleHit = hit || packHit;
+      function liveFail(){
+        if (staleHit) { renderLibraryProduct(code, staleHit); return; }
+        offNotFound();
+      }
+      function liveHandle(data){
+        var prod = (data && data.status === 1 && data.product) ? data.product : null;
+        if (!prod && staleHit) { renderLibraryProduct(code, staleHit); return; }
+        offHandle(data);
+      }
+      function trySearchBackend(){
+        offSearchBackendFetch(code).then(function(data){
+          if (data) offHandle(data);
+          else liveFail();
+        }).catch(liveFail);
+      }
+      offFetch(startRegion, code).then(liveHandle).catch(function(){
+        if (startRegion !== "world") offFetch("world", code).then(liveHandle).catch(trySearchBackend);
+        else trySearchBackend();
       });
     });
   }
@@ -2766,6 +2850,9 @@ if (typeof document !== "undefined") {
           b.innerHTML = esc(r.product.name || t("offName")) + "<span>" + esc(r.code) + "</span>";
           b.addEventListener("click", function(){
             libBox.innerHTML = "";
+            /* A score-stale library record goes through the barcode
+               lookup instead, which live-refreshes and backfills it. */
+            if (sfHitScoreStale(r.product)) { lookupBarcode(r.code); return; }
             renderLibraryProduct(r.code, r.product);
           });
           libBox.appendChild(b);
