@@ -10861,6 +10861,15 @@ export async function sfHandler(req, res) {
       } else if (body.iron === null) {
         rec.iron = null;
       }
+      /* Nutrition score rides along too (validated {grade, computed}
+         object, or null = the record carried no usable grade) so
+         library hits and the offline pack render the same nutrition
+         bar as the live lookup. */
+      if (body.nutriscore && typeof body.nutriscore === 'object' && /^[a-e]$/.test(String(body.nutriscore.grade || ''))) {
+        rec.nutriscore = { grade: String(body.nutriscore.grade), computed: body.nutriscore.computed === true };
+      } else if (body.nutriscore === null) {
+        rec.nutriscore = null;
+      }
       await upstashPipeline([['SET', sfProdKey(kind, code), JSON.stringify(rec), 'EX', '15552000']]);
       return res.status(200).json({ ok: true, stored: true });
     }
