@@ -687,6 +687,7 @@ var I18N = {
     lookingUp:"Looking up…", offName:"Scanned product",
     offNoIng:"No ingredient list in the database for this one yet — paste the ingredients from the label instead.",
     offNotFound:"That barcode isn't in the free Open Food Facts database yet — try the product name or paste the ingredients.",
+    offUnreachable:"Couldn't reach the Open Food Facts database just now — check your connection and try again.",
     offNotFoundStore:"That looks like a store-printed barcode (fresh counter / deli items) — those aren't in any product database. Check the printed label, or paste the ingredients from it instead.",
     basisNote:"Based on this product's label data — ingredients and declared allergens.", sourceLbl:"Source",
     nutriScore:"Nutrition score", nutriScoreComputed:"Nutrition score (Nutri-Score method)", catAdd:"Additives & Chemicals", catSugar:"Added Sugars", catFat:"Fats & Processing",
@@ -3020,20 +3021,62 @@ if (typeof document !== "undefined") {
          a stale record still renders its ingredients and bars —
          only its score was out of date. */
       var staleHit = hit || packHit;
+      /* v2Answered becomes true the moment the product API returns a
+         PARSED answer (found or not). Only a parsed "not found" from
+         the product API may end at the not-in-database message: if
+         every live attempt instead FAILED (network error, a 5xx
+         error page that is not JSON, the search backend down), the
+         honest answer is "couldn't reach the database" — a fetch
+         failure must never pose as a missing product. */
+      var v2Answered = false;
       function liveFail(){
         if (staleHit) { renderLibraryProduct(code, staleHit); return; }
         offNotFound();
       }
+      function liveError(){
+        if (staleHit) { renderLibraryProduct(code, staleHit); return; }
+        if (typeof navigator !== "undefined" && navigator.onLine === false) { offNotFound(); return; }
+        scanStatus("");
+        showScanMessage('<div class="scanmsg">' + esc(t("offUnreachable")) + "</div>");
+      }
+      /* The other standard spelling of the same code: a 13-digit
+         EAN starting with 0 is the 12-digit UPC without its leading
+         zero, and vice versa. */
+      function altForm(c){
+        if (/^0\d{12}$/.test(c)) return c.slice(1);
+        if (/^\d{12}$/.test(c)) return "0" + c;
+        return null;
+      }
       function liveHandle(data){
         var prod = (data && data.status === 1 && data.product) ? data.product : null;
-        if (!prod && staleHit) { renderLibraryProduct(code, staleHit); return; }
-        offHandle(data);
+        if (prod) { offHandle(data); return; }
+        if (data && typeof data === "object") v2Answered = true;
+        if (staleHit) { renderLibraryProduct(code, staleHit); return; }
+        /* The product API answered but has nothing under THIS form
+           of the code — try the other standard form before believing
+           the miss (the search backend gets the same question last). */
+        var alt = altForm(code);
+        if (alt) {
+          offFetch("world", alt).then(function(altData){
+            var ap = (altData && altData.status === 1 && altData.product) ? altData.product : null;
+            if (ap) { offHandle(altData); return; }
+            if (altData && typeof altData === "object") v2Answered = true;
+            trySearchBackend();
+          }).catch(trySearchBackend);
+          return;
+        }
+        trySearchBackend();
       }
       function trySearchBackend(){
         offSearchBackendFetch(code).then(function(data){
-          if (data) offHandle(data);
-          else liveFail();
-        }).catch(liveFail);
+          if (data) { offHandle(data); return; }
+          /* The search index answered "no hit". That settles it only
+             when the product API itself answered too; if the product
+             API never answered, this is still a reachability failure. */
+          if (v2Answered) liveFail(); else liveError();
+        }).catch(function(){
+          if (v2Answered) liveFail(); else liveError();
+        });
       }
       offFetch(startRegion, code).then(liveHandle).catch(function(){
         if (startRegion !== "world") offFetch("world", code).then(liveHandle).catch(trySearchBackend);
