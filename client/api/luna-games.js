@@ -10842,7 +10842,7 @@ export async function dgHandler(req, res) {
    sessions under sf:sess:<sha256(token)>, family profiles mirrored
    per account under sf:prof:<email>. A new account gets a 7-day
    free Premium trial. Two paid tiers (Tom's FINAL pricing, Nov 30,
-   20:40 ET): Standard $10/yr (premium scanning, needs internet)
+   20:40 ET): Standard $5 per 6 months (premium scanning, needs internet)
    and Premium $20/yr (everything in Standard + scanning with NO
    internet — the downloadable offline pack). Plus a Receipt
    scanner ADD-ON at +$5/yr, buyable on either paid tier once the
@@ -10875,8 +10875,9 @@ function sfProdKey(kind, code) { return 'sf:prod:' + kind + ':' + code; }
 /* ---- Safe Foods accounts ---- */
 const SF_TRIAL_MS = 7 * 24 * 3600 * 1000;
 const SF_YEAR_MS = 365 * 24 * 3600 * 1000;
+const SF_HALF_YEAR_MS = Math.floor(SF_YEAR_MS / 2);
 const SF_SESSION_TTL_S = 30 * 24 * 3600;
-const SF_PLANS = { standard: { price: 10 }, premium: { price: 20 } };
+const SF_PLANS = { standard: { price: 5, periodMs: SF_HALF_YEAR_MS }, premium: { price: 20, periodMs: SF_YEAR_MS } };
 /* Add-ons are modeled in the account record (u.addons.<key> =
    {expires}) but stay unbuyable until their feature ships —
    available:false means sfCheckout/sfActivateTest refuse them. */
@@ -11194,7 +11195,7 @@ export async function sfHandler(req, res) {
       const now = Date.now();
       const from = view.plan;
       u.plan = plan;
-      u.planExpires = now + SF_YEAR_MS;
+      u.planExpires = now + (SF_PLANS[plan].periodMs || SF_YEAR_MS);
       u.subSource = 'test-stub';
       u.lastPlanChange = { from, to: plan, at: now, test: true };
       await sfSaveUser(u);
