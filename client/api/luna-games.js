@@ -12066,7 +12066,17 @@ export async function ldtokHandler(req, res) {
    FROG_FIGHT_UPSTASH_URL / FROG_FIGHT_UPSTASH_TOKEN for Goliath's own
    database (his redisConfig falls back to UPSTASH_REDIS_REST_URL /
    UPSTASH_REDIS_REST_TOKEN). Nothing here reads the NEONRUSH/KICKBACK
-   stores, and no other gate or flag in this router is touched. */
+   stores, and no other gate or flag in this router is touched.
+   Attempt log (Dec 3, 2026): every challenge/verify attempt also
+   writes one small record (UTC time, event, HTTP status, result code
+   only — no payload/signature/challenge/cookie/address) to the sorted
+   set frog-fight:v1:admin:attempt-log (7-day TTL, newest 50 kept), so
+   a sign test can be diagnosed from our side without Vercel logs.
+   Members are `<json>|<6-char nonce>` — the nonce only stops
+   same-millisecond attempts collapsing into one member; the record
+   itself is just the four fields. Read: ZREVRANGE the key 0 49
+   WITHSCORES, then parse the part before the last `|` as JSON.
+   Logging is best-effort and can never change an auth outcome. */
 const FFA_OWNER_ADDRESS = 'terra183yjyennklj77uc47txds9mmpu6vlaecaxk66g';
 
 /* --- terra-signatures (ported from Goliath's lib/terra-signatures.js) --- */
@@ -12345,6 +12355,24 @@ async function ffaRedisCommand(config, commandArgs) {
 
 /* --- admin-auth (ported from Goliath's lib/admin-auth.js) --- */
 const FFA_ADMIN_PREFIX = "frog-fight:v1:admin";
+/* Durable attempt log (Dec 3, 2026): the verify handler used to keep no
+   record at all — challenge/session/rate-limit keys all self-erase
+   within 30 minutes — so a Keplr sign test could not be diagnosed from
+   our side (Goliath's Dec 3 verify POST left no trace anywhere). Every
+   challenge/verify attempt now writes ONE small record to a sorted set
+   (score = attempt time, newest first on read). Each record holds ONLY
+   a UTC timestamp, the event (challenge|verify|request), the HTTP
+   status and the result code — never payload, signature, challenge
+   value, cookie, address or secret. The set is capped at 50 entries
+   and expires 7 days after the last write, so it survives the next
+   test round without accumulating. Members are `<json>|<nonce>` (the
+   nonce only stops same-millisecond attempts collapsing into one
+   member). Read path: ZREVRANGE frog-fight:v1:admin:attempt-log
+   0 49 WITHSCORES on Goliath's Upstash DB (credentials in Vercel
+   Preview env), then parse the part before the last `|` as JSON. */
+const FFA_ATTEMPT_LOG_KEY = `${FFA_ADMIN_PREFIX}:attempt-log`;
+const FFA_ATTEMPT_LOG_TTL_SECONDS = 604800; // 7 days
+const FFA_ATTEMPT_LOG_MAX_ENTRIES = 50;
 const FFA_CHALLENGE_TTL_SECONDS = 300;
 const FFA_SESSION_TTL_SECONDS = 1800;
 const FFA_RATE_WINDOW_SECONDS = 600;
@@ -12372,6 +12400,36 @@ function ffaSendJson(res, status, body) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.end(JSON.stringify(body));
+}
+
+/* Best-effort attempt log: one small record per challenge/verify
+   attempt (see the FFA_ATTEMPT_LOG_* note above). `config` may be null
+   when called before the handler loads it (origin rejections) — the
+   config is then resolved here; if there is none, the attempt simply
+   is not logged. Any failure (Redis down, timeout, bad reply) is
+   swallowed: logging must never break, delay-fail, or change the
+   outcome of an auth attempt. */
+async function ffaLogAuthAttempt(config, redis, event, status, code) {
+  try {
+    const cfg = config || ffaRedisConfig();
+    if (!cfg) return;
+    const fn = redis || ffaRedisCommand;
+    const entry = JSON.stringify({
+      t: new Date().toISOString(),
+      event: String(event),
+      status: Number(status) || 0,
+      code: String(code),
+    });
+    /* Nonce suffix keeps same-millisecond attempts as separate members;
+       the record itself stays the four fields above. */
+    const member = `${entry}|${crypto.randomBytes(4).toString("base64url")}`;
+    const key = FFA_ATTEMPT_LOG_KEY;
+    await fn(cfg, ["ZADD", key, "GT", String(Date.now()), member]);
+    await fn(cfg, ["ZREMRANGEBYRANK", key, "0", `-${FFA_ATTEMPT_LOG_MAX_ENTRIES + 1}`]);
+    await fn(cfg, ["EXPIRE", key, String(FFA_ATTEMPT_LOG_TTL_SECONDS)]);
+  } catch (_err) {
+    /* logging is diagnostic only — never break auth */
+  }
 }
 
 function ffaClearSessionCookie(res) {
@@ -12589,7 +12647,10 @@ function ffaCreateAuthHandler(defaultHelpers = {}) {
     }
 
     const origin = ffaTrustedOrigin(req, req.method === "POST");
-    if (!origin) return ffaSendJson(res, 403, { ok: false, error: "origin_not_allowed" });
+    if (!origin) {
+      await ffaLogAuthAttempt(null, redis, "request", 403, "origin_not_allowed");
+      return ffaSendJson(res, 403, { ok: false, error: "origin_not_allowed" });
+    }
 
     let action = "";
     let body = {};
@@ -12631,33 +12692,47 @@ function ffaCreateAuthHandler(defaultHelpers = {}) {
 
     let allowed;
     try { allowed = await ffaAllowRequest(config, redis, req, action); }
-    catch (_err) { return ffaSendJson(res, 503, { ok: false, error: "admin_auth_unavailable", retryable: true }); }
+    catch (_err) {
+      await ffaLogAuthAttempt(config, redis, action, 503, "admin_auth_unavailable");
+      return ffaSendJson(res, 503, { ok: false, error: "admin_auth_unavailable", retryable: true });
+    }
     if (!allowed) {
       res.setHeader("Retry-After", String(FFA_RATE_WINDOW_SECONDS));
+      await ffaLogAuthAttempt(config, redis, action, 429, "admin_auth_rate_limited");
       return ffaSendJson(res, 429, { ok: false, error: "admin_auth_rate_limited" });
     }
 
     if (action === "challenge") {
       try {
         const challenge = await ffaCreateChallenge(config, redis, owner, origin, now);
+        await ffaLogAuthAttempt(config, redis, "challenge", 200, "ok");
         return ffaSendJson(res, 200, { ok: true, chainId: "columbus-5", challengeId: challenge.id, message: challenge.message, expiresAt: challenge.expiresAt, expiresInSeconds: FFA_CHALLENGE_TTL_SECONDS, noTransaction: true });
       } catch (_err) {
+        await ffaLogAuthAttempt(config, redis, "challenge", 503, "admin_challenge_unavailable");
         return ffaSendJson(res, 503, { ok: false, error: "admin_challenge_unavailable", retryable: true });
       }
     }
 
     const id = String(body.challengeId || "");
-    if (!/^[A-Za-z0-9_-]{22}$/.test(id)) return ffaSendJson(res, 400, { ok: false, error: "invalid_challenge" });
+    if (!/^[A-Za-z0-9_-]{22}$/.test(id)) {
+      await ffaLogAuthAttempt(config, redis, "verify", 400, "invalid_challenge");
+      return ffaSendJson(res, 400, { ok: false, error: "invalid_challenge" });
+    }
     const challengeKey = `${FFA_ADMIN_PREFIX}:challenge:${id}`;
     let raw;
     try { raw = await redis(config, ["GET", challengeKey]); }
-    catch (_err) { return ffaSendJson(res, 503, { ok: false, error: "admin_challenge_unavailable", retryable: true }); }
+    catch (_err) {
+      await ffaLogAuthAttempt(config, redis, "verify", 503, "admin_challenge_unavailable");
+      return ffaSendJson(res, 503, { ok: false, error: "admin_challenge_unavailable", retryable: true });
+    }
     const record = ffaParseChallenge(raw);
     if (!record || record.id !== id || record.owner !== owner || record.origin !== origin) {
+      await ffaLogAuthAttempt(config, redis, "verify", 409, "challenge_expired_or_used");
       return ffaSendJson(res, 409, { ok: false, error: "challenge_expired_or_used" });
     }
     if (record.expiresAt <= now || now - record.issuedAt > FFA_CHALLENGE_TTL_SECONDS * 1000) {
       try { await redis(config, ["DEL", challengeKey]); } catch (_err) {}
+      await ffaLogAuthAttempt(config, redis, "verify", 409, "challenge_expired");
       return ffaSendJson(res, 409, { ok: false, error: "challenge_expired" });
     }
 
@@ -12666,19 +12741,29 @@ function ffaCreateAuthHandler(defaultHelpers = {}) {
     const valid = format === "adr36"
       ? ffaVerifyADR36({ ...signatureArgs, signer: owner })
       : format === "terra-bytes" ? ffaVerifyTerraBytes(signatureArgs) : false;
-    if (!valid) return ffaSendJson(res, 401, { ok: false, error: "invalid_owner_signature" });
+    if (!valid) {
+      await ffaLogAuthAttempt(config, redis, "verify", 401, "invalid_owner_signature");
+      return ffaSendJson(res, 401, { ok: false, error: "invalid_owner_signature" });
+    }
 
     let token = "";
     let consumed;
     for (let attempt = 0; attempt < 2; attempt++) {
       token = crypto.randomBytes(32).toString("base64url");
       try { consumed = await ffaConsumeChallengeAndCreateSession(config, redis, record, raw, token, now); }
-      catch (_err) { return ffaSendJson(res, 503, { ok: false, error: "admin_session_unavailable", retryable: true }); }
+      catch (_err) {
+        await ffaLogAuthAttempt(config, redis, "verify", 503, "admin_session_unavailable");
+        return ffaSendJson(res, 503, { ok: false, error: "admin_session_unavailable", retryable: true });
+      }
       if (consumed.result !== -1) break;
     }
-    if (!consumed || consumed.result !== 1) return ffaSendJson(res, 409, { ok: false, error: "challenge_expired_or_used" });
+    if (!consumed || consumed.result !== 1) {
+      await ffaLogAuthAttempt(config, redis, "verify", 409, "challenge_expired_or_used");
+      return ffaSendJson(res, 409, { ok: false, error: "challenge_expired_or_used" });
+    }
 
     ffaSetSessionCookie(res, token);
+    await ffaLogAuthAttempt(config, redis, "verify", 200, "ok");
     return ffaSendJson(res, 200, { ok: true, authenticated: true, expiresAt: consumed.expiresAt, sessionSeconds: FFA_SESSION_TTL_SECONDS });
   };
 }
@@ -12787,12 +12872,16 @@ export function frogAuthTestPageHandler(req, res) {
    fixed env without touching production dispatch. */
 export const __ffaTest = {
   FFA_OWNER_ADDRESS,
+  FFA_ATTEMPT_LOG_KEY,
+  FFA_ATTEMPT_LOG_TTL_SECONDS,
+  FFA_ATTEMPT_LOG_MAX_ENTRIES,
   FFA_PAGE_HTML,
   ffaCreateAuthHandler,
   ffaCreateTestPageHandler,
   ffaAdminPreviewEnabled,
   ffaPreviewTestEnabled,
   ffaRedisConfig,
+  ffaLogAuthAttempt,
   ffaSerializeADR36SignDoc,
   ffaTerraAddressFromPubKey,
   ffaVerifyADR36,
