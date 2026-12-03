@@ -606,6 +606,179 @@ export async function scopeCountHandler(req, res) {
 }
 /* wallet-scope:end */
 
+/* visitor-counter:start — First-party visitor counter for ALL of
+   Tom's websites, folded into this router for the same
+   12-function-cap reason as the Scope counter above. Reached via
+   ?visits=1; vercel.json rewrites /api/visit here. The /t.js snippet
+   on every Vercel page — and the same beacon tag pasted into the two
+   Railway apps (Kickbacks, FRG Hold & Earn) — sends ?h=<hostname>
+   &p=<path> here on each page view. This counter is the single
+   source for the monthly visitor totals across every site; Vercel
+   Web Analytics stays on as a cross-check only.
+
+   Storage (upstashPipeline — UPSTASH_REDIS_REST_* primary, exactly
+   like the Scope counter). Dates are America/New_York calendar
+   dates (scopeNyDate above):
+     visit:pv:<host>:<YYYY-MM-DD>            pageviews per host/day
+     visit:pv:<host>:<YYYY-MM>               pageviews per host/month
+     visit:pvpath:<host>:<YYYY-MM-DD>:<path> pageviews per host+path/day
+     visit:uv:<host>:<YYYY-MM-DD>            SET of daily visitor hashes
+   A visitor hash is sha256(<store token>|<ip>|<user-agent>): the
+   raw IP and UA are NEVER stored — only the hash, only as a set
+   member, and the sets expire after 45 days. A monthly "visitors"
+   figure is DEFINED as the sum of the month's daily unique counts
+   (a person who visits on 3 different days counts 3 times);
+   cross-day de-duplication is deliberately not attempted.
+
+   Hit:  GET|POST ?visits=1&h=<host>&p=<path> → 204, no body.
+         Host/path are strictly validated; anything malformed is
+         dropped silently (still 204 — a beacon must never error
+         into the page that sent it).
+   Read: GET ?visits=1&stats=1&month=<YYYY-MM> (month optional,
+         defaults to the current NY month) with header
+         x-visit-key: sha256("visit-stats-v1:" + <store token>) hex.
+         The key is DERIVED from the store token — the same
+         derived-key style as the frog-admin gate — and is never
+         stored anywhere. Returns per-host pageviews + visitors
+         (sum-of-daily-uniques, see above) with a per-day breakdown,
+         plus per-path pageviews summed over the month. */
+function visitStoreToken() {
+  return process.env.UPSTASH_REDIS_REST_TOKEN || process.env.NEONRUSH_UPSTASH_TOKEN || '';
+}
+function visitStatsKeyOk(req) {
+  const tok = visitStoreToken();
+  if (!tok) return false;
+  const want = crypto.createHash('sha256').update('visit-stats-v1:' + tok).digest('hex');
+  const got = String((req.headers && req.headers['x-visit-key']) || (req.query && req.query.key) || '');
+  if (!got) return false;
+  const a = Buffer.from(got);
+  const b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function visitCleanHost(raw) {
+  const h = String(raw || '').toLowerCase().trim().slice(0, 253);
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(h) || h.indexOf('.') === -1 || h.indexOf('..') !== -1) return '';
+  return h;
+}
+function visitCleanPath(raw) {
+  let p = String(raw || '/').split('?')[0].split('#')[0].trim();
+  if (p.charAt(0) !== '/') p = '/' + p;
+  if (p.length > 300 || /[\s<>"\\]/.test(p)) return '';
+  return p;
+}
+async function visitScanKeys(pattern) {
+  const keys = [];
+  let cursor = '0';
+  do {
+    const out = await upstashPipeline([['SCAN', cursor, 'MATCH', pattern, 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    for (const k of r[1] || []) keys.push(k);
+  } while (cursor !== '0' && keys.length < 10000);
+  return keys;
+}
+
+export async function visitCounterHandler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-visit-key');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return res.status(405).json({ ok: false, error: 'method not allowed' });
+  }
+  if (!(process.env.UPSTASH_REDIS_REST_URL || process.env.NEONRUSH_UPSTASH_URL) || !visitStoreToken()) {
+    return res.status(503).json({ ok: false, error: 'storage not configured' });
+  }
+  const q = req.query || {};
+
+  /* Stats read (key-gated). */
+  if (q.stats !== undefined) {
+    if (!visitStatsKeyOk(req)) return res.status(401).json({ ok: false, error: 'unauthorized' });
+    const month = /^\d{4}-\d{2}$/.test(String(q.month || '')) ? String(q.month) : scopeNyDate(0).slice(0, 7);
+    try {
+      /* Hosts = whoever has a monthly pageview key. */
+      const monthKeys = await visitScanKeys(`visit:pv:*:${month}`);
+      const hosts = monthKeys
+        .map((k) => k.slice('visit:pv:'.length, k.length - month.length - 1))
+        .filter((h) => h && h.indexOf(':') === -1);
+      /* Every day in the month, NY calendar. */
+      const [yy, mm] = month.split('-').map(Number);
+      const daysInMonth = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+      const dates = [];
+      for (let d = 1; d <= daysInMonth; d++) dates.push(`${month}-${String(d).padStart(2, '0')}`);
+      const pvKeys = [];
+      const uvKeys = [];
+      for (const h of hosts) {
+        for (const date of dates) { pvKeys.push(`visit:pv:${h}:${date}`); uvKeys.push(`visit:uv:${h}:${date}`); }
+      }
+      const pvOut = pvKeys.length ? await upstashPipeline(pvKeys.map((k) => ['GET', k])) : [];
+      const uvOut = uvKeys.length ? await upstashPipeline(uvKeys.map((k) => ['SCARD', k])) : [];
+      const num = (r) => { const n = parseInt(r && r.result, 10); return Number.isNaN(n) ? 0 : n; };
+      const perHost = {};
+      hosts.forEach((h, hi) => {
+        const days = {};
+        let pageviews = 0;
+        let visitors = 0;
+        dates.forEach((date, di) => {
+          const pv = num(pvOut[hi * dates.length + di]);
+          const uv = num(uvOut[hi * dates.length + di]);
+          if (pv || uv) days[date] = { pageviews: pv, visitors: uv };
+          pageviews += pv;
+          visitors += uv;
+        });
+        perHost[h] = { pageviews, visitors, days };
+      });
+      /* Per-path pageviews summed over the month (from the daily keys). */
+      const pathKeys = await visitScanKeys(`visit:pvpath:*:${month}-*`);
+      const pathOut = pathKeys.length ? await upstashPipeline(pathKeys.map((k) => ['GET', k])) : [];
+      const perPath = {};
+      pathKeys.forEach((k, i) => {
+        const rest = k.slice('visit:pvpath:'.length);
+        const host = rest.slice(0, rest.indexOf(':'));
+        const path = rest.slice(rest.indexOf(':', rest.indexOf(':') + 1) + 1);
+        const label = `${host}${path}`;
+        perPath[label] = (perPath[label] || 0) + num(pathOut[i]);
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).json({
+        ok: true, month,
+        visitorsDefinition: 'sum of daily unique visitors (a visitor on N different days counts N times)',
+        hosts: perHost, paths: perPath,
+      });
+    } catch (e) {
+      console.error('visit stats read failed', e && e.message);
+      return res.status(500).json({ ok: false, error: 'storage read failed' });
+    }
+  }
+
+  /* Hit: validate, then count. Always 204 — even a malformed beacon
+     gets a silent no-op so it can never surface an error anywhere. */
+  const host = visitCleanHost(q.h);
+  const path = visitCleanPath(q.p);
+  if (host && path) {
+    try {
+      const today = scopeNyDate(0);
+      const month = today.slice(0, 7);
+      const ip = String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim()
+        || (req.socket && req.socket.remoteAddress) || '';
+      const ua = String((req.headers && req.headers['user-agent']) || '');
+      const vhash = crypto.createHash('sha256').update(visitStoreToken() + '|' + ip + '|' + ua).digest('hex');
+      await upstashPipeline([
+        ['INCR', `visit:pv:${host}:${today}`],
+        ['INCR', `visit:pv:${host}:${month}`],
+        ['INCR', `visit:pvpath:${host}:${today}:${path}`],
+        ['SADD', `visit:uv:${host}:${today}`, vhash],
+        ['EXPIRE', `visit:uv:${host}:${today}`, String(45 * 86400)],
+      ]);
+    } catch (e) {
+      console.error('visit counter write failed', e && e.message);
+    }
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(204).end();
+}
+/* visitor-counter:end */
+
 /* solana-rpc:start — Wallet Scope Solana relay, folded into this router
    for the same 12-function-cap reason as the Scope counter above.
    Reached via ?solrpc=1; vercel.json rewrites /api/solana-rpc here.
@@ -12039,6 +12212,11 @@ export default async function handler(req, res) {
      /api/luna-games?scope=1 (see the wallet-scope block above). Runs
      before game dispatch; game requests never carry ?scope. */
   if (req.query && req.query.scope !== undefined) return scopeCountHandler(req, res);
+  /* First-party visitor counter for all of Tom's sites:
+     /api/visit is rewritten to /api/luna-games?visits=1 (see the
+     visitor-counter block above). Runs before game dispatch; game
+     requests never carry ?visits. */
+  if (req.query && req.query.visits !== undefined) return visitCounterHandler(req, res);
   /* Wallet Scope Solana relay: /api/solana-rpc is rewritten to
      /api/luna-games?solrpc=1 (see the solana-rpc block above). */
   if (req.query && req.query.solrpc !== undefined) return solanaRpcHandler(req, res);
