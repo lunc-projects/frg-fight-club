@@ -10842,22 +10842,26 @@ export async function dgHandler(req, res) {
    sessions under sf:sess:<sha256(token)>, family profiles mirrored
    per account under sf:prof:<email>. A new account gets a 7-day
    free Premium trial. Two paid tiers (Tom's FINAL pricing, Nov 30,
-   20:40 ET): Standard $5 per 6 months (premium scanning, needs internet)
-   and Premium $20/yr (everything in Standard + scanning with NO
-   internet — the downloadable offline pack). Plus a Receipt
+   20:40 ET; Premium's feature changed by owner decision Dec 4,
+   2026): Standard $6 per 6 months or $10 per year (unlimited
+   scanning) and
+   Premium $20/yr (everything in Standard + COSMETICS scanning —
+   the offline pack was dropped as Premium's feature on Dec 4,
+   2026; sfLibrary below stays dormant, no longer offered on the
+   page). Plus a Receipt
    scanner ADD-ON at +$5/yr, buyable on either paid tier once the
    receipt feature ships — modeled here (SF_ADDONS, account.addons)
    but NOT buyable yet: checkout rejects it until the receipt
    release, and free users will get one free demo receipt scan
    then. Upgrades: Free -> Standard, Free -> Premium,
-   Standard -> Premium (plan switch). PAYMENTS ARE
-   TEST-MODE STUB ONLY: Stripe is not connected yet, so sfCheckout
-   returns a marked stub and sfActivateTest flips the plan with
-   subSource 'test-stub' and a fresh 12 months (a plan switch starts
-   a fresh year — real Stripe will prorate the difference instead;
-   see the chunk-2 report). No real payment can be taken here.
-   Premium gates: name search across the library (sfSearch) and the
-   offline pack download (sfLibrary, Offline tier only). Barcode
+   Standard -> Premium (plan switch). PAYMENTS ARE LIVE (Dec 4,
+   2026): the page sends buyers to Stripe Payment Links and the
+   plan is granted by sfStripeVerify, which re-reads the Checkout
+   Session from Stripe's API before stamping subSource 'stripe'.
+   The old stub (sfCheckout / sfActivateTest, subSource
+   'test-stub') survives ONLY behind SF_TEST_MODE=1 and is refused
+   in production. Premium gates: name search across the library
+   (sfSearch) and cosmetics scanning (scan gate). Barcode
    scanning, verdicts and ALL allergen / family safety warnings are
    NEVER paywalled.
    RECEIPT SCAN (Nov 30, 2026): the page OCRs a grocery receipt ON
@@ -10877,7 +10881,11 @@ const SF_TRIAL_MS = 7 * 24 * 3600 * 1000;
 const SF_YEAR_MS = 365 * 24 * 3600 * 1000;
 const SF_HALF_YEAR_MS = Math.floor(SF_YEAR_MS / 2);
 const SF_SESSION_TTL_S = 30 * 24 * 3600;
-const SF_PLANS = { standard: { price: 5, periodMs: SF_HALF_YEAR_MS }, premium: { price: 20, periodMs: SF_YEAR_MS } };
+/* Standard has TWO live prices (Tom, Dec 4, 2026): $6 per
+   6 months and $10 per year. price/periodMs here are the 6-month
+   option, used only by the SF_TEST_MODE stub label; sfStripeVerify
+   derives the real period from the Stripe line item itself. */
+const SF_PLANS = { standard: { price: 6, periodMs: SF_HALF_YEAR_MS }, premium: { price: 20, periodMs: SF_YEAR_MS } };
 /* Add-ons are modeled in the account record (u.addons.<key> =
    {expires}) but stay unbuyable until their feature ships —
    available:false means sfCheckout/sfActivateTest refuse them. */
@@ -11174,14 +11182,25 @@ export async function sfHandler(req, res) {
       const lib = await sfScanLibrary('food');
       return res.status(200).json({ ok: true, count: lib.length, products: lib.map((x) => ({ code: x.code, product: x.rec })) });
     }
-    /* ---------- TEST-MODE checkout stub (Stripe not connected) ----------
+    /* ---------- TEST-MODE checkout stub (SF_TEST_MODE=1 ONLY) ----------
        sfCheckout describes the (stub) checkout; sfActivateTest is the
        stub "payment" — it flips the plan and stamps subSource
        'test-stub' so a test activation can never be mistaken for a
        real paying customer. Plan switches (Standard -> Premium)
        start a fresh 12 months in test mode; real Stripe proration
-       replaces this when Stripe is connected. */
+       replaces this when Stripe is connected.
+       SECURITY (Dec 4, 2026): live Stripe checkout is ON, so this
+       stub is refused unless SF_TEST_MODE=1 is set in the server
+       environment. Before this guard, any signed-in account could
+       POST sfActivateTest and take Premium free — the live page
+       never calls either action in live mode (openCheckout sends
+       the buyer to the Stripe Payment Link), so refusing them in
+       production changes nothing for real customers. Real payment
+       activation goes through sfStripeVerify below. */
     if (action === 'sfCheckout' || action === 'sfActivateTest') {
+      if (process.env.SF_TEST_MODE !== '1') {
+        return res.status(403).json({ ok: false, error: 'test checkout is disabled' });
+      }
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
       const plan = String(body.plan || '');
@@ -11200,6 +11219,83 @@ export async function sfHandler(req, res) {
       u.lastPlanChange = { from, to: plan, at: now, test: true };
       await sfSaveUser(u);
       return res.status(200).json({ ok: true, testMode: true, account: sfAccountView(u) });
+    }
+    /* ---------- REAL payments: Stripe return verification ----------
+       The buyer pays on a Stripe Payment Link; Stripe redirects
+       back to the app at ?paid=1&session_id={CHECKOUT_SESSION_ID}
+       and the page sends that session id here with the account's
+       session token. NOTHING is trusted from the client: the
+       Checkout Session is re-read from Stripe's API with
+       STRIPE_SECRET_KEY, and the plan is granted only when Stripe
+       itself says the session is a PAID subscription whose line
+       item matches a Scan This Item plan by amount + interval
+       (Standard $6.00 every 6 months OR $10.00 every year;
+       Premium $20.00 every year — prices per Tom, Dec 4, 2026;
+       the live price ids are whatever Stripe reports; they are
+       logged on every grant). The session id is the receipt: it is
+       bound to the first account that redeems it
+       (sf:stripe:sess:<id> -> email), so the same payment can
+       never unlock a second account, and re-verifying the same
+       session on the same account is idempotent — it returns the
+       current account view WITHOUT extending the plan again. Any
+       mismatch grants nothing. */
+    if (action === 'sfStripeVerify') {
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      const sessionId = String(body.sessionId || '');
+      if (!/^cs_[A-Za-z0-9_]{10,}$/.test(sessionId)) {
+        return res.status(400).json({ ok: false, error: 'bad session' });
+      }
+      const sk = process.env.STRIPE_SECRET_KEY || '';
+      if (!sk) return res.status(503).json({ ok: false, error: 'payments are not configured yet' });
+      const bindKey = 'sf:stripe:sess:' + sessionId;
+      const bound = await upstashPipeline([['GET', bindKey]]);
+      const boundEmail = bound && bound[0] && bound[0].result ? String(bound[0].result) : null;
+      if (boundEmail && boundEmail !== u.email) {
+        return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
+      }
+      if (boundEmail === u.email && u.stripe && u.stripe.sessionId === sessionId) {
+        /* Idempotent replay: this session already granted here. */
+        return res.status(200).json({ ok: true, already: true, account: sfAccountView(u) });
+      }
+      let sess = null;
+      try {
+        const r = await fetch('https://api.stripe.com/v1/checkout/sessions/' + encodeURIComponent(sessionId) + '?expand[]=line_items', {
+          headers: { Authorization: 'Bearer ' + sk },
+        });
+        const d = await r.json();
+        if (r.ok && d && !d.error) sess = d;
+      } catch (e) { sess = null; }
+      if (!sess) return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
+      const paidOk = sess.payment_status === 'paid' || sess.status === 'complete';
+      if (!paidOk || sess.mode !== 'subscription') {
+        return res.status(402).json({ ok: false, error: 'that payment is not complete' });
+      }
+      const items = (sess.line_items && Array.isArray(sess.line_items.data)) ? sess.line_items.data : [];
+      let plan = null;
+      let priceId = null;
+      let periodMs = 0;
+      for (let i = 0; i < items.length; i++) {
+        const price = items[i] && items[i].price;
+        if (!price || !price.recurring) continue;
+        const cnt = price.recurring.interval_count || 1;
+        if (price.unit_amount === 600 && price.recurring.interval === 'month' && cnt === 6) { plan = 'standard'; periodMs = SF_HALF_YEAR_MS; priceId = price.id || null; break; }
+        if (price.unit_amount === 1000 && price.recurring.interval === 'year' && cnt === 1) { plan = 'standard'; periodMs = SF_YEAR_MS; priceId = price.id || null; break; }
+        if (price.unit_amount === 2000 && price.recurring.interval === 'year' && cnt === 1) { plan = 'premium'; periodMs = SF_YEAR_MS; priceId = price.id || null; break; }
+      }
+      if (!plan) return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
+      /* Bind first, then grant — the session id is spent either way. */
+      await upstashPipeline([['SET', bindKey, u.email]]);
+      const now = Date.now();
+      const from = sfAccountView(u).plan;
+      u.plan = plan;
+      u.planExpires = now + periodMs;
+      u.subSource = 'stripe';
+      u.stripe = { sessionId, subscription: typeof sess.subscription === 'string' ? sess.subscription : null, priceId, at: now };
+      u.lastPlanChange = { from, to: plan, at: now, test: false };
+      await sfSaveUser(u);
+      console.log('sfStripeVerify granted', plan, 'price', priceId, 'session', sessionId);
+      return res.status(200).json({ ok: true, account: sfAccountView(u), plan, stripePriceId: priceId });
     }
     return res.status(400).json({ ok: false, error: 'unknown action' });
   } catch (e) {
