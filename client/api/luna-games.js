@@ -11249,6 +11249,13 @@ export async function sfHandler(req, res) {
      already consumes.
    - {ok:true, found:false, answered:true} — the product databases
      answered and the barcode is not there.
+   - {ok:true, found:true, via:'obf', data} — a COSMETICS hit
+     (Open Beauty Facts), returned only to a paid Premium plan;
+     reached via cat:'beauty' or as the fallback when the food
+     databases answered not-found.
+   - {ok:true, found:true, via:'obf', premiumRequired:true} — a
+     cosmetics hit for a caller without a paid Premium plan: NO
+     product data, and the lookup never consumes a free scan.
    - {ok:false, unavailable:true} — storage down (500) or every
      upstream failed; the page fails soft to its previous direct
      lookup behaviour, so a gate outage never blocks scanning. */
@@ -11307,6 +11314,76 @@ async function scanGateOffProduct(host, code) {
     headers: { 'User-Agent': 'ScanThisItem/1.0 (server scan gate)' },
   });
   return r.json();
+}
+/* ---- Cosmetics: Open Beauty Facts (Premium feature, Dec 4, 2026) ----
+   Same API shape as Open Food Facts, different database:
+   world.openbeautyfacts.org. Cosmetics scanning is the Premium
+   plan's feature (owner decision Dec 4, 2026 — it replaced the
+   offline pack): the gate resolves the caller's account and only
+   a PAID PREMIUM plan (sfAccountView(u).plan === 'premium' — the
+   trial and Standard do NOT qualify) receives product data. For
+   everyone else a cosmetics hit answers found:true with
+   premiumRequired:true and NO product data, and it never consumes
+   a free scan. A completed cosmetics find (Premium, product with
+   an ingredient list) counts exactly like a completed food find. */
+async function scanGateObfProduct(code) {
+  const r = await fetch('https://world.openbeautyfacts.org/api/v2/product/' + encodeURIComponent(code) + '.json', {
+    headers: { 'User-Agent': 'ScanThisItem/1.0 (server scan gate)' },
+  });
+  return r.json();
+}
+/* Paid-Premium-plan check for the cosmetics gate — deliberately
+   narrower than scanGateEntitled (which also honours promo codes
+   and Standard/trial for the scan allowance). */
+async function scanGatePremiumPlan(p) {
+  const token = p && p.token;
+  if (token && typeof token === 'string' && token.length >= 20) {
+    const u = await sfSessionUser(token);
+    if (u) return sfAccountView(u).plan === 'premium';
+  }
+  return false;
+}
+function scanGateBeautyHasIngredients(data) {
+  const prod = (data && data.product) || {};
+  return !!String(prod.ingredients_text || prod.ingredients_text_en || '').trim();
+}
+/* Cosmetics lookup: our own library first (kind 'beauty', the
+   same record rule as sfGet — a record counts only with an
+   ingredient list; the record is mapped into the OBF product
+   shape so the page has ONE cosmetics renderer), then Open
+   Beauty Facts under the code as given, then the alternate
+   barcode spelling. `answered` mirrors the food chain: true when
+   the OBF API returned a parsed answer at least once. */
+async function scanGateBeautyLookup(code) {
+  try {
+    const out = await upstashPipeline([['GET', sfProdKey('beauty', code)]]);
+    const raw = out && out[0] && out[0].result;
+    if (raw) {
+      const rec = JSON.parse(raw);
+      if (rec && typeof rec === 'object' && String(rec.ingredients || '').trim()) {
+        return { state: 'found', data: { status: 1, code, product: {
+          product_name: rec.name || '', brands: rec.brands || '', ingredients_text: rec.ingredients } } };
+      }
+    }
+  } catch (e) { /* library read failure: fall through to OBF */ }
+  let answered = false;
+  const attempt = async (c) => {
+    let data = null;
+    try { data = await scanGateObfProduct(c); } catch (e) { data = null; }
+    if (data && typeof data === 'object') {
+      answered = true;
+      if (data.status === 1 && data.product) return data;
+    }
+    return null;
+  };
+  let data = await attempt(code);
+  if (data) return { state: 'found', data };
+  const alt = scanGateAltForm(code);
+  if (alt) {
+    data = await attempt(alt);
+    if (data) return { state: 'found', data };
+  }
+  return { state: 'miss', answered };
 }
 /* Open Food Facts' search backend, mirrored from the page's
    offSearchBackendFetch: same fields, same UPC-A/EAN-13 spelling
@@ -11395,8 +11472,10 @@ export async function scanLookupHandler(req, res) {
     return res.status(400).json({ ok: false, error: 'bad code' });
   }
   const region = SCAN_GATE_REGIONS[String(p.region || '')] ? String(p.region) : 'world';
+  const cat = p.cat === 'beauty' ? 'beauty' : 'food';
   try {
     const entitled = await scanGateEntitled(p);
+    const premium = await scanGatePremiumPlan(p);
     const lifeKey = 'scan:free:' + scanGateVisitorHash(req);
     let used = 0;
     if (!entitled) {
@@ -11407,6 +11486,31 @@ export async function scanLookupHandler(req, res) {
         return res.status(200).json({ ok: true, limit: true, free: SCAN_GATE_FREE_TOTAL, used });
       }
     }
+    let completed = false;
+    let payload = null;
+    /* Cosmetics outcome, shared by the explicit cosmetics mode and
+       the food-mode fallback below: Premium gets the data (and a
+       find with ingredients completes, like food); everyone else
+       gets premiumRequired with NO product data and no scan spent. */
+    const beautyOutcome = (b) => {
+      if (b.state === 'found') {
+        if (premium) {
+          completed = scanGateBeautyHasIngredients(b.data);
+          return { ok: true, found: true, via: 'obf', data: b.data };
+        }
+        return { ok: true, found: true, via: 'obf', premiumRequired: true };
+      }
+      return null;
+    };
+    if (cat === 'beauty') {
+      /* Explicit cosmetics mode: the food chain is skipped whole. */
+      const b = await scanGateBeautyLookup(code);
+      payload = beautyOutcome(b);
+      if (!payload) {
+        if (b.answered) payload = { ok: true, found: false, answered: true };
+        else return res.status(200).json({ ok: false, unavailable: true, error: 'lookup upstream unreachable' });
+      }
+    } else {
     /* Our own library first — the same store, key and record rule
        as sfGet (a record counts only with an ingredient list). */
     let lib = null;
@@ -11418,8 +11522,6 @@ export async function scanLookupHandler(req, res) {
         if (rec && typeof rec === 'object' && String(rec.ingredients || '').trim()) lib = rec;
       } catch (e) { /* corrupt record: treat as a miss */ }
     }
-    let completed = false;
-    let payload = null;
     if (lib && !scanGateScoreStale(lib)) {
       completed = true;
       payload = { ok: true, found: true, via: 'library', product: lib };
@@ -11444,6 +11546,16 @@ export async function scanLookupHandler(req, res) {
       } else {
         return res.status(200).json({ ok: false, unavailable: true, error: 'lookup upstream unreachable' });
       }
+    }
+    /* Food databases answered "not there": before reporting the
+       miss, try cosmetics — a shampoo barcode is not a food, and
+       the honest answer may live in Open Beauty Facts. If OBF is
+       unreachable the food answer stands as-is. */
+    if (payload && payload.found === false && payload.answered) {
+      const b = await scanGateBeautyLookup(code);
+      const bp = beautyOutcome(b);
+      if (bp) payload = bp;
+    }
     }
     if (completed && !entitled) {
       /* Lifetime counter: INCR with NO expiry — it never resets. */
