@@ -7739,7 +7739,18 @@ export async function dairyHandler(req, res) {
    STRICT bech32 checksum (tdaTerraAddrStrict) because real money lands
    there. Runner actions are gated by packRunnerOk like the dairy/fa2
    blocks. Statuses: paid-claimed -> sent (terraTx set) | failed (error
-   set) | waiting (low LUNC stock; the runner retries on later passes). */
+   set) | waiting (low LUNC stock; the runner retries on later passes).
+   PRICE OF RECORD (fix, Dec 4, 2026): before this fix the only check
+   on usdtQuoted was a range test (0 < q <= 100,000) — the client's own
+   number was stored and the runner used it as the reference price, so
+   a manipulated quote became the price of record. The quote is now
+   computed server-side (packServerPrice / packExpectedQuote below,
+   same feeds and formula as the page); the order's usdtQuoted and
+   usdtServerQuoted carry the SERVER value, the client's submitted
+   number is kept only as usdtClaimed (a claim, never a price), orders
+   whose claim deviates beyond PACK_QUOTE_TOLERANCE are rejected, and
+   order creation fails closed (503) when no fresh price is available.
+   The runner verifies the BSC payment against usdtServerQuoted. */
 const PACK_ORDER_TTL_SEC = 30 * 24 * 3600;
 const PACK_MAX_PACKS_PER_ORDER = 20;
 /* Fees cushion (Tom's rule, Nov 22, 2026: "always purchase extra for
@@ -7750,6 +7761,85 @@ const PACK_MAX_PACKS_PER_ORDER = 20;
    pack) — the runner enforces the exact offer (page PACK_CUSHION_PCT,
    runner config cushionPct) before sending. */
 const PACK_MAX_CUSHION_ULUNA_PER_PACK = 2500 * 1000000;
+
+/* ---- Server-side pack pricing (fix, Dec 4, 2026) ----
+   The price of record for a pack order is computed HERE, from the
+   SAME public price feeds and the SAME formula the page uses
+   (client/public/frog-fight/index.html: packLoadPrice / packQuoteFor):
+   CoinPaprika's LUNC ticker first, CoinGecko's terra-luna as fallback;
+   quote = ceil4(luncUsd * totalLunc * 1.05), where totalLunc is what
+   the buyer receives (packs + the fees cushion carried as extraUlunc)
+   and 1.05 is Goliath's +5% margin (his ruling, Nov 22, 2026).
+   The value the client submits (body.usdtQuoted) is stored on the
+   order as usdtClaimed — a CLAIM, never a price. An order is REJECTED
+   (not silently corrected) when the claim deviates from the server
+   computation by more than PACK_QUOTE_TOLERANCE: the page and this
+   router fetch the same feed at slightly different moments, so a small
+   drift band is required — 2% is far above normal drift between two
+   fetches seconds apart and far below any manipulation that matters
+   (the observed bad claim was 9999.9900 against a real quote of ~0.5).
+   FAIL CLOSED: when no fresh price can be fetched and the cached price
+   is older than PACK_PRICE_MAX_AGE_MS, order creation answers 503 —
+   no order is ever created on a stale or invented price. */
+const PACK_PRICE_URL = 'https://api.coinpaprika.com/v1/tickers/lunc-terra-classic';
+const PACK_PRICE_URL_FALLBACK = 'https://api.coingecko.com/api/v3/simple/price?ids=terra-luna&vs_currencies=usd';
+const PACK_PRICE_FETCH_TIMEOUT_MS = 6000;
+const PACK_PRICE_CACHE_MS = 60 * 1000;        /* mirrors the page's 60 s price cache */
+const PACK_PRICE_MAX_AGE_MS = 5 * 60 * 1000;  /* staleness bound: never price an order from a price older than this */
+const PACK_QUOTE_TOLERANCE = 0.02;            /* reject when |claim - server| / server exceeds 2% */
+const PACK_MARGIN_PCT = 5;                    /* mirrors PACK_MARGIN_PCT on the page */
+const PACK_LUNC_PER_PACK = 10000;             /* mirrors PACK_LUNC_PER_PACK on the page / packLunc in the runner config */
+let packPriceCache = null; /* { price, at, source } */
+
+async function packFetchJson(url) {
+  const ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), PACK_PRICE_FETCH_TIMEOUT_MS);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error('price http ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(to); }
+}
+
+/* The LUNC/USD price from the same feeds the page uses, in the same
+   order (CoinPaprika x3 attempts with the page's backoffs, then
+   CoinGecko). Returns { price, at, source }. Throws when no FRESH
+   price is available: the cached price is only ever used inside
+   PACK_PRICE_MAX_AGE_MS. */
+async function packServerPrice() {
+  const now = Date.now();
+  if (packPriceCache && now - packPriceCache.at < PACK_PRICE_CACHE_MS) return packPriceCache;
+  const backoffs = [0, 600, 1200];
+  for (let i = 0; i < backoffs.length; i++) {
+    if (backoffs[i]) await new Promise((r) => setTimeout(r, backoffs[i]));
+    try {
+      const d = await packFetchJson(PACK_PRICE_URL);
+      const p = d && d.quotes && d.quotes.USD && Number(d.quotes.USD.price);
+      if (!p || !(p > 0)) throw new Error('no price');
+      packPriceCache = { price: p, at: Date.now(), source: 'coinpaprika' };
+      return packPriceCache;
+    } catch (e) { /* next attempt, then the fallback feed */ }
+  }
+  try {
+    const d = await packFetchJson(PACK_PRICE_URL_FALLBACK);
+    const p = d && d['terra-luna'] && Number(d['terra-luna'].usd);
+    if (!p || !(p > 0)) throw new Error('no price');
+    packPriceCache = { price: p, at: Date.now(), source: 'coingecko' };
+    return packPriceCache;
+  } catch (e) { /* fall through to the staleness check */ }
+  if (packPriceCache && Date.now() - packPriceCache.at <= PACK_PRICE_MAX_AGE_MS) return packPriceCache;
+  throw new Error('live LUNC price unavailable');
+}
+
+/* The server-side quote for an order, computed EXACTLY like the page's
+   packQuoteFor: the price covers the total LUNC the buyer receives
+   (packs + cushion), plus the margin, rounded UP to 4 decimals so the
+   amount paid always covers the quoted price. */
+function packExpectedQuote(luncUsd, packCount, extraUlunc) {
+  const totalLunc = packCount * PACK_LUNC_PER_PACK + Number(extraUlunc || 0) / 1000000;
+  const raw = luncUsd * totalLunc * (1 + PACK_MARGIN_PCT / 100);
+  return (Math.ceil(raw * 10000) / 10000).toFixed(4);
+}
 
 async function packPipeline(cmds) {
   return storePipeline(cmds, 'store');
@@ -7784,6 +7874,7 @@ function packPublicOrder(o) {
   return {
     bscTxHash: o.bscTxHash, status: o.status, terraAddress: o.terraAddress,
     fromWallet: o.fromWallet, packCount: o.packCount, extraUlunc: Number(o.extraUlunc || 0), usdtQuoted: o.usdtQuoted,
+    usdtServerQuoted: o.usdtServerQuoted || '', usdtClaimed: o.usdtClaimed || '',
     terraTx: o.terraTx || '', error: o.error || '', created: o.created || 0,
   };
 }
@@ -7822,7 +7913,10 @@ export async function packHandler(req, res) {
       const extraUlunc = extraN;
       const qn = Number(body.usdtQuoted);
       if (!Number.isFinite(qn) || qn <= 0 || qn > 100000) return res.status(400).json({ ok: false, error: 'bad quote' });
-      const usdtQuoted = qn.toFixed(4);
+      /* The client's number is a CLAIM from here on (Dec 4, 2026 fix):
+         it is recorded on the order as usdtClaimed and checked against
+         the server computation below — it is never the price. */
+      const usdtClaimed = qn.toFixed(4);
       const existing = await packGetOrder(bscTxHash);
       if (existing) {
         if (existing.terraAddress === terraAddress && existing.fromWallet === fromWallet && existing.packCount === packCount && Number(existing.extraUlunc || 0) === extraUlunc) {
@@ -7830,8 +7924,26 @@ export async function packHandler(req, res) {
         }
         return res.status(409).json({ ok: false, error: 'this BSC payment is already registered to a different order' });
       }
+      /* Price of record, computed server-side (see the pricing block
+         above). Fail closed when no fresh price is available, and
+         REJECT — do not silently correct — a claim that deviates from
+         the server computation beyond the drift tolerance: the buyer
+         paid the amount the panel showed, so a real mismatch means
+         the panel and the server disagree and a human should look,
+         not that the order should be repriced under the buyer. */
+      let px;
+      try { px = await packServerPrice(); }
+      catch (e) { return res.status(503).json({ ok: false, unavailable: true, error: 'live price unavailable — try again in a moment' }); }
+      const usdtServerQuoted = packExpectedQuote(px.price, packCount, extraUlunc);
+      const drift = Math.abs(Number(usdtClaimed) - Number(usdtServerQuoted)) / Number(usdtServerQuoted);
+      if (drift > PACK_QUOTE_TOLERANCE) {
+        return res.status(400).json({ ok: false, error: 'quote mismatch — refresh the pack panel for the current price and pay the amount it shows' });
+      }
+      const usdtQuoted = usdtServerQuoted; /* authoritative price of record (server-computed) */
       const o = {
         bscTxHash, terraAddress, fromWallet, packCount, extraUlunc, usdtQuoted,
+        usdtServerQuoted, usdtClaimed,
+        luncUsd: px.price, priceSource: px.source, priceAt: px.at,
         status: 'paid-claimed', terraTx: '', error: '', created: Date.now(),
       };
       await packPipeline([

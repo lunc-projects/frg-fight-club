@@ -1,0 +1,23 @@
+--- router: packOrder price of record (expected server quote = 0.6064 at LUNC $0.0000525) ---
+PASS  A1 manipulated claim 9999.9900 is REJECTED  — status 400, error: quote mismatch — refresh the pack panel for the current price and pay the amount it shows
+PASS  A1 no order was stored
+PASS  A2 too-low claim 0.3032 is REJECTED  — status 400
+PASS  A2 no order was stored
+PASS  B correct claim creates the order  — status 200
+PASS  B order price of record is the server computation  — stored usdtQuoted=0.6064
+PASS  B client claim kept as a claim only  — usdtClaimed=0.6064, source=coinpaprika
+PASS  B2 claim inside tolerance (0.6155) is accepted  — status 200
+PASS  B2 stored price is the SERVER value, not the claim  — usdtQuoted=0.6064, claimed=0.6155
+PASS  D1 no price available -> order creation FAILS CLOSED (503)  — status 503
+PASS  D1 no order was stored
+PASS  D2 priming order created  — status 200
+PASS  D2 stale cached price (6 min, feeds down) -> FAILS CLOSED (503)  — status 503
+PASS  D2 no order was stored on the stale price
+PASS  D3 cached price inside the bound (4 min) still prices the order  — status 200, priceAt identical to the priming fetch (cached price reused, not refetched): true
+--- runner: verifyBscPayment against the server quote ---
+PASS  C1 patched runner REJECTS payment matching only the manipulated claim  — verdict: {"error":"paid 0.1000 — the pack price was 0.6064"}
+PASS  C2 patched runner ACCEPTS payment matching the server price  — verdict: {"ok":true,"paidHuman":"0.6064"}
+PASS  C3 legacy order still verifies against its stored quote (fallback)  — verdict: {"ok":true,"paidHuman":"0.5000"}
+PASS  C0 CONTROL: original runner ACCEPTED payment matching the manipulated claim (the bug)  — verdict: {"ok":true,"paidHuman":"0.1000"}
+---
+19 checks, 19 passed, 0 failed
