@@ -18,6 +18,25 @@
  *                 the order right now — retried on later passes, never
  *                 partial, never silent (API + log line both say so).
  *
+ * Legacy orders (v2, Dec 4, 2026): an order created before the router
+ * fix carries no usdtServerQuoted — no server price of record exists
+ * for it. verifyBscPayment FAILS CLOSED on such orders (verdict
+ * { legacyHold: true }): this pass records the hold in its state file
+ * (legacyHold) and marks the order failed on the API with the explicit
+ * legacy reason. A legacy order is NEVER settled against the stored
+ * client-submitted usdtQuoted; each one is resolved only by a separate
+ * explicit owner decision, outside this runner.
+ *
+ * Rejected claims (v2, Dec 4, 2026): when the router rejects a
+ * packOrder for a quote mismatch (or an unavailable price) AFTER the
+ * buyer may already have sent the BSC payment, it stores an auditable
+ * rejection record (pack:rejected:<hash>). runReconSweep below reads
+ * those records, checks the chain for the actual payment, and parks
+ * the verified facts back on the record (awaiting-owner-decision |
+ * no-payment-found) for a manual owner decision. The sweep never
+ * delivers LUNC, never creates an order, and never refunds anything —
+ * it detects, records, and skips.
+ *
  * Safety:
  *   - A BSC tx hash settles at most ONE order, ever (state file), and
  *     the API keys orders by hash as a second lock.
@@ -27,8 +46,9 @@
  *     and paid >= the SERVER-computed quote (order.usdtServerQuoted,
  *     stored by the router at order creation — Dec 4, 2026 fix) minus
  *     0.01 rounding slack. The client's submitted claim is never a
- *     price reference here; see verifyBscPayment for the legacy
- *     fallback for orders created before the router fix.
+ *     price reference here, and there is NO fallback: an order with
+ *     no usdtServerQuoted fails closed as a legacy hold (v2 — the v1
+ *     fallback to the stored client quote was removed on review).
  *   - Stock guard before every send; low stock stops the whole pass.
  *   - Fees cushion (order.extraUlunc): must be exactly the configured
  *     offer (cushionPct of a pack per pack) or 0 — anything else fails
@@ -65,10 +85,12 @@ function loadState(cfg) {
     const s = JSON.parse(fs.readFileSync(stateFileOf(cfg), 'utf8'));
     if (s && typeof s === 'object' && s.processed && s.failed) {
       if (!s.lifeProcessed) s.lifeProcessed = {};
+      if (!s.legacyHold) s.legacyHold = {};
+      if (!s.recon) s.recon = {};
       return s;
     }
   } catch (e) { /* first run */ }
-  return { processed: {}, failed: {}, lifeProcessed: {} };
+  return { processed: {}, failed: {}, lifeProcessed: {}, legacyHold: {}, recon: {} };
 }
 function saveState(cfg, s) { fs.writeFileSync(stateFileOf(cfg), JSON.stringify(s, null, 2)); }
 
@@ -122,10 +144,26 @@ function humanFromBase(v, decimals) {
   return whole.toString() + '.' + frac;
 }
 
+/* The legacy-hold reason, recorded verbatim on the order (API) and in
+   this runner's state file. Kept under the API's 140-char error cap. */
+export const LEGACY_HOLD_ERROR = 'legacy order: no server price of record (usdtServerQuoted missing) — held for a manual owner decision';
+
 /* Verify one order's BSC payment from the chain itself.
-   Returns { ok:true, paidHuman } | { pending:true } | { error:'final reason' }.
+   Returns { ok:true, paidHuman } | { pending:true } |
+   { error:'final reason' } | { error, legacyHold:true }.
    Throws only on transient RPC trouble (caller leaves the order pending). */
 export async function verifyBscPayment(cfg, order) {
+  /* Price of record FIRST (v2, Dec 4, 2026): the SERVER-computed quote
+     the router stored at order creation (order.usdtServerQuoted) is
+     the ONLY price reference. There is no fallback — the v1 fallback
+     to the stored client-submitted usdtQuoted for pre-fix orders was
+     removed on review: an order with no server quote FAILS CLOSED
+     here, before any chain work, as a legacy hold. It is never settled
+     against the client's number; a human owner decision resolves it. */
+  const serverQuote = (order.usdtServerQuoted != null && String(order.usdtServerQuoted) !== '')
+    ? String(order.usdtServerQuoted)
+    : '';
+  if (!serverQuote) return { error: LEGACY_HOLD_ERROR, legacyHold: true };
   const hash = lc(order.bscTxHash);
   const receipt = await bscRpc(cfg, 'eth_getTransactionReceipt', [hash]);
   const tx = await bscRpc(cfg, 'eth_getTransactionByHash', [hash]);
@@ -147,17 +185,7 @@ export async function verifyBscPayment(cfg, order) {
   if (ageSec < -3600) return { error: 'payment block timestamp is in the future' };
 
   const dec = Number(cfg.usdtDecimals ?? 18);
-  /* Price of record (Dec 4, 2026 fix): the SERVER-computed quote the
-     router stored at order creation (order.usdtServerQuoted). The
-     client's submitted claim (order.usdtClaimed) is NEVER a price
-     reference. Orders created before the router fix carry no
-     usdtServerQuoted; for those legacy orders the stored usdtQuoted
-     is the only reference that exists, so it is used as a fallback —
-     every order created after the fix takes the server field. */
-  const quotedRef = (order.usdtServerQuoted != null && order.usdtServerQuoted !== '')
-    ? order.usdtServerQuoted
-    : order.usdtQuoted;
-  const needed = unitsFromDecimal(quotedRef, dec);
+  const needed = unitsFromDecimal(serverQuote, dec);
   const slack = 10n ** BigInt(Math.max(0, dec - 2)); /* 0.01 of the unit */
   let paid = 0n;
   if ((cfg.paymentAsset || 'token') === 'native') {
@@ -175,9 +203,101 @@ export async function verifyBscPayment(cfg, order) {
   }
   if (paid <= 0n) return { error: 'no payment to the pack wallet found in this transaction' };
   if (paid + slack < needed) {
-    return { error: 'paid ' + humanFromBase(paid, dec) + ' — the pack price was ' + quotedRef };
+    return { error: 'paid ' + humanFromBase(paid, dec) + ' — the pack price was ' + serverQuote };
   }
   return { ok: true, paidHuman: humanFromBase(paid, dec) };
+}
+
+/* ---------- Reconciliation of REJECTED claims (v2, Dec 4, 2026) ----------
+   The page flow is pay-first: the buyer sends the BSC payment, THEN
+   the page submits packOrder with the tx hash and the quote claim.
+   When the router rejects that submission (quote mismatch beyond the
+   tolerance, or no fresh price), real money can already sit in
+   Goliath's BSC wallet with NO order in the system — invisible to the
+   pack pass above, which only ever sees stored orders. The router
+   therefore stores an auditable rejection record for every such
+   rejection (pack:rejected:<hash>), and this sweep is the other half:
+   detect (read the records, check the chain), record (park the
+   verified facts on the record via the API), skip (never deliver,
+   never create an order, never refund — this runner holds no BSC
+   sending capability at all). What happens to a parked payment is a
+   manual owner decision, taken outside this runner. */
+
+/* Read-only chain inspection for the sweep: did value actually move
+   from the claimed payer to the pack wallet in this tx, and how much?
+   No price comparison and no confirmation/age gates — the record is
+   evidence for a human, so it states the raw facts (receipt status,
+   sender, summed amount in base units and human units). */
+export async function inspectBscPayment(cfg, bscTxHash, expectFrom) {
+  const hash = lc(bscTxHash);
+  const receipt = await bscRpc(cfg, 'eth_getTransactionReceipt', [hash]);
+  const tx = await bscRpc(cfg, 'eth_getTransactionByHash', [hash]);
+  const dec = Number(cfg.usdtDecimals ?? 18);
+  const out = {
+    found: false, paidHuman: humanFromBase(0n, dec), paidBase: '0',
+    from: tx ? lc(tx.from) : '', receiptStatus: receipt ? String(receipt.status || '') : '',
+  };
+  if (!receipt || receipt.status !== '0x1') return out;
+  let paid = 0n;
+  if ((cfg.paymentAsset || 'token') === 'native') {
+    if (tx && lc(tx.to) === lc(cfg.goliathBnb) && lc(tx.from) === lc(expectFrom)) paid = hexToBig(tx.value);
+  } else {
+    const fromTopic = '0x' + lc(expectFrom).replace('0x', '').padStart(64, '0');
+    const toTopic = '0x' + lc(cfg.goliathBnb).replace('0x', '').padStart(64, '0');
+    for (const log of receipt.logs || []) {
+      if (lc(log.address) !== lc(cfg.usdtContract)) continue;
+      const topics = (log.topics || []).map(lc);
+      if (topics[0] !== TRANSFER_TOPIC) continue;
+      if (topics[1] === fromTopic && topics[2] === toTopic) paid += hexToBig(log.data);
+    }
+  }
+  out.paidBase = paid.toString();
+  out.paidHuman = humanFromBase(paid, dec);
+  out.found = paid > 0n;
+  return out;
+}
+
+export async function runReconSweep(cfg, log = console.log, state) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(cfg.goliathBnb || '') || /^0x0{40}$/.test(cfg.goliathBnb || '')) {
+    log('[recon] GOLIATH_BNB is not set in config — sweep skipped (cannot identify the pack wallet).');
+    return { checked: 0, recorded: 0, skipped: 'no-goliath' };
+  }
+  const bh = bhash(cfg);
+  let records = [];
+  try {
+    const d = await api(cfg, { action: 'packReconList', bhash: bh });
+    records = d.records || [];
+  } catch (e) {
+    log('[recon] could not read rejected claims: ' + e.message);
+    return { checked: 0, recorded: 0, error: e.message };
+  }
+  const st = state || loadState(cfg);
+  if (!st.recon) st.recon = {};
+  let checked = 0, recorded = 0;
+  for (const rec of records) {
+    const hash = lc(rec && rec.bscTxHash);
+    if (!hash || rec.recon || st.recon[hash]) continue; /* already reconciled — skip forever */
+    let insp;
+    try { insp = await inspectBscPayment(cfg, hash, rec.fromWallet); }
+    catch (e) { log('[recon] ' + hash + ': BSC check hit a snag (' + e.message + ') — will retry next pass.'); continue; }
+    checked++;
+    const outcome = insp.found ? 'awaiting-owner-decision' : 'no-payment-found';
+    try {
+      await api(cfg, {
+        action: 'packReconRecord', bhash: bh, bscTxHash: hash,
+        paymentFound: insp.found, paidUsdt: insp.paidHuman, paidBase: insp.paidBase,
+        paidFrom: insp.from, receiptStatus: insp.receiptStatus,
+      });
+    } catch (e) { log('[recon] record ' + hash + ' failed: ' + e.message); continue; }
+    st.recon[hash] = { at: new Date().toISOString(), outcome, paidUsdt: insp.paidHuman, paidBase: insp.paidBase };
+    saveState(cfg, st);
+    recorded++;
+    log('[recon] ' + hash + ': rejected claim reconciled — ' + (insp.found
+      ? 'payment of ' + insp.paidHuman + ' USDT from ' + insp.from + ' verified on BSC and parked as ' + outcome + ' (NO delivery, NO refund — the owner decides)'
+      : 'no payment to the pack wallet found in this transaction (' + outcome + ')'));
+  }
+  if (recorded) log('[recon] sweep done: ' + recorded + ' rejected claim(s) reconciled.');
+  return { checked, recorded };
 }
 
 /* ---------- Terra stock wallet (factory lib; key read inside the lib) ---------- */
@@ -371,6 +491,11 @@ export async function runPackPass(log = console.log, cfgPath) {
   }
   const state = loadState(cfg);
   const bh = bhash(cfg);
+  /* Rejected-claim reconciliation rides this same pass (v2) —
+     independent of the pack gates, and a recon failure never blocks
+     pack settlement. */
+  try { await runReconSweep(cfg, log, state); }
+  catch (e) { log('[recon] sweep error: ' + e.message); }
   let orders = [];
   try {
     const d = await api(cfg, { action: 'packOrders', bhash: bh });
@@ -381,7 +506,7 @@ export async function runPackPass(log = console.log, cfgPath) {
   }
   if (!orders.length) { log('[pack] no pending orders.'); return { processed: 0 }; }
   log('[pack] ' + orders.length + ' pending order(s).');
-  let done = 0, failed = 0, waiting = 0, attempts = 0;
+  let done = 0, failed = 0, waiting = 0, held = 0, attempts = 0;
   let ctx = null; /* stock wallet context, loaded lazily on first verified order */
 
   for (const order of orders) {
@@ -410,6 +535,21 @@ export async function runPackPass(log = console.log, cfgPath) {
       catch (e) { log('[pack] verify ' + hash + ' hit a snag (' + e.message + ') — will retry next pass.'); continue; }
     }
     if (v.pending) { log('[pack] ' + hash + ': payment not confirmed yet.'); continue; }
+    if (v.legacyHold) {
+      /* Fail closed, loudly and permanently: the hold is recorded in
+         this runner's state AND on the order itself (API fail with
+         the explicit legacy reason), so the order leaves the pending
+         queue carrying its reason. No delivery, no settlement against
+         the client quote — an owner decision resolves it, not a pass. */
+      if (!state.legacyHold) state.legacyHold = {};
+      state.legacyHold[hash] = { at: new Date().toISOString(), reason: v.error, order };
+      saveState(cfg, state);
+      try { await api(cfg, { action: 'packOrderFail', bhash: bh, bscTxHash: hash, error: v.error }); }
+      catch (e) { log('[pack] legacy-hold mark ' + hash + ': ' + e.message); }
+      held++;
+      log('[pack] ' + hash + ' LEGACY HOLD: ' + v.error);
+      continue;
+    }
     if (v.error) {
       state.failed[hash] = { at: new Date().toISOString(), error: v.error, order };
       saveState(cfg, state);
@@ -450,8 +590,8 @@ export async function runPackPass(log = console.log, cfgPath) {
       log('[pack] send for ' + hash + ' errored: ' + e.message + ' — left pending, will retry next pass.');
     }
   }
-  log('[pack] pass done: ' + done + ' sent, ' + failed + ' failed, ' + waiting + ' waiting.');
-  return { processed: done, failed, waiting };
+  log('[pack] pass done: ' + done + ' sent, ' + failed + ' failed, ' + waiting + ' waiting, ' + held + ' legacy-held.');
+  return { processed: done, failed, waiting, held };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

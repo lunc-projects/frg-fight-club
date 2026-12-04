@@ -17,7 +17,24 @@ PASS  D3 cached price inside the bound (4 min) still prices the order  — statu
 --- runner: verifyBscPayment against the server quote ---
 PASS  C1 patched runner REJECTS payment matching only the manipulated claim  — verdict: {"error":"paid 0.1000 — the pack price was 0.6064"}
 PASS  C2 patched runner ACCEPTS payment matching the server price  — verdict: {"ok":true,"paidHuman":"0.6064"}
-PASS  C3 legacy order still verifies against its stored quote (fallback)  — verdict: {"ok":true,"paidHuman":"0.5000"}
+PASS  C3 legacy order FAILS CLOSED as a legacy hold (no fallback to the client quote)  — verdict: {"error":"legacy order: no server price of record (usdtServerQuoted missing) — held for a manual owner decision","legacyHold":true}
+--- claim inside tolerance but BELOW the server price ---
+PASS  E1 claim 1% BELOW the server price (inside the 2% tolerance) is accepted  — status 200, server=6.0638, claim=6.0032
+PASS  E1 the authoritative price is the SERVER value, not the lower claim  — stored usdtQuoted=6.0638, claimed=6.0032
+PASS  E2 payment matching only the lower claim is REJECTED  — verdict: {"error":"paid 6.0032 — the pack price was 6.0638"}
+PASS  E3 payment matching the server price is ACCEPTED  — verdict: {"ok":true,"paidHuman":"6.0638"}
+--- payment sent BEFORE the server rejected the order ---
+PASS  R1 manipulated claim is REJECTED (400)  — status 400
+PASS  R1 an auditable rejection record is stored, with the server price at the time  — record: {"server":"0.6064","claimed":"9999.9900","status":"rejected"}
+PASS  R1 no order was created
+PASS  R2 sweep parks the verified payment as awaiting-owner-decision  — sweep: {"checked":1,"recorded":1}, recon: {"paymentFound":true,"paidUsdt":"0.6064","paidBase":"606400000000000000","paidFrom":"0x1111111111111111111111111111111111111111","receiptStatus":"0x1","outcome":"awaiting-owner-decision","checkedAt":1796417581012}
+PASS  R2 still no order exists (nothing delivered, nothing refunded)
+PASS  R2b second sweep is a no-op (idempotent)  — sweep: {"checked":0,"recorded":0}
+PASS  R3 payment-less rejected claim is recorded as no-payment-found  — sweep: {"checked":1,"recorded":1}, recon: {"paymentFound":false,"paidUsdt":"0.0000","paidBase":"0","paidFrom":"0x1111111111111111111111111111111111111111","receiptStatus":"0x1","outcome":"no-payment-found","checkedAt":1796417581032}
+--- legacy order through a full runner pass ---
+PASS  C4 the pass HOLDS the legacy order and settles nothing  — result: {"processed":0,"failed":0,"waiting":0,"held":1}
+PASS  C4 the hold is recorded in the runner state file as legacyHold  — state keys: 1
+PASS  C4 the order leaves the queue FAILED, carrying the explicit legacy reason  — status=failed, error=legacy order: no server price of record (usdtServerQuoted missing) — held for a manual owner decision
 PASS  C0 CONTROL: original runner ACCEPTED payment matching the manipulated claim (the bug)  — verdict: {"ok":true,"paidHuman":"0.1000"}
 ---
-19 checks, 19 passed, 0 failed
+33 checks, 33 passed, 0 failed

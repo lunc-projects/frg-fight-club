@@ -7750,7 +7750,20 @@ export async function dairyHandler(req, res) {
    number is kept only as usdtClaimed (a claim, never a price), orders
    whose claim deviates beyond PACK_QUOTE_TOLERANCE are rejected, and
    order creation fails closed (503) when no fresh price is available.
-   The runner verifies the BSC payment against usdtServerQuoted. */
+   The runner verifies the BSC payment against usdtServerQuoted —
+   with NO fallback (v2, Dec 4, 2026): an order without a server quote
+   (created before this fix) fails closed in the runner as a legacy
+   hold, never settled against the stored client quote.
+   REJECTED CLAIMS (v2, Dec 4, 2026): the page flow is pay-first, so a
+   buyer whose packOrder is rejected here (quote mismatch, or 503 no
+   fresh price) may already have sent the BSC payment — money in
+   Goliath's wallet with no order anywhere. Every such rejection
+   therefore also stores an auditable rejection record
+   (pack:rejected:<hash>, indexed by the pack:rejected list); the
+   runner's reconciliation sweep reads them (packReconList), verifies
+   the actual payment on BSC, and parks the verified facts on the
+   record (packReconRecord) for a manual owner decision. Nothing in
+   that path delivers, creates an order, or refunds. */
 const PACK_ORDER_TTL_SEC = 30 * 24 * 3600;
 const PACK_MAX_PACKS_PER_ORDER = 20;
 /* Fees cushion (Tom's rule, Nov 22, 2026: "always purchase extra for
@@ -7870,6 +7883,29 @@ async function packSaveOrder(o) {
   return o;
 }
 
+/* Rejected-claim records (v2, Dec 4, 2026): see the block header.
+   A record write must never change the rejection's answer — the
+   buyer still gets their 400/503 — so a store failure here is logged
+   and swallowed, never thrown into the handler's 500 path. */
+async function packRecordRejection(rec) {
+  try {
+    await packPipeline([
+      ['SET', 'pack:rejected:' + rec.bscTxHash, JSON.stringify(rec), 'EX', String(PACK_ORDER_TTL_SEC)],
+      ['LPUSH', 'pack:rejected', rec.bscTxHash],
+      ['LTRIM', 'pack:rejected', '0', '499'],
+    ]);
+  } catch (e) {
+    console.error('pack rejection record failed', rec.bscTxHash, e && e.message);
+  }
+}
+
+async function packGetRejected(hash) {
+  const out = await packPipeline([['GET', 'pack:rejected:' + hash]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+
 function packPublicOrder(o) {
   return {
     bscTxHash: o.bscTxHash, status: o.status, terraAddress: o.terraAddress,
@@ -7933,10 +7969,31 @@ export async function packHandler(req, res) {
          not that the order should be repriced under the buyer. */
       let px;
       try { px = await packServerPrice(); }
-      catch (e) { return res.status(503).json({ ok: false, unavailable: true, error: 'live price unavailable — try again in a moment' }); }
+      catch (e) {
+        /* The buyer may already have paid (pay-first flow): leave an
+           auditable rejection record even when no server price exists
+           (v2) — the runner's sweep will check the chain for it. */
+        await packRecordRejection({
+          bscTxHash, terraAddress, fromWallet, packCount, extraUlunc, usdtClaimed,
+          usdtServerQuoted: '', luncUsd: null, priceSource: '', priceAt: 0,
+          reason: 'live price unavailable at submission time (503) — no order was created',
+          status: 'rejected', recon: null, created: Date.now(),
+        });
+        return res.status(503).json({ ok: false, unavailable: true, error: 'live price unavailable — try again in a moment' });
+      }
       const usdtServerQuoted = packExpectedQuote(px.price, packCount, extraUlunc);
       const drift = Math.abs(Number(usdtClaimed) - Number(usdtServerQuoted)) / Number(usdtServerQuoted);
       if (drift > PACK_QUOTE_TOLERANCE) {
+        /* Same pay-first concern: the payment may already be on BSC.
+           Record the rejection with the server price AT THE TIME so
+           the runner's reconciliation sweep can find the money and
+           park it for a manual owner decision (v2). */
+        await packRecordRejection({
+          bscTxHash, terraAddress, fromWallet, packCount, extraUlunc, usdtClaimed,
+          usdtServerQuoted, luncUsd: px.price, priceSource: px.source, priceAt: px.at,
+          reason: 'quote mismatch — client claim deviated from the server price beyond the 2% tolerance; no order was created',
+          status: 'rejected', recon: null, created: Date.now(),
+        });
         return res.status(400).json({ ok: false, error: 'quote mismatch — refresh the pack panel for the current price and pay the amount it shows' });
       }
       const usdtQuoted = usdtServerQuoted; /* authoritative price of record (server-computed) */
@@ -7959,6 +8016,46 @@ export async function packHandler(req, res) {
       const o = await packGetOrder(bscTxHash);
       if (!o) return res.status(404).json({ ok: false, error: 'order not found' });
       return res.status(200).json({ ok: true, order: packPublicOrder(o) });
+    }
+    if (action === 'packReconList' || action === 'packReconRecord') {
+      if (!(await packRunnerOk(body.bhash))) return res.status(403).json({ ok: false, error: 'runner not authorized' });
+      if (action === 'packReconList') {
+        const out = await packPipeline([['LRANGE', 'pack:rejected', '0', '199']]);
+        const hashes = (out && out[0] && out[0].result) || [];
+        const records = [];
+        for (const h of hashes) {
+          const rec = await packGetRejected(h);
+          if (!rec) continue;
+          /* A claim that was rejected and later submitted correctly
+             became a real order — its payment belongs to that order's
+             flow, not to reconciliation. Never list those. */
+          if (await packGetOrder(h)) continue;
+          records.push(rec);
+        }
+        return res.status(200).json({ ok: true, records });
+      }
+      const bscTxHash = hashOf(body.bscTxHash);
+      if (!bscTxHash) return res.status(400).json({ ok: false, error: 'bad bsc tx hash' });
+      const rec = await packGetRejected(bscTxHash);
+      if (!rec) return res.status(404).json({ ok: false, error: 'rejection record not found' });
+      if (!rec.recon) {
+        /* First reconciliation wins and is never overwritten: the
+           record is an audit trail, not a status the runner can
+           rewrite on a later pass. */
+        rec.recon = {
+          paymentFound: !!body.paymentFound,
+          paidUsdt: String(body.paidUsdt || '0.0000').slice(0, 32),
+          paidBase: String(body.paidBase || '0').slice(0, 40),
+          paidFrom: String(body.paidFrom || '').slice(0, 64),
+          receiptStatus: String(body.receiptStatus || '').slice(0, 16),
+          outcome: body.paymentFound ? 'awaiting-owner-decision' : 'no-payment-found',
+          checkedAt: Date.now(),
+        };
+        await packPipeline([
+          ['SET', 'pack:rejected:' + bscTxHash, JSON.stringify(rec), 'EX', String(PACK_ORDER_TTL_SEC)],
+        ]);
+      }
+      return res.status(200).json({ ok: true, record: rec });
     }
     if (action === 'packOrders' || action === 'packOrderDone' || action === 'packOrderFail' || action === 'packOrderWait') {
       if (!(await packRunnerOk(body.bhash))) return res.status(403).json({ ok: false, error: 'runner not authorized' });

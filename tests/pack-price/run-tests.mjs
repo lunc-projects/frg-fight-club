@@ -1,13 +1,26 @@
 #!/usr/bin/env node
 /*
- * Pack price-of-record fix — automated proof suite (Dec 4, 2026).
+ * Pack price-of-record fix — automated proof suite (Dec 4, 2026; v2
+ * revision the same day).
  *
  * Runs the REAL router packHandler (client/api/luna-games.js, this
- * branch) and the REAL patched pack runner verifyBscPayment
- * (runners/lunc-pack/pack-runner.mjs) against fully local fakes:
- * an in-memory Upstash pipeline, canned CoinPaprika / CoinGecko
- * responses, and a canned BSC JSON-RPC. No production store is
- * touched, no live payment is made, nothing is deployed.
+ * branch) and the REAL patched pack runner (runners/lunc-pack/
+ * pack-runner.mjs: verifyBscPayment, runReconSweep, runPackPass)
+ * against fully local fakes: an in-memory Upstash pipeline, canned
+ * CoinPaprika / CoinGecko responses, and a canned BSC JSON-RPC. The
+ * runner's API calls are routed by the fake fetch to the REAL
+ * packHandler, so the runner<->router loop is exercised end to end.
+ * No production store is touched, no live payment is made, nothing
+ * is deployed.
+ *
+ * v2 coverage beyond v1: the legacy fallback is GONE (an order with
+ * no usdtServerQuoted fails closed as a legacy hold — v1's C3 check
+ * asserted the fallback and was superseded by the C3/C4 checks here);
+ * a claim inside tolerance but BELOW the server price (the runner
+ * accepts only the server amount); and the payment-sent-before-
+ * rejection path (the router stores an auditable rejection record,
+ * the runner's sweep verifies the chain payment and parks it as
+ * awaiting-owner-decision — no delivery, no refund).
  *
  * Also runs one CONTROL case against the ORIGINAL (pre-fix) runner
  * source to prove the vulnerability the patch closes: the old code
@@ -16,6 +29,8 @@
  * Usage: node tests/pack-price/run-tests.mjs [path-to-original-pack-runner.mjs]
  * Exit code 0 = every check passed.
  */
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -74,7 +89,7 @@ function bscResult(method) {
     const topic = (a) => '0x' + a.replace('0x', '').padStart(64, '0');
     return {
       status: '0x1', blockNumber: '0x64',
-      logs: [{ address: USDT, topics: [TRANSFER_TOPIC, topic(bsc.from), topic(GOLIATH_BNB)], data: '0x' + bsc.paidBase.toString(16).padStart(64, '0') }],
+      logs: bsc.paidBase === null ? [] : [{ address: USDT, topics: [TRANSFER_TOPIC, topic(bsc.from), topic(GOLIATH_BNB)], data: '0x' + bsc.paidBase.toString(16).padStart(64, '0') }],
     };
   }
   if (method === 'eth_getTransactionByHash') return { from: bsc.from, to: USDT };
@@ -85,8 +100,20 @@ function bscResult(method) {
 
 /* ---------- the one fake fetch for everything ---------- */
 const feed = { paprika: 'ok', gecko: 'ok', price: PRICE };
+/* The runner's API base points here; the fake fetch dispatches those
+   calls to the REAL packHandler (assigned by the e2e sections), so
+   runner<->router behavior is tested end to end. The life-box surface
+   (ffrewards) is not under test and answers an empty order list. */
+let apiHandler = null;
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
+  if (u.startsWith('https://fake-api.test/')) {
+    if (u.includes('ffrewards=1')) return jsonRes({ ok: true, orders: [] });
+    if (!apiHandler) throw new Error('fake fetch: no apiHandler assigned');
+    const res = mockRes();
+    await apiHandler({ method: 'POST', body: JSON.parse(opts.body), query: {} }, res);
+    return jsonRes(res.body, res.statusCode);
+  }
   if (u.startsWith('https://fake-store.test/')) {
     const cmds = JSON.parse(opts.body);
     return jsonRes(cmds.map((c) => { try { return { result: runCmd(c) }; } catch (e) { return { error: e.message }; } }));
@@ -239,11 +266,123 @@ const mkOrder = (fields) => ({ bscTxHash: nextHash(), fromWallet: FROM, created:
   bsc.paidBase = usdtBase(EXPECTED);
   const v2 = await verifyBscPayment(runnerCfg, o);
   check('C2 patched runner ACCEPTS payment matching the server price', v2.ok === true && v2.paidHuman === EXPECTED, 'verdict: ' + JSON.stringify(v2));
-  /* (c3) legacy order (no server field): stored quote remains the fallback */
+  /* (c3) legacy order (no server field): v2 FAILS CLOSED — the v1
+     fallback to the stored client quote is removed. Even a payment
+     matching the old stored quote in full settles nothing. */
   const legacy = mkOrder({ usdtQuoted: '0.5000' });
   bsc.paidBase = usdtBase('0.5000');
   const v3 = await verifyBscPayment(runnerCfg, legacy);
-  check('C3 legacy order still verifies against its stored quote (fallback)', v3.ok === true, 'verdict: ' + JSON.stringify(v3));
+  check('C3 legacy order FAILS CLOSED as a legacy hold (no fallback to the client quote)', v3.legacyHold === true && !!v3.error && !v3.ok, 'verdict: ' + JSON.stringify(v3));
+}
+
+/* ================= WITHIN-TOLERANCE-BELOW (v2) ================= */
+console.log('--- claim inside tolerance but BELOW the server price ---');
+{
+  store.clear(); lists.clear();
+  const { packHandler } = await import(ROUTER_URL.href + '?case=e');
+  const SERVER10 = expectedQuote(PRICE, 10, 10 * CUSHION_1); /* 6.0638 */
+  const claimBelow = (Number(SERVER10) * 0.99).toFixed(4);   /* 1% under: 6.0032 */
+  const b = baseOrder(claimBelow, { packCount: 10, extraUlunc: 10 * CUSHION_1 });
+  const res = await createOrder(packHandler, b);
+  const o = storedOrder(b.bscTxHash);
+  check('E1 claim 1% BELOW the server price (inside the 2% tolerance) is accepted', res.statusCode === 200 && !!o, 'status ' + res.statusCode + ', server=' + SERVER10 + ', claim=' + claimBelow);
+  check('E1 the authoritative price is the SERVER value, not the lower claim', !!o && o.usdtServerQuoted === SERVER10 && o.usdtQuoted === SERVER10 && o.usdtClaimed === claimBelow, 'stored usdtQuoted=' + (o && o.usdtQuoted) + ', claimed=' + (o && o.usdtClaimed));
+  const { verifyBscPayment } = await import(pathToFileURL(PATCHED_RUNNER).href + '?case=e');
+  bsc.paidBase = usdtBase(claimBelow);
+  const vLow = await verifyBscPayment(runnerCfg, o);
+  check('E2 payment matching only the lower claim is REJECTED', !!vLow.error && vLow.error.includes(SERVER10), 'verdict: ' + JSON.stringify(vLow));
+  bsc.paidBase = usdtBase(SERVER10);
+  const vFull = await verifyBscPayment(runnerCfg, o);
+  check('E3 payment matching the server price is ACCEPTED', vFull.ok === true && vFull.paidHuman === SERVER10, 'verdict: ' + JSON.stringify(vFull));
+}
+
+/* ================= REJECTED-CLAIM RECONCILIATION (v2) ================= */
+console.log('--- payment sent BEFORE the server rejected the order ---');
+{
+  store.clear(); lists.clear();
+  const { packHandler } = await import(ROUTER_URL.href + '?case=r');
+  apiHandler = packHandler;
+  const { runReconSweep } = await import(pathToFileURL(PATCHED_RUNNER).href + '?case=r');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packfix-recon-'));
+  const secretFile = path.join(dir, 'secret.txt');
+  fs.writeFileSync(secretFile, 'test-secret-not-real');
+  const sweepCfg = {
+    apiBase: 'https://fake-api.test/?pack=1', bscRpc: 'https://fake-bsc.test',
+    usdtContract: USDT, goliathBnb: GOLIATH_BNB, usdtDecimals: 18,
+    secretFile, stateFile: path.join(dir, 'state.json'),
+  };
+  const getRejected = (h) => { const raw = store.get('pack:rejected:' + h); return raw ? JSON.parse(raw) : null; };
+
+  /* (r1) the buyer PAID the correct amount, but the submitted claim
+     was manipulated -> the server rejects, no order exists, and the
+     money would be invisible without the rejection record. */
+  const b = baseOrder('9999.9900');
+  const res = await createOrder(packHandler, b);
+  check('R1 manipulated claim is REJECTED (400)', res.statusCode === 400, 'status ' + res.statusCode);
+  const rec = getRejected(b.bscTxHash);
+  check('R1 an auditable rejection record is stored, with the server price at the time', !!rec && rec.usdtServerQuoted === EXPECTED && rec.usdtClaimed === '9999.9900' && rec.status === 'rejected' && rec.recon === null && rec.fromWallet === FROM, 'record: ' + JSON.stringify(rec && { server: rec.usdtServerQuoted, claimed: rec.usdtClaimed, status: rec.status }));
+  check('R1 no order was created', !storedOrder(b.bscTxHash));
+
+  /* (r2) the sweep verifies the real payment on BSC and parks it —
+     awaiting a manual owner decision. No order, no delivery, no refund. */
+  bsc.paidBase = usdtBase(EXPECTED); bsc.from = FROM;
+  const sw1 = await runReconSweep(sweepCfg, () => {});
+  const rec2 = getRejected(b.bscTxHash);
+  check('R2 sweep parks the verified payment as awaiting-owner-decision', sw1.recorded === 1 && !!rec2.recon && rec2.recon.outcome === 'awaiting-owner-decision' && rec2.recon.paidUsdt === EXPECTED && rec2.recon.paymentFound === true, 'sweep: ' + JSON.stringify(sw1) + ', recon: ' + JSON.stringify(rec2 && rec2.recon));
+  check('R2 still no order exists (nothing delivered, nothing refunded)', !storedOrder(b.bscTxHash));
+
+  /* (r2b) idempotent: a second sweep records nothing and the audit
+     record is not rewritten. */
+  const sw2 = await runReconSweep(sweepCfg, () => {});
+  const rec2b = getRejected(b.bscTxHash);
+  check('R2b second sweep is a no-op (idempotent)', sw2.recorded === 0 && !!rec2b.recon && rec2b.recon.checkedAt === rec2.recon.checkedAt, 'sweep: ' + JSON.stringify(sw2));
+
+  /* (r3) a rejected claim with NO payment behind it is recorded too,
+     as no-payment-found — the trail distinguishes real money from
+     fake claims. */
+  const b3 = baseOrder('9999.9900');
+  await createOrder(packHandler, b3);
+  bsc.paidBase = null; /* the tx carries no USDT transfer to the pack wallet */
+  const sw3 = await runReconSweep(sweepCfg, () => {});
+  const rec3 = getRejected(b3.bscTxHash);
+  check('R3 payment-less rejected claim is recorded as no-payment-found', sw3.recorded === 1 && !!rec3.recon && rec3.recon.outcome === 'no-payment-found' && rec3.recon.paymentFound === false, 'sweep: ' + JSON.stringify(sw3) + ', recon: ' + JSON.stringify(rec3 && rec3.recon));
+  bsc.paidBase = 0n;
+}
+
+/* ================= LEGACY ORDER, FULL PASS (v2) ================= */
+console.log('--- legacy order through a full runner pass ---');
+{
+  store.clear(); lists.clear();
+  const { packHandler } = await import(ROUTER_URL.href + '?case=c4');
+  apiHandler = packHandler;
+  const { runPackPass } = await import(pathToFileURL(PATCHED_RUNNER).href + '?case=c4');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packfix-c4-'));
+  const secretFile = path.join(dir, 'secret.txt');
+  fs.writeFileSync(secretFile, 'test-secret-not-real');
+  const stateFile = path.join(dir, 'state.json');
+  const cfgFile = path.join(dir, 'config.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({
+    apiBase: 'https://fake-api.test/?pack=1', bscRpc: 'https://fake-bsc.test',
+    usdtContract: USDT, goliathBnb: GOLIATH_BNB, usdtDecimals: 18, minConfirmations: 2, maxAgeDays: 7,
+    secretFile, stateFile, packLunc: 10000, cushionPct: 10,
+    stockWallet: TERRA, factoryLib: '/nonexistent/factory-lib.mjs',
+  }));
+  /* Seed a pre-fix order directly (its true record shape: no server
+     field at all) and pay its old stored quote in full on fake BSC. */
+  const hash = nextHash();
+  const legacyOrder = {
+    bscTxHash: hash, terraAddress: TERRA, fromWallet: FROM, packCount: 1, extraUlunc: 0,
+    usdtQuoted: '0.5000', status: 'paid-claimed', terraTx: '', error: '', created: Date.now(),
+  };
+  store.set('pack:order:' + hash, JSON.stringify(legacyOrder));
+  lists.set('pack:orders', [hash]);
+  bsc.paidBase = usdtBase('0.5000'); bsc.from = FROM;
+  const result = await runPackPass(() => {}, cfgFile);
+  const st = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  const after = storedOrder(hash);
+  check('C4 the pass HOLDS the legacy order and settles nothing', result.held === 1 && result.processed === 0, 'result: ' + JSON.stringify(result));
+  check('C4 the hold is recorded in the runner state file as legacyHold', !!(st.legacyHold && st.legacyHold[hash] && /legacy order/.test(st.legacyHold[hash].reason || '')), 'state keys: ' + Object.keys(st.legacyHold || {}).length);
+  check('C4 the order leaves the queue FAILED, carrying the explicit legacy reason', !!after && after.status === 'failed' && /legacy order/.test(after.error || ''), 'status=' + (after && after.status) + ', error=' + (after && after.error));
 }
 /* (c0) CONTROL: the ORIGINAL runner accepts the manipulated-claim payment */
 if (ORIGINAL_RUNNER) {
