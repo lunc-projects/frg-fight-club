@@ -11209,6 +11209,255 @@ export async function sfHandler(req, res) {
 }
 /* safe-foods:end */
 
+/* scan-gate:start — SERVER-SIDE free-scan gate for Scan This Item
+   (client/public/safe-check/). Reached via ?scanlookup=1, folded
+   into this router for the same 12-function-cap reason as the sf
+   block above. Tom's model (Dec 2, 2026): 3 free completed scans a
+   day, then the subscription. Until now the count lived ONLY in
+   the phone's localStorage (sfDailyScansV1), so clearing browser
+   data reset it and the paywall was a courtesy. This endpoint is
+   now the authority: the page routes every live/library lookup
+   through here, and the localStorage count remains only as a UI
+   hint (fast paywall without a round trip).
+   The visitor is identified EXACTLY like the visitor counter
+   above: sha256(<store token>|<ip>|<user-agent>) — the raw IP and
+   UA are never stored, only the hash inside the counter key
+   scan:free:<vhash>:<YYYY-MM-DD> (America/New_York day, ~48h TTL).
+   TRADE-OFF, stated plainly: the hash is per IP+device, so people
+   behind one shared IP (a store's Wi-Fi, carrier NAT, a household)
+   share one allowance of 3/day between them, and a VPN or a second
+   device looks like a new visitor. It cannot be made exact without
+   accounts; it removes the clear-your-data bypass, which was the
+   hole that mattered.
+   "Completed" mirrors the page's rule: a lookup counts only when it
+   resolves to a product WITH an ingredient list (our library, or
+   Open Food Facts through the same region -> world -> alternate
+   form -> search-backend chain the page used to run itself). A
+   parsed not-found and an upstream failure never consume a scan.
+   Response shapes (all 200 unless noted):
+   - {ok:true, limit:true, free, used} — allowance spent; NO
+     product data is returned and no upstream call is made.
+   - {ok:true, found:true, via:'library', product} — our library
+     record (the shape sfGet returns; the page renders it with its
+     library path).
+   - {ok:true, found:true, via:'off', data} — the raw Open Food
+     Facts answer ({status:1, product}) the page's own renderer
+     already consumes.
+   - {ok:true, found:false, answered:true} — the product databases
+     answered and the barcode is not there.
+   - {ok:false, unavailable:true} — storage down (500) or every
+     upstream failed; the page fails soft to its previous direct
+     lookup behaviour, so a gate outage never blocks scanning. */
+const SCAN_GATE_FREE_PER_DAY = 3;
+const SCAN_GATE_TTL_S = 48 * 3600;
+const SCAN_GATE_REGIONS = { us: 1, ca: 1, au: 1, uk: 1, fr: 1, de: 1, es: 1, world: 1 };
+/* Launch promo codes, validated HERE server-side. The page's own
+   copy of this list is only a hint — a code the server does not
+   know buys nothing. */
+const SCAN_GATE_PROMOS = { FOUNDING100: 1 };
+function scanGateVisitorHash(req) {
+  const ip = String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim()
+    || (req.socket && req.socket.remoteAddress) || '';
+  const ua = String((req.headers && req.headers['user-agent']) || '');
+  return crypto.createHash('sha256').update(visitStoreToken() + '|' + ip + '|' + ua).digest('hex');
+}
+/* The page's sfHitScoreStale rule, mirrored: a library record is
+   score-stale when it predates the 0-100 gauge (no nutriscore key)
+   or its nutriscore is a grade-only object with no usable score100.
+   A stored null is NOT stale — a live lookup already found no
+   usable score for that product. */
+function scanGateScoreStale(rec) {
+  if (!rec || typeof rec !== 'object') return false;
+  if (!('nutriscore' in rec)) return true;
+  const ns = rec.nutriscore;
+  return !!(ns && typeof ns === 'object' && (typeof ns.score100 !== 'number' || !isFinite(ns.score100)));
+}
+/* Entitlement for the scan gate. ALL bypass decisions live behind
+   this one function on purpose: today it knows (a) the launch
+   promo codes, validated server-side, and (b) the test-mode
+   account marker — the session token the page already holds,
+   resolved through the same sf session store sfMe uses, where an
+   active standard/premium plan or the signup trial counts as
+   entitled. When real Stripe verification lands, replace the
+   inside of this function with the Stripe-backed check; callers
+   must not grow their own bypasses. */
+async function scanGateEntitled(p) {
+  const promo = String((p && p.promo) || '').trim().toUpperCase().slice(0, 40);
+  if (promo && SCAN_GATE_PROMOS[promo]) return true;
+  const token = p && p.token;
+  if (token && typeof token === 'string' && token.length >= 20) {
+    const u = await sfSessionUser(token);
+    if (u) {
+      const view = sfAccountView(u);
+      if (view.plan === 'standard' || view.plan === 'premium' || view.plan === 'trial') return true;
+    }
+  }
+  return false;
+}
+function scanGateAltForm(c) {
+  if (/^0\d{12}$/.test(c)) return c.slice(1);
+  if (/^\d{12}$/.test(c)) return '0' + c;
+  return null;
+}
+async function scanGateOffProduct(host, code) {
+  const r = await fetch('https://' + host + '.openfoodfacts.org/api/v2/product/' + encodeURIComponent(code) + '.json', {
+    headers: { 'User-Agent': 'ScanThisItem/1.0 (server scan gate)' },
+  });
+  return r.json();
+}
+/* Open Food Facts' search backend, mirrored from the page's
+   offSearchBackendFetch: same fields, same UPC-A/EAN-13 spelling
+   handling, same product shape returned. Throws when the backend
+   itself fails; resolves null when it answered with no hit. */
+async function scanGateOffSearch(code) {
+  const queries = [String(code || '')];
+  if (/^\d{12}$/.test(queries[0])) queries.push('0' + queries[0]);
+  else if (/^0\d{12}$/.test(queries[0])) queries.push(queries[0].slice(1));
+  for (let qi = 0; qi < queries.length; qi++) {
+    const url = 'https://search.openfoodfacts.org/search?q=' + encodeURIComponent(queries[qi]) +
+      '&fields=code,product_name,product_name_en,ingredients_text,ingredients_text_en,brands,nutriments,nutriscore_score,nutriscore_grade&page_size=3';
+    const res = await fetch(url, { headers: { 'User-Agent': 'ScanThisItem/1.0 (server scan gate)' } });
+    if (!res.ok) throw new Error('search backend ' + res.status);
+    const d = await res.json();
+    const hits = (d && Array.isArray(d.hits)) ? d.hits : [];
+    const want = String(code || '').replace(/^0+/, '');
+    let hit = null;
+    for (let i = 0; i < hits.length; i++) {
+      if (String(hits[i].code || '').replace(/^0+/, '') === want) { hit = hits[i]; break; }
+    }
+    if (!hit && hits.length === 1) hit = hits[0];
+    if (hit) {
+      return { status: 1, code: String(hit.code || code), product: {
+        product_name: hit.product_name || hit.product_name_en || '',
+        product_name_en: hit.product_name_en || hit.product_name || '',
+        ingredients_text: hit.ingredients_text || '',
+        ingredients_text_en: hit.ingredients_text_en || hit.ingredients_text || '',
+        brands: Array.isArray(hit.brands) ? hit.brands.join(', ') : String(hit.brands || ''),
+        nutriments: (hit.nutriments && typeof hit.nutriments === 'object') ? hit.nutriments : {},
+        nutriscore_score: (typeof hit.nutriscore_score === 'number' && isFinite(hit.nutriscore_score)) ? hit.nutriscore_score : undefined,
+      } };
+    }
+  }
+  return null;
+}
+/* The page's old live chain, run server-side: regional host, then
+   world, then the alternate barcode spelling, then the search
+   backend. `answered` is true when the product API returned a
+   parsed answer at least once — only then may a miss be reported
+   as a genuine not-found. */
+async function scanGateOffChain(region, code) {
+  let answered = false;
+  const attempt = async (c) => {
+    let data = null;
+    try { data = await scanGateOffProduct(region, c); } catch (e) { data = null; }
+    if (!data && region !== 'world') {
+      try { data = await scanGateOffProduct('world', c); } catch (e) { data = null; }
+    }
+    if (data && typeof data === 'object') {
+      answered = true;
+      if (data.status === 1 && data.product) return data;
+    }
+    return null;
+  };
+  let data = await attempt(code);
+  if (data) return { found: true, data, answered: true };
+  const alt = scanGateAltForm(code);
+  if (alt) {
+    data = await attempt(alt);
+    if (data) return { found: true, data, answered: true };
+  }
+  try {
+    const sdata = await scanGateOffSearch(code);
+    if (sdata) return { found: true, data: sdata, answered };
+  } catch (e) { /* search backend down: answered stands as-is */ }
+  return { found: false, answered };
+}
+export async function scanLookupHandler(req, res) {
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return res.status(405).json({ ok: false, error: 'method not allowed' });
+  }
+  if (!((process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) ||
+        (process.env.NEONRUSH_UPSTASH_URL && process.env.NEONRUSH_UPSTASH_TOKEN))) {
+    return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  let p = req.query || {};
+  if (req.method === 'POST') {
+    let body = req.body;
+    if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }
+    if (body && typeof body === 'object') p = body;
+  }
+  const code = String(p.code || '').replace(/\D/g, '');
+  if (code.length < 6 || code.length > 14) {
+    return res.status(400).json({ ok: false, error: 'bad code' });
+  }
+  const region = SCAN_GATE_REGIONS[String(p.region || '')] ? String(p.region) : 'world';
+  try {
+    const entitled = await scanGateEntitled(p);
+    const dayKey = 'scan:free:' + scanGateVisitorHash(req) + ':' + scopeNyDate(0);
+    let used = 0;
+    if (!entitled) {
+      const out = await upstashPipeline([['GET', dayKey]]);
+      const n = parseInt(out && out[0] && out[0].result, 10);
+      used = Number.isNaN(n) ? 0 : n;
+      if (used >= SCAN_GATE_FREE_PER_DAY) {
+        return res.status(200).json({ ok: true, limit: true, free: SCAN_GATE_FREE_PER_DAY, used });
+      }
+    }
+    /* Our own library first — the same store, key and record rule
+       as sfGet (a record counts only with an ingredient list). */
+    let lib = null;
+    const lout = await upstashPipeline([['GET', sfProdKey('food', code)]]);
+    const lraw = lout && lout[0] && lout[0].result;
+    if (lraw) {
+      try {
+        const rec = JSON.parse(lraw);
+        if (rec && typeof rec === 'object' && String(rec.ingredients || '').trim()) lib = rec;
+      } catch (e) { /* corrupt record: treat as a miss */ }
+    }
+    let completed = false;
+    let payload = null;
+    if (lib && !scanGateScoreStale(lib)) {
+      completed = true;
+      payload = { ok: true, found: true, via: 'library', product: lib };
+    } else {
+      const r = await scanGateOffChain(region, code);
+      if (r.found) {
+        const prod = r.data.product || {};
+        const ing = prod.ingredients_text_en || prod.ingredients_text || '';
+        /* A product with no ingredient list renders the page's
+           no-ingredients note and — exactly as on the page today —
+           does not consume a free scan. */
+        completed = !!String(ing).trim();
+        payload = { ok: true, found: true, via: 'off', data: r.data };
+      } else if (lib) {
+        /* Score-stale library copy, and the live chain could not
+           produce the product: the stored copy still renders,
+           mirroring the page's stale-hit fallback. */
+        completed = true;
+        payload = { ok: true, found: true, via: 'library', product: lib, staleFallback: true };
+      } else if (r.answered) {
+        payload = { ok: true, found: false, answered: true };
+      } else {
+        return res.status(200).json({ ok: false, unavailable: true, error: 'lookup upstream unreachable' });
+      }
+    }
+    if (completed && !entitled) {
+      const inc = await upstashPipeline([['INCR', dayKey], ['EXPIRE', dayKey, String(SCAN_GATE_TTL_S)]]);
+      const n = parseInt(inc && inc[0] && inc[0].result, 10);
+      if (!Number.isNaN(n)) used = n;
+    }
+    payload.entitled = entitled;
+    payload.free = SCAN_GATE_FREE_PER_DAY;
+    payload.used = entitled ? 0 : used;
+    return res.status(200).json(payload);
+  } catch (e) {
+    console.error('scan gate failed', e && e.message);
+    return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
+  }
+}
+/* scan-gate:end */
+
 /* lunc-dev-nfts:start — LUNC DEV NFTS (client/public/lunc-dev-nfts/).
    Tom's order Nov 24, 2026: a public NFT launchpad page in the
    Miata / Big Bang launchpad pattern — anyone connects their own
@@ -12347,6 +12596,11 @@ export default async function handler(req, res) {
      /api/luna-games?sf=1 directly (see the safe-foods block above).
      Public product cache — label facts only, no secrets. */
   if (req.query && req.query.sf !== undefined) return sfHandler(req, res);
+  /* Scan This Item server-side free-scan gate: the safe-check page
+     calls /api/luna-games?scanlookup=1 directly (see the scan-gate
+     block above). The server counts completed lookups per visitor
+     hash per NY day; the page's localStorage count is a hint only. */
+  if (req.query && req.query.scanlookup !== undefined) return scanLookupHandler(req, res);
   /* LUNC Dev NFTs launchpad: the page calls /api/luna-games?ldnft=1
      directly (see the lunc-dev-nfts block above). Image + metadata
      serving, and the on-chain-verified showcase index. */

@@ -2237,21 +2237,25 @@ if (typeof document !== "undefined") {
   }
   /* ============ DAILY FREE SCANS + PROMO CODES ============
      Tom's settled model (Dec 2, 2026): 3 free scans a day, then
-     a subscription. The count of COMPLETED scans lives on this
-     device only (localStorage), like the scan history — the day
-     is the device's local calendar day and the count resets when
-     the day rolls over. An active paid/trial plan (the stored
+     a subscription. The AUTHORITATIVE count of completed scans
+     lives on the SERVER now (see scanGateLookup in lookupBarcode:
+     ?scanlookup=1 counts per visitor hash per New York day), so
+     clearing this device's data no longer resets the allowance.
+     The localStorage count below remains only as a UI hint — it
+     can show the paywall instantly, but the server's answer is
+     the one that decides. An active paid/trial plan (the stored
      account state) or an unexpired promo code scans without the
-     daily limit. */
+     daily limit; both are re-validated server-side on every
+     gated lookup. */
   var SCAN_DAY_KEY = "sfDailyScansV1", PROMO_KEY = "sfPromoV1";
   var FREE_SCANS_PER_DAY = 3;
-  /* Launch promo codes. HONOR SYSTEM by design: one shared code
-     per campaign, checked and stored on this device only — there
-     is no spare serverless function slot to check codes
-     centrally, so anyone who learns a code can use it until its
-     campaign ends. months = unlimited scans for that many
-     calendar months from the day the code is redeemed. Add new
-     campaigns as new rows; never reuse a retired code. */
+  /* Launch promo codes: one shared code per campaign. Redemption
+     is stored on this device (months = unlimited scans for that
+     many calendar months from the day the code is redeemed), and
+     the code itself is ALSO validated server-side by the scan
+     gate on every lookup — a code the server does not know buys
+     nothing there. Add new campaigns as new rows (here AND in
+     the gate's SCAN_GATE_PROMOS); never reuse a retired code. */
   var PROMO_CODES = {
     "FOUNDING100": { months: 12 }  /* 100th-follower prize — X launch, Dec 2026 */
   };
@@ -3125,6 +3129,48 @@ if (typeof document !== "undefined") {
        the refresh also backfills the library via sfCachePut. */
     var packHit = (typeof sfPackGet === "function") ? sfPackGet(code) : null;
     if (packHit && !sfHitScoreStale(packHit)) { renderLibraryProduct(code, packHit); return; }
+    /* ---- server-side scan gate (the authority) ----
+       Every lookup that leaves this device goes through
+       /api/luna-games?scanlookup=1: the server counts COMPLETED
+       lookups per visitor per day and enforces the 3-free limit
+       itself, so clearing this device's data no longer resets
+       anything — the localStorage count above is only a UI hint
+       now (it still gives the instant paywall when it already
+       knows the day is spent). The server answers from our library
+       first and otherwise runs the Open Food Facts chain,
+       returning the same shapes this page already renders.
+       Entitlement rides along — the redeemed promo code and the
+       account session token — and both are validated SERVER-side.
+       If the gate is unreachable or answers an error, the page
+       fails soft to legacyLookup() below: the exact behaviour this
+       page had before the gate existed. */
+    function scanGateLookup(){
+      var payload = { code: code, region: startRegion };
+      var ps = promoState();
+      if (ps && ps.code) payload.promo = ps.code;
+      if (sfToken) payload.token = sfToken;
+      return fetch("/api/luna-games?scanlookup=1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+        .then(function(res){ return res.json(); });
+    }
+    scanGateLookup().then(function(g){
+      if (g && g.limit) { showPaywall(); return; }
+      if (g && g.ok && g.found && g.via === "library" && g.product) { renderLibraryProduct(code, g.product); return; }
+      if (g && g.ok && g.found && g.via === "off" && g.data) { offHandle(g.data); return; }
+      if (g && g.ok && !g.found) {
+        /* The server chain answered: the barcode is genuinely not
+           in the product databases. A stale on-device pack copy
+           still renders, exactly like the old live-miss fallback. */
+        if (packHit) { renderLibraryProduct(code, packHit); return; }
+        offNotFound();
+        return;
+      }
+      legacyLookup();
+    }).catch(function(){ legacyLookup(); });
+    /* The pre-gate lookup path, kept whole as the fail-soft: our
+       library via ?sf=1, then the direct Open Food Facts chain
+       (regional host -> world -> alternate form -> search backend)
+       with its honest not-found vs couldn't-reach split. */
+    function legacyLookup(){
     sfCacheGet("food", code).then(function(hit){
       if (hit && !sfHitScoreStale(hit)) {
         renderLibraryProduct(code, hit);
@@ -3196,6 +3242,7 @@ if (typeof document !== "undefined") {
         else trySearchBackend();
       });
     });
+    }
   }
   document.getElementById("btnScan").addEventListener("click", function(){ openScanPanel(); });
   document.getElementById("btnMoreWays").addEventListener("click", function(){
