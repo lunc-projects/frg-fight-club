@@ -11212,8 +11212,9 @@ export async function sfHandler(req, res) {
 /* scan-gate:start — SERVER-SIDE free-scan gate for Scan This Item
    (client/public/safe-check/). Reached via ?scanlookup=1, folded
    into this router for the same 12-function-cap reason as the sf
-   block above. Tom's model (Dec 2, 2026): 3 free completed scans a
-   day, then the subscription. Until now the count lived ONLY in
+   block above. Tom's model (Dec 2, 2026; changed Dec 4, 2026):
+   3 free completed scans TOTAL (lifetime), then the subscription.
+   Until now the count lived ONLY in
    the phone's localStorage (sfDailyScansV1), so clearing browser
    data reset it and the paywall was a courtesy. This endpoint is
    now the authority: the page routes every live/library lookup
@@ -11222,13 +11223,16 @@ export async function sfHandler(req, res) {
    The visitor is identified EXACTLY like the visitor counter
    above: sha256(<store token>|<ip>|<user-agent>) — the raw IP and
    UA are never stored, only the hash inside the counter key
-   scan:free:<vhash>:<YYYY-MM-DD> (America/New_York day, ~48h TTL).
+   scan:free:<vhash> — a LIFETIME counter: no date in the key and
+   no expiry, so the allowance never resets. (The pre-Dec-4 keys
+   were dated — scan:free:<vhash>:<YYYY-MM-DD>, ~48h TTL; they are
+   simply no longer read and expire on their own.)
    TRADE-OFF, stated plainly: the hash is per IP+device, so people
    behind one shared IP (a store's Wi-Fi, carrier NAT, a household)
-   share one allowance of 3/day between them, and a VPN or a second
-   device looks like a new visitor. It cannot be made exact without
-   accounts; it removes the clear-your-data bypass, which was the
-   hole that mattered.
+   share one lifetime allowance of 3 scans between them, and a VPN
+   or a second device looks like a new visitor. It cannot be made
+   exact without accounts; it removes the clear-your-data bypass,
+   which was the hole that mattered.
    "Completed" mirrors the page's rule: a lookup counts only when it
    resolves to a product WITH an ingredient list (our library, or
    Open Food Facts through the same region -> world -> alternate
@@ -11248,8 +11252,7 @@ export async function sfHandler(req, res) {
    - {ok:false, unavailable:true} — storage down (500) or every
      upstream failed; the page fails soft to its previous direct
      lookup behaviour, so a gate outage never blocks scanning. */
-const SCAN_GATE_FREE_PER_DAY = 3;
-const SCAN_GATE_TTL_S = 48 * 3600;
+const SCAN_GATE_FREE_TOTAL = 3;
 const SCAN_GATE_REGIONS = { us: 1, ca: 1, au: 1, uk: 1, fr: 1, de: 1, es: 1, world: 1 };
 /* Launch promo codes, validated HERE server-side. The page's own
    copy of this list is only a hint — a code the server does not
@@ -11394,14 +11397,14 @@ export async function scanLookupHandler(req, res) {
   const region = SCAN_GATE_REGIONS[String(p.region || '')] ? String(p.region) : 'world';
   try {
     const entitled = await scanGateEntitled(p);
-    const dayKey = 'scan:free:' + scanGateVisitorHash(req) + ':' + scopeNyDate(0);
+    const lifeKey = 'scan:free:' + scanGateVisitorHash(req);
     let used = 0;
     if (!entitled) {
-      const out = await upstashPipeline([['GET', dayKey]]);
+      const out = await upstashPipeline([['GET', lifeKey]]);
       const n = parseInt(out && out[0] && out[0].result, 10);
       used = Number.isNaN(n) ? 0 : n;
-      if (used >= SCAN_GATE_FREE_PER_DAY) {
-        return res.status(200).json({ ok: true, limit: true, free: SCAN_GATE_FREE_PER_DAY, used });
+      if (used >= SCAN_GATE_FREE_TOTAL) {
+        return res.status(200).json({ ok: true, limit: true, free: SCAN_GATE_FREE_TOTAL, used });
       }
     }
     /* Our own library first — the same store, key and record rule
@@ -11443,12 +11446,13 @@ export async function scanLookupHandler(req, res) {
       }
     }
     if (completed && !entitled) {
-      const inc = await upstashPipeline([['INCR', dayKey], ['EXPIRE', dayKey, String(SCAN_GATE_TTL_S)]]);
+      /* Lifetime counter: INCR with NO expiry — it never resets. */
+      const inc = await upstashPipeline([['INCR', lifeKey]]);
       const n = parseInt(inc && inc[0] && inc[0].result, 10);
       if (!Number.isNaN(n)) used = n;
     }
     payload.entitled = entitled;
-    payload.free = SCAN_GATE_FREE_PER_DAY;
+    payload.free = SCAN_GATE_FREE_TOTAL;
     payload.used = entitled ? 0 : used;
     return res.status(200).json(payload);
   } catch (e) {
