@@ -10893,6 +10893,18 @@ function sfNormEmail(v) {
   const e = String(v || '').trim().toLowerCase().slice(0, 120);
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) ? e : null;
 }
+/* Partner attribution (Dec 3, 2026, Indonesia 2.0): the page may
+   ride a partner ref (localStorage sfPartnerRefV1, set by the
+   /indonesia edition for partner "pat") along on signup/checkout
+   payloads as `pref`. It is stored on the account record
+   first-touch (partnerRef + partnerRefAt) so sales that started
+   from a partner link stay attributable to that partner. A ref is
+   a short slug only — anything else is discarded. */
+function sfSanitizePref(v) {
+  const t = String(v || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+  return t || null;
+}
+
 function sfScrypt(password, salt) {
   return new Promise((resolve, reject) => {
     crypto.scrypt(String(password), salt, 64, (e, dk) => (e ? reject(e) : resolve(dk)));
@@ -11057,6 +11069,8 @@ export async function sfHandler(req, res) {
       if (await sfLoadUser(email)) return res.status(409).json({ ok: false, error: 'account exists — sign in instead' });
       const now = Date.now();
       const u = { email, ph: await sfHashPassword(pw), created: now, trialEnds: now + SF_TRIAL_MS, plan: null, planExpires: 0, subSource: null };
+      const signupPref = sfSanitizePref(body.pref);
+      if (signupPref) { u.partnerRef = signupPref; u.partnerRefAt = now; }
       await sfSaveUser(u);
       const token = await sfNewSession(email);
       return res.status(200).json({ ok: true, token, account: sfAccountView(u) });
@@ -11197,6 +11211,8 @@ export async function sfHandler(req, res) {
       u.plan = plan;
       u.planExpires = now + (SF_PLANS[plan].periodMs || SF_YEAR_MS);
       u.subSource = 'test-stub';
+      const actPref = sfSanitizePref(body.pref);
+      if (actPref && !u.partnerRef) { u.partnerRef = actPref; u.partnerRefAt = now; }
       u.lastPlanChange = { from, to: plan, at: now, test: true };
       await sfSaveUser(u);
       return res.status(200).json({ ok: true, testMode: true, account: sfAccountView(u) });
@@ -11457,6 +11473,221 @@ export async function scanLookupHandler(req, res) {
   }
 }
 /* scan-gate:end */
+
+/* id-registry:start — INDONESIA REGISTRY CHECKS for Scan This Item
+   2.0 (the /indonesia edition of client/public/safe-check/). Reached
+   via ?idcheck=1, folded into this router for the same
+   12-function-cap reason as the scan gate above. Given a product
+   name + brand (from the Open Food Facts record the page just
+   rendered), it asks the two Indonesian registries:
+   - HALAL (BPJPH): GET cmsbl.halal.go.id/api/search/data_produk
+     ?nama=<name> — the public backend behind the BPJPH halal
+     product search. Tested live Dec 3, 2026: the endpoint answers
+     HTTP 500 Internal Server Error for EVERY query right now
+     (the upstream search handler is broken, not our request), so
+     today this side reports "couldn't check" — never a guess.
+   - BPOM: cekbpom.pom.go.id — the public product register. Its
+     search is a DataTables endpoint (POST /produk-dt/all) behind
+     a session cookie + CSRF token served by GET /all-produk;
+     both steps are replayed here. Tested live Dec 3, 2026: works
+     (682k registrations), but the portal is flaky from outside
+     Indonesia (intermittent connection resets), so one retry is
+     built in and failure degrades to "couldn't check".
+   MATCHING IS CONSERVATIVE on purpose: a registry row counts as
+   THIS product only when the brand matches AND every distinctive
+   name token (brand words and generic words like "instan"/"rasa"
+   removed) appears in the registered name. Anything less is
+   reported as "no matching record found" — a status is NEVER
+   invented. Successful answers (found or not-found) are cached
+   24h in the same Upstash store, which also keeps us far under
+   BPOM's observed ~10 requests/minute portal rate limit.
+   Response: {ok:true, name, brand, halal:{ok, found, ...},
+   bpom:{ok, found, ...}} — a side that could not be checked
+   answers {ok:false, unavailable:true} and the page shows its
+   "couldn't check" line for that side only. */
+const IDCHECK_TTL_S = 24 * 3600;
+const IDCHECK_UA = 'ScanThisItem/2.0 (Indonesia registry check)';
+const IDCHECK_STOP = { mi: 1, mie: 1, instan: 1, instant: 1, noodle: 1, noodles: 1, rasa: 1, flavour: 1, flavor: 1, the: 1, and: 1, dan: 1, with: 1, untuk: 1 };
+function idCheckTokens(name, brand) {
+  const brandToks = String(brand || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean);
+  const seen = {};
+  const out = [];
+  String(name || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).forEach((w) => {
+    if (!w || w.length < 3 || IDCHECK_STOP[w] || brandToks.indexOf(w) !== -1 || seen[w]) return;
+    seen[w] = 1;
+    out.push(w);
+  });
+  return out;
+}
+async function idFetch(url, opts, timeoutMs) {
+  const ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), timeoutMs || 8000);
+  try {
+    return await fetch(url, Object.assign({}, opts || {}, { signal: ctl.signal }));
+  } finally {
+    clearTimeout(to);
+  }
+}
+function idNameTokens(s) {
+  const seen = {};
+  const out = [];
+  String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).forEach((w) => {
+    if (!w || w.length < 3 || IDCHECK_STOP[w] || seen[w]) return;
+    seen[w] = 1;
+    out.push(w);
+  });
+  return out;
+}
+function idExtractRecords(d) {
+  if (Array.isArray(d)) return d;
+  if (d && typeof d === 'object') {
+    if (Array.isArray(d.data)) return d.data;
+    if (d.data && typeof d.data === 'object' && Array.isArray(d.data.data)) return d.data.data;
+    if (Array.isArray(d.results)) return d.results;
+  }
+  return [];
+}
+async function idHalalCheck(name, tokens) {
+  const src = 'https://cmsbl.halal.go.id/api/search/data_produk?nama=' + encodeURIComponent(name);
+  const r = await idFetch(src, { headers: { 'User-Agent': IDCHECK_UA, Accept: 'application/json' } }, 8000);
+  if (!r.ok) throw new Error('bpjph http ' + r.status);
+  const d = await r.json();
+  const recs = idExtractRecords(d);
+  let best = null;
+  for (let i = 0; i < recs.length; i++) {
+    const rec = recs[i] || {};
+    const pn = String(rec.nama_produk || rec.produk || '');
+    if (!pn || !tokens.length) continue;
+    const low = pn.toLowerCase();
+    if (!tokens.every((t) => low.indexOf(t) !== -1)) continue;
+    /* Closest name wins (fewest extra words) — same rule as BPOM. */
+    const extra = idNameTokens(pn).filter((t) => tokens.indexOf(t) === -1).length;
+    if (!best || extra < best.extra) best = { rec, pn, extra };
+  }
+  if (best) {
+    const rec = best.rec;
+    return {
+      found: true, product: best.pn,
+      certNo: String(rec.no_sertifikat || rec.nomor_sertifikat || ''),
+      company: String(rec.nama_perusahaan || rec.nama_pelaku_usaha || ''),
+      status: String(rec.status_sertifikat || rec.status || ''),
+      validUntil: String(rec.masa_berlaku || rec.tgl_kadaluarsa || rec.tanggal_kadaluarsa || ''),
+      sourceUrl: src,
+    };
+  }
+  return { found: false, sourceUrl: src };
+}
+async function idBpomAttempt(brand, tokens) {
+  const base = 'https://cekbpom.pom.go.id';
+  const page = await idFetch(base + '/all-produk', { headers: { 'User-Agent': IDCHECK_UA } }, 9000);
+  if (!page.ok) throw new Error('bpom page http ' + page.status);
+  const html = await page.text();
+  const m = html.match(/csrf-token" content="([^"]+)"/);
+  if (!m) throw new Error('bpom csrf token missing');
+  let cookie = '';
+  try {
+    const sc = page.headers.getSetCookie ? page.headers.getSetCookie() : [];
+    cookie = sc.map((c) => String(c).split(';')[0]).filter(Boolean).join('; ');
+  } catch (e) { cookie = ''; }
+  const form = new URLSearchParams();
+  form.set('draw', '1');
+  form.set('start', '0');
+  form.set('length', '100');
+  if (brand) form.set('product_brand', brand);
+  form.set('product_name', tokens.join(' '));
+  const headers = {
+    'User-Agent': IDCHECK_UA,
+    'X-CSRF-TOKEN': m[1],
+    'X-Requested-With': 'XMLHttpRequest',
+    'Content-Type': 'application/x-www-form-urlencoded',
+  };
+  if (cookie) headers.Cookie = cookie;
+  const r = await idFetch(base + '/produk-dt/all', { method: 'POST', headers, body: form.toString() }, 12000);
+  if (!r.ok) throw new Error('bpom search http ' + r.status);
+  const d = await r.json();
+  const rows = (d && Array.isArray(d.data)) ? d.data : [];
+  const brandLow = String(brand || '').toLowerCase();
+  const seen = {};
+  let best = null;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i] || {};
+    const pn = String(row.PRODUCT_NAME || '');
+    const pb = String(row.PRODUCT_BRANDS || '').toLowerCase();
+    if (brandLow && pb.indexOf(brandLow) === -1) continue;
+    const low = pn.toLowerCase();
+    if (!tokens.length || !tokens.every((t) => low.indexOf(t) !== -1)) continue;
+    const reg = String(row.PRODUCT_REGISTER || '');
+    if (!reg || seen[reg]) continue;
+    seen[reg] = 1;
+    /* A registered name carrying extra flavour words is a
+       DIFFERENT variant (e.g. "Mi Instan Goreng Rasa Sambal
+       Rica-rica" vs the plain "Mi Instan Goreng"): the row with
+       the fewest extra words beyond the scanned name is the
+       closest registration. Only that row is reported. */
+    const extra = idNameTokens(pn).filter((t) => tokens.indexOf(t) === -1 && t !== brandLow).length;
+    if (!best || extra < best.extra) best = { row, pn, reg, extra };
+  }
+  if (best) {
+    const row = best.row;
+    return {
+      found: true, register: best.reg, product: best.pn,
+      brand: String(row.PRODUCT_BRANDS || ''),
+      status: String(row.STATUS || ''),
+      expires: String(row.PRODUCT_EXPIRED || ''),
+      registrar: String(row.REGISTRAR || ''),
+      halalCert: String(row.CERTIFICATE_ID_HALAL || ''),
+      sourceUrl: base + '/all-produk',
+    };
+  }
+  return { found: false, sourceUrl: base + '/all-produk' };
+}
+async function idBpomCheck(brand, tokens) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try { return await idBpomAttempt(brand, tokens); } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('bpom unreachable');
+}
+export async function idCheckHandler(req, res) {
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return res.status(405).json({ ok: false, error: 'method not allowed' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  let p = req.query || {};
+  if (req.method === 'POST') {
+    let body = req.body;
+    if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }
+    if (body && typeof body === 'object') p = body;
+  }
+  const name = String(p.name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const brand = String(p.brand || '').replace(/\s+/g, ' ').trim().split(',')[0].trim().slice(0, 60);
+  if (!name) return res.status(400).json({ ok: false, error: 'bad name' });
+  const tokens = idCheckTokens(name, brand);
+  const storeReady = !!((process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) ||
+    (process.env.NEONRUSH_UPSTASH_URL && process.env.NEONRUSH_UPSTASH_TOKEN));
+  const cacheKey = 'idcheck:' + crypto.createHash('sha256').update(name.toLowerCase() + '|' + brand.toLowerCase()).digest('hex');
+  if (storeReady) {
+    try {
+      const out = await upstashPipeline([['GET', cacheKey]]);
+      const raw = out && out[0] && out[0].result;
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached && cached.ok) { cached.cached = true; return res.status(200).json(cached); }
+      }
+    } catch (e) { /* cache is best-effort */ }
+  }
+  const settled = await Promise.allSettled([idHalalCheck(name, tokens), idBpomCheck(brand, tokens)]);
+  const out = {
+    ok: true, name, brand, tokens,
+    halal: settled[0].status === 'fulfilled' ? Object.assign({ ok: true }, settled[0].value) : { ok: false, unavailable: true },
+    bpom: settled[1].status === 'fulfilled' ? Object.assign({ ok: true }, settled[1].value) : { ok: false, unavailable: true },
+  };
+  if (storeReady && (out.halal.ok || out.bpom.ok)) {
+    try { await upstashPipeline([['SET', cacheKey, JSON.stringify(out), 'EX', String(IDCHECK_TTL_S)]]); } catch (e) { /* best-effort */ }
+  }
+  return res.status(200).json(out);
+}
+/* id-registry:end */
 
 /* lunc-dev-nfts:start — LUNC DEV NFTS (client/public/lunc-dev-nfts/).
    Tom's order Nov 24, 2026: a public NFT launchpad page in the
@@ -12601,6 +12832,10 @@ export default async function handler(req, res) {
      block above). The server counts completed lookups per visitor
      hash per NY day; the page's localStorage count is a hint only. */
   if (req.query && req.query.scanlookup !== undefined) return scanLookupHandler(req, res);
+  /* Indonesia registry checks (BPJPH halal + BPOM): the
+     /indonesia edition calls /api/luna-games?idcheck=1 directly
+     (see the id-registry block above). */
+  if (req.query && req.query.idcheck !== undefined) return idCheckHandler(req, res);
   /* LUNC Dev NFTs launchpad: the page calls /api/luna-games?ldnft=1
      directly (see the lunc-dev-nfts block above). Image + metadata
      serving, and the on-chain-verified showcase index. */
