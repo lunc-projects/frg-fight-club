@@ -10921,10 +10921,42 @@ function sfTrustedRecord(raw) {
    to the caller, never swallowed. Each script carries a
    --SF:<tag> marker so test fakes can implement the identical
    semantics natively. */
+/* M12 round 5 (Marcus spec): read/compute/single-write. The
+   round-3 script ran INCR first and repaired the TTL second —
+   a runtime error between the two left a PARTIAL write behind
+   (the counter moved, its window did not), and Lua does not
+   roll back. This script computes everything from reads first
+   (GET + PTTL), validates it (existing count must be an
+   integer, computed PX must be positive), and only then
+   mutates — with ONE `SET ... PX` that persists the new count
+   and its expiry together, as the script's sole mutation:
+   - missing key: starts at 1 with a fresh window (ARGV[1] s);
+   - existing key with time left: increments, preserving the
+     REMAINING window (PTTL), never extending it;
+   - existing TTL-less key (a legacy stranded counter):
+     repaired with a fresh window.
+   On invalid data the script errors BEFORE any mutation, so
+   the counter is left exactly as found. */
 const SF_LUA_INCR_WINDOW = [
   '--SF:incr-window',
-  "local n = redis.call('INCR', KEYS[1])",
-  "if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end",
+  "local cur = redis.call('GET', KEYS[1])",
+  "local pttl = redis.call('PTTL', KEYS[1])",
+  'local winms = tonumber(ARGV[1]) * 1000',
+  'local n',
+  'local px',
+  'if cur == false then',
+  '  n = 1',
+  '  px = winms',
+  'else',
+  '  n = tonumber(cur)',
+  "  if n == nil or n % 1 ~= 0 then return redis.error_reply('sf counter is not an integer') end",
+  '  n = n + 1',
+  '  if pttl > 0 then px = pttl',
+  "  elseif pttl == -1 then px = winms",
+  "  else return redis.error_reply('sf counter state inconsistent') end",
+  'end',
+  "if px == nil or px <= 0 then return redis.error_reply('sf counter window invalid') end",
+  "redis.call('SET', KEYS[1], tostring(n), 'PX', px)",
   'return n',
 ].join('\n');
 const SF_LUA_CAS_DEL = [
@@ -11023,6 +11055,67 @@ const SF_LUA_SCAN_CLAIM = [
   "local n = redis.call('INCR', KEYS[2])",
   "return {'reserved', n}",
 ].join('\n');
+/* N1 round 5 (Marcus spec): aggregate pre-auth admission.
+   Per-source gates cannot cap a DISTRIBUTED sign-in/signup
+   flood (every source stays under its own ceiling while the
+   aggregate still forces unbounded account lookups + scrypt
+   verifications). Admission is therefore decided by shared
+   token buckets BEFORE any account lookup, existence check or
+   password hashing, keyed on FIXED endpoint-independent keys —
+   never on an email or account, so no victim can be locked out
+   by someone else's traffic:
+   - sf:auth:bucket:signin — sign-in RESERVE: only sign-in
+     consumes it, so signup floods can never spend it;
+   - sf:auth:bucket:signup — only signup consumes it;
+   - sf:auth:bucket:work — SHARED auth-work budget: both
+     endpoints consume it, capping total pre-auth work.
+   A sign-in atomically consumes one sign-in-reserved token AND
+   one shared-work token; a signup consumes one signup token
+   AND one shared-work token. Consumption is all-or-nothing in
+   this one script: when either bucket is short, NOTHING is
+   written (no negative counters, no partial spend) and the
+   script returns the seconds until the short bucket(s) hold a
+   token again (the caller's Retry-After).
+   Bucket state is the string '<tokens>:<updatedMs>'; refill is
+   computed from elapsed time on every call, capped at the
+   bucket capacity. Capacities and refill rates come from
+   validated server configuration (see sfAuthBucketConfig):
+   SF_AUTH_SIGNIN_CAPACITY / SF_AUTH_SIGNIN_REFILL_PER_SEC,
+   SF_AUTH_SIGNUP_CAPACITY / SF_AUTH_SIGNUP_REFILL_PER_SEC,
+   SF_AUTH_WORK_CAPACITY / SF_AUTH_WORK_REFILL_PER_SEC.
+   KEYS = [endpointBucketKey, sharedBucketKey],
+   ARGV = [nowMs, capA, refillAperSec, capShared, refillSharedPerSec]. */
+const SF_LUA_AUTH_ADMIT = [
+  '--SF:auth-admit',
+  'local now = tonumber(ARGV[1])',
+  'local function load(key, cap, rate)',
+  "  local raw = redis.call('GET', key)",
+  '  if raw == false then return cap end',
+  "  local t, ts = string.match(raw, '^([%d%.]+):(%d+)$')",
+  '  t = tonumber(t); ts = tonumber(ts)',
+  '  if t == nil or ts == nil then return cap end',
+  '  local el = (now - ts) / 1000',
+  '  if el < 0 then el = 0 end',
+  '  local v = t + el * rate',
+  '  if v > cap then v = cap end',
+  '  return v',
+  'end',
+  'local function store(key, v)',
+  "  redis.call('SET', key, tostring(v) .. ':' .. tostring(now))",
+  'end',
+  'local a = load(KEYS[1], tonumber(ARGV[2]), tonumber(ARGV[3]))',
+  'local s = load(KEYS[2], tonumber(ARGV[4]), tonumber(ARGV[5]))',
+  'if a >= 1 and s >= 1 then',
+  '  store(KEYS[1], a - 1)',
+  '  store(KEYS[2], s - 1)',
+  "  return {1, 0}",
+  'end',
+  'local wait = 0',
+  "if a < 1 then local w = math.ceil((1 - a) / tonumber(ARGV[3])) if w > wait then wait = w end end",
+  "if s < 1 then local w = math.ceil((1 - s) / tonumber(ARGV[5])) if w > wait then wait = w end end",
+  'if wait < 1 then wait = 1 end',
+  'return {0, wait}',
+].join('\n');
 /* Run one Lua script against the SF store. The pipeline helper
    returns per-command results without flagging errors (a
    blindness Marcus noted in M12) — this wrapper checks the
@@ -11037,15 +11130,62 @@ async function sfEval(script, keys, args) {
   }
   return item.result;
 }
-/* Atomic fixed-window counter (M12/N1 round 3): INCR and the
-   window's expiry are one script, so the expiry can never be
-   lost to a swallowed failure — and if a counter ever IS found
-   without a TTL (a legacy stranded key), the next hit heals it
-   (TTL < 0 re-arms the expiry). Errors throw. */
+/* Atomic fixed-window counter (M12 round 5): the count and
+   its window expiry are persisted by ONE `SET ... PX` inside
+   SF_LUA_INCR_WINDOW (see its comment) — there is no separate
+   INCR or EXPIRE that could land alone, and a TTL-less legacy
+   counter is repaired with a fresh window by the same write.
+   Errors throw; a failed call changes nothing. */
 async function sfIncrWindow(key, windowSec) {
   const n = parseInt(await sfEval(SF_LUA_INCR_WINDOW, [key], [windowSec]), 10);
   if (Number.isNaN(n)) throw new Error('store counter unreadable');
   return n;
+}
+/* N1 round 5: aggregate auth-admission configuration. Env vars
+   (all optional; invalid or non-positive values fall back to
+   the defaults — a mis-typed value must never silently disable
+   or widen the gate):
+   - SF_AUTH_SIGNIN_CAPACITY (default 600) / SF_AUTH_SIGNIN_REFILL_PER_SEC (default 2):
+     the sign-in RESERVE bucket — spendable only by sfSignin.
+   - SF_AUTH_SIGNUP_CAPACITY (default 300) / SF_AUTH_SIGNUP_REFILL_PER_SEC (default 1):
+     the signup bucket — spendable only by sfSignup.
+   - SF_AUTH_WORK_CAPACITY (default 900) / SF_AUTH_WORK_REFILL_PER_SEC (default 3):
+     the SHARED auth-work bucket — spent by both endpoints.
+   Capacities are whole tokens >= 1; refill rates are tokens
+   per second > 0 (fractions allowed, e.g. 0.5 = one token per
+   two seconds). The defaults sit far above any plausible human
+   sign-in/signup volume for this app while still capping the
+   aggregate pre-auth work a distributed flood can force. */
+function sfAuthCfgNum(name, dflt, integer) {
+  const v = Number(process.env[name]);
+  if (!Number.isFinite(v) || v <= 0) return dflt;
+  return integer ? Math.max(1, Math.floor(v)) : v;
+}
+function sfAuthBucketConfig() {
+  return {
+    signin: { key: 'sf:auth:bucket:signin', cap: sfAuthCfgNum('SF_AUTH_SIGNIN_CAPACITY', 600, true), refill: sfAuthCfgNum('SF_AUTH_SIGNIN_REFILL_PER_SEC', 2, false) },
+    signup: { key: 'sf:auth:bucket:signup', cap: sfAuthCfgNum('SF_AUTH_SIGNUP_CAPACITY', 300, true), refill: sfAuthCfgNum('SF_AUTH_SIGNUP_REFILL_PER_SEC', 1, false) },
+    work: { key: 'sf:auth:bucket:work', cap: sfAuthCfgNum('SF_AUTH_WORK_CAPACITY', 900, true), refill: sfAuthCfgNum('SF_AUTH_WORK_REFILL_PER_SEC', 3, false) },
+  };
+}
+/* N1 round 5: aggregate admission for one pre-auth attempt.
+   Returns { ok:true } when admitted (tokens consumed
+   atomically), { ok:false, retryAfter } when a budget is
+   exhausted, and THROWS on any store/script failure — callers
+   fail CLOSED (503) before any account-specific work. There is
+   deliberately no fallback path: a store that cannot answer
+   admits nobody, rather than everybody. */
+async function sfAuthAdmit(kind) {
+  const cfg = sfAuthBucketConfig();
+  const ep = kind === 'signup' ? cfg.signup : cfg.signin;
+  const r = await sfEval(SF_LUA_AUTH_ADMIT, [ep.key, cfg.work.key],
+    [Date.now(), ep.cap, ep.refill, cfg.work.cap, cfg.work.refill]);
+  if (!Array.isArray(r) || (r[0] !== 1 && r[0] !== 0 && r[0] !== '1' && r[0] !== '0')) {
+    throw new Error('auth admission answer unusable');
+  }
+  if (Number(r[0]) === 1) return { ok: true, retryAfter: 0 };
+  const wait = parseInt(r[1], 10);
+  return { ok: false, retryAfter: Number.isNaN(wait) || wait < 1 ? 1 : wait };
 }
 /* Atomic compare-and-delete: release a lease/marker ONLY if it
    still carries our token (M10/L6 round 3 — replaces every
@@ -11642,9 +11782,15 @@ async function sfSessionUser(token) {
   const email = out && out[0] && out[0].result ? String(out[0].result) : null;
   if (!email) return null;
   const u = await sfLoadUser(email);
-  /* H1 round 2: heal the immutable account id onto pre-fix
-     records the first time the account is seen with a session. */
-  if (u && !u.id) await sfEnsureAccountId(u);
+  if (!u) return null;
+  /* H1 round 5: EVERY authenticated resolution passes through
+     the sole claim resolver — not just id-less records — so a
+     record whose stored id disagrees with the canonical claim
+     is reconciled to the claim before anything (OWNER100
+     included) reads its id. A resolution failure throws: the
+     caller answers a retriable error rather than a view built
+     on an unconfirmed id. */
+  await sfEnsureAccountId(u);
   return u;
 }
 function sfSanitizeProfiles(list) {
@@ -11727,31 +11873,42 @@ async function sfOwnerSessionUser(p) {
   const u = await sfSessionUser(token);
   return (u && sfIsOwnerAccount(u)) ? u : null;
 }
-/* Stamp the immutable account id on records that predate it
-   (every account created before the H1 round-2 fix). Runs at
-   most once per account; the id never changes afterwards.
-   H1 round 4: the round-3 backfill minted the UUID locally, so
-   two concurrent first requests for the same legacy account
-   could mint DIFFERENT ids and whichever save landed last won
-   — the very id the owner pin must match was racy. The id is
-   now claimed atomically: sf:userid:<email> is written SET NX
-   exactly once and every racer reads back the SAME winning
-   id, then heals its record copy to carry it. */
+/* Resolve the immutable account id — the SOLE resolver used
+   during authenticated account resolution (H1 round 5, Marcus
+   spec). The Redis claim sf:userid:<email> is CANONICAL for
+   every record, id-less or already-ID-bearing alike:
+   1. SET NX the claim with the record's existing id (or a
+      freshly generated candidate when it has none);
+   2. READ the claim back — its value is the winner, even when
+      it differs from the record's id (a seeded mismatch
+      reconciles TO the claim, never the other way round);
+   3. only then persist the account carrying the winner, and
+      return it only after that save succeeds.
+   Failure rules (integrity over availability):
+   - an ambiguous SET NX (it may have committed while reporting
+     an error) still falls through to the read;
+   - if the read fails or yields no value, this THROWS a
+     retriable error — no local candidate is assigned, returned
+     or saved, so no unconfirmed id can ever reach a view or
+     the OWNER100 check;
+   - if the save fails, the error propagates and the claim is
+     left intact, so a later request heals the record from the
+     same winner. */
 async function sfEnsureAccountId(u) {
-  if (u && !u.id) {
-    const mine = crypto.randomUUID();
-    try {
-      const idKey = 'sf:userid:' + u.email;
-      await upstashPipeline([['SET', idKey, mine, 'NX']]);
-      const out = await upstashPipeline([['GET', idKey]]);
-      const winner = out && out[0] && out[0].result ? String(out[0].result) : '';
-      u.id = winner || mine;
-      await sfSaveUser(u);
-    } catch (e) {
-      u.id = mine; /* the id re-stamps on a later call */
-      try { await sfSaveUser(u); } catch (e2) { /* best effort */ }
-    }
-  }
+  if (!u || !u.email) throw new Error('account id resolution needs an account record');
+  const idKey = 'sf:userid:' + u.email;
+  const candidate = u.id ? String(u.id) : crypto.randomUUID();
+  try {
+    await upstashPipeline([['SET', idKey, candidate, 'NX']]);
+  } catch (e) { /* ambiguous outcome — the read below is the authority */ }
+  let winner = '';
+  try {
+    const out = await upstashPipeline([['GET', idKey]]);
+    winner = out && out[0] && out[0].result ? String(out[0].result) : '';
+  } catch (e) { winner = ''; }
+  if (!winner) throw new Error('account id claim unresolved — retriable');
+  u.id = winner;
+  await sfSaveUser(u);
   return u;
 }
 /* Client IP for rate limits and the visitor hash. The FIRST
@@ -12749,6 +12906,26 @@ export async function sfHandler(req, res) {
       const pw = String(body.password || '');
       if (!email) return res.status(400).json({ ok: false, error: 'bad email' });
       if (pw.length < 8 || pw.length > 200) return res.status(400).json({ ok: false, error: 'password must be at least 8 characters' });
+      /* N1 round 5 (Marcus spec): aggregate admission BEFORE
+         the existence check and password hashing below. Signup
+         consumes one signup-bucket token and one shared
+         auth-work token, atomically; it can NEVER spend the
+         sign-in reserve, so a signup flood cannot starve
+         sign-ins of their reserved capacity. Exhausted budget
+         → 429 + Retry-After; store/script failure → fail
+         CLOSED with 503 + a short Retry-After, before any
+         account-specific work. This is capacity admission keyed
+         on fixed global buckets — not an account-keyed refusal:
+         no address is singled out and no account is locked. */
+      let admSignup;
+      try { admSignup = await sfAuthAdmit('signup'); } catch (e) {
+        res.setHeader('Retry-After', '5');
+        return res.status(503).json({ ok: false, unavailable: true, error: 'service unavailable — try again shortly' });
+      }
+      if (!admSignup.ok) {
+        res.setHeader('Retry-After', String(admSignup.retryAfter));
+        return res.status(429).json({ ok: false, error: 'too many sign-ups right now — try again shortly' });
+      }
       /* L4: signup is throttled per IP (20/hour) — account minting
          is the referral-farming surface, it does not need volume. */
       if (await sfRateHit(req, 'signup', 20, 3600)) {
@@ -12760,10 +12937,11 @@ export async function sfHandler(req, res) {
          ones the existence check below will refuse), so
          hammering one address is capped whether or not the
          account exists. A real person never needs 5; a farm
-         minting against one address does. There is deliberately
-         NO global signup ceiling: round 1's global signin cap
-         became the M12 all-account lockout, and a global signup
-         cap is the same denial-of-service shape. */
+         minting against one address does. (Round 5 note: the
+         aggregate N1 admission above is NOT the round-1 global
+         cap — it is endpoint-bucket capacity with a protected
+         sign-in reserve, keyed on no account, and it refuses
+         work, never an identity.) */
       if (await sfRateHitKey('email:' + email, 'signupemail', 5, 3600)) {
         return res.status(429).json({ ok: false, error: 'too many sign-ups — try again later' });
       }
@@ -12817,7 +12995,13 @@ export async function sfHandler(req, res) {
          account lookups + scrypt verifications, a resource-
          exhaustion lane. Round 4 closes the lane WITHOUT
          reopening the lockout: an ADMISSION ceiling keyed on
-         the connecting IP (never on an account, never global)
+         the connecting IP (never on an account). Round 5 adds
+         Marcus's aggregate layer on top (see the N1 round-5
+         note at the gate below): fixed global token buckets —
+         still never keyed on an account, and with the sign-in
+         reserve protected from signup consumption, which is
+         what keeps it capacity admission rather than the
+         round-1 all-account lockout (deleted, stays deleted).
          sheds attempts BEFORE any lookup or hashing once a
          single source passes 300 attempts per 15 minutes —
          two orders of magnitude above a human signing in, far
@@ -12838,6 +13022,28 @@ export async function sfHandler(req, res) {
            failure threshold (>100 per 15 minutes) answers 429;
          - the CORRECT password always signs in, whatever the
            failure counters say, and clears the per-email one. */
+      /* N1 round 5 (Marcus spec): aggregate admission joins the
+         per-source gate — BEFORE the account lookup, the failure
+         counter and the password verification below. Sign-in
+         consumes one sign-in-RESERVED token and one shared
+         auth-work token, atomically (SF_LUA_AUTH_ADMIT): signup
+         traffic can exhaust the signup and shared buckets but
+         can never spend the reserve, so a correct-password
+         sign-in still succeeds on reserved capacity while
+         another source's quota is exhausted. Exhausted budget
+         → 429 + Retry-After; store/script failure → fail CLOSED
+         with 503 + a short Retry-After. Nothing here is keyed
+         on the account or email — no pre-auth refusal can lock
+         a victim out. */
+      let admSignin;
+      try { admSignin = await sfAuthAdmit('signin'); } catch (e) {
+        res.setHeader('Retry-After', '5');
+        return res.status(503).json({ ok: false, unavailable: true, error: 'service unavailable — try again shortly' });
+      }
+      if (!admSignin.ok) {
+        res.setHeader('Retry-After', String(admSignin.retryAfter));
+        return res.status(429).json({ ok: false, error: 'too many sign-in attempts right now — try again shortly' });
+      }
       if (await sfRateHit(req, 'signin', 300, 900)) {
         return res.status(429).json({ ok: false, error: 'too many sign-in attempts from this connection — wait a few minutes' });
       }
