@@ -11257,6 +11257,60 @@ export async function sfHandler(req, res) {
         grantExpires: rec.grant ? rec.grant.expires : 0,
       } });
     }
+    /* ---------- one-time gift codes (signed-in redemption) ----------
+       The page's promo box sends any code it does not know locally
+       here (see redeemGiftCode in the page). Order matters: the
+       static campaign maps answer FIRST (they are device-local
+       promos the page normally applies itself — this endpoint only
+       reports them, so a static code can never consume or collide
+       with a gift record, and the statics stay exactly as
+       repeatable as before). A gift code then resolves against its
+       mint record; an unknown code gets the same refusal as any
+       bad code. */
+    if (action === 'sfRedeemCode') {
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      const code = sfSanitizeGiftCode(body.code);
+      if (!code) return res.status(400).json({ ok: false, error: 'bad code' });
+      if (SCAN_GATE_PROMOS[code]) return res.status(200).json({ ok: true, static: true, tier: 'standard', months: 12 });
+      if (SCAN_GATE_PROMOS_PREMIUM[code]) return res.status(200).json({ ok: true, static: true, tier: 'premium', months: 12 });
+      const rec = await sfLoadGiftCode(code);
+      if (!rec) return res.status(404).json({ ok: false, error: 'bad code' });
+      if (rec.usedBy) return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
+      /* Atomic claim: SET NX on the claim key — exactly one of two
+         simultaneous redemptions can hold it; the loser is told
+         the code is used. The claim carries a 120s TTL so a crash
+         between claim and record-write can never brick the code;
+         once the record below is written, its usedBy is the
+         permanent guard. */
+      const claim = await upstashPipeline([['SET', sfGiftClaimKey(code), u.email, 'NX', 'EX', '120']]);
+      if (!claim || !claim[0] || claim[0].result !== 'OK') {
+        return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
+      }
+      const now = Date.now();
+      const months = (Number(rec.months) > 0 && Number(rec.months) <= 120) ? Math.floor(Number(rec.months)) : 12;
+      rec.usedBy = u.email;
+      rec.usedAt = now;
+      await upstashPipeline([['SET', sfGiftCodeKey(code), JSON.stringify(rec)]]);
+      /* Audit list (small JSON array at one key — the same
+         read-modify-write pattern as sf:ref:grants). */
+      const gOut = await upstashPipeline([['GET', 'sf:giftcode:redeemed']]);
+      let redeemedList = [];
+      try { redeemedList = JSON.parse((gOut && gOut[0] && gOut[0].result) || '[]'); } catch (e) { redeemedList = []; }
+      if (!Array.isArray(redeemedList)) redeemedList = [];
+      redeemedList.push({ code, usedBy: u.email, usedAt: now });
+      await upstashPipeline([['SET', 'sf:giftcode:redeemed', JSON.stringify(redeemedList)]]);
+      /* The grant: Premium for the record's months, stamped with
+         the same plan fields sfStripeVerify uses. An existing
+         LONGER premium expiry is never shortened. */
+      const giftExpires = now + Math.round(SF_YEAR_MS * months / 12);
+      const prevPremiumExpires = (u.plan === 'premium') ? (u.planExpires || 0) : 0;
+      u.plan = 'premium';
+      u.planExpires = Math.max(prevPremiumExpires, giftExpires);
+      if (u.planExpires === giftExpires) u.subSource = 'giftcode';
+      await sfSaveUser(u);
+      return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+    }
     if (action === 'sfSaveProfiles') {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
@@ -11552,6 +11606,35 @@ const SCAN_GATE_PROMOS = { FOUNDING100: 1 };
    test cosmetics scanning without a purchase). FOUNDING100 stays
    scan-only and must never pass scanGatePremiumPlan. */
 const SCAN_GATE_PROMOS_PREMIUM = { OWNER100: 1 };
+/* ---- One-time gift codes (owner directive Dec 4, 2026) ----
+   Single-use Premium codes the owner hands out in person (first
+   one: the Canada partner). Unlike the static campaign codes
+   above, a gift code is worthless as a string: it works only
+   because a mint record exists in the store at
+   sf:giftcode:<code> = {created, usedBy:null, usedAt:null,
+   months:12, plan:'premium'}, written ahead of time by the
+   owner's offline mint script (~/workspace/safe-foods-data/
+   mint-gift-codes.mjs — never a public endpoint). Redemption is
+   the sfRedeemCode action in sfHandler: static maps first, then
+   the gift record, claimed atomically (SET NX claim key) so two
+   simultaneous redemptions can never both win. The grant stamps
+   the same plan fields sfStripeVerify uses (plan / planExpires /
+   subSource 'giftcode'), so a redeemed account is Premium in
+   every gate — scans AND cosmetics — exactly like OWNER100.
+   OWNER100 itself stays the owner's personal repeatable code
+   and is never touched by this path. */
+const SF_GIFT_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; /* no 0/O/1/I/L — same human-safe alphabet style as the referral codes */
+function sfGiftCodeKey(code) { return 'sf:giftcode:' + code; }
+function sfGiftClaimKey(code) { return 'sf:giftclaim:' + code; }
+function sfSanitizeGiftCode(v) {
+  return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 40);
+}
+async function sfLoadGiftCode(code) {
+  const out = await upstashPipeline([['GET', sfGiftCodeKey(code)]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return null;
+  try { const r = JSON.parse(raw); return (r && typeof r === 'object') ? r : null; } catch (e) { return null; }
+}
 function scanGateVisitorHash(req) {
   const ip = String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim()
     || (req.socket && req.socket.remoteAddress) || '';
