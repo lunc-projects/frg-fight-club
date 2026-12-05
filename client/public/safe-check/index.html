@@ -2478,8 +2478,13 @@ if (typeof document !== "undefined") {
      signed in yet, the sign-in opens first and the verify runs
      right after a successful sign-in (submitAuth calls
      tryStripeVerify). Verification is idempotent server-side, so
-     a reload or a second run can never extend a plan twice. */
+     a reload or a second run can never extend a plan twice.
+     Recovery form: a buyer who paid but never rode the redirect
+     back can be sent a ?paid=1&pi={PAYMENT_INTENT} link instead —
+     the payment intent is stashed the same way and the SERVER
+     resolves it to the Checkout Session before verifying. */
   var STRIPE_PENDING_KEY = "sfStripeSessionV1";
+  var STRIPE_PI_KEY = "sfStripePiV1";
   function openSubs(){
     var w = document.getElementById("subsWrap");
     if (w && w.hidden) { w.hidden = false; var b = document.getElementById("btnSubs"); if (b) b.setAttribute("aria-expanded", "true"); }
@@ -2492,17 +2497,23 @@ if (typeof document !== "undefined") {
   function tryStripeVerify(){
     var sid = "";
     try { sid = storeGet(STRIPE_PENDING_KEY) || ""; } catch (e) { sid = ""; }
-    if (!sid) return;
+    var pi = "";
+    try { pi = storeGet(STRIPE_PI_KEY) || ""; } catch (e) { pi = ""; }
+    if (!sid && !pi) return;
     if (!sfToken) { openSubs(); openAuth("signin"); return; }
-    sfPost({ action: "sfStripeVerify", token: sfToken, sessionId: sid }).then(function(d){
+    var usedKey = sid ? STRIPE_PENDING_KEY : STRIPE_PI_KEY;
+    var payload = sid
+      ? { action: "sfStripeVerify", token: sfToken, sessionId: sid }
+      : { action: "sfStripeVerify", token: sfToken, paymentIntent: pi };
+    sfPost(payload).then(function(d){
       if (d && d.ok) {
-        storeSet(STRIPE_PENDING_KEY, "");
+        storeSet(usedKey, "");
         sfSetAcct(d.account);
         payStatusMsg("payOk");
         var bar = document.getElementById("acctBar");
         if (bar) bar.scrollIntoView({ block: "nearest", behavior: "smooth" });
       } else {
-        if (d && d.error && d.error.indexOf("another account") !== -1) storeSet(STRIPE_PENDING_KEY, "");
+        if (d && d.error && d.error.indexOf("another account") !== -1) storeSet(usedKey, "");
         payStatusMsg("payFail");
       }
     }).catch(function(){ payStatusMsg("payFail"); });
@@ -2511,14 +2522,18 @@ if (typeof document !== "undefined") {
     try {
       var q = String((typeof location !== "undefined" && location.search) || "");
       var parts = q.replace(/^\?/, "").split("&");
-      var paid = false, sid = "";
+      var paid = false, sid = "", pi = "";
       for (var i = 0; i < parts.length; i++) {
         var kv = parts[i].split("=");
         if (kv[0] === "paid" && kv[1] === "1") paid = true;
         if (kv[0] === "session_id") { try { sid = decodeURIComponent(kv[1] || ""); } catch (e) { sid = ""; } }
+        if (kv[0] === "pi") { try { pi = decodeURIComponent(kv[1] || ""); } catch (e) { pi = ""; } }
       }
       if (paid && sid) {
         storeSet(STRIPE_PENDING_KEY, sid);
+        try { if (typeof history !== "undefined" && history.replaceState) history.replaceState(null, "", location.pathname); } catch (e) {}
+      } else if (paid && pi) {
+        storeSet(STRIPE_PI_KEY, pi);
         try { if (typeof history !== "undefined" && history.replaceState) history.replaceState(null, "", location.pathname); } catch (e) {}
       }
     } catch (e) {}
