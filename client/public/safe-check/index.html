@@ -11,6 +11,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <meta name="theme-color" content="#2e7d32">
 <link rel="manifest" href="manifest.json">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://*.openfoodfacts.org https://*.openbeautyfacts.org; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self' https://buy.stripe.com">
 <meta name="description" content="Food Label Scanner. Scan any barcode with Scan This Item and see the product's label in plain words: what's in it, the nutrition facts and what the label declares — mirrored from the public Open Food Facts record, with a source link on every result.">
 <meta property="og:title" content="Scan This Item — Food Label Scanner">
 <meta property="og:description" content="Scan a barcode and see the label in plain words: ingredients, nutrition facts and what the label declares — straight from the public Open Food Facts record, with a source link on every result.">
@@ -2103,7 +2104,12 @@ function foodResultHTML(r, opts){
   if (r.ingredients && r.ingredients.length) {
     html += '<h3>' + esc(t("ingListTitle")) + '</h3><div class="ingchips">';
     r.ingredients.forEach(function(ing){
-      html += '<button type="button" class="ingchip" data-ing="' + esc(ing) + '">' + esc(ing) + '</button>';
+      /* M5 (audit, Dec 5, 2026): the ingredient text is the chip's
+         TEXT only — never an HTML attribute. OFF ingredient text
+         can contain quotes, and esc() does not escape quotes, so
+         an attribute here was a stored injection path. runFood
+         hands the text to each chip as a DOM property instead. */
+      html += '<button type="button" class="ingchip">' + esc(ing) + '</button>';
     });
     html += '</div><div class="ingcard" id="ingCardSlot"></div>';
   }
@@ -2157,11 +2163,14 @@ if (typeof document !== "undefined") {
     if (sb) sb.addEventListener("click", shareFood);
     var ssb = document.getElementById("btnShareScore");
     if (ssb) ssb.addEventListener("click", shareScore);
-    box.querySelectorAll(".ingchip").forEach(function(chip){
+    box.querySelectorAll(".ingchip").forEach(function(chip, ci){
+      /* M5: ingredient text travels as a DOM property (dataset),
+         never through an HTML attribute — see foodResultHTML. */
+      chip.dataset.ing = (r.ingredients && r.ingredients[ci]) || "";
       chip.addEventListener("click", function(){
         var slot = document.getElementById("ingCardSlot");
         if (!slot) return;
-        slot.innerHTML = ingredientCardHTML(lookupIngredient(chip.getAttribute("data-ing")));
+        slot.innerHTML = ingredientCardHTML(lookupIngredient(chip.dataset.ing));
         slot.className = "ingcard show";
         slot.scrollIntoView({ block: "nearest", behavior: "smooth" });
       });
@@ -2277,7 +2286,10 @@ if (typeof document !== "undefined") {
      the gate's SCAN_GATE_PROMOS); never reuse a retired code. */
   var PROMO_CODES = {
     "FOUNDING100": { months: 12 },  /* 100th-follower prize — X launch, Dec 2026 */
-    "OWNER100": { months: 12 }  /* owner test code — Premium-tier at the gate (SCAN_GATE_PROMOS_PREMIUM), Dec 2026 */
+    /* OWNER100 is NOT here on purpose (audit H1, Dec 5, 2026): the
+       owner's code lives only on the server now, honoured solely
+       for the owner's own signed-in account. A code printed in
+       this file is public by definition. */
   };
   function scansUsed(){
     var s = null;
@@ -2849,6 +2861,12 @@ if (typeof document !== "undefined") {
     catch (e) { return null; }
   }
   function sfPackGet(code){
+    /* L1 (audit, Dec 5, 2026): a downloaded pack is a Premium
+       feature — once Premium lapses the stored pack stops
+       answering (it is kept, not deleted, so a renewal revives
+       it). Downloading was always Premium-gated; using it is now
+       gated the same way. */
+    if (!sfAcct || sfAcct.plan !== "premium" || !(sfAcct.planExpires > Date.now())) return null;
     var p = sfLoadPack();
     if (!p) return null;
     var rec = p.products[String(code || "")];
@@ -3069,7 +3087,6 @@ if (typeof document !== "undefined") {
           var algChecked = Array.isArray(prod.allergens_tags);
           var ironInfo = ironFromNutriments(prod.nutriments);
           var nutriInfo = nutriScoreFromProduct(prod);
-          if (prod.code) sfCachePut("food", String(prod.code), best.nm, best.ing, "off", merged, algChecked, ironInfo, nutriInfo);
           it.matched = { code: String(prod.code || ""), name: best.nm, via: "off",
             product: { name: best.nm, ingredients: best.ing, allergens: merged, allergensChecked: algChecked, iron: ironInfo, nutriscore: nutriInfo } };
         });
@@ -3369,33 +3386,27 @@ if (typeof document !== "undefined") {
     document.getElementById("food").scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
   /* ============ OUR OWN LIBRARY (server cache via ?sf=1) ============
-     Every product fetched from an Open * Facts database is stored in
-     the Scan This Item library; repeat scans answer from OUR copy first.
-     Any failure here just falls through to the live lookup. */
+     Products the SERVER fetches from an Open * Facts database are
+     stored in the Scan This Item library server-side; repeat scans
+     answer from OUR copy first. The page only ever READS the
+     library: writes moved server-side with audit fix M4 (Dec 5,
+     2026) — the old public write endpoint let anyone poison the
+     shared cache. Any failure here just falls through to the live
+     lookup. */
   function sfPost(payload){
     return fetch("/api/luna-games?sf=1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
       .then(function(res){ return res.json(); });
   }
   function sfCacheGet(kind, code){
-    return sfPost({ action: "sfGet", kind: kind, code: code })
+    /* M1 (audit, Dec 5, 2026): the session token rides along when
+       signed in — the server requires a paid Premium session for
+       'beauty' records and answers {premiumRequired:true} without
+       one, which this reader treats as a plain miss. */
+    var payload = { action: "sfGet", kind: kind, code: code };
+    if (sfToken) payload.token = sfToken;
+    return sfPost(payload)
       .then(function(d){ return (d && d.ok && d.hit && d.product && String(d.product.ingredients || "").trim()) ? d.product : null; })
       .catch(function(){ return null; });
-  }
-  function sfCachePut(kind, code, name, ingredients, src, allergens, allergensChecked, iron, nutriscore){
-    if (!String(ingredients || "").trim()) return;
-    var payload = { action: "sfPut", kind: kind, code: code, name: name || "", ingredients: ingredients, src: src || "off" };
-    /* Food records also carry the merged allergen list + whether the
-       allergen data was actually checked, so a library hit renders
-       exactly like the live lookup did. */
-    if (Array.isArray(allergens)) { payload.allergens = allergens; payload.allergensChecked = allergensChecked === true; }
-    /* Iron rides along too (object, or null = the product listed no
-       iron data) so a library hit shows the same iron row. */
-    if (iron !== undefined) payload.iron = iron || null;
-    /* Nutrition score rides along too (validated {score100,
-       computed, grade} object, or null = the record carried no
-       usable score) so a library hit shows the same gauge. */
-    if (nutriscore !== undefined) payload.nutriscore = nutriClean(nutriscore);
-    sfPost(payload).catch(function(){});
   }
   /* Allergen extras for a library hit. Records stored before the
      allergen fields existed have no allergensChecked flag: their
@@ -3423,9 +3434,9 @@ if (typeof document !== "undefined") {
      Open Food Facts record HAS a score (e.g. Ripples chips, stored
      as {grade:"d"} during the bar window). A stored null is NOT
      stale: a live lookup already found no usable score then.
-     Stale records get one live refresh — which also backfills the
-     library via sfCachePut — and if the live lookup fails, the
-     stored copy still renders as before. */
+     Stale records get one live refresh (the server re-caches its
+     own fetch, M4) — and if the live lookup fails, the stored
+     copy still renders as before. */
   function sfHitScoreStale(hit){
     if (!hit) return false;
     if (!("nutriscore" in hit)) return true;
@@ -3538,7 +3549,6 @@ if (typeof document !== "undefined") {
       var brand = prod.brands ? String(prod.brands).split(",")[0].trim() : "";
       var ing = prod.ingredients_text || prod.ingredients_text_en || "";
       closeScanPanel();
-      if (String(ing).trim()) sfCachePut("beauty", code, name, ing, "obf");
       noteScanCompleted();
       var html = '<div class="scanmsg" style="text-align:left">' +
         '<div style="font-weight:700">💄 ' + esc(t("cosmeticsTitle")) + "</div>" +
@@ -3573,7 +3583,6 @@ if (typeof document !== "undefined") {
       var brand = prod.brands ? String(prod.brands).split(",")[0].trim() : "";
       var ironInfo = ironFromNutriments(prod.nutriments);
       var nutriInfo = nutriScoreFromProduct(prod);
-      sfCachePut("food", code, name, ing, "off", mergedAlg, algChecked, ironInfo, nutriInfo);
       document.getElementById("foodText").value = ing;
       noteScanCompleted();
       recordScan(code, name, runFood(null, name, { allergens: mergedAlg, allergensChecked: algChecked, brand: brand, iron: ironInfo, nutriscore: nutriInfo, sourceUrl: "https://world.openfoodfacts.org/product/" + encodeURIComponent(code) }));
@@ -3583,7 +3592,7 @@ if (typeof document !== "undefined") {
        product — that's what makes scans work with zero network.
        One exception: a score-stale record (sfHitScoreStale) falls
        through to a single live refresh so its gauge can appear;
-       the refresh also backfills the library via sfCachePut. */
+       the server re-caches its own fetch (M4). */
     var packHit = (scanCat === "beauty") ? null : ((typeof sfPackGet === "function") ? sfPackGet(code) : null);
     if (packHit && !sfHitScoreStale(packHit)) { renderLibraryProduct(code, packHit); return; }
     /* ---- server-side scan gate (the authority) ----

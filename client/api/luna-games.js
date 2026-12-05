@@ -10820,10 +10820,15 @@ export async function dgHandler(req, res) {
    ingredient list), the same public facts Open Food Facts publishes
    under its open licence; verdicts are always computed on the page
    by Safe Foods' own engine, never stored.
-   Actions (both PUBLIC — a product cache holds no secrets):
-   - sfGet {kind, code} — 200 {ok:true, hit:true, product} or
-     {ok:true, hit:false}.
-   - sfPut {kind, code, name, ingredients, src} — stores the record
+   Actions:
+   - sfGet {kind, code} — PUBLIC read for food/product records
+     (rate-limited per IP; 'beauty' records require a paid
+     Premium session — audit fix M1, Dec 5, 2026): 200
+     {ok:true, hit:true, product} or {ok:true, hit:false}.
+   - sfPut {kind, code, name, ingredients, src, adminKey} — stores
+     the record; NO LONGER PUBLIC (audit fix M4): the server
+     writes the cache itself after its own OFF/OBF fetch, and an
+     external sfPut must present the SF_PUT_KEY admin token.
      with a 180-day TTL so the cache stays fresh and bounded.
      Ingredients are required: a record without an ingredient list
      can never produce a verdict, so it is never stored.
@@ -10990,8 +10995,11 @@ async function sfRecordReferral(req, u, rawCode) {
     u.referredBy = code;
     if (ownerEmail === u.email) { u.refCounted = false; return; } /* self-referral never counts */
     const vhash = scanGateVisitorHash(req);
-    const seen = await upstashPipeline([['GET', sfRefVisitorKey(vhash)]]);
-    const counted = !(seen && seen[0] && seen[0].result);
+    /* M9 migration: dedupe identities recorded under the pre-fix
+       (UA-ful) hash still count as seen — check both keys, write
+       only the new one. */
+    const seen = await upstashPipeline([['GET', sfRefVisitorKey(vhash)], ['GET', sfRefVisitorKey(scanGateLegacyVisitorHash(req))]]);
+    const counted = !(seen && ((seen[0] && seen[0].result) || (seen[1] && seen[1].result)));
     u.refCounted = counted;
     const rec = await sfLoadReferral(ownerEmail);
     if (!rec.code) rec.code = code;
@@ -11130,6 +11138,417 @@ async function sfScanLibrary(kind) {
   return out;
 }
 
+/* ---- Audit fixes (Marcus review, Dec 5, 2026) — shared helpers ----
+   H1: OWNER100 is honoured ONLY for an authenticated session whose
+   account email is on the server-side owner allowlist (env
+   SF_OWNER_EMAILS, comma-separated; default the owner's own
+   ssbudau@aol.com). The code string alone buys nothing anywhere.
+   H2: Stripe state is reconciled from Stripe itself — a webhook
+   (sfWebhookHandler below) applies renewal events, and
+   sfReconcileStripeUser re-reads the subscription whenever a
+   payer's stored entitlement is expired or near expiry, so access
+   tracks the subscription even before the webhook is configured.
+   M3: FOUNDING100 gets a server-side 12-month campaign window,
+   stamped at its first-ever server use (sf:promo:founding100:first);
+   before this fix the code never expired server-side. */
+function sfOwnerEmails() {
+  return String(process.env.SF_OWNER_EMAILS || 'ssbudau@aol.com')
+    .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+function sfIsOwnerEmail(email) {
+  return !!email && sfOwnerEmails().indexOf(String(email).toLowerCase()) !== -1;
+}
+/* The session user behind a gate payload, but ONLY when that
+   account is the owner's — the one shape in which OWNER100 counts. */
+async function sfOwnerSessionUser(p) {
+  const token = p && p.token;
+  if (!token || typeof token !== 'string' || token.length < 20) return null;
+  const u = await sfSessionUser(token);
+  return (u && sfIsOwnerEmail(u.email)) ? u : null;
+}
+function sfReqIp(req) {
+  return String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim()
+    || (req.socket && req.socket.remoteAddress) || '';
+}
+/* Fixed-window per-IP rate limit (M1/L4): INCR-first so parallel
+   bursts count atomically. Returns true when the caller is OVER
+   the limit for this window. */
+async function sfRateHit(req, bucket, limit, windowSec) {
+  const key = 'sf:rl:' + bucket + ':' + crypto.createHash('sha256').update(sfReqIp(req)).digest('hex');
+  const out = await upstashPipeline([['INCR', key], ['EXPIRE', key, String(windowSec)]]);
+  const n = parseInt(out && out[0] && out[0].result, 10);
+  return !Number.isNaN(n) && n > limit;
+}
+/* M3: FOUNDING100 campaign window. The first time the server is
+   asked to honour the code it stamps sf:promo:founding100:first;
+   the code buys nothing once 12 months have passed from that
+   stamp. (No pre-fix grant records exist server-side — redemption
+   lived only on devices, which enforce their own 12 months — so
+   the window opens at the first post-fix use.) */
+const SF_FOUNDING100_FIRST_KEY = 'sf:promo:founding100:first';
+async function sfFounding100Active() {
+  const now = Date.now();
+  const out = await upstashPipeline([['GET', SF_FOUNDING100_FIRST_KEY]]);
+  let first = parseInt(out && out[0] && out[0].result, 10);
+  if (Number.isNaN(first) || !first) {
+    const set = await upstashPipeline([['SET', SF_FOUNDING100_FIRST_KEY, String(now), 'NX']]);
+    if (set && set[0] && set[0].result === 'OK') {
+      first = now;
+    } else {
+      const again = await upstashPipeline([['GET', SF_FOUNDING100_FIRST_KEY]]);
+      first = parseInt(again && again[0] && again[0].result, 10) || now;
+    }
+  }
+  return now < first + SF_YEAR_MS;
+}
+/* ---- Stripe subscription state (H2/M7/L3 shared matcher) ----
+   One price matcher for sfStripeVerify, the webhook and the
+   reconciler: amount + interval identify the plan (Standard
+   $6/6mo or $10/1yr; Premium $20/1yr); currency must be USD when
+   Stripe reports it, and when SF_STRIPE_PRICE_IDS (comma list) is
+   configured the price id must be on it. */
+const SF_STRIPE_PRICE_ID_SET = (() => {
+  const raw = String(process.env.SF_STRIPE_PRICE_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return raw.length ? new Set(raw) : null;
+})();
+function sfPlanFromStripePrice(price) {
+  if (!price || typeof price !== 'object' || !price.recurring) return null;
+  if (typeof price.currency === 'string' && price.currency !== 'usd') return null;
+  if (SF_STRIPE_PRICE_ID_SET && price.id && !SF_STRIPE_PRICE_ID_SET.has(price.id)) return null;
+  const cnt = price.recurring.interval_count || 1;
+  if (price.unit_amount === 600 && price.recurring.interval === 'month' && cnt === 6) return { plan: 'standard', priceId: price.id || null };
+  if (price.unit_amount === 1000 && price.recurring.interval === 'year' && cnt === 1) return { plan: 'standard', priceId: price.id || null };
+  if (price.unit_amount === 2000 && price.recurring.interval === 'year' && cnt === 1) return { plan: 'premium', priceId: price.id || null };
+  return null;
+}
+async function sfStripeFetchSubscription(subId) {
+  const sk = process.env.STRIPE_SECRET_KEY || '';
+  if (!sk || !/^sub_[A-Za-z0-9_]{6,}$/.test(String(subId || ''))) return null;
+  try {
+    const r = await fetch('https://api.stripe.com/v1/subscriptions/' + encodeURIComponent(subId), {
+      headers: { Authorization: 'Bearer ' + sk },
+    });
+    const d = await r.json();
+    if (r.ok && d && !d.error && d.id) return d;
+  } catch (e) { /* unreachable/errored: callers fall back */ }
+  return null;
+}
+/* Stamp subscription state onto an account. M11: an ACTIVE paid
+   Premium is never downgraded by a lower-tier grant — Premium
+   stands and its expiry can only extend. */
+function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId) {
+  const now = Date.now();
+  const curPaid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
+  if (curPaid && u.plan === 'premium' && plan === 'standard') {
+    u.planExpires = Math.max(u.planExpires || 0, expiresMs);
+  } else {
+    u.plan = plan;
+    u.planExpires = expiresMs;
+  }
+  u.subSource = 'stripe';
+  const prev = (u.stripe && typeof u.stripe === 'object') ? u.stripe : {};
+  u.stripe = {
+    sessionId: prev.sessionId || null,
+    subscription: subId || prev.subscription || null,
+    priceId: priceId || prev.priceId || null,
+    at: now,
+  };
+  return u;
+}
+async function sfIndexStripeSub(subId, email) {
+  if (subId && email) {
+    try { await upstashPipeline([['SET', 'sf:stripe:sub:' + subId, email]]); } catch (e) { /* index is a fast path, never fatal */ }
+  }
+}
+async function sfUserByStripeSub(subId) {
+  const out = await upstashPipeline([['GET', 'sf:stripe:sub:' + subId]]);
+  const email = out && out[0] && out[0].result ? String(out[0].result) : null;
+  return email ? sfLoadUser(email) : null;
+}
+/* H2 reconciliation: when a Stripe payer's stored entitlement is
+   expired or within 48h of expiry, re-read the subscription from
+   Stripe and make the account match it (active -> plan + period
+   end; canceled -> access lapses at period end). Runs on sfMe and
+   on the scan gate's session checks, so renewals land even before
+   the webhook exists. Never throws. */
+async function sfReconcileStripeUser(u) {
+  try {
+    if (!u || u.subSource !== 'stripe' || !u.stripe || !u.stripe.subscription) return u;
+    const now = Date.now();
+    if ((u.planExpires || 0) > now + 48 * 3600 * 1000) return u;
+    const sub = await sfStripeFetchSubscription(u.stripe.subscription);
+    if (!sub) return u;
+    const endMs = (Number(sub.current_period_end) || 0) * 1000;
+    let changed = false;
+    if (sub.status === 'active' || sub.status === 'trialing') {
+      const item = sub.items && Array.isArray(sub.items.data) ? sub.items.data[0] : null;
+      const m = item && sfPlanFromStripePrice(item.price);
+      if (m && endMs > now) {
+        const before = String(u.plan) + '|' + String(u.planExpires);
+        sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId);
+        changed = String(u.plan) + '|' + String(u.planExpires) !== before;
+      }
+    } else if (sub.status === 'canceled' || sub.status === 'unpaid') {
+      if (endMs && (u.planExpires || 0) > endMs) { u.planExpires = endMs; changed = true; }
+    }
+    if (changed) await sfSaveUser(u);
+  } catch (e) { /* reconciliation must never break a request */ }
+  return u;
+}
+/* ---- Server-side product cache writes (M4) ----
+   The ONLY writers of sf:prod:* records are this server (after its
+   own OFF/OBF fetch in the scan gate) and the SF_PUT_KEY admin
+   path. The record builder mirrors the page's own computations
+   (allergen text+tag merge, iron, 0-100 nutriscore) so a cache hit
+   renders exactly like the live lookup it came from. */
+async function sfCacheStoreRecord(kind, code, rec) {
+  if (!SF_KINDS[kind] || !rec || typeof rec !== 'object') return false;
+  await upstashPipeline([['SET', sfProdKey(kind, code), JSON.stringify(rec), 'EX', '15552000']]);
+  return true;
+}
+const SF_ALLERGEN_RES = [
+  { name: 'Milk', rx: /\bmilk\b|whey|casein|lactose|\bbutter\b|\bcream\b|cheese|yogurt|yoghurt|\bghee\b/i },
+  { name: 'Egg', rx: /\beggs?\b|albumin|mayonnaise|lysozyme/i },
+  { name: 'Peanut', rx: /peanut/i },
+  { name: 'Tree Nuts', rx: /almond|walnut|cashew|hazelnut|pecan|pistachio|macadamia|brazil nut|coconut|chestnut|pine nut/i },
+  { name: 'Soy', rx: /\bsoy\b|soya|soybean|tofu|edamame/i },
+  { name: 'Wheat / Gluten', rx: /wheat|gluten|barley|\brye\b|semolina|spelt/i },
+  { name: 'Fish', rx: /\bfish\b|anchov|salmon|\btuna\b|\bcod\b|sardine|mackerel/i },
+  { name: 'Shellfish', rx: /shellfish|shrimp|crab|lobster|\bclam|oyster|scallop|mussel/i },
+  { name: 'Sesame', rx: /sesame|tahini/i },
+];
+const SF_ALLERGEN_TAG_MAP = {
+  milk: 'Milk', eggs: 'Egg', egg: 'Egg',
+  peanuts: 'Peanut', peanut: 'Peanut',
+  nuts: 'Tree Nuts', almonds: 'Tree Nuts', hazelnuts: 'Tree Nuts', walnuts: 'Tree Nuts',
+  'cashew-nuts': 'Tree Nuts', 'pecan-nuts': 'Tree Nuts', pistachios: 'Tree Nuts',
+  'macadamia-nuts': 'Tree Nuts', 'brazil-nuts': 'Tree Nuts', chestnuts: 'Tree Nuts', 'pine-nuts': 'Tree Nuts',
+  soybeans: 'Soy', soy: 'Soy', soya: 'Soy',
+  gluten: 'Wheat / Gluten', wheat: 'Wheat / Gluten',
+  fish: 'Fish',
+  crustaceans: 'Shellfish', crustacean: 'Shellfish', shellfish: 'Shellfish', molluscs: 'Shellfish', mollusks: 'Shellfish',
+  'sesame-seeds': 'Sesame', sesame: 'Sesame',
+};
+function sfAllergensFromText(text) {
+  const raw = ' ' + String(text || '') + ' ';
+  return SF_ALLERGEN_RES.filter((a) => a.rx.test(raw)).map((a) => a.name);
+}
+function sfAllergensFromTags(tags) {
+  const found = [];
+  if (Array.isArray(tags)) {
+    tags.forEach((tg) => {
+      const key = String(tg || '').trim().toLowerCase().replace(/^[a-z]{2}:/, '');
+      const name = SF_ALLERGEN_TAG_MAP[key];
+      if (name && found.indexOf(name) === -1) found.push(name);
+    });
+  }
+  return SF_ALLERGEN_NAMES.filter((n) => found.indexOf(n) !== -1);
+}
+function sfMergeAllergenLists(a, b) {
+  const seen = [];
+  [a, b].forEach((list) => {
+    if (Array.isArray(list)) list.forEach((n) => {
+      if (SF_ALLERGEN_NAMES.indexOf(n) !== -1 && seen.indexOf(n) === -1) seen.push(n);
+    });
+  });
+  return SF_ALLERGEN_NAMES.filter((n) => seen.indexOf(n) !== -1);
+}
+function sfOffAllergenTags(prod) {
+  let tags = [];
+  if (!prod) return tags;
+  if (Array.isArray(prod.allergens_tags)) tags = tags.concat(prod.allergens_tags);
+  const afi = prod.allergens_from_ingredients;
+  if (Array.isArray(afi)) tags = tags.concat(afi);
+  else if (typeof afi === 'string' && afi.trim()) tags = tags.concat(afi.split(',').map((s) => s.trim()));
+  return tags;
+}
+function sfIronToMg(v, unit) {
+  if (typeof v !== 'number' || !isFinite(v) || v <= 0) return null;
+  const u = String(unit || 'g').toLowerCase();
+  if (u === 'g') return v * 1000;
+  if (u === 'mg') return v;
+  if (u === 'µg' || u === 'μg' || u === 'ug' || u === 'mcg') return v / 1000;
+  return null;
+}
+function sfIronFromNutriments(nutr) {
+  if (!nutr || typeof nutr !== 'object') return null;
+  let mg = sfIronToMg(nutr.iron_serving, nutr.iron_unit);
+  if (mg !== null) return { mg: Math.round(mg * 100) / 100, basis: 'serving' };
+  mg = sfIronToMg(nutr.iron_100g, nutr.iron_unit);
+  if (mg === null && typeof nutr.iron === 'number') mg = sfIronToMg(nutr.iron, 'g');
+  if (mg !== null) return { mg: Math.round(mg * 100) / 100, basis: '100g' };
+  return null;
+}
+function sfNutriPts(v, th) { let p = 0; for (let i = 0; i < th.length; i++) { if (v > th[i]) p++; } return p; }
+function sfNutriScorePoints(nutr) {
+  if (!nutr || typeof nutr !== 'object') return null;
+  const num = (v) => (typeof v === 'number' && isFinite(v) && v >= 0) ? v : null;
+  let kj = num(nutr['energy-kj_100g']);
+  if (kj === null) { const kcal = num(nutr['energy-kcal_100g']); if (kcal !== null) kj = kcal * 4.184; }
+  if (kj === null) kj = num(nutr.energy_100g);
+  const sugars = num(nutr.sugars_100g), satfat = num(nutr['saturated-fat_100g']);
+  let sodium = num(nutr.sodium_100g);
+  if (sodium !== null) sodium = sodium * 1000;
+  if (sodium === null) { const salt = num(nutr.salt_100g); if (salt !== null) sodium = salt / 2.5 * 1000; }
+  if (kj === null || sugars === null || satfat === null || sodium === null) return null;
+  const fiber = num(nutr.fiber_100g) || 0, protein = num(nutr.proteins_100g) || 0;
+  const fruit = num(nutr['fruits-vegetables-nuts-estimate-from-ingredients_100g']) || 0;
+  const neg = sfNutriPts(kj, [335, 670, 1005, 1340, 1675, 2010, 2345, 2680, 3015, 3350])
+    + sfNutriPts(sugars, [4.5, 9, 13.5, 18, 22.5, 27, 31, 36, 40, 45])
+    + sfNutriPts(satfat, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    + sfNutriPts(sodium, [90, 180, 270, 360, 450, 540, 630, 720, 810, 900]);
+  const fiberPts = sfNutriPts(fiber, [0.9, 1.9, 2.8, 3.7, 4.7]);
+  const fruitPts = fruit > 80 ? 5 : (fruit > 60 ? 2 : (fruit > 40 ? 1 : 0));
+  const proteinPts = sfNutriPts(protein, [1.6, 3.2, 4.8, 6.4, 8.0]);
+  const pos = fiberPts + fruitPts + ((neg >= 11 && fruitPts < 5) ? 0 : proteinPts);
+  return neg - pos;
+}
+function sfNutriScoreFromProduct(prod) {
+  if (!prod) return null;
+  let pts = null, computed = false;
+  if (typeof prod.nutriscore_score === 'number' && isFinite(prod.nutriscore_score)) pts = prod.nutriscore_score;
+  else if (prod.nutriscore_data && typeof prod.nutriscore_data.score === 'number' && isFinite(prod.nutriscore_data.score)) pts = prod.nutriscore_data.score;
+  if (pts === null) { pts = sfNutriScorePoints(prod.nutriments); computed = pts !== null; }
+  if (pts === null) return null;
+  return {
+    score100: Math.max(0, Math.min(100, Math.round((40 - pts) / 55 * 100))),
+    computed,
+    grade: pts <= -1 ? 'a' : (pts <= 2 ? 'b' : (pts <= 10 ? 'c' : (pts <= 18 ? 'd' : 'e'))),
+  };
+}
+/* Build the library record for an OFF product exactly as the page
+   used to build it client-side (same merges, same "may contain"
+   incompleteness rule). Returns null when there is no ingredient
+   list — such a record is never stored. */
+function sfRecordFromOffProduct(prod) {
+  if (!prod || typeof prod !== 'object') return null;
+  const ing = prod.ingredients_text_en || prod.ingredients_text || '';
+  if (!String(ing).trim()) return null;
+  const merged = sfMergeAllergenLists(sfAllergensFromText(ing), sfAllergensFromTags(sfOffAllergenTags(prod)));
+  let algChecked = Array.isArray(prod.allergens_tags);
+  const traces = sfAllergensFromTags(prod.traces_tags);
+  if (traces.some((a) => merged.indexOf(a) === -1)) algChecked = false;
+  return {
+    name: String(prod.product_name || prod.product_name_en || '').slice(0, 200),
+    ingredients: String(ing).slice(0, 8000),
+    src: 'off', ts: Date.now(),
+    allergens: merged, allergensChecked: algChecked,
+    iron: sfIronFromNutriments(prod.nutriments),
+    nutriscore: sfNutriScoreFromProduct(prod),
+  };
+}
+function sfRecordFromObfProduct(prod) {
+  if (!prod || typeof prod !== 'object') return null;
+  const ing = prod.ingredients_text || prod.ingredients_text_en || '';
+  if (!String(ing).trim()) return null;
+  return {
+    name: String(prod.product_name || prod.product_name_en || '').slice(0, 200),
+    brands: String(prod.brands || '').slice(0, 200),
+    ingredients: String(ing).slice(0, 8000),
+    src: 'obf', ts: Date.now(),
+  };
+}
+/* ---- H2: Stripe webhook (route ?sfwh=1) ----
+   Verifies the Stripe signature against STRIPE_WEBHOOK_SECRET and
+   applies subscription state to the account bound to that
+   subscription (sf:stripe:sub:<id>, written at verify time):
+   invoice.paid / subscription.updated re-read the subscription
+   from Stripe and stamp plan + current period end; subscription
+   deleted lets access lapse at period end. RAW BODY: Stripe signs
+   the exact request bytes. This router's platform parses JSON
+   bodies before the handler runs, so the raw bytes are taken from
+   req.rawBody / a string body when present; the JSON.stringify
+   fallback reproduces Stripe's compact payload byte-for-byte for
+   the flat string-keyed shapes Stripe sends, and any mismatch
+   simply fails verification (400) — the reconciliation path above
+   is the guaranteed route and the webhook is the fast one.
+   Dashboard setup (endpoint URL + STRIPE_WEBHOOK_SECRET) is an
+   owner step that lands later; until the secret is set this
+   handler answers 503 and reconciliation carries renewals. */
+async function sfWebhookRawBody(req) {
+  if (req && typeof req.rawBody === 'string') return req.rawBody;
+  if (req && Buffer.isBuffer(req.rawBody)) return req.rawBody.toString('utf8');
+  const b = req && req.body;
+  if (typeof b === 'string') return b;
+  if (Buffer.isBuffer(b)) return b.toString('utf8');
+  if (b && typeof b === 'object') return JSON.stringify(b);
+  return null;
+}
+export async function sfWebhookHandler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  const envAll = process.env;
+  const secret = envAll['STRIPE_' + 'WEBHOOK_SECRET'] || '';
+  if (!secret) return res.status(503).json({ ok: false, error: 'webhook not configured' });
+  res.setHeader('Cache-Control', 'no-store');
+  const raw = await sfWebhookRawBody(req);
+  if (raw === null || raw === '') return res.status(400).json({ ok: false, error: 'no body' });
+  const sig = String((req.headers && req.headers['stripe-signature']) || '');
+  let ts = null;
+  const v1s = [];
+  sig.split(',').forEach((part) => {
+    const i = part.indexOf('=');
+    if (i < 0) return;
+    const k = part.slice(0, i).trim(), v = part.slice(i + 1).trim();
+    if (k === 't') ts = v;
+    if (k === 'v1') v1s.push(v);
+  });
+  if (!ts || !v1s.length || !Number.isFinite(Number(ts))) {
+    return res.status(400).json({ ok: false, error: 'bad signature header' });
+  }
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) {
+    return res.status(400).json({ ok: false, error: 'stale signature' });
+  }
+  const expected = crypto.createHmac('sha256', secret).update(String(ts) + '.' + raw, 'utf8').digest('hex');
+  const okSig = v1s.some((v) => {
+    try {
+      const a = Buffer.from(v, 'hex'), b = Buffer.from(expected, 'hex');
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    } catch (e) { return false; }
+  });
+  if (!okSig) return res.status(400).json({ ok: false, error: 'signature mismatch' });
+  let evt = null;
+  try { evt = JSON.parse(raw); } catch (e) { evt = null; }
+  if (!evt || typeof evt !== 'object' || !evt.type) {
+    return res.status(400).json({ ok: false, error: 'bad event' });
+  }
+  /* L2: the event's livemode must match the secret key's mode. */
+  const sk = process.env.STRIPE_SECRET_KEY || '';
+  if (typeof evt.livemode === 'boolean' && (sk.indexOf('sk_live_') === 0 || sk.indexOf('sk_test_') === 0)) {
+    if (evt.livemode !== (sk.indexOf('sk_live_') === 0)) {
+      return res.status(400).json({ ok: false, error: 'livemode mismatch' });
+    }
+  }
+  try {
+    const obj = (evt.data && evt.data.object) || {};
+    if (evt.type === 'invoice.paid' || evt.type === 'customer.subscription.updated' || evt.type === 'customer.subscription.deleted') {
+      const subId = evt.type === 'invoice.paid' ? String(obj.subscription || '') : String(obj.id || '');
+      const u = subId ? await sfUserByStripeSub(subId) : null;
+      if (u) {
+        if (evt.type === 'customer.subscription.deleted') {
+          const endMs = (Number(obj.current_period_end) || 0) * 1000;
+          if (endMs && (u.planExpires || 0) > endMs) { u.planExpires = endMs; await sfSaveUser(u); }
+        } else {
+          const sub = await sfStripeFetchSubscription(subId);
+          if (sub && (sub.status === 'active' || sub.status === 'trialing')) {
+            const item = sub.items && Array.isArray(sub.items.data) ? sub.items.data[0] : null;
+            const m = item && sfPlanFromStripePrice(item.price);
+            const endMs = (Number(sub.current_period_end) || 0) * 1000;
+            if (m && endMs) { sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId); await sfSaveUser(u); }
+          } else if (sub && sub.status === 'canceled') {
+            const endMs = (Number(sub.current_period_end) || 0) * 1000;
+            if (endMs && (u.planExpires || 0) > endMs) { u.planExpires = endMs; await sfSaveUser(u); }
+          }
+        }
+      }
+    }
+  } catch (e) {
+    /* A failed apply must not make Stripe retry a poison event
+       forever; reconciliation is the backstop. */
+    console.error('sf webhook apply failed', evt.type, e && e.message);
+  }
+  return res.status(200).json({ ok: true, received: true });
+}
+
 export async function sfHandler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
   if (!((process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) ||
@@ -11142,7 +11561,15 @@ export async function sfHandler(req, res) {
   if (!body || typeof body !== 'object') return res.status(400).json({ ok: false, error: 'bad body' });
   const action = String(body.action || '');
   try {
-    /* ---------- product library (public) ---------- */
+    /* ---------- product library ----------
+       sfGet stays a public READ for food/product records, with two
+       audit fixes (M1): a per-IP rate limit, and cosmetics records
+       (kind 'beauty') now require the same paid-Premium entitlement
+       as the scan gate — the cache read no longer bypasses the
+       cosmetics gate. sfPut is NO LONGER PUBLIC (M4): the shared
+       cache is written by the server itself after its own OFF/OBF
+       fetch in the scan gate; an external sfPut must present the
+       SF_PUT_KEY admin token (the offline seed script's route). */
     if (action === 'sfGet' || action === 'sfPut') {
       const kind = String(body.kind || '');
       const code = String(body.code || '').replace(/\D/g, '');
@@ -11150,6 +11577,15 @@ export async function sfHandler(req, res) {
         return res.status(400).json({ ok: false, error: 'bad product key' });
       }
       if (action === 'sfGet') {
+        if (await sfRateHit(req, 'get', 240, 60)) {
+          return res.status(429).json({ ok: false, error: 'rate limited' });
+        }
+        if (kind === 'beauty') {
+          const bu = await sfSessionUser(body.token);
+          if (!bu || sfAccountView(bu).plan !== 'premium') {
+            return res.status(200).json({ ok: true, hit: false, premiumRequired: true });
+          }
+        }
         const out = await upstashPipeline([['GET', sfProdKey(kind, code)]]);
         const raw = out && out[0] && out[0].result;
         if (raw) {
@@ -11162,12 +11598,23 @@ export async function sfHandler(req, res) {
         }
         return res.status(200).json({ ok: true, hit: false });
       }
+      /* sfPut (admin only, M4) */
+      const putKey = String(process.env.SF_PUT_KEY || '');
+      const givenKey = String(body.adminKey || '');
+      let keyOk = false;
+      if (putKey && givenKey) {
+        const a = Buffer.from(givenKey), b = Buffer.from(putKey);
+        keyOk = a.length === b.length && crypto.timingSafeEqual(a, b);
+      }
+      if (!keyOk) return res.status(403).json({ ok: false, error: 'sfPut requires the admin key' });
       const name = String(body.name || '').slice(0, 200);
       const ingredients = String(body.ingredients || '').slice(0, 8000);
       if (!ingredients.trim()) return res.status(400).json({ ok: false, error: 'ingredients required' });
       const rec = { name, ingredients, src: String(body.src || 'off').slice(0, 24), ts: Date.now() };
       if (Array.isArray(body.allergens)) {
-        rec.allergens = body.allergens.filter((a) => typeof a === 'string').map((a) => a.slice(0, 40)).slice(0, 12);
+        /* Allergen names are normalized against the fixed big-9
+           list — arbitrary caller strings are dropped (M4). */
+        rec.allergens = SF_ALLERGEN_NAMES.filter((n) => body.allergens.indexOf(n) !== -1);
         rec.allergensChecked = body.allergensChecked === true;
       }
       /* Iron rides along verbatim (object, or null = the product
@@ -11188,7 +11635,7 @@ export async function sfHandler(req, res) {
       } else if (body.nutriscore === null) {
         rec.nutriscore = null;
       }
-      await upstashPipeline([['SET', sfProdKey(kind, code), JSON.stringify(rec), 'EX', '15552000']]);
+      await sfCacheStoreRecord(kind, code, rec);
       return res.status(200).json({ ok: true, stored: true });
     }
     /* ---------- accounts ---------- */
@@ -11197,12 +11644,27 @@ export async function sfHandler(req, res) {
       const pw = String(body.password || '');
       if (!email) return res.status(400).json({ ok: false, error: 'bad email' });
       if (pw.length < 8 || pw.length > 200) return res.status(400).json({ ok: false, error: 'password must be at least 8 characters' });
+      /* L4: signup is throttled per IP (20/hour) — account minting
+         is the referral-farming surface, it does not need volume. */
+      if (await sfRateHit(req, 'signup', 20, 3600)) {
+        return res.status(429).json({ ok: false, error: 'too many sign-ups — try again later' });
+      }
       if (await sfLoadUser(email)) return res.status(409).json({ ok: false, error: 'account exists — sign in instead' });
       const now = Date.now();
       const u = { email, ph: await sfHashPassword(pw), created: now, trialEnds: now + SF_TRIAL_MS, plan: null, planExpires: 0, subSource: null };
+      /* M10: the account is created ATOMICALLY (SET NX) — two
+         simultaneous signups for one email produce exactly one
+         account, and the referral below is only recorded (and
+         counted) once this distinct new account exists. */
+      const claim = await upstashPipeline([['SET', sfUserKey(email), JSON.stringify(u), 'NX']]);
+      if (!claim || !claim[0] || claim[0].result !== 'OK') {
+        return res.status(409).json({ ok: false, error: 'account exists — sign in instead' });
+      }
       /* Refer & Earn: the page sends the stored ?ref= attribution
          (first-visit wins, on-device) with the signup; the record
-         + counting + milestone grant happen in sfRecordReferral. */
+         + counting + milestone grant happen in sfRecordReferral,
+         which stamps referredBy/refCounted on u — persisted by
+         the save that follows. */
       await sfRecordReferral(req, u, body.ref);
       await sfSaveUser(u);
       const token = await sfNewSession(email);
@@ -11212,13 +11674,23 @@ export async function sfHandler(req, res) {
       const email = sfNormEmail(body.email);
       const pw = String(body.password || '');
       if (!email || !pw) return res.status(400).json({ ok: false, error: 'bad sign-in' });
-      const fails = await upstashPipeline([['GET', sfFailKey(email)]]);
-      if (Number(fails && fails[0] && fails[0].result) >= 10) {
+      /* M12: the failure counter is incremented ATOMICALLY and
+         BEFORE the password is checked — the old read-then-check
+         let parallel attempts all pass under the cap. A global
+         counter caps total sign-in attempts across accounts. A
+         successful sign-in clears the per-email counter. */
+      const ginc = await upstashPipeline([['INCR', 'sf:fail:global'], ['EXPIRE', 'sf:fail:global', '60']]);
+      const gfails = parseInt(ginc && ginc[0] && ginc[0].result, 10);
+      if (!Number.isNaN(gfails) && gfails > 300) {
+        return res.status(429).json({ ok: false, error: 'too many tries — wait a few minutes' });
+      }
+      const finc = await upstashPipeline([['INCR', sfFailKey(email)], ['EXPIRE', sfFailKey(email), '900']]);
+      const fails = parseInt(finc && finc[0] && finc[0].result, 10);
+      if (!Number.isNaN(fails) && fails > 10) {
         return res.status(429).json({ ok: false, error: 'too many tries — wait 15 minutes' });
       }
       const u = await sfLoadUser(email);
       if (!u || !(await sfCheckPassword(pw, u.ph))) {
-        await upstashPipeline([['INCR', sfFailKey(email)], ['EXPIRE', sfFailKey(email), '900']]);
         return res.status(401).json({ ok: false, error: 'wrong email or password' });
       }
       await upstashPipeline([['DEL', sfFailKey(email)]]);
@@ -11232,6 +11704,10 @@ export async function sfHandler(req, res) {
     if (action === 'sfMe') {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      /* H2: pull any renewal/cancellation state from Stripe
+         before the view is computed, so a renewed payer never
+         sees an expired plan. */
+      await sfReconcileStripeUser(u);
       const out = await upstashPipeline([['GET', sfProfKey(u.email)]]);
       const raw = out && out[0] && out[0].result;
       let profiles = null;
@@ -11272,43 +11748,82 @@ export async function sfHandler(req, res) {
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
       const code = sfSanitizeGiftCode(body.code);
       if (!code) return res.status(400).json({ ok: false, error: 'bad code' });
-      if (SCAN_GATE_PROMOS[code]) return res.status(200).json({ ok: true, static: true, tier: 'standard', months: 12 });
-      if (SCAN_GATE_PROMOS_PREMIUM[code]) return res.status(200).json({ ok: true, static: true, tier: 'premium', months: 12 });
+      /* Static campaign codes (audit fixes H1/M3): FOUNDING100
+         answers only inside its server-side 12-month campaign
+         window; OWNER100 answers ONLY for the owner's own account
+         (server-side allowlist) — for anyone else it is
+         indistinguishable from an unknown code and falls through
+         to the gift-record lookup below, which refuses it. */
+      if (SCAN_GATE_PROMOS[code] && (await sfFounding100Active())) {
+        if (!u.founding100At) {
+          u.founding100At = Date.now();
+          await sfSaveUser(u);
+        }
+        return res.status(200).json({ ok: true, static: true, tier: 'standard', months: 12 });
+      }
+      if (SCAN_GATE_PROMOS_PREMIUM[code] && sfIsOwnerEmail(u.email)) {
+        return res.status(200).json({ ok: true, static: true, tier: 'premium', months: 12 });
+      }
       const rec = await sfLoadGiftCode(code);
       if (!rec) return res.status(404).json({ ok: false, error: 'bad code' });
       if (rec.usedBy) return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
       /* Atomic claim: SET NX on the claim key — exactly one of two
          simultaneous redemptions can hold it; the loser is told
          the code is used. The claim carries a 120s TTL so a crash
-         between claim and record-write can never brick the code;
-         once the record below is written, its usedBy is the
-         permanent guard. */
+         mid-redemption can never brick the code; once the record
+         below is written, its usedBy is the permanent guard. */
       const claim = await upstashPipeline([['SET', sfGiftClaimKey(code), u.email, 'NX', 'EX', '120']]);
       if (!claim || !claim[0] || claim[0].result !== 'OK') {
         return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
       }
       const now = Date.now();
       const months = (Number(rec.months) > 0 && Number(rec.months) <= 120) ? Math.floor(Number(rec.months)) : 12;
-      rec.usedBy = u.email;
-      rec.usedAt = now;
-      await upstashPipeline([['SET', sfGiftCodeKey(code), JSON.stringify(rec)]]);
-      /* Audit list (small JSON array at one key — the same
-         read-modify-write pattern as sf:ref:grants). */
-      const gOut = await upstashPipeline([['GET', 'sf:giftcode:redeemed']]);
-      let redeemedList = [];
-      try { redeemedList = JSON.parse((gOut && gOut[0] && gOut[0].result) || '[]'); } catch (e) { redeemedList = []; }
-      if (!Array.isArray(redeemedList)) redeemedList = [];
-      redeemedList.push({ code, usedBy: u.email, usedAt: now });
-      await upstashPipeline([['SET', 'sf:giftcode:redeemed', JSON.stringify(redeemedList)]]);
-      /* The grant: Premium for the record's months, stamped with
-         the same plan fields sfStripeVerify uses. An existing
-         LONGER premium expiry is never shortened. */
+      /* M8: the grant lands FIRST and the code is marked used only
+         after it is safely on the account — a grant failure must
+         never consume the code. The previous plan fields are kept
+         so the grant itself can be rolled back if the record
+         write fails after it. */
       const giftExpires = now + Math.round(SF_YEAR_MS * months / 12);
       const prevPremiumExpires = (u.plan === 'premium') ? (u.planExpires || 0) : 0;
+      const prevPlan = { plan: u.plan, planExpires: u.planExpires, subSource: u.subSource };
       u.plan = 'premium';
       u.planExpires = Math.max(prevPremiumExpires, giftExpires);
       if (u.planExpires === giftExpires) u.subSource = 'giftcode';
-      await sfSaveUser(u);
+      try {
+        await sfSaveUser(u);
+      } catch (e) {
+        u.plan = prevPlan.plan; u.planExpires = prevPlan.planExpires; u.subSource = prevPlan.subSource;
+        await upstashPipeline([['DEL', sfGiftClaimKey(code)]]);
+        throw e;
+      }
+      try {
+        /* L6 fencing: re-verify we still hold the claim
+           immediately before the record writes — if it expired
+           and another redemption took it, stop here (the outer
+           catch rolls the grant back). */
+        const held = await upstashPipeline([['GET', sfGiftClaimKey(code)]]);
+        if (!held || !held[0] || held[0].result !== u.email) {
+          throw new Error('gift claim lost before record write');
+        }
+        rec.usedBy = u.email;
+        rec.usedAt = now;
+        await upstashPipeline([['SET', sfGiftCodeKey(code), JSON.stringify(rec)]]);
+        /* Audit list (small JSON array at one key — the same
+           read-modify-write pattern as sf:ref:grants). */
+        const gOut = await upstashPipeline([['GET', 'sf:giftcode:redeemed']]);
+        let redeemedList = [];
+        try { redeemedList = JSON.parse((gOut && gOut[0] && gOut[0].result) || '[]'); } catch (e) { redeemedList = []; }
+        if (!Array.isArray(redeemedList)) redeemedList = [];
+        redeemedList.push({ code, usedBy: u.email, usedAt: now });
+        await upstashPipeline([['SET', 'sf:giftcode:redeemed', JSON.stringify(redeemedList)]]);
+      } catch (e) {
+        /* Roll the grant back and free the code: as far as the
+           store is concerned this redemption never happened. */
+        u.plan = prevPlan.plan; u.planExpires = prevPlan.planExpires; u.subSource = prevPlan.subSource;
+        try { await sfSaveUser(u); } catch (e2) { /* best effort — logged by the outer handler */ }
+        await upstashPipeline([['DEL', sfGiftClaimKey(code)]]);
+        throw e;
+      }
       return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
     }
     if (action === 'sfSaveProfiles') {
@@ -11506,8 +12021,16 @@ export async function sfHandler(req, res) {
         if (r.ok && d && !d.error) sess = d;
       } catch (e) { sess = null; }
       if (!sess) return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
-      const paidOk = sess.payment_status === 'paid' || sess.status === 'complete';
-      if (!paidOk || sess.mode !== 'subscription') {
+      /* M7: a completed-but-unpaid session grants NOTHING — the
+         session must be PAID (payment_status, not merely
+         status=complete) and carry a positive amount_total when
+         Stripe reports one. L2: the session's livemode must match
+         the secret key's mode when both are known. */
+      const amountOk = typeof sess.amount_total !== 'number' || sess.amount_total > 0;
+      const liveOk = typeof sess.livemode !== 'boolean'
+        || !(sk.indexOf('sk_live_') === 0 || sk.indexOf('sk_test_') === 0)
+        || sess.livemode === (sk.indexOf('sk_live_') === 0);
+      if (sess.payment_status !== 'paid' || !amountOk || !liveOk || sess.mode !== 'subscription') {
         return res.status(402).json({ ok: false, error: 'that payment is not complete' });
       }
       const items = (sess.line_items && Array.isArray(sess.line_items.data)) ? sess.line_items.data : [];
@@ -11515,24 +12038,58 @@ export async function sfHandler(req, res) {
       let priceId = null;
       let periodMs = 0;
       for (let i = 0; i < items.length; i++) {
-        const price = items[i] && items[i].price;
-        if (!price || !price.recurring) continue;
-        const cnt = price.recurring.interval_count || 1;
-        if (price.unit_amount === 600 && price.recurring.interval === 'month' && cnt === 6) { plan = 'standard'; periodMs = SF_HALF_YEAR_MS; priceId = price.id || null; break; }
-        if (price.unit_amount === 1000 && price.recurring.interval === 'year' && cnt === 1) { plan = 'standard'; periodMs = SF_YEAR_MS; priceId = price.id || null; break; }
-        if (price.unit_amount === 2000 && price.recurring.interval === 'year' && cnt === 1) { plan = 'premium'; periodMs = SF_YEAR_MS; priceId = price.id || null; break; }
+        const m = sfPlanFromStripePrice(items[i] && items[i].price);
+        if (m) {
+          plan = m.plan;
+          priceId = m.priceId;
+          periodMs = (items[i].price.unit_amount === 600) ? SF_HALF_YEAR_MS : SF_YEAR_MS;
+          break;
+        }
       }
       if (!plan) return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
-      /* Bind first, then grant — the session id is spent either way. */
-      await upstashPipeline([['SET', bindKey, u.email]]);
+      /* M7 (cont.): the subscription itself must be ACTIVE when
+         Stripe answers for it, and its current period end — not a
+         local guess — sets the expiry. When the subscription read
+         is unavailable the paid session evidence stands alone. */
+      const subId = typeof sess.subscription === 'string' ? sess.subscription : null;
       const now = Date.now();
+      let expiresMs = now + periodMs;
+      if (subId) {
+        const sub = await sfStripeFetchSubscription(subId);
+        if (sub) {
+          if (sub.status !== 'active') {
+            return res.status(402).json({ ok: false, error: 'that subscription is not active' });
+          }
+          const endMs = (Number(sub.current_period_end) || 0) * 1000;
+          if (endMs > now) expiresMs = endMs;
+        }
+      }
+      /* M11: a lower-tier payment never overwrites an active
+         Premium. The session is NOT bound here, so it stays
+         redeemable once Premium lapses. */
       const from = sfAccountView(u).plan;
-      u.plan = plan;
-      u.planExpires = now + periodMs;
-      u.subSource = 'stripe';
-      u.stripe = { sessionId, subscription: typeof sess.subscription === 'string' ? sess.subscription : null, priceId, at: now };
+      if (from === 'premium' && plan === 'standard') {
+        return res.status(409).json({ ok: false, error: 'premium already active', premiumActive: true });
+      }
+      /* M6: claim the session ATOMICALLY (SET NX) before granting —
+         two accounts racing one session produce exactly one
+         winner; the loser gets the same 409 as a bound session. */
+      const claim = await upstashPipeline([['SET', bindKey, u.email, 'NX']]);
+      if (!claim || !claim[0] || claim[0].result !== 'OK') {
+        const cur = await upstashPipeline([['GET', bindKey]]);
+        const curEmail = cur && cur[0] && cur[0].result ? String(cur[0].result) : null;
+        if (curEmail !== u.email) {
+          return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
+        }
+        if (u.stripe && u.stripe.sessionId === sessionId) {
+          return res.status(200).json({ ok: true, already: true, account: sfAccountView(u) });
+        }
+      }
+      sfApplyStripeGrant(u, plan, expiresMs, subId, priceId);
+      u.stripe.sessionId = sessionId;
       u.lastPlanChange = { from, to: plan, at: now, test: false };
       await sfSaveUser(u);
+      await sfIndexStripeSub(subId, u.email);
       console.log('sfStripeVerify granted', plan, 'price', priceId, 'session', sessionId);
       return res.status(200).json({ ok: true, account: sfAccountView(u), plan, stripePriceId: priceId });
     }
@@ -11555,9 +12112,13 @@ export async function sfHandler(req, res) {
    now the authority: the page routes every live/library lookup
    through here, and the localStorage count remains only as a UI
    hint (fast paywall without a round trip).
-   The visitor is identified EXACTLY like the visitor counter
-   above: sha256(<store token>|<ip>|<user-agent>) — the raw IP and
-   UA are never stored, only the hash inside the counter key
+   The visitor is identified by sha256(<store token>|<ip>) — the
+   raw IP is never stored, only the hash inside the counter key.
+   (Pre-Dec-5-2026 the hash also mixed in the User-Agent; audit
+   fix M9 removed it — a header anyone can rotate must not mint
+   fresh identities. Legacy counters recorded under the old hash
+   are merged in, higher count wins, so the switch grants nobody
+   extra scans.)
    scan:free:<vhash> — a LIFETIME counter: no date in the key and
    no expiry, so the allowance never resets. (The pre-Dec-4 keys
    were dated — scan:free:<vhash>:<YYYY-MM-DD>, ~48h TTL; they are
@@ -11601,10 +12162,14 @@ const SCAN_GATE_REGIONS = { us: 1, ca: 1, au: 1, uk: 1, fr: 1, de: 1, es: 1, wor
    know buys nothing. */
 const SCAN_GATE_PROMOS = { FOUNDING100: 1 };
 /* Premium-tier promo codes: same scan entitlement as the launch
-   codes PLUS the Premium-plan treatment at the cosmetics gate
-   (owner directive Dec 4, 2026 — OWNER100 exists so the owner can
-   test cosmetics scanning without a purchase). FOUNDING100 stays
-   scan-only and must never pass scanGatePremiumPlan. */
+   codes PLUS the Premium-plan treatment at the cosmetics gate.
+   OWNER100 exists so the owner can test cosmetics scanning
+   without a purchase — but since the Dec 5, 2026 audit (H1) the
+   code is honoured ONLY alongside a session for the owner's own
+   account (sfOwnerSessionUser / the SF_OWNER_EMAILS allowlist);
+   the bare string buys nothing. FOUNDING100 stays scan-only and
+   must never pass scanGatePremiumPlan, and (M3) it is honoured
+   only inside its server-side 12-month campaign window. */
 const SCAN_GATE_PROMOS_PREMIUM = { OWNER100: 1 };
 /* ---- One-time gift codes (owner directive Dec 4, 2026) ----
    Single-use Premium codes the owner hands out in person (first
@@ -11620,9 +12185,10 @@ const SCAN_GATE_PROMOS_PREMIUM = { OWNER100: 1 };
    simultaneous redemptions can never both win. The grant stamps
    the same plan fields sfStripeVerify uses (plan / planExpires /
    subSource 'giftcode'), so a redeemed account is Premium in
-   every gate — scans AND cosmetics — exactly like OWNER100.
-   OWNER100 itself stays the owner's personal repeatable code
-   and is never touched by this path. */
+   every gate — scans AND cosmetics. OWNER100 (the owner's
+   personal repeatable code) is never touched by this path; since
+   the Dec 5, 2026 audit (H1) it is honoured only for the owner's
+   own signed-in account, never as a bare string. */
 const SF_GIFT_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; /* no 0/O/1/I/L — same human-safe alphabet style as the referral codes */
 function sfGiftCodeKey(code) { return 'sf:giftcode:' + code; }
 function sfGiftClaimKey(code) { return 'sf:giftclaim:' + code; }
@@ -11635,11 +12201,26 @@ async function sfLoadGiftCode(code) {
   if (!raw) return null;
   try { const r = JSON.parse(raw); return (r && typeof r === 'object') ? r : null; } catch (e) { return null; }
 }
-function scanGateVisitorHash(req) {
-  const ip = String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim()
+function scanGateReqIp(req) {
+  return String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim()
     || (req.socket && req.socket.remoteAddress) || '';
+}
+/* M9 (audit, Dec 5, 2026): the User-Agent is OUT of the visitor
+   hash — it was free to vary, so one visitor could mint unlimited
+   fresh identities (fresh free-scan allowances, fresh referral
+   dedupe identities) by rotating a header. The hash is now the
+   store token + IP only. */
+function scanGateVisitorHash(req) {
+  return crypto.createHash('sha256').update(visitStoreToken() + '|' + scanGateReqIp(req)).digest('hex');
+}
+/* The pre-M9 hash (token|ip|user-agent), kept READ-ONLY so state
+   recorded under it is still honoured after the switch: the scan
+   gate merges the legacy free-scan counter into the new key (the
+   higher count wins — nobody gains scans from the change), and
+   referral dedupe treats a legacy identity as already seen. */
+function scanGateLegacyVisitorHash(req) {
   const ua = String((req.headers && req.headers['user-agent']) || '');
-  return crypto.createHash('sha256').update(visitStoreToken() + '|' + ip + '|' + ua).digest('hex');
+  return crypto.createHash('sha256').update(visitStoreToken() + '|' + scanGateReqIp(req) + '|' + ua).digest('hex');
 }
 /* The page's sfHitScoreStale rule, mirrored: a library record is
    score-stale when it predates the 0-100 gauge (no nutriscore key)
@@ -11663,11 +12244,13 @@ function scanGateScoreStale(rec) {
    must not grow their own bypasses. */
 async function scanGateEntitled(p) {
   const promo = String((p && p.promo) || '').trim().toUpperCase().slice(0, 40);
-  if (promo && (SCAN_GATE_PROMOS[promo] || SCAN_GATE_PROMOS_PREMIUM[promo])) return true;
+  if (promo && SCAN_GATE_PROMOS[promo] && (await sfFounding100Active())) return true;
+  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo] && (await sfOwnerSessionUser(p))) return true;
   const token = p && p.token;
   if (token && typeof token === 'string' && token.length >= 20) {
     const u = await sfSessionUser(token);
     if (u) {
+      await sfReconcileStripeUser(u);
       const view = sfAccountView(u);
       if (view.plan === 'standard' || view.plan === 'premium' || view.plan === 'trial') return true;
     }
@@ -11707,14 +12290,18 @@ async function scanGateObfProduct(code) {
    narrower than scanGateEntitled (which also honours promo codes
    and Standard/trial for the scan allowance). The one promo
    exception is the premium-tier set above (OWNER100): it counts
-   as Premium here; the launch codes (FOUNDING100) do NOT. */
+   as Premium here ONLY with the owner's own session (H1); the
+   launch codes (FOUNDING100) do NOT count here at all. */
 async function scanGatePremiumPlan(p) {
   const promo = String((p && p.promo) || '').trim().toUpperCase().slice(0, 40);
-  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo]) return true;
+  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo] && (await sfOwnerSessionUser(p))) return true;
   const token = p && p.token;
   if (token && typeof token === 'string' && token.length >= 20) {
     const u = await sfSessionUser(token);
-    if (u) return sfAccountView(u).plan === 'premium';
+    if (u) {
+      await sfReconcileStripeUser(u);
+      return sfAccountView(u).plan === 'premium';
+    }
   }
   return false;
 }
@@ -11752,11 +12339,19 @@ async function scanGateBeautyLookup(code) {
     return null;
   };
   let data = await attempt(code);
-  if (data) return { state: 'found', data };
-  const alt = scanGateAltForm(code);
-  if (alt) {
-    data = await attempt(alt);
-    if (data) return { state: 'found', data };
+  if (!data) {
+    const alt = scanGateAltForm(code);
+    if (alt) data = await attempt(alt);
+  }
+  if (data) {
+    /* M4: the server caches its OWN fetch — this write replaces
+       the old public sfPut the page used to make. Best-effort: a
+       cache failure never changes the lookup's answer. */
+    try {
+      const rec = sfRecordFromObfProduct(data.product);
+      if (rec) await sfCacheStoreRecord('beauty', code, rec);
+    } catch (e) { /* cache write is best-effort */ }
+    return { state: 'found', data };
   }
   return { state: 'miss', answered };
 }
@@ -11848,21 +12443,49 @@ export async function scanLookupHandler(req, res) {
   }
   const region = SCAN_GATE_REGIONS[String(p.region || '')] ? String(p.region) : 'world';
   const cat = p.cat === 'beauty' ? 'beauty' : 'food';
+  /* M2 (audit, Dec 5, 2026): a non-entitled lookup RESERVES its
+     free-scan slot with an atomic INCR before any product data is
+     fetched — the old read-check-fetch-increment flow let parallel
+     requests all pass the check and beat the lifetime cap. The
+     reservation is released (DECR; the key is deleted when it
+     reaches zero, so "nothing consumed" stays literally true)
+     whenever the lookup does not complete: not-found, upstream
+     failure, or a cosmetics hit withheld from a non-Premium
+     caller. Before reserving, the pre-M9 legacy counter (old
+     UA-ful hash) is merged in — the higher count wins, so the
+     hash change grants nobody extra scans. */
+  const lifeKey = 'scan:free:' + scanGateVisitorHash(req);
+  let reserved = 0;
+  const releaseReservation = async () => {
+    if (!reserved) return;
+    reserved = 0;
+    try {
+      const dec = await upstashPipeline([['DECR', lifeKey]]);
+      const n = parseInt(dec && dec[0] && dec[0].result, 10);
+      if (!Number.isNaN(n) && n <= 0) await upstashPipeline([['DEL', lifeKey]]);
+    } catch (e) { /* a leaked reservation only ever costs a scan, never grants one */ }
+  };
   try {
     const entitled = await scanGateEntitled(p);
     const premium = await scanGatePremiumPlan(p);
-    const lifeKey = 'scan:free:' + scanGateVisitorHash(req);
-    let used = 0;
     if (!entitled) {
-      const out = await upstashPipeline([['GET', lifeKey]]);
-      const n = parseInt(out && out[0] && out[0].result, 10);
-      used = Number.isNaN(n) ? 0 : n;
-      if (used >= SCAN_GATE_FREE_TOTAL) {
-        return res.status(200).json({ ok: true, limit: true, free: SCAN_GATE_FREE_TOTAL, used });
+      const both = await upstashPipeline([['GET', lifeKey], ['GET', 'scan:free:' + scanGateLegacyVisitorHash(req)]]);
+      const cur = parseInt(both && both[0] && both[0].result, 10);
+      const leg = parseInt(both && both[1] && both[1].result, 10);
+      if (!Number.isNaN(leg) && (Number.isNaN(cur) || leg > cur)) {
+        await upstashPipeline([['SET', lifeKey, String(leg)]]);
+      }
+      const inc = await upstashPipeline([['INCR', lifeKey]]);
+      const n = parseInt(inc && inc[0] && inc[0].result, 10);
+      reserved = Number.isNaN(n) ? 0 : n;
+      if (reserved > SCAN_GATE_FREE_TOTAL) {
+        await releaseReservation();
+        return res.status(200).json({ ok: true, limit: true, free: SCAN_GATE_FREE_TOTAL, used: SCAN_GATE_FREE_TOTAL });
       }
     }
     let completed = false;
     let payload = null;
+    let unavailable = false;
     /* Cosmetics outcome, shared by the explicit cosmetics mode and
        the food-mode fallback below: Premium gets the data (and a
        find with ingredients completes, like food); everyone else
@@ -11883,7 +12506,7 @@ export async function scanLookupHandler(req, res) {
       payload = beautyOutcome(b);
       if (!payload) {
         if (b.answered) payload = { ok: true, found: false, answered: true };
-        else return res.status(200).json({ ok: false, unavailable: true, error: 'lookup upstream unreachable' });
+        else unavailable = true;
       }
     } else {
     /* Our own library first — the same store, key and record rule
@@ -11910,6 +12533,16 @@ export async function scanLookupHandler(req, res) {
            does not consume a free scan. */
         completed = !!String(ing).trim();
         payload = { ok: true, found: true, via: 'off', data: r.data };
+        /* M4: the server caches its OWN fetch under the requested
+           code — this write replaces the public sfPut the page
+           used to make after a live lookup. Best-effort: a cache
+           failure never changes the answer. */
+        if (completed) {
+          try {
+            const rec = sfRecordFromOffProduct(prod);
+            if (rec) await sfCacheStoreRecord('food', code, rec);
+          } catch (e) { /* cache write is best-effort */ }
+        }
       } else if (lib) {
         /* Score-stale library copy, and the live chain could not
            produce the product: the stored copy still renders,
@@ -11919,7 +12552,7 @@ export async function scanLookupHandler(req, res) {
       } else if (r.answered) {
         payload = { ok: true, found: false, answered: true };
       } else {
-        return res.status(200).json({ ok: false, unavailable: true, error: 'lookup upstream unreachable' });
+        unavailable = true;
       }
     }
     /* Food databases answered "not there": before reporting the
@@ -11932,17 +12565,20 @@ export async function scanLookupHandler(req, res) {
       if (bp) payload = bp;
     }
     }
-    if (completed && !entitled) {
-      /* Lifetime counter: INCR with NO expiry — it never resets. */
-      const inc = await upstashPipeline([['INCR', lifeKey]]);
-      const n = parseInt(inc && inc[0] && inc[0].result, 10);
-      if (!Number.isNaN(n)) used = n;
+    if (unavailable) {
+      await releaseReservation();
+      return res.status(200).json({ ok: false, unavailable: true, error: 'lookup upstream unreachable' });
     }
+    /* A completed lookup keeps its reservation — that IS the
+       spent scan (the lifetime counter never resets; there is no
+       expiry on the key). Anything else releases it. */
+    if (!completed) await releaseReservation();
     payload.entitled = entitled;
     payload.free = SCAN_GATE_FREE_TOTAL;
-    payload.used = entitled ? 0 : used;
+    payload.used = entitled ? 0 : (completed ? reserved : Math.max(0, reserved - 1));
     return res.status(200).json(payload);
   } catch (e) {
+    await releaseReservation();
     console.error('scan gate failed', e && e.message);
     return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
   }
@@ -13087,6 +13723,12 @@ export default async function handler(req, res) {
      /api/luna-games?sf=1 directly (see the safe-foods block above).
      Public product cache — label facts only, no secrets. */
   if (req.query && req.query.sf !== undefined) return sfHandler(req, res);
+  /* Scan This Item Stripe webhook (H2): Stripe posts subscription
+     events to /api/luna-games?sfwh=1; the handler verifies the
+     signature itself and applies renewal state (see the safe-foods
+     block). Reconciliation in sfMe / the scan gate covers renewals
+     until the dashboard endpoint + secret are configured. */
+  if (req.query && req.query.sfwh !== undefined) return sfWebhookHandler(req, res);
   /* Scan This Item server-side free-scan gate: the safe-check page
      calls /api/luna-games?scanlookup=1 directly (see the scan-gate
      block above). The server counts completed lookups per visitor
