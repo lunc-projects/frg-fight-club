@@ -10814,7 +10814,7 @@ export async function dgHandler(req, res) {
    Folded into this router for the same 12-function-cap reason as
    every block above. Records live in the Upstash store behind
    upstashPipeline (Tom's "Lunc dev" DB via UPSTASH_REDIS_REST_*,
-   NEONRUSH fallback), namespaced sf:prod:<kind>:<barcode> where
+   NEONRUSH fallback), namespaced sf:prod2:<kind>:<barcode> where
    kind is food | beauty | product. Each record is
    {name, ingredients, src, ts} — label facts only (barcode, name,
    ingredient list), the same public facts Open Food Facts publishes
@@ -10879,7 +10879,33 @@ export async function dgHandler(req, res) {
    (SF_ADDONS.receipt.available false) until Tom phone-tests the
    feature and orders the release. */
 const SF_KINDS = { food: 1, beauty: 1, product: 1 };
-function sfProdKey(kind, code) { return 'sf:prod:' + kind + ':' + code; }
+/* M4 round 2: the trusted cache lives under a VERSIONED
+   namespace (sf:prod2:) and every record in it carries a
+   server-stamped provenance marker (rec.prov: 'srv' for the
+   server's own OFF/OBF fetch path, 'admin' for the SF_PUT_KEY
+   import path). Round 1 blocked public WRITES but every read
+   path still trusted the pre-fix sf:prod:* keyspace, so
+   historical records — including any poisoned before the write
+   gate existed — stayed readable forever. Those keys are now
+   never read again; a legacy record is indistinguishable from
+   a cache miss and the product is simply re-fetched from
+   OFF/OBF and re-stored under the trusted namespace. */
+function sfProdKey(kind, code) { return 'sf:prod2:' + kind + ':' + code; }
+/* Parse a stored cache record and return it ONLY when it is a
+   trusted record: an object with a nonempty ingredient list and
+   a server-stamped provenance marker. Anything else (legacy
+   unmarked records included, wherever they are found) is a
+   miss. */
+function sfTrustedRecord(raw) {
+  if (!raw) return null;
+  try {
+    const rec = JSON.parse(raw);
+    if (rec && typeof rec === 'object'
+        && (rec.prov === 'srv' || rec.prov === 'admin')
+        && String(rec.ingredients || '').trim()) return rec;
+  } catch (e) { /* corrupt record: a miss */ }
+  return null;
+}
 
 /* ---- Safe Foods accounts ---- */
 const SF_TRIAL_MS = 7 * 24 * 3600 * 1000;
@@ -11065,6 +11091,11 @@ function sfAccountView(u) {
      so the cosmetics gate (plan === 'premium') stays shut. */
   const refReward = (u.refRewardExpires || 0) > now;
   return {
+    /* The immutable account id rides along so the owner can read
+       his own id from his sfMe answer and provision it as
+       SF_OWNER_ACCOUNT_ID (H1 round 2). It is not a credential —
+       knowing it grants nothing without the account's session. */
+    id: u.id || null,
     email: u.email,
     plan: paid ? u.plan : (refReward ? 'standard' : (trial ? 'trial' : 'free')),
     premium: trial || paid,
@@ -11096,7 +11127,11 @@ async function sfSessionUser(token) {
   const out = await upstashPipeline([['GET', sfSessKey(token)]]);
   const email = out && out[0] && out[0].result ? String(out[0].result) : null;
   if (!email) return null;
-  return sfLoadUser(email);
+  const u = await sfLoadUser(email);
+  /* H1 round 2: heal the immutable account id onto pre-fix
+     records the first time the account is seen with a session. */
+  if (u && !u.id) await sfEnsureAccountId(u);
+  return u;
 }
 function sfSanitizeProfiles(list) {
   const out = [];
@@ -11110,13 +11145,16 @@ function sfSanitizeProfiles(list) {
   while (out.length < 3) out.push({ name: '', allergens: [] });
   return out;
 }
-/* Walk the whole sf:prod:<kind>:* keyspace (small — hundreds of
-   records) and return [{code, rec}] for records with ingredients. */
+/* Walk the whole trusted sf:prod2:<kind>:* keyspace (small —
+   hundreds of records) and return [{code, rec}] for records
+   that pass the provenance check (sfTrustedRecord — M4 round
+   2: unmarked or legacy records never surface here either). */
 async function sfScanLibrary(kind) {
   const out = [];
+  const prefix = 'sf:prod2:' + kind + ':';
   let cursor = '0';
   for (let i = 0; i < 20; i++) {
-    const res = await upstashPipeline([['SCAN', cursor, 'MATCH', 'sf:prod:' + kind + ':*', 'COUNT', '200']]);
+    const res = await upstashPipeline([['SCAN', cursor, 'MATCH', prefix + '*', 'COUNT', '200']]);
     const r = res && res[0] && res[0].result;
     if (!Array.isArray(r)) break;
     cursor = String(r[0]);
@@ -11125,12 +11163,8 @@ async function sfScanLibrary(kind) {
       const got = await upstashPipeline([['MGET'].concat(keys)]);
       const vals = (got && got[0] && got[0].result) || [];
       keys.forEach((k, j) => {
-        try {
-          const rec = JSON.parse(vals[j]);
-          if (rec && typeof rec === 'object' && String(rec.ingredients || '').trim()) {
-            out.push({ code: k.slice(('sf:prod:' + kind + ':').length), rec });
-          }
-        } catch (e) { /* skip corrupt record */ }
+        const rec = sfTrustedRecord(vals[j]);
+        if (rec) out.push({ code: k.slice(prefix.length), rec });
       });
     }
     if (cursor === '0' || out.length >= 1000) break;
@@ -11139,10 +11173,19 @@ async function sfScanLibrary(kind) {
 }
 
 /* ---- Audit fixes (Marcus review, Dec 5, 2026) — shared helpers ----
-   H1: OWNER100 is honoured ONLY for an authenticated session whose
-   account email is on the server-side owner allowlist (env
-   SF_OWNER_EMAILS, comma-separated; default the owner's own
-   ssbudau@aol.com). The code string alone buys nothing anywhere.
+   H1 (round 2): OWNER100 is honoured ONLY for a session whose
+   account IS the owner account, identified by the immutable
+   account id stamped at signup (u.id), pinned server-side in env
+   SF_OWNER_ACCOUNT_ID. Round 1 keyed the gate on the account's
+   EMAIL (an allowlist with the owner's address as the default) —
+   Marcus reproduced the hole: signup never verifies email
+   ownership, so anyone could register the owner's address on a
+   fresh store and inherit the gate. An email string is not an
+   identity; the pinned id is. The pin has NO default and no
+   email fallback: until SF_OWNER_ACCOUNT_ID is provisioned (the
+   owner reads his account id from his own sfMe answer and sets
+   it in the server env), OWNER100 buys nothing for anyone —
+   fail closed. The code string alone buys nothing anywhere.
    H2: Stripe state is reconciled from Stripe itself — a webhook
    (sfWebhookHandler below) applies renewal events, and
    sfReconcileStripeUser re-reads the subscription whenever a
@@ -11151,12 +11194,14 @@ async function sfScanLibrary(kind) {
    M3: FOUNDING100 gets a server-side 12-month campaign window,
    stamped at its first-ever server use (sf:promo:founding100:first);
    before this fix the code never expired server-side. */
-function sfOwnerEmails() {
-  return String(process.env.SF_OWNER_EMAILS || 'ssbudau@aol.com')
-    .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+function sfOwnerAccountId() {
+  return String(process.env.SF_OWNER_ACCOUNT_ID || '').trim();
 }
-function sfIsOwnerEmail(email) {
-  return !!email && sfOwnerEmails().indexOf(String(email).toLowerCase()) !== -1;
+/* True only when this account record IS the pinned owner account.
+   Deliberately NOT email-based (see the H1 note above). */
+function sfIsOwnerAccount(u) {
+  const pin = sfOwnerAccountId();
+  return !!(u && pin && u.id && String(u.id) === pin);
 }
 /* The session user behind a gate payload, but ONLY when that
    account is the owner's — the one shape in which OWNER100 counts. */
@@ -11164,19 +11209,45 @@ async function sfOwnerSessionUser(p) {
   const token = p && p.token;
   if (!token || typeof token !== 'string' || token.length < 20) return null;
   const u = await sfSessionUser(token);
-  return (u && sfIsOwnerEmail(u.email)) ? u : null;
+  return (u && sfIsOwnerAccount(u)) ? u : null;
 }
+/* Stamp the immutable account id on records that predate it
+   (every account created before the H1 round-2 fix). Runs at
+   most once per account; the id never changes afterwards. */
+async function sfEnsureAccountId(u) {
+  if (u && !u.id) {
+    u.id = crypto.randomUUID();
+    try { await sfSaveUser(u); } catch (e) { /* the id re-stamps on a later call */ }
+  }
+  return u;
+}
+/* Client IP for rate limits and the visitor hash. The FIRST
+   x-forwarded-for value is caller-controlled and must never be
+   trusted (M9/L4): on the deployed topology (Vercel) the edge
+   sets x-real-ip itself, and appends the connecting IP as the
+   LAST x-forwarded-for entry — so x-real-ip wins, then the last
+   XFF entry, then the socket address. */
 function sfReqIp(req) {
-  return String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim()
-    || (req.socket && req.socket.remoteAddress) || '';
+  const h = (req && req.headers) || {};
+  const real = String(h['x-real-ip'] || '').trim();
+  if (real) return real;
+  const xff = String(h['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (xff.length) return xff[xff.length - 1];
+  return (req && req.socket && req.socket.remoteAddress) || '';
 }
 /* Fixed-window per-IP rate limit (M1/L4): INCR-first so parallel
-   bursts count atomically. Returns true when the caller is OVER
-   the limit for this window. */
+   bursts count atomically. The window is FIXED, not sliding: the
+   EXPIRE is set only when the counter is created (round 2 — the
+   round-1 version refreshed the TTL on every hit, so a steady
+   trickle could hold a window open forever). Returns true when
+   the caller is OVER the limit for this window. */
 async function sfRateHit(req, bucket, limit, windowSec) {
   const key = 'sf:rl:' + bucket + ':' + crypto.createHash('sha256').update(sfReqIp(req)).digest('hex');
-  const out = await upstashPipeline([['INCR', key], ['EXPIRE', key, String(windowSec)]]);
+  const out = await upstashPipeline([['INCR', key]]);
   const n = parseInt(out && out[0] && out[0].result, 10);
+  if (n === 1) {
+    try { await upstashPipeline([['EXPIRE', key, String(windowSec)]]); } catch (e) { /* window set is best-effort */ }
+  }
   return !Number.isNaN(n) && n > limit;
 }
 /* M3: FOUNDING100 campaign window. The first time the server is
@@ -11213,8 +11284,13 @@ const SF_STRIPE_PRICE_ID_SET = (() => {
 })();
 function sfPlanFromStripePrice(price) {
   if (!price || typeof price !== 'object' || !price.recurring) return null;
-  if (typeof price.currency === 'string' && price.currency !== 'usd') return null;
-  if (SF_STRIPE_PRICE_ID_SET && price.id && !SF_STRIPE_PRICE_ID_SET.has(price.id)) return null;
+  /* L3 round 2: fail closed on malformed identity — currency
+     must be a present USD string (a missing/non-string currency
+     bypassed the round-1 type-gated check), and when the price
+     allowlist is configured a missing price id no longer slips
+     past it. */
+  if (typeof price.currency !== 'string' || price.currency !== 'usd') return null;
+  if (SF_STRIPE_PRICE_ID_SET && (!price.id || !SF_STRIPE_PRICE_ID_SET.has(price.id))) return null;
   const cnt = price.recurring.interval_count || 1;
   if (price.unit_amount === 600 && price.recurring.interval === 'month' && cnt === 6) return { plan: 'standard', priceId: price.id || null };
   if (price.unit_amount === 1000 && price.recurring.interval === 'year' && cnt === 1) return { plan: 'standard', priceId: price.id || null };
@@ -11233,13 +11309,44 @@ async function sfStripeFetchSubscription(subId) {
   } catch (e) { /* unreachable/errored: callers fall back */ }
   return null;
 }
-/* Stamp subscription state onto an account. M11: an ACTIVE paid
-   Premium is never downgraded by a lower-tier grant — Premium
-   stands and its expiry can only extend. */
+/* The deployment's expected Stripe mode (L2 round 2): an
+   explicit SF_STRIPE_MODE ('live' | 'test') wins; otherwise the
+   mode is derived from the secret key's prefix (sk_/rk_ live or
+   test). Anything unrecognized returns null and every Stripe
+   entry point FAILS CLOSED on it — round 1 only compared modes
+   when both happened to be present and well-formed. */
+function sfStripeExpectedLive() {
+  const mode = String(process.env.SF_STRIPE_MODE || '').trim().toLowerCase();
+  if (mode === 'live') return true;
+  if (mode === 'test') return false;
+  const sk = process.env.STRIPE_SECRET_KEY || '';
+  if (/^(sk|rk)_live_/.test(sk)) return true;
+  if (/^(sk|rk)_test_/.test(sk)) return false;
+  return null;
+}
+/* A Stripe object's livemode is acceptable ONLY as a boolean
+   equal to the expected deployment mode. */
+function sfStripeModeOk(livemode) {
+  const exp = sfStripeExpectedLive();
+  return exp !== null && typeof livemode === 'boolean' && livemode === exp;
+}
+const SF_PLAN_RANK = { standard: 1, premium: 2 };
+/* Stamp subscription state onto an account. M11 round 2: a
+   lower-tier grant NEVER touches an active higher-tier plan —
+   round 1 preserved the Premium plan name but still extended
+   its expiry with the lower-tier period and replaced its
+   subscription/price metadata, on every path that shares this
+   helper (verify, webhook, reconciliation). Now a lower-tier
+   event is a complete no-op against an active higher plan;
+   a same-tier grant can only extend the expiry, never shorten
+   it. */
 function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId) {
   const now = Date.now();
   const curPaid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
-  if (curPaid && u.plan === 'premium' && plan === 'standard') {
+  if (curPaid && (SF_PLAN_RANK[plan] || 0) < (SF_PLAN_RANK[u.plan] || 0)) {
+    return u;
+  }
+  if (curPaid && u.plan === plan) {
     u.planExpires = Math.max(u.planExpires || 0, expiresMs);
   } else {
     u.plan = plan;
@@ -11255,6 +11362,46 @@ function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId) {
   };
   return u;
 }
+/* Apply a freshly read Stripe subscription to an account — the
+   ONE lifecycle state machine shared by the verifier's follow-up
+   read, the webhook and the reconciler (H2 round 2). Returns
+   true when the account changed. Semantics, deliberately
+   explicit:
+   - active / trialing: grant the plan the subscription's price
+     identifies, through its current period end — and ONLY with
+     a plan match and a valid FUTURE period end (fail closed:
+     an unreadable period grants nothing);
+   - past_due: access ends at the current period end — the
+     stored expiry is capped there and never extended while
+     payment is failing;
+   - canceled / unpaid / incomplete / incomplete_expired /
+     paused: entitlement is capped at the period end; terminal
+     statuses (canceled, unpaid, incomplete_expired) with no
+     readable period end end access immediately rather than
+     leaving a stale grant standing.
+   A subscription whose livemode contradicts the deployment
+   mode is never applied. */
+function sfApplySubscriptionState(u, sub) {
+  if (!u || !sub || typeof sub !== 'object') return false;
+  if (typeof sub.livemode === 'boolean' && !sfStripeModeOk(sub.livemode)) return false;
+  const now = Date.now();
+  const endMs = (Number(sub.current_period_end) || 0) * 1000;
+  const before = String(u.plan) + '|' + String(u.planExpires) + '|' + String(u.stripeStatus || '');
+  u.stripeStatus = String(sub.status || '');
+  if (sub.status === 'active' || sub.status === 'trialing') {
+    const item = sub.items && Array.isArray(sub.items.data) ? sub.items.data[0] : null;
+    const m = item && sfPlanFromStripePrice(item.price);
+    if (m && endMs > now) sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId);
+  } else if (sub.status === 'past_due' || sub.status === 'canceled' || sub.status === 'unpaid'
+      || sub.status === 'incomplete' || sub.status === 'incomplete_expired' || sub.status === 'paused') {
+    if (endMs > 0) {
+      if ((u.planExpires || 0) > endMs) u.planExpires = endMs;
+    } else if (sub.status === 'canceled' || sub.status === 'unpaid' || sub.status === 'incomplete_expired') {
+      if ((u.planExpires || 0) > now) u.planExpires = now;
+    }
+  }
+  return String(u.plan) + '|' + String(u.planExpires) + '|' + String(u.stripeStatus || '') !== before;
+}
 async function sfIndexStripeSub(subId, email) {
   if (subId && email) {
     try { await upstashPipeline([['SET', 'sf:stripe:sub:' + subId, email]]); } catch (e) { /* index is a fast path, never fatal */ }
@@ -11267,42 +11414,81 @@ async function sfUserByStripeSub(subId) {
 }
 /* H2 reconciliation: when a Stripe payer's stored entitlement is
    expired or within 48h of expiry, re-read the subscription from
-   Stripe and make the account match it (active -> plan + period
-   end; canceled -> access lapses at period end). Runs on sfMe and
-   on the scan gate's session checks, so renewals land even before
-   the webhook exists. Never throws. */
-async function sfReconcileStripeUser(u) {
+   Stripe and make the account match it via the shared lifecycle
+   state machine (sfApplySubscriptionState). Runs on sfMe and on
+   the scan gate's session checks, so renewals land even before
+   the webhook exists; the cron route (?sfcron=1, below) runs it
+   UNATTENDED with force=true so renewals and revocations no
+   longer depend on the payer ever coming back (round 2). An
+   unreadable subscription changes nothing here — the stored
+   expiry still bounds access — and the verifier/webhook paths
+   fail closed on their own reads. Never throws. */
+async function sfReconcileStripeUser(u, force) {
   try {
     if (!u || u.subSource !== 'stripe' || !u.stripe || !u.stripe.subscription) return u;
     const now = Date.now();
-    if ((u.planExpires || 0) > now + 48 * 3600 * 1000) return u;
+    if (!force && (u.planExpires || 0) > now + 48 * 3600 * 1000) return u;
     const sub = await sfStripeFetchSubscription(u.stripe.subscription);
     if (!sub) return u;
-    const endMs = (Number(sub.current_period_end) || 0) * 1000;
-    let changed = false;
-    if (sub.status === 'active' || sub.status === 'trialing') {
-      const item = sub.items && Array.isArray(sub.items.data) ? sub.items.data[0] : null;
-      const m = item && sfPlanFromStripePrice(item.price);
-      if (m && endMs > now) {
-        const before = String(u.plan) + '|' + String(u.planExpires);
-        sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId);
-        changed = String(u.plan) + '|' + String(u.planExpires) !== before;
-      }
-    } else if (sub.status === 'canceled' || sub.status === 'unpaid') {
-      if (endMs && (u.planExpires || 0) > endMs) { u.planExpires = endMs; changed = true; }
-    }
-    if (changed) await sfSaveUser(u);
+    if (sfApplySubscriptionState(u, sub)) await sfSaveUser(u);
   } catch (e) { /* reconciliation must never break a request */ }
   return u;
 }
+/* ---- H2 round 2: unattended reconciliation route (?sfcron=1) ----
+   Walks the sf:stripe:sub:* index and force-reconciles every
+   Stripe payer's account against Stripe, whether or not the
+   payer ever returns to the page. Guarded by the SF_CRON_SECRET
+   env value, presented in the x-sf-cron-secret header
+   (timing-safe compare; unset secret = route disabled).
+   WIRING (owner step, later): point any scheduler — e.g. a
+   Vercel Cron entry in vercel.json hitting
+   /api/luna-games?sfcron=1 with the header — at this route.
+   Until then it simply also serves as the manual sweep. */
+export async function sfCronHandler(req, res) {
+  const secret = String(process.env.SF_CRON_SECRET || '');
+  const given = String((req.headers && req.headers['x-sf-cron-secret']) || '');
+  let ok = false;
+  if (secret && given) {
+    const a = Buffer.from(given), b = Buffer.from(secret);
+    ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  if (!ok) return res.status(403).json({ ok: false, error: 'forbidden' });
+  res.setHeader('Cache-Control', 'no-store');
+  let checked = 0, changed = 0;
+  let cursor = '0';
+  for (let i = 0; i < 50; i++) {
+    const out = await upstashPipeline([['SCAN', cursor, 'MATCH', 'sf:stripe:sub:*', 'COUNT', '200']]);
+    const r = out && out[0] && out[0].result;
+    if (!Array.isArray(r)) break;
+    cursor = String(r[0]);
+    const keys = Array.isArray(r[1]) ? r[1] : [];
+    for (let j = 0; j < keys.length; j++) {
+      const subId = String(keys[j]).slice('sf:stripe:sub:'.length);
+      const u = await sfUserByStripeSub(subId);
+      if (!u) continue;
+      checked++;
+      const before = String(u.plan) + '|' + String(u.planExpires);
+      await sfReconcileStripeUser(u, true);
+      if (String(u.plan) + '|' + String(u.planExpires) !== before) changed++;
+    }
+    if (cursor === '0') break;
+  }
+  return res.status(200).json({ ok: true, checked, changed });
+}
 /* ---- Server-side product cache writes (M4) ----
-   The ONLY writers of sf:prod:* records are this server (after its
+   The ONLY writers of sf:prod2:* records are this server (after its
    own OFF/OBF fetch in the scan gate) and the SF_PUT_KEY admin
    path. The record builder mirrors the page's own computations
    (allergen text+tag merge, iron, 0-100 nutriscore) so a cache hit
    renders exactly like the live lookup it came from. */
-async function sfCacheStoreRecord(kind, code, rec) {
+async function sfCacheStoreRecord(kind, code, rec, prov) {
   if (!SF_KINDS[kind] || !rec || typeof rec !== 'object') return false;
+  /* The provenance marker is stamped HERE, by the server-side
+     writer: 'srv' for the server's own OFF/OBF fetch path
+     (default), 'admin' only when the SF_PUT_KEY import path
+     asks for it explicitly. A prov arriving ON the record
+     (caller-supplied) is always overwritten. */
+  rec.prov = prov === 'admin' ? 'admin' : 'srv';
   await upstashPipeline([['SET', sfProdKey(kind, code), JSON.stringify(rec), 'EX', '15552000']]);
   return true;
 }
@@ -11452,9 +11638,12 @@ function sfRecordFromObfProduct(prod) {
    Verifies the Stripe signature against STRIPE_WEBHOOK_SECRET and
    applies subscription state to the account bound to that
    subscription (sf:stripe:sub:<id>, written at verify time):
-   invoice.paid / subscription.updated re-read the subscription
-   from Stripe and stamp plan + current period end; subscription
-   deleted lets access lapse at period end. RAW BODY: Stripe signs
+   invoice.paid / invoice.payment_failed / subscription.updated
+   re-read the subscription from Stripe and apply it through the
+   shared lifecycle state machine (sfApplySubscriptionState);
+   subscription deleted revokes through the same machine. Event
+   ids are deduplicated in the store (sf:stripe:evt:<id>).
+   RAW BODY: Stripe signs
    the exact request bytes. This router's platform parses JSON
    bodies before the handler runs, so the raw bytes are taken from
    req.rawBody / a string body when present; the JSON.stringify
@@ -11511,34 +11700,38 @@ export async function sfWebhookHandler(req, res) {
   if (!evt || typeof evt !== 'object' || !evt.type) {
     return res.status(400).json({ ok: false, error: 'bad event' });
   }
-  /* L2: the event's livemode must match the secret key's mode. */
-  const sk = process.env.STRIPE_SECRET_KEY || '';
-  if (typeof evt.livemode === 'boolean' && (sk.indexOf('sk_live_') === 0 || sk.indexOf('sk_test_') === 0)) {
-    if (evt.livemode !== (sk.indexOf('sk_live_') === 0)) {
-      return res.status(400).json({ ok: false, error: 'livemode mismatch' });
-    }
+  /* L2 round 2: the event's livemode must be a boolean matching
+     the deployment's expected mode — unconditionally. Round 1
+     skipped the check whenever either side was unrecognised. */
+  if (!sfStripeModeOk(evt.livemode)) {
+    return res.status(400).json({ ok: false, error: 'livemode mismatch' });
+  }
+  /* H2 round 2: persisted event deduplication — a redelivered
+     event id is acknowledged without re-applying its effects. */
+  if (evt.id) {
+    try {
+      const seen = await upstashPipeline([['SET', 'sf:stripe:evt:' + String(evt.id), '1', 'NX', 'EX', '604800']]);
+      if (seen && seen[0] && seen[0].result !== 'OK') {
+        return res.status(200).json({ ok: true, received: true, deduped: true });
+      }
+    } catch (e) { /* dedupe store down: applying twice is idempotent by design */ }
   }
   try {
     const obj = (evt.data && evt.data.object) || {};
-    if (evt.type === 'invoice.paid' || evt.type === 'customer.subscription.updated' || evt.type === 'customer.subscription.deleted') {
-      const subId = evt.type === 'invoice.paid' ? String(obj.subscription || '') : String(obj.id || '');
+    if (evt.type === 'invoice.paid' || evt.type === 'invoice.payment_failed'
+        || evt.type === 'customer.subscription.updated' || evt.type === 'customer.subscription.deleted') {
+      const subId = evt.type.indexOf('invoice.') === 0 ? String(obj.subscription || '') : String(obj.id || '');
       const u = subId ? await sfUserByStripeSub(subId) : null;
       if (u) {
-        if (evt.type === 'customer.subscription.deleted') {
-          const endMs = (Number(obj.current_period_end) || 0) * 1000;
-          if (endMs && (u.planExpires || 0) > endMs) { u.planExpires = endMs; await sfSaveUser(u); }
-        } else {
-          const sub = await sfStripeFetchSubscription(subId);
-          if (sub && (sub.status === 'active' || sub.status === 'trialing')) {
-            const item = sub.items && Array.isArray(sub.items.data) ? sub.items.data[0] : null;
-            const m = item && sfPlanFromStripePrice(item.price);
-            const endMs = (Number(sub.current_period_end) || 0) * 1000;
-            if (m && endMs) { sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId); await sfSaveUser(u); }
-          } else if (sub && sub.status === 'canceled') {
-            const endMs = (Number(sub.current_period_end) || 0) * 1000;
-            if (endMs && (u.planExpires || 0) > endMs) { u.planExpires = endMs; await sfSaveUser(u); }
-          }
-        }
+        /* The subscription is re-read from Stripe and applied
+           through the shared lifecycle state machine — renewals
+           extend, past_due (invoice.payment_failed lands here)
+           caps at period end, deletion revokes. For a deleted
+           subscription the event object itself is the fallback
+           if the re-read is unavailable. */
+        let sub = await sfStripeFetchSubscription(subId);
+        if (!sub && evt.type === 'customer.subscription.deleted') sub = obj;
+        if (sub && sfApplySubscriptionState(u, sub)) await sfSaveUser(u);
       }
     }
   } catch (e) {
@@ -11588,14 +11781,11 @@ export async function sfHandler(req, res) {
         }
         const out = await upstashPipeline([['GET', sfProdKey(kind, code)]]);
         const raw = out && out[0] && out[0].result;
-        if (raw) {
-          try {
-            const p = JSON.parse(raw);
-            if (p && typeof p === 'object' && String(p.ingredients || '').trim()) {
-              return res.status(200).json({ ok: true, hit: true, product: p });
-            }
-          } catch (e) { /* corrupt record: treat as a miss */ }
-        }
+        /* M4 round 2: only provenance-stamped records from the
+           versioned namespace are served — anything else is a
+           miss, exactly like a product we have never seen. */
+        const p = sfTrustedRecord(raw);
+        if (p) return res.status(200).json({ ok: true, hit: true, product: p });
         return res.status(200).json({ ok: true, hit: false });
       }
       /* sfPut (admin only, M4) */
@@ -11610,7 +11800,14 @@ export async function sfHandler(req, res) {
       const name = String(body.name || '').slice(0, 200);
       const ingredients = String(body.ingredients || '').slice(0, 8000);
       if (!ingredients.trim()) return res.status(400).json({ ok: false, error: 'ingredients required' });
-      const rec = { name, ingredients, src: String(body.src || 'off').slice(0, 24), ts: Date.now() };
+      /* M4 round 2: the import's source is constrained to the
+         two real databases (an arbitrary caller string is not a
+         provenance), and the record's provenance marker is set
+         by the server — a caller-supplied prov is ignored, then
+         overwritten by sfCacheStoreRecord's stamp below... the
+         admin path stamps 'admin' explicitly so an imported
+         record is distinguishable from a server-fetched one. */
+      const rec = { name, ingredients, src: (body.src === 'obf' ? 'obf' : 'off'), ts: Date.now() };
       if (Array.isArray(body.allergens)) {
         /* Allergen names are normalized against the fixed big-9
            list — arbitrary caller strings are dropped (M4). */
@@ -11635,7 +11832,7 @@ export async function sfHandler(req, res) {
       } else if (body.nutriscore === null) {
         rec.nutriscore = null;
       }
-      await sfCacheStoreRecord(kind, code, rec);
+      await sfCacheStoreRecord(kind, code, rec, 'admin');
       return res.status(200).json({ ok: true, stored: true });
     }
     /* ---------- accounts ---------- */
@@ -11651,7 +11848,9 @@ export async function sfHandler(req, res) {
       }
       if (await sfLoadUser(email)) return res.status(409).json({ ok: false, error: 'account exists — sign in instead' });
       const now = Date.now();
-      const u = { email, ph: await sfHashPassword(pw), created: now, trialEnds: now + SF_TRIAL_MS, plan: null, planExpires: 0, subSource: null };
+      /* H1 round 2: every account carries an immutable random id
+         from birth — the owner gate pins to it, never to email. */
+      const u = { id: crypto.randomUUID(), email, ph: await sfHashPassword(pw), created: now, trialEnds: now + SF_TRIAL_MS, plan: null, planExpires: 0, subSource: null };
       /* M10: the account is created ATOMICALLY (SET NX) — two
          simultaneous signups for one email produce exactly one
          account, and the referral below is only recorded (and
@@ -11674,25 +11873,40 @@ export async function sfHandler(req, res) {
       const email = sfNormEmail(body.email);
       const pw = String(body.password || '');
       if (!email || !pw) return res.status(400).json({ ok: false, error: 'bad sign-in' });
-      /* M12: the failure counter is incremented ATOMICALLY and
-         BEFORE the password is checked — the old read-then-check
-         let parallel attempts all pass under the cap. A global
-         counter caps total sign-in attempts across accounts. A
-         successful sign-in clears the per-email counter. */
-      const ginc = await upstashPipeline([['INCR', 'sf:fail:global'], ['EXPIRE', 'sf:fail:global', '60']]);
-      const gfails = parseInt(ginc && ginc[0] && ginc[0].result, 10);
-      if (!Number.isNaN(gfails) && gfails > 300) {
-        return res.status(429).json({ ok: false, error: 'too many tries — wait a few minutes' });
-      }
-      const finc = await upstashPipeline([['INCR', sfFailKey(email)], ['EXPIRE', sfFailKey(email), '900']]);
+      /* M12 + NEW ISSUE (round 2): the failure counter is
+         incremented ATOMICALLY and BEFORE the password is checked
+         — the old read-then-check let parallel attempts all pass
+         under the cap. Round 1 added a GLOBAL counter on top, and
+         Marcus flagged it as a new vulnerability in its own
+         right: 300 failures from anywhere locked EVERY account
+         out of sign-in. It is GONE. Throttling is now partitioned
+         so no attacker can deny sign-in to anyone but (briefly)
+         the account being guessed and the address doing the
+         guessing:
+         - per-email: more than 10 failures inside a FIXED
+           15-minute window (the TTL is set when the window opens
+           and never refreshed — round 1 refreshed it per attempt,
+           making the lockout sliding) refuses further attempts
+           for THAT account only;
+         - per-IP: more than 100 failures inside 15 minutes
+           refuses further attempts from THAT address only.
+         A successful sign-in clears the per-email counter. */
+      const finc = await upstashPipeline([['INCR', sfFailKey(email)]]);
       const fails = parseInt(finc && finc[0] && finc[0].result, 10);
+      if (fails === 1) {
+        try { await upstashPipeline([['EXPIRE', sfFailKey(email), '900']]); } catch (e) { /* best-effort */ }
+      }
       if (!Number.isNaN(fails) && fails > 10) {
         return res.status(429).json({ ok: false, error: 'too many tries — wait 15 minutes' });
+      }
+      if (await sfRateHit(req, 'signinfail', 100, 900)) {
+        return res.status(429).json({ ok: false, error: 'too many tries — wait a few minutes' });
       }
       const u = await sfLoadUser(email);
       if (!u || !(await sfCheckPassword(pw, u.ph))) {
         return res.status(401).json({ ok: false, error: 'wrong email or password' });
       }
+      await sfEnsureAccountId(u);
       await upstashPipeline([['DEL', sfFailKey(email)]]);
       const token = await sfNewSession(email);
       return res.status(200).json({ ok: true, token, account: sfAccountView(u) });
@@ -11751,9 +11965,10 @@ export async function sfHandler(req, res) {
       /* Static campaign codes (audit fixes H1/M3): FOUNDING100
          answers only inside its server-side 12-month campaign
          window; OWNER100 answers ONLY for the owner's own account
-         (server-side allowlist) — for anyone else it is
-         indistinguishable from an unknown code and falls through
-         to the gift-record lookup below, which refuses it. */
+         (the pinned account id, H1 round 2) — for anyone else it
+         is indistinguishable from an unknown code and falls
+         through to the gift-record lookup below, which refuses
+         it. */
       if (SCAN_GATE_PROMOS[code] && (await sfFounding100Active())) {
         if (!u.founding100At) {
           u.founding100At = Date.now();
@@ -11761,7 +11976,7 @@ export async function sfHandler(req, res) {
         }
         return res.status(200).json({ ok: true, static: true, tier: 'standard', months: 12 });
       }
-      if (SCAN_GATE_PROMOS_PREMIUM[code] && sfIsOwnerEmail(u.email)) {
+      if (SCAN_GATE_PROMOS_PREMIUM[code] && sfIsOwnerAccount(u)) {
         return res.status(200).json({ ok: true, static: true, tier: 'premium', months: 12 });
       }
       const rec = await sfLoadGiftCode(code);
@@ -12021,48 +12236,60 @@ export async function sfHandler(req, res) {
         if (r.ok && d && !d.error) sess = d;
       } catch (e) { sess = null; }
       if (!sess) return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
-      /* M7: a completed-but-unpaid session grants NOTHING — the
-         session must be PAID (payment_status, not merely
-         status=complete) and carry a positive amount_total when
-         Stripe reports one. L2: the session's livemode must match
-         the secret key's mode when both are known. */
-      const amountOk = typeof sess.amount_total !== 'number' || sess.amount_total > 0;
-      const liveOk = typeof sess.livemode !== 'boolean'
-        || !(sk.indexOf('sk_live_') === 0 || sk.indexOf('sk_test_') === 0)
-        || sess.livemode === (sk.indexOf('sk_live_') === 0);
-      if (sess.payment_status !== 'paid' || !amountOk || !liveOk || sess.mode !== 'subscription') {
+      /* M7/L2/L3 round 2 — FAIL CLOSED on every leg (round 1 let
+         a paid session grant on an ESTIMATED period whenever the
+         subscription read failed or the id was missing, and only
+         compared livemode when both sides were well-formed):
+         - the session must be PAID (payment_status, not merely
+           status=complete) and in subscription mode;
+         - the session's livemode must be a boolean matching the
+           deployment's expected Stripe mode;
+         - a line item must match a plan (the matcher itself now
+           fails closed on currency/price identity);
+         - the matched item must be a single unit and the session
+           total must at least cover the plan price (Stripe Tax
+           can legitimately push the total ABOVE the plan price;
+           below it is never legitimate for these links);
+         - the subscription must be retrievable from Stripe, in
+           active/trialing state, mode-consistent, with a valid
+           FUTURE current_period_end — that period end, never a
+           local estimate, sets the expiry. */
+      if (sess.payment_status !== 'paid' || sess.mode !== 'subscription' || !sfStripeModeOk(sess.livemode)) {
         return res.status(402).json({ ok: false, error: 'that payment is not complete' });
       }
       const items = (sess.line_items && Array.isArray(sess.line_items.data)) ? sess.line_items.data : [];
       let plan = null;
       let priceId = null;
-      let periodMs = 0;
+      let matchedItem = null;
       for (let i = 0; i < items.length; i++) {
         const m = sfPlanFromStripePrice(items[i] && items[i].price);
         if (m) {
           plan = m.plan;
           priceId = m.priceId;
-          periodMs = (items[i].price.unit_amount === 600) ? SF_HALF_YEAR_MS : SF_YEAR_MS;
+          matchedItem = items[i];
           break;
         }
       }
-      if (!plan) return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
-      /* M7 (cont.): the subscription itself must be ACTIVE when
-         Stripe answers for it, and its current period end — not a
-         local guess — sets the expiry. When the subscription read
-         is unavailable the paid session evidence stands alone. */
+      if (!plan || !matchedItem) return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
+      const qty = typeof matchedItem.quantity === 'number' ? matchedItem.quantity : 1;
+      if (qty !== 1 || typeof sess.amount_total !== 'number'
+          || !(sess.amount_total >= (Number(matchedItem.price.unit_amount) || 0))) {
+        return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
+      }
       const subId = typeof sess.subscription === 'string' ? sess.subscription : null;
+      if (!subId) return res.status(402).json({ ok: false, error: 'that payment is not complete' });
+      const sub = await sfStripeFetchSubscription(subId);
+      if (!sub) return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
+      if (!sfStripeModeOk(sub.livemode)) {
+        return res.status(402).json({ ok: false, error: 'that payment is not complete' });
+      }
+      if (sub.status !== 'active' && sub.status !== 'trialing') {
+        return res.status(402).json({ ok: false, error: 'that subscription is not active' });
+      }
       const now = Date.now();
-      let expiresMs = now + periodMs;
-      if (subId) {
-        const sub = await sfStripeFetchSubscription(subId);
-        if (sub) {
-          if (sub.status !== 'active') {
-            return res.status(402).json({ ok: false, error: 'that subscription is not active' });
-          }
-          const endMs = (Number(sub.current_period_end) || 0) * 1000;
-          if (endMs > now) expiresMs = endMs;
-        }
+      const expiresMs = (Number(sub.current_period_end) || 0) * 1000;
+      if (!(expiresMs > now)) {
+        return res.status(402).json({ ok: false, error: 'that subscription is not active' });
       }
       /* M11: a lower-tier payment never overwrites an active
          Premium. The session is NOT bound here, so it stays
@@ -12166,7 +12393,7 @@ const SCAN_GATE_PROMOS = { FOUNDING100: 1 };
    OWNER100 exists so the owner can test cosmetics scanning
    without a purchase — but since the Dec 5, 2026 audit (H1) the
    code is honoured ONLY alongside a session for the owner's own
-   account (sfOwnerSessionUser / the SF_OWNER_EMAILS allowlist);
+   account (sfOwnerSessionUser / the SF_OWNER_ACCOUNT_ID pin);
    the bare string buys nothing. FOUNDING100 stays scan-only and
    must never pass scanGatePremiumPlan, and (M3) it is honoured
    only inside its server-side 12-month campaign window. */
@@ -12320,12 +12547,11 @@ async function scanGateBeautyLookup(code) {
   try {
     const out = await upstashPipeline([['GET', sfProdKey('beauty', code)]]);
     const raw = out && out[0] && out[0].result;
-    if (raw) {
-      const rec = JSON.parse(raw);
-      if (rec && typeof rec === 'object' && String(rec.ingredients || '').trim()) {
-        return { state: 'found', data: { status: 1, code, product: {
-          product_name: rec.name || '', brands: rec.brands || '', ingredients_text: rec.ingredients } } };
-      }
+    /* M4 round 2: provenance check, same as every other read. */
+    const rec = sfTrustedRecord(raw);
+    if (rec) {
+      return { state: 'found', data: { status: 1, code, product: {
+        product_name: rec.name || '', brands: rec.brands || '', ingredients_text: rec.ingredients } } };
     }
   } catch (e) { /* library read failure: fall through to OBF */ }
   let answered = false;
@@ -12514,12 +12740,9 @@ export async function scanLookupHandler(req, res) {
     let lib = null;
     const lout = await upstashPipeline([['GET', sfProdKey('food', code)]]);
     const lraw = lout && lout[0] && lout[0].result;
-    if (lraw) {
-      try {
-        const rec = JSON.parse(lraw);
-        if (rec && typeof rec === 'object' && String(rec.ingredients || '').trim()) lib = rec;
-      } catch (e) { /* corrupt record: treat as a miss */ }
-    }
+    /* M4 round 2: only a provenance-stamped record from the
+       versioned namespace counts as a library hit. */
+    if (lraw) lib = sfTrustedRecord(lraw);
     if (lib && !scanGateScoreStale(lib)) {
       completed = true;
       payload = { ok: true, found: true, via: 'library', product: lib };
@@ -13729,6 +13952,11 @@ export default async function handler(req, res) {
      block). Reconciliation in sfMe / the scan gate covers renewals
      until the dashboard endpoint + secret are configured. */
   if (req.query && req.query.sfwh !== undefined) return sfWebhookHandler(req, res);
+  /* Scan This Item unattended Stripe reconciliation (H2 round
+     2): a scheduler hits /api/luna-games?sfcron=1 with the
+     SF_CRON_SECRET header and every indexed payer is reconciled
+     against Stripe (see sfCronHandler in the safe-foods block). */
+  if (req.query && req.query.sfcron !== undefined) return sfCronHandler(req, res);
   /* Scan This Item server-side free-scan gate: the safe-check page
      calls /api/luna-games?scanlookup=1 directly (see the scan-gate
      block above). The server counts completed lookups per visitor
