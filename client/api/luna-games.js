@@ -10937,31 +10937,91 @@ const SF_LUA_LOCK_RENEW = [
   "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('EXPIRE', KEYS[1], ARGV[2]) end",
   'return 0',
 ].join('\n');
-/* Gift consumption as ONE atomic transition (M8/L6 round 3):
-   KEYS = [claimKey, usedKey, codeKey], ARGV = [fence, email,
-   recordJson]. Outcomes:
-   - 'already': the used marker already names THIS account —
-     an earlier consume landed but its response was lost; the
-     redemption is complete, not failed;
-   - 'taken': the marker (or the record) names someone else;
-   - 'lost': the caller's lease is gone (expired / a successor
-     holds it) — abort and roll the grant back;
-   - 'gone': the mint record vanished mid-redemption — abort;
-   - 'ok': marker set, record finalized, lease released, all
-     in the same atomic step. */
-const SF_LUA_GIFT_CONSUME = [
-  '--SF:gift-consume',
+/* Gift redemption as ONE atomic transition (M8/L6 round 4).
+   Round 3's consume script set marker + record atomically but
+   the ACCOUNT GRANT was still saved by a separate write
+   beforehand, with only a best-effort rollback — Marcus's
+   re-check named the surviving split: a crash between the two
+   left either an orphan grant on an unused code or a used code
+   whose account never got the plan, and the marker carried no
+   timestamp to anchor recovery. Round 4 therefore writes the
+   INTENT first (sf:giftclaim:<code> = {email, fence, at}) and
+   commits EVERYTHING in this one script:
+   KEYS = [claimKey, usedKey, codeKey, userKey, listKey],
+   ARGV = [fence, email, markerJson, recordJson, userJson,
+   listJson]. The marker value is JSON {email, at} so recovery
+   anchors to the ORIGINAL consumption time, never to the
+   recovery time. Outcomes:
+   - 'ok': marker, record, account grant and audit list all
+     written, claim released — one atomic step;
+   - 'already': the marker already names THIS account and the
+     caller's claim fence checks out — the same writes are
+     replayed idempotently (a lost response or a legacy split
+     completes instead of failing);
+   - 'taken': the marker names someone else;
+   - 'lost': the caller's claim is gone or fenced by a
+     successor — nothing was written. */
+const SF_LUA_GIFT_COMMIT = [
+  '--SF:gift-commit',
   "local used = redis.call('GET', KEYS[2])",
-  "if used then if used == ARGV[2] then return 'already' end return 'taken' end",
-  "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 'lost' end",
-  "local raw = redis.call('GET', KEYS[3])",
-  "if not raw then return 'gone' end",
-  "local rec = cjson.decode(raw)",
-  "if rec.usedBy then return 'taken' end",
-  "redis.call('SET', KEYS[2], ARGV[2])",
+  'local mine = false',
+  'if used then',
+  "  local em = used",
+  "  if string.sub(used, 1, 1) == '{' then local okd, dec = pcall(cjson.decode, used) if okd and dec and dec.email then em = dec.email end end",
+  "  if em ~= ARGV[2] then return 'taken' end",
+  '  mine = true',
+  'end',
+  "local claim = redis.call('GET', KEYS[1])",
+  "if not claim then return 'lost' end",
+  "local okc, cdec = pcall(cjson.decode, claim)",
+  "if not okc or not cdec or cdec.fence ~= ARGV[1] then return 'lost' end",
+  "redis.call('SET', KEYS[2], ARGV[3])",
+  "redis.call('SET', KEYS[3], ARGV[4])",
+  "redis.call('SET', KEYS[4], ARGV[5])",
+  "redis.call('SET', KEYS[5], ARGV[6])",
+  "redis.call('DEL', KEYS[1])",
+  "if mine then return 'already' end",
+  "return 'ok'",
+].join('\n');
+/* Referral attribution commit (M10 round 4): the visitor
+   marker claim, the referrals-record write, the milestone
+   grant's account write and its audit-list write land as ONE
+   fenced transition under the referral lock — round 3 claimed
+   the marker with a separate SET NX before the record save,
+   so a lock loss between the two stranded a claimed marker
+   with no record (the signup was deduped forever and never
+   counted). KEYS = [lockKey, visitorKey, referralKey,
+   ownerUserKey, grantsKey], ARGV = [lockToken, claimEmail
+   ('' = do not claim), recordJson, ownerJson ('' = skip),
+   grantsJson ('' = skip)]. Outcomes: 'ok', 'dup' (the marker
+   was already claimed — the winning flow recorded it), or
+   'fenced' (the lock is no longer ours; nothing written). */
+const SF_LUA_REF_COMMIT = [
+  '--SF:ref-commit',
+  "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 'fenced' end",
+  "if ARGV[2] ~= '' then",
+  "  if redis.call('SET', KEYS[2], ARGV[2], 'NX') == false then return 'dup' end",
+  'end',
   "redis.call('SET', KEYS[3], ARGV[3])",
+  "if ARGV[4] ~= '' then redis.call('SET', KEYS[4], ARGV[4]) end",
+  "if ARGV[5] ~= '' then redis.call('SET', KEYS[5], ARGV[5]) end",
   "redis.call('DEL', KEYS[1])",
   "return 'ok'",
+].join('\n');
+/* Scan dedupe claim (M2 round 4): the dedupe marker and the
+   lifetime quota reservation land as ONE transition at
+   RESERVATION time. Round 3 stamped the marker only when a
+   scan completed, so two concurrent first scans of the same
+   product both reserved quota before either stamped anything.
+   KEYS = [recentKey, lifeKey], ARGV = [markerTtlSec].
+   Returns {'reserved', n} (marker set, counter incremented)
+   or {'dup', n} (marker already present; counter untouched). */
+const SF_LUA_SCAN_CLAIM = [
+  '--SF:scan-claim',
+  "if redis.call('GET', KEYS[1]) then return {'dup', tonumber(redis.call('GET', KEYS[2]) or '0')} end",
+  "redis.call('SET', KEYS[1], '1', 'EX', tonumber(ARGV[1]))",
+  "local n = redis.call('INCR', KEYS[2])",
+  "return {'reserved', n}",
 ].join('\n');
 /* Run one Lua script against the SF store. The pipeline helper
    returns per-command results without flagging errors (a
@@ -10994,6 +11054,67 @@ async function sfIncrWindow(key, windowSec) {
 async function sfCasDel(key, value) {
   const r = await sfEval(SF_LUA_CAS_DEL, [key], [value]);
   return parseInt(r, 10) === 1;
+}
+/* M2 round 4: atomic dedupe+quota claim for the scan gate.
+   Returns {mode:'reserved'|'dup', n} or null when the store
+   answer is unusable (the gate then falls back to the plain
+   counter path rather than failing the scan). */
+async function sfScanClaim(recentKey, lifeKey, ttlSec) {
+  try {
+    const r = await sfEval(SF_LUA_SCAN_CLAIM, [recentKey, lifeKey], [ttlSec]);
+    if (Array.isArray(r) && (r[0] === 'reserved' || r[0] === 'dup')) {
+      return { mode: r[0], n: parseInt(r[1], 10) || 0 };
+    }
+  } catch (e) { /* fall through to the plain path */ }
+  return null;
+}
+/* M8 round 4: gift used-markers written from round 4 on are
+   JSON {email, at}; round-3-and-earlier markers are the bare
+   email string. Both forms parse here — recovery code must
+   never mistake a legacy marker for a different owner, and
+   the embedded timestamp anchors grant expiry to the
+   ORIGINAL consumption, not to whenever recovery ran. */
+function sfGiftMarkerEmail(raw) {
+  const s = raw === null || raw === undefined ? '' : String(raw);
+  if (!s) return '';
+  if (s.charAt(0) === '{') {
+    try { const m = JSON.parse(s); if (m && m.email) return String(m.email); } catch (e) { /* fall through */ }
+  }
+  return s;
+}
+function sfGiftMarkerAt(raw) {
+  const s = raw === null || raw === undefined ? '' : String(raw);
+  if (s.charAt(0) === '{') {
+    try { const m = JSON.parse(s); if (m && typeof m.at === 'number') return m.at; } catch (e) { /* fall through */ }
+  }
+  return 0;
+}
+/* M4 round 4: offline-pack authenticity. A v3 pack carries an
+   HMAC (keyed by SF_PACK_SECRET, falling back to the Stripe
+   secret / cron secret already provisioned server-side) over
+   the account email, the plan and the pack expiry. The client
+   cannot verify an HMAC (the key must never ship), so the
+   pack is verified by the SERVER at download time and by
+   sfLibrary revalidation whenever the client is online; the
+   signature makes a hand-edited pack (extended expiry, raised
+   plan, swapped account) detectable rather than silently
+   honourable. No secret configured = packs stay v2-shaped and
+   the client keeps the round-3 provenance rules. */
+function sfPackSecret() {
+  return String(process.env.SF_PACK_SECRET || process.env.STRIPE_SECRET_KEY || process.env.SF_CRON_SECRET || '');
+}
+function sfPackSign(email, plan, expires) {
+  const secret = sfPackSecret();
+  if (!secret) return '';
+  return crypto.createHmac('sha256', secret)
+    .update('sfpack|' + String(email || '') + '|' + String(plan || '') + '|' + String(expires || 0))
+    .digest('hex');
+}
+function sfPackSigOk(email, plan, expires, sig) {
+  const want = sfPackSign(email, plan, expires);
+  if (!want || !sig) return false;
+  const a = Buffer.from(String(sig)), b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 /* ---- Safe Foods accounts ---- */
@@ -11084,11 +11205,15 @@ async function sfSaveReferral(email, rec) {
 /* L4 (round 3): how many of the record's COUNTED referrals are
    accounts whose email is verified (emailVerified === true on
    the user record). Recomputed from the account records — the
-   stored verifiedCount is a cache of this, never the source. */
+   stored verifiedCount is a cache of this, never the source.
+   M9 round 4: round 3 stopped the scan at the first 200 list
+   entries, so verified referrals beyond that point were
+   invisible to the milestone — the count now walks the WHOLE
+   list (a generous safety cap remains against corrupt data). */
 async function sfReferralVerifiedCount(rec) {
   let n = 0;
   const list = Array.isArray(rec && rec.list) ? rec.list : [];
-  for (let i = 0; i < list.length && i < 200; i++) {
+  for (let i = 0; i < list.length && i < 10000; i++) {
     const e = list[i];
     if (!e || !e.counted || !e.email) continue;
     const cu = await sfLoadUser(e.email);
@@ -11096,69 +11221,209 @@ async function sfReferralVerifiedCount(rec) {
   }
   return n;
 }
-/* The milestone grant transition — called ONLY with the
-   per-owner referral lock held (check-and-set on rec.grant).
-   L4 (round 3): the GRANT fires on VERIFIED counted referrals
-   (sfReferralVerifiedCount >= SF_REFERRAL_GOAL), not on the
-   raw count. Round 2 granted on raw count alone, so ten
-   unverified — potentially self-minted — accounts earned the
-   reward; Marcus's L4. The raw count keeps accruing and stays
-   what the account page shows; only the reward boundary moved.
+/* The milestone grant — PREPARE step (round 4). Computes
+   whether the grant is due and, if so, the exact writes it
+   needs (the grant object for the referrals record, the owner
+   account JSON, the audit-list JSON) WITHOUT writing any of
+   them: the caller commits all of them atomically inside
+   SF_LUA_REF_COMMIT under the referral lock's fence. Round 3
+   saved the owner record and the audit list as separate writes
+   inside the locked section, so a lock loss or crash between
+   them could split the grant from its audit trail.
+   L4 (round 3, stands): the GRANT fires on VERIFIED counted
+   referrals (sfReferralVerifiedCount >= SF_REFERRAL_GOAL), not
+   on the raw count. The grant and its audit entry carry
+   basis:'verified' — grants minted before this tagging (the
+   pre-round-3 raw-count era) have no basis field and are
+   surfaced as legacy-basis by the cron audit report; they are
+   REPORTED, never silently revoked (revocation is a product
+   decision, not a code fix).
    PRODUCT CONSEQUENCE (flagged for Tom): this app has no mail
    transport yet, so no account can currently become verified
    — referral rewards pause (nothing is lost; counts and
    verified counts keep accruing) until an email-verification
-   flow is wired. Returns true when it granted. */
-async function sfReferralGrantIfDue(ownerEmail, rec, code) {
+   flow is wired. Returns {grant, ownerJson, grantsJson} or
+   null when no grant is due. */
+async function sfReferralGrantPrepare(ownerEmail, rec, code) {
   const verified = await sfReferralVerifiedCount(rec);
   rec.verifiedCount = verified;
-  if (rec.grant || verified < SF_REFERRAL_GOAL) return false;
+  if (rec.grant || verified < SF_REFERRAL_GOAL) return null;
   const now = Date.now();
-  rec.grant = { at: now, months: 12, plan: 'standard', milestone: verified, expires: now + SF_REFERRAL_REWARD_MS };
+  const grant = { at: now, months: 12, plan: 'standard', milestone: verified, expires: now + SF_REFERRAL_REWARD_MS, basis: 'verified' };
+  let ownerJson = '';
   const owner = await sfLoadUser(ownerEmail);
   if (owner) {
-    owner.refRewardExpires = Math.max(owner.refRewardExpires || 0, rec.grant.expires);
+    owner.refRewardExpires = Math.max(owner.refRewardExpires || 0, grant.expires);
     owner.refRewardAt = now;
-    await sfSaveUser(owner);
+    ownerJson = JSON.stringify(owner);
   }
-  /* Global audit list (small JSON array, same read-modify-write
-     pattern as the rest of this store; appended under the
-     per-owner lock, so one owner can never double-log). */
   const g = await upstashPipeline([['GET', 'sf:ref:grants']]);
   let grants = [];
   try { grants = JSON.parse((g && g[0] && g[0].result) || '[]'); } catch (e) { grants = []; }
   if (!Array.isArray(grants)) grants = [];
-  grants.push({ email: ownerEmail, code, at: now, milestone: verified, expires: rec.grant.expires });
-  await upstashPipeline([['SET', 'sf:ref:grants', JSON.stringify(grants)]]);
-  return true;
+  grants.push({ email: ownerEmail, code, at: now, milestone: verified, expires: grant.expires, basis: 'verified' });
+  return { grant, ownerJson, grantsJson: JSON.stringify(grants) };
+}
+/* Acquire the per-owner referral lock (SET NX, 10s TTL) with
+   the round-3 retry budget. Returns {lockKey, lockTok} or
+   null — callers treat null as fail-closed (M10). */
+async function sfAcquireRefLock(ownerEmail) {
+  const lockKey = 'sf:ref:lock:' + ownerEmail;
+  const lockTok = crypto.randomBytes(12).toString('hex');
+  for (let i = 0; i < 40; i++) {
+    try {
+      const l = await upstashPipeline([['SET', lockKey, lockTok, 'NX', 'EX', '10']]);
+      if (l && l[0] && l[0].result === 'OK') return { lockKey, lockTok };
+    } catch (e) { /* retry within the budget */ }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return null;
+}
+/* Commit a prepared referrals-record state under the lock via
+   SF_LUA_REF_COMMIT. claimEmail '' skips the visitor-marker
+   claim. Returns the script outcome ('ok' | 'dup' | 'fenced')
+   or 'error' when the store call itself failed (the commit
+   may or may not have landed — callers resolve through the
+   idempotent pending queue, never by blind retry). Always
+   attempts a compare-and-delete release afterwards: on 'ok'
+   the script already deleted the lock (a no-op here); on any
+   other outcome the lock may still be ours to release. */
+async function sfReferralCommit(ownerEmail, lock, visitorKey, claimEmail, rec, prep) {
+  let outcome = 'error';
+  try {
+    outcome = await sfEval(SF_LUA_REF_COMMIT,
+      [lock.lockKey, visitorKey || sfRefVisitorKey(''), sfReferralKey(ownerEmail), sfUserKey(ownerEmail), 'sf:ref:grants'],
+      [lock.lockTok, claimEmail || '', JSON.stringify(rec), prep ? prep.ownerJson : '', prep ? prep.grantsJson : '']);
+  } catch (e) { outcome = 'error'; }
+  try { await sfCasDel(lock.lockKey, lock.lockTok); } catch (e) { /* the lock TTL is the backstop */ }
+  return outcome;
 }
 /* Standalone milestone re-check (the owner's referral view):
    acquires the SAME per-owner lock — fail-closed: contention
-   returns the last stored state rather than mutating unlocked —
-   and releases it with an atomic compare-and-delete. */
+   returns the last stored state rather than mutating unlocked.
+   Round 4: the record save and any grant writes commit as ONE
+   fenced transition (sfReferralCommit), so the grant, the
+   owner record and the audit entry can never split. */
 async function sfMaybeGrantReferralMilestone(ownerEmail) {
-  const lockKey = 'sf:ref:lock:' + ownerEmail;
-  const lockTok = crypto.randomBytes(12).toString('hex');
-  let locked = false;
-  for (let i = 0; i < 40 && !locked; i++) {
-    try {
-      const l = await upstashPipeline([['SET', lockKey, lockTok, 'NX', 'EX', '10']]);
-      locked = !!(l && l[0] && l[0].result === 'OK');
-    } catch (e) { locked = false; }
-    if (!locked) await new Promise((r) => setTimeout(r, 25));
-  }
-  if (!locked) {
+  const lock = await sfAcquireRefLock(ownerEmail);
+  if (!lock) {
     const rec = await sfLoadReferral(ownerEmail);
     return { rec, verifiedCount: rec.verifiedCount || 0 };
   }
+  const rec = await sfLoadReferral(ownerEmail);
+  const prep = await sfReferralGrantPrepare(ownerEmail, rec, rec.code || '');
+  if (prep) rec.grant = prep.grant;
+  await sfReferralCommit(ownerEmail, lock, '', '', rec, prep);
+  return { rec, verifiedCount: rec.verifiedCount || 0 };
+}
+/* Append an UNCOUNTED list entry for an attribution whose
+   counted commit lost the visitor-marker race ('dup'): the
+   winning signup's entry stands as the count, but this
+   signup's attribution is still recorded — the same recorded
+   truth the uncontended blocked path writes. Runs the same
+   fenced commit with no marker claim. Returns true when the
+   entry stands recorded. */
+async function sfReferralAppendUncounted(ownerEmail, code, email, at) {
+  const lock = await sfAcquireRefLock(ownerEmail);
+  if (!lock) return false;
+  const rec = await sfLoadReferral(ownerEmail);
+  if (!rec.code) rec.code = code;
+  if (rec.list.find((e) => e && e.email === email)) {
+    await sfReferralCommit(ownerEmail, lock, '', '', rec, null);
+    return true;
+  }
+  rec.list.push({ email, at: at || Date.now(), counted: false });
+  const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
+  if (prep) rec.grant = prep.grant;
+  const out = await sfReferralCommit(ownerEmail, lock, '', '', rec, prep);
+  return out === 'ok';
+}
+/* M10 round 4 — pending-attribution queue. Round 3's
+   fail-closed lock meant a signup that could not get the lock
+   (or lost it mid-flight, or hit a store error during the
+   commit) recorded NOTHING: the attribution was silently lost
+   even though the account carried referredBy. Now that path
+   parks a pending record (sf:ref:pending:<email>, 30 days)
+   and the attribution is completed later — by the cron sweep
+   or the next drain — through the same fenced commit, so the
+   recorded truth is identical to the uncontended path. The
+   visitor identity (vhash) is captured at signup time: the
+   later processor may run from a different IP entirely. */
+function sfRefPendingKey(email) { return 'sf:ref:pending:' + email; }
+async function sfQueuePendingReferral(email, code, vhash) {
   try {
-    const rec = await sfLoadReferral(ownerEmail);
-    await sfReferralGrantIfDue(ownerEmail, rec, rec.code || '');
-    await sfSaveReferral(ownerEmail, rec);
-    return { rec, verifiedCount: rec.verifiedCount || 0 };
-  } finally {
-    try { await sfCasDel(lockKey, lockTok); } catch (e) { /* the lock TTL is the backstop */ }
+    await upstashPipeline([['SET', sfRefPendingKey(email),
+      JSON.stringify({ email, code, vhash, at: Date.now() }), 'NX', 'EX', String(30 * 24 * 3600)]]);
+  } catch (e) { /* bookkeeping only — never fails the signup */ }
+}
+async function sfProcessPendingReferral(email) {
+  const out = await upstashPipeline([['GET', sfRefPendingKey(email)]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return false;
+  let p = null;
+  try { p = JSON.parse(raw); } catch (e) { p = null; }
+  if (!p || !p.code || !p.vhash) {
+    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
+    return false;
   }
+  const u = await sfLoadUser(email);
+  if (!u) {
+    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
+    return false;
+  }
+  const code = sfSanitizeRefCode(p.code);
+  const oOut = await upstashPipeline([['GET', sfRefCodeKey(code)]]);
+  const ownerEmail = oOut && oOut[0] && oOut[0].result ? String(oOut[0].result) : '';
+  if (!ownerEmail || ownerEmail === email) {
+    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
+    return false;
+  }
+  const seen = await upstashPipeline([['GET', sfRefVisitorKey(p.vhash)]]);
+  const prior = seen && seen[0] && seen[0].result ? String(seen[0].result) : '';
+  const replay = prior === email;
+  const blocked = !replay && !!prior;
+  const lock = await sfAcquireRefLock(ownerEmail);
+  if (!lock) return false; /* leave the entry for a later drain */
+  const rec = await sfLoadReferral(ownerEmail);
+  if (!rec.code) rec.code = code;
+  const prev = rec.list.find((e) => e && e.email === email);
+  if (prev) {
+    u.referredBy = code;
+    u.refCounted = !!prev.counted;
+    await sfSaveUser(u);
+    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
+    try { await sfCasDel(lock.lockKey, lock.lockTok); } catch (e) { /* backstop TTL */ }
+    return true;
+  }
+  const counted = replay ? true : !blocked;
+  rec.list.push({ email, at: p.at || Date.now(), counted });
+  if (counted) rec.count += 1;
+  const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
+  if (prep) rec.grant = prep.grant;
+  const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(p.vhash), counted && !replay ? email : '', rec, prep);
+  if (outcome === 'ok') {
+    u.referredBy = code;
+    u.refCounted = counted;
+    await sfSaveUser(u);
+    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
+    return true;
+  }
+  if (outcome === 'dup') {
+    /* A concurrent same-visitor signup won the marker between
+       our read and the commit; the script wrote nothing.
+       Record the attribution as an uncounted entry now; if
+       that cannot land either, stay queued for the next drain
+       (which re-derives the same truth from the marker). */
+    u.referredBy = code;
+    u.refCounted = false;
+    await sfSaveUser(u);
+    if (await sfReferralAppendUncounted(ownerEmail, code, email, p.at || Date.now())) {
+      try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
+      return true;
+    }
+    return false;
+  }
+  return false; /* fenced / store error: the entry stays queued */
 }
 /* Lazily mint (or repair) the account's referral code: the code
    lives on the user record AND in the reverse index; both are
@@ -11199,14 +11464,16 @@ async function sfRecordReferral(req, u, rawCode) {
     const vhash = scanGateVisitorHash(req);
     /* M9 (round 3): the visitor identity is the canonical
        scanGateVisitorHash (x-real-ip / last XFF — see the
-       helper). Two legacy identities are honoured READ-ONLY:
-       the pre-M9 UA-ful hash and the round-2 first-XFF hash.
-       They are disjoint eras (each was the only identity while
-       it was live), so a hit on any of them means this visitor
-       already produced its one counted referral. A marker
-       naming THIS account is a replayed signup: attribution
-       stands as recorded, never counted twice. */
-    const legacyHashes = [scanGateLegacyVisitorHash(req), scanGateFirstXffVisitorHash(req)]
+       helper). Legacy identities are honoured READ-ONLY: the
+       pre-M9 UA-ful hash, the round-2 first-XFF hash and —
+       once SF_VISITOR_SALT is provisioned — the round-3
+       store-token hash. They are disjoint eras (each was the
+       only identity while it was live), so a hit on any of
+       them means this visitor already produced its one counted
+       referral. A marker naming THIS account is a replayed
+       signup: attribution stands as recorded, never counted
+       twice. */
+    const legacyHashes = [scanGateLegacyVisitorHash(req), scanGateFirstXffVisitorHash(req), scanGateTokenVisitorHash(req)]
       .filter((h) => h && h !== vhash);
     const seenCmds = [['GET', sfRefVisitorKey(vhash)]].concat(legacyHashes.map((h) => ['GET', sfRefVisitorKey(h)]));
     const seen = await upstashPipeline(seenCmds);
@@ -11215,77 +11482,65 @@ async function sfRecordReferral(req, u, rawCode) {
     const replay = prior === u.email;
     const blocked = !replay && (!!prior || legacySeen);
     if (blocked) u.refCounted = false;
-    /* M10 (round 3): the per-owner lock is now FAIL-CLOSED and
-       the marker claim happens UNDER it. Round 2 claimed the
-       marker first and then ran the record mutation ANYWAY
-       when the lock could not be acquired in 40 tries — so
-       contention silently disabled the serialization, and a
-       failure between claim and record could strand the
-       marker. Now: no lock, no bookkeeping — the signup
-       proceeds, the marker is never claimed, nothing is
-       half-written; the claim itself is an atomic SET NX
-       inside the lock; the unlock is an atomic
-       compare-and-delete (sfCasDel), never GET-then-DEL; and
-       if the record write fails after the claim, the claim is
-       released by compare-and-delete on ANY error path out of
-       the locked section, including the ones round 2's
-       compensation could not see. The marker also carries a
-       2-year TTL so even a process death mid-flow cannot hold
-       a visitor identity hostage forever. */
-    const lockKey = 'sf:ref:lock:' + ownerEmail;
-    const lockTok = crypto.randomBytes(12).toString('hex');
-    let locked = false;
-    for (let i = 0; i < 40 && !locked; i++) {
-      try {
-        const l = await upstashPipeline([['SET', lockKey, lockTok, 'NX', 'EX', '10']]);
-        locked = !!(l && l[0] && l[0].result === 'OK');
-      } catch (e) { locked = false; }
-      if (!locked) await new Promise((r) => setTimeout(r, 25));
-    }
-    if (!locked) { if (!replay) u.refCounted = false; return; }
-    let claimed = false;
-    let recorded = false;
-    try {
-      if (!blocked && !replay) {
-        const c = await upstashPipeline([['SET', sfRefVisitorKey(vhash), u.email, 'NX', 'EX', String(2 * 365 * 24 * 3600)]]);
-        claimed = !!(c && c[0] && c[0].result === 'OK');
-        if (!claimed) u.refCounted = false; /* a same-visitor race was lost between the read and the claim */
+    /* M10 (round 4): the lock stays FAIL-CLOSED (round 3), but
+       the failure mode changed: round 3 dropped the attribution
+       on the floor when the lock could not be acquired — the
+       signup succeeded and the referral was silently lost.
+       Now every non-committed path parks a pending record
+       (sfQueuePendingReferral) that a later drain completes
+       through the same fenced commit. And the commit itself is
+       ONE script (SF_LUA_REF_COMMIT): marker claim, record
+       write, grant account write and audit write land together
+       or not at all — round 3's claim-then-save sequence could
+       still strand a claimed marker with no record behind it
+       when the save failed. The marker no longer carries the
+       round-3 2-year TTL (M9): expiry would silently re-open a
+       visitor identity to a second count; the identity is a
+       hash, and its retention is the price of one-count-per-
+       visitor integrity. */
+    const lock = await sfAcquireRefLock(ownerEmail);
+    if (!lock) {
+      if (!replay) {
+        u.refCounted = false;
+        await sfQueuePendingReferral(u.email, code, vhash);
       }
-      const rec = await sfLoadReferral(ownerEmail);
-      if (!rec.code) rec.code = code;
-      const prev = rec.list.find((e) => e && e.email === u.email);
-      if (prev) {
-        /* Idempotent replay: keep the recorded truth. */
-        u.refCounted = !!prev.counted;
-        recorded = true;
-        if (rec.code === code) await sfSaveReferral(ownerEmail, rec);
-      } else {
-        const counted = replay ? true : claimed;
-        rec.list.push({ email: u.email, at: Date.now(), counted });
-        if (counted) rec.count += 1;
-        u.refCounted = counted;
-        /* L4 (round 3): the milestone grant is evaluated on
-           VERIFIED counted accounts (sfReferralGrantIfDue) —
-           the raw count above keeps accruing regardless. */
-        await sfReferralGrantIfDue(ownerEmail, rec, code);
-        await sfSaveReferral(ownerEmail, rec);
-        recorded = true;
-      }
-    } catch (e) {
-      /* recorded stays false: the compensation below releases
-         the visitor claim. Bookkeeping still never fails the
-         signup itself (the outer catch is the last resort). */
-    } finally {
-      try { await sfCasDel(lockKey, lockTok); } catch (e) { /* the lock TTL is the backstop */ }
+      return;
     }
-    if (claimed && !recorded) {
-      /* The count never landed: release this account's visitor
-         claim so a later signup from this visitor can still be
-         attributed (atomic compare-and-delete — the marker is
-         ours by value). */
-      try { await sfCasDel(sfRefVisitorKey(vhash), u.email); } catch (e) { /* best effort */ }
-      u.refCounted = false;
+    const rec = await sfLoadReferral(ownerEmail);
+    if (!rec.code) rec.code = code;
+    const prev = rec.list.find((e) => e && e.email === u.email);
+    if (prev) {
+      /* Idempotent replay: keep the recorded truth. */
+      u.refCounted = !!prev.counted;
+      await sfReferralCommit(ownerEmail, lock, '', '', rec, null);
+      return;
     }
+    const counted = replay ? true : !blocked;
+    rec.list.push({ email: u.email, at: Date.now(), counted });
+    if (counted) rec.count += 1;
+    u.refCounted = counted;
+    /* L4 (round 3): the milestone grant is evaluated on
+       VERIFIED counted accounts — the raw count above keeps
+       accruing regardless. */
+    const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
+    if (prep) rec.grant = prep.grant;
+    const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(vhash),
+      counted && !replay ? u.email : '', rec, prep);
+    if (outcome === 'ok') return;
+    u.refCounted = false;
+    if (outcome === 'dup') {
+      /* A same-visitor race claimed the marker between our
+         read and the commit — the script wrote nothing. The
+         attribution still records, as an uncounted entry,
+         under a fresh lock; only if THAT cannot land either
+         does the pending queue take it. */
+      if (await sfReferralAppendUncounted(ownerEmail, code, u.email, Date.now())) return;
+    }
+    /* 'fenced' (the lock was lost mid-flight) or 'error' (the
+       commit's answer was lost): the attribution is NOT
+       dropped — it goes to the pending queue, whose processor
+       re-derives the counted truth from the marker state. */
+    await sfQueuePendingReferral(u.email, code, vhash);
   } catch (e) { /* bookkeeping only — the signup proceeds regardless */ }
 }
 function sfUserKey(email) { return 'sf:user:' + email; }
@@ -11335,8 +11590,15 @@ function sfAccountView(u) {
        it from here (see the sfSignup note). */
     emailVerified: !!u.emailVerified,
     plan: paid ? u.plan : (refReward ? 'standard' : (trial ? 'trial' : 'free')),
-    premium: trial || paid,
-    offline: paid && u.plan === 'premium',
+    /* M1 round 4 residual: the view's own premium/offline flags
+       now route through the same provenance rule as every gate
+       (sfStubPaid) — round 3 fixed the gates but the view still
+       advertised premium/offline for a stub-stamped plan, and
+       the client renders plan state (and stamps offline packs)
+       from this view. A stub plan still READS as its plan name
+       above (diagnostics), it just confers no premium flag. */
+    premium: trial || sfStubPaid(u),
+    offline: sfStubPaid(u) && u.plan === 'premium',
     addons: { receipt: !!(u.addons && u.addons.receipt && (u.addons.receipt.expires || 0) > now) },
     receiptAddon: SF_ADDONS.receipt.available ? 'buyable' : 'coming',
     trialEnds: u.trialEnds || 0,
@@ -11467,11 +11729,28 @@ async function sfOwnerSessionUser(p) {
 }
 /* Stamp the immutable account id on records that predate it
    (every account created before the H1 round-2 fix). Runs at
-   most once per account; the id never changes afterwards. */
+   most once per account; the id never changes afterwards.
+   H1 round 4: the round-3 backfill minted the UUID locally, so
+   two concurrent first requests for the same legacy account
+   could mint DIFFERENT ids and whichever save landed last won
+   — the very id the owner pin must match was racy. The id is
+   now claimed atomically: sf:userid:<email> is written SET NX
+   exactly once and every racer reads back the SAME winning
+   id, then heals its record copy to carry it. */
 async function sfEnsureAccountId(u) {
   if (u && !u.id) {
-    u.id = crypto.randomUUID();
-    try { await sfSaveUser(u); } catch (e) { /* the id re-stamps on a later call */ }
+    const mine = crypto.randomUUID();
+    try {
+      const idKey = 'sf:userid:' + u.email;
+      await upstashPipeline([['SET', idKey, mine, 'NX']]);
+      const out = await upstashPipeline([['GET', idKey]]);
+      const winner = out && out[0] && out[0].result ? String(out[0].result) : '';
+      u.id = winner || mine;
+      await sfSaveUser(u);
+    } catch (e) {
+      u.id = mine; /* the id re-stamps on a later call */
+      try { await sfSaveUser(u); } catch (e2) { /* best effort */ }
+    }
   }
   return u;
 }
@@ -11523,24 +11802,45 @@ async function sfRateHit(req, bucket, limit, windowSec) {
    The old global key sf:promo:founding100:first is no longer
    read anywhere. */
 function sfFounding100GrantKey(vhash) { return 'sf:promo:founding100:v:' + vhash; }
+function sfFounding100TombKey(vhash) { return 'sf:promo:founding100:seen:' + vhash; }
 async function sfFounding100VisitorStamp(vhash) {
   const key = sfFounding100GrantKey(vhash);
   const out = await upstashPipeline([['GET', key]]);
   let first = parseInt(out && out[0] && out[0].result, 10);
-  if (Number.isNaN(first) || !first) {
-    /* Round 3 (M3 retention): the stamp carries a TTL — the
-       12-month grant plus a 30-day evidence tail — instead of
-       living in the store forever. */
-    await upstashPipeline([['SET', key, String(Date.now()), 'NX', 'EX', String(395 * 24 * 3600)]]);
-    const again = await upstashPipeline([['GET', key]]);
-    first = parseInt(again && again[0] && again[0].result, 10) || Date.now();
+  if (!Number.isNaN(first) && first) return first;
+  /* M3 round 4 — TOMBSTONE. Round 3 gave the stamp a 395-day
+     TTL and called it retention, but once the stamp expired
+     its absence was indistinguishable from "never redeemed":
+     the same visitor presenting the code again started a
+     FRESH 12-month grant (Marcus's re-check). A long-lived
+     tombstone (10 years) now remembers the first-redemption
+     time independently of the stamp. Stamp gone but tombstone
+     standing → the stamp is restored with the ORIGINAL time
+     (its year is already spent; nothing restarts). Genuinely
+     new visitor → both are written. The tombstone is also the
+     retention bound: nothing about a promo redemption is kept
+     longer than it. */
+  const tomb = await upstashPipeline([['GET', sfFounding100TombKey(vhash)]]);
+  const tf = parseInt(tomb && tomb[0] && tomb[0].result, 10);
+  if (!Number.isNaN(tf) && tf > 0) {
+    await upstashPipeline([['SET', key, String(tf), 'NX', 'EX', String(395 * 24 * 3600)]]);
+    return tf;
   }
+  const now = Date.now();
+  await upstashPipeline([['SET', sfFounding100TombKey(vhash), String(now), 'NX', 'EX', String(10 * 365 * 24 * 3600)]]);
+  await upstashPipeline([['SET', key, String(now), 'NX', 'EX', String(395 * 24 * 3600)]]);
+  const again = await upstashPipeline([['GET', key]]);
+  first = parseInt(again && again[0] && again[0].result, 10) || now;
   return first;
 }
-/* FOUNDING100 state for one request: 'active' | 'expired' |
-   null (no launch promo presented). Stamps the identity's
-   grant on first use as a side effect. */
-async function sfFounding100State(p, req) {
+/* FOUNDING100 state for one request: {state:'active'|'expired',
+   first, expires} | null (no launch promo presented). Stamps
+   the identity's grant on first use as a side effect. Round 4
+   (M3): the gate surfaces `expires` to the page so the client
+   renders the SERVER's grant expiry for anonymous redeemers
+   too, instead of computing a local calendar-month date from
+   the device clock. */
+async function sfFounding100Info(p, req) {
   const promo = String((p && p.promo) || '').trim().toUpperCase().slice(0, 40);
   if (!promo || !SCAN_GATE_PROMOS[promo]) return null;
   const token = p && p.token;
@@ -11551,51 +11851,69 @@ async function sfFounding100State(p, req) {
         u.founding100At = Date.now();
         await sfSaveUser(u);
       }
-      return Date.now() < u.founding100At + SF_YEAR_MS ? 'active' : 'expired';
+      const first = u.founding100At;
+      return { state: Date.now() < first + SF_YEAR_MS ? 'active' : 'expired', first, expires: first + SF_YEAR_MS };
     }
   }
   let first = await sfFounding100VisitorStamp(scanGateVisitorHash(req));
-  /* Round 3 (M3): a stamp recorded under the round-2-era
-     (first-XFF) identity is the same visitor's earlier grant —
-     the EARLIER stamp governs, so the identity switch can
-     neither extend nor restart anyone's year. */
-  const legacyHash = scanGateFirstXffVisitorHash(req);
-  if (legacyHash !== scanGateVisitorHash(req)) {
-    const lo = await upstashPipeline([['GET', sfFounding100GrantKey(legacyHash)]]);
+  /* A stamp recorded under a legacy identity (the round-2-era
+     first-XFF hash, or the round-3 store-token hash once
+     SF_VISITOR_SALT is provisioned) is the same visitor's
+     earlier grant — the EARLIER stamp governs, so an identity
+     switch can neither extend nor restart anyone's year. */
+  const canon = scanGateVisitorHash(req);
+  const legacyHashes = [scanGateFirstXffVisitorHash(req), scanGateTokenVisitorHash(req)];
+  for (let i = 0; i < legacyHashes.length; i++) {
+    const lh = legacyHashes[i];
+    if (!lh || lh === canon) continue;
+    const lo = await upstashPipeline([['GET', sfFounding100GrantKey(lh)]]);
     const lf = parseInt(lo && lo[0] && lo[0].result, 10);
     if (!Number.isNaN(lf) && lf > 0 && lf < first) first = lf;
   }
-  return Date.now() < first + SF_YEAR_MS ? 'active' : 'expired';
+  return { state: Date.now() < first + SF_YEAR_MS ? 'active' : 'expired', first, expires: first + SF_YEAR_MS };
+}
+async function sfFounding100State(p, req) {
+  const info = await sfFounding100Info(p, req);
+  return info ? info.state : null;
 }
 /* ---- Stripe subscription state (H2/M7/L3 shared matcher) ----
    One price matcher for sfStripeVerify, the webhook and the
    reconciler: amount + interval identify the plan (Standard
    $6/6mo or $10/1yr; Premium $20/1yr); currency must be USD when
    Stripe reports it, and when SF_STRIPE_PRICE_IDS (comma list) is
-   configured the price id must be on it. */
-const SF_STRIPE_PRICE_ID_SET = (() => {
+   configured the price id must be on it.
+   L3 round 4: two round-3 residuals close here. (1) The
+   allowlist is now REQUIRED for a match, not an optional
+   tightening: with SF_STRIPE_PRICE_IDS unset, NO price matches
+   and no grant can be minted from Stripe data at all — a
+   deployment that forgot to configure its price ids fails
+   closed instead of granting on amount look-alikes (the
+   deactivated $5 price, a same-amount test price, a couponed
+   variant). (2) A price whose recurring.interval_count is
+   ABSENT no longer defaults to 1: Stripe always reports the
+   field on a real recurring price, so its absence means the
+   object is not the price it claims to be. The set is read
+   LIVE from the environment on every call (round 3 froze it
+   at module load, which made the configured value impossible
+   to verify from behaviour). */
+function sfStripePriceIdSet() {
   const raw = String(process.env.SF_STRIPE_PRICE_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
   return raw.length ? new Set(raw) : null;
-})();
+}
 function sfPlanFromStripePrice(price) {
   if (!price || typeof price !== 'object' || !price.recurring) return null;
-  /* L3 round 3: price IDENTITY is enforced, not assumed.
-     Round 2 required a USD currency string and honoured the
-     SF_STRIPE_PRICE_IDS allowlist when configured — but with
-     no allowlist configured, a price with NO id at all passed
-     identity enforcement on amount alone (Marcus's L3
-     residual). Now: a price must carry a nonempty string id
-     ALWAYS (with an allowlist configured, the id must be on
-     it), the currency must be exactly 'usd', the amount must
-     be a true integer, and the interval count a positive
-     integer — identity is the id PLUS the exact
-     amount+currency+interval match, with or without the
-     allowlist; the allowlist only makes it stricter. */
+  /* L3: price IDENTITY is enforced, not assumed — a nonempty
+     string id that is ON the configured allowlist (an unset
+     allowlist matches nothing), currency exactly 'usd', the
+     amount a true integer, and the interval count a PRESENT
+     positive integer. Identity is the id PLUS the exact
+     amount+currency+interval match. */
   if (typeof price.id !== 'string' || !price.id) return null;
-  if (SF_STRIPE_PRICE_ID_SET && !SF_STRIPE_PRICE_ID_SET.has(price.id)) return null;
+  const idSet = sfStripePriceIdSet();
+  if (!idSet || !idSet.has(price.id)) return null;
   if (typeof price.currency !== 'string' || price.currency !== 'usd') return null;
   if (typeof price.unit_amount !== 'number' || !Number.isInteger(price.unit_amount)) return null;
-  const cnt = price.recurring.interval_count == null ? 1 : price.recurring.interval_count;
+  const cnt = price.recurring.interval_count;
   if (typeof cnt !== 'number' || !Number.isInteger(cnt) || cnt < 1) return null;
   if (price.unit_amount === 600 && price.recurring.interval === 'month' && cnt === 6) return { plan: 'standard', priceId: price.id };
   if (price.unit_amount === 1000 && price.recurring.interval === 'year' && cnt === 1) return { plan: 'standard', priceId: price.id };
@@ -11719,11 +12037,27 @@ function sfApplySubscriptionState(u, sub) {
     ? sub.current_period_end : 0;
   const endMs = endSec * 1000;
   const before = String(u.plan) + '|' + String(u.planExpires) + '|' + String(u.stripeStatus || '');
-  u.stripeStatus = String(sub.status || '');
   if (sub.status === 'active' || sub.status === 'trialing') {
     const item = sub.items && Array.isArray(sub.items.data) ? sub.items.data[0] : null;
     const m = item && sfPlanFromStripePrice(item.price);
-    if (m && endMs > now) sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId);
+    /* M11 round 4: the tier guard runs BEFORE any mutation.
+       Round 3 stamped u.stripeStatus first and only then let
+       sfApplyStripeGrant's rank guard decline the grant — so
+       an event the guard refused still mutated the account
+       (the status stamp), and callers persisting on "changed"
+       wrote a state the guard had supposedly rejected whole.
+       Now a lower-tier grant against a higher active plan is
+       refused BEFORE the stamp: the application is a true
+       no-op. (For the account's CURRENT subscription the guard
+       cannot fire — its own tier is what set the plan.) */
+    if (m && endMs > now) {
+      const curPaid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
+      if (curPaid && (SF_PLAN_RANK[m.plan] || 0) < (SF_PLAN_RANK[u.plan] || 0)) return false;
+      u.stripeStatus = String(sub.status || '');
+      sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId);
+    } else {
+      u.stripeStatus = String(sub.status || '');
+    }
   } else if (sub.status === 'past_due' || sub.status === 'canceled' || sub.status === 'unpaid'
       || sub.status === 'incomplete' || sub.status === 'incomplete_expired' || sub.status === 'paused') {
     const item = sub.items && Array.isArray(sub.items.data) ? sub.items.data[0] : null;
@@ -11732,12 +12066,15 @@ function sfApplySubscriptionState(u, sub) {
     const lowerTierStale = !isCurrent && curPaid && m
       && (SF_PLAN_RANK[m.plan] || 0) < (SF_PLAN_RANK[u.plan] || 0);
     if (!lowerTierStale) {
+      u.stripeStatus = String(sub.status || '');
       if (endMs > 0) {
         if ((u.planExpires || 0) > endMs) u.planExpires = endMs;
       } else if (sub.status === 'canceled' || sub.status === 'unpaid' || sub.status === 'incomplete_expired') {
         if ((u.planExpires || 0) > now) u.planExpires = now;
       }
     }
+  } else {
+    u.stripeStatus = String(sub.status || '');
   }
   return String(u.plan) + '|' + String(u.planExpires) + '|' + String(u.stripeStatus || '') !== before;
 }
@@ -11789,6 +12126,49 @@ async function sfReconcileStripeUser(u, force) {
   } catch (e) { /* reconciliation must never break a request */ }
   return u;
 }
+/* M6 round 4: apply a write-ahead Stripe claim to its account.
+   Idempotent: a claim whose appliedAt is set only re-asserts
+   the subscription index. The grant itself runs through the
+   same sfApplyStripeGrant the verifier always used (rank
+   guard + max-expiry semantics make a double application a
+   no-op), the replaced subscription is unindexed, the new one
+   indexed, and only then is the claim marked applied — any
+   failure before that leaves the claim pending for the next
+   verifier attempt or the cron sweep, never half-granted.
+   Returns true when the account carries the grant. */
+async function sfCompleteStripeClaim(claim) {
+  if (!claim || !claim.email || !claim.sessionId) return false;
+  const claimKey = 'sf:stripe:claim:' + claim.sessionId;
+  if (claim.appliedAt) {
+    await sfIndexStripeSub(claim.subId, claim.email);
+    return true;
+  }
+  const u = await sfLoadUser(claim.email);
+  if (!u) return false;
+  const from = sfAccountView(u).plan;
+  if (from === 'premium' && claim.plan === 'standard') {
+    /* M11 still binds: a Standard claim cannot land on an
+       active Premium. Mark the claim so the sweep reports it
+       instead of retrying forever; it stays redeemable in
+       principle once Premium lapses (a fresh verify completes
+       it then — appliedAt is still 0). */
+    claim.blocked = 'premium-active';
+    try { await upstashPipeline([['SET', claimKey, JSON.stringify(claim)]]); } catch (e) { /* report-only */ }
+    return false;
+  }
+  const prevSubId = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
+    ? String(u.stripe.subscription) : '';
+  sfApplyStripeGrant(u, claim.plan, (claim.periodEnd || 0) * 1000, claim.subId, claim.priceId);
+  u.stripe.sessionId = claim.sessionId;
+  u.lastPlanChange = { from, to: claim.plan, at: Date.now(), test: false };
+  await sfSaveUser(u);
+  if (prevSubId && prevSubId !== claim.subId) await sfUnindexStripeSub(prevSubId, claim.email);
+  await sfIndexStripeSub(claim.subId, claim.email);
+  claim.appliedAt = Date.now();
+  delete claim.blocked;
+  await upstashPipeline([['SET', claimKey, JSON.stringify(claim)]]);
+  return true;
+}
 /* ---- H2 round 2: unattended reconciliation route (?sfcron=1) ----
    Walks the sf:stripe:sub:* index and force-reconciles every
    Stripe payer's account against Stripe, whether or not the
@@ -11809,74 +12189,123 @@ export async function sfCronHandler(req, res) {
   }
   if (!ok) return res.status(403).json({ ok: false, error: 'forbidden' });
   res.setHeader('Cache-Control', 'no-store');
-  let checked = 0, changed = 0;
-  let cursor = '0';
-  for (let i = 0; i < 50; i++) {
-    const out = await upstashPipeline([['SCAN', cursor, 'MATCH', 'sf:stripe:sub:*', 'COUNT', '200']]);
-    const r = out && out[0] && out[0].result;
-    if (!Array.isArray(r)) break;
-    cursor = String(r[0]);
-    const keys = Array.isArray(r[1]) ? r[1] : [];
-    for (let j = 0; j < keys.length; j++) {
-      const subId = String(keys[j]).slice('sf:stripe:sub:'.length);
-      const u = await sfUserByStripeSub(subId);
-      if (!u) continue;
-      checked++;
-      const before = String(u.plan) + '|' + String(u.planExpires);
-      await sfReconcileStripeUser(u, true);
-      if (String(u.plan) + '|' + String(u.planExpires) !== before) changed++;
+  /* M4/H2 round 4 — sweeps now run to COMPLETION and say so.
+     Round 3 capped every sweep at 50 SCAN pages and reported
+     success regardless of where the cursor stopped, so past
+     ~10k keys the back half of the store was never reconciled
+     and nobody could tell. Each sweep below walks until the
+     cursor returns 0 (a 200-page safety ceiling remains) and
+     the response carries `complete` — false means a sweep hit
+     the ceiling or the store failed mid-walk, which the
+     scheduler's operator can see instead of trusting a green
+     lie. */
+  const sweep = async (pattern, fn) => {
+    let cursor = '0';
+    for (let page = 0; page < 200; page++) {
+      let r = null;
+      try {
+        const out = await upstashPipeline([['SCAN', cursor, 'MATCH', pattern, 'COUNT', '200']]);
+        r = out && out[0] && out[0].result;
+      } catch (e) { return false; }
+      if (!Array.isArray(r)) return false;
+      cursor = String(r[0]);
+      const keys = Array.isArray(r[1]) ? r[1] : [];
+      for (let j = 0; j < keys.length; j++) {
+        try { await fn(keys[j]); } catch (e) { /* one bad key never stops the sweep */ }
+      }
+      if (cursor === '0') return true;
     }
-    if (cursor === '0') break;
-  }
-  /* M8 round 3 — gift reconciliation sweep: heal any gift state
-     a crashed redemption left split. The used marker is the
-     authority: a marker whose code record was never finalized
-     finalizes the record from the marker; a record marked used
-     without a marker gets its marker restored. Either way the
-     two can never disagree after a sweep. */
+    return false;
+  };
+  let checked = 0, changed = 0;
+  const subsComplete = await sweep('sf:stripe:sub:*', async (key) => {
+    const subId = String(key).slice('sf:stripe:sub:'.length);
+    const u = await sfUserByStripeSub(subId);
+    if (!u) return;
+    checked++;
+    const before = String(u.plan) + '|' + String(u.planExpires);
+    await sfReconcileStripeUser(u, true);
+    if (String(u.plan) + '|' + String(u.planExpires) !== before) changed++;
+  });
+  /* M6 round 4 — claim sweep: complete any write-ahead Stripe
+     claim whose verifier never finished applying it, and
+     repair the subscription index from applied claims (the
+     claim record, not the best-effort index write, is the
+     authority on which account a subscription belongs to). */
+  let claimsHealed = 0;
+  const claimsComplete = await sweep('sf:stripe:claim:*', async (key) => {
+    const out = await upstashPipeline([['GET', key]]);
+    let claim = null;
+    try { claim = JSON.parse((out && out[0] && out[0].result) || 'null'); } catch (e) { claim = null; }
+    if (!claim || !claim.email || !claim.sessionId) return;
+    if (!claim.appliedAt && !claim.blocked) {
+      if (await sfCompleteStripeClaim(claim)) claimsHealed++;
+      return;
+    }
+    if (claim.appliedAt && claim.subId) {
+      const idx = await upstashPipeline([['GET', 'sf:stripe:sub:' + claim.subId]]);
+      if (!(idx && idx[0] && idx[0].result === claim.email)) {
+        await sfIndexStripeSub(claim.subId, claim.email);
+        claimsHealed++;
+      }
+    }
+  });
+  /* M8 — gift reconciliation sweep: heal any gift state a
+     crashed redemption left split, in EVERY direction. The
+     used marker is the authority for WHO consumed a code:
+     a marker whose record was never finalized finalizes the
+     record; a record marked used without a marker gets its
+     marker restored (in the round-4 JSON form, anchored to
+     the recorded consumption time); and a finalized
+     redemption whose ACCOUNT never received the grant (the
+     pre-round-4 split the commit script now makes impossible)
+     has the grant applied, anchored to the recorded time. */
   let giftHealed = 0;
-  cursor = '0';
-  for (let i = 0; i < 50; i++) {
-    const out = await upstashPipeline([['SCAN', cursor, 'MATCH', 'sf:giftused:*', 'COUNT', '200']]);
-    const r = out && out[0] && out[0].result;
-    if (!Array.isArray(r)) break;
-    cursor = String(r[0]);
-    const keys = Array.isArray(r[1]) ? r[1] : [];
-    for (let j = 0; j < keys.length; j++) {
-      const code = String(keys[j]).slice('sf:giftused:'.length);
-      const got = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', sfGiftCodeKey(code)]]);
-      const marker = got && got[0] && got[0].result ? String(got[0].result) : '';
-      let rec = null;
-      try { rec = JSON.parse((got && got[1] && got[1].result) || 'null'); } catch (e) { rec = null; }
-      if (marker && rec && typeof rec === 'object' && !rec.usedBy) {
-        rec.usedBy = marker;
-        if (!rec.usedAt) rec.usedAt = Date.now();
-        await upstashPipeline([['SET', sfGiftCodeKey(code), JSON.stringify(rec)]]);
+  const giftMarkersComplete = await sweep('sf:giftused:*', async (key) => {
+    const code = String(key).slice('sf:giftused:'.length);
+    const got = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', sfGiftCodeKey(code)]]);
+    const markerRaw = got && got[0] && got[0].result ? String(got[0].result) : '';
+    const markerEmail = sfGiftMarkerEmail(markerRaw);
+    let rec = null;
+    try { rec = JSON.parse((got && got[1] && got[1].result) || 'null'); } catch (e) { rec = null; }
+    if (!markerEmail || !rec || typeof rec !== 'object') return;
+    if (!rec.usedBy) {
+      rec.usedBy = markerEmail;
+      if (!rec.usedAt) rec.usedAt = sfGiftMarkerAt(markerRaw) || Date.now();
+      await upstashPipeline([['SET', sfGiftCodeKey(code), JSON.stringify(rec)]]);
+      giftHealed++;
+    }
+    if (rec.usedBy === markerEmail) {
+      const usr = await sfLoadUser(markerEmail);
+      if (usr && !(usr.giftGrant && usr.giftGrant.code === code)) {
+        const months = (Number(rec.months) > 0 && Number(rec.months) <= 120) ? Math.floor(Number(rec.months)) : 12;
+        sfApplyGiftGrantTo(usr, code, months, rec.usedAt || sfGiftMarkerAt(markerRaw) || Date.now());
+        await sfSaveUser(usr);
         giftHealed++;
       }
     }
-    if (cursor === '0') break;
-  }
-  cursor = '0';
-  for (let i = 0; i < 50; i++) {
-    const out = await upstashPipeline([['SCAN', cursor, 'MATCH', 'sf:giftcode:*', 'COUNT', '200']]);
-    const r = out && out[0] && out[0].result;
-    if (!Array.isArray(r)) break;
-    cursor = String(r[0]);
-    const keys = Array.isArray(r[1]) ? r[1] : [];
-    for (let j = 0; j < keys.length; j++) {
-      const code = String(keys[j]).slice('sf:giftcode:'.length);
-      const rec = await sfLoadGiftCode(code);
-      if (rec && rec.usedBy) {
-        const m = await upstashPipeline([['GET', sfGiftUsedKey(code)]]);
-        if (!(m && m[0] && m[0].result)) {
-          await upstashPipeline([['SET', sfGiftUsedKey(code), String(rec.usedBy), 'NX']]);
-          giftHealed++;
-        }
+  });
+  const giftRecordsComplete = await sweep('sf:giftcode:*', async (key) => {
+    const code = String(key).slice('sf:giftcode:'.length);
+    const rec = await sfLoadGiftCode(code);
+    if (rec && rec.usedBy) {
+      const m = await upstashPipeline([['GET', sfGiftUsedKey(code)]]);
+      if (!(m && m[0] && m[0].result)) {
+        await upstashPipeline([['SET', sfGiftUsedKey(code), JSON.stringify({ email: String(rec.usedBy), at: rec.usedAt || Date.now() }), 'NX']]);
+        giftHealed++;
       }
     }
-    if (cursor === '0') break;
-  }
+  });
+  /* M10 round 4 — pending-attribution drain: signups whose
+     referral commit could not land (lock contention, a lost
+     commit answer) parked a pending record instead of losing
+     the attribution; process them through the same fenced
+     commit the live path uses. */
+  let pendingProcessed = 0;
+  const pendingComplete = await sweep('sf:ref:pending:*', async (key) => {
+    const email = String(key).slice('sf:ref:pending:'.length);
+    if (await sfProcessPendingReferral(email)) pendingProcessed++;
+  });
   /* M4 round 3 — purge the legacy cache namespace outright.
      Reads have ignored sf:prod:* since the round-2 versioning
      (only sfTrustedRecord-stamped sf:prod2:* records are ever
@@ -11885,20 +12314,30 @@ export async function sfCronHandler(req, res) {
      store forever. The match pattern cannot touch the trusted
      namespace: 'sf:prod:' vs 'sf:prod2:'. */
   let legacyPurged = 0;
-  cursor = '0';
-  for (let i = 0; i < 50; i++) {
-    const out = await upstashPipeline([['SCAN', cursor, 'MATCH', 'sf:prod:*', 'COUNT', '200']]);
-    const r = out && out[0] && out[0].result;
-    if (!Array.isArray(r)) break;
-    cursor = String(r[0]);
-    const keys = Array.isArray(r[1]) ? r[1] : [];
-    if (keys.length) {
-      await upstashPipeline(keys.map((k) => ['DEL', k]));
-      legacyPurged += keys.length;
+  const purgeComplete = await sweep('sf:prod:*', async (key) => {
+    await upstashPipeline([['DEL', key]]);
+    legacyPurged++;
+  });
+  /* L4 round 4 — legacy-basis grant audit (REPORT ONLY).
+     Referral grants minted before the verified-basis rule
+     (round 3) carry no basis tag; they are counted here so the
+     operator sees exactly how many standing grants predate
+     the rule. Nothing is revoked or mutated — unwinding a
+     granted reward is the owner's product decision. */
+  let legacyBasisGrants = 0;
+  try {
+    const g = await upstashPipeline([['GET', 'sf:ref:grants']]);
+    const grants = JSON.parse((g && g[0] && g[0].result) || '[]');
+    if (Array.isArray(grants)) {
+      legacyBasisGrants = grants.filter((e) => e && !e.basis).length;
     }
-    if (cursor === '0') break;
-  }
-  return res.status(200).json({ ok: true, checked, changed, giftHealed, legacyPurged });
+  } catch (e) { /* report-only */ }
+  const complete = !!(subsComplete && claimsComplete && giftMarkersComplete
+    && giftRecordsComplete && pendingComplete && purgeComplete);
+  return res.status(200).json({
+    ok: true, complete, checked, changed, giftHealed, legacyPurged,
+    claimsHealed, pendingProcessed, legacyBasisGrants,
+  });
 }
 /* ---- Server-side product cache writes (M4) ----
    The ONLY writers of sf:prod2:* records are this server (after its
@@ -12131,16 +12570,42 @@ export async function sfWebhookHandler(req, res) {
   if (!sfStripeModeOk(evt.livemode)) {
     return res.status(400).json({ ok: false, error: 'livemode mismatch' });
   }
-  /* H2 round 2: persisted event deduplication — a redelivered
-     event id is acknowledged without re-applying its effects. */
-  if (evt.id) {
+  /* H2 round 4: deduplication is claim → apply → mark-done.
+     Round 2/3 wrote the dedupe marker BEFORE applying and
+     swallowed apply errors into a 200 — so an event whose
+     apply threw was marked seen, acknowledged, and NEVER
+     applied: a renewal could be lost silently with Stripe
+     believing it was delivered. Now the done marker
+     (sf:stripe:evt:<id>, 30 days) is written only AFTER a
+     successful apply; a short-lived claim
+     (sf:stripe:evtclaim:<id>, 15 min) stops concurrent
+     deliveries double-applying; and an apply failure deletes
+     the claim and answers 500 so Stripe retries — the retry
+     finds no done marker and applies for real. (Migration
+     note: events marked under the round-3 scheme in the 7
+     days before this ships keep their marker; reconciliation
+     is the backstop for any renewal among them.) */
+  const evtId = evt.id ? String(evt.id) : '';
+  const doneKey = evtId ? 'sf:stripe:evt:' + evtId : '';
+  const evtClaimKey = evtId ? 'sf:stripe:evtclaim:' + evtId : '';
+  let claimHeld = false;
+  if (evtId) {
     try {
-      const seen = await upstashPipeline([['SET', 'sf:stripe:evt:' + String(evt.id), '1', 'NX', 'EX', '604800']]);
-      if (seen && seen[0] && seen[0].result !== 'OK') {
+      const done = await upstashPipeline([['GET', doneKey]]);
+      if (done && done[0] && done[0].result) {
         return res.status(200).json({ ok: true, received: true, deduped: true });
       }
+      const claim = await upstashPipeline([['SET', evtClaimKey, '1', 'NX', 'EX', '900']]);
+      if (!claim || !claim[0] || claim[0].result !== 'OK') {
+        /* Another delivery holds the claim and is applying (or
+           crashed mid-apply — its claim expires and a later
+           retry applies). Acknowledge without re-applying. */
+        return res.status(200).json({ ok: true, received: true, deduped: true });
+      }
+      claimHeld = true;
     } catch (e) { /* dedupe store down: applying twice is idempotent by design */ }
   }
+  let applyFailed = false;
   try {
     const obj = (evt.data && evt.data.object) || {};
     if (evt.type === 'invoice.paid' || evt.type === 'invoice.payment_failed'
@@ -12160,9 +12625,21 @@ export async function sfWebhookHandler(req, res) {
       }
     }
   } catch (e) {
-    /* A failed apply must not make Stripe retry a poison event
-       forever; reconciliation is the backstop. */
+    applyFailed = true;
     console.error('sf webhook apply failed', evt.type, e && e.message);
+  }
+  if (applyFailed) {
+    if (claimHeld) {
+      try { await upstashPipeline([['DEL', evtClaimKey]]); } catch (e) { /* the claim TTL is the backstop */ }
+    }
+    /* NOT acknowledged: Stripe retries, and the retry applies. */
+    return res.status(500).json({ ok: false, error: 'apply failed' });
+  }
+  if (evtId) {
+    try { await upstashPipeline([['SET', doneKey, '1', 'EX', '2592000']]); } catch (e) { /* a redelivery re-applies idempotently */ }
+    if (claimHeld) {
+      try { await upstashPipeline([['DEL', evtClaimKey]]); } catch (e) { /* the claim TTL is the backstop */ }
+    }
   }
   return res.status(200).json({ ok: true, received: true });
 }
@@ -12300,7 +12777,7 @@ export async function sfHandler(req, res) {
          decision for the owner, not a code fix. What round 3
          DOES enforce in code (L4): the referral milestone
          GRANT fires only on counted referrals whose accounts
-         are verified (sfReferralGrantIfDue) — unverified
+         are verified (sfReferralGrantPrepare) — unverified
          accounts accrue to the visible count but can never
          earn the reward. Until a provider is wired no account
          can become verified, so grants pause (counts are kept)
@@ -12331,30 +12808,39 @@ export async function sfHandler(req, res) {
       const email = sfNormEmail(body.email);
       const pw = String(body.password || '');
       if (!email || !pw) return res.status(400).json({ ok: false, error: 'bad sign-in' });
-      /* M12/N1 (round 3 — semantics per Marcus's own N1
-         hotfix, which this block now implements): attempts are
-         COUNTED atomically and up front (the per-email counter
-         via sfIncrWindow — INCR + window expiry as one script,
-         so no swallowed EXPIRE failure can strand a counter,
-         and a TTL-less counter self-heals on the next hit),
-         but the thresholds are APPLIED ONLY AFTER the password
-         is checked. Round 2 refused attempts BEFORE the check
-         once the counter tripped — which meant anyone could
-         lock a victim out of their own account (or everyone
-         sharing an IP) by submitting bad passwords for their
-         address. Now:
+      /* M12/N1 (round 4). Round 3 implemented Marcus's hotfix
+         semantics (count atomically up front, thresholds
+         applied only after the password check, correct
+         password always succeeds) — and his re-check named the
+         cost precisely: because NOTHING was refused before
+         verification, an attacker could force unlimited
+         account lookups + scrypt verifications, a resource-
+         exhaustion lane. Round 4 closes the lane WITHOUT
+         reopening the lockout: an ADMISSION ceiling keyed on
+         the connecting IP (never on an account, never global)
+         sheds attempts BEFORE any lookup or hashing once a
+         single source passes 300 attempts per 15 minutes —
+         two orders of magnitude above a human signing in, far
+         below a stuffing run. A tripped source is limited AS
+         A SOURCE; the account owner signing in from any other
+         connection is untouched, which is what distinguishes
+         this from round 1's global cap (deleted, stays
+         deleted) and round 2's per-email pre-check refusal
+         (a victim lockout, stays deleted). Below the ceiling,
+         the round-3 semantics are unchanged:
+         - attempts counted atomically up front (per-email
+           counter via sfIncrWindow — INCR + window expiry as
+           one script, so no swallowed EXPIRE failure can
+           strand a counter, and a TTL-less counter self-heals
+           on the next hit);
          - a WRONG password over the per-email threshold
            (>10 per fixed 15-minute window) or the per-IP
-           threshold (>100 per 15 minutes) answers 429;
+           failure threshold (>100 per 15 minutes) answers 429;
          - the CORRECT password always signs in, whatever the
-           counters say, and clears the per-email counter.
-         There is no global counter (round 1's sf:fail:global
-         locked every account at once and stays deleted). The
-         accepted cost, stated in Marcus's hotfix notes: over-
-         limit attempts still reach password verification —
-         that is the price of never locking out the owner;
-         volume guessing beyond this is a step-up-challenge /
-         monitoring problem, not a lockout problem. */
+           failure counters say, and clears the per-email one. */
+      if (await sfRateHit(req, 'signin', 300, 900)) {
+        return res.status(429).json({ ok: false, error: 'too many sign-in attempts from this connection — wait a few minutes' });
+      }
       const fails = await sfIncrWindow(sfFailKey(email), 900);
       const accountOverLimit = fails > 10;
       const ipOverLimit = await sfRateHit(req, 'signinfail', 100, 900);
@@ -12457,190 +12943,179 @@ export async function sfHandler(req, res) {
       }
       const rec = await sfLoadGiftCode(code);
       if (!rec) return res.status(404).json({ ok: false, error: 'bad code' });
-      /* M8/L6 (round 3). The transition is now ATOMIC and
-         RECOVERABLE — one Lua script (SF_LUA_GIFT_CONSUME)
-         verifies the fence, sets the consumption marker,
-         finalizes the record and releases the lease in a
-         single step, replacing round 2's grant → re-verify →
-         marker → record sequence, whose separate writes left
-         exactly the windows Marcus named: a marker write whose
-         response was lost stranded the code (marker set, grant
-         rolled back, retry refused), and the lease checks had
-         TOCTOU gaps. The flow:
-           1. RECOVERY entry: if the marker (or the record)
-              already names THIS account, an earlier attempt
-              consumed the code and its answer was lost —
-              complete the redemption idempotently (grant
-              ensured, record finalized, marker restored)
-              instead of refusing the rightful redeemer;
-           2. LEASE with a UNIQUE fencing token (email + random
-              nonce), SET NX, 120s TTL;
-           3. GRANT + save, tagged on the account
-              (u.giftGrant = {code, expires}) so a retry can
-              tell "my earlier grant for this same code" from a
-              fresh one and never extends it; a failure here has
-              consumed nothing — release the lease (atomic
-              compare-and-delete) and surface the error;
-           4. CONSUME via the script. Outcomes: 'ok' / 'already'
-              (a lost earlier response — the marker names us)
-              complete the redemption; 'taken' / 'gone' roll
-              the grant back and refuse; 'lost' (lease expired
-              or a successor holds it) rolls back and asks for a
-              retry. If the script call itself errors (its
-              answer may simply be lost), the marker is read to
-              resolve what actually happened before deciding —
-              and if it cannot be resolved, the redemption is
-              left recoverable (grant tag + marker state), NOT
-              rolled back blind;
-           5. AUDIT append, best-effort and LAST.
-         The cron sweep (sfCronHandler) reconciles any residual
-         marker/record disagreement. */
+      /* M8/L6 (round 4). Round 3 made marker+record atomic but
+         still saved the ACCOUNT GRANT in a separate write
+         before the consume script, with a best-effort rollback
+         — Marcus's re-check named the surviving splits: an
+         orphan grant on a code that stayed redeemable, a used
+         code whose account never received the plan, and a
+         marker with no timestamp to anchor recovery. Round 4
+         removes the split by construction:
+           1. INTENT: sf:giftclaim:<code> = {email, fence, at}
+              is written SET NX before anything else. It is a
+              claim, not a lease over a pre-saved grant — no
+              account state exists yet to roll back.
+           2. COMMIT: SF_LUA_GIFT_COMMIT writes the used marker
+              (JSON {email, at} — the timestamp anchors the
+              grant), the finalized code record, the ACCOUNT
+              GRANT and the audit-list entry in ONE atomic
+              script, fenced by the claim. There is no
+              interleaving in which some of the four exist
+              without the others, so there is nothing to roll
+              back and nothing for a retry to double-grant.
+           3. RECOVERY is the same commit replayed: a claim by
+              this account (or a marker naming it, from a
+              pre-round-4 split) re-runs the script, which
+              completes idempotently ('already') instead of
+              refusing the rightful redeemer; the grant is
+              anchored to the ORIGINAL consumption time
+              (marker/record timestamp), never to recovery time.
+         The cron sweep additionally heals pre-round-4 splits
+         in every direction (marker↔record↔account). */
       const now = Date.now();
       const months = (Number(rec.months) > 0 && Number(rec.months) <= 120) ? Math.floor(Number(rec.months)) : 12;
-      const applyGiftGrant = () => {
-        const prevPremiumExpires = (u.plan === 'premium') ? (u.planExpires || 0) : 0;
-        const exp = now + Math.round(SF_YEAR_MS * months / 12);
-        u.plan = 'premium';
-        u.planExpires = Math.max(prevPremiumExpires, exp);
-        if (u.planExpires === exp) u.subSource = 'giftcode';
-        u.giftGrant = { code, at: now, expires: u.planExpires };
+      const applyGiftGrantTo = (usr, anchor) => sfApplyGiftGrantTo(usr, code, months, anchor);
+      const parseGiftClaim = (raw) => {
+        if (!raw) return null;
+        const s = String(raw);
+        if (s.charAt(0) === '{') {
+          try { const c = JSON.parse(s); if (c && c.email) return { email: String(c.email), fence: String(c.fence || '') }; } catch (e) { /* fall through */ }
+          return null;
+        }
+        /* Round-3 claims stored 'email:nonce' as the bare value. */
+        const i = s.lastIndexOf(':');
+        return i > 0 ? { email: s.slice(0, i), fence: s } : null;
       };
-      const appendGiftAudit = async () => {
+      const giftCommit = async (anchor) => {
+        /* Returns 'ok' | 'already' | 'taken' | 'lost' | 'busy'
+           | 'error'. On 'ok'/'already' the in-memory u has been
+           replaced by the committed account object. */
+        const claimKey = sfGiftClaimKey(code);
+        const cOut = await upstashPipeline([['GET', claimKey]]);
+        let claim = parseGiftClaim(cOut && cOut[0] && cOut[0].result);
+        let fence = claim ? claim.fence : '';
+        let claimValue = claim ? String(cOut[0].result) : '';
+        if (claim && claim.email !== u.email) return 'busy';
+        if (!claim) {
+          fence = crypto.randomBytes(12).toString('hex');
+          claimValue = JSON.stringify({ email: u.email, fence, at: now });
+          const set = await upstashPipeline([['SET', claimKey, claimValue, 'NX', 'EX', '600']]);
+          if (!set || !set[0] || set[0].result !== 'OK') {
+            const again = await upstashPipeline([['GET', claimKey]]);
+            const c2 = parseGiftClaim(again && again[0] && again[0].result);
+            if (!c2 || c2.email !== u.email || !c2.fence) return 'busy';
+            fence = c2.fence;
+            claimValue = String(again[0].result);
+          }
+        }
+        if (!fence) return 'busy';
+        const usr = JSON.parse(JSON.stringify(u));
+        applyGiftGrantTo(usr, anchor);
+        const recordJson = JSON.stringify(Object.assign({}, rec, { usedBy: u.email, usedAt: anchor }));
+        const markerJson = JSON.stringify({ email: u.email, at: anchor });
+        let redeemedList = [];
         try {
           const gOut = await upstashPipeline([['GET', 'sf:giftcode:redeemed']]);
-          let redeemedList = [];
-          try { redeemedList = JSON.parse((gOut && gOut[0] && gOut[0].result) || '[]'); } catch (e) { redeemedList = []; }
-          if (!Array.isArray(redeemedList)) redeemedList = [];
-          redeemedList.push({ code, usedBy: u.email, usedAt: now });
-          await upstashPipeline([['SET', 'sf:giftcode:redeemed', JSON.stringify(redeemedList)]]);
-        } catch (e) { /* audit only — the redemption stands */ }
+          const parsed = JSON.parse((gOut && gOut[0] && gOut[0].result) || '[]');
+          if (Array.isArray(parsed)) redeemedList = parsed;
+        } catch (e) { redeemedList = []; }
+        if (!redeemedList.some((e) => e && e.code === code && e.usedBy === u.email)) {
+          redeemedList.push({ code, usedBy: u.email, usedAt: anchor });
+        }
+        let outcome = null;
+        try {
+          outcome = await sfEval(SF_LUA_GIFT_COMMIT,
+            [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:redeemed'],
+            [fence, u.email, markerJson, recordJson, JSON.stringify(usr), JSON.stringify(redeemedList.slice(-500))]);
+        } catch (e) {
+          /* The script is atomic: if it landed, the account
+             record carries the grant tag; if it did not, the
+             redemption has consumed nothing — release our
+             claim (compare-and-delete on its exact value) so
+             the code is immediately redeemable again, and
+             surface the error. (If a real store ever aborted
+             the script mid-writes, the surviving marker/record
+             state is exactly what the recovery branches and
+             the cron sweep reconcile — the claim is not the
+             recovery mechanism, the marker is.) */
+          const fresh = await sfLoadUser(u.email);
+          if (fresh && fresh.giftGrant && fresh.giftGrant.code === code) {
+            for (const k of Object.keys(u)) delete u[k];
+            Object.assign(u, fresh);
+            return 'already';
+          }
+          try { await sfCasDel(claimKey, claimValue); } catch (e2) { /* the claim TTL is the backstop */ }
+          return 'error';
+        }
+        if (outcome === 'ok' || outcome === 'already') {
+          for (const k of Object.keys(u)) delete u[k];
+          Object.assign(u, usr);
+        }
+        return outcome || 'error';
       };
       const usedMark0 = await upstashPipeline([['GET', sfGiftUsedKey(code)]]);
-      const markerOwner = usedMark0 && usedMark0[0] && usedMark0[0].result ? String(usedMark0[0].result) : '';
-      if (rec.usedBy || markerOwner) {
-        if ((markerOwner && markerOwner !== u.email) || (rec.usedBy && rec.usedBy !== u.email)) {
-          return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
-        }
-        /* The code is spent BY THIS ACCOUNT. Recovery completes
-           a redemption whose grant never landed or was damaged
-           after consumption — it never re-grants a completed
-           one: with the grant tag on the account and the plan
-           at (or past) the granted expiry, this is a plain
-           double redemption and is refused like anyone else's. */
+      const markerRaw = usedMark0 && usedMark0[0] && usedMark0[0].result ? String(usedMark0[0].result) : '';
+      const markerOwner = sfGiftMarkerEmail(markerRaw);
+      if ((markerOwner && markerOwner !== u.email) || (rec.usedBy && rec.usedBy !== u.email)) {
+        return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
+      }
+      if (rec.usedBy === u.email) {
+        /* The code is spent BY THIS ACCOUNT. A completed grant
+           is a plain double redemption (409); a damaged one is
+           restored to its ORIGINAL expiry; a grant that never
+           landed (a pre-round-4 split) is completed by the
+           atomic commit, anchored to the recorded consumption
+           time — recovery never mints a fresh year. */
         const myGrant = (u.giftGrant && u.giftGrant.code === code) ? u.giftGrant : null;
         if (myGrant && ((u.planExpires || 0) >= myGrant.expires || myGrant.expires <= now)) {
           return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
         }
         if (myGrant) {
-          /* Consumed, granted, then the plan was capped below
-             the granted expiry: restore the ORIGINAL expiry —
-             the recovery never extends beyond it. */
           u.plan = 'premium';
           u.planExpires = myGrant.expires;
-          await sfSaveUser(u);
-        } else {
-          /* Consumed but the grant never landed on the account:
-             apply it now, anchored to the recorded consumption
-             time so the recovery cannot mint a fresh year. */
-          const anchor = rec.usedAt || now;
-          const prevPremiumExpires = (u.plan === 'premium') ? (u.planExpires || 0) : 0;
-          const exp = anchor + Math.round(SF_YEAR_MS * months / 12);
-          u.plan = 'premium';
-          u.planExpires = Math.max(prevPremiumExpires, exp);
-          if (u.planExpires === exp) u.subSource = 'giftcode';
-          u.giftGrant = { code, at: anchor, expires: u.planExpires };
-          await sfSaveUser(u);
-        }
-        if (!rec.usedBy) {
-          rec.usedBy = u.email;
-          if (!rec.usedAt) rec.usedAt = now;
-          await upstashPipeline([['SET', sfGiftCodeKey(code), JSON.stringify(rec)]]);
-        }
-        if (!markerOwner) {
-          await upstashPipeline([['SET', sfGiftUsedKey(code), u.email, 'NX']]);
-        }
-        await appendGiftAudit();
-        return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
-      }
-      const fence = u.email + ':' + crypto.randomBytes(12).toString('hex');
-      const claim = await upstashPipeline([['SET', sfGiftClaimKey(code), fence, 'NX', 'EX', '120']]);
-      if (!claim || !claim[0] || claim[0].result !== 'OK') {
-        return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
-      }
-      const releaseClaim = async () => {
-        try { await sfCasDel(sfGiftClaimKey(code), fence); } catch (e) { /* the 120s lease TTL is the backstop */ }
-      };
-      const prevPlan = { plan: u.plan, planExpires: u.planExpires, subSource: u.subSource, giftGrant: u.giftGrant || null };
-      const rollbackGrant = async () => {
-        u.plan = prevPlan.plan; u.planExpires = prevPlan.planExpires; u.subSource = prevPlan.subSource; u.giftGrant = prevPlan.giftGrant;
-        try { await sfSaveUser(u); } catch (e) { /* best effort — the outer handler logs the failure */ }
-      };
-      /* A grant tag for THIS code means an earlier attempt of
-         ours already granted and never consumed: do not grant
-         again (that would extend the expiry) — go straight to
-         consumption with the original grant. */
-      const alreadyGranted = !!(u.giftGrant && u.giftGrant.code === code);
-      if (!alreadyGranted) {
-        applyGiftGrant();
-        try {
-          await sfSaveUser(u);
-        } catch (e) {
-          u.plan = prevPlan.plan; u.planExpires = prevPlan.planExpires; u.subSource = prevPlan.subSource; u.giftGrant = prevPlan.giftGrant;
-          await releaseClaim();
-          throw e;
-        }
-      }
-      const consumeArgs = [fence, u.email, JSON.stringify(Object.assign({}, rec, { usedBy: u.email, usedAt: now }))];
-      let outcome = null;
-      try {
-        outcome = await sfEval(SF_LUA_GIFT_CONSUME, [sfGiftClaimKey(code), sfGiftUsedKey(code), sfGiftCodeKey(code)], consumeArgs);
-      } catch (e) {
-        /* The consume may or may not have run — resolve from
-           the marker, the authority, before deciding anything. */
-        let m = null;
-        try {
-          const g = await upstashPipeline([['GET', sfGiftUsedKey(code)]]);
-          m = g && g[0] && g[0].result ? String(g[0].result) : '';
-        } catch (e2) { m = null; }
-        if (m === u.email) outcome = 'already';
-        else if (m) outcome = 'taken';
-        else {
-          try {
-            outcome = await sfEval(SF_LUA_GIFT_CONSUME, [sfGiftClaimKey(code), sfGiftUsedKey(code), sfGiftCodeKey(code)], consumeArgs);
-          } catch (e3) {
-            /* Unresolvable right now: leave the grant tag and
-               the lease to expire — the retry path above (and
-               the cron sweep) reconciles. Nothing is consumed
-               and the grant is NOT rolled back on a guess. */
-            return res.status(500).json({ ok: false, error: 'redemption interrupted — please try again' });
+          if (u.subSource === 'giftcode' && u.stripe && u.stripe.subscription) {
+            u.stripePrev = u.stripe;
+            u.stripe = null;
           }
+          await sfSaveUser(u);
+          if (!markerOwner) {
+            await upstashPipeline([['SET', sfGiftUsedKey(code), JSON.stringify({ email: u.email, at: myGrant.at || rec.usedAt || now }), 'NX']]);
+          }
+          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
         }
+        const outcome = await giftCommit(rec.usedAt || sfGiftMarkerAt(markerRaw) || now);
+        if (outcome === 'ok' || outcome === 'already') {
+          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+        }
+        if (outcome === 'taken' || outcome === 'busy') {
+          return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
+        }
+        return res.status(500).json({ ok: false, error: 'redemption interrupted — please try again' });
       }
-      if (outcome === 'taken' || outcome === 'gone') {
-        await rollbackGrant();
-        await releaseClaim();
+      if (markerOwner === u.email) {
+        /* Legacy split (pre-round-4): the marker names this
+           account but the record was never finalized. Complete
+           it atomically, anchored to the marker's own time. */
+        const outcome = await giftCommit(sfGiftMarkerAt(markerRaw) || now);
+        if (outcome === 'ok' || outcome === 'already') {
+          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+        }
+        if (outcome === 'taken' || outcome === 'busy') {
+          return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
+        }
+        return res.status(500).json({ ok: false, error: 'redemption interrupted — please try again' });
+      }
+      const outcome = await giftCommit(now);
+      if (outcome === 'ok' || outcome === 'already') {
+        return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+      }
+      if (outcome === 'taken' || outcome === 'busy') {
         return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
       }
       if (outcome === 'lost') {
-        await rollbackGrant();
         return res.status(409).json({ ok: false, error: 'redemption in progress — try again' });
       }
-      /* 'ok' | 'already': grant and consumption agree. On
-         'already' the record may still need finalizing (the
-         script returns before the record write in that path). */
-      if (outcome === 'already' && !rec.usedBy) {
-        try {
-          const fresh = await sfLoadGiftCode(code);
-          if (fresh && !fresh.usedBy) {
-            fresh.usedBy = u.email;
-            if (!fresh.usedAt) fresh.usedAt = now;
-            await upstashPipeline([['SET', sfGiftCodeKey(code), JSON.stringify(fresh)]]);
-          }
-        } catch (e) { /* the marker is the authority; the cron sweep finalizes records */ }
-      }
-      await appendGiftAudit();
-      await releaseClaim();
-      return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+      return res.status(500).json({ ok: false, error: 'redemption interrupted — please try again' });
     }
     if (action === 'sfSaveProfiles') {
       const u = await sfSessionUser(body.token);
@@ -12730,7 +13205,34 @@ export async function sfHandler(req, res) {
          surface — the stub plan never supplies it. */
       if (!sfAccountView(u).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
       const lib = await sfScanLibrary('food');
-      return res.status(200).json({ ok: true, count: lib.length, products: lib.map((x) => ({ code: x.code, product: x.rec })) });
+      /* L1/M4 round 4: the response now carries the SERVER's
+         plan state for this account (plan + planExpires from
+         the account view) and, when a pack secret is
+         configured, an HMAC over (email, plan, expires). The
+         page stamps its offline pack from THESE values — never
+         from its local account copy, which a stale refresh
+         could leave behind — and a v3 pack's signature lets
+         the server detect a hand-edited pack (extended expiry,
+         raised plan, swapped account) whenever the client is
+         online to revalidate. */
+      const view = sfAccountView(u);
+      const out = { ok: true, count: lib.length, products: lib.map((x) => ({ code: x.code, product: x.rec })), plan: view.plan, planExpires: view.planExpires };
+      const sig = sfPackSign(u.email, view.plan, view.planExpires);
+      if (sig) out.packSig = sig;
+      return res.status(200).json(out);
+    }
+    /* M4 round 4: verify a downloaded v3 pack's signature. The
+       HMAC is recomputed over the SESSION account's email (the
+       pack can never name its own account into validity), the
+       pack's stamped plan and its stamped expiry — any edit to
+       those claims after download fails verification, and the
+       page purges a pack the server calls invalid. */
+    if (action === 'sfPackVerify') {
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      if (!sfAccountView(u).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
+      const valid = sfPackSigOk(u.email, String(body.plan || ''), Number(body.planExpires) || 0, String(body.sig || ''));
+      return res.status(200).json({ ok: true, valid });
     }
     /* ---------- TEST-MODE checkout stub (SF_TEST_MODE=1 ONLY) ----------
        sfCheckout describes the (stub) checkout; sfActivateTest is the
@@ -12866,6 +13368,14 @@ export async function sfHandler(req, res) {
         return res.status(402).json({ ok: false, error: 'that payment is not complete' });
       }
       const items = (sess.line_items && Array.isArray(sess.line_items.data)) ? sess.line_items.data : [];
+      /* L3 round 4: the session must carry EXACTLY ONE line
+         item. Round 3 took the FIRST item that matched a plan,
+         so a session bundling a plan item with anything else
+         (a second plan, an add-on, a decoy) verified on the
+         strength of the matching slice. These Payment Links
+         sell exactly one thing; more than one line item is not
+         a session this app issued. */
+      if (items.length !== 1) return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
       let plan = null;
       let priceId = null;
       let matchedItem = null;
@@ -12913,6 +13423,17 @@ export async function sfHandler(req, res) {
       if (!(expiresMs > now)) {
         return res.status(402).json({ ok: false, error: 'that subscription is not active' });
       }
+      /* L3 round 4: the SUBSCRIPTION's item set must match the
+         session's matched plan exactly — one item, the same
+         price id, the same plan. Round 3 verified the session's
+         line item and separately that SOME subscription existed
+         and was active; a session/subscription pair that
+         disagreed about what was bought verified anyway. */
+      const subItems = (sub.items && Array.isArray(sub.items.data)) ? sub.items.data : [];
+      const subMatch = subItems.length === 1 ? sfPlanFromStripePrice(subItems[0] && subItems[0].price) : null;
+      if (!subMatch || subMatch.plan !== plan || subMatch.priceId !== priceId) {
+        return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
+      }
       /* M11: a lower-tier payment never overwrites an active
          Premium. The session is NOT bound here, so it stays
          redeemable once Premium lapses. */
@@ -12920,34 +13441,63 @@ export async function sfHandler(req, res) {
       if (from === 'premium' && plan === 'standard') {
         return res.status(409).json({ ok: false, error: 'premium already active', premiumActive: true });
       }
-      /* M6: claim the session ATOMICALLY (SET NX) before granting —
-         two accounts racing one session produce exactly one
-         winner; the loser gets the same 409 as a bound session. */
-      const claim = await upstashPipeline([['SET', bindKey, u.email, 'NX']]);
-      if (!claim || !claim[0] || claim[0].result !== 'OK') {
+      /* M6 round 4 — WRITE-AHEAD CLAIM. Round 3 bound the
+         session (SET NX) and then granted + saved + indexed as
+         separate writes; Marcus's re-check flipped M6 back to
+         NOT FIXED on exactly that: a failure between the bind
+         and the save stranded a PAID session — bound forever,
+         granted never, and the idempotent-replay check (which
+         requires the session id ON the account) could not heal
+         it. Now the full grant payload is written FIRST as a
+         claim record (sf:stripe:claim:<sessionId>, SET NX):
+         whoever holds the claim owns the session, and applying
+         it (sfCompleteStripeClaim) is idempotent — the
+         verifier completes a stranded claim on any later
+         attempt, and the cron sweep completes claims whose
+         verifier never came back. The legacy bind key is still
+         written (other readers consult it), but the claim is
+         the authority. */
+      const claimKey = 'sf:stripe:claim:' + sessionId;
+      const claimRec = {
+        sessionId, email: u.email, plan, priceId, subId,
+        customer: typeof sess.customer === 'string' ? sess.customer : (typeof sub.customer === 'string' ? sub.customer : null),
+        periodEnd: sub.current_period_end, at: now, appliedAt: 0,
+      };
+      const claimSet = await upstashPipeline([['SET', claimKey, JSON.stringify(claimRec), 'NX']]);
+      if (!claimSet || !claimSet[0] || claimSet[0].result !== 'OK') {
+        const cur = await upstashPipeline([['GET', claimKey]]);
+        let existing = null;
+        try { existing = JSON.parse((cur && cur[0] && cur[0].result) || 'null'); } catch (e) { existing = null; }
+        if (!existing || existing.email !== u.email) {
+          return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
+        }
+        /* Our own claim from an interrupted attempt: complete
+           it now — this is the recovery the round-3 flow lacked. */
+        const done = await sfCompleteStripeClaim(existing);
+        const u2 = await sfLoadUser(u.email);
+        if (done && u2) {
+          return res.status(200).json({ ok: true, already: true, account: sfAccountView(u2) });
+        }
+        return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
+      }
+      const bind = await upstashPipeline([['SET', bindKey, u.email, 'NX']]);
+      if (!bind || !bind[0] || bind[0].result !== 'OK') {
         const cur = await upstashPipeline([['GET', bindKey]]);
         const curEmail = cur && cur[0] && cur[0].result ? String(cur[0].result) : null;
         if (curEmail !== u.email) {
+          /* The legacy bind names someone else (a pre-claim-era
+             binding): our claim must not stand against it. */
+          try { await upstashPipeline([['DEL', claimKey]]); } catch (e) { /* the claim's data names us; a sweep can retire it */ }
           return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
         }
-        if (u.stripe && u.stripe.sessionId === sessionId) {
-          return res.status(200).json({ ok: true, already: true, account: sfAccountView(u) });
-        }
       }
-      const prevSubId = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
-        ? String(u.stripe.subscription) : '';
-      sfApplyStripeGrant(u, plan, expiresMs, subId, priceId);
-      u.stripe.sessionId = sessionId;
-      u.lastPlanChange = { from, to: plan, at: now, test: false };
-      await sfSaveUser(u);
-      /* M11 round 3: a replaced subscription loses its index
-         mapping in the same flow that binds the new one, so
-         the old subscription's lifecycle events stop finding
-         this account at all. */
-      if (prevSubId && prevSubId !== subId) await sfUnindexStripeSub(prevSubId, u.email);
-      await sfIndexStripeSub(subId, u.email);
+      const done = await sfCompleteStripeClaim(claimRec);
+      if (!done) {
+        return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
+      }
+      const u2 = await sfLoadUser(u.email);
       console.log('sfStripeVerify granted', plan, 'price', priceId, 'session', sessionId);
-      return res.status(200).json({ ok: true, account: sfAccountView(u), plan, stripePriceId: priceId });
+      return res.status(200).json({ ok: true, account: sfAccountView(u2 || u), plan, stripePriceId: priceId });
     }
     return res.status(400).json({ ok: false, error: 'unknown action' });
   } catch (e) {
@@ -13063,6 +13613,29 @@ async function sfLoadGiftCode(code) {
   if (!raw) return null;
   try { const r = JSON.parse(raw); return (r && typeof r === 'object') ? r : null; } catch (e) { return null; }
 }
+/* Apply a gift-code grant to an account object (M8/M11 round
+   4): Premium for `months` from the ANCHOR time (the original
+   consumption — recovery paths pass the recorded time, never
+   "now", so completing a split redemption cannot mint a fresh
+   year), never shortening a longer-running Premium. While the
+   gift governs the plan slot, the account's Stripe binding is
+   DETACHED (kept as stripePrev): a stale subscription's
+   lifecycle events can no longer cap the gift plan (M11). */
+function sfApplyGiftGrantTo(u, code, months, anchor) {
+  const prevPremiumExpires = (u.plan === 'premium') ? (u.planExpires || 0) : 0;
+  const exp = anchor + Math.round(SF_YEAR_MS * months / 12);
+  u.plan = 'premium';
+  u.planExpires = Math.max(prevPremiumExpires, exp);
+  if (u.planExpires === exp) {
+    u.subSource = 'giftcode';
+    if (u.stripe && u.stripe.subscription) {
+      u.stripePrev = u.stripe;
+      u.stripe = null;
+    }
+  }
+  u.giftGrant = { code, at: anchor, expires: u.planExpires };
+  return u;
+}
 /* The FIRST x-forwarded-for entry, kept ONLY to reproduce the
    two legacy visitor identities below byte-for-byte. It is
    caller-controlled and must never identify a visitor on its
@@ -13080,8 +13653,30 @@ function scanGateFirstXffIp(req) {
    fresh identities (fresh free-scan allowances, fresh referral
    dedupe identities) by rotating a header. The hash is the
    store token + canonical IP only (round 3: sfReqIp — round 2
-   still keyed it to the spoofable first XFF entry). */
+   still keyed it to the spoofable first XFF entry).
+   M2/M3/M9 round 4: the hash MATERIAL is the remaining
+   fragility — the store token is shared infrastructure that
+   other features rotate, and every rotation silently reset
+   every visitor identity (free-scan counters, referral
+   markers, promo stamps) at once. When SF_VISITOR_SALT is
+   provisioned it becomes the material instead: a dedicated,
+   stable, single-purpose secret whose only job is this
+   identity. Until then the token remains the material and
+   behaviour is exactly round 3's. */
+function sfVisitorSalt() {
+  return String(process.env.SF_VISITOR_SALT || '').trim();
+}
 function scanGateVisitorHash(req) {
+  const material = sfVisitorSalt() || visitStoreToken();
+  return crypto.createHash('sha256').update(material + '|' + sfReqIp(req)).digest('hex');
+}
+/* The round-3 canonical identity (store token | canonical IP):
+   the live identity while SF_VISITOR_SALT is unset, and a
+   READ-ONLY legacy base once the salt is provisioned (state
+   recorded under it is honoured, never written). Returns ''
+   when the salt is unset (nothing to migrate from). */
+function scanGateTokenVisitorHash(req) {
+  if (!sfVisitorSalt()) return '';
   return crypto.createHash('sha256').update(visitStoreToken() + '|' + sfReqIp(req)).digest('hex');
 }
 /* The pre-M9 hash (token|ip|user-agent), kept READ-ONLY so state
@@ -13353,18 +13948,33 @@ export async function scanLookupHandler(req, res) {
      effective lifetime count is legacy + new. INCR is atomic,
      so the sum is race-free by construction: parallel requests
      serialize on the INCR, and each one sees the true total. */
-  const lifeKey = 'scan:free:' + scanGateVisitorHash(req);
+  const vhash = scanGateVisitorHash(req);
+  const lifeKey = 'scan:free:' + vhash;
   const legacyFreeKey = 'scan:free:' + scanGateLegacyVisitorHash(req);
   /* Round 3: the round-2-era (first-XFF) counter joins the
      pre-M9 counter as a read-only legacy base — the eras are
      disjoint (each identity was the only live one in its era),
      so the effective lifetime count is base + base + current,
      exactly what the previous era's gate would have computed.
-     Skipped when it IS the current key (identical preimage). */
+     Skipped when it IS the current key (identical preimage).
+     Round 4: once SF_VISITOR_SALT is provisioned, the round-3
+     store-token counter joins the bases the same way — the
+     identity material can finally rotate without resetting
+     anyone. (One honest limit: counters recorded under
+     historical USER-AGENT variants of the pre-M9 hash cannot
+     be enumerated — that hash's preimage space is every UA
+     string ever sent — so a visitor whose UA changed since
+     that era carries only the bases still reproducible from
+     their current request. No code can recover the rest; the
+     data was one-way by design.) */
   const xffFreeKey = 'scan:free:' + scanGateFirstXffVisitorHash(req);
+  const tokenFreeKey = 'scan:free:' + scanGateTokenVisitorHash(req);
+  const recentKey = 'scan:recent:' + vhash + ':' + code;
   let legacyBase = 0;
   let reserved = 0;
   let lifeCount = 0;
+  let claimHeld = false;
+  let dupUncovered = false;
   const releaseReservation = async () => {
     if (!reserved) return;
     reserved = 0;
@@ -13373,52 +13983,102 @@ export async function scanLookupHandler(req, res) {
       const n = parseInt(dec && dec[0] && dec[0].result, 10);
       if (!Number.isNaN(n) && n <= 0) await upstashPipeline([['DEL', lifeKey]]);
     } catch (e) { /* a leaked reservation only ever costs a scan, never grants one */ }
+    /* Round 4: a claim-mode reservation also set the dedupe
+       marker up front; a scan that did not complete must not
+       leave it standing (it would dedupe-block the retry and
+       misreport the product as scanned). */
+    if (claimHeld) {
+      claimHeld = false;
+      try { await upstashPipeline([['DEL', recentKey]]); } catch (e) { /* best-effort */ }
+    }
   };
   try {
     const entitled = await scanGateEntitled(p, req);
     const premium = await scanGatePremiumPlan(p);
-    const foundingState = await sfFounding100State(p, req);
+    const foundingInfo = await sfFounding100Info(p, req);
+    const foundingState = foundingInfo ? foundingInfo.state : null;
     if (!entitled) {
-      const lo = await upstashPipeline([['GET', legacyFreeKey], ['GET', xffFreeKey]]);
-      const legA = parseInt(lo && lo[0] && lo[0].result, 10);
-      const legB = parseInt(lo && lo[1] && lo[1].result, 10);
-      legacyBase = ((Number.isNaN(legA) || legA < 0) ? 0 : legA)
-        + ((xffFreeKey === lifeKey || Number.isNaN(legB) || legB < 0) ? 0 : legB);
-      /* M2 (round 3) — duplicate-scan dedup: re-scanning the
-         SAME product inside 2 minutes of a completed scan is
-         not a new scan. The completion stamp
-         (scan:recent:<vhash>:<code>) plus a trusted library
-         record for the code serves the repeat WITHOUT a
-         reservation — the stamp alone never serves data (the
-         flow below re-reads the library itself), and a stamp
-         without a library record falls through to the normal
-         reservation. Simultaneous duplicates still serialize
-         on the INCR (the stamp is written at completion), so
-         the cap stays race-safe. */
+      const baseCmds = [['GET', legacyFreeKey], ['GET', xffFreeKey]];
+      if (tokenFreeKey !== 'scan:free:') baseCmds.push(['GET', tokenFreeKey]);
+      const lo = await upstashPipeline(baseCmds);
+      const legOf = (idx, key) => {
+        if (key === lifeKey) return 0;
+        const v = parseInt(lo && lo[idx] && lo[idx].result, 10);
+        return (Number.isNaN(v) || v < 0) ? 0 : v;
+      };
+      legacyBase = legOf(0, legacyFreeKey) + legOf(1, xffFreeKey)
+        + (baseCmds.length > 2 ? legOf(2, tokenFreeKey) : 0);
+      /* M2 (round 4) — duplicate-scan dedup, claimed UP FRONT.
+         Round 3 stamped the dedupe marker only when a scan
+         COMPLETED, so two simultaneous first scans of the same
+         product both reserved quota before either stamped
+         anything (Marcus's re-check reproduced exactly that).
+         Now SF_LUA_SCAN_CLAIM sets the marker and increments
+         the lifetime counter as ONE atomic step at reservation
+         time:
+         - 'reserved': we hold the slot (and the marker); the
+           flow below runs as before, and a non-completion
+           releases both (releaseReservation);
+         - 'dup': the marker already stands — a completed scan
+           inside the window, or a twin request in flight. If a
+           trusted library record exists the repeat is served
+           from it with NO reservation (the round-3 dedupe). If
+           not, the leader is still fetching: this request runs
+           the same fetch flow WITHOUT reserving (dupUncovered)
+           and, once its lookup completes, resolves coverage
+           against the leader's outcome before answering.
+         If the claim script itself is unavailable, the gate
+         falls back to the round-3 shape (marker read + plain
+         INCR) rather than failing scans. */
       let deduped = false;
       if (cat !== 'beauty' && code) {
-        try {
-          const rc = await upstashPipeline([['GET', 'scan:recent:' + scanGateVisitorHash(req) + ':' + code], ['GET', lifeKey]]);
-          lifeCount = parseInt(rc && rc[1] && rc[1].result, 10) || 0;
-          if (rc && rc[0] && rc[0].result) {
+        const claim = await sfScanClaim(recentKey, lifeKey, 120);
+        if (claim && claim.mode === 'reserved') {
+          reserved = claim.n;
+          lifeCount = claim.n;
+          claimHeld = true;
+        } else if (claim && claim.mode === 'dup') {
+          lifeCount = claim.n;
+          try {
             const lout2 = await upstashPipeline([['GET', sfProdKey('food', code)]]);
             const lraw2 = lout2 && lout2[0] && lout2[0].result;
             if (lraw2 && sfTrustedRecord(lraw2)) deduped = true;
+            else dupUncovered = true;
+          } catch (e) { dupUncovered = true; }
+        } else {
+          try {
+            const rc = await upstashPipeline([['GET', recentKey], ['GET', lifeKey]]);
+            lifeCount = parseInt(rc && rc[1] && rc[1].result, 10) || 0;
+            if (rc && rc[0] && rc[0].result) {
+              const lout2 = await upstashPipeline([['GET', sfProdKey('food', code)]]);
+              const lraw2 = lout2 && lout2[0] && lout2[0].result;
+              if (lraw2 && sfTrustedRecord(lraw2)) deduped = true;
+            }
+          } catch (e) { /* dedup is best-effort — the reservation below is the authority */ }
+          if (!deduped) {
+            const inc = await upstashPipeline([['INCR', lifeKey]]);
+            const n = parseInt(inc && inc[0] && inc[0].result, 10);
+            reserved = Number.isNaN(n) ? 0 : n;
+            lifeCount = reserved;
           }
-        } catch (e) { /* dedup is best-effort — the reservation below is the authority */ }
-      }
-      if (!deduped) {
+        }
+      } else {
+        /* Cosmetics lookups keep the round-3 plain reservation
+           (released below whenever the lookup does not complete
+           for a paying Premium caller — a withheld cosmetics
+           hit never spends a scan). */
         const inc = await upstashPipeline([['INCR', lifeKey]]);
         const n = parseInt(inc && inc[0] && inc[0].result, 10);
         reserved = Number.isNaN(n) ? 0 : n;
         lifeCount = reserved;
       }
-      if (!deduped && legacyBase + reserved > SCAN_GATE_FREE_TOTAL) {
+      if (!deduped && !dupUncovered && legacyBase + reserved > SCAN_GATE_FREE_TOTAL) {
         await releaseReservation();
         const limitResp = { ok: true, limit: true, free: SCAN_GATE_FREE_TOTAL, used: SCAN_GATE_FREE_TOTAL };
         /* M3: tell the page its stored promo grant is over so
            it can drop the stale local copy. */
         if (foundingState === 'expired') limitResp.promoExpired = true;
+        if (foundingInfo && foundingInfo.expires) limitResp.promoExpires = foundingInfo.expires;
         return res.status(200).json(limitResp);
       }
     }
@@ -13509,11 +14169,62 @@ export async function scanLookupHandler(req, res) {
        spent scan (the lifetime counter never resets; there is no
        expiry on the key). Anything else releases it. */
     if (!completed) await releaseReservation();
-    /* M2 round 3: a completed free scan stamps its dedup marker
-       (see the reservation block) so an immediate re-scan of
-       the same product is served without spending another. */
+    if (dupUncovered && completed && !entitled) {
+      /* M2 round 4 — coverage resolution for an uncovered
+         duplicate (see the reservation block): this request
+         fetched the product without reserving because a twin
+         held the claim. Before the data is served, the twin's
+         outcome decides whose slot pays:
+         - a trusted record now exists (the twin completed, or
+           this request's own fetch cached it): the twin's
+           reservation covers this serve — one scan total for
+           the product, exactly what the dedupe promises;
+         - the marker vanished with no record (the twin failed
+           and released): this request claims its OWN slot
+           atomically, and if that crosses the cap the answer
+           is the limit, not the data;
+         - the twin is still in flight after ~6s of polling:
+           serve on the twin's reservation. If the twin later
+           fails and releases, this serve went uncharged — a
+           bounded leak of at most one scan in that pathological
+           interleaving, against round 3's systematic
+           double-charge of every concurrent duplicate. */
+      let covered = false;
+      for (let i = 0; i < 30 && !covered; i++) {
+        try {
+          const lout3 = await upstashPipeline([['GET', sfProdKey('food', code)]]);
+          const lraw3 = lout3 && lout3[0] && lout3[0].result;
+          if (lraw3 && sfTrustedRecord(lraw3)) { covered = true; break; }
+          const mk = await upstashPipeline([['GET', recentKey]]);
+          if (!(mk && mk[0] && mk[0].result)) {
+            const c2 = await sfScanClaim(recentKey, lifeKey, 120);
+            if (c2 && c2.mode === 'reserved') {
+              reserved = c2.n;
+              lifeCount = c2.n;
+              claimHeld = true;
+              if (legacyBase + reserved > SCAN_GATE_FREE_TOTAL) {
+                await releaseReservation();
+                const limitResp = { ok: true, limit: true, free: SCAN_GATE_FREE_TOTAL, used: SCAN_GATE_FREE_TOTAL };
+                if (foundingState === 'expired') limitResp.promoExpired = true;
+                if (foundingInfo && foundingInfo.expires) limitResp.promoExpires = foundingInfo.expires;
+                return res.status(200).json(limitResp);
+              }
+              covered = true;
+              break;
+            }
+            if (!c2) { covered = true; break; } /* claim unavailable: serve on the standing count */
+            /* c2 'dup': another twin claimed — keep waiting. */
+          }
+        } catch (e) { /* polling is best-effort */ }
+        if (!covered) await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+    /* A completed free scan refreshes its dedup marker (round 4
+       the marker was already set at claim time; this re-stamp
+       restarts the 2-minute window from completion, as round 3
+       had it). */
     if (completed && !entitled && cat !== 'beauty' && code) {
-      try { await upstashPipeline([['SET', 'scan:recent:' + scanGateVisitorHash(req) + ':' + code, '1', 'EX', '120']]); } catch (e) { /* best-effort */ }
+      try { await upstashPipeline([['SET', recentKey, '1', 'EX', '120']]); } catch (e) { /* best-effort */ }
     }
     payload.entitled = entitled;
     payload.free = SCAN_GATE_FREE_TOTAL;
@@ -13523,6 +14234,11 @@ export async function scanLookupHandler(req, res) {
        serve, which held no reservation to release). */
     payload.used = entitled ? 0 : (completed ? legacyBase + lifeCount : Math.max(0, legacyBase + lifeCount - (reserved ? 1 : 0)));
     if (foundingState === 'expired') payload.promoExpired = true;
+    /* M3 round 4: the server's authoritative grant expiry rides
+       every gated answer, so the page can align its stored
+       promo state to the server's date instead of a local
+       calendar computation. */
+    if (foundingInfo && foundingInfo.expires) payload.promoExpires = foundingInfo.expires;
     return res.status(200).json(payload);
   } catch (e) {
     await releaseReservation();
