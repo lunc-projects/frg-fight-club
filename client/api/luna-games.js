@@ -11380,32 +11380,84 @@ function sfGiftMarkerAt(raw) {
   }
   return 0;
 }
-/* M4 round 4: offline-pack authenticity. A v3 pack carries an
-   HMAC (keyed by SF_PACK_SECRET, falling back to the Stripe
-   secret / cron secret already provisioned server-side) over
-   the account email, the plan and the pack expiry. The client
-   cannot verify an HMAC (the key must never ship), so the
-   pack is verified by the SERVER at download time and by
-   sfLibrary revalidation whenever the client is online; the
-   signature makes a hand-edited pack (extended expiry, raised
-   plan, swapped account) detectable rather than silently
-   honourable. No secret configured = packs stay v2-shaped and
-   the client keeps the round-3 provenance rules. */
-function sfPackSecret() {
-  return String(process.env.SF_PACK_SECRET || process.env.STRIPE_SECRET_KEY || process.env.SF_CRON_SECRET || '');
+/* M4 + L1 round 5 (Marcus spec): offline-pack authenticity is
+   ASYMMETRIC. The v3 metadata-only HMAC is replaced by a v4
+   RSA-PSS/SHA-256 signature the CLIENT can verify offline with
+   a pinned public key (an HMAC key must never ship to the
+   client, so v3 packs could never be authenticated on-device).
+   Two DISTINCT signed payloads share the one key pair:
+   - the M4 pack payload: deterministic canonical metadata
+     (account, plan, plan expiry, issuance time) AND a SHA-256
+     digest of the complete sorted product list, every product
+     field included — editing any product breaks the digest,
+     editing any claim breaks the signature;
+   - the L1 lease payload: the offline ENTITLEMENT claims
+     (fixed audience, account id, Premium plan, issued/expiry
+     times, version), expiry capped at the earlier of the
+     server-authoritative plan expiry and 24 hours.
+   Canonicalization (sfCanonical) is byte-identical to the
+   client's copy in app.js — key-sorted JSON, no whitespace —
+   and both sides sign/verify the canonical string.
+   SIGNING KEY: the server-only env var SF_PACK_SIGNING_KEY
+   holds a PEM-encoded RSA private key (PKCS#8; literal "\n"
+   escapes are accepted for env stores that cannot hold
+   newlines). The matching public key is pinned in the client
+   (SF_PACK_PUBLIC_KEY_SPKI_B64 in app.js). NO signing material
+   configured = issuance FAILS CLOSED (sfLibrary answers 503);
+   there is no unsigned or HMAC fallback any more. Key
+   provisioning/rotation is an operator step (see the spec's
+   deployment actions) — this code only consumes the env var. */
+function sfCanonical(v) {
+  if (v === null || v === undefined) return 'null';
+  if (Array.isArray(v)) return '[' + v.map(sfCanonical).join(',') + ']';
+  if (typeof v === 'object') {
+    return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + sfCanonical(v[k])).join(',') + '}';
+  }
+  return JSON.stringify(v);
 }
-function sfPackSign(email, plan, expires) {
-  const secret = sfPackSecret();
-  if (!secret) return '';
-  return crypto.createHmac('sha256', secret)
-    .update('sfpack|' + String(email || '') + '|' + String(plan || '') + '|' + String(expires || 0))
-    .digest('hex');
+function sfPackSigningKey() {
+  const pem = String(process.env.SF_PACK_SIGNING_KEY || '').replace(/\\n/g, '\n');
+  if (!pem.includes('PRIVATE KEY')) return null;
+  try { return crypto.createPrivateKey(pem); } catch (e) { return null; }
 }
-function sfPackSigOk(email, plan, expires, sig) {
-  const want = sfPackSign(email, plan, expires);
-  if (!want || !sig) return false;
-  const a = Buffer.from(String(sig)), b = Buffer.from(want);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+function sfPackSignV4(payload) {
+  const key = sfPackSigningKey();
+  if (!key) return '';
+  try {
+    return crypto.sign('sha256', Buffer.from(sfCanonical(payload), 'utf8'), {
+      key, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: 32,
+    }).toString('base64');
+  } catch (e) { return ''; }
+}
+function sfPackVerifyV4(payload, sigB64) {
+  const key = sfPackSigningKey();
+  if (!key || !sigB64) return false;
+  try {
+    return crypto.verify('sha256', Buffer.from(sfCanonical(payload), 'utf8'), {
+      key: crypto.createPublicKey(key), padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: 32,
+    }, Buffer.from(String(sigB64), 'base64'));
+  } catch (e) { return false; }
+}
+/* Digest of the complete product list: entries sorted by code,
+   every field of every product record inside the canonical
+   form. Shared shape with the client (app.js sfPackDigest). */
+function sfProductsDigest(products) {
+  const list = (Array.isArray(products) ? products : [])
+    .map((x) => ({ code: String((x && x.code) || ''), product: (x && x.product) || null }))
+    .sort((a, b) => (a.code < b.code ? -1 : (a.code > b.code ? 1 : 0)));
+  return crypto.createHash('sha256').update(sfCanonical(list), 'utf8').digest('hex');
+}
+const SF_PACK_AUD = 'sf-offline-pack';
+const SF_LEASE_MAX_MS = 24 * 3600 * 1000;
+function sfPackPayload(meta, digest) {
+  return { v: 4, kind: 'sf-pack', meta, digest: String(digest || '') };
+}
+function sfLeasePayload(u, view, now) {
+  return {
+    v: 1, kind: 'sf-lease', aud: SF_PACK_AUD,
+    accountId: String(u.id || ''), email: String(u.email || ''), plan: 'premium',
+    iat: now, exp: Math.min(Number(view.planExpires) || 0, now + SF_LEASE_MAX_MS),
+  };
 }
 
 /* ---- Safe Foods accounts ---- */
@@ -12585,38 +12637,172 @@ export async function sfCronHandler(req, res) {
   }
   if (!ok) return res.status(403).json({ ok: false, error: 'forbidden' });
   res.setHeader('Cache-Control', 'no-store');
-  /* M4/H2 round 4 — sweeps now run to COMPLETION and say so.
-     Round 3 capped every sweep at 50 SCAN pages and reported
-     success regardless of where the cursor stopped, so past
-     ~10k keys the back half of the store was never reconciled
-     and nobody could tell. Each sweep below walks until the
-     cursor returns 0 (a 200-page safety ceiling remains) and
-     the response carries `complete` — false means a sweep hit
-     the ceiling or the store failed mid-walk, which the
-     scheduler's operator can see instead of trusting a green
-     lie. */
+  /* H2 steps 2-3 + M4 steps 1-2 round 5 (Marcus spec) — ONE
+     unified sweep machinery for every pattern below:
+     - EVERY pipeline command result is inspected (cronPipe):
+       a per-command error or a malformed result fails the
+       operation that issued it, never passes silently the way
+       round 4's HTTP-status-only checks did.
+     - Per-key failures are RETAINED (a durable retry backlog
+       per pattern), other keys continue, and failed keys are
+       retried FIRST on later invocations. `complete` stays
+       false while any failure or retry backlog remains.
+     - A continuation cursor per pattern persists across
+       authorized invocations: a sweep interrupted by the
+       200-page ceiling or by a failed page RESUMES where it
+       stopped instead of restarting; the cursor is cleared
+       only at cursor 0 (exhaustion). A page is checkpointed
+       (cursor advanced) only after ALL its callbacks succeed;
+       on failure the page's INPUT cursor is retained, so no
+       tail key is ever skipped.
+     - A sweep lease (sf:cron:lease, compare-deleted on
+       release) serializes invocations: a second authorized
+       caller while a sweep holds the lease is told the run is
+       incomplete instead of racing the cursors.
+     Completion requires ALL patterns exhausted AND every
+       retry backlog cleared. The response carries per-sweep
+     page/continuation/failure detail plus the aggregate
+     failure list. (H2's webhook behaviour is untouched.) */
+  const cronPipe = async (cmds) => {
+    const out = await upstashPipeline(cmds);
+    if (!Array.isArray(out) || out.length !== cmds.length) throw new Error('cron store: malformed pipeline reply');
+    for (const item of out) {
+      if (!item || typeof item !== 'object' || item.error) {
+        throw new Error('cron store: command failed: ' + String((item && item.error) || 'malformed result'));
+      }
+      if (!('result' in item)) throw new Error('cron store: malformed result');
+    }
+    return out;
+  };
+  const cronLoadUser = async (email) => {
+    const out = await cronPipe([['GET', sfUserKey(email)]]);
+    const raw = out[0].result;
+    if (!raw) return null;
+    try { const u = JSON.parse(raw); return (u && typeof u === 'object') ? u : null; } catch (e) { return null; }
+  };
+  const leaseTok = crypto.randomBytes(16).toString('hex');
+  let leaseHeld = false;
+  try {
+    const lo = await cronPipe([['SET', 'sf:cron:lease', leaseTok, 'NX', 'EX', '600']]);
+    leaseHeld = !!(lo[0] && lo[0].result);
+  } catch (e) { leaseHeld = false; }
+  if (!leaseHeld) {
+    return res.status(200).json({
+      ok: true, complete: false, leaseHeld: true,
+      checked: 0, changed: 0, giftHealed: 0, legacyPurged: 0,
+      claimsHealed: 0, pendingProcessed: 0, legacyBasisGrants: 0,
+      failures: ['sf:cron:lease'], sweeps: {},
+    });
+  }
   const sweep = async (pattern, fn) => {
+    const info = { pattern, complete: false, exhausted: false, pages: 0, processed: 0, ops: 0, cursor: '0', failures: [] };
+    const cursorKey = 'sf:cron:cursor:' + pattern;
+    const retryKey = 'sf:cron:retry:' + pattern;
+    const noteFail = (what) => { if (info.failures.indexOf(what) === -1) info.failures.push(what); };
+    const persistBacklog = async (backlog) => {
+      try {
+        if (backlog.length) await cronPipe([['SET', retryKey, JSON.stringify(backlog)]]);
+        else await cronPipe([['DEL', retryKey]]);
+      } catch (e) { noteFail(retryKey); }
+    };
+    const persistCursor = async (cur) => {
+      try {
+        if (cur === '0') await cronPipe([['DEL', cursorKey]]);
+        else await cronPipe([['SET', cursorKey, cur]]);
+      } catch (e) { noteFail(cursorKey); }
+    };
+    let backlog = [];
+    try {
+      const ro = await cronPipe([['GET', retryKey]]);
+      if (ro[0].result) {
+        const a = JSON.parse(ro[0].result);
+        if (Array.isArray(a)) backlog = a.map(String);
+      }
+    } catch (e) { noteFail(retryKey); return info; }
+    /* Retries first: a key that failed on an earlier invocation
+       is re-processed before any fresh scanning, and only a
+       success removes it from the backlog. */
+    const stillFailed = [];
+    for (const key of backlog) {
+      try {
+        const n = await fn(key);
+        info.processed++;
+        if (typeof n === 'number') info.ops += n;
+      } catch (e) { stillFailed.push(key); noteFail(key); }
+    }
+    backlog = stillFailed;
     let cursor = '0';
+    try {
+      const co = await cronPipe([['GET', cursorKey]]);
+      if (co[0].result) cursor = String(co[0].result);
+    } catch (e) {
+      noteFail(cursorKey);
+      await persistBacklog(backlog);
+      info.cursor = cursor;
+      return info;
+    }
+    let exhausted = false;
     for (let page = 0; page < 200; page++) {
+      info.pages++;
       let r = null;
       try {
-        const out = await upstashPipeline([['SCAN', cursor, 'MATCH', pattern, 'COUNT', '200']]);
-        r = out && out[0] && out[0].result;
-      } catch (e) { return false; }
-      if (!Array.isArray(r)) return false;
-      cursor = String(r[0]);
-      const keys = Array.isArray(r[1]) ? r[1] : [];
-      for (let j = 0; j < keys.length; j++) {
-        try { await fn(keys[j]); } catch (e) { /* one bad key never stops the sweep */ }
+        const out = await cronPipe([['SCAN', cursor, 'MATCH', pattern, 'COUNT', '200']]);
+        r = out[0].result;
+      } catch (e) {
+        noteFail('SCAN ' + pattern + ' @' + cursor);
+        await persistCursor(cursor);
+        break;
       }
-      if (cursor === '0') return true;
+      if (!Array.isArray(r) || !Array.isArray(r[1])) {
+        noteFail('SCAN ' + pattern + ' @' + cursor);
+        await persistCursor(cursor);
+        break;
+      }
+      const next = String(r[0]);
+      const keys = r[1];
+      let pageFailed = false;
+      for (let j = 0; j < keys.length; j++) {
+        try {
+          const n = await fn(keys[j]);
+          info.processed++;
+          if (typeof n === 'number') info.ops += n;
+        } catch (e) {
+          pageFailed = true;
+          if (backlog.indexOf(keys[j]) === -1) backlog.push(keys[j]);
+          noteFail(keys[j]);
+        }
+      }
+      if (pageFailed) {
+        /* The page input cursor is RETAINED (never advanced
+           past unprocessed keys); the failed keys are also in
+           the retry backlog, so a later invocation redoes this
+           page and retries them. */
+        await persistCursor(cursor);
+        break;
+      }
+      cursor = next;
+      if (cursor === '0') { exhausted = true; await persistCursor('0'); break; }
+      await persistCursor(cursor);
     }
-    return false;
+    info.exhausted = exhausted;
+    info.cursor = cursor;
+    await persistBacklog(backlog);
+    info.backlog = backlog.length;
+    info.complete = !!(exhausted && backlog.length === 0 && info.failures.length === 0);
+    return info;
+  };
+  const sweepInfos = [];
+  const runSweep = async (pattern, fn) => {
+    const info = await sweep(pattern, fn);
+    sweepInfos.push(info);
+    return info;
   };
   let checked = 0, changed = 0;
-  const subsComplete = await sweep('sf:stripe:sub:*', async (key) => {
-    const subId = String(key).slice('sf:stripe:sub:'.length);
-    const u = await sfUserByStripeSub(subId);
+  const subsInfo = await runSweep('sf:stripe:sub:*', async (key) => {
+    const idx = await cronPipe([['GET', key]]);
+    const email = idx[0].result ? String(idx[0].result) : null;
+    if (!email) return;
+    const u = await cronLoadUser(email);
     if (!u) return;
     checked++;
     const before = String(u.plan) + '|' + String(u.planExpires);
@@ -12629,19 +12815,19 @@ export async function sfCronHandler(req, res) {
      claim record, not the best-effort index write, is the
      authority on which account a subscription belongs to). */
   let claimsHealed = 0;
-  const claimsComplete = await sweep('sf:stripe:claim:*', async (key) => {
-    const out = await upstashPipeline([['GET', key]]);
+  const claimsInfo = await runSweep('sf:stripe:claim:*', async (key) => {
+    const out = await cronPipe([['GET', key]]);
     let claim = null;
-    try { claim = JSON.parse((out && out[0] && out[0].result) || 'null'); } catch (e) { claim = null; }
+    try { claim = JSON.parse(out[0].result || 'null'); } catch (e) { claim = null; }
     if (!claim || !claim.email || !claim.sessionId) return;
     if (!claim.appliedAt && !claim.blocked) {
       if (await sfCompleteStripeClaim(claim)) claimsHealed++;
       return;
     }
     if (claim.appliedAt && claim.subId) {
-      const idx = await upstashPipeline([['GET', 'sf:stripe:sub:' + claim.subId]]);
-      if (!(idx && idx[0] && idx[0].result === claim.email)) {
-        await sfIndexStripeSub(claim.subId, claim.email);
+      const idx = await cronPipe([['GET', 'sf:stripe:sub:' + claim.subId]]);
+      if (!(idx[0].result === claim.email)) {
+        await cronPipe([['SET', 'sf:stripe:sub:' + claim.subId, claim.email]]);
         claimsHealed++;
       }
     }
@@ -12657,43 +12843,47 @@ export async function sfCronHandler(req, res) {
      pre-round-4 split the commit script now makes impossible)
      has the grant applied, anchored to the recorded time. */
   let giftHealed = 0;
-  const giftMarkersComplete = await sweep('sf:giftused:*', async (key) => {
+  const giftMarkersInfo = await runSweep('sf:giftused:*', async (key) => {
     const code = String(key).slice('sf:giftused:'.length);
-    const got = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', sfGiftCodeKey(code)]]);
-    const markerRaw = got && got[0] && got[0].result ? String(got[0].result) : '';
+    const got = await cronPipe([['GET', sfGiftUsedKey(code)], ['GET', sfGiftCodeKey(code)]]);
+    const markerRaw = got[0].result ? String(got[0].result) : '';
     const markerEmail = sfGiftMarkerEmail(markerRaw);
     let rec = null;
-    try { rec = JSON.parse((got && got[1] && got[1].result) || 'null'); } catch (e) { rec = null; }
+    try { rec = JSON.parse(got[1].result || 'null'); } catch (e) { rec = null; }
     if (!markerEmail || !rec || typeof rec !== 'object') return;
     if (!rec.usedBy) {
       rec.usedBy = markerEmail;
       if (!rec.usedAt) rec.usedAt = sfGiftMarkerAt(markerRaw) || Date.now();
-      await upstashPipeline([['SET', sfGiftCodeKey(code), JSON.stringify(rec)]]);
+      await cronPipe([['SET', sfGiftCodeKey(code), JSON.stringify(rec)]]);
       giftHealed++;
     }
     if (rec.usedBy === markerEmail) {
-      const usr = await sfLoadUser(markerEmail);
+      const usr = await cronLoadUser(markerEmail);
       if (usr && !(usr.giftGrant && usr.giftGrant.code === code)) {
         const months = (Number(rec.months) > 0 && Number(rec.months) <= 120) ? Math.floor(Number(rec.months)) : 12;
         /* M11 round 5: a healed grant that detaches a Stripe
            binding also cleans the detached subscription's
-           index mapping (atomic compare-delete; idempotent). */
+           index mapping (atomic compare-delete; idempotent —
+           sfCasDel throws on a store failure, so the sweep
+           records this key as failed rather than healed). */
         const healPrevSub = (usr.stripe && typeof usr.stripe === 'object' && usr.stripe.subscription)
           ? String(usr.stripe.subscription) : '';
         sfApplyGiftGrantTo(usr, code, months, rec.usedAt || sfGiftMarkerAt(markerRaw) || Date.now());
-        await sfSaveUser(usr);
-        if (healPrevSub && usr.stripe === null) await sfUnindexStripeSub(healPrevSub, markerEmail);
+        await cronPipe([['SET', sfUserKey(usr.email), JSON.stringify(usr)]]);
+        if (healPrevSub && usr.stripe === null) await sfCasDel('sf:stripe:sub:' + healPrevSub, markerEmail);
         giftHealed++;
       }
     }
   });
-  const giftRecordsComplete = await sweep('sf:giftcode:*', async (key) => {
+  const giftRecordsInfo = await runSweep('sf:giftcode:*', async (key) => {
     const code = String(key).slice('sf:giftcode:'.length);
-    const rec = await sfLoadGiftCode(code);
-    if (rec && rec.usedBy) {
-      const m = await upstashPipeline([['GET', sfGiftUsedKey(code)]]);
-      if (!(m && m[0] && m[0].result)) {
-        await upstashPipeline([['SET', sfGiftUsedKey(code), JSON.stringify({ email: String(rec.usedBy), at: rec.usedAt || Date.now() }), 'NX']]);
+    const got = await cronPipe([['GET', sfGiftCodeKey(code)]]);
+    let rec = null;
+    try { rec = JSON.parse(got[0].result || 'null'); } catch (e) { rec = null; }
+    if (rec && typeof rec === 'object' && rec.usedBy) {
+      const m = await cronPipe([['GET', sfGiftUsedKey(code)]]);
+      if (!m[0].result) {
+        await cronPipe([['SET', sfGiftUsedKey(code), JSON.stringify({ email: String(rec.usedBy), at: rec.usedAt || Date.now() }), 'NX']]);
         giftHealed++;
       }
     }
@@ -12704,7 +12894,7 @@ export async function sfCronHandler(req, res) {
      the attribution; process them through the same fenced
      commit the live path uses. */
   let pendingProcessed = 0;
-  const pendingComplete = await sweep('sf:ref:pending:*', async (key) => {
+  const pendingInfo = await runSweep('sf:ref:pending:*', async (key) => {
     const email = String(key).slice('sf:ref:pending:'.length);
     if (await sfProcessPendingReferral(email)) pendingProcessed++;
   });
@@ -12714,31 +12904,56 @@ export async function sfCronHandler(req, res) {
      served); this sweep deletes the historical records
      themselves so pre-gate poisoned data does not sit in the
      store forever. The match pattern cannot touch the trusted
-     namespace: 'sf:prod:' vs 'sf:prod2:'. */
-  let legacyPurged = 0;
-  const purgeComplete = await sweep('sf:prod:*', async (key) => {
-    await upstashPipeline([['DEL', key]]);
-    legacyPurged++;
+     namespace: 'sf:prod:' vs 'sf:prod2:'.
+     M4 round 5: the purge count is EXACT — a key counts only
+     when its DEL result is 1 (a record actually removed);
+     result 0 (already absent — e.g. a retry of a delete whose
+     first answer was lost) does NOT increment, and a command
+     error or malformed result fails the key (retry backlog),
+     never counts it. */
+  const purgeInfo = await runSweep('sf:prod:*', async (key) => {
+    const out = await cronPipe([['DEL', key]]);
+    const r = out[0].result;
+    if (r === 1) return 1;
+    if (r === 0) return 0;
+    throw new Error('cron store: malformed DEL result');
   });
+  const legacyPurged = purgeInfo.ops;
   /* L4 round 4 — legacy-basis grant audit (REPORT ONLY).
      Referral grants minted before the verified-basis rule
      (round 3) carry no basis tag; they are counted here so the
      operator sees exactly how many standing grants predate
      the rule. Nothing is revoked or mutated — unwinding a
-     granted reward is the owner's product decision. */
+     granted reward is the owner's product decision. Round 5:
+     the read goes through cronPipe like every other cron
+     store operation — a failed read is REPORTED (and makes
+     the run incomplete) instead of silently counting zero. */
   let legacyBasisGrants = 0;
+  let grantsReadFailed = false;
   try {
-    const g = await upstashPipeline([['GET', 'sf:ref:grants']]);
-    const grants = JSON.parse((g && g[0] && g[0].result) || '[]');
+    const g = await cronPipe([['GET', 'sf:ref:grants']]);
+    const grants = JSON.parse(g[0].result || '[]');
     if (Array.isArray(grants)) {
       legacyBasisGrants = grants.filter((e) => e && !e.basis).length;
     }
-  } catch (e) { /* report-only */ }
-  const complete = !!(subsComplete && claimsComplete && giftMarkersComplete
-    && giftRecordsComplete && pendingComplete && purgeComplete);
+  } catch (e) { grantsReadFailed = true; }
+  const failures = [];
+  for (const info of sweepInfos) for (const f of info.failures) failures.push(info.pattern + ' :: ' + f);
+  if (grantsReadFailed) failures.push('sf:ref:grants :: read failed');
+  const complete = !!(sweepInfos.every((i) => i.complete) && !grantsReadFailed);
+  const sweeps = {};
+  for (const info of sweepInfos) {
+    sweeps[info.pattern] = {
+      complete: info.complete, exhausted: info.exhausted, pages: info.pages,
+      processed: info.processed, cursor: info.cursor, backlog: info.backlog || 0,
+      failures: info.failures,
+    };
+  }
+  try { await sfCasDel('sf:cron:lease', leaseTok); } catch (e) { /* the lease TTL is the backstop */ }
   return res.status(200).json({
     ok: true, complete, checked, changed, giftHealed, legacyPurged,
     claimsHealed, pendingProcessed, legacyBasisGrants,
+    failures, sweeps,
   });
 }
 /* ---- Server-side product cache writes (M4) ----
@@ -13689,34 +13904,78 @@ export async function sfHandler(req, res) {
       /* M1 round 3: the offline library is a PAID Premium
          surface — the stub plan never supplies it. */
       if (!sfAccountView(u).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
-      const lib = await sfScanLibrary('food');
-      /* L1/M4 round 4: the response now carries the SERVER's
-         plan state for this account (plan + planExpires from
-         the account view) and, when a pack secret is
-         configured, an HMAC over (email, plan, expires). The
-         page stamps its offline pack from THESE values — never
-         from its local account copy, which a stale refresh
-         could leave behind — and a v3 pack's signature lets
-         the server detect a hand-edited pack (extended expiry,
-         raised plan, swapped account) whenever the client is
-         online to revalidate. */
+      /* M4/L1 round 5: issuance is a v4 RSA-signed pack PLUS a
+         distinct signed offline lease, both over canonical
+         payloads (see the signing block above). The response
+         still carries the SERVER's plan state for this account
+         (plan + planExpires from the account view) — the page
+         stamps its pack from THESE values, never from its local
+         account copy. FAIL CLOSED: no signing key (or no
+         resolved account id) means NO pack is issued at all —
+         the round-4 unsigned-v2 / HMAC-optional fallbacks are
+         gone. */
       const view = sfAccountView(u);
-      const out = { ok: true, count: lib.length, products: lib.map((x) => ({ code: x.code, product: x.rec })), plan: view.plan, planExpires: view.planExpires };
-      const sig = sfPackSign(u.email, view.plan, view.planExpires);
-      if (sig) out.packSig = sig;
-      return res.status(200).json(out);
+      if (!sfPackSigningKey() || !u.id) {
+        return res.status(503).json({ ok: false, error: 'pack signing unavailable', offline: false });
+      }
+      const lib = await sfScanLibrary('food');
+      const products = lib.map((x) => ({ code: x.code, product: x.rec }));
+      const now = Date.now();
+      const meta = {
+        accountId: String(u.id), email: String(u.email), plan: 'premium',
+        planExpires: view.planExpires, issuedAt: now,
+      };
+      const digest = sfProductsDigest(products);
+      const sig = sfPackSignV4(sfPackPayload(meta, digest));
+      const lease = sfLeasePayload(u, view, now);
+      const leaseSig = sfPackSignV4(lease);
+      if (!sig || !leaseSig || !(lease.exp > now)) {
+        return res.status(503).json({ ok: false, error: 'pack signing unavailable', offline: false });
+      }
+      return res.status(200).json({
+        ok: true, count: products.length, products,
+        plan: view.plan, planExpires: view.planExpires,
+        pack: { v: 4, meta, digest, sig }, lease, leaseSig,
+      });
     }
-    /* M4 round 4: verify a downloaded v3 pack's signature. The
-       HMAC is recomputed over the SESSION account's email (the
-       pack can never name its own account into validity), the
-       pack's stamped plan and its stamped expiry — any edit to
-       those claims after download fails verification, and the
-       page purges a pack the server calls invalid. */
+    /* M4/L1 round 5: verify a downloaded v4 pack + its lease.
+       BOTH signatures must verify against payloads rebuilt
+       server-side; the lease's audience/account/plan must name
+       THIS session's account, its expiry must be in the future
+       and within the 24h / plan-expiry cap, the pack metadata
+       must name the same account and plan, and the account
+       must STILL be eligible (current offline Premium). Any
+       edit to a signed claim after download fails here, and
+       the page purges a pack the server calls invalid. The
+       product digest itself is checked by the client against
+       its stored contents (it is inside the signed payload, so
+       a swapped digest fails this signature check too). */
     if (action === 'sfPackVerify') {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
       if (!sfAccountView(u).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
-      const valid = sfPackSigOk(u.email, String(body.plan || ''), Number(body.planExpires) || 0, String(body.sig || ''));
+      const view = sfAccountView(u);
+      const pack = (body.pack && typeof body.pack === 'object') ? body.pack : null;
+      const meta = (pack && pack.meta && typeof pack.meta === 'object') ? pack.meta : null;
+      const lease = (body.lease && typeof body.lease === 'object') ? body.lease : null;
+      const now = Date.now();
+      let valid = !!(pack && meta && lease && pack.v === 4);
+      if (valid) {
+        valid = sfPackVerifyV4(sfPackPayload(meta, pack.digest), pack.sig)
+          && sfPackVerifyV4(lease, body.leaseSig);
+      }
+      if (valid) {
+        valid = meta.accountId === String(u.id || '') && meta.email === String(u.email)
+          && meta.plan === 'premium' && Number(meta.planExpires) === Number(view.planExpires);
+      }
+      if (valid) {
+        valid = lease.v === 1 && lease.kind === 'sf-lease' && lease.aud === SF_PACK_AUD
+          && lease.accountId === String(u.id || '') && lease.email === String(u.email)
+          && lease.plan === 'premium'
+          && Number(lease.iat) > 0 && Number(lease.exp) > now
+          && Number(lease.exp) <= Number(lease.iat) + SF_LEASE_MAX_MS
+          && Number(lease.exp) <= Number(view.planExpires);
+      }
       return res.status(200).json({ ok: true, valid });
     }
     /* ---------- TEST-MODE checkout stub (SF_TEST_MODE=1 ONLY) ----------
