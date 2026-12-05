@@ -10893,6 +10893,134 @@ const SF_ADDONS = { receipt: { price: 5, available: false } };
 const SF_MATCH_STOP = { the: 1, and: 1, with: 1, for: 1, of: 1, in: 1 };
 const SF_MATCH_SIZE = { oz: 1, lb: 1, lbs: 1, g: 1, kg: 1, ml: 1, l: 1, cl: 1, ct: 1, gal: 1, gallon: 1, gallons: 1, dozen: 1, dz: 1, pack: 1, pk: 1, x: 1, count: 1 };
 const SF_ALLERGEN_NAMES = ['Milk', 'Egg', 'Peanut', 'Tree Nuts', 'Soy', 'Wheat / Gluten', 'Fish', 'Shellfish', 'Sesame'];
+/* ---- Refer & Earn (owner's Christmas referral program, Dec 4,
+   2026) ----
+   Every account owns a short personal referral code (stored on the
+   user record as u.refCode, reverse-indexed at sf:refcode:<code>).
+   The page stores a visitor's ?ref=<code> attribution on-device
+   (first visit wins) and sends it with sfSignup; the signup records
+   referredBy on the new account and counts it for the code owner.
+   COUNTING (owner's spec): a referral counts when a NEW account is
+   created under the code. Anti-abuse, deliberately simple:
+   - self-referral never counts (the code resolving to the new
+     account's own email — impossible for a fresh signup, checked
+     anyway — and the visitor-dedupe below covers the realistic
+     case of an owner minting alts on their own device);
+   - one count per referred account (an account is created once);
+   - duplicate accounts from the same visitor identity count ONCE:
+     the visitor hash is the scan gate's own identity
+     (sha256(<store token>|<ip>|<user-agent>) — raw IP/UA never
+     stored), remembered at sf:refvis:<vhash> on the first COUNTED
+     referral signup from that identity.
+   REWARD: at SF_REFERRAL_GOAL counted referrals the owner is
+   granted 12 months of unlimited scans — Standard-tier scans
+   entitlement (the account-side twin of the FOUNDING100 promo:
+   scans yes, cosmetics/Premium NO), stored as u.refRewardExpires
+   and honoured by sfAccountView. The grant is recorded ONCE on
+   the owner's referrals record (rec.grant) and appended to the
+   audit list at sf:ref:grants — re-running the milestone check
+   can never re-grant or extend. Audit trail: per-account record
+   at sf:referral:<email> = {code, count, list:[{email, at,
+   counted}], grant} plus the global grants list. */
+const SF_REFERRAL_GOAL = 10;
+const SF_REFERRAL_REWARD_MS = SF_YEAR_MS; /* 12 months */
+const SF_REF_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; /* no 0/O/1/I/L — safe to read aloud or type */
+function sfRefCodeKey(code) { return 'sf:refcode:' + code; }
+function sfReferralKey(email) { return 'sf:referral:' + email; }
+function sfRefVisitorKey(vhash) { return 'sf:refvis:' + vhash; }
+function sfSanitizeRefCode(v) {
+  return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
+}
+function sfNewRefCode() {
+  const bytes = crypto.randomBytes(8);
+  let code = '';
+  for (let i = 0; i < 8; i++) code += SF_REF_CODE_ALPHABET[bytes[i] % SF_REF_CODE_ALPHABET.length];
+  return code;
+}
+async function sfLoadReferral(email) {
+  const out = await upstashPipeline([['GET', sfReferralKey(email)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) {
+    try {
+      const r = JSON.parse(raw);
+      if (r && typeof r === 'object') {
+        return { code: typeof r.code === 'string' ? r.code : '', count: Number(r.count) || 0, list: Array.isArray(r.list) ? r.list : [], grant: (r.grant && typeof r.grant === 'object') ? r.grant : null };
+      }
+    } catch (e) { /* corrupt record: start clean rather than crash a signup */ }
+  }
+  return { code: '', count: 0, list: [], grant: null };
+}
+async function sfSaveReferral(email, rec) {
+  await upstashPipeline([['SET', sfReferralKey(email), JSON.stringify(rec)]]);
+}
+/* Lazily mint (or repair) the account's referral code: the code
+   lives on the user record AND in the reverse index; both are
+   written here so a code can never resolve to two accounts. */
+async function sfEnsureRefCode(u) {
+  if (u.refCode) {
+    const out = await upstashPipeline([['GET', sfRefCodeKey(u.refCode)]]);
+    if (out && out[0] && out[0].result === u.email) return u.refCode;
+  }
+  for (let tries = 0; tries < 5; tries++) {
+    const code = sfNewRefCode();
+    const out = await upstashPipeline([['GET', sfRefCodeKey(code)]]);
+    if (out && out[0] && out[0].result) continue; /* collision: mint another */
+    u.refCode = code;
+    await upstashPipeline([['SET', sfRefCodeKey(code), u.email]]);
+    await sfSaveUser(u);
+    const rec = await sfLoadReferral(u.email);
+    rec.code = code;
+    await sfSaveReferral(u.email, rec);
+    return code;
+  }
+  return u.refCode || '';
+}
+/* Record a signup's referral attribution on the NEW user record
+   (mutates u: referredBy / refCounted) and update the code owner's
+   referrals record, granting the milestone reward when it lands.
+   Never throws: a referral bookkeeping failure must not fail the
+   signup itself. */
+async function sfRecordReferral(req, u, rawCode) {
+  try {
+    const code = sfSanitizeRefCode(rawCode);
+    if (!code) return;
+    const out = await upstashPipeline([['GET', sfRefCodeKey(code)]]);
+    const ownerEmail = out && out[0] && out[0].result ? String(out[0].result) : '';
+    if (!ownerEmail) return; /* unknown code: attribution buys nothing */
+    u.referredBy = code;
+    if (ownerEmail === u.email) { u.refCounted = false; return; } /* self-referral never counts */
+    const vhash = scanGateVisitorHash(req);
+    const seen = await upstashPipeline([['GET', sfRefVisitorKey(vhash)]]);
+    const counted = !(seen && seen[0] && seen[0].result);
+    u.refCounted = counted;
+    const rec = await sfLoadReferral(ownerEmail);
+    if (!rec.code) rec.code = code;
+    rec.list.push({ email: u.email, at: Date.now(), counted });
+    if (counted) {
+      rec.count += 1;
+      await upstashPipeline([['SET', sfRefVisitorKey(vhash), u.email]]);
+    }
+    if (counted && rec.count >= SF_REFERRAL_GOAL && !rec.grant) {
+      const now = Date.now();
+      rec.grant = { at: now, months: 12, plan: 'standard', milestone: rec.count, expires: now + SF_REFERRAL_REWARD_MS };
+      const owner = await sfLoadUser(ownerEmail);
+      if (owner) {
+        owner.refRewardExpires = Math.max(owner.refRewardExpires || 0, rec.grant.expires);
+        owner.refRewardAt = now;
+        await sfSaveUser(owner);
+      }
+      /* Global audit list (small JSON array, same read-modify-write
+         pattern as the rest of this store). */
+      const g = await upstashPipeline([['GET', 'sf:ref:grants']]);
+      let grants = [];
+      try { grants = JSON.parse((g && g[0] && g[0].result) || '[]'); } catch (e) { grants = []; }
+      if (!Array.isArray(grants)) grants = [];
+      grants.push({ email: ownerEmail, code, at: now, milestone: rec.count, expires: rec.grant.expires });
+      await upstashPipeline([['SET', 'sf:ref:grants', JSON.stringify(grants)]]);
+    }
+    await sfSaveReferral(ownerEmail, rec);
+  } catch (e) { /* bookkeeping only — the signup proceeds regardless */ }
+}
 function sfUserKey(email) { return 'sf:user:' + email; }
 function sfSessKey(token) { return 'sf:sess:' + crypto.createHash('sha256').update(String(token)).digest('hex'); }
 function sfProfKey(email) { return 'sf:prof:' + email; }
@@ -10922,15 +11050,22 @@ function sfAccountView(u) {
   const now = Date.now();
   const trial = (u.trialEnds || 0) > now;
   const paid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
+  /* Referral reward (sfRecordReferral): 12 months of Standard-tier
+     scans entitlement. It only ever fills the plan slot when no
+     paid plan is active — a paying customer's plan and expiry are
+     never touched by it — and it is 'standard', never 'premium',
+     so the cosmetics gate (plan === 'premium') stays shut. */
+  const refReward = (u.refRewardExpires || 0) > now;
   return {
     email: u.email,
-    plan: paid ? u.plan : (trial ? 'trial' : 'free'),
+    plan: paid ? u.plan : (refReward ? 'standard' : (trial ? 'trial' : 'free')),
     premium: trial || paid,
     offline: paid && u.plan === 'premium',
     addons: { receipt: !!(u.addons && u.addons.receipt && (u.addons.receipt.expires || 0) > now) },
     receiptAddon: SF_ADDONS.receipt.available ? 'buyable' : 'coming',
     trialEnds: u.trialEnds || 0,
-    planExpires: paid ? u.planExpires : 0,
+    planExpires: paid ? u.planExpires : (refReward ? u.refRewardExpires : 0),
+    referralReward: refReward,
     testMode: u.subSource === 'test-stub',
   };
 }
@@ -11065,6 +11200,10 @@ export async function sfHandler(req, res) {
       if (await sfLoadUser(email)) return res.status(409).json({ ok: false, error: 'account exists — sign in instead' });
       const now = Date.now();
       const u = { email, ph: await sfHashPassword(pw), created: now, trialEnds: now + SF_TRIAL_MS, plan: null, planExpires: 0, subSource: null };
+      /* Refer & Earn: the page sends the stored ?ref= attribution
+         (first-visit wins, on-device) with the signup; the record
+         + counting + milestone grant happen in sfRecordReferral. */
+      await sfRecordReferral(req, u, body.ref);
       await sfSaveUser(u);
       const token = await sfNewSession(email);
       return res.status(200).json({ ok: true, token, account: sfAccountView(u) });
@@ -11098,6 +11237,25 @@ export async function sfHandler(req, res) {
       let profiles = null;
       if (raw) { try { profiles = sfSanitizeProfiles(JSON.parse(raw)); } catch (e) { profiles = null; } }
       return res.status(200).json({ ok: true, account: sfAccountView(u), profiles });
+    }
+    /* ---------- Refer & Earn state (signed-in) ----------
+       Lazily mints the account's personal code on first ask and
+       returns everything the account-area block renders: the code,
+       the shareable link, the live counter and the grant state. */
+    if (action === 'sfReferral') {
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      const code = await sfEnsureRefCode(u);
+      const rec = await sfLoadReferral(u.email);
+      return res.status(200).json({ ok: true, referral: {
+        code,
+        link: 'https://scanthisitem.com/?ref=' + code,
+        count: rec.count,
+        goal: SF_REFERRAL_GOAL,
+        remaining: Math.max(0, SF_REFERRAL_GOAL - rec.count),
+        granted: !!rec.grant,
+        grantExpires: rec.grant ? rec.grant.expires : 0,
+      } });
     }
     if (action === 'sfSaveProfiles') {
       const u = await sfSessionUser(body.token);
