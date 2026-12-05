@@ -11242,7 +11242,34 @@ export async function sfHandler(req, res) {
     if (action === 'sfStripeVerify') {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
-      const sessionId = String(body.sessionId || '');
+      let sessionId = String(body.sessionId || '');
+      /* Recovery path (Dec 4, 2026): a buyer who paid but never
+         rode Stripe's redirect back (closed the tab, navigated by
+         hand) never lands the session id on their device. They can
+         still prove the payment with the payment intent id (pi_...,
+         printed on their Stripe receipt / dashboard): resolve the
+         Checkout Session for that payment intent HERE, server-side,
+         then run it through the exact same verification below —
+         the session id stays the receipt and the binding/replay
+         rules are unchanged. */
+      if (!sessionId && body.paymentIntent) {
+        const pi = String(body.paymentIntent || '');
+        if (!/^pi_[A-Za-z0-9_]{10,}$/.test(pi)) {
+          return res.status(400).json({ ok: false, error: 'bad payment intent' });
+        }
+        const skPi = process.env.STRIPE_SECRET_KEY || '';
+        if (!skPi) return res.status(503).json({ ok: false, error: 'payments are not configured yet' });
+        let resolved = null;
+        try {
+          const r = await fetch('https://api.stripe.com/v1/checkout/sessions?payment_intent=' + encodeURIComponent(pi), {
+            headers: { Authorization: 'Bearer ' + skPi },
+          });
+          const d = await r.json();
+          if (r.ok && d && !d.error && Array.isArray(d.data) && d.data.length && d.data[0] && d.data[0].id) resolved = d.data[0];
+        } catch (e) { resolved = null; }
+        if (!resolved) return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
+        sessionId = String(resolved.id);
+      }
       if (!/^cs_[A-Za-z0-9_]{10,}$/.test(sessionId)) {
         return res.status(400).json({ ok: false, error: 'bad session' });
       }
