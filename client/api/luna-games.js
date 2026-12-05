@@ -68,6 +68,7 @@
 // Env (Vercel project settings): NEONRUSH_UPSTASH_URL, NEONRUSH_UPSTASH_TOKEN,
 // LUNC_BOT_TOKEN (for initData verification).
 import crypto from 'node:crypto';
+import net from 'node:net';
 
 const GAMES = {
   penalty: { prefix: 'pen', maxScore: 800, minSec: 10, maxSec: 900, rateMul: 30, rateBase: 150 },
@@ -11047,8 +11048,84 @@ const SF_LUA_REF_COMMIT = [
   "redis.call('SET', KEYS[3], ARGV[3])",
   "if ARGV[4] ~= '' then redis.call('SET', KEYS[4], ARGV[4]) end",
   "if ARGV[5] ~= '' then redis.call('SET', KEYS[5], ARGV[5]) end",
+  "if ARGV[6] ~= '' then redis.call('SET', KEYS[6], ARGV[6]) end",
   "redis.call('DEL', KEYS[1])",
   "return 'ok'",
+].join('\n');
+/* Round 5E (M10, Marcus spec): the KEYS/ARGV contract above was
+   extended — KEYS = [lockKey, visitorKey, referralKey,
+   ownerUserKey, referredUserKey, grantEntryKey], ARGV =
+   [lockToken, claimEmail ('' = do not claim), recordJson,
+   ownerJson ('' = skip), referredJson ('' = skip), grantEntryJson
+   ('' = skip)]. The referred account's referredBy/refCounted
+   write and the milestone audit entry now land in the SAME
+   fenced transition as the visitor marker and the referrals
+   record — there are no later standalone account saves for
+   these fields. The audit entry is an idempotent PER-GRANT key
+   (sf:ref:grant:<owner>:<at>, SET inside this script), never a
+   whole-array read/modify/write of sf:ref:grants; readers
+   (sfReadRefGrants) merge per-grant keys with legacy JSON-list
+   entries. */
+/* Round 5E (M10, Marcus spec): signup's referral OUTBOX
+   transition. ONE Lua transition reads and validates
+   sf:refcode:<code> (KEYS[3]), rejects self-referral, performs
+   SET NX for the new account (KEYS[1]) and — only for a valid
+   referral — writes the durable referral outbox intent
+   (KEYS[2]: normalized email, code, visitor hash, signup
+   timestamp). A signup with a valid referral can therefore
+   never report success unless the account AND the retry intent
+   are both durably committed; a script failure commits neither.
+   KEYS = [userKey, pendingKey, refcodeKey],
+   ARGV = [email, userJson, code ('' = none), outboxJson].
+   Returns 'ok' (account created, no valid referral),
+   'ok-ref' (account + outbox committed) or 'exists'. */
+const SF_LUA_SIGNUP_COMMIT = [
+  '--SF:signup-commit',
+  "local owner = ''",
+  "if ARGV[3] ~= '' then owner = redis.call('GET', KEYS[3]) or '' end",
+  "if redis.call('SET', KEYS[1], ARGV[2], 'NX') == false then return 'exists' end",
+  "if owner ~= '' and owner ~= ARGV[1] then",
+  "  redis.call('SET', KEYS[2], ARGV[4])",
+  "  return 'ok-ref'",
+  'end',
+  "return 'ok'",
+].join('\n');
+/* Round 5E (L4, Marcus spec): atomic email-verification
+   consume. The script checks the stored token hash and expiry
+   against the presented hash, and — only on a match — deletes
+   the token record (single use: a replay finds nothing) and
+   writes the prepared account JSON (emailVerified=true, trial
+   started) in the SAME transition. KEYS = [verifyKey, userKey],
+   ARGV = [tokenHash, nowMs, preparedUserJson]. Returns 1 on
+   success, 0 otherwise; nothing is written on failure. */
+const SF_LUA_VERIFY_CONSUME = [
+  '--SF:verify-consume',
+  "local raw = redis.call('GET', KEYS[1])",
+  "if not raw then return 0 end",
+  "local rec = cjson.decode(raw)",
+  "if not rec or rec.h ~= ARGV[1] then return 0 end",
+  "if tonumber(rec.exp or 0) <= tonumber(ARGV[2]) then return 0 end",
+  "redis.call('DEL', KEYS[1])",
+  "redis.call('SET', KEYS[2], ARGV[3])",
+  'return 1',
+].join('\n');
+/* Round 5E (L5, Marcus spec): one-time legacy-session rotation
+   for sfSessionMigrate. The old hashed session key is revoked
+   and the new random session id is written with the PRESERVED
+   remaining TTL in one transition, together with the new CSRF
+   state (and the old CSRF state's removal) — a replay finds the
+   old key gone and changes nothing. KEYS = [oldSessKey,
+   newSessKey, oldCsrfKey, newCsrfKey], ARGV = [email, ttlSec,
+   newCsrf]. Returns 1 when rotated, 0 when the old key no
+   longer names this account. */
+const SF_LUA_SESSION_ROTATE = [
+  '--SF:session-rotate',
+  "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end",
+  "redis.call('SET', KEYS[2], ARGV[1], 'EX', tonumber(ARGV[2]))",
+  "redis.call('DEL', KEYS[1])",
+  "redis.call('SET', KEYS[4], ARGV[3], 'EX', tonumber(ARGV[2]))",
+  "redis.call('DEL', KEYS[3])",
+  'return 1',
 ].join('\n');
 /* Scan dedupe claim (M2 round 4; round 5 rework): the dedupe
    marker and the lifetime quota reservation land as ONE
@@ -11554,15 +11631,67 @@ async function sfSaveReferral(email, rec) {
    invisible to the milestone — the count now walks the WHOLE
    list (a generous safety cap remains against corrupt data). */
 async function sfReferralVerifiedCount(rec) {
-  let n = 0;
+  /* Round 5E (M9, Marcus spec): NO truncation — round 4's
+     10,000-entry cap silently hid verified referrals beyond
+     it. The count now walks the WHOLE list in complete batched
+     account reads (100 account lookups per pipeline batch).
+     If ANY batch fails or answers short, this THROWS: callers
+     must not update verifiedCount or grant on a partial count,
+     so the failure propagates instead of being smoothed over. */
   const list = Array.isArray(rec && rec.list) ? rec.list : [];
-  for (let i = 0; i < list.length && i < 10000; i++) {
-    const e = list[i];
-    if (!e || !e.counted || !e.email) continue;
-    const cu = await sfLoadUser(e.email);
-    if (cu && cu.emailVerified === true) n++;
+  const emails = [];
+  for (const e of list) {
+    if (e && e.counted && e.email) emails.push(e.email);
+  }
+  let n = 0;
+  for (let i = 0; i < emails.length; i += 100) {
+    const batch = emails.slice(i, i + 100);
+    const out = await upstashPipeline(batch.map((e) => ['GET', sfUserKey(e)]));
+    if (!Array.isArray(out) || out.length !== batch.length) {
+      throw new Error('verified-count batch read failed');
+    }
+    for (const item of out) {
+      if (!item || item.error) throw new Error('verified-count batch read failed');
+      const raw = item.result;
+      if (!raw) continue;
+      let cu = null;
+      try { cu = JSON.parse(raw); } catch (e) { cu = null; }
+      if (cu && cu.emailVerified === true) n++;
+    }
   }
   return n;
+}
+/* Round 5E (M10, Marcus spec): the grants audit trail is read
+   from BOTH representations — legacy entries in the JSON list
+   at sf:ref:grants (written before round 5E; report-only) and
+   the idempotent per-grant keys sf:ref:grant:<owner>:<at>
+   written by SF_LUA_REF_COMMIT from round 5E on. */
+function sfRefGrantKey(ownerEmail, at) { return 'sf:ref:grant:' + ownerEmail + ':' + String(at); }
+async function sfReadRefGrants() {
+  const entries = [];
+  const g = await upstashPipeline([['GET', 'sf:ref:grants']]);
+  try {
+    const legacy = JSON.parse((g && g[0] && g[0].result) || '[]');
+    if (Array.isArray(legacy)) for (const e of legacy) if (e && typeof e === 'object') entries.push(e);
+  } catch (e) { /* a corrupt legacy list must not hide per-grant keys */ }
+  let cursor = '0';
+  for (let i = 0; i < 50; i++) {
+    const res = await upstashPipeline([['SCAN', cursor, 'MATCH', 'sf:ref:grant:*', 'COUNT', '200']]);
+    const r = res && res[0] && res[0].result;
+    if (!Array.isArray(r)) break;
+    cursor = String(r[0]);
+    const keys = Array.isArray(r[1]) ? r[1] : [];
+    if (keys.length) {
+      const got = await upstashPipeline(keys.map((k) => ['GET', k]));
+      for (const item of (got || [])) {
+        const raw = item && item.result;
+        if (!raw) continue;
+        try { const e = JSON.parse(raw); if (e && typeof e === 'object') entries.push(e); } catch (e) { /* skip corrupt entry */ }
+      }
+    }
+    if (cursor === '0') break;
+  }
+  return entries;
 }
 /* The milestone grant — PREPARE step (round 4). Computes
    whether the grant is due and, if so, the exact writes it
@@ -11585,8 +11714,13 @@ async function sfReferralVerifiedCount(rec) {
    transport yet, so no account can currently become verified
    — referral rewards pause (nothing is lost; counts and
    verified counts keep accruing) until an email-verification
-   flow is wired. Returns {grant, ownerJson, grantsJson} or
-   null when no grant is due. */
+   flow is wired. Returns {grant, ownerJson, grantEntryJson,
+   grantKey} or null when no grant is due. (Round 5E note: the
+   L4 verification lifecycle now exists — the mail transport is
+   the SF_MAIL_WEBHOOK_URL adapter seam; until a provider is
+   configured for production, verification mail is a no-op and
+   new accounts stay pending, exactly the fail-closed posture
+   this note described.) */
 async function sfReferralGrantPrepare(ownerEmail, rec, code) {
   const verified = await sfReferralVerifiedCount(rec);
   rec.verifiedCount = verified;
@@ -11600,12 +11734,14 @@ async function sfReferralGrantPrepare(ownerEmail, rec, code) {
     owner.refRewardAt = now;
     ownerJson = JSON.stringify(owner);
   }
-  const g = await upstashPipeline([['GET', 'sf:ref:grants']]);
-  let grants = [];
-  try { grants = JSON.parse((g && g[0] && g[0].result) || '[]'); } catch (e) { grants = []; }
-  if (!Array.isArray(grants)) grants = [];
-  grants.push({ email: ownerEmail, code, at: now, milestone: verified, expires: grant.expires, basis: 'verified' });
-  return { grant, ownerJson, grantsJson: JSON.stringify(grants) };
+  /* Round 5E (M10): the audit entry is prepared as a SINGLE
+     per-grant entry — the commit script writes it under its
+     own idempotent key (sfRefGrantKey) in the same fenced
+     transition. The round-4 whole-array read/modify/write of
+     sf:ref:grants is gone: two owners committing concurrently
+     can no longer overwrite each other's audit entries. */
+  const entry = { email: ownerEmail, code, at: now, milestone: verified, expires: grant.expires, basis: 'verified' };
+  return { grant, ownerJson, grantEntryJson: JSON.stringify(entry), grantKey: sfRefGrantKey(ownerEmail, now) };
 }
 /* Acquire the per-owner referral lock (SET NX, 10s TTL) with
    the round-3 retry budget. Returns {lockKey, lockTok} or
@@ -11631,12 +11767,19 @@ async function sfAcquireRefLock(ownerEmail) {
    attempts a compare-and-delete release afterwards: on 'ok'
    the script already deleted the lock (a no-op here); on any
    other outcome the lock may still be ours to release. */
-async function sfReferralCommit(ownerEmail, lock, visitorKey, claimEmail, rec, prep) {
+async function sfReferralCommit(ownerEmail, lock, visitorKey, claimEmail, rec, prep, referred) {
+  /* Round 5E (M10): `referred` = {email, json} for the referred
+     account whose referredBy/refCounted fields must land in
+     THIS SAME fenced transition (never a later standalone save);
+     the grant audit entry rides as its own per-grant key. */
   let outcome = 'error';
   try {
     outcome = await sfEval(SF_LUA_REF_COMMIT,
-      [lock.lockKey, visitorKey || sfRefVisitorKey(''), sfReferralKey(ownerEmail), sfUserKey(ownerEmail), 'sf:ref:grants'],
-      [lock.lockTok, claimEmail || '', JSON.stringify(rec), prep ? prep.ownerJson : '', prep ? prep.grantsJson : '']);
+      [lock.lockKey, visitorKey || sfRefVisitorKey(''), sfReferralKey(ownerEmail), sfUserKey(ownerEmail),
+       referred ? sfUserKey(referred.email) : sfUserKey(''),
+       prep ? prep.grantKey : sfRefGrantKey(ownerEmail, 0)],
+      [lock.lockTok, claimEmail || '', JSON.stringify(rec), prep ? prep.ownerJson : '',
+       referred ? referred.json : '', prep ? prep.grantEntryJson : '']);
   } catch (e) { outcome = 'error'; }
   try { await sfCasDel(lock.lockKey, lock.lockTok); } catch (e) { /* the lock TTL is the backstop */ }
   return outcome;
@@ -11666,19 +11809,19 @@ async function sfMaybeGrantReferralMilestone(ownerEmail) {
    truth the uncontended blocked path writes. Runs the same
    fenced commit with no marker claim. Returns true when the
    entry stands recorded. */
-async function sfReferralAppendUncounted(ownerEmail, code, email, at) {
+async function sfReferralAppendUncounted(ownerEmail, code, email, at, referred) {
   const lock = await sfAcquireRefLock(ownerEmail);
   if (!lock) return false;
   const rec = await sfLoadReferral(ownerEmail);
   if (!rec.code) rec.code = code;
   if (rec.list.find((e) => e && e.email === email)) {
-    await sfReferralCommit(ownerEmail, lock, '', '', rec, null);
+    await sfReferralCommit(ownerEmail, lock, '', '', rec, null, referred || null);
     return true;
   }
   rec.list.push({ email, at: at || Date.now(), counted: false });
   const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
   if (prep) rec.grant = prep.grant;
-  const out = await sfReferralCommit(ownerEmail, lock, '', '', rec, prep);
+  const out = await sfReferralCommit(ownerEmail, lock, '', '', rec, prep, referred || null);
   return out === 'ok';
 }
 /* M10 round 4 — pending-attribution queue. Round 3's
@@ -11686,7 +11829,8 @@ async function sfReferralAppendUncounted(ownerEmail, code, email, at) {
    (or lost it mid-flight, or hit a store error during the
    commit) recorded NOTHING: the attribution was silently lost
    even though the account carried referredBy. Now that path
-   parks a pending record (sf:ref:pending:<email>, 30 days)
+   parks a pending record (sf:ref:pending:<email>; round 5E
+   removed its expiry — see sfQueuePendingReferral)
    and the attribution is completed later — by the cron sweep
    or the next drain — through the same fenced commit, so the
    recorded truth is identical to the uncontended path. The
@@ -11694,9 +11838,15 @@ async function sfReferralAppendUncounted(ownerEmail, code, email, at) {
    later processor may run from a different IP entirely. */
 function sfRefPendingKey(email) { return 'sf:ref:pending:' + email; }
 async function sfQueuePendingReferral(email, code, vhash) {
+  /* Round 5E (M10): this record is the durable referral OUTBOX
+     intent. It is kept until the attribution is committed or
+     explicitly rejected — the round-4 30-day expiry is REMOVED
+     (an expiring outbox silently lost attributions exactly like
+     the failures it was built to survive). SET NX preserves the
+     original intent on retries. */
   try {
     await upstashPipeline([['SET', sfRefPendingKey(email),
-      JSON.stringify({ email, code, vhash, at: Date.now() }), 'NX', 'EX', String(30 * 24 * 3600)]]);
+      JSON.stringify({ email, code, vhash, at: Date.now() }), 'NX']]);
   } catch (e) { /* bookkeeping only — never fails the signup */ }
 }
 async function sfProcessPendingReferral(email) {
@@ -11711,7 +11861,10 @@ async function sfProcessPendingReferral(email) {
   }
   const u = await sfLoadUser(email);
   if (!u) {
-    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
+    /* Round 5E (M10): a missing account leaves the outbox
+       PENDING — the commit transition must update the referred
+       account's fields atomically with the rest, so there is
+       nothing safe to record yet; a later drain retries. */
     return false;
   }
   const code = sfSanitizeRefCode(p.code);
@@ -11731,11 +11884,15 @@ async function sfProcessPendingReferral(email) {
   if (!rec.code) rec.code = code;
   const prev = rec.list.find((e) => e && e.email === email);
   if (prev) {
+    /* Round 5E (M10): the referred account's fields are written
+       by the SAME fenced commit (the record JSON is rewritten
+       unchanged) — no standalone account save. */
     u.referredBy = code;
     u.refCounted = !!prev.counted;
-    await sfSaveUser(u);
+    const outPrev = await sfReferralCommit(ownerEmail, lock, '', '', rec, null,
+      { email, json: JSON.stringify(u) });
+    if (outPrev !== 'ok') return false; /* stay queued */
     try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
-    try { await sfCasDel(lock.lockKey, lock.lockTok); } catch (e) { /* backstop TTL */ }
     return true;
   }
   const counted = replay ? true : !blocked;
@@ -11743,24 +11900,24 @@ async function sfProcessPendingReferral(email) {
   if (counted) rec.count += 1;
   const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
   if (prep) rec.grant = prep.grant;
-  const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(p.vhash), counted && !replay ? email : '', rec, prep);
+  u.referredBy = code;
+  u.refCounted = counted;
+  const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(p.vhash), counted && !replay ? email : '', rec, prep,
+    { email, json: JSON.stringify(u) });
   if (outcome === 'ok') {
-    u.referredBy = code;
-    u.refCounted = counted;
-    await sfSaveUser(u);
     try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
     return true;
   }
   if (outcome === 'dup') {
     /* A concurrent same-visitor signup won the marker between
        our read and the commit; the script wrote nothing.
-       Record the attribution as an uncounted entry now; if
+       Record the attribution as an uncounted entry now — with
+       the referred account's fields in that same commit; if
        that cannot land either, stay queued for the next drain
        (which re-derives the same truth from the marker). */
-    u.referredBy = code;
     u.refCounted = false;
-    await sfSaveUser(u);
-    if (await sfReferralAppendUncounted(ownerEmail, code, email, p.at || Date.now())) {
+    if (await sfReferralAppendUncounted(ownerEmail, code, email, p.at || Date.now(),
+      { email, json: JSON.stringify(u) })) {
       try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
       return true;
     }
@@ -11853,9 +12010,11 @@ async function sfRecordReferral(req, u, rawCode) {
     if (!rec.code) rec.code = code;
     const prev = rec.list.find((e) => e && e.email === u.email);
     if (prev) {
-      /* Idempotent replay: keep the recorded truth. */
+      /* Idempotent replay: keep the recorded truth. Round 5E
+         (M10): the account fields ride the fenced commit. */
       u.refCounted = !!prev.counted;
-      await sfReferralCommit(ownerEmail, lock, '', '', rec, null);
+      await sfReferralCommit(ownerEmail, lock, '', '', rec, null,
+        { email: u.email, json: JSON.stringify(u) });
       return;
     }
     const counted = replay ? true : !blocked;
@@ -11868,7 +12027,8 @@ async function sfRecordReferral(req, u, rawCode) {
     const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
     if (prep) rec.grant = prep.grant;
     const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(vhash),
-      counted && !replay ? u.email : '', rec, prep);
+      counted && !replay ? u.email : '', rec, prep,
+      { email: u.email, json: JSON.stringify(u) });
     if (outcome === 'ok') return;
     u.refCounted = false;
     if (outcome === 'dup') {
@@ -11877,7 +12037,8 @@ async function sfRecordReferral(req, u, rawCode) {
          attribution still records, as an uncounted entry,
          under a fresh lock; only if THAT cannot land either
          does the pending queue take it. */
-      if (await sfReferralAppendUncounted(ownerEmail, code, u.email, Date.now())) return;
+      if (await sfReferralAppendUncounted(ownerEmail, code, u.email, Date.now(),
+        { email: u.email, json: JSON.stringify(u) })) return;
     }
     /* 'fenced' (the lock was lost mid-flight) or 'error' (the
        commit's answer was lost): the attribution is NOT
@@ -11976,7 +12137,155 @@ async function sfSaveUser(u) {
 }
 async function sfNewSession(email) {
   const token = crypto.randomBytes(32).toString('base64url');
-  await upstashPipeline([['SET', sfSessKey(token), email, 'EX', String(SF_SESSION_TTL_S)]]);
+  /* Round 5E (L5): every session also carries a random CSRF
+     token, stored under the session-hash key with the SAME TTL
+     — it is bound to this session, dies with it, and is the
+     only CSRF state there is. */
+  const csrf = crypto.randomBytes(32).toString('base64url');
+  await upstashPipeline([
+    ['SET', sfSessKey(token), email, 'EX', String(SF_SESSION_TTL_S)],
+    ['SET', sfSessKey(token) + ':csrf', csrf, 'EX', String(SF_SESSION_TTL_S)],
+  ]);
+  return token;
+}
+/* ---- Round 5E (L5, Marcus spec): cookie sessions + CSRF ----
+   The session bearer now travels ONLY in an
+   `__Host-sf_session` cookie (HttpOnly, Secure, SameSite=Lax,
+   Path=/, Max-Age=604800, no Domain) — JSON responses never
+   carry the raw bearer any more. The Redis record is unchanged
+   (random session id, hashed key). Authenticated actions
+   resolve their session EXCLUSIVELY from the cookie through
+   sfCookieSessionToken; a token supplied in the request body
+   is ignored for every normal action (the one exception is
+   the narrowly scoped sfSessionMigrate, which accepts the
+   legacy bearer exactly once to rotate it). Cookie-authenticated
+   POST mutations additionally require an exact configured
+   Origin (SF_ALLOWED_ORIGINS, comma-separated; default
+   https://scanthisitem.com) and the session's CSRF token in
+   the X-SF-CSRF header, compared in constant time. */
+function sfSessionCookieHeader(token) {
+  return '__Host-sf_session=' + token + '; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=' + String(SF_SESSION_TTL_S);
+}
+function sfExpireSessionCookieHeader() {
+  return '__Host-sf_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0';
+}
+function sfSetSessionCookie(res, token) {
+  try { res.setHeader('Set-Cookie', sfSessionCookieHeader(token)); } catch (e) { /* header sink unavailable */ }
+}
+function sfCookieSessionToken(req) {
+  const raw = String((req && req.headers && req.headers.cookie) || '');
+  if (!raw) return '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    if (part.slice(0, i).trim() === '__Host-sf_session') {
+      const v = part.slice(i + 1).trim();
+      return v.length >= 20 ? v : '';
+    }
+  }
+  return '';
+}
+function sfAllowedOrigins() {
+  const list = String(process.env.SF_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return list.length ? list : ['https://scanthisitem.com'];
+}
+function sfOriginOk(req) {
+  const origin = String((req && req.headers && req.headers.origin) || '').trim();
+  return !!origin && sfAllowedOrigins().indexOf(origin) !== -1;
+}
+async function sfSessionCsrf(token) {
+  if (!token) return '';
+  const out = await upstashPipeline([['GET', sfSessKey(token) + ':csrf']]);
+  return out && out[0] && out[0].result ? String(out[0].result) : '';
+}
+async function sfCsrfOk(req, token) {
+  const want = await sfSessionCsrf(token);
+  const given = String((req && req.headers && req.headers['x-sf-csrf']) || '');
+  if (!want || !given) return false;
+  const a = Buffer.from(given), b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+/* Issue a session for an authenticated account: Redis record +
+   CSRF state + the __Host- cookie on the response. Returns the
+   CSRF token (the only session material a JSON response may
+   carry). */
+async function sfIssueSession(res, email) {
+  const token = await sfNewSession(email);
+  sfSetSessionCookie(res, token);
+  return sfSessionCsrf(token);
+}
+/* ---- Round 5E (L4, Marcus spec): mail + challenge adapters ----
+   Both providers sit behind an ADAPTER SEAM — this router does
+   not invent a live provider integration:
+   - Mail: when SF_MAIL_WEBHOOK_URL is configured, the adapter
+     delivers {to, kind, token} to it (with SF_MAIL_API_KEY as a
+     Bearer credential when set). When NO provider is configured
+     the adapter is a no-op: the verification token's HASH is
+     already recorded server-side (sf:verify:<email>), delivery
+     simply does not happen, and local tests complete the flow
+     through a fake webhook endpoint that captures the token.
+   - Challenge: when SF_CHALLENGE_VERIFY_URL is configured, the
+     adapter posts {secret, token, ip} to it and requires a
+     {success:true} answer. In the local TEST posture only
+     (SF_RUNTIME_ENV=test AND SF_CHALLENGE_FAKE=1) the seam's
+     fake verifier accepts exactly the token 'test-challenge-ok'
+     — the suites' fixture. In every other posture an
+     unconfigured or unavailable challenge FAILS CLOSED. */
+async function sfMailSendVerification(email, token) {
+  const url = String(process.env.SF_MAIL_WEBHOOK_URL || '').trim();
+  if (!url) return false;
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    const key = String(process.env.SF_MAIL_API_KEY || '');
+    if (key) headers.Authorization = 'Bearer ' + key;
+    const r = await fetch(url, {
+      method: 'POST', headers,
+      body: JSON.stringify({ to: email, kind: 'verify-email', token }),
+    });
+    return !!(r && r.ok);
+  } catch (e) { return false; }
+}
+async function sfChallengeVerify(req, body) {
+  const token = String((body && (body.challengeToken || body.challenge)) || '');
+  const url = String(process.env.SF_CHALLENGE_VERIFY_URL || '').trim();
+  if (url) {
+    try {
+      const r = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ secret: String(process.env.SF_CHALLENGE_SECRET || ''), token, ip: sfReqIp(req) }),
+      });
+      const d = r && r.ok ? await r.json() : null;
+      return !!(d && d.success === true);
+    } catch (e) { return false; }
+  }
+  if (String(process.env.SF_RUNTIME_ENV || '').trim().toLowerCase() === 'test'
+      && String(process.env.SF_CHALLENGE_FAKE || '') === '1') {
+    return token === 'test-challenge-ok';
+  }
+  return false;
+}
+/* ---- Round 5E (L4): email-verification lifecycle ----
+   A pending signup stores ONLY the token's hash at
+   sf:verify:<email> = {h, exp, sentAt}; the plaintext token
+   exists solely in the mail adapter's delivery. Tokens expire
+   after SF_VERIFY_TTL_MS, are single-use (consumed atomically
+   by SF_LUA_VERIFY_CONSUME), and a resend overwrites — and so
+   invalidates — the prior token. Verification state is NEVER
+   accepted from the client: the flag is set only by the
+   consume transition. */
+const SF_VERIFY_TTL_MS = 24 * 3600 * 1000;
+const SF_VERIFY_RESEND_MIN_MS = 60 * 1000;
+function sfVerifyKey(email) { return 'sf:verify:' + email; }
+function sfTokenHash(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+async function sfStartVerification(email) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const now = Date.now();
+  await upstashPipeline([['SET', sfVerifyKey(email),
+    JSON.stringify({ h: sfTokenHash(token), exp: now + SF_VERIFY_TTL_MS, sentAt: now }),
+    'EX', String(Math.ceil(SF_VERIFY_TTL_MS / 1000) + 3600)]]);
+  await sfMailSendVerification(email, token);
   return token;
 }
 async function sfSessionUser(token) {
@@ -12120,13 +12429,85 @@ async function sfEnsureAccountId(u) {
    sets x-real-ip itself, and appends the connecting IP as the
    LAST x-forwarded-for entry — so x-real-ip wins, then the last
    XFF entry, then the socket address. */
+/* Round 5E (L4, Marcus spec): the canonical client-IP helper.
+   Forwarding headers are trusted ONLY when the immediate socket
+   peer is a configured trusted proxy. Configuration:
+   SF_TRUSTED_PROXIES is a comma-separated list of IP literals
+   and/or CIDR ranges (v4 or v6) naming the proxy hops in front
+   of this process (e.g. the platform edge). When the peer is
+   trusted, the X-Forwarded-For chain is walked RIGHT-TO-LEFT
+   skipping trusted hops — the first untrusted hop is the
+   client; if every hop is trusted, the leftmost entry is the
+   client. X-Real-IP is honoured only from a trusted peer and
+   only when no XFF chain is present. Every candidate is
+   validated and normalized as an IP literal (an IPv4-mapped
+   IPv6 address collapses to its IPv4 form); malformed entries
+   are dropped, and malformed/missing data falls back to the
+   socket peer. From an UNTRUSTED peer, forwarding headers are
+   ignored entirely: a spoofed header can never change the
+   identity any source limiter (scan gate, referral, founding,
+   auth buckets — all of which resolve through this helper)
+   attributes a request to. */
+function sfNormIpLiteral(v) {
+  let s = String(v || '').trim();
+  if (!s) return '';
+  if (s.toLowerCase().startsWith('::ffff:')) s = s.slice(7);
+  return net.isIP(s) ? s : '';
+}
+function sfIpToBigInt(ip) {
+  if (net.isIPv4(ip)) {
+    return ip.split('.').reduce((a, p) => (a << 8n) + BigInt(parseInt(p, 10)), 0n);
+  }
+  let s = ip.toLowerCase();
+  if (s.includes('::')) {
+    const halves = s.split('::');
+    const left = halves[0] ? halves[0].split(':') : [];
+    const right = halves[1] ? halves[1].split(':') : [];
+    const missing = 8 - left.length - right.length;
+    const parts = left.concat(Array(Math.max(0, missing)).fill('0'), right);
+    return parts.reduce((a, p) => (a << 16n) + BigInt(parseInt(p || '0', 16) || 0), 0n);
+  }
+  return s.split(':').reduce((a, p) => (a << 16n) + BigInt(parseInt(p || '0', 16) || 0), 0n);
+}
+function sfIpInCidr(ip, cidr) {
+  const c = String(cidr || '').trim();
+  if (!c) return false;
+  if (!c.includes('/')) return sfNormIpLiteral(c) === ip;
+  const parts = c.split('/');
+  const base = sfNormIpLiteral(parts[0]);
+  const bits = parseInt(parts[1], 10);
+  if (!base || Number.isNaN(bits)) return false;
+  if (net.isIPv4(base) !== net.isIPv4(ip)) return false;
+  const total = net.isIPv4(base) ? 32 : 128;
+  if (bits < 0 || bits > total) return false;
+  if (bits === 0) return true;
+  const shift = BigInt(total - bits);
+  return (sfIpToBigInt(base) >> shift) === (sfIpToBigInt(ip) >> shift);
+}
+function sfTrustedProxies() {
+  return String(process.env.SF_TRUSTED_PROXIES || '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+function sfIsTrustedProxy(ip) {
+  if (!ip) return false;
+  return sfTrustedProxies().some((c) => sfIpInCidr(ip, c));
+}
 function sfReqIp(req) {
   const h = (req && req.headers) || {};
-  const real = String(h['x-real-ip'] || '').trim();
+  const peer = sfNormIpLiteral(req && req.socket && req.socket.remoteAddress);
+  if (!peer) return '';
+  if (!sfIsTrustedProxy(peer)) return peer;
+  const xff = String(h['x-forwarded-for'] || '').split(',')
+    .map((s) => sfNormIpLiteral(s)).filter(Boolean);
+  if (xff.length) {
+    const chain = xff.concat([peer]);
+    for (let i = chain.length - 1; i >= 0; i--) {
+      if (!sfIsTrustedProxy(chain[i])) return chain[i];
+    }
+    return chain[0];
+  }
+  const real = sfNormIpLiteral(h['x-real-ip']);
   if (real) return real;
-  const xff = String(h['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (xff.length) return xff[xff.length - 1];
-  return (req && req.socket && req.socket.remoteAddress) || '';
+  return peer;
 }
 /* Fixed-window per-IP rate limit (M1/L4): INCR-first so parallel
    bursts count atomically. The window is FIXED, not sliding, and
@@ -12931,10 +13312,31 @@ export async function sfCronHandler(req, res) {
   let legacyBasisGrants = 0;
   let grantsReadFailed = false;
   try {
+    /* Round 5E (M10): the audit reader supports BOTH
+       representations — the legacy JSON list at sf:ref:grants
+       and the per-grant keys sf:ref:grant:* written since
+       round 5E. Legacy-basis counting is unchanged: entries
+       with no basis tag, from either representation. */
     const g = await cronPipe([['GET', 'sf:ref:grants']]);
     const grants = JSON.parse(g[0].result || '[]');
     if (Array.isArray(grants)) {
       legacyBasisGrants = grants.filter((e) => e && !e.basis).length;
+    }
+    let gCursor = '0';
+    for (let gi = 0; gi < 50; gi++) {
+      const gs = await cronPipe([['SCAN', gCursor, 'MATCH', 'sf:ref:grant:*', 'COUNT', '200']]);
+      const gr = gs[0].result;
+      if (!Array.isArray(gr)) break;
+      gCursor = String(gr[0]);
+      const gKeys = Array.isArray(gr[1]) ? gr[1] : [];
+      if (gKeys.length) {
+        const gv = await cronPipe(gKeys.map((k) => ['GET', k]));
+        for (const item of gv) {
+          if (!item.result) continue;
+          try { const e = JSON.parse(item.result); if (e && !e.basis) legacyBasisGrants++; } catch (e2) { /* skip corrupt entry */ }
+        }
+      }
+      if (gCursor === '0') break;
     }
   } catch (e) { grantsReadFailed = true; }
   const failures = [];
@@ -13287,6 +13689,43 @@ export async function sfHandler(req, res) {
   if (!body || typeof body !== 'object') return res.status(400).json({ ok: false, error: 'bad body' });
   const action = String(body.action || '');
   try {
+    /* ---------- Round 5E (L5): centralized cookie-session resolver ----------
+       Every authenticated Safe Foods action resolves its session
+       from the __Host-sf_session COOKIE here, once: the resolved
+       token replaces any client-supplied body token (body tokens
+       are IGNORED for normal actions — a body-token-only request
+       fails downstream as not signed in). Cookie-authenticated
+       POST mutations require an exact configured Origin and the
+       session CSRF token (X-SF-CSRF, constant-time compare)
+       BEFORE any state is touched. Signup/signin/verification/
+       bootstrap/migration require an expected Origin. Signout is
+       idempotent: with no live session it succeeds without CSRF
+       (a duplicate delivery is harmless); with a live session it
+       is a full mutation and requires Origin + CSRF. */
+    const SF_ORIGIN_ACT = { sfSignup: 1, sfSignin: 1, sfVerifyEmail: 1, sfResendVerification: 1, sfCsrf: 1, sfSessionMigrate: 1 };
+    const SF_PUBLIC_ACT = { sfGet: 1, sfPut: 1, sfMatchNames: 1 };
+    if (SF_ORIGIN_ACT[action] && !sfOriginOk(req)) {
+      return res.status(403).json({ ok: false, error: 'origin not allowed' });
+    }
+    if (action === 'sfCsrf' || action === 'sfMe') {
+      body.token = sfCookieSessionToken(req);
+    } else if (action === 'sfGet') {
+      body.token = sfCookieSessionToken(req);
+    } else if (!SF_PUBLIC_ACT[action] && !SF_ORIGIN_ACT[action]) {
+      const ct = sfCookieSessionToken(req);
+      body.token = ct;
+      if (ct) {
+        if (action === 'sfSignout') {
+          const so = await upstashPipeline([['GET', sfSessKey(ct)]]);
+          const live = !!(so && so[0] && so[0].result);
+          if (live && !(sfOriginOk(req) && (await sfCsrfOk(req, ct)))) {
+            return res.status(403).json({ ok: false, error: 'csrf check failed' });
+          }
+        } else if (!(sfOriginOk(req) && (await sfCsrfOk(req, ct)))) {
+          return res.status(403).json({ ok: false, error: 'csrf check failed' });
+        }
+      }
+    }
     /* ---------- product library ----------
        sfGet stays a public READ for food/product records, with two
        audit fixes (M1): a per-IP rate limit, and cosmetics records
@@ -13419,42 +13858,164 @@ export async function sfHandler(req, res) {
       if (await sfRateHitKey('email:' + email, 'signupemail', 5, 3600)) {
         return res.status(429).json({ ok: false, error: 'too many sign-ups — try again later' });
       }
+      /* Round 5E (L4): server-verified anti-automation
+         challenge — BEFORE password hashing and BEFORE account
+         creation, and fail-closed: an invalid challenge, or an
+         unavailable/unconfigured verifier (outside the local
+         test fake), refuses the signup here. See
+         sfChallengeVerify for the adapter seam. */
+      if (!(await sfChallengeVerify(req, body))) {
+        return res.status(403).json({ ok: false, error: 'challenge failed — please retry' });
+      }
       if (await sfLoadUser(email)) return res.status(409).json({ ok: false, error: 'account exists — sign in instead' });
-      /* EMAIL VERIFICATION, stated plainly: accounts are
-         created with emailVerified:false and the flag is
-         exposed on the account view (sfAccountView). A mailed
-         verification FLOW still requires a mail transport, and
-         this router has none: no mail provider is configured
-         among its secrets, and adding one is a deployment
-         decision for the owner, not a code fix. What round 3
-         DOES enforce in code (L4): the referral milestone
-         GRANT fires only on counted referrals whose accounts
-         are verified (sfReferralGrantPrepare) — unverified
-         accounts accrue to the visible count but can never
-         earn the reward. Until a provider is wired no account
-         can become verified, so grants pause (counts are kept)
-         rather than paying out on unverifiable signups. */
+      /* Round 5E (L4): EMAIL VERIFICATION LIFECYCLE. The account
+         is created UNVERIFIED (emailVerified:false) and signup
+         returns pending-verification WITHOUT a usable session;
+         the seven-day trial does NOT start here — it starts at
+         confirmation (sfVerifyEmail), which is also the only
+         moment a session is issued. A random one-time token is
+         generated, only its HASH is persisted, and the plaintext
+         goes out through the mail adapter (sfStartVerification).
+         Verification state is never accepted from the client.
+         The referral milestone GRANT continues to fire only on
+         counted referrals whose accounts are verified
+         (sfReferralGrantPrepare, basis:'verified'). */
       const now = Date.now();
       /* H1 round 2: every account carries an immutable random id
          from birth — the owner gate pins to it, never to email. */
-      const u = { id: crypto.randomUUID(), email, emailVerified: false, ph: await sfHashPassword(pw), created: now, trialEnds: now + SF_TRIAL_MS, plan: null, planExpires: 0, subSource: null };
-      /* M10: the account is created ATOMICALLY (SET NX) — two
-         simultaneous signups for one email produce exactly one
-         account, and the referral below is only recorded (and
-         counted) once this distinct new account exists. */
-      const claim = await upstashPipeline([['SET', sfUserKey(email), JSON.stringify(u), 'NX']]);
-      if (!claim || !claim[0] || claim[0].result !== 'OK') {
+      const u = { id: crypto.randomUUID(), email, emailVerified: false, ph: await sfHashPassword(pw), created: now, trialEnds: 0, plan: null, planExpires: 0, subSource: null };
+      /* Round 5E (M10): ONE Lua transition creates the account
+         (SET NX) and — for a valid referral code — writes the
+         durable referral OUTBOX intent in the same transition
+         (SF_LUA_SIGNUP_COMMIT reads/validates sf:refcode:<code>
+         and rejects self-referral). Two simultaneous signups for
+         one email produce exactly one account; a valid referral
+         is never reported successful unless account AND retry
+         intent are both durably committed — a script failure
+         throws and the signup answers unavailable, with neither
+         half committed. No valid referral → ordinary signup. */
+      const refCode = sfSanitizeRefCode(body.ref);
+      const vhash = scanGateVisitorHash(req);
+      const outboxJson = refCode
+        ? JSON.stringify({ email, code: refCode, vhash, at: now }) : '';
+      const commit = await sfEval(SF_LUA_SIGNUP_COMMIT,
+        [sfUserKey(email), sfRefPendingKey(email), refCode ? sfRefCodeKey(refCode) : sfRefCodeKey('')],
+        [email, JSON.stringify(u), refCode, outboxJson]);
+      if (commit === 'exists') {
         return res.status(409).json({ ok: false, error: 'account exists — sign in instead' });
       }
-      /* Refer & Earn: the page sends the stored ?ref= attribution
-         (first-visit wins, on-device) with the signup; the record
-         + counting + milestone grant happen in sfRecordReferral,
-         which stamps referredBy/refCounted on u — persisted by
-         the save that follows. */
-      await sfRecordReferral(req, u, body.ref);
-      await sfSaveUser(u);
-      const token = await sfNewSession(email);
-      return res.status(200).json({ ok: true, token, account: sfAccountView(u) });
+      /* Fast path: run the SAME pending processor synchronously;
+         if it cannot land now, the durable outbox intent remains
+         for a later drain (cron / next processing) — the
+         attribution is not lost. */
+      if (commit === 'ok-ref') {
+        try { await sfProcessPendingReferral(email); } catch (e) { /* outbox retains it */ }
+      }
+      await sfStartVerification(email);
+      return res.status(200).json({ ok: true, pendingVerification: true, email, account: sfAccountView(u) });
+    }
+    if (action === 'sfVerifyEmail') {
+      /* Round 5E (L4 + M9): confirm an email-verification token.
+         Only a valid, unexpired, unconsumed token whose hash
+         matches the stored record verifies — atomically
+         (SF_LUA_VERIFY_CONSUME): the token is consumed, the
+         account is stamped emailVerified=true, the seven-day
+         trial STARTS, and only then is a session issued (the
+         __Host- cookie; the JSON carries the CSRF token, never
+         the bearer). Invalid/expired/replayed/replaced tokens
+         change nothing. On success the referrer's milestone is
+         re-evaluated through the existing verified-count path
+         (sfMaybeGrantReferralMilestone → sfReferralGrantPrepare,
+         basis:'verified'). */
+      const email = sfNormEmail(body.email);
+      const token = String(body.token || '');
+      if (!email || !token) return res.status(400).json({ ok: false, error: 'bad verification' });
+      const u = await sfLoadUser(email);
+      if (!u) return res.status(400).json({ ok: false, error: 'bad verification' });
+      const now = Date.now();
+      const prepared = Object.assign({}, u, {
+        emailVerified: true,
+        trialEnds: (u.trialEnds || 0) > now ? u.trialEnds : now + SF_TRIAL_MS,
+      });
+      let consumed = 0;
+      try {
+        consumed = parseInt(await sfEval(SF_LUA_VERIFY_CONSUME,
+          [sfVerifyKey(email), sfUserKey(email)],
+          [sfTokenHash(token), now, JSON.stringify(prepared)]), 10) || 0;
+      } catch (e) { consumed = 0; }
+      if (consumed !== 1) {
+        return res.status(400).json({ ok: false, error: 'invalid or expired verification code' });
+      }
+      Object.assign(u, prepared);
+      await sfEnsureAccountId(u);
+      if (u.referredBy) {
+        try {
+          const oOut = await upstashPipeline([['GET', sfRefCodeKey(sfSanitizeRefCode(u.referredBy))]]);
+          const ownerEmail = oOut && oOut[0] && oOut[0].result ? String(oOut[0].result) : '';
+          if (ownerEmail && ownerEmail !== email) await sfMaybeGrantReferralMilestone(ownerEmail);
+        } catch (e) { /* the grant re-evaluates on the owner's next view too */ }
+      }
+      const csrf = await sfIssueSession(res, email);
+      return res.status(200).json({ ok: true, csrf, account: sfAccountView(u) });
+    }
+    if (action === 'sfResendVerification') {
+      /* Round 5E (L4): throttled resend — a resend inside the
+         minimum interval is refused, and a successful resend
+         INVALIDATES the prior token (the stored hash is
+         overwritten by sfStartVerification). The answer does
+         not reveal whether an account exists. */
+      const email = sfNormEmail(body.email);
+      if (!email) return res.status(400).json({ ok: false, error: 'bad email' });
+      const u = await sfLoadUser(email);
+      if (u && u.emailVerified === false) {
+        const out = await upstashPipeline([['GET', sfVerifyKey(email)]]);
+        let rec = null;
+        try { rec = JSON.parse((out && out[0] && out[0].result) || 'null'); } catch (e) { rec = null; }
+        if (rec && rec.sentAt && (Date.now() - rec.sentAt) < SF_VERIFY_RESEND_MIN_MS) {
+          return res.status(429).json({ ok: false, error: 'please wait before requesting another code' });
+        }
+        await sfStartVerification(email);
+      }
+      return res.status(200).json({ ok: true });
+    }
+    if (action === 'sfCsrf') {
+      /* Round 5E (L5): CSRF bootstrap — a cookie-session holder
+         (e.g. after a page reload) fetches its session's CSRF
+         token plus the account view. No session → 401. */
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      const csrf = await sfSessionCsrf(body.token);
+      return res.status(200).json({ ok: true, csrf, account: sfAccountView(u) });
+    }
+    if (action === 'sfSessionMigrate') {
+      /* Round 5E (L5): the ONE-TIME legacy migration — the only
+         action that accepts the legacy bearer. It validates the
+         bearer, atomically rotates the hashed session key to a
+         new random id PRESERVING the remaining TTL, revokes the
+         old key, creates fresh CSRF state and sets the cookie.
+         The response carries NO bearer. Replay is rejected: the
+         old key no longer resolves. */
+      const legacy = String(body.token || '');
+      if (!legacy || legacy.length < 20) return res.status(400).json({ ok: false, error: 'bad token' });
+      const u = await sfSessionUser(legacy);
+      if (!u) return res.status(401).json({ ok: false, error: 'invalid session' });
+      let ttlSec = SF_SESSION_TTL_S;
+      try {
+        const pt = await upstashPipeline([['PTTL', sfSessKey(legacy)]]);
+        const ms = pt && pt[0] ? parseInt(pt[0].result, 10) : NaN;
+        if (!Number.isNaN(ms) && ms > 0) ttlSec = Math.max(1, Math.ceil(ms / 1000));
+      } catch (e) { /* unknown TTL: fall back to the full session TTL */ }
+      const newToken = crypto.randomBytes(32).toString('base64url');
+      const newCsrf = crypto.randomBytes(32).toString('base64url');
+      let rotated = 0;
+      try {
+        rotated = parseInt(await sfEval(SF_LUA_SESSION_ROTATE,
+          [sfSessKey(legacy), sfSessKey(newToken), sfSessKey(legacy) + ':csrf', sfSessKey(newToken) + ':csrf'],
+          [u.email, ttlSec, newCsrf]), 10) || 0;
+      } catch (e) { rotated = 0; }
+      if (rotated !== 1) return res.status(401).json({ ok: false, error: 'invalid session' });
+      sfSetSessionCookie(res, newToken);
+      return res.status(200).json({ ok: true, csrf: newCsrf, account: sfAccountView(u) });
     }
     if (action === 'sfSignin') {
       const email = sfNormEmail(body.email);
@@ -13536,11 +14097,33 @@ export async function sfHandler(req, res) {
       }
       await sfEnsureAccountId(u);
       await upstashPipeline([['DEL', sfFailKey(email)]]);
-      const token = await sfNewSession(email);
-      return res.status(200).json({ ok: true, token, account: sfAccountView(u) });
+      /* Round 5E (L4): an UNVERIFIED account (emailVerified
+         explicitly false — every post-round-5E signup) cannot
+         sign in until it confirms. The rejection happens AFTER
+         the correct password cleared the failure counter, and
+         adds NO lockout of its own: the owner can confirm and
+         sign in immediately. GRANDFATHERING (flagged for Tom's
+         approval in the round-5E report): accounts created
+         before this lifecycle have NO emailVerified field —
+         a MISSING flag is treated as legacy and does not block
+         sign-in; only an explicit false is pending. New
+         signups are never grandfathered: they are always
+         created with emailVerified:false. */
+      if (u.emailVerified === false) {
+        return res.status(403).json({ ok: false, pendingVerification: true, error: 'email not verified — check your inbox for the confirmation code' });
+      }
+      const csrf = await sfIssueSession(res, email);
+      return res.status(200).json({ ok: true, csrf, account: sfAccountView(u) });
     }
     if (action === 'sfSignout') {
-      if (body.token) await upstashPipeline([['DEL', sfSessKey(String(body.token))]]);
+      /* Round 5E (L5): signout revokes the session AND its CSRF
+         state (body.token here is the dispatcher's cookie-resolved
+         token, never a client-supplied bearer) and expires the
+         cookie. Idempotent: no session → still ok. */
+      if (body.token) {
+        await upstashPipeline([['DEL', sfSessKey(String(body.token))], ['DEL', sfSessKey(String(body.token)) + ':csrf']]);
+      }
+      try { res.setHeader('Set-Cookie', sfExpireSessionCookieHeader()); } catch (e) { /* ignore */ }
       return res.status(200).json({ ok: true });
     }
     if (action === 'sfMe') {
@@ -14717,6 +15300,25 @@ export async function scanLookupHandler(req, res) {
   const code = String(p.code || '').replace(/\D/g, '');
   if (code.length < 6 || code.length > 14) {
     return res.status(400).json({ ok: false, error: 'bad code' });
+  }
+  /* Round 5E (L5): the gate's session resolves from the
+     __Host-sf_session COOKIE through the same centralized
+     resolver as the sf actions — a body token is ignored. A
+     cookie-authenticated lookup is a POST mutation, so it
+     requires the configured Origin + the session CSRF token;
+     anonymous lookups (no cookie) carry no session to protect
+     and proceed as before. A failed check drops the session
+     (the lookup continues anonymously) rather than honouring
+     an unprotected credential. */
+  {
+    const ct = sfCookieSessionToken(req);
+    if (ct && req.method === 'POST' && sfOriginOk(req) && (await sfCsrfOk(req, ct))) {
+      p = Object.assign({}, p, { token: ct });
+    } else if (ct) {
+      p = Object.assign({}, p, { token: '' });
+    } else {
+      p = Object.assign({}, p, { token: '' });
+    }
   }
   const region = SCAN_GATE_REGIONS[String(p.region || '')] ? String(p.region) : 'world';
   const cat = p.cat === 'beauty' ? 'beauty' : 'food';

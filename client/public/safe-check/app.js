@@ -1564,20 +1564,23 @@ if (typeof document !== "undefined") {
      ($20/yr). Checkout is a TEST-MODE stub until Stripe is
      connected — no real payment. */
   var SF_TOKEN_KEY = "sfTokenV1", SF_ACCT_KEY = "sfAcctV1", SF_PACK_KEY = "sfOfflinePackV1", SF_ACCT_AT_KEY = "sfAcctAtV1";
-  /* L5 (audit, Dec 5, 2026) — the session token lives in
-     localStorage because this page is a static file: there is
-     no server-rendered shell that could hold an httpOnly
-     cookie for it, and the token must survive reloads for the
-     offline pack to be usable. The residual is stated plainly:
-     any script that runs on this origin can read the token.
-     What bounds it: the token is a random session id (the
-     server stores only its hash, 7-day TTL, revocable by
-     sign-out), the page ships NO inline script and a CSP of
-     script-src 'self' + the jsdelivr CDN (M5 round 3), and no
-     third-party script is loaded from anywhere else. Moving
-     to httpOnly cookies requires a server-rendered app shell
-     and stays a documented residual until then. */
-  var sfToken = storeGet(SF_TOKEN_KEY) || "";
+  /* L5 (audit, Dec 5, 2026; round 5E) — the round-2..5
+     localStorage bearer is RETIRED: the session now lives in
+     an httpOnly cookie set by the server (see below), so no
+     script on this origin can read a credential. The old
+     sfTokenV1 key survives only as the one-time migration
+     source. */
+  /* Round 5E (L5): there is NO ongoing bearer storage any more.
+     The session lives in the server-set __Host-sf_session
+     HttpOnly cookie; this page keeps only an in-memory
+     authenticated flag (sfAuthed) and the session's CSRF token
+     (sfCsrf), both gone on reload until the sfCsrf bootstrap
+     re-adopts them from the cookie. A legacy sfTokenV1 value is
+     read ONCE here as the migration source for
+     sfSessionMigrate and is deleted after a successful
+     migration (or cleared when the server calls it invalid). */
+  var sfAuthed = false, sfCsrf = "";
+  var sfLegacyToken = storeGet(SF_TOKEN_KEY) || "";
   var sfAcct = null;
   try { sfAcct = JSON.parse(storeGet(SF_ACCT_KEY) || "null"); } catch (e) { sfAcct = null; }
   var authMode = "signup", pendingPlan = null, pendingCheckoutKey = null, sfProfPushTimer = 0;
@@ -1722,7 +1725,7 @@ if (typeof document !== "undefined") {
          signed-in account asks the server to claim the code
          (sfRedeemCode); signed out there is no account to grant
          to, so the answer is the same as any unknown code. */
-      if (code && sfToken) { redeemGiftCode(code); return; }
+      if (code && sfAuthed) { redeemGiftCode(code); return; }
       if (st) st.textContent = t("promoBad");
       return;
     }
@@ -1739,7 +1742,7 @@ if (typeof document !== "undefined") {
       if (st) st.textContent = t("promoActive").replace("{d}", new Date(existing.expires).toLocaleDateString());
       return;
     }
-    if (sfToken) { redeemGiftCode(code); return; }
+    if (sfAuthed) { redeemGiftCode(code); return; }
     var exp = new Date(); exp.setMonth(exp.getMonth() + def.months);
     storeSet(PROMO_KEY, JSON.stringify({ code: code, redeemedAt: Date.now(), expires: exp.getTime() }));
     if (inp) inp.value = "";
@@ -1785,8 +1788,8 @@ if (typeof document !== "undefined") {
   function renderReferral(){
     var host = document.getElementById("refBlock");
     if (!host) return;
-    if (!sfToken) { host.innerHTML = ""; sfRefState = null; return; }
-    sfPost({ action: "sfReferral", token: sfToken }).then(function(d){
+    if (!sfAuthed) { host.innerHTML = ""; sfRefState = null; return; }
+    sfPost({ action: "sfReferral" }).then(function(d){
       if (!d || !d.ok || !d.referral) { host.innerHTML = ""; return; }
       sfRefState = d.referral;
       var r = d.referral;
@@ -1932,7 +1935,7 @@ if (typeof document !== "undefined") {
   function redeemGiftCode(code){
     var inp = document.getElementById("promoInput");
     var st = document.getElementById("promoStatus");
-    sfPost({ action: "sfRedeemCode", token: sfToken, code: code }).then(function(d){
+    sfPost({ action: "sfRedeemCode", code: code }).then(function(d){
       if (d && d.ok && d.gift) {
         sfSetAcct(d.account);
         if (inp) inp.value = "";
@@ -1974,7 +1977,7 @@ if (typeof document !== "undefined") {
   function renderAcct(){
     var host = document.getElementById("acctState");
     if (!host) return;
-    if (!sfToken || !sfAcct) {
+    if (!sfAuthed || !sfAcct) {
       host.innerHTML = '<p class="acctline">' + esc(t("acctFreeNote")) + '</p>' +
         '<div class="acctbtns"><button type="button" id="acctCreate">' + esc(t("createAcct")) + '</button>' +
         '<button type="button" class="plain" id="acctSignin">' + esc(t("signInBtn")) + '</button></div>';
@@ -1999,12 +2002,19 @@ if (typeof document !== "undefined") {
     var up = document.getElementById("acctUpgrade");
     if (up) up.addEventListener("click", function(){ document.getElementById("premiumCard").scrollIntoView({ block: "nearest", behavior: "smooth" }); });
     document.getElementById("acctSignout").addEventListener("click", function(){
-      var tok = sfToken;
-      sfToken = ""; storeSet(SF_TOKEN_KEY, "");
+      /* Round 5E (L5): sign out with the cookie + CSRF — the
+         request carries NO bearer; the server revokes the
+         session and its CSRF state and expires the cookie.
+         Local state (flag, CSRF, account, any legacy token
+         remnant) clears immediately, before the request. */
+      var wasAuthed = sfAuthed;
+      var csrf = sfCsrf;
+      sfAuthed = false; sfCsrf = ""; sfLegacyToken = "";
+      storeSet(SF_TOKEN_KEY, "");
       sfSetAcct(null);
       document.getElementById("authCard").hidden = true;
       document.getElementById("checkoutPanel").hidden = true;
-      if (tok) {
+      if (wasAuthed) {
         /* L5 (round 4) + L1 round 5: the revocation rides a
            keepalive fetch, and sendBeacon is the fallback for
            EVERY failure shape — synchronous throw, fetch
@@ -2017,7 +2027,7 @@ if (typeof document !== "undefined") {
            already cleared above, immediately, before any of
            this — the server deletion is idempotent, so a
            duplicate delivery (fetch + beacon) is harmless. */
-        var sbody = JSON.stringify({ action: "sfSignout", token: tok });
+        var sbody = JSON.stringify({ action: "sfSignout" });
         var beaconFallback = function(){
           try {
             if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
@@ -2028,7 +2038,7 @@ if (typeof document !== "undefined") {
         var fetchPromise = null;
         try {
           if (typeof fetch === "function") {
-            fetchPromise = fetch("/api/luna-games?sf=1", { method: "POST", headers: { "Content-Type": "application/json" }, body: sbody, keepalive: true });
+            fetchPromise = fetch("/api/luna-games?sf=1", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-SF-CSRF": csrf }, body: sbody, keepalive: true });
           }
         } catch (e) { fetchPromise = null; }
         if (fetchPromise && typeof fetchPromise.then === "function") {
@@ -2089,6 +2099,37 @@ if (typeof document !== "undefined") {
     e.textContent = msg || "";
     e.className = "autherr" + (msg ? " show" : "");
   }
+  /* Round 5E (L4): the anti-automation challenge token comes
+     from the challenge provider's client widget, which leaves
+     it on window.__SF_CHALLENGE_TOKEN; the server verifies it
+     through its own adapter before any account is created. */
+  function sfChallengeToken(){
+    try { return String(window.__SF_CHALLENGE_TOKEN || ""); } catch (e) { return ""; }
+  }
+  var sfPendingEmail = "";
+  function showVerifyBox(email){
+    sfPendingEmail = email || sfPendingEmail;
+    var box = document.getElementById("verifyBox");
+    if (box) box.hidden = false;
+    var note = document.getElementById("verifyNote");
+    if (note && sfPendingEmail) note.textContent = "We emailed a confirmation code to " + sfPendingEmail + ". Enter it to activate your account — your 7-day trial starts when you confirm.";
+  }
+  function adoptSession(d){
+    /* Round 5E (L5): a confirmed auth response carries the
+       CSRF token and the account view — never a bearer. The
+       session itself is the server-set HttpOnly cookie. */
+    sfAuthed = true;
+    sfCsrf = (d && d.csrf) || "";
+    document.getElementById("authCard").hidden = true;
+    var vb = document.getElementById("verifyBox"); if (vb) vb.hidden = true;
+    sfSetAcct(d.account);
+    sfMarkAcctVerified(); /* L1 round 5: a successful auth response adopts server state */
+    var goKey = pendingCheckoutKey; pendingCheckoutKey = null;
+    var noteEl = document.getElementById("authNote"); if (noteEl) noteEl.hidden = true;
+    tryStripeVerify();
+    refreshAccount();
+    if (goKey && CHECKOUT.mode === "live" && CHECKOUT[goKey]) { window.location.href = CHECKOUT[goKey]; }
+  }
   function submitAuth(){
     var email = document.getElementById("authEmail").value, pw = document.getElementById("authPass").value;
     authError("");
@@ -2097,26 +2138,50 @@ if (typeof document !== "undefined") {
        rides along with a SIGNUP only — the server records
        referredBy on the new account and counts it for the code's
        owner. Sign-ins never carry it. */
-    if (authMode === "signup") { var rf = refAttribution(); if (rf) payload.ref = rf; }
+    if (authMode === "signup") {
+      var rf = refAttribution(); if (rf) payload.ref = rf;
+      payload.challengeToken = sfChallengeToken();
+    }
     sfPost(payload).then(function(d){
-      if (!d || !d.ok) { authError((d && d.error) || "—"); return; }
-      sfToken = d.token; storeSet(SF_TOKEN_KEY, sfToken);
-      document.getElementById("authCard").hidden = true;
-      sfSetAcct(d.account);
-      sfMarkAcctVerified(); /* L1 round 5: a successful sign-in response adopts server state */
-      /* Account-first checkout: if this sign-in was the gate in
-         front of a buy tap, continue straight to that plan's
-         Stripe link now — no second tap. */
-      var goKey = pendingCheckoutKey; pendingCheckoutKey = null;
-      var noteEl = document.getElementById("authNote"); if (noteEl) noteEl.hidden = true;
-      tryStripeVerify();
-      refreshAccount();
-      if (goKey && CHECKOUT.mode === "live" && CHECKOUT[goKey]) { window.location.href = CHECKOUT[goKey]; }
+      if (!d || !d.ok) {
+        /* Round 5E (L4): an unverified sign-in is refused with
+           the pending flag — surface the confirmation flow
+           instead of a dead end. */
+        if (d && d.pendingVerification) { showVerifyBox(email); }
+        authError((d && d.error) || "—"); return;
+      }
+      if (d.pendingVerification) {
+        /* Round 5E (L4): signup creates a PENDING account — no
+           session exists until the emailed code is confirmed.
+           Show the confirmation flow; adopt nothing yet. */
+        showVerifyBox(email);
+        authError("");
+        return;
+      }
+      adoptSession(d);
     }).catch(function(){ authError("—"); });
   }
+  function submitVerify(){
+    var codeEl = document.getElementById("verifyCode");
+    var code = codeEl ? String(codeEl.value || "").trim() : "";
+    var email = sfPendingEmail || document.getElementById("authEmail").value;
+    authError("");
+    sfPost({ action: "sfVerifyEmail", email: email, token: code }).then(function(d){
+      if (!d || !d.ok) { authError((d && d.error) || "—"); return; }
+      adoptSession(d);
+    }).catch(function(){ authError("—"); });
+  }
+  function resendVerify(){
+    var email = sfPendingEmail || document.getElementById("authEmail").value;
+    sfPost({ action: "sfResendVerification", email: email }).then(function(d){
+      if (d && !d.ok) { authError((d && d.error) || "—"); return; }
+      var note = document.getElementById("verifyNote");
+      if (note) note.textContent = "A new confirmation code is on its way to " + email + ". The previous code no longer works.";
+    }).catch(function(){});
+  }
   function refreshAccount(){
-    if (!sfToken) { renderAcct(); renderTiers(); renderPackStatus(); return; }
-    sfPost({ action: "sfMe", token: sfToken }).then(function(d){
+    if (!sfAuthed) { renderAcct(); renderTiers(); renderPackStatus(); return; }
+    sfPost({ action: "sfMe" }).then(function(d){
       if (d && d.ok) { sfSetAcct(d.account); sfMarkAcctVerified(); sfPackRevalidate(); return; }
       /* L1 (round 4 + round 5): only an explicit "not signed
          in" answer clears the local session — and with it the
@@ -2129,8 +2194,51 @@ if (typeof document !== "undefined") {
          here, so the stale view authorizes no online Premium
          operation (sfOnlinePremium) — only a successful sfMe
          renews it. */
-      if (d && d.error === "not signed in") { sfToken = ""; storeSet(SF_TOKEN_KEY, ""); sfSetAcct(null); }
+      if (d && d.error === "not signed in") { sfAuthed = false; sfCsrf = ""; sfLegacyToken = ""; storeSet(SF_TOKEN_KEY, ""); sfSetAcct(null); }
     }).catch(function(){ /* offline / 5xx: keep the display view; freshness NOT renewed */ });
+  }
+  /* Round 5E (L5): session bootstrap on (re)load.
+     - A legacy sfTokenV1 bearer is migrated ONCE through
+       sfSessionMigrate: the server rotates it to a cookie
+       session, and the local copy is deleted ONLY after that
+       success. An invalid legacy token is cleared and the page
+       requires a fresh sign-in; a network failure keeps it for
+       the next load's retry (it is never USED as a credential).
+     - With no legacy token, the sfCsrf bootstrap re-adopts the
+       cookie session (CSRF + account) after a reload. A
+       not-signed-in answer simply leaves the page signed out —
+       the cached account view stays display-only (L1). */
+  function sfBootstrapSession(){
+    if (sfLegacyToken) {
+      var legacy = sfLegacyToken;
+      sfPost({ action: "sfSessionMigrate", token: legacy }).then(function(d){
+        if (d && d.ok) {
+          sfLegacyToken = "";
+          storeSet(SF_TOKEN_KEY, "");
+          sfAuthed = true;
+          sfCsrf = d.csrf || "";
+          if (d.account) { sfSetAcct(d.account); sfMarkAcctVerified(); }
+          refreshAccount();
+          return;
+        }
+        /* The server rejected the legacy token: clear it and
+           require sign-in. */
+        sfLegacyToken = "";
+        storeSet(SF_TOKEN_KEY, "");
+        sfAuthed = false; sfCsrf = "";
+        sfSetAcct(null);
+      }).catch(function(){ /* offline: keep the legacy token for the next load; it authorizes nothing */ });
+      return;
+    }
+    sfPost({ action: "sfCsrf" }).then(function(d){
+      if (d && d.ok && d.account) {
+        sfAuthed = true;
+        sfCsrf = d.csrf || "";
+        sfSetAcct(d.account);
+        sfMarkAcctVerified();
+        refreshAccount();
+      }
+    }).catch(function(){ /* no cookie session: signed-out state stands */ });
   }
   /* ---------- checkout ----------
      ONE config point for plan checkout. mode "test" runs the
@@ -2155,7 +2263,7 @@ if (typeof document !== "undefined") {
   };
   function openCheckout(key){
     if (CHECKOUT.mode === "live") {
-      if (!sfToken) {
+      if (!sfAuthed) {
         /* Account-first (owner directive, Dec 4, 2026): a paid plan
            can only land on an account — a signed-out buyer who pays
            at Stripe and navigates back by hand loses the unlock.
@@ -2173,8 +2281,8 @@ if (typeof document !== "undefined") {
       return;
     }
     var plan = (key === "premium") ? "premium" : "standard";
-    if (!sfToken) { openAuth("signup"); return; }
-    sfPost({ action: "sfCheckout", token: sfToken, plan: plan }).then(function(d){
+    if (!sfAuthed) { openAuth("signup"); return; }
+    sfPost({ action: "sfCheckout", plan: plan }).then(function(d){
       if (!d || !d.ok) return;
       pendingPlan = plan;
       document.getElementById("checkoutTitle").textContent = d.action === "upgrade" ? t("upgradeBtn") : t("premiumTitle");
@@ -2262,11 +2370,11 @@ if (typeof document !== "undefined") {
     var pi = "";
     try { pi = storeGet(STRIPE_PI_KEY) || ""; } catch (e) { pi = ""; }
     if (!sid && !pi) return;
-    if (!sfToken) { openSubs(); openAuth("signin"); return; }
+    if (!sfAuthed) { openSubs(); openAuth("signin"); return; }
     var usedKey = sid ? STRIPE_PENDING_KEY : STRIPE_PI_KEY;
     var payload = sid
-      ? { action: "sfStripeVerify", token: sfToken, sessionId: sid }
-      : { action: "sfStripeVerify", token: sfToken, paymentIntent: pi };
+      ? { action: "sfStripeVerify", sessionId: sid }
+      : { action: "sfStripeVerify", paymentIntent: pi };
     sfPost(payload).then(function(d){
       if (d && d.ok) {
         clearStripeReturnStash();
@@ -2312,8 +2420,8 @@ if (typeof document !== "undefined") {
     tryStripeVerify();
   }
   function payTest(){
-    if (!pendingPlan || !sfToken) return;
-    sfPost({ action: "sfActivateTest", token: sfToken, plan: pendingPlan }).then(function(d){
+    if (!pendingPlan || !sfAuthed) return;
+    sfPost({ action: "sfActivateTest", plan: pendingPlan }).then(function(d){
       if (!d || !d.ok) return;
       pendingPlan = null;
       document.getElementById("checkoutPanel").hidden = true;
@@ -2508,10 +2616,10 @@ if (typeof document !== "undefined") {
      purges nothing: offline is the pack's purpose, and the
      on-device signature + lease checks bound it. */
   function sfPackRevalidate(){
-    if (!sfToken) return;
+    if (!sfAuthed) return;
     var p = sfLoadPack();
     if (!p || !p.sig || !p.lease) return;
-    sfPost({ action: "sfPackVerify", token: sfToken, pack: { v: p.v, meta: p.meta, digest: p.digest, sig: p.sig }, lease: p.lease, leaseSig: p.leaseSig }).then(function(d){
+    sfPost({ action: "sfPackVerify", pack: { v: p.v, meta: p.meta, digest: p.digest, sig: p.sig }, lease: p.lease, leaseSig: p.leaseSig }).then(function(d){
       if (d && d.ok === true && d.valid === false) {
         sfPackPurge();
         renderPackStatus();
@@ -2528,10 +2636,10 @@ if (typeof document !== "undefined") {
       : t("packNone");
   }
   function downloadPack(){
-    if (!sfToken) { openAuth("signup"); return; }
+    if (!sfAuthed) { openAuth("signup"); return; }
     if (!sfIsOffline()) { renderPackStatus(t("packLocked")); return; }
     renderPackStatus(t("libSearching"));
-    sfPost({ action: "sfLibrary", token: sfToken }).then(function(d){
+    sfPost({ action: "sfLibrary" }).then(function(d){
       /* M4/L1 round 5: a download is honoured ONLY as a
          complete v4 answer — signed pack payload (metadata +
          product digest) AND a signed lease, both from the
@@ -2569,6 +2677,10 @@ if (typeof document !== "undefined") {
   }
   document.getElementById("authToggle").addEventListener("click", function(ev){ ev.preventDefault(); openAuth(authMode === "signin" ? "signup" : "signin"); });
   document.getElementById("btnAuthGo").addEventListener("click", submitAuth);
+  var btnVerifyGo = document.getElementById("btnVerifyGo");
+  if (btnVerifyGo) btnVerifyGo.addEventListener("click", submitVerify);
+  var btnVerifyResend = document.getElementById("btnVerifyResend");
+  if (btnVerifyResend) btnVerifyResend.addEventListener("click", function(ev){ if (ev && ev.preventDefault) ev.preventDefault(); resendVerify(); });
   document.getElementById("authPass").addEventListener("keydown", function(ev){ if (ev.key === "Enter") submitAuth(); });
   document.getElementById("btnGetStandard6").addEventListener("click", function(){ openCheckout("standard6"); });
   document.getElementById("btnGetStandard12").addEventListener("click", function(){ openCheckout("standard12"); });
@@ -2651,8 +2763,8 @@ if (typeof document !== "undefined") {
   function rcptHasAddon(){ return !!(sfAcct && sfAcct.addons && sfAcct.addons.receipt); }
   function rcptGatePeek(){
     if (rcptHasAddon()) return Promise.resolve({ allowed: true, via: "addon" });
-    if (sfToken) {
-      return sfPost({ action: "sfReceiptDemo", token: sfToken }).then(function(d){
+    if (sfAuthed) {
+      return sfPost({ action: "sfReceiptDemo" }).then(function(d){
         if (d && d.ok) return { allowed: !!d.allowed, via: d.via || "demo" };
         return { allowed: storeGet(RCPT_DEMO_KEY) !== "1", via: "device" };
       }).catch(function(){ return { allowed: storeGet(RCPT_DEMO_KEY) !== "1", via: "device" }; });
@@ -2661,8 +2773,8 @@ if (typeof document !== "undefined") {
   }
   function rcptGateConsume(via){
     if (via === "addon") return Promise.resolve(true);
-    if (via === "demo" && sfToken) {
-      return sfPost({ action: "sfReceiptDemo", token: sfToken, consume: true })
+    if (via === "demo" && sfAuthed) {
+      return sfPost({ action: "sfReceiptDemo", consume: true })
         .then(function(d){ return !!(d && d.ok && d.allowed); }).catch(function(){ return false; });
     }
     storeSet(RCPT_DEMO_KEY, "1");
@@ -3058,7 +3170,12 @@ if (typeof document !== "undefined") {
      shared cache. Any failure here just falls through to the live
      lookup. */
   function sfPost(payload){
-    return fetch("/api/luna-games?sf=1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+    /* Round 5E (L5): same-origin credentials (the session
+       cookie) plus the in-memory CSRF token on every call;
+       payloads never carry a bearer token. */
+    var headers = { "Content-Type": "application/json" };
+    if (sfCsrf) headers["X-SF-CSRF"] = sfCsrf;
+    return fetch("/api/luna-games?sf=1", { method: "POST", credentials: "same-origin", headers: headers, body: JSON.stringify(payload) })
       .then(function(res){ return res.json(); });
   }
   /* Allergen extras for a library hit. Records stored before the
@@ -3259,8 +3376,12 @@ if (typeof document !== "undefined") {
          cleared. */
       var ps = promoState() || promoRaw;
       if (ps && ps.code) payload.promo = ps.code;
-      if (sfToken) payload.token = sfToken;
-      return fetch("/api/luna-games?scanlookup=1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+      /* Round 5E (L5): the gate authenticates via the session
+         cookie (same-origin credentials) + CSRF header — no
+         token rides in the payload. */
+      var gateHeaders = { "Content-Type": "application/json" };
+      if (sfCsrf) gateHeaders["X-SF-CSRF"] = sfCsrf;
+      return fetch("/api/luna-games?scanlookup=1", { method: "POST", credentials: "same-origin", headers: gateHeaders, body: JSON.stringify(payload) })
         .then(function(res){ return res.json(); });
     }
     scanGateLookup().then(function(g){
@@ -3380,7 +3501,7 @@ if (typeof document !== "undefined") {
       }
       miss.className = "prodmiss";
       libBox.innerHTML = '<p class="desc">' + esc(t("libSearching")) + "</p>";
-      sfPost({ action: "sfSearch", token: sfToken, q: query }).then(function(d){
+      sfPost({ action: "sfSearch", q: query }).then(function(d){
         libBox.innerHTML = "";
         if (!d || !d.ok || !d.results || !d.results.length) {
           miss.textContent = t("libNone");
@@ -3466,7 +3587,7 @@ if (typeof document !== "undefined") {
   renderPromo();
   renderCatChoice();
   captureRef();
-  refreshAccount();
+  sfBootstrapSession();
   /* M4/L1 round 5: verify any stored pack against its exact
      stored bytes up front, so the verified snapshot is ready
      before the first offline lookup (and v2/v3 packs are
