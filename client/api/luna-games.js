@@ -10992,7 +10992,16 @@ const SF_LUA_LOCK_RENEW = [
      completes instead of failing);
    - 'taken': the marker names someone else;
    - 'lost': the caller's claim is gone or fenced by a
-     successor — nothing was written. */
+     successor — nothing was written.
+   M11 round 5 (Marcus spec): when the grant DETACHES a Stripe
+   binding (sfApplyGiftGrantTo moves it to stripePrev), the
+   caller passes the detached subscription's index key as
+   KEYS[6] and the account email as ARGV[7]; the script then
+   removes that index mapping in the SAME atomic transition —
+   and only if the mapping still names this account
+   (compare-delete semantics inside the script), so detachment
+   and index deletion can never split, and a mapping since
+   reassigned to another account survives. */
 const SF_LUA_GIFT_COMMIT = [
   '--SF:gift-commit',
   "local used = redis.call('GET', KEYS[2])",
@@ -11012,6 +11021,7 @@ const SF_LUA_GIFT_COMMIT = [
   "redis.call('SET', KEYS[4], ARGV[5])",
   "redis.call('SET', KEYS[5], ARGV[6])",
   "redis.call('DEL', KEYS[1])",
+  "if KEYS[6] and ARGV[7] and redis.call('GET', KEYS[6]) == ARGV[7] then redis.call('DEL', KEYS[6]) end",
   "if mine then return 'already' end",
   "return 'ok'",
 ].join('\n');
@@ -12098,14 +12108,86 @@ async function sfStripeFetchSubscription(subId) {
    wrong. An unset or unrecognized SF_STRIPE_MODE returns null
    (unknown) and every Stripe entry point FAILS CLOSED on it.
    Production MUST set SF_STRIPE_MODE=live (deployment step). */
-function sfStripeExpectedLive() {
+/* L2 round 5 (Marcus spec): ONE authoritative Stripe
+   mode/environment helper. Round 3 keyed everything off
+   SF_STRIPE_MODE alone, so a production deployment whose
+   SF_STRIPE_MODE was MISTAKENLY set to 'test' happily accepted
+   matching test-mode Stripe objects — the guard trusted the
+   very setting that was wrong. Now the runtime environment is
+   established INDEPENDENTLY of SF_STRIPE_MODE:
+   - the hosting platform's immutable indicator (Vercel sets
+     VERCEL_ENV=production|preview|development on every
+     deployment; application code cannot rewrite it) is
+     authoritative when present;
+   - otherwise SF_RUNTIME_ENV (a build/deployment-provided
+     assertion) is REQUIRED, and when both are present it is
+     validated against the platform indicator — a disagreement
+     about whether this is production fails closed.
+   The environment then dictates the ONE permitted Stripe
+   mode: production permits exactly 'live'; every other
+   environment permits exactly 'test'. A missing/invalid
+   SF_RUNTIME_ENV, a missing/invalid SF_STRIPE_MODE, a
+   platform/declared conflict, or a mode that is not the
+   permitted one for the actual environment is a CONFIGURATION
+   ERROR: sfStripeConfigError() names the variable and its
+   allowed values (never any secret), and every
+   payment-verification, webhook and lifecycle-mutation route
+   fails closed on it before any entitlement write. The
+   runtime environment is NEVER inferred from SF_STRIPE_MODE
+   itself. Read live from the environment on every call, like
+   the price allowlist. */
+const SF_RUNTIME_ENVS = ['production', 'preview', 'development', 'staging', 'test'];
+const SF_PLATFORM_ENVS = ['production', 'preview', 'development'];
+function sfStripeConfig() {
+  const platform = String(process.env.VERCEL_ENV || '').trim().toLowerCase();
+  const declared = String(process.env.SF_RUNTIME_ENV || '').trim().toLowerCase();
+  if (platform && SF_PLATFORM_ENVS.indexOf(platform) === -1) {
+    return { error: 'VERCEL_ENV has an unrecognized value (allowed values: production, preview, development)' };
+  }
+  if (declared && SF_RUNTIME_ENVS.indexOf(declared) === -1) {
+    return { error: 'SF_RUNTIME_ENV must be one of: production, preview, development, staging, test' };
+  }
+  let env = null;
+  if (platform) {
+    env = platform;
+    if (declared && ((declared === 'production') !== (platform === 'production'))) {
+      return { error: 'SF_RUNTIME_ENV (' + declared + ') conflicts with the platform environment VERCEL_ENV (' + platform + '); allowed values for SF_RUNTIME_ENV: production, preview, development, staging, test' };
+    }
+  } else if (declared) {
+    env = declared;
+  } else {
+    return { error: 'SF_RUNTIME_ENV is required (allowed values: production, preview, development, staging, test)' };
+  }
   const mode = String(process.env.SF_STRIPE_MODE || '').trim().toLowerCase();
-  if (mode === 'live') return true;
-  if (mode === 'test') return false;
-  return null;
+  if (mode !== 'live' && mode !== 'test') {
+    return { error: 'SF_STRIPE_MODE must be exactly "live" or "test"' };
+  }
+  const permitted = env === 'production' ? 'live' : 'test';
+  if (mode !== permitted) {
+    return { error: 'SF_STRIPE_MODE must be exactly "' + permitted + '" when the runtime environment is ' + env + ' (allowed values for SF_STRIPE_MODE: live, test)' };
+  }
+  return { env, mode, live: mode === 'live' };
 }
-/* A Stripe object's livemode is acceptable ONLY as a boolean
-   equal to the expected deployment mode. */
+/* The configuration error string for the current environment,
+   or null when the Stripe configuration is usable. Route
+   guards surface it verbatim — it names variables and allowed
+   values only, never a secret. */
+function sfStripeConfigError() {
+  const c = sfStripeConfig();
+  return c.error || null;
+}
+function sfStripeExpectedLive() {
+  const c = sfStripeConfig();
+  return c.error ? null : c.live;
+}
+/* The central livemode predicate (L2 round 5): a Stripe
+   object is acceptable ONLY when (a) the deployment's Stripe
+   configuration is valid — which already requires the mode to
+   be the permitted one for the actual runtime environment —
+   AND (b) the object's livemode is a boolean equal to that
+   permitted mode. Checkout Session verification, retrieved
+   Subscriptions, PaymentIntent recovery, webhook events and
+   lifecycle checks all route through this one predicate. */
 function sfStripeModeOk(livemode) {
   const exp = sfStripeExpectedLive();
   return exp !== null && typeof livemode === 'boolean' && livemode === exp;
@@ -12170,46 +12252,51 @@ function sfApplySubscriptionState(u, sub) {
      webhook/reconcile paths. sfStripeModeOk already returns
      false for anything that is not a matching boolean. */
   if (!sfStripeModeOk(sub.livemode)) return false;
-  /* M11 round 3: lifecycle state binds to the account's
-     CURRENT subscription. Round 2 rank-guarded only the
-     active/trialing GRANT branch (inside sfApplyStripeGrant);
-     the status-based CAP branch below applied any indexed
-     subscription's past_due/canceled state — so a stale
-     Standard subscription left in the index could cap the
-     expiry of a Premium plan the customer had upgraded to.
-     Now: when the account's current subscription is known, a
-     state read for any OTHER subscription is ignored whole
-     (grants, caps and the status stamp alike); when it is not
-     known (a pre-index legacy record), the cap branch still
-     refuses to let a lower-tier event reduce a higher active
-     plan. M7 residual: the period end must be a true integer
-     number of seconds — a coercible string grants/caps
-     nothing. */
+  /* M11 round 5 (Marcus spec): the binding is now a hard
+     precondition, not a preference. Round 3 ignored a stale
+     event only when the account HAD a current binding and the
+     event named a different subscription; a MISSING binding
+     (a gift-detached account, whose old subscription lives on
+     only as stripePrev) fell through to the cap branch, whose
+     lower-tier guard could not fire for a same-or-higher-tier
+     stale price — so a reseeded stale index could still stamp
+     status and cap a gift Premium. Now: return unchanged
+     before ANY account mutation unless the incoming
+     subscription id EXACTLY equals the account's current
+     u.stripe.subscription. Missing or mismatched binding —
+     including gift-detached accounts — is not permission to
+     process a stale indexed event. */
   const curSub = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
     ? String(u.stripe.subscription) : '';
-  if (curSub && String(sub.id || '') !== curSub) return false;
-  const isCurrent = !!curSub && String(sub.id || '') === curSub;
+  if (!curSub || String(sub.id || '') !== curSub) return false;
+  /* M11 round 5: the price is resolved through
+     sfPlanFromStripePrice BEFORE any lifecycle write, for
+     EVERY status — missing, malformed or unmapped prices
+     return the account unchanged (round 4 resolved the price
+     only inside the branches, and the fall-through branch
+     stamped stripeStatus for a subscription whose price could
+     not be identified at all). M7 residual: the period end
+     must be a true integer number of seconds — a coercible
+     string grants/caps nothing. */
+  const item = (sub.items && Array.isArray(sub.items.data) && sub.items.data.length)
+    ? sub.items.data[0] : null;
+  const m = item && sfPlanFromStripePrice(item.price);
+  if (!m) return false;
   const now = Date.now();
+  /* M11 round 5: the tier-rank guard runs BEFORE the
+     status/capping branches (round 4 applied it only inside
+     the active/trialing grant branch): a rejected lower-tier
+     event alters neither stripeStatus nor expiry, on any
+     status. Valid current-subscription transitions retain
+     their semantics below. */
+  const curPaid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
+  if (curPaid && (SF_PLAN_RANK[m.plan] || 0) < (SF_PLAN_RANK[u.plan] || 0)) return false;
   const endSec = (typeof sub.current_period_end === 'number' && Number.isInteger(sub.current_period_end) && sub.current_period_end > 0)
     ? sub.current_period_end : 0;
   const endMs = endSec * 1000;
   const before = String(u.plan) + '|' + String(u.planExpires) + '|' + String(u.stripeStatus || '');
   if (sub.status === 'active' || sub.status === 'trialing') {
-    const item = sub.items && Array.isArray(sub.items.data) ? sub.items.data[0] : null;
-    const m = item && sfPlanFromStripePrice(item.price);
-    /* M11 round 4: the tier guard runs BEFORE any mutation.
-       Round 3 stamped u.stripeStatus first and only then let
-       sfApplyStripeGrant's rank guard decline the grant — so
-       an event the guard refused still mutated the account
-       (the status stamp), and callers persisting on "changed"
-       wrote a state the guard had supposedly rejected whole.
-       Now a lower-tier grant against a higher active plan is
-       refused BEFORE the stamp: the application is a true
-       no-op. (For the account's CURRENT subscription the guard
-       cannot fire — its own tier is what set the plan.) */
-    if (m && endMs > now) {
-      const curPaid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
-      if (curPaid && (SF_PLAN_RANK[m.plan] || 0) < (SF_PLAN_RANK[u.plan] || 0)) return false;
+    if (endMs > now) {
       u.stripeStatus = String(sub.status || '');
       sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId);
     } else {
@@ -12217,18 +12304,11 @@ function sfApplySubscriptionState(u, sub) {
     }
   } else if (sub.status === 'past_due' || sub.status === 'canceled' || sub.status === 'unpaid'
       || sub.status === 'incomplete' || sub.status === 'incomplete_expired' || sub.status === 'paused') {
-    const item = sub.items && Array.isArray(sub.items.data) ? sub.items.data[0] : null;
-    const m = item && sfPlanFromStripePrice(item.price);
-    const curPaid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
-    const lowerTierStale = !isCurrent && curPaid && m
-      && (SF_PLAN_RANK[m.plan] || 0) < (SF_PLAN_RANK[u.plan] || 0);
-    if (!lowerTierStale) {
-      u.stripeStatus = String(sub.status || '');
-      if (endMs > 0) {
-        if ((u.planExpires || 0) > endMs) u.planExpires = endMs;
-      } else if (sub.status === 'canceled' || sub.status === 'unpaid' || sub.status === 'incomplete_expired') {
-        if ((u.planExpires || 0) > now) u.planExpires = now;
-      }
+    u.stripeStatus = String(sub.status || '');
+    if (endMs > 0) {
+      if ((u.planExpires || 0) > endMs) u.planExpires = endMs;
+    } else if (sub.status === 'canceled' || sub.status === 'unpaid' || sub.status === 'incomplete_expired') {
+      if ((u.planExpires || 0) > now) u.planExpires = now;
     }
   } else {
     u.stripeStatus = String(sub.status || '');
@@ -12246,15 +12326,20 @@ async function sfIndexStripeSub(subId, email) {
    is how a dead Standard subscription's lifecycle events kept
    finding the account after a Premium upgrade. The delete is
    ownership-checked: the mapping is removed only while it
-   still names this account. */
+   still names this account.
+   M11 round 5 (Marcus spec): the ownership check and the
+   delete are ONE atomic compare-delete (SF_LUA_CAS_DEL via
+   sfCasDel) — round 3's GET-then-DEL left a window in which
+   the mapping could be reassigned to another account between
+   the read and the delete, and this cleanup would then have
+   deleted THAT account's live mapping. Compare-delete makes
+   the cleanup idempotent and safe to run from every retry /
+   legacy-repair path: it can never delete another account's
+   mapping. */
 async function sfUnindexStripeSub(subId, email) {
   if (!subId || !email) return;
-  try {
-    const out = await upstashPipeline([['GET', 'sf:stripe:sub:' + subId]]);
-    if (out && out[0] && out[0].result === email) {
-      await upstashPipeline([['DEL', 'sf:stripe:sub:' + subId]]);
-    }
-  } catch (e) { /* index hygiene is best-effort; the state machine's association guard is the authority */ }
+  try { await sfCasDel('sf:stripe:sub:' + subId, email); }
+  catch (e) { /* index hygiene is best-effort; the state machine's binding guard is the authority */ }
 }
 async function sfUserByStripeSub(subId) {
   const out = await upstashPipeline([['GET', 'sf:stripe:sub:' + subId]]);
@@ -12436,8 +12521,14 @@ export async function sfCronHandler(req, res) {
       const usr = await sfLoadUser(markerEmail);
       if (usr && !(usr.giftGrant && usr.giftGrant.code === code)) {
         const months = (Number(rec.months) > 0 && Number(rec.months) <= 120) ? Math.floor(Number(rec.months)) : 12;
+        /* M11 round 5: a healed grant that detaches a Stripe
+           binding also cleans the detached subscription's
+           index mapping (atomic compare-delete; idempotent). */
+        const healPrevSub = (usr.stripe && typeof usr.stripe === 'object' && usr.stripe.subscription)
+          ? String(usr.stripe.subscription) : '';
         sfApplyGiftGrantTo(usr, code, months, rec.usedAt || sfGiftMarkerAt(markerRaw) || Date.now());
         await sfSaveUser(usr);
+        if (healPrevSub && usr.stripe === null) await sfUnindexStripeSub(healPrevSub, markerEmail);
         giftHealed++;
       }
     }
@@ -12689,6 +12780,11 @@ export async function sfWebhookHandler(req, res) {
   const envAll = process.env;
   const secret = envAll['STRIPE_' + 'WEBHOOK_SECRET'] || '';
   if (!secret) return res.status(503).json({ ok: false, error: 'webhook not configured' });
+  /* L2 round 5: a misconfigured Stripe mode/environment
+     disables the webhook route entirely — refuse before any
+     event is read, claimed or applied. */
+  const whCfgErr = sfStripeConfigError();
+  if (whCfgErr) return res.status(503).json({ ok: false, error: 'stripe configuration error: ' + whCfgErr });
   res.setHeader('Cache-Control', 'no-store');
   const raw = await sfWebhookRawBody(req);
   if (raw === null || raw === '') return res.status(400).json({ ok: false, error: 'no body' });
@@ -12754,10 +12850,19 @@ export async function sfWebhookHandler(req, res) {
       }
       const claim = await upstashPipeline([['SET', evtClaimKey, '1', 'NX', 'EX', '900']]);
       if (!claim || !claim[0] || claim[0].result !== 'OK') {
-        /* Another delivery holds the claim and is applying (or
-           crashed mid-apply — its claim expires and a later
-           retry applies). Acknowledge without re-applying. */
-        return res.status(200).json({ ok: true, received: true, deduped: true });
+        /* H2 round 5 step 1 (Marcus spec): another delivery
+           holds the claim and is applying this event right now
+           (or crashed mid-apply — the 15-minute claim expiry
+           is the backstop). Round 4 ACKNOWLEDGED this with a
+           200, so Stripe stopped retrying even though THIS
+           delivery never applied anything; if the claim holder
+           then failed without marking done, the event could be
+           lost. Now an unacquired claim answers a retryable
+           503 WITHOUT applying the event and WITHOUT writing
+           the done marker — Stripe redelivers, and the
+           redelivery applies the event once the claim is
+           released or expires. */
+        return res.status(503).json({ ok: false, error: 'event is being processed', retry: true });
       }
       claimHeld = true;
     } catch (e) { /* dedupe store down: applying twice is idempotent by design */ }
@@ -13216,7 +13321,15 @@ export async function sfHandler(req, res) {
         }
         if (!fence) return 'busy';
         const usr = JSON.parse(JSON.stringify(u));
+        /* M11 round 5: capture the Stripe binding BEFORE the
+           grant — if the grant detaches it (moves it to
+           stripePrev), the commit script removes the detached
+           subscription's index mapping in the same atomic
+           transition (KEYS[6]/ARGV[7] below). */
+        const prevSubId = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
+          ? String(u.stripe.subscription) : '';
         applyGiftGrantTo(usr, anchor);
+        const detachedSubId = (prevSubId && usr.stripe === null) ? prevSubId : '';
         const recordJson = JSON.stringify(Object.assign({}, rec, { usedBy: u.email, usedAt: anchor }));
         const markerJson = JSON.stringify({ email: u.email, at: anchor });
         let redeemedList = [];
@@ -13231,8 +13344,12 @@ export async function sfHandler(req, res) {
         let outcome = null;
         try {
           outcome = await sfEval(SF_LUA_GIFT_COMMIT,
-            [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:redeemed'],
-            [fence, u.email, markerJson, recordJson, JSON.stringify(usr), JSON.stringify(redeemedList.slice(-500))]);
+            detachedSubId
+              ? [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:redeemed', 'sf:stripe:sub:' + detachedSubId]
+              : [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:redeemed'],
+            detachedSubId
+              ? [fence, u.email, markerJson, recordJson, JSON.stringify(usr), JSON.stringify(redeemedList.slice(-500)), u.email]
+              : [fence, u.email, markerJson, recordJson, JSON.stringify(usr), JSON.stringify(redeemedList.slice(-500))]);
         } catch (e) {
           /* The script is atomic: if it landed, the account
              record carries the grant tag; if it did not, the
@@ -13279,11 +13396,19 @@ export async function sfHandler(req, res) {
         if (myGrant) {
           u.plan = 'premium';
           u.planExpires = myGrant.expires;
+          /* M11 round 5: this legacy-repair detachment removes
+             the detached subscription's index mapping too —
+             idempotently, via the atomic compare-delete in
+             sfUnindexStripeSub, so a reassigned mapping is
+             never deleted. */
+          let repairSubId = '';
           if (u.subSource === 'giftcode' && u.stripe && u.stripe.subscription) {
+            repairSubId = String(u.stripe.subscription);
             u.stripePrev = u.stripe;
             u.stripe = null;
           }
           await sfSaveUser(u);
+          if (repairSubId) await sfUnindexStripeSub(repairSubId, u.email);
           if (!markerOwner) {
             await upstashPipeline([['SET', sfGiftUsedKey(code), JSON.stringify({ email: u.email, at: myGrant.at || rec.usedAt || now }), 'NX']]);
           }
@@ -13500,6 +13625,14 @@ export async function sfHandler(req, res) {
     if (action === 'sfStripeVerify') {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      /* L2 round 5: a misconfigured Stripe mode/environment
+         disables payment verification entirely (including the
+         PaymentIntent recovery path below) — refuse before
+         any Stripe read, claim, binding or entitlement write.
+         The error names the variable and its allowed values;
+         it never carries a secret. */
+      const verifyCfgErr = sfStripeConfigError();
+      if (verifyCfgErr) return res.status(503).json({ ok: false, error: 'stripe configuration error: ' + verifyCfgErr });
       let sessionId = String(body.sessionId || '');
       /* Recovery path (Dec 4, 2026): a buyer who paid but never
          rode Stripe's redirect back (closed the tab, navigated by
@@ -13562,10 +13695,11 @@ export async function sfHandler(req, res) {
            deployment's expected Stripe mode;
          - a line item must match a plan (the matcher itself now
            fails closed on currency/price identity);
-         - the matched item must be a single unit and the session
-           total must at least cover the plan price (Stripe Tax
-           can legitimately push the total ABOVE the plan price;
-           below it is never legitimate for these links);
+         - the matched item must be a single unit and the
+           session's settlement must reconcile exactly (L3
+           round 5, below): session currency, subtotal equal
+           to the unit amount, zero discount/shipping, and
+           total equal to subtotal plus reported tax;
          - the subscription must be retrievable from Stripe, in
            active/trialing state, mode-consistent, with a valid
            FUTURE current_period_end — that period end, never a
@@ -13597,10 +13731,34 @@ export async function sfHandler(req, res) {
       if (!plan || !matchedItem) return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
       /* L3 round 3: quantity must be a REAL number equal to 1 —
          round 2 defaulted a missing/non-number quantity to 1,
-         which is a pass-through, not a check. */
-      if (typeof matchedItem.quantity !== 'number' || matchedItem.quantity !== 1
-          || typeof sess.amount_total !== 'number'
-          || !(sess.amount_total >= (Number(matchedItem.price.unit_amount) || 0))) {
+         which is a pass-through, not a check.
+         L3 round 5 (Marcus spec): full settlement
+         reconciliation, still BEFORE any claim, binding or
+         grant write:
+         - the session currency must be nonempty and equal the
+           matched price's currency (the matcher pins prices to
+           USD, so the session must report USD too);
+         - amount_subtotal and amount_total must be integer
+           nonnegative, and total_details must carry valid
+           integer nonnegative tax/discount/shipping fields;
+         - with quantity one, the subtotal must equal the
+           listed unit amount exactly;
+         - discounts must be zero and shipping (or any other
+           unsupported adjustment) must be zero — these Payment
+           Links sell one subscription, nothing else;
+         - the total must equal subtotal plus tax, exactly:
+           reconciled Stripe tax is accepted, an unexplained
+           excess (or shortfall) is not.
+         Any missing or inconsistent field fails closed here. */
+      const td = (sess.total_details && typeof sess.total_details === 'object') ? sess.total_details : null;
+      const sfIntNN = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+      if (typeof sess.currency !== 'string' || !sess.currency || sess.currency !== matchedItem.price.currency
+          || typeof matchedItem.quantity !== 'number' || matchedItem.quantity !== 1
+          || !sfIntNN(sess.amount_subtotal) || !sfIntNN(sess.amount_total)
+          || !td || !sfIntNN(td.amount_tax) || !sfIntNN(td.amount_discount) || !sfIntNN(td.amount_shipping)
+          || sess.amount_subtotal !== matchedItem.price.unit_amount
+          || td.amount_discount !== 0 || td.amount_shipping !== 0
+          || sess.amount_total !== sess.amount_subtotal + td.amount_tax) {
         return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
       }
       const subId = typeof sess.subscription === 'string' ? sess.subscription : null;
