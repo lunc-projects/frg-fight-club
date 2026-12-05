@@ -2370,6 +2370,7 @@ if (typeof document !== "undefined") {
       document.getElementById("checkoutPanel").hidden = true;
       if (tok) sfPost({ action: "sfSignout", token: tok }).catch(function(){});
     });
+    suppressStalePayStatus();
   }
   function renderTiers(){
     var stdBtn6 = document.getElementById("btnGetStandard6"), stdBtn12 = document.getElementById("btnGetStandard12"), prmBtn = document.getElementById("btnGetPremium");
@@ -2513,6 +2514,29 @@ if (typeof document !== "undefined") {
      resolves it to the Checkout Session before verifying. */
   var STRIPE_PENDING_KEY = "sfStripeSessionV1";
   var STRIPE_PI_KEY = "sfStripePiV1";
+  function sfHasActivePaidPlan(){
+    if (!sfAcct) return false;
+    if (sfAcct.plan !== "standard" && sfAcct.plan !== "premium") return false;
+    var exp = sfAcct.planExpires ? new Date(sfAcct.planExpires).getTime() : 0;
+    return !!(exp && exp > Date.now());
+  }
+  function clearStripeReturnStash(){
+    try { storeSet(STRIPE_PENDING_KEY, ""); } catch (e) {}
+    try { storeSet(STRIPE_PI_KEY, ""); } catch (e) {}
+  }
+  /* An account already showing an ACTIVE paid plan can never have
+     a payment "we couldn't confirm": a stashed Stripe return id at
+     that point is a leftover from the return that granted the plan
+     (or an earlier one), and the payFail line rendered under an
+     active plan is stale. Clear both stashes and blank the status
+     line. Called from renderAcct (signed-in renders only reach
+     it) and nowhere else — a signed-out or unpaid visitor keeps
+     the pending message exactly as before. */
+  function suppressStalePayStatus(){
+    if (!sfHasActivePaidPlan()) return;
+    clearStripeReturnStash();
+    payStatusMsg("");
+  }
   function openSubs(){
     var w = document.getElementById("subsWrap");
     if (w && w.hidden) { w.hidden = false; var b = document.getElementById("btnSubs"); if (b) b.setAttribute("aria-expanded", "true"); }
@@ -2535,7 +2559,7 @@ if (typeof document !== "undefined") {
       : { action: "sfStripeVerify", token: sfToken, paymentIntent: pi };
     sfPost(payload).then(function(d){
       if (d && d.ok) {
-        storeSet(usedKey, "");
+        clearStripeReturnStash();
         sfSetAcct(d.account);
         payStatusMsg("payOk");
         var bar = document.getElementById("acctBar");
