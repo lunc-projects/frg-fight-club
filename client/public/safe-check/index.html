@@ -511,6 +511,11 @@
 
   <button class="scanbtn" id="btnScan" type="button">📷 <span data-i18n="scanBtn">SCAN BARCODE</span></button>
 
+  <div class="styrow" id="catRowMain" style="margin:0 0 14px" role="group" aria-label="Category">
+    <button type="button" id="catFoodMain">🍽️ <span data-i18n="tabFood">Food</span></button>
+    <button type="button" id="catBeautyMain">💄 <span data-i18n="catBeauty">Cosmetics</span></button>
+  </div>
+
   <div class="scanpanel" id="scanPanel">
     <div class="scanhead"><b>📷 <span data-i18n="scanTitle">Scan a barcode</span></b><button id="btnScanClose" type="button" data-i18n="scanClose">Close</button></div>
     <video id="scanVideo" autoplay playsinline muted></video>
@@ -3011,9 +3016,14 @@ if (typeof document !== "undefined") {
   var scanCat = "food";
   try { if (storeGet("sfScanCatV1") === "beauty") scanCat = "beauty"; } catch (e) {}
   function renderCatChoice(){
-    var f = document.getElementById("catFood"), b = document.getElementById("catBeauty");
-    if (f) f.className = scanCat === "food" ? "on" : "";
-    if (b) b.className = scanCat === "beauty" ? "on" : "";
+    /* Two toggle pairs share the one scanCat state: the main-page row
+       (catFoodMain/catBeautyMain, visible before any scan) and the
+       in-camera row (catFood/catBeauty). Painting both keeps them in sync. */
+    var pairs = [["catFood", "food"], ["catBeauty", "beauty"], ["catFoodMain", "food"], ["catBeautyMain", "beauty"]];
+    for (var i = 0; i < pairs.length; i++){
+      var el = document.getElementById(pairs[i][0]);
+      if (el) el.className = scanCat === pairs[i][1] ? "on" : "";
+    }
   }
   function setScanCat(c){
     scanCat = (c === "beauty") ? "beauty" : "food";
@@ -3513,6 +3523,8 @@ if (typeof document !== "undefined") {
   document.getElementById("btnBarcodeGo").addEventListener("click", function(){ routeScan(document.getElementById("barcodeInput").value); });
   document.getElementById("catFood").addEventListener("click", function(){ setScanCat("food"); });
   document.getElementById("catBeauty").addEventListener("click", function(){ setScanCat("beauty"); });
+  document.getElementById("catFoodMain").addEventListener("click", function(){ setScanCat("food"); });
+  document.getElementById("catBeautyMain").addEventListener("click", function(){ setScanCat("beauty"); });
   document.getElementById("barcodeInput").addEventListener("keydown", function(ev){ if (ev.key === "Enter") routeScan(ev.target.value); });
   function runProductSearch(){
     var query = document.getElementById("prodName").value;
