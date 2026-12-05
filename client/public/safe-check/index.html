@@ -2277,13 +2277,15 @@ if (typeof document !== "undefined") {
      re-validated server-side on every gated lookup. */
   var SCAN_KEY = "sfLifetimeScansV1", LEGACY_SCAN_DAY_KEY = "sfDailyScansV1", PROMO_KEY = "sfPromoV1";
   var FREE_SCANS_TOTAL = 3;
-  /* Launch promo codes: one shared code per campaign. Redemption
-     is stored on this device (months = unlimited scans for that
-     many calendar months from the day the code is redeemed), and
-     the code itself is ALSO validated server-side by the scan
-     gate on every lookup — a code the server does not know buys
-     nothing there. Add new campaigns as new rows (here AND in
-     the gate's SCAN_GATE_PROMOS); never reuse a retired code. */
+  /* Launch promo codes: one shared code per campaign. The
+     grant is PER-REDEEMER and server-side (M3): 12 months from
+     the day THIS account/visitor first redeemed it, enforced
+     by the scan gate on every lookup — the date stored on this
+     device is the server's grant date (adopted at redemption),
+     only a display hint, and re-entering the code never
+     extends it. A code the server does not know buys nothing.
+     Add new campaigns as new rows (here AND in the gate's
+     SCAN_GATE_PROMOS); never reuse a retired code. */
   var PROMO_CODES = {
     "FOUNDING100": { months: 12 },  /* 100th-follower prize — X launch, Dec 2026 */
     /* The owner's personal code is NOT here on purpose (audit
@@ -2362,6 +2364,20 @@ if (typeof document !== "undefined") {
       if (st) st.textContent = t("promoBad");
       return;
     }
+    /* M3 (audit, Dec 5, 2026): the grant runs 12 months from
+       the FIRST redemption — re-entering the same code must
+       never restart this device's clock (it used to reset the
+       local expiry on every entry). And signed in, the
+       SERVER's per-account grant is the authority: ask it and
+       store the date it returns (see redeemGiftCode's static
+       branch), never a fresh local one. */
+    var existing = promoState();
+    if (existing && existing.code === code) {
+      if (inp) inp.value = "";
+      if (st) st.textContent = t("promoActive").replace("{d}", new Date(existing.expires).toLocaleDateString());
+      return;
+    }
+    if (sfToken) { redeemGiftCode(code); return; }
     var exp = new Date(); exp.setMonth(exp.getMonth() + def.months);
     storeSet(PROMO_KEY, JSON.stringify({ code: code, redeemedAt: Date.now(), expires: exp.getTime() }));
     if (inp) inp.value = "";
@@ -2562,12 +2578,23 @@ if (typeof document !== "undefined") {
         var bar = document.getElementById("acctBar");
         if (bar) bar.scrollIntoView({ block: "nearest", behavior: "smooth" });
       } else if (d && d.ok && d.static) {
-        /* Defensive: a static code this page somehow did not know
-           locally — apply it the local way, for its own months. */
-        var exp = new Date(); exp.setMonth(exp.getMonth() + (d.months || 12));
-        storeSet(PROMO_KEY, JSON.stringify({ code: code, redeemedAt: Date.now(), expires: exp.getTime() }));
+        /* Static campaign code, answered by the server: adopt
+           the server's per-account grant expiry verbatim (M3) —
+           the local fallback (own months from today) applies
+           only if an older server omits it. An existing local
+           grant for the same code keeps its EARLIER date. */
+        var expMs = (typeof d.grantExpires === "number" && d.grantExpires > 0) ? d.grantExpires : 0;
+        if (!expMs) { var e2 = new Date(); e2.setMonth(e2.getMonth() + (d.months || 12)); expMs = e2.getTime(); }
+        var prev = promoState();
+        if (prev && prev.code === code && prev.expires < expMs) expMs = prev.expires;
+        storeSet(PROMO_KEY, JSON.stringify({ code: code, redeemedAt: Date.now(), expires: expMs }));
         if (inp) inp.value = "";
-        if (st) st.textContent = t("promoOk").replace("{d}", exp.toLocaleDateString());
+        if (st) st.textContent = t("promoOk").replace("{d}", new Date(expMs).toLocaleDateString());
+      } else if (d && d.promoExpired) {
+        /* The server says this account's grant has run its 12
+           months — drop any stale local copy and say so. */
+        try { storeSet(PROMO_KEY, ""); } catch (e) {}
+        if (st) st.textContent = t("promoBad");
       } else if (d && d.giftUsed) {
         if (st) st.textContent = t("promoUsed");
       } else {
@@ -2768,6 +2795,13 @@ if (typeof document !== "undefined") {
      resolves it to the Checkout Session before verifying. */
   var STRIPE_PENDING_KEY = "sfStripeSessionV1";
   var STRIPE_PI_KEY = "sfStripePiV1";
+  /* M11 (audit, Dec 5, 2026): names the stash (session or PI)
+     whose verification the server refused ONLY because a higher
+     plan is active (premiumActive) — that payment was never
+     bound server-side and stays redeemable after the active
+     plan lapses, so the stale-status suppression below must
+     not discard it. */
+  var STRIPE_DEFER_KEY = "sfStripeDeferredV1";
   function sfHasActivePaidPlan(){
     if (!sfAcct) return false;
     if (sfAcct.plan !== "standard" && sfAcct.plan !== "premium") return false;
@@ -2777,6 +2811,7 @@ if (typeof document !== "undefined") {
   function clearStripeReturnStash(){
     try { storeSet(STRIPE_PENDING_KEY, ""); } catch (e) {}
     try { storeSet(STRIPE_PI_KEY, ""); } catch (e) {}
+    try { storeSet(STRIPE_DEFER_KEY, ""); } catch (e) {}
   }
   /* An account already showing an ACTIVE paid plan can never have
      a payment "we couldn't confirm": a stashed Stripe return id at
@@ -2788,7 +2823,20 @@ if (typeof document !== "undefined") {
      the pending message exactly as before. */
   function suppressStalePayStatus(){
     if (!sfHasActivePaidPlan()) return;
-    clearStripeReturnStash();
+    var deferred = "";
+    try { deferred = storeGet(STRIPE_DEFER_KEY) || ""; } catch (e) { deferred = ""; }
+    if (deferred === STRIPE_PENDING_KEY || deferred === STRIPE_PI_KEY) {
+      /* M11: the deferred stash is an UNBOUND lower-tier payment
+         the server refused only because this higher plan is
+         active — it stays redeemable once the plan lapses, so
+         suppression clears only the OTHER stash (a bound
+         leftover) and the stale message, never the deferred
+         one. tryStripeVerify picks it up again on a later load
+         once the account no longer shows an active paid plan. */
+      try { storeSet(deferred === STRIPE_PENDING_KEY ? STRIPE_PI_KEY : STRIPE_PENDING_KEY, ""); } catch (e) {}
+    } else {
+      clearStripeReturnStash();
+    }
     payStatusMsg("");
   }
   function openSubs(){
@@ -2820,6 +2868,16 @@ if (typeof document !== "undefined") {
         if (bar) bar.scrollIntoView({ block: "nearest", behavior: "smooth" });
       } else {
         if (d && d.error && d.error.indexOf("another account") !== -1) storeSet(usedKey, "");
+        if (d && d.premiumActive) {
+          /* M11: the server refused WITHOUT binding the session
+             because a higher plan is active — the payment is
+             good and stays redeemable after that plan lapses.
+             Mark the stash deferred (suppression keeps it) and
+             do not cry failure over a confirmed payment. */
+          try { storeSet(STRIPE_DEFER_KEY, usedKey); } catch (e) {}
+          payStatusMsg("");
+          return;
+        }
         payStatusMsg("payFail");
       }
     }).catch(function(){ payStatusMsg("payFail"); });
@@ -2866,7 +2924,7 @@ if (typeof document !== "undefined") {
        answering (it is kept, not deleted, so a renewal revives
        it). Downloading was always Premium-gated; using it is now
        gated the same way. */
-    if (!sfAcct || sfAcct.plan !== "premium" || !(sfAcct.planExpires > Date.now())) return null;
+    if (!sfAcct || sfAcct.plan !== "premium" || sfAcct.testMode || !(sfAcct.planExpires > Date.now())) return null;
     var p = sfLoadPack();
     if (!p) return null;
     var rec = p.products[String(code || "")];
@@ -3621,6 +3679,13 @@ if (typeof document !== "undefined") {
         .then(function(res){ return res.json(); });
     }
     scanGateLookup().then(function(g){
+      if (g && g.promoExpired) {
+        /* M3: the server says this identity's promo grant has
+           run its 12 months — drop the stale local copy so the
+           UI stops promising unlimited scans it cannot deliver. */
+        try { storeSet(PROMO_KEY, ""); } catch (e) {}
+        renderPromo();
+      }
       if (g && g.limit) { showPaywall(); return; }
       if (g && g.ok && g.found && g.via === "library" && g.product) { renderLibraryProduct(code, g.product); return; }
       if (g && g.ok && g.found && g.via === "off" && g.data) { offHandle(g.data); return; }
@@ -3650,7 +3715,10 @@ if (typeof document !== "undefined") {
        whenever it answers — then our library (kind 'beauty'),
        then Open Beauty Facts directly, code then alt form. */
     function beautyDirect(){
-      if (!(sfAcct && sfAcct.plan === "premium")) { showCosmeticsLocked(); return; }
+      /* M1 residual, client side: a test-stub plan is not a
+         paid Premium here either (the server gate enforces the
+         same rule whenever it answers). */
+      if (!(sfAcct && sfAcct.plan === "premium" && !sfAcct.testMode)) { showCosmeticsLocked(); return; }
       sfCacheGet("beauty", code).then(function(hit){
         if (hit) { renderCosmeticsResult(code, { status: 1, product: { product_name: hit.name || "", brands: "", ingredients_text: hit.ingredients || "" } }); return; }
         obfDirect(code).then(function(data){
