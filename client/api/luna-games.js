@@ -11388,6 +11388,12 @@ const SCAN_GATE_REGIONS = { us: 1, ca: 1, au: 1, uk: 1, fr: 1, de: 1, es: 1, wor
    copy of this list is only a hint — a code the server does not
    know buys nothing. */
 const SCAN_GATE_PROMOS = { FOUNDING100: 1 };
+/* Premium-tier promo codes: same scan entitlement as the launch
+   codes PLUS the Premium-plan treatment at the cosmetics gate
+   (owner directive Dec 4, 2026 — OWNER100 exists so the owner can
+   test cosmetics scanning without a purchase). FOUNDING100 stays
+   scan-only and must never pass scanGatePremiumPlan. */
+const SCAN_GATE_PROMOS_PREMIUM = { OWNER100: 1 };
 function scanGateVisitorHash(req) {
   const ip = String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim()
     || (req.socket && req.socket.remoteAddress) || '';
@@ -11416,7 +11422,7 @@ function scanGateScoreStale(rec) {
    must not grow their own bypasses. */
 async function scanGateEntitled(p) {
   const promo = String((p && p.promo) || '').trim().toUpperCase().slice(0, 40);
-  if (promo && SCAN_GATE_PROMOS[promo]) return true;
+  if (promo && (SCAN_GATE_PROMOS[promo] || SCAN_GATE_PROMOS_PREMIUM[promo])) return true;
   const token = p && p.token;
   if (token && typeof token === 'string' && token.length >= 20) {
     const u = await sfSessionUser(token);
@@ -11444,7 +11450,8 @@ async function scanGateOffProduct(host, code) {
    plan's feature (owner decision Dec 4, 2026 — it replaced the
    offline pack): the gate resolves the caller's account and only
    a PAID PREMIUM plan (sfAccountView(u).plan === 'premium' — the
-   trial and Standard do NOT qualify) receives product data. For
+   trial and Standard do NOT qualify) receives product data; the
+   premium-tier promo set (OWNER100) counts as Premium too. For
    everyone else a cosmetics hit answers found:true with
    premiumRequired:true and NO product data, and it never consumes
    a free scan. A completed cosmetics find (Premium, product with
@@ -11457,8 +11464,12 @@ async function scanGateObfProduct(code) {
 }
 /* Paid-Premium-plan check for the cosmetics gate — deliberately
    narrower than scanGateEntitled (which also honours promo codes
-   and Standard/trial for the scan allowance). */
+   and Standard/trial for the scan allowance). The one promo
+   exception is the premium-tier set above (OWNER100): it counts
+   as Premium here; the launch codes (FOUNDING100) do NOT. */
 async function scanGatePremiumPlan(p) {
+  const promo = String((p && p.promo) || '').trim().toUpperCase().slice(0, 40);
+  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo]) return true;
   const token = p && p.token;
   if (token && typeof token === 'string' && token.length >= 20) {
     const u = await sfSessionUser(token);
