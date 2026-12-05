@@ -11050,20 +11050,112 @@ const SF_LUA_REF_COMMIT = [
   "redis.call('DEL', KEYS[1])",
   "return 'ok'",
 ].join('\n');
-/* Scan dedupe claim (M2 round 4): the dedupe marker and the
-   lifetime quota reservation land as ONE transition at
-   RESERVATION time. Round 3 stamped the marker only when a
-   scan completed, so two concurrent first scans of the same
-   product both reserved quota before either stamped anything.
-   KEYS = [recentKey, lifeKey], ARGV = [markerTtlSec].
-   Returns {'reserved', n} (marker set, counter incremented)
-   or {'dup', n} (marker already present; counter untouched). */
+/* Scan dedupe claim (M2 round 4; round 5 rework): the dedupe
+   marker and the lifetime quota reservation land as ONE
+   transition at RESERVATION time. Round 5 (Marcus spec):
+   - the marker carries a STATE and the claim token that owns
+     it: 'inprogress:<token>' | 'completed:<token>' |
+     'failed:<token>' (the round-4 bare '1' reads as 'legacy');
+   - a validated scanAttemptId (bound by the caller into
+     KEYS[3], a hash of visitor hash + barcode + attempt id)
+     records the attempt's outcome in the SAME transition:
+     '<token>:reserved' | '<token>:completed' |
+     '<token>:failed'. A retry of the SAME attempt whose
+     reservation already landed (e.g. the claim executed but
+     its response was lost) returns 'replay-reserved' with the
+     ORIGINAL token and does NOT increment again; a retry of a
+     completed attempt returns 'replay-completed'; an unrelated
+     attempt can never adopt another attempt's record — its
+     attempt key is a different key by construction.
+   - a 'failed' marker does not block: the next claim wins a
+     fresh reservation over it (leader failure/release).
+   KEYS = [recentKey, lifeKey, attemptKey],
+   ARGV = [markerTtlSec, claimToken, attemptTtlSec].
+   Returns {'reserved', n, token} | {'dup', n, state} |
+   {'replay-reserved', n, token} | {'replay-completed', n, token}. */
 const SF_LUA_SCAN_CLAIM = [
   '--SF:scan-claim',
-  "if redis.call('GET', KEYS[1]) then return {'dup', tonumber(redis.call('GET', KEYS[2]) or '0')} end",
-  "redis.call('SET', KEYS[1], '1', 'EX', tonumber(ARGV[1]))",
+  "local life = tonumber(redis.call('GET', KEYS[2]) or '0') or 0",
+  "local marker = redis.call('GET', KEYS[1])",
+  'local function mstate(m)',
+  "  if not m then return '' end",
+  "  if m == '1' then return 'legacy' end",
+  "  return string.match(m, '^([a-z]+):') or 'legacy'",
+  'end',
+  'local function mtoken(m)',
+  "  if not m then return '' end",
+  "  return string.match(m, '^[a-z]+:(.+)$') or ''",
+  'end',
+  "local att = redis.call('GET', KEYS[3])",
+  "local attToken = ''",
+  "local attState = ''",
+  "if att then attToken, attState = string.match(att, '^([^:]+):([a-z]+)$') attToken = attToken or '' attState = attState or '' end",
+  "if attState == 'completed' then return {'replay-completed', life, attToken} end",
+  "if attState == 'reserved' and marker and mtoken(marker) == attToken then",
+  "  if mstate(marker) == 'completed' then",
+  "    redis.call('SET', KEYS[3], attToken .. ':completed', 'EX', tonumber(ARGV[3]))",
+  "    return {'replay-completed', life, attToken}",
+  '  end',
+  "  return {'replay-reserved', life, attToken}",
+  'end',
+  "if marker and mstate(marker) ~= 'failed' then return {'dup', life, mstate(marker)} end",
+  "redis.call('SET', KEYS[1], 'inprogress:' .. ARGV[2], 'EX', tonumber(ARGV[1]))",
   "local n = redis.call('INCR', KEYS[2])",
-  "return {'reserved', n}",
+  "redis.call('SET', KEYS[3], ARGV[2] .. ':reserved', 'EX', tonumber(ARGV[3]))",
+  "return {'reserved', n, ARGV[2]}",
+].join('\n');
+/* Scan claim completion/cleanup (M2 round 5): ONE
+   claim-token-conditional transition records the outcome.
+   Only the reservation OWNER (the marker still carries its
+   token) may complete or release:
+   - 'completed': marker -> 'completed:<token>' (fresh marker
+     TTL), attempt -> '<token>:completed'; the lifetime
+     increment STANDS (that is the spent scan);
+   - 'failed': marker -> 'failed:<token>' (short TTL, so a
+     duplicate can win a fresh reservation over it), attempt
+     -> '<token>:failed', and the reservation is released
+     (DECR; the counter key is deleted at zero).
+   A stale token changes nothing and returns 0.
+   KEYS = [recentKey, lifeKey, attemptKey],
+   ARGV = [claimToken, outcome, markerTtlSec, attemptTtlSec]. */
+const SF_LUA_SCAN_FINISH = [
+  '--SF:scan-finish',
+  "local marker = redis.call('GET', KEYS[1])",
+  'if not marker then return 0 end',
+  "local tok = string.match(marker, '^[a-z]+:(.+)$')",
+  "if tok ~= ARGV[1] then return 0 end",
+  "if ARGV[2] == 'completed' then",
+  "  redis.call('SET', KEYS[1], 'completed:' .. ARGV[1], 'EX', tonumber(ARGV[3]))",
+  "  redis.call('SET', KEYS[3], ARGV[1] .. ':completed', 'EX', tonumber(ARGV[4]))",
+  '  return 1',
+  'end',
+  "redis.call('SET', KEYS[1], 'failed:' .. ARGV[1], 'EX', 30)",
+  "redis.call('SET', KEYS[3], ARGV[1] .. ':failed', 'EX', tonumber(ARGV[4]))",
+  "local n = redis.call('DECR', KEYS[2])",
+  "if n <= 0 then redis.call('DEL', KEYS[2]) end",
+  'return 1',
+].join('\n');
+/* FOUNDING100 anchor (M3 round 5): persist the EARLIEST valid
+   grant timestamp to BOTH the canonical grant stamp and the
+   tombstone as one min transition — neither record can ever
+   move later, however often or concurrently it runs. The
+   tombstone write carries NO expiry (round 5 removes the
+   10-year TTL): the minimal timestamp persists, and a plain
+   SET also clears any TTL an older write left on it. The
+   grant stamp keeps its 395-day TTL (short-lived state,
+   restored from the tombstone as before).
+   KEYS = [grantKey, tombKey], ARGV = [candidateMs].
+   Returns the winning (earliest) timestamp. */
+const SF_LUA_FOUNDING_ANCHOR = [
+  '--SF:founding-anchor',
+  'local best = tonumber(ARGV[1])',
+  'for i = 1, 2 do',
+  "  local v = tonumber(redis.call('GET', KEYS[i]) or '0')",
+  '  if v and v > 0 and v < best then best = v end',
+  'end',
+  "redis.call('SET', KEYS[1], tostring(best), 'EX', tostring(395 * 24 * 3600))",
+  "redis.call('SET', KEYS[2], tostring(best))",
+  'return best',
 ].join('\n');
 /* N1 round 5 (Marcus spec): aggregate pre-auth admission.
    Per-source gates cannot cap a DISTRIBUTED sign-in/signup
@@ -11205,18 +11297,67 @@ async function sfCasDel(key, value) {
   const r = await sfEval(SF_LUA_CAS_DEL, [key], [value]);
   return parseInt(r, 10) === 1;
 }
-/* M2 round 4: atomic dedupe+quota claim for the scan gate.
-   Returns {mode:'reserved'|'dup', n} or null when the store
-   answer is unusable (the gate then falls back to the plain
-   counter path rather than failing the scan). */
-async function sfScanClaim(recentKey, lifeKey, ttlSec) {
+/* M2 round 5: a scanAttemptId is honoured only in a strict
+   shape (8-80 chars of [A-Za-z0-9_-]); anything else is
+   treated as NO attempt id (the caller gets a fresh
+   server-side token and no replay protection — a malformed
+   id must never become a store key or a shared identity). */
+function sfValidScanAttemptId(p) {
+  const s = String((p && p.scanAttemptId) || '');
+  return /^[A-Za-z0-9_-]{8,80}$/.test(s) ? s : '';
+}
+/* The attempt record key: a hash of visitor hash + barcode +
+   attempt id, so an attempt id is bound to exactly one
+   visitor and one product — the same id presented by another
+   visitor, or for another barcode, is a different record and
+   cannot replay or adopt this attempt's reservation. */
+function sfScanAttemptKey(vhash, code, attemptId) {
+  return 'scan:attempt:' + crypto.createHash('sha256').update(vhash + '|' + code + '|' + attemptId).digest('hex');
+}
+/* M2 round 5: atomic dedupe+quota claim for the scan gate.
+   Returns {mode:'reserved'|'dup'|'replay-reserved'|
+   'replay-completed', n, token, state} or null when the
+   script failed or its answer is unusable. Round 5 REMOVES
+   the round-4 non-atomic GET/INCR fallback: on null the gate
+   answers retryable-unavailable WITHOUT product data — a
+   store that cannot run the atomic claim admits nobody,
+   rather than everybody twice. (If the script EXECUTED but
+   its response was lost, the reservation stands under the
+   attempt record, and the same attempt's retry replays it
+   without a second increment.) */
+async function sfScanClaim(recentKey, lifeKey, ttlSec, attemptKey, claimToken) {
   try {
-    const r = await sfEval(SF_LUA_SCAN_CLAIM, [recentKey, lifeKey], [ttlSec]);
-    if (Array.isArray(r) && (r[0] === 'reserved' || r[0] === 'dup')) {
-      return { mode: r[0], n: parseInt(r[1], 10) || 0 };
+    const r = await sfEval(SF_LUA_SCAN_CLAIM, [recentKey, lifeKey, attemptKey], [ttlSec, claimToken, 600]);
+    if (Array.isArray(r) && (r[0] === 'reserved' || r[0] === 'dup' || r[0] === 'replay-reserved' || r[0] === 'replay-completed')) {
+      return { mode: r[0], n: parseInt(r[1], 10) || 0, token: String(r[2] || ''), state: r[0] === 'dup' ? String(r[2] || '') : '' };
     }
-  } catch (e) { /* fall through to the plain path */ }
+  } catch (e) { /* no fallback — the caller fails retryable */ }
   return null;
+}
+/* M2 round 5: claim-token-conditional completion/cleanup —
+   see SF_LUA_SCAN_FINISH. Returns true when OUR token still
+   owned the marker and the outcome was recorded. On a script
+   failure a FAILED outcome still tries the plain release
+   (a leaked reservation only ever costs a scan, never grants
+   one); a COMPLETED outcome leaves the in-progress marker to
+   expire rather than stamping an unowned completion. */
+async function sfScanFinish(recentKey, lifeKey, attemptKey, claimToken, completed, ttlSec) {
+  if (!claimToken) return false;
+  try {
+    const r = await sfEval(SF_LUA_SCAN_FINISH, [recentKey, lifeKey, attemptKey],
+      [claimToken, completed ? 'completed' : 'failed', ttlSec, 600]);
+    return parseInt(r, 10) === 1;
+  } catch (e) {
+    if (!completed) {
+      try {
+        const dec = await upstashPipeline([['DECR', lifeKey]]);
+        const n = parseInt(dec && dec[0] && dec[0].result, 10);
+        if (!Number.isNaN(n) && n <= 0) await upstashPipeline([['DEL', lifeKey]]);
+        await upstashPipeline([['DEL', recentKey]]);
+      } catch (e2) { /* best-effort release */ }
+    }
+    return false;
+  }
 }
 /* M8 round 4: gift used-markers written from round 4 on are
    JSON {email, at}; round-3-and-earlier markers are the bare
@@ -11970,34 +12111,56 @@ async function sfRateHit(req, bucket, limit, windowSec) {
    read anywhere. */
 function sfFounding100GrantKey(vhash) { return 'sf:promo:founding100:v:' + vhash; }
 function sfFounding100TombKey(vhash) { return 'sf:promo:founding100:seen:' + vhash; }
-async function sfFounding100VisitorStamp(vhash) {
-  const key = sfFounding100GrantKey(vhash);
-  const out = await upstashPipeline([['GET', key]]);
-  let first = parseInt(out && out[0] && out[0].result, 10);
-  if (!Number.isNaN(first) && first) return first;
-  /* M3 round 4 — TOMBSTONE. Round 3 gave the stamp a 395-day
-     TTL and called it retention, but once the stamp expired
-     its absence was indistinguishable from "never redeemed":
-     the same visitor presenting the code again started a
-     FRESH 12-month grant (Marcus's re-check). A long-lived
-     tombstone (10 years) now remembers the first-redemption
-     time independently of the stamp. Stamp gone but tombstone
-     standing → the stamp is restored with the ORIGINAL time
-     (its year is already spent; nothing restarts). Genuinely
-     new visitor → both are written. The tombstone is also the
-     retention bound: nothing about a promo redemption is kept
-     longer than it. */
-  const tomb = await upstashPipeline([['GET', sfFounding100TombKey(vhash)]]);
-  const tf = parseInt(tomb && tomb[0] && tomb[0].result, 10);
-  if (!Number.isNaN(tf) && tf > 0) {
-    await upstashPipeline([['SET', key, String(tf), 'NX', 'EX', String(395 * 24 * 3600)]]);
-    return tf;
+/* The visitor hashes under which a FOUNDING100 stamp may
+   already exist for this request: the canonical hash's own
+   eras plus the reproducible legacy derivations (M3 round 5 —
+   the canonical-IP legacy formula joins the first-XFF and
+   store-token eras). All are READ-ONLY candidates here; only
+   the canonical grant/tombstone keys are ever written. */
+function sfFounding100LegacyHashes(req) {
+  const canon = scanGateVisitorHash(req);
+  const out = [];
+  for (const h of [scanGateFirstXffVisitorHash(req), scanGateTokenVisitorHash(req), scanGateCanonicalLegacyVisitorHash(req)]) {
+    if (h && h !== canon && !out.includes(h)) out.push(h);
   }
-  const now = Date.now();
-  await upstashPipeline([['SET', sfFounding100TombKey(vhash), String(now), 'NX', 'EX', String(10 * 365 * 24 * 3600)]]);
-  await upstashPipeline([['SET', key, String(now), 'NX', 'EX', String(395 * 24 * 3600)]]);
-  const again = await upstashPipeline([['GET', key]]);
-  first = parseInt(again && again[0] && again[0].result, 10) || now;
+  return out;
+}
+async function sfFounding100VisitorStamp(vhash, req) {
+  const key = sfFounding100GrantKey(vhash);
+  const tombKey = sfFounding100TombKey(vhash);
+  /* M3 round 5 — read the canonical AND every applicable
+     legacy grant stamp AND tombstone BEFORE finalizing
+     state, and take the EARLIEST valid positive timestamp:
+     an identity switch (or a partially migrated record) can
+     neither extend nor restart anyone's year. */
+  const hashes = req ? sfFounding100LegacyHashes(req) : [];
+  const cmds = [['GET', key], ['GET', tombKey]];
+  for (const h of hashes) { cmds.push(['GET', sfFounding100GrantKey(h)]); cmds.push(['GET', sfFounding100TombKey(h)]); }
+  const out = await upstashPipeline(cmds);
+  let first = 0;
+  for (let i = 0; i < cmds.length; i++) {
+    const v = parseInt(out && out[i] && out[i].result, 10);
+    if (!Number.isNaN(v) && v > 0 && (!first || v < first)) first = v;
+  }
+  if (!first) first = Date.now();
+  /* Atomically persist that anchor to the canonical grant
+     AND tombstone (SF_LUA_FOUNDING_ANCHOR: a min transition,
+     so repeated/concurrent requests converge to the earliest
+     and never move it later). The tombstone write carries NO
+     TTL (round 5 removes the round-4 10-year TTL): the
+     minimal timestamp persists, so the same identity can
+     never be re-granted a fresh year by waiting out a
+     retention window. No raw IP is stored — keys are visitor
+     hashes, values are the timestamp alone. */
+  try {
+    const r = await sfEval(SF_LUA_FOUNDING_ANCHOR, [key, tombKey], [first]);
+    const anchored = parseInt(r, 10);
+    if (!Number.isNaN(anchored) && anchored > 0) return anchored;
+  } catch (e) { /* fall through to the direct min writes */ }
+  await upstashPipeline([
+    ['SET', key, String(first), 'EX', String(395 * 24 * 3600)],
+    ['SET', tombKey, String(first)],
+  ]);
   return first;
 }
 /* FOUNDING100 state for one request: {state:'active'|'expired',
@@ -12022,21 +12185,12 @@ async function sfFounding100Info(p, req) {
       return { state: Date.now() < first + SF_YEAR_MS ? 'active' : 'expired', first, expires: first + SF_YEAR_MS };
     }
   }
-  let first = await sfFounding100VisitorStamp(scanGateVisitorHash(req));
-  /* A stamp recorded under a legacy identity (the round-2-era
-     first-XFF hash, or the round-3 store-token hash once
-     SF_VISITOR_SALT is provisioned) is the same visitor's
-     earlier grant — the EARLIER stamp governs, so an identity
-     switch can neither extend nor restart anyone's year. */
-  const canon = scanGateVisitorHash(req);
-  const legacyHashes = [scanGateFirstXffVisitorHash(req), scanGateTokenVisitorHash(req)];
-  for (let i = 0; i < legacyHashes.length; i++) {
-    const lh = legacyHashes[i];
-    if (!lh || lh === canon) continue;
-    const lo = await upstashPipeline([['GET', sfFounding100GrantKey(lh)]]);
-    const lf = parseInt(lo && lo[0] && lo[0].result, 10);
-    if (!Number.isNaN(lf) && lf > 0 && lf < first) first = lf;
-  }
+  /* The stamp resolver has already read the canonical and
+     every applicable legacy grant/tombstone, selected the
+     earliest valid anchor and persisted it to the canonical
+     records (M3 round 5) — `first` IS that earliest anchor,
+     and the expiry is exactly one server year after it. */
+  const first = await sfFounding100VisitorStamp(scanGateVisitorHash(req), req);
   return { state: Date.now() < first + SF_YEAR_MS ? 'active' : 'expired', first, expires: first + SF_YEAR_MS };
 }
 async function sfFounding100State(p, req) {
@@ -14062,6 +14216,20 @@ function scanGateLegacyVisitorHash(req) {
 function scanGateFirstXffVisitorHash(req) {
   return crypto.createHash('sha256').update(visitStoreToken() + '|' + scanGateFirstXffIp(req)).digest('hex');
 }
+/* The pre-M9 hash formula with the CANONICAL IP substituted
+   for the first XFF entry (M2 round 5): the reproducible
+   legacy base. Visitors whose edge chain presented their
+   canonical IP as the first XFF entry too (the common
+   single-hop case) recorded their pre-M9 counter under
+   exactly this hash, so it is recoverable from the CURRENT
+   request — canonical IP + current UA — without trusting
+   anything caller-supplied beyond what sfReqIp already
+   validated. (UA variants from that era remain unrecoverable
+   when the UA has since changed; see the handler note.) */
+function scanGateCanonicalLegacyVisitorHash(req) {
+  const ua = String((req.headers && req.headers['user-agent']) || '');
+  return crypto.createHash('sha256').update(visitStoreToken() + '|' + sfReqIp(req) + '|' + ua).digest('hex');
+}
 /* The page's sfHitScoreStale rule, mirrored: a library record is
    score-stale when it predates the 0-100 gauge (no nutriscore key)
    or its nutriscore is a grade-only object with no usable score100.
@@ -14334,6 +14502,14 @@ export async function scanLookupHandler(req, res) {
   const xffFreeKey = 'scan:free:' + scanGateFirstXffVisitorHash(req);
   const tokenFreeKey = 'scan:free:' + scanGateTokenVisitorHash(req);
   const recentKey = 'scan:recent:' + vhash + ':' + code;
+  /* M2 round 5: the attempt identity for THIS request — a
+     validated caller scanAttemptId when present, otherwise a
+     fresh server token (no replay protection, by definition).
+     The claim token is per-request random; the attempt record
+     (not the token) is what a same-attempt retry replays. */
+  const attemptId = sfValidScanAttemptId(p);
+  const attemptKey = sfScanAttemptKey(vhash, code, attemptId || ('srv-' + crypto.randomUUID()));
+  let claimToken = '';
   let legacyBase = 0;
   let reserved = 0;
   let lifeCount = 0;
@@ -14341,20 +14517,23 @@ export async function scanLookupHandler(req, res) {
   let dupUncovered = false;
   const releaseReservation = async () => {
     if (!reserved) return;
+    const heldToken = claimHeld ? claimToken : '';
     reserved = 0;
+    claimHeld = false;
+    if (heldToken) {
+      /* Claim-mode reservation: the finish script records the
+         FAILED outcome and releases the increment atomically,
+         ONLY while the marker still carries our token — a
+         plain DECR/DEL here could release a successor's fresh
+         reservation or erase its marker. */
+      await sfScanFinish(recentKey, lifeKey, attemptKey, heldToken, false, 120);
+      return;
+    }
     try {
       const dec = await upstashPipeline([['DECR', lifeKey]]);
       const n = parseInt(dec && dec[0] && dec[0].result, 10);
       if (!Number.isNaN(n) && n <= 0) await upstashPipeline([['DEL', lifeKey]]);
     } catch (e) { /* a leaked reservation only ever costs a scan, never grants one */ }
-    /* Round 4: a claim-mode reservation also set the dedupe
-       marker up front; a scan that did not complete must not
-       leave it standing (it would dedupe-block the retry and
-       misreport the product as scanned). */
-    if (claimHeld) {
-      claimHeld = false;
-      try { await upstashPipeline([['DEL', recentKey]]); } catch (e) { /* best-effort */ }
-    }
   };
   try {
     const entitled = await scanGateEntitled(p, req);
@@ -14362,68 +14541,95 @@ export async function scanLookupHandler(req, res) {
     const foundingInfo = await sfFounding100Info(p, req);
     const foundingState = foundingInfo ? foundingInfo.state : null;
     if (!entitled) {
-      const baseCmds = [['GET', legacyFreeKey], ['GET', xffFreeKey]];
-      if (tokenFreeKey !== 'scan:free:') baseCmds.push(['GET', tokenFreeKey]);
-      const lo = await upstashPipeline(baseCmds);
-      const legOf = (idx, key) => {
-        if (key === lifeKey) return 0;
-        const v = parseInt(lo && lo[idx] && lo[idx].result, 10);
-        return (Number.isNaN(v) || v < 0) ? 0 : v;
-      };
-      legacyBase = legOf(0, legacyFreeKey) + legOf(1, xffFreeKey)
-        + (baseCmds.length > 2 ? legOf(2, tokenFreeKey) : 0);
-      /* M2 (round 4) — duplicate-scan dedup, claimed UP FRONT.
-         Round 3 stamped the dedupe marker only when a scan
-         COMPLETED, so two simultaneous first scans of the same
-         product both reserved quota before either stamped
-         anything (Marcus's re-check reproduced exactly that).
-         Now SF_LUA_SCAN_CLAIM sets the marker and increments
-         the lifetime counter as ONE atomic step at reservation
-         time:
+      /* M2 round 5: the legacy bases are the KNOWN historical
+         keys, counted READ-ONLY and de-duplicated (several
+         derivations coincide when the first XFF entry IS the
+         canonical IP — the common case — and a key counted
+         twice would invent scans nobody used). The
+         reproducible legacy derivations are built from the
+         canonical sfReqIp (scanGateCanonicalLegacyVisitorHash
+         and the token hash), never from a caller-supplied
+         first XFF entry for any NEW purpose; the two
+         first-XFF-era keys remain read-only historical bases
+         only, exactly as recorded. Writes go ONLY to the
+         canonical lifeKey. */
+      const baseKeys = [];
+      const seenBase = new Set([lifeKey]);
+      for (const k of [legacyFreeKey, 'scan:free:' + scanGateCanonicalLegacyVisitorHash(req), xffFreeKey, tokenFreeKey]) {
+        if (!k || k === 'scan:free:' || seenBase.has(k)) continue;
+        seenBase.add(k);
+        baseKeys.push(k);
+      }
+      const lo = await upstashPipeline(baseKeys.map((k) => ['GET', k]));
+      legacyBase = 0;
+      for (let bi = 0; bi < baseKeys.length; bi++) {
+        const v = parseInt(lo && lo[bi] && lo[bi].result, 10);
+        if (!Number.isNaN(v) && v > 0) legacyBase += v;
+      }
+      /* M2 (round 4; round 5 rework) — duplicate-scan dedup,
+         claimed UP FRONT. SF_LUA_SCAN_CLAIM sets the marker
+         (in-progress, with our claim token) and increments the
+         lifetime counter as ONE atomic step at reservation
+         time, and records the attempt's outcome under the
+         attempt key in the same transition:
          - 'reserved': we hold the slot (and the marker); the
-           flow below runs as before, and a non-completion
-           releases both (releaseReservation);
-         - 'dup': the marker already stands — a completed scan
-           inside the window, or a twin request in flight. If a
-           trusted library record exists the repeat is served
-           from it with NO reservation (the round-3 dedupe). If
-           not, the leader is still fetching: this request runs
-           the same fetch flow WITHOUT reserving (dupUncovered)
-           and, once its lookup completes, resolves coverage
-           against the leader's outcome before answering.
-         If the claim script itself is unavailable, the gate
-         falls back to the round-3 shape (marker read + plain
-         INCR) rather than failing scans. */
+           flow below runs as before, and the finish script
+           records completed/failed token-conditionally;
+         - 'replay-reserved': THIS attempt already reserved
+             (its earlier claim response was lost) — adopt the
+             original token and continue WITHOUT incrementing
+             again;
+         - 'replay-completed': THIS attempt already completed —
+             serve ONLY from a trusted library record (the
+             completion's cache); without one, retryable
+             unavailable, never fresh product data;
+         - 'dup': another attempt's marker stands. A
+             'completed' marker with a trusted library record
+             serves with NO reservation; anything else is
+             dupUncovered — this request may fetch, but it
+             serves ONLY after trusted completed cache
+             confirmation or after winning a fresh reservation
+             once the leader fails/releases (see the coverage
+             resolution below). An unresolved timeout answers
+             retryable unavailable WITHOUT product data.
+         If the claim script itself fails, there is NO
+         non-atomic fallback (round 5 removes the round-4
+         GET/INCR path): retryable unavailable, no data. */
       let deduped = false;
       if (cat !== 'beauty' && code) {
-        const claim = await sfScanClaim(recentKey, lifeKey, 120);
-        if (claim && claim.mode === 'reserved') {
+        claimToken = 'ct-' + crypto.randomUUID();
+        const claim = await sfScanClaim(recentKey, lifeKey, 120, attemptKey, claimToken);
+        if (!claim) {
+          return res.status(503).json({ ok: false, unavailable: true, retryable: true, error: 'scan claim unavailable' });
+        }
+        if (claim.mode === 'reserved' || claim.mode === 'replay-reserved') {
           reserved = claim.n;
           lifeCount = claim.n;
           claimHeld = true;
-        } else if (claim && claim.mode === 'dup') {
+          claimToken = claim.token || claimToken;
+        } else if (claim.mode === 'replay-completed') {
           lifeCount = claim.n;
+          let cached = null;
           try {
             const lout2 = await upstashPipeline([['GET', sfProdKey('food', code)]]);
             const lraw2 = lout2 && lout2[0] && lout2[0].result;
-            if (lraw2 && sfTrustedRecord(lraw2)) deduped = true;
-            else dupUncovered = true;
-          } catch (e) { dupUncovered = true; }
-        } else {
-          try {
-            const rc = await upstashPipeline([['GET', recentKey], ['GET', lifeKey]]);
-            lifeCount = parseInt(rc && rc[1] && rc[1].result, 10) || 0;
-            if (rc && rc[0] && rc[0].result) {
+            if (lraw2) cached = sfTrustedRecord(lraw2);
+          } catch (e) { cached = null; }
+          if (!cached) {
+            return res.status(503).json({ ok: false, unavailable: true, retryable: true, error: 'scan outcome unconfirmed' });
+          }
+          deduped = true;
+        } else { /* dup */
+          lifeCount = claim.n;
+          if (claim.state === 'completed') {
+            try {
               const lout2 = await upstashPipeline([['GET', sfProdKey('food', code)]]);
               const lraw2 = lout2 && lout2[0] && lout2[0].result;
               if (lraw2 && sfTrustedRecord(lraw2)) deduped = true;
-            }
-          } catch (e) { /* dedup is best-effort — the reservation below is the authority */ }
-          if (!deduped) {
-            const inc = await upstashPipeline([['INCR', lifeKey]]);
-            const n = parseInt(inc && inc[0] && inc[0].result, 10);
-            reserved = Number.isNaN(n) ? 0 : n;
-            lifeCount = reserved;
+              else dupUncovered = true;
+            } catch (e) { dupUncovered = true; }
+          } else {
+            dupUncovered = true;
           }
         }
       } else {
@@ -14534,38 +14740,47 @@ export async function scanLookupHandler(req, res) {
        expiry on the key). Anything else releases it. */
     if (!completed) await releaseReservation();
     if (dupUncovered && completed && !entitled) {
-      /* M2 round 4 — coverage resolution for an uncovered
+      /* M2 round 5 — coverage resolution for an uncovered
          duplicate (see the reservation block): this request
          fetched the product without reserving because a twin
-         held the claim. Before the data is served, the twin's
-         outcome decides whose slot pays:
-         - a trusted record now exists (the twin completed, or
-           this request's own fetch cached it): the twin's
-           reservation covers this serve — one scan total for
-           the product, exactly what the dedupe promises;
-         - the marker vanished with no record (the twin failed
-           and released): this request claims its OWN slot
-           atomically, and if that crosses the cap the answer
-           is the limit, not the data;
-         - the twin is still in flight after ~6s of polling:
-           serve on the twin's reservation. If the twin later
-           fails and releases, this serve went uncharged — a
-           bounded leak of at most one scan in that pathological
-           interleaving, against round 3's systematic
-           double-charge of every concurrent duplicate. */
+         held the claim. Before ANY data is served, the twin's
+         outcome decides:
+         - a trusted record now exists AND the marker reads
+           'completed' (the twin completed, confirmed by its
+           token-conditional finish): the twin's reservation
+           covers this serve — one scan total for the product;
+         - the marker reads 'failed' or has vanished (the
+           leader failed/released): this request claims its
+           OWN slot atomically, and if that crosses the cap
+           the answer is the limit, not the data;
+         - neither resolves inside the polling window
+           (unresolved timeout), or the claim script fails:
+           retryable unavailable WITHOUT product data. Round 4
+           served on the twin's reservation at this point —
+           round 5 removes that leak: unconfirmed coverage
+           never serves. */
       let covered = false;
-      for (let i = 0; i < 30 && !covered; i++) {
+      let coverFailed = false;
+      for (let i = 0; i < 30 && !covered && !coverFailed; i++) {
         try {
-          const lout3 = await upstashPipeline([['GET', sfProdKey('food', code)]]);
-          const lraw3 = lout3 && lout3[0] && lout3[0].result;
-          if (lraw3 && sfTrustedRecord(lraw3)) { covered = true; break; }
           const mk = await upstashPipeline([['GET', recentKey]]);
-          if (!(mk && mk[0] && mk[0].result)) {
-            const c2 = await sfScanClaim(recentKey, lifeKey, 120);
-            if (c2 && c2.mode === 'reserved') {
+          const mval = mk && mk[0] && mk[0].result ? String(mk[0].result) : '';
+          const mstate = !mval ? '' : (mval === '1' ? 'legacy' : (mval.split(':')[0] || ''));
+          if (mstate === 'completed') {
+            const lout3 = await upstashPipeline([['GET', sfProdKey('food', code)]]);
+            const lraw3 = lout3 && lout3[0] && lout3[0].result;
+            if (lraw3 && sfTrustedRecord(lraw3)) { covered = true; break; }
+            /* completed but no trusted cache: unconfirmed —
+               keep waiting, then fail retryable below. */
+          } else if (mstate === 'failed' || mstate === '') {
+            claimToken = 'ct-' + crypto.randomUUID();
+            const c2 = await sfScanClaim(recentKey, lifeKey, 120, attemptKey, claimToken);
+            if (!c2) { coverFailed = true; break; }
+            if (c2.mode === 'reserved' || c2.mode === 'replay-reserved') {
               reserved = c2.n;
               lifeCount = c2.n;
               claimHeld = true;
+              claimToken = c2.token || claimToken;
               if (legacyBase + reserved > SCAN_GATE_FREE_TOTAL) {
                 await releaseReservation();
                 const limitResp = { ok: true, limit: true, free: SCAN_GATE_FREE_TOTAL, used: SCAN_GATE_FREE_TOTAL };
@@ -14576,19 +14791,25 @@ export async function scanLookupHandler(req, res) {
               covered = true;
               break;
             }
-            if (!c2) { covered = true; break; } /* claim unavailable: serve on the standing count */
+            if (c2.mode === 'replay-completed') { covered = true; break; }
             /* c2 'dup': another twin claimed — keep waiting. */
           }
         } catch (e) { /* polling is best-effort */ }
-        if (!covered) await new Promise((r) => setTimeout(r, 200));
+        if (!covered && !coverFailed) await new Promise((r) => setTimeout(r, 200));
+      }
+      if (!covered) {
+        return res.status(503).json({ ok: false, unavailable: true, retryable: true, error: 'scan outcome unconfirmed' });
       }
     }
-    /* A completed free scan refreshes its dedup marker (round 4
-       the marker was already set at claim time; this re-stamp
-       restarts the 2-minute window from completion, as round 3
-       had it). */
-    if (completed && !entitled && cat !== 'beauty' && code) {
-      try { await upstashPipeline([['SET', recentKey, '1', 'EX', '120']]); } catch (e) { /* best-effort */ }
+    /* A completed free scan records its outcome through the
+       claim-token-conditional finish (round 5): the marker
+       becomes 'completed:<token>' and the attempt record
+       'completed' in the same transition — the round-4 bare
+       re-stamp ('1') could overwrite a successor's marker and
+       carried no state a duplicate could trust. */
+    if (completed && claimHeld) {
+      await sfScanFinish(recentKey, lifeKey, attemptKey, claimToken, true, 120);
+      claimHeld = false;
     }
     payload.entitled = entitled;
     payload.free = SCAN_GATE_FREE_TOTAL;

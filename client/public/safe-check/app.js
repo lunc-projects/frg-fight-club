@@ -1651,11 +1651,23 @@ if (typeof document !== "undefined") {
   function noteScanCompleted(){
     storeSet(SCAN_KEY, JSON.stringify({ count: scansUsed() + 1 }));
   }
-  function promoState(){
+  /* The stored promo EXACTLY as saved, expired or not. M3
+     round 5: a locally expired FOUNDING100 is a SYNC HINT,
+     not garbage — the device clock and the server's grant
+     clock can disagree, so the code is preserved and sent to
+     the gate even past its local expiry (and even at the
+     local free-scan cap); only the SERVER may clear it, by
+     reporting the grant expired. */
+  function promoStoredRaw(){
     var s = null;
     try { s = JSON.parse(storeGet(PROMO_KEY) || "null"); } catch (e) { s = null; }
     if (!s || !s.code || typeof s.expires !== "number") return null;
-    if (Date.now() >= s.expires) { storeSet(PROMO_KEY, ""); return null; }
+    return s;
+  }
+  function promoState(){
+    var s = promoStoredRaw();
+    if (!s) return null;
+    if (Date.now() >= s.expires) return null; /* expired locally: kept as a sync hint (promoStoredRaw), never cleared here */
     return s;
   }
   function hasUnlimitedScans(){
@@ -2923,8 +2935,34 @@ if (typeof document !== "undefined") {
        Dec 4, 2026): the first 3 completed scans EVER are free;
        from the 4th, show the plans instead of running the lookup.
        Paid/trial plans and promo codes skip the limit
-       (hasUnlimitedScans). */
-    if (scanLimitReached()) { showPaywall(); return; }
+       (hasUnlimitedScans).
+       M3 round 5 exception: a LOCALLY EXPIRED FOUNDING100 is
+       only a sync hint — the server may still hold it active
+       (device clock vs grant clock), so the lookup goes ONLINE
+       before any paywall is shown, even at the local cap. The
+       paywall comes back only if the server itself reports
+       the grant expired / the limit. */
+    var promoRaw = promoStoredRaw();
+    var promoSyncHint = !!(promoRaw && promoRaw.code && PROMO_CODES[promoRaw.code] && Date.now() >= promoRaw.expires);
+    /* Explicit Premium OFFLINE-ONLY path (M2 round 5): when
+       the device reports itself offline, the downloaded pack
+       is the whole lookup — no gate is consulted (there is no
+       network to consult it with) and nothing about the
+       online quota is promised or spent. This path is chosen
+       ONLY by the offline state, never by a pack hit while
+       online: online, the pack answers nothing on its own
+       (see the gate block below). sfPackGet itself enforces
+       the Premium provenance rules. */
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      document.getElementById("prodMiss").className = "prodmiss";
+      scanStatus(t("lookingUp"));
+      var offPackHit = (scanCat === "beauty") ? null : ((typeof sfPackGet === "function") ? sfPackGet(code) : null);
+      if (offPackHit) { renderLibraryProduct(code, offPackHit); return; }
+      scanStatus("");
+      showScanMessage('<div class="scanmsg">' + esc(t("offOfflineMiss")) + "</div>");
+      return;
+    }
+    if (scanLimitReached() && !promoSyncHint) { showPaywall(); return; }
     document.getElementById("prodMiss").className = "prodmiss";
     scanStatus(t("lookingUp"));
     var startRegion = region;
@@ -3009,13 +3047,16 @@ if (typeof document !== "undefined") {
       recordScan(code, name, runFood(null, name, { allergens: mergedAlg, allergensChecked: algChecked, brand: brand, iron: ironInfo, nutriscore: nutriInfo, sourceUrl: "https://world.openfoodfacts.org/product/" + encodeURIComponent(code) }));
       document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
-    /* The on-device offline pack answers FIRST when it has the
-       product — that's what makes scans work with zero network.
-       One exception: a score-stale record (sfHitScoreStale) falls
-       through to a single live refresh so its gauge can appear;
-       the server re-caches its own fetch (M4). */
-    var packHit = (scanCat === "beauty") ? null : ((typeof sfPackGet === "function") ? sfPackGet(code) : null);
-    if (packHit && !sfHitScoreStale(packHit)) { renderLibraryProduct(code, packHit); return; }
+    /* M2 round 5: while ONLINE, an on-device pack hit answers
+       NOTHING on its own. Round 4 let a pack hit short-circuit
+       the lookup entirely (and override a gate miss/failure
+       below), which bypassed the server quota whenever a pack
+       was stored — the gate is the only online authority, so
+       the pack is not even read here. The pack's one legitimate
+       path is the explicit offline-only branch at the top of
+       this function (navigator.onLine === false, Premium
+       provenance enforced by sfPackGet). */
+    var packHit = null;
     /* ---- server-side scan gate (the authority) ----
        Every lookup that leaves this device goes through
        /api/luna-games?scanlookup=1: the server counts COMPLETED
@@ -3037,7 +3078,18 @@ if (typeof document !== "undefined") {
     function scanGateLookup(){
       var payload = { code: code, region: startRegion };
       if (scanCat === "beauty") payload.cat = "beauty";
-      var ps = promoState();
+      /* M2 round 5: every gated lookup carries a fresh
+         scanAttemptId — the server binds its reservation and
+         outcome to (visitor, barcode, attempt), so a retry of
+         THIS attempt can never double-count and no other
+         attempt can replay it. */
+      payload.scanAttemptId = "sa-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 8);
+      /* M3 round 5: send the promo code from the RAW stored
+         state — a locally expired FOUNDING100 still rides
+         along as a sync hint (promoState() would hide it);
+         the server's answer decides whether it lives or is
+         cleared. */
+      var ps = promoState() || promoRaw;
       if (ps && ps.code) payload.promo = ps.code;
       if (sfToken) payload.token = sfToken;
       return fetch("/api/luna-games?scanlookup=1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
@@ -3059,7 +3111,11 @@ if (typeof document !== "undefined") {
            cut short weeks it did. The server's date is the
            only one the gate honours, so it is the one stored. */
         try {
-          var psNow = promoState();
+          /* M3 round 5: adopt into the RAW stored promo — for a
+             locally expired sync hint promoState() is null, but
+             an ACTIVE server answer must still store the
+             server-returned expiry and let the lookup proceed. */
+          var psNow = promoStoredRaw();
           if (psNow && psNow.code && psNow.expires !== g.promoExpires) {
             storeSet(PROMO_KEY, JSON.stringify({ code: psNow.code, expires: g.promoExpires }));
             renderPromo();
@@ -3076,9 +3132,10 @@ if (typeof document !== "undefined") {
       }
       if (g && g.ok && !g.found) {
         /* The server chain answered: the barcode is genuinely not
-           in the product databases. A stale on-device pack copy
-           still renders, exactly like the old live-miss fallback. */
-        if (packHit) { renderLibraryProduct(code, packHit); return; }
+           in the product databases. M2 round 5: an online pack
+           copy may NOT override a gate miss — the honest
+           not-found is the answer. (The pack serves only on
+           the explicit offline path at the top.) */
         offNotFound();
         return;
       }
@@ -3092,12 +3149,16 @@ if (typeof document !== "undefined") {
        error or new response shape silently disabled the free
        quota, the cosmetics gate and the library provenance
        rule at once. That path is DELETED. When the gate cannot
-       answer, the honest outcomes are: the on-device pack copy
-       (already downloaded under a validated Premium session)
-       or the couldn't-reach message. Nothing else leaves the
-       device. */
+       answer, the only honest outcome is the couldn't-reach
+       message (round 5: not even the on-device pack copy —
+       that serves solely on the explicit offline path).
+       Nothing else leaves the device. */
     function gateUnreachable(){
-      if (packHit) { renderLibraryProduct(code, packHit); return; }
+      /* M2/M3 round 5: a gate failure grants NOTHING — no pack
+         copy, no promo access. The pack's offline path is the
+         explicit offline branch only; while the device is
+         online, a failed gate means the honest couldn't-reach
+         message. */
       scanStatus("");
       showScanMessage('<div class="scanmsg">' + esc(t("offUnreachable")) + "</div>");
     }
