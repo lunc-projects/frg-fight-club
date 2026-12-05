@@ -37,6 +37,29 @@
  * delivers LUNC, never creates an order, and never refunds anything —
  * it detects, records, and skips.
  *
+ * v3 (Dec 4, 2026 — independent review of v2):
+ *   - The 0.01 rounding slack in verifyBscPayment is REMOVED: the
+ *     payment must reach the server quote EXACTLY (paid >= quote, in
+ *     base units). At a one-pack quote (~0.6 USDT) the old slack let
+ *     a payment ~1% under the quote settle; no underpayment settles
+ *     now, at any order size.
+ *   - A BSC receipt that is not yet visible (null) is INDETERMINATE,
+ *     not an absence: inspectBscPayment reports it as such, the sweep
+ *     parks the record as pending (reconPending — router-side marker
+ *     + this state file) and RETRIES it on later passes. Only when a
+ *     receipt stays invisible past cfg.reconPendingMaxAgeMs (default
+ *     24 h — BSC receipts land in seconds; a day is beyond any
+ *     propagation delay) does the sweep conclude no-payment-found.
+ *     An indeterminate state never delivers and never concludes.
+ *   - "First reconciliation wins" is now enforced ATOMICALLY by the
+ *     router (a SET NX claim in packReconRecord): two sweeps racing
+ *     the same record produce exactly one writer; the loser ADOPTS
+ *     the winner's stored outcome instead of overwriting or
+ *     double-counting it.
+ *   - The sweep reads the FULL rejected-claim list (the router
+ *     paginates packReconList past the old 200-entry window; the
+ *     list is trimmed at 500).
+ *
  * Safety:
  *   - A BSC tx hash settles at most ONE order, ever (state file), and
  *     the API keys orders by hash as a second lock.
@@ -44,8 +67,10 @@
  *     <= maxAgeDays, sender == the claimed wallet, a USDT Transfer to
  *     goliathBnb (or a native transfer in paymentAsset:'native' mode),
  *     and paid >= the SERVER-computed quote (order.usdtServerQuoted,
- *     stored by the router at order creation — Dec 4, 2026 fix) minus
- *     0.01 rounding slack. The client's submitted claim is never a
+ *     stored by the router at order creation — Dec 4, 2026 fix),
+ *     compared EXACTLY in base units — no rounding slack (v3; the
+ *     pre-v3 0.01 slack let small orders settle underpaid). The
+ *     client's submitted claim is never a
  *     price reference here, and there is NO fallback: an order with
  *     no usdtServerQuoted fails closed as a legacy hold (v2 — the v1
  *     fallback to the stored client quote was removed on review).
@@ -87,10 +112,11 @@ function loadState(cfg) {
       if (!s.lifeProcessed) s.lifeProcessed = {};
       if (!s.legacyHold) s.legacyHold = {};
       if (!s.recon) s.recon = {};
+      if (!s.reconPending) s.reconPending = {};
       return s;
     }
   } catch (e) { /* first run */ }
-  return { processed: {}, failed: {}, lifeProcessed: {}, legacyHold: {}, recon: {} };
+  return { processed: {}, failed: {}, lifeProcessed: {}, legacyHold: {}, recon: {}, reconPending: {} };
 }
 function saveState(cfg, s) { fs.writeFileSync(stateFileOf(cfg), JSON.stringify(s, null, 2)); }
 
@@ -186,7 +212,12 @@ export async function verifyBscPayment(cfg, order) {
 
   const dec = Number(cfg.usdtDecimals ?? 18);
   const needed = unitsFromDecimal(serverQuote, dec);
-  const slack = 10n ** BigInt(Math.max(0, dec - 2)); /* 0.01 of the unit */
+  /* v3: NO rounding slack. The pre-v3 code allowed paid + 0.01 >=
+     needed, which at a one-pack quote (~0.6 USDT) accepted payments
+     ~1% under the server price (review repro: quote 0.6064, paid
+     0.6003 -> settled). The comparison is exact, in base units:
+     anything below the server quote is an underpayment, at any
+     order size. */
   let paid = 0n;
   if ((cfg.paymentAsset || 'token') === 'native') {
     if (!tx) return { pending: true };
@@ -202,7 +233,7 @@ export async function verifyBscPayment(cfg, order) {
     }
   }
   if (paid <= 0n) return { error: 'no payment to the pack wallet found in this transaction' };
-  if (paid + slack < needed) {
+  if (paid < needed) {
     return { error: 'paid ' + humanFromBase(paid, dec) + ' — the pack price was ' + serverQuote };
   }
   return { ok: true, paidHuman: humanFromBase(paid, dec) };
@@ -227,17 +258,23 @@ export async function verifyBscPayment(cfg, order) {
    from the claimed payer to the pack wallet in this tx, and how much?
    No price comparison and no confirmation/age gates — the record is
    evidence for a human, so it states the raw facts (receipt status,
-   sender, summed amount in base units and human units). */
+   sender, summed amount in base units and human units).
+   v3: a NULL receipt (the RPC answered, but no receipt is visible
+   yet) is reported as indeterminate — it is NOT evidence of absence.
+   A receipt that exists with a non-success status IS conclusive (a
+   reverted transaction moved nothing), as is a successful receipt
+   with no matching transfer. */
 export async function inspectBscPayment(cfg, bscTxHash, expectFrom) {
   const hash = lc(bscTxHash);
   const receipt = await bscRpc(cfg, 'eth_getTransactionReceipt', [hash]);
   const tx = await bscRpc(cfg, 'eth_getTransactionByHash', [hash]);
   const dec = Number(cfg.usdtDecimals ?? 18);
   const out = {
-    found: false, paidHuman: humanFromBase(0n, dec), paidBase: '0',
+    found: false, indeterminate: false, paidHuman: humanFromBase(0n, dec), paidBase: '0',
     from: tx ? lc(tx.from) : '', receiptStatus: receipt ? String(receipt.status || '') : '',
   };
-  if (!receipt || receipt.status !== '0x1') return out;
+  if (!receipt) { out.indeterminate = true; return out; }
+  if (receipt.status !== '0x1') return out;
   let paid = 0n;
   if ((cfg.paymentAsset || 'token') === 'native') {
     if (tx && lc(tx.to) === lc(cfg.goliathBnb) && lc(tx.from) === lc(expectFrom)) paid = hexToBig(tx.value);
@@ -260,7 +297,7 @@ export async function inspectBscPayment(cfg, bscTxHash, expectFrom) {
 export async function runReconSweep(cfg, log = console.log, state) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(cfg.goliathBnb || '') || /^0x0{40}$/.test(cfg.goliathBnb || '')) {
     log('[recon] GOLIATH_BNB is not set in config — sweep skipped (cannot identify the pack wallet).');
-    return { checked: 0, recorded: 0, skipped: 'no-goliath' };
+    return { checked: 0, recorded: 0, pending: 0, adopted: 0, skipped: 'no-goliath' };
   }
   const bh = bhash(cfg);
   let records = [];
@@ -269,35 +306,94 @@ export async function runReconSweep(cfg, log = console.log, state) {
     records = d.records || [];
   } catch (e) {
     log('[recon] could not read rejected claims: ' + e.message);
-    return { checked: 0, recorded: 0, error: e.message };
+    return { checked: 0, recorded: 0, pending: 0, adopted: 0, error: e.message };
   }
   const st = state || loadState(cfg);
   if (!st.recon) st.recon = {};
-  let checked = 0, recorded = 0;
+  if (!st.reconPending) st.reconPending = {};
+  let checked = 0, recorded = 0, pending = 0, adopted = 0;
   for (const rec of records) {
     const hash = lc(rec && rec.bscTxHash);
-    if (!hash || rec.recon || st.recon[hash]) continue; /* already reconciled — skip forever */
+    if (!hash) continue;
+    if (st.recon[hash]) continue; /* reconciled by an earlier pass of THIS runner */
+    if (rec.recon) {
+      /* Already reconciled (e.g. by another runner instance sharing
+         the store): adopt the stored outcome locally so later passes
+         skip it without re-checking the chain. */
+      st.recon[hash] = {
+        at: new Date().toISOString(), outcome: rec.recon.outcome,
+        paidUsdt: rec.recon.paidUsdt, paidBase: rec.recon.paidBase, adopted: true,
+      };
+      delete st.reconPending[hash];
+      saveState(cfg, st);
+      adopted++;
+      continue;
+    }
     let insp;
     try { insp = await inspectBscPayment(cfg, hash, rec.fromWallet); }
     catch (e) { log('[recon] ' + hash + ': BSC check hit a snag (' + e.message + ') — will retry next pass.'); continue; }
     checked++;
+    if (insp.indeterminate) {
+      /* v3: the receipt is not visible yet — that is NOT proof no
+         payment exists. Park the record as pending (router marker +
+         local attempts) and retry on a later pass. Only a receipt
+         that stays invisible beyond the max age (default 24 h, far
+         beyond BSC propagation) lets the sweep conclude below. */
+      const ageMs = Date.now() - Number(rec.created || Date.now());
+      const maxAgeMs = Number(cfg.reconPendingMaxAgeMs ?? 24 * 3600 * 1000);
+      if (ageMs <= maxAgeMs) {
+        try {
+          await api(cfg, { action: 'packReconRecord', bhash: bh, bscTxHash: hash, pending: true });
+        } catch (e) { log('[recon] pending-mark ' + hash + ' failed: ' + e.message); }
+        const prev = st.reconPending[hash] || { attempts: 0 };
+        st.reconPending[hash] = { attempts: prev.attempts + 1, lastAt: new Date().toISOString() };
+        saveState(cfg, st);
+        pending++;
+        log('[recon] ' + hash + ': BSC receipt not visible yet — parked as PENDING (attempt ' + st.reconPending[hash].attempts + '), will retry next pass. Nothing concluded, nothing delivered.');
+        continue;
+      }
+      log('[recon] ' + hash + ': receipt still invisible after ' + Math.round(ageMs / 3600000) + 'h — concluding no-payment-found.');
+    }
     const outcome = insp.found ? 'awaiting-owner-decision' : 'no-payment-found';
+    let resp;
     try {
-      await api(cfg, {
+      resp = await api(cfg, {
         action: 'packReconRecord', bhash: bh, bscTxHash: hash,
         paymentFound: insp.found, paidUsdt: insp.paidHuman, paidBase: insp.paidBase,
         paidFrom: insp.from, receiptStatus: insp.receiptStatus,
       });
     } catch (e) { log('[recon] record ' + hash + ' failed: ' + e.message); continue; }
+    if (resp && resp.claimed === false) {
+      /* v3: another sweep holds (or held) the router's atomic claim
+         for this record. If its outcome is already stored, adopt it;
+         if it is still mid-write, leave the record for the next pass
+         to adopt. Either way: never overwrite, never count it as
+         this sweep's own reconciliation. */
+      const rr = resp.record && resp.record.recon;
+      if (rr) {
+        st.recon[hash] = {
+          at: new Date().toISOString(), outcome: rr.outcome,
+          paidUsdt: rr.paidUsdt, paidBase: rr.paidBase, adopted: true,
+        };
+        delete st.reconPending[hash];
+      }
+      saveState(cfg, st);
+      adopted++;
+      log('[recon] ' + hash + ': ' + (rr
+        ? 'already reconciled by another sweep (' + rr.outcome + ') — adopted, not rewritten.'
+        : 'another sweep is reconciling this record — its outcome will be adopted next pass.'));
+      continue;
+    }
     st.recon[hash] = { at: new Date().toISOString(), outcome, paidUsdt: insp.paidHuman, paidBase: insp.paidBase };
+    delete st.reconPending[hash];
     saveState(cfg, st);
     recorded++;
     log('[recon] ' + hash + ': rejected claim reconciled — ' + (insp.found
       ? 'payment of ' + insp.paidHuman + ' USDT from ' + insp.from + ' verified on BSC and parked as ' + outcome + ' (NO delivery, NO refund — the owner decides)'
       : 'no payment to the pack wallet found in this transaction (' + outcome + ')'));
   }
-  if (recorded) log('[recon] sweep done: ' + recorded + ' rejected claim(s) reconciled.');
-  return { checked, recorded };
+  if (recorded || pending || adopted) log('[recon] sweep done: ' + recorded + ' reconciled, ' + pending + ' pending, ' + adopted + ' adopted.');
+  return { checked, recorded, pending, adopted };
 }
 
 /* ---------- Terra stock wallet (factory lib; key read inside the lib) ---------- */

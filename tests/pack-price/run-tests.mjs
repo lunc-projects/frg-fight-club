@@ -26,12 +26,27 @@
  * source to prove the vulnerability the patch closes: the old code
  * accepts a payment that merely matches a manipulated client claim.
  *
+ * v3 additions (independent review of v2, Dec 4, 2026): series S
+ * (the 0.01 rounding slack is gone — the review's exact underpayment
+ * repro now rejects, exact/above-quote payments still accept),
+ * series F (a null BSC receipt is indeterminate: the sweep parks
+ * the record as pending and retries it, and only an aged-out
+ * receipt concludes no-payment-found), series G (rejection-record
+ * write failures: degraded fallback writes keep the record
+ * sweep-visible; a total write failure is loud, carries the full
+ * record JSON, and is recovered by re-driving the claim), series H
+ * (the recon list paginates past 200 — a 500-record store is fully
+ * swept — and the first-wins write is an atomic SET NX claim: two
+ * racing record calls / two racing sweeps produce exactly one
+ * writer, the loser adopts).
+ *
  * Usage: node tests/pack-price/run-tests.mjs [path-to-original-pack-runner.mjs]
  * Exit code 0 = every check passed.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -69,30 +84,43 @@ const EXPECTED = expectedQuote(PRICE, 1, CUSHION_1);
 const store = new Map(); const lists = new Map();
 function runCmd(c) {
   const [op, k, v] = c;
-  if (op === 'SET') { store.set(k, v); return 'OK'; }
+  if (op === 'SET') {
+    /* Honor NX like the real store: a missed NX returns null and
+       writes nothing (the recon atomic claim depends on it). */
+    if (c.includes('NX') && store.has(k)) return null;
+    store.set(k, v); return 'OK';
+  }
   if (op === 'GET') return store.has(k) ? store.get(k) : null;
   if (op === 'LPUSH') { const a = lists.get(k) || []; a.unshift(v); lists.set(k, a); return a.length; }
   if (op === 'LTRIM') { const a = lists.get(k) || []; lists.set(k, a.slice(Number(c[2]), Number(c[3]) + 1)); return 'OK'; }
   if (op === 'LRANGE') { const a = lists.get(k) || []; return a.slice(Number(c[2]), Number(c[3]) + 1); }
   throw new Error('fake store: unimplemented cmd ' + op);
 }
+/* Store failure injection (v3 blocker-3 tests):
+   'multi'           — any pipeline of more than one command fails at
+                       the HTTP level (the store is up; pipelines are
+                       broken), so single-command fallback writes land.
+   'rejected-writes' — any pipeline touching a pack:rejected* key
+                       fails; everything else works. */
+let storeFailMode = null;
 const jsonRes = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
 
 /* ---------- fake BSC state ---------- */
-const bsc = { paidBase: 0n, from: FROM };
+const bsc = { paidBase: 0n, from: FROM, receiptMissing: false, txMissing: false };
 function usdtBase(decimalStr) {
   const [w, f = ''] = String(decimalStr).split('.');
   return BigInt(w) * (10n ** 18n) + BigInt((f + '0'.repeat(18)).slice(0, 18));
 }
 function bscResult(method) {
   if (method === 'eth_getTransactionReceipt') {
+    if (bsc.receiptMissing) return null; /* RPC answered; no receipt visible yet */
     const topic = (a) => '0x' + a.replace('0x', '').padStart(64, '0');
     return {
       status: '0x1', blockNumber: '0x64',
       logs: bsc.paidBase === null ? [] : [{ address: USDT, topics: [TRANSFER_TOPIC, topic(bsc.from), topic(GOLIATH_BNB)], data: '0x' + bsc.paidBase.toString(16).padStart(64, '0') }],
     };
   }
-  if (method === 'eth_getTransactionByHash') return { from: bsc.from, to: USDT };
+  if (method === 'eth_getTransactionByHash') { if (bsc.txMissing) return null; return { from: bsc.from, to: USDT }; }
   if (method === 'eth_blockNumber') return '0x6e'; /* 110 -> 10 confirmations over block 100 */
   if (method === 'eth_getBlockByNumber') return { timestamp: '0x' + Math.floor(Date.now() / 1000).toString(16) };
   throw new Error('fake bsc: unimplemented ' + method);
@@ -116,6 +144,8 @@ globalThis.fetch = async (url, opts = {}) => {
   }
   if (u.startsWith('https://fake-store.test/')) {
     const cmds = JSON.parse(opts.body);
+    if (storeFailMode === 'multi' && cmds.length > 1) return { ok: false, status: 500, json: async () => ({}) };
+    if (storeFailMode === 'rejected-writes' && cmds.some((c) => String(c[1] || '').startsWith('pack:rejected'))) return { ok: false, status: 500, json: async () => ({}) };
     return jsonRes(cmds.map((c) => { try { return { result: runCmd(c) }; } catch (e) { return { error: e.message }; } }));
   }
   if (u === 'https://api.coinpaprika.com/v1/tickers/lunc-terra-classic') {
@@ -384,6 +414,208 @@ console.log('--- legacy order through a full runner pass ---');
   check('C4 the hold is recorded in the runner state file as legacyHold', !!(st.legacyHold && st.legacyHold[hash] && /legacy order/.test(st.legacyHold[hash].reason || '')), 'state keys: ' + Object.keys(st.legacyHold || {}).length);
   check('C4 the order leaves the queue FAILED, carrying the explicit legacy reason', !!after && after.status === 'failed' && /legacy order/.test(after.error || ''), 'status=' + (after && after.status) + ', error=' + (after && after.error));
 }
+/* ================= V3 BLOCKER 1: NO ROUNDING SLACK ================= */
+console.log('--- v3 blocker 1: underpayment below the server quote never settles ---');
+{
+  const { verifyBscPayment } = await import(pathToFileURL(PATCHED_RUNNER).href + '?case=s');
+  const o = mkOrder({ usdtServerQuoted: '0.6064' });
+  bsc.from = FROM;
+  /* The review's exact repro: quote 0.6064, payment 0.6003 — the old
+     paid + 0.01 >= needed comparison ACCEPTED this (0.6103 >= 0.6064). */
+  bsc.paidBase = usdtBase('0.6003');
+  const vRepro = await verifyBscPayment(runnerCfg, o);
+  check('S1 review repro (quote 0.6064, paid 0.6003) is REJECTED', !!vRepro.error && !vRepro.ok, 'verdict: ' + JSON.stringify(vRepro));
+  bsc.paidBase = usdtBase('0.6063');
+  const vJust = await verifyBscPayment(runnerCfg, o);
+  check('S2 paid 0.6063 (0.0001 under the quote) is REJECTED', !!vJust.error && !vJust.ok, 'verdict: ' + JSON.stringify(vJust));
+  bsc.paidBase = usdtBase('0.6064');
+  const vExact = await verifyBscPayment(runnerCfg, o);
+  check('S3 paid exactly the quote (0.6064) is ACCEPTED', vExact.ok === true && vExact.paidHuman === '0.6064', 'verdict: ' + JSON.stringify(vExact));
+  bsc.paidBase = usdtBase('0.6100');
+  const vAbove = await verifyBscPayment(runnerCfg, o);
+  check('S4 paid above the quote (0.6100) is ACCEPTED', vAbove.ok === true, 'verdict: ' + JSON.stringify(vAbove));
+}
+
+/* ================= V3 BLOCKER 2: INDETERMINATE RECEIPTS ================= */
+console.log('--- v3 blocker 2: a null receipt is pending, retried — never concluded early ---');
+{
+  store.clear(); lists.clear();
+  const { packHandler } = await import(ROUTER_URL.href + '?case=f');
+  apiHandler = packHandler;
+  const { runReconSweep } = await import(pathToFileURL(PATCHED_RUNNER).href + '?case=f');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packfix-f-'));
+  const secretFile = path.join(dir, 'secret.txt');
+  fs.writeFileSync(secretFile, 'test-secret-not-real');
+  const sweepCfg = {
+    apiBase: 'https://fake-api.test/?pack=1', bscRpc: 'https://fake-bsc.test',
+    usdtContract: USDT, goliathBnb: GOLIATH_BNB, usdtDecimals: 18,
+    secretFile, stateFile: path.join(dir, 'state.json'),
+  };
+  const getRejected = (h) => { const raw = store.get('pack:rejected:' + h); return raw ? JSON.parse(raw) : null; };
+
+  const b = baseOrder('9999.9900');
+  await createOrder(packHandler, b); /* rejected claim; the buyer DID pay the server amount */
+  bsc.paidBase = usdtBase(EXPECTED); bsc.from = FROM;
+  bsc.receiptMissing = true; /* the RPC answers, but no receipt is visible yet */
+  const sw1 = await runReconSweep(sweepCfg, () => {});
+  const rec1 = getRejected(b.bscTxHash);
+  check('F1 null receipt -> the sweep parks the record as PENDING and concludes nothing', sw1.pending === 1 && sw1.recorded === 0 && !!rec1 && rec1.recon === null && !!rec1.reconPending && rec1.reconPending.attempts === 1, 'sweep: ' + JSON.stringify(sw1) + ', reconPending: ' + JSON.stringify(rec1 && rec1.reconPending));
+  const st1 = JSON.parse(fs.readFileSync(sweepCfg.stateFile, 'utf8'));
+  check('F1 the runner state tracks a pending entry, not a finished reconciliation', !!(st1.reconPending && st1.reconPending[b.bscTxHash]) && !(st1.recon && st1.recon[b.bscTxHash]), 'state recon keys: ' + Object.keys(st1.recon || {}).length + ', pending keys: ' + Object.keys(st1.reconPending || {}).length);
+
+  bsc.receiptMissing = false; /* the receipt lands */
+  const sw2 = await runReconSweep(sweepCfg, () => {});
+  const rec2 = getRejected(b.bscTxHash);
+  check('F2 the retried sweep reconciles the record once the receipt is visible', sw2.recorded === 1 && !!rec2.recon && rec2.recon.outcome === 'awaiting-owner-decision' && rec2.reconPending === null, 'sweep: ' + JSON.stringify(sw2) + ', recon: ' + JSON.stringify(rec2 && rec2.recon));
+
+  /* A receipt that NEVER becomes visible must not pend forever: past
+     the 24 h bound the sweep concludes no-payment-found. */
+  const b3 = baseOrder('9999.9900');
+  await createOrder(packHandler, b3);
+  const raw3 = JSON.parse(store.get('pack:rejected:' + b3.bscTxHash));
+  raw3.created = Date.now() - 25 * 3600 * 1000; /* aged past the default bound */
+  store.set('pack:rejected:' + b3.bscTxHash, JSON.stringify(raw3));
+  bsc.receiptMissing = true;
+  const sw3 = await runReconSweep(sweepCfg, () => {});
+  const rec3 = getRejected(b3.bscTxHash);
+  check('F3 receipt invisible past the 24h bound -> the sweep concludes no-payment-found (bounded, not infinite)', sw3.recorded === 1 && !!rec3.recon && rec3.recon.outcome === 'no-payment-found', 'sweep: ' + JSON.stringify(sw3) + ', recon: ' + JSON.stringify(rec3 && rec3.recon));
+  bsc.receiptMissing = false;
+}
+
+/* ================= V3 BLOCKER 3: REJECTION-WRITE RECOVERY ================= */
+console.log('--- v3 blocker 3: a failed rejection-record write has a durable recovery path ---');
+{
+  store.clear(); lists.clear();
+  const { packHandler } = await import(ROUTER_URL.href + '?case=g');
+  apiHandler = packHandler;
+  const { runReconSweep } = await import(pathToFileURL(PATCHED_RUNNER).href + '?case=g');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packfix-g-'));
+  const secretFile = path.join(dir, 'secret.txt');
+  fs.writeFileSync(secretFile, 'test-secret-not-real');
+  const sweepCfg = {
+    apiBase: 'https://fake-api.test/?pack=1', bscRpc: 'https://fake-bsc.test',
+    usdtContract: USDT, goliathBnb: GOLIATH_BNB, usdtDecimals: 18,
+    secretFile, stateFile: path.join(dir, 'state.json'),
+  };
+  const getRejected = (h) => { const raw = store.get('pack:rejected:' + h); return raw ? JSON.parse(raw) : null; };
+
+  /* (g1) multi-command pipelines fail; single-command writes land.
+     The primary pipeline write is broken, but the record must still
+     become durable and sweep-visible via the fallback writes. */
+  storeFailMode = 'multi';
+  const b = baseOrder('9999.9900');
+  const res = await createOrder(packHandler, b);
+  check('G1 the buyer still gets the 400 while the record write is degraded', res.statusCode === 400, 'status ' + res.statusCode);
+  const rec = getRejected(b.bscTxHash);
+  const dead = lists.get('pack:rejected:deadletter') || [];
+  const deadHit = dead.some((j) => { try { return JSON.parse(j).bscTxHash === b.bscTxHash; } catch (e) { return false; } });
+  check('G1 the record survives via the fallback writes (primary SET + deadletter entry)', !!rec && rec.usdtServerQuoted === EXPECTED && deadHit, 'primary: ' + !!rec + ', deadletter entries: ' + dead.length);
+  storeFailMode = null;
+  bsc.paidBase = usdtBase(EXPECTED); bsc.from = FROM;
+  const sw = await runReconSweep(sweepCfg, () => {});
+  const recAfter = getRejected(b.bscTxHash);
+  check('G1 the sweep finds and reconciles the degraded record', sw.recorded === 1 && !!recAfter.recon && recAfter.recon.outcome === 'awaiting-owner-decision', 'sweep: ' + JSON.stringify(sw));
+
+  /* (g2) EVERY rejection-record write fails: the loss must be loud
+     and defined (a log line carrying the full record JSON), the
+     buyer's answer unchanged — and re-driving the same claim once
+     the store heals must restore the record. */
+  storeFailMode = 'rejected-writes';
+  const errs = [];
+  const origErr = console.error;
+  console.error = (...a) => { errs.push(a.join(' ')); };
+  const b2 = baseOrder('9999.9900');
+  const res2 = await createOrder(packHandler, b2);
+  console.error = origErr;
+  storeFailMode = null;
+  check('G2 the buyer still gets the 400 when every record write fails', res2.statusCode === 400, 'status ' + res2.statusCode);
+  const lostLine = errs.find((l) => l.startsWith('PACK_REJECTION_RECORD_LOST'));
+  let lostOk = false;
+  if (lostLine) {
+    try {
+      const j = JSON.parse(lostLine.slice('PACK_REJECTION_RECORD_LOST '.length));
+      lostOk = j.bscTxHash === b2.bscTxHash && j.usdtServerQuoted === EXPECTED && j.fromWallet === FROM;
+    } catch (e) { /* not JSON — the artifact is broken */ }
+  }
+  check('G2 the loss is LOUD and the log line carries the full record JSON (the recovery artifact)', lostOk, 'captured lines: ' + errs.length);
+  check('G2 no record exists yet (the loss is real and visible, not hidden)', !getRejected(b2.bscTxHash));
+  const res3 = await createOrder(packHandler, b2);
+  const recRe = getRejected(b2.bscTxHash);
+  check('G2 re-driving the same claim after the store heals restores the record', res3.statusCode === 400 && !!recRe && recRe.usdtServerQuoted === EXPECTED && recRe.recon === null, 'status ' + res3.statusCode);
+}
+
+/* ================= V3 BLOCKER 4: FULL SWEEP + ATOMIC CLAIM ================= */
+console.log('--- v3 blocker 4: the sweep covers the whole list; first-wins is atomic ---');
+{
+  store.clear(); lists.clear();
+  const { packHandler } = await import(ROUTER_URL.href + '?case=h');
+  apiHandler = packHandler;
+  const { runReconSweep } = await import(pathToFileURL(PATCHED_RUNNER).href + '?case=h');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packfix-h-'));
+  const secretFile = path.join(dir, 'secret.txt');
+  fs.writeFileSync(secretFile, 'test-secret-not-real');
+  const BH = crypto.createHash('sha256').update(fs.readFileSync(secretFile)).digest('hex');
+  const mkSweepCfg = (name) => ({
+    apiBase: 'https://fake-api.test/?pack=1', bscRpc: 'https://fake-bsc.test',
+    usdtContract: USDT, goliathBnb: GOLIATH_BNB, usdtDecimals: 18,
+    secretFile, stateFile: path.join(dir, name),
+  });
+  const getRejected = (h) => { const raw = store.get('pack:rejected:' + h); return raw ? JSON.parse(raw) : null; };
+
+  /* (h1/h2) 500 stored records — the v2 list read stopped at 200. */
+  const hashes500 = [];
+  for (let i = 0; i < 500; i++) {
+    const h = '0x' + i.toString(16).padStart(64, '0');
+    hashes500.push(h);
+    store.set('pack:rejected:' + h, JSON.stringify({
+      bscTxHash: h, terraAddress: TERRA, fromWallet: FROM, packCount: 1, extraUlunc: 0,
+      usdtClaimed: '9999.9900', usdtServerQuoted: EXPECTED, reason: 'seeded for the pagination test',
+      status: 'rejected', recon: null, created: Date.now(),
+    }));
+  }
+  lists.set('pack:rejected', [...hashes500].reverse());
+  const listRes = mockRes();
+  await packHandler({ method: 'POST', body: { action: 'packReconList', bhash: BH }, query: {} }, listRes);
+  check('H1 packReconList returns ALL 500 records (the v2 read stopped at 200)', listRes.statusCode === 200 && !!listRes.body.records && listRes.body.records.length === 500, 'records=' + (listRes.body.records || []).length);
+  bsc.paidBase = usdtBase(EXPECTED); bsc.from = FROM;
+  const swAll = await runReconSweep(mkSweepCfg('state-a.json'), () => {});
+  check('H2 one sweep reconciles all 500 records', swAll.recorded === 500 && swAll.checked === 500, 'sweep: ' + JSON.stringify(swAll));
+
+  /* (h3) two packReconRecord calls racing the same record: the
+     SET NX claim admits exactly one writer. */
+  store.clear(); lists.clear();
+  const b = baseOrder('9999.9900');
+  await createOrder(packHandler, b);
+  const callRecord = (paymentFound) => {
+    const r = mockRes();
+    return packHandler({
+      method: 'POST', query: {},
+      body: { action: 'packReconRecord', bhash: BH, bscTxHash: b.bscTxHash, paymentFound, paidUsdt: EXPECTED, paidBase: '606400000000000000', paidFrom: FROM, receiptStatus: '0x1' },
+    }, r).then(() => r);
+  };
+  const [rA, rB] = await Promise.all([callRecord(true), callRecord(false)]);
+  const storedH = getRejected(b.bscTxHash);
+  const claimFlags = [rA.body.claimed, rB.body.claimed];
+  const winner = rA.body.claimed === true ? rA : rB;
+  const loser = rA.body.claimed === true ? rB : rA;
+  check('H3 two racing record calls -> exactly one claims the write', claimFlags.filter((x) => x === true).length === 1 && claimFlags.filter((x) => x === false).length === 1 && !!storedH.recon, 'claimed flags: ' + JSON.stringify(claimFlags));
+  check('H3 the stored outcome is the winner\'s; the loser wrote nothing', !!storedH.recon && !!winner.body.record.recon && winner.body.record.recon.outcome === storedH.recon.outcome && winner.body.record.recon.checkedAt === storedH.recon.checkedAt && (!loser.body.record.recon || loser.body.record.recon.outcome === storedH.recon.outcome), 'stored outcome: ' + (storedH.recon && storedH.recon.outcome) + ', loser answered with recon: ' + (loser.body.record.recon ? loser.body.record.recon.outcome : 'null (winner still mid-write — the loser wrote nothing either way)'));
+
+  /* (h4) two full sweeps (separate state files, same store) racing
+     one record: exactly one reconciliation is recorded; the other
+     sweep adopts the stored outcome. */
+  store.clear(); lists.clear();
+  const b4 = baseOrder('9999.9900');
+  await createOrder(packHandler, b4);
+  bsc.paidBase = usdtBase(EXPECTED); bsc.from = FROM;
+  const [swA, swB] = await Promise.all([
+    runReconSweep(mkSweepCfg('state-race-a.json'), () => {}),
+    runReconSweep(mkSweepCfg('state-race-b.json'), () => {}),
+  ]);
+  const recH4 = getRejected(b4.bscTxHash);
+  check('H4 two racing sweeps -> exactly one records, the other adopts', swA.recorded + swB.recorded === 1 && swA.adopted + swB.adopted === 1 && !!recH4.recon && recH4.recon.outcome === 'awaiting-owner-decision', 'sweeps: ' + JSON.stringify({ a: swA, b: swB }));
+}
+
 /* (c0) CONTROL: the ORIGINAL runner accepts the manipulated-claim payment */
 if (ORIGINAL_RUNNER) {
   const { verifyBscPayment } = await import(pathToFileURL(ORIGINAL_RUNNER).href + '?control=1');

@@ -7763,7 +7763,26 @@ export async function dairyHandler(req, res) {
    runner's reconciliation sweep reads them (packReconList), verifies
    the actual payment on BSC, and parks the verified facts on the
    record (packReconRecord) for a manual owner decision. Nothing in
-   that path delivers, creates an order, or refunds. */
+   that path delivers, creates an order, or refunds.
+   REJECTED CLAIMS (v3, Dec 4, 2026 — independent review of v2):
+   (a) packRecordRejection no longer just logs a failed write: it
+   retries the pipeline, then falls back to a degraded write (the
+   record SET alone, plus the full record JSON on the
+   pack:rejected:deadletter list), and returns 'stored' | 'degraded'
+   | 'lost'; only a total store outage returns 'lost', and then the
+   full record JSON is emitted on a loud PACK_REJECTION_RECORD_LOST
+   log line — the defined recovery artifact an operator re-drives
+   from (see packRecordRejection). packReconList merges deadletter
+   entries, so anything that landed there is sweep-visible.
+   (b) packReconList paginates the FULL pack:rejected list (the v2
+   code read only the first 200 of up to 500 entries).
+   (c) packReconRecord's "first reconciliation wins" is now an
+   ATOMIC claim (SET NX on pack:rejected:claim:<hash>, the same
+   primitive this codebase uses for seat/code claims): two racing
+   sweeps produce exactly one writer; the loser is answered with
+   the stored record and claimed:false. A separate pending path
+   (body.pending) records "receipt not yet visible" markers
+   (reconPending) WITHOUT claiming or concluding the record. */
 const PACK_ORDER_TTL_SEC = 30 * 24 * 3600;
 const PACK_MAX_PACKS_PER_ORDER = 20;
 /* Fees cushion (Tom's rule, Nov 22, 2026: "always purchase extra for
@@ -7885,18 +7904,60 @@ async function packSaveOrder(o) {
 
 /* Rejected-claim records (v2, Dec 4, 2026): see the block header.
    A record write must never change the rejection's answer — the
-   buyer still gets their 400/503 — so a store failure here is logged
-   and swallowed, never thrown into the handler's 500 path. */
+   buyer still gets their 400/503 — so a store failure here is never
+   thrown into the handler's 500 path.
+   v3 — durable, observable recovery: the write is attempted in
+   layers and the outcome is RETURNED ('stored' | 'degraded' |
+   'lost'), never silently absorbed:
+   1. the full pipeline (record SET + index LPUSH + LTRIM), retried
+      once — covers transient store errors;
+   2. a degraded write: the record SET alone (a pipeline can fail on
+      one command while the store itself is up), plus the full
+      record JSON pushed to the pack:rejected:deadletter list —
+      packReconList merges that list, so a degraded record is still
+      found and reconciled by the sweep;
+   3. only if EVERY write fails (total store outage) the outcome is
+      'lost' and the complete record JSON is emitted on a loud
+      PACK_REJECTION_RECORD_LOST log line. That line is the recovery
+      artifact: an operator re-drives the rejection from it (the
+      buyer re-submitting the same claim reproduces the record; the
+      logged JSON carries every field the sweep needs). Nothing else
+      can persist while the store itself is down — that limit is
+      stated, not hidden. */
+const PACK_DEADLETTER_KEY = 'pack:rejected:deadletter';
+const PACK_RECON_CLAIM_TTL_SEC = 120;
+const PACK_LIST_PAGE = 200;
 async function packRecordRejection(rec) {
-  try {
-    await packPipeline([
-      ['SET', 'pack:rejected:' + rec.bscTxHash, JSON.stringify(rec), 'EX', String(PACK_ORDER_TTL_SEC)],
-      ['LPUSH', 'pack:rejected', rec.bscTxHash],
-      ['LTRIM', 'pack:rejected', '0', '499'],
-    ]);
-  } catch (e) {
-    console.error('pack rejection record failed', rec.bscTxHash, e && e.message);
+  const body = JSON.stringify(rec);
+  const key = 'pack:rejected:' + rec.bscTxHash;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await packPipeline([
+        ['SET', key, body, 'EX', String(PACK_ORDER_TTL_SEC)],
+        ['LPUSH', 'pack:rejected', rec.bscTxHash],
+        ['LTRIM', 'pack:rejected', '0', '499'],
+      ]);
+      return 'stored';
+    } catch (e) {
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 50));
+    }
   }
+  let degraded = false;
+  try {
+    await packPipeline([['SET', key, body, 'EX', String(PACK_ORDER_TTL_SEC)]]);
+    degraded = true;
+  } catch (e) { /* fall through to the deadletter push */ }
+  try {
+    await packPipeline([['LPUSH', PACK_DEADLETTER_KEY, body]]);
+    try { await packPipeline([['LTRIM', PACK_DEADLETTER_KEY, '0', '499']]); } catch (e) { /* best-effort trim */ }
+    degraded = true;
+  } catch (e) { /* store unreachable on every path */ }
+  if (degraded) {
+    console.error('pack rejection record DEGRADED (recovered via fallback write)', rec.bscTxHash);
+    return 'degraded';
+  }
+  console.error('PACK_REJECTION_RECORD_LOST ' + body);
+  return 'lost';
 }
 
 async function packGetRejected(hash) {
@@ -7904,6 +7965,30 @@ async function packGetRejected(hash) {
   const raw = out && out[0] && out[0].result;
   if (!raw) return null;
   try { return JSON.parse(raw); } catch (e) { return null; }
+}
+
+/* Paginated list reads (v3): the pack:rejected index is trimmed at
+   500 entries, but the v2 recon list read only the first 200 — a
+   sweep could never see the rest. These walk the whole list in
+   pages of PACK_LIST_PAGE until a short page comes back (with a
+   hard safety cap far above the trim bound). */
+async function packListHashes(key) {
+  const out = [];
+  for (let start = 0; start < 5000; start += PACK_LIST_PAGE) {
+    const page = await packPipeline([['LRANGE', key, String(start), String(start + PACK_LIST_PAGE - 1)]]);
+    const rows = (page && page[0] && page[0].result) || [];
+    for (const r of rows) out.push(r);
+    if (rows.length < PACK_LIST_PAGE) break;
+  }
+  return out;
+}
+async function packListJson(key) {
+  const raws = await packListHashes(key);
+  const out = [];
+  for (const raw of raws) {
+    try { const o = JSON.parse(raw); if (o && typeof o === 'object') out.push(o); } catch (e) { /* skip a corrupt entry */ }
+  }
+  return out;
 }
 
 function packPublicOrder(o) {
@@ -8020,12 +8105,22 @@ export async function packHandler(req, res) {
     if (action === 'packReconList' || action === 'packReconRecord') {
       if (!(await packRunnerOk(body.bhash))) return res.status(403).json({ ok: false, error: 'runner not authorized' });
       if (action === 'packReconList') {
-        const out = await packPipeline([['LRANGE', 'pack:rejected', '0', '199']]);
-        const hashes = (out && out[0] && out[0].result) || [];
-        const records = [];
+        /* v3: paginate the FULL index (v2 read only the first 200
+           of up to 500) and merge the deadletter list, so a record
+           whose primary write was degraded is still sweep-visible.
+           A primary record wins over its deadletter copy. */
+        const hashes = await packListHashes('pack:rejected');
+        const byHash = new Map();
         for (const h of hashes) {
           const rec = await packGetRejected(h);
-          if (!rec) continue;
+          if (rec) byHash.set(h, rec);
+        }
+        const dead = await packListJson(PACK_DEADLETTER_KEY);
+        for (const rec of dead) {
+          if (rec.bscTxHash && !byHash.has(rec.bscTxHash)) byHash.set(rec.bscTxHash, rec);
+        }
+        const records = [];
+        for (const [h, rec] of byHash) {
           /* A claim that was rejected and later submitted correctly
              became a real order — its payment belongs to that order's
              flow, not to reconciliation. Never list those. */
@@ -8036,26 +8131,74 @@ export async function packHandler(req, res) {
       }
       const bscTxHash = hashOf(body.bscTxHash);
       if (!bscTxHash) return res.status(400).json({ ok: false, error: 'bad bsc tx hash' });
-      const rec = await packGetRejected(bscTxHash);
+      let rec = await packGetRejected(bscTxHash);
+      if (!rec) {
+        /* A record that only exists on the deadletter list (its
+           primary SET was part of a degraded write) is materialized
+           from there — the sweep can still reconcile it. */
+        const dead = await packListJson(PACK_DEADLETTER_KEY);
+        rec = dead.find((r) => r.bscTxHash === bscTxHash) || null;
+      }
       if (!rec) return res.status(404).json({ ok: false, error: 'rejection record not found' });
-      if (!rec.recon) {
-        /* First reconciliation wins and is never overwritten: the
-           record is an audit trail, not a status the runner can
-           rewrite on a later pass. */
-        rec.recon = {
-          paymentFound: !!body.paymentFound,
-          paidUsdt: String(body.paidUsdt || '0.0000').slice(0, 32),
-          paidBase: String(body.paidBase || '0').slice(0, 40),
-          paidFrom: String(body.paidFrom || '').slice(0, 64),
-          receiptStatus: String(body.receiptStatus || '').slice(0, 16),
-          outcome: body.paymentFound ? 'awaiting-owner-decision' : 'no-payment-found',
+      if (rec.recon) {
+        /* Already reconciled: first reconciliation won, whenever it
+           happened. Report it; never rewrite it. */
+        return res.status(200).json({ ok: true, record: rec, claimed: false });
+      }
+      if (body.pending === true) {
+        /* v3 pending path: the sweep could not see the BSC receipt
+           yet. Record the attempt as a marker (reconPending) WITHOUT
+           concluding the record — recon stays null, so later sweeps
+           keep retrying it. Pending writes are advisory and
+           repeatable, so they do not take the atomic claim. */
+        rec.reconPending = {
           checkedAt: Date.now(),
+          attempts: ((rec.reconPending && rec.reconPending.attempts) || 0) + 1,
+          receiptStatus: '',
         };
         await packPipeline([
           ['SET', 'pack:rejected:' + bscTxHash, JSON.stringify(rec), 'EX', String(PACK_ORDER_TTL_SEC)],
         ]);
+        return res.status(200).json({ ok: true, record: rec, pending: true });
       }
-      return res.status(200).json({ ok: true, record: rec });
+      /* v3: "first reconciliation wins" is now claimed ATOMICALLY —
+         a SET NX on a per-record claim key (the same primitive this
+         codebase uses for seat/code claims). Two sweeps racing the
+         same record produce exactly one claim holder; only the
+         holder writes the outcome. The v2 GET-then-SET could let
+         two writers both pass the !rec.recon check and overwrite
+         each other. The claim expires (TTL) so a holder that dies
+         mid-write never wedges the record. */
+      const claimToken = Date.now() + ':' + Math.random().toString(36).slice(2);
+      const claimOut = await packPipeline([
+        ['SET', 'pack:rejected:claim:' + bscTxHash, claimToken, 'NX', 'EX', String(PACK_RECON_CLAIM_TTL_SEC)],
+      ]);
+      const claimResult = claimOut && claimOut[0] && claimOut[0].result;
+      if (claimResult !== 'OK') {
+        const cur = await packGetRejected(bscTxHash);
+        return res.status(200).json({ ok: true, record: cur || rec, claimed: false });
+      }
+      /* Re-read under the claim: a previous claim holder may have
+         completed the write just before its claim expired. */
+      const fresh = await packGetRejected(bscTxHash);
+      if (fresh && fresh.recon) {
+        return res.status(200).json({ ok: true, record: fresh, claimed: false });
+      }
+      const base = fresh || rec;
+      base.recon = {
+        paymentFound: !!body.paymentFound,
+        paidUsdt: String(body.paidUsdt || '0.0000').slice(0, 32),
+        paidBase: String(body.paidBase || '0').slice(0, 40),
+        paidFrom: String(body.paidFrom || '').slice(0, 64),
+        receiptStatus: String(body.receiptStatus || '').slice(0, 16),
+        outcome: body.paymentFound ? 'awaiting-owner-decision' : 'no-payment-found',
+        checkedAt: Date.now(),
+      };
+      base.reconPending = null;
+      await packPipeline([
+        ['SET', 'pack:rejected:' + bscTxHash, JSON.stringify(base), 'EX', String(PACK_ORDER_TTL_SEC)],
+      ]);
+      return res.status(200).json({ ok: true, record: base, claimed: true });
     }
     if (action === 'packOrders' || action === 'packOrderDone' || action === 'packOrderFail' || action === 'packOrderWait') {
       if (!(await packRunnerOk(body.bhash))) return res.status(403).json({ ok: false, error: 'runner not authorized' });

@@ -27,14 +27,38 @@ PASS  E3 payment matching the server price is ACCEPTED  — verdict: {"ok":true,
 PASS  R1 manipulated claim is REJECTED (400)  — status 400
 PASS  R1 an auditable rejection record is stored, with the server price at the time  — record: {"server":"0.6064","claimed":"9999.9900","status":"rejected"}
 PASS  R1 no order was created
-PASS  R2 sweep parks the verified payment as awaiting-owner-decision  — sweep: {"checked":1,"recorded":1}, recon: {"paymentFound":true,"paidUsdt":"0.6064","paidBase":"606400000000000000","paidFrom":"0x1111111111111111111111111111111111111111","receiptStatus":"0x1","outcome":"awaiting-owner-decision","checkedAt":1796417581012}
+PASS  R2 sweep parks the verified payment as awaiting-owner-decision  — sweep: {"checked":1,"recorded":1,"pending":0,"adopted":0}, recon: {"paymentFound":true,"paidUsdt":"0.6064","paidBase":"606400000000000000","paidFrom":"0x1111111111111111111111111111111111111111","receiptStatus":"0x1","outcome":"awaiting-owner-decision","checkedAt":1796431278272}
 PASS  R2 still no order exists (nothing delivered, nothing refunded)
-PASS  R2b second sweep is a no-op (idempotent)  — sweep: {"checked":0,"recorded":0}
-PASS  R3 payment-less rejected claim is recorded as no-payment-found  — sweep: {"checked":1,"recorded":1}, recon: {"paymentFound":false,"paidUsdt":"0.0000","paidBase":"0","paidFrom":"0x1111111111111111111111111111111111111111","receiptStatus":"0x1","outcome":"no-payment-found","checkedAt":1796417581032}
+PASS  R2b second sweep is a no-op (idempotent)  — sweep: {"checked":0,"recorded":0,"pending":0,"adopted":0}
+PASS  R3 payment-less rejected claim is recorded as no-payment-found  — sweep: {"checked":1,"recorded":1,"pending":0,"adopted":0}, recon: {"paymentFound":false,"paidUsdt":"0.0000","paidBase":"0","paidFrom":"0x1111111111111111111111111111111111111111","receiptStatus":"0x1","outcome":"no-payment-found","checkedAt":1796431278274}
 --- legacy order through a full runner pass ---
 PASS  C4 the pass HOLDS the legacy order and settles nothing  — result: {"processed":0,"failed":0,"waiting":0,"held":1}
 PASS  C4 the hold is recorded in the runner state file as legacyHold  — state keys: 1
 PASS  C4 the order leaves the queue FAILED, carrying the explicit legacy reason  — status=failed, error=legacy order: no server price of record (usdtServerQuoted missing) — held for a manual owner decision
+--- v3 blocker 1: underpayment below the server quote never settles ---
+PASS  S1 review repro (quote 0.6064, paid 0.6003) is REJECTED  — verdict: {"error":"paid 0.6003 — the pack price was 0.6064"}
+PASS  S2 paid 0.6063 (0.0001 under the quote) is REJECTED  — verdict: {"error":"paid 0.6063 — the pack price was 0.6064"}
+PASS  S3 paid exactly the quote (0.6064) is ACCEPTED  — verdict: {"ok":true,"paidHuman":"0.6064"}
+PASS  S4 paid above the quote (0.6100) is ACCEPTED  — verdict: {"ok":true,"paidHuman":"0.6100"}
+--- v3 blocker 2: a null receipt is pending, retried — never concluded early ---
+PASS  F1 null receipt -> the sweep parks the record as PENDING and concludes nothing  — sweep: {"checked":1,"recorded":0,"pending":1,"adopted":0}, reconPending: {"checkedAt":1796431278322,"attempts":1,"receiptStatus":""}
+PASS  F1 the runner state tracks a pending entry, not a finished reconciliation  — state recon keys: 0, pending keys: 1
+PASS  F2 the retried sweep reconciles the record once the receipt is visible  — sweep: {"checked":1,"recorded":1,"pending":0,"adopted":0}, recon: {"paymentFound":true,"paidUsdt":"0.6064","paidBase":"606400000000000000","paidFrom":"0x1111111111111111111111111111111111111111","receiptStatus":"0x1","outcome":"awaiting-owner-decision","checkedAt":1796431278323}
+PASS  F3 receipt invisible past the 24h bound -> the sweep concludes no-payment-found (bounded, not infinite)  — sweep: {"checked":1,"recorded":1,"pending":0,"adopted":0}, recon: {"paymentFound":false,"paidUsdt":"0.0000","paidBase":"0","paidFrom":"0x1111111111111111111111111111111111111111","receiptStatus":"","outcome":"no-payment-found","checkedAt":1796431278324}
+--- v3 blocker 3: a failed rejection-record write has a durable recovery path ---
+PASS  G1 the buyer still gets the 400 while the record write is degraded  — status 400
+PASS  G1 the record survives via the fallback writes (primary SET + deadletter entry)  — primary: true, deadletter entries: 1
+PASS  G1 the sweep finds and reconciles the degraded record  — sweep: {"checked":1,"recorded":1,"pending":0,"adopted":0}
+PASS  G2 the buyer still gets the 400 when every record write fails  — status 400
+PASS  G2 the loss is LOUD and the log line carries the full record JSON (the recovery artifact)  — captured lines: 1
+PASS  G2 no record exists yet (the loss is real and visible, not hidden)
+PASS  G2 re-driving the same claim after the store heals restores the record  — status 400
+--- v3 blocker 4: the sweep covers the whole list; first-wins is atomic ---
+PASS  H1 packReconList returns ALL 500 records (the v2 read stopped at 200)  — records=500
+PASS  H2 one sweep reconciles all 500 records  — sweep: {"checked":500,"recorded":500,"pending":0,"adopted":0}
+PASS  H3 two racing record calls -> exactly one claims the write  — claimed flags: [true,false]
+PASS  H3 the stored outcome is the winner's; the loser wrote nothing  — stored outcome: awaiting-owner-decision, loser answered with recon: null (winner still mid-write — the loser wrote nothing either way)
+PASS  H4 two racing sweeps -> exactly one records, the other adopts  — sweeps: {"a":{"checked":1,"recorded":1,"pending":0,"adopted":0},"b":{"checked":1,"recorded":0,"pending":0,"adopted":1}}
 PASS  C0 CONTROL: original runner ACCEPTED payment matching the manipulated claim (the bug)  — verdict: {"ok":true,"paidHuman":"0.1000"}
 ---
-33 checks, 33 passed, 0 failed
+53 checks, 53 passed, 0 failed
