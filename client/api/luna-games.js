@@ -12132,8 +12132,45 @@ async function sfLoadUser(email) {
   if (!raw) return null;
   try { const u = JSON.parse(raw); return (u && typeof u === 'object') ? u : null; } catch (e) { return null; }
 }
+/* H1/H2 round 6 (Marcus spec): STRICT pipeline validation for
+   payment-mutation persistence. upstashPipeline checks only
+   the HTTP status — an HTTP-200 reply can still carry a
+   per-command {error} entry, and round 5's account saves,
+   webhook markers and claim writes never looked: a failed
+   SET could masquerade as a persisted account (H1's stale
+   record behind a claim-ID view; H2's done marker behind an
+   unapplied renewal). sfPipeStrict inspects EVERY result:
+   the reply must be an array of the expected length, every
+   entry a result object with no error and a present result.
+   Anything else throws — callers on payment paths treat that
+   as "not persisted" and stay retryable. */
+async function sfPipeStrict(cmds) {
+  const out = await upstashPipeline(cmds);
+  if (!Array.isArray(out) || out.length !== cmds.length) {
+    throw new Error('store reply malformed');
+  }
+  for (const item of out) {
+    if (!item || typeof item !== 'object' || item.error || !('result' in item)) {
+      throw new Error('store command failed: ' + String((item && item.error) || 'malformed result'));
+    }
+  }
+  return out;
+}
+/* A single SET whose acknowledgement must be exactly 'OK':
+   returns the result on success, throws on any other shape. */
+async function sfSetStrict(key, value, extra) {
+  const cmd = ['SET', key, value].concat(extra || []);
+  const out = await sfPipeStrict([cmd]);
+  if (out[0].result !== 'OK') throw new Error('store SET not acknowledged for ' + key);
+  return out[0].result;
+}
 async function sfSaveUser(u) {
-  await upstashPipeline([['SET', sfUserKey(u.email), JSON.stringify(u)]]);
+  /* H1 round 6: the account SET is validated — a per-command
+     error, a malformed reply or a non-OK acknowledgement
+     THROWS, so no caller can proceed on an account view whose
+     persistence was never confirmed. HTTP success alone is
+     not a save. */
+  await sfSetStrict(sfUserKey(u.email), JSON.stringify(u));
 }
 async function sfNewSession(email) {
   const token = crypto.randomBytes(32).toString('base64url');
@@ -12322,24 +12359,43 @@ function sfSanitizeProfiles(list) {
    that pass the provenance check (sfTrustedRecord — M4 round
    2: unmarked or legacy records never surface here either). */
 async function sfScanLibrary(kind) {
+  /* M4 round 6 (Marcus spec): complete-or-fail. Round 5
+     silently returned after 20 SCAN pages or 1,000 accepted
+     records and the caller SIGNED that partial set as a
+     complete pack; malformed SCAN/MGET replies were smoothed
+     into early exits the same way. Now the walk runs until
+     the cursor is EXHAUSTED, every SCAN result shape and every
+     MGET result is validated, and any failure throws — the
+     pack issuer (sfLibrary) fails closed on the throw and no
+     partial library is ever signed or returned. */
   const out = [];
   const prefix = 'sf:prod2:' + kind + ':';
   let cursor = '0';
-  for (let i = 0; i < 20; i++) {
+  for (;;) {
     const res = await upstashPipeline([['SCAN', cursor, 'MATCH', prefix + '*', 'COUNT', '200']]);
-    const r = res && res[0] && res[0].result;
-    if (!Array.isArray(r)) break;
-    cursor = String(r[0]);
-    const keys = Array.isArray(r[1]) ? r[1] : [];
+    const item = res && res[0];
+    if (!item || item.error || !Array.isArray(item.result) || item.result.length !== 2
+        || !Array.isArray(item.result[1])) {
+      throw new Error('library scan failed: malformed SCAN reply');
+    }
+    cursor = String(item.result[0]);
+    const keys = item.result[1];
+    for (const k of keys) {
+      if (typeof k !== 'string') throw new Error('library scan failed: malformed SCAN key');
+    }
     if (keys.length) {
       const got = await upstashPipeline([['MGET'].concat(keys)]);
-      const vals = (got && got[0] && got[0].result) || [];
+      const mItem = got && got[0];
+      if (!mItem || mItem.error || !Array.isArray(mItem.result) || mItem.result.length !== keys.length) {
+        throw new Error('library scan failed: malformed MGET reply');
+      }
+      const vals = mItem.result;
       keys.forEach((k, j) => {
         const rec = sfTrustedRecord(vals[j]);
         if (rec) out.push({ code: k.slice(prefix.length), rec });
       });
     }
-    if (cursor === '0' || out.length >= 1000) break;
+    if (cursor === '0') break;
   }
   return out;
 }
@@ -12419,8 +12475,16 @@ async function sfEnsureAccountId(u) {
     winner = out && out[0] && out[0].result ? String(out[0].result) : '';
   } catch (e) { winner = ''; }
   if (!winner) throw new Error('account id claim unresolved — retriable');
+  /* H1 round 6 (Marcus spec): persist the RESOLVED copy first
+     and only then let the caller's record adopt the winner.
+     A failed persistence (sfSaveUser now validates its SET
+     acknowledgement and throws) must not expose an uncommitted
+     account view: the caller's `u` keeps its prior id, the
+     canonical claim stays intact, and a retry heals the stale
+     record from the same winner. */
+  const resolved = Object.assign({}, u, { id: winner });
+  await sfSaveUser(resolved);
   u.id = winner;
-  await sfSaveUser(u);
   return u;
 }
 /* Client IP for rate limits and the visitor hash. The FIRST
@@ -12677,14 +12741,24 @@ function sfPlanFromStripePrice(price) {
 async function sfStripeFetchSubscription(subId) {
   const sk = process.env.STRIPE_SECRET_KEY || '';
   if (!sk || !/^sub_[A-Za-z0-9_]{6,}$/.test(String(subId || ''))) return null;
-  try {
-    const r = await fetch('https://api.stripe.com/v1/subscriptions/' + encodeURIComponent(subId), {
-      headers: { Authorization: 'Bearer ' + sk },
-    });
-    const d = await r.json();
-    if (r.ok && d && !d.error && d.id) return d;
-  } catch (e) { /* unreachable/errored: callers fall back */ }
-  return null;
+  /* H2 round 6 (Marcus spec): a definitive 404 — no such
+     subscription — still answers null ("nothing to apply";
+     the account's lifecycle events own revocation). A
+     TRANSPORT failure, a non-404 error status or an
+     unparseable/API-error body THROWS. Round 5 collapsed all
+     of these into null, so the cron reconciler counted keys
+     as processed over reads that never happened, and a
+     webhook could mark an event done over a renewal it never
+     read. Callers that must not throw (the request-path
+     reconciler) catch explicitly, as they always did. */
+  const r = await fetch('https://api.stripe.com/v1/subscriptions/' + encodeURIComponent(subId), {
+    headers: { Authorization: 'Bearer ' + sk },
+  });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('stripe subscription fetch failed: HTTP ' + r.status);
+  const d = await r.json();
+  if (!d || typeof d !== 'object' || d.error) throw new Error('stripe subscription fetch failed: malformed reply');
+  return d;
 }
 /* The deployment's expected Stripe mode (L2 round 3): ONLY an
    explicit SF_STRIPE_MODE ('live' | 'test') establishes it.
@@ -12902,10 +12976,20 @@ function sfApplySubscriptionState(u, sub) {
   }
   return String(u.plan) + '|' + String(u.planExpires) + '|' + String(u.stripeStatus || '') !== before;
 }
-async function sfIndexStripeSub(subId, email) {
-  if (subId && email) {
-    try { await upstashPipeline([['SET', 'sf:stripe:sub:' + subId, email]]); } catch (e) { /* index is a fast path, never fatal */ }
+async function sfIndexStripeSub(subId, email, strict) {
+  if (!subId || !email) return false;
+  /* H2 round 6 (Marcus spec): the index write PROPAGATES its
+     failure in strict mode (claim completion, cron) — round 5
+     suppressed it unconditionally, so a completion could be
+     treated as applied while its index write had failed. The
+     request-path default stays best-effort: the index is a
+     fast path there and the claim record is the authority. */
+  if (strict) {
+    await sfSetStrict('sf:stripe:sub:' + subId, email);
+    return true;
   }
+  try { await upstashPipeline([['SET', 'sf:stripe:sub:' + subId, email]]); } catch (e) { /* index is a fast path, never fatal */ }
+  return true;
 }
 /* M11 round 3: when a subscription is REPLACED (a fresh
    checkout binds a new subscription to the account), the old
@@ -12944,7 +13028,35 @@ async function sfUserByStripeSub(subId) {
    unreadable subscription changes nothing here — the stored
    expiry still bounds access — and the verifier/webhook paths
    fail closed on their own reads. Never throws. */
-async function sfReconcileStripeUser(u, force) {
+async function sfReconcileStripeUser(u, force, strict) {
+  /* H2/M4 round 6 (Marcus spec): TWO modes, explicitly
+     separate. The request path (default) is best-effort and
+     never throws — reconciliation must not break a request.
+     The CRON path passes strict=true: a Stripe fetch failure
+     or malformed response, an account-save failure and an
+     index failure PROPAGATE, so the sweep callback records
+     the key as failed and retains it in the retry backlog
+     instead of counting it processed. (sfSaveUser itself is
+     strict since round 6 — its acknowledgement is validated
+     in both modes; the request path's catch is what keeps
+     that from breaking a request.) */
+  if (strict) {
+    if (!u || u.subSource !== 'stripe' || !u.stripe || !u.stripe.subscription) return u;
+    const now = Date.now();
+    if (!force && (u.planExpires || 0) > now + 48 * 3600 * 1000) return u;
+    /* Fetch failures THROW out of sfStripeFetchSubscription
+       (transport/5xx/malformed) and propagate from here; a
+       null is Stripe's definitive 404 — the subscription is
+       gone, there is nothing to apply, and the key IS
+       processed (its lifecycle events own revocation). A
+       non-null reply without an id is malformed and fails. */
+    const sub = await sfStripeFetchSubscription(u.stripe.subscription);
+    if (sub && (typeof sub !== 'object' || !sub.id)) {
+      throw new Error('cron reconcile: subscription reply malformed for ' + String(u.stripe.subscription));
+    }
+    if (sub && sfApplySubscriptionState(u, sub)) await sfSaveUser(u);
+    return u;
+  }
   try {
     if (!u || u.subSource !== 'stripe' || !u.stripe || !u.stripe.subscription) return u;
     const now = Date.now();
@@ -12969,7 +13081,11 @@ async function sfCompleteStripeClaim(claim) {
   if (!claim || !claim.email || !claim.sessionId) return false;
   const claimKey = 'sf:stripe:claim:' + claim.sessionId;
   if (claim.appliedAt) {
-    await sfIndexStripeSub(claim.subId, claim.email);
+    /* H2 round 6: even the idempotent re-assert confirms its
+       index write in strict mode — a failed re-assert throws
+       so the caller (cron) keeps the key retryable instead of
+       treating the claim as fully repaired. */
+    await sfIndexStripeSub(claim.subId, claim.email, true);
     return true;
   }
   const u = await sfLoadUser(claim.email);
@@ -12992,10 +13108,16 @@ async function sfCompleteStripeClaim(claim) {
   u.lastPlanChange = { from, to: claim.plan, at: Date.now(), test: false };
   await sfSaveUser(u);
   if (prevSubId && prevSubId !== claim.subId) await sfUnindexStripeSub(prevSubId, claim.email);
-  await sfIndexStripeSub(claim.subId, claim.email);
+  /* H2 round 6 (Marcus spec): appliedAt is set ONLY after the
+     account write, the subscription-index write and this
+     final claim write are all CONFIRMED (validated SET
+     acknowledgements). Any failure throws and leaves the
+     claim pending — the sweep retries it — instead of letting
+     a caller treat an unconfirmed completion as applied. */
+  await sfIndexStripeSub(claim.subId, claim.email, true);
   claim.appliedAt = Date.now();
   delete claim.blocked;
-  await upstashPipeline([['SET', claimKey, JSON.stringify(claim)]]);
+  await sfSetStrict(claimKey, JSON.stringify(claim));
   return true;
 }
 /* ---- H2 round 2: unattended reconciliation route (?sfcron=1) ----
@@ -13187,7 +13309,14 @@ export async function sfCronHandler(req, res) {
     if (!u) return;
     checked++;
     const before = String(u.plan) + '|' + String(u.planExpires);
-    await sfReconcileStripeUser(u, true);
+    /* H2/M4 round 6: STRICT reconciliation in cron context —
+       a Stripe fetch failure, a malformed response, an
+       account-save failure or an index failure PROPAGATES out
+       of this callback, so the sweep records the key as failed
+       and retains it in the retry backlog (round 5 swallowed
+       all of these and counted the key processed). The key is
+       counted processed only after a successful reconcile. */
+    await sfReconcileStripeUser(u, true, true);
     if (String(u.plan) + '|' + String(u.planExpires) !== before) changed++;
   });
   /* M6 round 4 — claim sweep: complete any write-ahead Stripe
@@ -13322,23 +13451,22 @@ export async function sfCronHandler(req, res) {
     if (Array.isArray(grants)) {
       legacyBasisGrants = grants.filter((e) => e && !e.basis).length;
     }
-    let gCursor = '0';
-    for (let gi = 0; gi < 50; gi++) {
-      const gs = await cronPipe([['SCAN', gCursor, 'MATCH', 'sf:ref:grant:*', 'COUNT', '200']]);
-      const gr = gs[0].result;
-      if (!Array.isArray(gr)) break;
-      gCursor = String(gr[0]);
-      const gKeys = Array.isArray(gr[1]) ? gr[1] : [];
-      if (gKeys.length) {
-        const gv = await cronPipe(gKeys.map((k) => ['GET', k]));
-        for (const item of gv) {
-          if (!item.result) continue;
-          try { const e = JSON.parse(item.result); if (e && !e.basis) legacyBasisGrants++; } catch (e2) { /* skip corrupt entry */ }
-        }
-      }
-      if (gCursor === '0') break;
-    }
   } catch (e) { grantsReadFailed = true; }
+  /* M4 round 6 (Marcus spec): the per-grant audit scan runs
+     through the SAME persisted/leased continuation machinery
+     as every other sweep — round 5's hand-rolled loop stopped
+     after 50 pages and called the result complete, silently
+     under-counting the audit past 10,000 entries. Now the
+     scan either exhausts the keyspace (cursor + backlog prove
+     it) or the run reports incomplete and resumes next time.
+     A malformed SCAN result fails the page through cronPipe,
+     never a silent break. */
+  const grantsInfo = await runSweep('sf:ref:grant:*', async (key) => {
+    const gv = await cronPipe([['GET', key]]);
+    if (!gv[0].result) return;
+    try { const e = JSON.parse(gv[0].result); if (e && !e.basis) legacyBasisGrants++; } catch (e2) { /* skip corrupt entry */ }
+  });
+  void grantsInfo;
   const failures = [];
   for (const info of sweepInfos) for (const f of info.failures) failures.push(info.pattern + ' :: ' + f);
   if (grantsReadFailed) failures.push('sf:ref:grants :: read failed');
@@ -13669,7 +13797,27 @@ export async function sfWebhookHandler(req, res) {
     return res.status(500).json({ ok: false, error: 'apply failed' });
   }
   if (evtId) {
-    try { await upstashPipeline([['SET', doneKey, '1', 'EX', '2592000']]); } catch (e) { /* a redelivery re-applies idempotently */ }
+    /* H2 round 6 (Marcus spec): the done-marker SET is itself
+       validated. Round 5 swallowed its failure into the 200 —
+       a marker that never landed still acknowledged the event
+       as done... and a marker write that FAILED after a
+       successful apply must never be reported as done either:
+       on a failed, malformed or ambiguous acknowledgement we
+       release the claim best-effort (its 15-minute expiry is
+       the backstop) and answer a retryable 500, preserving
+       apply-before-done ordering — the redelivery re-applies
+       idempotently and only then marks done. */
+    let marked = false;
+    try {
+      await sfSetStrict(doneKey, '1', ['EX', '2592000']);
+      marked = true;
+    } catch (e) { marked = false; }
+    if (!marked) {
+      if (claimHeld) {
+        try { await upstashPipeline([['DEL', evtClaimKey]]); } catch (e) { /* the claim TTL is the backstop */ }
+      }
+      return res.status(500).json({ ok: false, error: 'completion unconfirmed' });
+    }
     if (claimHeld) {
       try { await upstashPipeline([['DEL', evtClaimKey]]); } catch (e) { /* the claim TTL is the backstop */ }
     }
@@ -14501,7 +14649,15 @@ export async function sfHandler(req, res) {
       if (!sfPackSigningKey() || !u.id) {
         return res.status(503).json({ ok: false, error: 'pack signing unavailable', offline: false });
       }
-      const lib = await sfScanLibrary('food');
+      /* M4 round 6: sfScanLibrary is complete-or-fail — an
+         incomplete walk throws and issuance FAILS CLOSED with
+         a retryable 503; a partial library is never signed. */
+      let lib;
+      try {
+        lib = await sfScanLibrary('food');
+      } catch (e) {
+        return res.status(503).json({ ok: false, error: 'library unavailable — try again shortly', offline: false });
+      }
       const products = lib.map((x) => ({ code: x.code, product: x.rec }));
       const now = Date.now();
       const meta = {
@@ -14759,7 +14915,11 @@ export async function sfHandler(req, res) {
       }
       const subId = typeof sess.subscription === 'string' ? sess.subscription : null;
       if (!subId) return res.status(402).json({ ok: false, error: 'that payment is not complete' });
-      const sub = await sfStripeFetchSubscription(subId);
+      /* Round 6: the fetch throws on transport/5xx failures —
+         for the verifier that is the same retryable 502 as an
+         unreadable subscription, never a grant. */
+      let sub = null;
+      try { sub = await sfStripeFetchSubscription(subId); } catch (e) { sub = null; }
       if (!sub) return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
       /* M7 residual (round 3): the retrieved subscription must
          BE the subscription the session names — a read that
@@ -14832,8 +14992,12 @@ export async function sfHandler(req, res) {
           return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
         }
         /* Our own claim from an interrupted attempt: complete
-           it now — this is the recovery the round-3 flow lacked. */
-        const done = await sfCompleteStripeClaim(existing);
+           it now — this is the recovery the round-3 flow lacked.
+           Round 6: completion confirms its writes and THROWS
+           on an unconfirmed one — a throw is just "not done":
+           the claim stays pending for the sweep. */
+        let done = false;
+        try { done = await sfCompleteStripeClaim(existing); } catch (e) { done = false; }
         const u2 = await sfLoadUser(u.email);
         if (done && u2) {
           return res.status(200).json({ ok: true, already: true, account: sfAccountView(u2) });
@@ -14851,7 +15015,8 @@ export async function sfHandler(req, res) {
           return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
         }
       }
-      const done = await sfCompleteStripeClaim(claimRec);
+      let done = false;
+      try { done = await sfCompleteStripeClaim(claimRec); } catch (e) { done = false; }
       if (!done) {
         return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
       }
