@@ -13451,6 +13451,29 @@ export async function sfCronHandler(req, res) {
      pre-round-4 split the commit script now makes impossible)
      has the grant applied, anchored to the recorded time. */
   let giftHealed = 0;
+  /* M8/L6 round 6: the per-code audit record
+     (sf:giftcode:audit:<code>) is repaired ONLY when the
+     finalized code record and the used marker AGREE on the
+     redeemer and the timestamp — the same agreement the
+     fenced commit writes atomically. A disagreement is left
+     alone (it is evidence of a split the other branches must
+     settle first), never papered over with an inferred audit
+     entry. */
+  const ensureGiftAudit = async (code, email, at) => {
+    const aKey = 'sf:giftcode:audit:' + code;
+    const cur = await cronPipe([['GET', aKey]]);
+    let okAudit = false;
+    if (cur[0].result) {
+      try {
+        const a = JSON.parse(cur[0].result);
+        okAudit = !!(a && a.code === code && a.usedBy === email && Number(a.usedAt) === Number(at));
+      } catch (e) { okAudit = false; }
+    }
+    if (!okAudit) {
+      await cronPipe([['SET', aKey, JSON.stringify({ code, usedBy: email, usedAt: at })]]);
+      giftHealed++;
+    }
+  };
   const giftMarkersInfo = await runSweep('sf:giftused:*', async (key) => {
     const code = String(key).slice('sf:giftused:'.length);
     const got = await cronPipe([['GET', sfGiftUsedKey(code)], ['GET', sfGiftCodeKey(code)]]);
@@ -13466,6 +13489,10 @@ export async function sfCronHandler(req, res) {
       giftHealed++;
     }
     if (rec.usedBy === markerEmail) {
+      const agreeAt = sfGiftMarkerAt(markerRaw);
+      if (agreeAt > 0 && Number(rec.usedAt || 0) === agreeAt) {
+        await ensureGiftAudit(code, markerEmail, agreeAt);
+      }
       const usr = await cronLoadUser(markerEmail);
       if (usr && !(usr.giftGrant && usr.giftGrant.code === code)) {
         const months = (Number(rec.months) > 0 && Number(rec.months) <= 120) ? Math.floor(Number(rec.months)) : 12;
@@ -13485,6 +13512,10 @@ export async function sfCronHandler(req, res) {
   });
   const giftRecordsInfo = await runSweep('sf:giftcode:*', async (key) => {
     const code = String(key).slice('sf:giftcode:'.length);
+    /* Round 6: the sweep pattern also matches the per-code
+       audit keys (sf:giftcode:audit:<code>) and the legacy
+       shared list key — neither is a code record. */
+    if (code.indexOf('audit:') === 0 || code === 'redeemed') return;
     const got = await cronPipe([['GET', sfGiftCodeKey(code)]]);
     let rec = null;
     try { rec = JSON.parse(got[0].result || 'null'); } catch (e) { rec = null; }
@@ -13493,6 +13524,15 @@ export async function sfCronHandler(req, res) {
       if (!m[0].result) {
         await cronPipe([['SET', sfGiftUsedKey(code), JSON.stringify({ email: String(rec.usedBy), at: rec.usedAt || Date.now() }), 'NX']]);
         giftHealed++;
+      } else {
+        /* M8/L6 round 6: marker present — repair the per-code
+           audit entry when marker and record agree on
+           redeemer + timestamp. */
+        const mEmail = sfGiftMarkerEmail(String(m[0].result));
+        const mAt = sfGiftMarkerAt(String(m[0].result));
+        if (mEmail === rec.usedBy && mAt > 0 && Number(rec.usedAt || 0) === mAt) {
+          await ensureGiftAudit(code, String(rec.usedBy), mAt);
+        }
       }
     }
   });
@@ -14467,11 +14507,15 @@ export async function sfHandler(req, res) {
            2. COMMIT: SF_LUA_GIFT_COMMIT writes the used marker
               (JSON {email, at} — the timestamp anchors the
               grant), the finalized code record, the ACCOUNT
-              GRANT and the audit-list entry in ONE atomic
-              script, fenced by the claim. There is no
-              interleaving in which some of the four exist
-              without the others, so there is nothing to roll
-              back and nothing for a retry to double-grant.
+              GRANT and the audit entry in ONE atomic script,
+              fenced by the claim. There is no interleaving in
+              which some of the four exist without the others,
+              so there is nothing to roll back and nothing for
+              a retry to double-grant. (Round 6: the audit entry
+              is the per-code key sf:giftcode:audit:<code> — the
+              round-4/5 shared redeemed LIST was computed from a
+              pre-commit snapshot and lost concurrent entries;
+              see the giftCommit note.)
            3. RECOVERY is the same commit replayed: a claim by
               this account (or a marker naming it, from a
               pre-round-4 split) re-runs the script, which
@@ -14530,24 +14574,28 @@ export async function sfHandler(req, res) {
         const detachedSubId = (prevSubId && usr.stripe === null) ? prevSubId : '';
         const recordJson = JSON.stringify(Object.assign({}, rec, { usedBy: u.email, usedAt: anchor }));
         const markerJson = JSON.stringify({ email: u.email, at: anchor });
-        let redeemedList = [];
-        try {
-          const gOut = await upstashPipeline([['GET', 'sf:giftcode:redeemed']]);
-          const parsed = JSON.parse((gOut && gOut[0] && gOut[0].result) || '[]');
-          if (Array.isArray(parsed)) redeemedList = parsed;
-        } catch (e) { redeemedList = []; }
-        if (!redeemedList.some((e) => e && e.code === code && e.usedBy === u.email)) {
-          redeemedList.push({ code, usedBy: u.email, usedAt: anchor });
-        }
+        /* M8/L6 round 6 (Marcus spec): the audit write is an
+           IDEMPOTENT PER-CODE key (sf:giftcode:audit:<code> =
+           {code, usedBy, usedAt}) written inside the fenced
+           commit — round 5 read the shared sf:giftcode:redeemed
+           LIST outside the commit, appended in memory and passed
+           the whole snapshot in, so two concurrent redemptions
+           of DIFFERENT codes overwrote each other's audit
+           entries (a lost update the commit's atomicity could
+           not prevent, because the list was computed before
+           it). No shared array is read or written any more;
+           readers enumerate the per-code keys and merge any
+           legacy list entries. */
+        const auditJson = JSON.stringify({ code, usedBy: u.email, usedAt: anchor });
         let outcome = null;
         try {
           outcome = await sfEval(SF_LUA_GIFT_COMMIT,
             detachedSubId
-              ? [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:redeemed', 'sf:stripe:sub:' + detachedSubId]
-              : [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:redeemed'],
+              ? [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:audit:' + code, 'sf:stripe:sub:' + detachedSubId]
+              : [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:audit:' + code],
             detachedSubId
-              ? [fence, u.email, markerJson, recordJson, JSON.stringify(usr), JSON.stringify(redeemedList.slice(-500)), u.email]
-              : [fence, u.email, markerJson, recordJson, JSON.stringify(usr), JSON.stringify(redeemedList.slice(-500))]);
+              ? [fence, u.email, markerJson, recordJson, JSON.stringify(usr), auditJson, u.email]
+              : [fence, u.email, markerJson, recordJson, JSON.stringify(usr), auditJson]);
         } catch (e) {
           /* The script is atomic: if it landed, the account
              record carries the grant tag; if it did not, the
@@ -14588,7 +14636,21 @@ export async function sfHandler(req, res) {
            atomic commit, anchored to the recorded consumption
            time — recovery never mints a fresh year. */
         const myGrant = (u.giftGrant && u.giftGrant.code === code) ? u.giftGrant : null;
-        if (myGrant && ((u.planExpires || 0) >= myGrant.expires || myGrant.expires <= now)) {
+        if (myGrant && myGrant.expires > now && (u.planExpires || 0) >= myGrant.expires) {
+          /* M8 round 6 (Marcus spec): the same-account,
+             already-granted ACTIVE case is an idempotent
+             success, not a 409 — a committed redemption whose
+             response was lost retries to THIS branch, and the
+             payer must get their entitlement view back, not an
+             error. Nothing is reapplied or extended: the
+             answer carries the EXISTING planExpires and the
+             authoritative account view (the client's success
+             branch already adopts d.account). */
+          return res.status(200).json({ ok: true, gift: true, recovered: true, planExpires: u.planExpires, account: sfAccountView(u) });
+        }
+        if (myGrant && myGrant.expires <= now) {
+          /* Expired handling stays bounded and anchored to the
+             original consumption: the code is spent. */
           return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
         }
         if (myGrant) {
