@@ -12627,25 +12627,25 @@ function sfStubPaid(u) {
    mere absence of the stub marker. Now a paid plan counts
    ONLY when its provenance is one of the two real payment
    rails, with the persisted evidence for that rail present
-   and well-formed:
-   (a) 'stripe' — subSource is exactly 'stripe' (a source
-       string only the H2-validated verify / claim /
-       lifecycle paths stamp) and the stored Stripe state,
-       when present, is a non-array object whose subscription
-       binding, when present, is a well-formed subscription
-       id — malformed Stripe state is not evidence of
-       payment; or
-   (b) 'giftcode' — subSource is exactly 'giftcode' and the
-       persisted account grant validates (sfGiftGrantValid:
-       the grant stamped by sfApplyGiftGrantTo at redemption,
-       internally consistent with the account's plan slot).
+   and well-formed.
+   M1 round 10 (Marcus spec): the evidence bar rises again —
+   a source label plus a well-formed binding is not proof.
+   (a) 'stripe' — the binding must carry the apply path's
+       stamped evidence (plan, period end, granting status,
+       stamp time) and the account entitlement must agree
+       with it exactly (sfStripeEvidenceOk); or
+   (b) 'giftcode' — the account-local grant must ALSO match
+       the persisted redeemed gift record (sfGiftRecordProof,
+       async — sfPaidProof computes it and the synchronous
+       helper consumes the validated result).
    Anything else — 'test-stub', trial, expired, an unknown or
-   missing source, a malformed grant — is NOT paid, no matter
-   what plan name or expiry the record carries. Every paid
-   surface (sfAccountView's premium/offline flags, the scan
-   gate, both cosmetics paths, sfGet) consults this one
-   helper through sfStubPaid, so the rule cannot drift
-   between surfaces. */
+   missing source, a malformed grant, a label alone — is NOT
+   paid, no matter what plan name or expiry the record
+   carries. Every paid surface (sfAccountView's premium/
+   offline flags, the scan gate, both cosmetics paths, sfGet)
+   consults this one helper through sfStubPaid, and the
+   Beauty/cache/scan/account-view call sites run sfPaidProof
+   first, so the rule cannot drift between surfaces. */
 function sfGiftGrantValid(u) {
   if (!u || typeof u !== 'object') return false;
   const g = u.giftGrant;
@@ -12660,20 +12660,85 @@ function sfGiftGrantValid(u) {
   if (g.expires !== (u.planExpires || 0)) return false;
   return true;
 }
+/* M1 round 10 (Marcus spec): the Stripe rail requires
+   POSITIVE, PERSISTED evidence, not a source label. The
+   binding must carry the evidence the H2-validated apply
+   path stamps at the moment it applies an active/trialing
+   subscription state (sfApplyStripeGrant): the plan it
+   applied, the subscription's current period end, the
+   granting status and the stamp time — and the account's
+   entitlement must AGREE with that evidence (same plan,
+   expiry exactly the stamped period end). Missing or null
+   u.stripe, a missing/malformed subscription id, a plan or
+   expiry mismatch, a non-granting stamped status, or a
+   source label alone all fail closed. */
+function sfStripeEvidenceOk(u) {
+  const st = u.stripe;
+  if (!st || typeof st !== 'object' || Array.isArray(st)) return false;
+  if (typeof st.subscription !== 'string' || !/^sub_[A-Za-z0-9_]{6,}$/.test(st.subscription)) return false;
+  if (st.plan !== u.plan) return false;
+  if (st.status !== 'active' && st.status !== 'trialing') return false;
+  if (!Number.isInteger(st.periodEnd) || st.periodEnd <= 0) return false;
+  if ((u.planExpires || 0) !== st.periodEnd * 1000) return false;
+  if (typeof st.validatedAt !== 'number' || !Number.isFinite(st.validatedAt) || st.validatedAt <= 0) return false;
+  return true;
+}
+/* M1 round 10 (Marcus spec): the gift rail requires the
+   PERSISTED REDEEMED RECORD, not a self-consistent
+   account-local grant. The record at sf:giftcode:<code> must
+   be finalized (a string usedBy naming THIS account's email),
+   its redemption anchor must equal the account grant's
+   anchor, its plan must equal the account plan, and the
+   account grant's expiry must cover the record's full term
+   (anchor + months — sfApplyGiftGrantTo's max() semantics
+   may extend it, never shorten it). A missing, unredeemed,
+   mismatched or malformed record is no proof at all. A store
+   read failure is no proof either (fail closed). */
+async function sfGiftRecordProof(u) {
+  if (!sfGiftGrantValid(u)) return false;
+  let raw = null;
+  try {
+    const out = await sfPipeStrict([['GET', sfGiftCodeKey(u.giftGrant.code)]]);
+    raw = out[0].result;
+  } catch (e) { return false; }
+  if (!raw) return false;
+  let rec = null;
+  try { rec = JSON.parse(raw); } catch (e) { return false; }
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
+  if (typeof rec.usedBy !== 'string' || !rec.usedBy || rec.usedBy !== u.email) return false;
+  if (rec.usedAt !== u.giftGrant.at) return false;
+  if (rec.plan !== u.plan) return false;
+  if (typeof rec.months !== 'number' || !Number.isFinite(rec.months) || rec.months <= 0) return false;
+  if (typeof rec.created !== 'number' || !Number.isFinite(rec.created) || rec.created <= 0 || rec.created > rec.usedAt) return false;
+  if (u.giftGrant.expires < rec.usedAt + Math.round(SF_YEAR_MS * rec.months / 12)) return false;
+  return true;
+}
+/* The validated proof result for THIS request's account
+   object. It lives under a Symbol key: JSON.stringify (the
+   account save path) never serializes it, stored account
+   JSON can never inject it, and it dies with the request's
+   object. sfPaidProof computes it; the synchronous
+   sfPaidProvenance consumes it for the gift rail. */
+const SF_PAID_PROOF = Symbol('sfPaidProof');
+async function sfPaidProof(u) {
+  if (!u || typeof u !== 'object' || Array.isArray(u)) return null;
+  let rail = sfPaidProvenance(u);
+  if (!rail && u.subSource === 'giftcode' && (await sfGiftRecordProof(u))) rail = 'giftcode';
+  try { u[SF_PAID_PROOF] = rail; } catch (e) { /* a frozen object cannot carry it; the return value still serves the caller */ }
+  return rail;
+}
 function sfPaidProvenance(u) {
   if (!u || typeof u !== 'object' || Array.isArray(u)) return null;
   if (!u.plan || !SF_PLANS[u.plan] || !((u.planExpires || 0) > Date.now())) return null;
   if (u.subSource === 'stripe') {
-    const st = u.stripe;
-    if (st !== undefined && st !== null) {
-      if (typeof st !== 'object' || Array.isArray(st)) return null;
-      if (st.subscription !== undefined && st.subscription !== null
-          && !/^sub_[A-Za-z0-9_]{6,}$/.test(String(st.subscription))) return null;
-    }
-    return 'stripe';
+    return sfStripeEvidenceOk(u) ? 'stripe' : null;
   }
   if (u.subSource === 'giftcode') {
-    return sfGiftGrantValid(u) ? 'giftcode' : null;
+    /* Round 10: a self-consistent account-local grant is NOT
+       sufficient — the rail counts only when sfPaidProof has
+       validated the persisted redeemed record for this
+       request and left its result on the account object. */
+    return (sfGiftGrantValid(u) && u[SF_PAID_PROOF] === 'giftcode') ? 'giftcode' : null;
   }
   return null;
 }
@@ -13620,7 +13685,7 @@ const SF_PLAN_RANK = { standard: 1, premium: 2 };
    event is a complete no-op against an active higher plan;
    a same-tier grant can only extend the expiry, never shorten
    it. */
-function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId) {
+function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId, grantStatus) {
   const now = Date.now();
   const curPaid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
   if (curPaid && (SF_PLAN_RANK[plan] || 0) < (SF_PLAN_RANK[u.plan] || 0)) {
@@ -13634,11 +13699,30 @@ function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId) {
   }
   u.subSource = 'stripe';
   const prev = (u.stripe && typeof u.stripe === 'object') ? u.stripe : {};
+  const boundSub = subId || prev.subscription || null;
   u.stripe = {
     sessionId: prev.sessionId || null,
-    subscription: subId || prev.subscription || null,
+    subscription: boundSub,
     priceId: priceId || prev.priceId || null,
     at: now,
+    /* M1 round 10 (Marcus spec): the binding EVIDENCE stamp.
+       This function is reached only from the H2-validated
+       apply paths (the lifecycle state machine's granting
+       branch and write-ahead claim completion), so its stamp
+       is the persisted proof sfStripeEvidenceOk demands: the
+       plan applied, the subscription's period end applied,
+       and the granting status that produced it. The status
+       is stamped only when the caller supplies the validated
+       active/trialing status for THIS subscription; a caller
+       that cannot (a legacy claim without recorded status)
+       leaves any prior stamp for the same binding in place
+       and stamps none for a new one — provenance then fails
+       closed until a lifecycle reconcile re-stamps it. */
+    plan,
+    periodEnd: Math.floor(expiresMs / 1000),
+    status: (grantStatus === 'active' || grantStatus === 'trialing') ? grantStatus
+      : (prev.subscription && prev.subscription === boundSub ? (prev.status || null) : null),
+    validatedAt: now,
   };
   return u;
 }
@@ -13739,7 +13823,7 @@ function sfApplySubscriptionState(u, sub) {
   if (sub.status === 'active' || sub.status === 'trialing') {
     if (endMs > now) {
       u.stripeStatus = String(sub.status || '');
-      sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId);
+      sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId, sub.status);
     } else {
       u.stripeStatus = String(sub.status || '');
     }
@@ -13750,6 +13834,13 @@ function sfApplySubscriptionState(u, sub) {
       if ((u.planExpires || 0) > endMs) u.planExpires = endMs;
     } else if (sub.status === 'canceled' || sub.status === 'unpaid' || sub.status === 'incomplete_expired') {
       if ((u.planExpires || 0) > now) u.planExpires = now;
+      /* M1 round 10: the lifecycle ENDED the entitlement
+         here — detach the binding evidence with it, so the
+         stamp can never outlive the state it proved. (The
+         cap-only cases above keep the evidence: the
+         entitlement runs to the stamped period end, which
+         the evidence and the capped expiry still agree on.) */
+      if (u.stripe && typeof u.stripe === 'object' && !Array.isArray(u.stripe)) u.stripe.status = String(sub.status || '');
     }
   } else {
     u.stripeStatus = String(sub.status || '');
@@ -14070,7 +14161,7 @@ async function sfCompleteStripeClaim(claim) {
   }
   const prevSubId = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
     ? String(u.stripe.subscription) : '';
-  sfApplyStripeGrant(u, claim.plan, (claim.periodEnd || 0) * 1000, claim.subId, claim.priceId);
+  sfApplyStripeGrant(u, claim.plan, (claim.periodEnd || 0) * 1000, claim.subId, claim.priceId, claim.subStatus);
   u.stripe.sessionId = claim.sessionId;
   u.lastPlanChange = { from, to: claim.plan, at: Date.now(), test: false };
   await sfSaveUser(u);
@@ -14984,6 +15075,10 @@ export async function sfHandler(req, res) {
         }
         if (kind === 'beauty') {
           const bu = await sfSessionUser(body.token);
+          /* M1 round 10: the gift rail's proof is the
+             persisted redeemed record — validate it for this
+             request before the provenance check below. */
+          await sfPaidProof(bu);
           /* M1: payment provenance — a plan stamped by the
              SF_TEST_MODE stub (subSource 'test-stub') is a test
              artifact, not a paid Premium, and must not open the
@@ -15502,6 +15597,7 @@ export async function sfHandler(req, res) {
          before the view is computed, so a renewed payer never
          sees an expired plan. */
       await sfReconcileStripeUser(u);
+      await sfPaidProof(u); /* M1 round 10: the account view's paid flags consume the validated proof */
       const out = await upstashPipeline([['GET', sfProfKey(u.email)]]);
       const raw = out && out[0] && out[0].result;
       let profiles = null;
@@ -15783,6 +15879,7 @@ export async function sfHandler(req, res) {
              answer carries the EXISTING planExpires and the
              authoritative account view (the client's success
              branch already adopts d.account). */
+          await sfPaidProof(u); /* M1 round 10: the view's paid flags consume the record-validated proof */
           return res.status(200).json({ ok: true, gift: true, recovered: true, planExpires: u.planExpires, account: sfAccountView(u) });
         }
         if (myGrant && myGrant.expires <= now) {
@@ -15809,6 +15906,7 @@ export async function sfHandler(req, res) {
         }
         const outcome = await giftCommit(rec.usedAt || sfGiftMarkerAt(markerRaw) || now);
         if (outcome === 'ok' || outcome === 'already') {
+          await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
           return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
         }
         if (outcome === 'conflict') {
@@ -15828,6 +15926,7 @@ export async function sfHandler(req, res) {
            it atomically, anchored to the marker's own time. */
         const outcome = await giftCommit(sfGiftMarkerAt(markerRaw) || now);
         if (outcome === 'ok' || outcome === 'already') {
+          await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
           return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
         }
         if (outcome === 'conflict') {
@@ -15840,6 +15939,7 @@ export async function sfHandler(req, res) {
       }
       const outcome = await giftCommit(now);
       if (outcome === 'ok' || outcome === 'already') {
+        await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
         return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
       }
       if (outcome === 'conflict') {
@@ -15920,6 +16020,7 @@ export async function sfHandler(req, res) {
     if (action === 'sfSearch') {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
       /* M1 round 3: the view's premium flag is trial OR paid —
          a stub plan must not be the thing that supplies it.
          The genuine signup trial still qualifies (it is not
@@ -15937,6 +16038,7 @@ export async function sfHandler(req, res) {
     if (action === 'sfLibrary') {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
       /* M1 round 3: the offline library is a PAID Premium
          surface — the stub plan never supplies it. */
       if (!sfAccountView(u).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
@@ -15997,6 +16099,7 @@ export async function sfHandler(req, res) {
     if (action === 'sfPackVerify') {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
       if (!sfAccountView(u).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
       const view = sfAccountView(u);
       const pack = (body.pack && typeof body.pack === 'object') ? body.pack : null;
@@ -16301,6 +16404,11 @@ export async function sfHandler(req, res) {
         sessionId, email: u.email, plan, priceId, subId,
         customer: typeof sess.customer === 'string' ? sess.customer : (typeof sub.customer === 'string' ? sub.customer : null),
         periodEnd: sub.current_period_end, livemode: sess.livemode, at: now, appliedAt: 0,
+        /* M1 round 10: the validated subscription status at
+           claim creation (the verifier above required it to
+           be active/trialing) — claim completion stamps it as
+           the binding evidence status. */
+        subStatus: sub.status,
       };
       let transition = null;
       try {
@@ -16620,6 +16728,7 @@ async function scanGateEntitled(p, req) {
     const u = await sfSessionUser(token);
     if (u) {
       await sfReconcileStripeUser(u);
+      await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
       const view = sfAccountView(u);
       if (view.plan === 'trial') return true;
       /* M1 round 3: a paid plan entitles only when it did not
@@ -16677,6 +16786,7 @@ async function scanGatePremiumPlan(p) {
     const u = await sfSessionUser(token);
     if (u) {
       await sfReconcileStripeUser(u);
+      await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
       /* M1: same provenance rule as every paid surface — a
          test-stub plan is not a PAID Premium (sfStubPaid). */
       return u.plan === 'premium' && sfStubPaid(u);
