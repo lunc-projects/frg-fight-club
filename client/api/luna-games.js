@@ -15922,8 +15922,20 @@ export async function sfHandler(req, res) {
              session issues. The re-read is store evidence,
              never a local counter. */
           const chk = await sfPipeStrict([['GET', sfFailKey(email)]]);
-          resetConfirmed = !chk[0].result;
-          if (!resetConfirmed) console.error('sf signin: counter reset unconfirmed for ' + email + ': DEL result 0 and the counter still stands at ' + String(chk[0].result));
+          /* M12 round 10 (Marcus spec): absence is confirmed
+             ONLY by the exact absent-key sentinel — the entry
+             is structurally valid (sfPipeStrict has already
+             thrown for a command error, a missing entry or a
+             missing own result property) AND its result is
+             strictly null. Truthiness is not evidence: false,
+             numeric 0, an empty string or an own
+             result:undefined are malformed answers for a
+             counter key and leave the reset UNCONFIRMED —
+             the retryable 503 below, no session issued, the
+             counter untouched — exactly like a present
+             counter or a store error. */
+          resetConfirmed = chk[0].result === null;
+          if (!resetConfirmed) console.error('sf signin: counter reset unconfirmed for ' + email + ': DEL result 0 and the follow-up read did not prove absence (result: ' + String(chk[0].result) + ')');
         }
       } catch (e) {
         console.error('sf signin: counter reset unconfirmed for ' + email + ': ' + (e && e.message));
