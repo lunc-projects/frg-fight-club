@@ -11163,6 +11163,11 @@ const SF_LUA_GIFT_COMMIT = [
   "local used = redis.call('GET', KEYS[2])",
   'local mine = false',
   'if used then',
+  "-- L6 round 12: an EMPTY-STRING marker is a stored value, and a stored",
+  "-- empty marker is malformed state (conflict) — never 'no marker'.",
+  "-- Round 11 let it fall through to the redeemer comparison and answer",
+  "-- 'taken', misreporting corrupt state as another redemption.",
+  "  if used == '' then return 'conflict' end",
   "  local em = used",
   "  local mAt = nil",
   "  if string.sub(used, 1, 1) == '{' then",
@@ -11185,6 +11190,14 @@ const SF_LUA_GIFT_COMMIT = [
      even when the email matches. Bare-email legacy markers
      carry no timestamp and have nothing to disagree with. */
   "  if mAt ~= nil and wantRec and mAt ~= wantRec.usedAt then return 'conflict' end",
+  /* L6 round 12 (Marcus spec): the marker's timestamp is
+     also validated against the RECORD'S CREATION — a
+     redemption cannot predate the code it redeemed. (When
+     the record is finalized the equality check above
+     already implies this, since usedAt >= created in every
+     writer state; this covers the split state where the
+     record is not yet finalized.) */
+  "  if mAt ~= nil and wantRec and type(wantRec.created) == 'number' and mAt < wantRec.created then return 'conflict' end",
   "  if recState == 'final' then",
   "    if auditState == 'conflict' then return 'conflict' end",
   /* Marker and record agree — idempotent ONLY when the
@@ -11885,7 +11898,12 @@ async function sfScanFinish(recentKey, lifeKey, attemptKey, claimToken, complete
 function sfGiftMarkerParse(raw) {
   if (raw === null || raw === undefined) return { state: 'absent', email: '', at: null };
   const s = String(raw);
-  if (!s) return { state: 'absent', email: '', at: null };
+  /* L6 round 12 (Marcus spec): only a TRULY MISSING value is
+     absent. An empty string is a stored value, and a stored
+     empty marker is malformed state — round 11 read it as
+     absent, so an empty marker could be silently treated as
+     "no redemption yet" and overwritten. */
+  if (!s) return { state: 'malformed', email: '', at: null };
   if (s.charAt(0) === '{') {
     let m = null;
     try { m = JSON.parse(s); } catch (e) { m = null; }
@@ -15278,37 +15296,22 @@ export async function sfCronHandler(req, res) {
      throws — the sweep item stays retryable and nothing is
      written. Returns the marker's email + timestamp. */
   const giftPairValidate = (code, markerRaw, rec) => {
-    /* L6 round 11: the marker is read through the STRICT
-       parse — a present-but-malformed timestamped marker
-       fails the item (retryable, nothing written, never
-       upgraded); only a LEGACY bare-email marker carries
-       no timestamp, and only it may be upgraded. */
-    const mp = sfGiftMarkerParse(markerRaw);
-    if (mp.state === 'malformed') {
-      throw new Error('gift sweep: timestamped marker is malformed for ' + code);
+    /* L6 round 12 (Marcus spec): the pair validation IS the
+       one named predicate (sfGiftTupleValid) with no account
+       and no audit in scope — the same marker/record rules
+       commit preparation and recovery validation judge by,
+       including the strict marker parse (a present-but-
+       malformed marker — an empty string included — fails
+       the item: retryable, nothing written, never upgraded)
+       and the marker-timestamp-vs-creation check. Only a
+       LEGACY bare-email marker carries no timestamp, and
+       only it may be upgraded. */
+    if (!sfGiftTupleValid(null, rec, markerRaw, null, code)) {
+      throw new Error('gift sweep: marker/record pair is incoherent for ' + code);
     }
+    const mp = sfGiftMarkerParse(markerRaw);
     const markerEmail = mp.email;
     if (!markerEmail) throw new Error('gift sweep: marker names no redeemer for ' + code);
-    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) {
-      throw new Error('gift sweep: missing/malformed record for ' + code);
-    }
-    if (typeof rec.created !== 'number' || !Number.isFinite(rec.created)) {
-      throw new Error('gift sweep: record has no finite creation time for ' + code);
-    }
-    if (rec.usedBy !== undefined && rec.usedBy !== null && typeof rec.usedBy !== 'string') {
-      throw new Error('gift sweep: record redeemer is malformed for ' + code);
-    }
-    if (rec.usedBy) {
-      if (rec.usedBy !== markerEmail) throw new Error('gift sweep: marker/record redeemer mismatch for ' + code);
-      if (typeof rec.usedAt !== 'number' || !Number.isFinite(rec.usedAt) || rec.usedAt < rec.created) {
-        throw new Error('gift sweep: record redemption time is incoherent for ' + code);
-      }
-      if (mp.state === 'timestamped' && rec.usedAt !== mp.at) {
-        throw new Error('gift sweep: marker/record timestamp mismatch for ' + code);
-      }
-    } else if (mp.state === 'timestamped' && mp.at < rec.created) {
-      throw new Error('gift sweep: marker timestamp predates the record creation for ' + code);
-    }
     return { markerEmail, markerAt: mp.at, markerState: mp.state };
   };
   /* L6 round 10: the ACCOUNT half of the same validation,
@@ -15321,35 +15324,32 @@ export async function sfCronHandler(req, res) {
      recorded one (same anchor, expiry the account's
      planExpires actually carries). Returns the account and
      whether the recorded grant already stands. */
-  const giftAccountValidate = async (code, email, usedAt) => {
+  const giftAccountValidate = async (code, email, usedAt, recView) => {
     const usr = await cronLoadGiftUser(email);
-    /* L6 round 11 (Marcus spec): the canonical account must
-       carry its nonempty canonical ID (a repair is never
-       performed for an account whose identity is incomplete),
-       and a giftGrant field that is PRESENT must be a plain
-       object — null included: round 10 let giftGrant:null
-       pass as "no grant", but null is a non-object grant
-       state (the writer only ever stores an object or
-       nothing), so it fails like any other malformed grant. */
-    if (typeof usr.id !== 'string' || !usr.id) {
-      throw new Error('gift sweep: account has no canonical id for ' + code);
-    }
-    if (usr.giftGrant !== undefined
-        && (usr.giftGrant === null || typeof usr.giftGrant !== 'object' || Array.isArray(usr.giftGrant))) {
-      throw new Error('gift sweep: non-object giftGrant on the account for ' + code);
+    /* L6 round 12 (Marcus spec): the account half is ALSO
+       the one named predicate (sfGiftTupleValid), judged
+       against the redemption view the caller stands behind
+       ({created, usedBy, usedAt} — the stored record's own
+       values, or the marker-implied finalized values the
+       marker sweep validated in memory first). The predicate
+       carries every round-11 rule — the canonical account
+       must carry its nonempty canonical ID (a repair is
+       never performed for an account whose identity is
+       incomplete); a giftGrant field that is PRESENT must
+       be a plain object (null included: the writer only
+       ever stores an object or nothing); a standing
+       same-code grant must be shape-valid, anchored at the
+       redemption time, and satisfy planExpires ===
+       grant.expires EXACTLY — and adds the round-12 rule
+       the cron path was missing: a same-code grant standing
+       on a NON-PREMIUM account plan is rejected, exactly as
+       commit preparation and recovery judge it. No cron
+       write (marker, audit or account) happens before this
+       validation returns. */
+    if (!sfGiftTupleValid(usr, recView || { created: 0, usedBy: email, usedAt }, null, null, code)) {
+      throw new Error('gift sweep: account grant is inconsistent with the record for ' + code);
     }
     const hasThisGrant = !!(usr.giftGrant && usr.giftGrant.code === code);
-    if (hasThisGrant) {
-      /* The writer's invariant is exact: a gift grant's
-         expiry IS the account's planExpires (sfApplyGiftGrantTo
-         stamps them from the same value) — anything short of
-         or beyond it is a grant/account mismatch, not a
-         grant the sweep may stand behind. */
-      if (usr.giftGrant.at !== usedAt || typeof usr.giftGrant.expires !== 'number'
-          || !Number.isFinite(usr.giftGrant.expires) || usr.planExpires !== usr.giftGrant.expires) {
-        throw new Error('gift sweep: account grant is inconsistent with the record for ' + code);
-      }
-    }
     return { usr, hasThisGrant };
   };
   const leaseTok = crypto.randomBytes(16).toString('hex');
@@ -15617,8 +15617,12 @@ export async function sfCronHandler(req, res) {
     /* A backlog-retried key whose marker has since vanished
        is finished work, not corruption — nothing stands to
        validate or write. (An EXISTING marker with a missing
-       record still fails validation below.) */
-    if (!got[0].result) return;
+       record still fails validation below.) L6 round 12:
+       "vanished" is EXACTLY a null/undefined result — a
+       stored empty-string marker is present-but-malformed
+       and must fail in giftPairValidate, never be read as
+       finished work. */
+    if (got[0].result === null || got[0].result === undefined) return;
     const markerRaw = String(got[0].result);
     let rec = null;
     try { rec = JSON.parse(got[1].result || 'null'); } catch (e) { rec = null; }
@@ -15641,7 +15645,8 @@ export async function sfCronHandler(req, res) {
        shared predicate: strict canonical load, well-formed
        grant field, standing same-code grant consistent with
        the record). */
-    const { usr, hasThisGrant } = await giftAccountValidate(code, finUsedBy, finUsedAt);
+    const { usr, hasThisGrant } = await giftAccountValidate(code, finUsedBy, finUsedAt,
+      { created: rec.created, usedBy: finUsedBy, usedAt: finUsedAt });
     /* ---- validation complete; writes follow ---- */
     if (!rec.usedBy) {
       rec.usedBy = finUsedBy;
@@ -15676,8 +15681,11 @@ export async function sfCronHandler(req, res) {
     if (code.indexOf('audit:') === 0 || code === 'redeemed') return;
     const got = await cronPipe([['GET', sfGiftCodeKey(code)]]);
     /* A backlog-retried key whose record has since vanished
-       is finished work (see the marker sweep note). */
-    if (!got[0].result) return;
+       is finished work (see the marker sweep note). L6 round
+       12: vanished is EXACTLY null/undefined — a stored
+       empty-string record is present-but-malformed and
+       fails below, never a silent skip. */
+    if (got[0].result === null || got[0].result === undefined) return;
     let rec = null;
     try { rec = JSON.parse(got[0].result || 'null'); } catch (e) { rec = null; }
     /* L6 round 10: a malformed record in the code namespace
@@ -15696,10 +15704,13 @@ export async function sfCronHandler(req, res) {
         throw new Error('gift sweep: finalized record is incoherent for ' + code);
       }
       const m = await cronPipe([['GET', sfGiftUsedKey(code)]]);
-      if (!m[0].result) {
+      if (m[0].result === null || m[0].result === undefined) {
         /* L6 round 10: the account validates before the
-           marker restore writes, too. */
-        await giftAccountValidate(code, String(rec.usedBy), rec.usedAt);
+           marker restore writes, too. (Round 12: only a
+           TRULY MISSING marker reaches this restore — a
+           stored empty-string marker is malformed state and
+           fails in giftPairValidate below, never "vanished".) */
+        await giftAccountValidate(code, String(rec.usedBy), rec.usedAt, rec);
         await cronPipe([['SET', sfGiftUsedKey(code), JSON.stringify({ email: String(rec.usedBy), at: rec.usedAt }), 'NX']]);
         giftHealed++;
       } else {
@@ -15709,7 +15720,7 @@ export async function sfCronHandler(req, res) {
            before the audit repair; a disagreement throws and
            stays retryable instead of being silently skipped. */
         giftPairValidate(code, String(m[0].result), rec);
-        await giftAccountValidate(code, String(rec.usedBy), rec.usedAt);
+        await giftAccountValidate(code, String(rec.usedBy), rec.usedAt, rec);
         await ensureGiftAudit(code, String(rec.usedBy), rec.usedAt);
       }
     }
@@ -17091,6 +17102,23 @@ export async function sfHandler(req, res) {
           }
         }
         if (!fence) return 'busy';
+        /* L6 round 12 (Marcus spec): COMMIT PREPARATION runs
+           the one named tuple predicate (sfGiftTupleValid)
+           whenever the stored record is FINALIZED — the
+           current marker, the account and the audit entry
+           must form a consistent tuple with the record
+           before the fenced script is even evaluated. A
+           disagreement answers 'conflict' with zero writes,
+           judged by the same predicate the cron sweeps and
+           the recovery branch use. (A fresh redemption's
+           record is unfinalized; the script's own inspection
+           governs it, as before.) */
+        if (rec && typeof rec.usedBy === 'string' && rec.usedBy) {
+          const chk = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', 'sf:giftcode:audit:' + code]]);
+          const chkMarker = chk && chk[0] && chk[0].result !== null && chk[0].result !== undefined ? String(chk[0].result) : null;
+          const chkAudit = chk && chk[1] && chk[1].result !== null && chk[1].result !== undefined ? String(chk[1].result) : null;
+          if (!sfGiftTupleValid(u, rec, chkMarker, chkAudit, code)) return 'conflict';
+        }
         const usr = JSON.parse(JSON.stringify(u));
         /* M11 round 5: capture the Stripe binding BEFORE the
            grant — if the grant detaches it (moves it to
@@ -17156,7 +17184,14 @@ export async function sfHandler(req, res) {
         return outcome || 'error';
       };
       const usedMark0 = await upstashPipeline([['GET', sfGiftUsedKey(code)]]);
-      const markerRaw = usedMark0 && usedMark0[0] && usedMark0[0].result ? String(usedMark0[0].result) : '';
+      /* L6 round 12: the RAW marker value is carried through
+         (null when the key is absent) — only a truly missing
+         value is absent for sfGiftMarkerParse; a stored empty
+         string is malformed state, never "no marker". Round
+         11 collapsed both to '' here, which the parser then
+         read as absent. */
+      const markerRaw = usedMark0 && usedMark0[0] && usedMark0[0].result !== null && usedMark0[0].result !== undefined
+        ? String(usedMark0[0].result) : null;
       /* L6 round 11: the marker is read through the STRICT
          parse. A present-but-MALFORMED timestamped marker is
          corrupt state — a non-success integrity conflict for
@@ -17190,36 +17225,29 @@ export async function sfHandler(req, res) {
         if (myGrant && !sfGiftGrantShapeOk(myGrant, code, rec)) {
           return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
         }
-        if (myGrant && sfGiftGrantStateOk(u, code, rec) && myGrant.expires > now && (u.planExpires || 0) >= myGrant.expires) {
-          /* L6 round 8 (Marcus spec): the early-success branch
-             runs the SAME conflict validation as the fenced
-             commit before answering recovered success — an
-             active grant alone is not permission to ignore
-             inconsistent marker/record/audit state. Every
-             PRESENT value must agree on the redeemer, the
-             code and the ORIGINAL consumption timestamp: the
-             marker's timestamp against the record's, the
-             grant's anchor against the record's, and the
-             audit entry's {code, usedBy, usedAt} in full. A
-             disagreement (or an unparseable audit) answers
-             the same 409 integrity conflict as the commit
-             path; absent values are repairable split state
-             (the commit and the cron sweep own those repairs)
-             and do not block the recovery answer. */
-          let giftConflict = false;
-          if (markerOwner === u.email && markerParsed.state === 'timestamped' && Number(rec.usedAt || 0) !== markerParsed.at) giftConflict = true;
-          if (typeof myGrant.at === 'number' && myGrant.at > 0 && Number(rec.usedAt || 0) !== myGrant.at) giftConflict = true;
-          const auditOut8 = await upstashPipeline([['GET', 'sf:giftcode:audit:' + code]]);
-          const auditRaw8 = auditOut8 && auditOut8[0] && auditOut8[0].result ? String(auditOut8[0].result) : '';
-          if (auditRaw8) {
-            let au8 = null;
-            try { au8 = JSON.parse(auditRaw8); } catch (e) { au8 = null; }
-            if (!au8 || typeof au8 !== 'object' || Array.isArray(au8)
-              || au8.code !== code || au8.usedBy !== u.email || Number(au8.usedAt) !== Number(rec.usedAt)) {
-              giftConflict = true;
-            }
-          }
-          if (giftConflict) {
+        if (myGrant && myGrant.expires > now) {
+          /* L6 round 12 (Marcus spec): the early active
+             same-account shortcut is judged by the ONE named
+             predicate (sfGiftTupleValid) over the account,
+             the finalized record, the marker and the audit
+             entry — the same rules as commit preparation and
+             cron validation. Round 11's shortcut trusted
+             planExpires >= grant.expires (a merely-covering
+             expiry backed a success the recorded grant never
+             granted) plus a local set of inline marker/audit
+             comparisons; the >= shortcut is gone — the
+             predicate requires plan 'premium', planExpires
+             === grant.expires EXACTLY, the grant anchored at
+             the record's redemption time, and every PRESENT
+             marker/audit value in agreement. A tuple that
+             fails answers the same 409 integrity conflict as
+             the commit path; absent values are repairable
+             split state (the commit and the cron sweep own
+             those repairs) and do not block the answer. */
+          const auditOutR = await upstashPipeline([['GET', 'sf:giftcode:audit:' + code]]);
+          const auditRawR = auditOutR && auditOutR[0] && auditOutR[0].result !== null && auditOutR[0].result !== undefined
+            ? String(auditOutR[0].result) : null;
+          if (!sfGiftTupleValid(u, rec, markerRaw, auditRawR, code)) {
             return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
           }
           /* M8 round 6 (Marcus spec): the same-account,
@@ -17256,6 +17284,18 @@ export async function sfHandler(req, res) {
              the cron sweep, never to trusting this field. */
           return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
         }
+        /* L6 round 12 (Marcus spec): the recovery commit
+           must NOT overwrite a conflicting CONSUMED Premium
+           grant — when the account already carries a standing
+           Premium grant for a DIFFERENT code (shape-valid,
+           unexpired, exactly carried by the account's plan),
+           completing this code's split redemption would
+           replace it. The answer is the integrity conflict
+           and nothing is written. An absent grant, or an
+           expired different-code grant, proceeds as before. */
+        if (sfStandingGiftGrantOther(u, code)) {
+          return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
+        }
         const outcome = await giftCommit(rec.usedAt || (markerParsed.state === 'timestamped' ? markerParsed.at : null) || now);
         if (outcome === 'ok' || outcome === 'already') {
           await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
@@ -17281,6 +17321,13 @@ export async function sfHandler(req, res) {
            to its own recorded time, exactly. (A malformed
            timestamped marker never reaches this branch: it
            was refused above.) */
+        /* L6 round 12: the same overwrite guard as the
+           finalized-record recovery above — completing this
+           legacy split must not replace a standing Premium
+           grant the account carries for a DIFFERENT code. */
+        if (sfStandingGiftGrantOther(u, code)) {
+          return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
+        }
         const outcome = await giftCommit(markerParsed.state === 'timestamped' ? markerParsed.at : now);
         if (outcome === 'ok' || outcome === 'already') {
           await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
@@ -17961,8 +18008,103 @@ function sfGiftGrantStateOk(u, code, rec) {
   if (!sfGiftGrantShapeOk(u.giftGrant, code, rec)) return false;
   if (typeof u.id !== 'string' || !u.id) return false;
   if (u.plan !== 'premium') return false;
-  if (typeof u.planExpires !== 'number' || u.planExpires < u.giftGrant.expires) return false;
+  /* L6 round 12: the writer's invariant is EXACT — planExpires
+     IS the grant's expiry. Round 11's "at least" comparison
+     let a longer planExpires back an early success the
+     recorded grant never granted. */
+  if (typeof u.planExpires !== 'number' || u.planExpires !== u.giftGrant.expires) return false;
   return true;
+}
+/* L6 round 12 (Marcus spec): THE one named gift tuple
+   predicate — sfGiftTupleValid(account, rec, markerRaw,
+   auditRawOrNull, code) — called from commit preparation,
+   cron validation and recovery validation, so every gift
+   path judges consistency by the SAME rules. (The spec's
+   four data inputs are account/record/marker/audit; the
+   code is a fifth parameter because the grant and audit
+   checks are meaningless without naming which code's tuple
+   is being judged.) Identity is the EXISTING model — the
+   owner's ruling: account id/email, gift usedBy/usedAt; no
+   referrer/referred fields exist or are introduced.
+   Semantics: the CONSISTENCY OF PRESENT VALUES. Absent
+   values (no marker, no audit, no grant) are repairable
+   split state and do not fail the tuple; a PRESENT value
+   that disagrees — or is malformed — fails it:
+   - the record is a plain object with a finite creation;
+     a finalized record (usedBy a nonempty string) carries a
+     finite usedAt at or after creation; a present usedBy
+     that is not a nonempty string is malformed;
+   - the marker parses strict (sfGiftMarkerParse): malformed
+     fails; a timestamped marker predating creation fails,
+     and on a finalized record must name the redeemer at
+     exactly the recorded time; a legacy marker on a
+     finalized record must name the redeemer;
+   - the account (when given) is a plain object with a
+     nonempty canonical id and email (the redeemer, on a
+     finalized record); a present giftGrant must be a plain
+     object, and when it names THIS code it must be
+     shape-valid, stand on a 'premium' plan, satisfy
+     planExpires === grant.expires EXACTLY, and anchor at
+     the record's redemption time;
+   - the audit entry (when given) parses to a plain object
+     naming this code and, on a finalized record, the same
+     redeemer and time. */
+function sfGiftTupleValid(account, rec, markerRaw, auditRawOrNull, code) {
+  if (!sfPlainObject(rec)) return false;
+  if (typeof rec.created !== 'number' || !Number.isFinite(rec.created)) return false;
+  const finalized = typeof rec.usedBy === 'string' && rec.usedBy !== '';
+  if (rec.usedBy !== undefined && rec.usedBy !== null && !finalized) return false;
+  if (finalized && (typeof rec.usedAt !== 'number' || !Number.isFinite(rec.usedAt) || rec.usedAt < rec.created)) return false;
+  const mp = sfGiftMarkerParse(markerRaw);
+  if (mp.state === 'malformed') return false;
+  if (mp.state === 'timestamped') {
+    if (mp.at < rec.created) return false;
+    if (finalized && (mp.email !== rec.usedBy || mp.at !== rec.usedAt)) return false;
+  } else if (mp.state === 'legacy') {
+    if (finalized && mp.email !== rec.usedBy) return false;
+  }
+  if (account !== null && account !== undefined) {
+    if (!sfPlainObject(account)) return false;
+    if (typeof account.id !== 'string' || !account.id) return false;
+    if (typeof account.email !== 'string' || !account.email) return false;
+    if (finalized && account.email !== rec.usedBy) return false;
+    if (account.giftGrant !== undefined) {
+      if (!sfPlainObject(account.giftGrant)) return false;
+      const g = account.giftGrant;
+      if (g.code === code) {
+        if (!sfGiftGrantShapeOk(g, code, rec)) return false;
+        if (account.plan !== 'premium') return false;
+        if (account.planExpires !== g.expires) return false;
+        if (finalized && g.at !== rec.usedAt) return false;
+      }
+    }
+  }
+  if (auditRawOrNull !== null && auditRawOrNull !== undefined) {
+    let au = null;
+    try { au = JSON.parse(String(auditRawOrNull)); } catch (e) { au = null; }
+    if (!sfPlainObject(au)) return false;
+    if (au.code !== code) return false;
+    if (finalized && (au.usedBy !== rec.usedBy || au.usedAt !== rec.usedAt)) return false;
+  }
+  return true;
+}
+/* L6 round 12 (Marcus spec): a STANDING Premium grant for a
+   DIFFERENT code — plain-object grant naming another code,
+   well-formed, unexpired, and exactly carried by the
+   account's Premium plan. The recovery paths must never let
+   a commit replace such a grant (see the guards at the two
+   recovery giftCommit call sites); an absent grant, an
+   exactly consistent same-code grant, or an expired
+   different-code grant does not block recovery. */
+function sfStandingGiftGrantOther(u, code) {
+  if (!u || typeof u !== 'object') return null;
+  const g = u.giftGrant;
+  if (!sfPlainObject(g)) return null;
+  if (typeof g.code !== 'string' || !g.code || g.code === code) return null;
+  if (typeof g.at !== 'number' || !Number.isFinite(g.at) || g.at <= 0) return null;
+  if (typeof g.expires !== 'number' || !Number.isFinite(g.expires) || g.expires <= Date.now()) return null;
+  if (u.plan !== 'premium' || u.planExpires !== g.expires) return null;
+  return g;
 }
 function sfApplyGiftGrantTo(u, code, months, anchor) {
   const prevPremiumExpires = (u.plan === 'premium') ? (u.planExpires || 0) : 0;
