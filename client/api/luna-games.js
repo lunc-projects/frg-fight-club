@@ -13595,9 +13595,64 @@ async function sfGiftRecordProof(u) {
    objects), sfStripeEvidenceOk demands it, and the Stripe
    leg additionally demands subscription-INDEX agreement
    (sf:stripe:sub:<id> → exactly this account's email, read
-   strictly) — the round-12 deviation note is closed. */
+   strictly) — the round-12 deviation note is closed.
+   Round 14 (Marcus spec M1 step 2): the Stripe leg ALSO
+   loads the CURRENT subscription through the strict
+   provider read (sfSyncStripeSubscriptionState) inside
+   this same decision and compares the provider
+   subscription's customer against the persisted account
+   customer (sfStripeCustomerId) — the round-13
+   decomposition (writer-time equality only) is closed
+   too: no writer-time stamp, read-time provider result
+   alone, or cached proof establishes agreement. */
 const SF_PAID_PROOF = Symbol('sfPaidProof');
 const SF_PAID_PROOF_REASON = Symbol('sfPaidProofReason');
+/* M1 round 14 (Marcus spec step 1): the ACCOUNT-side
+   customer reader. sfStripeCustomerId reads ONLY the
+   persisted account Stripe binding's customer stamp (the
+   value the provider-only writers stamped) — it is never
+   a source for the CURRENT provider customer, and it
+   consults no other field: not the subscription id, not
+   the session, not any provider object. */
+function sfStripeCustomerId(u) {
+  if (!u || typeof u !== 'object' || Array.isArray(u)) return null;
+  const st = (u.stripe && typeof u.stripe === 'object' && !Array.isArray(u.stripe)) ? u.stripe : null;
+  if (!st || typeof st.customer !== 'string' || !st.customer) return null;
+  return st.customer;
+}
+/* M1 round 14 (Marcus spec step 2): the shared strict
+   provider read — load the account's CURRENT subscription
+   from the provider (sfStripeFetchSubscription: throws on
+   transport/5xx/malformed, null only on a definitive 404).
+   The result is memoized on the account object for the
+   lifetime of that object (one request), keyed by the
+   bound subscription id AND the customer stamp it was
+   read under: if either changes on the object, the memo
+   is not reused. There is no cross-request cache — every
+   fresh account load re-reads the provider — so a stale
+   provider answer can never outlive the request that
+   fetched it. */
+const SF_PROVIDER_SUB_STATE = Symbol('sfProviderSubState');
+async function sfSyncStripeSubscriptionState(u) {
+  const st = (u && typeof u === 'object' && u.stripe && typeof u.stripe === 'object' && !Array.isArray(u.stripe)) ? u.stripe : null;
+  if (!st || typeof st.subscription !== 'string' || !/^sub_[A-Za-z0-9_]{6,}$/.test(st.subscription)) {
+    throw new Error('stripe sync: account carries no bound subscription id');
+  }
+  let memo = null;
+  try { memo = u[SF_PROVIDER_SUB_STATE] || null; } catch (e) { memo = null; }
+  if (memo && memo.subId === st.subscription && memo.customer === (typeof st.customer === 'string' ? st.customer : null)) {
+    if (memo.error) throw new Error('stripe sync: provider read failed (memoized for this request)');
+    return memo.sub;
+  }
+  let sub = null;
+  let failed = false;
+  try { sub = await sfStripeFetchSubscription(st.subscription); } catch (e) { failed = true; }
+  try {
+    u[SF_PROVIDER_SUB_STATE] = { subId: st.subscription, customer: (typeof st.customer === 'string' ? st.customer : null), sub: failed ? null : sub, error: failed };
+  } catch (e) { /* a frozen object cannot carry the memo; the caller still gets this read */ }
+  if (failed) throw new Error('stripe sync: provider read failed');
+  return sub;
+}
 async function sfPaidProof(u) {
   if (!u || typeof u !== 'object' || Array.isArray(u)) return null;
   let proof = null;
@@ -13621,7 +13676,34 @@ async function sfPaidProof(u) {
       if (idxEmail !== u.email) {
         reason = 'index-mismatch';
       } else {
-        proof = { rail: 'stripe', identifier: st.subscription, plan: st.plan, expires: st.periodEnd * 1000, provenance: 'stripe-evidence' };
+        /* M1 round 14 (Marcus spec step 2 — the round-13
+           decomposition is CLOSED): the proof path itself
+           loads the CURRENT subscription through the strict
+           provider read and compares the PROVIDER
+           subscription's customer against the PERSISTED
+           account customer (sfStripeCustomerId). Agreement
+           is on customerId ONLY — not subscription id,
+           status, period end, price, plan or payment
+           status — and it is established HERE, inside the
+           one async proof decision, never from a writer-time
+           stamp or a cached proof: an absent, empty or
+           mismatched provider customer, a provider 404, or
+           a failed provider read all answer NON-PAID with
+           no proof object stamped and nothing cached. The
+           read mutates no stored bytes. */
+        const acctCustomer = sfStripeCustomerId(u);
+        let providerSub = null;
+        let providerFailed = false;
+        try { providerSub = await sfSyncStripeSubscriptionState(u); } catch (e) { providerFailed = true; }
+        if (providerFailed) {
+          reason = 'provider-unavailable';
+        } else if (!providerSub || typeof providerSub.customer !== 'string' || !providerSub.customer) {
+          reason = 'provider-customer-missing';
+        } else if (!acctCustomer || providerSub.customer !== acctCustomer) {
+          reason = 'provider-customer-mismatch';
+        } else {
+          proof = { rail: 'stripe', identifier: st.subscription, plan: st.plan, expires: st.periodEnd * 1000, provenance: 'stripe-evidence' };
+        }
       }
     }
   } else if (u.subSource === 'giftcode') {
