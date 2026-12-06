@@ -11276,6 +11276,20 @@ const SF_LUA_GIFT_COMMIT = [
 const SF_LUA_REF_COMMIT = [
   '--SF:ref-commit',
   "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 'fenced' end",
+  /* M10 round 16 (Marcus round-15 spec step 1): the ATOMIC
+     pending-outbox compare — when ARGV[7] names a pending
+     key, the standing outbox value must equal ARGV[8] (the
+     exact raw bytes the processor read) BEFORE any write;
+     absent or different answers 'pending-mismatch' with
+     zero mutations, so a superseded or vanished intent can
+     never be committed on stale reads. (Drift note: the
+     spec's HGET/HDEL wording assumes a hash; the real
+     outbox is a plain STRING key, so the compare is GET
+     and the removal is DEL — same semantics, flagged in
+     the pack README.) */
+  "if (ARGV[7] or '') ~= '' then",
+  "  if redis.call('GET', KEYS[7]) ~= (ARGV[8] or '') then return 'pending-mismatch' end",
+  'end',
   "if ARGV[2] ~= '' then",
   "  if redis.call('SET', KEYS[2], ARGV[2], 'NX') == false then return 'dup' end",
   'end',
@@ -11283,6 +11297,12 @@ const SF_LUA_REF_COMMIT = [
   "if ARGV[4] ~= '' then redis.call('SET', KEYS[4], ARGV[4]) end",
   "if ARGV[5] ~= '' then redis.call('SET', KEYS[5], ARGV[5]) end",
   "if ARGV[6] ~= '' then redis.call('SET', KEYS[6], ARGV[6]) end",
+  /* M10 round 16: the pending key is deleted INSIDE the
+     same EVAL, after the writes and before the lock
+     release — commit and outbox removal are one atomic
+     transition, so no post-commit delete can fail behind
+     a landed commit. */
+  "if (ARGV[7] or '') ~= '' then redis.call('DEL', KEYS[7]) end",
   "redis.call('DEL', KEYS[1])",
   "return 'ok'",
 ].join('\n');
@@ -11299,7 +11319,19 @@ const SF_LUA_REF_COMMIT = [
    (sf:ref:grant:<owner>:<at>, SET inside this script), never a
    whole-array read/modify/write of sf:ref:grants; readers
    (sfReadRefGrants) merge per-grant keys with legacy JSON-list
-   entries. */
+   entries.
+   Round 16 extends the contract once more — KEYS[7] =
+   pendingKey, ARGV[7] = pendingKey ('' = no pending pair),
+   ARGV[8] = rawPending (the exact outbox bytes the caller
+   read). Callers that are NOT draining the pending outbox
+   (the milestone view, the signup path) pass no pair and the
+   script never touches the outbox; the pending processor
+   passes the pair on every valid branch, so its commits
+   compare-and-delete the outbox entry atomically. (The
+   spec's step-1 numbering — "KEYS[4], ARGV[6]/ARGV[7]" —
+   describes a different layout than this script's real one;
+   the substance is implemented at the positions above and
+   the mapping is flagged in the pack README.) */
 /* Round 5E (M10, Marcus spec): signup's referral OUTBOX
    transition. ONE Lua transition reads and validates
    sf:refcode:<code> (KEYS[3]), rejects self-referral, performs
@@ -12790,19 +12822,26 @@ async function sfAcquireRefLock(ownerEmail) {
    attempts a compare-and-delete release afterwards: on 'ok'
    the script already deleted the lock (a no-op here); on any
    other outcome the lock may still be ours to release. */
-async function sfReferralCommit(ownerEmail, lock, visitorKey, claimEmail, rec, prep, referred) {
+async function sfReferralCommit(ownerEmail, lock, visitorKey, claimEmail, rec, prep, referred, pendingPair) {
   /* Round 5E (M10): `referred` = {email, json} for the referred
      account whose referredBy/refCounted fields must land in
      THIS SAME fenced transition (never a later standalone save);
-     the grant audit entry rides as its own per-grant key. */
+     the grant audit entry rides as its own per-grant key.
+     M10 round 16: `pendingPair` = {key, raw} — the pending
+     outbox entry this commit drains, compared and deleted
+     INSIDE the script (KEYS[7]/ARGV[7]/ARGV[8]). Callers
+     that are not draining the outbox pass nothing, and the
+     script then never touches a pending key. */
   let outcome = 'error';
   try {
     outcome = await sfEval(SF_LUA_REF_COMMIT,
       [lock.lockKey, visitorKey || sfRefVisitorKey(''), sfReferralKey(ownerEmail), sfUserKey(ownerEmail),
        referred ? sfUserKey(referred.email) : sfUserKey(''),
-       prep ? prep.grantKey : sfRefGrantKey(ownerEmail, 0)],
+       prep ? prep.grantKey : sfRefGrantKey(ownerEmail, 0),
+       pendingPair ? pendingPair.key : sfRefPendingKey('')],
       [lock.lockTok, claimEmail || '', JSON.stringify(rec), prep ? prep.ownerJson : '',
-       referred ? referred.json : '', prep ? prep.grantEntryJson : '']);
+       referred ? referred.json : '', prep ? prep.grantEntryJson : '',
+       pendingPair ? pendingPair.key : '', pendingPair ? pendingPair.raw : '']);
   } catch (e) { outcome = 'error'; }
   try { await sfCasDel(lock.lockKey, lock.lockTok); } catch (e) { /* the lock TTL is the backstop */ }
   return outcome;
@@ -12916,7 +12955,13 @@ async function sfReferralTupleProven(ownerEmail) {
    truth the uncontended blocked path writes. Runs the same
    fenced commit with no marker claim. Returns true when the
    entry stands recorded. */
-async function sfReferralAppendUncounted(ownerEmail, code, email, at, referred) {
+async function sfReferralAppendUncounted(ownerEmail, code, email, at, referred, pendingPair) {
+  /* M10 round 16: the optional pendingPair rides BOTH
+     internal commits (the existing-entry repair branch and
+     the new-entry branch), so a pending drain that lands
+     here still compares-and-deletes its outbox entry inside
+     the same EVAL. Non-pending callers (the signup path)
+     pass nothing. */
   const lock = await sfAcquireRefLock(ownerEmail);
   if (!lock) return false;
   const rec = await sfLoadReferral(ownerEmail);
@@ -12930,13 +12975,13 @@ async function sfReferralAppendUncounted(ownerEmail, code, email, at, referred) 
        the pending outbox record, stranding the referred
        account's flags unwritten with no retry left behind. */
     const repairEx = await sfReferralGrantRepairPrep(ownerEmail, rec);
-    const outcome = await sfReferralCommit(ownerEmail, lock, '', '', rec, repairEx, referred || null);
+    const outcome = await sfReferralCommit(ownerEmail, lock, '', '', rec, repairEx, referred || null, pendingPair || null);
     return outcome === 'ok';
   }
   rec.list.push({ email, at: at || Date.now(), counted: false });
   const prep = await sfReferralPrepOrRepair(ownerEmail, rec, code);
   if (prep && prep.grant) rec.grant = prep.grant;
-  const out = await sfReferralCommit(ownerEmail, lock, '', '', rec, prep, referred || null);
+  const out = await sfReferralCommit(ownerEmail, lock, '', '', rec, prep, referred || null, pendingPair || null);
   return out === 'ok';
 }
 /* M10 round 4 — pending-attribution queue. Round 3's
@@ -13063,6 +13108,20 @@ async function sfProcessPendingReferral(email) {
       || !p.code || !p.vhash) {
     return await sfPendingConfirmDeleted(email);
   }
+  /* M10 round 16 (Marcus round-15 spec steps 1–2): the
+     ATOMIC pending pair — the exact raw bytes read above,
+     carried into every VALID branch's fenced commit, which
+     compares them against the standing outbox value and
+     deletes the entry inside the same EVAL. A commit that
+     answers 'pending-mismatch' (the entry vanished or was
+     superseded between the read and the commit) wrote
+     NOTHING and throws below like every other unconfirmed
+     outcome, so the sweep records failure and a later drain
+     re-derives the truth. The deliberate no-reward DROPS
+     above and below (malformed record, unknown code,
+     self-referral) never commit effects and keep the strict
+     separate sfPendingConfirmDeleted contract unchanged. */
+  const pendingPair = { key: sfRefPendingKey(email), raw };
   const u = await sfLoadUser(email);
   if (!u) {
     /* Round 5E (M10): a missing account leaves the outbox
@@ -13151,16 +13210,16 @@ async function sfProcessPendingReferral(email) {
        fenced transition; a complete state prepares null. */
     const repairPrev = await sfReferralGrantRepairPrep(ownerEmail, rec);
     const outPrev = await sfReferralCommit(ownerEmail, lock, '', '', rec, repairPrev,
-      { email, json: JSON.stringify(u) });
+      { email, json: JSON.stringify(u) }, pendingPair);
     if (outPrev !== 'ok') throw new Error('pending referral: replay commit unconfirmed for ' + email); /* stay queued, as a recorded failure */
-    /* M10 round 12: the referral is confirmed ONLY when the
-       strict pending-key delete returns exactly 1.
-       M10 round 13: the confirmation is
-       sfPendingConfirmDeleted — a DEL error or malformed
-       result THROWS (never a swallowed false), and a DEL 0
-       completes only when a strict GET confirms the key
-       already absent. */
-    return await sfPendingConfirmDeleted(email);
+    /* M10 round 16: the commit deleted the pending key
+       INSIDE the same EVAL (the pair above) — 'ok' IS the
+       confirmation; there is no post-commit delete left to
+       fail behind the landed commit. (Rounds 12–15
+       confirmed through the strict separate delete here;
+       that contract survives only on the deliberate
+       no-reward drop paths, which commit no effects.) */
+    return true;
   }
   let counted = replay ? true : !blocked;
   if (counted) {
@@ -13213,21 +13272,28 @@ async function sfProcessPendingReferral(email) {
   u.referredBy = code;
   u.refCounted = counted;
   const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(p.vhash), counted && !replay ? email : '', rec, prep,
-    { email, json: JSON.stringify(u) });
+    { email, json: JSON.stringify(u) }, pendingPair);
   if (outcome === 'ok') {
-    return await sfPendingConfirmDeleted(email);
+    /* M10 round 16: the pending key was compared and
+       deleted inside this same EVAL — the completion is
+       confirmed by the commit itself. */
+    return true;
   }
   if (outcome === 'dup') {
     /* A concurrent same-visitor signup won the marker between
-       our read and the commit; the script wrote nothing.
-       Record the attribution as an uncounted entry now — with
-       the referred account's fields in that same commit; if
-       that cannot land either, stay queued for the next drain
-       (which re-derives the same truth from the marker). */
+       our read and the commit; the script wrote nothing (the
+       pending pair included — the outbox entry still stands
+       for the append below). Record the attribution as an
+       uncounted entry now — with the referred account's
+       fields in that same commit, and the pending pair
+       riding it, so the append's EVAL performs the atomic
+       compare-and-delete; if that cannot land either, stay
+       queued for the next drain (which re-derives the same
+       truth from the marker). */
     u.refCounted = false;
     if (await sfReferralAppendUncounted(ownerEmail, code, email, p.at || Date.now(),
-      { email, json: JSON.stringify(u) })) {
-      return await sfPendingConfirmDeleted(email);
+      { email, json: JSON.stringify(u) }, pendingPair)) {
+      return true;
     }
     throw new Error('pending referral: uncounted append unconfirmed for ' + email);
   }
