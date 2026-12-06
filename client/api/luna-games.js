@@ -11257,8 +11257,21 @@ const SF_LUA_SESSION_ROTATE = [
      writes nothing, so a malformed lifetime can never mint a
      replacement credential even if a caller regresses. The
      SAME validated value feeds both PX writes. */
-  "local ms = tonumber(ARGV[2])",
-  "if not ms or ms <= 0 or ms ~= math.floor(ms) then return -1 end",
+  /* L5 round 8 (Marcus spec): the argument is additionally
+     BOUNDED to the safe-integer range. Round 7 checked
+     positive/integer but fed the value to PX as an unbounded
+     Lua number (a double): beyond 2^53-1 the value cannot be
+     represented exactly, so the stored expiry could differ
+     from the validated lifetime. Now ARGV[2] must be a
+     nonempty decimal integer representation (no sign, no
+     fraction, no junk), convert ONCE, and satisfy
+     0 < ms <= 9007199254740991 (2^53-1) — anything else
+     returns -1 before either write, and the one validated
+     value feeds both PX writes unchanged. */
+  "local msRaw = ARGV[2]",
+  "if type(msRaw) ~= 'string' or not string.match(msRaw, '^%d+$') then return -1 end",
+  "local ms = tonumber(msRaw)",
+  "if not ms or ms <= 0 or ms ~= math.floor(ms) or ms > 9007199254740991 then return -1 end",
   "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end",
   "redis.call('SET', KEYS[2], ARGV[1], 'PX', ms)",
   "redis.call('DEL', KEYS[1])",
@@ -14701,8 +14714,13 @@ export async function sfHandler(req, res) {
       let pttlFailed = false;
       try {
         const pt = await upstashPipeline([['PTTL', sfSessKey(legacy)]]);
+        /* L5 round 8 (Marcus spec): the result-field presence
+           check is an OWN-property check (hasOwnProperty), not
+           the prototype-inclusive `in` operator the round-7
+           note claimed — the stated contract is that the reply
+           entry itself carries the field. */
         if (!Array.isArray(pt) || pt.length !== 1 || !pt[0] || typeof pt[0] !== 'object'
-            || pt[0].error || !('result' in pt[0])) {
+            || pt[0].error || !Object.prototype.hasOwnProperty.call(pt[0], 'result')) {
           pttlFailed = true;
         } else {
           const v = pt[0].result;
