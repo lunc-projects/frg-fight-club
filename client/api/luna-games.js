@@ -18957,32 +18957,97 @@ function scanGateScoreStale(rec) {
    entitled. When real Stripe verification lands, replace the
    inside of this function with the Stripe-backed check; callers
    must not grow their own bypasses. */
-async function scanGateEntitled(p, req) {
+/* M1 round 16 (Marcus round-15 spec steps 1–2): THE
+   REQUEST-LOCAL SCAN GATE CONTEXT. Rounds 10–15 let the two
+   scan gate functions each resolve the session, reconcile
+   and proof the account independently — a scan request made
+   TWO proof decisions (one in scanGateEntitled, a second in
+   scanGatePremiumPlan) and two current-provider reads, and
+   the pair could in principle disagree. Now scanLookupHandler
+   resolves the caller's identity ONCE (the cookie session
+   resolved into p.token by the handler's identity block) and
+   builds this context BEFORE any plan or entitlement is
+   evaluated: {account, proof, plan, entitled, scanEntitled}.
+   - proof is THE one validated sfPaidProof decision for the
+     request (null when no paid proof stands);
+   - plan is derived FROM that proof (proof.plan) — the
+     mutable raw stored plan is never consulted for a tier;
+     the non-proof rails name their own tier explicitly
+     (owner promo 'premium', signup trial 'trial', referral
+     reward 'standard');
+   - entitled (the food-scan allowance bypass) and
+     scanEntitled (the Premium cosmetics tier) are BOTH
+     computed from that one proof/plan pair.
+   Both gate functions below consume the passed context and
+   perform NO identity resolution, NO proof decision and NO
+   provider lookup of their own; scan cosmetics never makes
+   a separate decision. The context is request-local by
+   construction (a plain object built per handler call; the
+   proof it carries is the request-scoped stamp on the
+   account object) — no cross-request cache exists. */
+async function scanGateResolveContext(p, req) {
+  const ctx = { account: null, proof: null, plan: null, entitled: false, scanEntitled: false };
   const promo = String((p && p.promo) || '').trim().toUpperCase().slice(0, 40);
   /* M3 round 2: the launch promo entitles only inside the
      REDEEMER's own 12-month grant (sfFounding100State) — the
-     round-1 global campaign clock is gone. */
-  if ((await sfFounding100State(p, req)) === 'active') return true;
+     round-1 global campaign clock is gone. It is a scan
+     entitlement only, never a cosmetics tier. */
+  if ((await sfFounding100State(p, req)) === 'active') ctx.entitled = true;
   /* M1 round 9: OWNER100 counts only through the named
      owner-override path (owner's own session + pinned id). */
-  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo] && sfOwnerOverrideApplies(await sfOwnerSessionUser(p), promo)) return true;
+  const ownerUser = (promo && SCAN_GATE_PROMOS_PREMIUM[promo]) ? await sfOwnerSessionUser(p) : null;
+  if (ownerUser && sfOwnerOverrideApplies(ownerUser, promo)) {
+    ctx.account = ownerUser;
+    ctx.plan = 'premium';
+    ctx.entitled = true;
+    ctx.scanEntitled = true;
+  }
   const token = p && p.token;
   if (token && typeof token === 'string' && token.length >= 20) {
-    const u = await sfSessionUser(token);
+    const u = ctx.account || (await sfSessionUser(token));
     if (u) {
+      ctx.account = u;
       await sfReconcileStripeUser(u);
-      await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
+      /* THE one proof decision for this scan request (M1
+         round 10: the gift rail's record proof is computed
+         inside the same decision). */
+      const proof = await sfPaidProof(u);
+      ctx.proof = proof;
+      /* The view consumes the STAMPED decision (round 15) —
+         it neither re-proofs nor re-reads the provider. */
       const view = await sfAccountViewAsync(u);
-      if (view.plan === 'trial') return true;
+      if (proof) {
+        ctx.plan = proof.plan;
+        ctx.entitled = true;
+        ctx.scanEntitled = proof.plan === 'premium';
+      } else if (view.plan === 'trial') {
+        ctx.plan = 'trial';
+        ctx.entitled = true;
+      } else if ((u.refRewardExpires || 0) > Date.now()) {
+        /* The referral reward (Standard-tier scans) is
+           neither a paid plan nor the stub: it entitles on
+           its own, at the Standard tier. */
+        ctx.plan = 'standard';
+        ctx.entitled = true;
+      }
       /* M1 round 3: a paid plan entitles only when it did not
-         come from the SF_TEST_MODE stub (sfStubPaid). */
-      if (sfStubPaid(u)) return true;
-      /* The referral reward (Standard-tier scans) is neither
-         a paid plan nor the stub: it entitles on its own. */
-      if ((u.refRewardExpires || 0) > Date.now()) return true;
+         come from the SF_TEST_MODE stub (sfStubPaid) — kept
+         as the final fallback exactly as the round-15 gate
+         applied it (for a proof-stamped account it is
+         subsumed by the proof decision above). */
+      if (!ctx.entitled && sfStubPaid(u)) ctx.entitled = true;
     }
   }
-  return false;
+  return ctx;
+}
+async function scanGateEntitled(p, req, ctx) {
+  /* M1 round 16: consumes the request-local context the
+     handler built — no identity resolution, proof decision
+     or provider lookup happens here. The no-context fallback
+     (non-handler callers) builds the context itself, so the
+     one-decision rule holds on every path. */
+  const c = ctx || (await scanGateResolveContext(p, req));
+  return !!c.entitled;
 }
 function scanGateAltForm(c) {
   if (/^0\d{12}$/.test(c)) return c.slice(1);
@@ -19019,29 +19084,19 @@ async function scanGateObfProduct(code) {
    exception is the premium-tier set above (OWNER100): it counts
    as Premium here ONLY with the owner's own session (H1); the
    launch codes (FOUNDING100) do NOT count here at all. */
-async function scanGatePremiumPlan(p) {
-  const promo = String((p && p.promo) || '').trim().toUpperCase().slice(0, 40);
-  /* M1 round 9: OWNER100 counts only through the named
-     owner-override path (owner's own session + pinned id). */
-  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo] && sfOwnerOverrideApplies(await sfOwnerSessionUser(p), promo)) return true;
-  const token = p && p.token;
-  if (token && typeof token === 'string' && token.length >= 20) {
-    const u = await sfSessionUser(token);
-    if (u) {
-      await sfReconcileStripeUser(u);
-      /* M1 round 15 (Marcus spec step 1): the Premium tier
-         is the VALIDATED PROOF's tier (proof.plan) — never
-         the mutable raw u.plan. Rounds 10–14 returned
-         u.plan === 'premium' beside the sfStubPaid
-         provenance boolean, so a stored plan edited up to
-         'premium' over a Standard proof (or any positive
-         provenance) passed this gate. The proof object must
-         itself name the premium tier. */
-      const proof = await sfPaidProof(u);
-      return !!proof && proof.plan === 'premium';
-    }
-  }
-  return false;
+async function scanGatePremiumPlan(p, ctx) {
+  /* M1 round 16 (Marcus round-15 spec steps 1–2): the
+     Premium tier is the passed context's scanEntitled —
+     computed ONCE by scanGateResolveContext from the
+     validated proof's tier (proof.plan; round 15) and the
+     owner-override rail. This function makes NO proof
+     decision and NO provider lookup of its own: scan
+     cosmetics shares the handler's single decision. The
+     no-context fallback builds the context itself (with an
+     empty request shim — only non-handler callers take it,
+     and the founding rail then simply reads as inactive). */
+  const c = ctx || (await scanGateResolveContext(p, { headers: {}, socket: {} }));
+  return !!c.scanEntitled;
 }
 function scanGateBeautyHasIngredients(data) {
   const prod = (data && data.product) || {};
@@ -19280,8 +19335,16 @@ export async function scanLookupHandler(req, res) {
     return await sfScanFinish(recentKey, lifeKey, attemptKey, heldToken, false, 120);
   };
   try {
-    const entitled = await scanGateEntitled(p, req);
-    const premium = await scanGatePremiumPlan(p);
+    /* M1 round 16 (Marcus round-15 spec step 1): the
+       request-local scan gate context is built HERE — after
+       the identity resolution above (cookie session resolved
+       into p.token) and before ANY plan or entitlement
+       evaluation. One proof decision and one provider read
+       serve the whole request; both gate answers below are
+       read off the shared context. */
+    const scanCtx = await scanGateResolveContext(p, req);
+    const entitled = await scanGateEntitled(p, req, scanCtx);
+    const premium = await scanGatePremiumPlan(p, scanCtx);
     const foundingInfo = await sfFounding100Info(p, req);
     const foundingState = foundingInfo ? foundingInfo.state : null;
     if (!entitled) {
