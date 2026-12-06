@@ -12240,11 +12240,37 @@ async function sfReferralGrantRepairPrep(ownerEmail, rec) {
     owner.refRewardAt = g.at;
     ownerJson = JSON.stringify(owner);
   }
+  /* M10 round 10 (Marcus spec): the recorded grant itself is
+     shape-validated before anything is derived from it, and
+     an EXISTING audit entry is parsed and compared field for
+     field against the record-derived expectation (owner,
+     code, milestone, grant timestamp, expiry, basis). A
+     truthy-but-malformed or conflicting entry is NOT
+     "present" — it is an integrity failure, surfaced by
+     throwing: no repair is prepared, no success is reported,
+     and the conflicting value is left exactly as found for
+     the operator. Only a genuinely ABSENT entry is prepared
+     for restoration. */
+  if (!Number.isFinite(g.at) || !Number.isFinite(g.expires) || !(g.expires > g.at)
+      || !Number.isFinite(g.milestone)) {
+    throw new Error('referral audit integrity failure: malformed recorded grant');
+  }
   const grantKey = sfRefGrantKey(ownerEmail, g.at);
   let grantEntryJson = '';
   const cur = await upstashPipeline([['GET', grantKey]]);
-  if (!(cur && cur[0] && cur[0].result)) {
+  const curRaw = cur && cur[0] && cur[0].result ? String(cur[0].result) : '';
+  if (!curRaw) {
     grantEntryJson = JSON.stringify({ email: ownerEmail, code: rec.code || '', at: g.at, milestone: g.milestone, expires: g.expires, basis: g.basis || 'verified' });
+  } else {
+    let entry = null;
+    try { entry = JSON.parse(curRaw); } catch (e) { entry = null; }
+    const basisOf = (x) => (x && typeof x.basis === 'string' ? x.basis : 'verified');
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)
+        || entry.email !== ownerEmail || entry.code !== (rec.code || '')
+        || entry.at !== g.at || entry.milestone !== g.milestone
+        || entry.expires !== g.expires || basisOf(entry) !== basisOf(g)) {
+      throw new Error('referral audit integrity failure: existing audit entry conflicts with the recorded grant');
+    }
   }
   if (!ownerJson && !grantEntryJson) return null;
   return { ownerJson, grantEntryJson, grantKey };
@@ -12312,7 +12338,26 @@ async function sfMaybeGrantReferralMilestone(ownerEmail) {
     return { rec, verifiedCount: rec.verifiedCount || 0, confirmed: false, commitOutcome: 'no-lock' };
   }
   const rec = await sfLoadReferral(ownerEmail);
-  const prep = await sfReferralPrepOrRepair(ownerEmail, rec, rec.code || '');
+  /* M10 round 10 note: PREP failures — a verified-count
+     batch failure, or the repair prep's audit-integrity
+     failure — PROPAGATE (the handler answers an error, the
+     verify-side caller swallows and re-evaluates later):
+     they are never smoothed into a success and never reach
+     the commit. Only COMMIT outcomes (fenced / errored /
+     ambiguous) take the confirmed:false + strict-proof path
+     below and in the handler. */
+  let prep = null;
+  try {
+    prep = await sfReferralPrepOrRepair(ownerEmail, rec, rec.code || '');
+  } catch (e) {
+    /* The failure still propagates — but the lock is OURS
+       and nothing committed, so release it: the retry must
+       re-evaluate immediately, not wait out the TTL behind a
+       dead holder (round 10: consecutive integrity probes
+       otherwise degrade into the no-lock path). */
+    try { await sfCasDel(lock.lockKey, lock.lockTok); } catch (e2) { /* the lock TTL is the backstop */ }
+    throw e;
+  }
   if (prep && prep.grant) rec.grant = prep.grant;
   /* M10 round 9 (Marcus spec): the commit outcome is
      INSPECTED, never assumed. A fenced/errored commit means
@@ -12330,6 +12375,40 @@ async function sfMaybeGrantReferralMilestone(ownerEmail) {
     return { rec: stored, verifiedCount: stored.verifiedCount || 0, confirmed: false, commitOutcome: outcome };
   }
   return { rec, verifiedCount: rec.verifiedCount || 0, confirmed: true, commitOutcome: outcome };
+}
+/* M10 round 10 (Marcus spec): the STRICT durable-tuple proof
+   the referral view falls back to when a milestone commit's
+   outcome is unconfirmed (fenced / errored / response lost).
+   Success may be reported from stored state only when strict
+   reads prove the COMPLETE tuple agrees: the referral record,
+   the owner account's reward fields, and — when a grant
+   stands — the per-grant audit entry matching the recorded
+   grant field for field. A record with no grant is its own
+   complete state (the counts it carries are durable by
+   construction). Any gap, malformed value or store error is
+   NOT proven. */
+async function sfReferralTupleProven(ownerEmail) {
+  const out = await sfPipeStrict([
+    ['GET', sfReferralKey(ownerEmail)],
+    ['GET', sfUserKey(ownerEmail)],
+  ]);
+  let rec = null;
+  try { rec = JSON.parse((out[0] && out[0].result) || 'null'); } catch (e) { rec = null; }
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
+  if (!rec.grant) return true;
+  const g = rec.grant;
+  let owner = null;
+  try { owner = JSON.parse((out[1] && out[1].result) || 'null'); } catch (e) { owner = null; }
+  if (!owner || typeof owner !== 'object') return false;
+  if (owner.refRewardAt !== g.at || (owner.refRewardExpires || 0) < (g.expires || 0)) return false;
+  const aOut = await sfPipeStrict([['GET', sfRefGrantKey(ownerEmail, g.at)]]);
+  let entry = null;
+  try { entry = JSON.parse((aOut[0] && aOut[0].result) || 'null'); } catch (e) { entry = null; }
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+  const basisOf = (x) => (typeof x.basis === 'string' ? x.basis : 'verified');
+  return entry.email === ownerEmail && entry.code === (rec.code || '')
+    && entry.at === g.at && entry.milestone === g.milestone
+    && entry.expires === g.expires && basisOf(entry) === basisOf(g);
 }
 /* Append an UNCOUNTED list entry for an attribution whose
    counted commit lost the visitor-marker race ('dup'): the
@@ -15909,6 +15988,21 @@ export async function sfHandler(req, res) {
          still move the owner toward the reward. */
       const ms = await sfMaybeGrantReferralMilestone(u.email);
       const rec = ms.rec;
+      /* M10 round 10 (Marcus spec): an UNCONFIRMED milestone
+         outcome (fenced, errored, ambiguous, prep/integrity
+         failure) is never dressed as success. The view may
+         answer from stored state only when a STRICT re-read
+         proves the complete durable tuple (record + owner
+         reward + matching audit); otherwise it answers an
+         explicit retryable 503 — no granted:true, no
+         unconfirmed count. */
+      if (!ms.confirmed) {
+        let proven = false;
+        try { proven = await sfReferralTupleProven(u.email); } catch (e) { proven = false; }
+        if (!proven) {
+          return res.status(503).json({ ok: false, unavailable: true, error: 'referral state could not be confirmed — try again shortly' });
+        }
+      }
       return res.status(200).json({ ok: true, referral: {
         code,
         link: 'https://scanthisitem.com/?ref=' + code,
