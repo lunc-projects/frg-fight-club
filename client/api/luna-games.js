@@ -11074,6 +11074,41 @@ const SF_LUA_GIFT_COMMIT = [
   "    recState = 'final'",
   "  else recState = 'open' end",
   'end',
+  /* L6 round 9 (Marcus spec): the CURRENT ACCOUNT is
+     validated before the first write. When the account JSON
+     is present it must decode to a table; a giftGrant field
+     that is present but not a table is malformed state; and
+     when the stored grant names THIS code — the only grant
+     this commit could be read as trusting — it must be fully
+     consistent with the gift record and the intended commit:
+     account id present, plan 'premium', grant.at a positive
+     number equal to the intended consumption time and not
+     earlier than the record's creation, grant.expires a
+     number the account's planExpires actually carries. Any
+     violation is a 'conflict' with ZERO writes: a mismatched
+     grant never falls through to the write phase's account
+     overwrite, and never backs an 'already' answer. A grant
+     naming a DIFFERENT code is prior state the prepared
+     account replaces wholesale — nothing here trusts it. */
+  "local acctGrantOk = false",
+  "local acctRaw9 = redis.call('GET', KEYS[4])",
+  'if acctRaw9 then',
+  "  local ok9, dec9 = pcall(cjson.decode, acctRaw9)",
+  "  if not ok9 or type(dec9) ~= 'table' then return 'conflict' end",
+  "  if dec9.giftGrant ~= nil then",
+  "    if type(dec9.giftGrant) ~= 'table' then return 'conflict' end",
+  "    if wantAudit and dec9.giftGrant.code == wantAudit.code then",
+  "      if type(dec9.id) ~= 'string' or dec9.id == '' then return 'conflict' end",
+  "      if dec9.plan ~= 'premium' then return 'conflict' end",
+  "      if type(dec9.giftGrant.at) ~= 'number' or dec9.giftGrant.at <= 0 then return 'conflict' end",
+  "      if wantRec and dec9.giftGrant.at ~= wantRec.usedAt then return 'conflict' end",
+  "      if wantRec and type(wantRec.created) == 'number' and dec9.giftGrant.at < wantRec.created then return 'conflict' end",
+  "      if type(dec9.giftGrant.expires) ~= 'number' then return 'conflict' end",
+  "      if type(dec9.planExpires) ~= 'number' or dec9.planExpires < dec9.giftGrant.expires then return 'conflict' end",
+  '      acctGrantOk = true',
+  '    end',
+  '  end',
+  'end',
   "local used = redis.call('GET', KEYS[2])",
   'local mine = false',
   'if used then',
@@ -11101,9 +11136,10 @@ const SF_LUA_GIFT_COMMIT = [
      account; that retry must fall through to the write
      phase and converge, not declare 'already' over an
      ungranted account). */
-  "    local acctRaw = redis.call('GET', KEYS[4])",
-  "    local oka2, deca2 = pcall(cjson.decode, acctRaw or '')",
-  "    if oka2 and type(deca2) == 'table' and type(deca2.giftGrant) == 'table' and wantAudit and deca2.giftGrant.code == wantAudit.code and deca2.giftGrant.at == wantRec.usedAt then redis.call('DEL', KEYS[1]) return 'already' end",
+  /* L6 round 9: 'already' requires the round-9 account
+     validation above (acctGrantOk) — the round-8 code/at
+     match alone no longer suffices. */
+  "    if acctGrantOk then redis.call('DEL', KEYS[1]) return 'already' end",
   '  end',
   'end',
   "if auditState == 'conflict' then return 'conflict' end",
@@ -15552,7 +15588,11 @@ export async function sfHandler(req, res) {
              the cron sweep reconcile — the claim is not the
              recovery mechanism, the marker is.) */
           const fresh = await sfLoadUser(u.email);
-          if (fresh && fresh.giftGrant && fresh.giftGrant.code === code) {
+          /* L6 round 9: the landed-anyway recovery trusts the
+             stored grant only when it is SHAPE-VALID for this
+             code (see sfGiftGrantShapeOk) — a code match alone
+             no longer backs an 'already'. */
+          if (fresh && sfGiftGrantShapeOk(fresh.giftGrant, code, rec)) {
             for (const k of Object.keys(u)) delete u[k];
             Object.assign(u, fresh);
             return 'already';
@@ -15580,7 +15620,19 @@ export async function sfHandler(req, res) {
            atomic commit, anchored to the recorded consumption
            time — recovery never mints a fresh year. */
         const myGrant = (u.giftGrant && u.giftGrant.code === code) ? u.giftGrant : null;
-        if (myGrant && myGrant.expires > now && (u.planExpires || 0) >= myGrant.expires) {
+        /* L6 round 9 (Marcus spec): a grant for this code
+           that is MALFORMED — bad field types, a missing or
+           non-finite anchor/expiry, or an anchor predating
+           the code's own creation — is a FAILED state: no
+           idempotent success, and it never falls through to
+           the repair branch that would overwrite the account
+           from the stored grant. The answer is the same
+           non-success integrity conflict as the commit path,
+           and nothing is written. */
+        if (myGrant && !sfGiftGrantShapeOk(myGrant, code, rec)) {
+          return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
+        }
+        if (myGrant && sfGiftGrantStateOk(u, code, rec) && myGrant.expires > now && (u.planExpires || 0) >= myGrant.expires) {
           /* L6 round 8 (Marcus spec): the early-success branch
              runs the SAME conflict validation as the fenced
              commit before answering recovered success — an
@@ -15630,25 +15682,21 @@ export async function sfHandler(req, res) {
           return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
         }
         if (myGrant) {
-          u.plan = 'premium';
-          u.planExpires = myGrant.expires;
-          /* M11 round 5: this legacy-repair detachment removes
-             the detached subscription's index mapping too —
-             idempotently, via the atomic compare-delete in
-             sfUnindexStripeSub, so a reassigned mapping is
-             never deleted. */
-          let repairSubId = '';
-          if (u.subSource === 'giftcode' && u.stripe && u.stripe.subscription) {
-            repairSubId = String(u.stripe.subscription);
-            u.stripePrev = u.stripe;
-            u.stripe = null;
-          }
-          await sfSaveUser(u);
-          if (repairSubId) await sfUnindexStripeSub(repairSubId, u.email);
-          if (!markerOwner) {
-            await upstashPipeline([['SET', sfGiftUsedKey(code), JSON.stringify({ email: u.email, at: myGrant.at || rec.usedAt || now }), 'NX']]);
-          }
-          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+          /* L6 round 9 (Marcus spec): the shape-valid but
+             STATE-INCONSISTENT grant (the plan slot does not
+             carry it — plan not premium, planExpires short of
+             the grant's expiry, account id missing) is a
+             FAILED state, not a repairable one. Round 8's
+             legacy-repair branch overwrote the account FROM
+             the stored grant and answered success — exactly
+             the fall-through the spec removes: a mismatched
+             grant is never a source to overwrite the account
+             from. The answer is the non-success integrity
+             conflict and NOTHING is written; split-state
+             repair belongs to the fenced commit (which
+             re-derives the grant from marker + record) and
+             the cron sweep, never to trusting this field. */
+          return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
         }
         const outcome = await giftCommit(rec.usedAt || sfGiftMarkerAt(markerRaw) || now);
         if (outcome === 'ok' || outcome === 'already') {
@@ -16310,6 +16358,34 @@ async function sfLoadGiftCode(code) {
    gift governs the plan slot, the account's Stripe binding is
    DETACHED (kept as stripePrev): a stale subscription's
    lifecycle events can no longer cap the gift plan (M11). */
+/* L6 round 9 (Marcus spec): the persisted-grant validators.
+   sfGiftGrantShapeOk is the GRANT's own coherence: a table
+   whose code names this code, whose at is a finite positive
+   timestamp not earlier than the gift record's creation
+   (a grant cannot predate the code it came from), and whose
+   expires is a finite positive timestamp. sfGiftGrantStateOk
+   adds the ACCOUNT side for paths that would TRUST the
+   grant (the early-success answer): the account id present,
+   the plan slot actually 'premium', and planExpires
+   carrying at least the grant's expiry. A grant failing
+   either is a FAILED state — never a success, and never a
+   source to overwrite the account from. */
+function sfGiftGrantShapeOk(grant, code, rec) {
+  if (!grant || typeof grant !== 'object' || Array.isArray(grant)) return false;
+  if (grant.code !== code) return false;
+  if (typeof grant.at !== 'number' || !Number.isFinite(grant.at) || grant.at <= 0) return false;
+  if (rec && typeof rec.created === 'number' && Number.isFinite(rec.created) && grant.at < rec.created) return false;
+  if (typeof grant.expires !== 'number' || !Number.isFinite(grant.expires) || grant.expires <= 0) return false;
+  return true;
+}
+function sfGiftGrantStateOk(u, code, rec) {
+  if (!u || typeof u !== 'object' || Array.isArray(u)) return false;
+  if (!sfGiftGrantShapeOk(u.giftGrant, code, rec)) return false;
+  if (typeof u.id !== 'string' || !u.id) return false;
+  if (u.plan !== 'premium') return false;
+  if (typeof u.planExpires !== 'number' || u.planExpires < u.giftGrant.expires) return false;
+  return true;
+}
 function sfApplyGiftGrantTo(u, code, months, anchor) {
   const prevPremiumExpires = (u.plan === 'premium') ? (u.planExpires || 0) : 0;
   const exp = anchor + Math.round(SF_YEAR_MS * months / 12);
