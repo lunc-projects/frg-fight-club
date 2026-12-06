@@ -12999,29 +12999,29 @@ async function sfPendingDelStrict(email) {
    catch-and-return drop path: round 12's
    sfPendingDropQuiet swallowed exactly these outcomes and
    let the caller report the referral processed.
-   Round 14 extends the GET confirmation to the DEL-error
-   and malformed-result outcomes as well (see the function
-   body): the GET, not the DEL reply, is the ground truth
-   for whether the key stands. */
+   Round 15 (Marcus spec step 3) SUPERSEDES the round-14
+   GET-confirmation extension: the strict contract below
+   restores the rule that a DEL error, a missing result, a
+   malformed/non-integer result, or any disallowed integer
+   is failed retryable work even when the key is already
+   gone — the retry converges through the processor's
+   already-absent case, and undefined is NEVER coerced to
+   null. */
 async function sfPendingConfirmDeleted(email) {
-  /* M10 round 14: ONLY an integer DEL 1 confirms outright.
-     Every other DEL outcome — 0, a malformed/non-integer
-     result, AND a DEL command error (an interrupted delete
-     whose reply was lost: the delete may still have
-     landed) — is decided by the strict GET: the key
-     confirmed ABSENT completes the deletion; the key still
-     PRESENT throws, so the sweep records failure, the
-     delete retries on the next drain, and NO grant-side
-     effect is ever taken on an unconfirmed delete. Round
-     13 let the DEL error propagate without the GET, which
-     could strand a completed delete as failed work
-     forever. */
-  let r = -1;
-  try { r = await sfPendingDelStrict(email); } catch (e) { r = -1; }
+  /* M10 round 15: sfPendingDelStrict returns ONLY a strict
+     integer and THROWS on a command error, a missing
+     result, or a malformed/non-integer reply — every throw
+     propagates from here as failed, retryable work. An
+     integer 1 confirms outright. An integer 0 succeeds
+     ONLY when the strict GET below answers exactly null
+     (key absent); an undefined result, a malformed result,
+     a GET error, or a standing key all throw. Any other
+     integer (2, negative, …) is disallowed and throws. */
+  const r = await sfPendingDelStrict(email);
   if (r === 1) return true;
+  if (r !== 0) throw new Error('pending referral delete: disallowed DEL result ' + r);
   const out = await sfPipeStrict([['GET', sfRefPendingKey(email)]]);
-  const v = out[0].result;
-  if (v === null || v === undefined) return true;
+  if (out[0].result === null) return true;
   throw new Error('pending referral delete unconfirmed: ' + email);
 }
 async function sfProcessPendingReferral(email) {
@@ -14693,6 +14693,28 @@ export function sfTestUninstallStripeFixtureRules() {
    this export instead of a copy. */
 export function sfTestReferralGrantProbe(rec, entry, ownerEmail) {
   return { state: sfRecGrantState(rec), tupleOk: sfRecordedGrantTupleOk(rec, entry, ownerEmail) };
+}
+/* M10 round 15 test seam (same pattern): the direct
+   in-memory probe over the REAL grant validators —
+   sfReferralGrantPrepare (grant preparation) and
+   sfReferralGrantRepairPrep (repair) — so the suites can
+   prove an own-property undefined grant (and every other
+   malformed shape) is rejected by the validators
+   THEMSELVES, before owner resolution, repair, grant, or
+   audit writes, instead of relying on persisted-JSON
+   coverage alone (a stored undefined field never survives
+   JSON serialization, so only an in-memory record can
+   carry one into the validators). Each outcome is
+   'prepared' (a write plan came back), 'null' (declined
+   without error), or 'threw'. Production code never calls
+   this. */
+export async function sfTestReferralPrepProbe(rec, ownerEmail, code) {
+  const out = { state: sfRecGrantState(rec) };
+  try { out.prepare = (await sfReferralGrantPrepare(ownerEmail, rec, code)) ? 'prepared' : 'null'; }
+  catch (e) { out.prepare = 'threw'; }
+  try { out.repair = (await sfReferralGrantRepairPrep(ownerEmail, rec)) ? 'prepared' : 'null'; }
+  catch (e) { out.repair = 'threw'; }
+  return out;
 }
 /* M1 round 15 test seam (same pattern as the seams above):
    read (and optionally reset) the proof-decision and
