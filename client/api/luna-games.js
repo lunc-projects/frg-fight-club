@@ -15636,6 +15636,31 @@ async function sfCompleteStripeClaim(claim) {
     await sfSetStrict(claimKey, JSON.stringify(claim));
     return false;
   }
+  /* H2 round 15 (Marcus spec step 1): the shared production
+     persisted-claim rule validator runs BEFORE the appliedAt
+     early return below — and therefore before sfIndexStripeSub
+     or any other account/index/session/completion write on
+     EVERY completion branch. Rounds 13–14 validated unapplied
+     claims at entry (and again before the grant), but an
+     ALREADY-APPLIED claim took the idempotent index-repair
+     return without any rule resolution: a persisted claim
+     whose tuple had been corrupted after application (a bad
+     amount/currency/interval/intervalCount/months, a plan that
+     disagrees with its production price's rule, an unknown or
+     fixture price ID) was silently "repaired" into the index.
+     Now a bad applied claim takes the same fail-closed
+     rule-mismatch outcome as an unapplied one: the blocked
+     marker is persisted on the claim record and the function
+     returns WITHOUT index repair, grant, completion-marker
+     change, or any account/session/index mutation. The
+     unapplied path keeps its second validation immediately
+     before the grant write (below), so no branch grants or
+     repairs on an unvalidated rule. */
+  if (!sfPersistedClaimRuleOk(claim)) {
+    claim.blocked = 'rule-mismatch';
+    await sfSetStrict(claimKey, JSON.stringify(claim));
+    return false;
+  }
   if (claim.appliedAt) {
     /* H2 round 8 (Marcus spec): an APPLIED claim without a
        valid subscription id cannot have its index repaired —
@@ -15673,7 +15698,13 @@ async function sfCompleteStripeClaim(claim) {
      validator runs AGAIN immediately before the grant write
      below (after the customer match), so the full rule —
      amount included — is revalidated at the last moment
-     before any grant or completion write. */
+     before any grant or completion write.
+     H2 round 15: the FIRST invocation of the validator now
+     sits above the appliedAt early return (see the round-15
+     note at the top of this function), so this point is the
+     unapplied path's second validation, kept deliberately
+     as defense in depth, and the pre-grant invocation
+     below remains the last-moment check. */
   if (!sfPersistedClaimRuleOk(claim)) {
     claim.blocked = 'rule-mismatch';
     await sfSetStrict(claimKey, JSON.stringify(claim));
