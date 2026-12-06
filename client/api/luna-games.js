@@ -13191,8 +13191,15 @@ function sfAccountView(u) {
     paid = !!proof;
     if (proof) { proofPlan = proof.plan; proofExpires = proof.expires; }
   } else {
-    paid = sfStubPaid(u);
-    if (paid) { proofPlan = u.plan; proofExpires = u.planExpires || 0; }
+    /* M1 round 13 (spec step 3): NO unstamped paid result.
+       The round-12 fallback derived paid from the
+       synchronous provenance rule over the raw snapshot;
+       that fallback is removed — an account object that has
+       not been through sfPaidProof this request shows as
+       NOT paid here, however paid-shaped its stored fields
+       look. (Every production response path runs
+       sfAccountViewAsync, which awaits the proof first.) */
+    paid = false;
   }
   /* The SF_TEST_MODE stub is the one diagnostic exception: it
      is never a paid result (premium/offline above stay
@@ -13313,6 +13320,14 @@ function sfStripeEvidenceOk(u) {
   const st = u.stripe;
   if (!st || typeof st !== 'object' || Array.isArray(st)) return false;
   if (typeof st.subscription !== 'string' || !/^sub_[A-Za-z0-9_]{6,}$/.test(st.subscription)) return false;
+  /* M1 round 13 (Marcus spec step 1 + OWNER DECISION 5):
+     the binding must carry the validated Stripe CUSTOMER
+     ID stamp — a nonempty cus_ identifier written only
+     from strict provider objects (invoice/subscription
+     writers and claim completion). A binding with no
+     customer stamp, or a malformed one, is not Stripe
+     evidence, however tidy the rest of the stamp. */
+  if (typeof st.customer !== 'string' || !/^cus_[A-Za-z0-9_]{3,}$/.test(st.customer)) return false;
   /* M1 round 12 (Marcus spec): the STAMP is the evidence —
      its claimed plan must be a real plan, but it is NOT
      required to agree with the account's raw stored plan
@@ -13420,11 +13435,14 @@ async function sfGiftRecordProof(u) {
    status/validatedAt, account agreement, allowlist AND the
    canonical rule's plan); the gift leg demands the
    persisted redeemed record (sfGiftRecordProof). An expired
-   proof is a null proof. (Spec M1.2 also names agreement
-   with the account's Stripe CUSTOMER: this data model
-   stores no customer field on the account binding, so there
-   is nothing to agree with — flagged as a deviation in the
-   round-12 pack README.) */
+   proof is a null proof. Round 13 (OWNER DECISION 5 —
+   LITERAL implementation): the data model now stores the
+   validated Stripe customer ID in the account binding
+   (st.customer, written only from strict provider
+   objects), sfStripeEvidenceOk demands it, and the Stripe
+   leg additionally demands subscription-INDEX agreement
+   (sf:stripe:sub:<id> → exactly this account's email, read
+   strictly) — the round-12 deviation note is closed. */
 const SF_PAID_PROOF = Symbol('sfPaidProof');
 const SF_PAID_PROOF_REASON = Symbol('sfPaidProofReason');
 async function sfPaidProof(u) {
@@ -13440,7 +13458,18 @@ async function sfPaidProof(u) {
     } else if (!((st.periodEnd * 1000) > Date.now())) {
       reason = 'expired';
     } else {
-      proof = { rail: 'stripe', identifier: st.subscription, plan: st.plan, expires: st.periodEnd * 1000, provenance: 'stripe-evidence' };
+      /* M1 round 13 (spec step 2): the subscription INDEX
+         must agree — sf:stripe:sub:<id> resolves, under the
+         strict reader, to EXACTLY this account's email. A
+         missing, repointed or unreadable index is no proof
+         (fail closed), with its own stamped reason. */
+      let idxEmail = null;
+      try { idxEmail = await sfStripeIndexEmailStrict(st.subscription); } catch (e) { idxEmail = null; }
+      if (idxEmail !== u.email) {
+        reason = 'index-mismatch';
+      } else {
+        proof = { rail: 'stripe', identifier: st.subscription, plan: st.plan, expires: st.periodEnd * 1000, provenance: 'stripe-evidence' };
+      }
     }
   } else if (u.subSource === 'giftcode') {
     if (!sfGiftGrantValid(u)) {
@@ -13476,18 +13505,13 @@ function sfPaidProvenance(u) {
     if (!proof || !SF_PLANS[proof.plan] || !((proof.expires || 0) > Date.now())) return null;
     return proof.rail || null;
   }
-  if (!u.plan || !SF_PLANS[u.plan] || !((u.planExpires || 0) > Date.now())) return null;
-  if (u.subSource === 'stripe') {
-    return sfStripeEvidenceOk(u) ? 'stripe' : null;
-  }
-  if (u.subSource === 'giftcode') {
-    /* Round 10: a self-consistent account-local grant is NOT
-       sufficient — the rail counts only when sfPaidProof has
-       validated the persisted redeemed record for this
-       request and stamped the proof object (handled above).
-       Unstamped, the gift rail proves nothing here. */
-    return null;
-  }
+  /* M1 round 13 (spec step 3): the UNSTAMPED fallback is
+     REMOVED. Rounds 10–12 let an unstamped Stripe-shaped
+     snapshot answer 'stripe' here from sfStripeEvidenceOk
+     alone — a positive fallback that bypassed sfPaidProof's
+     persisted-record and (round 13) index-agreement checks.
+     ONLY sfPaidProof output confers paid state: unstamped,
+     provenance is null on every rail. */
   return null;
 }
 /* M1 round 9 (Marcus spec): the OWNER100 exception, retained
@@ -14620,7 +14644,20 @@ const SF_PLAN_RANK = { standard: 1, premium: 2 };
    event is a complete no-op against an active higher plan;
    a same-tier grant can only extend the expiry, never shorten
    it. */
-function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId, grantStatus) {
+/* M1 round 13 (Marcus spec + OWNER DECISION 5 — LITERAL
+   implementation, no amendment): the `customer` argument is
+   the provider-validated Stripe customer ID, supplied ONLY
+   by strict provider-object paths (the subscription-state
+   writer passing the strictly validated subscription's
+   customer, and claim completion passing the customer of
+   the freshly fetched provider subscription after it was
+   matched against the claim). It is stamped into the
+   canonical account Stripe binding here; when a re-grant
+   for the SAME subscription supplies no new value, the
+   previously stamped customer is preserved; a different
+   subscription with no supplied customer stamps null (the
+   binding never inherits a customer across subscriptions). */
+function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId, grantStatus, customer) {
   const now = Date.now();
   const curPaid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
   if (curPaid && (SF_PLAN_RANK[plan] || 0) < (SF_PLAN_RANK[u.plan] || 0)) {
@@ -14658,6 +14695,15 @@ function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId, grantStatus) {
     status: (grantStatus === 'active' || grantStatus === 'trialing') ? grantStatus
       : (prev.subscription && prev.subscription === boundSub ? (prev.status || null) : null),
     validatedAt: now,
+    /* M1 round 13: the validated Stripe customer ID stamp
+       (OWNER DECISION 5). `customer` arrives only from
+       strict provider objects; a re-grant for the SAME
+       subscription without a new value preserves the prior
+       stamp; a different subscription never inherits it. */
+    customer: (typeof customer === 'string' && customer)
+      ? customer
+      : (prev.subscription && prev.subscription === boundSub && typeof prev.customer === 'string'
+          ? prev.customer : null),
   };
   return u;
 }
@@ -14824,7 +14870,7 @@ function sfApplySubscriptionState(u, sub) {
   if (sub.status === 'active') {
     if (endMs > now) {
       u.stripeStatus = String(sub.status || '');
-      sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId, sub.status);
+      sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId, sub.status, sub.customer);
     } else {
       u.stripeStatus = String(sub.status || '');
     }
@@ -14855,6 +14901,13 @@ function sfApplySubscriptionState(u, sub) {
       u.stripe.plan = null;
       u.stripe.periodEnd = 0;
       u.stripe.validatedAt = 0;
+      /* M1 round 13: the validated customer stamp is part of
+         the proof — a non-granting write clears it alongside
+         the plan/period stamps, so a stale customer can
+         never pair with a later re-stamp to look like a
+         validated binding. Every granting write re-stamps
+         it from the provider object. */
+      u.stripe.customer = null;
     }
     if (endMs > 0) {
       if ((u.planExpires || 0) > endMs) u.planExpires = endMs;
@@ -15068,6 +15121,9 @@ function sfClearStoredStripeProof(u) {
     u.stripe.periodEnd = 0;
     u.stripe.validatedAt = 0;
     u.stripe.status = null;
+    /* M1 round 13: the validated customer stamp is cleared
+       with the rest of the proof. */
+    u.stripe.customer = null;
   }
 }
 async function sfReconcileStripeUser(u, force, strict) {
@@ -15259,9 +15315,36 @@ async function sfCompleteStripeClaim(claim) {
     try { await upstashPipeline([['SET', claimKey, JSON.stringify(claim)]]); } catch (e) { /* report-only */ }
     return false;
   }
+  /* M1 round 13 (spec step 1 + OWNER DECISION 5): CUSTOMER
+     VALIDATION immediately before granting. The claim must
+     carry a nonempty customer (stamped at creation from the
+     provider-validated subscription), and the subscription
+     is RE-FETCHED from the provider now: a fetch failure
+     THROWS (the claim stays in the retry backlog — the
+     provider state is simply unknown), a definitive absence
+     (404) or a customer that disagrees with the claim
+     blocks the claim WITHOUT granting and WITHOUT a
+     completion marker. Only an exact customer match grants,
+     and the grant stamps the provider's customer. */
+  if (typeof claim.customer !== 'string' || !claim.customer) {
+    claim.blocked = 'customer-missing';
+    await sfSetStrict(claimKey, JSON.stringify(claim));
+    return false;
+  }
+  const subNow = await sfStripeFetchSubscription(claim.subId);
+  if (!subNow) {
+    claim.blocked = 'subscription-missing';
+    await sfSetStrict(claimKey, JSON.stringify(claim));
+    return false;
+  }
+  if (String(subNow.customer || '') !== claim.customer) {
+    claim.blocked = 'customer-mismatch';
+    await sfSetStrict(claimKey, JSON.stringify(claim));
+    return false;
+  }
   const prevSubId = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
     ? String(u.stripe.subscription) : '';
-  sfApplyStripeGrant(u, claim.plan, (claim.periodEnd || 0) * 1000, claim.subId, claim.priceId, claim.subStatus);
+  sfApplyStripeGrant(u, claim.plan, (claim.periodEnd || 0) * 1000, claim.subId, claim.priceId, claim.subStatus, subNow.customer);
   u.stripe.sessionId = claim.sessionId;
   u.lastPlanChange = { from, to: claim.plan, at: Date.now(), test: false };
   await sfSaveUser(u);
@@ -17883,10 +17966,25 @@ export async function sfHandler(req, res) {
       if (typeof sess.livemode !== 'boolean' || sess.livemode !== sub.livemode) {
         return res.status(402).json({ ok: false, error: 'that payment is not complete' });
       }
+      /* M1 round 13 (spec step 1 + OWNER DECISION 5): the
+         claim's customer is the PROVIDER-VALIDATED
+         subscription's customer — never the session's say-so.
+         The strictly fetched subscription must carry a
+         nonempty customer string, and a session customer
+         that is present and disagrees refuses the claim
+         outright; claim completion later requires the
+         provider subscription's customer to equal THIS
+         value before granting. */
+      if (typeof sub.customer !== 'string' || !sub.customer) {
+        return res.status(402).json({ ok: false, error: 'that payment is not complete' });
+      }
+      if (typeof sess.customer === 'string' && sess.customer && sess.customer !== sub.customer) {
+        return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
+      }
       const claimKey = 'sf:stripe:claim:' + sessionId;
       const claimRec = {
         sessionId, email: u.email, plan, priceId, subId,
-        customer: typeof sess.customer === 'string' ? sess.customer : (typeof sub.customer === 'string' ? sub.customer : null),
+        customer: sub.customer,
         periodEnd: sub.current_period_end, livemode: sess.livemode, at: now, appliedAt: 0,
         /* M1 round 10: the validated subscription status at
            claim creation (the verifier above required it to
