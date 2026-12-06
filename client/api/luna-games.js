@@ -12458,16 +12458,21 @@ async function sfReferralGrantPrepare(ownerEmail, rec, code) {
   if (sfRecGrantMissing(rec)) {
     throw new Error('referral audit integrity failure: recorded grant field missing');
   }
+  /* M10 round 14: the three-state gate, BEFORE the owner
+     lookup, any repair, or any grant creation — an own
+     grant:undefined (or any other malformed present value)
+     is an integrity failure, never the absence the minting
+     path below recognizes. Only own grant:null is absence;
+     only a schema-exact grant is present. */
+  const grantState = sfRecGrantState(rec);
+  if (grantState === 'malformed') {
+    throw new Error('referral audit integrity failure: recorded grant malformed');
+  }
   const verified = await sfReferralVerifiedCount(rec);
   rec.verifiedCount = verified;
-  /* M10 round 12: a PRESENT grant (sfRecHasGrant — any value
-     other than the canonical absent null) means a grant
-     already stands recorded — never mint a second one over
-     it, whatever its shape; the repair path judges the
-     recorded value. Truthiness is not the test: a
-     falsey-but-present grant (0, '', false) blocks minting
-     exactly like a well-formed one. */
-  if (sfRecHasGrant(rec) || verified < SF_REFERRAL_GOAL) return null;
+  /* M10 round 12: a PRESENT grant means a grant already
+     stands recorded — never mint a second one over it. */
+  if (grantState === 'present' || verified < SF_REFERRAL_GOAL) return null;
   const now = Date.now();
   const grant = { at: now, months: 12, plan: 'standard', milestone: verified, expires: now + SF_REFERRAL_REWARD_MS, basis: 'verified' };
   /* M9 round 10 (Marcus spec): reward preparation loads the
@@ -12547,6 +12552,37 @@ function sfRecHasGrant(rec) {
     && Object.prototype.hasOwnProperty.call(rec, 'grant')
     && rec.grant !== undefined && rec.grant !== null;
 }
+/* M10 round 14 (Marcus spec step 1): the THREE-STATE grant
+   classification every consumer now shares. ABSENT is
+   exactly one shape: an OWN grant property whose value is
+   null. A MISSING own grant property is malformed (round
+   13), and round 14 closes the remaining gap: an own grant
+   property whose value is UNDEFINED is malformed too —
+   sfRecHasGrant read undefined as absence, so an in-memory
+   record carrying grant:undefined could be minted over.
+   Malformed also covers every present value that fails the
+   exact writer schema (NaN, a boxed Number, an empty
+   string, a wrong type, a partial object). Consumers that
+   PREPARE effects (grant prepare, repair prep) throw on
+   malformed BEFORE any owner lookup, repair or grant
+   creation; the boolean tuple proofs answer false. */
+function sfRecGrantState(rec) {
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return 'malformed';
+  if (!Object.prototype.hasOwnProperty.call(rec, 'grant')) return 'malformed';
+  const g = rec.grant;
+  if (g === null) return 'absent';
+  if (g === undefined) return 'malformed';
+  return sfRecordedGrantShapeOk(g) ? 'present' : 'malformed';
+}
+/* M10 round 14 (Marcus spec step 2): the canonical WRITER
+   format for a referral code — exactly 8 characters from
+   the writer alphabet (sfNewRefCode). No sanitizing, no
+   case folding, no trimming: a padded, lowercased or
+   otherwise merely-similar code is NOT the writer's code. */
+const SF_REF_CODE_CANONICAL_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/;
+function sfRefCodeCanonical(v) {
+  return typeof v === 'string' && SF_REF_CODE_CANONICAL_RE.test(v);
+}
 function sfOwnKeySetOk(obj, keys) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
   const own = Object.keys(obj);
@@ -12590,8 +12626,13 @@ function sfRecordedGrantTupleOk(rec, entry, ownerEmail) {
      agrees only when the record OWNS a nonempty code and
      the entry's code equals it exactly. A grant standing
      beside an empty or missing record code is not a proven
-     tuple (repair prep treats it as an integrity failure). */
-  if (typeof rec.code !== 'string' || !rec.code || entry.code !== rec.code) return false;
+     tuple (repair prep treats it as an integrity failure).
+     M10 round 14: BOTH codes must additionally be in
+     canonical WRITER format (own properties, exactly 8
+     alphabet characters) — an inherited, padded or
+     case-different code on either side fails closed. */
+  if (!sfOwn(rec, 'code') || !sfRefCodeCanonical(rec.code)) return false;
+  if (!sfOwn(entry, 'code') || entry.code !== rec.code) return false;
   if (!Number.isFinite(entry.at) || entry.at !== g.at) return false;
   if (entry.milestone !== g.milestone) return false;
   if (entry.expires !== g.expires) return false;
@@ -12617,17 +12658,22 @@ async function sfReferralGrantRepairPrep(ownerEmail, rec) {
   if (sfRecGrantMissing(rec)) {
     throw new Error('referral audit integrity failure: recorded grant field missing');
   }
-  if (!sfRecHasGrant(rec)) return null;
-  const g = rec.grant;
-  if (!sfRecordedGrantShapeOk(g)) {
-    throw new Error('referral audit integrity failure: malformed recorded grant');
+  /* M10 round 14: the same three-state gate as grant
+     preparation — own grant:undefined is malformed, NOT the
+     absence the next line recognizes (own grant:null only). */
+  const grantState = sfRecGrantState(rec);
+  if (grantState === 'malformed') {
+    throw new Error('referral audit integrity failure: recorded grant malformed');
   }
-  /* M10 round 13: a present grant beside an empty or
-     missing record code is an integrity failure — the
-     restored audit entry is keyed by the record's code, and
-     there is no fallback value to restore under. */
-  if (typeof rec.code !== 'string' || !rec.code) {
-    throw new Error('referral audit integrity failure: recorded grant without a record code');
+  if (grantState === 'absent') return null;
+  const g = rec.grant;
+  /* M10 round 13 + 14: a present grant beside a record code
+     that is missing, empty, or not in canonical WRITER
+     format is an integrity failure — the restored audit
+     entry is keyed by the record's code, and there is no
+     fallback value to restore under. */
+  if (!sfRefCodeCanonical(rec.code)) {
+    throw new Error('referral audit integrity failure: recorded grant without a canonical record code');
   }
   /* M9 round 10: a repair is a reward delivery — the owner is
      loaded under the same strict ID + verified gate as a
@@ -12808,7 +12854,13 @@ async function sfReferralTupleProven(ownerEmail) {
      grant property at all is NOT absence — it is malformed
      state, and malformed state is never proven. */
   if (!Object.prototype.hasOwnProperty.call(rec, 'grant')) return false;
-  if (!sfRecHasGrant(rec)) return true;
+  /* M10 round 14: the three-state gate — an own
+     grant:undefined is MALFORMED and proves nothing; only
+     own grant:null is the absence that is its own complete
+     state. */
+  const grantState = sfRecGrantState(rec);
+  if (grantState === 'malformed') return false;
+  if (grantState === 'absent') return true;
   const g = rec.grant;
   if (!sfRecordedGrantShapeOk(g)) return false;
   let owner = null;
@@ -12908,16 +12960,31 @@ async function sfPendingDelStrict(email) {
    The strict DEL must return exactly integer 1; a 0 is
    confirmed ONLY by a strict GET showing the key already
    absent (the already-absent case: an earlier drain deleted
-   it and its answer was lost). Every other outcome — a
-   command error, a missing or malformed result, a
-   non-integer, or a 0 with the key still standing — THROWS,
-   so the sweep records failure and retains the key in the
-   retry backlog. There is no catch-and-return drop path:
-   round 12's sfPendingDropQuiet swallowed exactly these
-   outcomes and let the caller report the referral
-   processed. */
+   it and its answer was lost). A 0 with the key still
+   standing THROWS, so the sweep records failure and
+   retains the key in the retry backlog. There is no
+   catch-and-return drop path: round 12's
+   sfPendingDropQuiet swallowed exactly these outcomes and
+   let the caller report the referral processed.
+   Round 14 extends the GET confirmation to the DEL-error
+   and malformed-result outcomes as well (see the function
+   body): the GET, not the DEL reply, is the ground truth
+   for whether the key stands. */
 async function sfPendingConfirmDeleted(email) {
-  const r = await sfPendingDelStrict(email);
+  /* M10 round 14: ONLY an integer DEL 1 confirms outright.
+     Every other DEL outcome — 0, a malformed/non-integer
+     result, AND a DEL command error (an interrupted delete
+     whose reply was lost: the delete may still have
+     landed) — is decided by the strict GET: the key
+     confirmed ABSENT completes the deletion; the key still
+     PRESENT throws, so the sweep records failure, the
+     delete retries on the next drain, and NO grant-side
+     effect is ever taken on an unconfirmed delete. Round
+     13 let the DEL error propagate without the GET, which
+     could strand a completed delete as failed work
+     forever. */
+  let r = -1;
+  try { r = await sfPendingDelStrict(email); } catch (e) { r = -1; }
   if (r === 1) return true;
   const out = await sfPipeStrict([['GET', sfRefPendingKey(email)]]);
   const v = out[0].result;
@@ -14552,6 +14619,16 @@ export function sfTestInstallStripeFixtureRules(rules) {
    (Production never calls either function.) */
 export function sfTestUninstallStripeFixtureRules() {
   sfStripeFixtureRules = null;
+}
+/* M10 round 14 test seam (same pattern as the Stripe
+   fixture seam above): the in-memory grant regressions —
+   own grant:undefined, NaN, a boxed Number, inherited
+   codes — cannot be expressed in stored JSON (JSON drops
+   undefined and nulls NaN), so the suite probes the REAL
+   three-state classification and tuple validator through
+   this export instead of a copy. */
+export function sfTestReferralGrantProbe(rec, entry, ownerEmail) {
+  return { state: sfRecGrantState(rec), tupleOk: sfRecordedGrantTupleOk(rec, entry, ownerEmail) };
 }
 function sfStripeRuleTable() {
   if (!sfStripeFixtureRules) return SF_STRIPE_RULES;
