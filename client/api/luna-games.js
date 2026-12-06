@@ -11045,6 +11045,27 @@ const SF_LUA_GIFT_COMMIT = [
   "local wantAudit = nil",
   "local okwa, decwa = pcall(cjson.decode, ARGV[6])",
   "if okwa and type(decwa) == 'table' then wantAudit = decwa end",
+  /* L6 round 10 (Marcus spec): the EXPECTED ACCOUNT
+     (ARGV[5]) is decoded and validated before the first
+     write. It must be a table carrying the redemption
+     email (ARGV[2]) and a canonical account ID, and its
+     giftGrant must be exactly the grant this commit
+     intends — same code as the audit entry, same anchor as
+     the record's redemption time, premium plan, an expiry
+     the account's planExpires actually carries, and an
+     anchor not earlier than the record's creation. A
+     prepared account that disagrees with the commit it is
+     meant to land is a conflict, never a write. */
+  "local ok5, wantAcct = pcall(cjson.decode, ARGV[5])",
+  "if not ok5 or type(wantAcct) ~= 'table' then return 'conflict' end",
+  "if wantAcct.email ~= ARGV[2] then return 'conflict' end",
+  "if type(wantAcct.id) ~= 'string' or wantAcct.id == '' then return 'conflict' end",
+  "if type(wantAcct.giftGrant) ~= 'table' then return 'conflict' end",
+  "if wantAudit and wantAcct.giftGrant.code ~= wantAudit.code then return 'conflict' end",
+  "if wantRec and wantAcct.giftGrant.at ~= wantRec.usedAt then return 'conflict' end",
+  "if wantAcct.plan ~= 'premium' then return 'conflict' end",
+  "if type(wantAcct.giftGrant.expires) ~= 'number' then return 'conflict' end",
+  "if type(wantAcct.planExpires) ~= 'number' or wantAcct.planExpires < wantAcct.giftGrant.expires then return 'conflict' end",
   "local auditRaw = redis.call('GET', KEYS[5])",
   "local auditState = 'absent'",
   'if auditRaw then',
@@ -11095,6 +11116,19 @@ const SF_LUA_GIFT_COMMIT = [
   'if acctRaw9 then',
   "  local ok9, dec9 = pcall(cjson.decode, acctRaw9)",
   "  if not ok9 or type(dec9) ~= 'table' then return 'conflict' end",
+  /* L6 round 10: the PERSISTED account's canonical identity
+     must match the expected account and the redemption
+     email. The email must match exactly; an ID that is
+     present must be a nonempty string equal to the expected
+     account's ID (a wrong-typed or different ID is
+     malformed/mismatched identity). This equality is also
+     the safe-replacement policy for a grant naming a
+     DIFFERENT code: the prepared account may replace it
+     wholesale ONLY because it was demonstrably built from
+     this very account record (same canonical identity) —
+     never on an identity guess. */
+  "  if dec9.email ~= ARGV[2] then return 'conflict' end",
+  "  if dec9.id ~= nil and (type(dec9.id) ~= 'string' or dec9.id == '' or dec9.id ~= wantAcct.id) then return 'conflict' end",
   "  if dec9.giftGrant ~= nil then",
   "    if type(dec9.giftGrant) ~= 'table' then return 'conflict' end",
   "    if wantAudit and dec9.giftGrant.code == wantAudit.code then",
@@ -14509,6 +14543,83 @@ export async function sfCronHandler(req, res) {
     if (!raw) return null;
     try { const u = JSON.parse(raw); return (u && typeof u === 'object') ? u : null; } catch (e) { return null; }
   };
+  /* L6 round 10 (Marcus spec): the STRICT loader the gift
+     sweeps use — the account a gift repair touches must be
+     the canonical record for the key it was read from, per
+     the SHARED canonical validator (sfAccountRecordValid:
+     record shape + persisted email matching the key). The
+     pair validation has already bound that email to the
+     marker and the redeemer, so key email, persisted
+     identity, marker and redeemer are required to agree
+     before any write. Anything else — missing account,
+     malformed JSON, non-canonical shape, wrong email —
+     THROWS, so the sweep item stays incomplete/retryable
+     instead of being skipped or healed on a guess. */
+  const cronLoadGiftUser = async (email) => {
+    const out = await cronPipe([['GET', sfUserKey(email)]]);
+    const raw = out[0].result;
+    if (!raw) throw new Error('gift sweep: account missing for ' + email);
+    let u = null;
+    try { u = JSON.parse(raw); } catch (e) { u = null; }
+    if (!sfAccountRecordValid(u, email)) throw new Error('gift sweep: account record is not canonical for ' + email);
+    return u;
+  };
+  /* L6 round 10: the marker/record pair validator both gift
+     sweeps run BEFORE any write. The pair is coherent only
+     when the marker names a redeemer, the record is an
+     object with a finite creation time, a finalized record
+     names the SAME redeemer with a finite redemption time
+     at or after creation, and a timestamped marker agrees
+     with the record's redemption time. Any incoherence
+     throws — the sweep item stays retryable and nothing is
+     written. Returns the marker's email + timestamp. */
+  const giftPairValidate = (code, markerRaw, rec) => {
+    const markerEmail = sfGiftMarkerEmail(markerRaw);
+    if (!markerEmail) throw new Error('gift sweep: marker names no redeemer for ' + code);
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) {
+      throw new Error('gift sweep: missing/malformed record for ' + code);
+    }
+    if (typeof rec.created !== 'number' || !Number.isFinite(rec.created)) {
+      throw new Error('gift sweep: record has no finite creation time for ' + code);
+    }
+    if (rec.usedBy !== undefined && rec.usedBy !== null && typeof rec.usedBy !== 'string') {
+      throw new Error('gift sweep: record redeemer is malformed for ' + code);
+    }
+    if (rec.usedBy) {
+      if (rec.usedBy !== markerEmail) throw new Error('gift sweep: marker/record redeemer mismatch for ' + code);
+      if (typeof rec.usedAt !== 'number' || !Number.isFinite(rec.usedAt) || rec.usedAt < rec.created) {
+        throw new Error('gift sweep: record redemption time is incoherent for ' + code);
+      }
+      const mAt = sfGiftMarkerAt(markerRaw);
+      if (mAt > 0 && rec.usedAt !== mAt) throw new Error('gift sweep: marker/record timestamp mismatch for ' + code);
+    }
+    return { markerEmail, markerAt: sfGiftMarkerAt(markerRaw) };
+  };
+  /* L6 round 10: the ACCOUNT half of the same validation,
+     shared by both gift sweeps before any write (the audit
+     entry attests a completed redemption, so the record
+     sweep's audit repair runs it too — an audit is never
+     created over a broken account). Strict-loads the
+     canonical account, requires a well-formed grant field,
+     and requires a standing grant for THIS code to be the
+     recorded one (same anchor, expiry the account's
+     planExpires actually carries). Returns the account and
+     whether the recorded grant already stands. */
+  const giftAccountValidate = async (code, email, usedAt) => {
+    const usr = await cronLoadGiftUser(email);
+    if (usr.giftGrant !== undefined && usr.giftGrant !== null
+        && (typeof usr.giftGrant !== 'object' || Array.isArray(usr.giftGrant))) {
+      throw new Error('gift sweep: non-object giftGrant on the account for ' + code);
+    }
+    const hasThisGrant = !!(usr.giftGrant && usr.giftGrant.code === code);
+    if (hasThisGrant) {
+      if (usr.giftGrant.at !== usedAt || typeof usr.giftGrant.expires !== 'number'
+          || !Number.isFinite(usr.giftGrant.expires) || (usr.planExpires || 0) < usr.giftGrant.expires) {
+        throw new Error('gift sweep: account grant is inconsistent with the record for ' + code);
+      }
+    }
+    return { usr, hasThisGrant };
+  };
   const leaseTok = crypto.randomBytes(16).toString('hex');
   let leaseHeld = false;
   try {
@@ -14771,37 +14882,58 @@ export async function sfCronHandler(req, res) {
   const giftMarkersInfo = await runSweep('sf:giftused:*', async (key) => {
     const code = String(key).slice('sf:giftused:'.length);
     const got = await cronPipe([['GET', sfGiftUsedKey(code)], ['GET', sfGiftCodeKey(code)]]);
-    const markerRaw = got[0].result ? String(got[0].result) : '';
-    const markerEmail = sfGiftMarkerEmail(markerRaw);
+    /* A backlog-retried key whose marker has since vanished
+       is finished work, not corruption — nothing stands to
+       validate or write. (An EXISTING marker with a missing
+       record still fails validation below.) */
+    if (!got[0].result) return;
+    const markerRaw = String(got[0].result);
     let rec = null;
     try { rec = JSON.parse(got[1].result || 'null'); } catch (e) { rec = null; }
-    if (!markerEmail || !rec || typeof rec !== 'object') return;
+    /* L6 round 10: validate the pair, then the account,
+       BEFORE any write — the finalized-record write below
+       now happens only after every check has passed, and
+       any incoherence leaves the sweep item retryable with
+       marker/record/account/audit byte-identical. */
+    const pair = giftPairValidate(code, markerRaw, rec);
+    const markerEmail = pair.markerEmail;
+    /* The finalized pair this item will stand behind: the
+       stored one, or the one the marker implies (validated
+       here in memory before it is written anywhere). */
+    const finUsedBy = rec.usedBy || markerEmail;
+    const finUsedAt = rec.usedBy ? rec.usedAt : (pair.markerAt || Date.now());
+    if (!Number.isFinite(finUsedAt) || finUsedAt < rec.created) {
+      throw new Error('gift sweep: implied redemption time is incoherent for ' + code);
+    }
+    /* The account step is validated up front too (the
+       shared predicate: strict canonical load, well-formed
+       grant field, standing same-code grant consistent with
+       the record). */
+    const { usr, hasThisGrant } = await giftAccountValidate(code, finUsedBy, finUsedAt);
+    /* ---- validation complete; writes follow ---- */
     if (!rec.usedBy) {
-      rec.usedBy = markerEmail;
-      if (!rec.usedAt) rec.usedAt = sfGiftMarkerAt(markerRaw) || Date.now();
+      rec.usedBy = finUsedBy;
+      rec.usedAt = finUsedAt;
       await cronPipe([['SET', sfGiftCodeKey(code), JSON.stringify(rec)]]);
       giftHealed++;
     }
-    if (rec.usedBy === markerEmail) {
-      const agreeAt = sfGiftMarkerAt(markerRaw);
-      if (agreeAt > 0 && Number(rec.usedAt || 0) === agreeAt) {
-        await ensureGiftAudit(code, markerEmail, agreeAt);
-      }
-      const usr = await cronLoadUser(markerEmail);
-      if (usr && !(usr.giftGrant && usr.giftGrant.code === code)) {
-        const months = (Number(rec.months) > 0 && Number(rec.months) <= 120) ? Math.floor(Number(rec.months)) : 12;
-        /* M11 round 5: a healed grant that detaches a Stripe
-           binding also cleans the detached subscription's
-           index mapping (atomic compare-delete; idempotent —
-           sfCasDel throws on a store failure, so the sweep
-           records this key as failed rather than healed). */
-        const healPrevSub = (usr.stripe && typeof usr.stripe === 'object' && usr.stripe.subscription)
-          ? String(usr.stripe.subscription) : '';
-        sfApplyGiftGrantTo(usr, code, months, rec.usedAt || sfGiftMarkerAt(markerRaw) || Date.now());
-        await cronPipe([['SET', sfUserKey(usr.email), JSON.stringify(usr)]]);
-        if (healPrevSub && usr.stripe === null) await sfCasDel('sf:stripe:sub:' + healPrevSub, markerEmail);
-        giftHealed++;
-      }
+    const agreeAt = pair.markerAt;
+    if (agreeAt > 0 && Number(rec.usedAt || 0) === agreeAt) {
+      await ensureGiftAudit(code, markerEmail, agreeAt);
+    }
+    if (!hasThisGrant) {
+      const months = (Number(rec.months) > 0 && Number(rec.months) <= 120) ? Math.floor(Number(rec.months)) : 12;
+      /* M11 round 5: a healed grant that detaches a Stripe
+         binding also cleans the detached subscription's
+         index mapping (atomic compare-delete; idempotent —
+         sfCasDel throws on a store failure, so the sweep
+         records this key as failed rather than healed). */
+      const healPrevSub = (usr.stripe && typeof usr.stripe === 'object' && usr.stripe.subscription)
+        ? String(usr.stripe.subscription) : '';
+      sfApplyGiftGrantTo(usr, code, months, finUsedAt);
+      await cronPipe([['SET', sfUserKey(usr.email), JSON.stringify(usr)]]);
+      if (healPrevSub && usr.stripe === null) await sfCasDel('sf:stripe:sub:' + healPrevSub, markerEmail);
+      giftHealed++;
     }
   });
   const giftRecordsInfo = await runSweep('sf:giftcode:*', async (key) => {
@@ -14811,22 +14943,42 @@ export async function sfCronHandler(req, res) {
        shared list key — neither is a code record. */
     if (code.indexOf('audit:') === 0 || code === 'redeemed') return;
     const got = await cronPipe([['GET', sfGiftCodeKey(code)]]);
+    /* A backlog-retried key whose record has since vanished
+       is finished work (see the marker sweep note). */
+    if (!got[0].result) return;
     let rec = null;
     try { rec = JSON.parse(got[0].result || 'null'); } catch (e) { rec = null; }
-    if (rec && typeof rec === 'object' && rec.usedBy) {
+    /* L6 round 10: a malformed record in the code namespace
+       is failed work (retryable), not a silent skip — and a
+       finalized record is validated for coherence (finite
+       creation, finite redemption at/after creation) before
+       the marker restore below writes anything. */
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) {
+      throw new Error('gift sweep: malformed record for ' + code);
+    }
+    if (rec.usedBy) {
+      if (typeof rec.usedBy !== 'string'
+          || typeof rec.created !== 'number' || !Number.isFinite(rec.created)
+          || typeof rec.usedAt !== 'number' || !Number.isFinite(rec.usedAt)
+          || rec.usedAt < rec.created) {
+        throw new Error('gift sweep: finalized record is incoherent for ' + code);
+      }
       const m = await cronPipe([['GET', sfGiftUsedKey(code)]]);
       if (!m[0].result) {
-        await cronPipe([['SET', sfGiftUsedKey(code), JSON.stringify({ email: String(rec.usedBy), at: rec.usedAt || Date.now() }), 'NX']]);
+        /* L6 round 10: the account validates before the
+           marker restore writes, too. */
+        await giftAccountValidate(code, String(rec.usedBy), rec.usedAt);
+        await cronPipe([['SET', sfGiftUsedKey(code), JSON.stringify({ email: String(rec.usedBy), at: rec.usedAt }), 'NX']]);
         giftHealed++;
       } else {
-        /* M8/L6 round 6: marker present — repair the per-code
-           audit entry when marker and record agree on
-           redeemer + timestamp. */
-        const mEmail = sfGiftMarkerEmail(String(m[0].result));
-        const mAt = sfGiftMarkerAt(String(m[0].result));
-        if (mEmail === rec.usedBy && mAt > 0 && Number(rec.usedAt || 0) === mAt) {
-          await ensureGiftAudit(code, String(rec.usedBy), mAt);
-        }
+        /* M8/L6 round 6 + round 10: marker present — the
+           pair must validate as coherent (same redeemer,
+           agreeing timestamps) AND the account must validate
+           before the audit repair; a disagreement throws and
+           stays retryable instead of being silently skipped. */
+        giftPairValidate(code, String(m[0].result), rec);
+        await giftAccountValidate(code, String(rec.usedBy), rec.usedAt);
+        await ensureGiftAudit(code, String(rec.usedBy), rec.usedAt);
       }
     }
   });
