@@ -11186,7 +11186,21 @@ const SF_LUA_STRIPE_CLAIM = [
      legacy or mode-blocked claim the guarded re-verification
      exit round 6 said it needed. Foreign claims, foreign
      bindings and applied claims are never replaced. */
-  "if rec and not rec.appliedAt and (type(rec.livemode) ~= 'boolean' or rec.blocked == 'mode-rejected') then",
+  /* L2 round 8 (Marcus spec): "unapplied" is an EXPLICIT
+     sentinel predicate, not Lua truthiness. Round 7 wrote
+     `not rec.appliedAt` — but the claim schema's own
+     unapplied sentinel is the NUMBER 0 (the verifier writes
+     appliedAt: 0 at claim creation), and 0 is TRUTHY in Lua,
+     so an ordinary round-7 claim never entered the
+     replacement branch at all (the JavaScript fake's
+     `!value` masked the divergence). Unapplied now means
+     exactly: field absent (nil), false, or the numeric
+     sentinel 0. Any other value — a real application
+     timestamp, or any non-sentinel shape — is applied state
+     and stays immutable here. */
+  "local unapplied = false",
+  "if rec and (rec.appliedAt == nil or rec.appliedAt == false or rec.appliedAt == 0) then unapplied = true end",
+  "if rec and unapplied and (type(rec.livemode) ~= 'boolean' or rec.blocked == 'mode-rejected') then",
   "  redis.call('SET', KEYS[1], ARGV[2])",
   "  if not bound then redis.call('SET', KEYS[2], ARGV[1]) end",
   "  return 'replaced-mode-claim'",
