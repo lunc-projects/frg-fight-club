@@ -13743,6 +13743,48 @@ const SF_STRIPE_INTERVALS = { day: 1, week: 1, month: 1, year: 1 };
    for a subscription and the state machine transitions on —
    anything else in a 2xx subscription body is malformed. */
 const SF_STRIPE_SUB_STATUSES = { incomplete: 1, incomplete_expired: 1, trialing: 1, active: 1, past_due: 1, canceled: 1, unpaid: 1, paused: 1 };
+/* H2 round 11 (Marcus spec): the canonical plan-price table
+   (SF_STRIPE_PRICES) — the ONE source of truth for which
+   (amount, interval, interval_count) tuples identify a plan.
+   sfPlanFromStripePrice matches against this table, and the
+   apply-boundary validator re-validates the table's own
+   shape on every call (sfStripeAllowlistShapeOk): every rule
+   must be a plain object naming a real plan, a positive
+   integer amount, an exactly-allowlisted interval and a
+   positive integer count, and the tuples must be unique —
+   exactly one rule per (amount, interval, count) tuple and
+   exactly one interval per rule — so a malformed or tampered
+   table can never quietly widen what counts as a plan. The
+   configured price-ID set (SF_STRIPE_PRICE_IDS, read live by
+   sfStripePriceIdSet) is validated alongside it: every
+   member a nonempty string. */
+const SF_STRIPE_PRICES = [
+  { plan: 'standard', amount: 600, interval: 'month', intervalCount: 6 },
+  { plan: 'standard', amount: 1000, interval: 'year', intervalCount: 1 },
+  { plan: 'premium', amount: 2000, interval: 'year', intervalCount: 1 },
+];
+function sfStripeAllowlistShapeOk() {
+  if (!Array.isArray(SF_STRIPE_PRICES) || !SF_STRIPE_PRICES.length) return false;
+  const seen = new Set();
+  for (const rule of SF_STRIPE_PRICES) {
+    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return false;
+    if (!Object.prototype.hasOwnProperty.call(SF_PLANS, rule.plan)) return false;
+    if (typeof rule.amount !== 'number' || !Number.isInteger(rule.amount) || rule.amount <= 0) return false;
+    if (typeof rule.interval !== 'string'
+        || !Object.prototype.hasOwnProperty.call(SF_STRIPE_INTERVALS, rule.interval)) return false;
+    if (typeof rule.intervalCount !== 'number' || !Number.isInteger(rule.intervalCount) || rule.intervalCount < 1) return false;
+    const tuple = rule.amount + '|' + rule.interval + '|' + rule.intervalCount;
+    if (seen.has(tuple)) return false;
+    seen.add(tuple);
+  }
+  const idSet = sfStripePriceIdSet();
+  if (idSet) {
+    for (const id of idSet) {
+      if (typeof id !== 'string' || !id) return false;
+    }
+  }
+  return true;
+}
 function sfStripePriceShapeOk(price) {
   if (!price || typeof price !== 'object' || Array.isArray(price)) return false;
   if (typeof price.id !== 'string' || !price.id) return false;
@@ -13763,7 +13805,13 @@ function sfStripePriceShapeOk(price) {
   if (typeof price.unit_amount !== 'number' || !Number.isInteger(price.unit_amount) || price.unit_amount < 0) return false;
   const rec = price.recurring;
   if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
-  if (typeof rec.interval !== 'string' || !SF_STRIPE_INTERVALS[rec.interval]) return false;
+  /* H2 round 11 (Marcus spec): membership is EXACT — an own
+     property of the allowlist object only. A truthiness test
+     (SF_STRIPE_INTERVALS[interval]) also answers true for
+     names inherited from Object.prototype ('constructor',
+     'toString', '__proto__', ...), none of which is a
+     supported interval. */
+  if (typeof rec.interval !== 'string' || !Object.prototype.hasOwnProperty.call(SF_STRIPE_INTERVALS, rec.interval)) return false;
   if (typeof rec.interval_count !== 'number' || !Number.isInteger(rec.interval_count) || rec.interval_count < 1) return false;
   return true;
 }
@@ -13784,9 +13832,17 @@ function sfPlanFromStripePrice(price) {
   if (typeof price.unit_amount !== 'number' || !Number.isInteger(price.unit_amount)) return null;
   const cnt = price.recurring.interval_count;
   if (typeof cnt !== 'number' || !Number.isInteger(cnt) || cnt < 1) return null;
-  if (price.unit_amount === 600 && price.recurring.interval === 'month' && cnt === 6) return { plan: 'standard', priceId: price.id };
-  if (price.unit_amount === 1000 && price.recurring.interval === 'year' && cnt === 1) return { plan: 'standard', priceId: price.id };
-  if (price.unit_amount === 2000 && price.recurring.interval === 'year' && cnt === 1) return { plan: 'premium', priceId: price.id };
+  /* H2 round 11: the plan rules live in ONE table
+     (SF_STRIPE_PRICES, shape-validated at the apply boundary
+     by sfStripeAllowlistShapeOk) — the matcher consults the
+     table instead of restating the tuples inline, so the
+     rule set the validator vouches for is the rule set that
+     actually matches. */
+  for (const rule of SF_STRIPE_PRICES) {
+    if (price.unit_amount === rule.amount && price.recurring.interval === rule.interval && cnt === rule.intervalCount) {
+      return { plan: rule.plan, priceId: price.id };
+    }
+  }
   return null;
 }
 async function sfStripeFetchSubscription(subId) {
@@ -13860,7 +13916,10 @@ async function sfStripeFetchSubscription(subId) {
      malformed provider data and throws, exactly like a bad
      shape. The set is precisely the statuses the lifecycle
      state machine (sfApplySubscriptionState) transitions on. */
-  if (typeof d.status !== 'string' || !SF_STRIPE_SUB_STATUSES[d.status]) {
+  /* H2 round 11 (Marcus spec): exact own-property membership,
+     as in sfStripePriceShapeOk — an inherited name such as
+     'constructor' is not a supported lifecycle status. */
+  if (typeof d.status !== 'string' || !Object.prototype.hasOwnProperty.call(SF_STRIPE_SUB_STATUSES, d.status)) {
     throw new Error('stripe subscription fetch failed: status missing or unsupported');
   }
   if (!d.items || typeof d.items !== 'object' || Array.isArray(d.items) || !Array.isArray(d.items.data) || !d.items.data.length) {
@@ -14047,6 +14106,43 @@ function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId, grantStatus) {
      leaving a stale grant standing.
    A subscription whose livemode contradicts the deployment
    mode is never applied. */
+/* H2 round 11 (Marcus spec): the ONE semantic subscription
+   validator for the apply boundary. Every subscription object
+   that reaches sfApplySubscriptionState — whether re-read
+   from Stripe through sfStripeFetchSubscription or taken
+   from a customer.subscription.deleted EVENT as the fallback
+   when the re-read 404s — must pass this before any account
+   mutation: a plain object with a nonempty string id, a
+   nonempty string customer, a lifecycle status that is an
+   EXACT own-property member of SF_STRIPE_SUB_STATUSES, a
+   positive integer current_period_end, and an items object
+   whose data is an array of EXACTLY ONE item carrying a
+   price that passes sfStripePriceShapeOk — with the price
+   allowlist itself shape-valid (sfStripeAllowlistShapeOk).
+   Round 10 validated only the first item's price at this
+   boundary, so a deleted-event fallback object with an
+   inherited status name, a missing customer, a second item
+   or a nonpositive period end could still reach the state
+   machine and be stamped onto the account. A failure here is
+   MALFORMED provider data and throws through the boundary
+   (the round-10 policy); a shape-valid object whose price
+   matches no configured plan remains the separate terminal
+   no-grant in sfApplySubscriptionState below. */
+function sfStripeSubShapeOk(sub) {
+  if (!sub || typeof sub !== 'object' || Array.isArray(sub)) return false;
+  if (typeof sub.id !== 'string' || !sub.id) return false;
+  if (typeof sub.customer !== 'string' || !sub.customer) return false;
+  if (typeof sub.status !== 'string'
+      || !Object.prototype.hasOwnProperty.call(SF_STRIPE_SUB_STATUSES, sub.status)) return false;
+  if (!Number.isInteger(sub.current_period_end) || sub.current_period_end <= 0) return false;
+  if (!sub.items || typeof sub.items !== 'object' || Array.isArray(sub.items)) return false;
+  if (!Array.isArray(sub.items.data) || sub.items.data.length !== 1) return false;
+  const item = sub.items.data[0];
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  if (!sfStripePriceShapeOk(item.price)) return false;
+  if (!sfStripeAllowlistShapeOk()) return false;
+  return true;
+}
 function sfApplySubscriptionState(u, sub) {
   if (!u || !sub || typeof sub !== 'object') return false;
   /* L2 round 2 residual: fail closed on ABSENT mode evidence
@@ -14082,16 +14178,13 @@ function sfApplySubscriptionState(u, sub) {
      not be identified at all). M7 residual: the period end
      must be a true integer number of seconds — a coercible
      string grants/caps nothing. */
-  const item = (sub.items && Array.isArray(sub.items.data) && sub.items.data.length)
-    ? sub.items.data[0] : null;
   /* H2 round 10 (Marcus spec): the malformed/unallowlisted
      separation is EXPLICIT at the apply boundary.
-     - MALFORMED price (fails sfStripePriceShapeOk — negative
-       amount, non-code currency, broken recurring): provider
-       data that is internally contradictory. It THROWS
-       through this boundary, so the webhook answers a
-       retryable failure (no done marker) and cron retains the
-       key in its retry backlog. Subscriptions read through
+     - MALFORMED provider data: provider data that is
+       internally contradictory. It THROWS through this
+       boundary, so the webhook answers a retryable failure
+       (no done marker) and cron retains the key in its retry
+       backlog. Subscriptions read through
        sfStripeFetchSubscription already throw there; this
        throw covers data that reaches apply by another route
        (the subscription.deleted event-object fallback).
@@ -14100,13 +14193,19 @@ function sfApplySubscriptionState(u, sub) {
        TERMINAL NO-GRANT — the account is returned unchanged,
        nothing is granted or extended, and the anomaly is
        logged for the operator. It is never mislabelled
-       malformed and never silently grants. */
-  if (item && !sfStripePriceShapeOk(item.price)) {
-    throw new Error('stripe apply: malformed price on subscription ' + String(sub.id || ''));
+       malformed and never silently grants.
+     H2 round 11 (Marcus spec): the malformed leg is now the
+     WHOLE object, not just the first item's price —
+     sfStripeSubShapeOk validates id, customer, exact status
+     membership, period end, the exactly-one-item set and the
+     allowlist's own shape before anything below mutates. */
+  if (!sfStripeSubShapeOk(sub)) {
+    throw new Error('stripe apply: malformed subscription object ' + String(sub.id || ''));
   }
-  const m = item && sfPlanFromStripePrice(item.price);
+  const item = sub.items.data[0];
+  const m = sfPlanFromStripePrice(item.price);
   if (!m) {
-    if (item) console.error('sf stripe: subscription ' + String(sub.id || '') + ' carries a well-formed price that matches no configured plan — terminal no-grant, account unchanged');
+    console.error('sf stripe: subscription ' + String(sub.id || '') + ' carries a well-formed price that matches no configured plan — terminal no-grant, account unchanged');
     return false;
   }
   const now = Date.now();
