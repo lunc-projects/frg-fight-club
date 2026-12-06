@@ -12390,7 +12390,77 @@ function sfAccountView(u) {
    stub's doing, and surfaces that honour the trial keep
    honouring it; the stub's PLAN never counts anywhere. */
 function sfStubPaid(u) {
-  return !!(u && u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > Date.now() && u.subSource !== 'test-stub');
+  return sfPaidProvenance(u) !== null;
+}
+/* M1 round 9 (Marcus spec): POSITIVE paid provenance — the
+   round-3 rule above was NEGATIVE (anything that was not the
+   test stub counted as paid), so a plan stamped by any other
+   bug, import or hand-edit inherited paid status from the
+   mere absence of the stub marker. Now a paid plan counts
+   ONLY when its provenance is one of the two real payment
+   rails, with the persisted evidence for that rail present
+   and well-formed:
+   (a) 'stripe' — subSource is exactly 'stripe' (a source
+       string only the H2-validated verify / claim /
+       lifecycle paths stamp) and the stored Stripe state,
+       when present, is a non-array object whose subscription
+       binding, when present, is a well-formed subscription
+       id — malformed Stripe state is not evidence of
+       payment; or
+   (b) 'giftcode' — subSource is exactly 'giftcode' and the
+       persisted account grant validates (sfGiftGrantValid:
+       the grant stamped by sfApplyGiftGrantTo at redemption,
+       internally consistent with the account's plan slot).
+   Anything else — 'test-stub', trial, expired, an unknown or
+   missing source, a malformed grant — is NOT paid, no matter
+   what plan name or expiry the record carries. Every paid
+   surface (sfAccountView's premium/offline flags, the scan
+   gate, both cosmetics paths, sfGet) consults this one
+   helper through sfStubPaid, so the rule cannot drift
+   between surfaces. */
+function sfGiftGrantValid(u) {
+  if (!u || typeof u !== 'object') return false;
+  const g = u.giftGrant;
+  if (!g || typeof g !== 'object' || Array.isArray(g)) return false;
+  if (typeof g.code !== 'string' || !g.code) return false;
+  if (typeof g.at !== 'number' || !Number.isFinite(g.at) || g.at <= 0) return false;
+  if (typeof g.expires !== 'number' || !Number.isFinite(g.expires)) return false;
+  /* The grant sfApplyGiftGrantTo stamps always carries
+     expires === the account's resulting planExpires; a grant
+     that disagrees with the plan slot it supposedly backs is
+     not the grant redemption wrote. */
+  if (g.expires !== (u.planExpires || 0)) return false;
+  return true;
+}
+function sfPaidProvenance(u) {
+  if (!u || typeof u !== 'object' || Array.isArray(u)) return null;
+  if (!u.plan || !SF_PLANS[u.plan] || !((u.planExpires || 0) > Date.now())) return null;
+  if (u.subSource === 'stripe') {
+    const st = u.stripe;
+    if (st !== undefined && st !== null) {
+      if (typeof st !== 'object' || Array.isArray(st)) return null;
+      if (st.subscription !== undefined && st.subscription !== null
+          && !/^sub_[A-Za-z0-9_]{6,}$/.test(String(st.subscription))) return null;
+    }
+    return 'stripe';
+  }
+  if (u.subSource === 'giftcode') {
+    return sfGiftGrantValid(u) ? 'giftcode' : null;
+  }
+  return null;
+}
+/* M1 round 9 (Marcus spec): the OWNER100 exception, retained
+   by the owner's explicit decision, as a NAMED owner-override
+   path — deliberately separate from sfPaidProvenance so it
+   can never become the general paid rule. It applies ONLY
+   when the presented code is OWNER100 AND the session's
+   account IS the pinned owner account (sfIsOwnerAccount:
+   the immutable account id against SF_OWNER_ACCOUNT_ID, no
+   email fallback). An OWNER100 string in any other field, on
+   any other account, or without the owner's own session
+   confers nothing, here or anywhere else. */
+function sfOwnerOverrideApplies(u, promo) {
+  return !!(u && String(promo || '').trim().toUpperCase() === 'OWNER100' && sfIsOwnerAccount(u));
 }
 async function sfLoadUser(email) {
   const out = await upstashPipeline([['GET', sfUserKey(email)]]);
@@ -15167,7 +15237,9 @@ export async function sfHandler(req, res) {
         }
         return res.status(200).json({ ok: true, static: true, tier: 'standard', months: 12, grantExpires });
       }
-      if (SCAN_GATE_PROMOS_PREMIUM[code] && sfIsOwnerAccount(u)) {
+      /* M1 round 9: through the named owner-override path —
+         the pinned owner account and nothing else. */
+      if (SCAN_GATE_PROMOS_PREMIUM[code] && sfOwnerOverrideApplies(u, code)) {
         return res.status(200).json({ ok: true, static: true, tier: 'premium', months: 12 });
       }
       const rec = await sfLoadGiftCode(code);
@@ -16167,7 +16239,9 @@ async function scanGateEntitled(p, req) {
      REDEEMER's own 12-month grant (sfFounding100State) — the
      round-1 global campaign clock is gone. */
   if ((await sfFounding100State(p, req)) === 'active') return true;
-  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo] && (await sfOwnerSessionUser(p))) return true;
+  /* M1 round 9: OWNER100 counts only through the named
+     owner-override path (owner's own session + pinned id). */
+  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo] && sfOwnerOverrideApplies(await sfOwnerSessionUser(p), promo)) return true;
   const token = p && p.token;
   if (token && typeof token === 'string' && token.length >= 20) {
     const u = await sfSessionUser(token);
@@ -16222,7 +16296,9 @@ async function scanGateObfProduct(code) {
    launch codes (FOUNDING100) do NOT count here at all. */
 async function scanGatePremiumPlan(p) {
   const promo = String((p && p.promo) || '').trim().toUpperCase().slice(0, 40);
-  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo] && (await sfOwnerSessionUser(p))) return true;
+  /* M1 round 9: OWNER100 counts only through the named
+     owner-override path (owner's own session + pinned id). */
+  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo] && sfOwnerOverrideApplies(await sfOwnerSessionUser(p), promo)) return true;
   const token = p && p.token;
   if (token && typeof token === 'string' && token.length >= 20) {
     const u = await sfSessionUser(token);
