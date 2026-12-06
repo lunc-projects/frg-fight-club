@@ -11202,7 +11202,8 @@ const SF_LUA_REF_COMMIT = [
    never report success unless the account AND the retry intent
    are both durably committed; a script failure commits neither.
    KEYS = [userKey, pendingKey, refcodeKey],
-   ARGV = [email, userJson, code ('' = none), outboxJson].
+   ARGV = [email, userJson, code ('' = none), outboxJson,
+   newAccountId (round 10: the ID-index self-referral check)].
    Returns 'ok' (account created, no valid referral),
    'ok-ref' (account + outbox committed) or 'exists'. */
 const SF_LUA_SIGNUP_COMMIT = [
@@ -11210,7 +11211,13 @@ const SF_LUA_SIGNUP_COMMIT = [
   "local owner = ''",
   "if ARGV[3] ~= '' then owner = redis.call('GET', KEYS[3]) or '' end",
   "if redis.call('SET', KEYS[1], ARGV[2], 'NX') == false then return 'exists' end",
-  "if owner ~= '' and owner ~= ARGV[1] then",
+  /* M9 round 10: the index stores the owner's canonical
+     account ID — self-referral is the owner value naming
+     THIS account by ID (ARGV[5]) or, for a legacy email
+     entry, by email (ARGV[1]). Resolution of the ID to the
+     owner account happens in the pending processor, which
+     fails closed on anything unresolvable. */
+  "if owner ~= '' and owner ~= ARGV[1] and owner ~= ARGV[5] then",
   "  redis.call('SET', KEYS[2], ARGV[4])",
   "  return 'ok-ref'",
   'end',
@@ -11234,6 +11241,45 @@ const SF_LUA_VERIFY_CONSUME = [
   "redis.call('DEL', KEYS[1])",
   "redis.call('SET', KEYS[2], ARGV[3])",
   'return 1',
+].join('\n');
+/* M9 round 10 (Marcus spec): ATOMIC account-link commit.
+   KEYS = [linkKey, userKeyA, userKeyB],
+   ARGV = [tokenHash, nowMs, emailA, emailB, expectHmA,
+   expectHmB, sharedPrincipal, preparedJsonA, preparedJsonB].
+   The proof record must exist, match the hash, be unexpired
+   and name exactly these two accounts; both stored accounts
+   must still be email-verified and still carry the expected
+   linked principals ('' = not linked yet) the caller derived
+   its decision from. Only then are BOTH accounts written
+   with the shared principal and the proof consumed — one
+   transition, so the pair can never end up half-linked.
+   Returns 'ok' | 'invalid' (proof missing/mismatched/
+   expired) | 'unverified' | 'conflict' (an hm_ principal
+   moved since the caller read it). Nothing is written on
+   any non-'ok' outcome except that an 'invalid' proof is
+   left exactly as found. */
+const SF_LUA_LINK_COMMIT = [
+  '--SF:link-commit',
+  "local raw = redis.call('GET', KEYS[1])",
+  "if not raw then return 'invalid' end",
+  "local okL, rec = pcall(cjson.decode, raw)",
+  "if not okL or type(rec) ~= 'table' or rec.h ~= ARGV[1] then return 'invalid' end",
+  "if tonumber(rec.exp or 0) <= tonumber(ARGV[2]) then return 'invalid' end",
+  "if rec.a ~= ARGV[3] or rec.b ~= ARGV[4] then return 'invalid' end",
+  "local rawA = redis.call('GET', KEYS[2])",
+  "local rawB = redis.call('GET', KEYS[3])",
+  "if not rawA or not rawB then return 'unverified' end",
+  "local okA, a = pcall(cjson.decode, rawA)",
+  "local okB, b = pcall(cjson.decode, rawB)",
+  "if not okA or type(a) ~= 'table' or not okB or type(b) ~= 'table' then return 'unverified' end",
+  "if a.email ~= ARGV[3] or b.email ~= ARGV[4] then return 'unverified' end",
+  "if a.emailVerified ~= true or b.emailVerified ~= true then return 'unverified' end",
+  "local function hmOf(u) local p = u.verifiedPrincipal; if type(p) == 'string' and string.sub(p, 1, 3) == 'hm_' then return p end return '' end",
+  "if hmOf(a) ~= ARGV[5] or hmOf(b) ~= ARGV[6] then return 'conflict' end",
+  "redis.call('SET', KEYS[2], ARGV[8])",
+  "redis.call('SET', KEYS[3], ARGV[9])",
+  "redis.call('DEL', KEYS[1])",
+  "return 'ok'",
 ].join('\n');
 /* M6 round 6 (Marcus spec): ATOMIC claim + binding transition
    for Stripe checkout sessions. KEYS = [claimKey, bindKey],
@@ -11954,6 +12000,77 @@ function sfVerifiedPrincipal(u) {
   if (!u || u.emailVerified !== true) return '';
   return typeof u.verifiedPrincipal === 'string' ? u.verifiedPrincipal : '';
 }
+/* M9 round 10 (Marcus spec): ACCOUNT LINKING — the deliberate
+   link flow the spec names as this app's person-identity
+   mechanism (there is no external identity provider here).
+   Two VERIFIED accounts become one person:
+   - sfLinkStart: a signed-in verified account names the
+     second account's email; a single-use proof is issued
+     for the SECOND account and delivered to its mailbox
+     through the same mail-adapter seam as verification
+     codes (only the proof's HASH is stored, at
+     sf:link:<hash>, with the pair index sf:linkpair:<pair>
+     invalidating any earlier proof for the pair);
+   - sfLinkConfirm: the second account, FRESHLY signed in,
+     presents the proof; SF_LUA_LINK_COMMIT consumes it and
+     stamps BOTH accounts with one shared principal in a
+     single atomic transition.
+   The shared principal is either an already-linked principal
+   one side carries (hm_…), adopted by the other, or — when
+   neither side is linked yet — a freshly minted HMAC under
+   the server secret (SF_PRINCIPAL_SECRET, falling back to
+   SF_CRON_SECRET): 'hm_' + HMAC-SHA256(secret, random
+   nonce). The nonce is never stored; the HMAC output is the
+   principal. A principal is never accepted from request
+   fields — handlers read only the session account and the
+   proof record. Two accounts already linked to DIFFERENT
+   hm_ principals conflict and are never merged. Unlinked
+   accounts keep their verified-mailbox principal
+   (sfVerifiedPrincipalFor) exactly as round 9 left it. */
+function sfPrincipalSecret() {
+  return String(process.env.SF_PRINCIPAL_SECRET || process.env.SF_CRON_SECRET || '');
+}
+function sfMintLinkedPrincipal() {
+  const secret = sfPrincipalSecret();
+  if (!secret) return '';
+  return 'hm_' + crypto.createHmac('sha256', secret)
+    .update('sf-link:' + crypto.randomBytes(16).toString('hex')).digest('hex');
+}
+function sfIsLinkedPrincipal(p) { return typeof p === 'string' && p.startsWith('hm_'); }
+function sfLinkKey(tokenHash) { return 'sf:link:' + tokenHash; }
+function sfLinkPairKey(a, b) {
+  return 'sf:linkpair:' + crypto.createHash('sha256').update(String(a) + '|' + String(b)).digest('hex');
+}
+/* M9 round 10: resolve a referral code to its owner through
+   the ID index. The index value must be a canonical account
+   ID (an email-shaped value is a legacy email-only entry and
+   resolves NOTHING — sfEnsureRefCode repairs it to the ID
+   when the owner next loads); the ID must reverse-resolve
+   to an account whose record still carries that same ID and
+   this same code. Any gap fails closed (null). */
+async function sfResolveRefOwner(code) {
+  const c = sfSanitizeRefCode(code);
+  if (!c) return null;
+  const out = await upstashPipeline([['GET', sfRefCodeKey(c)]]);
+  const id = out && out[0] && out[0].result ? String(out[0].result) : '';
+  if (!id || id.includes('@')) return null;
+  const rev = await upstashPipeline([['GET', sfAcctIdKey(id)]]);
+  const email = rev && rev[0] && rev[0].result ? String(rev[0].result) : '';
+  if (!email) return null;
+  const u = await sfLoadUser(email);
+  if (!u || String(u.id || '') !== id || u.refCode !== c) return null;
+  return { id, email, user: u };
+}
+/* M9 round 10: the REWARD-prep owner gate — the resolved
+   owner must be the account the caller means AND a verified
+   account. Missing, mismatched, unverified or email-only
+   owner state fails closed (null → no reward prepared). */
+async function sfRefOwnerForReward(code, ownerEmail) {
+  const r = await sfResolveRefOwner(code);
+  if (!r || r.email !== ownerEmail) return null;
+  if (r.user.emailVerified !== true) return null;
+  return r.user;
+}
 async function sfReferralVerifiedCount(rec) {
   /* Round 5E (M9, Marcus spec): NO truncation — round 4's
      10,000-entry cap silently hid verified referrals beyond
@@ -11972,10 +12089,17 @@ async function sfReferralVerifiedCount(rec) {
      counted account carrying a principal that an earlier
      counted account already contributed does NOT raise the
      verified count (one person, one reward contribution,
-     whatever the emails/IPs). Verified accounts with no
-     principal on record (verified before the principal was
-     stamped) cannot be shown to be the same person and
-     count individually, as before. */
+     whatever the emails/IPs).
+     M9 round 10 (Marcus spec): a verified account with NO
+     principal on record (verified before principals were
+     stamped, or a record whose stamp is gone) stays
+     UNCOUNTED — person-level credit is derived only from
+     the persisted verified principal, never inferred from
+     the mailbox alone at count time. (The real verification
+     flow stamps the principal atomically, so a genuinely
+     verified account carries one; only legacy or damaged
+     records lack it, and they heal by re-verification or
+     linking, not by assumption.) */
   const seenPrincipals = new Set();
   for (let i = 0; i < emails.length; i += 100) {
     const batch = emails.slice(i, i + 100);
@@ -11991,10 +12115,9 @@ async function sfReferralVerifiedCount(rec) {
       try { cu = JSON.parse(raw); } catch (e) { cu = null; }
       if (cu && cu.emailVerified === true) {
         const pr = sfVerifiedPrincipal(cu);
-        if (pr) {
-          if (seenPrincipals.has(pr)) continue;
-          seenPrincipals.add(pr);
-        }
+        if (!pr) continue;
+        if (seenPrincipals.has(pr)) continue;
+        seenPrincipals.add(pr);
         n++;
       }
     }
@@ -12067,13 +12190,17 @@ async function sfReferralGrantPrepare(ownerEmail, rec, code) {
   if (rec.grant || verified < SF_REFERRAL_GOAL) return null;
   const now = Date.now();
   const grant = { at: now, months: 12, plan: 'standard', milestone: verified, expires: now + SF_REFERRAL_REWARD_MS, basis: 'verified' };
-  let ownerJson = '';
-  const owner = await sfLoadUser(ownerEmail);
-  if (owner) {
-    owner.refRewardExpires = Math.max(owner.refRewardExpires || 0, grant.expires);
-    owner.refRewardAt = now;
-    ownerJson = JSON.stringify(owner);
-  }
+  /* M9 round 10 (Marcus spec): reward preparation loads the
+     owner STRICTLY by canonical ID through the code index
+     and requires a verified owner account — a missing,
+     mismatched, unverified or email-only owner entry fails
+     closed and NO grant is prepared (counts keep accruing;
+     the milestone re-evaluates when the owner state heals). */
+  const owner = await sfRefOwnerForReward(code, ownerEmail);
+  if (!owner) return null;
+  owner.refRewardExpires = Math.max(owner.refRewardExpires || 0, grant.expires);
+  owner.refRewardAt = now;
+  const ownerJson = JSON.stringify(owner);
   /* Round 5E (M10): the audit entry is prepared as a SINGLE
      per-grant entry — the commit script writes it under its
      own idempotent key (sfRefGrantKey) in the same fenced
@@ -12102,7 +12229,10 @@ async function sfReferralGrantPrepare(ownerEmail, rec, code) {
 async function sfReferralGrantRepairPrep(ownerEmail, rec) {
   if (!rec || !rec.grant) return null;
   const g = rec.grant;
-  const owner = await sfLoadUser(ownerEmail);
+  /* M9 round 10: a repair is a reward delivery — the owner is
+     loaded under the same strict ID + verified gate as a
+     fresh grant preparation. */
+  const owner = await sfRefOwnerForReward(rec.code, ownerEmail);
   if (!owner) return null;
   let ownerJson = '';
   if ((owner.refRewardExpires || 0) < (g.expires || 0) || owner.refRewardAt !== g.at) {
@@ -12280,9 +12410,27 @@ async function sfProcessPendingReferral(email) {
     return false;
   }
   const code = sfSanitizeRefCode(p.code);
-  const oOut = await upstashPipeline([['GET', sfRefCodeKey(code)]]);
-  const ownerEmail = oOut && oOut[0] && oOut[0].result ? String(oOut[0].result) : '';
-  if (!ownerEmail || ownerEmail === email) {
+  /* M9 round 10 (Marcus spec): the owner resolves through
+     the ID index (sfResolveRefOwner) — never by reading the
+     index as an email. No index entry at all means the code
+     is unknown and the attribution buys nothing (drop, as
+     before); an entry that cannot be resolved to its
+     canonical verified-ID account (legacy email-only entry
+     not yet repaired, missing reverse mapping, mismatched
+     record) fails CLOSED: the entry stays PENDING for a
+     later drain, when the owner's own activity has repaired
+     the index — it is never counted on a guess. A resolved
+     owner who IS this account is a self-referral (drop). */
+  const oRaw = await upstashPipeline([['GET', sfRefCodeKey(code)]]);
+  const oVal = oRaw && oRaw[0] && oRaw[0].result ? String(oRaw[0].result) : '';
+  if (!oVal) {
+    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
+    return false;
+  }
+  const ownerRes = await sfResolveRefOwner(code);
+  if (!ownerRes) return false; /* unresolvable: stay pending, fail closed */
+  const ownerEmail = ownerRes.email;
+  if (ownerEmail === email) {
     try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
     return false;
   }
@@ -12355,7 +12503,14 @@ async function sfProcessPendingReferral(email) {
        grant-time verified-count dedupe above is the second,
        independent enforcement of the same rule). */
     const pP = sfVerifiedPrincipal(u);
-    if (pP) {
+    if (u.emailVerified === true && !pP) {
+      /* M9 round 10: a verified account with no principal
+         cannot be attributed to a person — recorded
+         uncounted (its verified count contribution is
+         governed by the same rule in
+         sfReferralVerifiedCount). */
+      counted = false;
+    } else if (pP) {
       const others = rec.list.filter((e) => e && e.counted && e.email && e.email !== email);
       let dup = false;
       try {
@@ -12410,18 +12565,36 @@ async function sfProcessPendingReferral(email) {
 }
 /* Lazily mint (or repair) the account's referral code: the code
    lives on the user record AND in the reverse index; both are
-   written here so a code can never resolve to two accounts. */
+   written here so a code can never resolve to two accounts.
+   M9 round 10 (Marcus spec): the index stores the owner's
+   canonical account ID, never the email. A legacy email entry
+   naming THIS account is the migration case — it is repaired
+   to the ID here (the account itself, canonically loaded and
+   ID-resolved, is the trusted migration source); an entry
+   naming anyone else — by ID or by legacy email — is a
+   collision and a fresh code is minted instead. */
 async function sfEnsureRefCode(u) {
+  await sfEnsureAccountId(u);
   if (u.refCode) {
     const out = await upstashPipeline([['GET', sfRefCodeKey(u.refCode)]]);
-    if (out && out[0] && out[0].result === u.email) return u.refCode;
+    const cur = out && out[0] && out[0].result ? String(out[0].result) : '';
+    if (cur === String(u.id)) return u.refCode;
+    if (cur === u.email) {
+      await upstashPipeline([['SET', sfRefCodeKey(u.refCode), String(u.id)]]);
+      return u.refCode;
+    }
+    if (!cur) {
+      await upstashPipeline([['SET', sfRefCodeKey(u.refCode), String(u.id)]]);
+      return u.refCode;
+    }
+    /* someone else's code on this record: fall through and mint */
   }
   for (let tries = 0; tries < 5; tries++) {
     const code = sfNewRefCode();
     const out = await upstashPipeline([['GET', sfRefCodeKey(code)]]);
     if (out && out[0] && out[0].result) continue; /* collision: mint another */
     u.refCode = code;
-    await upstashPipeline([['SET', sfRefCodeKey(code), u.email]]);
+    await upstashPipeline([['SET', sfRefCodeKey(code), String(u.id)]]);
     await sfSaveUser(u);
     const rec = await sfLoadReferral(u.email);
     rec.code = code;
@@ -12439,9 +12612,11 @@ async function sfRecordReferral(req, u, rawCode) {
   try {
     const code = sfSanitizeRefCode(rawCode);
     if (!code) return;
-    const out = await upstashPipeline([['GET', sfRefCodeKey(code)]]);
-    const ownerEmail = out && out[0] && out[0].result ? String(out[0].result) : '';
-    if (!ownerEmail) return; /* unknown code: attribution buys nothing */
+    /* M9 round 10: owner resolution goes through the ID
+       index like every other path — no email fallback. */
+    const ownerRes = await sfResolveRefOwner(code);
+    const ownerEmail = ownerRes ? ownerRes.email : '';
+    if (!ownerEmail) return; /* unknown/unresolvable code: attribution buys nothing */
     u.referredBy = code;
     if (ownerEmail === u.email) { u.refCounted = false; return; } /* self-referral never counts */
     const vhash = scanGateVisitorHash(req);
@@ -12915,7 +13090,7 @@ async function sfIssueSession(res, email) {
      fake verifier accepts exactly the token 'test-challenge-ok'
      — the suites' fixture. In every other posture an
      unconfigured or unavailable challenge FAILS CLOSED. */
-async function sfMailSendVerification(email, token) {
+async function sfMailSendVerification(email, token, kind) {
   const url = String(process.env.SF_MAIL_WEBHOOK_URL || '').trim();
   if (!url) return false;
   try {
@@ -12924,7 +13099,7 @@ async function sfMailSendVerification(email, token) {
     if (key) headers.Authorization = 'Bearer ' + key;
     const r = await fetch(url, {
       method: 'POST', headers,
-      body: JSON.stringify({ to: email, kind: 'verify-email', token }),
+      body: JSON.stringify({ to: email, kind: kind || 'verify-email', token }),
     });
     return !!(r && r.ok);
   } catch (e) { return false; }
@@ -13155,8 +13330,22 @@ async function sfEnsureAccountId(u) {
   const resolved = Object.assign({}, u, { id: winner });
   await sfSaveUser(resolved);
   u.id = winner;
+  /* M9 round 10 (Marcus spec): the REVERSE id index —
+     sf:acctid:<id> resolves a canonical account ID back to
+     its account. The referral-code index now stores owner
+     IDs (never emails), and every owner resolution walks
+     ID → this index → the canonical account record, which
+     must still carry the same ID. A reverse entry naming a
+     DIFFERENT account for this ID is a contested identity:
+     fail closed rather than guess. */
+  const revKey = 'sf:acctid:' + winner;
+  const revOut = await upstashPipeline([['GET', revKey]]);
+  const revCur = revOut && revOut[0] && revOut[0].result ? String(revOut[0].result) : '';
+  if (revCur && revCur !== u.email) throw new Error('account id reverse claim contested — retriable');
+  if (!revCur) await upstashPipeline([['SET', revKey, u.email]]);
   return u;
 }
+function sfAcctIdKey(id) { return 'sf:acctid:' + String(id || ''); }
 /* Client IP for rate limits and the visitor hash. The FIRST
    x-forwarded-for value is caller-controlled and must never be
    trusted (M9/L4): on the deployed topology (Vercel) the edge
@@ -15031,6 +15220,11 @@ export async function sfHandler(req, res) {
        (a duplicate delivery is harmless); with a live session it
        is a full mutation and requires Origin + CSRF. */
     const SF_ORIGIN_ACT = { sfSignup: 1, sfSignin: 1, sfVerifyEmail: 1, sfResendVerification: 1, sfCsrf: 1, sfSessionMigrate: 1 };
+    /* M9 round 10 note: sfLinkStart / sfLinkConfirm are NOT
+       origin-bootstrap actions — they are ordinary
+       authenticated mutations, so they take the generic path
+       below (cookie session resolved into body.token, Origin
+       + CSRF enforced whenever a session is live). */
     const SF_PUBLIC_ACT = { sfGet: 1, sfPut: 1, sfMatchNames: 1 };
     if (SF_ORIGIN_ACT[action] && !sfOriginOk(req)) {
       return res.status(403).json({ ok: false, error: 'origin not allowed' });
@@ -15251,7 +15445,7 @@ export async function sfHandler(req, res) {
         ? JSON.stringify({ email, code: refCode, vhash, legacyVhashes, at: now }) : '';
       const commit = await sfEval(SF_LUA_SIGNUP_COMMIT,
         [sfUserKey(email), sfRefPendingKey(email), refCode ? sfRefCodeKey(refCode) : sfRefCodeKey('')],
-        [email, JSON.stringify(u), refCode, outboxJson]);
+        [email, JSON.stringify(u), refCode, outboxJson, String(u.id || '')]);
       if (commit === 'exists') {
         return res.status(409).json({ ok: false, error: 'account exists — sign in instead' });
       }
@@ -15310,9 +15504,11 @@ export async function sfHandler(req, res) {
       await sfEnsureAccountId(u);
       if (u.referredBy) {
         try {
-          const oOut = await upstashPipeline([['GET', sfRefCodeKey(sfSanitizeRefCode(u.referredBy))]]);
-          const ownerEmail = oOut && oOut[0] && oOut[0].result ? String(oOut[0].result) : '';
-          if (ownerEmail && ownerEmail !== email) await sfMaybeGrantReferralMilestone(ownerEmail);
+          /* M9 round 10: the owner resolves through the ID
+             index; an unresolvable entry simply defers the
+             milestone re-evaluation to the owner's next view. */
+          const ownerRes = await sfResolveRefOwner(u.referredBy);
+          if (ownerRes && ownerRes.email !== email) await sfMaybeGrantReferralMilestone(ownerRes.email);
         } catch (e) { /* the grant re-evaluates on the owner's next view too */ }
       }
       const csrf = await sfIssueSession(res, email);
@@ -15349,6 +15545,101 @@ export async function sfHandler(req, res) {
         }
       }
       return res.status(200).json({ ok: true });
+    }
+    if (action === 'sfLinkStart') {
+      /* M9 round 10 (Marcus spec): ACCOUNT LINKING, step 1 —
+         a signed-in VERIFIED account names the second
+         account; a single-use proof is issued for the second
+         account and delivered to ITS mailbox through the
+         mail adapter (only the hash is stored). The answer
+         is neutral about whether the named account exists
+         or is verified: nothing is issued in those cases and
+         the response is the same. A fresh start for the same
+         pair invalidates the pair's earlier proof. Delivery
+         failure is a retryable 503 and issues nothing. */
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      if (u.emailVerified !== true) return res.status(403).json({ ok: false, error: 'verify your email first' });
+      const other = sfNormEmail(body.email);
+      if (!other || other === u.email) return res.status(400).json({ ok: false, error: 'bad email' });
+      const b = await sfLoadUser(other);
+      if (!b || b.emailVerified !== true) return res.status(200).json({ ok: true });
+      const token = crypto.randomBytes(32).toString('base64url');
+      const h = sfTokenHash(token);
+      const now = Date.now();
+      const pairKey = sfLinkPairKey(u.email, other);
+      const prev = await upstashPipeline([['GET', pairKey]]);
+      const prevH = prev && prev[0] && prev[0].result ? String(prev[0].result) : '';
+      const cmds = [];
+      if (prevH && prevH !== h) cmds.push(['DEL', sfLinkKey(prevH)]);
+      cmds.push(['SET', sfLinkKey(h), JSON.stringify({ h, a: u.email, b: other, exp: now + SF_VERIFY_TTL_MS, at: now }), 'EX', String(Math.ceil(SF_VERIFY_TTL_MS / 1000) + 3600)]);
+      cmds.push(['SET', pairKey, h, 'EX', String(Math.ceil(SF_VERIFY_TTL_MS / 1000) + 3600)]);
+      await upstashPipeline(cmds);
+      const delivered = await sfMailSendVerification(other, token, 'account-link');
+      if (!delivered) {
+        try { await upstashPipeline([['DEL', sfLinkKey(h)], ['DEL', pairKey]]); } catch (e) { /* the TTL is the backstop */ }
+        return res.status(503).json({ ok: false, deliveryFailed: true, error: 'link email could not be sent — try again' });
+      }
+      return res.status(200).json({ ok: true });
+    }
+    if (action === 'sfLinkConfirm') {
+      /* M9 round 10: ACCOUNT LINKING, step 2 — the second
+         account, freshly signed in, presents the single-use
+         proof from its mailbox. The shared principal is
+         decided SERVER-side from the two stored accounts
+         (adopt an existing linked principal, or mint a fresh
+         HMAC principal when neither side is linked); a
+         principal is never taken from the request. Two
+         accounts already linked to different principals
+         conflict — the proof is consumed and nothing merges.
+         The commit itself is atomic (SF_LUA_LINK_COMMIT):
+         proof consumed and BOTH accounts stamped in one
+         transition, after re-validating verified state and
+         the linked principals the decision was based on. */
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      if (u.emailVerified !== true) return res.status(403).json({ ok: false, error: 'verify your email first' });
+      const proof = String(body.linkProof || '');
+      if (!proof) return res.status(400).json({ ok: false, error: 'bad link proof' });
+      const h = sfTokenHash(proof);
+      const out = await upstashPipeline([['GET', sfLinkKey(h)]]);
+      let rec = null;
+      try { rec = JSON.parse((out && out[0] && out[0].result) || 'null'); } catch (e) { rec = null; }
+      const now = Date.now();
+      if (!rec || rec.h !== h || !(Number(rec.exp) > now) || rec.b !== u.email || !rec.a || rec.a === u.email) {
+        return res.status(400).json({ ok: false, error: 'invalid or expired link proof' });
+      }
+      const a = await sfLoadUser(rec.a);
+      if (!a || a.emailVerified !== true) {
+        return res.status(409).json({ ok: false, error: 'the other account is not verified' });
+      }
+      const pa = sfIsLinkedPrincipal(a.verifiedPrincipal) ? a.verifiedPrincipal : '';
+      const pb = sfIsLinkedPrincipal(u.verifiedPrincipal) ? u.verifiedPrincipal : '';
+      if (pa && pb && pa !== pb) {
+        try { await upstashPipeline([['DEL', sfLinkKey(h)], ['DEL', sfLinkPairKey(rec.a, u.email)]]); } catch (e) { /* consumed either way */ }
+        return res.status(409).json({ ok: false, error: 'these accounts are already linked to different people' });
+      }
+      const shared = pa || pb || sfMintLinkedPrincipal();
+      if (!shared) {
+        return res.status(503).json({ ok: false, unavailable: true, error: 'linking is unavailable — try again shortly' });
+      }
+      const preparedA = Object.assign({}, a, { verifiedPrincipal: shared });
+      const preparedB = Object.assign({}, u, { verifiedPrincipal: shared });
+      let outcome = '';
+      try {
+        outcome = String(await sfEval(SF_LUA_LINK_COMMIT,
+          [sfLinkKey(h), sfUserKey(rec.a), sfUserKey(u.email)],
+          [h, now, rec.a, u.email, pa, pb, shared, JSON.stringify(preparedA), JSON.stringify(preparedB)]) || '');
+      } catch (e) { outcome = 'error'; }
+      if (outcome === 'ok') {
+        try { await upstashPipeline([['DEL', sfLinkPairKey(rec.a, u.email)]]); } catch (e) { /* the pair pointer is advisory */ }
+        Object.assign(u, preparedB);
+        return res.status(200).json({ ok: true, linked: true, account: sfAccountView(u) });
+      }
+      if (outcome === 'conflict') return res.status(409).json({ ok: false, error: 'these accounts are already linked to different people' });
+      if (outcome === 'unverified') return res.status(409).json({ ok: false, error: 'both accounts must be verified to link' });
+      if (outcome === 'invalid') return res.status(400).json({ ok: false, error: 'invalid or expired link proof' });
+      return res.status(503).json({ ok: false, unavailable: true, error: 'link could not be completed — try again' });
     }
     if (action === 'sfCsrf') {
       /* Round 5E (L5): CSRF bootstrap — a cookie-session holder
