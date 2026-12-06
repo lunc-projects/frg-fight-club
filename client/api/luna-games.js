@@ -12063,6 +12063,18 @@ function sfNewRefCode() {
   for (let i = 0; i < 8; i++) code += SF_REF_CODE_ALPHABET[bytes[i] % SF_REF_CODE_ALPHABET.length];
   return code;
 }
+/* M10 round 13 (Marcus spec + owner ruling 2): grant
+   OWNERSHIP is state. An explicit own grant:null is the
+   ONLY absence; a stored record with NO own grant property
+   is malformed state. The flag rides a Symbol so
+   JSON.stringify (the save path) never serializes it and a
+   stored record can never inject it. */
+const SF_REF_GRANT_MISSING = Symbol('sfRefGrantMissing');
+function sfRecGrantMissing(rec) {
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
+  if (rec[SF_REF_GRANT_MISSING]) return true;
+  return !Object.prototype.hasOwnProperty.call(rec, 'grant');
+}
 async function sfLoadReferral(email) {
   const out = await upstashPipeline([['GET', sfReferralKey(email)]]);
   const raw = out && out[0] && out[0].result;
@@ -12077,8 +12089,22 @@ async function sfLoadReferral(email) {
            truthiness bug one layer down, which let a
            falsey-but-present grant pass as "no grant". The
            loader now carries the value exactly as stored;
-           sfRecHasGrant + sfRecordedGrantShapeOk judge it. */
-        return { code: typeof r.code === 'string' ? r.code : '', count: Number(r.count) || 0, list: Array.isArray(r.list) ? r.list : [], grant: Object.prototype.hasOwnProperty.call(r, 'grant') ? r.grant : null, verifiedCount: Number(r.verifiedCount) || 0 };
+           sfRecHasGrant + sfRecordedGrantShapeOk judge it.
+           M10 round 13: the loader ALSO preserves whether
+           the stored record OWNS a grant property at all —
+           round 12 synthesized null for a missing field,
+           erasing the malformed state ruling 2 names. The
+           returned record still reads grant:null (the
+           absence every consumer expects), but the
+           SF_REF_GRANT_MISSING flag travels with it so
+           repair prep can throw and no save can launder the
+           distinction (the flag is a Symbol: it is never
+           serialized back). */
+        const loaded = { code: typeof r.code === 'string' ? r.code : '', count: Number(r.count) || 0, list: Array.isArray(r.list) ? r.list : [], grant: Object.prototype.hasOwnProperty.call(r, 'grant') ? r.grant : null, verifiedCount: Number(r.verifiedCount) || 0 };
+        if (!Object.prototype.hasOwnProperty.call(r, 'grant')) {
+          try { loaded[SF_REF_GRANT_MISSING] = true; } catch (e) { /* a frozen object cannot carry it; raw readers still see the missing field */ }
+        }
+        return loaded;
       }
     } catch (e) { /* corrupt record: start clean rather than crash a signup */ }
   }
@@ -12385,6 +12411,14 @@ async function sfReadRefGrants() {
    new accounts stay pending, exactly the fail-closed posture
    this note described.) */
 async function sfReferralGrantPrepare(ownerEmail, rec, code) {
+  /* M10 round 13 (owner ruling 2): a record MISSING its own
+     grant property is malformed state — minting a fresh
+     grant over it could double-grant beside a standing
+     audit entry whose record field was lost. Integrity
+     failure, never a fresh grant and never absence. */
+  if (sfRecGrantMissing(rec)) {
+    throw new Error('referral audit integrity failure: recorded grant field missing');
+  }
   const verified = await sfReferralVerifiedCount(rec);
   rec.verifiedCount = verified;
   /* M10 round 12: a PRESENT grant (sfRecHasGrant — any value
@@ -12513,7 +12547,12 @@ function sfRecordedGrantTupleOk(rec, entry, ownerEmail) {
   if (!sfOwnKeySetOk(entry, ['email', 'code', 'at', 'milestone', 'expires', 'basis'])) return false;
   const g = rec.grant;
   if (entry.email !== ownerEmail) return false;
-  if (entry.code !== (rec.code || '')) return false;
+  /* M10 round 13: NO (rec.code || '') fallback — the tuple
+     agrees only when the record OWNS a nonempty code and
+     the entry's code equals it exactly. A grant standing
+     beside an empty or missing record code is not a proven
+     tuple (repair prep treats it as an integrity failure). */
+  if (typeof rec.code !== 'string' || !rec.code || entry.code !== rec.code) return false;
   if (!Number.isFinite(entry.at) || entry.at !== g.at) return false;
   if (entry.milestone !== g.milestone) return false;
   if (entry.expires !== g.expires) return false;
@@ -12532,10 +12571,24 @@ async function sfReferralGrantRepairPrep(ownerEmail, rec) {
      read from it — regardless of its type: a malformed
      recorded grant is an integrity failure (throw), never
      absence and never a repair source. */
+  /* M10 round 13 (owner ruling 2): a record MISSING its own
+     grant property is malformed state — an integrity
+     failure, never the absence the next line recognizes.
+     Only an explicit own grant:null is absence. */
+  if (sfRecGrantMissing(rec)) {
+    throw new Error('referral audit integrity failure: recorded grant field missing');
+  }
   if (!sfRecHasGrant(rec)) return null;
   const g = rec.grant;
   if (!sfRecordedGrantShapeOk(g)) {
     throw new Error('referral audit integrity failure: malformed recorded grant');
+  }
+  /* M10 round 13: a present grant beside an empty or
+     missing record code is an integrity failure — the
+     restored audit entry is keyed by the record's code, and
+     there is no fallback value to restore under. */
+  if (typeof rec.code !== 'string' || !rec.code) {
+    throw new Error('referral audit integrity failure: recorded grant without a record code');
   }
   /* M9 round 10: a repair is a reward delivery — the owner is
      loaded under the same strict ID + verified gate as a
@@ -12575,7 +12628,7 @@ async function sfReferralGrantRepairPrep(ownerEmail, rec) {
   const cur = await sfPipeStrict([['GET', grantKey]]);
   const curResult = cur[0].result;
   if (curResult === null) {
-    grantEntryJson = JSON.stringify({ email: ownerEmail, code: rec.code || '', at: g.at, milestone: g.milestone, expires: g.expires, basis: g.basis });
+    grantEntryJson = JSON.stringify({ email: ownerEmail, code: rec.code, at: g.at, milestone: g.milestone, expires: g.expires, basis: g.basis });
   } else {
     let entry = null;
     try { entry = JSON.parse(String(curResult)); } catch (e) { entry = null; }
@@ -12707,10 +12760,15 @@ async function sfReferralTupleProven(ownerEmail) {
   try { rec = JSON.parse((out[0] && out[0].result) || 'null'); } catch (e) { rec = null; }
   if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
   /* M10 round 12: absence is the own-property test — a
-     record with NO grant is its own complete state; a record
-     with a PRESENT grant (any value, falsey included) is
-     proven only when the grant satisfies the exact writer
-     schema, validated here before any field is read. */
+     record with an explicit own grant:null is its own
+     complete state; a record with a PRESENT grant (any
+     value, falsey included) is proven only when the grant
+     satisfies the exact writer schema, validated here
+     before any field is read.
+     M10 round 13 (owner ruling 2): a record with NO own
+     grant property at all is NOT absence — it is malformed
+     state, and malformed state is never proven. */
+  if (!Object.prototype.hasOwnProperty.call(rec, 'grant')) return false;
   if (!sfRecHasGrant(rec)) return true;
   const g = rec.grant;
   if (!sfRecordedGrantShapeOk(g)) return false;
@@ -12806,39 +12864,76 @@ async function sfPendingDelStrict(email) {
   }
   return r;
 }
-/* The reject branches' drop: the strict delete is attempted
-   (a failure leaves the record standing for a later drain,
-   which re-derives the same drop decision), but the branch
-   answers false either way — nothing was processed. */
-async function sfPendingDropQuiet(email) {
-  try { await sfPendingDelStrict(email); } catch (e) { /* stays pending; a later drain retries the drop */ }
+/* M10 round 13 (Marcus spec): the CONFIRMED delete — the
+   only way a pending record leaves the queue as "done".
+   The strict DEL must return exactly integer 1; a 0 is
+   confirmed ONLY by a strict GET showing the key already
+   absent (the already-absent case: an earlier drain deleted
+   it and its answer was lost). Every other outcome — a
+   command error, a missing or malformed result, a
+   non-integer, or a 0 with the key still standing — THROWS,
+   so the sweep records failure and retains the key in the
+   retry backlog. There is no catch-and-return drop path:
+   round 12's sfPendingDropQuiet swallowed exactly these
+   outcomes and let the caller report the referral
+   processed. */
+async function sfPendingConfirmDeleted(email) {
+  const r = await sfPendingDelStrict(email);
+  if (r === 1) return true;
+  const out = await sfPipeStrict([['GET', sfRefPendingKey(email)]]);
+  const v = out[0].result;
+  if (v === null || v === undefined) return true;
+  throw new Error('pending referral delete unconfirmed: ' + email);
 }
 async function sfProcessPendingReferral(email) {
-  /* M10 round 12: a malformed referral ID (the pending key's
-     email — empty or not a string) is a validation error
-     BEFORE any delete: it confirms nothing and deletes
-     nothing. */
-  if (typeof email !== 'string' || !email) return false;
-  const out = await upstashPipeline([['GET', sfRefPendingKey(email)]]);
-  const raw = out && out[0] && out[0].result;
-  if (!raw) return false;
+  /* M10 round 13 (Marcus spec): the processor's contract is
+     now exact — it returns true ONLY for a confirmed
+     completion (processed, or the strict-GET-confirmed
+     already-absent case), and THROWS for everything else,
+     so the sweep treats every non-completion as failure
+     with retry retention. Round 12's false returns let the
+     sweep count stay-pending outcomes as processed.
+     A malformed referral ID (empty, non-string, or
+     non-canonical) THROWS before any delete is attempted —
+     it confirms nothing and deletes nothing. */
+  if (typeof email !== 'string' || !email || sfNormEmail(email) !== email) {
+    throw new Error('pending referral: malformed id');
+  }
+  const out = await sfPipeStrict([['GET', sfRefPendingKey(email)]]);
+  const raw = out[0].result;
+  if (raw === null || raw === undefined) {
+    /* Strict-GET-confirmed absence: the record was already
+       drained (an earlier delete whose answer was lost) —
+       idempotent completion, not a failure. */
+    return true;
+  }
   let p = null;
   try { p = JSON.parse(raw); } catch (e) { p = null; }
-  /* The queued record must name the ID it was queued under —
-     a record whose embedded email disagrees with its key is
-     malformed state: no delete, no processing. */
-  if (p && p.email !== undefined && p.email !== email) return false;
-  if (!p || !p.code || !p.vhash) {
-    await sfPendingDropQuiet(email);
-    return false;
+  /* M10 round 13: a MALFORMED pending record — unparseable,
+     not an object, missing its OWN email, an email that
+     disagrees with the key or is not canonical, or a
+     missing code/vhash — takes the deliberate DROP path:
+     the strict confirmed delete (a failed drop throws, so
+     the record is never silently discarded and never
+     silently kept). Round 12 returned false for the
+     email-mismatch case with NO delete at all, and dropped
+     the rest through a swallowed quiet delete. */
+  if (!p || typeof p !== 'object' || Array.isArray(p)
+      || !Object.prototype.hasOwnProperty.call(p, 'email')
+      || p.email !== email || sfNormEmail(p.email) !== p.email
+      || !p.code || !p.vhash) {
+    return await sfPendingConfirmDeleted(email);
   }
   const u = await sfLoadUser(email);
   if (!u) {
     /* Round 5E (M10): a missing account leaves the outbox
        PENDING — the commit transition must update the referred
        account's fields atomically with the rest, so there is
-       nothing safe to record yet; a later drain retries. */
-    return false;
+       nothing safe to record yet; a later drain retries.
+       Round 13: staying pending is a THROW, so the sweep
+       records failure + retry instead of counting the key
+       processed. */
+    throw new Error('pending referral: account missing for ' + email);
   }
   const code = sfSanitizeRefCode(p.code);
   /* M9 round 10 (Marcus spec): the owner resolves through
@@ -12855,15 +12950,16 @@ async function sfProcessPendingReferral(email) {
   const oRaw = await upstashPipeline([['GET', sfRefCodeKey(code)]]);
   const oVal = oRaw && oRaw[0] && oRaw[0].result ? String(oRaw[0].result) : '';
   if (!oVal) {
-    await sfPendingDropQuiet(email);
-    return false;
+    /* Unknown code: the attribution buys nothing — the
+       deliberate drop, through the confirmed delete. */
+    return await sfPendingConfirmDeleted(email);
   }
   const ownerRes = await sfResolveRefOwner(code);
-  if (!ownerRes) return false; /* unresolvable: stay pending, fail closed */
+  if (!ownerRes) throw new Error('pending referral: owner unresolvable for ' + email); /* stay pending, fail closed — as a recorded failure */
   const ownerEmail = ownerRes.email;
   if (ownerEmail === email) {
-    await sfPendingDropQuiet(email);
-    return false;
+    /* Self-referral: the deliberate drop, confirmed. */
+    return await sfPendingConfirmDeleted(email);
   }
   /* M9 round 7 (Marcus spec): the dedupe probes run as ONE
      checked pipeline — the canonical marker plus every legacy
@@ -12894,13 +12990,13 @@ async function sfProcessPendingReferral(email) {
       if (!s || typeof s !== 'object' || !('result' in s) || s.error) { probeOk = false; break; }
     }
   }
-  if (!probeOk) return false; /* store fault: the entry stays pending */
+  if (!probeOk) throw new Error('pending referral: marker probe failed for ' + email); /* store fault: the entry stays pending, as a recorded failure */
   const prior = seen[0].result ? String(seen[0].result) : '';
   const legacySeen = seen.slice(1).some((s) => !!s.result);
   const replay = prior === email;
   const blocked = !replay && (!!prior || legacySeen);
   const lock = await sfAcquireRefLock(ownerEmail);
-  if (!lock) return false; /* leave the entry for a later drain */
+  if (!lock) throw new Error('pending referral: owner lock unavailable for ' + email); /* leave the entry for a later drain, as a recorded failure */
   const rec = await sfLoadReferral(ownerEmail);
   if (!rec.code) rec.code = code;
   const prev = rec.list.find((e) => e && e.email === email);
@@ -12917,12 +13013,15 @@ async function sfProcessPendingReferral(email) {
     const repairPrev = await sfReferralGrantRepairPrep(ownerEmail, rec);
     const outPrev = await sfReferralCommit(ownerEmail, lock, '', '', rec, repairPrev,
       { email, json: JSON.stringify(u) });
-    if (outPrev !== 'ok') return false; /* stay queued */
+    if (outPrev !== 'ok') throw new Error('pending referral: replay commit unconfirmed for ' + email); /* stay queued, as a recorded failure */
     /* M10 round 12: the referral is confirmed ONLY when the
-       strict pending-key delete returns exactly 1. */
-    let delPrev = 0;
-    try { delPrev = await sfPendingDelStrict(email); } catch (e) { return false; }
-    return delPrev === 1;
+       strict pending-key delete returns exactly 1.
+       M10 round 13: the confirmation is
+       sfPendingConfirmDeleted — a DEL error or malformed
+       result THROWS (never a swallowed false), and a DEL 0
+       completes only when a strict GET confirms the key
+       already absent. */
+    return await sfPendingConfirmDeleted(email);
   }
   let counted = replay ? true : !blocked;
   if (counted) {
@@ -12963,7 +13062,7 @@ async function sfProcessPendingReferral(email) {
         }
       } catch (e) {
         try { await sfCasDel(lock.lockKey, lock.lockTok); } catch (e2) { /* the lock TTL is the backstop */ }
-        return false; /* probe fault: the entry stays queued */
+        throw new Error('pending referral: principal probe failed for ' + email); /* probe fault: the entry stays queued, as a recorded failure */
       }
       if (dup) counted = false;
     }
@@ -12977,9 +13076,7 @@ async function sfProcessPendingReferral(email) {
   const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(p.vhash), counted && !replay ? email : '', rec, prep,
     { email, json: JSON.stringify(u) });
   if (outcome === 'ok') {
-    let delOk = 0;
-    try { delOk = await sfPendingDelStrict(email); } catch (e) { return false; }
-    return delOk === 1;
+    return await sfPendingConfirmDeleted(email);
   }
   if (outcome === 'dup') {
     /* A concurrent same-visitor signup won the marker between
@@ -12991,13 +13088,11 @@ async function sfProcessPendingReferral(email) {
     u.refCounted = false;
     if (await sfReferralAppendUncounted(ownerEmail, code, email, p.at || Date.now(),
       { email, json: JSON.stringify(u) })) {
-      let delDup = 0;
-      try { delDup = await sfPendingDelStrict(email); } catch (e) { return false; }
-      return delDup === 1;
+      return await sfPendingConfirmDeleted(email);
     }
-    return false;
+    throw new Error('pending referral: uncounted append unconfirmed for ' + email);
   }
-  return false; /* fenced / store error: the entry stays queued */
+  throw new Error('pending referral: commit unconfirmed for ' + email); /* fenced / store error: the entry stays queued, as a recorded failure */
 }
 /* Lazily mint (or repair) the account's referral code: the code
    lives on the user record AND in the reverse index; both are
