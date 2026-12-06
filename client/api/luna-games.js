@@ -13499,7 +13499,26 @@ function sfAccountView(u) {
    sfAccountView above; the async wrapper is its single
    shared front door.) */
 async function sfAccountViewAsync(u) {
-  await sfPaidProof(u);
+  /* M1 round 15 (Marcus spec step 2): the computed proof is
+     SHARED through the call chain — when this request has
+     already made its proof decision for this account object
+     (the decision stamps SF_PAID_PROOF on the object, null
+     included), the view consumes THAT decision instead of
+     invoking sfPaidProof a second time. Round 14's sfMe ran
+     the proof twice per request (its own call plus this
+     wrapper's), and every proof+view call-site pair did the
+     same. One request now makes ONE proof decision and ONE
+     current-provider read for it (counted by the route
+     tests through sfTestProofStats). An object carrying no
+     stamp yet gets its decision here, as before. The stamp
+     is request-scoped by construction: it lives on the
+     in-memory object under a Symbol, is never serialized,
+     and every entitlement mutation in a handler happens
+     BEFORE the handler's proof call, so a shared stamp is
+     never a pre-mutation answer. */
+  let stamped = false;
+  try { stamped = !!u && typeof u === 'object' && (SF_PAID_PROOF in u); } catch (e) { stamped = false; }
+  if (!stamped) await sfPaidProof(u);
   return sfAccountView(u);
 }
 /* M1 round 3: payment provenance — ONE rule for every paid
@@ -13707,6 +13726,16 @@ async function sfGiftRecordProof(u) {
    alone, or cached proof establishes agreement. */
 const SF_PAID_PROOF = Symbol('sfPaidProof');
 const SF_PAID_PROOF_REASON = Symbol('sfPaidProofReason');
+/* M1 round 15 (Marcus spec step 4): TEST INSTRUMENTATION —
+   counters for proof DECISIONS (sfPaidProof invocations) and
+   for actual provider subscription READS on the proof path
+   (sfSyncStripeSubscriptionState cache misses). The route
+   tests reset and read them through the exported
+   sfTestProofStats seam to prove a request makes exactly
+   ONE proof decision and ONE current-provider read — a
+   counted fact, not an assertion label. Production code
+   never reads them. */
+const SF_PROOF_TEST_STATS = { decisions: 0, providerReads: 0 };
 /* M1 round 14 (Marcus spec step 1): the ACCOUNT-side
    customer reader. sfStripeCustomerId reads ONLY the
    persisted account Stripe binding's customer stamp (the
@@ -13746,6 +13775,7 @@ async function sfSyncStripeSubscriptionState(u) {
   }
   let sub = null;
   let failed = false;
+  SF_PROOF_TEST_STATS.providerReads++; /* M1 round 15: a real provider fetch happens exactly here (memo miss) */
   try { sub = await sfStripeFetchSubscription(st.subscription); } catch (e) { failed = true; }
   try {
     u[SF_PROVIDER_SUB_STATE] = { subId: st.subscription, customer: (typeof st.customer === 'string' ? st.customer : null), sub: failed ? null : sub, error: failed };
@@ -13755,6 +13785,7 @@ async function sfSyncStripeSubscriptionState(u) {
 }
 async function sfPaidProof(u) {
   if (!u || typeof u !== 'object' || Array.isArray(u)) return null;
+  SF_PROOF_TEST_STATS.decisions++; /* M1 round 15: one counted proof decision per invocation */
   let proof = null;
   let reason = null;
   if (u.subSource === 'stripe') {
@@ -14662,6 +14693,15 @@ export function sfTestUninstallStripeFixtureRules() {
    this export instead of a copy. */
 export function sfTestReferralGrantProbe(rec, entry, ownerEmail) {
   return { state: sfRecGrantState(rec), tupleOk: sfRecordedGrantTupleOk(rec, entry, ownerEmail) };
+}
+/* M1 round 15 test seam (same pattern as the seams above):
+   read (and optionally reset) the proof-decision and
+   provider-read counters, so route tests can assert exactly
+   one proof decision and one current-provider read per
+   request. Production code never calls this. */
+export function sfTestProofStats(reset) {
+  if (reset) { SF_PROOF_TEST_STATS.decisions = 0; SF_PROOF_TEST_STATS.providerReads = 0; }
+  return { decisions: SF_PROOF_TEST_STATS.decisions, providerReads: SF_PROOF_TEST_STATS.providerReads };
 }
 function sfStripeRuleTable() {
   if (!sfStripeFixtureRules) return SF_STRIPE_RULES;
@@ -16860,14 +16900,16 @@ export async function sfHandler(req, res) {
           const bu = await sfSessionUser(body.token);
           /* M1 round 10: the gift rail's proof is the
              persisted redeemed record — validate it for this
-             request before the provenance check below. */
-          await sfPaidProof(bu);
-          /* M1: payment provenance — a plan stamped by the
-             SF_TEST_MODE stub (subSource 'test-stub') is a test
-             artifact, not a paid Premium, and must not open the
-             cosmetics gate if test mode is ever enabled on a
-             live deployment (round 3: the shared sfStubPaid
-             rule, applied on every paid surface).
+             request before the provenance check below.
+             M1 round 15 (Marcus spec step 1): the Premium
+             TIER is taken from the validated PROOF
+             (proof.plan), never from the mutable raw stored
+             plan. Rounds 10–14 checked bu.plan === 'premium'
+             beside a positive provenance boolean — a stored
+             plan edited up to 'premium' over a Standard proof
+             opened this gate. Now the proof object itself
+             must name the premium tier; the provenance
+             boolean alone confers nothing here.
              H2 round 9 (Marcus spec): the account this read
              derives an entitlement from must ALSO pass the
              shared strict record validator — a present-but-
@@ -16875,7 +16917,8 @@ export async function sfHandler(req, res) {
              email that disagrees with its key) confers nothing
              here, exactly as it confers nothing in claim
              completion or the lifecycle commit. */
-          if (!bu || !sfAccountRecordValid(bu, bu.email) || bu.plan !== 'premium' || !sfStubPaid(bu)) {
+          const buProof = await sfPaidProof(bu);
+          if (!bu || !sfAccountRecordValid(bu, bu.email) || !buProof || buProof.plan !== 'premium') {
             return res.status(200).json({ ok: true, hit: false, premiumRequired: true });
           }
         }
@@ -17552,7 +17595,10 @@ export async function sfHandler(req, res) {
          before the view is computed, so a renewed payer never
          sees an expired plan. */
       await sfReconcileStripeUser(u);
-      await sfPaidProof(u); /* M1 round 10: the account view's paid flags consume the validated proof */
+      /* M1 round 15: NO separate sfPaidProof call here —
+         sfAccountViewAsync makes (or shares) the request's
+         ONE proof decision; round 14's explicit call made
+         every sfMe run the proof twice. */
       const out = await upstashPipeline([['GET', sfProfKey(u.email)]]);
       const raw = out && out[0] && out[0].result;
       let profiles = null;
@@ -18933,10 +18979,16 @@ async function scanGatePremiumPlan(p) {
     const u = await sfSessionUser(token);
     if (u) {
       await sfReconcileStripeUser(u);
-      await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
-      /* M1: same provenance rule as every paid surface — a
-         test-stub plan is not a PAID Premium (sfStubPaid). */
-      return u.plan === 'premium' && sfStubPaid(u);
+      /* M1 round 15 (Marcus spec step 1): the Premium tier
+         is the VALIDATED PROOF's tier (proof.plan) — never
+         the mutable raw u.plan. Rounds 10–14 returned
+         u.plan === 'premium' beside the sfStubPaid
+         provenance boolean, so a stored plan edited up to
+         'premium' over a Standard proof (or any positive
+         provenance) passed this gate. The proof object must
+         itself name the premium tier. */
+      const proof = await sfPaidProof(u);
+      return !!proof && proof.plan === 'premium';
     }
   }
   return false;
