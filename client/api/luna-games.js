@@ -11109,6 +11109,49 @@ const SF_LUA_VERIFY_CONSUME = [
   "redis.call('SET', KEYS[2], ARGV[3])",
   'return 1',
 ].join('\n');
+/* M6 round 6 (Marcus spec): ATOMIC claim + binding transition
+   for Stripe checkout sessions. KEYS = [claimKey, bindKey],
+   ARGV = [email, claimJson]. Both keys are read in the one
+   transition: if either existing value belongs to ANOTHER
+   account the script refuses WITHOUT any write ('foreign-claim'
+   / 'foreign-binding') — round 5 wrote the claim with SET NX,
+   then bound with a second SET NX, then cleaned the claim up
+   best-effort when the binding named someone else, so a
+   foreign binding racing in between the separate writes could
+   leave a surviving claimant claim behind the wrong binding.
+   Otherwise the claim and the binding are created TOGETHER
+   ('created'), or, when our own claim/binding already stand,
+   the missing half is established and the outcome reported as
+   same-account idempotent recovery ('exists' /
+   'recovered-binding'). */
+const SF_LUA_STRIPE_CLAIM = [
+  '--SF:stripe-claim',
+  "local claim = redis.call('GET', KEYS[1])",
+  "local bound = redis.call('GET', KEYS[2])",
+  'if claim then',
+  "  local ok, rec = pcall(cjson.decode, claim)",
+  "  if not ok or type(rec) ~= 'table' or rec.email ~= ARGV[1] then return 'foreign-claim' end",
+  'end',
+  "if bound and bound ~= ARGV[1] then return 'foreign-binding' end",
+  "if claim and bound then return 'exists' end",
+  'if not claim then redis.call(\'SET\', KEYS[1], ARGV[2]) end',
+  'if not bound then redis.call(\'SET\', KEYS[2], ARGV[1]) end',
+  "if claim then return 'recovered-binding' end",
+  "return 'created'",
+].join('\n');
+/* M6 round 6: the binding invariant enforced atomically at
+   claim-completion time (sfCompleteStripeClaim, both the
+   verifier retry and the cron sweep): KEYS = [bindKey],
+   ARGV = [email]. Returns 'ok' when the binding names this
+   account (establishing it when absent) and 'foreign' —
+   writing nothing — when it names another account. */
+const SF_LUA_STRIPE_BINDING = [
+  '--SF:stripe-binding',
+  "local bound = redis.call('GET', KEYS[1])",
+  "if bound and bound ~= ARGV[1] then return 'foreign' end",
+  'if not bound then redis.call(\'SET\', KEYS[1], ARGV[1]) end',
+  "return 'ok'",
+].join('\n');
 /* Round 5E (L5, Marcus spec): one-time legacy-session rotation
    for sfSessionMigrate. The old hashed session key is revoked
    and the new random session id is written with the PRESERVED
@@ -13084,6 +13127,26 @@ async function sfReconcileStripeUser(u, force, strict) {
 async function sfCompleteStripeClaim(claim) {
   if (!claim || !claim.email || !claim.sessionId) return false;
   const claimKey = 'sf:stripe:claim:' + claim.sessionId;
+  /* L2 round 6 (Marcus spec): BEFORE any account, index,
+     binding or entitlement mutation, the claim must carry
+     MODE evidence the CURRENT configuration accepts — a
+     boolean stored livemode that sfStripeModeOk blesses,
+     under a valid current Stripe config. Missing, malformed
+     or mismatched mode evidence fails closed WITHOUT side
+     effects: legacy claims lacking mode evidence are NOT
+     grandfathered (they need guarded Stripe re-verification,
+     which writes a fresh claim). The rejection is persisted
+     as a blocked marker so the work is VISIBLE as blocked —
+     the cron callback additionally reports it as failed
+     work (see the claims sweep). If even the blocked marker
+     cannot be confirmed written, this throws and the claim
+     stays plainly retryable. */
+  const cfgErr = sfStripeConfigError();
+  if (cfgErr || typeof claim.livemode !== 'boolean' || !sfStripeModeOk(claim.livemode)) {
+    claim.blocked = 'mode-rejected';
+    await sfSetStrict(claimKey, JSON.stringify(claim));
+    return false;
+  }
   if (claim.appliedAt) {
     /* H2 round 6: even the idempotent re-assert confirms its
        index write in strict mode — a failed re-assert throws
@@ -13092,6 +13155,22 @@ async function sfCompleteStripeClaim(claim) {
     await sfIndexStripeSub(claim.subId, claim.email, true);
     return true;
   }
+  /* M6 round 6 (Marcus spec): the binding invariant is
+     enforced ATOMICALLY before any grant — the session
+     binding must name the claim's account (the transition
+     establishes it when absent). A binding owned by another
+     account blocks the completion WITHOUT granting: the
+     conflict is persisted/reported as blocked, and plan,
+     binding and subscription index stay exactly as they
+     were. Applies identically to the verifier retry and the
+     cron claim sweep, which both funnel through here. */
+  const bindOutcome = await sfEval(SF_LUA_STRIPE_BINDING, ['sf:stripe:sess:' + claim.sessionId], [claim.email]);
+  if (bindOutcome === 'foreign') {
+    claim.blocked = 'binding-conflict';
+    await sfSetStrict(claimKey, JSON.stringify(claim));
+    return false;
+  }
+  if (bindOutcome !== 'ok') throw new Error('stripe binding check unconfirmed');
   const u = await sfLoadUser(claim.email);
   if (!u) return false;
   const from = sfAccountView(u).plan;
@@ -13335,8 +13414,23 @@ export async function sfCronHandler(req, res) {
     try { claim = JSON.parse(out[0].result || 'null'); } catch (e) { claim = null; }
     if (!claim || !claim.email || !claim.sessionId) return;
     if (!claim.appliedAt && !claim.blocked) {
-      if (await sfCompleteStripeClaim(claim)) claimsHealed++;
-      return;
+      if (await sfCompleteStripeClaim(claim)) { claimsHealed++; return; }
+      /* L2 round 6 (Marcus spec): a REJECTED pending claim is
+         failed/incomplete work, never silently completed.
+         Re-read the stored claim: a 'premium-active' deferral
+         is a reported, self-resolving state (the payer's own
+         later verify completes it once Premium lapses) and
+         counts as reported; a mode/binding rejection — or any
+         other uncompleted, unblocked outcome — THROWS, so
+         the sweep records the failure and retains the key in
+         the retry backlog, run after run, until guarded
+         re-verification replaces the claim. */
+      const re = await cronPipe([['GET', key]]);
+      let nowClaim = null;
+      try { nowClaim = JSON.parse(re[0].result || 'null'); } catch (e) { nowClaim = null; }
+      if (nowClaim && nowClaim.blocked === 'premium-active') return;
+      throw new Error('stripe claim rejected/uncompleted: ' + key
+        + (nowClaim && nowClaim.blocked ? ' (' + nowClaim.blocked + ')' : ''));
     }
     if (claim.appliedAt && claim.subId) {
       const idx = await cronPipe([['GET', 'sf:stripe:sub:' + claim.subId]]);
@@ -14973,58 +15067,72 @@ export async function sfHandler(req, res) {
          granted never, and the idempotent-replay check (which
          requires the session id ON the account) could not heal
          it. Now the full grant payload is written FIRST as a
-         claim record (sf:stripe:claim:<sessionId>, SET NX):
+         claim record (sf:stripe:claim:<sessionId>):
          whoever holds the claim owns the session, and applying
          it (sfCompleteStripeClaim) is idempotent — the
          verifier completes a stranded claim on any later
          attempt, and the cron sweep completes claims whose
-         verifier never came back. The legacy bind key is still
-         written (other readers consult it), but the claim is
-         the authority. */
+         verifier never came back.
+         M6 round 6 (Marcus spec): the claim and the session
+         binding are now created by ONE atomic transition
+         (SF_LUA_STRIPE_CLAIM). Round 5's separate SET NX claim,
+         GET, SET NX binding and best-effort DEL cleanup are
+         gone: a foreign claim or a foreign (legacy) binding
+         refuses the transition WITHOUT any write, so no
+         claimant claim can survive against another account's
+         binding, and swallowed cleanup is no longer the
+         ownership mechanism.
+         L2 round 6: the claim record persists the boolean
+         livemode — taken from the already-validated Checkout
+         Session, with the retrieved Subscription required to
+         AGREE before anything is written. */
+      if (typeof sess.livemode !== 'boolean' || sess.livemode !== sub.livemode) {
+        return res.status(402).json({ ok: false, error: 'that payment is not complete' });
+      }
       const claimKey = 'sf:stripe:claim:' + sessionId;
       const claimRec = {
         sessionId, email: u.email, plan, priceId, subId,
         customer: typeof sess.customer === 'string' ? sess.customer : (typeof sub.customer === 'string' ? sub.customer : null),
-        periodEnd: sub.current_period_end, at: now, appliedAt: 0,
+        periodEnd: sub.current_period_end, livemode: sess.livemode, at: now, appliedAt: 0,
       };
-      const claimSet = await upstashPipeline([['SET', claimKey, JSON.stringify(claimRec), 'NX']]);
-      if (!claimSet || !claimSet[0] || claimSet[0].result !== 'OK') {
+      let transition = null;
+      try {
+        transition = await sfEval(SF_LUA_STRIPE_CLAIM, [claimKey, bindKey], [u.email, JSON.stringify(claimRec)]);
+      } catch (e) { transition = null; }
+      if (transition === 'foreign-claim' || transition === 'foreign-binding') {
+        return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
+      }
+      if (transition !== 'created' && transition !== 'exists' && transition !== 'recovered-binding') {
+        /* The transition's outcome is unknown (script error or
+           a lost response — the writes may or may not stand).
+           Nothing is granted on an unconfirmed claim; a retry
+           re-runs the transition and converges. */
+        return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
+      }
+      let toComplete = claimRec;
+      if (transition !== 'created') {
+        /* Same-account recovery: the STORED claim is the
+           authority — complete it, not this request's rebuild. */
         const cur = await upstashPipeline([['GET', claimKey]]);
         let existing = null;
         try { existing = JSON.parse((cur && cur[0] && cur[0].result) || 'null'); } catch (e) { existing = null; }
         if (!existing || existing.email !== u.email) {
-          return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
+          return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
         }
-        /* Our own claim from an interrupted attempt: complete
-           it now — this is the recovery the round-3 flow lacked.
-           Round 6: completion confirms its writes and THROWS
-           on an unconfirmed one — a throw is just "not done":
-           the claim stays pending for the sweep. */
-        let done = false;
-        try { done = await sfCompleteStripeClaim(existing); } catch (e) { done = false; }
-        const u2 = await sfLoadUser(u.email);
-        if (done && u2) {
-          return res.status(200).json({ ok: true, already: true, account: sfAccountView(u2) });
-        }
-        return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
+        toComplete = existing;
       }
-      const bind = await upstashPipeline([['SET', bindKey, u.email, 'NX']]);
-      if (!bind || !bind[0] || bind[0].result !== 'OK') {
-        const cur = await upstashPipeline([['GET', bindKey]]);
-        const curEmail = cur && cur[0] && cur[0].result ? String(cur[0].result) : null;
-        if (curEmail !== u.email) {
-          /* The legacy bind names someone else (a pre-claim-era
-             binding): our claim must not stand against it. */
-          try { await upstashPipeline([['DEL', claimKey]]); } catch (e) { /* the claim's data names us; a sweep can retire it */ }
-          return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
-        }
-      }
+      /* Completion confirms its writes and THROWS on an
+         unconfirmed one — a throw is just "not done": the
+         claim stays pending for the sweep. */
       let done = false;
-      try { done = await sfCompleteStripeClaim(claimRec); } catch (e) { done = false; }
+      try { done = await sfCompleteStripeClaim(toComplete); } catch (e) { done = false; }
       if (!done) {
         return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
       }
       const u2 = await sfLoadUser(u.email);
+      if (transition !== 'created') {
+        return res.status(200).json({ ok: true, already: true, account: sfAccountView(u2 || u) });
+      }
       console.log('sfStripeVerify granted', plan, 'price', priceId, 'session', sessionId);
       return res.status(200).json({ ok: true, account: sfAccountView(u2 || u), plan, stripePriceId: priceId });
     }
