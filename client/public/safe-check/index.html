@@ -1,27 +1,700 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="clean">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Scan This Item — Temporarily Offline</title>
-<meta name="description" content="Scan This Item is temporarily offline while we upgrade. We'll be back soon.">
-<meta name="robots" content="noindex">
+<title>Scan This Item — Food Label Scanner</title>
+<link rel="canonical" href="https://scanthisitem.com/safe-check/">
+<link rel="icon" type="image/webp" href="logo.webp">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<meta name="theme-color" content="#2e7d32">
+<link rel="manifest" href="manifest.json">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://*.openfoodfacts.org https://*.openbeautyfacts.org; frame-src https://challenges.cloudflare.com; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self' https://buy.stripe.com">
+<meta name="description" content="Food Label Scanner. Scan any barcode with Scan This Item and see the product's label in plain words: what's in it, the nutrition facts and what the label declares — mirrored from the public Open Food Facts record, with a source link on every result.">
+<meta property="og:title" content="Scan This Item — Food Label Scanner">
+<meta property="og:description" content="Scan a barcode and see the label in plain words: ingredients, nutrition facts and what the label declares — straight from the public Open Food Facts record, with a source link on every result.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://scanthisitem.com/safe-check/">
+<meta property="og:image" content="https://scanthisitem.com/safe-check/og-logo.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="1600">
+<meta property="og:image:alt" content="Scan This Item logo — a barcode under a magnifying glass with a green checkmark">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Scan This Item — Food Label Scanner">
+<meta name="twitter:description" content="Scan a barcode and see the label in plain words: ingredients, nutrition facts and what the label declares — straight from the public Open Food Facts record, with a source link on every result.">
+<meta name="twitter:image" content="https://scanthisitem.com/safe-check/og-logo.png">
 <style>
-  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:#0e3b16; color:#ffffff; display:flex; align-items:center; justify-content:center; min-height:100vh; text-align:center; }
-  .box { max-width:520px; padding:32px 24px; }
-  img { width:96px; height:96px; border-radius:22px; }
-  h1 { font-size:28px; margin:20px 0 10px; }
-  p { font-size:17px; line-height:1.5; color:#d9f2dc; margin:8px 0; }
-  .slogan { font-weight:700; color:#ffffff; margin-top:22px; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #f4f7f4; color: #1c2b1e; line-height: 1.45; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 16px 14px 48px; }
+  .logo { display: block; width: 132px; max-width: 68%; height: auto; margin: 4px auto 6px; border-radius: 16px; }
+  html[data-theme="big"] .logo { width: 168px; }
+  header.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 0 4px; }
+  h1 { font-size: 2rem; letter-spacing: -0.5px; color: #16283f; }
+  .sub { color: #4c5f4e; font-size: 1rem; margin-top: 2px; }
+  .langbox { text-align: right; }
+  .langbox label { display: block; font-size: .78rem; font-weight: 700; color: #4c5f4e; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .5px; }
+  select#lang { font-size: 1rem; padding: 10px 12px; border-radius: 10px; border: 2px solid #2e7d32; background: #fff; min-height: 48px; color: inherit; }
+  select#region { width: 100%; font-size: 1.05rem; font-weight: 700; padding: 12px; border-radius: 10px; border: 2px solid #2e7d32; background: #fff; min-height: 52px; color: inherit; }
+  /* style + profile bars */
+  .bar { background: #fff; border: 2px solid #d8e4d8; border-radius: 14px; padding: 12px 14px; margin-top: 14px; }
+  .barlabel { font-weight: 800; font-size: .95rem; display: block; margin-bottom: 8px; }
+  .styrow, .profrow { display: flex; flex-wrap: wrap; gap: 8px; }
+  .styrow button, .profrow button { font-size: .98rem; font-weight: 700; padding: 11px 14px; border-radius: 999px; border: 2px solid #c9d8c9; background: #f9fbf9; cursor: pointer; min-height: 46px; color: inherit; }
+  .styrow button.on, .profrow button.on { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+  .scanbtn { display: block; width: 100%; margin: 16px 0 14px; padding: 26px 18px; font-size: 1.6rem; font-weight: 800; letter-spacing: .5px; color: #fff; background: #35a04a; border: none; border-radius: 18px; cursor: pointer; box-shadow: 0 4px 14px rgba(30,90,30,.25); min-height: 88px; }
+  .scanbtn:active { background: #2b8a3e; }
+  .secgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 22px; }
+  @media (max-width: 520px) { .secgrid { grid-template-columns: 1fr; } }
+  .secbtn { display: block; width: 100%; text-align: left; text-decoration: none; color: inherit; background: #fff; border: 2px solid #d8e4d8; border-radius: 16px; padding: 16px 18px; box-shadow: 0 2px 8px rgba(30,60,30,.06); cursor: pointer; font-family: inherit; }
+  .secbtn .big { font-size: 1.7rem; }
+  .secbtn h2 { font-size: 1.15rem; margin: 5px 0 3px; }
+  .secbtn p { color: #4c5f4e; font-size: .93rem; }
+  .tint1 { background: #dcecfb; border-color: #bcd7f5; }
+  .tint2 { background: #ffe3c2; border-color: #ffd3a1; }
+  .tint3 { background: #e6defa; border-color: #d3c6f5; }
+  .panel { display: none; background: #fff8e1; border: 2px solid #ffe082; border-radius: 14px; padding: 14px 16px; margin: 0 0 22px; font-size: .98rem; }
+  .panel.show { display: block; }
+  section.card { background: #fff; border: 2px solid #d8e4d8; border-radius: 16px; padding: 18px; margin-bottom: 22px; box-shadow: 0 2px 8px rgba(30,60,30,.05); }
+  section.card h2 { font-size: 1.4rem; margin-bottom: 4px; }
+  section.card .desc { color: #4c5f4e; margin-bottom: 14px; }
+  input[type="search"], input[type="text"], textarea { width: 100%; font-size: 1rem; padding: 13px; border-radius: 12px; border: 2px solid #c9d8c9; background: #fff; color: inherit; }
+  textarea { min-height: 110px; resize: vertical; }
+  .samples { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .samples button { font-size: .95rem; font-weight: 600; padding: 11px 14px; border-radius: 999px; border: 2px solid #c9d8c9; background: #f9fbf9; cursor: pointer; min-height: 46px; color: inherit; }
+  button.analyze { width: 100%; font-size: 1.1rem; font-weight: 800; padding: 15px; border: none; border-radius: 12px; background: #2e7d32; color: #fff; cursor: pointer; min-height: 54px; }
+  .scannote { background: #eef4ee; border: 1.5px dashed #9db89e; border-radius: 10px; padding: 10px 12px; font-size: .92rem; color: #40543f; margin-bottom: 12px; }
+  .fresult { margin-top: 16px; display: none; }
+  .fresult.show { display: block; }
+  .morebtn { display: block; width: 100%; margin: 14px 0 4px; padding: 15px 16px; font-size: 1.05rem; font-weight: 700; color: #1d5c2e; background: #eef6ee; border: 2px solid #c9d8c9; border-radius: 14px; cursor: pointer; min-height: 54px; }
+  .morewrap { padding-top: 8px; }
+  .basisnote { margin: 14px 0 4px; font-size: .92rem; color: #4c5f4e; }
+  .subsbtn { margin-top: 24px; }
+  html[data-theme="scanner"] .morebtn { background: #12161a; border-color: #2b333a; color: #e6f2e6; }
+  html[data-theme="scanner"] .basisnote { color: #9fb3a1; }
+  .histrow { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #e2eadf; }
+  .histrow:last-child { border-bottom: none; }
+  .histrow .hmain { flex: 1; min-width: 0; cursor: pointer; }
+  .histrow .hname { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .histrow .hmeta { font-size: .8rem; color: #4c5f4e; }
+  .histfav { background: none; border: none; font-size: 1.35rem; line-height: 1; cursor: pointer; padding: 8px 6px; color: #b8860b; min-width: 40px; min-height: 44px; }
+  #btnHistClear { margin-top: 12px; padding: 10px 16px; border-radius: 10px; border: 2px solid #b0bec5; background: #fff; font-size: .95rem; font-weight: 700; cursor: pointer; min-height: 44px; }
+  /* account + premium (chunk 2) */
+  input[type="email"], input[type="password"] { width: 100%; font-size: 1rem; padding: 13px; border-radius: 12px; border: 2px solid #c9d8c9; background: #fff; color: inherit; margin-bottom: 10px; }
+  .acctline { font-size: .98rem; margin-bottom: 10px; }
+  .pill { display: inline-block; font-size: .78rem; font-weight: 800; letter-spacing: .5px; padding: 3px 10px; border-radius: 999px; background: #e8f5e9; color: #1b5e20; border: 1.5px solid #2e7d32; vertical-align: middle; }
+  .pill.free { background: #eceff1; color: #455a64; border-color: #90a4ae; }
+  .pill.test { background: #fff8e1; color: #8d6e00; border-color: #f9a825; }
+  .acctbtns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .acctbtns button { font-size: .98rem; font-weight: 700; padding: 11px 14px; border-radius: 999px; border: 2px solid #2e7d32; background: #e8f5e9; color: #1b5e20; cursor: pointer; min-height: 46px; }
+  .acctbtns button.plain { border-color: #b0bec5; background: #fff; color: inherit; }
+  .autherr { display: none; background: #fdecea; border: 2px solid #d32f2f; color: #b71c1c; border-radius: 10px; padding: 10px 12px; font-weight: 700; margin-bottom: 10px; }
+  .autherr.show { display: block; }
+  .tiergrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
+  @media (max-width: 520px) { .tiergrid { grid-template-columns: 1fr; } }
+  .tiercard { border: 2px solid #c9d8c9; border-radius: 14px; padding: 14px 16px; background: #f9fbf9; }
+  .tiercard.current { border-color: #2e7d32; background: #e8f5e9; }
+  .tiercard h3 { font-size: 1.15rem; margin-bottom: 2px; }
+  .tiercard .price { font-size: 1.5rem; font-weight: 800; color: #1b5e20; }
+  .tiercard ul { margin: 8px 0 12px 18px; font-size: .95rem; }
+  .covnote { font-size: .8rem; color: #66766a; line-height: 1.35; margin: 2px 0 10px; }
+  html[data-theme="clean"] .covnote, html[data-theme="scanner"] .covnote { color: #8b9c8e; }
+  .tiercard button { width: 100%; font-size: 1rem; font-weight: 800; padding: 13px; border: none; border-radius: 12px; background: #2e7d32; color: #fff; cursor: pointer; min-height: 52px; }
+  .tiercard button:disabled { background: #b0bec5; cursor: default; }
+  .testbanner { background: #fff8e1; border: 2px solid #f9a825; color: #5d4037; border-radius: 12px; padding: 10px 12px; font-weight: 700; font-size: .95rem; margin-bottom: 12px; }
+  .gateNote { display: none; background: #fff8e1; border: 2px solid #ffe082; border-radius: 10px; padding: 10px 12px; font-weight: 600; margin-top: 10px; }
+  .gateNote.show { display: block; }
+  .libres { margin-top: 10px; }
+  .libres button { display: block; width: 100%; text-align: left; font-size: 1rem; font-weight: 700; padding: 12px 14px; border-radius: 12px; border: 2px solid #c9d8c9; background: #f9fbf9; cursor: pointer; min-height: 48px; margin-bottom: 8px; color: inherit; }
+  .libres button span { display: block; font-weight: 400; font-size: .85rem; color: #4c5f4e; }
+  html[data-theme="scanner"] input[type="email"], html[data-theme="scanner"] input[type="password"] { background: #0f1215; border-color: #2b333a; color: #e6f2e6; }
+  html[data-theme="scanner"] .tiercard { background: #12161a; border-color: #2b333a; }
+  html[data-theme="scanner"] .tiercard.current { background: #0f2c17; border-color: #2fe05c; }
+  html[data-theme="scanner"] .tiercard .price { color: #4dff7a; }
+  html[data-theme="scanner"] .acctbtns button { background: #0f2c17; border-color: #2fe05c; color: #4dff7a; }
+  html[data-theme="scanner"] .acctbtns button.plain { background: #0f1215; color: #e6f2e6; border-color: #2b333a; }
+  html[data-theme="scanner"] .libres button { background: #12161a; border-color: #2b333a; color: #e6f2e6; }
+  .scale { margin: 12px 0; }
+  .scale .slabel { display: flex; justify-content: space-between; font-weight: 700; font-size: .98rem; margin-bottom: 5px; }
+  .scale .slabel .lvl { font-weight: 800; }
+  .track { position: relative; height: 18px; border-radius: 999px; background: linear-gradient(to right, #43a047, #fdd835, #e53935); }
+  .track .mark { position: absolute; top: -6px; width: 4px; height: 30px; background: #263238; border-radius: 2px; transform: translateX(-2px); }
+  .scale .ends { display: flex; justify-content: space-between; font-size: .75rem; color: #66766a; margin-top: 3px; }
+  .ironbar .track { background: #e6ede6; }
+  .nsgaugebox { display: flex; justify-content: center; padding: 2px 0 0; }
+  .nsgaugebox svg { width: 280px; max-width: 84vw; height: auto; display: block; }
+  .g-a { background: #038141; } .g-b { background: #85bb2f; } .g-c { background: #fecb02; color: #4a3b00; } .g-d { background: #ee8100; } .g-e { background: #e63e11; }
+  .nschip { display: inline-block; min-width: 26px; text-align: center; font-weight: 800; font-size: .8rem; color: #fff; border-radius: 6px; padding: 3px 7px; white-space: nowrap; }
+  .nschip.g-c { color: #4a3b00; }
+  .ironbar .fill { position: absolute; left: 0; top: 0; bottom: 0; background: #b0492f; border-radius: 999px; }
+  .ironrow { margin: 12px 0; }
+  .btnrow { display: flex; gap: 10px; margin: 12px 0 4px; }
+  .btnrow button { flex: 1; font-size: 1.05rem; font-weight: 800; padding: 14px; border-radius: 12px; border: 2px solid #2e7d32; background: #e8f5e9; color: #1b5e20; cursor: pointer; min-height: 52px; }
+  .srcline { margin-top: 12px; font-size: .92rem; color: #66766a; }
+  .srcline a { color: #2e7d32; font-weight: 700; }
+  .swapcard { background: #e8f5e9; border: 2px solid #43a047; border-radius: 14px; padding: 14px 16px; margin: 14px 0; }
+  .swapcard h3 { margin: 0 0 4px; font-size: 1.1rem; color: #1b5e20; }
+  .fresult h3 { margin: 16px 0 8px; font-size: 1.05rem; }
+  .flagrow { border: 1px solid #e0e7e0; border-left: 6px solid #f9a825; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: #fffdf5; }
+  .flagrow.hard { border-left-color: #d32f2f; background: #fff8f8; }
+  .flagrow b { display: block; }
+  .flagrow span { color: #4c5f4e; font-size: .93rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { background: #fdecea; border: 1.5px solid #d32f2f; color: #b71c1c; font-weight: 700; border-radius: 999px; padding: 7px 13px; font-size: .93rem; }
+  .none { color: #4c5f4e; }
+  .foot { font-size: .88rem; color: #66766a; margin-top: 16px; border-top: 1px dashed #c9d8c9; padding-top: 10px; }
+  .followrow a { white-space: nowrap; }
+  .followrow svg { width: 15px; height: 15px; vertical-align: -2px; margin-right: 3px; }
+  .testtag { text-align: center; font-size: .82rem; color: #8a9a8d; margin-top: 10px; }
+  .famed { border: 1.5px solid #d8e4d8; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  .famed h3 { margin-bottom: 8px; font-size: 1.05rem; }
+  .famed .checks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .famed label.chk { display: inline-flex; align-items: center; gap: 7px; border: 1.5px solid #c9d8c9; border-radius: 999px; padding: 9px 13px; font-size: .95rem; font-weight: 600; cursor: pointer; min-height: 44px; }
+  .famed label.chk input { width: 20px; height: 20px; }
+  .tabbar { display: none; }
+  .entryrow { display: flex; gap: 10px; margin-bottom: 10px; }
+  .entryrow .scanmini { flex: 0 0 auto; font-size: 1rem; font-weight: 800; padding: 13px 16px; border: none; border-radius: 12px; background: #35a04a; color: #fff; cursor: pointer; min-height: 52px; }
+  .entryrow .prodwrap { flex: 1; display: flex; gap: 8px; }
+  .entryrow .prodwrap input { flex: 1; }
+  .entryrow .prodwrap button { font-size: 1rem; font-weight: 800; padding: 13px 16px; border-radius: 12px; border: 2px solid #2e7d32; background: #e8f5e9; color: #1b5e20; cursor: pointer; min-height: 52px; }
+  @media (max-width: 520px) { .entryrow { flex-direction: column; } }
+  .prodnote { font-size: .9rem; color: #4c5f4e; margin-bottom: 12px; }
+  .prodmiss { display: none; background: #fff8e1; border: 2px solid #ffe082; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; font-weight: 600; }
+  .prodmiss.show { display: block; }
+  .lookuprow { display: flex; gap: 8px; margin-bottom: 12px; }
+  .lookuprow input { flex: 1; }
+  .lookuprow button { font-size: 1rem; font-weight: 800; padding: 13px 16px; border-radius: 12px; border: 2px solid #2e7d32; background: #e8f5e9; color: #1b5e20; cursor: pointer; min-height: 52px; }
+  .ingchips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .ingchip { font-size: .93rem; font-weight: 600; padding: 9px 12px; border-radius: 999px; border: 2px solid #c9d8c9; background: #f9fbf9; cursor: pointer; min-height: 42px; color: inherit; }
+  .ingchip.bad { border-color: #d32f2f; background: #fdecea; }
+  .ingchip.mid { border-color: #f9a825; background: #fff8e1; }
+  .ingchip.alg { border-color: #8e24aa; background: #f3e5f5; }
+  .ingcard { display: none; border: 2px solid #c9d8c9; border-radius: 14px; padding: 14px 16px; margin: 12px 0; background: #f9fbf9; }
+  .ingcard.show { display: block; }
+  .ingcard .iname { font-size: 1.15rem; font-weight: 800; }
+  .ingcard .badge { display: inline-block; font-size: .8rem; font-weight: 800; letter-spacing: .5px; padding: 4px 10px; border-radius: 999px; margin: 6px 0; }
+  .ingcard .badge.bad { background: #d32f2f; color: #fff; }
+  .ingcard .badge.mid { background: #f9a825; color: #3e2723; }
+  .ingcard .badge.alg { background: #8e24aa; color: #fff; }
+  .ingcard .badge.ok { background: #43a047; color: #fff; }
+  .ingcard .badge.unk { background: #90a4ae; color: #fff; }
+  .ingcard p { margin-top: 4px; }
+  .ingcard .ireason { color: #4c5f4e; }
+  .scanpanel { display: none; background: #fff; border: 2px solid #d8e4d8; border-radius: 16px; padding: 16px 18px; margin: 0 0 22px; box-shadow: 0 2px 8px rgba(30,60,30,.05); }
+  .scanpanel.show { display: block; }
+  .scanhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 1.1rem; }
+  .scanhead button { font-size: 1rem; font-weight: 800; padding: 11px 16px; border-radius: 12px; border: 2px solid #2e7d32; background: #e8f5e9; color: #1b5e20; cursor: pointer; min-height: 48px; }
+  #scanVideo { display: none; width: 100%; max-height: 320px; border-radius: 12px; background: #000; object-fit: cover; margin-bottom: 12px; }
+  #scanVideo.on { display: block; }
+  .scancamnote { display: none; font-size: .95rem; color: #4c5f4e; margin-bottom: 12px; }
+  .scancamnote.show { display: block; font-size: 1.05rem; font-weight: 700; color: #5d4037; background: #fff8e1; border: 2px solid #ffe082; border-radius: 12px; padding: 12px 14px; }
+  .scanrow { margin-bottom: 0; }
+  .scanstatus { display: none; font-weight: 700; margin-top: 10px; }
+  .scanstatus.show { display: block; }
+  .scanmsg { background: #fff8e1; border: 2px solid #ffe082; border-radius: 12px; padding: 12px 14px; font-weight: 600; }
+  html[data-theme="scanner"] .entryrow .scanmini { background: #2fe05c; color: #06130a; }
+  html[data-theme="scanner"] .entryrow .prodwrap button, html[data-theme="scanner"] .lookuprow button { background: #0f2c17; border-color: #2fe05c; color: #4dff7a; }
+  html[data-theme="scanner"] .prodnote { color: #9fb3a1; }
+  html[data-theme="scanner"] .prodmiss { background: #1d1a0d; border-color: #8d6e00; color: #f5e9c9; }
+  html[data-theme="scanner"] .ingchip { background: #12161a; border-color: #2b333a; }
+  html[data-theme="scanner"] .ingchip.bad { background: #330f0f; border-color: #ff5252; }
+  html[data-theme="scanner"] .ingchip.mid { background: #2c2307; border-color: #f9a825; }
+  html[data-theme="scanner"] .ingchip.alg { background: #2a1030; border-color: #ce93d8; }
+  html[data-theme="scanner"] .ingcard { background: #12161a; border-color: #2b333a; }
+  html[data-theme="scanner"] .ingcard .ireason { color: #9fb3a1; }
+  html[data-theme="big"] .entryrow .scanmini, html[data-theme="big"] .entryrow .prodwrap button, html[data-theme="big"] .lookuprow button { font-size: 1.2rem; min-height: 60px; }
+  html[data-theme="big"] .ingchip { font-size: 1.1rem; padding: 13px 17px; min-height: 52px; }
+  html[data-theme="big"] .ingcard .iname { font-size: 1.45rem; }
+  html[data-theme="scanner"] .scanpanel { background: #171b1f; border-color: #262d33; box-shadow: none; }
+  html[data-theme="scanner"] .scanhead button { background: #0f2c17; border-color: #2fe05c; color: #4dff7a; }
+  html[data-theme="scanner"] .scancamnote { color: #9fb3a1; }
+  html[data-theme="scanner"] .scanmsg { background: #1d1a0d; border-color: #8d6e00; color: #f5e9c9; }
+  html[data-theme="big"] .scanpanel { background: #fffaf0; border-color: #e8d9b8; }
+  html[data-theme="big"] .scanhead { font-size: 1.4rem; }
+  html[data-theme="big"] .scanhead button { font-size: 1.2rem; min-height: 60px; }
+  html[data-theme="big"] .scancamnote, html[data-theme="big"] .scanstatus { font-size: 1.15rem; }
+  /* ================= STYLE B — SCANNER (dark) ================= */
+  html[data-theme="scanner"] body { background: #0e1013; color: #e6f2e6; }
+  html[data-theme="scanner"] h1 { color: #39e75f; }
+  html[data-theme="scanner"] .sub, html[data-theme="scanner"] .langbox label, html[data-theme="scanner"] section.card .desc, html[data-theme="scanner"] .secbtn p, html[data-theme="scanner"] .flagrow span, html[data-theme="scanner"] .none { color: #9fb3a1; }
+  html[data-theme="scanner"] .bar, html[data-theme="scanner"] section.card, html[data-theme="scanner"] .secbtn { background: #171b1f; border-color: #262d33; box-shadow: none; }
+  html[data-theme="scanner"] .tint1, html[data-theme="scanner"] .tint2, html[data-theme="scanner"] .tint3 { background: #171b1f; border-color: #262d33; }
+  html[data-theme="scanner"] .scanbtn { background: #2fe05c; color: #06130a; box-shadow: 0 0 26px rgba(57,231,95,.45); border-radius: 14px; }
+  html[data-theme="scanner"] select#lang, html[data-theme="scanner"] select#region, html[data-theme="scanner"] input[type="search"], html[data-theme="scanner"] input[type="text"], html[data-theme="scanner"] textarea { background: #0f1215; border-color: #2b333a; color: #e6f2e6; }
+  html[data-theme="scanner"] select#lang, html[data-theme="scanner"] select#region { border-color: #2fe05c; }
+  html[data-theme="scanner"] .styrow button, html[data-theme="scanner"] .profrow button, html[data-theme="scanner"] .samples button { background: #12161a; border-color: #2b333a; color: #e6f2e6; }
+  html[data-theme="scanner"] .styrow button.on, html[data-theme="scanner"] .profrow button.on { background: #2fe05c; border-color: #2fe05c; color: #06130a; }
+  html[data-theme="scanner"] button.analyze { background: #2fe05c; color: #06130a; }
+  html[data-theme="scanner"] .btnrow button { background: #0f2c17; border-color: #2fe05c; color: #4dff7a; }
+  html[data-theme="scanner"] .scannote { background: #10160f; border-color: #2b4d2e; color: #b9d6ba; }
+  html[data-theme="scanner"] .panel { background: #1d1a0d; border-color: #8d6e00; color: #f5e9c9; }
+  html[data-theme="scanner"] .histrow { border-color: #2b333a; }
+  html[data-theme="scanner"] .histrow .hmeta { color: #9fb3a1; }
+  html[data-theme="scanner"] #btnHistClear { background: #0f1215; color: #e6f2e6; border-color: #2b333a; }
+  html[data-theme="scanner"] .flagrow { background: #12161a; border-color: #2b333a; }
+  html[data-theme="scanner"] .flagrow.hard { background: #1d1214; }
+  html[data-theme="scanner"] .chip { background: #330f0f; color: #ff9a9a; border-color: #ff5252; }
+  html[data-theme="scanner"] .swapcard { background: #0f2c17; border-color: #2fe05c; } html[data-theme="scanner"] .swapcard h3 { color: #4dff7a; }
+  html[data-theme="scanner"] .track .mark { background: #fff; }
+  html[data-theme="scanner"] .ironbar .track { background: #262d33; }
+  html[data-theme="scanner"] .scale .ends, html[data-theme="scanner"] .foot, html[data-theme="scanner"] .testtag { color: #8fa392; }
+  html[data-theme="scanner"] .foot { border-top-color: #2b333a; }
+  html[data-theme="scanner"] .famed { border-color: #2b333a; } html[data-theme="scanner"] .famed label.chk { border-color: #2b333a; }
+  html[data-theme="scanner"] .wrap { padding-bottom: 96px; }
+  html[data-theme="scanner"] .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; background: #12161a; border-top: 1.5px solid #2b333a; z-index: 50; }
+  html[data-theme="scanner"] .tabbar a { flex: 1; text-align: center; padding: 9px 2px 11px; color: #9fb3a1; text-decoration: none; font-size: .78rem; font-weight: 700; }
+  html[data-theme="scanner"] .tabbar a .ti { display: block; font-size: 1.3rem; }
+  html[data-theme="scanner"] .tabbar a:active { color: #2fe05c; }
+  /* ================= STYLE C — BIG & SIMPLE (cream) ================= */
+  html[data-theme="big"] body { background: #faf1dc; color: #17351c; font-size: 1.16rem; }
+  html[data-theme="big"] h1 { font-size: 2.8rem; color: #14532d; }
+  html[data-theme="big"] .sub { font-size: 1.15rem; color: #3f5a42; }
+  html[data-theme="big"] .bar, html[data-theme="big"] section.card { background: #fffaf0; border-color: #e8d9b8; }
+  html[data-theme="big"] .scanbtn { font-size: 2rem; padding: 36px 18px; border-radius: 22px; background: #1d9e4b; min-height: 110px; }
+  html[data-theme="big"] .secgrid { grid-template-columns: 1fr; }
+  html[data-theme="big"] .secbtn { display: flex; align-items: center; gap: 16px; padding: 22px; background: #fdeeda; border-color: #f3ddba; border-radius: 20px; }
+  html[data-theme="big"] .secbtn .big { font-size: 2.3rem; margin: 0; }
+  html[data-theme="big"] .secbtn h2 { font-size: 1.55rem; margin: 0 0 2px; }
+  html[data-theme="big"] .secbtn p { font-size: 1.05rem; }
+  html[data-theme="big"] .styrow button, html[data-theme="big"] .profrow button { font-size: 1.15rem; padding: 15px 18px; min-height: 56px; }
+  html[data-theme="big"] .styrow button.on, html[data-theme="big"] .profrow button.on { background: #1d9e4b; border-color: #1d9e4b; }
+  html[data-theme="big"] input[type="search"], html[data-theme="big"] input[type="text"], html[data-theme="big"] textarea { font-size: 1.25rem; padding: 17px; }
+  html[data-theme="big"] select#region { font-size: 1.25rem; min-height: 62px; }
+  html[data-theme="big"] .samples button { font-size: 1.15rem; padding: 15px 18px; min-height: 56px; }
+  html[data-theme="big"] button.analyze { font-size: 1.4rem; padding: 19px; background: #1d9e4b; }
+  html[data-theme="big"] .btnrow button { font-size: 1.25rem; padding: 18px; min-height: 62px; }
+  html[data-theme="big"] .track { height: 30px; }
+  html[data-theme="big"] .track .mark { height: 44px; top: -7px; width: 6px; }
+  html[data-theme="big"] .scale .slabel { font-size: 1.2rem; }
+  html[data-theme="big"] section.card h2 { font-size: 1.8rem; }
+  html[data-theme="big"] .famed label.chk { font-size: 1.1rem; padding: 13px 16px; }
+  html[data-theme="big"] .swapcard { font-size: 1.15rem; }
+  /* ============================================================
+     STYLE A2 — 3D ORBIT PASS (presentation only, Kava DEX look)
+     Appended after the page's own stylesheet, like the Kava DEX
+     preview themes: no markup, ids, classes or scripts change.
+     Scoped to the Clean + Scanner themes; Big & Simple (Style C)
+     keeps its bright high-contrast look untouched.
+     Language: near-black green-charcoal backdrop with soft radial
+     glows, vertical-gradient glossy cards, 1px light borders,
+     deep layered shadows, inset dark panels, gradient primary
+     buttons with a colored glow, pill chips that light up green
+     when on. CSS gradients/shadows only — no images, no blur.
+     ============================================================ */
+  html[data-theme="clean"], html[data-theme="scanner"] { color-scheme: dark; }
+  html[data-theme="clean"] ::selection, html[data-theme="scanner"] ::selection { background: rgba(62,207,95,.4); }
+  html[data-theme="clean"] body, html[data-theme="scanner"] body {
+    background:
+      radial-gradient(900px 480px at 85% -120px, rgba(62,207,95,.17), rgba(62,207,95,0) 60%),
+      radial-gradient(720px 420px at -10% 0, rgba(246,166,9,.07), rgba(246,166,9,0) 55%),
+      #060a07;
+    color: #f4f8f4;
+  }
+  /* ---------- header ---------- */
+  html[data-theme="clean"] .logo, html[data-theme="scanner"] .logo {
+    border: 1px solid rgba(255,255,255,.16); border-radius: 20px; background: #0d130e; padding: 5px;
+    box-shadow: 0 16px 36px rgba(0,0,0,.55), 0 6px 22px rgba(62,207,95,.14), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  html[data-theme="clean"] h1, html[data-theme="scanner"] h1 { color: #ffffff; font-weight: 900; text-shadow: 0 4px 22px rgba(0,0,0,.6); }
+  html[data-theme="clean"] .sub, html[data-theme="scanner"] .sub { color: #b9c8bb; }
+  html[data-theme="clean"] .langbox label, html[data-theme="scanner"] .langbox label { color: #8b9c8e; }
+  html[data-theme="clean"] select#lang, html[data-theme="scanner"] select#lang {
+    background: linear-gradient(180deg, #1d2a20, #121a13); border: 1.5px solid rgba(255,255,255,.16); color: #f4f8f4;
+    box-shadow: 0 8px 20px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  html[data-theme="clean"] select#lang option, html[data-theme="scanner"] select#lang option { background: #121a13; color: #f4f8f4; }
+  /* ---------- the one big scan button ---------- */
+  html[data-theme="clean"] .scanbtn, html[data-theme="scanner"] .scanbtn {
+    background: linear-gradient(180deg, #4ad567, #22a244 55%, #178237); color: #ffffff;
+    border: 1px solid rgba(255,255,255,.24); border-radius: 22px;
+    box-shadow: 0 16px 34px rgba(24,160,60,.35), 0 4px 10px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.35), inset 0 -3px 0 rgba(0,0,0,.18);
+    text-shadow: 0 1px 3px rgba(0,60,20,.45);
+    transition: transform .07s ease, filter .15s ease, box-shadow .15s ease;
+  }
+  html[data-theme="clean"] .scanbtn:active, html[data-theme="scanner"] .scanbtn:active {
+    background: linear-gradient(180deg, #4ad567, #22a244 55%, #178237); transform: scale(.98); filter: brightness(1.07);
+    box-shadow: 0 8px 20px rgba(24,160,60,.30), 0 2px 6px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.3);
+  }
+  /* ---------- cards & inset panels ---------- */
+  html[data-theme="clean"] section.card, html[data-theme="scanner"] section.card,
+  html[data-theme="clean"] .scanpanel, html[data-theme="scanner"] .scanpanel {
+    background: linear-gradient(180deg, #1a241c, #10160f); border: 1px solid rgba(255,255,255,.09); border-radius: 24px;
+    box-shadow: 0 18px 40px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  html[data-theme="clean"] section.card h2, html[data-theme="scanner"] section.card h2 { color: #ffffff; font-weight: 800; letter-spacing: -.2px; }
+  html[data-theme="clean"] section.card .desc, html[data-theme="scanner"] section.card .desc { color: #b9c8bb; }
+  html[data-theme="clean"] .bar, html[data-theme="scanner"] .bar {
+    background: #0a0f0b; border: 1px solid rgba(255,255,255,.08); border-radius: 18px;
+    box-shadow: inset 0 2px 10px rgba(0,0,0,.5);
+  }
+  /* ---------- inputs (inset, dark) ---------- */
+  html[data-theme="clean"] input[type="search"], html[data-theme="clean"] input[type="text"],
+  html[data-theme="clean"] input[type="email"], html[data-theme="clean"] input[type="password"],
+  html[data-theme="clean"] textarea, html[data-theme="clean"] select#region,
+  html[data-theme="scanner"] input[type="search"], html[data-theme="scanner"] input[type="text"],
+  html[data-theme="scanner"] input[type="email"], html[data-theme="scanner"] input[type="password"],
+  html[data-theme="scanner"] textarea, html[data-theme="scanner"] select#region {
+    background: #0a0f0b; border: 1.5px solid #2a362c; color: #f4f8f4;
+    box-shadow: inset 0 2px 8px rgba(0,0,0,.5);
+  }
+  html[data-theme="clean"] select#region option, html[data-theme="scanner"] select#region option { background: #121a13; color: #f4f8f4; }
+  html[data-theme="clean"] input::placeholder, html[data-theme="clean"] textarea::placeholder,
+  html[data-theme="scanner"] input::placeholder, html[data-theme="scanner"] textarea::placeholder { color: #63755f; }
+  html[data-theme="clean"] input:focus, html[data-theme="clean"] textarea:focus, html[data-theme="clean"] select:focus,
+  html[data-theme="scanner"] input:focus, html[data-theme="scanner"] textarea:focus, html[data-theme="scanner"] select:focus {
+    outline: 2px solid rgba(87,232,120,.55); outline-offset: 1px; border-color: #3ecf5f;
+  }
+  /* ---------- buttons ---------- */
+  html[data-theme="clean"] button.analyze, html[data-theme="scanner"] button.analyze {
+    background: linear-gradient(180deg, #43c95c, #1e9e46); border: 1px solid rgba(255,255,255,.2); border-radius: 14px;
+    box-shadow: 0 10px 24px rgba(24,160,60,.28), inset 0 1px 0 rgba(255,255,255,.3);
+  }
+  html[data-theme="clean"] button.analyze:active, html[data-theme="scanner"] button.analyze:active { transform: scale(.99); }
+  html[data-theme="clean"] .acctbtns button, html[data-theme="scanner"] .acctbtns button,
+  html[data-theme="clean"] .entryrow .prodwrap button, html[data-theme="scanner"] .entryrow .prodwrap button,
+  html[data-theme="clean"] .lookuprow button, html[data-theme="scanner"] .lookuprow button,
+  html[data-theme="clean"] .scanhead button, html[data-theme="scanner"] .scanhead button,
+  html[data-theme="clean"] .entryrow .scanmini, html[data-theme="scanner"] .entryrow .scanmini {
+    background: linear-gradient(180deg, #1e2b21, #131b14); border: 1.5px solid rgba(87,232,120,.5); color: #8ff0a4;
+    box-shadow: 0 8px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
+  }
+  html[data-theme="clean"] .acctbtns button.plain, html[data-theme="scanner"] .acctbtns button.plain,
+  html[data-theme="clean"] #btnHistClear, html[data-theme="scanner"] #btnHistClear {
+    background: linear-gradient(180deg, #1e2b21, #131b14); border: 1.5px solid rgba(255,255,255,.2); color: #dfe9df;
+    box-shadow: 0 8px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
+  }
+  html[data-theme="clean"] .morebtn, html[data-theme="scanner"] .morebtn {
+    background: linear-gradient(180deg, #1e2b21, #121a13); border: 1px solid rgba(255,255,255,.13); color: #eaf4ea;
+    box-shadow: 0 12px 26px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
+    transition: transform .07s ease;
+  }
+  html[data-theme="clean"] .morebtn:active, html[data-theme="scanner"] .morebtn:active { transform: scale(.99); }
+  html[data-theme="clean"] .subsbtn, html[data-theme="scanner"] .subsbtn {
+    border-color: rgba(87,232,120,.45);
+    box-shadow: 0 12px 28px rgba(24,160,60,.22), inset 0 1px 0 rgba(255,255,255,.06);
+  }
+  /* ---------- chips & pills ---------- */
+  html[data-theme="clean"] .styrow button, html[data-theme="clean"] .profrow button,
+  html[data-theme="clean"] .samples button, html[data-theme="clean"] .ingchip,
+  html[data-theme="scanner"] .styrow button, html[data-theme="scanner"] .profrow button,
+  html[data-theme="scanner"] .samples button, html[data-theme="scanner"] .ingchip {
+    background: linear-gradient(180deg, #1c2a1f, #121a13); border: 1.5px solid rgba(255,255,255,.14); color: #eaf4ea;
+    box-shadow: 0 6px 14px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  html[data-theme="clean"] .styrow button.on, html[data-theme="clean"] .profrow button.on,
+  html[data-theme="scanner"] .styrow button.on, html[data-theme="scanner"] .profrow button.on {
+    background: linear-gradient(180deg, #43c95c, #1e9e46); border-color: rgba(255,255,255,.28); color: #ffffff;
+    box-shadow: 0 8px 20px rgba(24,160,60,.35), inset 0 1px 0 rgba(255,255,255,.3);
+  }
+  html[data-theme="clean"] .ingchip.bad, html[data-theme="scanner"] .ingchip.bad { border-color: rgba(255,111,97,.6); background: linear-gradient(180deg, #3a1512, #24100d); color: #ffb3ab; }
+  html[data-theme="clean"] .ingchip.mid, html[data-theme="scanner"] .ingchip.mid { border-color: rgba(249,168,37,.55); background: linear-gradient(180deg, #38300f, #221d0a); color: #ffe1a1; }
+  html[data-theme="clean"] .ingchip.alg, html[data-theme="scanner"] .ingchip.alg { border-color: rgba(206,147,216,.55); background: linear-gradient(180deg, #2e1838, #1d1024); color: #eecdf5; }
+  html[data-theme="clean"] .pill, html[data-theme="scanner"] .pill { background: #0f2c17; color: #7ee2a0; border-color: rgba(87,232,120,.55); }
+  html[data-theme="clean"] .pill.free, html[data-theme="scanner"] .pill.free { background: #1a2226; color: #b9c8bb; border-color: rgba(255,255,255,.22); }
+  html[data-theme="clean"] .pill.test, html[data-theme="scanner"] .pill.test { background: rgba(246,166,9,.13); color: #ffd97a; border-color: rgba(246,166,9,.5); }
+  /* ---------- result: gauge housing + bars ---------- */
+  html[data-theme="clean"] .nsgaugebox, html[data-theme="scanner"] .nsgaugebox {
+    background: linear-gradient(180deg, #0c120d, #080c09); border: 1px solid rgba(255,255,255,.09); border-radius: 20px;
+    box-shadow: inset 0 3px 14px rgba(0,0,0,.65), inset 0 -1px 0 rgba(255,255,255,.05), 0 10px 24px rgba(0,0,0,.35);
+    padding: 14px 10px 8px; margin-top: 6px;
+  }
+  html[data-theme="clean"] .nsgaugebox svg text, html[data-theme="scanner"] .nsgaugebox svg text { fill: #ffffff; stroke: rgba(0,0,0,.45); }
+  html[data-theme="clean"] .nsgaugebox svg line, html[data-theme="scanner"] .nsgaugebox svg line { stroke: #eef6ee; }
+  html[data-theme="clean"] .nsgaugebox svg circle, html[data-theme="scanner"] .nsgaugebox svg circle { fill: #eef6ee; }
+  html[data-theme="clean"] .scale .slabel .lvl, html[data-theme="scanner"] .scale .slabel .lvl { color: #ffffff; }
+  html[data-theme="clean"] .track, html[data-theme="scanner"] .track {
+    border: 1px solid rgba(0,0,0,.4);
+    box-shadow: inset 0 2px 5px rgba(0,0,0,.5), inset 0 -1px 0 rgba(255,255,255,.18);
+  }
+  html[data-theme="clean"] .track .mark, html[data-theme="scanner"] .track .mark { background: #ffffff; box-shadow: 0 0 0 2px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.5); }
+  html[data-theme="clean"] .ironbar .track, html[data-theme="scanner"] .ironbar .track { background: #232d24; }
+  html[data-theme="clean"] .ironbar .fill, html[data-theme="scanner"] .ironbar .fill { background: linear-gradient(180deg, #d06a4a, #b0492f); box-shadow: inset 0 1px 0 rgba(255,255,255,.35); }
+  html[data-theme="clean"] .scale .ends, html[data-theme="scanner"] .scale .ends { color: #8b9c8e; }
+  html[data-theme="clean"] .fresult h3, html[data-theme="scanner"] .fresult h3 { color: #ffffff; }
+  html[data-theme="clean"] .vitem, html[data-theme="scanner"] .vitem { color: #ffffff; }
+  /* ---------- ingredient card, notices, misc surfaces ---------- */
+  html[data-theme="clean"] .ingcard, html[data-theme="scanner"] .ingcard {
+    background: #0a0f0b; border: 1px solid rgba(255,255,255,.1); border-radius: 18px;
+    box-shadow: inset 0 2px 10px rgba(0,0,0,.5);
+  }
+  html[data-theme="clean"] .ingcard .ireason, html[data-theme="scanner"] .ingcard .ireason { color: #b9c8bb; }
+  html[data-theme="clean"] .panel, html[data-theme="scanner"] .panel,
+  html[data-theme="clean"] .testbanner, html[data-theme="scanner"] .testbanner,
+  html[data-theme="clean"] .gateNote, html[data-theme="scanner"] .gateNote,
+  html[data-theme="clean"] .prodmiss, html[data-theme="scanner"] .prodmiss,
+  html[data-theme="clean"] .scanmsg, html[data-theme="scanner"] .scanmsg {
+    background: rgba(246,166,9,.10); border-color: rgba(246,166,9,.42); color: #ffe6ae;
+  }
+  html[data-theme="clean"] .scancamnote.show, html[data-theme="scanner"] .scancamnote.show { background: rgba(246,166,9,.12); border-color: rgba(246,166,9,.45); color: #ffe6ae; }
+  html[data-theme="clean"] .scancamnote, html[data-theme="scanner"] .scancamnote { color: #8b9c8e; }
+  html[data-theme="clean"] .autherr, html[data-theme="scanner"] .autherr { background: rgba(224,51,39,.13); border-color: rgba(255,111,97,.55); color: #ff9d94; }
+  html[data-theme="clean"] .scannote, html[data-theme="scanner"] .scannote { background: #0c130d; border-color: rgba(87,232,120,.35); color: #b9d6ba; }
+  html[data-theme="clean"] .scanstatus, html[data-theme="scanner"] .scanstatus { color: #dfe9df; }
+  html[data-theme="clean"] .flagrow, html[data-theme="scanner"] .flagrow { background: #121a13; border-color: rgba(255,255,255,.1); }
+  html[data-theme="clean"] .flagrow.hard, html[data-theme="scanner"] .flagrow.hard { background: #1d1214; }
+  html[data-theme="clean"] .flagrow span, html[data-theme="scanner"] .flagrow span { color: #b9c8bb; }
+  html[data-theme="clean"] .chip, html[data-theme="scanner"] .chip { background: rgba(224,51,39,.14); border-color: rgba(255,111,97,.55); color: #ff9d94; }
+  html[data-theme="clean"] .swapcard, html[data-theme="scanner"] .swapcard { background: linear-gradient(180deg, #14301b, #0e2413); border-color: rgba(87,232,120,.5); }
+  html[data-theme="clean"] .swapcard h3, html[data-theme="scanner"] .swapcard h3 { color: #7ee2a0; }
+  html[data-theme="clean"] .famed, html[data-theme="scanner"] .famed { border-color: rgba(255,255,255,.12); }
+  html[data-theme="clean"] .famed label.chk, html[data-theme="scanner"] .famed label.chk { border-color: rgba(255,255,255,.15); background: #121a13; }
+  html[data-theme="clean"] .libres button, html[data-theme="scanner"] .libres button {
+    background: linear-gradient(180deg, #1c2a1f, #121a13); border: 1px solid rgba(255,255,255,.12); color: #f4f8f4;
+    box-shadow: 0 8px 18px rgba(0,0,0,.3);
+  }
+  html[data-theme="clean"] .libres button span, html[data-theme="scanner"] .libres button span { color: #8b9c8e; }
+  html[data-theme="clean"] .none, html[data-theme="scanner"] .none { color: #a7b8aa; }
+  html[data-theme="clean"] .basisnote, html[data-theme="scanner"] .basisnote { color: #a7b8aa; }
+  html[data-theme="clean"] .prodnote, html[data-theme="scanner"] .prodnote { color: #8b9c8e; }
+  /* ---------- history ---------- */
+  html[data-theme="clean"] .histrow, html[data-theme="scanner"] .histrow { border-bottom-color: rgba(255,255,255,.08); }
+  html[data-theme="clean"] .histrow .hmeta, html[data-theme="scanner"] .histrow .hmeta { color: #8b9c8e; }
+  html[data-theme="clean"] .histfav, html[data-theme="scanner"] .histfav { color: #ffc94d; }
+  /* ---------- subscription tiers ---------- */
+  html[data-theme="clean"] .tiercard, html[data-theme="scanner"] .tiercard {
+    background: linear-gradient(180deg, #1c2a1f, #121a13); border: 1px solid rgba(255,255,255,.1); border-radius: 18px;
+    box-shadow: 0 12px 26px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  html[data-theme="clean"] .tiercard.current, html[data-theme="scanner"] .tiercard.current {
+    background: linear-gradient(180deg, #14301b, #0e2413); border-color: rgba(87,232,120,.6);
+    box-shadow: 0 12px 28px rgba(24,160,60,.25);
+  }
+  html[data-theme="clean"] .tiercard .price, html[data-theme="scanner"] .tiercard .price { color: #6fe388; }
+  html[data-theme="clean"] .tiercard button, html[data-theme="scanner"] .tiercard button {
+    background: linear-gradient(180deg, #43c95c, #1e9e46); border: 1px solid rgba(255,255,255,.2);
+    box-shadow: 0 8px 20px rgba(24,160,60,.3), inset 0 1px 0 rgba(255,255,255,.3);
+  }
+  html[data-theme="clean"] .tiercard button:disabled, html[data-theme="scanner"] .tiercard button:disabled { background: #3a4740; box-shadow: none; color: #aebbb0; border-color: transparent; }
+  /* ---------- footer / links ---------- */
+  html[data-theme="clean"] .foot, html[data-theme="scanner"] .foot { color: #8b9c8e; border-top-color: rgba(255,255,255,.13); }
+  html[data-theme="clean"] .foot a, html[data-theme="scanner"] .foot a,
+  html[data-theme="clean"] .srcline a, html[data-theme="scanner"] .srcline a { color: #7ee2a0; }
+  html[data-theme="clean"] .srcline, html[data-theme="scanner"] .srcline { color: #8b9c8e; }
+  html[data-theme="clean"] .testtag, html[data-theme="scanner"] .testtag { color: #77877a; }
+  html[data-theme="clean"] .acctline, html[data-theme="scanner"] .acctline { color: #eaf4ea; }
+  /* ---------- scanner theme bottom tab bar (Kava bottom-nav look) ---------- */
+  html[data-theme="scanner"] .tabbar {
+    background: rgba(7,10,8,.92); backdrop-filter: blur(14px); border-top: 1px solid rgba(255,255,255,.09);
+    box-shadow: 0 -12px 34px rgba(0,0,0,.5);
+  }
+  html[data-theme="scanner"] .tabbar a:active { color: #57e878; }
 </style>
 </head>
 <body>
-  <div class="box">
-    <img src="logo.webp" alt="Scan This Item logo">
-    <h1>Temporarily Offline</h1>
-    <p>Scan This Item is offline while we upgrade the app.</p>
-    <p>We'll be back soon — thank you for your patience.</p>
-    <p class="slogan">Know what's in it before it's in you.</p>
+<div class="wrap" id="top">
+  <img class="logo" src="logo.webp" alt="Scan This Item — Food Scanning App">
+  <header class="top">
+    <div>
+      <h1 data-i18n="title">Scan This Item</h1>
+      <p class="sub" data-i18n="headline">Food Label Scanner</p>
+    </div>
+    <div class="langbox">
+      <label for="lang" data-i18n="language">Language</label>
+      <select id="lang" aria-label="Language">
+        <option value="en">English</option>
+        <option value="es">Español</option>
+        <option value="fr">Français</option>
+        <option value="de">Deutsch</option>
+        <option value="pt">Português</option>
+        <option value="it">Italiano</option>
+        <option value="nl">Nederlands</option>
+        <option value="pl">Polski</option>
+        <option value="tr">Türkçe</option>
+        <option value="ru">Русский</option>
+        <option value="uk">Українська</option>
+        <option value="ar">العربية</option>
+        <option value="hi">हिन्दी</option>
+        <option value="zh">中文</option>
+        <option value="ja">日本語</option>
+        <option value="ko">한국어</option>
+        <option value="id">Bahasa Indonesia</option>
+        <option value="vi">Tiếng Việt</option>
+      </select>
+    </div>
+  </header>
+
+  <button class="scanbtn" id="btnScan" type="button">📷 <span data-i18n="scanBtn">SCAN BARCODE</span></button>
+
+  <div class="styrow" id="catRowMain" style="margin:0 0 14px" role="group" aria-label="Category">
+    <button type="button" id="catFoodMain">🍽️ <span data-i18n="tabFood">Food</span></button>
+    <button type="button" id="catBeautyMain">💄 <span data-i18n="catBeauty">Cosmetics</span></button>
   </div>
+
+  <div class="scanpanel" id="scanPanel">
+    <div class="scanhead"><b>📷 <span data-i18n="scanTitle">Scan a barcode</span></b><button id="btnScanClose" type="button" data-i18n="scanClose">Close</button></div>
+    <video id="scanVideo" autoplay playsinline muted></video>
+    <p class="scancamnote" id="scanCamNote"></p>
+    <div class="lookuprow scanrow">
+      <input type="text" inputmode="numeric" autocomplete="off" id="barcodeInput" data-i18n-ph="barcodePh" placeholder="Type the barcode numbers…">
+      <button id="btnBarcodeGo" type="button" data-i18n="barcodeGo">Look up</button>
+    </div>
+    <div class="styrow" style="margin-top:10px" role="group" aria-label="Category">
+      <button type="button" id="catFood">🍽️ <span data-i18n="tabFood">Food</span></button>
+      <button type="button" id="catBeauty">💄 <span data-i18n="catBeauty">Cosmetics</span></button>
+    </div>
+    <p class="scanstatus" id="scanStatus"></p>
+  </div>
+
+
+
+
+
+  <section class="card" id="food">
+    <div class="fresult" id="foodResult"></div>
+    <button class="morebtn" id="btnMoreWays" type="button" aria-expanded="false">▾ <span data-i18n="moreWays">More ways to check</span></button>
+    <div class="morewrap" id="moreWays" hidden>
+      <div class="entryrow">
+        <div class="prodwrap">
+          <input type="text" id="prodName" data-i18n-ph="prodPh" placeholder="Type a product name…">
+          <button id="btnProdGo" type="button" data-i18n="prodGo">Check</button>
+        </div>
+      </div>
+      <div class="prodmiss" id="prodMiss" data-i18n="prodMiss">Not in the test set yet — paste its ingredients below instead.</div>
+      <div class="libres" id="libResults"></div>
+      <div class="lookuprow">
+        <input type="text" id="ingSearch" data-i18n-ph="lookupPh" placeholder="Look up an ingredient…">
+        <button id="btnIngLookup" type="button" data-i18n="lookupBtn">Look up</button>
+      </div>
+      <div class="ingcard" id="ingCard"></div>
+      <textarea id="foodText" data-i18n-ph="foodPh" placeholder="Paste the ingredient list from any food label…"></textarea>
+      <div class="samples">
+      <button type="button" data-sample="candy">🍬 <span data-i18n="sampleCandy">Try: Candy</span></button>
+      <button type="button" data-sample="soda">🥤 <span data-i18n="sampleSoda">Try: Soda</span></button>
+      <button type="button" data-sample="yogurt">🥣 <span data-i18n="sampleYogurt">Try: Plain Yogurt</span></button>
+    </div>
+      <button class="analyze" id="btnAnalyze" type="button" data-i18n="analyze">Analyze</button>
+  <div class="bar">
+    <span class="barlabel">🌍 <span data-i18n="regionLbl">Select your region</span></span>
+    <select id="region" aria-label="Select your region">
+      <option value="us" data-i18n="regionUS">United States</option>
+      <option value="ca" data-i18n="regionCA">Canada</option>
+      <option value="au" data-i18n="regionAU">Australia</option>
+      <option value="uk" data-i18n="regionUK">United Kingdom</option>
+      <option value="fr" data-i18n="regionFR">France</option>
+      <option value="de" data-i18n="regionDE">Germany</option>
+      <option value="es" data-i18n="regionES">Spain</option>
+      <option value="world" data-i18n="regionWorld" selected>World (everywhere else)</option>
+    </select>
+  </div>
+  <div class="bar">
+    <span class="barlabel">🎨 <span data-i18n="styleLbl">Style</span></span>
+    <div class="styrow">
+      <button id="styA" type="button">A · Clean</button>
+      <button id="styB" type="button">B · Scanner</button>
+      <button id="styC" type="button">C · Big &amp; Simple</button>
+    </div>
+  </div>
+    </div>
+  </section>
+
+  <section class="card" id="historyCard">
+    <h2>🕘 <span data-i18n="histTitle">Scan history</span></h2>
+    <div id="histList"></div>
+    <button type="button" id="btnHistClear" data-i18n="histClear">Clear history (keeps ★ favorites)</button>
+  </section>
+
+
+
+  <p class="foot" style="text-align:center;font-size:1rem"><a id="linkHow" href="how-we-check/" data-i18n="howLink">How we check</a> · <a id="linkWhats" href="whats-in-your-food/" data-i18n="whatsLink">What's in your food?</a> · <a href="privacy.html">Privacy Policy</a> · <a href="terms.html">Terms of Service</a> · <a href="updates.html" data-i18n="updatesLink">Updates</a></p>
+  <p class="foot followrow" style="text-align:center;font-size:1rem"><span data-i18n="followUs">Follow us</span>: <a href="https://www.facebook.com/profile.php?id=61597083961153" target="_blank" rel="noopener" aria-label="Facebook"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 22v-8h3l.5-4H13V7.5c0-1.1.3-1.5 1.6-1.5H17V2.2C16.4 2.1 15.3 2 14.1 2 11.1 2 9 3.7 9 6.9V10H6v4h3v8h4z"/></svg>Facebook</a> · <a href="https://www.instagram.com/scanthisitem" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="5"/><circle cx="12" cy="12" r="4.5"/><circle cx="17.6" cy="6.4" r="1.3" fill="currentColor" stroke="none"/></svg>Instagram</a> · <a href="https://x.com/ScanThisItem" target="_blank" rel="noopener" aria-label="X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.9 2H22l-6.8 7.8L23.3 22h-6.3l-4.9-6.4L6.5 22H3.4l7.3-8.3L1.5 2h6.4l4.4 5.9L18.9 2zm-1.1 18h1.7L7.1 3.9H5.3L17.8 20z"/></svg>X</a> · <a href="https://www.tiktok.com/@scanthisitem" target="_blank" rel="noopener" aria-label="TikTok"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z"/></svg>TikTok</a></p>
+  <!-- Telegram: add the channel link here as one more follow-row entry when it exists -->
+  <p class="foot" style="text-align:center;font-size:.85rem">Product data from <a href="https://openfoodfacts.org" rel="noopener">Open Food Facts</a> and <a href="https://openbeautyfacts.org" rel="noopener">Open Beauty Facts</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noopener">Open Database License (ODbL)</a>.<br>Accessibility help: <a href="mailto:luncdevstudios@gmail.com">luncdevstudios@gmail.com</a></p>
+
+  <button class="morebtn subsbtn" id="btnSubs" type="button" aria-expanded="false">▾ <span data-i18n="subsBtn">Subscription</span></button>
+  <div class="morewrap" id="subsWrap" hidden>
+  <div class="bar" id="acctBar">
+    <span class="barlabel">👤 <span data-i18n="acctTitle">Account</span></span>
+    <div id="acctState"></div>
+  </div>
+  <p class="foot" id="payStatus" style="text-align:center"></p>
+
+  <section class="card" id="authCard" hidden>
+    <h2>👤 <span id="authTitle">Create your free account</span></h2>
+    <p class="desc" data-i18n="authDesc">A free account starts a 7-day Premium trial. Your password is stored only as a scrambled hash — never in plain text.</p>
+    <p class="desc" id="authNote" data-i18n="acctFirstNote" hidden>Create your free account first — your plan attaches to it the moment you pay.</p>
+    <div class="autherr" id="authErr"></div>
+    <input type="email" id="authEmail" autocomplete="email" data-i18n-ph="emailPh" placeholder="Email address">
+    <input type="password" id="authPass" autocomplete="current-password" data-i18n-ph="passPh" placeholder="Password (8+ characters)">
+    <!-- L4 round 6: anti-automation challenge mount (Cloudflare Turnstile, rendered explicitly by app.js in signup mode only; the site key is deployment-provided in app.js — no secret ever ships here). -->
+    <div id="sfChallengeMount"></div>
+    <button class="analyze" id="btnAuthGo" type="button">Create account</button>
+    <div id="verifyBox" hidden>
+      <p class="desc" id="verifyNote">Check your email for a confirmation code — your 7-day trial starts when you confirm.</p>
+      <input type="text" id="verifyCode" autocomplete="one-time-code" placeholder="Confirmation code from your email">
+      <button class="analyze" id="btnVerifyGo" type="button">Confirm email</button>
+      <p class="foot"><a href="#" id="btnVerifyResend">Resend the code</a></p>
+    </div>
+    <p class="foot"><a href="#" id="authToggle">Already have an account? Sign in</a></p>
+  </section>
+
+  <section class="card" id="premiumCard">
+    <h2>⭐ <span data-i18n="premiumTitle">Scan This Item Plans</span></h2>
+    <p class="desc" data-i18n="premiumDesc">The free plan gives you 3 free scans. The paid plans remove the limit and add the big history, unlimited favorites and name search across the whole library — and the Premium plan adds cosmetics scanning.</p>
+    <div class="testbanner" id="testBanner" data-i18n="testBanner">🧪 TEST MODE — checkout is a placeholder while payments are being connected. No real payment is taken.</div>
+    <div class="tiergrid">
+      <div class="tiercard" id="tierStandard">
+        <h3>Standard</h3>
+        <div class="price">$6<span style="font-size:.95rem;font-weight:600"> /6 months</span> · $10<span style="font-size:.95rem;font-weight:600"> /year</span></div>
+        <ul>
+          <li data-i18n="stdF1">Name search across the whole library</li>
+          <li data-i18n="stdF2">History up to 300 scans</li>
+          <li data-i18n="stdF3">Unlimited ★ favorites</li>
+          <li data-i18n="stdF4">Needs internet</li>
+        </ul>
+        <button type="button" id="btnGetStandard6">Get Standard — $6/6 months</button>
+        <button type="button" id="btnGetStandard12">Get Standard — $10/yr</button>
+      </div>
+      <div class="tiercard" id="tierPremium">
+        <h3>Premium</h3>
+        <div class="price">$20<span style="font-size:.95rem;font-weight:600"> /year</span></div>
+        <ul>
+          <li data-i18n="offF1">Everything in Standard</li>
+          <li data-i18n="offF2">Cosmetics scanning — beauty & personal care</li>
+          <li data-i18n="offF3">Full ingredient lists for cosmetics</li>
+          <li data-i18n="offF4">From the Open Beauty Facts database</li>
+        </ul>
+        <p class="covnote" data-i18n="cosmeticsCoverage">Cosmetics data comes from the Open Beauty Facts database — strongest in Europe and still growing in the US, so some products aren't listed yet.</p>
+        <button type="button" id="btnGetPremium">Get Premium — $20/yr</button>
+      </div>
+    </div>
+    <div id="checkoutPanel" hidden>
+      <h3 id="checkoutTitle">Checkout</h3>
+      <p class="desc" id="checkoutDesc"></p>
+      <input type="text" id="ccNum" value="4242 4242 4242 4242" aria-label="Card number">
+      <div class="entryrow">
+        <input type="text" id="ccExp" value="12/34" aria-label="Expiry">
+        <input type="text" id="ccCvc" value="424" aria-label="CVC">
+      </div>
+      <button class="analyze" id="btnPayTest" type="button">Pay — TEST MODE</button>
+      <p class="foot" data-i18n="ccNote">Test checkout only — this card is Stripe's public test card. Nothing is charged.</p>
+    </div>
+    <div id="promoArea">
+      <h3 style="margin:14px 0 6px">🎟️ <span data-i18n="promoTitle">Have a code?</span></h3>
+      <div class="entryrow">
+        <input type="text" id="promoInput" data-i18n-ph="promoPh" placeholder="Enter your code" autocomplete="off" style="text-transform:uppercase">
+        <button class="analyze" id="btnPromo" type="button" data-i18n="promoBtn">Redeem code</button>
+      </div>
+      <p class="foot" id="promoStatus"></p>
+    </div>
+  </section>
+    <p class="desc" id="histCapNote"></p>
+    <div class="gateNote" id="favNote"></div>
+  </div>
+
+</div>
+
+<nav class="tabbar">
+  <a href="#top"><span class="ti">🏠</span><span data-i18n="tabHome">Home</span></a>
+  <a href="#food"><span class="ti">🧪</span><span data-i18n="tabFood">Food</span></a>
+  <a href="/dairy-check/"><span class="ti">🤧</span><span data-i18n="tabAllergy">Allergy</span></a>
+</nav>
+
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" defer></script>
+<script src="app.js"></script>
+<script src="/t.js" defer></script>
+<script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>
