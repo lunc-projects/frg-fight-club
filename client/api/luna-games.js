@@ -12868,7 +12868,20 @@ function sfPlanFromStripePrice(price) {
 }
 async function sfStripeFetchSubscription(subId) {
   const sk = process.env.STRIPE_SECRET_KEY || '';
-  if (!sk || !/^sub_[A-Za-z0-9_]{6,}$/.test(String(subId || ''))) return null;
+  /* H2 round 7 (Marcus spec): a missing Stripe key or a
+     malformed subscription id is a CONFIGURATION/INPUT error
+     and THROWS. Round 6 returned null for these too, so a
+     misconfigured deployment was indistinguishable from
+     "subscription not found" — webhook and cron could
+     complete work that never happened. null remains ONLY
+     Stripe's definitive HTTP 404 (below). Callers that must
+     not throw (the request-path reconciler, the verifier)
+     already catch explicitly and fail closed on their own
+     terms. */
+  if (!sk) throw new Error('stripe subscription fetch: STRIPE_SECRET_KEY is not configured');
+  if (!/^sub_[A-Za-z0-9_]{6,}$/.test(String(subId || ''))) {
+    throw new Error('stripe subscription fetch: malformed subscription id');
+  }
   /* H2 round 6 (Marcus spec): a definitive 404 — no such
      subscription — still answers null ("nothing to apply";
      the account's lifecycle events own revocation). A
@@ -13144,6 +13157,33 @@ async function sfUserByStripeSub(subId) {
   const out = await upstashPipeline([['GET', 'sf:stripe:sub:' + subId]]);
   const email = out && out[0] && out[0].result ? String(out[0].result) : null;
   return email ? sfLoadUser(email) : null;
+}
+/* H2 round 7 (Marcus spec): STRICT index + account reads for
+   the webhook/cron lifecycle paths. Round 6 resolved webhook
+   accounts through sfUserByStripeSub/sfLoadUser — the plain
+   pipeline collapses a per-command error, a malformed reply,
+   a missing account and a corrupt account into the same
+   null as a confirmed absent index, so the webhook could
+   acknowledge (and mark done) an event over reads that never
+   happened. These helpers validate every reply through
+   sfPipeStrict: a confirmed ABSENT index returns null (the
+   explicit "no associated account" no-op); a failed or
+   malformed read THROWS; an index naming a missing or
+   corrupt account THROWS. Nothing here ever converts a read
+   failure into a "not found" success. */
+async function sfStripeIndexEmailStrict(subId) {
+  const out = await sfPipeStrict([['GET', 'sf:stripe:sub:' + subId]]);
+  const v = out[0].result;
+  return v ? String(v) : null;
+}
+async function sfLoadUserStrict(email) {
+  const out = await sfPipeStrict([['GET', sfUserKey(email)]]);
+  const raw = out[0].result;
+  if (!raw) throw new Error('stripe index points at a missing account: ' + email);
+  let u = null;
+  try { u = JSON.parse(raw); } catch (e) { u = null; }
+  if (!u || typeof u !== 'object') throw new Error('stripe index points at a malformed account: ' + email);
+  return u;
 }
 /* H2 reconciliation: when a Stripe payer's stored entitlement is
    expired or within 48h of expiry, re-read the subscription from
@@ -13469,8 +13509,18 @@ export async function sfCronHandler(req, res) {
     const idx = await cronPipe([['GET', key]]);
     const email = idx[0].result ? String(idx[0].result) : null;
     if (!email) return;
-    const u = await cronLoadUser(email);
-    if (!u) return;
+    /* H2 round 7 (Marcus spec): an indexed-but-missing or
+       corrupt account is FAILED work, never a silent skip —
+       throw so the sweep retains the key in the retry backlog
+       and the run reports complete:false. (cronLoadUser
+       collapsed absent and malformed into the same null as a
+       confirmed no-op; a confirmed absent INDEX above remains
+       the only silent no-op in this sweep.) */
+    const rawU = await cronPipe([['GET', sfUserKey(email)]]);
+    if (!rawU[0].result) throw new Error('stripe index points at a missing account: ' + key);
+    let u = null;
+    try { u = JSON.parse(rawU[0].result); } catch (e) { u = null; }
+    if (!u || typeof u !== 'object') throw new Error('stripe index points at a malformed account: ' + key);
     checked++;
     const before = String(u.plan) + '|' + String(u.planExpires);
     /* H2/M4 round 6: STRICT reconciliation in cron context —
@@ -13493,7 +13543,17 @@ export async function sfCronHandler(req, res) {
     const out = await cronPipe([['GET', key]]);
     let claim = null;
     try { claim = JSON.parse(out[0].result || 'null'); } catch (e) { claim = null; }
-    if (!claim || !claim.email || !claim.sessionId) return;
+    /* H2 round 7 (Marcus spec): a malformed claim record or
+       one missing required fields is FAILED work — throw so
+       the sweep retains the key and reports complete:false.
+       Round 6 silently skipped it, converting corrupt state
+       into a false "all claims processed". The one silent
+       case is a key that vanished between SCAN and GET (its
+       GET answers null): there is nothing left to complete. */
+    if (!out[0].result) return; /* the key vanished mid-sweep: nothing to complete */
+    if (!claim || typeof claim !== 'object' || !claim.email || !claim.sessionId) {
+      throw new Error('stripe claim malformed or missing required fields: ' + key);
+    }
     if (!claim.appliedAt && !claim.blocked) {
       if (await sfCompleteStripeClaim(claim)) { claimsHealed++; return; }
       /* L2 round 6 (Marcus spec): a REJECTED pending claim is
@@ -13991,7 +14051,16 @@ export async function sfWebhookHandler(req, res) {
     if (evt.type === 'invoice.paid' || evt.type === 'invoice.payment_failed'
         || evt.type === 'customer.subscription.updated' || evt.type === 'customer.subscription.deleted') {
       const subId = evt.type.indexOf('invoice.') === 0 ? String(obj.subscription || '') : String(obj.id || '');
-      const u = subId ? await sfUserByStripeSub(subId) : null;
+      /* H2 round 7 (Marcus spec): STRICT index + account
+         reads. A confirmed absent index is the explicit
+         no-associated-account case (a successful no-op — the
+         event may still be marked done). A failed/malformed
+         read, or an index naming a missing or corrupt
+         account, THROWS into the retryable apply-failure path
+         below: no 200, no done marker, the claim is released
+         (or expires) and Stripe redelivers. */
+      const whEmail = subId ? await sfStripeIndexEmailStrict(subId) : null;
+      const u = whEmail ? await sfLoadUserStrict(whEmail) : null;
       if (u) {
         /* The subscription is re-read from Stripe and applied
            through the shared lifecycle state machine — renewals
