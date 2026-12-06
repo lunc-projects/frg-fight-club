@@ -11065,7 +11065,11 @@ const SF_LUA_GIFT_COMMIT = [
   "if wantRec and wantAcct.giftGrant.at ~= wantRec.usedAt then return 'conflict' end",
   "if wantAcct.plan ~= 'premium' then return 'conflict' end",
   "if type(wantAcct.giftGrant.expires) ~= 'number' then return 'conflict' end",
-  "if type(wantAcct.planExpires) ~= 'number' or wantAcct.planExpires < wantAcct.giftGrant.expires then return 'conflict' end",
+  "-- L6 round 11: the writer's invariant is EXACT — a gift grant's expiry",
+  "-- IS the account's planExpires (stamped from the same value). A",
+  "-- prepared account whose planExpires merely COVERS the grant expiry",
+  "-- is not the writer's shape and is never written.",
+  "if type(wantAcct.planExpires) ~= 'number' or wantAcct.planExpires ~= wantAcct.giftGrant.expires then return 'conflict' end",
   "local auditRaw = redis.call('GET', KEYS[5])",
   "local auditState = 'absent'",
   'if auditRaw then',
@@ -11123,12 +11127,18 @@ const SF_LUA_GIFT_COMMIT = [
      account's ID (a wrong-typed or different ID is
      malformed/mismatched identity). This equality is also
      the safe-replacement policy for a grant naming a
+     (Round 11: the ID is REQUIRED — see the check itself.)
      DIFFERENT code: the prepared account may replace it
      wholesale ONLY because it was demonstrably built from
      this very account record (same canonical identity) —
      never on an identity guess. */
   "  if dec9.email ~= ARGV[2] then return 'conflict' end",
-  "  if dec9.id ~= nil and (type(dec9.id) ~= 'string' or dec9.id == '' or dec9.id ~= wantAcct.id) then return 'conflict' end",
+  "-- L6 round 11: the persisted account's canonical ID is REQUIRED —",
+  "-- a nonempty string exactly equal to the expected account's ID.",
+  "-- Round 10 let an ABSENT id pass (identity by email alone); a",
+  "-- persisted account without its canonical ID is incomplete",
+  "-- identity state and this commit never writes over it.",
+  "  if type(dec9.id) ~= 'string' or dec9.id == '' or dec9.id ~= wantAcct.id then return 'conflict' end",
   "  if dec9.giftGrant ~= nil then",
   "    if type(dec9.giftGrant) ~= 'table' then return 'conflict' end",
   "    if wantAudit and dec9.giftGrant.code == wantAudit.code then",
@@ -11138,7 +11148,14 @@ const SF_LUA_GIFT_COMMIT = [
   "      if wantRec and dec9.giftGrant.at ~= wantRec.usedAt then return 'conflict' end",
   "      if wantRec and type(wantRec.created) == 'number' and dec9.giftGrant.at < wantRec.created then return 'conflict' end",
   "      if type(dec9.giftGrant.expires) ~= 'number' then return 'conflict' end",
-  "      if type(dec9.planExpires) ~= 'number' or dec9.planExpires < dec9.giftGrant.expires then return 'conflict' end",
+  "-- L6 round 11: a standing same-code grant must match the intended",
+  "-- grant EXACTLY — same expiry, and the account's planExpires equal",
+  "-- to BOTH its own grant's expiry (the writer's invariant) and the",
+  "-- expected account's planExpires. A merely-covering planExpires",
+  "-- is a grant/account mismatch, never an 'already'.",
+  "      if dec9.giftGrant.expires ~= wantAcct.giftGrant.expires then return 'conflict' end",
+  "      if type(dec9.planExpires) ~= 'number' or dec9.planExpires ~= dec9.giftGrant.expires then return 'conflict' end",
+  "      if dec9.planExpires ~= wantAcct.planExpires then return 'conflict' end",
   '      acctGrantOk = true',
   '    end',
   '  end',
@@ -11150,7 +11167,13 @@ const SF_LUA_GIFT_COMMIT = [
   "  local mAt = nil",
   "  if string.sub(used, 1, 1) == '{' then",
   "    local okd, dec = pcall(cjson.decode, used)",
-  "    if not okd or not dec or not dec.email then return 'conflict' end",
+  "-- L6 round 11: a timestamped (JSON) marker must be in the EXACT",
+  "-- canonical format — a table with a nonempty string email and a",
+  "-- finite positive numeric at. Anything else presenting as a",
+  "-- timestamped marker is malformed state (conflict), never a",
+  "-- legacy marker: no upgrade, no re-anchor, no overwrite.",
+  "    if not okd or type(dec) ~= 'table' or type(dec.email) ~= 'string' or dec.email == '' then return 'conflict' end",
+  "    if type(dec.at) ~= 'number' or dec.at <= 0 then return 'conflict' end",
   "    em = dec.email",
   "    mAt = dec.at",
   "  end",
@@ -11836,20 +11859,42 @@ async function sfScanFinish(recentKey, lifeKey, attemptKey, claimToken, complete
    never mistake a legacy marker for a different owner, and
    the embedded timestamp anchors grant expiry to the
    ORIGINAL consumption, not to whenever recovery ran. */
-function sfGiftMarkerEmail(raw) {
-  const s = raw === null || raw === undefined ? '' : String(raw);
-  if (!s) return '';
+/* L6 round 11 (Marcus spec): the STRICT gift-marker parse,
+   replacing sfGiftMarkerEmail/sfGiftMarkerAt. A marker is
+   one of three shapes:
+   - ABSENT (null/empty): no marker stands;
+   - LEGACY: a bare email string (pre-round-4 markers) — it
+     carries NO timestamp, and that absence is legitimate:
+     it may be upgraded to the canonical timestamped format;
+   - TIMESTAMPED: the canonical JSON {"email","at"} — the
+     email a nonempty string and `at` a finite POSITIVE
+     number, exactly.
+   Anything else that presents as a timestamped marker (a
+   '{'-prefixed value) but fails those rules — unparseable,
+   a non-object, a missing/empty/non-string email, or an
+   `at` that is missing, zero, negative, non-numeric or
+   non-finite — is MALFORMED: a present-but-broken
+   timestamped marker, which is a FAILURE state, never a
+   legacy marker. The round-10 sfGiftMarkerAt coerced every
+   one of those to 0, which callers then read as "no
+   timestamp" — a malformed marker could be silently
+   upgraded or re-anchored (even to `now`) as if it were a
+   legacy one, and a malformed JSON marker's raw text could
+   be read as its "email". Callers now branch on the state:
+   malformed fails closed everywhere it is read. */
+function sfGiftMarkerParse(raw) {
+  if (raw === null || raw === undefined) return { state: 'absent', email: '', at: null };
+  const s = String(raw);
+  if (!s) return { state: 'absent', email: '', at: null };
   if (s.charAt(0) === '{') {
-    try { const m = JSON.parse(s); if (m && m.email) return String(m.email); } catch (e) { /* fall through */ }
+    let m = null;
+    try { m = JSON.parse(s); } catch (e) { m = null; }
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return { state: 'malformed', email: '', at: null };
+    if (typeof m.email !== 'string' || !m.email) return { state: 'malformed', email: '', at: null };
+    if (typeof m.at !== 'number' || !Number.isFinite(m.at) || m.at <= 0) return { state: 'malformed', email: '', at: null };
+    return { state: 'timestamped', email: m.email, at: m.at };
   }
-  return s;
-}
-function sfGiftMarkerAt(raw) {
-  const s = raw === null || raw === undefined ? '' : String(raw);
-  if (s.charAt(0) === '{') {
-    try { const m = JSON.parse(s); if (m && typeof m.at === 'number') return m.at; } catch (e) { /* fall through */ }
-  }
-  return 0;
+  return { state: 'legacy', email: s, at: null };
 }
 /* M4 + L1 round 5 (Marcus spec): offline-pack authenticity is
    ASYMMETRIC. The v3 metadata-only HMAC is replaced by a v4
@@ -14840,7 +14885,16 @@ export async function sfCronHandler(req, res) {
      throws — the sweep item stays retryable and nothing is
      written. Returns the marker's email + timestamp. */
   const giftPairValidate = (code, markerRaw, rec) => {
-    const markerEmail = sfGiftMarkerEmail(markerRaw);
+    /* L6 round 11: the marker is read through the STRICT
+       parse — a present-but-malformed timestamped marker
+       fails the item (retryable, nothing written, never
+       upgraded); only a LEGACY bare-email marker carries
+       no timestamp, and only it may be upgraded. */
+    const mp = sfGiftMarkerParse(markerRaw);
+    if (mp.state === 'malformed') {
+      throw new Error('gift sweep: timestamped marker is malformed for ' + code);
+    }
+    const markerEmail = mp.email;
     if (!markerEmail) throw new Error('gift sweep: marker names no redeemer for ' + code);
     if (!rec || typeof rec !== 'object' || Array.isArray(rec)) {
       throw new Error('gift sweep: missing/malformed record for ' + code);
@@ -14856,10 +14910,13 @@ export async function sfCronHandler(req, res) {
       if (typeof rec.usedAt !== 'number' || !Number.isFinite(rec.usedAt) || rec.usedAt < rec.created) {
         throw new Error('gift sweep: record redemption time is incoherent for ' + code);
       }
-      const mAt = sfGiftMarkerAt(markerRaw);
-      if (mAt > 0 && rec.usedAt !== mAt) throw new Error('gift sweep: marker/record timestamp mismatch for ' + code);
+      if (mp.state === 'timestamped' && rec.usedAt !== mp.at) {
+        throw new Error('gift sweep: marker/record timestamp mismatch for ' + code);
+      }
+    } else if (mp.state === 'timestamped' && mp.at < rec.created) {
+      throw new Error('gift sweep: marker timestamp predates the record creation for ' + code);
     }
-    return { markerEmail, markerAt: sfGiftMarkerAt(markerRaw) };
+    return { markerEmail, markerAt: mp.at, markerState: mp.state };
   };
   /* L6 round 10: the ACCOUNT half of the same validation,
      shared by both gift sweeps before any write (the audit
@@ -14873,14 +14930,30 @@ export async function sfCronHandler(req, res) {
      whether the recorded grant already stands. */
   const giftAccountValidate = async (code, email, usedAt) => {
     const usr = await cronLoadGiftUser(email);
-    if (usr.giftGrant !== undefined && usr.giftGrant !== null
-        && (typeof usr.giftGrant !== 'object' || Array.isArray(usr.giftGrant))) {
+    /* L6 round 11 (Marcus spec): the canonical account must
+       carry its nonempty canonical ID (a repair is never
+       performed for an account whose identity is incomplete),
+       and a giftGrant field that is PRESENT must be a plain
+       object — null included: round 10 let giftGrant:null
+       pass as "no grant", but null is a non-object grant
+       state (the writer only ever stores an object or
+       nothing), so it fails like any other malformed grant. */
+    if (typeof usr.id !== 'string' || !usr.id) {
+      throw new Error('gift sweep: account has no canonical id for ' + code);
+    }
+    if (usr.giftGrant !== undefined
+        && (usr.giftGrant === null || typeof usr.giftGrant !== 'object' || Array.isArray(usr.giftGrant))) {
       throw new Error('gift sweep: non-object giftGrant on the account for ' + code);
     }
     const hasThisGrant = !!(usr.giftGrant && usr.giftGrant.code === code);
     if (hasThisGrant) {
+      /* The writer's invariant is exact: a gift grant's
+         expiry IS the account's planExpires (sfApplyGiftGrantTo
+         stamps them from the same value) — anything short of
+         or beyond it is a grant/account mismatch, not a
+         grant the sweep may stand behind. */
       if (usr.giftGrant.at !== usedAt || typeof usr.giftGrant.expires !== 'number'
-          || !Number.isFinite(usr.giftGrant.expires) || (usr.planExpires || 0) < usr.giftGrant.expires) {
+          || !Number.isFinite(usr.giftGrant.expires) || usr.planExpires !== usr.giftGrant.expires) {
         throw new Error('gift sweep: account grant is inconsistent with the record for ' + code);
       }
     }
@@ -16691,7 +16764,16 @@ export async function sfHandler(req, res) {
       };
       const usedMark0 = await upstashPipeline([['GET', sfGiftUsedKey(code)]]);
       const markerRaw = usedMark0 && usedMark0[0] && usedMark0[0].result ? String(usedMark0[0].result) : '';
-      const markerOwner = sfGiftMarkerEmail(markerRaw);
+      /* L6 round 11: the marker is read through the STRICT
+         parse. A present-but-MALFORMED timestamped marker is
+         corrupt state — a non-success integrity conflict for
+         any redeemer, never a legacy marker to upgrade or
+         re-anchor, and never evidence about another account. */
+      const markerParsed = sfGiftMarkerParse(markerRaw);
+      if (markerParsed.state === 'malformed') {
+        return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
+      }
+      const markerOwner = markerParsed.email;
       if ((markerOwner && markerOwner !== u.email) || (rec.usedBy && rec.usedBy !== u.email)) {
         return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
       }
@@ -16732,8 +16814,7 @@ export async function sfHandler(req, res) {
              (the commit and the cron sweep own those repairs)
              and do not block the recovery answer. */
           let giftConflict = false;
-          const markerAt8 = sfGiftMarkerAt(markerRaw);
-          if (markerOwner === u.email && markerAt8 > 0 && Number(rec.usedAt || 0) !== markerAt8) giftConflict = true;
+          if (markerOwner === u.email && markerParsed.state === 'timestamped' && Number(rec.usedAt || 0) !== markerParsed.at) giftConflict = true;
           if (typeof myGrant.at === 'number' && myGrant.at > 0 && Number(rec.usedAt || 0) !== myGrant.at) giftConflict = true;
           const auditOut8 = await upstashPipeline([['GET', 'sf:giftcode:audit:' + code]]);
           const auditRaw8 = auditOut8 && auditOut8[0] && auditOut8[0].result ? String(auditOut8[0].result) : '';
@@ -16782,7 +16863,7 @@ export async function sfHandler(req, res) {
              the cron sweep, never to trusting this field. */
           return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
         }
-        const outcome = await giftCommit(rec.usedAt || sfGiftMarkerAt(markerRaw) || now);
+        const outcome = await giftCommit(rec.usedAt || (markerParsed.state === 'timestamped' ? markerParsed.at : null) || now);
         if (outcome === 'ok' || outcome === 'already') {
           await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
           return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
@@ -16801,8 +16882,13 @@ export async function sfHandler(req, res) {
       if (markerOwner === u.email) {
         /* Legacy split (pre-round-4): the marker names this
            account but the record was never finalized. Complete
-           it atomically, anchored to the marker's own time. */
-        const outcome = await giftCommit(sfGiftMarkerAt(markerRaw) || now);
+           it atomically, anchored to the marker's own time.
+           Round 11: only a LEGACY bare-email marker upgrades
+           with a fresh anchor — a TIMESTAMPED marker anchors
+           to its own recorded time, exactly. (A malformed
+           timestamped marker never reaches this branch: it
+           was refused above.) */
+        const outcome = await giftCommit(markerParsed.state === 'timestamped' ? markerParsed.at : now);
         if (outcome === 'ok' || outcome === 'already') {
           await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
           return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
