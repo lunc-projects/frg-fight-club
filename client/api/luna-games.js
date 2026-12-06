@@ -13062,6 +13062,32 @@ async function sfStripeFetchSubscription(subId) {
   if (!r.ok) throw new Error('stripe subscription fetch failed: HTTP ' + r.status);
   const d = await r.json();
   if (!d || typeof d !== 'object' || d.error) throw new Error('stripe subscription fetch failed: malformed reply');
+  /* H2 round 8 (Marcus spec): a 2xx body is not trusted by
+     status alone — the reply must BE the subscription that
+     was asked for, in the shape every consumer relies on:
+     the same id, a boolean livemode, a nonempty status, an
+     items.data array whose entries each carry a price
+     object, an integer current_period_end, and a customer
+     that is a string or null when present. Anything else
+     THROWS (malformed), exactly like a 5xx — only the 404
+     above may answer null. Round 7 returned a `{}` 2xx body
+     or another subscription's record to callers that then
+     completed lifecycle work over it. */
+  if (Array.isArray(d) || d.id !== subId) throw new Error('stripe subscription fetch failed: reply is not the requested subscription');
+  if (typeof d.livemode !== 'boolean') throw new Error('stripe subscription fetch failed: livemode missing or not boolean');
+  if (typeof d.status !== 'string' || !d.status) throw new Error('stripe subscription fetch failed: status missing');
+  if (!d.items || typeof d.items !== 'object' || Array.isArray(d.items) || !Array.isArray(d.items.data)) {
+    throw new Error('stripe subscription fetch failed: items malformed');
+  }
+  for (const it of d.items.data) {
+    if (!it || typeof it !== 'object' || Array.isArray(it) || !it.price || typeof it.price !== 'object' || Array.isArray(it.price)) {
+      throw new Error('stripe subscription fetch failed: item price malformed');
+    }
+  }
+  if (!Number.isInteger(d.current_period_end)) throw new Error('stripe subscription fetch failed: current_period_end missing or not an integer');
+  if (d.customer !== undefined && d.customer !== null && typeof d.customer !== 'string') {
+    throw new Error('stripe subscription fetch failed: customer malformed');
+  }
   return d;
 }
 /* The deployment's expected Stripe mode (L2 round 3): ONLY an
@@ -13339,13 +13365,63 @@ async function sfStripeIndexEmailStrict(subId) {
   const v = out[0].result;
   return v ? String(v) : null;
 }
+/* H2 round 8 (Marcus spec): ONE shared account-record
+   validator for every strict consumer (the strict loader,
+   the cron subscription sweep, the lifecycle CAS commit).
+   Round 7 checked only "is it an object" at each site, so a
+   present-but-empty `{}` record under a live index passed
+   everywhere and downstream code completed work over an
+   account that does not exist in any meaningful sense. The
+   required shape is the canonical signup record: the email
+   must be a nonempty string EQUAL to the key's email (a
+   record stored under the wrong key is corrupt, not a
+   different account), created/trialEnds/planExpires finite
+   numbers, plan null or a string, emailVerified a boolean
+   when present (absent stays the L4 legacy shape), and
+   stripe — when present and non-null — a non-array object
+   (null is the legitimate gift-detached state). */
+function sfAccountRecordValid(u, email) {
+  if (!u || typeof u !== 'object' || Array.isArray(u)) return false;
+  if (typeof u.email !== 'string' || !u.email || u.email !== email) return false;
+  if (typeof u.created !== 'number' || !Number.isFinite(u.created)) return false;
+  if (typeof u.trialEnds !== 'number' || !Number.isFinite(u.trialEnds)) return false;
+  if (!(u.plan === null || typeof u.plan === 'string')) return false;
+  if (typeof u.planExpires !== 'number' || !Number.isFinite(u.planExpires)) return false;
+  if (u.emailVerified !== undefined && typeof u.emailVerified !== 'boolean') return false;
+  if (u.stripe !== undefined && u.stripe !== null && (typeof u.stripe !== 'object' || Array.isArray(u.stripe))) return false;
+  return true;
+}
+/* H2 round 8 (Marcus spec): ONE shared claim-record
+   validator for the cron claim sweep (and the applied
+   branch's index repair in sfCompleteStripeClaim). The
+   claim must belong to the key it was read from (sessionId
+   equals the key suffix), carry a nonempty email, a
+   SUPPORTED plan, a nonempty priceId, boolean mode evidence
+   (a claim without it can never complete — it is failed
+   work, not skippable work), an appliedAt that is absent or
+   a finite number >= 0, a blocked marker that is a string
+   when present, and — when applied — a valid subscription
+   id, because the index repair keys off it. */
+function sfClaimRecordValid(claim, keySessionId) {
+  if (!claim || typeof claim !== 'object' || Array.isArray(claim)) return false;
+  if (claim.sessionId !== keySessionId) return false;
+  if (typeof claim.email !== 'string' || !claim.email) return false;
+  if (!Object.prototype.hasOwnProperty.call(SF_PLANS, claim.plan)) return false;
+  if (typeof claim.priceId !== 'string' || !claim.priceId) return false;
+  if (typeof claim.livemode !== 'boolean') return false;
+  if (claim.appliedAt !== undefined
+    && !(typeof claim.appliedAt === 'number' && Number.isFinite(claim.appliedAt) && claim.appliedAt >= 0)) return false;
+  if (claim.blocked !== undefined && typeof claim.blocked !== 'string') return false;
+  if (claim.appliedAt && !/^sub_[A-Za-z0-9_]{6,}$/.test(String(claim.subId || ''))) return false;
+  return true;
+}
 async function sfLoadUserStrict(email) {
   const out = await sfPipeStrict([['GET', sfUserKey(email)]]);
   const raw = out[0].result;
   if (!raw) throw new Error('stripe index points at a missing account: ' + email);
   let u = null;
   try { u = JSON.parse(raw); } catch (e) { u = null; }
-  if (!u || typeof u !== 'object') throw new Error('stripe index points at a malformed account: ' + email);
+  if (!sfAccountRecordValid(u, email)) throw new Error('stripe index points at a malformed account: ' + email);
   return u;
 }
 /* H2 reconciliation: when a Stripe payer's stored entitlement is
@@ -13383,7 +13459,10 @@ async function sfCommitSubscriptionLifecycle(email, subId, sub) {
     if (!raw) return { outcome: 'dropped', user: null };
     let u = null;
     try { u = JSON.parse(raw); } catch (e) { u = null; }
-    if (!u || typeof u !== 'object') throw new Error('lifecycle commit: account record malformed for ' + email);
+    /* H2 round 8: the fresh snapshot must pass the shared
+       account validator — a present-but-malformed record
+       throws (retryable) instead of feeding the CAS. */
+    if (!sfAccountRecordValid(u, email)) throw new Error('lifecycle commit: account record malformed for ' + email);
     const bound = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
       ? String(u.stripe.subscription) : '';
     if (bound !== String(subId)) return { outcome: 'dropped', user: u };
@@ -13486,6 +13565,14 @@ async function sfCompleteStripeClaim(claim) {
     return false;
   }
   if (claim.appliedAt) {
+    /* H2 round 8 (Marcus spec): an APPLIED claim without a
+       valid subscription id cannot have its index repaired —
+       that is failed work and THROWS into the retry backlog,
+       never a silent success that skips the repair (round 7
+       indexed `undefined` or returned true over it). */
+    if (!/^sub_[A-Za-z0-9_]{6,}$/.test(String(claim.subId || ''))) {
+      throw new Error('stripe claim applied but has no valid subscription id: ' + claim.sessionId);
+    }
     /* H2 round 6: even the idempotent re-assert confirms its
        index write in strict mode — a failed re-assert throws
        so the caller (cron) keeps the key retryable instead of
@@ -13737,7 +13824,10 @@ export async function sfCronHandler(req, res) {
     if (!rawU[0].result) throw new Error('stripe index points at a missing account: ' + key);
     let u = null;
     try { u = JSON.parse(rawU[0].result); } catch (e) { u = null; }
-    if (!u || typeof u !== 'object') throw new Error('stripe index points at a malformed account: ' + key);
+    /* H2 round 8: the shared account validator — a present
+       but empty/wrong-shaped record under the index is
+       failed work, exactly like a malformed one. */
+    if (!sfAccountRecordValid(u, email)) throw new Error('stripe index points at a malformed account: ' + key);
     checked++;
     const before = String(u.plan) + '|' + String(u.planExpires);
     /* H2/M4 round 6: STRICT reconciliation in cron context —
@@ -13768,7 +13858,12 @@ export async function sfCronHandler(req, res) {
        case is a key that vanished between SCAN and GET (its
        GET answers null): there is nothing left to complete. */
     if (!out[0].result) return; /* the key vanished mid-sweep: nothing to complete */
-    if (!claim || typeof claim !== 'object' || !claim.email || !claim.sessionId) {
+    /* H2 round 8 (Marcus spec): the shared claim validator —
+       key binding, supported plan, price id, boolean mode
+       evidence, appliedAt/blocked shapes, and a valid subId
+       on applied claims are ALL required; any violation is
+       failed work retained in the backlog. */
+    if (!sfClaimRecordValid(claim, key.slice('sf:stripe:claim:'.length))) {
       throw new Error('stripe claim malformed or missing required fields: ' + key);
     }
     if (!claim.appliedAt) {
