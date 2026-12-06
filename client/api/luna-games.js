@@ -17401,7 +17401,15 @@ export async function sfHandler(req, res) {
       const now = Date.now();
       /* H1 round 2: every account carries an immutable random id
          from birth — the owner gate pins to it, never to email. */
-      const u = { id: crypto.randomUUID(), email, emailVerified: false, ph: await sfHashPassword(pw), created: now, trialEnds: 0, plan: null, planExpires: 0, subSource: null };
+      /* Final confirmation (Marcus, Dec 6, 2026): the mail
+         posture is evaluated ONCE, here, so the trial can ride
+         the atomic signup commit below — in the no-provider
+         posture trialEnds is born set inside the committed
+         account object, never patched in afterwards by a
+         separate store call (a failed patch would silently
+         lose the trial while the response showed it live). */
+      const mailConfigured = sfMailProviderConfigured();
+      const u = { id: crypto.randomUUID(), email, emailVerified: false, ph: await sfHashPassword(pw), created: now, trialEnds: mailConfigured ? 0 : now + SF_TRIAL_MS, plan: null, planExpires: 0, subSource: null };
       /* Round 5E (M10): ONE Lua transition creates the account
          (SET NX) and — for a valid referral code — writes the
          durable referral OUTBOX intent in the same transition
@@ -17444,17 +17452,14 @@ export async function sfHandler(req, res) {
       /* OWNER RULING (Tom, Dec 6, 2026) — NO-PROVIDER POSTURE:
          when no mail provider is configured there is no
          verification email to wait for, so signup completes
-         NOW: the 7-day trial starts here (in the configured
-         posture it starts at confirmation) and a session is
-         issued at once — the client's ordinary adopt-session
-         path takes it from there. The account stays
-         emailVerified:false. The trial start is persisted
-         with a plain SET: the account was created by the
-         atomic commit above and this request is its only
-         writer at this moment. */
-      if (!sfMailProviderConfigured()) {
-        u.trialEnds = now + SF_TRIAL_MS;
-        await upstashPipeline([['SET', sfUserKey(email), JSON.stringify(u)]]);
+         NOW: the 7-day trial started at signup — it was set
+         on the account object at construction and landed in
+         the SAME atomic commit that created the account (in
+         the configured posture it starts at confirmation) —
+         and a session is issued at once: the client's
+         ordinary adopt-session path takes it from there.
+         The account stays emailVerified:false. */
+      if (!mailConfigured) {
         const csrf = await sfIssueSession(res, email);
         return res.status(200).json({ ok: true, csrf, account: await sfAccountViewAsync(u) });
       }
