@@ -11065,6 +11065,10 @@ const SF_LUA_GIFT_COMMIT = [
   "if wantRec and wantAcct.giftGrant.at ~= wantRec.usedAt then return 'conflict' end",
   "if wantAcct.plan ~= 'premium' then return 'conflict' end",
   "if type(wantAcct.giftGrant.expires) ~= 'number' then return 'conflict' end",
+  "-- L6 round 14: the INTENDED record's usedAt must not predate its",
+  "-- own creation either (the JS writer never builds one; a prepared",
+  "-- record that carries one is not the writer's shape).",
+  "if wantRec and type(wantRec.usedAt) == 'number' and type(wantRec.created) == 'number' and wantRec.usedAt < wantRec.created then return 'conflict' end",
   "-- L6 round 11: the writer's invariant is EXACT — a gift grant's expiry",
   "-- IS the account's planExpires (stamped from the same value). A",
   "-- prepared account whose planExpires merely COVERS the grant expiry",
@@ -11088,6 +11092,11 @@ const SF_LUA_GIFT_COMMIT = [
   'if recRaw then',
   "  local okr, decr = pcall(cjson.decode, recRaw)",
   "  if not okr or type(decr) ~= 'table' then return 'conflict' end",
+  "-- L6 round 14: a stored usedAt EARLIER than the record's own",
+  "-- stored creation is impossible writer state — rejected here",
+  "-- for the stored record (and below for the intended record),",
+  "-- whether or not the record is finalized.",
+  "  if type(decr.usedAt) == 'number' and type(decr.created) == 'number' and decr.usedAt < decr.created then return 'conflict' end",
   /* "Finalized" is a STRING usedBy: minted records carry
      usedBy as JSON null, which cjson decodes to the TRUTHY
      cjson.null sentinel — a truthiness test would classify
@@ -11198,7 +11207,12 @@ const SF_LUA_GIFT_COMMIT = [
   "    for _ in pairs(dec) do nkeys = nkeys + 1 end",
   "    if nkeys ~= 2 or dec.email == nil or dec.at == nil then return 'conflict' end",
   "    if not canonEmail(dec.email) then return 'conflict' end",
-  "    if type(dec.at) ~= 'number' or dec.at <= 0 then return 'conflict' end",
+  "-- L6 round 14: the finite-positive guard is EXPLICIT — NaN fails",
+  "-- every ordinary comparison in Lua (dec.at <= 0 is false for NaN),",
+  "-- so NaN and both infinities are rejected by name, and the",
+  "-- timestamp must be an integer (the writer's form; cjson decodes",
+  "-- 1e999 to +inf, which the old guard also let through).",
+  "    if type(dec.at) ~= 'number' or dec.at <= 0 or dec.at ~= dec.at or dec.at == math.huge or dec.at == -math.huge or dec.at ~= math.floor(dec.at) then return 'conflict' end",
   "    em = dec.email",
   "    mAt = dec.at",
   "  else",
@@ -11927,6 +11941,9 @@ function sfGiftMarkerParse(raw) {
      - TIMESTAMPED: a '{'-prefixed string parsing to a plain
        non-array object with EXACTLY the own keys {email, at},
        a canonical email, and a finite positive numeric at.
+       Round 14: at must be an INTEGER, the raw string must
+       equal the canonical re-serialization of the tuple,
+       and a non-string raw is malformed (never coerced).
      EVERYTHING else is MALFORMED: the empty string,
      leading-whitespace JSON, arrays, scalars ('null', '[]',
      numbers), non-canonical or invalid bare emails, missing
@@ -11939,7 +11956,13 @@ function sfGiftMarkerParse(raw) {
      step-3 wording is implemented as this one-way flow and
      recorded in the round-13 pack README). */
   if (raw === null || raw === undefined) return { state: 'absent', email: '', at: null };
-  const s = String(raw);
+  /* L6 round 14: a NON-STRING raw (a number, a boolean, an
+     object handed back by the store) is MALFORMED
+     explicitly — round 13 coerced it with String(raw),
+     which could turn a stored scalar into a plausible bare
+     marker. Only an actual string can be a marker. */
+  if (typeof raw !== 'string') return { state: 'malformed', email: '', at: null };
+  const s = raw;
   if (!s) return { state: 'malformed', email: '', at: null };
   if (s.charAt(0) === '{') {
     let m = null;
@@ -11947,7 +11970,17 @@ function sfGiftMarkerParse(raw) {
     if (!m || typeof m !== 'object' || Array.isArray(m)) return { state: 'malformed', email: '', at: null };
     if (!sfOwnKeySetOk(m, ['email', 'at'])) return { state: 'malformed', email: '', at: null };
     if (typeof m.email !== 'string' || sfNormEmail(m.email) !== m.email) return { state: 'malformed', email: '', at: null };
-    if (typeof m.at !== 'number' || !Number.isFinite(m.at) || m.at <= 0) return { state: 'malformed', email: '', at: null };
+    /* L6 round 14: the timestamp must be a finite positive
+       INTEGER (a fractional at is not a writer value), and
+       the RAW string must be the canonical re-serialization
+       of the parsed tuple — the writer's exact bytes
+       (JSON.stringify({email, at}), keys in writer order,
+       no spaces). Reordered keys, added whitespace, or any
+       other faithful-but-different serialization is
+       MALFORMED: the marker on disk is the writer's string
+       or it is not the writer's marker. */
+    if (typeof m.at !== 'number' || !Number.isFinite(m.at) || m.at <= 0 || !Number.isInteger(m.at)) return { state: 'malformed', email: '', at: null };
+    if (s !== JSON.stringify({ email: m.email, at: m.at })) return { state: 'malformed', email: '', at: null };
     return { state: 'timestamped', email: m.email, at: m.at };
   }
   if (sfNormEmail(s) !== s) return { state: 'malformed', email: '', at: null };
@@ -17661,13 +17694,27 @@ export async function sfHandler(req, res) {
            before the fenced script is even evaluated. A
            disagreement answers 'conflict' with zero writes,
            judged by the same predicate the cron sweeps and
-           the recovery branch use. (A fresh redemption's
-           record is unfinalized; the script's own inspection
-           governs it, as before.) */
-        if (rec && typeof rec.usedBy === 'string' && rec.usedBy) {
+           the recovery branch use.
+           L6 round 14 (Marcus spec step 2): the predicate
+           now runs for EVERY commit — fresh, open, split or
+           finalized — and it runs FIRST, before the claim is
+           acquired (the claim SET NX is itself a mutation)
+           and before the fenced script is evaluated. The
+           marker and audit entry are read fresh here; the
+           round-12 finalized-only gate below the claim is
+           gone. Absent values are the repairable split
+           states the predicate deliberately passes; any
+           PRESENT value that disagrees — a malformed
+           marker (round 14: including a non-canonical
+           serialization or a fractional/non-finite
+           timestamp), a finalized record whose usedAt
+           predates its creation, an inconsistent audit
+           entry — answers 'conflict' with ZERO writes on
+           every path, not only on already-finalized ones. */
+        {
           const chk = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', 'sf:giftcode:audit:' + code]]);
-          const chkMarker = chk && chk[0] && chk[0].result !== null && chk[0].result !== undefined ? String(chk[0].result) : null;
-          const chkAudit = chk && chk[1] && chk[1].result !== null && chk[1].result !== undefined ? String(chk[1].result) : null;
+          const chkMarker = chk && chk[0] && chk[0].result !== null && chk[0].result !== undefined ? chk[0].result : null;
+          const chkAudit = chk && chk[1] && chk[1].result !== null && chk[1].result !== undefined ? chk[1].result : null;
           if (!sfGiftTupleValid(u, rec, chkMarker, chkAudit, code)) return 'conflict';
         }
         const usr = JSON.parse(JSON.stringify(u));
