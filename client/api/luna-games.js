@@ -16300,7 +16300,10 @@ export async function sfCronHandler(req, res) {
        and must fail in giftPairValidate, never be read as
        finished work. */
     if (got[0].result === null || got[0].result === undefined) return;
-    const markerRaw = String(got[0].result);
+    /* L6 round 15: RAW marker value to the validator — no
+       String() coercion (a non-string stored marker is
+       malformed state, not text to be parsed). */
+    const markerRaw = got[0].result;
     let rec = null;
     try { rec = JSON.parse(got[1].result || 'null'); } catch (e) { rec = null; }
     /* L6 round 10: validate the pair, then the account,
@@ -16396,7 +16399,7 @@ export async function sfCronHandler(req, res) {
            agreeing timestamps) AND the account must validate
            before the audit repair; a disagreement throws and
            stays retryable instead of being silently skipped. */
-        giftPairValidate(code, String(m[0].result), rec);
+        giftPairValidate(code, m[0].result, rec); /* round 15: raw marker, no String() coercion */
         await giftAccountValidate(code, String(rec.usedBy), rec.usedAt, rec);
         await ensureGiftAudit(code, String(rec.usedBy), rec.usedAt);
       }
@@ -17766,6 +17769,30 @@ export async function sfHandler(req, res) {
            marker/record/audit state disagrees — the script
            wrote nothing and the caller answers a non-success
            integrity conflict. */
+        /* L6 round 15 (Marcus spec step 2): THE TUPLE GATE
+           RUNS FIRST — before the claim is even READ, let
+           alone acquired. Round 14's comment claimed this
+           order but the code acquired the claim (GET, then
+           SET NX — itself a mutation) before validating, so
+           a malformed tuple still produced a claim write.
+           Now the marker and audit entry are read fresh and
+           sfGiftTupleValid judges the tuple before ANY claim
+           GET/SET, EVAL, or account/record/marker/grant/
+           audit mutation: an invalid tuple answers
+           'conflict' with ZERO writes on every path. Absent
+           values are the repairable split states the
+           predicate deliberately passes; any PRESENT value
+           that disagrees — a malformed marker (including a
+           non-canonical serialization or a fractional/
+           non-finite timestamp), a finalized record whose
+           usedAt predates its creation, an inconsistent
+           audit entry — is a conflict. */
+        {
+          const chk = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', 'sf:giftcode:audit:' + code]]);
+          const chkMarker = chk && chk[0] && chk[0].result !== null && chk[0].result !== undefined ? chk[0].result : null;
+          const chkAudit = chk && chk[1] && chk[1].result !== null && chk[1].result !== undefined ? chk[1].result : null;
+          if (!sfGiftTupleValid(u, rec, chkMarker, chkAudit, code)) return 'conflict';
+        }
         const claimKey = sfGiftClaimKey(code);
         const cOut = await upstashPipeline([['GET', claimKey]]);
         let claim = parseGiftClaim(cOut && cOut[0] && cOut[0].result);
@@ -17785,37 +17812,9 @@ export async function sfHandler(req, res) {
           }
         }
         if (!fence) return 'busy';
-        /* L6 round 12 (Marcus spec): COMMIT PREPARATION runs
-           the one named tuple predicate (sfGiftTupleValid)
-           whenever the stored record is FINALIZED — the
-           current marker, the account and the audit entry
-           must form a consistent tuple with the record
-           before the fenced script is even evaluated. A
-           disagreement answers 'conflict' with zero writes,
-           judged by the same predicate the cron sweeps and
-           the recovery branch use.
-           L6 round 14 (Marcus spec step 2): the predicate
-           now runs for EVERY commit — fresh, open, split or
-           finalized — and it runs FIRST, before the claim is
-           acquired (the claim SET NX is itself a mutation)
-           and before the fenced script is evaluated. The
-           marker and audit entry are read fresh here; the
-           round-12 finalized-only gate below the claim is
-           gone. Absent values are the repairable split
-           states the predicate deliberately passes; any
-           PRESENT value that disagrees — a malformed
-           marker (round 14: including a non-canonical
-           serialization or a fractional/non-finite
-           timestamp), a finalized record whose usedAt
-           predates its creation, an inconsistent audit
-           entry — answers 'conflict' with ZERO writes on
-           every path, not only on already-finalized ones. */
-        {
-          const chk = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', 'sf:giftcode:audit:' + code]]);
-          const chkMarker = chk && chk[0] && chk[0].result !== null && chk[0].result !== undefined ? chk[0].result : null;
-          const chkAudit = chk && chk[1] && chk[1].result !== null && chk[1].result !== undefined ? chk[1].result : null;
-          if (!sfGiftTupleValid(u, rec, chkMarker, chkAudit, code)) return 'conflict';
-        }
+        /* The tuple gate already ran above (round 15: before
+           claim acquisition); from here the claim is held and
+           the fenced script is the only writer. */
         const usr = JSON.parse(JSON.stringify(u));
         /* M11 round 5: capture the Stripe binding BEFORE the
            grant — if the grant detaches it (moves it to
@@ -17887,8 +17886,13 @@ export async function sfHandler(req, res) {
          string is malformed state, never "no marker". Round
          11 collapsed both to '' here, which the parser then
          read as absent. */
+      /* L6 round 15: the value passes RAW (round 12 carried
+         it through String(), which would coerce a non-string
+         stored value into a parseable string — a non-string
+         marker must classify as malformed, not be laundered
+         into text). */
       const markerRaw = usedMark0 && usedMark0[0] && usedMark0[0].result !== null && usedMark0[0].result !== undefined
-        ? String(usedMark0[0].result) : null;
+        ? usedMark0[0].result : null;
       /* L6 round 11: the marker is read through the STRICT
          parse. A present-but-MALFORMED timestamped marker is
          corrupt state — a non-success integrity conflict for
@@ -18044,6 +18048,30 @@ export async function sfHandler(req, res) {
         return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
       }
       if (outcome === 'conflict') {
+        /* L6 round 15: a CONCURRENT first redemption can land
+           between this request's state reads and its fenced
+           commit — the winner's finalized record then makes
+           the script answer 'conflict', where the SAME state
+           seen at load time (the branch above) answers
+           'already used'. (Rounds ≤14 stopped the loser at
+           the winner's claim instead; the round-15
+           gate-before-claim order lets her reach the script.)
+           Re-read the pair once and reclassify ONLY that
+           race: a malformed marker still conflicts first
+           (the load-time order); a finalization naming
+           ANOTHER account is the race loss, answered exactly
+           like the load-time branch. Every other conflict —
+           this account's own damaged tuple — keeps the
+           integrity answer, and nothing is written either
+           way. */
+        const reOut = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', sfGiftCodeKey(code)]]);
+        const reMarker = sfGiftMarkerParse(reOut && reOut[0] && reOut[0].result !== null && reOut[0].result !== undefined ? reOut[0].result : null);
+        let reRec = null;
+        try { reRec = JSON.parse((reOut && reOut[1] && reOut[1].result) || 'null'); } catch (e) { reRec = null; }
+        if (reMarker.state !== 'malformed'
+            && ((reMarker.email && reMarker.email !== u.email) || (reRec && reRec.usedBy && reRec.usedBy !== u.email))) {
+          return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
+        }
         return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
       }
       if (outcome === 'taken' || outcome === 'busy') {
