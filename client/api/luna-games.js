@@ -13367,13 +13367,33 @@ function sfStripePriceIdSet() {
    a positive integer. Identity (allowlist, exact amounts) is
    enforced separately in sfPlanFromStripePrice — this
    predicate is purely about whether the object is the shape
-   it claims to be at all. */
+   it claims to be at all.
+   H2 round 10 (Marcus spec): the predicate is SEMANTIC, not
+   merely structural — currency must be a three-letter code
+   and unit_amount must be nonnegative (see the checks). */
 const SF_STRIPE_INTERVALS = { day: 1, week: 1, month: 1, year: 1 };
+/* H2 round 10: the exact lifecycle statuses Stripe reports
+   for a subscription and the state machine transitions on —
+   anything else in a 2xx subscription body is malformed. */
+const SF_STRIPE_SUB_STATUSES = { incomplete: 1, incomplete_expired: 1, trialing: 1, active: 1, past_due: 1, canceled: 1, unpaid: 1, paused: 1 };
 function sfStripePriceShapeOk(price) {
   if (!price || typeof price !== 'object' || Array.isArray(price)) return false;
   if (typeof price.id !== 'string' || !price.id) return false;
-  if (typeof price.currency !== 'string' || !price.currency) return false;
-  if (typeof price.unit_amount !== 'number' || !Number.isInteger(price.unit_amount)) return false;
+  /* H2 round 10 (Marcus spec): SEMANTIC validation, not just
+     JavaScript types. The currency must be a provider
+     currency code: exactly three ASCII letters — an empty
+     string, embedded whitespace, punctuation, a two- or
+     four-letter string or a non-string is malformed provider
+     data, not merely an unmatched price. (Case is normalized
+     by the comparison itself; WHICH currency a plan requires
+     stays the matcher's exact-'usd' rule.) */
+  if (typeof price.currency !== 'string' || !/^[A-Za-z]{3}$/.test(price.currency)) return false;
+  /* unit_amount must be a finite integer AND nonnegative: a
+     negative amount is internally contradictory provider
+     data and is malformed. A zero amount passes shape only —
+     no plan rule maps zero to a paid product, so it can
+     never mint a grant through the matcher. */
+  if (typeof price.unit_amount !== 'number' || !Number.isInteger(price.unit_amount) || price.unit_amount < 0) return false;
   const rec = price.recurring;
   if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
   if (typeof rec.interval !== 'string' || !SF_STRIPE_INTERVALS[rec.interval]) return false;
@@ -13467,7 +13487,15 @@ async function sfStripeFetchSubscription(subId) {
      reach the state machine as a silent no-op. */
   if (Array.isArray(d) || d.id !== subId) throw new Error('stripe subscription fetch failed: reply is not the requested subscription');
   if (typeof d.livemode !== 'boolean') throw new Error('stripe subscription fetch failed: livemode missing or not boolean');
-  if (typeof d.status !== 'string' || !d.status) throw new Error('stripe subscription fetch failed: status missing');
+  /* H2 round 10 (Marcus spec): the lifecycle status is
+     validated against the EXACT supported value set — a
+     non-string, an empty string or an invented status is
+     malformed provider data and throws, exactly like a bad
+     shape. The set is precisely the statuses the lifecycle
+     state machine (sfApplySubscriptionState) transitions on. */
+  if (typeof d.status !== 'string' || !SF_STRIPE_SUB_STATUSES[d.status]) {
+    throw new Error('stripe subscription fetch failed: status missing or unsupported');
+  }
   if (!d.items || typeof d.items !== 'object' || Array.isArray(d.items) || !Array.isArray(d.items.data) || !d.items.data.length) {
     throw new Error('stripe subscription fetch failed: items malformed');
   }
@@ -13476,7 +13504,14 @@ async function sfStripeFetchSubscription(subId) {
       throw new Error('stripe subscription fetch failed: item price malformed');
     }
   }
-  if (!Number.isInteger(d.current_period_end)) throw new Error('stripe subscription fetch failed: current_period_end missing or not an integer');
+  /* H2 round 10 (Marcus spec): current_period_end must be a
+     POSITIVE finite integer — zero or a negative epoch is
+     semantically invalid provider data (no real subscription
+     period ends at or before the epoch) and throws; it is
+     never a "no entitlement" answer. */
+  if (!Number.isInteger(d.current_period_end) || d.current_period_end <= 0) {
+    throw new Error('stripe subscription fetch failed: current_period_end missing, not an integer, or not positive');
+  }
   if (d.customer !== undefined && d.customer !== null && typeof d.customer !== 'string') {
     throw new Error('stripe subscription fetch failed: customer malformed');
   }
@@ -13663,8 +13698,31 @@ function sfApplySubscriptionState(u, sub) {
      string grants/caps nothing. */
   const item = (sub.items && Array.isArray(sub.items.data) && sub.items.data.length)
     ? sub.items.data[0] : null;
+  /* H2 round 10 (Marcus spec): the malformed/unallowlisted
+     separation is EXPLICIT at the apply boundary.
+     - MALFORMED price (fails sfStripePriceShapeOk — negative
+       amount, non-code currency, broken recurring): provider
+       data that is internally contradictory. It THROWS
+       through this boundary, so the webhook answers a
+       retryable failure (no done marker) and cron retains the
+       key in its retry backlog. Subscriptions read through
+       sfStripeFetchSubscription already throw there; this
+       throw covers data that reaches apply by another route
+       (the subscription.deleted event-object fallback).
+     - VALID BUT UNALLOWLISTED price (shape-clean, not one of
+       the configured plan prices): the documented policy is
+       TERMINAL NO-GRANT — the account is returned unchanged,
+       nothing is granted or extended, and the anomaly is
+       logged for the operator. It is never mislabelled
+       malformed and never silently grants. */
+  if (item && !sfStripePriceShapeOk(item.price)) {
+    throw new Error('stripe apply: malformed price on subscription ' + String(sub.id || ''));
+  }
   const m = item && sfPlanFromStripePrice(item.price);
-  if (!m) return false;
+  if (!m) {
+    if (item) console.error('sf stripe: subscription ' + String(sub.id || '') + ' carries a well-formed price that matches no configured plan — terminal no-grant, account unchanged');
+    return false;
+  }
   const now = Date.now();
   /* M11 round 5: the tier-rank guard runs BEFORE the
      status/capping branches (round 4 applied it only inside
