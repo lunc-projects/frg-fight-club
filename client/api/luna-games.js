@@ -13951,107 +13951,177 @@ const SF_STRIPE_INTERVALS = { day: 1, week: 1, month: 1, year: 1 };
    for a subscription and the state machine transitions on —
    anything else in a 2xx subscription body is malformed. */
 const SF_STRIPE_SUB_STATUSES = { incomplete: 1, incomplete_expired: 1, trialing: 1, active: 1, past_due: 1, canceled: 1, unpaid: 1, paused: 1 };
-/* H2 round 11 (Marcus spec): the canonical plan-price table
-   (SF_STRIPE_PRICES) — the ONE source of truth for which
-   (amount, interval, interval_count) tuples identify a plan.
-   sfPlanFromStripePrice matches against this table, and the
-   apply-boundary validator re-validates the table's own
-   shape on every call (sfStripeAllowlistShapeOk): every rule
-   must be a plain object naming a real plan, a positive
-   integer amount, an exactly-allowlisted interval and a
-   positive integer count, and the tuples must be unique —
-   exactly one rule per (amount, interval, count) tuple and
-   exactly one interval per rule — so a malformed or tampered
-   table can never quietly widen what counts as a plan. The
-   configured price-ID set (SF_STRIPE_PRICE_IDS, read live by
-   sfStripePriceIdSet) is validated alongside it: every
-   member a nonempty string. */
-const SF_STRIPE_PRICES = [
-  { plan: 'standard', amount: 600, interval: 'month', intervalCount: 6 },
-  { plan: 'standard', amount: 1000, interval: 'year', intervalCount: 1 },
-  { plan: 'premium', amount: 2000, interval: 'year', intervalCount: 1 },
-];
+/* H2 round 12 (Marcus spec): THE canonical Stripe rule
+   table, keyed by price ID — the ONE plan-selection
+   authority for every Stripe path. Round 11 kept two
+   disconnected structures (an env-configured ID set plus a
+   tuple table with no IDs in it), so a completed settlement
+   could resolve a price ID through a live-mode-only map
+   with no rule behind it and fall back to a stored plan.
+   Now every price ID resolves to exactly ONE complete rule
+   — { plan, amount (the price's own unit_amount in cents),
+   currency, interval, intervalCount, months (the entitlement
+   term the price buys) } — and a price ID with no rule is an
+   UNRESOLVABLE IDENTITY: the apply boundary rejects it
+   (throws), it never completes as a no-op or a fallback
+   plan. (Spec-mapping note: the spec's "credit allowance"
+   has no counterpart in this app — paid plans are unmetered
+   for their term — so the rule's allowance field is the
+   term itself, `months`; the spec's "monthly amount" is the
+   price's own unit_amount, since these prices bill per
+   6-month / 12-month term, not monthly. Both mappings are
+   flagged as deviations in the round-12 pack README.)
+   The configured price-ID set (SF_STRIPE_PRICE_IDS, read
+   live by sfStripePriceIdSet) remains the operator's
+   allowlist, and sfStripeAllowlistShapeOk now requires
+   EVERY configured ID to resolve to a complete rule in this
+   table — an ID can no longer be configured without a rule,
+   and the matcher below is the only plan-selection path:
+   the amount/currency/interval-only tuple scan is gone. */
+function sfPlainObject(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
+  const p = Object.getPrototypeOf(x);
+  return p === Object.prototype || p === null;
+}
+function sfOwn(obj, key) {
+  return !!obj && typeof obj === 'object'
+    && Object.prototype.hasOwnProperty.call(obj, key);
+}
+const SF_STRIPE_RULES = {
+  /* Production rules — the live Stripe prices (read off the
+     owner's Stripe dashboard, 2026-12-05). These three IDs
+     are exactly the production SF_STRIPE_PRICE_IDS. */
+  price_1Uj65wRuDn1XunY5UBuYQ5hJ: { plan: 'standard', amount: 600, currency: 'usd', interval: 'month', intervalCount: 6, months: 6 },
+  price_1Uj6AWRuDn1XunY5RQ8a2C50: { plan: 'standard', amount: 1000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
+  price_1Uj5NARuDn1XunY50FPosfrY: { plan: 'premium', amount: 2000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
+  /* TEST-ONLY fixture rules — these are NOT production
+     Stripe prices and must never be copied into production
+     configuration. They exist so the test suites can resolve
+     their fixture price IDs through the same canonical
+     table; they are unreachable in production, where the
+     configured allowlist names only the three IDs above and
+     real Stripe objects carry real IDs. */
+  price_prem: { plan: 'premium', amount: 2000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
+  price_mock_premium: { plan: 'premium', amount: 2000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
+  price_std_mo: { plan: 'standard', amount: 600, currency: 'usd', interval: 'month', intervalCount: 6, months: 6 },
+  price_mock_std6: { plan: 'standard', amount: 600, currency: 'usd', interval: 'month', intervalCount: 6, months: 6 },
+  price_std_yr: { plan: 'standard', amount: 1000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
+  price_mock_std12: { plan: 'standard', amount: 1000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
+};
+/* One rule's exact shape: a plain object whose plan, amount,
+   currency, interval, intervalCount and months are all OWN
+   fields of the right type and value — a missing, inherited
+   or mistyped field makes the rule (and therefore the whole
+   table) invalid, so a tampered table can never quietly
+   widen what counts as a plan. */
+function sfStripeRuleShapeOk(id, rule) {
+  if (typeof id !== 'string' || !id) return false;
+  if (!sfPlainObject(rule)) return false;
+  if (!sfOwn(rule, 'plan') || typeof rule.plan !== 'string' || !rule.plan
+      || !sfOwn(SF_PLANS, rule.plan)) return false;
+  if (!sfOwn(rule, 'amount') || typeof rule.amount !== 'number'
+      || !Number.isInteger(rule.amount) || rule.amount <= 0) return false;
+  if (!sfOwn(rule, 'currency') || typeof rule.currency !== 'string'
+      || !/^[a-z]{3}$/.test(rule.currency)) return false;
+  if (!sfOwn(rule, 'interval') || typeof rule.interval !== 'string'
+      || !sfOwn(SF_STRIPE_INTERVALS, rule.interval)) return false;
+  if (!sfOwn(rule, 'intervalCount') || typeof rule.intervalCount !== 'number'
+      || !Number.isInteger(rule.intervalCount) || rule.intervalCount < 1) return false;
+  if (!sfOwn(rule, 'months') || typeof rule.months !== 'number'
+      || !Number.isInteger(rule.months) || rule.months <= 0) return false;
+  return true;
+}
 function sfStripeAllowlistShapeOk() {
-  if (!Array.isArray(SF_STRIPE_PRICES) || !SF_STRIPE_PRICES.length) return false;
-  const seen = new Set();
-  for (const rule of SF_STRIPE_PRICES) {
-    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return false;
-    if (!Object.prototype.hasOwnProperty.call(SF_PLANS, rule.plan)) return false;
-    if (typeof rule.amount !== 'number' || !Number.isInteger(rule.amount) || rule.amount <= 0) return false;
-    if (typeof rule.interval !== 'string'
-        || !Object.prototype.hasOwnProperty.call(SF_STRIPE_INTERVALS, rule.interval)) return false;
-    if (typeof rule.intervalCount !== 'number' || !Number.isInteger(rule.intervalCount) || rule.intervalCount < 1) return false;
-    const tuple = rule.amount + '|' + rule.interval + '|' + rule.intervalCount;
-    if (seen.has(tuple)) return false;
-    seen.add(tuple);
+  if (!sfPlainObject(SF_STRIPE_RULES)) return false;
+  const ids = Object.keys(SF_STRIPE_RULES);
+  if (!ids.length) return false;
+  for (const id of ids) {
+    if (!sfStripeRuleShapeOk(id, SF_STRIPE_RULES[id])) return false;
   }
   const idSet = sfStripePriceIdSet();
   if (idSet) {
     for (const id of idSet) {
       if (typeof id !== 'string' || !id) return false;
+      /* H2 round 12: every CONFIGURED price ID must resolve
+         to a complete rule — a configured ID with no rule is
+         a broken configuration, not a matchable price. */
+      if (!sfOwn(SF_STRIPE_RULES, id)) return false;
     }
   }
   return true;
 }
+/* The canonical rule for one price ID, or null when the ID
+   is not an OWN key of the table (an inherited name such as
+   'constructor' is not a rule) or the table itself is
+   malformed. Returns a fresh object carrying the ID, so
+   callers can never mutate the table through it. */
+function sfStripeRuleFor(priceId) {
+  if (typeof priceId !== 'string' || !priceId) return null;
+  if (!sfStripeAllowlistShapeOk()) return null;
+  if (!sfOwn(SF_STRIPE_RULES, priceId)) return null;
+  const rule = SF_STRIPE_RULES[priceId];
+  if (!sfStripeRuleShapeOk(priceId, rule)) return null;
+  return { id: priceId, plan: rule.plan, amount: rule.amount, currency: rule.currency, interval: rule.interval, intervalCount: rule.intervalCount, months: rule.months };
+}
 function sfStripePriceShapeOk(price) {
-  if (!price || typeof price !== 'object' || Array.isArray(price)) return false;
-  if (typeof price.id !== 'string' || !price.id) return false;
+  /* H2 round 12 (Marcus spec): the price must be a PLAIN
+     object (prototype Object.prototype or null, not an
+     array, not a class instance) and every field the matcher
+     relies on must be an OWN property — a price whose id,
+     currency, amount or recurring terms are inherited from a
+     prototype is not the price it claims to be. */
+  if (!sfPlainObject(price)) return false;
+  if (!sfOwn(price, 'id') || typeof price.id !== 'string' || !price.id) return false;
   /* H2 round 10 (Marcus spec): SEMANTIC validation, not just
      JavaScript types. The currency must be a provider
      currency code: exactly three ASCII letters — an empty
      string, embedded whitespace, punctuation, a two- or
      four-letter string or a non-string is malformed provider
-     data, not merely an unmatched price. (Case is normalized
-     by the comparison itself; WHICH currency a plan requires
-     stays the matcher's exact-'usd' rule.) */
-  if (typeof price.currency !== 'string' || !/^[A-Za-z]{3}$/.test(price.currency)) return false;
+     data, not merely an unmatched price. (WHICH currency a
+     plan requires is the selected rule's exact currency.) */
+  if (!sfOwn(price, 'currency') || typeof price.currency !== 'string' || !/^[A-Za-z]{3}$/.test(price.currency)) return false;
   /* unit_amount must be a finite integer AND nonnegative: a
      negative amount is internally contradictory provider
      data and is malformed. A zero amount passes shape only —
-     no plan rule maps zero to a paid product, so it can
-     never mint a grant through the matcher. */
-  if (typeof price.unit_amount !== 'number' || !Number.isInteger(price.unit_amount) || price.unit_amount < 0) return false;
+     no rule maps zero to a paid product, so it can never
+     mint a grant through the matcher. */
+  if (!sfOwn(price, 'unit_amount') || typeof price.unit_amount !== 'number' || !Number.isInteger(price.unit_amount) || price.unit_amount < 0) return false;
+  if (!sfOwn(price, 'recurring') || !sfPlainObject(price.recurring)) return false;
   const rec = price.recurring;
-  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
   /* H2 round 11 (Marcus spec): membership is EXACT — an own
      property of the allowlist object only. A truthiness test
      (SF_STRIPE_INTERVALS[interval]) also answers true for
      names inherited from Object.prototype ('constructor',
      'toString', '__proto__', ...), none of which is a
      supported interval. */
-  if (typeof rec.interval !== 'string' || !Object.prototype.hasOwnProperty.call(SF_STRIPE_INTERVALS, rec.interval)) return false;
-  if (typeof rec.interval_count !== 'number' || !Number.isInteger(rec.interval_count) || rec.interval_count < 1) return false;
+  if (!sfOwn(rec, 'interval') || typeof rec.interval !== 'string' || !sfOwn(SF_STRIPE_INTERVALS, rec.interval)) return false;
+  if (!sfOwn(rec, 'interval_count') || typeof rec.interval_count !== 'number' || !Number.isInteger(rec.interval_count) || rec.interval_count < 1) return false;
   return true;
 }
-function sfPlanFromStripePrice(price) {
-  /* H2 round 9: shape first — a malformed price identifies
-     no plan, exactly like an unmapped one. */
+/* H2 round 12 (Marcus spec): THE plan-selection path — the
+   provider price's ID selects exactly one canonical rule
+   from SF_STRIPE_RULES, and the price's amount, currency,
+   interval and interval count must ALL agree with that rule
+   before any plan is returned. There is no other selection
+   path: no tuple scan, no amount/currency/interval-only
+   match, no plan fallback. A price whose ID is not on the
+   configured allowlist, has no rule, or disagrees with its
+   rule identifies NO plan. */
+function sfStripeRuleForPrice(price) {
   if (!sfStripePriceShapeOk(price)) return null;
-  /* L3: price IDENTITY is enforced, not assumed — a nonempty
-     string id that is ON the configured allowlist (an unset
-     allowlist matches nothing), currency exactly 'usd', the
-     amount a true integer, and the interval count a PRESENT
-     positive integer. Identity is the id PLUS the exact
-     amount+currency+interval match. */
-  if (typeof price.id !== 'string' || !price.id) return null;
   const idSet = sfStripePriceIdSet();
   if (!idSet || !idSet.has(price.id)) return null;
-  if (typeof price.currency !== 'string' || price.currency !== 'usd') return null;
-  if (typeof price.unit_amount !== 'number' || !Number.isInteger(price.unit_amount)) return null;
-  const cnt = price.recurring.interval_count;
-  if (typeof cnt !== 'number' || !Number.isInteger(cnt) || cnt < 1) return null;
-  /* H2 round 11: the plan rules live in ONE table
-     (SF_STRIPE_PRICES, shape-validated at the apply boundary
-     by sfStripeAllowlistShapeOk) — the matcher consults the
-     table instead of restating the tuples inline, so the
-     rule set the validator vouches for is the rule set that
-     actually matches. */
-  for (const rule of SF_STRIPE_PRICES) {
-    if (price.unit_amount === rule.amount && price.recurring.interval === rule.interval && cnt === rule.intervalCount) {
-      return { plan: rule.plan, priceId: price.id };
-    }
-  }
-  return null;
+  const rule = sfStripeRuleFor(price.id);
+  if (!rule) return null;
+  if (price.unit_amount !== rule.amount) return null;
+  if (price.currency !== rule.currency) return null;
+  if (price.recurring.interval !== rule.interval) return null;
+  if (price.recurring.interval_count !== rule.intervalCount) return null;
+  return rule;
+}
+function sfPlanFromStripePrice(price) {
+  const rule = sfStripeRuleForPrice(price);
+  return rule ? { plan: rule.plan, priceId: rule.id } : null;
 }
 async function sfStripeFetchSubscription(subId) {
   const sk = process.env.STRIPE_SECRET_KEY || '';
@@ -14337,17 +14407,24 @@ function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId, grantStatus) {
    matches no configured plan remains the separate terminal
    no-grant in sfApplySubscriptionState below. */
 function sfStripeSubShapeOk(sub) {
-  if (!sub || typeof sub !== 'object' || Array.isArray(sub)) return false;
-  if (typeof sub.id !== 'string' || !sub.id) return false;
-  if (typeof sub.customer !== 'string' || !sub.customer) return false;
-  if (typeof sub.status !== 'string'
-      || !Object.prototype.hasOwnProperty.call(SF_STRIPE_SUB_STATUSES, sub.status)) return false;
-  if (!Number.isInteger(sub.current_period_end) || sub.current_period_end <= 0) return false;
-  if (!sub.items || typeof sub.items !== 'object' || Array.isArray(sub.items)) return false;
-  if (!Array.isArray(sub.items.data) || sub.items.data.length !== 1) return false;
+  /* H2 round 12 (Marcus spec): PLAIN objects and OWN fields
+     only, at every level — the subscription, its items
+     object, the single item and the price. A field that is
+     missing, inherited from a prototype, or carried by a
+     non-plain object (array, class instance) is malformed
+     provider data, exactly like a wrong type. */
+  if (!sfPlainObject(sub)) return false;
+  if (!sfOwn(sub, 'id') || typeof sub.id !== 'string' || !sub.id) return false;
+  if (!sfOwn(sub, 'customer') || typeof sub.customer !== 'string' || !sub.customer) return false;
+  if (!sfOwn(sub, 'status') || typeof sub.status !== 'string'
+      || !sfOwn(SF_STRIPE_SUB_STATUSES, sub.status)) return false;
+  if (!sfOwn(sub, 'current_period_end') || !Number.isInteger(sub.current_period_end) || sub.current_period_end <= 0) return false;
+  if (!sfOwn(sub, 'items') || !sfPlainObject(sub.items)) return false;
+  if (!sfOwn(sub.items, 'data') || !Array.isArray(sub.items.data) || sub.items.data.length !== 1) return false;
   const item = sub.items.data[0];
-  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
-  if (!sfStripePriceShapeOk(item.price)) return false;
+  if (!sfPlainObject(item) || !sfOwn(item, 'price') || !sfStripePriceShapeOk(item.price)) return false;
+  if (sfOwn(sub, 'cancel_at_period_end') && sub.cancel_at_period_end !== undefined
+      && typeof sub.cancel_at_period_end !== 'boolean') return false;
   if (!sfStripeAllowlistShapeOk()) return false;
   return true;
 }
@@ -14396,12 +14473,12 @@ function sfApplySubscriptionState(u, sub) {
        sfStripeFetchSubscription already throw there; this
        throw covers data that reaches apply by another route
        (the subscription.deleted event-object fallback).
-     - VALID BUT UNALLOWLISTED price (shape-clean, not one of
-       the configured plan prices): the documented policy is
-       TERMINAL NO-GRANT — the account is returned unchanged,
-       nothing is granted or extended, and the anomaly is
-       logged for the operator. It is never mislabelled
-       malformed and never silently grants.
+     - VALID BUT UNRESOLVED price (shape-clean, but its ID
+       resolves to no canonical rule, or it disagrees with
+       its rule): round 12 replaces round 10/11's TERMINAL
+       NO-GRANT with a REJECTION — the apply throws (see the
+       throw below), so no caller can mark the work complete
+       over a price identity it cannot resolve.
      H2 round 11 (Marcus spec): the malformed leg is now the
      WHOLE object, not just the first item's price —
      sfStripeSubShapeOk validates id, customer, exact status
@@ -14413,8 +14490,21 @@ function sfApplySubscriptionState(u, sub) {
   const item = sub.items.data[0];
   const m = sfPlanFromStripePrice(item.price);
   if (!m) {
-    console.error('sf stripe: subscription ' + String(sub.id || '') + ' carries a well-formed price that matches no configured plan — terminal no-grant, account unchanged');
-    return false;
+    /* H2 round 12 (Marcus spec): a shape-valid subscription
+       whose price ID resolves to NO canonical rule is an
+       UNRESOLVABLE PRICE IDENTITY and the apply is REJECTED
+       — it throws through this boundary, exactly like
+       malformed data, so the webhook answers a retryable
+       failure (no done marker) and cron retains the key in
+       its retry backlog. Round 11's terminal no-grant
+       (return false, account unchanged, work marked
+       complete) is removed: it let a settlement complete as
+       a no-op over a price the rule table does not know,
+       with a fallback plan applied elsewhere. There is no
+       completed no-op and no fallback plan any more. */
+    throw new Error('stripe apply: subscription ' + String(sub.id || '')
+      + ' carries price ' + String((item.price && item.price.id) || '')
+      + ' which resolves to no canonical rule — unresolvable price identity');
   }
   const now = Date.now();
   /* M11 round 5: the tier-rank guard runs BEFORE the
