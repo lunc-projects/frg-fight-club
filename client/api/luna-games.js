@@ -13025,13 +13025,47 @@ async function sfCheckPassword(password, stored) {
 function sfAccountView(u) {
   const now = Date.now();
   const trial = (u.trialEnds || 0) > now;
-  const paid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
   /* Referral reward (sfRecordReferral): 12 months of Standard-tier
      scans entitlement. It only ever fills the plan slot when no
      paid plan is active — a paying customer's plan and expiry are
      never touched by it — and it is 'standard', never 'premium',
      so the cosmetics gate (plan === 'premium') stays shut. */
   const refReward = (u.refRewardExpires || 0) > now;
+  /* M1 round 12 (Marcus spec): the view's paid state is
+     GOVERNED BY THE PROOF, never by the raw stored plan
+     snapshot. When sfPaidProof has stamped this request's
+     account object, the plan, premium/offline flags and
+     expiry below come FROM the proof object (rail,
+     identifier, plan, expires, provenance) — a stored plan
+     that disagrees with the proof does not show, and a
+     stored paid plan with a null proof shows as free. Only
+     an UNSTAMPED object (a call site that has not run the
+     proof yet) falls back to the synchronous provenance
+     rule, which itself demands the persisted evidence. */
+  let stamped = false;
+  let proof = null;
+  try {
+    stamped = !!u && (SF_PAID_PROOF in u);
+    if (stamped) proof = u[SF_PAID_PROOF];
+  } catch (e) { stamped = false; proof = null; }
+  let paid = false;
+  let proofPlan = null;
+  let proofExpires = 0;
+  if (stamped) {
+    paid = !!proof;
+    if (proof) { proofPlan = proof.plan; proofExpires = proof.expires; }
+  } else {
+    paid = sfStubPaid(u);
+    if (paid) { proofPlan = u.plan; proofExpires = u.planExpires || 0; }
+  }
+  /* The SF_TEST_MODE stub is the one diagnostic exception: it
+     is never a paid result (premium/offline above stay
+     proof-governed and false for it), but its plan NAME still
+     reads in the view alongside testMode:true — that is the
+     designed test-mode display the client renders, and it
+     confers no entitlement anywhere. */
+  const diagPlan = (!paid && u.subSource === 'test-stub' && u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now)
+    ? u.plan : null;
   return {
     /* The immutable account id rides along so the owner can read
        his own id from his sfMe answer and provision it as
@@ -13043,20 +13077,13 @@ function sfAccountView(u) {
        provider is wired, the confirm flow and any gating read
        it from here (see the sfSignup note). */
     emailVerified: !!u.emailVerified,
-    plan: paid ? u.plan : (refReward ? 'standard' : (trial ? 'trial' : 'free')),
-    /* M1 round 4 residual: the view's own premium/offline flags
-       now route through the same provenance rule as every gate
-       (sfStubPaid) — round 3 fixed the gates but the view still
-       advertised premium/offline for a stub-stamped plan, and
-       the client renders plan state (and stamps offline packs)
-       from this view. A stub plan still READS as its plan name
-       above (diagnostics), it just confers no premium flag. */
-    premium: trial || sfStubPaid(u),
-    offline: sfStubPaid(u) && u.plan === 'premium',
+    plan: paid ? proofPlan : (diagPlan || (refReward ? 'standard' : (trial ? 'trial' : 'free'))),
+    premium: trial || paid,
+    offline: paid && proofPlan === 'premium',
     addons: { receipt: !!(u.addons && u.addons.receipt && (u.addons.receipt.expires || 0) > now) },
     receiptAddon: SF_ADDONS.receipt.available ? 'buyable' : 'coming',
     trialEnds: u.trialEnds || 0,
-    planExpires: paid ? u.planExpires : (refReward ? u.refRewardExpires : 0),
+    planExpires: paid ? proofExpires : (diagPlan ? (u.planExpires || 0) : (refReward ? u.refRewardExpires : 0)),
     referralReward: refReward,
     testMode: u.subSource === 'test-stub',
   };
@@ -13150,8 +13177,27 @@ function sfStripeEvidenceOk(u) {
   const st = u.stripe;
   if (!st || typeof st !== 'object' || Array.isArray(st)) return false;
   if (typeof st.subscription !== 'string' || !/^sub_[A-Za-z0-9_]{6,}$/.test(st.subscription)) return false;
-  if (st.plan !== u.plan) return false;
-  if (st.status !== 'active' && st.status !== 'trialing') return false;
+  /* M1 round 12 (Marcus spec): the STAMP is the evidence —
+     its claimed plan must be a real plan, but it is NOT
+     required to agree with the account's raw stored plan
+     snapshot (u.plan / u.planExpires). Round 11 required
+     exact stamp↔snapshot agreement, which meant the raw
+     snapshot still governed: a snapshot edited down hid a
+     valid proof, and a snapshot edited up was needed to
+     show one. Now the proof is derived from the stamp
+     (checked against the binding, the allowlist and the
+     canonical rule below) and the VIEW takes its plan and
+     expiry from the proof — the snapshot is data, never
+     authority. */
+  if (typeof st.plan !== 'string' || !sfOwn(SF_PLANS, st.plan)) return false;
+  /* M1 round 12 (Marcus spec): the ONLY granting lifecycle
+     status is 'active'. Round 11 also accepted a 'trialing'
+     stamp; the spec's clearing set names trialing among the
+     states that clear stored paid proof, and a subscription
+     that is not active is not paid proof. (The app's own
+     7-day signup trial is u.trialEnds — a separate mechanism
+     this rail never supplied.) */
+  if (st.status !== 'active') return false;
   /* M1 round 11 (Marcus spec): the stamp is checked against
      the account's LATEST lifecycle status (u.stripeStatus,
      written by every lifecycle apply), not only against the
@@ -13167,15 +13213,25 @@ function sfStripeEvidenceOk(u) {
      no lifecycle event has touched yet — leaves the stamp to
      speak for itself; the granting writer is its source.) */
   if (typeof u.stripeStatus === 'string' && u.stripeStatus
-      && u.stripeStatus !== 'active' && u.stripeStatus !== 'trialing') return false;
+      && u.stripeStatus !== 'active') return false;
   /* M1 round 11 (Marcus spec): the stamped price must be ON
      the configured allowlist — the same fail-closed rule the
      matcher enforces (L3): no configured set, or a price id
      outside it, is not Stripe proof. */
   const idSet = sfStripePriceIdSet();
   if (!idSet || typeof st.priceId !== 'string' || !idSet.has(st.priceId)) return false;
+  /* M1 round 12 (Marcus spec): the stamped price must also
+     agree with the CANONICAL RULE for its ID (H2 round 12) —
+     the rule's plan must be the plan the stamp claims. A
+     price ID with no rule, or a rule naming a different
+     plan, is not Stripe proof, however tidy the stamp. */
+  const rule = sfStripeRuleFor(st.priceId);
+  if (!rule || rule.plan !== st.plan) return false;
   if (!Number.isInteger(st.periodEnd) || st.periodEnd <= 0) return false;
-  if ((u.planExpires || 0) !== st.periodEnd * 1000) return false;
+  /* M1 round 12: no stamp↔snapshot expiry equality either —
+     the proof's expiry IS the stamp's period end; a stored
+     planExpires that disagrees (edited up or down) does not
+     extend or erase the proof. */
   if (typeof st.validatedAt !== 'number' || !Number.isFinite(st.validatedAt) || st.validatedAt <= 0) return false;
   return true;
 }
@@ -13214,17 +13270,76 @@ async function sfGiftRecordProof(u) {
    account save path) never serializes it, stored account
    JSON can never inject it, and it dies with the request's
    object. sfPaidProof computes it; the synchronous
-   sfPaidProvenance consumes it for the gift rail. */
+   sfPaidProvenance and sfAccountView consume it. */
+/* M1 round 12 (Marcus spec): sfPaidProof's result contract
+   is explicit — it returns either a validated PROOF OBJECT
+   { rail, identifier, plan, expires, provenance } or null,
+   and stamps BOTH the proof and, on failure, the REASON
+   (under SF_PAID_PROOF_REASON) onto the account object. No
+   plan snapshot, local plan field, or Stripe subscription
+   object produces a paid result except through this path:
+   the Stripe leg demands a nonempty stored subscription ID
+   and the full persisted-evidence agreement
+   (sfStripeEvidenceOk — binding, stamped plan/period end/
+   status/validatedAt, account agreement, allowlist AND the
+   canonical rule's plan); the gift leg demands the
+   persisted redeemed record (sfGiftRecordProof). An expired
+   proof is a null proof. (Spec M1.2 also names agreement
+   with the account's Stripe CUSTOMER: this data model
+   stores no customer field on the account binding, so there
+   is nothing to agree with — flagged as a deviation in the
+   round-12 pack README.) */
 const SF_PAID_PROOF = Symbol('sfPaidProof');
+const SF_PAID_PROOF_REASON = Symbol('sfPaidProofReason');
 async function sfPaidProof(u) {
   if (!u || typeof u !== 'object' || Array.isArray(u)) return null;
-  let rail = sfPaidProvenance(u);
-  if (!rail && u.subSource === 'giftcode' && (await sfGiftRecordProof(u))) rail = 'giftcode';
-  try { u[SF_PAID_PROOF] = rail; } catch (e) { /* a frozen object cannot carry it; the return value still serves the caller */ }
-  return rail;
+  let proof = null;
+  let reason = null;
+  if (u.subSource === 'stripe') {
+    const st = (u.stripe && typeof u.stripe === 'object' && !Array.isArray(u.stripe)) ? u.stripe : null;
+    if (!st || typeof st.subscription !== 'string' || !/^sub_[A-Za-z0-9_]{6,}$/.test(st.subscription)) {
+      reason = 'missing-subscription';
+    } else if (!sfStripeEvidenceOk(u)) {
+      reason = 'evidence-mismatch';
+    } else if (!((st.periodEnd * 1000) > Date.now())) {
+      reason = 'expired';
+    } else {
+      proof = { rail: 'stripe', identifier: st.subscription, plan: st.plan, expires: st.periodEnd * 1000, provenance: 'stripe-evidence' };
+    }
+  } else if (u.subSource === 'giftcode') {
+    if (!sfGiftGrantValid(u)) {
+      reason = 'gift-unproven';
+    } else if (!((u.giftGrant.expires || 0) > Date.now())) {
+      reason = 'expired';
+    } else if (await sfGiftRecordProof(u)) {
+      proof = { rail: 'giftcode', identifier: u.giftGrant.code, plan: u.plan, expires: u.giftGrant.expires, provenance: 'gift-record' };
+    } else {
+      reason = 'gift-unproven';
+    }
+  } else {
+    reason = u.subSource === 'test-stub' ? 'test-stub' : 'no-paid-source';
+  }
+  try {
+    u[SF_PAID_PROOF] = proof;
+    u[SF_PAID_PROOF_REASON] = reason;
+  } catch (e) { /* a frozen object cannot carry it; the return value still serves the caller */ }
+  return proof;
 }
 function sfPaidProvenance(u) {
   if (!u || typeof u !== 'object' || Array.isArray(u)) return null;
+  /* M1 round 12: a STAMPED proof governs — the synchronous
+     helper answers from the proof object alone (its plan
+     and expiry, never the raw stored snapshot). */
+  let stamped = false;
+  let proof = null;
+  try {
+    stamped = SF_PAID_PROOF in u;
+    if (stamped) proof = u[SF_PAID_PROOF];
+  } catch (e) { stamped = false; proof = null; }
+  if (stamped) {
+    if (!proof || !SF_PLANS[proof.plan] || !((proof.expires || 0) > Date.now())) return null;
+    return proof.rail || null;
+  }
   if (!u.plan || !SF_PLANS[u.plan] || !((u.planExpires || 0) > Date.now())) return null;
   if (u.subSource === 'stripe') {
     return sfStripeEvidenceOk(u) ? 'stripe' : null;
@@ -13233,8 +13348,9 @@ function sfPaidProvenance(u) {
     /* Round 10: a self-consistent account-local grant is NOT
        sufficient — the rail counts only when sfPaidProof has
        validated the persisted redeemed record for this
-       request and left its result on the account object. */
-    return (sfGiftGrantValid(u) && u[SF_PAID_PROOF] === 'giftcode') ? 'giftcode' : null;
+       request and stamped the proof object (handled above).
+       Unstamped, the gift rail proves nothing here. */
+    return null;
   }
   return null;
 }
@@ -14518,8 +14634,14 @@ function sfApplySubscriptionState(u, sub) {
   const endSec = (typeof sub.current_period_end === 'number' && Number.isInteger(sub.current_period_end) && sub.current_period_end > 0)
     ? sub.current_period_end : 0;
   const endMs = endSec * 1000;
-  const before = String(u.plan) + '|' + String(u.planExpires) + '|' + String(u.stripeStatus || '');
-  if (sub.status === 'active' || sub.status === 'trialing') {
+  const before = String(u.plan) + '|' + String(u.planExpires) + '|' + String(u.stripeStatus || '')
+    + '|' + JSON.stringify(u.stripe || null);
+  /* M1 round 12 (Marcus spec): 'active' is the ONLY granting
+     status. 'trialing' joins the non-granting set below —
+     a subscription that is not active is not paid proof
+     (the app's own signup trial is u.trialEnds, never a
+     Stripe status). */
+  if (sub.status === 'active') {
     if (endMs > now) {
       u.stripeStatus = String(sub.status || '');
       sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId, sub.status);
@@ -14527,7 +14649,8 @@ function sfApplySubscriptionState(u, sub) {
       u.stripeStatus = String(sub.status || '');
     }
   } else if (sub.status === 'past_due' || sub.status === 'canceled' || sub.status === 'unpaid'
-      || sub.status === 'incomplete' || sub.status === 'incomplete_expired' || sub.status === 'paused') {
+      || sub.status === 'incomplete' || sub.status === 'incomplete_expired' || sub.status === 'paused'
+      || sub.status === 'trialing') {
     u.stripeStatus = String(sub.status || '');
     /* M1 round 11 (Marcus spec): the binding stamp tracks the
        latest lifecycle status on EVERY non-granting update,
@@ -14539,7 +14662,20 @@ function sfApplySubscriptionState(u, sub) {
        stamp itself can never outlive the state it proved:
        on cancel/delete (and every other non-granting status)
        the Stripe-paid evidence resets with the lifecycle. */
-    if (u.stripe && typeof u.stripe === 'object' && !Array.isArray(u.stripe)) u.stripe.status = String(sub.status || '');
+    if (u.stripe && typeof u.stripe === 'object' && !Array.isArray(u.stripe)) {
+      u.stripe.status = String(sub.status || '');
+      /* M1 round 12 (Marcus spec): a non-active lifecycle
+         state CLEARS the stored paid proof — the stamp's
+         granting content (plan, period end, validation time)
+         is zeroed, so no later reader can resurrect paid
+         state from a stale stamp even where the capped
+         planExpires still lies in the future. The binding
+         itself (subscription id, price id) is kept: it is
+         the identity the next lifecycle event must match. */
+      u.stripe.plan = null;
+      u.stripe.periodEnd = 0;
+      u.stripe.validatedAt = 0;
+    }
     if (endMs > 0) {
       if ((u.planExpires || 0) > endMs) u.planExpires = endMs;
     } else if (sub.status === 'canceled' || sub.status === 'unpaid' || sub.status === 'incomplete_expired') {
@@ -14548,7 +14684,8 @@ function sfApplySubscriptionState(u, sub) {
   } else {
     u.stripeStatus = String(sub.status || '');
   }
-  return String(u.plan) + '|' + String(u.planExpires) + '|' + String(u.stripeStatus || '') !== before;
+  return String(u.plan) + '|' + String(u.planExpires) + '|' + String(u.stripeStatus || '')
+    + '|' + JSON.stringify(u.stripe || null) !== before;
 }
 async function sfIndexStripeSub(subId, email, strict) {
   if (!subId || !email) return false;
@@ -14720,6 +14857,25 @@ async function sfCommitSubscriptionLifecycle(email, subId, sub) {
   throw new Error('lifecycle commit: contention exhausted');
 }
 
+/* M1 round 12 (Marcus spec): CLEAR the stored Stripe-paid
+   proof on an account — the plan slot, the expiry and the
+   evidence stamp's granting content. Used when
+   reconciliation learns the bound subscription does not
+   exist (Stripe's definitive 404): there is no lifecycle
+   event coming to revoke a subscription that is not there,
+   so the stored proof must not stand. The binding identity
+   (subscription id, price id) is kept for audit. */
+function sfClearStoredStripeProof(u) {
+  if (!u || typeof u !== 'object' || Array.isArray(u)) return;
+  u.plan = null;
+  u.planExpires = 0;
+  if (u.stripe && typeof u.stripe === 'object' && !Array.isArray(u.stripe)) {
+    u.stripe.plan = null;
+    u.stripe.periodEnd = 0;
+    u.stripe.validatedAt = 0;
+    u.stripe.status = null;
+  }
+}
 async function sfReconcileStripeUser(u, force, strict) {
   /* H2/M4 round 6 (Marcus spec): TWO modes, explicitly
      separate. The request path (default) is best-effort and
@@ -14739,14 +14895,25 @@ async function sfReconcileStripeUser(u, force, strict) {
     /* Fetch failures THROW out of sfStripeFetchSubscription
        (transport/5xx/malformed) and propagate from here; a
        null is Stripe's definitive 404 — the subscription is
-       gone, there is nothing to apply, and the key IS
-       processed (its lifecycle events own revocation). A
-       non-null reply without an id is malformed and fails. */
+       gone. A non-null reply without an id is malformed and
+       fails. */
     const sub = await sfStripeFetchSubscription(u.stripe.subscription);
     if (sub && (typeof sub !== 'object' || !sub.id)) {
       throw new Error('cron reconcile: subscription reply malformed for ' + String(u.stripe.subscription));
     }
-    if (!sub) return u;
+    if (!sub) {
+      /* M1 round 12 (Marcus spec): reconciliation ACTS on the
+         missing subscription — the stored paid proof is
+         CLEARED (sfClearStoredStripeProof) and the clear is
+         saved strictly, so a failed clear keeps the key in
+         the retry backlog instead of counting it processed
+         over a proof that should no longer stand. Round 11
+         returned the account untouched here, leaving the
+         stale proof in place indefinitely. */
+      sfClearStoredStripeProof(u);
+      await sfSaveUser(u);
+      return u;
+    }
     /* M11 round 7: the apply commits through the CAS helper
        against a FRESH snapshot — never an unconditional save
        of the object this sweep happened to load. A datastore
@@ -14762,7 +14929,16 @@ async function sfReconcileStripeUser(u, force, strict) {
     const now = Date.now();
     if (!force && (u.planExpires || 0) > now + 48 * 3600 * 1000) return u;
     const sub = await sfStripeFetchSubscription(u.stripe.subscription);
-    if (!sub) return u;
+    if (!sub) {
+      /* M1 round 12: the request path clears the stored paid
+         proof on the same definitive 404 as the cron path —
+         best-effort (inside the swallow-all try), but the
+         in-memory account is cleared either way, so the view
+         computed from it cannot show the dead proof. */
+      sfClearStoredStripeProof(u);
+      await sfSaveUser(u);
+      return u;
+    }
     /* M11 round 7: same CAS commit as the strict path — the
        request path's only difference is that failures are
        swallowed here, as they always were. The freshest
@@ -14852,7 +15028,16 @@ async function sfCompleteStripeClaim(claim) {
      completes only after the strict load succeeds. */
   const u = await sfLoadUserStrict(claim.email);
   const from = (await sfAccountViewAsync(u)).plan;
-  if (from === 'premium' && claim.plan === 'standard') {
+  /* M1 round 12 note: this WRITE guard protects the STORED
+     entitlement (a Standard claim must never land on an
+     account whose stored Premium is still active), so it
+     reads the stored active plan as well as the proof-
+     governed view — the view governs what the user is
+     SHOWN; this guard governs what may be WRITTEN over the
+     stored Premium, including a legacy stored Premium whose
+     evidence stamp predates the proof rules. */
+  const storedActivePlan = (u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > Date.now()) ? u.plan : null;
+  if ((storedActivePlan === 'premium' || from === 'premium') && claim.plan === 'standard') {
     /* M11 still binds: a Standard claim cannot land on an
        active Premium. Mark the claim so the sweep reports it
        instead of retrying forever; it stays redeemable in
@@ -17418,9 +17603,13 @@ export async function sfHandler(req, res) {
       }
       /* M11: a lower-tier payment never overwrites an active
          Premium. The session is NOT bound here, so it stays
-         redeemable once Premium lapses. */
+         redeemable once Premium lapses. (M1 round 12: like
+         the claim-completion guard, this WRITE guard also
+         honours the stored active Premium, not only the
+         proof-governed view.) */
       const from = (await sfAccountViewAsync(u)).plan;
-      if (from === 'premium' && plan === 'standard') {
+      const storedActivePlanV = (u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > Date.now()) ? u.plan : null;
+      if ((storedActivePlanV === 'premium' || from === 'premium') && plan === 'standard') {
         return res.status(409).json({ ok: false, error: 'premium already active', premiumActive: true });
       }
       /* M6 round 4 — WRITE-AHEAD CLAIM. Round 3 bound the
