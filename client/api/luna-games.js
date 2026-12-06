@@ -11413,11 +11413,17 @@ async function sfScanClaim(recentKey, lifeKey, ttlSec, attemptKey, claimToken) {
 }
 /* M2 round 5: claim-token-conditional completion/cleanup —
    see SF_LUA_SCAN_FINISH. Returns true when OUR token still
-   owned the marker and the outcome was recorded. On a script
-   failure a FAILED outcome still tries the plain release
-   (a leaked reservation only ever costs a scan, never grants
-   one); a COMPLETED outcome leaves the in-progress marker to
-   expire rather than stamping an unowned completion. */
+   owned the marker and the outcome was recorded.
+   M2 round 6 (Marcus spec): a failed finish EVAL has NO plain
+   DECR/DEL fallback. Round 5's fallback released the
+   reservation with unfenced writes — but by the time a stale
+   finish runs, the marker/counter may belong to a SUCCESSOR
+   reservation, and an unfenced DECR/DEL could decrement the
+   successor's counter or delete its marker. On failure we
+   conservatively leave the reservation charged and let the
+   token-owned marker expire on its own TTL; shared quota and
+   marker state are never mutated without the successful
+   token check inside the script. */
 async function sfScanFinish(recentKey, lifeKey, attemptKey, claimToken, completed, ttlSec) {
   if (!claimToken) return false;
   try {
@@ -11425,14 +11431,6 @@ async function sfScanFinish(recentKey, lifeKey, attemptKey, claimToken, complete
       [claimToken, completed ? 'completed' : 'failed', ttlSec, 600]);
     return parseInt(r, 10) === 1;
   } catch (e) {
-    if (!completed) {
-      try {
-        const dec = await upstashPipeline([['DECR', lifeKey]]);
-        const n = parseInt(dec && dec[0] && dec[0].result, 10);
-        if (!Number.isNaN(n) && n <= 0) await upstashPipeline([['DEL', lifeKey]]);
-        await upstashPipeline([['DEL', recentKey]]);
-      } catch (e2) { /* best-effort release */ }
-    }
     return false;
   }
 }
@@ -12648,17 +12646,23 @@ async function sfFounding100VisitorStamp(vhash, req) {
      minimal timestamp persists, so the same identity can
      never be re-granted a fresh year by waiting out a
      retention window. No raw IP is stored — keys are visitor
-     hashes, values are the timestamp alone. */
-  try {
-    const r = await sfEval(SF_LUA_FOUNDING_ANCHOR, [key, tombKey], [first]);
-    const anchored = parseInt(r, 10);
-    if (!Number.isNaN(anchored) && anchored > 0) return anchored;
-  } catch (e) { /* fall through to the direct min writes */ }
-  await upstashPipeline([
-    ['SET', key, String(first), 'EX', String(395 * 24 * 3600)],
-    ['SET', tombKey, String(first)],
-  ]);
-  return first;
+     hashes, values are the timestamp alone.
+     M3 round 6 (Marcus spec): the Lua min-transition is the
+     ONLY canonical write of grant + tombstone. Round 5's
+     catch-and-direct-SET fallback wrote the locally-read
+     `first` with separate SETs after an EVAL failure — two
+     non-atomic writes of a possibly stale read, which could
+     move the anchor LATER than an earlier committed one and
+     split grant from tombstone. Now an EVAL failure
+     PROPAGATES as a retryable gate error, and a missing,
+     non-numeric or non-positive result throws; nothing is
+     written separately after a failure. */
+  const r = await sfEval(SF_LUA_FOUNDING_ANCHOR, [key, tombKey], [first]);
+  const anchored = parseInt(r, 10);
+  if (Number.isNaN(anchored) || anchored <= 0) {
+    throw new Error('founding anchor: malformed script result');
+  }
+  return anchored;
 }
 /* FOUNDING100 state for one request: {state:'active'|'expired',
    first, expires} | null (no launch promo presented). Stamps
@@ -15508,24 +15512,21 @@ export async function scanLookupHandler(req, res) {
      serialize on the INCR, and each one sees the true total. */
   const vhash = scanGateVisitorHash(req);
   const lifeKey = 'scan:free:' + vhash;
-  const legacyFreeKey = 'scan:free:' + scanGateLegacyVisitorHash(req);
-  /* Round 3: the round-2-era (first-XFF) counter joins the
-     pre-M9 counter as a read-only legacy base — the eras are
-     disjoint (each identity was the only live one in its era),
-     so the effective lifetime count is base + base + current,
-     exactly what the previous era's gate would have computed.
-     Skipped when it IS the current key (identical preimage).
-     Round 4: once SF_VISITOR_SALT is provisioned, the round-3
-     store-token counter joins the bases the same way — the
-     identity material can finally rotate without resetting
-     anyone. (One honest limit: counters recorded under
-     historical USER-AGENT variants of the pre-M9 hash cannot
-     be enumerated — that hash's preimage space is every UA
-     string ever sent — so a visitor whose UA changed since
-     that era carries only the bases still reproducible from
-     their current request. No code can recover the rest; the
-     data was one-way by design.) */
-  const xffFreeKey = 'scan:free:' + scanGateFirstXffVisitorHash(req);
+  /* M2 round 6 (Marcus spec): the migration base set is ONLY
+     the deduplicated reproducible legacy bases derived from
+     the canonical resolved IP (scanGateCanonicalLegacyVisitorHash)
+     and the applicable token identity (scanGateTokenVisitorHash).
+     The raw-XFF-derived key (first forwarded entry — a
+     caller-supplied header value) and the pre-M9 UA-ful key
+     are REMOVED from the migration reads: a caller must never
+     be able to select which historical counters migrate by
+     choosing headers. Bounded legacy policy, stated plainly:
+     historical first-XFF / UA-variant counters that cannot be
+     reconstructed from the canonical identity have NO
+     migration guarantee — they are covered by the bounded
+     legacy grace/reset policy (the eras' counters simply age
+     out with their keys), never by caller-supplied headers.
+     Writes go only to the canonical lifeKey, as before. */
   const tokenFreeKey = 'scan:free:' + scanGateTokenVisitorHash(req);
   const recentKey = 'scan:recent:' + vhash + ':' + code;
   /* M2 round 5: the attempt identity for THIS request — a
@@ -15567,21 +15568,16 @@ export async function scanLookupHandler(req, res) {
     const foundingInfo = await sfFounding100Info(p, req);
     const foundingState = foundingInfo ? foundingInfo.state : null;
     if (!entitled) {
-      /* M2 round 5: the legacy bases are the KNOWN historical
-         keys, counted READ-ONLY and de-duplicated (several
-         derivations coincide when the first XFF entry IS the
-         canonical IP — the common case — and a key counted
-         twice would invent scans nobody used). The
-         reproducible legacy derivations are built from the
-         canonical sfReqIp (scanGateCanonicalLegacyVisitorHash
-         and the token hash), never from a caller-supplied
-         first XFF entry for any NEW purpose; the two
-         first-XFF-era keys remain read-only historical bases
-         only, exactly as recorded. Writes go ONLY to the
-         canonical lifeKey. */
+      /* M2 round 6: the legacy bases are counted READ-ONLY and
+         de-duplicated (the derivations can coincide — a key
+         counted twice would invent scans nobody used). The set
+         is exactly the canonical-IP legacy derivation and the
+         token derivation (see the policy note at lifeKey);
+         caller-controlled first-XFF and UA-variant keys are
+         NOT probed. Writes go ONLY to the canonical lifeKey. */
       const baseKeys = [];
       const seenBase = new Set([lifeKey]);
-      for (const k of [legacyFreeKey, 'scan:free:' + scanGateCanonicalLegacyVisitorHash(req), xffFreeKey, tokenFreeKey]) {
+      for (const k of ['scan:free:' + scanGateCanonicalLegacyVisitorHash(req), tokenFreeKey]) {
         if (!k || k === 'scan:free:' || seenBase.has(k)) continue;
         seenBase.add(k);
         baseKeys.push(k);
@@ -15832,9 +15828,24 @@ export async function scanLookupHandler(req, res) {
        becomes 'completed:<token>' and the attempt record
        'completed' in the same transition — the round-4 bare
        re-stamp ('1') could overwrite a successor's marker and
-       carried no state a duplicate could trust. */
+       carried no state a duplicate could trust.
+       M2 round 6 (Marcus spec): product data is served ONLY
+       when the finish is CONFIRMED (sfScanFinish === true).
+       Round 5 ignored the result and served anyway — an
+       unconfirmed completion could hand out data over a
+       reservation whose outcome was never recorded. On an
+       unconfirmed finish we answer a retryable 503 with NO
+       product data and run NO unfenced cleanup: if the
+       completion executed but its response was lost, a retry
+       with the same attempt id replays through the attempt
+       record ('replay-completed' serves the trusted cache);
+       if it never executed, the reservation stays
+       conservatively charged and its marker expires. */
     if (completed && claimHeld) {
-      await sfScanFinish(recentKey, lifeKey, attemptKey, claimToken, true, 120);
+      const finished = await sfScanFinish(recentKey, lifeKey, attemptKey, claimToken, true, 120);
+      if (!finished) {
+        return res.status(503).json({ ok: false, unavailable: true, retryable: true, error: 'scan outcome unconfirmed' });
+      }
       claimHeld = false;
     }
     payload.entitled = entitled;
