@@ -11856,8 +11856,15 @@ async function sfReferralAppendUncounted(ownerEmail, code, email, at, referred) 
   const rec = await sfLoadReferral(ownerEmail);
   if (!rec.code) rec.code = code;
   if (rec.list.find((e) => e && e.email === email)) {
-    await sfReferralCommit(ownerEmail, lock, '', '', rec, null, referred || null);
-    return true;
+    /* M10 round 6 (Marcus spec): the existing-entry branch
+       must CONFIRM its fenced metadata commit like every
+       other branch — round 5 discarded the outcome and
+       reported success unconditionally, so a commit that
+       errored or lost its fence still let the caller delete
+       the pending outbox record, stranding the referred
+       account's flags unwritten with no retry left behind. */
+    const outcome = await sfReferralCommit(ownerEmail, lock, '', '', rec, null, referred || null);
+    return outcome === 'ok';
   }
   rec.list.push({ email, at: at || Date.now(), counted: false });
   const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
@@ -12005,17 +12012,28 @@ async function sfRecordReferral(req, u, rawCode) {
     const vhash = scanGateVisitorHash(req);
     /* M9 (round 3): the visitor identity is the canonical
        scanGateVisitorHash (x-real-ip / last XFF — see the
-       helper). Legacy identities are honoured READ-ONLY: the
-       pre-M9 UA-ful hash, the round-2 first-XFF hash and —
-       once SF_VISITOR_SALT is provisioned — the round-3
-       store-token hash. They are disjoint eras (each was the
-       only identity while it was live), so a hit on any of
-       them means this visitor already produced its one counted
-       referral. A marker naming THIS account is a replayed
-       signup: attribution stands as recorded, never counted
-       twice. */
-    const legacyHashes = [scanGateLegacyVisitorHash(req), scanGateFirstXffVisitorHash(req), scanGateTokenVisitorHash(req)]
-      .filter((h) => h && h !== vhash);
+       helper). Legacy identities are honoured READ-ONLY. A
+       marker naming THIS account is a replayed signup:
+       attribution stands as recorded, never counted twice.
+       M9 round 6 (Marcus spec): the legacy probes are ONLY
+       the canonical, reproducible derivations — the canonical
+       legacy hash (canonical IP + current UA, the pre-M9
+       formula with the validated IP substituted) and the
+       store-token hash. The pre-M9 UA-ful hash keyed on the
+       era's first-XFF extraction and the round-2 first-XFF
+       hash are REMOVED: both are functions of a mutable,
+       caller-supplied header, so varying raw first-XFF/UA
+       must never change which legacy identities are consulted.
+       Bounded policy, stated plainly: historical markers
+       recorded under a first-XFF value that differs from the
+       canonical IP, or under an unknown historical UA variant,
+       CANNOT be reconstructed and carry no dedupe guarantee —
+       they fall under the bounded legacy grace/reset policy.
+       The canonical IP remains a proxy identity, not a
+       person-level guarantee; the canonical vhash is the only
+       marker ever written. */
+    const legacyHashes = [scanGateCanonicalLegacyVisitorHash(req), scanGateTokenVisitorHash(req)]
+      .filter((h, i, a) => h && h !== vhash && a.indexOf(h) === i);
     const seenCmds = [['GET', sfRefVisitorKey(vhash)]].concat(legacyHashes.map((h) => ['GET', sfRefVisitorKey(h)]));
     const seen = await upstashPipeline(seenCmds);
     const prior = seen && seen[0] && seen[0].result ? String(seen[0].result) : '';
