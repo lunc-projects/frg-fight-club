@@ -11017,6 +11017,24 @@ const SF_LUA_GIFT_COMMIT = [
      write is SET-NX in effect: an existing audit is written
      only when absent; an exact match is an idempotent no-op
      and a mismatch is the conflict above, never an overwrite. */
+  /* L6 round 8 (Marcus spec): the round-7 inspection had
+     three holes. (1) The MARKER's timestamp was never
+     validated — only its email — so a marker naming this
+     account at a DIFFERENT consumption time passed as
+     agreement. (2) The finalized RECORD was validated only
+     when a marker existed; with the marker absent the write
+     phase overwrote a finalized record unchecked, and a
+     malformed record was never classified at all. (3) The
+     AUDIT match compared usedBy/usedAt but not the audit's
+     own code field. Round 8 validates every present value
+     independently, before any write: the marker (email AND
+     timestamp when the JSON marker carries one; a
+     '{'-prefixed marker that does not parse into an email is
+     malformed state, not another redeemer), the record
+     (present-but-unparseable or non-table is a conflict; a
+     finalized record must agree on redeemer AND original
+     timestamp, marker or no marker), and the audit (code,
+     usedBy and usedAt must ALL match the intended entry). */
   "local claim = redis.call('GET', KEYS[1])",
   "if not claim then return 'lost' end",
   "local okc, cdec = pcall(cjson.decode, claim)",
@@ -11024,37 +11042,68 @@ const SF_LUA_GIFT_COMMIT = [
   "local wantRec = nil",
   "local okw, decw = pcall(cjson.decode, ARGV[4])",
   "if okw and type(decw) == 'table' then wantRec = decw end",
+  "local wantAudit = nil",
+  "local okwa, decwa = pcall(cjson.decode, ARGV[6])",
+  "if okwa and type(decwa) == 'table' then wantAudit = decwa end",
   "local auditRaw = redis.call('GET', KEYS[5])",
   "local auditState = 'absent'",
   'if auditRaw then',
   "  local oka, deca = pcall(cjson.decode, auditRaw)",
-  "  if oka and type(deca) == 'table' and wantRec and deca.usedBy == ARGV[2] and deca.usedAt == wantRec.usedAt then auditState = 'match' else auditState = 'conflict' end",
+  "  if oka and type(deca) == 'table' and wantRec and wantAudit and deca.code == wantAudit.code and deca.usedBy == ARGV[2] and deca.usedAt == wantRec.usedAt then auditState = 'match' else auditState = 'conflict' end",
+  'end',
+  /* The finalized record is validated INDEPENDENTLY of the
+     marker (round 8): a present record that does not parse,
+     or parses to a non-table, is malformed state; a
+     finalized record (usedBy set) must agree with the
+     intended commit on redeemer and original timestamp. An
+     unfinalized record (a minted, unredeemed code) is the
+     ordinary pre-redemption state and validates clean. */
+  "local recState = 'absent'",
+  "local recRaw = redis.call('GET', KEYS[3])",
+  'if recRaw then',
+  "  local okr, decr = pcall(cjson.decode, recRaw)",
+  "  if not okr or type(decr) ~= 'table' then return 'conflict' end",
+  /* "Finalized" is a STRING usedBy: minted records carry
+     usedBy as JSON null, which cjson decodes to the TRUTHY
+     cjson.null sentinel — a truthiness test would classify
+     every unredeemed code as finalized and conflict every
+     fresh redemption. */
+  "  if type(decr.usedBy) == 'string' and decr.usedBy ~= '' then",
+  "    if decr.usedBy ~= ARGV[2] then return 'conflict' end",
+  "    if wantRec and decr.usedAt ~= wantRec.usedAt then return 'conflict' end",
+  "    recState = 'final'",
+  "  else recState = 'open' end",
   'end',
   "local used = redis.call('GET', KEYS[2])",
   'local mine = false',
   'if used then',
   "  local em = used",
-  "  if string.sub(used, 1, 1) == '{' then local okd, dec = pcall(cjson.decode, used) if okd and dec and dec.email then em = dec.email end end",
+  "  local mAt = nil",
+  "  if string.sub(used, 1, 1) == '{' then",
+  "    local okd, dec = pcall(cjson.decode, used)",
+  "    if not okd or not dec or not dec.email then return 'conflict' end",
+  "    em = dec.email",
+  "    mAt = dec.at",
+  "  end",
   "  if em ~= ARGV[2] then return 'taken' end",
   '  mine = true',
-  "  local recRaw = redis.call('GET', KEYS[3])",
-  '  if recRaw and wantRec then',
-  "    local okr, decr = pcall(cjson.decode, recRaw)",
-  '    if okr and type(decr) == \'table\' and decr.usedBy then',
-  "      if decr.usedBy ~= ARGV[2] then return 'conflict' end",
-  "      if decr.usedAt ~= wantRec.usedAt then return 'conflict' end",
-  "      if auditState == 'conflict' then return 'conflict' end",
+  /* The marker's own timestamp is part of the agreement
+     (round 8): a JSON marker carrying a consumption time
+     that differs from the intended record's is a conflict,
+     even when the email matches. Bare-email legacy markers
+     carry no timestamp and have nothing to disagree with. */
+  "  if mAt ~= nil and wantRec and mAt ~= wantRec.usedAt then return 'conflict' end",
+  "  if recState == 'final' then",
+  "    if auditState == 'conflict' then return 'conflict' end",
   /* Marker and record agree — idempotent ONLY when the
      account itself carries the grant (a partial earlier
      commit may have written marker+record but never the
      account; that retry must fall through to the write
      phase and converge, not declare 'already' over an
      ungranted account). */
-  "      local acctRaw = redis.call('GET', KEYS[4])",
-  "      local oka2, deca2 = pcall(cjson.decode, acctRaw or '')",
-  "      local okau, decau = pcall(cjson.decode, ARGV[6])",
-  "      if oka2 and type(deca2) == 'table' and type(deca2.giftGrant) == 'table' and okau and type(decau) == 'table' and deca2.giftGrant.code == decau.code and deca2.giftGrant.at == wantRec.usedAt then redis.call('DEL', KEYS[1]) return 'already' end",
-  '    end',
+  "    local acctRaw = redis.call('GET', KEYS[4])",
+  "    local oka2, deca2 = pcall(cjson.decode, acctRaw or '')",
+  "    if oka2 and type(deca2) == 'table' and type(deca2.giftGrant) == 'table' and wantAudit and deca2.giftGrant.code == wantAudit.code and deca2.giftGrant.at == wantRec.usedAt then redis.call('DEL', KEYS[1]) return 'already' end",
   '  end',
   'end',
   "if auditState == 'conflict' then return 'conflict' end",
@@ -13926,19 +13975,29 @@ export async function sfCronHandler(req, res) {
      entry. */
   const ensureGiftAudit = async (code, email, at) => {
     const aKey = 'sf:giftcode:audit:' + code;
+    /* L6 round 7 (Marcus spec): an EXISTING audit entry is
+       evidence — when it disagrees with the marker/record it
+       is left exactly as it stands, never rewritten to
+       match. Round 6 SET over any mismatch, papering over
+       the very disagreement the audit exists to expose. */
+    /* L6 round 8 (Marcus spec): the repair is an ATOMIC
+       SET NX, not round 7's GET-then-SET — the check and
+       the write were two round trips, so a concurrent
+       writer could land a conflicting entry between them
+       and be overwritten (or a legitimate concurrent repair
+       could be duplicated). If SET NX reports the key
+       already exists, re-read and accept ONLY an exact
+       {code, usedBy, usedAt} match (a concurrent identical
+       repair); anything else preserves the existing bytes
+       and throws a retryable integrity conflict. An existing
+       audit value is NEVER overwritten. */
+    const set = await cronPipe([['SET', aKey, JSON.stringify({ code, usedBy: email, usedAt: at }), 'NX']]);
+    if (set[0].result === 'OK') { giftHealed++; return; }
     const cur = await cronPipe([['GET', aKey]]);
-    if (cur[0].result) {
-      /* L6 round 7 (Marcus spec): an EXISTING audit entry is
-         evidence — when it disagrees with the marker/record it
-         is left exactly as it stands, never rewritten to
-         match. Round 6 SET over any mismatch, papering over
-         the very disagreement the audit exists to expose. Only
-         a MISSING entry is created (below), and the callers
-         invoke this only when marker and record agree. */
-      return;
-    }
-    await cronPipe([['SET', aKey, JSON.stringify({ code, usedBy: email, usedAt: at })]]);
-    giftHealed++;
+    let ex = null;
+    try { ex = JSON.parse(cur[0].result || 'null'); } catch (e) { ex = null; }
+    if (ex && typeof ex === 'object' && ex.code === code && ex.usedBy === email && ex.usedAt === at) return;
+    throw new Error('gift audit integrity conflict for ' + code);
   };
   const giftMarkersInfo = await runSweep('sf:giftused:*', async (key) => {
     const code = String(key).slice('sf:giftused:'.length);
@@ -15201,6 +15260,38 @@ export async function sfHandler(req, res) {
            time — recovery never mints a fresh year. */
         const myGrant = (u.giftGrant && u.giftGrant.code === code) ? u.giftGrant : null;
         if (myGrant && myGrant.expires > now && (u.planExpires || 0) >= myGrant.expires) {
+          /* L6 round 8 (Marcus spec): the early-success branch
+             runs the SAME conflict validation as the fenced
+             commit before answering recovered success — an
+             active grant alone is not permission to ignore
+             inconsistent marker/record/audit state. Every
+             PRESENT value must agree on the redeemer, the
+             code and the ORIGINAL consumption timestamp: the
+             marker's timestamp against the record's, the
+             grant's anchor against the record's, and the
+             audit entry's {code, usedBy, usedAt} in full. A
+             disagreement (or an unparseable audit) answers
+             the same 409 integrity conflict as the commit
+             path; absent values are repairable split state
+             (the commit and the cron sweep own those repairs)
+             and do not block the recovery answer. */
+          let giftConflict = false;
+          const markerAt8 = sfGiftMarkerAt(markerRaw);
+          if (markerOwner === u.email && markerAt8 > 0 && Number(rec.usedAt || 0) !== markerAt8) giftConflict = true;
+          if (typeof myGrant.at === 'number' && myGrant.at > 0 && Number(rec.usedAt || 0) !== myGrant.at) giftConflict = true;
+          const auditOut8 = await upstashPipeline([['GET', 'sf:giftcode:audit:' + code]]);
+          const auditRaw8 = auditOut8 && auditOut8[0] && auditOut8[0].result ? String(auditOut8[0].result) : '';
+          if (auditRaw8) {
+            let au8 = null;
+            try { au8 = JSON.parse(auditRaw8); } catch (e) { au8 = null; }
+            if (!au8 || typeof au8 !== 'object' || Array.isArray(au8)
+              || au8.code !== code || au8.usedBy !== u.email || Number(au8.usedAt) !== Number(rec.usedAt)) {
+              giftConflict = true;
+            }
+          }
+          if (giftConflict) {
+            return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
+          }
           /* M8 round 6 (Marcus spec): the same-account,
              already-granted ACTIVE case is an idempotent
              success, not a 409 — a committed redemption whose
