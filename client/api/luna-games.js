@@ -12052,7 +12052,15 @@ async function sfLoadReferral(email) {
     try {
       const r = JSON.parse(raw);
       if (r && typeof r === 'object') {
-        return { code: typeof r.code === 'string' ? r.code : '', count: Number(r.count) || 0, list: Array.isArray(r.list) ? r.list : [], grant: (r.grant && typeof r.grant === 'object') ? r.grant : null, verifiedCount: Number(r.verifiedCount) || 0 };
+        /* M10 round 12: the stored grant is preserved RAW.
+           Round 11's loader normalized any non-object grant
+           (0, '', false, a string) into the canonical absent
+           null BEFORE the validators could see it — the
+           truthiness bug one layer down, which let a
+           falsey-but-present grant pass as "no grant". The
+           loader now carries the value exactly as stored;
+           sfRecHasGrant + sfRecordedGrantShapeOk judge it. */
+        return { code: typeof r.code === 'string' ? r.code : '', count: Number(r.count) || 0, list: Array.isArray(r.list) ? r.list : [], grant: Object.prototype.hasOwnProperty.call(r, 'grant') ? r.grant : null, verifiedCount: Number(r.verifiedCount) || 0 };
       }
     } catch (e) { /* corrupt record: start clean rather than crash a signup */ }
   }
@@ -12342,7 +12350,14 @@ async function sfReadRefGrants() {
 async function sfReferralGrantPrepare(ownerEmail, rec, code) {
   const verified = await sfReferralVerifiedCount(rec);
   rec.verifiedCount = verified;
-  if (rec.grant || verified < SF_REFERRAL_GOAL) return null;
+  /* M10 round 12: a PRESENT grant (sfRecHasGrant — any value
+     other than the canonical absent null) means a grant
+     already stands recorded — never mint a second one over
+     it, whatever its shape; the repair path judges the
+     recorded value. Truthiness is not the test: a
+     falsey-but-present grant (0, '', false) blocks minting
+     exactly like a well-formed one. */
+  if (sfRecHasGrant(rec) || verified < SF_REFERRAL_GOAL) return null;
   const now = Date.now();
   const grant = { at: now, months: 12, plan: 'standard', milestone: verified, expires: now + SF_REFERRAL_REWARD_MS, basis: 'verified' };
   /* M9 round 10 (Marcus spec): reward preparation loads the
@@ -12381,68 +12396,110 @@ async function sfReferralGrantPrepare(ownerEmail, rec, code) {
    object for sfReferralCommit (no .grant — nothing new is
    being granted), or null when nothing is missing. Safe to
    re-run: a complete state prepares nothing. */
-/* M10 round 11 (Marcus spec): ONE strict recorded-grant
-   validator, shared by repair preparation
-   (sfReferralGrantRepairPrep) and the durable tuple proof
-   (sfReferralTupleProven) — round 10 kept two local copies
-   of the comparison, each with a basisOf helper that
-   NORMALIZED any non-string basis into the 'verified'
-   default, so a corrupt basis could be smoothed into a
-   match. The strict rules:
-   - the basis is either ABSENT (the pre-tagging legacy
-     shape, read as 'verified') or a STRING; a present
-     non-string basis invalidates the tuple — it is never
-     normalized into a default;
-   - the grant's at/expires are finite numbers with
-     expires > at; the milestone is a finite number;
-   - plan/months, when present, are strict-typed (a plan
-     string naming a real plan; a positive finite NUMBER of
-     months — the string '12' is a different, malformed
-     record). Absent plan/months are the legacy shape and
-     pass, exactly like the absent basis: legacy grants are
-     reported, never silently revoked OR silently upgraded. */
-function sfBasisStrict(x) {
-  if (!x || typeof x !== 'object') return null;
-  if (x.basis === undefined) return 'verified';
-  return typeof x.basis === 'string' ? x.basis : null;
+/* M10 round 12 (Marcus spec + the owner's KEEP-CURRENT-MODEL
+   ruling): ONE strict recorded-grant validator pair, shared
+   by repair preparation (sfReferralGrantRepairPrep) and the
+   durable tuple proof (sfReferralTupleProven). The ruling
+   keeps the current evidence model — the ten-referral
+   aggregate milestone grant in the audit tuple is canonical;
+   NO per-referral grant records are introduced — and amends
+   the tuple validation to the EXACT WRITER SCHEMA. The only
+   writer (sfReferralGrantPrepare) mints a grant with exactly
+   the own keys {at, months, plan, milestone, expires, basis}
+   and the values months 12, plan 'standard', basis
+   'verified', finite at/milestone, and expires > at; the
+   audit entry it writes carries exactly {email, code, at,
+   milestone, expires, basis}. Round 11 still accepted the
+   pre-tagging LEGACY shape (absent basis/plan/months read as
+   defaults); under the amended schema a partial tuple is
+   NEVER proven — a grant or entry missing a required own
+   field, carrying an extra own key, or holding a wrong-typed
+   or wrong-valued field is malformed, full stop. (Legacy
+   partial grants therefore surface as integrity failures for
+   the operator rather than being silently treated as
+   proven; no production grants exist yet — referral rewards
+   wait on the mail provider — so nothing live is stranded
+   by the tightening.) */
+/* A recorded grant is ABSENT only in the canonical absent
+   form: the record carries no own 'grant' property, or the
+   property holds the canonical absent value NULL — the
+   value sfLoadReferral's default record (and therefore
+   every persisted record) carries before any grant is
+   minted (undefined, which JSON persistence drops, is the
+   same absence in memory). Every OTHER value — false, 0,
+   '', a string, an array, a partial object — is a PRESENT
+   grant that must satisfy the exact writer schema or stand
+   as an integrity failure. Truthiness is never the test:
+   round 11's `!rec.grant` read 0, '' and false as absence
+   and skipped the malformed check entirely. */
+function sfRecHasGrant(rec) {
+  return !!rec && typeof rec === 'object' && !Array.isArray(rec)
+    && Object.prototype.hasOwnProperty.call(rec, 'grant')
+    && rec.grant !== undefined && rec.grant !== null;
+}
+function sfOwnKeySetOk(obj, keys) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+  const own = Object.keys(obj);
+  if (own.length !== keys.length) return false;
+  for (const k of keys) {
+    if (!Object.prototype.hasOwnProperty.call(obj, k)) return false;
+  }
+  return true;
 }
 function sfRecordedGrantShapeOk(g) {
-  if (!g || typeof g !== 'object' || Array.isArray(g)) return false;
-  if (!Number.isFinite(g.at) || !Number.isFinite(g.expires) || !(g.expires > g.at)) return false;
-  if (!Number.isFinite(g.milestone)) return false;
-  if (g.months !== undefined && (typeof g.months !== 'number' || !Number.isFinite(g.months) || !(g.months > 0))) return false;
-  if (g.plan !== undefined && (typeof g.plan !== 'string' || !Object.prototype.hasOwnProperty.call(SF_PLANS, g.plan))) return false;
-  if (sfBasisStrict(g) === null) return false;
+  if (!sfPlainObject(g)) return false;
+  if (!sfOwnKeySetOk(g, ['at', 'months', 'plan', 'milestone', 'expires', 'basis'])) return false;
+  if (typeof g.at !== 'number' || !Number.isFinite(g.at)) return false;
+  if (g.months !== 12) return false;
+  if (g.plan !== 'standard') return false;
+  if (typeof g.milestone !== 'number' || !Number.isFinite(g.milestone)) return false;
+  if (typeof g.expires !== 'number' || !Number.isFinite(g.expires) || !(g.expires > g.at)) return false;
+  if (g.basis !== 'verified') return false;
   return true;
 }
 /* The full recorded tuple: the referral record, its grant
-   and the per-grant audit entry must agree field for field —
-   the referrer (entry.email === the owner the tuple is
-   claimed for, a nonempty string), the code, the audit
-   timestamp (entry.at === grant.at, finite), the milestone,
-   the expiry, and the strict basis on BOTH sides. The
-   referral record's own id, when present, must be a nonempty
-   string. Anything else — arrays, strings, numbers or
-   booleans in any slot — is not a proven tuple. */
+   and the per-grant audit entry must agree field for field,
+   and the entry must carry the exact writer key set — the
+   referrer (entry.email === the owner the tuple is claimed
+   for, a nonempty string), the code, the audit timestamp
+   (entry.at === grant.at, finite), the milestone, the
+   expiry, and basis 'verified' on BOTH sides. The referral
+   record's own id, when present, must be a nonempty string.
+   Anything else — arrays, strings, numbers, booleans or a
+   partial object in any slot — is not a proven tuple. */
 function sfRecordedGrantTupleOk(rec, entry, ownerEmail) {
   if (typeof ownerEmail !== 'string' || !ownerEmail) return false;
   if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
   if (rec.id !== undefined && (typeof rec.id !== 'string' || !rec.id)) return false;
   if (!sfRecordedGrantShapeOk(rec.grant)) return false;
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+  if (!sfPlainObject(entry)) return false;
+  if (!sfOwnKeySetOk(entry, ['email', 'code', 'at', 'milestone', 'expires', 'basis'])) return false;
   const g = rec.grant;
   if (entry.email !== ownerEmail) return false;
   if (entry.code !== (rec.code || '')) return false;
   if (!Number.isFinite(entry.at) || entry.at !== g.at) return false;
   if (entry.milestone !== g.milestone) return false;
   if (entry.expires !== g.expires) return false;
-  const eb = sfBasisStrict(entry);
-  if (eb === null || eb !== sfBasisStrict(rec.grant)) return false;
+  if (entry.basis !== 'verified' || entry.basis !== g.basis) return false;
   return true;
 }
 async function sfReferralGrantRepairPrep(ownerEmail, rec) {
-  if (!rec || !rec.grant) return null;
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
+  /* M10 round 12 (Marcus spec): absence is the OWN-PROPERTY
+     test (sfRecHasGrant), never truthiness — round 11's
+     `!rec.grant` read a present-but-falsey grant (0, '',
+     false, null) as "no grant recorded" and skipped the
+     malformed check entirely, so such a value could pass as
+     a grant downstream. A present grant is validated BEFORE
+     ANY use — before the owner load, before any field is
+     read from it — regardless of its type: a malformed
+     recorded grant is an integrity failure (throw), never
+     absence and never a repair source. */
+  if (!sfRecHasGrant(rec)) return null;
   const g = rec.grant;
+  if (!sfRecordedGrantShapeOk(g)) {
+    throw new Error('referral audit integrity failure: malformed recorded grant');
+  }
   /* M9 round 10: a repair is a reward delivery — the owner is
      loaded under the same strict ID + verified gate as a
      fresh grant preparation. */
@@ -12454,20 +12511,15 @@ async function sfReferralGrantRepairPrep(ownerEmail, rec) {
     owner.refRewardAt = g.at;
     ownerJson = JSON.stringify(owner);
   }
-  /* M10 round 10 (Marcus spec): the recorded grant itself is
-     shape-validated before anything is derived from it, and
-     an EXISTING audit entry is parsed and compared field for
-     field against the record-derived expectation (owner,
-     code, milestone, grant timestamp, expiry, basis). A
-     truthy-but-malformed or conflicting entry is NOT
-     "present" — it is an integrity failure, surfaced by
-     throwing: no repair is prepared, no success is reported,
-     and the conflicting value is left exactly as found for
-     the operator. Only a genuinely ABSENT entry is prepared
-     for restoration. */
-  if (!sfRecordedGrantShapeOk(g)) {
-    throw new Error('referral audit integrity failure: malformed recorded grant');
-  }
+  /* M10 round 10 (Marcus spec): an EXISTING audit entry is
+     parsed and compared field for field against the
+     record-derived expectation (owner, code, milestone,
+     grant timestamp, expiry, basis). A truthy-but-malformed
+     or conflicting entry is NOT "present" — it is an
+     integrity failure, surfaced by throwing: no repair is
+     prepared, no success is reported, and the conflicting
+     value is left exactly as found for the operator. Only a
+     genuinely ABSENT entry is prepared for restoration. */
   const grantKey = sfRefGrantKey(ownerEmail, g.at);
   let grantEntryJson = '';
   /* M10 round 11 (Marcus spec): the audit read is a STRICT
@@ -12486,7 +12538,7 @@ async function sfReferralGrantRepairPrep(ownerEmail, rec) {
   const cur = await sfPipeStrict([['GET', grantKey]]);
   const curResult = cur[0].result;
   if (curResult === null) {
-    grantEntryJson = JSON.stringify({ email: ownerEmail, code: rec.code || '', at: g.at, milestone: g.milestone, expires: g.expires, basis: g.basis || 'verified' });
+    grantEntryJson = JSON.stringify({ email: ownerEmail, code: rec.code || '', at: g.at, milestone: g.milestone, expires: g.expires, basis: g.basis });
   } else {
     let entry = null;
     try { entry = JSON.parse(String(curResult)); } catch (e) { entry = null; }
@@ -12617,8 +12669,14 @@ async function sfReferralTupleProven(ownerEmail) {
   let rec = null;
   try { rec = JSON.parse((out[0] && out[0].result) || 'null'); } catch (e) { rec = null; }
   if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
-  if (!rec.grant) return true;
+  /* M10 round 12: absence is the own-property test — a
+     record with NO grant is its own complete state; a record
+     with a PRESENT grant (any value, falsey included) is
+     proven only when the grant satisfies the exact writer
+     schema, validated here before any field is read. */
+  if (!sfRecHasGrant(rec)) return true;
   const g = rec.grant;
+  if (!sfRecordedGrantShapeOk(g)) return false;
   let owner = null;
   try { owner = JSON.parse((out[1] && out[1].result) || 'null'); } catch (e) { owner = null; }
   if (!owner || typeof owner !== 'object') return false;
@@ -12692,14 +12750,49 @@ async function sfQueuePendingReferral(email, code, vhash, legacyVhashes) {
       JSON.stringify({ email, code, vhash, legacyVhashes: Array.isArray(legacyVhashes) ? legacyVhashes : [], at: Date.now() }), 'NX']]);
   } catch (e) { /* bookkeeping only — never fails the signup */ }
 }
+/* M10 round 12 (Marcus spec): the pending-key delete is
+   STRICT — one command through sfPipeStrict, and its result
+   must be an INTEGER. A command error, a missing result or a
+   non-integer result throws here, and callers treat that as
+   "not deleted": the referral is never confirmed. Only a
+   strict result of 1 confirms a deletion; a result of 0
+   means the pending key was already missing, which is NOT a
+   confirmation. Round 11 fired the pending DELs through the
+   unchecked pipeline inside ignore-all try/catch blocks, so
+   a failed or unattempted delete still let the caller
+   report the referral processed. */
+async function sfPendingDelStrict(email) {
+  const out = await sfPipeStrict([['DEL', sfRefPendingKey(email)]]);
+  const r = out[0].result;
+  if (typeof r !== 'number' || !Number.isInteger(r)) {
+    throw new Error('pending referral delete: malformed result');
+  }
+  return r;
+}
+/* The reject branches' drop: the strict delete is attempted
+   (a failure leaves the record standing for a later drain,
+   which re-derives the same drop decision), but the branch
+   answers false either way — nothing was processed. */
+async function sfPendingDropQuiet(email) {
+  try { await sfPendingDelStrict(email); } catch (e) { /* stays pending; a later drain retries the drop */ }
+}
 async function sfProcessPendingReferral(email) {
+  /* M10 round 12: a malformed referral ID (the pending key's
+     email — empty or not a string) is a validation error
+     BEFORE any delete: it confirms nothing and deletes
+     nothing. */
+  if (typeof email !== 'string' || !email) return false;
   const out = await upstashPipeline([['GET', sfRefPendingKey(email)]]);
   const raw = out && out[0] && out[0].result;
   if (!raw) return false;
   let p = null;
   try { p = JSON.parse(raw); } catch (e) { p = null; }
+  /* The queued record must name the ID it was queued under —
+     a record whose embedded email disagrees with its key is
+     malformed state: no delete, no processing. */
+  if (p && p.email !== undefined && p.email !== email) return false;
   if (!p || !p.code || !p.vhash) {
-    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
+    await sfPendingDropQuiet(email);
     return false;
   }
   const u = await sfLoadUser(email);
@@ -12725,14 +12818,14 @@ async function sfProcessPendingReferral(email) {
   const oRaw = await upstashPipeline([['GET', sfRefCodeKey(code)]]);
   const oVal = oRaw && oRaw[0] && oRaw[0].result ? String(oRaw[0].result) : '';
   if (!oVal) {
-    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
+    await sfPendingDropQuiet(email);
     return false;
   }
   const ownerRes = await sfResolveRefOwner(code);
   if (!ownerRes) return false; /* unresolvable: stay pending, fail closed */
   const ownerEmail = ownerRes.email;
   if (ownerEmail === email) {
-    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
+    await sfPendingDropQuiet(email);
     return false;
   }
   /* M9 round 7 (Marcus spec): the dedupe probes run as ONE
@@ -12788,8 +12881,11 @@ async function sfProcessPendingReferral(email) {
     const outPrev = await sfReferralCommit(ownerEmail, lock, '', '', rec, repairPrev,
       { email, json: JSON.stringify(u) });
     if (outPrev !== 'ok') return false; /* stay queued */
-    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
-    return true;
+    /* M10 round 12: the referral is confirmed ONLY when the
+       strict pending-key delete returns exactly 1. */
+    let delPrev = 0;
+    try { delPrev = await sfPendingDelStrict(email); } catch (e) { return false; }
+    return delPrev === 1;
   }
   let counted = replay ? true : !blocked;
   if (counted) {
@@ -12844,8 +12940,9 @@ async function sfProcessPendingReferral(email) {
   const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(p.vhash), counted && !replay ? email : '', rec, prep,
     { email, json: JSON.stringify(u) });
   if (outcome === 'ok') {
-    try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
-    return true;
+    let delOk = 0;
+    try { delOk = await sfPendingDelStrict(email); } catch (e) { return false; }
+    return delOk === 1;
   }
   if (outcome === 'dup') {
     /* A concurrent same-visitor signup won the marker between
@@ -12857,8 +12954,9 @@ async function sfProcessPendingReferral(email) {
     u.refCounted = false;
     if (await sfReferralAppendUncounted(ownerEmail, code, email, p.at || Date.now(),
       { email, json: JSON.stringify(u) })) {
-      try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
-      return true;
+      let delDup = 0;
+      try { delDup = await sfPendingDelStrict(email); } catch (e) { return false; }
+      return delDup === 1;
     }
     return false;
   }
