@@ -11996,6 +11996,51 @@ async function sfReferralGrantPrepare(ownerEmail, rec, code) {
   const entry = { email: ownerEmail, code, at: now, milestone: verified, expires: grant.expires, basis: 'verified' };
   return { grant, ownerJson, grantEntryJson: JSON.stringify(entry), grantKey: sfRefGrantKey(ownerEmail, now) };
 }
+/* M10 round 9 (Marcus spec): idempotent REPAIR prep for a
+   milestone whose grant already stands in the referrals
+   record (rec.grant) but whose commit split before every
+   write landed — the durable record says the milestone was
+   reached, yet the owner account never received the reward
+   fields, or the per-grant audit entry was never written.
+   The expected owner reward is DERIVED from the recorded
+   grant (never re-minted: same at/expires, so a repair can
+   never extend or duplicate it), the account grant is
+   re-validated against it, and ONLY the confirmed-missing
+   pieces are prepared: ownerJson when the account's reward
+   fields do not match the grant, the audit entry JSON when
+   its idempotent key is absent. Returns a prep-shaped
+   object for sfReferralCommit (no .grant — nothing new is
+   being granted), or null when nothing is missing. Safe to
+   re-run: a complete state prepares nothing. */
+async function sfReferralGrantRepairPrep(ownerEmail, rec) {
+  if (!rec || !rec.grant) return null;
+  const g = rec.grant;
+  const owner = await sfLoadUser(ownerEmail);
+  if (!owner) return null;
+  let ownerJson = '';
+  if ((owner.refRewardExpires || 0) < (g.expires || 0) || owner.refRewardAt !== g.at) {
+    owner.refRewardExpires = Math.max(owner.refRewardExpires || 0, g.expires || 0);
+    owner.refRewardAt = g.at;
+    ownerJson = JSON.stringify(owner);
+  }
+  const grantKey = sfRefGrantKey(ownerEmail, g.at);
+  let grantEntryJson = '';
+  const cur = await upstashPipeline([['GET', grantKey]]);
+  if (!(cur && cur[0] && cur[0].result)) {
+    grantEntryJson = JSON.stringify({ email: ownerEmail, code: rec.code || '', at: g.at, milestone: g.milestone, expires: g.expires, basis: g.basis || 'verified' });
+  }
+  if (!ownerJson && !grantEntryJson) return null;
+  return { ownerJson, grantEntryJson, grantKey };
+}
+/* The prep every milestone evaluation commits: a fresh
+   grant when one is due, otherwise the repair prep for a
+   recorded-but-split grant (null when the state is already
+   complete). */
+async function sfReferralPrepOrRepair(ownerEmail, rec, code) {
+  const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
+  if (prep) return prep;
+  return sfReferralGrantRepairPrep(ownerEmail, rec);
+}
 /* Acquire the per-owner referral lock (SET NX, 10s TTL) with
    the round-3 retry budget. Returns {lockKey, lockTok} or
    null — callers treat null as fail-closed (M10). */
@@ -12047,13 +12092,27 @@ async function sfMaybeGrantReferralMilestone(ownerEmail) {
   const lock = await sfAcquireRefLock(ownerEmail);
   if (!lock) {
     const rec = await sfLoadReferral(ownerEmail);
-    return { rec, verifiedCount: rec.verifiedCount || 0 };
+    return { rec, verifiedCount: rec.verifiedCount || 0, confirmed: false, commitOutcome: 'no-lock' };
   }
   const rec = await sfLoadReferral(ownerEmail);
-  const prep = await sfReferralGrantPrepare(ownerEmail, rec, rec.code || '');
-  if (prep) rec.grant = prep.grant;
-  await sfReferralCommit(ownerEmail, lock, '', '', rec, prep);
-  return { rec, verifiedCount: rec.verifiedCount || 0 };
+  const prep = await sfReferralPrepOrRepair(ownerEmail, rec, rec.code || '');
+  if (prep && prep.grant) rec.grant = prep.grant;
+  /* M10 round 9 (Marcus spec): the commit outcome is
+     INSPECTED, never assumed. A fenced/errored commit means
+     the milestone state just computed may not be durable —
+     the caller is handed the STORED record (re-read), so no
+     view can present a grant or a count the store does not
+     hold, and the failure is surfaced on the return value
+     (commitOutcome + confirmed:false) instead of being
+     smoothed into a success. The stored state stays
+     retryable: the next evaluation re-derives the same prep
+     (or its repair) and commits it then. */
+  const outcome = await sfReferralCommit(ownerEmail, lock, '', '', rec, prep);
+  if (outcome !== 'ok') {
+    const stored = await sfLoadReferral(ownerEmail);
+    return { rec: stored, verifiedCount: stored.verifiedCount || 0, confirmed: false, commitOutcome: outcome };
+  }
+  return { rec, verifiedCount: rec.verifiedCount || 0, confirmed: true, commitOutcome: outcome };
 }
 /* Append an UNCOUNTED list entry for an attribution whose
    counted commit lost the visitor-marker race ('dup'): the
@@ -12075,12 +12134,13 @@ async function sfReferralAppendUncounted(ownerEmail, code, email, at, referred) 
        errored or lost its fence still let the caller delete
        the pending outbox record, stranding the referred
        account's flags unwritten with no retry left behind. */
-    const outcome = await sfReferralCommit(ownerEmail, lock, '', '', rec, null, referred || null);
+    const repairEx = await sfReferralGrantRepairPrep(ownerEmail, rec);
+    const outcome = await sfReferralCommit(ownerEmail, lock, '', '', rec, repairEx, referred || null);
     return outcome === 'ok';
   }
   rec.list.push({ email, at: at || Date.now(), counted: false });
-  const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
-  if (prep) rec.grant = prep.grant;
+  const prep = await sfReferralPrepOrRepair(ownerEmail, rec, code);
+  if (prep && prep.grant) rec.grant = prep.grant;
   const out = await sfReferralCommit(ownerEmail, lock, '', '', rec, prep, referred || null);
   return out === 'ok';
 }
@@ -12184,7 +12244,12 @@ async function sfProcessPendingReferral(email) {
        unchanged) — no standalone account save. */
     u.referredBy = code;
     u.refCounted = !!prev.counted;
-    const outPrev = await sfReferralCommit(ownerEmail, lock, '', '', rec, null,
+    /* M10 round 9: the replay commit also carries the grant
+       REPAIR prep — if the recorded grant's account reward
+       or audit entry is missing, it lands in this same
+       fenced transition; a complete state prepares null. */
+    const repairPrev = await sfReferralGrantRepairPrep(ownerEmail, rec);
+    const outPrev = await sfReferralCommit(ownerEmail, lock, '', '', rec, repairPrev,
       { email, json: JSON.stringify(u) });
     if (outPrev !== 'ok') return false; /* stay queued */
     try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
@@ -12229,8 +12294,8 @@ async function sfProcessPendingReferral(email) {
   }
   rec.list.push({ email, at: p.at || Date.now(), counted });
   if (counted) rec.count += 1;
-  const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
-  if (prep) rec.grant = prep.grant;
+  const prep = await sfReferralPrepOrRepair(ownerEmail, rec, code);
+  if (prep && prep.grant) rec.grant = prep.grant;
   u.referredBy = code;
   u.refCounted = counted;
   const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(p.vhash), counted && !replay ? email : '', rec, prep,
@@ -12366,8 +12431,8 @@ async function sfRecordReferral(req, u, rawCode) {
     /* L4 (round 3): the milestone grant is evaluated on
        VERIFIED counted accounts — the raw count above keeps
        accruing regardless. */
-    const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
-    if (prep) rec.grant = prep.grant;
+    const prep = await sfReferralPrepOrRepair(ownerEmail, rec, code);
+    if (prep && prep.grant) rec.grant = prep.grant;
     const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(vhash),
       counted && !replay ? u.email : '', rec, prep,
       { email: u.email, json: JSON.stringify(u) });
