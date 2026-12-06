@@ -2092,6 +2092,9 @@ if (typeof document !== "undefined") {
     document.getElementById("btnAuthGo").textContent = t(authMode === "signin" ? "authGoSignin" : "authGoCreate");
     document.getElementById("authToggle").textContent = t(authMode === "signin" ? "authToCreate" : "authToSignin");
     document.getElementById("authErr").className = "autherr";
+    /* L4 round 6: mount (once) + sync the challenge widget for
+       signup; sign-in renders it inert and never gates on it. */
+    if (authMode === "signup") sfChallengeMount(); else sfChallengeSync();
     card.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
   function authError(msg){
@@ -2099,20 +2102,82 @@ if (typeof document !== "undefined") {
     e.textContent = msg || "";
     e.className = "autherr" + (msg ? " show" : "");
   }
-  /* Round 5E (L4): the anti-automation challenge token comes
-     from the challenge provider's client widget, which leaves
-     it on window.__SF_CHALLENGE_TOKEN; the server verifies it
-     through its own adapter before any account is created. */
+  /* L4 round 6 (Marcus spec): the anti-automation challenge
+     lifecycle, implemented against the provider's real client
+     contract. Provider: Cloudflare Turnstile — index.html
+     loads its SDK and this code renders the widget EXPLICITLY
+     into #sfChallengeMount (signup mode only). The site key is
+     deployment-provided via SF_CHALLENGE_SITEKEY below (empty
+     in source = not configured; the secret never ships in
+     client code, and the server verifies every token through
+     its own adapter — SF_CHALLENGE_VERIFY_URL — and fails
+     closed). Lifecycle: the widget callback stores ONE fresh
+     token and enables the signup button; the token is
+     submitted exactly once (sfChallengeToken consumes it) and
+     cleared after every submission; expiry, error or a server
+     refusal resets the widget, so signup stays disabled until
+     a NEW fresh token arrives. Sign-in NEVER touches the
+     challenge. Where the widget is not configured, the
+     deployment/test seam window.__SF_CHALLENGE_TOKEN remains
+     the token source (the harness and the SF_CHALLENGE_FAKE
+     server mode use it) — server verification is unchanged. */
+  var SF_CHALLENGE_SITEKEY = ""; /* deployment-provided Turnstile site key */
+  var sfChallengeFresh = "";
+  var sfChallengeWidgetId = null;
+  function sfChallengeSitekey(){
+    /* The deployment seam: a page-level override wins over the
+       source constant (also how the test harness configures a
+       key without editing source). */
+    try { return String(window.__SF_CHALLENGE_SITEKEY || SF_CHALLENGE_SITEKEY || ""); } catch (e) { return SF_CHALLENGE_SITEKEY; }
+  }
+  function sfChallengeConfigured(){
+    try { return !!(sfChallengeSitekey() && window.turnstile && document.getElementById("sfChallengeMount")); }
+    catch (e) { return false; }
+  }
+  function sfChallengeSync(){
+    var btn = document.getElementById("btnAuthGo");
+    if (!btn) return;
+    /* Signup is disabled until a fresh token exists ONLY when
+       a widget is actually configured; sign-in is never gated. */
+    btn.disabled = (authMode === "signup" && sfChallengeConfigured() && !sfChallengeFresh);
+  }
+  function sfChallengeMount(){
+    if (!sfChallengeConfigured() || sfChallengeWidgetId !== null) { sfChallengeSync(); return; }
+    try {
+      sfChallengeWidgetId = window.turnstile.render("#sfChallengeMount", {
+        sitekey: sfChallengeSitekey(),
+        callback: function(tok){ sfChallengeFresh = String(tok || ""); sfChallengeSync(); },
+        "expired-callback": function(){ sfChallengeFresh = ""; sfChallengeSync(); },
+        "error-callback": function(){ sfChallengeFresh = ""; sfChallengeSync(); }
+      });
+    } catch (e) { sfChallengeWidgetId = null; }
+    sfChallengeSync();
+  }
+  function sfChallengeReset(){
+    sfChallengeFresh = "";
+    if (sfChallengeWidgetId !== null) {
+      try { window.turnstile.reset(sfChallengeWidgetId); } catch (e) { /* widget gone: state already cleared */ }
+    }
+    sfChallengeSync();
+  }
   function sfChallengeToken(){
+    if (sfChallengeFresh) { var tok = sfChallengeFresh; sfChallengeFresh = ""; return tok; } /* single-use: consumed here */
     try { return String(window.__SF_CHALLENGE_TOKEN || ""); } catch (e) { return ""; }
   }
   var sfPendingEmail = "";
-  function showVerifyBox(email){
+  function showVerifyBox(email, deliveryFailed){
     sfPendingEmail = email || sfPendingEmail;
     var box = document.getElementById("verifyBox");
     if (box) box.hidden = false;
     var note = document.getElementById("verifyNote");
-    if (note && sfPendingEmail) note.textContent = "We emailed a confirmation code to " + sfPendingEmail + ". Enter it to activate your account — your 7-day trial starts when you confirm.";
+    if (note && sfPendingEmail) {
+      /* L4 round 6: a failed delivery is shown as exactly that —
+         never as "we emailed you". The account exists and stays
+         unverified; Resend (below the box) stays available. */
+      note.textContent = deliveryFailed
+        ? "Your account is saved, but the confirmation email to " + sfPendingEmail + " could not be sent just now. Use \u201CResend the code\u201D below to try again — your 7-day trial starts when you confirm."
+        : "We emailed a confirmation code to " + sfPendingEmail + ". Enter it to activate your account — your 7-day trial starts when you confirm.";
+    }
   }
   function adoptSession(d){
     /* Round 5E (L5): a confirmed auth response carries the
@@ -2143,6 +2208,10 @@ if (typeof document !== "undefined") {
       payload.challengeToken = sfChallengeToken();
     }
     sfPost(payload).then(function(d){
+      /* L4 round 6: whatever the answer, the challenge token is
+         spent — clear it and reset the widget so the next
+         attempt needs a fresh one. Sign-in never had one. */
+      if (authMode === "signup") sfChallengeReset();
       if (!d || !d.ok) {
         /* Round 5E (L4): an unverified sign-in is refused with
            the pending flag — surface the confirmation flow
@@ -2153,13 +2222,15 @@ if (typeof document !== "undefined") {
       if (d.pendingVerification) {
         /* Round 5E (L4): signup creates a PENDING account — no
            session exists until the emailed code is confirmed.
-           Show the confirmation flow; adopt nothing yet. */
-        showVerifyBox(email);
+           Show the confirmation flow; adopt nothing yet.
+           L4 round 6: deliveryFailed is surfaced honestly in
+           the verify box (the email did NOT go out). */
+        showVerifyBox(email, !!d.deliveryFailed);
         authError("");
         return;
       }
       adoptSession(d);
-    }).catch(function(){ authError("—"); });
+    }).catch(function(){ if (authMode === "signup") sfChallengeReset(); authError("—"); });
   }
   function submitVerify(){
     var codeEl = document.getElementById("verifyCode");
@@ -2174,7 +2245,16 @@ if (typeof document !== "undefined") {
   function resendVerify(){
     var email = sfPendingEmail || document.getElementById("authEmail").value;
     sfPost({ action: "sfResendVerification", email: email }).then(function(d){
-      if (d && !d.ok) { authError((d && d.error) || "—"); return; }
+      if (d && !d.ok) {
+        authError((d && d.error) || "—");
+        /* L4 round 6: a delivery failure keeps the resend route
+           visibly available and says the email did not go out. */
+        if (d && d.deliveryFailed) {
+          var n2 = document.getElementById("verifyNote");
+          if (n2) n2.textContent = "The confirmation email could not be sent just now. Your account is saved — try Resend again in a moment.";
+        }
+        return;
+      }
       var note = document.getElementById("verifyNote");
       if (note) note.textContent = "A new confirmation code is on its way to " + email + ". The previous code no longer works.";
     }).catch(function(){});
@@ -2206,8 +2286,9 @@ if (typeof document !== "undefined") {
        the next load's retry (it is never USED as a credential).
      - With no legacy token, the sfCsrf bootstrap re-adopts the
        cookie session (CSRF + account) after a reload. A
-       not-signed-in answer simply leaves the page signed out —
-       the cached account view stays display-only (L1). */
+       DEFINITIVE not-signed-in answer fully clears the local
+       session, cached account and stored pack (L1 round 6);
+       a network failure clears nothing. */
   function sfBootstrapSession(){
     if (sfLegacyToken) {
       var legacy = sfLegacyToken;
@@ -2237,8 +2318,26 @@ if (typeof document !== "undefined") {
         sfSetAcct(d.account);
         sfMarkAcctVerified();
         refreshAccount();
+      } else if (d && d.error === "not signed in") {
+        /* L1 round 6 (Marcus spec): a DEFINITIVE no-session
+           answer at bootstrap revokes the local session
+           completely — cached account, freshness and the
+           stored offline pack all go, so a revoked device
+           cannot keep serving paid lookups from cache. Only
+           this explicit answer does it: the .catch below
+           (offline / network failure / 5xx) changes NOTHING,
+           so a transient connectivity loss never masquerades
+           as a sign-out and the signed offline lease keeps
+           working where it is still valid. */
+        sfAuthed = false;
+        sfCsrf = "";
+        sfLegacyToken = "";
+        storeSet(SF_TOKEN_KEY, "");
+        sfSetAcct(null);
+        sfPackPurge();
+        renderPackStatus();
       }
-    }).catch(function(){ /* no cookie session: signed-out state stands */ });
+    }).catch(function(){ /* no definitive answer: signed-out/lease state stands, nothing is cleared */ });
   }
   /* ---------- checkout ----------
      ONE config point for plan checkout. mode "test" runs the

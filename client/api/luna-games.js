@@ -11162,11 +11162,16 @@ const SF_LUA_STRIPE_BINDING = [
    newCsrf]. Returns 1 when rotated, 0 when the old key no
    longer names this account. */
 const SF_LUA_SESSION_ROTATE = [
+  /* L5 round 6 (Marcus spec): ARGV[2] is the legacy session's
+     VALIDATED remaining lifetime in MILLISECONDS and both keys
+     are written with PX — the round-5 script took whole seconds
+     with EX, and Math.ceil in the caller rounded the remaining
+     life UP, extending every migrated session. */
   '--SF:session-rotate',
   "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end",
-  "redis.call('SET', KEYS[2], ARGV[1], 'EX', tonumber(ARGV[2]))",
+  "redis.call('SET', KEYS[2], ARGV[1], 'PX', tonumber(ARGV[2]))",
   "redis.call('DEL', KEYS[1])",
-  "redis.call('SET', KEYS[4], ARGV[3], 'EX', tonumber(ARGV[2]))",
+  "redis.call('SET', KEYS[4], ARGV[3], 'PX', tonumber(ARGV[2]))",
   "redis.call('DEL', KEYS[3])",
   'return 1',
 ].join('\n');
@@ -12381,8 +12386,31 @@ async function sfStartVerification(email) {
   await upstashPipeline([['SET', sfVerifyKey(email),
     JSON.stringify({ h: sfTokenHash(token), exp: now + SF_VERIFY_TTL_MS, sentAt: now }),
     'EX', String(Math.ceil(SF_VERIFY_TTL_MS / 1000) + 3600)]]);
-  await sfMailSendVerification(email, token);
-  return token;
+  /* L4 round 6 (Marcus spec): the delivery result is part of
+     the return value — callers must never claim "sent" when
+     the mail adapter said no. The token RECORD is stored
+     either way, so a later resend (once mail works) verifies
+     against a fresh token as usual. */
+  const delivered = await sfMailSendVerification(email, token);
+  return { token, delivered };
+}
+/* L4 round 6 (Marcus spec): the LEGACY GRANDFATHERING policy,
+   explicit and recorded — this predicate is the ONLY place it
+   lives. Accounts created before the verification lifecycle
+   have NO emailVerified field. POLICY: a missing flag is
+   legacy-grandfathered (sign-in allowed); only an explicit
+   false is pending verification; new signups are never
+   grandfathered (always created emailVerified:false). The
+   strict alternative — every account must verify before
+   sign-in — was considered and NOT chosen: it would lock out
+   pre-lifecycle accounts until re-verification for no
+   measured abuse, and Tom's own check (Dec 5) is that no
+   accounts beyond his exist yet. A missing flag is therefore
+   NOT "silently equated with verified": it is a named,
+   tested policy decision, and grandfathered accounts keep a
+   working voluntary verify route via sfResendVerification. */
+function sfSigninAllowedByVerification(u) {
+  return !!u && u.emailVerified !== false;
 }
 async function sfSessionUser(token) {
   if (!token || typeof token !== 'string' || token.length < 20) return null;
@@ -14215,8 +14243,12 @@ export async function sfHandler(req, res) {
       if (commit === 'ok-ref') {
         try { await sfProcessPendingReferral(email); } catch (e) { /* outbox retains it */ }
       }
-      await sfStartVerification(email);
-      return res.status(200).json({ ok: true, pendingVerification: true, email, account: sfAccountView(u) });
+      /* L4 round 6: a failed delivery is REPORTED, never
+         dressed as "email sent" — the account stays safely
+         unverified and the client keeps the resend route
+         available (deliveryFailed:true). */
+      const delivery = await sfStartVerification(email);
+      return res.status(200).json({ ok: true, pendingVerification: true, email, account: sfAccountView(u), deliveryFailed: !delivery.delivered });
     }
     if (action === 'sfVerifyEmail') {
       /* Round 5E (L4 + M9): confirm an email-verification token.
@@ -14271,14 +14303,26 @@ export async function sfHandler(req, res) {
       const email = sfNormEmail(body.email);
       if (!email) return res.status(400).json({ ok: false, error: 'bad email' });
       const u = await sfLoadUser(email);
-      if (u && u.emailVerified === false) {
+      /* L4 round 6: !== true (not === false) so a legacy record
+         with the field MISSING can also receive a code and
+         verify voluntarily — the grandfathering predicate's
+         companion route (see sfSigninAllowedByVerification). */
+      if (u && u.emailVerified !== true) {
         const out = await upstashPipeline([['GET', sfVerifyKey(email)]]);
         let rec = null;
         try { rec = JSON.parse((out && out[0] && out[0].result) || 'null'); } catch (e) { rec = null; }
         if (rec && rec.sentAt && (Date.now() - rec.sentAt) < SF_VERIFY_RESEND_MIN_MS) {
           return res.status(429).json({ ok: false, error: 'please wait before requesting another code' });
         }
-        await sfStartVerification(email);
+        /* L4 round 6: delivery failure is a retryable 503, not
+           a silent ok:true — the account stays unverified and
+           the user is told the email did not go out. (The
+           neutral 200 below still covers unknown accounts, so
+           nothing about existence leaks.) */
+        const delivery = await sfStartVerification(email);
+        if (!delivery.delivered) {
+          return res.status(503).json({ ok: false, deliveryFailed: true, error: 'verification email could not be sent — try again' });
+        }
       }
       return res.status(200).json({ ok: true });
     }
@@ -14303,19 +14347,35 @@ export async function sfHandler(req, res) {
       if (!legacy || legacy.length < 20) return res.status(400).json({ ok: false, error: 'bad token' });
       const u = await sfSessionUser(legacy);
       if (!u) return res.status(401).json({ ok: false, error: 'invalid session' });
-      let ttlSec = SF_SESSION_TTL_S;
+      /* L5 round 6 (Marcus spec): the remaining lifetime must
+         be KNOWN before anything rotates. Round 5 fell back to
+         the FULL seven-day TTL whenever PTTL was unavailable —
+         minting a fresh week from a nearly-expired (or even
+         persistent) legacy credential. Now: a PTTL command
+         error or a malformed reply is a retryable 503; a
+         persistent legacy session (-1) is refused the same way
+         (no remaining lifetime exists to preserve, and none may
+         be invented); a missing/expired session (-2, or a 0ms
+         race) is a plain 401. Every refusal leaves BOTH the old
+         session and the cookie untouched. */
+      let pttl = NaN;
+      let pttlFailed = false;
       try {
         const pt = await upstashPipeline([['PTTL', sfSessKey(legacy)]]);
-        const ms = pt && pt[0] ? parseInt(pt[0].result, 10) : NaN;
-        if (!Number.isNaN(ms) && ms > 0) ttlSec = Math.max(1, Math.ceil(ms / 1000));
-      } catch (e) { /* unknown TTL: fall back to the full session TTL */ }
+        if (!pt || !pt[0] || pt[0].error) pttlFailed = true;
+        else pttl = parseInt(pt[0].result, 10);
+      } catch (e) { pttlFailed = true; }
+      if (pttlFailed || Number.isNaN(pttl) || pttl === -1) {
+        return res.status(503).json({ ok: false, error: 'session migration unavailable — try again' });
+      }
+      if (pttl <= 0) return res.status(401).json({ ok: false, error: 'invalid session' });
       const newToken = crypto.randomBytes(32).toString('base64url');
       const newCsrf = crypto.randomBytes(32).toString('base64url');
       let rotated = 0;
       try {
         rotated = parseInt(await sfEval(SF_LUA_SESSION_ROTATE,
           [sfSessKey(legacy), sfSessKey(newToken), sfSessKey(legacy) + ':csrf', sfSessKey(newToken) + ':csrf'],
-          [u.email, ttlSec, newCsrf]), 10) || 0;
+          [u.email, pttl, newCsrf]), 10) || 0;
       } catch (e) { rotated = 0; }
       if (rotated !== 1) return res.status(401).json({ ok: false, error: 'invalid session' });
       sfSetSessionCookie(res, newToken);
@@ -14406,14 +14466,13 @@ export async function sfHandler(req, res) {
          sign in until it confirms. The rejection happens AFTER
          the correct password cleared the failure counter, and
          adds NO lockout of its own: the owner can confirm and
-         sign in immediately. GRANDFATHERING (flagged for Tom's
-         approval in the round-5E report): accounts created
-         before this lifecycle have NO emailVerified field —
-         a MISSING flag is treated as legacy and does not block
-         sign-in; only an explicit false is pending. New
-         signups are never grandfathered: they are always
-         created with emailVerified:false. */
-      if (u.emailVerified === false) {
+         sign in immediately. GRANDFATHERING: DECIDED and
+         recorded at sfSigninAllowedByVerification (L4 round 6)
+         — a MISSING emailVerified flag is legacy-grandfathered
+         and does not block sign-in; only an explicit false is
+         pending. New signups are never grandfathered: they are
+         always created with emailVerified:false. */
+      if (!sfSigninAllowedByVerification(u)) {
         return res.status(403).json({ ok: false, pendingVerification: true, error: 'email not verified — check your inbox for the confirmation code' });
       }
       const csrf = await sfIssueSession(res, email);
