@@ -11535,14 +11535,47 @@ const SF_LUA_AUTH_ADMIT = [
   'end',
   'local a = load(KEYS[1], tonumber(ARGV[2]), tonumber(ARGV[3]))',
   'local s = load(KEYS[2], tonumber(ARGV[4]), tonumber(ARGV[5]))',
-  'if a >= 1 and s >= 1 then',
-  '  store(KEYS[1], a - 1)',
-  '  store(KEYS[2], s - 1)',
-  "  return {1, 0}",
+  /* N1 round 9 (Marcus spec): ARGV[6] is the protected
+     sign-in reserve — min(signin cap, work cap), computed by
+     the caller and passed explicitly — and ARGV[7] is '1' for
+     a sign-in admission, '0' for any other kind. POLICY
+     (spec step 4): the only kinds sharing this aggregate
+     bucket are sign-in and signup, and NO kind may consume
+     the reserve. A non-sign-in admission (signup) is admitted
+     only when its own bucket allows it AND spending one
+     shared token leaves at least the reserve standing
+     (s - 1 >= reserve): signup/work consumption stops at the
+     floor, so it can never eat the capacity sign-in is
+     guaranteed to find. A sign-in is admitted when its own
+     bucket allows it AND the shared bucket holds at least
+     the reserve (s >= reserve); it spends a shared token
+     ONLY from the unprotected region above the floor
+     (s - 1 >= reserve), so repeated sign-ins never push the
+     shared bucket below the reserve either — at the floor a
+     sign-in is charged to its own bucket alone. Admission
+     stays account-independent: no key here names an account. */
+  'local reserve = tonumber(ARGV[6])',
+  "local isSignin = ARGV[7] == '1'",
+  'if isSignin then',
+  '  if a >= 1 and s >= reserve then',
+  '    store(KEYS[1], a - 1)',
+  '    if s - 1 >= reserve then store(KEYS[2], s - 1) else store(KEYS[2], s) end',
+  "    return {1, 0}",
+  '  end',
+  'else',
+  '  if a >= 1 and s - 1 >= reserve then',
+  '    store(KEYS[1], a - 1)',
+  '    store(KEYS[2], s - 1)',
+  "    return {1, 0}",
+  '  end',
   'end',
   'local wait = 0',
   "if a < 1 then local w = math.ceil((1 - a) / tonumber(ARGV[3])) if w > wait then wait = w end end",
-  "if s < 1 then local w = math.ceil((1 - s) / tonumber(ARGV[5])) if w > wait then wait = w end end",
+  'if isSignin then',
+  "  if s < reserve then local w = math.ceil((reserve - s) / tonumber(ARGV[5])) if w > wait then wait = w end end",
+  'else',
+  "  if s - 1 < reserve then local w = math.ceil((reserve + 1 - s) / tonumber(ARGV[5])) if w > wait then wait = w end end",
+  'end',
   'if wait < 1 then wait = 1 end',
   'return {0, wait}',
 ].join('\n');
@@ -11585,7 +11618,17 @@ async function sfIncrWindow(key, windowSec) {
    per second > 0 (fractions allowed, e.g. 0.5 = one token per
    two seconds). The defaults sit far above any plausible human
    sign-in/signup volume for this app while still capping the
-   aggregate pre-auth work a distributed flood can force. */
+   aggregate pre-auth work a distributed flood can force.
+   N1 round 9: inside the shared work bucket, the bottom
+   signinReserve = min(signin capacity, work capacity) tokens
+   are RESERVED for sign-in availability. Policy decision
+   (spec step 4): the only kinds sharing the bucket are
+   sign-in and signup, and NO kind may consume the reserve —
+   signup admissions stop at the floor (they are refused while
+   spending would breach it), and sign-in admissions spend
+   shared tokens only from the region above the floor. Any
+   future kind added to this bucket inherits the non-sign-in
+   rule unless this policy is deliberately revisited. */
 function sfAuthCfgNum(name, dflt, integer) {
   const v = Number(process.env[name]);
   if (!Number.isFinite(v) || v <= 0) return dflt;
@@ -11608,8 +11651,16 @@ function sfAuthBucketConfig() {
 async function sfAuthAdmit(kind) {
   const cfg = sfAuthBucketConfig();
   const ep = kind === 'signup' ? cfg.signup : cfg.signin;
+  /* N1 round 9 (Marcus spec): the protected sign-in reserve
+     is computed HERE — min(signin capacity, work capacity) —
+     and passed to the script as an explicit argument; the
+     script reserves that capacity inside the shared bucket
+     (see the policy comment on SF_LUA_AUTH_ADMIT: no kind,
+     sign-in included, may consume the reserve; signup draws
+     stop at the floor). */
+  const signinReserve = Math.min(cfg.signin.cap, cfg.work.cap);
   const r = await sfEval(SF_LUA_AUTH_ADMIT, [ep.key, cfg.work.key],
-    [Date.now(), ep.cap, ep.refill, cfg.work.cap, cfg.work.refill]);
+    [Date.now(), ep.cap, ep.refill, cfg.work.cap, cfg.work.refill, signinReserve, kind === 'signin' ? '1' : '0']);
   if (!Array.isArray(r) || (r[0] !== 1 && r[0] !== 0 && r[0] !== '1' && r[0] !== '0')) {
     throw new Error('auth admission answer unusable');
   }
