@@ -13058,8 +13058,34 @@ function sfStripePriceIdSet() {
   const raw = String(process.env.SF_STRIPE_PRICE_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
   return raw.length ? new Set(raw) : null;
 }
+/* H2 round 9 (Marcus spec): the ONE shape predicate for a
+   Stripe price object, shared by the subscription fetch (which
+   THROWS on a malformed item, at the provider boundary) and
+   sfPlanFromStripePrice (which answers no-plan). A price is
+   well-formed only as a non-array object carrying a nonempty
+   string id, a nonempty string currency, an integer
+   unit_amount, and a recurring object whose interval is one
+   of Stripe's supported strings and whose interval_count is
+   a positive integer. Identity (allowlist, exact amounts) is
+   enforced separately in sfPlanFromStripePrice — this
+   predicate is purely about whether the object is the shape
+   it claims to be at all. */
+const SF_STRIPE_INTERVALS = { day: 1, week: 1, month: 1, year: 1 };
+function sfStripePriceShapeOk(price) {
+  if (!price || typeof price !== 'object' || Array.isArray(price)) return false;
+  if (typeof price.id !== 'string' || !price.id) return false;
+  if (typeof price.currency !== 'string' || !price.currency) return false;
+  if (typeof price.unit_amount !== 'number' || !Number.isInteger(price.unit_amount)) return false;
+  const rec = price.recurring;
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
+  if (typeof rec.interval !== 'string' || !SF_STRIPE_INTERVALS[rec.interval]) return false;
+  if (typeof rec.interval_count !== 'number' || !Number.isInteger(rec.interval_count) || rec.interval_count < 1) return false;
+  return true;
+}
 function sfPlanFromStripePrice(price) {
-  if (!price || typeof price !== 'object' || !price.recurring) return null;
+  /* H2 round 9: shape first — a malformed price identifies
+     no plan, exactly like an unmapped one. */
+  if (!sfStripePriceShapeOk(price)) return null;
   /* L3: price IDENTITY is enforced, not assumed — a nonempty
      string id that is ON the configured allowlist (an unset
      allowlist matches nothing), currency exactly 'usd', the
@@ -13109,7 +13135,12 @@ async function sfStripeFetchSubscription(subId) {
   });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error('stripe subscription fetch failed: HTTP ' + r.status);
-  const d = await r.json();
+  /* H2 round 9 (Marcus spec): an unparseable 2xx body is a
+     malformed provider response, exactly like a bad shape —
+     it THROWS (retryable), never a null or a partial record
+     a caller could mistake for a read that happened. */
+  let d = null;
+  try { d = await r.json(); } catch (e) { throw new Error('stripe subscription fetch failed: malformed reply (unparseable body)'); }
   if (!d || typeof d !== 'object' || d.error) throw new Error('stripe subscription fetch failed: malformed reply');
   /* H2 round 8 (Marcus spec): a 2xx body is not trusted by
      status alone — the reply must BE the subscription that
@@ -13121,15 +13152,29 @@ async function sfStripeFetchSubscription(subId) {
      THROWS (malformed), exactly like a 5xx — only the 404
      above may answer null. Round 7 returned a `{}` 2xx body
      or another subscription's record to callers that then
-     completed lifecycle work over it. */
+     completed lifecycle work over it.
+     H2 round 9 (Marcus spec): the item validation is now
+     COMPLETE, not structural-only. items.data must be a
+     NONEMPTY array (a subscription with no items carries no
+     price and therefore no plan — round 8 let an empty array
+     through to sfApplySubscriptionState, whose no-match
+     answer is "unchanged", so webhook/cron marked lifecycle
+     work complete over a reply that identified nothing).
+     Every item's price must pass sfStripePriceShapeOk: a
+     non-array object with a nonempty string id, a nonempty
+     string currency, an integer unit_amount, and a recurring
+     object whose interval is a supported string and whose
+     interval_count is a positive integer. A malformed item
+     THROWS here, at the provider boundary — it can never
+     reach the state machine as a silent no-op. */
   if (Array.isArray(d) || d.id !== subId) throw new Error('stripe subscription fetch failed: reply is not the requested subscription');
   if (typeof d.livemode !== 'boolean') throw new Error('stripe subscription fetch failed: livemode missing or not boolean');
   if (typeof d.status !== 'string' || !d.status) throw new Error('stripe subscription fetch failed: status missing');
-  if (!d.items || typeof d.items !== 'object' || Array.isArray(d.items) || !Array.isArray(d.items.data)) {
+  if (!d.items || typeof d.items !== 'object' || Array.isArray(d.items) || !Array.isArray(d.items.data) || !d.items.data.length) {
     throw new Error('stripe subscription fetch failed: items malformed');
   }
   for (const it of d.items.data) {
-    if (!it || typeof it !== 'object' || Array.isArray(it) || !it.price || typeof it.price !== 'object' || Array.isArray(it.price)) {
+    if (!it || typeof it !== 'object' || Array.isArray(it) || !sfStripePriceShapeOk(it.price)) {
       throw new Error('stripe subscription fetch failed: item price malformed');
     }
   }
@@ -13645,8 +13690,17 @@ async function sfCompleteStripeClaim(claim) {
     return false;
   }
   if (bindOutcome !== 'ok') throw new Error('stripe binding check unconfirmed');
-  const u = await sfLoadUser(claim.email);
-  if (!u) return false;
+  /* H2 round 9 (Marcus spec): the account read is STRICT —
+     a pending claim requires a PRESENT, VALID account
+     (sfLoadUserStrict throws on a missing record, unparseable
+     JSON, or any shape violation). Round 8's permissive
+     sfLoadUser collapsed all of those into the same null as
+     "no account", and the completion answered a plain false
+     that callers could treat as a finished outcome; now the
+     throw keeps the claim in the caller's retry backlog until
+     the account record is repaired, and a valid claim
+     completes only after the strict load succeeds. */
+  const u = await sfLoadUserStrict(claim.email);
   const from = sfAccountView(u).plan;
   if (from === 'premium' && claim.plan === 'standard') {
     /* M11 still binds: a Standard claim cannot land on an
@@ -14579,8 +14633,15 @@ export async function sfHandler(req, res) {
              artifact, not a paid Premium, and must not open the
              cosmetics gate if test mode is ever enabled on a
              live deployment (round 3: the shared sfStubPaid
-             rule, applied on every paid surface). */
-          if (!bu || bu.plan !== 'premium' || !sfStubPaid(bu)) {
+             rule, applied on every paid surface).
+             H2 round 9 (Marcus spec): the account this read
+             derives an entitlement from must ALSO pass the
+             shared strict record validator — a present-but-
+             malformed account record (wrong-typed fields, an
+             email that disagrees with its key) confers nothing
+             here, exactly as it confers nothing in claim
+             completion or the lifecycle commit. */
+          if (!bu || !sfAccountRecordValid(bu, bu.email) || bu.plan !== 'premium' || !sfStubPaid(bu)) {
             return res.status(200).json({ ok: true, hit: false, premiumRequired: true });
           }
         }
