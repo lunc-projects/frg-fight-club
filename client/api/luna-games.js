@@ -15279,7 +15279,49 @@ export async function sfHandler(req, res) {
         return res.status(401).json({ ok: false, error: 'wrong email or password' });
       }
       await sfEnsureAccountId(u);
-      await upstashPipeline([['DEL', sfFailKey(email)]]);
+      /* M12 round 9 (Marcus spec): the failed-password reset
+         must be CONFIRMED before a session is issued. The
+         counter was incremented atomically at the top of this
+         action (sfIncrWindow), so the key exists and a
+         confirmed reset is exactly a DEL result of 1 through
+         the strict pipeline (sfPipeStrict: any per-command
+         error, missing result or malformed reply throws). A
+         DEL error, a missing result, or a result of 0 while
+         the counter stood is UNCONFIRMED: no session is
+         issued, the route answers its retryable 503, the
+         specific failure is logged for operators, and the
+         counter stays above threshold — the account remains
+         locked to wrong passwords until a reset actually
+         lands. No local counter is ever accepted as evidence
+         that the store reset happened. */
+      let resetConfirmed = false;
+      try {
+        const delOut = await sfPipeStrict([['DEL', sfFailKey(email)]]);
+        if (delOut[0].result === 1) {
+          resetConfirmed = true;
+        } else {
+          /* A DEL result of 0 is not yet proof either way: a
+             CONCURRENT successful signin for this account may
+             have landed the same reset first (its DEL took
+             the key), in which case the reset state — counter
+             absent — genuinely holds. Confirm the POST-STATE
+             with a strict re-read: counter absent = the reset
+             is confirmed from the store; counter still
+             present (the anomalous split: the store answered
+             0 while the counter stands) = unconfirmed, and no
+             session issues. The re-read is store evidence,
+             never a local counter. */
+          const chk = await sfPipeStrict([['GET', sfFailKey(email)]]);
+          resetConfirmed = !chk[0].result;
+          if (!resetConfirmed) console.error('sf signin: counter reset unconfirmed for ' + email + ': DEL result 0 and the counter still stands at ' + String(chk[0].result));
+        }
+      } catch (e) {
+        console.error('sf signin: counter reset unconfirmed for ' + email + ': ' + (e && e.message));
+      }
+      if (!resetConfirmed) {
+        res.setHeader('Retry-After', '5');
+        return res.status(503).json({ ok: false, unavailable: true, error: 'service unavailable — try again shortly' });
+      }
       /* Round 5E (L4): an UNVERIFIED account (emailVerified
          explicitly false — every post-round-5E signup) cannot
          sign in until it confirms. The rejection happens AFTER
