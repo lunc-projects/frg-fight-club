@@ -12231,13 +12231,32 @@ async function sfResolveRefOwner(code) {
    object passes and no key set is invented. */
 function sfReferralOwnerRecordOk(u, id, email, code) {
   if (!u || typeof u !== 'object' || Array.isArray(u)) return false;
-  if (typeof u.id !== 'string' || !u.id || u.id !== id) return false;
-  if (typeof u.email !== 'string' || !u.email || u.email !== email) return false;
-  if (u.refCode !== code) return false;
+  /* M9 round 13 (Marcus spec): the identity fields are
+     required as OWN properties with CANONICAL values.
+     (a) id/email/refCode must be the record's OWN fields —
+     a value reachable only through the prototype chain is
+     not the record's identity. (b) BOTH emails must be
+     canonical (sfNormEmail(x) === x): round 12 checked only
+     that the record email and the reverse-index value
+     AGREE, so a record and an index that mutually agreed
+     on a NON-canonical email (mixed case, padded) resolved
+     an owner the canonical keyspace never wrote. Agreement
+     on a non-canonical string resolves NOTHING. */
+  if (!sfOwn(u, 'id') || typeof u.id !== 'string' || !u.id || u.id !== id) return false;
+  if (typeof email !== 'string' || sfNormEmail(email) !== email) return false;
+  if (!sfOwn(u, 'email') || typeof u.email !== 'string' || !u.email || u.email !== email) return false;
+  if (sfNormEmail(u.email) !== u.email) return false;
+  if (!sfOwn(u, 'refCode') || u.refCode !== code) return false;
   for (const field of ['provider', 'login']) {
+    /* Presence is chain presence (`in`): a value inherited
+       through the prototype counts as PRESENT-and-malformed
+       (it is not the record's own plain data object, so it
+       rejects below) — never as absent. Only a field absent
+       from the whole chain is skipped. An own present value
+       must be a plain object whose values are all strings. */
     if (!(field in u)) continue;
     const v = u[field];
-    if (!sfPlainObject(v)) return false;
+    if (!sfOwn(u, field) || !sfPlainObject(v)) return false;
     for (const k of Object.keys(v)) if (typeof v[k] !== 'string') return false;
   }
   return true;
