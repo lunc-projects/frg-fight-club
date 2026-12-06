@@ -12893,6 +12893,24 @@ function sfAccountView(u) {
     testMode: u.subSource === 'test-stub',
   };
 }
+/* M1 round 11 (Marcus spec): the ONE shared async account-view
+   path. Round 10 threaded sfPaidProof through the Beauty /
+   cache / scan consumers, but several account-VIEW producers
+   (sign-in, CSRF, session migration, link confirm, gift
+   redeem, the verifier's own responses) still called the
+   synchronous sfAccountView on an account whose gift-rail
+   proof had never been computed for the request — the view's
+   premium/offline flags then reflected a stale or absent
+   proof instead of the validated one. Every response that
+   carries an account view now goes through this helper: the
+   proof is awaited FIRST, and only then is the view derived.
+   (This codebase has exactly one account-view producer —
+   sfAccountView above; the async wrapper is its single
+   shared front door.) */
+async function sfAccountViewAsync(u) {
+  await sfPaidProof(u);
+  return sfAccountView(u);
+}
 /* M1 round 3: payment provenance — ONE rule for every paid
    surface. A plan stamped by the SF_TEST_MODE stub
    (subSource 'test-stub') is a test artifact, never a paying
@@ -12966,6 +12984,28 @@ function sfStripeEvidenceOk(u) {
   if (typeof st.subscription !== 'string' || !/^sub_[A-Za-z0-9_]{6,}$/.test(st.subscription)) return false;
   if (st.plan !== u.plan) return false;
   if (st.status !== 'active' && st.status !== 'trialing') return false;
+  /* M1 round 11 (Marcus spec): the stamp is checked against
+     the account's LATEST lifecycle status (u.stripeStatus,
+     written by every lifecycle apply), not only against the
+     status frozen into the stamp. Round 10 left a hole: a
+     NON-GRANTING status update (past_due, canceled, unpaid,
+     paused, ...) records itself in u.stripeStatus and caps
+     the expiry, but the stamp kept reading 'active' — so
+     wherever the cap did not bite (a period end still in the
+     future), the old active evidence stayed reusable. Now a
+     present, non-granting lifecycle status voids the stamp:
+     the proof reflects the CURRENT Stripe state or it is no
+     proof. (An absent stripeStatus — a claim-completed grant
+     no lifecycle event has touched yet — leaves the stamp to
+     speak for itself; the granting writer is its source.) */
+  if (typeof u.stripeStatus === 'string' && u.stripeStatus
+      && u.stripeStatus !== 'active' && u.stripeStatus !== 'trialing') return false;
+  /* M1 round 11 (Marcus spec): the stamped price must be ON
+     the configured allowlist — the same fail-closed rule the
+     matcher enforces (L3): no configured set, or a price id
+     outside it, is not Stripe proof. */
+  const idSet = sfStripePriceIdSet();
+  if (!idSet || typeof st.priceId !== 'string' || !idSet.has(st.priceId)) return false;
   if (!Number.isInteger(st.periodEnd) || st.periodEnd <= 0) return false;
   if ((u.planExpires || 0) !== st.periodEnd * 1000) return false;
   if (typeof st.validatedAt !== 'number' || !Number.isFinite(st.validatedAt) || st.validatedAt <= 0) return false;
@@ -14231,17 +14271,21 @@ function sfApplySubscriptionState(u, sub) {
   } else if (sub.status === 'past_due' || sub.status === 'canceled' || sub.status === 'unpaid'
       || sub.status === 'incomplete' || sub.status === 'incomplete_expired' || sub.status === 'paused') {
     u.stripeStatus = String(sub.status || '');
+    /* M1 round 11 (Marcus spec): the binding stamp tracks the
+       latest lifecycle status on EVERY non-granting update,
+       not only in the ended sub-branch below — round 10 left
+       the stamp reading 'active' through a past_due/canceled
+       update whose period end was still future, and only the
+       new stripeStatus cross-check in sfStripeEvidenceOk
+       caught it. Recording the status here too means the
+       stamp itself can never outlive the state it proved:
+       on cancel/delete (and every other non-granting status)
+       the Stripe-paid evidence resets with the lifecycle. */
+    if (u.stripe && typeof u.stripe === 'object' && !Array.isArray(u.stripe)) u.stripe.status = String(sub.status || '');
     if (endMs > 0) {
       if ((u.planExpires || 0) > endMs) u.planExpires = endMs;
     } else if (sub.status === 'canceled' || sub.status === 'unpaid' || sub.status === 'incomplete_expired') {
       if ((u.planExpires || 0) > now) u.planExpires = now;
-      /* M1 round 10: the lifecycle ENDED the entitlement
-         here — detach the binding evidence with it, so the
-         stamp can never outlive the state it proved. (The
-         cap-only cases above keep the evidence: the
-         entitlement runs to the stamped period end, which
-         the evidence and the capped expiry still agree on.) */
-      if (u.stripe && typeof u.stripe === 'object' && !Array.isArray(u.stripe)) u.stripe.status = String(sub.status || '');
     }
   } else {
     u.stripeStatus = String(sub.status || '');
@@ -14549,7 +14593,7 @@ async function sfCompleteStripeClaim(claim) {
      the account record is repaired, and a valid claim
      completes only after the strict load succeeds. */
   const u = await sfLoadUserStrict(claim.email);
-  const from = sfAccountView(u).plan;
+  const from = (await sfAccountViewAsync(u)).plan;
   if (from === 'premium' && claim.plan === 'standard') {
     /* M11 still binds: a Standard claim cannot land on an
        active Premium. Mark the claim so the sweep reports it
@@ -15791,7 +15835,7 @@ export async function sfHandler(req, res) {
          unverified and the client keeps the resend route
          available (deliveryFailed:true). */
       const delivery = await sfStartVerification(email);
-      return res.status(200).json({ ok: true, pendingVerification: true, email, account: sfAccountView(u), deliveryFailed: !delivery.delivered });
+      return res.status(200).json({ ok: true, pendingVerification: true, email, account: await sfAccountViewAsync(u), deliveryFailed: !delivery.delivered });
     }
     if (action === 'sfVerifyEmail') {
       /* Round 5E (L4 + M9): confirm an email-verification token.
@@ -15842,7 +15886,7 @@ export async function sfHandler(req, res) {
         } catch (e) { /* the grant re-evaluates on the owner's next view too */ }
       }
       const csrf = await sfIssueSession(res, email);
-      return res.status(200).json({ ok: true, csrf, account: sfAccountView(u) });
+      return res.status(200).json({ ok: true, csrf, account: await sfAccountViewAsync(u) });
     }
     if (action === 'sfResendVerification') {
       /* Round 5E (L4): throttled resend — a resend inside the
@@ -15964,7 +16008,7 @@ export async function sfHandler(req, res) {
       if (outcome === 'ok') {
         try { await upstashPipeline([['DEL', sfLinkPairKey(rec.a, u.email)]]); } catch (e) { /* the pair pointer is advisory */ }
         Object.assign(u, preparedB);
-        return res.status(200).json({ ok: true, linked: true, account: sfAccountView(u) });
+        return res.status(200).json({ ok: true, linked: true, account: await sfAccountViewAsync(u) });
       }
       if (outcome === 'conflict') return res.status(409).json({ ok: false, error: 'these accounts are already linked to different people' });
       if (outcome === 'unverified') return res.status(409).json({ ok: false, error: 'both accounts must be verified to link' });
@@ -15978,7 +16022,7 @@ export async function sfHandler(req, res) {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
       const csrf = await sfSessionCsrf(body.token);
-      return res.status(200).json({ ok: true, csrf, account: sfAccountView(u) });
+      return res.status(200).json({ ok: true, csrf, account: await sfAccountViewAsync(u) });
     }
     if (action === 'sfSessionMigrate') {
       /* Round 5E (L5): the ONE-TIME legacy migration — the only
@@ -16039,6 +16083,16 @@ export async function sfHandler(req, res) {
         return res.status(503).json({ ok: false, error: 'session migration unavailable — try again' });
       }
       if (pttl <= 0) return res.status(401).json({ ok: false, error: 'invalid session' });
+      /* M1 round 11: the response's account view comes from
+         the shared async path (proof awaited before any paid
+         flag is derived). It is computed HERE, before the
+         rotation, not in the response expression: the
+         rotation is a one-shot CAS and the response path
+         after it stays synchronous — the H1 concurrent
+         first-read regression (two migrations of one legacy
+         session racing) depends on the winning delivery
+         completing without extra yields after its rotate. */
+      const acctView = await sfAccountViewAsync(u);
       const newToken = crypto.randomBytes(32).toString('base64url');
       const newCsrf = crypto.randomBytes(32).toString('base64url');
       let rotated = 0;
@@ -16059,7 +16113,7 @@ export async function sfHandler(req, res) {
          Max-Age is capped at the validated remaining lifetime
          (whole seconds, floored — never rounded up). */
       sfSetSessionCookie(res, newToken, Math.floor(pttl / 1000));
-      return res.status(200).json({ ok: true, csrf: newCsrf, account: sfAccountView(u) });
+      return res.status(200).json({ ok: true, csrf: newCsrf, account: acctView });
     }
     if (action === 'sfSignin') {
       const email = sfNormEmail(body.email);
@@ -16210,7 +16264,7 @@ export async function sfHandler(req, res) {
         return res.status(403).json({ ok: false, pendingVerification: true, error: 'email not verified — check your inbox for the confirmation code' });
       }
       const csrf = await sfIssueSession(res, email);
-      return res.status(200).json({ ok: true, csrf, account: sfAccountView(u) });
+      return res.status(200).json({ ok: true, csrf, account: await sfAccountViewAsync(u) });
     }
     if (action === 'sfSignout') {
       /* Round 5E (L5): signout revokes the session AND its CSRF
@@ -16235,7 +16289,7 @@ export async function sfHandler(req, res) {
       const raw = out && out[0] && out[0].result;
       let profiles = null;
       if (raw) { try { profiles = sfSanitizeProfiles(JSON.parse(raw)); } catch (e) { profiles = null; } }
-      return res.status(200).json({ ok: true, account: sfAccountView(u), profiles });
+      return res.status(200).json({ ok: true, account: await sfAccountViewAsync(u), profiles });
     }
     /* ---------- Refer & Earn state (signed-in) ----------
        Lazily mints the account's personal code on first ask and
@@ -16528,7 +16582,7 @@ export async function sfHandler(req, res) {
              authoritative account view (the client's success
              branch already adopts d.account). */
           await sfPaidProof(u); /* M1 round 10: the view's paid flags consume the record-validated proof */
-          return res.status(200).json({ ok: true, gift: true, recovered: true, planExpires: u.planExpires, account: sfAccountView(u) });
+          return res.status(200).json({ ok: true, gift: true, recovered: true, planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
         }
         if (myGrant && myGrant.expires <= now) {
           /* Expired handling stays bounded and anchored to the
@@ -16555,7 +16609,7 @@ export async function sfHandler(req, res) {
         const outcome = await giftCommit(rec.usedAt || sfGiftMarkerAt(markerRaw) || now);
         if (outcome === 'ok' || outcome === 'already') {
           await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
-          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
         }
         if (outcome === 'conflict') {
           /* L6 round 7: marker/record/audit disagree — a
@@ -16575,7 +16629,7 @@ export async function sfHandler(req, res) {
         const outcome = await giftCommit(sfGiftMarkerAt(markerRaw) || now);
         if (outcome === 'ok' || outcome === 'already') {
           await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
-          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
         }
         if (outcome === 'conflict') {
           return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
@@ -16588,7 +16642,7 @@ export async function sfHandler(req, res) {
       const outcome = await giftCommit(now);
       if (outcome === 'ok' || outcome === 'already') {
         await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
-        return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+        return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
       }
       if (outcome === 'conflict') {
         return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
@@ -16653,7 +16707,7 @@ export async function sfHandler(req, res) {
     if (action === 'sfReceiptDemo') {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
-      const view = sfAccountView(u);
+      const view = await sfAccountViewAsync(u);
       if (view.addons.receipt) return res.status(200).json({ ok: true, allowed: true, via: 'addon' });
       const used = u.receiptDemoUsed || 0;
       if (used >= 1) return res.status(200).json({ ok: true, allowed: false, via: 'demo', used });
@@ -16674,7 +16728,7 @@ export async function sfHandler(req, res) {
          The genuine signup trial still qualifies (it is not
          the stub's plan); a stub plan alone does not. */
       const sTrial = (u.trialEnds || 0) > Date.now();
-      if (!sfAccountView(u).premium || (u.subSource === 'test-stub' && !sTrial)) return res.status(403).json({ ok: false, error: 'premium required', premium: false });
+      if (!(await sfAccountViewAsync(u)).premium || (u.subSource === 'test-stub' && !sTrial)) return res.status(403).json({ ok: false, error: 'premium required', premium: false });
       const q = String(body.q || '').trim().toLowerCase();
       if (q.length < 2) return res.status(400).json({ ok: false, error: 'bad query' });
       const lib = await sfScanLibrary('food');
@@ -16689,7 +16743,7 @@ export async function sfHandler(req, res) {
       await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
       /* M1 round 3: the offline library is a PAID Premium
          surface — the stub plan never supplies it. */
-      if (!sfAccountView(u).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
+      if (!(await sfAccountViewAsync(u)).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
       /* M4/L1 round 5: issuance is a v4 RSA-signed pack PLUS a
          distinct signed offline lease, both over canonical
          payloads (see the signing block above). The response
@@ -16700,7 +16754,7 @@ export async function sfHandler(req, res) {
          resolved account id) means NO pack is issued at all —
          the round-4 unsigned-v2 / HMAC-optional fallbacks are
          gone. */
-      const view = sfAccountView(u);
+      const view = await sfAccountViewAsync(u);
       if (!sfPackSigningKey() || !u.id) {
         return res.status(503).json({ ok: false, error: 'pack signing unavailable', offline: false });
       }
@@ -16748,8 +16802,8 @@ export async function sfHandler(req, res) {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
       await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
-      if (!sfAccountView(u).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
-      const view = sfAccountView(u);
+      if (!(await sfAccountViewAsync(u)).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
+      const view = await sfAccountViewAsync(u);
       const pack = (body.pack && typeof body.pack === 'object') ? body.pack : null;
       const meta = (pack && pack.meta && typeof pack.meta === 'object') ? pack.meta : null;
       const lease = (body.lease && typeof body.lease === 'object') ? body.lease : null;
@@ -16797,7 +16851,7 @@ export async function sfHandler(req, res) {
       const plan = String(body.plan || '');
       if (SF_ADDONS[plan]) return res.status(400).json({ ok: false, error: 'receipt add-on is not buyable yet — it comes with the receipt release' });
       if (!SF_PLANS[plan]) return res.status(400).json({ ok: false, error: 'bad plan' });
-      const view = sfAccountView(u);
+      const view = await sfAccountViewAsync(u);
       const isUpgrade = !!(view.plan === 'standard' && plan === 'premium');
       if (action === 'sfCheckout') {
         return res.status(200).json({ ok: true, testMode: true, stub: true, plan, price: SF_PLANS[plan].price, action: isUpgrade ? 'upgrade' : 'subscribe' });
@@ -16809,7 +16863,7 @@ export async function sfHandler(req, res) {
       u.subSource = 'test-stub';
       u.lastPlanChange = { from, to: plan, at: now, test: true };
       await sfSaveUser(u);
-      return res.status(200).json({ ok: true, testMode: true, account: sfAccountView(u) });
+      return res.status(200).json({ ok: true, testMode: true, account: await sfAccountViewAsync(u) });
     }
     /* ---------- REAL payments: Stripe return verification ----------
        The buyer pays on a Stripe Payment Link; Stripe redirects
@@ -16882,7 +16936,7 @@ export async function sfHandler(req, res) {
       }
       if (boundEmail === u.email && u.stripe && u.stripe.sessionId === sessionId) {
         /* Idempotent replay: this session already granted here. */
-        return res.status(200).json({ ok: true, already: true, account: sfAccountView(u) });
+        return res.status(200).json({ ok: true, already: true, account: await sfAccountViewAsync(u) });
       }
       let sess = null;
       try {
@@ -17013,7 +17067,7 @@ export async function sfHandler(req, res) {
       /* M11: a lower-tier payment never overwrites an active
          Premium. The session is NOT bound here, so it stays
          redeemable once Premium lapses. */
-      const from = sfAccountView(u).plan;
+      const from = (await sfAccountViewAsync(u)).plan;
       if (from === 'premium' && plan === 'standard') {
         return res.status(409).json({ ok: false, error: 'premium already active', premiumActive: true });
       }
@@ -17096,10 +17150,10 @@ export async function sfHandler(req, res) {
       }
       const u2 = await sfLoadUser(u.email);
       if (transition === 'exists' || transition === 'recovered-binding') {
-        return res.status(200).json({ ok: true, already: true, account: sfAccountView(u2 || u) });
+        return res.status(200).json({ ok: true, already: true, account: await sfAccountViewAsync(u2 || u) });
       }
       console.log('sfStripeVerify granted', plan, 'price', priceId, 'session', sessionId);
-      return res.status(200).json({ ok: true, account: sfAccountView(u2 || u), plan, stripePriceId: priceId });
+      return res.status(200).json({ ok: true, account: await sfAccountViewAsync(u2 || u), plan, stripePriceId: priceId });
     }
     return res.status(400).json({ ok: false, error: 'unknown action' });
   } catch (e) {
@@ -17377,7 +17431,7 @@ async function scanGateEntitled(p, req) {
     if (u) {
       await sfReconcileStripeUser(u);
       await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
-      const view = sfAccountView(u);
+      const view = await sfAccountViewAsync(u);
       if (view.plan === 'trial') return true;
       /* M1 round 3: a paid plan entitles only when it did not
          come from the SF_TEST_MODE stub (sfStubPaid). */
