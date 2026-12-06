@@ -11065,7 +11065,11 @@ const SF_LUA_GIFT_COMMIT = [
   "if wantRec and wantAcct.giftGrant.at ~= wantRec.usedAt then return 'conflict' end",
   "if wantAcct.plan ~= 'premium' then return 'conflict' end",
   "if type(wantAcct.giftGrant.expires) ~= 'number' then return 'conflict' end",
-  "if type(wantAcct.planExpires) ~= 'number' or wantAcct.planExpires < wantAcct.giftGrant.expires then return 'conflict' end",
+  "-- L6 round 11: the writer's invariant is EXACT — a gift grant's expiry",
+  "-- IS the account's planExpires (stamped from the same value). A",
+  "-- prepared account whose planExpires merely COVERS the grant expiry",
+  "-- is not the writer's shape and is never written.",
+  "if type(wantAcct.planExpires) ~= 'number' or wantAcct.planExpires ~= wantAcct.giftGrant.expires then return 'conflict' end",
   "local auditRaw = redis.call('GET', KEYS[5])",
   "local auditState = 'absent'",
   'if auditRaw then',
@@ -11123,12 +11127,18 @@ const SF_LUA_GIFT_COMMIT = [
      account's ID (a wrong-typed or different ID is
      malformed/mismatched identity). This equality is also
      the safe-replacement policy for a grant naming a
+     (Round 11: the ID is REQUIRED — see the check itself.)
      DIFFERENT code: the prepared account may replace it
      wholesale ONLY because it was demonstrably built from
      this very account record (same canonical identity) —
      never on an identity guess. */
   "  if dec9.email ~= ARGV[2] then return 'conflict' end",
-  "  if dec9.id ~= nil and (type(dec9.id) ~= 'string' or dec9.id == '' or dec9.id ~= wantAcct.id) then return 'conflict' end",
+  "-- L6 round 11: the persisted account's canonical ID is REQUIRED —",
+  "-- a nonempty string exactly equal to the expected account's ID.",
+  "-- Round 10 let an ABSENT id pass (identity by email alone); a",
+  "-- persisted account without its canonical ID is incomplete",
+  "-- identity state and this commit never writes over it.",
+  "  if type(dec9.id) ~= 'string' or dec9.id == '' or dec9.id ~= wantAcct.id then return 'conflict' end",
   "  if dec9.giftGrant ~= nil then",
   "    if type(dec9.giftGrant) ~= 'table' then return 'conflict' end",
   "    if wantAudit and dec9.giftGrant.code == wantAudit.code then",
@@ -11138,7 +11148,14 @@ const SF_LUA_GIFT_COMMIT = [
   "      if wantRec and dec9.giftGrant.at ~= wantRec.usedAt then return 'conflict' end",
   "      if wantRec and type(wantRec.created) == 'number' and dec9.giftGrant.at < wantRec.created then return 'conflict' end",
   "      if type(dec9.giftGrant.expires) ~= 'number' then return 'conflict' end",
-  "      if type(dec9.planExpires) ~= 'number' or dec9.planExpires < dec9.giftGrant.expires then return 'conflict' end",
+  "-- L6 round 11: a standing same-code grant must match the intended",
+  "-- grant EXACTLY — same expiry, and the account's planExpires equal",
+  "-- to BOTH its own grant's expiry (the writer's invariant) and the",
+  "-- expected account's planExpires. A merely-covering planExpires",
+  "-- is a grant/account mismatch, never an 'already'.",
+  "      if dec9.giftGrant.expires ~= wantAcct.giftGrant.expires then return 'conflict' end",
+  "      if type(dec9.planExpires) ~= 'number' or dec9.planExpires ~= dec9.giftGrant.expires then return 'conflict' end",
+  "      if dec9.planExpires ~= wantAcct.planExpires then return 'conflict' end",
   '      acctGrantOk = true',
   '    end',
   '  end',
@@ -11150,7 +11167,13 @@ const SF_LUA_GIFT_COMMIT = [
   "  local mAt = nil",
   "  if string.sub(used, 1, 1) == '{' then",
   "    local okd, dec = pcall(cjson.decode, used)",
-  "    if not okd or not dec or not dec.email then return 'conflict' end",
+  "-- L6 round 11: a timestamped (JSON) marker must be in the EXACT",
+  "-- canonical format — a table with a nonempty string email and a",
+  "-- finite positive numeric at. Anything else presenting as a",
+  "-- timestamped marker is malformed state (conflict), never a",
+  "-- legacy marker: no upgrade, no re-anchor, no overwrite.",
+  "    if not okd or type(dec) ~= 'table' or type(dec.email) ~= 'string' or dec.email == '' then return 'conflict' end",
+  "    if type(dec.at) ~= 'number' or dec.at <= 0 then return 'conflict' end",
   "    em = dec.email",
   "    mAt = dec.at",
   "  end",
@@ -11300,8 +11323,21 @@ const SF_LUA_LINK_COMMIT = [
   "if not okL or type(rec) ~= 'table' or rec.h ~= ARGV[1] then return 'invalid' end",
   "if tonumber(rec.exp or 0) <= tonumber(ARGV[2]) then return 'invalid' end",
   "if rec.a ~= ARGV[3] or rec.b ~= ARGV[4] then return 'invalid' end",
-  "local rawA = redis.call('GET', KEYS[2])",
-  "local rawB = redis.call('GET', KEYS[3])",
+  "-- M9 round 11: BILATERAL proofs, consumed in THIS one transition —",
+  "-- the link record must name the initiator proof (rec.hA == ARGV[10])",
+  "-- and the initiator proof record must exist, point back at this link",
+  "-- (irec.link == ARGV[1]), name the same pair and be unexpired. No",
+  "-- check-then-consume split: both proof keys are deleted by the same",
+  "-- script that stamps the accounts; any mismatch aborts, NO writes.",
+  "if rec.hA ~= ARGV[10] then return 'invalid' end",
+  "local rawI = redis.call('GET', KEYS[2])",
+  "if not rawI then return 'invalid' end",
+  "local okI, irec = pcall(cjson.decode, rawI)",
+  "if not okI or type(irec) ~= 'table' or irec.h ~= ARGV[10] or irec.link ~= ARGV[1] then return 'invalid' end",
+  "if tonumber(irec.exp or 0) <= tonumber(ARGV[2]) then return 'invalid' end",
+  "if irec.a ~= ARGV[3] or irec.b ~= ARGV[4] then return 'invalid' end",
+  "local rawA = redis.call('GET', KEYS[3])",
+  "local rawB = redis.call('GET', KEYS[4])",
   "if not rawA or not rawB then return 'unverified' end",
   "local okA, a = pcall(cjson.decode, rawA)",
   "local okB, b = pcall(cjson.decode, rawB)",
@@ -11310,9 +11346,10 @@ const SF_LUA_LINK_COMMIT = [
   "if a.emailVerified ~= true or b.emailVerified ~= true then return 'unverified' end",
   "local function hmOf(u) local p = u.verifiedPrincipal; if type(p) == 'string' and string.sub(p, 1, 3) == 'hm_' then return p end return '' end",
   "if hmOf(a) ~= ARGV[5] or hmOf(b) ~= ARGV[6] then return 'conflict' end",
-  "redis.call('SET', KEYS[2], ARGV[8])",
-  "redis.call('SET', KEYS[3], ARGV[9])",
+  "redis.call('SET', KEYS[3], ARGV[8])",
+  "redis.call('SET', KEYS[4], ARGV[9])",
   "redis.call('DEL', KEYS[1])",
+  "redis.call('DEL', KEYS[2])",
   "return 'ok'",
 ].join('\n');
 /* M6 round 6 (Marcus spec): ATOMIC claim + binding transition
@@ -11822,20 +11859,42 @@ async function sfScanFinish(recentKey, lifeKey, attemptKey, claimToken, complete
    never mistake a legacy marker for a different owner, and
    the embedded timestamp anchors grant expiry to the
    ORIGINAL consumption, not to whenever recovery ran. */
-function sfGiftMarkerEmail(raw) {
-  const s = raw === null || raw === undefined ? '' : String(raw);
-  if (!s) return '';
+/* L6 round 11 (Marcus spec): the STRICT gift-marker parse,
+   replacing sfGiftMarkerEmail/sfGiftMarkerAt. A marker is
+   one of three shapes:
+   - ABSENT (null/empty): no marker stands;
+   - LEGACY: a bare email string (pre-round-4 markers) — it
+     carries NO timestamp, and that absence is legitimate:
+     it may be upgraded to the canonical timestamped format;
+   - TIMESTAMPED: the canonical JSON {"email","at"} — the
+     email a nonempty string and `at` a finite POSITIVE
+     number, exactly.
+   Anything else that presents as a timestamped marker (a
+   '{'-prefixed value) but fails those rules — unparseable,
+   a non-object, a missing/empty/non-string email, or an
+   `at` that is missing, zero, negative, non-numeric or
+   non-finite — is MALFORMED: a present-but-broken
+   timestamped marker, which is a FAILURE state, never a
+   legacy marker. The round-10 sfGiftMarkerAt coerced every
+   one of those to 0, which callers then read as "no
+   timestamp" — a malformed marker could be silently
+   upgraded or re-anchored (even to `now`) as if it were a
+   legacy one, and a malformed JSON marker's raw text could
+   be read as its "email". Callers now branch on the state:
+   malformed fails closed everywhere it is read. */
+function sfGiftMarkerParse(raw) {
+  if (raw === null || raw === undefined) return { state: 'absent', email: '', at: null };
+  const s = String(raw);
+  if (!s) return { state: 'absent', email: '', at: null };
   if (s.charAt(0) === '{') {
-    try { const m = JSON.parse(s); if (m && m.email) return String(m.email); } catch (e) { /* fall through */ }
+    let m = null;
+    try { m = JSON.parse(s); } catch (e) { m = null; }
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return { state: 'malformed', email: '', at: null };
+    if (typeof m.email !== 'string' || !m.email) return { state: 'malformed', email: '', at: null };
+    if (typeof m.at !== 'number' || !Number.isFinite(m.at) || m.at <= 0) return { state: 'malformed', email: '', at: null };
+    return { state: 'timestamped', email: m.email, at: m.at };
   }
-  return s;
-}
-function sfGiftMarkerAt(raw) {
-  const s = raw === null || raw === undefined ? '' : String(raw);
-  if (s.charAt(0) === '{') {
-    try { const m = JSON.parse(s); if (m && typeof m.at === 'number') return m.at; } catch (e) { /* fall through */ }
-  }
-  return 0;
+  return { state: 'legacy', email: s, at: null };
 }
 /* M4 + L1 round 5 (Marcus spec): offline-pack authenticity is
    ASYMMETRIC. The v3 metadata-only HMAC is replaced by a v4
@@ -12075,6 +12134,24 @@ function sfLinkKey(tokenHash) { return 'sf:link:' + tokenHash; }
 function sfLinkPairKey(a, b) {
   return 'sf:linkpair:' + crypto.createHash('sha256').update(String(a) + '|' + String(b)).digest('hex');
 }
+/* M9 round 11 (Marcus spec): FRESH authentication (step-up)
+   for the link flow. A held session is NOT fresh
+   authentication: the caller must re-prove the account
+   password NOW, at the moment of the sensitive action.
+   Failed attempts feed the SAME per-account failure window
+   as sign-in (sf:fail:<email>), so step-up guessing inherits
+   the sign-in lockout instead of opening a second, uncounted
+   guessing lane; while the account stands over the sign-in
+   threshold the step-up refuses even a correct password
+   (the storm must decay first). A successful step-up does
+   NOT clear the counter — the confirmed reset stays
+   sign-in's alone (M12 semantics). */
+async function sfStepUpOk(u, password) {
+  if (!u || typeof password !== 'string' || !password) return false;
+  const fails = await sfIncrWindow(sfFailKey(u.email), 900);
+  if (fails > 10) return false;
+  return sfCheckPassword(password, u.ph);
+}
 /* M9 round 10: resolve a referral code to its owner through
    the ID index. The index value must be a canonical account
    ID (an email-shaped value is a legacy email-only entry and
@@ -12091,8 +12168,32 @@ async function sfResolveRefOwner(code) {
   const rev = await upstashPipeline([['GET', sfAcctIdKey(id)]]);
   const email = rev && rev[0] && rev[0].result ? String(rev[0].result) : '';
   if (!email) return null;
-  const u = await sfLoadUser(email);
-  if (!u || String(u.id || '') !== id || u.refCode !== c) return null;
+  /* M9 round 11 (Marcus spec): the owner record is loaded
+     through the STRICT path (sfLoadUserStrict throws on a
+     missing record, a store error or any shape violation of
+     the shared account validator) — never the permissive
+     loader. Beyond the validator: the record's embedded id
+     must be a nonempty string EQUAL to the index id, its
+     embedded email must equal the reverse-index email (the
+     validator already binds the record to the key it was
+     loaded under, and that key IS the reverse-index value),
+     the record must still carry THIS code, and the
+     provider/login identity fields — when present — must be
+     plain objects whose values are expected strings (this
+     app writes neither field; a record carrying a malformed
+     one is corrupt, not creative). Any gap fails closed. */
+  let u = null;
+  try { u = await sfLoadUserStrict(email); } catch (e) { return null; }
+  if (!u) return null;
+  if (typeof u.id !== 'string' || !u.id || u.id !== id) return null;
+  if (typeof u.email !== 'string' || !u.email || u.email !== email) return null;
+  if (u.refCode !== c) return null;
+  for (const field of ['provider', 'login']) {
+    const v = u[field];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== 'object' || Array.isArray(v)) return null;
+    for (const k of Object.keys(v)) if (typeof v[k] !== 'string') return null;
+  }
   return { id, email, user: u };
 }
 /* M9 round 10: the REWARD-prep owner gate — the resolved
@@ -12260,6 +12361,65 @@ async function sfReferralGrantPrepare(ownerEmail, rec, code) {
    object for sfReferralCommit (no .grant — nothing new is
    being granted), or null when nothing is missing. Safe to
    re-run: a complete state prepares nothing. */
+/* M10 round 11 (Marcus spec): ONE strict recorded-grant
+   validator, shared by repair preparation
+   (sfReferralGrantRepairPrep) and the durable tuple proof
+   (sfReferralTupleProven) — round 10 kept two local copies
+   of the comparison, each with a basisOf helper that
+   NORMALIZED any non-string basis into the 'verified'
+   default, so a corrupt basis could be smoothed into a
+   match. The strict rules:
+   - the basis is either ABSENT (the pre-tagging legacy
+     shape, read as 'verified') or a STRING; a present
+     non-string basis invalidates the tuple — it is never
+     normalized into a default;
+   - the grant's at/expires are finite numbers with
+     expires > at; the milestone is a finite number;
+   - plan/months, when present, are strict-typed (a plan
+     string naming a real plan; a positive finite NUMBER of
+     months — the string '12' is a different, malformed
+     record). Absent plan/months are the legacy shape and
+     pass, exactly like the absent basis: legacy grants are
+     reported, never silently revoked OR silently upgraded. */
+function sfBasisStrict(x) {
+  if (!x || typeof x !== 'object') return null;
+  if (x.basis === undefined) return 'verified';
+  return typeof x.basis === 'string' ? x.basis : null;
+}
+function sfRecordedGrantShapeOk(g) {
+  if (!g || typeof g !== 'object' || Array.isArray(g)) return false;
+  if (!Number.isFinite(g.at) || !Number.isFinite(g.expires) || !(g.expires > g.at)) return false;
+  if (!Number.isFinite(g.milestone)) return false;
+  if (g.months !== undefined && (typeof g.months !== 'number' || !Number.isFinite(g.months) || !(g.months > 0))) return false;
+  if (g.plan !== undefined && (typeof g.plan !== 'string' || !Object.prototype.hasOwnProperty.call(SF_PLANS, g.plan))) return false;
+  if (sfBasisStrict(g) === null) return false;
+  return true;
+}
+/* The full recorded tuple: the referral record, its grant
+   and the per-grant audit entry must agree field for field —
+   the referrer (entry.email === the owner the tuple is
+   claimed for, a nonempty string), the code, the audit
+   timestamp (entry.at === grant.at, finite), the milestone,
+   the expiry, and the strict basis on BOTH sides. The
+   referral record's own id, when present, must be a nonempty
+   string. Anything else — arrays, strings, numbers or
+   booleans in any slot — is not a proven tuple. */
+function sfRecordedGrantTupleOk(rec, entry, ownerEmail) {
+  if (typeof ownerEmail !== 'string' || !ownerEmail) return false;
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
+  if (rec.id !== undefined && (typeof rec.id !== 'string' || !rec.id)) return false;
+  if (!sfRecordedGrantShapeOk(rec.grant)) return false;
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+  const g = rec.grant;
+  if (entry.email !== ownerEmail) return false;
+  if (entry.code !== (rec.code || '')) return false;
+  if (!Number.isFinite(entry.at) || entry.at !== g.at) return false;
+  if (entry.milestone !== g.milestone) return false;
+  if (entry.expires !== g.expires) return false;
+  const eb = sfBasisStrict(entry);
+  if (eb === null || eb !== sfBasisStrict(rec.grant)) return false;
+  return true;
+}
 async function sfReferralGrantRepairPrep(ownerEmail, rec) {
   if (!rec || !rec.grant) return null;
   const g = rec.grant;
@@ -12285,24 +12445,32 @@ async function sfReferralGrantRepairPrep(ownerEmail, rec) {
      and the conflicting value is left exactly as found for
      the operator. Only a genuinely ABSENT entry is prepared
      for restoration. */
-  if (!Number.isFinite(g.at) || !Number.isFinite(g.expires) || !(g.expires > g.at)
-      || !Number.isFinite(g.milestone)) {
+  if (!sfRecordedGrantShapeOk(g)) {
     throw new Error('referral audit integrity failure: malformed recorded grant');
   }
   const grantKey = sfRefGrantKey(ownerEmail, g.at);
   let grantEntryJson = '';
-  const cur = await upstashPipeline([['GET', grantKey]]);
-  const curRaw = cur && cur[0] && cur[0].result ? String(cur[0].result) : '';
-  if (!curRaw) {
+  /* M10 round 11 (Marcus spec): the audit read is a STRICT
+     one-command read (sfPipeStrict) and absence is EXACTLY
+     a null result — nothing else. Round 10 read through the
+     unchecked pipeline and treated every falsey result as
+     absent: a stored '0' or 'false' (or a GET command error
+     smoothed into an empty entry) would be OVERWRITTEN by
+     the "restored" entry, manufacturing agreement. Now: a
+     command error throws out of the strict read (integrity
+     failure, value untouched); any non-null value — string,
+     number, object, array, boolean — is PRESENT, and a
+     present value that does not parse into the strict
+     recorded tuple is an integrity failure, left exactly as
+     found. Only the exact null prepares a restoration. */
+  const cur = await sfPipeStrict([['GET', grantKey]]);
+  const curResult = cur[0].result;
+  if (curResult === null) {
     grantEntryJson = JSON.stringify({ email: ownerEmail, code: rec.code || '', at: g.at, milestone: g.milestone, expires: g.expires, basis: g.basis || 'verified' });
   } else {
     let entry = null;
-    try { entry = JSON.parse(curRaw); } catch (e) { entry = null; }
-    const basisOf = (x) => (x && typeof x.basis === 'string' ? x.basis : 'verified');
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)
-        || entry.email !== ownerEmail || entry.code !== (rec.code || '')
-        || entry.at !== g.at || entry.milestone !== g.milestone
-        || entry.expires !== g.expires || basisOf(entry) !== basisOf(g)) {
+    try { entry = JSON.parse(String(curResult)); } catch (e) { entry = null; }
+    if (!sfRecordedGrantTupleOk(rec, entry, ownerEmail)) {
       throw new Error('referral audit integrity failure: existing audit entry conflicts with the recorded grant');
     }
   }
@@ -12438,11 +12606,11 @@ async function sfReferralTupleProven(ownerEmail) {
   const aOut = await sfPipeStrict([['GET', sfRefGrantKey(ownerEmail, g.at)]]);
   let entry = null;
   try { entry = JSON.parse((aOut[0] && aOut[0].result) || 'null'); } catch (e) { entry = null; }
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
-  const basisOf = (x) => (typeof x.basis === 'string' ? x.basis : 'verified');
-  return entry.email === ownerEmail && entry.code === (rec.code || '')
-    && entry.at === g.at && entry.milestone === g.milestone
-    && entry.expires === g.expires && basisOf(entry) === basisOf(g);
+  /* M10 round 11: the tuple comparison is the ONE shared
+     strict validator (sfRecordedGrantTupleOk) — the same
+     rules repair prep enforces, including the strict basis
+     (a present non-string basis proves nothing). */
+  return sfRecordedGrantTupleOk(rec, entry, ownerEmail);
 }
 /* Append an UNCOUNTED list entry for an attribution whose
    counted commit lost the visitor-marker race ('dup'): the
@@ -12893,6 +13061,24 @@ function sfAccountView(u) {
     testMode: u.subSource === 'test-stub',
   };
 }
+/* M1 round 11 (Marcus spec): the ONE shared async account-view
+   path. Round 10 threaded sfPaidProof through the Beauty /
+   cache / scan consumers, but several account-VIEW producers
+   (sign-in, CSRF, session migration, link confirm, gift
+   redeem, the verifier's own responses) still called the
+   synchronous sfAccountView on an account whose gift-rail
+   proof had never been computed for the request — the view's
+   premium/offline flags then reflected a stale or absent
+   proof instead of the validated one. Every response that
+   carries an account view now goes through this helper: the
+   proof is awaited FIRST, and only then is the view derived.
+   (This codebase has exactly one account-view producer —
+   sfAccountView above; the async wrapper is its single
+   shared front door.) */
+async function sfAccountViewAsync(u) {
+  await sfPaidProof(u);
+  return sfAccountView(u);
+}
 /* M1 round 3: payment provenance — ONE rule for every paid
    surface. A plan stamped by the SF_TEST_MODE stub
    (subSource 'test-stub') is a test artifact, never a paying
@@ -12966,6 +13152,28 @@ function sfStripeEvidenceOk(u) {
   if (typeof st.subscription !== 'string' || !/^sub_[A-Za-z0-9_]{6,}$/.test(st.subscription)) return false;
   if (st.plan !== u.plan) return false;
   if (st.status !== 'active' && st.status !== 'trialing') return false;
+  /* M1 round 11 (Marcus spec): the stamp is checked against
+     the account's LATEST lifecycle status (u.stripeStatus,
+     written by every lifecycle apply), not only against the
+     status frozen into the stamp. Round 10 left a hole: a
+     NON-GRANTING status update (past_due, canceled, unpaid,
+     paused, ...) records itself in u.stripeStatus and caps
+     the expiry, but the stamp kept reading 'active' — so
+     wherever the cap did not bite (a period end still in the
+     future), the old active evidence stayed reusable. Now a
+     present, non-granting lifecycle status voids the stamp:
+     the proof reflects the CURRENT Stripe state or it is no
+     proof. (An absent stripeStatus — a claim-completed grant
+     no lifecycle event has touched yet — leaves the stamp to
+     speak for itself; the granting writer is its source.) */
+  if (typeof u.stripeStatus === 'string' && u.stripeStatus
+      && u.stripeStatus !== 'active' && u.stripeStatus !== 'trialing') return false;
+  /* M1 round 11 (Marcus spec): the stamped price must be ON
+     the configured allowlist — the same fail-closed rule the
+     matcher enforces (L3): no configured set, or a price id
+     outside it, is not Stripe proof. */
+  const idSet = sfStripePriceIdSet();
+  if (!idSet || typeof st.priceId !== 'string' || !idSet.has(st.priceId)) return false;
   if (!Number.isInteger(st.periodEnd) || st.periodEnd <= 0) return false;
   if ((u.planExpires || 0) !== st.periodEnd * 1000) return false;
   if (typeof st.validatedAt !== 'number' || !Number.isFinite(st.validatedAt) || st.validatedAt <= 0) return false;
@@ -13743,6 +13951,48 @@ const SF_STRIPE_INTERVALS = { day: 1, week: 1, month: 1, year: 1 };
    for a subscription and the state machine transitions on —
    anything else in a 2xx subscription body is malformed. */
 const SF_STRIPE_SUB_STATUSES = { incomplete: 1, incomplete_expired: 1, trialing: 1, active: 1, past_due: 1, canceled: 1, unpaid: 1, paused: 1 };
+/* H2 round 11 (Marcus spec): the canonical plan-price table
+   (SF_STRIPE_PRICES) — the ONE source of truth for which
+   (amount, interval, interval_count) tuples identify a plan.
+   sfPlanFromStripePrice matches against this table, and the
+   apply-boundary validator re-validates the table's own
+   shape on every call (sfStripeAllowlistShapeOk): every rule
+   must be a plain object naming a real plan, a positive
+   integer amount, an exactly-allowlisted interval and a
+   positive integer count, and the tuples must be unique —
+   exactly one rule per (amount, interval, count) tuple and
+   exactly one interval per rule — so a malformed or tampered
+   table can never quietly widen what counts as a plan. The
+   configured price-ID set (SF_STRIPE_PRICE_IDS, read live by
+   sfStripePriceIdSet) is validated alongside it: every
+   member a nonempty string. */
+const SF_STRIPE_PRICES = [
+  { plan: 'standard', amount: 600, interval: 'month', intervalCount: 6 },
+  { plan: 'standard', amount: 1000, interval: 'year', intervalCount: 1 },
+  { plan: 'premium', amount: 2000, interval: 'year', intervalCount: 1 },
+];
+function sfStripeAllowlistShapeOk() {
+  if (!Array.isArray(SF_STRIPE_PRICES) || !SF_STRIPE_PRICES.length) return false;
+  const seen = new Set();
+  for (const rule of SF_STRIPE_PRICES) {
+    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return false;
+    if (!Object.prototype.hasOwnProperty.call(SF_PLANS, rule.plan)) return false;
+    if (typeof rule.amount !== 'number' || !Number.isInteger(rule.amount) || rule.amount <= 0) return false;
+    if (typeof rule.interval !== 'string'
+        || !Object.prototype.hasOwnProperty.call(SF_STRIPE_INTERVALS, rule.interval)) return false;
+    if (typeof rule.intervalCount !== 'number' || !Number.isInteger(rule.intervalCount) || rule.intervalCount < 1) return false;
+    const tuple = rule.amount + '|' + rule.interval + '|' + rule.intervalCount;
+    if (seen.has(tuple)) return false;
+    seen.add(tuple);
+  }
+  const idSet = sfStripePriceIdSet();
+  if (idSet) {
+    for (const id of idSet) {
+      if (typeof id !== 'string' || !id) return false;
+    }
+  }
+  return true;
+}
 function sfStripePriceShapeOk(price) {
   if (!price || typeof price !== 'object' || Array.isArray(price)) return false;
   if (typeof price.id !== 'string' || !price.id) return false;
@@ -13763,7 +14013,13 @@ function sfStripePriceShapeOk(price) {
   if (typeof price.unit_amount !== 'number' || !Number.isInteger(price.unit_amount) || price.unit_amount < 0) return false;
   const rec = price.recurring;
   if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
-  if (typeof rec.interval !== 'string' || !SF_STRIPE_INTERVALS[rec.interval]) return false;
+  /* H2 round 11 (Marcus spec): membership is EXACT — an own
+     property of the allowlist object only. A truthiness test
+     (SF_STRIPE_INTERVALS[interval]) also answers true for
+     names inherited from Object.prototype ('constructor',
+     'toString', '__proto__', ...), none of which is a
+     supported interval. */
+  if (typeof rec.interval !== 'string' || !Object.prototype.hasOwnProperty.call(SF_STRIPE_INTERVALS, rec.interval)) return false;
   if (typeof rec.interval_count !== 'number' || !Number.isInteger(rec.interval_count) || rec.interval_count < 1) return false;
   return true;
 }
@@ -13784,9 +14040,17 @@ function sfPlanFromStripePrice(price) {
   if (typeof price.unit_amount !== 'number' || !Number.isInteger(price.unit_amount)) return null;
   const cnt = price.recurring.interval_count;
   if (typeof cnt !== 'number' || !Number.isInteger(cnt) || cnt < 1) return null;
-  if (price.unit_amount === 600 && price.recurring.interval === 'month' && cnt === 6) return { plan: 'standard', priceId: price.id };
-  if (price.unit_amount === 1000 && price.recurring.interval === 'year' && cnt === 1) return { plan: 'standard', priceId: price.id };
-  if (price.unit_amount === 2000 && price.recurring.interval === 'year' && cnt === 1) return { plan: 'premium', priceId: price.id };
+  /* H2 round 11: the plan rules live in ONE table
+     (SF_STRIPE_PRICES, shape-validated at the apply boundary
+     by sfStripeAllowlistShapeOk) — the matcher consults the
+     table instead of restating the tuples inline, so the
+     rule set the validator vouches for is the rule set that
+     actually matches. */
+  for (const rule of SF_STRIPE_PRICES) {
+    if (price.unit_amount === rule.amount && price.recurring.interval === rule.interval && cnt === rule.intervalCount) {
+      return { plan: rule.plan, priceId: price.id };
+    }
+  }
   return null;
 }
 async function sfStripeFetchSubscription(subId) {
@@ -13860,7 +14124,10 @@ async function sfStripeFetchSubscription(subId) {
      malformed provider data and throws, exactly like a bad
      shape. The set is precisely the statuses the lifecycle
      state machine (sfApplySubscriptionState) transitions on. */
-  if (typeof d.status !== 'string' || !SF_STRIPE_SUB_STATUSES[d.status]) {
+  /* H2 round 11 (Marcus spec): exact own-property membership,
+     as in sfStripePriceShapeOk — an inherited name such as
+     'constructor' is not a supported lifecycle status. */
+  if (typeof d.status !== 'string' || !Object.prototype.hasOwnProperty.call(SF_STRIPE_SUB_STATUSES, d.status)) {
     throw new Error('stripe subscription fetch failed: status missing or unsupported');
   }
   if (!d.items || typeof d.items !== 'object' || Array.isArray(d.items) || !Array.isArray(d.items.data) || !d.items.data.length) {
@@ -14047,6 +14314,43 @@ function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId, grantStatus) {
      leaving a stale grant standing.
    A subscription whose livemode contradicts the deployment
    mode is never applied. */
+/* H2 round 11 (Marcus spec): the ONE semantic subscription
+   validator for the apply boundary. Every subscription object
+   that reaches sfApplySubscriptionState — whether re-read
+   from Stripe through sfStripeFetchSubscription or taken
+   from a customer.subscription.deleted EVENT as the fallback
+   when the re-read 404s — must pass this before any account
+   mutation: a plain object with a nonempty string id, a
+   nonempty string customer, a lifecycle status that is an
+   EXACT own-property member of SF_STRIPE_SUB_STATUSES, a
+   positive integer current_period_end, and an items object
+   whose data is an array of EXACTLY ONE item carrying a
+   price that passes sfStripePriceShapeOk — with the price
+   allowlist itself shape-valid (sfStripeAllowlistShapeOk).
+   Round 10 validated only the first item's price at this
+   boundary, so a deleted-event fallback object with an
+   inherited status name, a missing customer, a second item
+   or a nonpositive period end could still reach the state
+   machine and be stamped onto the account. A failure here is
+   MALFORMED provider data and throws through the boundary
+   (the round-10 policy); a shape-valid object whose price
+   matches no configured plan remains the separate terminal
+   no-grant in sfApplySubscriptionState below. */
+function sfStripeSubShapeOk(sub) {
+  if (!sub || typeof sub !== 'object' || Array.isArray(sub)) return false;
+  if (typeof sub.id !== 'string' || !sub.id) return false;
+  if (typeof sub.customer !== 'string' || !sub.customer) return false;
+  if (typeof sub.status !== 'string'
+      || !Object.prototype.hasOwnProperty.call(SF_STRIPE_SUB_STATUSES, sub.status)) return false;
+  if (!Number.isInteger(sub.current_period_end) || sub.current_period_end <= 0) return false;
+  if (!sub.items || typeof sub.items !== 'object' || Array.isArray(sub.items)) return false;
+  if (!Array.isArray(sub.items.data) || sub.items.data.length !== 1) return false;
+  const item = sub.items.data[0];
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  if (!sfStripePriceShapeOk(item.price)) return false;
+  if (!sfStripeAllowlistShapeOk()) return false;
+  return true;
+}
 function sfApplySubscriptionState(u, sub) {
   if (!u || !sub || typeof sub !== 'object') return false;
   /* L2 round 2 residual: fail closed on ABSENT mode evidence
@@ -14082,16 +14386,13 @@ function sfApplySubscriptionState(u, sub) {
      not be identified at all). M7 residual: the period end
      must be a true integer number of seconds — a coercible
      string grants/caps nothing. */
-  const item = (sub.items && Array.isArray(sub.items.data) && sub.items.data.length)
-    ? sub.items.data[0] : null;
   /* H2 round 10 (Marcus spec): the malformed/unallowlisted
      separation is EXPLICIT at the apply boundary.
-     - MALFORMED price (fails sfStripePriceShapeOk — negative
-       amount, non-code currency, broken recurring): provider
-       data that is internally contradictory. It THROWS
-       through this boundary, so the webhook answers a
-       retryable failure (no done marker) and cron retains the
-       key in its retry backlog. Subscriptions read through
+     - MALFORMED provider data: provider data that is
+       internally contradictory. It THROWS through this
+       boundary, so the webhook answers a retryable failure
+       (no done marker) and cron retains the key in its retry
+       backlog. Subscriptions read through
        sfStripeFetchSubscription already throw there; this
        throw covers data that reaches apply by another route
        (the subscription.deleted event-object fallback).
@@ -14100,13 +14401,19 @@ function sfApplySubscriptionState(u, sub) {
        TERMINAL NO-GRANT — the account is returned unchanged,
        nothing is granted or extended, and the anomaly is
        logged for the operator. It is never mislabelled
-       malformed and never silently grants. */
-  if (item && !sfStripePriceShapeOk(item.price)) {
-    throw new Error('stripe apply: malformed price on subscription ' + String(sub.id || ''));
+       malformed and never silently grants.
+     H2 round 11 (Marcus spec): the malformed leg is now the
+     WHOLE object, not just the first item's price —
+     sfStripeSubShapeOk validates id, customer, exact status
+     membership, period end, the exactly-one-item set and the
+     allowlist's own shape before anything below mutates. */
+  if (!sfStripeSubShapeOk(sub)) {
+    throw new Error('stripe apply: malformed subscription object ' + String(sub.id || ''));
   }
-  const m = item && sfPlanFromStripePrice(item.price);
+  const item = sub.items.data[0];
+  const m = sfPlanFromStripePrice(item.price);
   if (!m) {
-    if (item) console.error('sf stripe: subscription ' + String(sub.id || '') + ' carries a well-formed price that matches no configured plan — terminal no-grant, account unchanged');
+    console.error('sf stripe: subscription ' + String(sub.id || '') + ' carries a well-formed price that matches no configured plan — terminal no-grant, account unchanged');
     return false;
   }
   const now = Date.now();
@@ -14132,17 +14439,21 @@ function sfApplySubscriptionState(u, sub) {
   } else if (sub.status === 'past_due' || sub.status === 'canceled' || sub.status === 'unpaid'
       || sub.status === 'incomplete' || sub.status === 'incomplete_expired' || sub.status === 'paused') {
     u.stripeStatus = String(sub.status || '');
+    /* M1 round 11 (Marcus spec): the binding stamp tracks the
+       latest lifecycle status on EVERY non-granting update,
+       not only in the ended sub-branch below — round 10 left
+       the stamp reading 'active' through a past_due/canceled
+       update whose period end was still future, and only the
+       new stripeStatus cross-check in sfStripeEvidenceOk
+       caught it. Recording the status here too means the
+       stamp itself can never outlive the state it proved:
+       on cancel/delete (and every other non-granting status)
+       the Stripe-paid evidence resets with the lifecycle. */
+    if (u.stripe && typeof u.stripe === 'object' && !Array.isArray(u.stripe)) u.stripe.status = String(sub.status || '');
     if (endMs > 0) {
       if ((u.planExpires || 0) > endMs) u.planExpires = endMs;
     } else if (sub.status === 'canceled' || sub.status === 'unpaid' || sub.status === 'incomplete_expired') {
       if ((u.planExpires || 0) > now) u.planExpires = now;
-      /* M1 round 10: the lifecycle ENDED the entitlement
-         here — detach the binding evidence with it, so the
-         stamp can never outlive the state it proved. (The
-         cap-only cases above keep the evidence: the
-         entitlement runs to the stamped period end, which
-         the evidence and the capped expiry still agree on.) */
-      if (u.stripe && typeof u.stripe === 'object' && !Array.isArray(u.stripe)) u.stripe.status = String(sub.status || '');
     }
   } else {
     u.stripeStatus = String(sub.status || '');
@@ -14450,7 +14761,7 @@ async function sfCompleteStripeClaim(claim) {
      the account record is repaired, and a valid claim
      completes only after the strict load succeeds. */
   const u = await sfLoadUserStrict(claim.email);
-  const from = sfAccountView(u).plan;
+  const from = (await sfAccountViewAsync(u)).plan;
   if (from === 'premium' && claim.plan === 'standard') {
     /* M11 still binds: a Standard claim cannot land on an
        active Premium. Mark the claim so the sweep reports it
@@ -14574,7 +14885,16 @@ export async function sfCronHandler(req, res) {
      throws — the sweep item stays retryable and nothing is
      written. Returns the marker's email + timestamp. */
   const giftPairValidate = (code, markerRaw, rec) => {
-    const markerEmail = sfGiftMarkerEmail(markerRaw);
+    /* L6 round 11: the marker is read through the STRICT
+       parse — a present-but-malformed timestamped marker
+       fails the item (retryable, nothing written, never
+       upgraded); only a LEGACY bare-email marker carries
+       no timestamp, and only it may be upgraded. */
+    const mp = sfGiftMarkerParse(markerRaw);
+    if (mp.state === 'malformed') {
+      throw new Error('gift sweep: timestamped marker is malformed for ' + code);
+    }
+    const markerEmail = mp.email;
     if (!markerEmail) throw new Error('gift sweep: marker names no redeemer for ' + code);
     if (!rec || typeof rec !== 'object' || Array.isArray(rec)) {
       throw new Error('gift sweep: missing/malformed record for ' + code);
@@ -14590,10 +14910,13 @@ export async function sfCronHandler(req, res) {
       if (typeof rec.usedAt !== 'number' || !Number.isFinite(rec.usedAt) || rec.usedAt < rec.created) {
         throw new Error('gift sweep: record redemption time is incoherent for ' + code);
       }
-      const mAt = sfGiftMarkerAt(markerRaw);
-      if (mAt > 0 && rec.usedAt !== mAt) throw new Error('gift sweep: marker/record timestamp mismatch for ' + code);
+      if (mp.state === 'timestamped' && rec.usedAt !== mp.at) {
+        throw new Error('gift sweep: marker/record timestamp mismatch for ' + code);
+      }
+    } else if (mp.state === 'timestamped' && mp.at < rec.created) {
+      throw new Error('gift sweep: marker timestamp predates the record creation for ' + code);
     }
-    return { markerEmail, markerAt: sfGiftMarkerAt(markerRaw) };
+    return { markerEmail, markerAt: mp.at, markerState: mp.state };
   };
   /* L6 round 10: the ACCOUNT half of the same validation,
      shared by both gift sweeps before any write (the audit
@@ -14607,14 +14930,30 @@ export async function sfCronHandler(req, res) {
      whether the recorded grant already stands. */
   const giftAccountValidate = async (code, email, usedAt) => {
     const usr = await cronLoadGiftUser(email);
-    if (usr.giftGrant !== undefined && usr.giftGrant !== null
-        && (typeof usr.giftGrant !== 'object' || Array.isArray(usr.giftGrant))) {
+    /* L6 round 11 (Marcus spec): the canonical account must
+       carry its nonempty canonical ID (a repair is never
+       performed for an account whose identity is incomplete),
+       and a giftGrant field that is PRESENT must be a plain
+       object — null included: round 10 let giftGrant:null
+       pass as "no grant", but null is a non-object grant
+       state (the writer only ever stores an object or
+       nothing), so it fails like any other malformed grant. */
+    if (typeof usr.id !== 'string' || !usr.id) {
+      throw new Error('gift sweep: account has no canonical id for ' + code);
+    }
+    if (usr.giftGrant !== undefined
+        && (usr.giftGrant === null || typeof usr.giftGrant !== 'object' || Array.isArray(usr.giftGrant))) {
       throw new Error('gift sweep: non-object giftGrant on the account for ' + code);
     }
     const hasThisGrant = !!(usr.giftGrant && usr.giftGrant.code === code);
     if (hasThisGrant) {
+      /* The writer's invariant is exact: a gift grant's
+         expiry IS the account's planExpires (sfApplyGiftGrantTo
+         stamps them from the same value) — anything short of
+         or beyond it is a grant/account mismatch, not a
+         grant the sweep may stand behind. */
       if (usr.giftGrant.at !== usedAt || typeof usr.giftGrant.expires !== 'number'
-          || !Number.isFinite(usr.giftGrant.expires) || (usr.planExpires || 0) < usr.giftGrant.expires) {
+          || !Number.isFinite(usr.giftGrant.expires) || usr.planExpires !== usr.giftGrant.expires) {
         throw new Error('gift sweep: account grant is inconsistent with the record for ' + code);
       }
     }
@@ -15692,7 +16031,7 @@ export async function sfHandler(req, res) {
          unverified and the client keeps the resend route
          available (deliveryFailed:true). */
       const delivery = await sfStartVerification(email);
-      return res.status(200).json({ ok: true, pendingVerification: true, email, account: sfAccountView(u), deliveryFailed: !delivery.delivered });
+      return res.status(200).json({ ok: true, pendingVerification: true, email, account: await sfAccountViewAsync(u), deliveryFailed: !delivery.delivered });
     }
     if (action === 'sfVerifyEmail') {
       /* Round 5E (L4 + M9): confirm an email-verification token.
@@ -15743,7 +16082,7 @@ export async function sfHandler(req, res) {
         } catch (e) { /* the grant re-evaluates on the owner's next view too */ }
       }
       const csrf = await sfIssueSession(res, email);
-      return res.status(200).json({ ok: true, csrf, account: sfAccountView(u) });
+      return res.status(200).json({ ok: true, csrf, account: await sfAccountViewAsync(u) });
     }
     if (action === 'sfResendVerification') {
       /* Round 5E (L4): throttled resend — a resend inside the
@@ -15787,28 +16126,58 @@ export async function sfHandler(req, res) {
          or is verified: nothing is issued in those cases and
          the response is the same. A fresh start for the same
          pair invalidates the pair's earlier proof. Delivery
-         failure is a retryable 503 and issues nothing. */
+         failure is a retryable 503 and issues nothing.
+         M9 round 11 (Marcus spec): BILATERAL fresh
+         authentication. The initiator must STEP UP — re-prove
+         the account password NOW; an old authenticated
+         session alone is NOT sufficient — and only after
+         that fresh authentication succeeds is any proof
+         stored. The initiator gets its OWN single-use proof,
+         delivered to the INITIATOR's mailbox; the link
+         record names both proof hashes, and the confirm
+         transition consumes BOTH atomically. A fresh start
+         for the same pair invalidates BOTH earlier proofs. */
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
       if (u.emailVerified !== true) return res.status(403).json({ ok: false, error: 'verify your email first' });
+      if (!(await sfStepUpOk(u, body.password))) {
+        return res.status(401).json({ ok: false, error: 'fresh authentication required — re-enter your password' });
+      }
       const other = sfNormEmail(body.email);
       if (!other || other === u.email) return res.status(400).json({ ok: false, error: 'bad email' });
       const b = await sfLoadUser(other);
       if (!b || b.emailVerified !== true) return res.status(200).json({ ok: true });
-      const token = crypto.randomBytes(32).toString('base64url');
-      const h = sfTokenHash(token);
+      const tokenB = crypto.randomBytes(32).toString('base64url');
+      const tokenA = crypto.randomBytes(32).toString('base64url');
+      const h = sfTokenHash(tokenB);
+      const hA = sfTokenHash(tokenA);
       const now = Date.now();
+      const exp = now + SF_VERIFY_TTL_MS;
+      const ttlArg = String(Math.ceil(SF_VERIFY_TTL_MS / 1000) + 3600);
       const pairKey = sfLinkPairKey(u.email, other);
       const prev = await upstashPipeline([['GET', pairKey]]);
       const prevH = prev && prev[0] && prev[0].result ? String(prev[0].result) : '';
       const cmds = [];
-      if (prevH && prevH !== h) cmds.push(['DEL', sfLinkKey(prevH)]);
-      cmds.push(['SET', sfLinkKey(h), JSON.stringify({ h, a: u.email, b: other, exp: now + SF_VERIFY_TTL_MS, at: now }), 'EX', String(Math.ceil(SF_VERIFY_TTL_MS / 1000) + 3600)]);
-      cmds.push(['SET', pairKey, h, 'EX', String(Math.ceil(SF_VERIFY_TTL_MS / 1000) + 3600)]);
+      if (prevH && prevH !== h) {
+        /* The earlier link record names its own initiator
+           proof — invalidate BOTH halves of the old pair. */
+        const prevRecOut = await upstashPipeline([['GET', sfLinkKey(prevH)]]);
+        let prevHA = '';
+        try {
+          const pr = JSON.parse((prevRecOut && prevRecOut[0] && prevRecOut[0].result) || 'null');
+          if (pr && typeof pr.hA === 'string') prevHA = pr.hA;
+        } catch (e) { /* an unreadable old record leaves only its own key to delete */ }
+        cmds.push(['DEL', sfLinkKey(prevH)]);
+        if (prevHA && prevHA !== hA) cmds.push(['DEL', sfLinkKey(prevHA)]);
+      }
+      cmds.push(['SET', sfLinkKey(h), JSON.stringify({ h, hA, a: u.email, b: other, exp, at: now }), 'EX', ttlArg]);
+      cmds.push(['SET', sfLinkKey(hA), JSON.stringify({ h: hA, link: h, a: u.email, b: other, exp, at: now }), 'EX', ttlArg]);
+      cmds.push(['SET', pairKey, h, 'EX', ttlArg]);
       await upstashPipeline(cmds);
-      const delivered = await sfMailSendVerification(other, token, 'account-link');
-      if (!delivered) {
-        try { await upstashPipeline([['DEL', sfLinkKey(h)], ['DEL', pairKey]]); } catch (e) { /* the TTL is the backstop */ }
+      const deliveredB = await sfMailSendVerification(other, tokenB, 'account-link');
+      const deliveredA = deliveredB ? await sfMailSendVerification(u.email, tokenA, 'account-link') : false;
+      if (!deliveredB || !deliveredA) {
+        try { await upstashPipeline([['DEL', sfLinkKey(h)], ['DEL', sfLinkKey(hA)], ['DEL', pairKey]]); } catch (e) { /* the TTL is the backstop */ }
         return res.status(503).json({ ok: false, deliveryFailed: true, error: 'link email could not be sent — try again' });
       }
       return res.status(200).json({ ok: true });
@@ -15826,18 +16195,41 @@ export async function sfHandler(req, res) {
          The commit itself is atomic (SF_LUA_LINK_COMMIT):
          proof consumed and BOTH accounts stamped in one
          transition, after re-validating verified state and
-         the linked principals the decision was based on. */
+         the linked principals the decision was based on.
+         M9 round 11 (Marcus spec): the second account must
+         ALSO step up (fresh password proof — an old session
+         alone is not sufficient), and it presents BOTH
+         proofs: its own mailbox proof AND the initiator's
+         proof (issued to the initiator's mailbox at start,
+         after the initiator's own step-up). The reads below
+         only shape the response and the principal decision;
+         CONSUMPTION happens exclusively inside
+         SF_LUA_LINK_COMMIT, which revalidates both proofs,
+         both accounts and both principals and deletes BOTH
+         proof keys in the same transition that stamps the
+         accounts — check-then-consume is never split. */
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
       if (u.emailVerified !== true) return res.status(403).json({ ok: false, error: 'verify your email first' });
+      if (!(await sfStepUpOk(u, body.password))) {
+        return res.status(401).json({ ok: false, error: 'fresh authentication required — re-enter your password' });
+      }
       const proof = String(body.linkProof || '');
-      if (!proof) return res.status(400).json({ ok: false, error: 'bad link proof' });
+      const initiatorProof = String(body.initiatorProof || '');
+      if (!proof || !initiatorProof) return res.status(400).json({ ok: false, error: 'bad link proof' });
       const h = sfTokenHash(proof);
+      const hA = sfTokenHash(initiatorProof);
       const out = await upstashPipeline([['GET', sfLinkKey(h)]]);
       let rec = null;
       try { rec = JSON.parse((out && out[0] && out[0].result) || 'null'); } catch (e) { rec = null; }
       const now = Date.now();
-      if (!rec || rec.h !== h || !(Number(rec.exp) > now) || rec.b !== u.email || !rec.a || rec.a === u.email) {
+      if (!rec || rec.h !== h || rec.hA !== hA || !(Number(rec.exp) > now) || rec.b !== u.email || !rec.a || rec.a === u.email) {
+        return res.status(400).json({ ok: false, error: 'invalid or expired link proof' });
+      }
+      const iOut = await upstashPipeline([['GET', sfLinkKey(hA)]]);
+      let iRec = null;
+      try { iRec = JSON.parse((iOut && iOut[0] && iOut[0].result) || 'null'); } catch (e) { iRec = null; }
+      if (!iRec || iRec.h !== hA || iRec.link !== h || !(Number(iRec.exp) > now) || iRec.a !== rec.a || iRec.b !== u.email) {
         return res.status(400).json({ ok: false, error: 'invalid or expired link proof' });
       }
       const a = await sfLoadUser(rec.a);
@@ -15847,7 +16239,7 @@ export async function sfHandler(req, res) {
       const pa = sfIsLinkedPrincipal(a.verifiedPrincipal) ? a.verifiedPrincipal : '';
       const pb = sfIsLinkedPrincipal(u.verifiedPrincipal) ? u.verifiedPrincipal : '';
       if (pa && pb && pa !== pb) {
-        try { await upstashPipeline([['DEL', sfLinkKey(h)], ['DEL', sfLinkPairKey(rec.a, u.email)]]); } catch (e) { /* consumed either way */ }
+        try { await upstashPipeline([['DEL', sfLinkKey(h)], ['DEL', sfLinkKey(hA)], ['DEL', sfLinkPairKey(rec.a, u.email)]]); } catch (e) { /* consumed either way */ }
         return res.status(409).json({ ok: false, error: 'these accounts are already linked to different people' });
       }
       const shared = pa || pb || sfMintLinkedPrincipal();
@@ -15859,13 +16251,13 @@ export async function sfHandler(req, res) {
       let outcome = '';
       try {
         outcome = String(await sfEval(SF_LUA_LINK_COMMIT,
-          [sfLinkKey(h), sfUserKey(rec.a), sfUserKey(u.email)],
-          [h, now, rec.a, u.email, pa, pb, shared, JSON.stringify(preparedA), JSON.stringify(preparedB)]) || '');
+          [sfLinkKey(h), sfLinkKey(hA), sfUserKey(rec.a), sfUserKey(u.email)],
+          [h, now, rec.a, u.email, pa, pb, shared, JSON.stringify(preparedA), JSON.stringify(preparedB), hA]) || '');
       } catch (e) { outcome = 'error'; }
       if (outcome === 'ok') {
         try { await upstashPipeline([['DEL', sfLinkPairKey(rec.a, u.email)]]); } catch (e) { /* the pair pointer is advisory */ }
         Object.assign(u, preparedB);
-        return res.status(200).json({ ok: true, linked: true, account: sfAccountView(u) });
+        return res.status(200).json({ ok: true, linked: true, account: await sfAccountViewAsync(u) });
       }
       if (outcome === 'conflict') return res.status(409).json({ ok: false, error: 'these accounts are already linked to different people' });
       if (outcome === 'unverified') return res.status(409).json({ ok: false, error: 'both accounts must be verified to link' });
@@ -15879,7 +16271,7 @@ export async function sfHandler(req, res) {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
       const csrf = await sfSessionCsrf(body.token);
-      return res.status(200).json({ ok: true, csrf, account: sfAccountView(u) });
+      return res.status(200).json({ ok: true, csrf, account: await sfAccountViewAsync(u) });
     }
     if (action === 'sfSessionMigrate') {
       /* Round 5E (L5): the ONE-TIME legacy migration — the only
@@ -15940,6 +16332,16 @@ export async function sfHandler(req, res) {
         return res.status(503).json({ ok: false, error: 'session migration unavailable — try again' });
       }
       if (pttl <= 0) return res.status(401).json({ ok: false, error: 'invalid session' });
+      /* M1 round 11: the response's account view comes from
+         the shared async path (proof awaited before any paid
+         flag is derived). It is computed HERE, before the
+         rotation, not in the response expression: the
+         rotation is a one-shot CAS and the response path
+         after it stays synchronous — the H1 concurrent
+         first-read regression (two migrations of one legacy
+         session racing) depends on the winning delivery
+         completing without extra yields after its rotate. */
+      const acctView = await sfAccountViewAsync(u);
       const newToken = crypto.randomBytes(32).toString('base64url');
       const newCsrf = crypto.randomBytes(32).toString('base64url');
       let rotated = 0;
@@ -15960,7 +16362,7 @@ export async function sfHandler(req, res) {
          Max-Age is capped at the validated remaining lifetime
          (whole seconds, floored — never rounded up). */
       sfSetSessionCookie(res, newToken, Math.floor(pttl / 1000));
-      return res.status(200).json({ ok: true, csrf: newCsrf, account: sfAccountView(u) });
+      return res.status(200).json({ ok: true, csrf: newCsrf, account: acctView });
     }
     if (action === 'sfSignin') {
       const email = sfNormEmail(body.email);
@@ -16111,7 +16513,7 @@ export async function sfHandler(req, res) {
         return res.status(403).json({ ok: false, pendingVerification: true, error: 'email not verified — check your inbox for the confirmation code' });
       }
       const csrf = await sfIssueSession(res, email);
-      return res.status(200).json({ ok: true, csrf, account: sfAccountView(u) });
+      return res.status(200).json({ ok: true, csrf, account: await sfAccountViewAsync(u) });
     }
     if (action === 'sfSignout') {
       /* Round 5E (L5): signout revokes the session AND its CSRF
@@ -16136,7 +16538,7 @@ export async function sfHandler(req, res) {
       const raw = out && out[0] && out[0].result;
       let profiles = null;
       if (raw) { try { profiles = sfSanitizeProfiles(JSON.parse(raw)); } catch (e) { profiles = null; } }
-      return res.status(200).json({ ok: true, account: sfAccountView(u), profiles });
+      return res.status(200).json({ ok: true, account: await sfAccountViewAsync(u), profiles });
     }
     /* ---------- Refer & Earn state (signed-in) ----------
        Lazily mints the account's personal code on first ask and
@@ -16362,7 +16764,16 @@ export async function sfHandler(req, res) {
       };
       const usedMark0 = await upstashPipeline([['GET', sfGiftUsedKey(code)]]);
       const markerRaw = usedMark0 && usedMark0[0] && usedMark0[0].result ? String(usedMark0[0].result) : '';
-      const markerOwner = sfGiftMarkerEmail(markerRaw);
+      /* L6 round 11: the marker is read through the STRICT
+         parse. A present-but-MALFORMED timestamped marker is
+         corrupt state — a non-success integrity conflict for
+         any redeemer, never a legacy marker to upgrade or
+         re-anchor, and never evidence about another account. */
+      const markerParsed = sfGiftMarkerParse(markerRaw);
+      if (markerParsed.state === 'malformed') {
+        return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
+      }
+      const markerOwner = markerParsed.email;
       if ((markerOwner && markerOwner !== u.email) || (rec.usedBy && rec.usedBy !== u.email)) {
         return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
       }
@@ -16403,8 +16814,7 @@ export async function sfHandler(req, res) {
              (the commit and the cron sweep own those repairs)
              and do not block the recovery answer. */
           let giftConflict = false;
-          const markerAt8 = sfGiftMarkerAt(markerRaw);
-          if (markerOwner === u.email && markerAt8 > 0 && Number(rec.usedAt || 0) !== markerAt8) giftConflict = true;
+          if (markerOwner === u.email && markerParsed.state === 'timestamped' && Number(rec.usedAt || 0) !== markerParsed.at) giftConflict = true;
           if (typeof myGrant.at === 'number' && myGrant.at > 0 && Number(rec.usedAt || 0) !== myGrant.at) giftConflict = true;
           const auditOut8 = await upstashPipeline([['GET', 'sf:giftcode:audit:' + code]]);
           const auditRaw8 = auditOut8 && auditOut8[0] && auditOut8[0].result ? String(auditOut8[0].result) : '';
@@ -16429,7 +16839,7 @@ export async function sfHandler(req, res) {
              authoritative account view (the client's success
              branch already adopts d.account). */
           await sfPaidProof(u); /* M1 round 10: the view's paid flags consume the record-validated proof */
-          return res.status(200).json({ ok: true, gift: true, recovered: true, planExpires: u.planExpires, account: sfAccountView(u) });
+          return res.status(200).json({ ok: true, gift: true, recovered: true, planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
         }
         if (myGrant && myGrant.expires <= now) {
           /* Expired handling stays bounded and anchored to the
@@ -16453,10 +16863,10 @@ export async function sfHandler(req, res) {
              the cron sweep, never to trusting this field. */
           return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
         }
-        const outcome = await giftCommit(rec.usedAt || sfGiftMarkerAt(markerRaw) || now);
+        const outcome = await giftCommit(rec.usedAt || (markerParsed.state === 'timestamped' ? markerParsed.at : null) || now);
         if (outcome === 'ok' || outcome === 'already') {
           await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
-          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
         }
         if (outcome === 'conflict') {
           /* L6 round 7: marker/record/audit disagree — a
@@ -16472,11 +16882,16 @@ export async function sfHandler(req, res) {
       if (markerOwner === u.email) {
         /* Legacy split (pre-round-4): the marker names this
            account but the record was never finalized. Complete
-           it atomically, anchored to the marker's own time. */
-        const outcome = await giftCommit(sfGiftMarkerAt(markerRaw) || now);
+           it atomically, anchored to the marker's own time.
+           Round 11: only a LEGACY bare-email marker upgrades
+           with a fresh anchor — a TIMESTAMPED marker anchors
+           to its own recorded time, exactly. (A malformed
+           timestamped marker never reaches this branch: it
+           was refused above.) */
+        const outcome = await giftCommit(markerParsed.state === 'timestamped' ? markerParsed.at : now);
         if (outcome === 'ok' || outcome === 'already') {
           await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
-          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+          return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
         }
         if (outcome === 'conflict') {
           return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
@@ -16489,7 +16904,7 @@ export async function sfHandler(req, res) {
       const outcome = await giftCommit(now);
       if (outcome === 'ok' || outcome === 'already') {
         await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
-        return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+        return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
       }
       if (outcome === 'conflict') {
         return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
@@ -16554,7 +16969,7 @@ export async function sfHandler(req, res) {
     if (action === 'sfReceiptDemo') {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
-      const view = sfAccountView(u);
+      const view = await sfAccountViewAsync(u);
       if (view.addons.receipt) return res.status(200).json({ ok: true, allowed: true, via: 'addon' });
       const used = u.receiptDemoUsed || 0;
       if (used >= 1) return res.status(200).json({ ok: true, allowed: false, via: 'demo', used });
@@ -16575,7 +16990,7 @@ export async function sfHandler(req, res) {
          The genuine signup trial still qualifies (it is not
          the stub's plan); a stub plan alone does not. */
       const sTrial = (u.trialEnds || 0) > Date.now();
-      if (!sfAccountView(u).premium || (u.subSource === 'test-stub' && !sTrial)) return res.status(403).json({ ok: false, error: 'premium required', premium: false });
+      if (!(await sfAccountViewAsync(u)).premium || (u.subSource === 'test-stub' && !sTrial)) return res.status(403).json({ ok: false, error: 'premium required', premium: false });
       const q = String(body.q || '').trim().toLowerCase();
       if (q.length < 2) return res.status(400).json({ ok: false, error: 'bad query' });
       const lib = await sfScanLibrary('food');
@@ -16590,7 +17005,7 @@ export async function sfHandler(req, res) {
       await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
       /* M1 round 3: the offline library is a PAID Premium
          surface — the stub plan never supplies it. */
-      if (!sfAccountView(u).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
+      if (!(await sfAccountViewAsync(u)).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
       /* M4/L1 round 5: issuance is a v4 RSA-signed pack PLUS a
          distinct signed offline lease, both over canonical
          payloads (see the signing block above). The response
@@ -16601,7 +17016,7 @@ export async function sfHandler(req, res) {
          resolved account id) means NO pack is issued at all —
          the round-4 unsigned-v2 / HMAC-optional fallbacks are
          gone. */
-      const view = sfAccountView(u);
+      const view = await sfAccountViewAsync(u);
       if (!sfPackSigningKey() || !u.id) {
         return res.status(503).json({ ok: false, error: 'pack signing unavailable', offline: false });
       }
@@ -16649,8 +17064,8 @@ export async function sfHandler(req, res) {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
       await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
-      if (!sfAccountView(u).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
-      const view = sfAccountView(u);
+      if (!(await sfAccountViewAsync(u)).offline || !sfStubPaid(u)) return res.status(403).json({ ok: false, error: 'offline plan required', offline: false });
+      const view = await sfAccountViewAsync(u);
       const pack = (body.pack && typeof body.pack === 'object') ? body.pack : null;
       const meta = (pack && pack.meta && typeof pack.meta === 'object') ? pack.meta : null;
       const lease = (body.lease && typeof body.lease === 'object') ? body.lease : null;
@@ -16698,7 +17113,7 @@ export async function sfHandler(req, res) {
       const plan = String(body.plan || '');
       if (SF_ADDONS[plan]) return res.status(400).json({ ok: false, error: 'receipt add-on is not buyable yet — it comes with the receipt release' });
       if (!SF_PLANS[plan]) return res.status(400).json({ ok: false, error: 'bad plan' });
-      const view = sfAccountView(u);
+      const view = await sfAccountViewAsync(u);
       const isUpgrade = !!(view.plan === 'standard' && plan === 'premium');
       if (action === 'sfCheckout') {
         return res.status(200).json({ ok: true, testMode: true, stub: true, plan, price: SF_PLANS[plan].price, action: isUpgrade ? 'upgrade' : 'subscribe' });
@@ -16710,7 +17125,7 @@ export async function sfHandler(req, res) {
       u.subSource = 'test-stub';
       u.lastPlanChange = { from, to: plan, at: now, test: true };
       await sfSaveUser(u);
-      return res.status(200).json({ ok: true, testMode: true, account: sfAccountView(u) });
+      return res.status(200).json({ ok: true, testMode: true, account: await sfAccountViewAsync(u) });
     }
     /* ---------- REAL payments: Stripe return verification ----------
        The buyer pays on a Stripe Payment Link; Stripe redirects
@@ -16783,7 +17198,7 @@ export async function sfHandler(req, res) {
       }
       if (boundEmail === u.email && u.stripe && u.stripe.sessionId === sessionId) {
         /* Idempotent replay: this session already granted here. */
-        return res.status(200).json({ ok: true, already: true, account: sfAccountView(u) });
+        return res.status(200).json({ ok: true, already: true, account: await sfAccountViewAsync(u) });
       }
       let sess = null;
       try {
@@ -16914,7 +17329,7 @@ export async function sfHandler(req, res) {
       /* M11: a lower-tier payment never overwrites an active
          Premium. The session is NOT bound here, so it stays
          redeemable once Premium lapses. */
-      const from = sfAccountView(u).plan;
+      const from = (await sfAccountViewAsync(u)).plan;
       if (from === 'premium' && plan === 'standard') {
         return res.status(409).json({ ok: false, error: 'premium already active', premiumActive: true });
       }
@@ -16997,10 +17412,10 @@ export async function sfHandler(req, res) {
       }
       const u2 = await sfLoadUser(u.email);
       if (transition === 'exists' || transition === 'recovered-binding') {
-        return res.status(200).json({ ok: true, already: true, account: sfAccountView(u2 || u) });
+        return res.status(200).json({ ok: true, already: true, account: await sfAccountViewAsync(u2 || u) });
       }
       console.log('sfStripeVerify granted', plan, 'price', priceId, 'session', sessionId);
-      return res.status(200).json({ ok: true, account: sfAccountView(u2 || u), plan, stripePriceId: priceId });
+      return res.status(200).json({ ok: true, account: await sfAccountViewAsync(u2 || u), plan, stripePriceId: priceId });
     }
     return res.status(400).json({ ok: false, error: 'unknown action' });
   } catch (e) {
@@ -17278,7 +17693,7 @@ async function scanGateEntitled(p, req) {
     if (u) {
       await sfReconcileStripeUser(u);
       await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
-      const view = sfAccountView(u);
+      const view = await sfAccountViewAsync(u);
       if (view.plan === 'trial') return true;
       /* M1 round 3: a paid plan entitles only when it did not
          come from the SF_TEST_MODE stub (sfStubPaid). */
