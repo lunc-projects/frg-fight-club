@@ -12316,6 +12316,65 @@ async function sfReferralGrantPrepare(ownerEmail, rec, code) {
    object for sfReferralCommit (no .grant — nothing new is
    being granted), or null when nothing is missing. Safe to
    re-run: a complete state prepares nothing. */
+/* M10 round 11 (Marcus spec): ONE strict recorded-grant
+   validator, shared by repair preparation
+   (sfReferralGrantRepairPrep) and the durable tuple proof
+   (sfReferralTupleProven) — round 10 kept two local copies
+   of the comparison, each with a basisOf helper that
+   NORMALIZED any non-string basis into the 'verified'
+   default, so a corrupt basis could be smoothed into a
+   match. The strict rules:
+   - the basis is either ABSENT (the pre-tagging legacy
+     shape, read as 'verified') or a STRING; a present
+     non-string basis invalidates the tuple — it is never
+     normalized into a default;
+   - the grant's at/expires are finite numbers with
+     expires > at; the milestone is a finite number;
+   - plan/months, when present, are strict-typed (a plan
+     string naming a real plan; a positive finite NUMBER of
+     months — the string '12' is a different, malformed
+     record). Absent plan/months are the legacy shape and
+     pass, exactly like the absent basis: legacy grants are
+     reported, never silently revoked OR silently upgraded. */
+function sfBasisStrict(x) {
+  if (!x || typeof x !== 'object') return null;
+  if (x.basis === undefined) return 'verified';
+  return typeof x.basis === 'string' ? x.basis : null;
+}
+function sfRecordedGrantShapeOk(g) {
+  if (!g || typeof g !== 'object' || Array.isArray(g)) return false;
+  if (!Number.isFinite(g.at) || !Number.isFinite(g.expires) || !(g.expires > g.at)) return false;
+  if (!Number.isFinite(g.milestone)) return false;
+  if (g.months !== undefined && (typeof g.months !== 'number' || !Number.isFinite(g.months) || !(g.months > 0))) return false;
+  if (g.plan !== undefined && (typeof g.plan !== 'string' || !Object.prototype.hasOwnProperty.call(SF_PLANS, g.plan))) return false;
+  if (sfBasisStrict(g) === null) return false;
+  return true;
+}
+/* The full recorded tuple: the referral record, its grant
+   and the per-grant audit entry must agree field for field —
+   the referrer (entry.email === the owner the tuple is
+   claimed for, a nonempty string), the code, the audit
+   timestamp (entry.at === grant.at, finite), the milestone,
+   the expiry, and the strict basis on BOTH sides. The
+   referral record's own id, when present, must be a nonempty
+   string. Anything else — arrays, strings, numbers or
+   booleans in any slot — is not a proven tuple. */
+function sfRecordedGrantTupleOk(rec, entry, ownerEmail) {
+  if (typeof ownerEmail !== 'string' || !ownerEmail) return false;
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
+  if (rec.id !== undefined && (typeof rec.id !== 'string' || !rec.id)) return false;
+  if (!sfRecordedGrantShapeOk(rec.grant)) return false;
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+  const g = rec.grant;
+  if (entry.email !== ownerEmail) return false;
+  if (entry.code !== (rec.code || '')) return false;
+  if (!Number.isFinite(entry.at) || entry.at !== g.at) return false;
+  if (entry.milestone !== g.milestone) return false;
+  if (entry.expires !== g.expires) return false;
+  const eb = sfBasisStrict(entry);
+  if (eb === null || eb !== sfBasisStrict(rec.grant)) return false;
+  return true;
+}
 async function sfReferralGrantRepairPrep(ownerEmail, rec) {
   if (!rec || !rec.grant) return null;
   const g = rec.grant;
@@ -12341,24 +12400,32 @@ async function sfReferralGrantRepairPrep(ownerEmail, rec) {
      and the conflicting value is left exactly as found for
      the operator. Only a genuinely ABSENT entry is prepared
      for restoration. */
-  if (!Number.isFinite(g.at) || !Number.isFinite(g.expires) || !(g.expires > g.at)
-      || !Number.isFinite(g.milestone)) {
+  if (!sfRecordedGrantShapeOk(g)) {
     throw new Error('referral audit integrity failure: malformed recorded grant');
   }
   const grantKey = sfRefGrantKey(ownerEmail, g.at);
   let grantEntryJson = '';
-  const cur = await upstashPipeline([['GET', grantKey]]);
-  const curRaw = cur && cur[0] && cur[0].result ? String(cur[0].result) : '';
-  if (!curRaw) {
+  /* M10 round 11 (Marcus spec): the audit read is a STRICT
+     one-command read (sfPipeStrict) and absence is EXACTLY
+     a null result — nothing else. Round 10 read through the
+     unchecked pipeline and treated every falsey result as
+     absent: a stored '0' or 'false' (or a GET command error
+     smoothed into an empty entry) would be OVERWRITTEN by
+     the "restored" entry, manufacturing agreement. Now: a
+     command error throws out of the strict read (integrity
+     failure, value untouched); any non-null value — string,
+     number, object, array, boolean — is PRESENT, and a
+     present value that does not parse into the strict
+     recorded tuple is an integrity failure, left exactly as
+     found. Only the exact null prepares a restoration. */
+  const cur = await sfPipeStrict([['GET', grantKey]]);
+  const curResult = cur[0].result;
+  if (curResult === null) {
     grantEntryJson = JSON.stringify({ email: ownerEmail, code: rec.code || '', at: g.at, milestone: g.milestone, expires: g.expires, basis: g.basis || 'verified' });
   } else {
     let entry = null;
-    try { entry = JSON.parse(curRaw); } catch (e) { entry = null; }
-    const basisOf = (x) => (x && typeof x.basis === 'string' ? x.basis : 'verified');
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)
-        || entry.email !== ownerEmail || entry.code !== (rec.code || '')
-        || entry.at !== g.at || entry.milestone !== g.milestone
-        || entry.expires !== g.expires || basisOf(entry) !== basisOf(g)) {
+    try { entry = JSON.parse(String(curResult)); } catch (e) { entry = null; }
+    if (!sfRecordedGrantTupleOk(rec, entry, ownerEmail)) {
       throw new Error('referral audit integrity failure: existing audit entry conflicts with the recorded grant');
     }
   }
@@ -12494,11 +12561,11 @@ async function sfReferralTupleProven(ownerEmail) {
   const aOut = await sfPipeStrict([['GET', sfRefGrantKey(ownerEmail, g.at)]]);
   let entry = null;
   try { entry = JSON.parse((aOut[0] && aOut[0].result) || 'null'); } catch (e) { entry = null; }
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
-  const basisOf = (x) => (typeof x.basis === 'string' ? x.basis : 'verified');
-  return entry.email === ownerEmail && entry.code === (rec.code || '')
-    && entry.at === g.at && entry.milestone === g.milestone
-    && entry.expires === g.expires && basisOf(entry) === basisOf(g);
+  /* M10 round 11: the tuple comparison is the ONE shared
+     strict validator (sfRecordedGrantTupleOk) — the same
+     rules repair prep enforces, including the strict basis
+     (a present non-string basis proves nothing). */
+  return sfRecordedGrantTupleOk(rec, entry, ownerEmail);
 }
 /* Append an UNCOUNTED list entry for an attribution whose
    counted commit lost the visitor-marker race ('dup'): the
