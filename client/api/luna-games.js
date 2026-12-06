@@ -11843,6 +11843,30 @@ async function sfSaveReferral(email, rec) {
    entries, so verified referrals beyond that point were
    invisible to the milestone — the count now walks the WHOLE
    list (a generous safety cap remains against corrupt data). */
+/* M9 round 9 (Marcus spec): the VERIFIED PRINCIPAL — the
+   person-level identity the single-use email-verification
+   flow establishes on an account. sfVerifyEmail stamps it
+   in the SAME atomic consume write that sets
+   emailVerified=true (SF_LUA_VERIFY_CONSUME), derived
+   server-side from the verified mailbox; it is never
+   client-supplied and never read from any other field, and
+   an account that has not completed verification has NO
+   principal (sfVerifiedPrincipal returns ''). Referral
+   rewards are person-level from this round on: one verified
+   principal is counted at most once toward a milestone,
+   however many accounts, emails or IPs stand behind it.
+   The derivation below is the mailbox principal — the
+   identity this app's verification actually proves; a
+   stronger future verification stamps the same field
+   through the same flow, and every consumer keys off the
+   field, never off the derivation. */
+function sfVerifiedPrincipalFor(email) {
+  return 'em_' + crypto.createHash('sha256').update('sf-principal:' + String(email || '')).digest('hex');
+}
+function sfVerifiedPrincipal(u) {
+  if (!u || u.emailVerified !== true) return '';
+  return typeof u.verifiedPrincipal === 'string' ? u.verifiedPrincipal : '';
+}
 async function sfReferralVerifiedCount(rec) {
   /* Round 5E (M9, Marcus spec): NO truncation — round 4's
      10,000-entry cap silently hid verified referrals beyond
@@ -11857,6 +11881,15 @@ async function sfReferralVerifiedCount(rec) {
     if (e && e.counted && e.email) emails.push(e.email);
   }
   let n = 0;
+  /* M9 round 9: dedupe by verified principal — a second
+     counted account carrying a principal that an earlier
+     counted account already contributed does NOT raise the
+     verified count (one person, one reward contribution,
+     whatever the emails/IPs). Verified accounts with no
+     principal on record (verified before the principal was
+     stamped) cannot be shown to be the same person and
+     count individually, as before. */
+  const seenPrincipals = new Set();
   for (let i = 0; i < emails.length; i += 100) {
     const batch = emails.slice(i, i + 100);
     const out = await upstashPipeline(batch.map((e) => ['GET', sfUserKey(e)]));
@@ -11869,7 +11902,14 @@ async function sfReferralVerifiedCount(rec) {
       if (!raw) continue;
       let cu = null;
       try { cu = JSON.parse(raw); } catch (e) { cu = null; }
-      if (cu && cu.emailVerified === true) n++;
+      if (cu && cu.emailVerified === true) {
+        const pr = sfVerifiedPrincipal(cu);
+        if (pr) {
+          if (seenPrincipals.has(pr)) continue;
+          seenPrincipals.add(pr);
+        }
+        n++;
+      }
     }
   }
   return n;
@@ -12150,7 +12190,43 @@ async function sfProcessPendingReferral(email) {
     try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
     return true;
   }
-  const counted = replay ? true : !blocked;
+  let counted = replay ? true : !blocked;
+  if (counted) {
+    /* M9 round 9 (Marcus spec): the person-level skip, in the
+       pending processor itself — a new account whose VERIFIED
+       PRINCIPAL already stands behind a counted entry (a
+       different account, email and IP) is recorded UNCOUNTED:
+       the attribution truth stands, the reward contribution
+       does not. The probe reads the counted entries' accounts
+       in checked batches; any store fault releases the lock
+       and leaves the entry PENDING rather than guessing (the
+       grant-time verified-count dedupe above is the second,
+       independent enforcement of the same rule). */
+    const pP = sfVerifiedPrincipal(u);
+    if (pP) {
+      const others = rec.list.filter((e) => e && e.counted && e.email && e.email !== email);
+      let dup = false;
+      try {
+        for (let i = 0; i < others.length; i += 100) {
+          const batch = others.slice(i, i + 100);
+          const outP = await upstashPipeline(batch.map((e) => ['GET', sfUserKey(e.email)]));
+          if (!Array.isArray(outP) || outP.length !== batch.length) throw new Error('principal probe failed');
+          for (const item of outP) {
+            if (!item || item.error) throw new Error('principal probe failed');
+            if (!item.result) continue;
+            let cu = null;
+            try { cu = JSON.parse(item.result); } catch (e) { cu = null; }
+            if (cu && sfVerifiedPrincipal(cu) === pP) { dup = true; break; }
+          }
+          if (dup) break;
+        }
+      } catch (e) {
+        try { await sfCasDel(lock.lockKey, lock.lockTok); } catch (e2) { /* the lock TTL is the backstop */ }
+        return false; /* probe fault: the entry stays queued */
+      }
+      if (dup) counted = false;
+    }
+  }
   rec.list.push({ email, at: p.at || Date.now(), counted });
   if (counted) rec.count += 1;
   const prep = await sfReferralGrantPrepare(ownerEmail, rec, code);
@@ -14909,6 +14985,11 @@ export async function sfHandler(req, res) {
       const now = Date.now();
       const prepared = Object.assign({}, u, {
         emailVerified: true,
+        /* M9 round 9: the verified principal is stamped in
+           this same atomic consume — the single-use flow is
+           what establishes it, so it can never be attached to
+           an account that has not completed verification. */
+        verifiedPrincipal: sfVerifiedPrincipalFor(email),
         trialEnds: (u.trialEnds || 0) > now ? u.trialEnds : now + SF_TRIAL_MS,
       });
       let consumed = 0;
