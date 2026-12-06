@@ -79,7 +79,7 @@ var I18N = {
     favCap:"Free plan keeps 5 ★ favorites — Premium makes them unlimited.",
     prodMissPremium:"Name search across the whole library is a Premium feature — barcode scanning stays free. Create a free account to try Premium for 7 days.",
     libSearching:"Searching the library…", libNone:"Nothing in the library matches that name yet — try the barcode instead.",
-    offOfflineMiss:"You're offline and that barcode isn't in your offline pack. It will check live when you're back online.",
+    offOfflineMiss:"You're offline, so this barcode can't be checked right now. It will check live when you're back online.",
     howLink:"How we check", whatsLink:"What's in your food?" },
   es: { sourceLbl:"Fuente", howLink:"Cómo verificamos", whatsLink:"¿Qué hay en tu comida?", title:"Scan This Item", moreWays:"Más formas de consultar", subsBtn:"Suscripción", headline:"Food Label Scanner", subtitle:"Scan This Item escanea el código de barras y responde en palabras simples.", language:"Idioma",
     histTitle:"Historial de escaneos", histNote:"Guardado solo en este dispositivo. Toca ★ para guardar un favorito; toca un producto para revisarlo otra vez.", histEmpty:"Aún no hay escaneos. Escanea un código de barras y aparecerá aquí.", histClear:"Borrar historial (conserva los ★ favoritos)",
@@ -1605,6 +1605,10 @@ if (typeof document !== "undefined") {
   function sfMarkAcctVerified(){
     if (sfAcct) storeSet(SF_ACCT_AT_KEY, String(Date.now()));
   }
+  /* How long a stored account view stays fresh (15 minutes) —
+     used ONLY for online Premium authorization
+     (sfOnlinePremium / sfAcctFresh). */
+  var SF_ACCT_FRESH_MS = 15 * 60 * 1000;
   function sfAcctFresh(){
     var at = parseInt(storeGet(SF_ACCT_AT_KEY) || "0", 10);
     return !!(at && (Date.now() - at) <= SF_ACCT_FRESH_MS);
@@ -1612,8 +1616,7 @@ if (typeof document !== "undefined") {
   /* Online Premium operations (e.g. the library name search)
      require a FRESH, server-adopted account view — a cached
      Premium snapshot whose last sfMe failed (or never ran)
-     authorizes nothing online. The offline pack is separate:
-     it stands on its signed lease (sfPackGet), never on this. */
+     authorizes nothing online. */
   function sfOnlinePremium(){ return !!(sfIsPremium() && sfAcctFresh()); }
   /* ============ FREE SCANS (LIFETIME) + PROMO CODES ============
      Tom's settled model (Dec 2, 2026; changed Dec 4, 2026): 3
@@ -2262,7 +2265,7 @@ if (typeof document !== "undefined") {
   function refreshAccount(){
     if (!sfAuthed) { renderAcct(); renderTiers(); renderPackStatus(); return; }
     sfPost({ action: "sfMe" }).then(function(d){
-      if (d && d.ok) { sfSetAcct(d.account); sfMarkAcctVerified(); sfPackRevalidate(); return; }
+      if (d && d.ok) { sfSetAcct(d.account); sfMarkAcctVerified(); return; }
       /* L1 (round 4 + round 5): only an explicit "not signed
          in" answer clears the local session — and with it the
          cached pack's account binding, so cached-pack access
@@ -2528,242 +2531,30 @@ if (typeof document !== "undefined") {
       document.getElementById("acctBar").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }).catch(function(){});
   }
-  /* ---------- offline pack (M4 + L1 round 5) ----------
-     A stored pack is served ONLY as a v4 pack: an RSA-PSS/
-     SHA-256 signature (verified LOCALLY via WebCrypto against
-     the pinned public key below) over canonical metadata AND
-     a digest of the complete sorted product list, PLUS a
-     distinct signed offline LEASE (fixed audience, account
-     id, Premium plan, issued/expiry — capped at 24h / plan
-     expiry) that is the pack's ENTITLEMENT proof. Local
-     account fields and timestamps are never entitlement proof
-     (L1): the cached account view only supplies the identity
-     the lease must name. v2/v3 packs are purged on sight;
-     anything malformed or unverifiable is purged; without
-     WebCrypto the pack path fails closed. */
-  /* SF_PACK_PUBLIC_KEY_SPKI_B64 — the pinned pack-signing
-     PUBLIC key (SPKI DER, base64), matching the server-only
-     SF_PACK_SIGNING_KEY private key. This is a public key: it
-     is safe to ship. The placeholder MUST be replaced with the
-     production key when the operator provisions the key pair
-     (spec deployment action); with the placeholder in place
-     verification simply fails closed. Test suites substitute
-     this exact placeholder token with their fixture key at
-     load time. */
-  var SF_PACK_PUBLIC_KEY_SPKI_B64 = "__SF_PACK_PUBLIC_KEY_SPKI_B64__";
-  /* Canonicalization — byte-identical to the server's
-     sfCanonical (luna-games.js): key-sorted JSON, no
-     whitespace. Both sides sign/verify this exact string. */
-  function sfCanonical(v){
-    if (v === null || v === undefined) return "null";
-    if (Array.isArray(v)) return "[" + v.map(sfCanonical).join(",") + "]";
-    if (typeof v === "object") {
-      return "{" + Object.keys(v).sort().map(function(k){ return JSON.stringify(k) + ":" + sfCanonical(v[k]); }).join(",") + "}";
-    }
-    return JSON.stringify(v);
-  }
-  function sfB64ToBytes(s){
-    var clean = String(s || "").replace(/[^A-Za-z0-9+/=_-]/g, "");
-    var b64 = clean.replace(/-/g, "+").replace(/_/g, "/");
-    while (b64.length % 4) b64 += "=";
-    var alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    var out = [], acc = 0, bits = 0;
-    for (var i = 0; i < b64.length; i++) {
-      var ch = b64.charAt(i);
-      if (ch === "=") break;
-      var val = alpha.indexOf(ch);
-      if (val < 0) continue;
-      acc = (acc << 6) | val; bits += 6;
-      if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); }
-    }
-    return new Uint8Array(out);
-  }
-  function sfUtf8Bytes(str){
-    var out = [];
-    for (var i = 0; i < str.length; i++) {
-      var c = str.charCodeAt(i);
-      if (c < 128) out.push(c);
-      else if (c < 2048) { out.push(192 | (c >> 6), 128 | (c & 63)); }
-      else if (c >= 55296 && c <= 56319 && i + 1 < str.length) {
-        var cp = 65536 + ((c - 55296) << 10) + (str.charCodeAt(++i) - 56320);
-        out.push(240 | (cp >> 18), 128 | ((cp >> 12) & 63), 128 | ((cp >> 6) & 63), 128 | (cp & 63));
-      }
-      else { out.push(224 | (c >> 12), 128 | ((c >> 6) & 63), 128 | (c & 63)); }
-    }
-    return new Uint8Array(out);
-  }
-  function sfWebCryptoOk(){
-    try { return !!(typeof crypto !== "undefined" && crypto.subtle && typeof crypto.subtle.importKey === "function" && typeof crypto.subtle.verify === "function"); }
-    catch (e) { return false; }
-  }
-  var sfPackKeyPromise = null;
-  function sfPackPubKey(){
-    if (!sfPackKeyPromise) {
-      sfPackKeyPromise = crypto.subtle.importKey("spki", sfB64ToBytes(SF_PACK_PUBLIC_KEY_SPKI_B64),
-        { name: "RSA-PSS", hash: "SHA-256" }, false, ["verify"]);
-    }
-    return sfPackKeyPromise;
-  }
-  function sfVerifySig(payload, sigB64){
-    return sfPackPubKey().then(function(key){
-      return crypto.subtle.verify({ name: "RSA-PSS", saltLength: 32 }, key,
-        sfB64ToBytes(sigB64), sfUtf8Bytes(sfCanonical(payload)));
-    });
-  }
-  /* Digest of the complete product list — same shape as the
-     server's sfProductsDigest: {code, product} entries sorted
-     by code, every product field inside the canonical form. */
-  function sfPackDigest(productsMap){
-    var list = Object.keys(productsMap || {}).map(function(code){
-      return { code: code, product: productsMap[code] };
-    }).sort(function(a, b){ return a.code < b.code ? -1 : (a.code > b.code ? 1 : 0); });
-    return crypto.subtle.digest("SHA-256", sfUtf8Bytes(sfCanonical(list))).then(function(buf){
-      var bytes = new Uint8Array(buf), hex = "";
-      for (var i = 0; i < bytes.length; i++) hex += ("0" + bytes[i].toString(16)).slice(-2);
-      return hex;
-    });
-  }
-  function sfPackPayloadC(meta, digest){ return { v: 4, kind: "sf-pack", meta: meta, digest: digest }; }
-  /* The immutable VERIFIED snapshot: set only after a stored
-     pack's digest + both signatures verify against its exact
-     stored bytes. sfPackGet serves ONLY from this snapshot —
-     a pack edited after verification no longer matches the
-     stored raw string and is refused (and re-verified). */
-  var sfPackSnapshot = null;
+  /* ---------- offline pack: RETIRED (L1 round 9) ----------
+     The round-5 design downloaded a signed product pack and
+     served it offline under a signed lease checked against
+     localStorage and the device clock. Marcus's round-8 spec
+     (and the owner's decision) retire that authority: mutable
+     browser storage and a rollbackable clock are not an
+     entitlement proof, and the signed-lease platform is NOT
+     being built. The minimal fail-closed repair:
+       - no pack is downloaded (the download handler and its
+         affordance are removed);
+       - no record is ever served offline (lookupBarcode
+         answers the offline error instead — see there);
+       - any pack stored by an earlier version is PURGED on
+         sight, so stale bytes can never be revived.
+     sfPackPurge / renderPackStatus remain as the single
+     retirement point every account render passes through. */
   function sfPackPurge(){
-    sfPackSnapshot = null;
     storeSet(SF_PACK_KEY, "");
   }
-  function sfPackVerifyStored(){
-    var raw = storeGet(SF_PACK_KEY) || "";
-    if (!raw) { sfPackSnapshot = null; return Promise.resolve(false); }
-    if (sfPackSnapshot && sfPackSnapshot.raw === raw) return Promise.resolve(true);
-    var p = null;
-    try { p = JSON.parse(raw); } catch (e) { p = null; }
-    if (!p || typeof p !== "object" || p.v !== 4 || !p.meta || !p.sig || !p.digest
-        || !p.lease || !p.leaseSig || !p.products || typeof p.products !== "object") {
-      sfPackPurge();
-      return Promise.resolve(false);
-    }
-    if (!sfWebCryptoOk()) { sfPackSnapshot = null; return Promise.resolve(false); /* fail closed, no serve */ }
-    return sfPackDigest(p.products).then(function(digest){
-      if (digest !== p.digest) throw new Error("pack digest mismatch");
-      return sfVerifySig(sfPackPayloadC(p.meta, p.digest), p.sig);
-    }).then(function(okPack){
-      if (!okPack) throw new Error("pack signature invalid");
-      return sfVerifySig(p.lease, p.leaseSig);
-    }).then(function(okLease){
-      if (!okLease) throw new Error("lease signature invalid");
-      if ((storeGet(SF_PACK_KEY) || "") !== raw) { sfPackSnapshot = null; return false; }
-      sfPackSnapshot = { raw: raw, products: p.products, lease: p.lease, meta: p.meta };
-      return true;
-    }).catch(function(){
-      sfPackPurge();
-      return false;
-    });
-  }
-  function sfLoadPack(){
-    try {
-      var p = JSON.parse(storeGet(SF_PACK_KEY) || "null");
-      if (!p || typeof p !== "object" || !p.products || typeof p.products !== "object") return null;
-      /* L1/M4 round 5: ONLY the v4 shape is honoured. A v2
-         (unsigned) or v3 (HMAC) pack is purged on sight rather
-         than served — neither can be verified on-device. */
-      if (p.v !== 4) { sfPackPurge(); return null; }
-      return p;
-    }
-    catch (e) { return null; }
-  }
-  /* How long a stored account view stays fresh (15 minutes) —
-     now used ONLY for online Premium authorization
-     (sfOnlinePremium / sfAcctFresh). The offline pack no
-     longer stands on this stamp at all: its signed lease is
-     the entitlement proof (L1 round 5). */
-  var SF_ACCT_FRESH_MS = 15 * 60 * 1000;
-  function sfPackGet(code){
-    /* L1/M4 round 5: a pack answers only from the immutable
-       verified snapshot (digest + pack signature + lease
-       signature all verified against the exact stored bytes),
-       and only while its signed LEASE is live: fixed
-       audience, Premium plan, an expiry still in the future,
-       and an account id naming the CURRENT account. The local
-       account's plan fields and freshness stamp are NOT
-       entitlement proof and are never consulted here. An
-       expired lease purges the pack — its entitlement is
-       gone, not merely stale. */
-    var snap = sfPackSnapshot;
-    if (!snap) { sfPackVerifyStored(); return null; }
-    if (snap.raw !== (storeGet(SF_PACK_KEY) || "")) { sfPackSnapshot = null; sfPackVerifyStored(); return null; }
-    if (!sfAcct || !sfAcct.id) return null;
-    var lease = snap.lease;
-    if (!lease || lease.v !== 1 || lease.kind !== "sf-lease" || lease.aud !== "sf-offline-pack") return null;
-    if (lease.plan !== "premium") return null;
-    if (lease.accountId !== sfAcct.id) return null;
-    if (!(lease.exp > Date.now())) { sfPackPurge(); return null; }
-    if (!snap.meta || snap.meta.accountId !== lease.accountId || snap.meta.plan !== "premium") return null;
-    var rec = snap.products[String(code || "")];
-    return (rec && String(rec.ingredients || "").trim()) ? rec : null;
-  }
-  /* M4/L1 round 5: server-side re-verification of a stored
-     v4 pack, run whenever the account view refreshes (page
-     load / sign-in) while a pack is stored. The server
-     rebuilds both signed payloads from the presented claims
-     and checks them against the SESSION's account and its
-     CURRENT eligibility — a pack whose claims were edited
-     after download, minted for another account, or outliving
-     its lease/plan fails and is purged. A network failure
-     purges nothing: offline is the pack's purpose, and the
-     on-device signature + lease checks bound it. */
-  function sfPackRevalidate(){
-    if (!sfAuthed) return;
-    var p = sfLoadPack();
-    if (!p || !p.sig || !p.lease) return;
-    sfPost({ action: "sfPackVerify", pack: { v: p.v, meta: p.meta, digest: p.digest, sig: p.sig }, lease: p.lease, leaseSig: p.leaseSig }).then(function(d){
-      if (d && d.ok === true && d.valid === false) {
-        sfPackPurge();
-        renderPackStatus();
-      }
-    }).catch(function(){ /* offline: the pack stands on its verified lease + signatures */ });
-  }
   function renderPackStatus(msg){
+    sfPackPurge();
     var el = document.getElementById("packStatus");
     if (!el) return;
-    if (msg) { el.textContent = msg; return; }
-    var p = sfLoadPack();
-    el.textContent = p
-      ? t("packHave").replace("{n}", String(Object.keys(p.products).length)).replace("{d}", new Date(p.ts).toLocaleDateString())
-      : t("packNone");
-  }
-  function downloadPack(){
-    if (!sfAuthed) { openAuth("signup"); return; }
-    if (!sfIsOffline()) { renderPackStatus(t("packLocked")); return; }
-    renderPackStatus(t("libSearching"));
-    sfPost({ action: "sfLibrary" }).then(function(d){
-      /* M4/L1 round 5: a download is honoured ONLY as a
-         complete v4 answer — signed pack payload (metadata +
-         product digest) AND a signed lease, both from the
-         SERVER's response. An answer missing any signed part
-         (an old server, a stripped response) stores NOTHING:
-         the unsigned-v2 fallback is gone. */
-      if (!d || !d.ok || !Array.isArray(d.products) || !d.pack || !d.pack.meta || !d.pack.digest || !d.pack.sig || !d.lease || !d.leaseSig) { renderPackStatus(t("packFail")); return; }
-      var map = {};
-      d.products.forEach(function(x){ map[x.code] = x.product; });
-      storeSet(SF_PACK_KEY, JSON.stringify({
-        v: 4, ts: Date.now(),
-        email: d.pack.meta.email || "", accountId: d.pack.meta.accountId || "",
-        plan: d.plan || "premium",
-        planExpires: (typeof d.planExpires === "number") ? d.planExpires : 0,
-        meta: d.pack.meta, digest: d.pack.digest, sig: d.pack.sig,
-        lease: d.lease, leaseSig: d.leaseSig,
-        products: map,
-      }));
-      if (!sfLoadPack()) { renderPackStatus(t("packFail")); return; }
-      /* Verify the fresh download against its exact stored
-         bytes before it can ever serve; a pack that fails is
-         purged by sfPackVerifyStored itself. */
-      sfPackSnapshot = null;
-      sfPackVerifyStored().then(function(){ renderPackStatus(); });
-    }).catch(function(){ renderPackStatus(t("packFail")); });
+    el.textContent = msg || t("packNone");
   }
   function renderLibraryProduct(code, hit){
     scanStatus("");
@@ -3328,20 +3119,17 @@ if (typeof document !== "undefined") {
        the grant expired / the limit. */
     var promoRaw = promoStoredRaw();
     var promoSyncHint = !!(promoRaw && promoRaw.code && PROMO_CODES[promoRaw.code] && Date.now() >= promoRaw.expires);
-    /* Explicit Premium OFFLINE-ONLY path (M2 round 5): when
-       the device reports itself offline, the downloaded pack
-       is the whole lookup — no gate is consulted (there is no
-       network to consult it with) and nothing about the
-       online quota is promised or spent. This path is chosen
-       ONLY by the offline state, never by a pack hit while
-       online: online, the pack answers nothing on its own
-       (see the gate block below). sfPackGet itself enforces
-       the Premium provenance rules. */
+    /* L1 round 9 (Marcus spec): OFFLINE IS FAIL-CLOSED. The
+       round-5 design served records from a downloaded pack
+       while offline, authorized by a signed lease checked
+       against mutable localStorage and the device clock —
+       both editable by anyone with the device, so neither is
+       an authority. The minimal repair removes offline
+       serving entirely: no pack is read, no record is served,
+       and the lookup answers the clear offline error. Online
+       lookup through the server gate is the only path. */
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       document.getElementById("prodMiss").className = "prodmiss";
-      scanStatus(t("lookingUp"));
-      var offPackHit = (scanCat === "beauty") ? null : ((typeof sfPackGet === "function") ? sfPackGet(code) : null);
-      if (offPackHit) { renderLibraryProduct(code, offPackHit); return; }
       scanStatus("");
       showScanMessage('<div class="scanmsg">' + esc(t("offOfflineMiss")) + "</div>");
       return;
@@ -3431,15 +3219,11 @@ if (typeof document !== "undefined") {
       recordScan(code, name, runFood(null, name, { allergens: mergedAlg, allergensChecked: algChecked, brand: brand, iron: ironInfo, nutriscore: nutriInfo, sourceUrl: "https://world.openfoodfacts.org/product/" + encodeURIComponent(code) }));
       document.getElementById("foodResult").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
-    /* M2 round 5: while ONLINE, an on-device pack hit answers
-       NOTHING on its own. Round 4 let a pack hit short-circuit
-       the lookup entirely (and override a gate miss/failure
-       below), which bypassed the server quota whenever a pack
-       was stored — the gate is the only online authority, so
-       the pack is not even read here. The pack's one legitimate
-       path is the explicit offline-only branch at the top of
-       this function (navigator.onLine === false, Premium
-       provenance enforced by sfPackGet). */
+    /* M2 round 5 + L1 round 9: an on-device pack hit answers
+       NOTHING — online or offline. The server gate is the
+       only authority while online, and since round 9 there
+       is no offline serving at all (see the fail-closed
+       offline branch at the top of this function). */
     var packHit = null;
     /* ---- server-side scan gate (the authority) ----
        Every lookup that leaves this device goes through
@@ -3687,14 +3471,12 @@ if (typeof document !== "undefined") {
   renderCatChoice();
   captureRef();
   sfBootstrapSession();
-  /* M4/L1 round 5: verify any stored pack against its exact
-     stored bytes up front, so the verified snapshot is ready
-     before the first offline lookup (and v2/v3 packs are
-     purged at load, not at first use). */
-  sfPackVerifyStored();
+  /* L1 round 9: any pack stored by an earlier version is
+     purged at load (renderPackStatus is the retirement
+     point) — it can never serve again. */
   handleStripeReturn();
   /* Offline shell: cache this page so the app itself opens with no
-     internet (the Premium offline pack covers the product data). */
+     internet (product data is online-only since round 9). */
   if (typeof navigator !== "undefined" && "serviceWorker" in navigator && location.protocol === "https:") {
     try { navigator.serviceWorker.register("sw.js").catch(function(){}); } catch (e) {}
   }
