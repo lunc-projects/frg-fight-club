@@ -11152,6 +11152,31 @@ const SF_LUA_STRIPE_BINDING = [
   'if not bound then redis.call(\'SET\', KEYS[1], ARGV[1]) end',
   "return 'ok'",
 ].join('\n');
+/* M11 round 7 (Marcus spec): compare-and-set commit for
+   Stripe LIFECYCLE account updates. KEYS = [userKey],
+   ARGV = [expectedRaw, subscriptionId, updatedJson]. In ONE
+   transition the script re-reads the current record and
+   refuses WITHOUT writes when it is absent ('absent'),
+   changed from the version the caller observed ('changed'),
+   malformed, or its CURRENT stripe.subscription does not
+   exactly equal the event's subscription id ('unbound');
+   otherwise it SETs the updated JSON and returns 'saved'.
+   Round 6 applied lifecycle state to an in-memory snapshot
+   loaded before the Stripe fetch and saved it back
+   unconditionally — a gift commit landing in between
+   (detaching the binding, installing gift Premium) was
+   overwritten by the stale snapshot, resurrecting the
+   detached binding over the gift grant. */
+const SF_LUA_LIFECYCLE_CAS = [
+  '--SF:lifecycle-cas',
+  "local cur = redis.call('GET', KEYS[1])",
+  "if not cur then return 'absent' end",
+  "if cur ~= ARGV[1] then return 'changed' end",
+  "local ok, dec = pcall(cjson.decode, cur)",
+  "if not ok or type(dec) ~= 'table' or type(dec.stripe) ~= 'table' or dec.stripe.subscription ~= ARGV[2] then return 'unbound' end",
+  "redis.call('SET', KEYS[1], ARGV[3])",
+  "return 'saved'",
+].join('\n');
 /* Round 5E (L5, Marcus spec): one-time legacy-session rotation
    for sfSessionMigrate. The old hashed session key is revoked
    and the new random session id is written with the PRESERVED
@@ -13196,6 +13221,44 @@ async function sfLoadUserStrict(email) {
    unreadable subscription changes nothing here — the stored
    expiry still bounds access — and the verifier/webhook paths
    fail closed on their own reads. Never throws. */
+/* M11 round 7 (Marcus spec): the ONE commit path for Stripe
+   lifecycle account updates, shared by the webhook and both
+   reconcile modes. Loads a FRESH account snapshot through the
+   strict checked pipeline, derives the lifecycle state from
+   THAT snapshot, and commits it through SF_LUA_LIFECYCLE_CAS
+   — a single atomic transition that re-reads the record and
+   refuses without writes when it changed underneath us or
+   its CURRENT binding no longer equals the event's
+   subscription id. A binding that moved on (gift detachment,
+   replacement) makes the lifecycle update a deliberate
+   processed no-op ('dropped'), never an overwrite. Bounded
+   retry: at most 3 attempts on a 'changed' conflict; any
+   datastore error or exhausted contention THROWS so callers
+   that must not lose work (webhook, cron) fail retryably,
+   while the request-path reconcile keeps swallowing as
+   before. Returns { outcome: 'saved'|'unchanged'|'dropped',
+   user } where user is the freshest known snapshot. */
+async function sfCommitSubscriptionLifecycle(email, subId, sub) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const out = await sfPipeStrict([['GET', sfUserKey(email)]]);
+    const raw = out[0].result;
+    if (!raw) return { outcome: 'dropped', user: null };
+    let u = null;
+    try { u = JSON.parse(raw); } catch (e) { u = null; }
+    if (!u || typeof u !== 'object') throw new Error('lifecycle commit: account record malformed for ' + email);
+    const bound = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
+      ? String(u.stripe.subscription) : '';
+    if (bound !== String(subId)) return { outcome: 'dropped', user: u };
+    if (!sfApplySubscriptionState(u, sub)) return { outcome: 'unchanged', user: u };
+    const r = await sfEval(SF_LUA_LIFECYCLE_CAS, [sfUserKey(email)], [raw, String(subId), JSON.stringify(u)]);
+    if (r === 'saved') return { outcome: 'saved', user: u };
+    if (r === 'unbound' || r === 'absent') return { outcome: 'dropped', user: null };
+    if (r === 'changed') continue;
+    throw new Error('lifecycle commit: unconfirmed transition');
+  }
+  throw new Error('lifecycle commit: contention exhausted');
+}
+
 async function sfReconcileStripeUser(u, force, strict) {
   /* H2/M4 round 6 (Marcus spec): TWO modes, explicitly
      separate. The request path (default) is best-effort and
@@ -13222,7 +13285,15 @@ async function sfReconcileStripeUser(u, force, strict) {
     if (sub && (typeof sub !== 'object' || !sub.id)) {
       throw new Error('cron reconcile: subscription reply malformed for ' + String(u.stripe.subscription));
     }
-    if (sub && sfApplySubscriptionState(u, sub)) await sfSaveUser(u);
+    if (!sub) return u;
+    /* M11 round 7: the apply commits through the CAS helper
+       against a FRESH snapshot — never an unconditional save
+       of the object this sweep happened to load. A datastore
+       error or exhausted contention THROWS (the key stays in
+       the retry backlog); a dropped outcome (binding moved
+       on — e.g. a gift detachment) is a processed no-op. */
+    const r = await sfCommitSubscriptionLifecycle(u.email, u.stripe.subscription, sub);
+    if (r.user) { for (const k of Object.keys(u)) delete u[k]; Object.assign(u, r.user); }
     return u;
   }
   try {
@@ -13231,7 +13302,15 @@ async function sfReconcileStripeUser(u, force, strict) {
     if (!force && (u.planExpires || 0) > now + 48 * 3600 * 1000) return u;
     const sub = await sfStripeFetchSubscription(u.stripe.subscription);
     if (!sub) return u;
-    if (sfApplySubscriptionState(u, sub)) await sfSaveUser(u);
+    /* M11 round 7: same CAS commit as the strict path — the
+       request path's only difference is that failures are
+       swallowed here, as they always were. The freshest
+       snapshot is copied back into the caller's object so
+       views computed from it (sfMe, the scan gate) see the
+       committed state, including a gift detachment that
+       landed mid-reconcile. */
+    const r = await sfCommitSubscriptionLifecycle(u.email, u.stripe.subscription, sub);
+    if (r.user) { for (const k of Object.keys(u)) delete u[k]; Object.assign(u, r.user); }
   } catch (e) { /* reconciliation must never break a request */ }
   return u;
 }
@@ -14070,7 +14149,14 @@ export async function sfWebhookHandler(req, res) {
            if the re-read is unavailable. */
         let sub = await sfStripeFetchSubscription(subId);
         if (!sub && evt.type === 'customer.subscription.deleted') sub = obj;
-        if (sub && sfApplySubscriptionState(u, sub)) await sfSaveUser(u);
+        /* M11 round 7: the apply commits through the CAS
+           helper against a FRESH snapshot — a gift detachment
+           that landed during the Stripe fetch turns this
+           delivery into a processed no-op instead of being
+           overwritten by the stale snapshot loaded above. A
+           CAS failure throws → the outer catch answers 500
+           and Stripe redelivers. */
+        if (sub) await sfCommitSubscriptionLifecycle(whEmail, subId, sub);
       }
     }
   } catch (e) {
