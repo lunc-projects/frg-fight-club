@@ -11168,10 +11168,18 @@ const SF_LUA_SESSION_ROTATE = [
      with EX, and Math.ceil in the caller rounded the remaining
      life UP, extending every migrated session. */
   '--SF:session-rotate',
+  /* L5 round 7 (Marcus spec): the millisecond argument is
+     validated INSIDE the script before the first write — a
+     positive integer only; anything else returns -1 and
+     writes nothing, so a malformed lifetime can never mint a
+     replacement credential even if a caller regresses. The
+     SAME validated value feeds both PX writes. */
+  "local ms = tonumber(ARGV[2])",
+  "if not ms or ms <= 0 or ms ~= math.floor(ms) then return -1 end",
   "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end",
-  "redis.call('SET', KEYS[2], ARGV[1], 'PX', tonumber(ARGV[2]))",
+  "redis.call('SET', KEYS[2], ARGV[1], 'PX', ms)",
   "redis.call('DEL', KEYS[1])",
-  "redis.call('SET', KEYS[4], ARGV[3], 'PX', tonumber(ARGV[2]))",
+  "redis.call('SET', KEYS[4], ARGV[3], 'PX', ms)",
   "redis.call('DEL', KEYS[3])",
   'return 1',
 ].join('\n');
@@ -12264,14 +12272,21 @@ async function sfNewSession(email) {
    Origin (SF_ALLOWED_ORIGINS, comma-separated; default
    https://scanthisitem.com) and the session's CSRF token in
    the X-SF-CSRF header, compared in constant time. */
-function sfSessionCookieHeader(token) {
-  return '__Host-sf_session=' + token + '; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=' + String(SF_SESSION_TTL_S);
+function sfSessionCookieHeader(token, maxAgeSec) {
+  /* L5 round 7 (Marcus spec, optional cleanup taken): a
+     caller that KNOWS a shorter remaining lifetime (session
+     migration) caps the cookie's Max-Age at it — floored,
+     never rounded up — so the browser cookie cannot outlive
+     the server-side authorization it mirrors. */
+  const age = (typeof maxAgeSec === 'number' && Number.isFinite(maxAgeSec) && maxAgeSec >= 0)
+    ? Math.floor(maxAgeSec) : SF_SESSION_TTL_S;
+  return '__Host-sf_session=' + token + '; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=' + String(age);
 }
 function sfExpireSessionCookieHeader() {
   return '__Host-sf_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0';
 }
-function sfSetSessionCookie(res, token) {
-  try { res.setHeader('Set-Cookie', sfSessionCookieHeader(token)); } catch (e) { /* header sink unavailable */ }
+function sfSetSessionCookie(res, token, maxAgeSec) {
+  try { res.setHeader('Set-Cookie', sfSessionCookieHeader(token, maxAgeSec)); } catch (e) { /* header sink unavailable */ }
 }
 function sfCookieSessionToken(req) {
   const raw = String((req && req.headers && req.headers.cookie) || '');
@@ -14358,14 +14373,34 @@ export async function sfHandler(req, res) {
          be invented); a missing/expired session (-2, or a 0ms
          race) is a plain 401. Every refusal leaves BOTH the old
          session and the cookie untouched. */
-      let pttl = NaN;
+      /* L5 round 7 (Marcus spec): the PTTL reply is parsed
+         STRICTLY — round 6's parseInt accepted malformed
+         numeric prefixes ('1234000junk' parsed as 1234000)
+         and truncated fractions ('1234.5' as 1234), so a
+         malformed store reply could mint a replacement
+         credential with an invented lifetime. Now: exactly
+         one pipeline entry, an object with its own result
+         field and no per-command error; the value must be a
+         safe-integer NUMBER, or a string of pure digits with
+         an optional leading '-' that converts to a safe
+         integer. Prefixes, fractions, whitespace, trailing
+         junk and unsafe integers are all a retryable 503 —
+         no rotation, no cookie, both old keys untouched. */
+      let pttl = null;
       let pttlFailed = false;
       try {
         const pt = await upstashPipeline([['PTTL', sfSessKey(legacy)]]);
-        if (!pt || !pt[0] || pt[0].error) pttlFailed = true;
-        else pttl = parseInt(pt[0].result, 10);
+        if (!Array.isArray(pt) || pt.length !== 1 || !pt[0] || typeof pt[0] !== 'object'
+            || pt[0].error || !('result' in pt[0])) {
+          pttlFailed = true;
+        } else {
+          const v = pt[0].result;
+          if (typeof v === 'number' && Number.isSafeInteger(v)) pttl = v;
+          else if (typeof v === 'string' && /^-?[0-9]+$/.test(v) && Number.isSafeInteger(Number(v))) pttl = Number(v);
+          else pttlFailed = true;
+        }
       } catch (e) { pttlFailed = true; }
-      if (pttlFailed || Number.isNaN(pttl) || pttl === -1) {
+      if (pttlFailed || pttl === null || pttl === -1) {
         return res.status(503).json({ ok: false, error: 'session migration unavailable — try again' });
       }
       if (pttl <= 0) return res.status(401).json({ ok: false, error: 'invalid session' });
@@ -14377,8 +14412,18 @@ export async function sfHandler(req, res) {
           [sfSessKey(legacy), sfSessKey(newToken), sfSessKey(legacy) + ':csrf', sfSessKey(newToken) + ':csrf'],
           [u.email, pttl, newCsrf]), 10) || 0;
       } catch (e) { rotated = 0; }
+      /* L5 round 7: the rotate script's own -1 (invalid
+         lifetime argument — unreachable after the strict
+         parse above, kept as defence in depth) is a retryable
+         503, not an invalid-session 401. */
+      if (rotated === -1) {
+        return res.status(503).json({ ok: false, error: 'session migration unavailable — try again' });
+      }
       if (rotated !== 1) return res.status(401).json({ ok: false, error: 'invalid session' });
-      sfSetSessionCookie(res, newToken);
+      /* L5 round 7 (optional cleanup): the migration cookie's
+         Max-Age is capped at the validated remaining lifetime
+         (whole seconds, floored — never rounded up). */
+      sfSetSessionCookie(res, newToken, Math.floor(pttl / 1000));
       return res.status(200).json({ ok: true, csrf: newCsrf, account: sfAccountView(u) });
     }
     if (action === 'sfSignin') {
