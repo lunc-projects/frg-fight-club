@@ -16026,39 +16026,48 @@ export async function scanLookupHandler(req, res) {
      out with their keys), never by caller-supplied headers.
      Writes go only to the canonical lifeKey, as before. */
   const tokenFreeKey = 'scan:free:' + scanGateTokenVisitorHash(req);
-  const recentKey = 'scan:recent:' + vhash + ':' + code;
+  /* M2 round 7 (Marcus spec): the reservation claim keys are
+     CATEGORY-SPECIFIC (a food marker must never cover or block
+     a cosmetics attempt for the same barcode, or vice versa),
+     while the lifetime counter they charge stays the ONE
+     shared canonical lifeKey — the free allowance is a single
+     pool across categories. */
+  const recentKey = (cat === 'beauty' ? 'scan:recent:beauty:' : 'scan:recent:') + vhash + ':' + code;
+  const prodKind = cat === 'beauty' ? 'beauty' : 'food';
   /* M2 round 5: the attempt identity for THIS request — a
      validated caller scanAttemptId when present, otherwise a
      fresh server token (no replay protection, by definition).
      The claim token is per-request random; the attempt record
      (not the token) is what a same-attempt retry replays. */
   const attemptId = sfValidScanAttemptId(p);
-  const attemptKey = sfScanAttemptKey(vhash, code, attemptId || ('srv-' + crypto.randomUUID()));
+  const attemptKey = sfScanAttemptKey(vhash, (cat === 'beauty' ? 'beauty:' : '') + code, attemptId || ('srv-' + crypto.randomUUID()));
   let claimToken = '';
   let legacyBase = 0;
   let reserved = 0;
   let lifeCount = 0;
   let claimHeld = false;
   let dupUncovered = false;
+  /* M2 round 7 (Marcus spec): the release is FENCED or it does
+     not happen. Round 6 removed the unfenced fallback from
+     sfScanFinish, but this wrapper still DECR/DEL'd directly
+     for the one reservation that never went through the claim
+     (the Beauty plain INCR — also removed below), and it
+     ignored the finish result entirely. Now: no reservation
+     token, or a finish the store does not confirm, means the
+     release is UNCONFIRMED — the function returns false, makes
+     NO compensating writes of its own, and the caller answers
+     retryable unavailable instead of serving data or a deduped
+     result over state it could not settle. The reservation
+     itself stays conservatively charged; its token-owned
+     marker expires on its own TTL. Returns true when nothing
+     was held or the release is confirmed. */
   const releaseReservation = async () => {
-    if (!reserved) return;
+    if (!reserved) return true;
     const heldToken = claimHeld ? claimToken : '';
     reserved = 0;
     claimHeld = false;
-    if (heldToken) {
-      /* Claim-mode reservation: the finish script records the
-         FAILED outcome and releases the increment atomically,
-         ONLY while the marker still carries our token — a
-         plain DECR/DEL here could release a successor's fresh
-         reservation or erase its marker. */
-      await sfScanFinish(recentKey, lifeKey, attemptKey, heldToken, false, 120);
-      return;
-    }
-    try {
-      const dec = await upstashPipeline([['DECR', lifeKey]]);
-      const n = parseInt(dec && dec[0] && dec[0].result, 10);
-      if (!Number.isNaN(n) && n <= 0) await upstashPipeline([['DEL', lifeKey]]);
-    } catch (e) { /* a leaked reservation only ever costs a scan, never grants one */ }
+    if (!heldToken) return false;
+    return await sfScanFinish(recentKey, lifeKey, attemptKey, heldToken, false, 120);
   };
   try {
     const entitled = await scanGateEntitled(p, req);
@@ -16116,7 +16125,14 @@ export async function scanLookupHandler(req, res) {
          non-atomic fallback (round 5 removes the round-4
          GET/INCR path): retryable unavailable, no data. */
       let deduped = false;
-      if (cat !== 'beauty' && code) {
+      if (code) {
+        /* M2 round 7 (Marcus spec): EVERY category reserves
+           through this same atomic claim — round 6 still gave
+           Beauty a separate plain INCR reservation whose
+           release fell back to unfenced DECR/DEL writes. The
+           claim keys are category-specific (see recentKey /
+           attemptKey above); the charged counter is the shared
+           canonical lifeKey. */
         claimToken = 'ct-' + crypto.randomUUID();
         const claim = await sfScanClaim(recentKey, lifeKey, 120, attemptKey, claimToken);
         if (!claim) {
@@ -16131,7 +16147,7 @@ export async function scanLookupHandler(req, res) {
           lifeCount = claim.n;
           let cached = null;
           try {
-            const lout2 = await upstashPipeline([['GET', sfProdKey('food', code)]]);
+            const lout2 = await upstashPipeline([['GET', sfProdKey(prodKind, code)]]);
             const lraw2 = lout2 && lout2[0] && lout2[0].result;
             if (lraw2) cached = sfTrustedRecord(lraw2);
           } catch (e) { cached = null; }
@@ -16143,7 +16159,7 @@ export async function scanLookupHandler(req, res) {
           lifeCount = claim.n;
           if (claim.state === 'completed') {
             try {
-              const lout2 = await upstashPipeline([['GET', sfProdKey('food', code)]]);
+              const lout2 = await upstashPipeline([['GET', sfProdKey(prodKind, code)]]);
               const lraw2 = lout2 && lout2[0] && lout2[0].result;
               if (lraw2 && sfTrustedRecord(lraw2)) deduped = true;
               else dupUncovered = true;
@@ -16152,15 +16168,6 @@ export async function scanLookupHandler(req, res) {
             dupUncovered = true;
           }
         }
-      } else {
-        /* Cosmetics lookups keep the round-3 plain reservation
-           (released below whenever the lookup does not complete
-           for a paying Premium caller — a withheld cosmetics
-           hit never spends a scan). */
-        const inc = await upstashPipeline([['INCR', lifeKey]]);
-        const n = parseInt(inc && inc[0] && inc[0].result, 10);
-        reserved = Number.isNaN(n) ? 0 : n;
-        lifeCount = reserved;
       }
       if (!deduped && !dupUncovered && legacyBase + reserved > SCAN_GATE_FREE_TOTAL) {
         await releaseReservation();
@@ -16257,8 +16264,20 @@ export async function scanLookupHandler(req, res) {
     }
     /* A completed lookup keeps its reservation — that IS the
        spent scan (the lifetime counter never resets; there is no
-       expiry on the key). Anything else releases it. */
-    if (!completed) await releaseReservation();
+       expiry on the key). Anything else releases it.
+       M2 round 7 (Marcus spec): if the release cannot be
+       CONFIRMED, this request serves NOTHING — no product data,
+       no premium-required answer, no deduped result — only a
+       retryable 503. Serving a withheld cosmetics hit or a
+       not-found over an unsettled reservation was the round-6
+       residual: the answer implied the scan had not been spent
+       while the counter said otherwise. */
+    if (!completed) {
+      const released = await releaseReservation();
+      if (!released) {
+        return res.status(503).json({ ok: false, unavailable: true, retryable: true, error: 'scan outcome unconfirmed' });
+      }
+    }
     if (dupUncovered && completed && !entitled) {
       /* M2 round 5 — coverage resolution for an uncovered
          duplicate (see the reservation block): this request
@@ -16287,7 +16306,7 @@ export async function scanLookupHandler(req, res) {
           const mval = mk && mk[0] && mk[0].result ? String(mk[0].result) : '';
           const mstate = !mval ? '' : (mval === '1' ? 'legacy' : (mval.split(':')[0] || ''));
           if (mstate === 'completed') {
-            const lout3 = await upstashPipeline([['GET', sfProdKey('food', code)]]);
+            const lout3 = await upstashPipeline([['GET', sfProdKey(prodKind, code)]]);
             const lraw3 = lout3 && lout3[0] && lout3[0].result;
             if (lraw3 && sfTrustedRecord(lraw3)) { covered = true; break; }
             /* completed but no trusted cache: unconfirmed —
