@@ -12340,7 +12340,18 @@ async function sfPipeStrict(cmds) {
     throw new Error('store reply malformed');
   }
   for (const item of out) {
-    if (!item || typeof item !== 'object' || item.error || !('result' in item)) {
+    /* M3 round 8 (Marcus spec): the per-command error check is
+       PRESENCE, not truthiness — an entry that carries an own
+       `error` property at all is a failed command, even when
+       the property's value is null/false/0/'' (a store or proxy
+       that serializes a failure with a falsy payload must not
+       read as success). Round 7's `item.error ||` let exactly
+       those entries through as if the command had run. The
+       `result` presence check is likewise an OWN-property
+       check, so an inherited or absent field cannot pass. */
+    if (!item || typeof item !== 'object'
+        || Object.prototype.hasOwnProperty.call(item, 'error')
+        || !Object.prototype.hasOwnProperty.call(item, 'result')) {
       throw new Error('store command failed: ' + String((item && item.error) || 'malformed result'));
     }
   }
@@ -12872,7 +12883,14 @@ async function sfFounding100VisitorStamp(vhash, req) {
   let first = 0;
   for (let i = 0; i < cmds.length; i++) {
     const v = out[i].result;
-    if (v === null || v === undefined) continue;
+    /* M3 round 8 (Marcus spec): ONLY a Redis null is absent.
+       Round 7 also skipped `undefined` — a reply entry whose
+       result is undefined (a malformed store/proxy payload)
+       was treated as "no stamp exists" and the resolver went
+       on to mint a FRESH anchor from Date.now(). Now undefined
+       falls into the strict parse below and throws, like every
+       other malformed value. */
+    if (v === null) continue;
     let n = NaN;
     if (typeof v === 'number' && Number.isSafeInteger(v)) n = v;
     else if (typeof v === 'string' && /^[0-9]+$/.test(v) && Number.isSafeInteger(Number(v))) n = Number(v);
