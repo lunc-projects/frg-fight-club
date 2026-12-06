@@ -11005,6 +11005,31 @@ const SF_LUA_LOCK_RENEW = [
    reassigned to another account survives. */
 const SF_LUA_GIFT_COMMIT = [
   '--SF:gift-commit',
+  /* L6 round 7 (Marcus spec): the claim/fence is validated
+     FIRST — before the marker, record or audit are treated as
+     authority — and all three are INSPECTED before any
+     mutation. A disagreement among them (a finalized record
+     or an audit entry naming a different redeemer or a
+     different timestamp than the commit intends) returns
+     'conflict' with ZERO writes: round 6 read the marker
+     first and overwrote the audit entry unconditionally, so
+     a conflicting audit was silently papered over. The audit
+     write is SET-NX in effect: an existing audit is written
+     only when absent; an exact match is an idempotent no-op
+     and a mismatch is the conflict above, never an overwrite. */
+  "local claim = redis.call('GET', KEYS[1])",
+  "if not claim then return 'lost' end",
+  "local okc, cdec = pcall(cjson.decode, claim)",
+  "if not okc or not cdec or cdec.fence ~= ARGV[1] then return 'lost' end",
+  "local wantRec = nil",
+  "local okw, decw = pcall(cjson.decode, ARGV[4])",
+  "if okw and type(decw) == 'table' then wantRec = decw end",
+  "local auditRaw = redis.call('GET', KEYS[5])",
+  "local auditState = 'absent'",
+  'if auditRaw then',
+  "  local oka, deca = pcall(cjson.decode, auditRaw)",
+  "  if oka and type(deca) == 'table' and wantRec and deca.usedBy == ARGV[2] and deca.usedAt == wantRec.usedAt then auditState = 'match' else auditState = 'conflict' end",
+  'end',
   "local used = redis.call('GET', KEYS[2])",
   'local mine = false',
   'if used then',
@@ -11012,15 +11037,31 @@ const SF_LUA_GIFT_COMMIT = [
   "  if string.sub(used, 1, 1) == '{' then local okd, dec = pcall(cjson.decode, used) if okd and dec and dec.email then em = dec.email end end",
   "  if em ~= ARGV[2] then return 'taken' end",
   '  mine = true',
+  "  local recRaw = redis.call('GET', KEYS[3])",
+  '  if recRaw and wantRec then',
+  "    local okr, decr = pcall(cjson.decode, recRaw)",
+  '    if okr and type(decr) == \'table\' and decr.usedBy then',
+  "      if decr.usedBy ~= ARGV[2] then return 'conflict' end",
+  "      if decr.usedAt ~= wantRec.usedAt then return 'conflict' end",
+  "      if auditState == 'conflict' then return 'conflict' end",
+  /* Marker and record agree — idempotent ONLY when the
+     account itself carries the grant (a partial earlier
+     commit may have written marker+record but never the
+     account; that retry must fall through to the write
+     phase and converge, not declare 'already' over an
+     ungranted account). */
+  "      local acctRaw = redis.call('GET', KEYS[4])",
+  "      local oka2, deca2 = pcall(cjson.decode, acctRaw or '')",
+  "      local okau, decau = pcall(cjson.decode, ARGV[6])",
+  "      if oka2 and type(deca2) == 'table' and type(deca2.giftGrant) == 'table' and okau and type(decau) == 'table' and deca2.giftGrant.code == decau.code and deca2.giftGrant.at == wantRec.usedAt then redis.call('DEL', KEYS[1]) return 'already' end",
+  '    end',
+  '  end',
   'end',
-  "local claim = redis.call('GET', KEYS[1])",
-  "if not claim then return 'lost' end",
-  "local okc, cdec = pcall(cjson.decode, claim)",
-  "if not okc or not cdec or cdec.fence ~= ARGV[1] then return 'lost' end",
+  "if auditState == 'conflict' then return 'conflict' end",
   "redis.call('SET', KEYS[2], ARGV[3])",
   "redis.call('SET', KEYS[3], ARGV[4])",
   "redis.call('SET', KEYS[4], ARGV[5])",
-  "redis.call('SET', KEYS[5], ARGV[6])",
+  "if auditState == 'absent' then redis.call('SET', KEYS[5], ARGV[6]) end",
   "redis.call('DEL', KEYS[1])",
   "if KEYS[6] and ARGV[7] and redis.call('GET', KEYS[6]) == ARGV[7] then redis.call('DEL', KEYS[6]) end",
   "if mine then return 'already' end",
@@ -13746,17 +13787,18 @@ export async function sfCronHandler(req, res) {
   const ensureGiftAudit = async (code, email, at) => {
     const aKey = 'sf:giftcode:audit:' + code;
     const cur = await cronPipe([['GET', aKey]]);
-    let okAudit = false;
     if (cur[0].result) {
-      try {
-        const a = JSON.parse(cur[0].result);
-        okAudit = !!(a && a.code === code && a.usedBy === email && Number(a.usedAt) === Number(at));
-      } catch (e) { okAudit = false; }
+      /* L6 round 7 (Marcus spec): an EXISTING audit entry is
+         evidence — when it disagrees with the marker/record it
+         is left exactly as it stands, never rewritten to
+         match. Round 6 SET over any mismatch, papering over
+         the very disagreement the audit exists to expose. Only
+         a MISSING entry is created (below), and the callers
+         invoke this only when marker and record agree. */
+      return;
     }
-    if (!okAudit) {
-      await cronPipe([['SET', aKey, JSON.stringify({ code, usedBy: email, usedAt: at })]]);
-      giftHealed++;
-    }
+    await cronPipe([['SET', aKey, JSON.stringify({ code, usedBy: email, usedAt: at })]]);
+    giftHealed++;
   };
   const giftMarkersInfo = await runSweep('sf:giftused:*', async (key) => {
     const code = String(key).slice('sf:giftused:'.length);
@@ -14914,8 +14956,12 @@ export async function sfHandler(req, res) {
       };
       const giftCommit = async (anchor) => {
         /* Returns 'ok' | 'already' | 'taken' | 'lost' | 'busy'
-           | 'error'. On 'ok'/'already' the in-memory u has been
-           replaced by the committed account object. */
+           | 'conflict' | 'error'. On 'ok'/'already' the
+           in-memory u has been replaced by the committed
+           account object. 'conflict' (round 7, L6) means the
+           marker/record/audit state disagrees — the script
+           wrote nothing and the caller answers a non-success
+           integrity conflict. */
         const claimKey = sfGiftClaimKey(code);
         const cOut = await upstashPipeline([['GET', claimKey]]);
         let claim = parseGiftClaim(cOut && cOut[0] && cOut[0].result);
@@ -15051,6 +15097,12 @@ export async function sfHandler(req, res) {
         if (outcome === 'ok' || outcome === 'already') {
           return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
         }
+        if (outcome === 'conflict') {
+          /* L6 round 7: marker/record/audit disagree — a
+             non-success integrity conflict, never a silent
+             overwrite or a success answer. */
+          return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
+        }
         if (outcome === 'taken' || outcome === 'busy') {
           return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
         }
@@ -15064,6 +15116,9 @@ export async function sfHandler(req, res) {
         if (outcome === 'ok' || outcome === 'already') {
           return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
         }
+        if (outcome === 'conflict') {
+          return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
+        }
         if (outcome === 'taken' || outcome === 'busy') {
           return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
         }
@@ -15072,6 +15127,9 @@ export async function sfHandler(req, res) {
       const outcome = await giftCommit(now);
       if (outcome === 'ok' || outcome === 'already') {
         return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: sfAccountView(u) });
+      }
+      if (outcome === 'conflict') {
+        return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
       }
       if (outcome === 'taken' || outcome === 'busy') {
         return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
