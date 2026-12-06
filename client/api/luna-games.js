@@ -11940,16 +11940,21 @@ async function sfReferralAppendUncounted(ownerEmail, code, email, at, referred) 
    visitor identity (vhash) is captured at signup time: the
    later processor may run from a different IP entirely. */
 function sfRefPendingKey(email) { return 'sf:ref:pending:' + email; }
-async function sfQueuePendingReferral(email, code, vhash) {
+async function sfQueuePendingReferral(email, code, vhash, legacyVhashes) {
   /* Round 5E (M10): this record is the durable referral OUTBOX
      intent. It is kept until the attribution is committed or
      explicitly rejected — the round-4 30-day expiry is REMOVED
      (an expiring outbox silently lost attributions exactly like
      the failures it was built to survive). SET NX preserves the
-     original intent on retries. */
+     original intent on retries.
+     M9 round 7: the queued intent carries the same
+     server-derived legacyVhashes the atomic signup commit
+     stores (see the signup action) — a referral parked from
+     the lock-failure path must not lose the legacy dedupe
+     either. */
   try {
     await upstashPipeline([['SET', sfRefPendingKey(email),
-      JSON.stringify({ email, code, vhash, at: Date.now() }), 'NX']]);
+      JSON.stringify({ email, code, vhash, legacyVhashes: Array.isArray(legacyVhashes) ? legacyVhashes : [], at: Date.now() }), 'NX']]);
   } catch (e) { /* bookkeeping only — never fails the signup */ }
 }
 async function sfProcessPendingReferral(email) {
@@ -11977,10 +11982,40 @@ async function sfProcessPendingReferral(email) {
     try { await upstashPipeline([['DEL', sfRefPendingKey(email)]]); } catch (e) { /* ignore */ }
     return false;
   }
-  const seen = await upstashPipeline([['GET', sfRefVisitorKey(p.vhash)]]);
-  const prior = seen && seen[0] && seen[0].result ? String(seen[0].result) : '';
+  /* M9 round 7 (Marcus spec): the dedupe probes run as ONE
+     checked pipeline — the canonical marker plus every legacy
+     identity stored in the outbox at signup (p.legacyVhashes;
+     re-validated here as data: strings only, deduplicated,
+     never the canonical hash itself). Round 6 probed ONLY the
+     canonical marker, through the unchecked pipeline: a
+     legacy-marked visitor whose referral queued was counted
+     on drain, and a transient store error read as "no marker"
+     with the same result. Now any probe command error or
+     malformed result leaves the entry PENDING for a later
+     drain. A canonical marker naming THIS account is the only
+     idempotent replay; any other canonical marker, or ANY
+     stored legacy marker, makes the entry uncounted. Legacy
+     probes are read-only — the commit below writes only the
+     canonical marker, as before. */
+  const legacyHashes = [];
+  if (Array.isArray(p.legacyVhashes)) {
+    for (const h of p.legacyVhashes) {
+      if (typeof h === 'string' && h && h !== p.vhash && !legacyHashes.includes(h)) legacyHashes.push(h);
+    }
+  }
+  const probeKeys = [sfRefVisitorKey(p.vhash)].concat(legacyHashes.map((h) => sfRefVisitorKey(h)));
+  const seen = await upstashPipeline(probeKeys.map((k) => ['GET', k]));
+  let probeOk = Array.isArray(seen) && seen.length === probeKeys.length;
+  if (probeOk) {
+    for (const s of seen) {
+      if (!s || typeof s !== 'object' || !('result' in s) || s.error) { probeOk = false; break; }
+    }
+  }
+  if (!probeOk) return false; /* store fault: the entry stays pending */
+  const prior = seen[0].result ? String(seen[0].result) : '';
+  const legacySeen = seen.slice(1).some((s) => !!s.result);
   const replay = prior === email;
-  const blocked = !replay && !!prior;
+  const blocked = !replay && (!!prior || legacySeen);
   const lock = await sfAcquireRefLock(ownerEmail);
   if (!lock) return false; /* leave the entry for a later drain */
   const rec = await sfLoadReferral(ownerEmail);
@@ -12116,7 +12151,7 @@ async function sfRecordReferral(req, u, rawCode) {
     if (!lock) {
       if (!replay) {
         u.refCounted = false;
-        await sfQueuePendingReferral(u.email, code, vhash);
+        await sfQueuePendingReferral(u.email, code, vhash, legacyHashes);
       }
       return;
     }
@@ -14447,8 +14482,20 @@ export async function sfHandler(req, res) {
          half committed. No valid referral → ordinary signup. */
       const refCode = sfSanitizeRefCode(body.ref);
       const vhash = scanGateVisitorHash(req);
+      /* M9 round 7 (Marcus spec): the outbox intent also
+         carries the SERVER-DERIVED legacy visitor identities
+         for this signup (the canonical-legacy and token
+         derivations, deduplicated, the canonical hash itself
+         excluded). The pending processor may run later from a
+         different IP and cannot re-derive them — round 6's
+         outbox carried only the canonical hash, so a queued
+         referral bypassed the legacy dedupe the live path
+         applies. Only the canonical marker is ever written;
+         these are probe-only identities. */
+      const legacyVhashes = [scanGateCanonicalLegacyVisitorHash(req), scanGateTokenVisitorHash(req)]
+        .filter((h, i, a) => h && h !== vhash && a.indexOf(h) === i);
       const outboxJson = refCode
-        ? JSON.stringify({ email, code: refCode, vhash, at: now }) : '';
+        ? JSON.stringify({ email, code: refCode, vhash, legacyVhashes, at: now }) : '';
       const commit = await sfEval(SF_LUA_SIGNUP_COMMIT,
         [sfUserKey(email), sfRefPendingKey(email), refCode ? sfRefCodeKey(refCode) : sfRefCodeKey('')],
         [email, JSON.stringify(u), refCode, outboxJson]);
