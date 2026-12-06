@@ -11160,6 +11160,21 @@ const SF_LUA_GIFT_COMMIT = [
   '    end',
   '  end',
   'end',
+  /* L6 round 13 (Marcus spec): the marker classification is
+     EXACT and mirrors sfGiftMarkerParse — a canonical-email
+     predicate (lowercase, no whitespace, the
+     local@domain.tld shape, at most 120 chars: the Lua form
+     of sfNormEmail(x) === x), an exact {email, at} key set
+     for JSON markers, and a canonical bare email for legacy
+     markers. A non-canonical bare marker is malformed
+     (conflict), never 'taken'. */
+  "  local function canonEmail(e)",
+  "    if type(e) ~= 'string' or e == '' or #e > 120 then return false end",
+  "    if e ~= string.lower(e) then return false end",
+  "    if string.find(e, '%s') then return false end",
+  "    if not string.match(e, '^[^%s@]+@[^%s@]+%.[^%s@][^%s@]+$') then return false end",
+  "    return true",
+  "  end",
   "local used = redis.call('GET', KEYS[2])",
   'local mine = false',
   'if used then',
@@ -11177,10 +11192,19 @@ const SF_LUA_GIFT_COMMIT = [
   "-- finite positive numeric at. Anything else presenting as a",
   "-- timestamped marker is malformed state (conflict), never a",
   "-- legacy marker: no upgrade, no re-anchor, no overwrite.",
-  "    if not okd or type(dec) ~= 'table' or type(dec.email) ~= 'string' or dec.email == '' then return 'conflict' end",
+  "-- L6 round 13: EXACTLY the own keys {email, at} and a CANONICAL email.",
+  "    if not okd or type(dec) ~= 'table' then return 'conflict' end",
+  "    local nkeys = 0",
+  "    for _ in pairs(dec) do nkeys = nkeys + 1 end",
+  "    if nkeys ~= 2 or dec.email == nil or dec.at == nil then return 'conflict' end",
+  "    if not canonEmail(dec.email) then return 'conflict' end",
   "    if type(dec.at) ~= 'number' or dec.at <= 0 then return 'conflict' end",
   "    em = dec.email",
   "    mAt = dec.at",
+  "  else",
+  "-- L6 round 13: a bare (legacy) marker is valid ONLY as a canonical",
+  "-- email; anything else is malformed state (conflict), never 'taken'.",
+  "    if not canonEmail(used) then return 'conflict' end",
   "  end",
   "  if em ~= ARGV[2] then return 'taken' end",
   '  mine = true',
@@ -11896,22 +11920,37 @@ async function sfScanFinish(recentKey, lifeKey, attemptKey, claimToken, complete
    be read as its "email". Callers now branch on the state:
    malformed fails closed everywhere it is read. */
 function sfGiftMarkerParse(raw) {
+  /* L6 round 13 (Marcus spec): the classification is EXACT.
+     - ABSENT: raw null/undefined ONLY — no stored value.
+     - LEGACY: a bare string that IS a canonical email
+       (sfNormEmail(s) === s) — the pre-round-4 marker form.
+     - TIMESTAMPED: a '{'-prefixed string parsing to a plain
+       non-array object with EXACTLY the own keys {email, at},
+       a canonical email, and a finite positive numeric at.
+     EVERYTHING else is MALFORMED: the empty string,
+     leading-whitespace JSON, arrays, scalars ('null', '[]',
+     numbers), non-canonical or invalid bare emails, missing
+     or extra keys, and null/string/zero/negative/non-finite
+     timestamps. This parser is the ONE shape primitive:
+     sfGiftTupleValid consumes its classification for the
+     account/code/email/expiry agreement (the data flow is
+     parser → tuple validator → callers; the parser itself
+     never calls the tuple validator — the round-12 spec's
+     step-3 wording is implemented as this one-way flow and
+     recorded in the round-13 pack README). */
   if (raw === null || raw === undefined) return { state: 'absent', email: '', at: null };
   const s = String(raw);
-  /* L6 round 12 (Marcus spec): only a TRULY MISSING value is
-     absent. An empty string is a stored value, and a stored
-     empty marker is malformed state — round 11 read it as
-     absent, so an empty marker could be silently treated as
-     "no redemption yet" and overwritten. */
   if (!s) return { state: 'malformed', email: '', at: null };
   if (s.charAt(0) === '{') {
     let m = null;
     try { m = JSON.parse(s); } catch (e) { m = null; }
     if (!m || typeof m !== 'object' || Array.isArray(m)) return { state: 'malformed', email: '', at: null };
-    if (typeof m.email !== 'string' || !m.email) return { state: 'malformed', email: '', at: null };
+    if (!sfOwnKeySetOk(m, ['email', 'at'])) return { state: 'malformed', email: '', at: null };
+    if (typeof m.email !== 'string' || sfNormEmail(m.email) !== m.email) return { state: 'malformed', email: '', at: null };
     if (typeof m.at !== 'number' || !Number.isFinite(m.at) || m.at <= 0) return { state: 'malformed', email: '', at: null };
     return { state: 'timestamped', email: m.email, at: m.at };
   }
+  if (sfNormEmail(s) !== s) return { state: 'malformed', email: '', at: null };
   return { state: 'legacy', email: s, at: null };
 }
 /* M4 + L1 round 5 (Marcus spec): offline-pack authenticity is
