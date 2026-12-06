@@ -11160,6 +11160,21 @@ const SF_LUA_GIFT_COMMIT = [
   '    end',
   '  end',
   'end',
+  /* L6 round 13 (Marcus spec): the marker classification is
+     EXACT and mirrors sfGiftMarkerParse — a canonical-email
+     predicate (lowercase, no whitespace, the
+     local@domain.tld shape, at most 120 chars: the Lua form
+     of sfNormEmail(x) === x), an exact {email, at} key set
+     for JSON markers, and a canonical bare email for legacy
+     markers. A non-canonical bare marker is malformed
+     (conflict), never 'taken'. */
+  "  local function canonEmail(e)",
+  "    if type(e) ~= 'string' or e == '' or #e > 120 then return false end",
+  "    if e ~= string.lower(e) then return false end",
+  "    if string.find(e, '%s') then return false end",
+  "    if not string.match(e, '^[^%s@]+@[^%s@]+%.[^%s@][^%s@]+$') then return false end",
+  "    return true",
+  "  end",
   "local used = redis.call('GET', KEYS[2])",
   'local mine = false',
   'if used then',
@@ -11177,10 +11192,19 @@ const SF_LUA_GIFT_COMMIT = [
   "-- finite positive numeric at. Anything else presenting as a",
   "-- timestamped marker is malformed state (conflict), never a",
   "-- legacy marker: no upgrade, no re-anchor, no overwrite.",
-  "    if not okd or type(dec) ~= 'table' or type(dec.email) ~= 'string' or dec.email == '' then return 'conflict' end",
+  "-- L6 round 13: EXACTLY the own keys {email, at} and a CANONICAL email.",
+  "    if not okd or type(dec) ~= 'table' then return 'conflict' end",
+  "    local nkeys = 0",
+  "    for _ in pairs(dec) do nkeys = nkeys + 1 end",
+  "    if nkeys ~= 2 or dec.email == nil or dec.at == nil then return 'conflict' end",
+  "    if not canonEmail(dec.email) then return 'conflict' end",
   "    if type(dec.at) ~= 'number' or dec.at <= 0 then return 'conflict' end",
   "    em = dec.email",
   "    mAt = dec.at",
+  "  else",
+  "-- L6 round 13: a bare (legacy) marker is valid ONLY as a canonical",
+  "-- email; anything else is malformed state (conflict), never 'taken'.",
+  "    if not canonEmail(used) then return 'conflict' end",
   "  end",
   "  if em ~= ARGV[2] then return 'taken' end",
   '  mine = true',
@@ -11896,22 +11920,37 @@ async function sfScanFinish(recentKey, lifeKey, attemptKey, claimToken, complete
    be read as its "email". Callers now branch on the state:
    malformed fails closed everywhere it is read. */
 function sfGiftMarkerParse(raw) {
+  /* L6 round 13 (Marcus spec): the classification is EXACT.
+     - ABSENT: raw null/undefined ONLY — no stored value.
+     - LEGACY: a bare string that IS a canonical email
+       (sfNormEmail(s) === s) — the pre-round-4 marker form.
+     - TIMESTAMPED: a '{'-prefixed string parsing to a plain
+       non-array object with EXACTLY the own keys {email, at},
+       a canonical email, and a finite positive numeric at.
+     EVERYTHING else is MALFORMED: the empty string,
+     leading-whitespace JSON, arrays, scalars ('null', '[]',
+     numbers), non-canonical or invalid bare emails, missing
+     or extra keys, and null/string/zero/negative/non-finite
+     timestamps. This parser is the ONE shape primitive:
+     sfGiftTupleValid consumes its classification for the
+     account/code/email/expiry agreement (the data flow is
+     parser → tuple validator → callers; the parser itself
+     never calls the tuple validator — the round-12 spec's
+     step-3 wording is implemented as this one-way flow and
+     recorded in the round-13 pack README). */
   if (raw === null || raw === undefined) return { state: 'absent', email: '', at: null };
   const s = String(raw);
-  /* L6 round 12 (Marcus spec): only a TRULY MISSING value is
-     absent. An empty string is a stored value, and a stored
-     empty marker is malformed state — round 11 read it as
-     absent, so an empty marker could be silently treated as
-     "no redemption yet" and overwritten. */
   if (!s) return { state: 'malformed', email: '', at: null };
   if (s.charAt(0) === '{') {
     let m = null;
     try { m = JSON.parse(s); } catch (e) { m = null; }
     if (!m || typeof m !== 'object' || Array.isArray(m)) return { state: 'malformed', email: '', at: null };
-    if (typeof m.email !== 'string' || !m.email) return { state: 'malformed', email: '', at: null };
+    if (!sfOwnKeySetOk(m, ['email', 'at'])) return { state: 'malformed', email: '', at: null };
+    if (typeof m.email !== 'string' || sfNormEmail(m.email) !== m.email) return { state: 'malformed', email: '', at: null };
     if (typeof m.at !== 'number' || !Number.isFinite(m.at) || m.at <= 0) return { state: 'malformed', email: '', at: null };
     return { state: 'timestamped', email: m.email, at: m.at };
   }
+  if (sfNormEmail(s) !== s) return { state: 'malformed', email: '', at: null };
   return { state: 'legacy', email: s, at: null };
 }
 /* M4 + L1 round 5 (Marcus spec): offline-pack authenticity is
@@ -12063,6 +12102,18 @@ function sfNewRefCode() {
   for (let i = 0; i < 8; i++) code += SF_REF_CODE_ALPHABET[bytes[i] % SF_REF_CODE_ALPHABET.length];
   return code;
 }
+/* M10 round 13 (Marcus spec + owner ruling 2): grant
+   OWNERSHIP is state. An explicit own grant:null is the
+   ONLY absence; a stored record with NO own grant property
+   is malformed state. The flag rides a Symbol so
+   JSON.stringify (the save path) never serializes it and a
+   stored record can never inject it. */
+const SF_REF_GRANT_MISSING = Symbol('sfRefGrantMissing');
+function sfRecGrantMissing(rec) {
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
+  if (rec[SF_REF_GRANT_MISSING]) return true;
+  return !Object.prototype.hasOwnProperty.call(rec, 'grant');
+}
 async function sfLoadReferral(email) {
   const out = await upstashPipeline([['GET', sfReferralKey(email)]]);
   const raw = out && out[0] && out[0].result;
@@ -12077,8 +12128,22 @@ async function sfLoadReferral(email) {
            truthiness bug one layer down, which let a
            falsey-but-present grant pass as "no grant". The
            loader now carries the value exactly as stored;
-           sfRecHasGrant + sfRecordedGrantShapeOk judge it. */
-        return { code: typeof r.code === 'string' ? r.code : '', count: Number(r.count) || 0, list: Array.isArray(r.list) ? r.list : [], grant: Object.prototype.hasOwnProperty.call(r, 'grant') ? r.grant : null, verifiedCount: Number(r.verifiedCount) || 0 };
+           sfRecHasGrant + sfRecordedGrantShapeOk judge it.
+           M10 round 13: the loader ALSO preserves whether
+           the stored record OWNS a grant property at all —
+           round 12 synthesized null for a missing field,
+           erasing the malformed state ruling 2 names. The
+           returned record still reads grant:null (the
+           absence every consumer expects), but the
+           SF_REF_GRANT_MISSING flag travels with it so
+           repair prep can throw and no save can launder the
+           distinction (the flag is a Symbol: it is never
+           serialized back). */
+        const loaded = { code: typeof r.code === 'string' ? r.code : '', count: Number(r.count) || 0, list: Array.isArray(r.list) ? r.list : [], grant: Object.prototype.hasOwnProperty.call(r, 'grant') ? r.grant : null, verifiedCount: Number(r.verifiedCount) || 0 };
+        if (!Object.prototype.hasOwnProperty.call(r, 'grant')) {
+          try { loaded[SF_REF_GRANT_MISSING] = true; } catch (e) { /* a frozen object cannot carry it; raw readers still see the missing field */ }
+        }
+        return loaded;
       }
     } catch (e) { /* corrupt record: start clean rather than crash a signup */ }
   }
@@ -12231,13 +12296,32 @@ async function sfResolveRefOwner(code) {
    object passes and no key set is invented. */
 function sfReferralOwnerRecordOk(u, id, email, code) {
   if (!u || typeof u !== 'object' || Array.isArray(u)) return false;
-  if (typeof u.id !== 'string' || !u.id || u.id !== id) return false;
-  if (typeof u.email !== 'string' || !u.email || u.email !== email) return false;
-  if (u.refCode !== code) return false;
+  /* M9 round 13 (Marcus spec): the identity fields are
+     required as OWN properties with CANONICAL values.
+     (a) id/email/refCode must be the record's OWN fields —
+     a value reachable only through the prototype chain is
+     not the record's identity. (b) BOTH emails must be
+     canonical (sfNormEmail(x) === x): round 12 checked only
+     that the record email and the reverse-index value
+     AGREE, so a record and an index that mutually agreed
+     on a NON-canonical email (mixed case, padded) resolved
+     an owner the canonical keyspace never wrote. Agreement
+     on a non-canonical string resolves NOTHING. */
+  if (!sfOwn(u, 'id') || typeof u.id !== 'string' || !u.id || u.id !== id) return false;
+  if (typeof email !== 'string' || sfNormEmail(email) !== email) return false;
+  if (!sfOwn(u, 'email') || typeof u.email !== 'string' || !u.email || u.email !== email) return false;
+  if (sfNormEmail(u.email) !== u.email) return false;
+  if (!sfOwn(u, 'refCode') || u.refCode !== code) return false;
   for (const field of ['provider', 'login']) {
+    /* Presence is chain presence (`in`): a value inherited
+       through the prototype counts as PRESENT-and-malformed
+       (it is not the record's own plain data object, so it
+       rejects below) — never as absent. Only a field absent
+       from the whole chain is skipped. An own present value
+       must be a plain object whose values are all strings. */
     if (!(field in u)) continue;
     const v = u[field];
-    if (!sfPlainObject(v)) return false;
+    if (!sfOwn(u, field) || !sfPlainObject(v)) return false;
     for (const k of Object.keys(v)) if (typeof v[k] !== 'string') return false;
   }
   return true;
@@ -12366,6 +12450,14 @@ async function sfReadRefGrants() {
    new accounts stay pending, exactly the fail-closed posture
    this note described.) */
 async function sfReferralGrantPrepare(ownerEmail, rec, code) {
+  /* M10 round 13 (owner ruling 2): a record MISSING its own
+     grant property is malformed state — minting a fresh
+     grant over it could double-grant beside a standing
+     audit entry whose record field was lost. Integrity
+     failure, never a fresh grant and never absence. */
+  if (sfRecGrantMissing(rec)) {
+    throw new Error('referral audit integrity failure: recorded grant field missing');
+  }
   const verified = await sfReferralVerifiedCount(rec);
   rec.verifiedCount = verified;
   /* M10 round 12: a PRESENT grant (sfRecHasGrant — any value
@@ -12494,7 +12586,12 @@ function sfRecordedGrantTupleOk(rec, entry, ownerEmail) {
   if (!sfOwnKeySetOk(entry, ['email', 'code', 'at', 'milestone', 'expires', 'basis'])) return false;
   const g = rec.grant;
   if (entry.email !== ownerEmail) return false;
-  if (entry.code !== (rec.code || '')) return false;
+  /* M10 round 13: NO (rec.code || '') fallback — the tuple
+     agrees only when the record OWNS a nonempty code and
+     the entry's code equals it exactly. A grant standing
+     beside an empty or missing record code is not a proven
+     tuple (repair prep treats it as an integrity failure). */
+  if (typeof rec.code !== 'string' || !rec.code || entry.code !== rec.code) return false;
   if (!Number.isFinite(entry.at) || entry.at !== g.at) return false;
   if (entry.milestone !== g.milestone) return false;
   if (entry.expires !== g.expires) return false;
@@ -12513,10 +12610,24 @@ async function sfReferralGrantRepairPrep(ownerEmail, rec) {
      read from it — regardless of its type: a malformed
      recorded grant is an integrity failure (throw), never
      absence and never a repair source. */
+  /* M10 round 13 (owner ruling 2): a record MISSING its own
+     grant property is malformed state — an integrity
+     failure, never the absence the next line recognizes.
+     Only an explicit own grant:null is absence. */
+  if (sfRecGrantMissing(rec)) {
+    throw new Error('referral audit integrity failure: recorded grant field missing');
+  }
   if (!sfRecHasGrant(rec)) return null;
   const g = rec.grant;
   if (!sfRecordedGrantShapeOk(g)) {
     throw new Error('referral audit integrity failure: malformed recorded grant');
+  }
+  /* M10 round 13: a present grant beside an empty or
+     missing record code is an integrity failure — the
+     restored audit entry is keyed by the record's code, and
+     there is no fallback value to restore under. */
+  if (typeof rec.code !== 'string' || !rec.code) {
+    throw new Error('referral audit integrity failure: recorded grant without a record code');
   }
   /* M9 round 10: a repair is a reward delivery — the owner is
      loaded under the same strict ID + verified gate as a
@@ -12556,7 +12667,7 @@ async function sfReferralGrantRepairPrep(ownerEmail, rec) {
   const cur = await sfPipeStrict([['GET', grantKey]]);
   const curResult = cur[0].result;
   if (curResult === null) {
-    grantEntryJson = JSON.stringify({ email: ownerEmail, code: rec.code || '', at: g.at, milestone: g.milestone, expires: g.expires, basis: g.basis });
+    grantEntryJson = JSON.stringify({ email: ownerEmail, code: rec.code, at: g.at, milestone: g.milestone, expires: g.expires, basis: g.basis });
   } else {
     let entry = null;
     try { entry = JSON.parse(String(curResult)); } catch (e) { entry = null; }
@@ -12688,10 +12799,15 @@ async function sfReferralTupleProven(ownerEmail) {
   try { rec = JSON.parse((out[0] && out[0].result) || 'null'); } catch (e) { rec = null; }
   if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
   /* M10 round 12: absence is the own-property test — a
-     record with NO grant is its own complete state; a record
-     with a PRESENT grant (any value, falsey included) is
-     proven only when the grant satisfies the exact writer
-     schema, validated here before any field is read. */
+     record with an explicit own grant:null is its own
+     complete state; a record with a PRESENT grant (any
+     value, falsey included) is proven only when the grant
+     satisfies the exact writer schema, validated here
+     before any field is read.
+     M10 round 13 (owner ruling 2): a record with NO own
+     grant property at all is NOT absence — it is malformed
+     state, and malformed state is never proven. */
+  if (!Object.prototype.hasOwnProperty.call(rec, 'grant')) return false;
   if (!sfRecHasGrant(rec)) return true;
   const g = rec.grant;
   if (!sfRecordedGrantShapeOk(g)) return false;
@@ -12787,39 +12903,76 @@ async function sfPendingDelStrict(email) {
   }
   return r;
 }
-/* The reject branches' drop: the strict delete is attempted
-   (a failure leaves the record standing for a later drain,
-   which re-derives the same drop decision), but the branch
-   answers false either way — nothing was processed. */
-async function sfPendingDropQuiet(email) {
-  try { await sfPendingDelStrict(email); } catch (e) { /* stays pending; a later drain retries the drop */ }
+/* M10 round 13 (Marcus spec): the CONFIRMED delete — the
+   only way a pending record leaves the queue as "done".
+   The strict DEL must return exactly integer 1; a 0 is
+   confirmed ONLY by a strict GET showing the key already
+   absent (the already-absent case: an earlier drain deleted
+   it and its answer was lost). Every other outcome — a
+   command error, a missing or malformed result, a
+   non-integer, or a 0 with the key still standing — THROWS,
+   so the sweep records failure and retains the key in the
+   retry backlog. There is no catch-and-return drop path:
+   round 12's sfPendingDropQuiet swallowed exactly these
+   outcomes and let the caller report the referral
+   processed. */
+async function sfPendingConfirmDeleted(email) {
+  const r = await sfPendingDelStrict(email);
+  if (r === 1) return true;
+  const out = await sfPipeStrict([['GET', sfRefPendingKey(email)]]);
+  const v = out[0].result;
+  if (v === null || v === undefined) return true;
+  throw new Error('pending referral delete unconfirmed: ' + email);
 }
 async function sfProcessPendingReferral(email) {
-  /* M10 round 12: a malformed referral ID (the pending key's
-     email — empty or not a string) is a validation error
-     BEFORE any delete: it confirms nothing and deletes
-     nothing. */
-  if (typeof email !== 'string' || !email) return false;
-  const out = await upstashPipeline([['GET', sfRefPendingKey(email)]]);
-  const raw = out && out[0] && out[0].result;
-  if (!raw) return false;
+  /* M10 round 13 (Marcus spec): the processor's contract is
+     now exact — it returns true ONLY for a confirmed
+     completion (processed, or the strict-GET-confirmed
+     already-absent case), and THROWS for everything else,
+     so the sweep treats every non-completion as failure
+     with retry retention. Round 12's false returns let the
+     sweep count stay-pending outcomes as processed.
+     A malformed referral ID (empty, non-string, or
+     non-canonical) THROWS before any delete is attempted —
+     it confirms nothing and deletes nothing. */
+  if (typeof email !== 'string' || !email || sfNormEmail(email) !== email) {
+    throw new Error('pending referral: malformed id');
+  }
+  const out = await sfPipeStrict([['GET', sfRefPendingKey(email)]]);
+  const raw = out[0].result;
+  if (raw === null || raw === undefined) {
+    /* Strict-GET-confirmed absence: the record was already
+       drained (an earlier delete whose answer was lost) —
+       idempotent completion, not a failure. */
+    return true;
+  }
   let p = null;
   try { p = JSON.parse(raw); } catch (e) { p = null; }
-  /* The queued record must name the ID it was queued under —
-     a record whose embedded email disagrees with its key is
-     malformed state: no delete, no processing. */
-  if (p && p.email !== undefined && p.email !== email) return false;
-  if (!p || !p.code || !p.vhash) {
-    await sfPendingDropQuiet(email);
-    return false;
+  /* M10 round 13: a MALFORMED pending record — unparseable,
+     not an object, missing its OWN email, an email that
+     disagrees with the key or is not canonical, or a
+     missing code/vhash — takes the deliberate DROP path:
+     the strict confirmed delete (a failed drop throws, so
+     the record is never silently discarded and never
+     silently kept). Round 12 returned false for the
+     email-mismatch case with NO delete at all, and dropped
+     the rest through a swallowed quiet delete. */
+  if (!p || typeof p !== 'object' || Array.isArray(p)
+      || !Object.prototype.hasOwnProperty.call(p, 'email')
+      || p.email !== email || sfNormEmail(p.email) !== p.email
+      || !p.code || !p.vhash) {
+    return await sfPendingConfirmDeleted(email);
   }
   const u = await sfLoadUser(email);
   if (!u) {
     /* Round 5E (M10): a missing account leaves the outbox
        PENDING — the commit transition must update the referred
        account's fields atomically with the rest, so there is
-       nothing safe to record yet; a later drain retries. */
-    return false;
+       nothing safe to record yet; a later drain retries.
+       Round 13: staying pending is a THROW, so the sweep
+       records failure + retry instead of counting the key
+       processed. */
+    throw new Error('pending referral: account missing for ' + email);
   }
   const code = sfSanitizeRefCode(p.code);
   /* M9 round 10 (Marcus spec): the owner resolves through
@@ -12836,15 +12989,16 @@ async function sfProcessPendingReferral(email) {
   const oRaw = await upstashPipeline([['GET', sfRefCodeKey(code)]]);
   const oVal = oRaw && oRaw[0] && oRaw[0].result ? String(oRaw[0].result) : '';
   if (!oVal) {
-    await sfPendingDropQuiet(email);
-    return false;
+    /* Unknown code: the attribution buys nothing — the
+       deliberate drop, through the confirmed delete. */
+    return await sfPendingConfirmDeleted(email);
   }
   const ownerRes = await sfResolveRefOwner(code);
-  if (!ownerRes) return false; /* unresolvable: stay pending, fail closed */
+  if (!ownerRes) throw new Error('pending referral: owner unresolvable for ' + email); /* stay pending, fail closed — as a recorded failure */
   const ownerEmail = ownerRes.email;
   if (ownerEmail === email) {
-    await sfPendingDropQuiet(email);
-    return false;
+    /* Self-referral: the deliberate drop, confirmed. */
+    return await sfPendingConfirmDeleted(email);
   }
   /* M9 round 7 (Marcus spec): the dedupe probes run as ONE
      checked pipeline — the canonical marker plus every legacy
@@ -12875,13 +13029,13 @@ async function sfProcessPendingReferral(email) {
       if (!s || typeof s !== 'object' || !('result' in s) || s.error) { probeOk = false; break; }
     }
   }
-  if (!probeOk) return false; /* store fault: the entry stays pending */
+  if (!probeOk) throw new Error('pending referral: marker probe failed for ' + email); /* store fault: the entry stays pending, as a recorded failure */
   const prior = seen[0].result ? String(seen[0].result) : '';
   const legacySeen = seen.slice(1).some((s) => !!s.result);
   const replay = prior === email;
   const blocked = !replay && (!!prior || legacySeen);
   const lock = await sfAcquireRefLock(ownerEmail);
-  if (!lock) return false; /* leave the entry for a later drain */
+  if (!lock) throw new Error('pending referral: owner lock unavailable for ' + email); /* leave the entry for a later drain, as a recorded failure */
   const rec = await sfLoadReferral(ownerEmail);
   if (!rec.code) rec.code = code;
   const prev = rec.list.find((e) => e && e.email === email);
@@ -12898,12 +13052,15 @@ async function sfProcessPendingReferral(email) {
     const repairPrev = await sfReferralGrantRepairPrep(ownerEmail, rec);
     const outPrev = await sfReferralCommit(ownerEmail, lock, '', '', rec, repairPrev,
       { email, json: JSON.stringify(u) });
-    if (outPrev !== 'ok') return false; /* stay queued */
+    if (outPrev !== 'ok') throw new Error('pending referral: replay commit unconfirmed for ' + email); /* stay queued, as a recorded failure */
     /* M10 round 12: the referral is confirmed ONLY when the
-       strict pending-key delete returns exactly 1. */
-    let delPrev = 0;
-    try { delPrev = await sfPendingDelStrict(email); } catch (e) { return false; }
-    return delPrev === 1;
+       strict pending-key delete returns exactly 1.
+       M10 round 13: the confirmation is
+       sfPendingConfirmDeleted — a DEL error or malformed
+       result THROWS (never a swallowed false), and a DEL 0
+       completes only when a strict GET confirms the key
+       already absent. */
+    return await sfPendingConfirmDeleted(email);
   }
   let counted = replay ? true : !blocked;
   if (counted) {
@@ -12944,7 +13101,7 @@ async function sfProcessPendingReferral(email) {
         }
       } catch (e) {
         try { await sfCasDel(lock.lockKey, lock.lockTok); } catch (e2) { /* the lock TTL is the backstop */ }
-        return false; /* probe fault: the entry stays queued */
+        throw new Error('pending referral: principal probe failed for ' + email); /* probe fault: the entry stays queued, as a recorded failure */
       }
       if (dup) counted = false;
     }
@@ -12958,9 +13115,7 @@ async function sfProcessPendingReferral(email) {
   const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(p.vhash), counted && !replay ? email : '', rec, prep,
     { email, json: JSON.stringify(u) });
   if (outcome === 'ok') {
-    let delOk = 0;
-    try { delOk = await sfPendingDelStrict(email); } catch (e) { return false; }
-    return delOk === 1;
+    return await sfPendingConfirmDeleted(email);
   }
   if (outcome === 'dup') {
     /* A concurrent same-visitor signup won the marker between
@@ -12972,13 +13127,11 @@ async function sfProcessPendingReferral(email) {
     u.refCounted = false;
     if (await sfReferralAppendUncounted(ownerEmail, code, email, p.at || Date.now(),
       { email, json: JSON.stringify(u) })) {
-      let delDup = 0;
-      try { delDup = await sfPendingDelStrict(email); } catch (e) { return false; }
-      return delDup === 1;
+      return await sfPendingConfirmDeleted(email);
     }
-    return false;
+    throw new Error('pending referral: uncounted append unconfirmed for ' + email);
   }
-  return false; /* fenced / store error: the entry stays queued */
+  throw new Error('pending referral: commit unconfirmed for ' + email); /* fenced / store error: the entry stays queued, as a recorded failure */
 }
 /* Lazily mint (or repair) the account's referral code: the code
    lives on the user record AND in the reverse index; both are
@@ -13191,8 +13344,15 @@ function sfAccountView(u) {
     paid = !!proof;
     if (proof) { proofPlan = proof.plan; proofExpires = proof.expires; }
   } else {
-    paid = sfStubPaid(u);
-    if (paid) { proofPlan = u.plan; proofExpires = u.planExpires || 0; }
+    /* M1 round 13 (spec step 3): NO unstamped paid result.
+       The round-12 fallback derived paid from the
+       synchronous provenance rule over the raw snapshot;
+       that fallback is removed — an account object that has
+       not been through sfPaidProof this request shows as
+       NOT paid here, however paid-shaped its stored fields
+       look. (Every production response path runs
+       sfAccountViewAsync, which awaits the proof first.) */
+    paid = false;
   }
   /* The SF_TEST_MODE stub is the one diagnostic exception: it
      is never a paid result (premium/offline above stay
@@ -13313,6 +13473,14 @@ function sfStripeEvidenceOk(u) {
   const st = u.stripe;
   if (!st || typeof st !== 'object' || Array.isArray(st)) return false;
   if (typeof st.subscription !== 'string' || !/^sub_[A-Za-z0-9_]{6,}$/.test(st.subscription)) return false;
+  /* M1 round 13 (Marcus spec step 1 + OWNER DECISION 5):
+     the binding must carry the validated Stripe CUSTOMER
+     ID stamp — a nonempty cus_ identifier written only
+     from strict provider objects (invoice/subscription
+     writers and claim completion). A binding with no
+     customer stamp, or a malformed one, is not Stripe
+     evidence, however tidy the rest of the stamp. */
+  if (typeof st.customer !== 'string' || !/^cus_[A-Za-z0-9_]{3,}$/.test(st.customer)) return false;
   /* M1 round 12 (Marcus spec): the STAMP is the evidence —
      its claimed plan must be a real plan, but it is NOT
      required to agree with the account's raw stored plan
@@ -13420,11 +13588,14 @@ async function sfGiftRecordProof(u) {
    status/validatedAt, account agreement, allowlist AND the
    canonical rule's plan); the gift leg demands the
    persisted redeemed record (sfGiftRecordProof). An expired
-   proof is a null proof. (Spec M1.2 also names agreement
-   with the account's Stripe CUSTOMER: this data model
-   stores no customer field on the account binding, so there
-   is nothing to agree with — flagged as a deviation in the
-   round-12 pack README.) */
+   proof is a null proof. Round 13 (OWNER DECISION 5 —
+   LITERAL implementation): the data model now stores the
+   validated Stripe customer ID in the account binding
+   (st.customer, written only from strict provider
+   objects), sfStripeEvidenceOk demands it, and the Stripe
+   leg additionally demands subscription-INDEX agreement
+   (sf:stripe:sub:<id> → exactly this account's email, read
+   strictly) — the round-12 deviation note is closed. */
 const SF_PAID_PROOF = Symbol('sfPaidProof');
 const SF_PAID_PROOF_REASON = Symbol('sfPaidProofReason');
 async function sfPaidProof(u) {
@@ -13440,7 +13611,18 @@ async function sfPaidProof(u) {
     } else if (!((st.periodEnd * 1000) > Date.now())) {
       reason = 'expired';
     } else {
-      proof = { rail: 'stripe', identifier: st.subscription, plan: st.plan, expires: st.periodEnd * 1000, provenance: 'stripe-evidence' };
+      /* M1 round 13 (spec step 2): the subscription INDEX
+         must agree — sf:stripe:sub:<id> resolves, under the
+         strict reader, to EXACTLY this account's email. A
+         missing, repointed or unreadable index is no proof
+         (fail closed), with its own stamped reason. */
+      let idxEmail = null;
+      try { idxEmail = await sfStripeIndexEmailStrict(st.subscription); } catch (e) { idxEmail = null; }
+      if (idxEmail !== u.email) {
+        reason = 'index-mismatch';
+      } else {
+        proof = { rail: 'stripe', identifier: st.subscription, plan: st.plan, expires: st.periodEnd * 1000, provenance: 'stripe-evidence' };
+      }
     }
   } else if (u.subSource === 'giftcode') {
     if (!sfGiftGrantValid(u)) {
@@ -13476,18 +13658,13 @@ function sfPaidProvenance(u) {
     if (!proof || !SF_PLANS[proof.plan] || !((proof.expires || 0) > Date.now())) return null;
     return proof.rail || null;
   }
-  if (!u.plan || !SF_PLANS[u.plan] || !((u.planExpires || 0) > Date.now())) return null;
-  if (u.subSource === 'stripe') {
-    return sfStripeEvidenceOk(u) ? 'stripe' : null;
-  }
-  if (u.subSource === 'giftcode') {
-    /* Round 10: a self-consistent account-local grant is NOT
-       sufficient — the rail counts only when sfPaidProof has
-       validated the persisted redeemed record for this
-       request and stamped the proof object (handled above).
-       Unstamped, the gift rail proves nothing here. */
-    return null;
-  }
+  /* M1 round 13 (spec step 3): the UNSTAMPED fallback is
+     REMOVED. Rounds 10–12 let an unstamped Stripe-shaped
+     snapshot answer 'stripe' here from sfStripeEvidenceOk
+     alone — a positive fallback that bypassed sfPaidProof's
+     persisted-record and (round 13) index-agreement checks.
+     ONLY sfPaidProof output confers paid state: unstamped,
+     provenance is null on every rail. */
   return null;
 }
 /* M1 round 9 (Marcus spec): the OWNER100 exception, retained
@@ -14179,9 +14356,22 @@ async function sfFounding100State(p, req) {
    LIVE from the environment on every call (round 3 froze it
    at module load, which made the configured value impossible
    to verify from behaviour). */
+function sfStripeConfiguredIdList() {
+  return String(process.env.SF_STRIPE_PRICE_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
+}
 function sfStripePriceIdSet() {
-  const raw = String(process.env.SF_STRIPE_PRICE_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return raw.length ? new Set(raw) : null;
+  const raw = sfStripeConfiguredIdList();
+  if (!raw.length) return null;
+  /* H2 round 13 (Marcus spec): duplicate configured IDs FAIL,
+     they do not silently collapse into the Set — a duplicated
+     entry is a broken configuration, and a broken
+     configuration matches NO price (the same fail-closed
+     answer as an unset list), so no grant can be minted on
+     the strength of a list the operator mis-typed. The
+     duplicate check runs BEFORE the Set conversion, here and
+     in sfStripeAllowlistShapeOk. */
+  if (new Set(raw).size !== raw.length) return null;
+  return new Set(raw);
 }
 /* H2 round 9 (Marcus spec): the ONE shape predicate for a
    Stripe price object, shared by the subscription fetch (which
@@ -14211,25 +14401,29 @@ const SF_STRIPE_SUB_STATUSES = { incomplete: 1, incomplete_expired: 1, trialing:
    could resolve a price ID through a live-mode-only map
    with no rule behind it and fall back to a stored plan.
    Now every price ID resolves to exactly ONE complete rule
-   — { plan, amount (the price's own unit_amount in cents),
-   currency, interval, intervalCount, months (the entitlement
-   term the price buys) } — and a price ID with no rule is an
-   UNRESOLVABLE IDENTITY: the apply boundary rejects it
-   (throws), it never completes as a no-op or a fallback
-   plan. (Spec-mapping note: the spec's "credit allowance"
-   has no counterpart in this app — paid plans are unmetered
-   for their term — so the rule's allowance field is the
-   term itself, `months`; the spec's "monthly amount" is the
-   price's own unit_amount, since these prices bill per
-   6-month / 12-month term, not monthly. Both mappings are
-   flagged as deviations in the round-12 pack README.)
+   and a price ID with no rule is an UNRESOLVABLE IDENTITY:
+   the apply boundary rejects it (throws), it never completes
+   as a no-op or a fallback plan.
+   H2 round 13 — OWNER DECISION 4 (formal amendment,
+   approved): the canonical rule contract for this product
+   is: priceId, plan, amount = the price's FULL unit_amount
+   for its term, currency, interval, intervalCount, months =
+   the entitlement term in months. There is NO credit
+   allowance because the plans are unmetered (paid plans
+   have no scan cap). months is an entitlement term, NOT a
+   credit allowance; unit_amount is the full term price, NOT
+   a monthly amount. The former spec fields "expected
+   monthly amount" and "monthly credit allowance" do not
+   exist in this product and are formally removed from the
+   rule contract by this amendment.
    The configured price-ID set (SF_STRIPE_PRICE_IDS, read
    live by sfStripePriceIdSet) remains the operator's
-   allowlist, and sfStripeAllowlistShapeOk now requires
-   EVERY configured ID to resolve to a complete rule in this
-   table — an ID can no longer be configured without a rule,
-   and the matcher below is the only plan-selection path:
-   the amount/currency/interval-only tuple scan is gone. */
+   allowlist, and sfStripeAllowlistShapeOk requires EVERY
+   configured ID to resolve to a complete rule in the
+   effective table — an ID can no longer be configured
+   without a rule, and the matcher below is the only
+   plan-selection path: the amount/currency/interval-only
+   tuple scan is gone. */
 function sfPlainObject(x) {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
   const p = Object.getPrototypeOf(x);
@@ -14239,57 +14433,83 @@ function sfOwn(obj, key) {
   return !!obj && typeof obj === 'object'
     && Object.prototype.hasOwnProperty.call(obj, key);
 }
+/* Production rules — the live Stripe prices (read off the
+   owner's Stripe dashboard, 2026-12-05). These three IDs
+   are exactly the production SF_STRIPE_PRICE_IDS. Each rule
+   is one plain object carrying its own priceId field, equal
+   to its key (H2 round 13, spec step 2). NO other price ID
+   has a rule in production data — test fixtures live in the
+   test files and enter only through the test seam below. */
 const SF_STRIPE_RULES = {
-  /* Production rules — the live Stripe prices (read off the
-     owner's Stripe dashboard, 2026-12-05). These three IDs
-     are exactly the production SF_STRIPE_PRICE_IDS. */
-  price_1Uj65wRuDn1XunY5UBuYQ5hJ: { plan: 'standard', amount: 600, currency: 'usd', interval: 'month', intervalCount: 6, months: 6 },
-  price_1Uj6AWRuDn1XunY5RQ8a2C50: { plan: 'standard', amount: 1000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
-  price_1Uj5NARuDn1XunY50FPosfrY: { plan: 'premium', amount: 2000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
-  /* TEST-ONLY fixture rules — these are NOT production
-     Stripe prices and must never be copied into production
-     configuration. They exist so the test suites can resolve
-     their fixture price IDs through the same canonical
-     table; they are unreachable in production, where the
-     configured allowlist names only the three IDs above and
-     real Stripe objects carry real IDs. */
-  price_prem: { plan: 'premium', amount: 2000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
-  price_mock_premium: { plan: 'premium', amount: 2000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
-  price_std_mo: { plan: 'standard', amount: 600, currency: 'usd', interval: 'month', intervalCount: 6, months: 6 },
-  price_mock_std6: { plan: 'standard', amount: 600, currency: 'usd', interval: 'month', intervalCount: 6, months: 6 },
-  price_std_yr: { plan: 'standard', amount: 1000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
-  price_mock_std12: { plan: 'standard', amount: 1000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
+  price_1Uj65wRuDn1XunY5UBuYQ5hJ: { priceId: 'price_1Uj65wRuDn1XunY5UBuYQ5hJ', plan: 'standard', amount: 600, currency: 'usd', interval: 'month', intervalCount: 6, months: 6 },
+  price_1Uj6AWRuDn1XunY5RQ8a2C50: { priceId: 'price_1Uj6AWRuDn1XunY5RQ8a2C50', plan: 'standard', amount: 1000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
+  price_1Uj5NARuDn1XunY50FPosfrY: { priceId: 'price_1Uj5NARuDn1XunY50FPosfrY', plan: 'premium', amount: 2000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
 };
-/* One rule's exact shape: a plain object whose plan, amount,
-   currency, interval, intervalCount and months are all OWN
-   fields of the right type and value — a missing, inherited
-   or mistyped field makes the rule (and therefore the whole
-   table) invalid, so a tampered table can never quietly
-   widen what counts as a plan. */
+/* H2 round 13 (Marcus spec step 3): TEST-HARNESS FIXTURE
+   RULES live in the test files, never in this table. A test
+   suite that imports this module directly installs its
+   fixture catalog through the exported seam below — a
+   code-level dependency boundary that NO production
+   environment variable, request flag or deploy-time ID list
+   can select. The production runtime loads this module and
+   invokes only the request handler, so the seam is never
+   called there: the fixture catalog stays null, and
+   production rule resolution REJECTS every fixture ID even
+   if an operator misconfigures SF_STRIPE_PRICE_IDS to name
+   one (the ID resolves to no rule and the allowlist shape
+   fails). Separation is structural, not comment-only. */
+let sfStripeFixtureRules = null;
+export function sfTestInstallStripeFixtureRules(rules) {
+  sfStripeFixtureRules = (rules && typeof rules === 'object' && !Array.isArray(rules)) ? rules : null;
+}
+function sfStripeRuleTable() {
+  if (!sfStripeFixtureRules) return SF_STRIPE_RULES;
+  return Object.assign({}, SF_STRIPE_RULES, sfStripeFixtureRules);
+}
+/* One rule's exact shape (H2 round 13, spec step 2): a plain
+   object with EXACTLY the canonical own fields {priceId,
+   plan, amount, currency, interval, intervalCount, months}
+   — priceId a nonempty string EQUAL to the rule's key, plan
+   a supported plan, amount the full term unit_amount (a
+   positive integer), currency a three-letter code, interval
+   a supported interval, intervalCount and months positive
+   integers. A missing, extra, inherited or mistyped field
+   makes the rule (and therefore the whole table) invalid,
+   so a tampered table can never quietly widen what counts
+   as a plan. */
 function sfStripeRuleShapeOk(id, rule) {
   if (typeof id !== 'string' || !id) return false;
   if (!sfPlainObject(rule)) return false;
-  if (!sfOwn(rule, 'plan') || typeof rule.plan !== 'string' || !rule.plan
+  if (!sfOwnKeySetOk(rule, ['priceId', 'plan', 'amount', 'currency', 'interval', 'intervalCount', 'months'])) return false;
+  if (rule.priceId !== id) return false;
+  if (typeof rule.plan !== 'string' || !rule.plan
       || !sfOwn(SF_PLANS, rule.plan)) return false;
-  if (!sfOwn(rule, 'amount') || typeof rule.amount !== 'number'
+  if (typeof rule.amount !== 'number'
       || !Number.isInteger(rule.amount) || rule.amount <= 0) return false;
-  if (!sfOwn(rule, 'currency') || typeof rule.currency !== 'string'
+  if (typeof rule.currency !== 'string'
       || !/^[a-z]{3}$/.test(rule.currency)) return false;
-  if (!sfOwn(rule, 'interval') || typeof rule.interval !== 'string'
+  if (typeof rule.interval !== 'string'
       || !sfOwn(SF_STRIPE_INTERVALS, rule.interval)) return false;
-  if (!sfOwn(rule, 'intervalCount') || typeof rule.intervalCount !== 'number'
+  if (typeof rule.intervalCount !== 'number'
       || !Number.isInteger(rule.intervalCount) || rule.intervalCount < 1) return false;
-  if (!sfOwn(rule, 'months') || typeof rule.months !== 'number'
+  if (typeof rule.months !== 'number'
       || !Number.isInteger(rule.months) || rule.months <= 0) return false;
   return true;
 }
 function sfStripeAllowlistShapeOk() {
   if (!sfPlainObject(SF_STRIPE_RULES)) return false;
-  const ids = Object.keys(SF_STRIPE_RULES);
+  const table = sfStripeRuleTable();
+  if (!sfPlainObject(table)) return false;
+  const ids = Object.keys(table);
   if (!ids.length) return false;
   for (const id of ids) {
-    if (!sfStripeRuleShapeOk(id, SF_STRIPE_RULES[id])) return false;
+    if (!sfStripeRuleShapeOk(id, table[id])) return false;
   }
+  /* H2 round 13: duplicate configured IDs fail BEFORE any
+     Set conversion — a duplicated entry invalidates the
+     configuration outright. */
+  const cfgList = sfStripeConfiguredIdList();
+  if (new Set(cfgList).size !== cfgList.length) return false;
   const idSet = sfStripePriceIdSet();
   if (idSet) {
     for (const id of idSet) {
@@ -14297,23 +14517,24 @@ function sfStripeAllowlistShapeOk() {
       /* H2 round 12: every CONFIGURED price ID must resolve
          to a complete rule — a configured ID with no rule is
          a broken configuration, not a matchable price. */
-      if (!sfOwn(SF_STRIPE_RULES, id)) return false;
+      if (!sfOwn(table, id)) return false;
     }
   }
   return true;
 }
 /* The canonical rule for one price ID, or null when the ID
-   is not an OWN key of the table (an inherited name such as
-   'constructor' is not a rule) or the table itself is
-   malformed. Returns a fresh object carrying the ID, so
-   callers can never mutate the table through it. */
+   is not an OWN key of the effective table (an inherited
+   name such as 'constructor' is not a rule) or the table
+   itself is malformed. Returns a fresh object carrying the
+   ID, so callers can never mutate the table through it. */
 function sfStripeRuleFor(priceId) {
   if (typeof priceId !== 'string' || !priceId) return null;
   if (!sfStripeAllowlistShapeOk()) return null;
-  if (!sfOwn(SF_STRIPE_RULES, priceId)) return null;
-  const rule = SF_STRIPE_RULES[priceId];
+  const table = sfStripeRuleTable();
+  if (!sfOwn(table, priceId)) return null;
+  const rule = table[priceId];
   if (!sfStripeRuleShapeOk(priceId, rule)) return null;
-  return { id: priceId, plan: rule.plan, amount: rule.amount, currency: rule.currency, interval: rule.interval, intervalCount: rule.intervalCount, months: rule.months };
+  return { id: priceId, priceId, plan: rule.plan, amount: rule.amount, currency: rule.currency, interval: rule.interval, intervalCount: rule.intervalCount, months: rule.months };
 }
 function sfStripePriceShapeOk(price) {
   /* H2 round 12 (Marcus spec): the price must be a PLAIN
@@ -14576,7 +14797,20 @@ const SF_PLAN_RANK = { standard: 1, premium: 2 };
    event is a complete no-op against an active higher plan;
    a same-tier grant can only extend the expiry, never shorten
    it. */
-function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId, grantStatus) {
+/* M1 round 13 (Marcus spec + OWNER DECISION 5 — LITERAL
+   implementation, no amendment): the `customer` argument is
+   the provider-validated Stripe customer ID, supplied ONLY
+   by strict provider-object paths (the subscription-state
+   writer passing the strictly validated subscription's
+   customer, and claim completion passing the customer of
+   the freshly fetched provider subscription after it was
+   matched against the claim). It is stamped into the
+   canonical account Stripe binding here; when a re-grant
+   for the SAME subscription supplies no new value, the
+   previously stamped customer is preserved; a different
+   subscription with no supplied customer stamps null (the
+   binding never inherits a customer across subscriptions). */
+function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId, grantStatus, customer) {
   const now = Date.now();
   const curPaid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
   if (curPaid && (SF_PLAN_RANK[plan] || 0) < (SF_PLAN_RANK[u.plan] || 0)) {
@@ -14614,6 +14848,15 @@ function sfApplyStripeGrant(u, plan, expiresMs, subId, priceId, grantStatus) {
     status: (grantStatus === 'active' || grantStatus === 'trialing') ? grantStatus
       : (prev.subscription && prev.subscription === boundSub ? (prev.status || null) : null),
     validatedAt: now,
+    /* M1 round 13: the validated Stripe customer ID stamp
+       (OWNER DECISION 5). `customer` arrives only from
+       strict provider objects; a re-grant for the SAME
+       subscription without a new value preserves the prior
+       stamp; a different subscription never inherits it. */
+    customer: (typeof customer === 'string' && customer)
+      ? customer
+      : (prev.subscription && prev.subscription === boundSub && typeof prev.customer === 'string'
+          ? prev.customer : null),
   };
   return u;
 }
@@ -14780,7 +15023,7 @@ function sfApplySubscriptionState(u, sub) {
   if (sub.status === 'active') {
     if (endMs > now) {
       u.stripeStatus = String(sub.status || '');
-      sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId, sub.status);
+      sfApplyStripeGrant(u, m.plan, endMs, sub.id, m.priceId, sub.status, sub.customer);
     } else {
       u.stripeStatus = String(sub.status || '');
     }
@@ -14811,6 +15054,13 @@ function sfApplySubscriptionState(u, sub) {
       u.stripe.plan = null;
       u.stripe.periodEnd = 0;
       u.stripe.validatedAt = 0;
+      /* M1 round 13: the validated customer stamp is part of
+         the proof — a non-granting write clears it alongside
+         the plan/period stamps, so a stale customer can
+         never pair with a later re-stamp to look like a
+         validated binding. Every granting write re-stamps
+         it from the provider object. */
+      u.stripe.customer = null;
     }
     if (endMs > 0) {
       if ((u.planExpires || 0) > endMs) u.planExpires = endMs;
@@ -14925,6 +15175,20 @@ function sfClaimRecordValid(claim, keySessionId) {
   if (typeof claim.email !== 'string' || !claim.email) return false;
   if (!Object.prototype.hasOwnProperty.call(SF_PLANS, claim.plan)) return false;
   if (typeof claim.priceId !== 'string' || !claim.priceId) return false;
+  /* H2 round 13 (Marcus spec step 4): the claim's priceId
+     must resolve through the CANONICAL RULE and the claim's
+     plan must EQUAL that rule's plan exactly — a claim that
+     names a supported plan beside an unrelated or
+     unresolvable price ID is not valid work. Any amount /
+     currency / interval / intervalCount / months fields the
+     claim carries must also agree with the rule. */
+  const rule = sfStripeRuleFor(claim.priceId);
+  if (!rule || rule.plan !== claim.plan) return false;
+  if (claim.amount !== undefined && claim.amount !== rule.amount) return false;
+  if (claim.currency !== undefined && claim.currency !== rule.currency) return false;
+  if (claim.interval !== undefined && claim.interval !== rule.interval) return false;
+  if (claim.intervalCount !== undefined && claim.intervalCount !== rule.intervalCount) return false;
+  if (claim.months !== undefined && claim.months !== rule.months) return false;
   if (typeof claim.livemode !== 'boolean') return false;
   if (claim.appliedAt !== undefined
     && !(typeof claim.appliedAt === 'number' && Number.isFinite(claim.appliedAt) && claim.appliedAt >= 0)) return false;
@@ -15010,6 +15274,9 @@ function sfClearStoredStripeProof(u) {
     u.stripe.periodEnd = 0;
     u.stripe.validatedAt = 0;
     u.stripe.status = null;
+    /* M1 round 13: the validated customer stamp is cleared
+       with the rest of the proof. */
+    u.stripe.customer = null;
   }
 }
 async function sfReconcileStripeUser(u, force, strict) {
@@ -15136,6 +15403,24 @@ async function sfCompleteStripeClaim(claim) {
     await sfIndexStripeSub(claim.subId, claim.email, true);
     return true;
   }
+  /* H2 round 13 (Marcus spec step 4): the claim is
+     REVALIDATED against the canonical rule immediately
+     before any granting work — on EVERY completion path
+     (direct verifier completion, cron retry, recovered
+     claim), since all of them funnel through this function.
+     A priceId that resolves to no rule, or whose rule names
+     a different plan than the claim, is rejected WITHOUT
+     granting and WITHOUT writing a completion marker: the
+     rejection is persisted as a blocked marker on the claim
+     record itself (the mode-rejection pattern — account,
+     binding and index bytes are untouched), so the failure
+     is durable and visible instead of a silent completion. */
+  const claimRule = sfStripeRuleFor(claim.priceId);
+  if (!claimRule || claimRule.plan !== claim.plan) {
+    claim.blocked = 'rule-mismatch';
+    await sfSetStrict(claimKey, JSON.stringify(claim));
+    return false;
+  }
   /* M6 round 6 (Marcus spec): the binding invariant is
      enforced ATOMICALLY before any grant — the session
      binding must name the claim's account (the transition
@@ -15183,9 +15468,36 @@ async function sfCompleteStripeClaim(claim) {
     try { await upstashPipeline([['SET', claimKey, JSON.stringify(claim)]]); } catch (e) { /* report-only */ }
     return false;
   }
+  /* M1 round 13 (spec step 1 + OWNER DECISION 5): CUSTOMER
+     VALIDATION immediately before granting. The claim must
+     carry a nonempty customer (stamped at creation from the
+     provider-validated subscription), and the subscription
+     is RE-FETCHED from the provider now: a fetch failure
+     THROWS (the claim stays in the retry backlog — the
+     provider state is simply unknown), a definitive absence
+     (404) or a customer that disagrees with the claim
+     blocks the claim WITHOUT granting and WITHOUT a
+     completion marker. Only an exact customer match grants,
+     and the grant stamps the provider's customer. */
+  if (typeof claim.customer !== 'string' || !claim.customer) {
+    claim.blocked = 'customer-missing';
+    await sfSetStrict(claimKey, JSON.stringify(claim));
+    return false;
+  }
+  const subNow = await sfStripeFetchSubscription(claim.subId);
+  if (!subNow) {
+    claim.blocked = 'subscription-missing';
+    await sfSetStrict(claimKey, JSON.stringify(claim));
+    return false;
+  }
+  if (String(subNow.customer || '') !== claim.customer) {
+    claim.blocked = 'customer-mismatch';
+    await sfSetStrict(claimKey, JSON.stringify(claim));
+    return false;
+  }
   const prevSubId = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
     ? String(u.stripe.subscription) : '';
-  sfApplyStripeGrant(u, claim.plan, (claim.periodEnd || 0) * 1000, claim.subId, claim.priceId, claim.subStatus);
+  sfApplyStripeGrant(u, claim.plan, (claim.periodEnd || 0) * 1000, claim.subId, claim.priceId, claim.subStatus, subNow.customer);
   u.stripe.sessionId = claim.sessionId;
   u.lastPlanChange = { from, to: claim.plan, at: Date.now(), test: false };
   await sfSaveUser(u);
@@ -17807,10 +18119,25 @@ export async function sfHandler(req, res) {
       if (typeof sess.livemode !== 'boolean' || sess.livemode !== sub.livemode) {
         return res.status(402).json({ ok: false, error: 'that payment is not complete' });
       }
+      /* M1 round 13 (spec step 1 + OWNER DECISION 5): the
+         claim's customer is the PROVIDER-VALIDATED
+         subscription's customer — never the session's say-so.
+         The strictly fetched subscription must carry a
+         nonempty customer string, and a session customer
+         that is present and disagrees refuses the claim
+         outright; claim completion later requires the
+         provider subscription's customer to equal THIS
+         value before granting. */
+      if (typeof sub.customer !== 'string' || !sub.customer) {
+        return res.status(402).json({ ok: false, error: 'that payment is not complete' });
+      }
+      if (typeof sess.customer === 'string' && sess.customer && sess.customer !== sub.customer) {
+        return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
+      }
       const claimKey = 'sf:stripe:claim:' + sessionId;
       const claimRec = {
         sessionId, email: u.email, plan, priceId, subId,
-        customer: typeof sess.customer === 'string' ? sess.customer : (typeof sub.customer === 'string' ? sub.customer : null),
+        customer: sub.customer,
         periodEnd: sub.current_period_end, livemode: sess.livemode, at: now, appliedAt: 0,
         /* M1 round 10: the validated subscription status at
            claim creation (the verifier above required it to
