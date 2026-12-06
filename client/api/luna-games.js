@@ -12184,17 +12184,37 @@ async function sfResolveRefOwner(code) {
      one is corrupt, not creative). Any gap fails closed. */
   let u = null;
   try { u = await sfLoadUserStrict(email); } catch (e) { return null; }
-  if (!u) return null;
-  if (typeof u.id !== 'string' || !u.id || u.id !== id) return null;
-  if (typeof u.email !== 'string' || !u.email || u.email !== email) return null;
-  if (u.refCode !== c) return null;
-  for (const field of ['provider', 'login']) {
-    const v = u[field];
-    if (v === undefined || v === null) continue;
-    if (typeof v !== 'object' || Array.isArray(v)) return null;
-    for (const k of Object.keys(v)) if (typeof v[k] !== 'string') return null;
-  }
+  if (!sfReferralOwnerRecordOk(u, id, email, c)) return null;
   return { id, email, user: u };
+}
+/* M9 round 12 (Marcus spec + the owner's EXISTING-SCHEMA
+   ruling): THE named referral-owner validator. Canonical
+   account identity in this data model is {id, email} plus
+   the reverse-index/referral-code binding — provider/login
+   objects do NOT exist in the model and are NOT introduced.
+   The record must carry a nonempty own id EQUAL to the
+   index id, a nonempty email EQUAL to the reverse-index
+   email, and THIS referral code. provider/login are
+   validated ONLY when present: a present value must be a
+   plain object whose values are all strings — null, an
+   array, a primitive, or any non-string value inside is a
+   MALFORMED present value and rejects (round 11 let a null
+   provider/login pass as if absent; under the ruling, only
+   a truly absent field is unvalidated). No canonical keys
+   exist for these objects in this model, so an empty plain
+   object passes and no key set is invented. */
+function sfReferralOwnerRecordOk(u, id, email, code) {
+  if (!u || typeof u !== 'object' || Array.isArray(u)) return false;
+  if (typeof u.id !== 'string' || !u.id || u.id !== id) return false;
+  if (typeof u.email !== 'string' || !u.email || u.email !== email) return false;
+  if (u.refCode !== code) return false;
+  for (const field of ['provider', 'login']) {
+    if (!(field in u)) continue;
+    const v = u[field];
+    if (!sfPlainObject(v)) return false;
+    for (const k of Object.keys(v)) if (typeof v[k] !== 'string') return false;
+  }
+  return true;
 }
 /* M9 round 10: the REWARD-prep owner gate — the resolved
    owner must be the account the caller means AND a verified
