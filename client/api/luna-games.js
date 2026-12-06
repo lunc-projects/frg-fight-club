@@ -11128,11 +11128,28 @@ const SF_LUA_STRIPE_CLAIM = [
   '--SF:stripe-claim',
   "local claim = redis.call('GET', KEYS[1])",
   "local bound = redis.call('GET', KEYS[2])",
+  'local rec = nil',
   'if claim then',
-  "  local ok, rec = pcall(cjson.decode, claim)",
-  "  if not ok or type(rec) ~= 'table' or rec.email ~= ARGV[1] then return 'foreign-claim' end",
+  "  local ok, dec = pcall(cjson.decode, claim)",
+  "  if not ok or type(dec) ~= 'table' or dec.email ~= ARGV[1] then return 'foreign-claim' end",
+  '  rec = dec',
   'end',
   "if bound and bound ~= ARGV[1] then return 'foreign-binding' end",
+  /* L2 round 7 (Marcus spec): a same-account UNAPPLIED claim
+     that cannot complete as stored — it lacks a boolean
+     livemode, or it is marked 'mode-rejected' — is REPLACED
+     by the fresh claim (ARGV[2]) in the same atomic
+     transition. ARGV[2] is built only after this request's
+     session, subscription and mode evidence all validated,
+     so replacement never weakens validation; it gives a
+     legacy or mode-blocked claim the guarded re-verification
+     exit round 6 said it needed. Foreign claims, foreign
+     bindings and applied claims are never replaced. */
+  "if rec and not rec.appliedAt and (type(rec.livemode) ~= 'boolean' or rec.blocked == 'mode-rejected') then",
+  "  redis.call('SET', KEYS[1], ARGV[2])",
+  "  if not bound then redis.call('SET', KEYS[2], ARGV[1]) end",
+  "  return 'replaced-mode-claim'",
+  'end',
   "if claim and bound then return 'exists' end",
   'if not claim then redis.call(\'SET\', KEYS[1], ARGV[2]) end',
   'if not bound then redis.call(\'SET\', KEYS[2], ARGV[1]) end',
@@ -13633,7 +13650,19 @@ export async function sfCronHandler(req, res) {
     if (!claim || typeof claim !== 'object' || !claim.email || !claim.sessionId) {
       throw new Error('stripe claim malformed or missing required fields: ' + key);
     }
-    if (!claim.appliedAt && !claim.blocked) {
+    if (!claim.appliedAt) {
+      /* L2 round 7 (Marcus spec): a BLOCKED claim is retried
+         through the same completion path as any other
+         unapplied claim — round 6 skipped blocked claims
+         entirely, so a blocker that later cleared (a repaired
+         mode configuration, a released binding) never healed
+         without a fresh buyer verify. sfCompleteStripeClaim
+         re-runs its full validation (mode evidence, binding
+         invariant, premium-active guard) on every attempt:
+         a completion counts healed; the premium-active
+         deferral below stays a processed, reported state;
+         every other outcome throws and the key stays in the
+         retry backlog. */
       if (await sfCompleteStripeClaim(claim)) { claimsHealed++; return; }
       /* L2 round 6 (Marcus spec): a REJECTED pending claim is
          failed/incomplete work, never silently completed.
@@ -15461,7 +15490,7 @@ export async function sfHandler(req, res) {
       if (transition === 'foreign-claim' || transition === 'foreign-binding') {
         return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
       }
-      if (transition !== 'created' && transition !== 'exists' && transition !== 'recovered-binding') {
+      if (transition !== 'created' && transition !== 'exists' && transition !== 'recovered-binding' && transition !== 'replaced-mode-claim') {
         /* The transition's outcome is unknown (script error or
            a lost response — the writes may or may not stand).
            Nothing is granted on an unconfirmed claim; a retry
@@ -15469,9 +15498,11 @@ export async function sfHandler(req, res) {
         return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
       }
       let toComplete = claimRec;
-      if (transition !== 'created') {
+      if (transition === 'exists' || transition === 'recovered-binding') {
         /* Same-account recovery: the STORED claim is the
-           authority — complete it, not this request's rebuild. */
+           authority — complete it, not this request's rebuild.
+           ('created' and 'replaced-mode-claim' both leave THIS
+           request's validated claimRec as the stored record.) */
         const cur = await upstashPipeline([['GET', claimKey]]);
         let existing = null;
         try { existing = JSON.parse((cur && cur[0] && cur[0].result) || 'null'); } catch (e) { existing = null; }
@@ -15489,7 +15520,7 @@ export async function sfHandler(req, res) {
         return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
       }
       const u2 = await sfLoadUser(u.email);
-      if (transition !== 'created') {
+      if (transition === 'exists' || transition === 'recovered-binding') {
         return res.status(200).json({ ok: true, already: true, account: sfAccountView(u2 || u) });
       }
       console.log('sfStripeVerify granted', plan, 'price', priceId, 'session', sessionId);
