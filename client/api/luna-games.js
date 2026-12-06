@@ -14317,11 +14317,31 @@ async function sfIssueSession(res, email) {
      through a fake webhook endpoint that captures the token.
    - Challenge: when SF_CHALLENGE_VERIFY_URL is configured, the
      adapter posts {secret, token, ip} to it and requires a
-     {success:true} answer. In the local TEST posture only
+     {success:true} answer; a configured-but-unavailable
+     verifier FAILS CLOSED. In the local TEST posture only
      (SF_RUNTIME_ENV=test AND SF_CHALLENGE_FAKE=1) the seam's
      fake verifier accepts exactly the token 'test-challenge-ok'
-     — the suites' fixture. In every other posture an
-     unconfigured or unavailable challenge FAILS CLOSED. */
+     — the suites' fixture.
+   OWNER RULING (Tom, Dec 6, 2026) — NO-PROVIDER POSTURE: new
+   signups must work WITHOUT any external mail or challenge
+   provider. When a provider is NOT configured, signup
+   proceeds without it: no challenge is demanded, no
+   verification email is required, the account is created
+   emailVerified:false (the honest state — referral milestone
+   grants still require a VERIFIED email, so unverified
+   accounts never unlock grants, and paid entitlement never
+   depended on verification: Stripe proof is that gate), the
+   trial starts at signup, and a session is issued at once.
+   When a provider IS configured, the audited behavior above
+   is unchanged in every respect. A future audit round must
+   NOT "fix" this back: the no-provider posture is the
+   owner's decision, not a defect. */
+function sfMailProviderConfigured() {
+  return !!String(process.env.SF_MAIL_WEBHOOK_URL || '').trim();
+}
+function sfChallengeProviderConfigured() {
+  return !!String(process.env.SF_CHALLENGE_VERIFY_URL || '').trim();
+}
 async function sfMailSendVerification(email, token, kind) {
   const url = String(process.env.SF_MAIL_WEBHOOK_URL || '').trim();
   if (!url) return false;
@@ -14353,7 +14373,11 @@ async function sfChallengeVerify(req, body) {
       && String(process.env.SF_CHALLENGE_FAKE || '') === '1') {
     return token === 'test-challenge-ok';
   }
-  return false;
+  /* OWNER RULING (Dec 6, 2026): no challenge provider is
+     configured → no challenge is demanded (see the
+     no-provider posture note at the adapter seam). Only a
+     CONFIGURED provider fails closed, in the branch above. */
+  return true;
 }
 /* ---- Round 5E (L4): email-verification lifecycle ----
    A pending signup stores ONLY the token's hash at
@@ -14400,7 +14424,21 @@ async function sfStartVerification(email) {
    tested policy decision, and grandfathered accounts keep a
    working voluntary verify route via sfResendVerification. */
 function sfSigninAllowedByVerification(u) {
-  return !!u && u.emailVerified !== false;
+  if (!u) return false;
+  if (u.emailVerified !== false) return true;
+  /* OWNER RULING (Dec 6, 2026) — separate from the
+     grandfathering policy above, and NOT grandfathering: the
+     flag stays explicitly false. While NO mail provider is
+     configured there is no delivery route by which an
+     unverified account could ever confirm, and the owner
+     ruled signups must work without a provider — so sign-in
+     is allowed in that posture. The moment a provider IS
+     configured, the audited behavior returns: an explicit
+     false blocks until verified. The flag itself is never
+     rewritten by this predicate, so verified-only surfaces
+     (referral milestone grants) stay closed to the account
+     in every posture. */
+  return !sfMailProviderConfigured();
 }
 async function sfSessionUser(token) {
   if (!token || typeof token !== 'string' || token.length < 20) return null;
@@ -17335,20 +17373,25 @@ export async function sfHandler(req, res) {
       }
       /* Round 5E (L4): server-verified anti-automation
          challenge — BEFORE password hashing and BEFORE account
-         creation, and fail-closed: an invalid challenge, or an
-         unavailable/unconfigured verifier (outside the local
-         test fake), refuses the signup here. See
-         sfChallengeVerify for the adapter seam. */
+         creation. A CONFIGURED verifier is fail-closed: an
+         invalid challenge or an unavailable verifier refuses
+         the signup here. An UNCONFIGURED verifier demands no
+         challenge at all (OWNER RULING, Dec 6, 2026 — see
+         sfChallengeVerify for the adapter seam). */
       if (!(await sfChallengeVerify(req, body))) {
         return res.status(403).json({ ok: false, error: 'challenge failed — please retry' });
       }
       if (await sfLoadUser(email)) return res.status(409).json({ ok: false, error: 'account exists — sign in instead' });
       /* Round 5E (L4): EMAIL VERIFICATION LIFECYCLE. The account
-         is created UNVERIFIED (emailVerified:false) and signup
-         returns pending-verification WITHOUT a usable session;
-         the seven-day trial does NOT start here — it starts at
+         is created UNVERIFIED (emailVerified:false) and — in
+         the CONFIGURED posture — signup returns
+         pending-verification WITHOUT a usable session; the
+         seven-day trial does NOT start here — it starts at
          confirmation (sfVerifyEmail), which is also the only
-         moment a session is issued. A random one-time token is
+         moment a session is issued. (OWNER RULING, Dec 6, 2026:
+         in the NO-PROVIDER posture the trial starts at signup
+         and a session is issued at once — see the branch at
+         the end of this handler.) A random one-time token is
          generated, only its HASH is persisted, and the plaintext
          goes out through the mail adapter (sfStartVerification).
          Verification state is never accepted from the client.
@@ -17397,6 +17440,23 @@ export async function sfHandler(req, res) {
          attribution is not lost. */
       if (commit === 'ok-ref') {
         try { await sfProcessPendingReferral(email); } catch (e) { /* outbox retains it */ }
+      }
+      /* OWNER RULING (Tom, Dec 6, 2026) — NO-PROVIDER POSTURE:
+         when no mail provider is configured there is no
+         verification email to wait for, so signup completes
+         NOW: the 7-day trial starts here (in the configured
+         posture it starts at confirmation) and a session is
+         issued at once — the client's ordinary adopt-session
+         path takes it from there. The account stays
+         emailVerified:false. The trial start is persisted
+         with a plain SET: the account was created by the
+         atomic commit above and this request is its only
+         writer at this moment. */
+      if (!sfMailProviderConfigured()) {
+        u.trialEnds = now + SF_TRIAL_MS;
+        await upstashPipeline([['SET', sfUserKey(email), JSON.stringify(u)]]);
+        const csrf = await sfIssueSession(res, email);
+        return res.status(200).json({ ok: true, csrf, account: await sfAccountViewAsync(u) });
       }
       /* L4 round 6: a failed delivery is REPORTED, never
          dressed as "email sent" — the account stays safely
@@ -17880,7 +17940,11 @@ export async function sfHandler(req, res) {
          — a MISSING emailVerified flag is legacy-grandfathered
          and does not block sign-in; only an explicit false is
          pending. New signups are never grandfathered: they are
-         always created with emailVerified:false. */
+         always created with emailVerified:false. (OWNER RULING,
+         Dec 6, 2026: while no mail provider is configured, the
+         predicate itself admits an explicit false — see
+         sfSigninAllowedByVerification; with a provider
+         configured this gate is exactly as written here.) */
       if (!sfSigninAllowedByVerification(u)) {
         return res.status(403).json({ ok: false, pendingVerification: true, error: 'email not verified — check your inbox for the confirmation code' });
       }
