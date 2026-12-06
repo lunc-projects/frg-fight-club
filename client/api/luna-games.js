@@ -11035,10 +11035,38 @@ const SF_LUA_GIFT_COMMIT = [
      finalized record must agree on redeemer AND original
      timestamp, marker or no marker), and the audit (code,
      usedBy and usedAt must ALL match the intended entry). */
+  /* L6 round 16 (Marcus round-15 spec steps 1–2): TWO new
+     phases precede the state validation. (1) THE GATE
+     VERDICT: when this commit is to acquire its claim
+     (ARGV[8] non-empty), the JS tuple gate's verdict rides
+     as ARGV[9] and must be '1' — anything else is a
+     'conflict' with zero writes, so a commit whose fresh
+     tuple was judged invalid can never write, whatever the
+     stored state says. Direct-drive callers that pass no
+     claim (ARGV[8] empty) run the legacy mode below and are
+     judged by the state validation alone. (2) THE CLAIM
+     PHASE: claim acquisition lives HERE now, not in JS —
+     a standing claim naming a DIFFERENT email is 'busy';
+     a standing claim whose fence differs from ARGV[1] (or
+     that does not decode to a table) is 'lost'; a matching
+     standing claim is adopted; with NO standing claim the
+     script SETs KEYS[1] to ARGV[8] NX EX 600 itself and a
+     failed NX is 'lost' — acquisition, validation and the
+     writes below are ONE atomic transition, so the
+     validate-then-commit split of rounds ≤15 (gate in JS,
+     claim in JS, validation in Lua) can no longer be
+     interleaved. */
+  "if (ARGV[8] or '') ~= '' and (ARGV[9] or '') ~= '1' then return 'conflict' end",
   "local claim = redis.call('GET', KEYS[1])",
-  "if not claim then return 'lost' end",
-  "local okc, cdec = pcall(cjson.decode, claim)",
-  "if not okc or not cdec or cdec.fence ~= ARGV[1] then return 'lost' end",
+  'if claim then',
+  "  local okc, cdec = pcall(cjson.decode, claim)",
+  "  if not okc or type(cdec) ~= 'table' then return 'lost' end",
+  "  if type(cdec.email) == 'string' and cdec.email ~= ARGV[2] then return 'busy' end",
+  "  if cdec.fence ~= ARGV[1] then return 'lost' end",
+  'else',
+  "  if (ARGV[8] or '') == '' then return 'lost' end",
+  "  if redis.call('SET', KEYS[1], ARGV[8], 'NX', 'EX', '600') == false then return 'lost' end",
+  'end',
   "local wantRec = nil",
   "local okw, decw = pcall(cjson.decode, ARGV[4])",
   "if okw and type(decw) == 'table' then wantRec = decw end",
@@ -12017,6 +12045,35 @@ function sfGiftMarkerParse(raw) {
   }
   if (sfNormEmail(s) !== s) return { state: 'malformed', email: '', at: null };
   return { state: 'legacy', email: s, at: null };
+}
+/* L6 round 16 (Marcus round-15 spec step 4): THE DETERMINISTIC
+   MARKER CLASSIFIER — sfGiftMarkerClass(markerRaw, email, at).
+   It replaces the round-15 fallback reclassification (which
+   re-read the pair and pattern-matched ad hoc): given the
+   caller's email and the redemption time the caller intended,
+   a marker is exactly one of
+   - 'valid': a timestamped marker whose email AND at equal
+     the caller's pair, or a legacy bare marker naming the
+     caller (it carries no timestamp to disagree with);
+   - 'other-owner': the marker names a DIFFERENT account
+     (either form) — an other-owner finalization;
+   - 'malformed': everything else — a parser-malformed marker,
+     an ABSENT marker (it matches neither pair), and a
+     timestamped marker naming the caller at a DIFFERENT time
+     (it matches neither the caller's pair nor another
+     owner's: the pair is the unit of agreement).
+   Comparisons are EXACT — the parser already requires
+   canonical emails, and no lowercase normalization is applied
+   here or anywhere in the classification. The classifier is
+   built on the ONE shape primitive (sfGiftMarkerParse), the
+   same primitive the tuple validator consumes, so the two
+   can never drift apart. */
+function sfGiftMarkerClass(markerRaw, email, at) {
+  const p = sfGiftMarkerParse(markerRaw);
+  if (p.state === 'malformed' || p.state === 'absent') return 'malformed';
+  if (p.email !== email) return 'other-owner';
+  if (p.state === 'timestamped' && p.at !== at) return 'malformed';
+  return 'valid';
 }
 /* M4 + L1 round 5 (Marcus spec): offline-pack authenticity is
    ASYMMETRIC. The v3 metadata-only HMAC is replaced by a v4
@@ -14790,6 +14847,16 @@ export async function sfTestReferralPrepProbe(rec, ownerEmail, code) {
 export function sfTestProofStats(reset) {
   if (reset) { SF_PROOF_TEST_STATS.decisions = 0; SF_PROOF_TEST_STATS.providerReads = 0; }
   return { decisions: SF_PROOF_TEST_STATS.decisions, providerReads: SF_PROOF_TEST_STATS.providerReads };
+}
+/* L6 round 16 test seam: the deterministic marker classifier
+   and the tuple validator side by side, so the parity tests
+   can prove the two never disagree about a marker.
+   Production code never calls this. */
+export function sfTestGiftMarkerProbe(markerRaw, email, at, account, rec, auditRawOrNull, code) {
+  return {
+    cls: sfGiftMarkerClass(markerRaw, email, at),
+    tupleValid: sfGiftTupleValid(account, rec, markerRaw, auditRawOrNull, code),
+  };
 }
 function sfStripeRuleTable() {
   if (!sfStripeFixtureRules) return SF_STRIPE_RULES;
@@ -17835,63 +17902,71 @@ export async function sfHandler(req, res) {
            marker/record/audit state disagrees — the script
            wrote nothing and the caller answers a non-success
            integrity conflict. */
-        /* L6 round 15 (Marcus spec step 2): THE TUPLE GATE
-           RUNS FIRST — before the claim is even READ, let
-           alone acquired. Round 14's comment claimed this
-           order but the code acquired the claim (GET, then
-           SET NX — itself a mutation) before validating, so
-           a malformed tuple still produced a claim write.
-           Now the marker and audit entry are read fresh and
-           sfGiftTupleValid judges the tuple before ANY claim
-           GET/SET, EVAL, or account/record/marker/grant/
-           audit mutation: an invalid tuple answers
-           'conflict' with ZERO writes on every path. Absent
-           values are the repairable split states the
-           predicate deliberately passes; any PRESENT value
-           that disagrees — a malformed marker (including a
-           non-canonical serialization or a fractional/
-           non-finite timestamp), a finalized record whose
-           usedAt predates its creation, an inconsistent
-           audit entry — is a conflict. */
+        /* L6 round 16 (Marcus round-15 spec steps 1–2): the
+           JS tuple gate stays as a PRECHECK, but it is fed
+           FRESH values and its verdict is PASSED TO THE
+           COMMIT (ARGV[9]) — and claim acquisition has moved
+           INTO the script. Concretely:
+           1. The record (sfLoadGiftCode), the account
+              (sfLoadUser), the marker and the audit entry are
+              ALL re-read immediately before the gate (round
+              15 used the handler's earlier loads for the
+              record and account).
+           2. sfGiftTupleValid judges that fresh tuple; an
+              invalid tuple answers 'conflict' with ZERO
+              writes — no claim, no EVAL, nothing.
+           3. The claim is then only READ (never written) by
+              JS: a standing claim naming another account is
+              'busy'; a standing same-account claim's fence is
+              ADOPTED; with no claim, JS generates the fence
+              and the claim JSON, and the SCRIPT acquires the
+              claim (SET NX) inside the same EVAL that
+              validates the stored state and writes — so no
+              interleaving exists between acquisition,
+              validation and commit. */
+        let recF = rec;
+        let uF = u;
+        let gateVerdict = '0';
         {
-          const chk = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', 'sf:giftcode:audit:' + code]]);
-          const chkMarker = chk && chk[0] && chk[0].result !== null && chk[0].result !== undefined ? chk[0].result : null;
-          const chkAudit = chk && chk[1] && chk[1].result !== null && chk[1].result !== undefined ? chk[1].result : null;
-          if (!sfGiftTupleValid(u, rec, chkMarker, chkAudit, code)) return 'conflict';
+          let chkMarker = null;
+          let chkAudit = null;
+          try {
+            const chk = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', 'sf:giftcode:audit:' + code]]);
+            chkMarker = chk && chk[0] && chk[0].result !== null && chk[0].result !== undefined ? chk[0].result : null;
+            chkAudit = chk && chk[1] && chk[1].result !== null && chk[1].result !== undefined ? chk[1].result : null;
+            recF = (await sfLoadGiftCode(code)) || rec;
+            uF = (await sfLoadUser(u.email)) || u;
+          } catch (e) { return 'error'; }
+          if (!sfGiftTupleValid(uF, recF, chkMarker, chkAudit, code)) return 'conflict';
+          gateVerdict = '1';
         }
         const claimKey = sfGiftClaimKey(code);
         const cOut = await upstashPipeline([['GET', claimKey]]);
-        let claim = parseGiftClaim(cOut && cOut[0] && cOut[0].result);
-        let fence = claim ? claim.fence : '';
-        let claimValue = claim ? String(cOut[0].result) : '';
+        const claim = parseGiftClaim(cOut && cOut[0] && cOut[0].result);
+        let fence = '';
+        let claimValue = '';
         if (claim && claim.email !== u.email) return 'busy';
-        if (!claim) {
+        if (claim) {
+          /* Adopt the standing same-account claim's fence —
+             the script validates it again inside the EVAL. */
+          fence = claim.fence;
+          claimValue = String(cOut[0].result);
+        } else {
           fence = crypto.randomBytes(12).toString('hex');
           claimValue = JSON.stringify({ email: u.email, fence, at: now });
-          const set = await upstashPipeline([['SET', claimKey, claimValue, 'NX', 'EX', '600']]);
-          if (!set || !set[0] || set[0].result !== 'OK') {
-            const again = await upstashPipeline([['GET', claimKey]]);
-            const c2 = parseGiftClaim(again && again[0] && again[0].result);
-            if (!c2 || c2.email !== u.email || !c2.fence) return 'busy';
-            fence = c2.fence;
-            claimValue = String(again[0].result);
-          }
         }
         if (!fence) return 'busy';
-        /* The tuple gate already ran above (round 15: before
-           claim acquisition); from here the claim is held and
-           the fenced script is the only writer. */
-        const usr = JSON.parse(JSON.stringify(u));
+        const usr = JSON.parse(JSON.stringify(uF));
         /* M11 round 5: capture the Stripe binding BEFORE the
            grant — if the grant detaches it (moves it to
            stripePrev), the commit script removes the detached
            subscription's index mapping in the same atomic
            transition (KEYS[6]/ARGV[7] below). */
-        const prevSubId = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
-          ? String(u.stripe.subscription) : '';
+        const prevSubId = (uF.stripe && typeof uF.stripe === 'object' && uF.stripe.subscription)
+          ? String(uF.stripe.subscription) : '';
         applyGiftGrantTo(usr, anchor);
         const detachedSubId = (prevSubId && usr.stripe === null) ? prevSubId : '';
-        const recordJson = JSON.stringify(Object.assign({}, rec, { usedBy: u.email, usedAt: anchor }));
+        const recordJson = JSON.stringify(Object.assign({}, recF, { usedBy: u.email, usedAt: anchor }));
         const markerJson = JSON.stringify({ email: u.email, at: anchor });
         /* M8/L6 round 6 (Marcus spec): the audit write is an
            IDEMPOTENT PER-CODE key (sf:giftcode:audit:<code> =
@@ -17908,13 +17983,18 @@ export async function sfHandler(req, res) {
         const auditJson = JSON.stringify({ code, usedBy: u.email, usedAt: anchor });
         let outcome = null;
         try {
+          /* L6 round 16: ARGV[8] is the claim JSON the script
+             acquires when no claim stands (the adopted
+             standing claim's own bytes when one does), and
+             ARGV[9] is the JS gate's verdict ('1' — this call
+             site is only reached after the gate passed). */
           outcome = await sfEval(SF_LUA_GIFT_COMMIT,
             detachedSubId
               ? [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:audit:' + code, 'sf:stripe:sub:' + detachedSubId]
               : [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:audit:' + code],
             detachedSubId
-              ? [fence, u.email, markerJson, recordJson, JSON.stringify(usr), auditJson, u.email]
-              : [fence, u.email, markerJson, recordJson, JSON.stringify(usr), auditJson]);
+              ? [fence, u.email, markerJson, recordJson, JSON.stringify(usr), auditJson, u.email, claimValue, gateVerdict]
+              : [fence, u.email, markerJson, recordJson, JSON.stringify(usr), auditJson, '', claimValue, gateVerdict]);
         } catch (e) {
           /* The script is atomic: if it landed, the account
              record carries the grant tag; if it did not, the
@@ -17942,6 +18022,18 @@ export async function sfHandler(req, res) {
         if (outcome === 'ok' || outcome === 'already') {
           for (const k of Object.keys(u)) delete u[k];
           Object.assign(u, usr);
+        }
+        /* L6 round 16: when the script acquired OUR claim
+           inside the EVAL (no claim stood when JS read it)
+           and the answer is a non-success 'conflict'/'taken',
+           the acquired claim is OURS to release — the same
+           compare-and-delete the EVAL-exception path uses —
+           so a losing or refused commit leaves no claim
+           residue behind. A claim that stood BEFORE this
+           call (the adopted recovery claim) is never touched
+           here. */
+        if ((outcome === 'conflict' || outcome === 'taken') && !claim) {
+          try { await sfCasDel(claimKey, claimValue); } catch (e2) { /* the claim TTL is the backstop */ }
         }
         return outcome || 'error';
       };
@@ -18114,29 +18206,46 @@ export async function sfHandler(req, res) {
         return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
       }
       if (outcome === 'conflict') {
-        /* L6 round 15: a CONCURRENT first redemption can land
-           between this request's state reads and its fenced
-           commit — the winner's finalized record then makes
-           the script answer 'conflict', where the SAME state
-           seen at load time (the branch above) answers
-           'already used'. (Rounds ≤14 stopped the loser at
-           the winner's claim instead; the round-15
-           gate-before-claim order lets her reach the script.)
-           Re-read the pair once and reclassify ONLY that
-           race: a malformed marker still conflicts first
-           (the load-time order); a finalization naming
-           ANOTHER account is the race loss, answered exactly
-           like the load-time branch. Every other conflict —
-           this account's own damaged tuple — keeps the
-           integrity answer, and nothing is written either
-           way. */
-        const reOut = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', sfGiftCodeKey(code)]]);
-        const reMarker = sfGiftMarkerParse(reOut && reOut[0] && reOut[0].result !== null && reOut[0].result !== undefined ? reOut[0].result : null);
+        /* L6 round 16 (Marcus round-15 spec step 4): the
+           DETERMINISTIC CLASSIFIER replaces the round-15
+           fallback reclassification. A concurrent first
+           redemption can land between this request's reads
+           and its atomic commit — the script then answers
+           'conflict'. The marker is re-read once and
+           classified against THIS caller's pair (email +
+           the intended redemption time, `now` on this fresh
+           path):
+           - 'other-owner' (or a record finalized by another
+             account) is the race loss — answered exactly
+             like the load-time branch ('already used');
+           - 'valid' means the finalization is THIS caller's
+             own (a concurrent request of the same account
+             landed first): the recovered success is answered
+             ONLY when the fresh tuple validates AND the
+             account's grant is shape-valid; anything less is
+             the integrity conflict;
+           - 'malformed' is the integrity conflict, exactly
+             as a malformed marker conflicts first at load
+             time.
+           Nothing is written on any of these paths. */
+        const reOut = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', sfGiftCodeKey(code)], ['GET', 'sf:giftcode:audit:' + code]]);
+        const reMarkerRaw = reOut && reOut[0] && reOut[0].result !== null && reOut[0].result !== undefined ? reOut[0].result : null;
         let reRec = null;
         try { reRec = JSON.parse((reOut && reOut[1] && reOut[1].result) || 'null'); } catch (e) { reRec = null; }
-        if (reMarker.state !== 'malformed'
-            && ((reMarker.email && reMarker.email !== u.email) || (reRec && reRec.usedBy && reRec.usedBy !== u.email))) {
+        const reAuditRaw = reOut && reOut[2] && reOut[2].result !== null && reOut[2].result !== undefined ? reOut[2].result : null;
+        const cls = sfGiftMarkerClass(reMarkerRaw, u.email, now);
+        if (cls === 'other-owner' || (reRec && reRec.usedBy && reRec.usedBy !== u.email)) {
           return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
+        }
+        if (cls === 'valid') {
+          const freshU = await sfLoadUser(u.email);
+          if (freshU && sfGiftGrantShapeOk(freshU.giftGrant, code, reRec)
+              && sfGiftTupleValid(freshU, reRec, reMarkerRaw, reAuditRaw, code)) {
+            for (const k of Object.keys(u)) delete u[k];
+            Object.assign(u, freshU);
+            await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
+            return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
+          }
         }
         return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
       }
