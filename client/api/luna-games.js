@@ -11299,7 +11299,12 @@ const SF_LUA_GIFT_COMMIT = [
   "-- so NaN and both infinities are rejected by name, and the",
   "-- timestamp must be an integer (the writer's form; cjson decodes",
   "-- 1e999 to +inf, which the old guard also let through).",
-  "    if type(dec.at) ~= 'number' or dec.at <= 0 or dec.at ~= dec.at or dec.at == math.huge or dec.at == -math.huge or dec.at ~= math.floor(dec.at) then return 'conflict' end",
+  "-- L6 round 18: the timestamp must ALSO be a safe integer",
+  "-- (<= 9007199254740991 = 2^53-1), matching the JS parser's",
+  "-- Number.isSafeInteger bound — beyond it the JS canonical",
+  "-- bytes switch to exponent form and can never equal the",
+  "-- %.0f fixed-digit reconstruction below.",
+  "    if type(dec.at) ~= 'number' or dec.at <= 0 or dec.at ~= dec.at or dec.at == math.huge or dec.at == -math.huge or dec.at ~= math.floor(dec.at) or dec.at > 9007199254740991 then return 'conflict' end",
   /* L6 round 17 (Marcus round-16 spec step 6): BYTE
      equivalence with sfGiftMarkerParse — the stored
      marker must BE the canonical re-serialization of its
@@ -12139,7 +12144,15 @@ function sfGiftMarkerParse(raw) {
        other faithful-but-different serialization is
        MALFORMED: the marker on disk is the writer's string
        or it is not the writer's marker. */
-    if (typeof m.at !== 'number' || !Number.isFinite(m.at) || m.at <= 0 || !Number.isInteger(m.at)) return { state: 'malformed', email: '', at: null };
+    /* L6 round 18 (Marcus round-17 spec): the timestamp must
+       ALSO be a SAFE integer. At >= 1e21 JSON.stringify emits
+       exponent form (1e+21) while the Lua side reconstructs
+       with string.format('%.0f') (fixed digits), so the two
+       canonical-byte forms diverge and the sides disagree.
+       The accepted domain is positive safe integers
+       (1 .. 2^53-1) on BOTH sides; the Lua guard in
+       SF_LUA_GIFT_COMMIT carries the same bound by literal. */
+    if (typeof m.at !== 'number' || !Number.isFinite(m.at) || m.at <= 0 || !Number.isSafeInteger(m.at)) return { state: 'malformed', email: '', at: null };
     if (s !== JSON.stringify({ email: m.email, at: m.at })) return { state: 'malformed', email: '', at: null };
     return { state: 'timestamped', email: m.email, at: m.at };
   }
