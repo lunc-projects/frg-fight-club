@@ -16325,7 +16325,17 @@ export async function scanLookupHandler(req, res) {
         }
       }
       if (!deduped && !dupUncovered && legacyBase + reserved > SCAN_GATE_FREE_TOTAL) {
-        await releaseReservation();
+        /* M2 round 8 (Marcus spec): the over-cap release is
+           CHECKED like every other exit — an unconfirmed
+           release means the reservation state is unknown, so
+           the answer is the retryable 503, never the limit
+           (a limit over an unsettled reservation would tell
+           the visitor their scans are gone while the counter
+           may still settle differently). */
+        const released = await releaseReservation();
+        if (!released) {
+          return res.status(503).json({ ok: false, unavailable: true, retryable: true, error: 'scan outcome unconfirmed' });
+        }
         const limitResp = { ok: true, limit: true, free: SCAN_GATE_FREE_TOTAL, used: SCAN_GATE_FREE_TOTAL };
         /* M3: tell the page its stored promo grant is over so
            it can drop the stale local copy. */
@@ -16414,7 +16424,15 @@ export async function scanLookupHandler(req, res) {
     }
     }
     if (unavailable) {
-      await releaseReservation();
+      /* M2 round 8 (Marcus spec): the upstream-unavailable
+         release is CHECKED too — if it cannot be confirmed,
+         the retryable 503 replaces the normal unavailable
+         answer (the visitor retries; the reservation either
+         settled on retry or stays conservatively charged). */
+      const released = await releaseReservation();
+      if (!released) {
+        return res.status(503).json({ ok: false, unavailable: true, retryable: true, error: 'scan outcome unconfirmed' });
+      }
       return res.status(200).json({ ok: false, unavailable: true, error: 'lookup upstream unreachable' });
     }
     /* A completed lookup keeps its reservation — that IS the
@@ -16476,7 +16494,14 @@ export async function scanLookupHandler(req, res) {
               claimHeld = true;
               claimToken = c2.token || claimToken;
               if (legacyBase + reserved > SCAN_GATE_FREE_TOTAL) {
-                await releaseReservation();
+                /* M2 round 8 (Marcus spec): the duplicate-
+                   resolution cap release is CHECKED — an
+                   unconfirmed release answers the retryable
+                   503, not the limit. */
+                const released = await releaseReservation();
+                if (!released) {
+                  return res.status(503).json({ ok: false, unavailable: true, retryable: true, error: 'scan outcome unconfirmed' });
+                }
                 const limitResp = { ok: true, limit: true, free: SCAN_GATE_FREE_TOTAL, used: SCAN_GATE_FREE_TOTAL };
                 if (foundingState === 'expired') limitResp.promoExpired = true;
                 if (foundingInfo && foundingInfo.expires) limitResp.promoExpires = foundingInfo.expires;
@@ -16535,8 +16560,17 @@ export async function scanLookupHandler(req, res) {
     if (foundingInfo && foundingInfo.expires) payload.promoExpires = foundingInfo.expires;
     return res.status(200).json(payload);
   } catch (e) {
-    await releaseReservation();
+    /* M2 round 8 (Marcus spec): the catch-all cleanup is
+       CHECKED — if the release cannot be confirmed, the
+       answer is the retryable 503 (the reservation state is
+       the thing that is unknown), not the generic 500; the
+       original error is still logged separately above the
+       response either way. */
+    const released = await releaseReservation();
     console.error('scan gate failed', e && e.message);
+    if (!released) {
+      return res.status(503).json({ ok: false, unavailable: true, retryable: true, error: 'scan outcome unconfirmed' });
+    }
     return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
   }
 }
