@@ -14462,6 +14462,15 @@ let sfStripeFixtureRules = null;
 export function sfTestInstallStripeFixtureRules(rules) {
   sfStripeFixtureRules = (rules && typeof rules === 'object' && !Array.isArray(rules)) ? rules : null;
 }
+/* H2 round 14 (Marcus spec step 2): the seam has an explicit
+   UNINSTALL. After uninstall the fixture catalog is gone:
+   sfStripeRuleTable() returns the production rules alone,
+   fixture IDs resolve to nothing, and no fixture rule is
+   callable through any resolution path until a fresh install.
+   (Production never calls either function.) */
+export function sfTestUninstallStripeFixtureRules() {
+  sfStripeFixtureRules = null;
+}
 function sfStripeRuleTable() {
   if (!sfStripeFixtureRules) return SF_STRIPE_RULES;
   return Object.assign({}, SF_STRIPE_RULES, sfStripeFixtureRules);
@@ -14535,6 +14544,54 @@ function sfStripeRuleFor(priceId) {
   const rule = table[priceId];
   if (!sfStripeRuleShapeOk(priceId, rule)) return null;
   return { id: priceId, priceId, plan: rule.plan, amount: rule.amount, currency: rule.currency, interval: rule.interval, intervalCount: rule.intervalCount, months: rule.months };
+}
+/* H2 round 14 (Marcus spec step 3): the PRODUCTION-ONLY
+   rule resolution. A persisted Stripe claim is validated
+   against SF_STRIPE_RULES — the canonical production rule
+   set — and against NOTHING else: never the fixture seam's
+   merged table, never the configured-ID list, never an
+   environment snapshot or a stale cache. The production
+   table itself must be shape-valid (every rule passes the
+   exact contract), and the price ID must be an OWN key of
+   it. A fixture price ID therefore has no claim rule even
+   while the test seam is installed: fixture overlap can
+   never replace — or impersonate — a production rule on
+   the claim path. */
+function sfStripeProductionRuleFor(priceId) {
+  if (typeof priceId !== 'string' || !priceId) return null;
+  if (!sfPlainObject(SF_STRIPE_RULES)) return null;
+  for (const id of Object.keys(SF_STRIPE_RULES)) {
+    if (!sfStripeRuleShapeOk(id, SF_STRIPE_RULES[id])) return null;
+  }
+  if (!sfOwn(SF_STRIPE_RULES, priceId)) return null;
+  const rule = SF_STRIPE_RULES[priceId];
+  return { id: priceId, priceId, plan: rule.plan, amount: rule.amount, currency: rule.currency, interval: rule.interval, intervalCount: rule.intervalCount, months: rule.months };
+}
+/* H2 round 14 (Marcus spec steps 3–4): THE one shared
+   persisted-claim validator. Every claim consumer — the
+   cron sweep's record validation (sfClaimRecordValid) and
+   claim completion itself (sfCompleteStripeClaim, on the
+   direct, recovered and cron paths alike, since all three
+   funnel through it) — resolves the claim's priceId through
+   the canonical PRODUCTION rule above and revalidates the
+   FULL rule: the claim's plan must equal the rule's plan
+   exactly, and every rule field the claim carries (amount —
+   the full term unit_amount — currency, interval,
+   intervalCount, months) must agree with the rule. A claim
+   naming a fixture ID, an unknown ID, or any field that
+   disagrees with its production rule is not valid work. */
+function sfPersistedClaimRuleOk(claim) {
+  if (!claim || typeof claim !== 'object' || Array.isArray(claim)) return false;
+  if (typeof claim.priceId !== 'string' || !claim.priceId) return false;
+  const rule = sfStripeProductionRuleFor(claim.priceId);
+  if (!rule) return false;
+  if (claim.plan !== rule.plan) return false;
+  if (claim.amount !== undefined && claim.amount !== rule.amount) return false;
+  if (claim.currency !== undefined && claim.currency !== rule.currency) return false;
+  if (claim.interval !== undefined && claim.interval !== rule.interval) return false;
+  if (claim.intervalCount !== undefined && claim.intervalCount !== rule.intervalCount) return false;
+  if (claim.months !== undefined && claim.months !== rule.months) return false;
+  return true;
 }
 function sfStripePriceShapeOk(price) {
   /* H2 round 12 (Marcus spec): the price must be a PLAIN
@@ -15181,14 +15238,14 @@ function sfClaimRecordValid(claim, keySessionId) {
      names a supported plan beside an unrelated or
      unresolvable price ID is not valid work. Any amount /
      currency / interval / intervalCount / months fields the
-     claim carries must also agree with the rule. */
-  const rule = sfStripeRuleFor(claim.priceId);
-  if (!rule || rule.plan !== claim.plan) return false;
-  if (claim.amount !== undefined && claim.amount !== rule.amount) return false;
-  if (claim.currency !== undefined && claim.currency !== rule.currency) return false;
-  if (claim.interval !== undefined && claim.interval !== rule.interval) return false;
-  if (claim.intervalCount !== undefined && claim.intervalCount !== rule.intervalCount) return false;
-  if (claim.months !== undefined && claim.months !== rule.months) return false;
+     claim carries must also agree with the rule.
+     H2 round 14: that resolution IS the one shared
+     persisted-claim validator (sfPersistedClaimRuleOk),
+     resolving against the canonical PRODUCTION rules only —
+     never the fixture seam, the configured list, or any
+     snapshot/cache — so the sweep and completion judge a
+     claim by exactly the same rule. */
+  if (!sfPersistedClaimRuleOk(claim)) return false;
   if (typeof claim.livemode !== 'boolean') return false;
   if (claim.appliedAt !== undefined
     && !(typeof claim.appliedAt === 'number' && Number.isFinite(claim.appliedAt) && claim.appliedAt >= 0)) return false;
@@ -15414,9 +15471,18 @@ async function sfCompleteStripeClaim(claim) {
      rejection is persisted as a blocked marker on the claim
      record itself (the mode-rejection pattern — account,
      binding and index bytes are untouched), so the failure
-     is durable and visible instead of a silent completion. */
-  const claimRule = sfStripeRuleFor(claim.priceId);
-  if (!claimRule || claimRule.plan !== claim.plan) {
+     is durable and visible instead of a silent completion.
+     H2 round 14: the revalidation is the ONE shared
+     persisted-claim validator (sfPersistedClaimRuleOk),
+     resolving against the canonical PRODUCTION rules only —
+     a claim naming a fixture ID fails here even while the
+     test seam is installed, because fixture rules are not
+     production rules and can never govern a grant. The same
+     validator runs AGAIN immediately before the grant write
+     below (after the customer match), so the full rule —
+     amount included — is revalidated at the last moment
+     before any grant or completion write. */
+  if (!sfPersistedClaimRuleOk(claim)) {
     claim.blocked = 'rule-mismatch';
     await sfSetStrict(claimKey, JSON.stringify(claim));
     return false;
@@ -15492,6 +15558,20 @@ async function sfCompleteStripeClaim(claim) {
   }
   if (String(subNow.customer || '') !== claim.customer) {
     claim.blocked = 'customer-mismatch';
+    await sfSetStrict(claimKey, JSON.stringify(claim));
+    return false;
+  }
+  /* H2 round 14 (Marcus spec step 4): the shared
+     persisted-claim validator runs ONE more time,
+     immediately before the grant write — the full canonical
+     production rule (amount included) revalidated at the
+     last moment, so no state that changed since the entry
+     check (a repaired or tampered claim, a changed rule
+     table) can carry a stale validation into the grant. A
+     failure blocks exactly like the entry check: no grant,
+     no completion marker, no account/index mutation. */
+  if (!sfPersistedClaimRuleOk(claim)) {
+    claim.blocked = 'rule-mismatch';
     await sfSetStrict(claimKey, JSON.stringify(claim));
     return false;
   }
