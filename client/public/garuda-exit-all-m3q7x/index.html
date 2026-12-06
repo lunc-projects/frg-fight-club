@@ -109,7 +109,7 @@
 <div class="wrap">
 
   <h1>🦅 Garuda — Exit Any Staking Pool</h1>
-  <p class="sub">Unstake and withdraw from <b>any Garuda regular staking pool</b> directly
+  <p class="sub">Unstake and withdraw from <b>any Garuda regular or cross-staking pool</b> directly
   on the Luna Classic blockchain — with your own wallet, and nobody else's website. You sign
   every step yourself in your wallet app (Galaxy Station or Keplr). This page holds no
   keys, asks for no seed, and signs nothing on any server.</p>
@@ -117,10 +117,11 @@
   <div class="danger">
     <h2>⚠️ Read this first</h2>
     <p style="margin:0">Garuda's website is not used here — this page talks straight to
-    the Luna Classic blockchain. It covers Garuda's <b>REGULAR</b> staking pools.
-    Cross-staking and NFT staking are different systems and are <b>not</b> covered by this
-    page. Unstaking starts the pool's waiting period; when it ends, return and tap
-    Withdraw. A small GRDX unstaking fee applies — shown before you sign.</p>
+    the Luna Classic blockchain. It covers Garuda's <b>REGULAR</b> staking pools and,
+    in the section below, Garuda's <b>CROSS-STAKING</b> pools. NFT staking is a different
+    system and is <b>not</b> covered by this page. Unstaking starts the pool's waiting
+    period; when it ends, return and tap Claim. A small GRDX unstaking fee applies —
+    shown before you sign.</p>
     <ul>
       <li>These pools' contract admin was moved to an unknown wallet — unstake as soon as you can. If a pool's code has been changed on chain, its card below <b>locks itself</b> and tells you not to sign.</li>
       <li>Garuda's factory charges the GRDX unstaking fee (read live from the chain, shown on each card). The pool contract collects it from your wallet when you unstake; it goes to Garuda's fee wallet. This page does not set it and does not receive it.</li>
@@ -131,8 +132,9 @@
   <div class="card">
     <h2><span class="n">1</span>Connect your wallet</h2>
     <p class="note" style="margin-top:0">Connect the wallet you staked with. This page then
-    checks your stake across <b>every</b> Garuda regular pool and pins the pools you are in
-    at the top — stake, pending unstakes and rewards, read live from the chain.</p>
+    checks your stake across <b>every</b> Garuda regular pool and every cross-staking pool.
+    Regular pools you are in are pinned at the top; cross-staking pools open in their own
+    section below — stake, pending unstakes and rewards, read live from the chain.</p>
     <div id="walletList"><p class="note">Loading the wallet list…</p></div>
     <div id="pairBox">
       <div class="lbl" style="margin-top:0">Pairing link ready</div>
@@ -160,6 +162,15 @@
   </div>
   <p class="note" id="poolCount" style="margin:0 0 10px"></p>
   <div id="poolCards"></div>
+
+  <div class="sechead">Cross-staking pools</div>
+  <p class="note" id="xpoolStatus" style="margin:0 0 10px">Loading the cross-staking pool list from the chain…</p>
+  <p class="note" style="margin:0 0 10px">Garuda's <b>cross-staking</b> contracts — stake one token, earn rewards in
+  several others — are a different system from the regular pools above. This section reads them live
+  from the cross-staking factory registry. Same rules as above: you sign everything yourself, the
+  factory unstaking fee (read live from the chain) is shown before you sign, and every card locks
+  itself if its code has changed on chain.</p>
+  <div id="xPools"></div>
 
   <footer>
     Chain reads come straight from the public Terra Classic LCD
@@ -2911,6 +2922,12 @@ function extractHash(r){
    known Garuda pool, or the proven two-message unstake (an
    increase_allowance on the Garuda fee token whose spender IS
    the pool, followed by the unstake on that same pool).
+   The Garuda CROSS-STAKING set (GUARD_CROSS_POOLS below, pool
+   code 11751, read from the cross factory registry) follows
+   the same rules with one addition: a lone
+   {"claim" | "unstake_id"} releases one matured unstake
+   entry — cross pools only, never on a regular pool, and
+   "redeem" never fires on a cross pool.
    Anything else — another action, another contract, another
    spender, an extra field, a second pool — is blocked here and
    never reaches the wallet. (This send path can only ever
@@ -2919,6 +2936,7 @@ function extractHash(r){
 const GUARD_BANNER_TEXT = 'Blocked: this transaction is not the expected exit action.';
 const GUARD_POOLS = new Set(['terra10e4yfx3384ra50pgnmfv0cgam802hvf5h4p9xqna9s0x077aqumsxdt5mk','terra13074c53ns8ecsgfjn9rmnmmkwul05svugek77ayaxff5fs0v7vkq4rk4mq','terra14zrdqwta2yny3xpnjaz4ed8lpjjk7f60j72zt5w8hx4squfhax5qzkdtpj','terra167az9nn26afp3ve4xkc7cdr54n3pgh4zhdrlaplffhstzfzg386q6vkzp5','terra16dfrlvyxdscudl7lphzdp7yqj0zgglqmzhesx6av28uqk0nf000qj2jjkl','terra173aruunt787qwt44ljg0deryuj807pldm22vdk2rrmrze9kpwtmsaq2nn3','terra17avs3pllpjheny9ajge5rrq6cr4hw4j4yrlgu47lt2ys33gls8uqlllua0','terra17pwxwpxju6e4lyvxwwtwygxr0tqu3hjy84vxcquxg6fw43eyyqnsrzzqtj','terra18sv6s39ddjkfypfazcfez2jl3srk32zgmlc7v3qxdczyyggftyksrlnm5n','terra18tth5k9ycj300krlk20y264jmqepar32kwdf8wank0wx5r5434xsqancsk','terra18wcz09yn2fxlc9g8q5fsdyj900gdsyqmmmtt5yyl95ptznz7cw4qatrtaq','terra18xhghdltu2w2jfxdjfc0a73n3x4k44a3lz3xh9sqgk3tus6mqcysuwdjaz','terra18zqvk5kt9gz7zak7954uuw5uy3au8j85w728kukwmwyfwlatkv4qpfsaf7','terra1aqlmctg3xxzkdjr6wdymnw3aquw06lstkcu9frkdlk7qcqwupu2qyvq4cs','terra1av2rm3vrt7qn4tfmk02vde746lt2f8mh8gudmyhq6qvrrz6am9hskv4q0d','terra1awdyvmnnrrv8vhjty3pqqrq0vthmdpja4etza2lpslzzcs0mt2ys63erx2','terra1c4n0pp82u8x8lyp470uxtg9ff5qy3x42zaf2277jjd02hrg76zjsu0fdxt','terra1c7nef2lwmylrqj4zd8kaqcay599g4dnke7rhqkukpf2h45c8m4kq6d5mj2','terra1carxa7kcsxg3gpgwp02m6g60fvetu2wl3xmhkjc6axjgsrqdfttssv8fdq','terra1czyzgyyhep3v78f3mflt827hs6kxuy70guwhmdzg035guc8wamds62et72','terra1dmqek2y6k03cqp69tvntcwucqdqjrysv6lfqj34p0240332452kqrp3767','terra1dn75gndrcd3tlnn3dq2t7t5dm74fqwuxp7f3su3k0ddxtret7a7ss59vzy','terra1fx439sdlax9pznc6cg2lr5hle3s7l97lrvjjs7t67smhk8vm6hvs6r6t7j','terra1g0lt2f0fpeepnfmh24f7fywhl9yrxy3wmwjxzshasupy5c4lcses2pwwk2','terra1gh7nwdvuvvffxl4zs78qcz2sp9sus5m27shdu0zvvq2c5j5935hqsz9pzd','terra1hdvjrnk75e00rucwd08c8h4afqnpmds5kjrmpsj337880hwr79eqsxclcc','terra1jgw6vxadgxlqat6x5y6rqlpewme6j42h9788zsdumgu2nc2pkp0snupe9s','terra1jr46teqmmvmwqqfjrmtw46p20afslgaxrlc3g8gk4ut4m7kfwdsseyrgu5','terra1k24c7ls5nvagucz3e706cd953ax427zjax4fj5gvgcpdywpj8cuqkm7ajf','terra1k2s84ha9aa623z9ekxz49mz2mkm6ckvqlv2qnqerus2y8a4kuuzs0xyvwd','terra1k70jvr5gdjk9wy2dxxpztlpcg36nj32kpnaxu59ge2uy8n20vatq8jjn0s','terra1kaqxa7zcs3h0sd4nuu7znfuw8fkschwud5qe7s7z5af9td5wge6qnc6nv5','terra1lfttgkdq9wysjrryrxq282jflk9ns607yd4fhvtw9ytvs26vwgns2jldun','terra1m4h42w2zgmnal8zej6wv3p6swtwk7cdzy7ca76msgsxwaf0t30cscha8gg','terra1mwlz4q65mf2pdzrxkjqxw8n2s9pq3rhwwrjzvgh5ek6zlw7qdceskwdt3j','terra1mxuknyzr7s5u668zj9tla2u4z9fpk6ug7sshly52gmglgf7ylgsskxx7xa','terra1n4f0nt89pv6lrqs33urhkwvchy0xg9r3lfv4w75caeujd8vv982q88vcft','terra1nkc6r2tlu099wpymxyqnaw8vrlvn086252fh53e0ek5gza4htvcqcphwh8','terra1nngx763e4f3fv0gmc8hdmj75kmjsa2uawutr6a4dnwcwkjplacyqhsz3hh','terra1p06x57ft0chgrjeqxem389d79pewvu7z6wcnunu0ccj4tgjy6r6sxqvdyk','terra1pa6sf55g6y892k9z046r6ytn39ds4nlp42dh37lpx3vgx858csjqk40q8q','terra1pccpsy6f5mrgvxtjlsn6trz0k7gzfccjcnlzgwjxauy5zcvgwlwsfp59eg','terra1phumlea6qx3dngfd3f0d2rm73pdhelqjptdsv068sdv45cmngltse6uuv6','terra1ptdyve07wpm7weryhp3thtdn4cu47l0z94xfc3qpdppj4wnm2x7qdf53mr','terra1qje40t8lp0klk0jyd42t33acwch2kuszpuuewvquu062pam3fyqqjd2va8','terra1qjpakr9hf3lshsjnh6d3p4jzd0jnqy4ep7vlh498t93g2h7gjlasn6a6nk','terra1qm9pdfwn64hhxprncfaeshpp2clkjq0v62cmjatk76le3rsr5tyq6vtqek','terra1qttxawzjph3253cmer4ypepzh75elv82pz79w32k9g3e53gum4fsl7esa3','terra1saq633ak6jqwpyje8sh8gnf72ruztekj3udmlccpyhr2ejptlzzqe4fkx3','terra1tdspuqafqsl64dtfhqs7w3dtk5gwj45z42uvukgwddjnq7u5x32qr5xwse','terra1tpy57h2jv6904tfycrmskyg54f5xzu30arn5m3v89tz7pyw8qlgsvvgww5','terra1tu88u5kzdq6rx6z8hrv5a3nr0ashaee80r7u98zed3ufegj0un7qgtfr25','terra1up3xhkv8mj8lznlgkn2qams06fuyh8kzcldmhesum53wap2pdxlq4v7xy2','terra1v3up7v4fk6ln3ep3w5kfua0lfx75para4l0r7g35gwkdc9valz9qnvqxkl','terra1v7swj9wst9mk6trkwtk29p5gl49kk3mfn9ry0v48gqxhf69y7cqqth5pxw','terra1vtclwndv7ts95cw60gw7m0ylg73u7j4cs4p3ru8hedl3g6a79ngq0ufjmh','terra1wnmfwqu2g7j365nazshu2x9sdvte483ev680drvdw62vfw44e7xq3j7qwq','terra1xszgz28vem5g2mwuwtxmeq3x6llfu34pwcdls6d0pxyc9pnl9l0saf9jp3','terra1xvjwd55c4z932xu04npl296g8mmjhlzxy8rlvrkgwgnxve53w88q2mer37','terra1y52tjsu3vy9kred20vh7ge53hh38ahsagjlfnfhufwdppma9w2as63kcxh','terra1y56h8lk5s2md6yjvllefph4ca70yk4r0qtvt6uyh27m2fjypuyyspgrr6q']);
 
+const GUARD_CROSS_POOLS = new Set(['terra13frf88v48egxhg5gtzmzzncag9wkxd00q76n65mqylg3hsnp3qrqsllpey','terra14wm6m7dz9k3vvqgdy9w367a7waawg6urcfejxteapt4m5200wcwstd05gt','terra1a7qvzth9s789n34kawy5wgsmne9vrhmzecwy7qtpf9e8s7ktuahqzhpu03','terra1dttut659lxn35m7elu794rglzjzmph3a7v8cs6866qn0csa05u7sk0jg3s','terra1hft7d55fuvj7ewarzmyqt8kle50wmpktq4swl3nj0k0faavcxaxsgvqsrw','terra1n9sfyjsnzjpshn7rq3xxh43p3m0khg65urge4ypflxsdk8d5jx7svz0lu7','terra1s5zxw5p44y2rh8l7egv5ctj9h00dwuy9yv37q7ls2y40xpk0mscs20l7y8','terra1x5mw4yjv7kntyxr6ufxhhs4w3a5fu5argcah7jr3jk8zkr3utccqx9qzrp','terra1ytpnfahrgq7pf2807nzccsv08uky33xtzjrlme5fzh74lv7ja4tqtwvs5p']);
 const GUARD_FEE_TOKEN = 'terra12f3f5fzfzxckc0qlv3rmwwkjfhzevpwmx77345n0zuu2678vxf0sm6vvcw';
 function guardAddr(a, len){ return typeof a === 'string' && new RegExp('^terra1[02-9ac-hj-np-z]{' + len + '}$').test(a); }
 function guardBlocked(reason){
@@ -2962,6 +2980,10 @@ function guardParseMsg(m){
     return { kind: 'claim', contract: m.contract };
   if (k === 'redeem' && vk === 'id' && /^\d+$/.test(String(v.id)))
     return { kind: 'redeem', contract: m.contract };
+  /* Cross-staking release: {"claim":{"unstake_id":<integer>}} — the id
+     is a JSON number on this contract family (proven by LCD sim). */
+  if (k === 'claim' && vk === 'unstake_id' && Number.isInteger(v.unstake_id) && v.unstake_id >= 0)
+    return { kind: 'xclaim', contract: m.contract };
   guardBlocked('a message shape is not on the whitelist');
 }
 function guardCheckExit(sender, msgs){
@@ -2982,7 +3004,13 @@ function guardCheckExit(sender, msgs){
       guardBlocked('the approval spender is not the pool being unstaked');
     pool = ps[1].contract;
   }
-  if (!GUARD_POOLS.has(pool)) guardBlocked('the target contract is not a known Garuda staking pool');
+  const poolIsCross = GUARD_CROSS_POOLS.has(pool);
+  if (!poolIsCross && !GUARD_POOLS.has(pool))
+    guardBlocked('the target contract is not a known Garuda staking pool');
+  if (poolIsCross && ps.some(function(p){ return p.kind === 'redeem'; }))
+    guardBlocked('the redeem action does not exist on a cross-staking pool');
+  if (!poolIsCross && ps.some(function(p){ return p.kind === 'xclaim'; }))
+    guardBlocked('the claim action belongs to cross-staking pools only');
   return pool;
 }
 window.__guardCheckExit = guardCheckExit;
@@ -3040,5 +3068,600 @@ renderButtons().catch(() => {});
 </script>
 
 <script src="/t.js" defer></script>
+<script>
+/* ============================================================
+   Garuda CROSS-STAKING exit — companion shell block. Same
+   patterns as the regular-pool shell above: live chain reads
+   via window.EXIT.smart, sends ONLY through
+   window.EXIT.sendExecute (whose pre-sign guard whitelists
+   these contracts and shapes), plain-words panel + post-tx
+   on-chain proof before anything is called done.
+
+   Cross-staking family (Terra Classic, pool code 11751,
+   factory "staking_factory" terra13e8mwvupdnj5...): pools
+   enumerated LIVE from the factory registry
+   {"registered_token":{}} -> {"staking_addresses":[...]} —
+   the pool list is never hardcoded.
+
+   Every shape below was PROVEN read-only against the live
+   pools before this section was built, by LCD simulation
+   (no keys, nothing broadcast):
+   - Queries (variant list enumerated by the contracts
+     themselves — staking::msg::QueryMsg): {"config":{}}
+     {"stats":{}} {"assets":{"staker":A}} ->
+     {staked_assets, rewards:[{denom, amount}]}
+     {"unstaked":{"staker_address":A}} ->
+     {unstaked_assets:[{id, amount, released_at}]}.
+   - Unstake: TWO messages — increase_allowance of the
+     factory unstaking fee (5 GRDX, read live from the
+     factory config) on the fee token with spender = the
+     pool, then {"unstake":{"amount":"<base units>"}} on
+     the pool. Simulated end-to-end OK (gas 1,396,391 for a
+     staker in 8 reward pools -> sends carry gas 2,000,000).
+   - Claim a matured unstake: {"claim":{"unstake_id":<id>}}
+     (the id is a JSON number). Simulated OK — it transfers
+     the entry amount (gas 207,165 -> sends carry 400,000).
+   - Claim rewards: {"withdraw":{}} — pays every pending
+     reward token to the staker. Simulated OK (gas 939,603
+     for 8 reward pools -> sends carry gas 1,500,000).
+   ============================================================ */
+(function(){
+  'use strict';
+  var LCD = 'https://terra-classic-lcd.publicnode.com';
+  var FINDER = 'https://finder.terraclassic.community/mainnet';
+  var XFACTORY = 'terra13e8mwvupdnj5cv0ruyqadr3cexxa9hm8jaml4j9kync05uh03p5qlaqux5';
+  var XCODE = '11751';
+  var smart = window.EXIT.smart, fmt = window.EXIT.fmt, poolMap = window.EXIT.poolMap;
+  var isMatured = window.EXIT.isMatured;
+  var state = window.EXIT.state;
+  var $ = function(id){ return document.getElementById(id); };
+  function bi(s){ try { return BigInt(String(s)); } catch (e) { return 0n; } }
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c];
+    });
+  }
+  function nsToMs(ns){ try { return Number(BigInt(String(ns)) / 1000000n); } catch (e) { return 0; } }
+  function fmtDate(ns){
+    var ms = nsToMs(ns);
+    if (!ms) return '—';
+    return new Date(ms).toLocaleString(undefined,
+      { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+  function xDur(sec){
+    sec = Number(sec);
+    if (!isFinite(sec) || sec < 0) return '—';
+    if (sec < 3600) return Math.max(1, Math.round(sec / 60)) + ' minutes';
+    if (sec < 86400) return (Math.round(sec / 360) / 10) + ' hours';
+    return (Math.round(sec / 8640) / 10) + ' days';
+  }
+
+  var xstate = { fee: null, feeBalance: null, pools: [] };
+  window.EXIT.xstate = xstate;
+
+  function blankX(i, addr){
+    return { i: i, addr: addr, codeId: null, codeOk: false, config: null,
+             tokenAddr: null, tokenName: '', tokenSymbol: '', tokenDecimals: 6,
+             totalStaked: null, totalStakers: null, lockSec: null,
+             stake: null, rewards: null, rewardsResolved: null, unstakes: null,
+             feeAllowance: null, scanned: false, loaded: false, userReadOk: false,
+             expanded: false, sending: false, el: null };
+  }
+  function xsym(X){ return X.tokenSymbol || 'pool token'; }
+  function xName(X){
+    if (X.tokenName && X.tokenSymbol) return X.tokenName + ' · ' + X.tokenSymbol;
+    return X.tokenSymbol || X.tokenName || ('Cross pool ' + (X.i + 1));
+  }
+
+  /* ---------- live chain reads ---------- */
+  var xFactoryPromise = null;
+  function readXFactory(){
+    if (xstate.fee) return Promise.resolve(xstate.fee);
+    if (!xFactoryPromise){
+      xFactoryPromise = smart(XFACTORY, { config: {} }).then(function(cfg){
+        if (!cfg || !cfg.unstake_fee_asset || !cfg.unstake_fee_asset.cw20)
+          throw new Error('cross factory config missing unstaking fee');
+        var feeToken = cfg.unstake_fee_asset.cw20;
+        return smart(feeToken, { token_info: {} }).then(function(ti){
+          xstate.fee = { token: feeToken, amount: String(cfg.unstake_fee),
+                         symbol: (ti && ti.symbol) || 'GRDX',
+                         decimals: ti && typeof ti.decimals === 'number' ? ti.decimals : 6 };
+          return xstate.fee;
+        });
+      }).catch(function(e){ xFactoryPromise = null; throw e; });
+    }
+    return xFactoryPromise;
+  }
+  window.EXIT.readXFactory = readXFactory;
+
+  function readXFeeBalance(){
+    if (!state.connected || !xstate.fee) return Promise.resolve();
+    return smart(xstate.fee.token, { balance: { address: state.connected } })
+      .then(function(d){ xstate.feeBalance = d ? String(d.balance) : '0'; })
+      .catch(function(){});
+  }
+
+  var xTokenCache = {};
+  function readXTokenInfo(addr){
+    if (xTokenCache[addr]) return xTokenCache[addr];
+    xTokenCache[addr] = smart(addr, { token_info: {} }).catch(function(){ return null; });
+    return xTokenCache[addr];
+  }
+
+  function readXMeta(X){
+    var infoP = fetch(LCD + '/cosmwasm/wasm/v1/contract/' + X.addr)
+      .then(function(r){ if (!r.ok) throw new Error('LCD ' + r.status); return r.json(); })
+      .then(function(j){
+        X.codeId = j && j.contract_info && j.contract_info.code_id;
+        X.codeOk = String(X.codeId) === XCODE;
+      })
+      .catch(function(){ X.codeId = null; X.codeOk = false; });
+    var cfgP = smart(X.addr, { config: {} }).then(function(cfg){
+      if (!cfg || !cfg.token_address) throw new Error('no config');
+      X.config = cfg;
+      X.tokenAddr = cfg.token_address;
+      X.lockSec = cfg.lock_time != null ? Number(cfg.lock_time) : null;
+      return readXTokenInfo(cfg.token_address).then(function(ti){
+        if (ti){
+          X.tokenName = ti.name || '';
+          X.tokenSymbol = ti.symbol || '';
+          X.tokenDecimals = typeof ti.decimals === 'number' ? ti.decimals : 6;
+        }
+      });
+    }).catch(function(){ X.config = null; });
+    var statP = smart(X.addr, { stats: {} }).then(function(d){
+      if (d){ X.totalStaked = d.total_staked_amount != null ? String(d.total_staked_amount) : null;
+              X.totalStakers = d.total_staker != null ? String(d.total_staker) : null; }
+    }).catch(function(){});
+    return Promise.all([infoP, cfgP, statP]).then(function(){ renderXCard(X); return X; });
+  }
+  window.EXIT.readXMeta = readXMeta;
+
+  function resolveRewards(X){
+    var list = X.rewards || [];
+    return Promise.all(list.map(function(rw){
+      var den = rw && rw.denom || {};
+      if (den.cw20){
+        return readXTokenInfo(den.cw20).then(function(ti){
+          return { label: (ti && ti.symbol) || 'token', decimals: ti && typeof ti.decimals === 'number' ? ti.decimals : 6,
+                   amount: String(rw.amount || '0') };
+        });
+      }
+      var nd = den.native || 'token';
+      return Promise.resolve({ label: nd, decimals: nd === 'uluna' ? 6 : 0, amount: String(rw.amount || '0') });
+    })).then(function(res){ X.rewardsResolved = res; });
+  }
+  function rewardsSum(X){
+    var t = 0n;
+    (X.rewards || []).forEach(function(rw){ t += bi(rw && rw.amount || '0'); });
+    return t;
+  }
+  function rewardsText(X){
+    var pos = (X.rewardsResolved || []).filter(function(r){ return bi(r.amount) > 0n; });
+    if (!pos.length) return '0';
+    return pos.map(function(r){ return fmt(r.amount, r.decimals) + ' ' + r.label; }).join(' · ');
+  }
+
+  function readXUser(X){
+    var a = state.connected;
+    if (!a) return Promise.resolve(X);
+    var jobs = [
+      smart(X.addr, { assets: { staker: a } }).then(function(d){
+        X.stake = d && d.staked_assets != null ? String(d.staked_assets) : '0';
+        X.rewards = d && Array.isArray(d.rewards) ? d.rewards : [];
+        return resolveRewards(X);
+      }),
+      smart(X.addr, { unstaked: { staker_address: a } }).then(function(d){
+        X.unstakes = d && Array.isArray(d.unstaked_assets) ? d.unstaked_assets : [];
+      })
+    ];
+    if (xstate.fee){
+      jobs.push(smart(xstate.fee.token, { allowance: { owner: a, spender: X.addr } })
+        .then(function(d){ X.feeAllowance = d ? String(d.allowance) : '0'; }));
+    }
+    return Promise.all(jobs).then(function(){
+      X.scanned = true; X.userReadOk = true; X.loaded = true;
+      renderXCard(X); return X;
+    }).catch(function(){
+      X.loaded = true; X.userReadOk = false; renderXCard(X); return X;
+    });
+  }
+  window.EXIT.readXUser = readXUser;
+
+  /* ---------- message builders (PROVEN shapes — see header) ---------- */
+  function buildXUnstakeMsgs(X){
+    if (X.stake == null || !xstate.fee) return null;
+    var msgs = [];
+    if (bi(X.feeAllowance || '0') < bi(xstate.fee.amount)){
+      msgs.push({ contract: xstate.fee.token,
+        msgJson: JSON.stringify({ increase_allowance: { amount: xstate.fee.amount, spender: X.addr } }) });
+    }
+    msgs.push({ contract: X.addr,
+      msgJson: JSON.stringify({ unstake: { amount: String(X.stake) } }) });
+    return msgs;
+  }
+  function buildXClaimRewardsMsg(X){
+    return { contract: X.addr, msgJson: JSON.stringify({ withdraw: {} }) };
+  }
+  function buildXClaimMsg(X, id){
+    return { contract: X.addr, msgJson: JSON.stringify({ claim: { unstake_id: Number(id) } }) };
+  }
+  window.EXIT.buildXUnstakeMsgs = buildXUnstakeMsgs;
+  window.EXIT.buildXClaimRewardsMsg = buildXClaimRewardsMsg;
+  window.EXIT.buildXClaimMsg = buildXClaimMsg;
+
+  /* ---------- card DOM ---------- */
+  function buildXCard(X){
+    var card = document.createElement('div');
+    card.className = 'card'; card.id = 'xcard-' + X.i;
+    card.innerHTML =
+      '<div class="cardhead">' +
+        '<div><span class="ttl" id="xtitle-' + X.i + '">Loading…</span>' +
+        '<span class="lockbadge" id="xlock-' + X.i + '">⛔ CODE CHANGED</span></div>' +
+        '<button type="button" class="expbtn" id="xexp-' + X.i + '">Exit controls ▾</button>' +
+      '</div>' +
+      '<div class="metal" id="xmeta-' + X.i + '">Reading this pool from the chain…</div>' +
+      '<div class="yoursline" id="xyours-' + X.i + '"></div>' +
+      '<div class="cardbody" id="xbody-' + X.i + '" hidden>' +
+        '<div class="codewarn" id="xcodewarn-' + X.i + '"></div>' +
+        '<div class="lbl">Contract</div>' +
+        '<div class="addr">' + X.addr +
+        ' <a href="' + FINDER + '/account/' + X.addr + '" target="_blank" rel="noopener">Finder ↗</a></div>' +
+        '<div class="lbl">Unstake waiting period</div>' +
+        '<div class="val" id="xdur-' + X.i + '">reading…</div>' +
+        '<div class="lbl">Your stake</div>' +
+        '<div class="val" id="xstake-' + X.i + '">Connect your wallet</div>' +
+        '<div class="lbl">Pending rewards</div>' +
+        '<div class="val" id="xreward-' + X.i + '">—</div>' +
+        '<button type="button" class="medbtn" id="xbtn-claim-' + X.i + '" disabled>Claim rewards</button>' +
+        '<div class="feenote" id="xfee-' + X.i + '"></div>' +
+        '<button type="button" class="bigbtn" id="xbtn-unstake-' + X.i + '" disabled>Unstake all</button>' +
+        '<div class="lbl" style="margin-top:14px">Your pending unstakes</div>' +
+        '<div id="xunstakes-' + X.i + '"><p class="note" style="margin:4px 0 0">Connect your wallet to see them.</p></div>' +
+        '<button type="button" class="ghostbtn" id="xrecheck-' + X.i + '">Re-check from chain</button>' +
+        '<div class="result" id="xres-' + X.i + '"></div>' +
+      '</div>';
+    X.el = card;
+    card.querySelector('#xexp-' + X.i).addEventListener('click', function(){ toggleXExpand(X); });
+    card.querySelector('#xbtn-unstake-' + X.i).addEventListener('click', function(){ doXUnstake(X); });
+    card.querySelector('#xbtn-claim-' + X.i).addEventListener('click', function(){ doXClaimRewards(X); });
+    card.querySelector('#xrecheck-' + X.i).addEventListener('click', function(){
+      readXMeta(X).then(function(){
+        if (state.connected) return readXFeeBalance().then(function(){ return readXUser(X); });
+      });
+    });
+    return card;
+  }
+
+  function toggleXExpand(X){
+    X.expanded = !X.expanded;
+    renderXCard(X);
+    if (X.expanded && state.connected && !X.loaded){
+      if (xstate.fee) readXFeeBalance().then(function(){ readXUser(X); });
+      else readXFactory().then(function(){ return readXFeeBalance(); }).then(function(){ readXUser(X); })
+        .catch(function(){ readXUser(X); });
+    }
+  }
+
+  function renderXCard(X){
+    if (!X.el) return;
+    var i = X.i;
+    var s = xsym(X);
+    $('xtitle-' + i).textContent = xName(X);
+    var locked = X.codeId !== null && !X.codeOk;
+    $('xlock-' + i).classList.toggle('show', locked);
+    var meta = [];
+    if (X.lockSec !== null) meta.push('Unstake wait: ' + xDur(X.lockSec));
+    if (X.totalStaked !== null) meta.push('Total staked: ' + fmt(X.totalStaked, X.tokenDecimals) + ' ' + s);
+    if (X.totalStakers !== null) meta.push(X.totalStakers + (X.totalStakers === '1' ? ' staker' : ' stakers'));
+    if (locked) meta.push('code ' + X.codeId + ' — LOCKED');
+    $('xmeta-' + i).textContent = meta.length ? meta.join(' · ') : 'Reading this pool from the chain…';
+    var yours = $('xyours-' + i);
+    if (state.connected && X.scanned && X.stake !== null){
+      var parts = [];
+      if (bi(X.stake) > 0n) parts.push('Your stake: ' + fmt(X.stake, X.tokenDecimals) + ' ' + s);
+      if ((X.unstakes || []).length) parts.push((X.unstakes || []).length + ' pending unstake' + ((X.unstakes || []).length === 1 ? '' : 's'));
+      yours.textContent = parts.join(' · ');
+      yours.classList.toggle('show', parts.length > 0);
+    } else {
+      yours.textContent = ''; yours.classList.remove('show');
+    }
+    $('xbody-' + i).hidden = !X.expanded;
+    $('xexp-' + i).textContent = X.expanded ? 'Hide ▴' : 'Exit controls ▾';
+    var cw = $('xcodewarn-' + i);
+    if (locked){
+      cw.innerHTML = '⛔ <b>This pool\'s code has changed on chain</b> (code ' + escapeHtml(String(X.codeId)) +
+        ', expected ' + XCODE + '). <b>Do not sign anything for this pool.</b>';
+      cw.classList.add('show');
+    } else { cw.classList.remove('show'); cw.innerHTML = ''; }
+    if (X.lockSec !== null){
+      $('xdur-' + i).textContent = xDur(X.lockSec) + ' after you unstake — then return and tap Claim on the entry below.';
+    } else {
+      $('xdur-' + i).textContent = 'could not read — tap Re-check';
+    }
+    var feeEl = $('xfee-' + i);
+    var unstakeBtn = $('xbtn-unstake-' + i), claimBtn = $('xbtn-claim-' + i);
+    if (!state.connected){
+      $('xstake-' + i).textContent = 'Connect your wallet';
+      $('xreward-' + i).textContent = '—';
+      $('xunstakes-' + i).innerHTML = '<p class="note" style="margin:4px 0 0">Connect your wallet to see them.</p>';
+      feeEl.textContent = '';
+      unstakeBtn.disabled = true; claimBtn.disabled = true;
+      return;
+    }
+    if (!X.loaded){
+      if (X.scanned && X.stake !== null){
+        $('xstake-' + i).textContent = fmt(X.stake, X.tokenDecimals) + ' ' + s;
+      } else {
+        $('xstake-' + i).textContent = 'tap “Exit controls” to load your position';
+      }
+      $('xreward-' + i).textContent = '—';
+      unstakeBtn.disabled = true; claimBtn.disabled = true;
+      if (X.scanned) renderXUnstakes(X);
+      return;
+    }
+    if (!X.userReadOk){
+      $('xstake-' + i).textContent = 'could not read — tap Re-check';
+      $('xreward-' + i).textContent = '—';
+      unstakeBtn.disabled = true; claimBtn.disabled = true;
+      return;
+    }
+    var stakeAmt = X.stake ? String(X.stake) : '0';
+    $('xstake-' + i).textContent = fmt(stakeAmt, X.tokenDecimals) + ' ' + s;
+    $('xreward-' + i).textContent = rewardsText(X);
+    claimBtn.disabled = !(X.codeOk && !X.sending && rewardsSum(X) > 0n);
+    claimBtn.textContent = X.sending ? 'Working…' : 'Claim rewards';
+    var feeShort = false;
+    if (xstate.fee){
+      var feeTxt = '⚠️ Unstaking requires holding at least ' + fmt(xstate.fee.amount, xstate.fee.decimals) + ' ' + xstate.fee.symbol +
+        ' in your wallet — Garuda\'s cross-staking factory fee, read live from the chain. The pool pulls it from your wallet (via the approval in the same transaction) when you unstake. Without it, the unstake fails.';
+      if (xstate.feeBalance !== null){
+        feeTxt += ' Your wallet holds ' + fmt(xstate.feeBalance, xstate.fee.decimals) + ' ' + xstate.fee.symbol + '.';
+        if (bi(xstate.feeBalance) < bi(xstate.fee.amount)) feeShort = true;
+      }
+      if (!feeShort && bi(X.feeAllowance || '0') < bi(xstate.fee.amount)){
+        feeTxt += ' The unstake transaction also approves this pool to collect the fee — the same two-step transaction the Garuda app used.';
+      }
+      if (feeShort){
+        feeTxt += ' You do not hold enough ' + xstate.fee.symbol + ' to pay the fee — an unstake would fail on chain.';
+      }
+      feeEl.textContent = feeTxt;
+      feeEl.className = 'feenote' + (feeShort ? ' bad' : '');
+    } else {
+      feeEl.textContent = 'Reading the factory fee settings from the chain…';
+      feeEl.className = 'feenote';
+    }
+    unstakeBtn.disabled = !(X.codeOk && !X.sending && bi(stakeAmt) > 0n && !!xstate.fee && !feeShort);
+    unstakeBtn.textContent = X.sending ? 'Working…' : 'Unstake all — ' + fmt(stakeAmt, X.tokenDecimals) + ' ' + s;
+    renderXUnstakes(X);
+  }
+
+  function renderXUnstakes(X){
+    var host = $('xunstakes-' + X.i);
+    var s = xsym(X);
+    var list = X.unstakes || [];
+    if (!list.length){
+      host.innerHTML = '<p class="note" style="margin:4px 0 0">None. When you unstake, your waiting entry appears here.</p>';
+      return;
+    }
+    host.innerHTML = '';
+    list.forEach(function(en){
+      var ready = isMatured(en);
+      var div = document.createElement('div');
+      div.className = 'entry';
+      div.innerHTML =
+        '<div class="amt">' + fmt(en.amount, X.tokenDecimals) + ' ' + escapeHtml(s) + '</div>' +
+        '<div class="rel' + (ready ? ' ready' : '') + '">' +
+          (ready ? '✓ Ready — released ' + fmtDate(en.released_at) + '.'
+                 : 'Releases ' + fmtDate(en.released_at) + ' — come back after then and tap Claim.') +
+        '</div>';
+      if (ready){
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'medbtn';
+        b.textContent = X.sending ? 'Working…' : 'Claim';
+        b.disabled = !(X.codeOk && !X.sending);
+        b.addEventListener('click', function(){ doXClaim(X, en.id); });
+        div.appendChild(b);
+      }
+      host.appendChild(div);
+    });
+  }
+
+  /* ---------- send flow (same discipline as the shell) ---------- */
+  function xPlainError(e){
+    var m = e && e.message ? String(e.message) : String(e || 'unknown error');
+    if (/reject|denied|user/i.test(m))
+      return 'You rejected the signature in your wallet — nothing was sent.';
+    if (e && e.noPayMethod)
+      return "This wallet app can't sign from the browser — nothing was sent. Try Galaxy Station or Keplr.";
+    return 'The transaction failed: ' + m.slice(0, 220) +
+      ' — nothing was changed. Tell Tom (the assistant) this exact text if it keeps happening.';
+  }
+  /* Fees are PER ACTION, measured by read-only LCD simulation
+     against the live cross-staking pools (Dec 2026): the
+     unstake pair used 1,396,391 gas (limit 2,000,000); claim
+     rewards used 939,603 (limit 1,500,000); claim of one
+     matured unstake used 207,165 (limit 400,000). Gas price
+     28.325 uluna, the same fixed schedule the shell uses. */
+  function xFeeFor(label){
+    if (label === 'xunstake') return { gas: '2000000', amount: '56650000' };
+    if (label === 'xclaimrewards') return { gas: '1500000', amount: '42487500' };
+    return { gas: '400000', amount: '11330000' };
+  }
+  function xPlainWords(label, msgs, X){
+    var s = escapeHtml(xsym(X));
+    if (label === 'xunstake'){
+      var t = 'This unstakes ALL your staked ' + s + ' from this cross-staking pool. It sends NO tokens to any wallet — the pool holds them until the waiting period ends, then you claim them on this page.';
+      if (msgs.length > 1 && xstate.fee)
+        t += ' It also approves this pool — and only this pool — to collect the ' + fmt(xstate.fee.amount, xstate.fee.decimals) + ' ' + escapeHtml(xstate.fee.symbol || 'GRDX') + ' factory fee from your wallet.';
+      return t;
+    }
+    if (label === 'xclaim')
+      return 'This releases one matured unstake entry from this cross-staking pool into YOUR wallet. It sends NO tokens to any other wallet.';
+    return 'This claims your pending cross-staking rewards (paid in several different tokens) from this pool into YOUR wallet. It sends NO tokens to any other wallet.';
+  }
+  function xSend(X, label, msgs, verify){
+    var res = $('xres-' + X.i);
+    if (X.sending || !state.connected || !X.codeOk) return;
+    if (!window.EXIT.sendExecute){
+      res.innerHTML = '<div class="err">The wallet engine is still loading — wait a few seconds and try again.</div>';
+      return;
+    }
+    X.sending = true; renderXCard(X);
+    var fee = xFeeFor(label);
+    var shown = msgs.map(function(m){ return escapeHtml(m.msgJson); }).join('<br>');
+    res.innerHTML = '<div style="border:1px solid #3a4152;border-radius:8px;padding:10px 12px;margin-bottom:10px;background:rgba(126,226,160,.07)"><b>In plain words:</b> ' + xPlainWords(label, msgs, X) + '</div>' +
+      '<div>Waiting for your signature in ' + escapeHtml(state.connectedPretty || 'your wallet') +
+      '… check the transaction carefully in the wallet app before approving: it must be an <b>Execute Contract</b> on ' +
+      (msgs.length > 1 ? 'these contracts' : 'this contract') + ' carrying exactly this message' +
+      (msgs.length > 1 ? 's' : '') + ':<br><span class="mono">' + shown + '</span></div>';
+    window.EXIT.sendExecute({ sender: state.connected, msgs: msgs, fee: fee })
+      .then(function(hash){
+        res.innerHTML = '<div>✅ <b>Transaction sent.</b><br>Tx hash: <span class="mono">' + hash + '</span><br>' +
+          '<a href="' + FINDER + '/tx/' + hash + '" target="_blank" rel="noopener">View the transaction on Finder ↗</a></div>' +
+          '<div class="note" style="margin-top:8px">Confirming on chain…</div>';
+        var tries = 0;
+        (function poll(){
+          tries++;
+          readXFeeBalance().then(function(){ return readXUser(X); }).then(function(){
+            var proof = verify(X);
+            if (proof){
+              res.innerHTML += '<div class="proof">✓ <b>Verified on chain.</b> ' + proof + '</div>';
+              X.sending = false; renderXCard(X);
+            } else if (tries < 15){
+              setTimeout(poll, 4000);
+            } else {
+              res.innerHTML += '<div class="proof">The transaction is on chain (see the Finder link above) but this page\'s chain read has not caught up yet. Tap “Re-check from chain” in a few seconds.</div>';
+              X.sending = false; renderXCard(X);
+            }
+          });
+        })();
+      })
+      .catch(function(e){
+        X.sending = false; renderXCard(X);
+        try { console.error(label + ' failed', e); } catch (x) {}
+        var raw = e && e.message ? String(e.message) : String(e || 'unknown error');
+        res.innerHTML = '<div class="err">' + xPlainError(e) + '</div>' +
+          '<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim);font-size:13px">Error details</summary>' +
+          '<div class="log">' + escapeHtml(raw) + '</div></details>';
+      });
+  }
+
+  function doXUnstake(X){
+    if (X.stake == null || bi(X.stake) <= 0n) return;
+    var beforeAmt = String(X.stake);
+    var msgs = buildXUnstakeMsgs(X);
+    if (!msgs) return;
+    var s = xsym(X);
+    xSend(X, 'xunstake', msgs, function(now){
+      var entryThere = (now.unstakes || []).some(function(en){ return String(en.amount) === beforeAmt; });
+      if (bi(now.stake || '0') < bi(beforeAmt) && entryThere){
+        return 'Your stake in this pool now reads ' + fmt(now.stake || '0', now.tokenDecimals) + ' ' +
+          escapeHtml(xsym(now)) + ', and your unstake of ' + fmt(beforeAmt, now.tokenDecimals) + ' ' +
+          escapeHtml(s) + ' is in the pending list below with its release date.';
+      }
+      return null;
+    });
+  }
+  function doXClaimRewards(X){
+    var before = rewardsSum(X);
+    if (before <= 0n) return;
+    var s = xsym(X);
+    xSend(X, 'xclaimrewards', [buildXClaimRewardsMsg(X)], function(now){
+      if (rewardsSum(now) < before){
+        return 'Your pending rewards in this pool now read ' + rewardsText(now) + ' — the claimed rewards are in your wallet.';
+      }
+      return null;
+    });
+  }
+  function doXClaim(X, id){
+    var entry = null;
+    (X.unstakes || []).forEach(function(en){ if (String(en.id) === String(id)) entry = en; });
+    if (!entry || !isMatured(entry)) return;
+    var s = xsym(X);
+    xSend(X, 'xclaim', [buildXClaimMsg(X, id)], function(now){
+      var still = (now.unstakes || []).some(function(en){ return String(en.id) === String(id); });
+      if (!still){
+        return 'Pending entry #' + escapeHtml(String(id)) + ' (' + fmt(entry.amount, now.tokenDecimals) + ' ' +
+          escapeHtml(xsym(now)) + ') is gone from your pending list — the tokens are in your wallet.';
+      }
+      return null;
+    });
+  }
+
+  /* ---------- enumeration ---------- */
+  function loadXPools(){
+    var status = $('xpoolStatus');
+    status.textContent = 'Loading the cross-staking pool list from the chain…';
+    readXFactory().catch(function(){});
+    return smart(XFACTORY, { registered_token: {} }).then(function(d){
+      var addrs = (d && d.staking_addresses) || [];
+      xstate.pools = addrs.map(function(addr, i){ return blankX(i, addr); });
+      var host = $('xPools');
+      host.innerHTML = '';
+      xstate.pools.forEach(function(X){ host.appendChild(buildXCard(X)); });
+      var done = 0;
+      return poolMap(xstate.pools, 6, function(X){
+        return readXMeta(X).then(function(){
+          done++;
+          status.textContent = 'Loading cross-staking pools… ' + done + ' / ' + xstate.pools.length;
+        });
+      }).then(function(){
+        status.textContent = 'All ' + xstate.pools.length + ' cross-staking pools loaded from the chain.';
+        xstate.pools.forEach(renderXCard);
+        if (state.connected) xOnConnected();
+      });
+    }).catch(function(e){
+      status.textContent = 'Could not load the cross-staking pool list from the chain — check the connection and reload the page.';
+      try { console.error('cross registry load failed', e); } catch (x) {}
+    });
+  }
+  window.EXIT.loadXPools = loadXPools;
+
+  function xOnConnected(){
+    var status = $('xpoolStatus');
+    readXFactory().then(function(){ return readXFeeBalance(); }).catch(function(){});
+    if (!xstate.pools.length) return;
+    status.textContent = 'Checking your stake across all ' + xstate.pools.length + ' cross-staking pools…';
+    var done = 0;
+    poolMap(xstate.pools, 4, function(X){
+      return readXUser(X).then(function(){
+        done++;
+        status.textContent = 'Checking your stake across all cross-staking pools… ' + done + ' / ' + xstate.pools.length;
+      });
+    }).then(function(){
+      var hits = xstate.pools.filter(function(X){
+        return X.scanned && ((X.stake && bi(X.stake) > 0n) || (X.unstakes || []).length > 0);
+      });
+      hits.forEach(function(X){ X.expanded = true; renderXCard(X); });
+      status.textContent = hits.length
+        ? 'You have a position in ' + hits.length + ' cross-staking pool' + (hits.length === 1 ? '' : 's') + ' — your exit controls are open on ' + (hits.length === 1 ? 'it' : 'them') + ' below.'
+        : 'No stake or pending unstakes found for this wallet in any Garuda cross-staking pool.';
+    });
+  }
+
+  /* ---------- plug into the shell's wallet lifecycle ---------- */
+  var prevOnConnected = window.EXIT.onConnected;
+  var prevOnDisconnected = window.EXIT.onDisconnected;
+  window.EXIT.onConnected = function(address, pretty){
+    if (prevOnConnected) prevOnConnected(address, pretty);
+    xOnConnected();
+  };
+  window.EXIT.onDisconnected = function(){
+    if (prevOnDisconnected) prevOnDisconnected();
+    xstate.feeBalance = null;
+    xstate.pools.forEach(function(X){
+      X.stake = null; X.rewards = null; X.rewardsResolved = null; X.unstakes = null;
+      X.feeAllowance = null;
+      X.scanned = false; X.userReadOk = false; X.loaded = false; X.expanded = false;
+      renderXCard(X);
+    });
+  };
+
+  /* init */
+  loadXPools();
+})();
+</script>
+
 </body>
 </html>
