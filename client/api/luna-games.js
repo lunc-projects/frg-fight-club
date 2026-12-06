@@ -11035,10 +11035,38 @@ const SF_LUA_GIFT_COMMIT = [
      finalized record must agree on redeemer AND original
      timestamp, marker or no marker), and the audit (code,
      usedBy and usedAt must ALL match the intended entry). */
+  /* L6 round 16 (Marcus round-15 spec steps 1–2): TWO new
+     phases precede the state validation. (1) THE GATE
+     VERDICT: when this commit is to acquire its claim
+     (ARGV[8] non-empty), the JS tuple gate's verdict rides
+     as ARGV[9] and must be '1' — anything else is a
+     'conflict' with zero writes, so a commit whose fresh
+     tuple was judged invalid can never write, whatever the
+     stored state says. Direct-drive callers that pass no
+     claim (ARGV[8] empty) run the legacy mode below and are
+     judged by the state validation alone. (2) THE CLAIM
+     PHASE: claim acquisition lives HERE now, not in JS —
+     a standing claim naming a DIFFERENT email is 'busy';
+     a standing claim whose fence differs from ARGV[1] (or
+     that does not decode to a table) is 'lost'; a matching
+     standing claim is adopted; with NO standing claim the
+     script SETs KEYS[1] to ARGV[8] NX EX 600 itself and a
+     failed NX is 'lost' — acquisition, validation and the
+     writes below are ONE atomic transition, so the
+     validate-then-commit split of rounds ≤15 (gate in JS,
+     claim in JS, validation in Lua) can no longer be
+     interleaved. */
+  "if (ARGV[8] or '') ~= '' and (ARGV[9] or '') ~= '1' then return 'conflict' end",
   "local claim = redis.call('GET', KEYS[1])",
-  "if not claim then return 'lost' end",
-  "local okc, cdec = pcall(cjson.decode, claim)",
-  "if not okc or not cdec or cdec.fence ~= ARGV[1] then return 'lost' end",
+  'if claim then',
+  "  local okc, cdec = pcall(cjson.decode, claim)",
+  "  if not okc or type(cdec) ~= 'table' then return 'lost' end",
+  "  if type(cdec.email) == 'string' and cdec.email ~= ARGV[2] then return 'busy' end",
+  "  if cdec.fence ~= ARGV[1] then return 'lost' end",
+  'else',
+  "  if (ARGV[8] or '') == '' then return 'lost' end",
+  "  if redis.call('SET', KEYS[1], ARGV[8], 'NX', 'EX', '600') == false then return 'lost' end",
+  'end',
   "local wantRec = nil",
   "local okw, decw = pcall(cjson.decode, ARGV[4])",
   "if okw and type(decw) == 'table' then wantRec = decw end",
@@ -11276,6 +11304,20 @@ const SF_LUA_GIFT_COMMIT = [
 const SF_LUA_REF_COMMIT = [
   '--SF:ref-commit',
   "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 'fenced' end",
+  /* M10 round 16 (Marcus round-15 spec step 1): the ATOMIC
+     pending-outbox compare — when ARGV[7] names a pending
+     key, the standing outbox value must equal ARGV[8] (the
+     exact raw bytes the processor read) BEFORE any write;
+     absent or different answers 'pending-mismatch' with
+     zero mutations, so a superseded or vanished intent can
+     never be committed on stale reads. (Drift note: the
+     spec's HGET/HDEL wording assumes a hash; the real
+     outbox is a plain STRING key, so the compare is GET
+     and the removal is DEL — same semantics, flagged in
+     the pack README.) */
+  "if (ARGV[7] or '') ~= '' then",
+  "  if redis.call('GET', KEYS[7]) ~= (ARGV[8] or '') then return 'pending-mismatch' end",
+  'end',
   "if ARGV[2] ~= '' then",
   "  if redis.call('SET', KEYS[2], ARGV[2], 'NX') == false then return 'dup' end",
   'end',
@@ -11283,6 +11325,12 @@ const SF_LUA_REF_COMMIT = [
   "if ARGV[4] ~= '' then redis.call('SET', KEYS[4], ARGV[4]) end",
   "if ARGV[5] ~= '' then redis.call('SET', KEYS[5], ARGV[5]) end",
   "if ARGV[6] ~= '' then redis.call('SET', KEYS[6], ARGV[6]) end",
+  /* M10 round 16: the pending key is deleted INSIDE the
+     same EVAL, after the writes and before the lock
+     release — commit and outbox removal are one atomic
+     transition, so no post-commit delete can fail behind
+     a landed commit. */
+  "if (ARGV[7] or '') ~= '' then redis.call('DEL', KEYS[7]) end",
   "redis.call('DEL', KEYS[1])",
   "return 'ok'",
 ].join('\n');
@@ -11299,7 +11347,19 @@ const SF_LUA_REF_COMMIT = [
    (sf:ref:grant:<owner>:<at>, SET inside this script), never a
    whole-array read/modify/write of sf:ref:grants; readers
    (sfReadRefGrants) merge per-grant keys with legacy JSON-list
-   entries. */
+   entries.
+   Round 16 extends the contract once more — KEYS[7] =
+   pendingKey, ARGV[7] = pendingKey ('' = no pending pair),
+   ARGV[8] = rawPending (the exact outbox bytes the caller
+   read). Callers that are NOT draining the pending outbox
+   (the milestone view, the signup path) pass no pair and the
+   script never touches the outbox; the pending processor
+   passes the pair on every valid branch, so its commits
+   compare-and-delete the outbox entry atomically. (The
+   spec's step-1 numbering — "KEYS[4], ARGV[6]/ARGV[7]" —
+   describes a different layout than this script's real one;
+   the substance is implemented at the positions above and
+   the mapping is flagged in the pack README.) */
 /* Round 5E (M10, Marcus spec): signup's referral OUTBOX
    transition. ONE Lua transition reads and validates
    sf:refcode:<code> (KEYS[3]), rejects self-referral, performs
@@ -11985,6 +12045,35 @@ function sfGiftMarkerParse(raw) {
   }
   if (sfNormEmail(s) !== s) return { state: 'malformed', email: '', at: null };
   return { state: 'legacy', email: s, at: null };
+}
+/* L6 round 16 (Marcus round-15 spec step 4): THE DETERMINISTIC
+   MARKER CLASSIFIER — sfGiftMarkerClass(markerRaw, email, at).
+   It replaces the round-15 fallback reclassification (which
+   re-read the pair and pattern-matched ad hoc): given the
+   caller's email and the redemption time the caller intended,
+   a marker is exactly one of
+   - 'valid': a timestamped marker whose email AND at equal
+     the caller's pair, or a legacy bare marker naming the
+     caller (it carries no timestamp to disagree with);
+   - 'other-owner': the marker names a DIFFERENT account
+     (either form) — an other-owner finalization;
+   - 'malformed': everything else — a parser-malformed marker,
+     an ABSENT marker (it matches neither pair), and a
+     timestamped marker naming the caller at a DIFFERENT time
+     (it matches neither the caller's pair nor another
+     owner's: the pair is the unit of agreement).
+   Comparisons are EXACT — the parser already requires
+   canonical emails, and no lowercase normalization is applied
+   here or anywhere in the classification. The classifier is
+   built on the ONE shape primitive (sfGiftMarkerParse), the
+   same primitive the tuple validator consumes, so the two
+   can never drift apart. */
+function sfGiftMarkerClass(markerRaw, email, at) {
+  const p = sfGiftMarkerParse(markerRaw);
+  if (p.state === 'malformed' || p.state === 'absent') return 'malformed';
+  if (p.email !== email) return 'other-owner';
+  if (p.state === 'timestamped' && p.at !== at) return 'malformed';
+  return 'valid';
 }
 /* M4 + L1 round 5 (Marcus spec): offline-pack authenticity is
    ASYMMETRIC. The v3 metadata-only HMAC is replaced by a v4
@@ -12790,19 +12879,26 @@ async function sfAcquireRefLock(ownerEmail) {
    attempts a compare-and-delete release afterwards: on 'ok'
    the script already deleted the lock (a no-op here); on any
    other outcome the lock may still be ours to release. */
-async function sfReferralCommit(ownerEmail, lock, visitorKey, claimEmail, rec, prep, referred) {
+async function sfReferralCommit(ownerEmail, lock, visitorKey, claimEmail, rec, prep, referred, pendingPair) {
   /* Round 5E (M10): `referred` = {email, json} for the referred
      account whose referredBy/refCounted fields must land in
      THIS SAME fenced transition (never a later standalone save);
-     the grant audit entry rides as its own per-grant key. */
+     the grant audit entry rides as its own per-grant key.
+     M10 round 16: `pendingPair` = {key, raw} — the pending
+     outbox entry this commit drains, compared and deleted
+     INSIDE the script (KEYS[7]/ARGV[7]/ARGV[8]). Callers
+     that are not draining the outbox pass nothing, and the
+     script then never touches a pending key. */
   let outcome = 'error';
   try {
     outcome = await sfEval(SF_LUA_REF_COMMIT,
       [lock.lockKey, visitorKey || sfRefVisitorKey(''), sfReferralKey(ownerEmail), sfUserKey(ownerEmail),
        referred ? sfUserKey(referred.email) : sfUserKey(''),
-       prep ? prep.grantKey : sfRefGrantKey(ownerEmail, 0)],
+       prep ? prep.grantKey : sfRefGrantKey(ownerEmail, 0),
+       pendingPair ? pendingPair.key : sfRefPendingKey('')],
       [lock.lockTok, claimEmail || '', JSON.stringify(rec), prep ? prep.ownerJson : '',
-       referred ? referred.json : '', prep ? prep.grantEntryJson : '']);
+       referred ? referred.json : '', prep ? prep.grantEntryJson : '',
+       pendingPair ? pendingPair.key : '', pendingPair ? pendingPair.raw : '']);
   } catch (e) { outcome = 'error'; }
   try { await sfCasDel(lock.lockKey, lock.lockTok); } catch (e) { /* the lock TTL is the backstop */ }
   return outcome;
@@ -12916,7 +13012,13 @@ async function sfReferralTupleProven(ownerEmail) {
    truth the uncontended blocked path writes. Runs the same
    fenced commit with no marker claim. Returns true when the
    entry stands recorded. */
-async function sfReferralAppendUncounted(ownerEmail, code, email, at, referred) {
+async function sfReferralAppendUncounted(ownerEmail, code, email, at, referred, pendingPair) {
+  /* M10 round 16: the optional pendingPair rides BOTH
+     internal commits (the existing-entry repair branch and
+     the new-entry branch), so a pending drain that lands
+     here still compares-and-deletes its outbox entry inside
+     the same EVAL. Non-pending callers (the signup path)
+     pass nothing. */
   const lock = await sfAcquireRefLock(ownerEmail);
   if (!lock) return false;
   const rec = await sfLoadReferral(ownerEmail);
@@ -12930,13 +13032,13 @@ async function sfReferralAppendUncounted(ownerEmail, code, email, at, referred) 
        the pending outbox record, stranding the referred
        account's flags unwritten with no retry left behind. */
     const repairEx = await sfReferralGrantRepairPrep(ownerEmail, rec);
-    const outcome = await sfReferralCommit(ownerEmail, lock, '', '', rec, repairEx, referred || null);
+    const outcome = await sfReferralCommit(ownerEmail, lock, '', '', rec, repairEx, referred || null, pendingPair || null);
     return outcome === 'ok';
   }
   rec.list.push({ email, at: at || Date.now(), counted: false });
   const prep = await sfReferralPrepOrRepair(ownerEmail, rec, code);
   if (prep && prep.grant) rec.grant = prep.grant;
-  const out = await sfReferralCommit(ownerEmail, lock, '', '', rec, prep, referred || null);
+  const out = await sfReferralCommit(ownerEmail, lock, '', '', rec, prep, referred || null, pendingPair || null);
   return out === 'ok';
 }
 /* M10 round 4 — pending-attribution queue. Round 3's
@@ -13063,6 +13165,20 @@ async function sfProcessPendingReferral(email) {
       || !p.code || !p.vhash) {
     return await sfPendingConfirmDeleted(email);
   }
+  /* M10 round 16 (Marcus round-15 spec steps 1–2): the
+     ATOMIC pending pair — the exact raw bytes read above,
+     carried into every VALID branch's fenced commit, which
+     compares them against the standing outbox value and
+     deletes the entry inside the same EVAL. A commit that
+     answers 'pending-mismatch' (the entry vanished or was
+     superseded between the read and the commit) wrote
+     NOTHING and throws below like every other unconfirmed
+     outcome, so the sweep records failure and a later drain
+     re-derives the truth. The deliberate no-reward DROPS
+     above and below (malformed record, unknown code,
+     self-referral) never commit effects and keep the strict
+     separate sfPendingConfirmDeleted contract unchanged. */
+  const pendingPair = { key: sfRefPendingKey(email), raw };
   const u = await sfLoadUser(email);
   if (!u) {
     /* Round 5E (M10): a missing account leaves the outbox
@@ -13151,16 +13267,16 @@ async function sfProcessPendingReferral(email) {
        fenced transition; a complete state prepares null. */
     const repairPrev = await sfReferralGrantRepairPrep(ownerEmail, rec);
     const outPrev = await sfReferralCommit(ownerEmail, lock, '', '', rec, repairPrev,
-      { email, json: JSON.stringify(u) });
+      { email, json: JSON.stringify(u) }, pendingPair);
     if (outPrev !== 'ok') throw new Error('pending referral: replay commit unconfirmed for ' + email); /* stay queued, as a recorded failure */
-    /* M10 round 12: the referral is confirmed ONLY when the
-       strict pending-key delete returns exactly 1.
-       M10 round 13: the confirmation is
-       sfPendingConfirmDeleted — a DEL error or malformed
-       result THROWS (never a swallowed false), and a DEL 0
-       completes only when a strict GET confirms the key
-       already absent. */
-    return await sfPendingConfirmDeleted(email);
+    /* M10 round 16: the commit deleted the pending key
+       INSIDE the same EVAL (the pair above) — 'ok' IS the
+       confirmation; there is no post-commit delete left to
+       fail behind the landed commit. (Rounds 12–15
+       confirmed through the strict separate delete here;
+       that contract survives only on the deliberate
+       no-reward drop paths, which commit no effects.) */
+    return true;
   }
   let counted = replay ? true : !blocked;
   if (counted) {
@@ -13213,21 +13329,28 @@ async function sfProcessPendingReferral(email) {
   u.referredBy = code;
   u.refCounted = counted;
   const outcome = await sfReferralCommit(ownerEmail, lock, sfRefVisitorKey(p.vhash), counted && !replay ? email : '', rec, prep,
-    { email, json: JSON.stringify(u) });
+    { email, json: JSON.stringify(u) }, pendingPair);
   if (outcome === 'ok') {
-    return await sfPendingConfirmDeleted(email);
+    /* M10 round 16: the pending key was compared and
+       deleted inside this same EVAL — the completion is
+       confirmed by the commit itself. */
+    return true;
   }
   if (outcome === 'dup') {
     /* A concurrent same-visitor signup won the marker between
-       our read and the commit; the script wrote nothing.
-       Record the attribution as an uncounted entry now — with
-       the referred account's fields in that same commit; if
-       that cannot land either, stay queued for the next drain
-       (which re-derives the same truth from the marker). */
+       our read and the commit; the script wrote nothing (the
+       pending pair included — the outbox entry still stands
+       for the append below). Record the attribution as an
+       uncounted entry now — with the referred account's
+       fields in that same commit, and the pending pair
+       riding it, so the append's EVAL performs the atomic
+       compare-and-delete; if that cannot land either, stay
+       queued for the next drain (which re-derives the same
+       truth from the marker). */
     u.refCounted = false;
     if (await sfReferralAppendUncounted(ownerEmail, code, email, p.at || Date.now(),
-      { email, json: JSON.stringify(u) })) {
-      return await sfPendingConfirmDeleted(email);
+      { email, json: JSON.stringify(u) }, pendingPair)) {
+      return true;
     }
     throw new Error('pending referral: uncounted append unconfirmed for ' + email);
   }
@@ -14724,6 +14847,16 @@ export async function sfTestReferralPrepProbe(rec, ownerEmail, code) {
 export function sfTestProofStats(reset) {
   if (reset) { SF_PROOF_TEST_STATS.decisions = 0; SF_PROOF_TEST_STATS.providerReads = 0; }
   return { decisions: SF_PROOF_TEST_STATS.decisions, providerReads: SF_PROOF_TEST_STATS.providerReads };
+}
+/* L6 round 16 test seam: the deterministic marker classifier
+   and the tuple validator side by side, so the parity tests
+   can prove the two never disagree about a marker.
+   Production code never calls this. */
+export function sfTestGiftMarkerProbe(markerRaw, email, at, account, rec, auditRawOrNull, code) {
+  return {
+    cls: sfGiftMarkerClass(markerRaw, email, at),
+    tupleValid: sfGiftTupleValid(account, rec, markerRaw, auditRawOrNull, code),
+  };
 }
 function sfStripeRuleTable() {
   if (!sfStripeFixtureRules) return SF_STRIPE_RULES;
@@ -17769,63 +17902,71 @@ export async function sfHandler(req, res) {
            marker/record/audit state disagrees — the script
            wrote nothing and the caller answers a non-success
            integrity conflict. */
-        /* L6 round 15 (Marcus spec step 2): THE TUPLE GATE
-           RUNS FIRST — before the claim is even READ, let
-           alone acquired. Round 14's comment claimed this
-           order but the code acquired the claim (GET, then
-           SET NX — itself a mutation) before validating, so
-           a malformed tuple still produced a claim write.
-           Now the marker and audit entry are read fresh and
-           sfGiftTupleValid judges the tuple before ANY claim
-           GET/SET, EVAL, or account/record/marker/grant/
-           audit mutation: an invalid tuple answers
-           'conflict' with ZERO writes on every path. Absent
-           values are the repairable split states the
-           predicate deliberately passes; any PRESENT value
-           that disagrees — a malformed marker (including a
-           non-canonical serialization or a fractional/
-           non-finite timestamp), a finalized record whose
-           usedAt predates its creation, an inconsistent
-           audit entry — is a conflict. */
+        /* L6 round 16 (Marcus round-15 spec steps 1–2): the
+           JS tuple gate stays as a PRECHECK, but it is fed
+           FRESH values and its verdict is PASSED TO THE
+           COMMIT (ARGV[9]) — and claim acquisition has moved
+           INTO the script. Concretely:
+           1. The record (sfLoadGiftCode), the account
+              (sfLoadUser), the marker and the audit entry are
+              ALL re-read immediately before the gate (round
+              15 used the handler's earlier loads for the
+              record and account).
+           2. sfGiftTupleValid judges that fresh tuple; an
+              invalid tuple answers 'conflict' with ZERO
+              writes — no claim, no EVAL, nothing.
+           3. The claim is then only READ (never written) by
+              JS: a standing claim naming another account is
+              'busy'; a standing same-account claim's fence is
+              ADOPTED; with no claim, JS generates the fence
+              and the claim JSON, and the SCRIPT acquires the
+              claim (SET NX) inside the same EVAL that
+              validates the stored state and writes — so no
+              interleaving exists between acquisition,
+              validation and commit. */
+        let recF = rec;
+        let uF = u;
+        let gateVerdict = '0';
         {
-          const chk = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', 'sf:giftcode:audit:' + code]]);
-          const chkMarker = chk && chk[0] && chk[0].result !== null && chk[0].result !== undefined ? chk[0].result : null;
-          const chkAudit = chk && chk[1] && chk[1].result !== null && chk[1].result !== undefined ? chk[1].result : null;
-          if (!sfGiftTupleValid(u, rec, chkMarker, chkAudit, code)) return 'conflict';
+          let chkMarker = null;
+          let chkAudit = null;
+          try {
+            const chk = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', 'sf:giftcode:audit:' + code]]);
+            chkMarker = chk && chk[0] && chk[0].result !== null && chk[0].result !== undefined ? chk[0].result : null;
+            chkAudit = chk && chk[1] && chk[1].result !== null && chk[1].result !== undefined ? chk[1].result : null;
+            recF = (await sfLoadGiftCode(code)) || rec;
+            uF = (await sfLoadUser(u.email)) || u;
+          } catch (e) { return 'error'; }
+          if (!sfGiftTupleValid(uF, recF, chkMarker, chkAudit, code)) return 'conflict';
+          gateVerdict = '1';
         }
         const claimKey = sfGiftClaimKey(code);
         const cOut = await upstashPipeline([['GET', claimKey]]);
-        let claim = parseGiftClaim(cOut && cOut[0] && cOut[0].result);
-        let fence = claim ? claim.fence : '';
-        let claimValue = claim ? String(cOut[0].result) : '';
+        const claim = parseGiftClaim(cOut && cOut[0] && cOut[0].result);
+        let fence = '';
+        let claimValue = '';
         if (claim && claim.email !== u.email) return 'busy';
-        if (!claim) {
+        if (claim) {
+          /* Adopt the standing same-account claim's fence —
+             the script validates it again inside the EVAL. */
+          fence = claim.fence;
+          claimValue = String(cOut[0].result);
+        } else {
           fence = crypto.randomBytes(12).toString('hex');
           claimValue = JSON.stringify({ email: u.email, fence, at: now });
-          const set = await upstashPipeline([['SET', claimKey, claimValue, 'NX', 'EX', '600']]);
-          if (!set || !set[0] || set[0].result !== 'OK') {
-            const again = await upstashPipeline([['GET', claimKey]]);
-            const c2 = parseGiftClaim(again && again[0] && again[0].result);
-            if (!c2 || c2.email !== u.email || !c2.fence) return 'busy';
-            fence = c2.fence;
-            claimValue = String(again[0].result);
-          }
         }
         if (!fence) return 'busy';
-        /* The tuple gate already ran above (round 15: before
-           claim acquisition); from here the claim is held and
-           the fenced script is the only writer. */
-        const usr = JSON.parse(JSON.stringify(u));
+        const usr = JSON.parse(JSON.stringify(uF));
         /* M11 round 5: capture the Stripe binding BEFORE the
            grant — if the grant detaches it (moves it to
            stripePrev), the commit script removes the detached
            subscription's index mapping in the same atomic
            transition (KEYS[6]/ARGV[7] below). */
-        const prevSubId = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
-          ? String(u.stripe.subscription) : '';
+        const prevSubId = (uF.stripe && typeof uF.stripe === 'object' && uF.stripe.subscription)
+          ? String(uF.stripe.subscription) : '';
         applyGiftGrantTo(usr, anchor);
         const detachedSubId = (prevSubId && usr.stripe === null) ? prevSubId : '';
-        const recordJson = JSON.stringify(Object.assign({}, rec, { usedBy: u.email, usedAt: anchor }));
+        const recordJson = JSON.stringify(Object.assign({}, recF, { usedBy: u.email, usedAt: anchor }));
         const markerJson = JSON.stringify({ email: u.email, at: anchor });
         /* M8/L6 round 6 (Marcus spec): the audit write is an
            IDEMPOTENT PER-CODE key (sf:giftcode:audit:<code> =
@@ -17842,13 +17983,18 @@ export async function sfHandler(req, res) {
         const auditJson = JSON.stringify({ code, usedBy: u.email, usedAt: anchor });
         let outcome = null;
         try {
+          /* L6 round 16: ARGV[8] is the claim JSON the script
+             acquires when no claim stands (the adopted
+             standing claim's own bytes when one does), and
+             ARGV[9] is the JS gate's verdict ('1' — this call
+             site is only reached after the gate passed). */
           outcome = await sfEval(SF_LUA_GIFT_COMMIT,
             detachedSubId
               ? [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:audit:' + code, 'sf:stripe:sub:' + detachedSubId]
               : [claimKey, sfGiftUsedKey(code), sfGiftCodeKey(code), sfUserKey(u.email), 'sf:giftcode:audit:' + code],
             detachedSubId
-              ? [fence, u.email, markerJson, recordJson, JSON.stringify(usr), auditJson, u.email]
-              : [fence, u.email, markerJson, recordJson, JSON.stringify(usr), auditJson]);
+              ? [fence, u.email, markerJson, recordJson, JSON.stringify(usr), auditJson, u.email, claimValue, gateVerdict]
+              : [fence, u.email, markerJson, recordJson, JSON.stringify(usr), auditJson, '', claimValue, gateVerdict]);
         } catch (e) {
           /* The script is atomic: if it landed, the account
              record carries the grant tag; if it did not, the
@@ -17876,6 +18022,18 @@ export async function sfHandler(req, res) {
         if (outcome === 'ok' || outcome === 'already') {
           for (const k of Object.keys(u)) delete u[k];
           Object.assign(u, usr);
+        }
+        /* L6 round 16: when the script acquired OUR claim
+           inside the EVAL (no claim stood when JS read it)
+           and the answer is a non-success 'conflict'/'taken',
+           the acquired claim is OURS to release — the same
+           compare-and-delete the EVAL-exception path uses —
+           so a losing or refused commit leaves no claim
+           residue behind. A claim that stood BEFORE this
+           call (the adopted recovery claim) is never touched
+           here. */
+        if ((outcome === 'conflict' || outcome === 'taken') && !claim) {
+          try { await sfCasDel(claimKey, claimValue); } catch (e2) { /* the claim TTL is the backstop */ }
         }
         return outcome || 'error';
       };
@@ -18048,29 +18206,46 @@ export async function sfHandler(req, res) {
         return res.status(200).json({ ok: true, gift: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
       }
       if (outcome === 'conflict') {
-        /* L6 round 15: a CONCURRENT first redemption can land
-           between this request's state reads and its fenced
-           commit — the winner's finalized record then makes
-           the script answer 'conflict', where the SAME state
-           seen at load time (the branch above) answers
-           'already used'. (Rounds ≤14 stopped the loser at
-           the winner's claim instead; the round-15
-           gate-before-claim order lets her reach the script.)
-           Re-read the pair once and reclassify ONLY that
-           race: a malformed marker still conflicts first
-           (the load-time order); a finalization naming
-           ANOTHER account is the race loss, answered exactly
-           like the load-time branch. Every other conflict —
-           this account's own damaged tuple — keeps the
-           integrity answer, and nothing is written either
-           way. */
-        const reOut = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', sfGiftCodeKey(code)]]);
-        const reMarker = sfGiftMarkerParse(reOut && reOut[0] && reOut[0].result !== null && reOut[0].result !== undefined ? reOut[0].result : null);
+        /* L6 round 16 (Marcus round-15 spec step 4): the
+           DETERMINISTIC CLASSIFIER replaces the round-15
+           fallback reclassification. A concurrent first
+           redemption can land between this request's reads
+           and its atomic commit — the script then answers
+           'conflict'. The marker is re-read once and
+           classified against THIS caller's pair (email +
+           the intended redemption time, `now` on this fresh
+           path):
+           - 'other-owner' (or a record finalized by another
+             account) is the race loss — answered exactly
+             like the load-time branch ('already used');
+           - 'valid' means the finalization is THIS caller's
+             own (a concurrent request of the same account
+             landed first): the recovered success is answered
+             ONLY when the fresh tuple validates AND the
+             account's grant is shape-valid; anything less is
+             the integrity conflict;
+           - 'malformed' is the integrity conflict, exactly
+             as a malformed marker conflicts first at load
+             time.
+           Nothing is written on any of these paths. */
+        const reOut = await upstashPipeline([['GET', sfGiftUsedKey(code)], ['GET', sfGiftCodeKey(code)], ['GET', 'sf:giftcode:audit:' + code]]);
+        const reMarkerRaw = reOut && reOut[0] && reOut[0].result !== null && reOut[0].result !== undefined ? reOut[0].result : null;
         let reRec = null;
         try { reRec = JSON.parse((reOut && reOut[1] && reOut[1].result) || 'null'); } catch (e) { reRec = null; }
-        if (reMarker.state !== 'malformed'
-            && ((reMarker.email && reMarker.email !== u.email) || (reRec && reRec.usedBy && reRec.usedBy !== u.email))) {
+        const reAuditRaw = reOut && reOut[2] && reOut[2].result !== null && reOut[2].result !== undefined ? reOut[2].result : null;
+        const cls = sfGiftMarkerClass(reMarkerRaw, u.email, now);
+        if (cls === 'other-owner' || (reRec && reRec.usedBy && reRec.usedBy !== u.email)) {
           return res.status(409).json({ ok: false, error: 'already used', giftUsed: true });
+        }
+        if (cls === 'valid') {
+          const freshU = await sfLoadUser(u.email);
+          if (freshU && sfGiftGrantShapeOk(freshU.giftGrant, code, reRec)
+              && sfGiftTupleValid(freshU, reRec, reMarkerRaw, reAuditRaw, code)) {
+            for (const k of Object.keys(u)) delete u[k];
+            Object.assign(u, freshU);
+            await sfPaidProof(u); /* M1 round 10: record-validated proof for the view */
+            return res.status(200).json({ ok: true, gift: true, recovered: true, plan: 'premium', planExpires: u.planExpires, account: await sfAccountViewAsync(u) });
+          }
         }
         return res.status(409).json({ ok: false, error: 'code state conflict — please try again later', conflict: true, retryable: true });
       }
@@ -18957,32 +19132,97 @@ function scanGateScoreStale(rec) {
    entitled. When real Stripe verification lands, replace the
    inside of this function with the Stripe-backed check; callers
    must not grow their own bypasses. */
-async function scanGateEntitled(p, req) {
+/* M1 round 16 (Marcus round-15 spec steps 1–2): THE
+   REQUEST-LOCAL SCAN GATE CONTEXT. Rounds 10–15 let the two
+   scan gate functions each resolve the session, reconcile
+   and proof the account independently — a scan request made
+   TWO proof decisions (one in scanGateEntitled, a second in
+   scanGatePremiumPlan) and two current-provider reads, and
+   the pair could in principle disagree. Now scanLookupHandler
+   resolves the caller's identity ONCE (the cookie session
+   resolved into p.token by the handler's identity block) and
+   builds this context BEFORE any plan or entitlement is
+   evaluated: {account, proof, plan, entitled, scanEntitled}.
+   - proof is THE one validated sfPaidProof decision for the
+     request (null when no paid proof stands);
+   - plan is derived FROM that proof (proof.plan) — the
+     mutable raw stored plan is never consulted for a tier;
+     the non-proof rails name their own tier explicitly
+     (owner promo 'premium', signup trial 'trial', referral
+     reward 'standard');
+   - entitled (the food-scan allowance bypass) and
+     scanEntitled (the Premium cosmetics tier) are BOTH
+     computed from that one proof/plan pair.
+   Both gate functions below consume the passed context and
+   perform NO identity resolution, NO proof decision and NO
+   provider lookup of their own; scan cosmetics never makes
+   a separate decision. The context is request-local by
+   construction (a plain object built per handler call; the
+   proof it carries is the request-scoped stamp on the
+   account object) — no cross-request cache exists. */
+async function scanGateResolveContext(p, req) {
+  const ctx = { account: null, proof: null, plan: null, entitled: false, scanEntitled: false };
   const promo = String((p && p.promo) || '').trim().toUpperCase().slice(0, 40);
   /* M3 round 2: the launch promo entitles only inside the
      REDEEMER's own 12-month grant (sfFounding100State) — the
-     round-1 global campaign clock is gone. */
-  if ((await sfFounding100State(p, req)) === 'active') return true;
+     round-1 global campaign clock is gone. It is a scan
+     entitlement only, never a cosmetics tier. */
+  if ((await sfFounding100State(p, req)) === 'active') ctx.entitled = true;
   /* M1 round 9: OWNER100 counts only through the named
      owner-override path (owner's own session + pinned id). */
-  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo] && sfOwnerOverrideApplies(await sfOwnerSessionUser(p), promo)) return true;
+  const ownerUser = (promo && SCAN_GATE_PROMOS_PREMIUM[promo]) ? await sfOwnerSessionUser(p) : null;
+  if (ownerUser && sfOwnerOverrideApplies(ownerUser, promo)) {
+    ctx.account = ownerUser;
+    ctx.plan = 'premium';
+    ctx.entitled = true;
+    ctx.scanEntitled = true;
+  }
   const token = p && p.token;
   if (token && typeof token === 'string' && token.length >= 20) {
-    const u = await sfSessionUser(token);
+    const u = ctx.account || (await sfSessionUser(token));
     if (u) {
+      ctx.account = u;
       await sfReconcileStripeUser(u);
-      await sfPaidProof(u); /* M1 round 10: gift-rail record proof for this request */
+      /* THE one proof decision for this scan request (M1
+         round 10: the gift rail's record proof is computed
+         inside the same decision). */
+      const proof = await sfPaidProof(u);
+      ctx.proof = proof;
+      /* The view consumes the STAMPED decision (round 15) —
+         it neither re-proofs nor re-reads the provider. */
       const view = await sfAccountViewAsync(u);
-      if (view.plan === 'trial') return true;
+      if (proof) {
+        ctx.plan = proof.plan;
+        ctx.entitled = true;
+        ctx.scanEntitled = proof.plan === 'premium';
+      } else if (view.plan === 'trial') {
+        ctx.plan = 'trial';
+        ctx.entitled = true;
+      } else if ((u.refRewardExpires || 0) > Date.now()) {
+        /* The referral reward (Standard-tier scans) is
+           neither a paid plan nor the stub: it entitles on
+           its own, at the Standard tier. */
+        ctx.plan = 'standard';
+        ctx.entitled = true;
+      }
       /* M1 round 3: a paid plan entitles only when it did not
-         come from the SF_TEST_MODE stub (sfStubPaid). */
-      if (sfStubPaid(u)) return true;
-      /* The referral reward (Standard-tier scans) is neither
-         a paid plan nor the stub: it entitles on its own. */
-      if ((u.refRewardExpires || 0) > Date.now()) return true;
+         come from the SF_TEST_MODE stub (sfStubPaid) — kept
+         as the final fallback exactly as the round-15 gate
+         applied it (for a proof-stamped account it is
+         subsumed by the proof decision above). */
+      if (!ctx.entitled && sfStubPaid(u)) ctx.entitled = true;
     }
   }
-  return false;
+  return ctx;
+}
+async function scanGateEntitled(p, req, ctx) {
+  /* M1 round 16: consumes the request-local context the
+     handler built — no identity resolution, proof decision
+     or provider lookup happens here. The no-context fallback
+     (non-handler callers) builds the context itself, so the
+     one-decision rule holds on every path. */
+  const c = ctx || (await scanGateResolveContext(p, req));
+  return !!c.entitled;
 }
 function scanGateAltForm(c) {
   if (/^0\d{12}$/.test(c)) return c.slice(1);
@@ -19019,29 +19259,19 @@ async function scanGateObfProduct(code) {
    exception is the premium-tier set above (OWNER100): it counts
    as Premium here ONLY with the owner's own session (H1); the
    launch codes (FOUNDING100) do NOT count here at all. */
-async function scanGatePremiumPlan(p) {
-  const promo = String((p && p.promo) || '').trim().toUpperCase().slice(0, 40);
-  /* M1 round 9: OWNER100 counts only through the named
-     owner-override path (owner's own session + pinned id). */
-  if (promo && SCAN_GATE_PROMOS_PREMIUM[promo] && sfOwnerOverrideApplies(await sfOwnerSessionUser(p), promo)) return true;
-  const token = p && p.token;
-  if (token && typeof token === 'string' && token.length >= 20) {
-    const u = await sfSessionUser(token);
-    if (u) {
-      await sfReconcileStripeUser(u);
-      /* M1 round 15 (Marcus spec step 1): the Premium tier
-         is the VALIDATED PROOF's tier (proof.plan) — never
-         the mutable raw u.plan. Rounds 10–14 returned
-         u.plan === 'premium' beside the sfStubPaid
-         provenance boolean, so a stored plan edited up to
-         'premium' over a Standard proof (or any positive
-         provenance) passed this gate. The proof object must
-         itself name the premium tier. */
-      const proof = await sfPaidProof(u);
-      return !!proof && proof.plan === 'premium';
-    }
-  }
-  return false;
+async function scanGatePremiumPlan(p, ctx) {
+  /* M1 round 16 (Marcus round-15 spec steps 1–2): the
+     Premium tier is the passed context's scanEntitled —
+     computed ONCE by scanGateResolveContext from the
+     validated proof's tier (proof.plan; round 15) and the
+     owner-override rail. This function makes NO proof
+     decision and NO provider lookup of its own: scan
+     cosmetics shares the handler's single decision. The
+     no-context fallback builds the context itself (with an
+     empty request shim — only non-handler callers take it,
+     and the founding rail then simply reads as inactive). */
+  const c = ctx || (await scanGateResolveContext(p, { headers: {}, socket: {} }));
+  return !!c.scanEntitled;
 }
 function scanGateBeautyHasIngredients(data) {
   const prod = (data && data.product) || {};
@@ -19280,8 +19510,16 @@ export async function scanLookupHandler(req, res) {
     return await sfScanFinish(recentKey, lifeKey, attemptKey, heldToken, false, 120);
   };
   try {
-    const entitled = await scanGateEntitled(p, req);
-    const premium = await scanGatePremiumPlan(p);
+    /* M1 round 16 (Marcus round-15 spec step 1): the
+       request-local scan gate context is built HERE — after
+       the identity resolution above (cookie session resolved
+       into p.token) and before ANY plan or entitlement
+       evaluation. One proof decision and one provider read
+       serve the whole request; both gate answers below are
+       read off the shared context. */
+    const scanCtx = await scanGateResolveContext(p, req);
+    const entitled = await scanGateEntitled(p, req, scanCtx);
+    const premium = await scanGatePremiumPlan(p, scanCtx);
     const foundingInfo = await sfFounding100Info(p, req);
     const foundingState = foundingInfo ? foundingInfo.state : null;
     if (!entitled) {
