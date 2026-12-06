@@ -12735,11 +12735,31 @@ async function sfFounding100VisitorStamp(vhash, req) {
   const hashes = req ? sfFounding100LegacyHashes(req) : [];
   const cmds = [['GET', key], ['GET', tombKey]];
   for (const h of hashes) { cmds.push(['GET', sfFounding100GrantKey(h)]); cmds.push(['GET', sfFounding100TombKey(h)]); }
-  const out = await upstashPipeline(cmds);
+  /* M3 round 7 (Marcus spec): the anchor reads are validated
+     STRICTLY before any timestamp is selected. Round 6 fed the
+     raw pipeline into parseInt-and-skip: a per-command error,
+     a short/missing reply or a malformed stored value was
+     silently ignored, and when nothing readable remained the
+     resolver substituted Date.now() — an unreadable historical
+     anchor became a FRESH promo year. Now sfPipeStrict throws
+     on a short/missing/malformed reply or any per-command
+     error; null is the ONLY absent value; a present value must
+     parse strictly as a safe positive integer timestamp
+     (integer number, or a pure-digit string) — anything else
+     throws. The error propagates to the scan handler's
+     retryable unavailable response; no grant or tombstone is
+     written on uncertainty, and the Lua minimum transition
+     below remains the sole canonical writer. */
+  const out = await sfPipeStrict(cmds);
   let first = 0;
   for (let i = 0; i < cmds.length; i++) {
-    const v = parseInt(out && out[i] && out[i].result, 10);
-    if (!Number.isNaN(v) && v > 0 && (!first || v < first)) first = v;
+    const v = out[i].result;
+    if (v === null || v === undefined) continue;
+    let n = NaN;
+    if (typeof v === 'number' && Number.isSafeInteger(v)) n = v;
+    else if (typeof v === 'string' && /^[0-9]+$/.test(v) && Number.isSafeInteger(Number(v))) n = Number(v);
+    if (!(n > 0)) throw new Error('founding anchor: malformed stored timestamp');
+    if (!first || n < first) first = n;
   }
   if (!first) first = Date.now();
   /* Atomically persist that anchor to the canonical grant
