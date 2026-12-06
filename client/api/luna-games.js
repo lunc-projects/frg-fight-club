@@ -11300,8 +11300,21 @@ const SF_LUA_LINK_COMMIT = [
   "if not okL or type(rec) ~= 'table' or rec.h ~= ARGV[1] then return 'invalid' end",
   "if tonumber(rec.exp or 0) <= tonumber(ARGV[2]) then return 'invalid' end",
   "if rec.a ~= ARGV[3] or rec.b ~= ARGV[4] then return 'invalid' end",
-  "local rawA = redis.call('GET', KEYS[2])",
-  "local rawB = redis.call('GET', KEYS[3])",
+  "-- M9 round 11: BILATERAL proofs, consumed in THIS one transition —",
+  "-- the link record must name the initiator proof (rec.hA == ARGV[10])",
+  "-- and the initiator proof record must exist, point back at this link",
+  "-- (irec.link == ARGV[1]), name the same pair and be unexpired. No",
+  "-- check-then-consume split: both proof keys are deleted by the same",
+  "-- script that stamps the accounts; any mismatch aborts, NO writes.",
+  "if rec.hA ~= ARGV[10] then return 'invalid' end",
+  "local rawI = redis.call('GET', KEYS[2])",
+  "if not rawI then return 'invalid' end",
+  "local okI, irec = pcall(cjson.decode, rawI)",
+  "if not okI or type(irec) ~= 'table' or irec.h ~= ARGV[10] or irec.link ~= ARGV[1] then return 'invalid' end",
+  "if tonumber(irec.exp or 0) <= tonumber(ARGV[2]) then return 'invalid' end",
+  "if irec.a ~= ARGV[3] or irec.b ~= ARGV[4] then return 'invalid' end",
+  "local rawA = redis.call('GET', KEYS[3])",
+  "local rawB = redis.call('GET', KEYS[4])",
   "if not rawA or not rawB then return 'unverified' end",
   "local okA, a = pcall(cjson.decode, rawA)",
   "local okB, b = pcall(cjson.decode, rawB)",
@@ -11310,9 +11323,10 @@ const SF_LUA_LINK_COMMIT = [
   "if a.emailVerified ~= true or b.emailVerified ~= true then return 'unverified' end",
   "local function hmOf(u) local p = u.verifiedPrincipal; if type(p) == 'string' and string.sub(p, 1, 3) == 'hm_' then return p end return '' end",
   "if hmOf(a) ~= ARGV[5] or hmOf(b) ~= ARGV[6] then return 'conflict' end",
-  "redis.call('SET', KEYS[2], ARGV[8])",
-  "redis.call('SET', KEYS[3], ARGV[9])",
+  "redis.call('SET', KEYS[3], ARGV[8])",
+  "redis.call('SET', KEYS[4], ARGV[9])",
   "redis.call('DEL', KEYS[1])",
+  "redis.call('DEL', KEYS[2])",
   "return 'ok'",
 ].join('\n');
 /* M6 round 6 (Marcus spec): ATOMIC claim + binding transition
@@ -12075,6 +12089,24 @@ function sfLinkKey(tokenHash) { return 'sf:link:' + tokenHash; }
 function sfLinkPairKey(a, b) {
   return 'sf:linkpair:' + crypto.createHash('sha256').update(String(a) + '|' + String(b)).digest('hex');
 }
+/* M9 round 11 (Marcus spec): FRESH authentication (step-up)
+   for the link flow. A held session is NOT fresh
+   authentication: the caller must re-prove the account
+   password NOW, at the moment of the sensitive action.
+   Failed attempts feed the SAME per-account failure window
+   as sign-in (sf:fail:<email>), so step-up guessing inherits
+   the sign-in lockout instead of opening a second, uncounted
+   guessing lane; while the account stands over the sign-in
+   threshold the step-up refuses even a correct password
+   (the storm must decay first). A successful step-up does
+   NOT clear the counter — the confirmed reset stays
+   sign-in's alone (M12 semantics). */
+async function sfStepUpOk(u, password) {
+  if (!u || typeof password !== 'string' || !password) return false;
+  const fails = await sfIncrWindow(sfFailKey(u.email), 900);
+  if (fails > 10) return false;
+  return sfCheckPassword(password, u.ph);
+}
 /* M9 round 10: resolve a referral code to its owner through
    the ID index. The index value must be a canonical account
    ID (an email-shaped value is a legacy email-only entry and
@@ -12091,8 +12123,32 @@ async function sfResolveRefOwner(code) {
   const rev = await upstashPipeline([['GET', sfAcctIdKey(id)]]);
   const email = rev && rev[0] && rev[0].result ? String(rev[0].result) : '';
   if (!email) return null;
-  const u = await sfLoadUser(email);
-  if (!u || String(u.id || '') !== id || u.refCode !== c) return null;
+  /* M9 round 11 (Marcus spec): the owner record is loaded
+     through the STRICT path (sfLoadUserStrict throws on a
+     missing record, a store error or any shape violation of
+     the shared account validator) — never the permissive
+     loader. Beyond the validator: the record's embedded id
+     must be a nonempty string EQUAL to the index id, its
+     embedded email must equal the reverse-index email (the
+     validator already binds the record to the key it was
+     loaded under, and that key IS the reverse-index value),
+     the record must still carry THIS code, and the
+     provider/login identity fields — when present — must be
+     plain objects whose values are expected strings (this
+     app writes neither field; a record carrying a malformed
+     one is corrupt, not creative). Any gap fails closed. */
+  let u = null;
+  try { u = await sfLoadUserStrict(email); } catch (e) { return null; }
+  if (!u) return null;
+  if (typeof u.id !== 'string' || !u.id || u.id !== id) return null;
+  if (typeof u.email !== 'string' || !u.email || u.email !== email) return null;
+  if (u.refCode !== c) return null;
+  for (const field of ['provider', 'login']) {
+    const v = u[field];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== 'object' || Array.isArray(v)) return null;
+    for (const k of Object.keys(v)) if (typeof v[k] !== 'string') return null;
+  }
   return { id, email, user: u };
 }
 /* M9 round 10: the REWARD-prep owner gate — the resolved
@@ -15930,28 +15986,58 @@ export async function sfHandler(req, res) {
          or is verified: nothing is issued in those cases and
          the response is the same. A fresh start for the same
          pair invalidates the pair's earlier proof. Delivery
-         failure is a retryable 503 and issues nothing. */
+         failure is a retryable 503 and issues nothing.
+         M9 round 11 (Marcus spec): BILATERAL fresh
+         authentication. The initiator must STEP UP — re-prove
+         the account password NOW; an old authenticated
+         session alone is NOT sufficient — and only after
+         that fresh authentication succeeds is any proof
+         stored. The initiator gets its OWN single-use proof,
+         delivered to the INITIATOR's mailbox; the link
+         record names both proof hashes, and the confirm
+         transition consumes BOTH atomically. A fresh start
+         for the same pair invalidates BOTH earlier proofs. */
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
       if (u.emailVerified !== true) return res.status(403).json({ ok: false, error: 'verify your email first' });
+      if (!(await sfStepUpOk(u, body.password))) {
+        return res.status(401).json({ ok: false, error: 'fresh authentication required — re-enter your password' });
+      }
       const other = sfNormEmail(body.email);
       if (!other || other === u.email) return res.status(400).json({ ok: false, error: 'bad email' });
       const b = await sfLoadUser(other);
       if (!b || b.emailVerified !== true) return res.status(200).json({ ok: true });
-      const token = crypto.randomBytes(32).toString('base64url');
-      const h = sfTokenHash(token);
+      const tokenB = crypto.randomBytes(32).toString('base64url');
+      const tokenA = crypto.randomBytes(32).toString('base64url');
+      const h = sfTokenHash(tokenB);
+      const hA = sfTokenHash(tokenA);
       const now = Date.now();
+      const exp = now + SF_VERIFY_TTL_MS;
+      const ttlArg = String(Math.ceil(SF_VERIFY_TTL_MS / 1000) + 3600);
       const pairKey = sfLinkPairKey(u.email, other);
       const prev = await upstashPipeline([['GET', pairKey]]);
       const prevH = prev && prev[0] && prev[0].result ? String(prev[0].result) : '';
       const cmds = [];
-      if (prevH && prevH !== h) cmds.push(['DEL', sfLinkKey(prevH)]);
-      cmds.push(['SET', sfLinkKey(h), JSON.stringify({ h, a: u.email, b: other, exp: now + SF_VERIFY_TTL_MS, at: now }), 'EX', String(Math.ceil(SF_VERIFY_TTL_MS / 1000) + 3600)]);
-      cmds.push(['SET', pairKey, h, 'EX', String(Math.ceil(SF_VERIFY_TTL_MS / 1000) + 3600)]);
+      if (prevH && prevH !== h) {
+        /* The earlier link record names its own initiator
+           proof — invalidate BOTH halves of the old pair. */
+        const prevRecOut = await upstashPipeline([['GET', sfLinkKey(prevH)]]);
+        let prevHA = '';
+        try {
+          const pr = JSON.parse((prevRecOut && prevRecOut[0] && prevRecOut[0].result) || 'null');
+          if (pr && typeof pr.hA === 'string') prevHA = pr.hA;
+        } catch (e) { /* an unreadable old record leaves only its own key to delete */ }
+        cmds.push(['DEL', sfLinkKey(prevH)]);
+        if (prevHA && prevHA !== hA) cmds.push(['DEL', sfLinkKey(prevHA)]);
+      }
+      cmds.push(['SET', sfLinkKey(h), JSON.stringify({ h, hA, a: u.email, b: other, exp, at: now }), 'EX', ttlArg]);
+      cmds.push(['SET', sfLinkKey(hA), JSON.stringify({ h: hA, link: h, a: u.email, b: other, exp, at: now }), 'EX', ttlArg]);
+      cmds.push(['SET', pairKey, h, 'EX', ttlArg]);
       await upstashPipeline(cmds);
-      const delivered = await sfMailSendVerification(other, token, 'account-link');
-      if (!delivered) {
-        try { await upstashPipeline([['DEL', sfLinkKey(h)], ['DEL', pairKey]]); } catch (e) { /* the TTL is the backstop */ }
+      const deliveredB = await sfMailSendVerification(other, tokenB, 'account-link');
+      const deliveredA = deliveredB ? await sfMailSendVerification(u.email, tokenA, 'account-link') : false;
+      if (!deliveredB || !deliveredA) {
+        try { await upstashPipeline([['DEL', sfLinkKey(h)], ['DEL', sfLinkKey(hA)], ['DEL', pairKey]]); } catch (e) { /* the TTL is the backstop */ }
         return res.status(503).json({ ok: false, deliveryFailed: true, error: 'link email could not be sent — try again' });
       }
       return res.status(200).json({ ok: true });
@@ -15969,18 +16055,41 @@ export async function sfHandler(req, res) {
          The commit itself is atomic (SF_LUA_LINK_COMMIT):
          proof consumed and BOTH accounts stamped in one
          transition, after re-validating verified state and
-         the linked principals the decision was based on. */
+         the linked principals the decision was based on.
+         M9 round 11 (Marcus spec): the second account must
+         ALSO step up (fresh password proof — an old session
+         alone is not sufficient), and it presents BOTH
+         proofs: its own mailbox proof AND the initiator's
+         proof (issued to the initiator's mailbox at start,
+         after the initiator's own step-up). The reads below
+         only shape the response and the principal decision;
+         CONSUMPTION happens exclusively inside
+         SF_LUA_LINK_COMMIT, which revalidates both proofs,
+         both accounts and both principals and deletes BOTH
+         proof keys in the same transition that stamps the
+         accounts — check-then-consume is never split. */
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
       if (u.emailVerified !== true) return res.status(403).json({ ok: false, error: 'verify your email first' });
+      if (!(await sfStepUpOk(u, body.password))) {
+        return res.status(401).json({ ok: false, error: 'fresh authentication required — re-enter your password' });
+      }
       const proof = String(body.linkProof || '');
-      if (!proof) return res.status(400).json({ ok: false, error: 'bad link proof' });
+      const initiatorProof = String(body.initiatorProof || '');
+      if (!proof || !initiatorProof) return res.status(400).json({ ok: false, error: 'bad link proof' });
       const h = sfTokenHash(proof);
+      const hA = sfTokenHash(initiatorProof);
       const out = await upstashPipeline([['GET', sfLinkKey(h)]]);
       let rec = null;
       try { rec = JSON.parse((out && out[0] && out[0].result) || 'null'); } catch (e) { rec = null; }
       const now = Date.now();
-      if (!rec || rec.h !== h || !(Number(rec.exp) > now) || rec.b !== u.email || !rec.a || rec.a === u.email) {
+      if (!rec || rec.h !== h || rec.hA !== hA || !(Number(rec.exp) > now) || rec.b !== u.email || !rec.a || rec.a === u.email) {
+        return res.status(400).json({ ok: false, error: 'invalid or expired link proof' });
+      }
+      const iOut = await upstashPipeline([['GET', sfLinkKey(hA)]]);
+      let iRec = null;
+      try { iRec = JSON.parse((iOut && iOut[0] && iOut[0].result) || 'null'); } catch (e) { iRec = null; }
+      if (!iRec || iRec.h !== hA || iRec.link !== h || !(Number(iRec.exp) > now) || iRec.a !== rec.a || iRec.b !== u.email) {
         return res.status(400).json({ ok: false, error: 'invalid or expired link proof' });
       }
       const a = await sfLoadUser(rec.a);
@@ -15990,7 +16099,7 @@ export async function sfHandler(req, res) {
       const pa = sfIsLinkedPrincipal(a.verifiedPrincipal) ? a.verifiedPrincipal : '';
       const pb = sfIsLinkedPrincipal(u.verifiedPrincipal) ? u.verifiedPrincipal : '';
       if (pa && pb && pa !== pb) {
-        try { await upstashPipeline([['DEL', sfLinkKey(h)], ['DEL', sfLinkPairKey(rec.a, u.email)]]); } catch (e) { /* consumed either way */ }
+        try { await upstashPipeline([['DEL', sfLinkKey(h)], ['DEL', sfLinkKey(hA)], ['DEL', sfLinkPairKey(rec.a, u.email)]]); } catch (e) { /* consumed either way */ }
         return res.status(409).json({ ok: false, error: 'these accounts are already linked to different people' });
       }
       const shared = pa || pb || sfMintLinkedPrincipal();
@@ -16002,8 +16111,8 @@ export async function sfHandler(req, res) {
       let outcome = '';
       try {
         outcome = String(await sfEval(SF_LUA_LINK_COMMIT,
-          [sfLinkKey(h), sfUserKey(rec.a), sfUserKey(u.email)],
-          [h, now, rec.a, u.email, pa, pb, shared, JSON.stringify(preparedA), JSON.stringify(preparedB)]) || '');
+          [sfLinkKey(h), sfLinkKey(hA), sfUserKey(rec.a), sfUserKey(u.email)],
+          [h, now, rec.a, u.email, pa, pb, shared, JSON.stringify(preparedA), JSON.stringify(preparedB), hA]) || '');
       } catch (e) { outcome = 'error'; }
       if (outcome === 'ok') {
         try { await upstashPipeline([['DEL', sfLinkPairKey(rec.a, u.email)]]); } catch (e) { /* the pair pointer is advisory */ }
