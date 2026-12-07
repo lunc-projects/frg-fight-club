@@ -2259,10 +2259,13 @@ async function frogAdminHandler(req, res) {
 const FROG_CTL_KEY = 'frog:settings';
 const FROG_GIVEAWAY_KEY = 'frog:giveaway';
 const FROG_CTL_GOLIATH = 'terra183yjyennklj77uc47txds9mmpu6vlaecaxk66g';
-const FROG_CTL_FFB_CODES = ['LILY', 'GPILL', 'PADS', 'LEGS', 'RPILL', 'TONGUE'];
+const FROG_CTL_FFB_CODES = ['LILY', 'GPILL', 'PADS', 'LEGS', 'RPILL', 'TONGUE', 'FORCE', 'WINGS', 'X2'];
 const FROG_CTL_FFBP_CODES = ['SILVER', 'GOLD', 'DIAMOND', 'CRIMSON'];
 const FROG_CTL_CHEST_CODES = ['WOOD', 'BRONZE', 'SILVER', 'GOLD'];
-const FROG_CTL_CAPS_MAX = { LILY: 60, GPILL: 50, PADS: 40, LEGS: 30, RPILL: 20, TONGUE: 30, SILVER: 30, GOLD: 20, DIAMOND: 10, CRIMSON: 20 };
+/* Validation ceiling for an OWNER-SET cap only (a cap the owner
+   types in the panel) — it is not a supply limit: with no cap
+   stored, supply is unlimited (see frogCtlDefaults). */
+const FROG_CTL_CAPS_MAX = { LILY: 60, GPILL: 50, PADS: 40, LEGS: 30, RPILL: 20, TONGUE: 30, FORCE: 30, WINGS: 30, X2: 20, SILVER: 30, GOLD: 20, DIAMOND: 10, CRIMSON: 20 };
 const FROG_CTL_BOARDS = { arena2: 'frogarena2', fight: 'frogfight', cards: 'frogcards', clash: 'frogclash', arena: 'frogarena', hop: 'luncfrog' };
 
 function frogCtlDefaults() {
@@ -2275,7 +2278,7 @@ function frogCtlDefaults() {
     },
     fight: {
       shopPaused: false, marketPaused: false,
-      prices: { LILY: 2500, GPILL: 3000, PADS: 4500, LEGS: 8000, RPILL: 15000, TONGUE: 6000 },
+      prices: { LILY: 2500, GPILL: 3000, PADS: 4500, LEGS: 8000, RPILL: 15000, TONGUE: 6000, FORCE: 9000, WINGS: 7000, X2: 12000 },
       premPrices: { SILVER: 30000, GOLD: 60000, DIAMOND: 150000, CRIMSON: 100000 },
       chestPrices: { WOOD: 4000, BRONZE: 10000, SILVER: 13000, GOLD: 16000 },
       fx: {
@@ -2284,8 +2287,21 @@ function frogCtlDefaults() {
         RPILL: { atk: 8, def: 8, agi: 8 }, SILVER: { atk: 0, def: 12, agi: 4 },
         GOLD: { atk: 12, def: 6, agi: 0 }, DIAMOND: { atk: 16, def: 16, agi: 16 },
         TONGUE: { atk: 0, def: 0, agi: 0 }, CRIMSON: { atk: 14, def: 10, agi: 4 },
+        /* Dec 7, 2026 boosts: FORCE's power is its KB trait and
+           X2's is the duplicate rule — neither is an atk/def/agi
+           stat, so their ctl fx rows are zeros like TONGUE's SPC.
+           WINGS is a pure AGI (speed) boost. */
+        FORCE: { atk: 0, def: 0, agi: 0 }, WINGS: { atk: 0, def: 0, agi: 12 },
+        X2: { atk: 0, def: 0, agi: 0 },
       },
-      caps: { LILY: 60, GPILL: 50, PADS: 40, LEGS: 30, RPILL: 20, TONGUE: 30, SILVER: 30, GOLD: 20, DIAMOND: 10, CRIMSON: 20 },
+      /* INFINITE SUPPLY (Goliath, Nov 27, 2026 — completed
+         Dec 7, 2026): NO caps in the defaults. The page rule is
+         "no cap set = unlimited", but these defaults used to
+         carry the old edition sizes, and the merge below puts
+         defaults under every read — so the shop was silently
+         re-capped at 60/50/40… no matter what the page said.
+         A cap now exists only if the owner explicitly stores
+         one from the admin panel. */
       event: { amount: 100000, text: '', winner: '' },
     },
     cards: { banner: '', season: '', maintenance: false },
@@ -14245,7 +14261,10 @@ async function sfNewSession(email) {
    legacy bearer exactly once to rotate it). Cookie-authenticated
    POST mutations additionally require an exact configured
    Origin (SF_ALLOWED_ORIGINS, comma-separated; default
-   https://scanthisitem.com) and the session's CSRF token in
+   https://scanthisitem.com + https://www.scanthisitem.com —
+   both are our own hosts; www visitors hit the gate before the
+   www→apex redirect in some WebViews, Dec 7 fix) and the
+   session's CSRF token in
    the X-SF-CSRF header, compared in constant time. */
 function sfSessionCookieHeader(token, maxAgeSec) {
   /* L5 round 7 (Marcus spec, optional cleanup taken): a
@@ -14278,7 +14297,7 @@ function sfCookieSessionToken(req) {
 }
 function sfAllowedOrigins() {
   const list = String(process.env.SF_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return list.length ? list : ['https://scanthisitem.com'];
+  return list.length ? list : ['https://scanthisitem.com', 'https://www.scanthisitem.com'];
 }
 function sfOriginOk(req) {
   const origin = String((req && req.headers && req.headers.origin) || '').trim();
