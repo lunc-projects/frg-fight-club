@@ -183,7 +183,7 @@
   "newPwLbl": "新しいパスワード",
   "pwHint": "パスワードは8文字以上で入力してください。",
   "resetGo": "新しいパスワードを保存",
-  "resetInvalid": "このリセットリンクは無効か、期限が切れています。サインページから新しいリンクをリクエストしてください。",
+  "resetInvalid": "このリセットリンクは無効か、期限が切れています。サインインページから新しいリンクをリクエストしてください。",
   "resetManual": "メール送信がまだ設定されていないため、リンクは送信されませんでした。scanthisitem@gmail.com までご連絡いただければ、手動でパスワードをリセットします。",
   "resetMismatch": "パスワードが一致しません。",
   "resetPrompt": "アカウントのメールアドレスを入力してください。パスワードをリセットするリンクをお送りします。",
@@ -386,17 +386,24 @@
   }
   var frag = parseFrag();
   var token = String(frag.token || "");
+  /* Language resolution (Pass 2 item 12): the query string
+     is read BEFORE the scrub below — Pass 2 reproduced that
+     replaceState wiped ?lang= five lines before it was read,
+     so it always came back null. Precedence: the emailed
+     link's #lang= fragment, then ?lang=, then the language
+     the user chose in the app (persisted as sfLangV1 by
+     /safe-check/), then the browser language. */
+  var queryLang = "";
+  try { queryLang = new URLSearchParams(window.location.search).get("lang") || ""; } catch (e) { /* noop */ }
   /* Scrub the fragment from the address bar + history BEFORE
      anything else runs (spec item 8.3). */
   try { window.history.replaceState(null, "", window.location.pathname); } catch (e) { /* noop */ }
+  var savedLang = "";
+  try { savedLang = String(window.localStorage.getItem("sfLangV1") || ""); } catch (e) { /* storage unavailable */ }
   var lang = "";
   if (frag.lang && STR[frag.lang]) lang = frag.lang;
-  if (!lang) {
-    try {
-      var q = new URLSearchParams(window.location.search).get("lang");
-      if (q && STR[q]) lang = q;
-    } catch (e) { /* noop */ }
-  }
+  if (!lang && queryLang && STR[queryLang]) lang = queryLang;
+  if (!lang && savedLang && STR[savedLang]) lang = savedLang;
   if (!lang) {
     var nav = String((navigator && navigator.language) || "en").slice(0, 2).toLowerCase();
     lang = STR[nav] ? nav : "en";
@@ -419,6 +426,7 @@
     if (code === "RATE_LIMITED") return t("errRateLimited");
     if (code === "PASSWORD_POLICY") return t("pwHint");
     if (code === "RESET_TOKEN_INVALID") return t("resetInvalid");
+    if (code === "ORIGIN_DENIED") return t("errOrigin");
     return t("errServer");
   }
   if (!token) { show(t("resetInvalid"), "err"); btn.disabled = true; }
@@ -438,6 +446,17 @@
     }).then(function (res) { return res.json(); }).then(function (d) {
       if (d && d.ok) {
         token = ""; /* single use: drop the closure copy at once */
+        /* Pass 2 item 4A (Pass 1 item 4.4): the requesting
+           browser's cached account/session state dies with
+           the reset — the stale sfAcctV1 freshness window
+           must not reopen the app showing the pre-reset
+           account signed in. Removal only: the reset token
+           is never written to storage. */
+        try {
+          ["sfTokenV1", "sfAcctV1", "sfAcctAtV1", "sfOfflinePackV1"].forEach(function (k) {
+            window.localStorage.removeItem(k);
+          });
+        } catch (e) { /* storage unavailable */ }
         form.hidden = true;
         show(t("resetSuccess"), "ok");
       } else {

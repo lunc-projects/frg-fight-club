@@ -711,7 +711,7 @@ var I18N = {
     packHave:"这台设备上的离线包：{n}个产品 · 更新于{d}", packNone:"这台设备上还没有离线包。", packLocked:"离线包包含在 Premium 计划中（$20/年）。", packFail:"下载失败 — 检查你的连接再试一次。",
     histCapFree:"免费计划保留你最近25次扫描和5个 ★ 收藏。", histCapPremium:"Premium：最多300次扫描的历史，无限 ★ 收藏。", favCap:"免费计划保留5个 ★ 收藏 — Premium 让它们无限。", prodMissPremium:"在整个库中按名称搜索是 Premium 功能 — 条形码扫描保持免费。创建免费账户，试用 Premium 7天。",
     libSearching:"正在搜索库…", libNone:"库里还没有与这个名称匹配的东西 — 试试条形码。", offOfflineMiss:"你离线了，这个条形码不在你的离线包里。等你回到线上时会实时检查。" },
-  ja: { backToSignin:"サインインに戻る", confirmPwLbl:"新しいパスワード（確認）", errInvalidEmail:"そのメールアドレスは正しくないようです。", errOrigin:"このリクエストはブロックされました。scanthisitem.com を直接開いてもう一度お試しください。", errRateLimited:"試行回数が多すぎます — 数分待ってからもう一度お試しください。", errServer:"サーバー側で問題が発生しました — しばらくしてからもう一度お試しください。", forgotPw:"パスワードをお忘れですか？", newPwLbl:"新しいパスワード", pwHint:"パスワードは8文字以上で入力してください。", resetGo:"新しいパスワードを保存", resetInvalid:"このリセットリンクは無効か、期限が切れています。サインページから新しいリンクをリクエストしてください。", resetManual:"メール送信がまだ設定されていないため、リンクは送信されませんでした。scanthisitem@gmail.com までご連絡いただければ、手動でパスワードをリセットします。", resetMismatch:"パスワードが一致しません。", resetPrompt:"アカウントのメールアドレスを入力してください。パスワードをリセットするリンクをお送りします。", resetSend:"リセットリンクをメールで送る", resetSent:"そのメールアドレスにアカウントがある場合、リセットリンクを送信中です。数分以内にメールが届かない場合は、迷惑メールを確認するか、scanthisitem@gmail.com までご連絡ください。手動でリセットします。", resetSuccess:"パスワードが変更されました。新しいパスワードでサインインしてください。", resetTitle:"パスワードをリセット", basisNote:"この製品のラベルデータに基づきます — 原材料と表示されたアレルゲン。", sourceLbl:"出典", saferEnd:"フラグが少ない", riskEnd:"フラグが多い", noAllergens:"この製品のラベルデータにはアレルゲンは表示されていません。", stillDesc:"期限切れ — あとどれくらい持ちますか？", swapCandy:"新鮮な果物 — リンゴ、バナナ、またはひと握りのベリー。", swapChoc:"新鮮なベリー、またはシナモンをひとつまみかけたリンゴのスライス。", okWord:"フラグなし", okReason:"当社のフラグリストのいずれもこの原材料に該当しません。", howLink:"チェック方法", whatsLink:"あなたの食べ物には何が入っていますか？", title:"Scan This Item", moreWays:"その他の確認方法", subsBtn:"サブスクリプション", headline:"Food Label Scanner", subtitle:"Scan This Itemはバーコードをスキャンして、やさしい言葉で答えます。", language:"言語",
+  ja: { backToSignin:"サインインに戻る", confirmPwLbl:"新しいパスワード（確認）", errInvalidEmail:"そのメールアドレスは正しくないようです。", errOrigin:"このリクエストはブロックされました。scanthisitem.com を直接開いてもう一度お試しください。", errRateLimited:"試行回数が多すぎます — 数分待ってからもう一度お試しください。", errServer:"サーバー側で問題が発生しました — しばらくしてからもう一度お試しください。", forgotPw:"パスワードをお忘れですか？", newPwLbl:"新しいパスワード", pwHint:"パスワードは8文字以上で入力してください。", resetGo:"新しいパスワードを保存", resetInvalid:"このリセットリンクは無効か、期限が切れています。サインインページから新しいリンクをリクエストしてください。", resetManual:"メール送信がまだ設定されていないため、リンクは送信されませんでした。scanthisitem@gmail.com までご連絡いただければ、手動でパスワードをリセットします。", resetMismatch:"パスワードが一致しません。", resetPrompt:"アカウントのメールアドレスを入力してください。パスワードをリセットするリンクをお送りします。", resetSend:"リセットリンクをメールで送る", resetSent:"そのメールアドレスにアカウントがある場合、リセットリンクを送信中です。数分以内にメールが届かない場合は、迷惑メールを確認するか、scanthisitem@gmail.com までご連絡ください。手動でリセットします。", resetSuccess:"パスワードが変更されました。新しいパスワードでサインインしてください。", resetTitle:"パスワードをリセット", basisNote:"この製品のラベルデータに基づきます — 原材料と表示されたアレルゲン。", sourceLbl:"出典", saferEnd:"フラグが少ない", riskEnd:"フラグが多い", noAllergens:"この製品のラベルデータにはアレルゲンは表示されていません。", stillDesc:"期限切れ — あとどれくらい持ちますか？", swapCandy:"新鮮な果物 — リンゴ、バナナ、またはひと握りのベリー。", swapChoc:"新鮮なベリー、またはシナモンをひとつまみかけたリンゴのスライス。", okWord:"フラグなし", okReason:"当社のフラグリストのいずれもこの原材料に該当しません。", howLink:"チェック方法", whatsLink:"あなたの食べ物には何が入っていますか？", title:"Scan This Item", moreWays:"その他の確認方法", subsBtn:"サブスクリプション", headline:"Food Label Scanner", subtitle:"Scan This Itemはバーコードをスキャンして、やさしい言葉で答えます。", language:"言語",
     histTitle:"スキャン履歴", histNote:"この端末にだけ保存されます。★をタップするとお気に入りに残ります — 項目をタップすると再チェックできます。", histEmpty:"まだスキャンがありません。バーコードをスキャンすると、ここに表示されます。", histClear:"履歴を消す（★お気に入りは残ります）",
     foodTitle:"食品アナライザー", foodDesc:"このラベルには本当は何が入っているの？", dairyNote:"自分の食べ物の乳製品やアレルゲンをチェックしていますか？", foodPh:"食品ラベルの原材料リストを貼り付けてください…",
     sampleCandy:"試す：キャンディ", sampleSoda:"試す：炭酸飲料", sampleYogurt:"試す：プレーンヨーグルト", analyze:"分析する",
@@ -2272,11 +2272,19 @@ if (typeof document !== "undefined") {
   function submitResetRequest(){
     var email = document.getElementById("authEmail").value;
     authError("");
-    sfPost({ action: "sfResetRequest", email: email }).then(function(d){
+    /* Pass 2 items 12.3 + 6 (UX polish): the chosen language
+       rides with the request so the emailed link lands on the
+       reset page in the same language, and the button is
+       disabled while the request is in flight so a double-tap
+       cannot race the server's timing floor. */
+    var btn = document.getElementById("btnResetGo");
+    if (btn) btn.disabled = true;
+    sfPost({ action: "sfResetRequest", email: email, lang: LANG }).then(function(d){
+      if (btn) btn.disabled = false;
       if (!d || !d.ok) { authError(sfErrorText(d)); return; }
       if (d.mailConfigured === false) { authError(t("resetManual")); return; }
       authError(t("resetSent"));
-    }).catch(function(){ authError(t("errServer")); });
+    }).catch(function(){ if (btn) btn.disabled = false; authError(t("errServer")); });
   }
   function submitVerify(){
     var codeEl = document.getElementById("verifyCode");
@@ -3497,7 +3505,21 @@ if (typeof document !== "undefined") {
     renderAcct(); renderTiers(); renderPackStatus(); renderPromo();
     if (lastFood) runFood(lastFood.sampleKey, lastFood.foodName, lastFood.extra);
   }
-  document.getElementById("lang").addEventListener("change", function(ev){ LANG = ev.target.value; applyLang(); });
+  /* Password reset Pass 2 item 12B: the chosen language is
+     persisted (sfLangV1 — the same key the reset page reads)
+     and restored on load, so the choice survives reloads and
+     reaches /safe-check/reset/ even when the emailed link
+     carries no #lang= of its own. */
+  document.getElementById("lang").addEventListener("change", function(ev){ LANG = ev.target.value; storeSet("sfLangV1", LANG); applyLang(); });
+  (function(){
+    var saved = storeGet("sfLangV1");
+    if (saved && I18N[saved] && saved !== LANG) {
+      LANG = saved;
+      var sel = document.getElementById("lang");
+      if (sel) sel.value = saved;
+      applyLang();
+    }
+  })();
   /* init — ALWAYS open at the very top (Tom's bug report Nov 28, 2026:
      the page opened scrolled down because the
      browser restored his earlier scroll position and nothing forced
