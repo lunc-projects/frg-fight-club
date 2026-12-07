@@ -14261,7 +14261,10 @@ async function sfNewSession(email) {
    legacy bearer exactly once to rotate it). Cookie-authenticated
    POST mutations additionally require an exact configured
    Origin (SF_ALLOWED_ORIGINS, comma-separated; default
-   https://scanthisitem.com) and the session's CSRF token in
+   https://scanthisitem.com + https://www.scanthisitem.com —
+   both are our own hosts; www visitors hit the gate before the
+   www→apex redirect in some WebViews, Dec 7 fix) and the
+   session's CSRF token in
    the X-SF-CSRF header, compared in constant time. */
 function sfSessionCookieHeader(token, maxAgeSec) {
   /* L5 round 7 (Marcus spec, optional cleanup taken): a
@@ -14294,7 +14297,7 @@ function sfCookieSessionToken(req) {
 }
 function sfAllowedOrigins() {
   const list = String(process.env.SF_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return list.length ? list : ['https://scanthisitem.com'];
+  return list.length ? list : ['https://scanthisitem.com', 'https://www.scanthisitem.com'];
 }
 function sfOriginOk(req) {
   const origin = String((req && req.headers && req.headers.origin) || '').trim();
