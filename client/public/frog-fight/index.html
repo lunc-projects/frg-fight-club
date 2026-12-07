@@ -2328,18 +2328,46 @@ function hideVs(){ const o = $('vsOverlay'); if (o) o.classList.remove('show'); 
    economy, which needs a wallet. A server refusal (0 lives)
    stops the run before it starts; a transient API hiccup never
    traps a player — the server count re-syncs on the next read. */
-/* KING SCALING (Goliath, Nov 27, 2026): every 5 lives a player
-   has spent — lifetime, counted per wallet on this device at
-   each successful life deduction — raises THE FROG KING by
-   +100 HP and +15% damage per hit. Tier 0 is today's King,
-   exactly (200 HP, 1.35 dmg). The 20 LUNC kill reward is
-   server-side and does not change. */
+/* KING SCALING (Goliath, Nov 27, 2026; DAILY RESET added
+   Dec 7, 2026 on Goliath's new spec): every 5 lives a player
+   has spent TODAY — counted per wallet on this device at each
+   successful life deduction — raises THE FROG KING by +100 HP
+   and +15% damage per hit for the rest of that day. The counter
+   is keyed to the ET day (fflTodayStr, the same day boundary
+   the daily-lives gate uses), so at the start of the next day
+   the tiers fall back to 0 and the King is exactly himself
+   again (200 HP, 1.35 dmg). The 20 LUNC kill reward is
+   server-side and does not change. (The old lifetime counter,
+   ff_lives_spent_<wallet>, is still written for the record but
+   no longer drives the tiers.) */
+function ffDayCount(key, w){
+  try {
+    const raw = localStorage.getItem(key + w);
+    if (!raw) return 0;
+    const o = JSON.parse(raw);
+    return (o && o.day === fflTodayStr()) ? (parseInt(o.n, 10) || 0) : 0;
+  } catch (e) { return 0; }
+}
+function ffDayBump(key, w){
+  try { localStorage.setItem(key + w, JSON.stringify({ day: fflTodayStr(), n: ffDayCount(key, w) + 1 })); } catch (e) {}
+}
 function ffKingTiers(){
   try {
     const w = (typeof ownedAddr !== 'undefined' && ownedAddr) ? ownedAddr : '';
     if (!w) return 0;
-    const n = parseInt(localStorage.getItem('ff_lives_spent_' + w) || '0', 10) || 0;
-    return Math.floor(n / 5);
+    return Math.floor(ffDayCount('ff_lives_spent_day_', w) / 5);
+  } catch (e) { return 0; }
+}
+/* RIVAL SCALING (Goliath, Dec 7, 2026): the first 6 rivals
+   harden as the player keeps felling the King — every 5 King
+   wins TODAY raises each of them by +20 HP and +5% damage per
+   hit. Same ET day boundary as the King scaling: at the start
+   of the next day they are back to their standard stats. */
+function ffRivalTiers(){
+  try {
+    const w = (typeof ownedAddr !== 'undefined' && ownedAddr) ? ownedAddr : '';
+    if (!w) return 0;
+    return Math.floor(ffDayCount('ff_king_wins_day_', w) / 5);
   } catch (e) { return 0; }
 }
 function startMatch(idx, fresh, runStart){
@@ -2363,8 +2391,9 @@ function startMatchGo(idx, fresh){
   G.p.label = playerFrogLabel();
   let rHp = rv.hp, rDmg = rv.dmg;
   if (ci === RIVALS.length - 1) { const tiers = ffKingTiers(); if (tiers > 0) { rHp = rv.hp + 100 * tiers; rDmg = rv.dmg * (1 + 0.15 * tiers); } }
+  else { const rTiers = ffRivalTiers(); if (rTiers > 0) { rHp = rv.hp + 20 * rTiers; rDmg = rv.dmg * (1 + 0.05 * rTiers); } }
   G.r = mkFighter(565, -1, rv.skin, rv.name, rHp, rv.glove);
-  G.r.dmgMul = rDmg; G.r.ai = { nextThink:0.5, moveDir:0, blockUntil:0 };
+  G.r.dmgMul = rDmg; G.r.ai = { nextThink:0.5, moveDir:0, blockUntil:0, lastAtk:-10 };
   G.mode = gameMode;
   const pCutU = playerCutUrl(), rCutU = rivalCutUrl(ci);
   G.p.cut = artImg(pCutU, true);
@@ -2411,6 +2440,13 @@ function endRound(winner){ /* winner: 'p' | 'r' | 'draw' */
 function endMatch(playerWon){
   G.phase = 'matchEnd'; G.phaseT = 0;
   if (!G.practice) ffbRecordMatch(playerWon); /* practice pays nothing and records nothing (GG-4F8354) */
+  /* RIVAL SCALING feed (Goliath, Dec 7, 2026): a real King win
+     bumps today's King-win counter — every 5 raises the first
+     6 rivals (+20 HP, +5% dmg) for the rest of the ET day. */
+  if (playerWon && !G.practice && ladderChar(G.rivalIdx) === RIVALS.length - 1) {
+    const w = (typeof ownedAddr !== 'undefined' && ownedAddr) ? ownedAddr : '';
+    if (w) ffDayBump('ff_king_wins_day_', w);
+  }
   /* Bounty accrual for the KING RULE end-screen display (Goliath,
      Nov 23, 2026): rounds won across the whole run. The server
      keeps the real ledger — this only drives what the over screen
@@ -2524,7 +2560,10 @@ function resolveHit(att, def, kind){
   def.hp = Math.max(0, def.hp - dmg);
   att.meter = Math.min(100, att.meter + (A.meter + (blocked ? 5 : 0)) * (att === G.p ? (1 + ffbBoost.agi / 100) : 1));
   def.meter = Math.min(100, def.meter + (blocked ? 10 : dmg * 0.6));
-  def.vx = att.face * A.kb * (blocked ? 0.35 : 1);
+  /* KB boosts (Doble Fuerza, Goliath Dec 7, 2026): the player's
+     hits push +(kb)% harder — the equipped KB total scales the
+     knockback velocity of every player attack. */
+  def.vx = att.face * A.kb * (blocked ? 0.35 : 1) * (att === G.p ? (1 + (ffbBoost.kb || 0) / 100) : 1);
   crowdExcite = 1;
   if (blocked){
     FFSnd.block();
@@ -2594,18 +2633,38 @@ function aiControl(dt){
   const busy = r.state === 'punch' || r.state === 'kick' || r.state === 'special' || r.state === 'hurt' || r.state === 'ko';
   r.blocking = G.time < ai.blockUntil;
   if (busy) return;
+  /* ENGAGEMENT (Goliath report via Tom, Dec 7, 2026): fighters
+     stood around without attacking. Root cause: the decision
+     dice are memoryless — in range, only aggro*0.62 of think
+     ticks attack (28% for Mossback) and the leftover band was
+     "do nothing", so an AI could stand at point blank for ~2s
+     between swings; out of range, the approach roll could pick
+     stand/retreat tick after tick, and the 108px trigger sat
+     past punch reach (104) so some swings whiffed on air. Fix:
+     a patience clock — the AI remembers its last attack; past
+     the patience window an in-range AI attacks (kick past
+     punch reach, so it connects) and an out-of-range AI always
+     closes in; the old "do nothing" outcome now shuffles in.
+     The patience floor (~1.0–1.25s by rival) plus the think
+     cadence keeps the pace readable — no attack spam. */
+  if (ai.lastAtk === undefined) ai.lastAtk = -10;
+  const patience = 1.5 - rv.aggro * 0.55;
+  const hungry = (G.time - ai.lastAtk) >= patience;
+  const atk = (kind) => { if (startAttack(r, kind)) ai.lastAtk = G.time; };
   ai.nextThink -= dt;
   if (ai.nextThink <= 0){
     ai.nextThink = (rv.decide / 1000) * (0.7 + Math.random() * 0.6);
     ai.moveDir = 0;
-    if (r.meter >= 100 && dist < 580 && Math.random() < 0.85){ startAttack(r, 'special'); return; }
+    if (r.meter >= 100 && dist < 580 && Math.random() < 0.85){ atk('special'); return; }
     if ((p.state === 'punch' || p.state === 'kick' || p.state === 'special') && Math.random() < rv.block){ ai.blockUntil = G.time + 0.38; return; }
-    if (dist > 108){ ai.moveDir = Math.random() < rv.aggro + 0.25 ? Math.sign(p.x - r.x) : (Math.random() < 0.3 ? -Math.sign(p.x - r.x) : 0); }
+    if (dist > 120){ ai.moveDir = (hungry || Math.random() < rv.aggro + 0.25) ? Math.sign(p.x - r.x) : (Math.random() < 0.3 ? -Math.sign(p.x - r.x) : 0); }
+    else if (hungry){ atk(dist > 104 ? 'kick' : (Math.random() < 0.55 ? 'punch' : 'kick')); }
     else {
       const roll = Math.random();
-      if (roll < rv.aggro * 0.62) startAttack(r, Math.random() < 0.55 ? 'punch' : 'kick');
+      if (roll < rv.aggro * 0.62) atk(Math.random() < 0.55 ? 'punch' : 'kick');
       else if (roll < rv.aggro * 0.62 + 0.14) ai.blockUntil = G.time + 0.3;
       else if (roll < rv.aggro * 0.62 + 0.26) ai.moveDir = -Math.sign(p.x - r.x);
+      else ai.moveDir = Math.sign(p.x - r.x);
     }
   }
   if (r.blocking) r.state = 'block';
@@ -2812,6 +2871,19 @@ const FFB_BASE = [
   { code:'LEGS',  name:'Frog Legs',   art:'boost-art/legs.webp',        fx:{atk:3, def:3, agi:0}, price:8000,  start:151, count:30 },
   { code:'RPILL', name:'Red Pills',   art:'boost-art/red-pills.webp',   fx:{atk:8, def:8, agi:8}, price:15000, start:181, count:20 },
   { code:'TONGUE', name:'Lengua Afilada', art:'boost-art/tongue.webp', fx:{atk:0, def:0, agi:0, spc:5}, price:6000, start:201, count:30 },
+  /* Dec 7, 2026 (Goliath): three new boosts. KB is knockback —
+     +% push on every hit the player lands (Doble Fuerza = +100%,
+     a literal double push; Goliath can tune it in the panel data
+     later — the value lives here and in the NFT traits). WINGS is
+     a pure speed boost on the established AGI stat (+12% move
+     speed and meter gain, the GPILL convention, bigger). X2
+     carries no stats of its own: equipped, it duplicates the
+     strongest OTHER equipped boost (see ffbRecompute). Prices
+     are first-pass picks on the existing ladder, Goliath's to
+     set in the admin panel like every other price. */
+  { code:'FORCE', name:'Doble Fuerza',  art:'boost-art/force.webp', fx:{atk:0, def:0, agi:0, kb:100}, price:9000,  start:231, count:30 },
+  { code:'WINGS', name:'Winged Shoes',  art:'boost-art/wings.webp', fx:{atk:0, def:0, agi:12},       price:7000,  start:261, count:30 },
+  { code:'X2',    name:'X2 Duplicator', art:'boost-art/x2.webp',    fx:{atk:0, def:0, agi:0, x2:1},   price:12000, start:291, count:20 },
 ];
 const FFB_PREM = [
   { code:'SILVER',  name:'Silver Scale',  art:'boost-art/silver-scale.webp',  fx:{atk:0,  def:12, agi:4},  price:30000,  start:1,  count:30 },
@@ -2825,7 +2897,7 @@ const FFB_CHESTS = [
   { code:'SILVER', name:'Silver Chest', art:'boost-art/chest-silver.webp', inside:4, price:13000 },
   { code:'GOLD',   name:'Gold Chest',   art:'boost-art/chest-gold.webp',   inside:5, price:16000 },
 ];
-let ffbBoost = { atk: 0, def: 0, agi: 0, spc: 0 };
+let ffbBoost = { atk: 0, def: 0, agi: 0, spc: 0, kb: 0, x2: 0 };
 let ffbOwned = [];
 let ffbEquipped = new Set();
 let ffbAddr = '';
@@ -2893,14 +2965,31 @@ async function ffbLoadCtl(){
   } catch (e) { /* defaults stand */ }
 }
 
-function ffbFxLine(fx){ const p = []; if (fx.atk) p.push('ATK +' + fx.atk); if (fx.def) p.push('DEF +' + fx.def); if (fx.agi) p.push('AGI +' + fx.agi); if (fx.spc) p.push('SPC +' + fx.spc); return p.join(' · '); }
+function ffbFxLine(fx){ const p = []; if (fx.atk) p.push('ATK +' + fx.atk); if (fx.def) p.push('DEF +' + fx.def); if (fx.agi) p.push('AGI +' + fx.agi); if (fx.spc) p.push('SPC +' + fx.spc); if (fx.kb) p.push('KB +' + fx.kb + '%'); if (fx.x2) p.push('X2 — duplicates your strongest boost'); return p.join(' · '); }
 function ffbSaveEquipped(){ try { const all = JSON.parse(localStorage.getItem('ffb_equipped') || '{}'); all[ffbAddr] = [...ffbEquipped]; localStorage.setItem('ffb_equipped', JSON.stringify(all)); } catch (e) {} }
 function ffbLoadEquipped(){ try { const all = JSON.parse(localStorage.getItem('ffb_equipped') || '{}'); ffbEquipped = new Set(all[ffbAddr] || []); } catch (e) { ffbEquipped = new Set(); } }
 function ffbRecompute(){
-  ffbBoost = { atk: 0, def: 0, agi: 0, spc: 0 };
+  ffbBoost = { atk: 0, def: 0, agi: 0, spc: 0, kb: 0, x2: 0 };
   const ownedKeys = new Set(ffbOwned.map(b => b.key));
   for (const k of [...ffbEquipped]) if (!ownedKeys.has(k)) ffbEquipped.delete(k);
-  for (const b of ffbOwned) if (ffbEquipped.has(b.key)) { ffbBoost.atk += b.atk; ffbBoost.def += b.def; ffbBoost.agi += b.agi; ffbBoost.spc += (b.spc || 0); }
+  const eq = ffbOwned.filter(b => ffbEquipped.has(b.key));
+  for (const b of eq) { ffbBoost.atk += b.atk; ffbBoost.def += b.def; ffbBoost.agi += b.agi; ffbBoost.spc += (b.spc || 0); ffbBoost.kb += (b.kb || 0); ffbBoost.x2 += (b.x2 || 0); }
+  /* X2 (Goliath, Dec 7, 2026): an equipped X2 boost duplicates
+     the strongest OTHER equipped boost — its full stat line is
+     counted a second time. "Strongest" is measured on the flat
+     stat line (atk+def+agi+spc — the scale every stat boost
+     shares); KB is a percentage on its own scale, so it never
+     decides the ranking, but a duplicated boost's KB counts
+     with the rest of its line. X2 never duplicates itself, and
+     two X2s still only duplicate one boost. */
+  if (ffbBoost.x2 > 0) {
+    const others = eq.filter(b => !(b.x2 > 0));
+    if (others.length) {
+      const tot = (b) => (b.atk || 0) + (b.def || 0) + (b.agi || 0) + (b.spc || 0);
+      const best = others.reduce((m, b) => (tot(b) > tot(m) ? b : m), others[0]);
+      ffbBoost.atk += best.atk || 0; ffbBoost.def += best.def || 0; ffbBoost.agi += best.agi || 0; ffbBoost.spc += best.spc || 0; ffbBoost.kb += best.kb || 0;
+    }
+  }
   ffbRenderSlots();
 }
 function ffbRenderSlots(){
@@ -2916,7 +3005,7 @@ function ffbRenderSlots(){
       box.appendChild(d);
     }
   }
-  const line = ffbEquipped.size ? (['ATK +' + ffbBoost.atk, 'DEF +' + ffbBoost.def, 'AGI +' + ffbBoost.agi, ffbBoost.spc ? 'SPC +' + ffbBoost.spc : ''].filter(Boolean).join(' · ')) : '';
+  const line = ffbEquipped.size ? (['ATK +' + ffbBoost.atk, 'DEF +' + ffbBoost.def, 'AGI +' + ffbBoost.agi, ffbBoost.spc ? 'SPC +' + ffbBoost.spc : '', ffbBoost.kb ? 'KB +' + ffbBoost.kb + '%' : '', ffbBoost.x2 ? 'X2' : ''].filter(Boolean).join(' · ')) : '';
   if ($('ffbStats')) $('ffbStats').textContent = line;
   if ($('ffbStripTxt')) $('ffbStripTxt').textContent = ffbEquipped.size ? line : t('ffbNoBoosts');
 }
@@ -5093,8 +5182,11 @@ async function fflStartDeduct(w, runId){
   const d = await ffrPost({ action: 'ffLifeStart', wallet: w, runId });
   if (d && d.ok) {
     fflData = d; fflRender();
-    /* lifetime lives spent — drives the King scaling tiers */
+    /* lives spent TODAY — drives the King scaling tiers (daily
+       reset, Dec 7, 2026). The lifetime counter is still kept
+       alongside it for the record. */
     try { const k = 'ff_lives_spent_' + w; localStorage.setItem(k, String((parseInt(localStorage.getItem(k) || '0', 10) || 0) + 1)); } catch (e) {}
+    ffDayBump('ff_lives_spent_day_', w);
   }
   return d;
 }
