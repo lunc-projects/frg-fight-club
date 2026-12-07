@@ -7583,6 +7583,110 @@ export async function jsaHandler(req, res) {
    the slot is unset (same pattern as the tda/jsa runners).
    ===================================================================== */
 
+/* =====================================================================
+   LABEL CAPTURE (Scan This Item cosmetics label database)
+   The private capture page (client/public/label-capture-x7k2/) calls
+   /api/luna-games?labelcap=1 directly. Tom walks a store aisle and,
+   per product, captures exactly three things: the barcode (auto-read
+   on the page), a photo of the front, and a photo of the ingredient
+   panel. Cosmetics records may ONLY be built from these physical
+   label photos (Marcus's ruling, Dec 6, 2026 — provenance
+   label_photo), so this endpoint is the database's only front door.
+
+   GATE: the page URL carries a shared secret; the page sends it in
+   the POST body and the server compares it (timing-safe) against the
+   LABEL_CAPTURE_KEY env var. If the env var is UNSET the endpoint
+   fails CLOSED (503) — nobody can submit, including Tom, until he
+   sets it. A wrong key is a flat 401 and nothing is stored.
+
+   STORAGE: each set lands as ONE pending item
+     labelcap:pending:<id> = {barcode, frontPhoto, ingredientsPhoto,
+                              capturedAt, receivedAt}   (7-day TTL)
+   plus its id LPUSHed onto labelcap:index (trimmed to the newest
+   500). The VM pull script (scan-this-item-cosmetics-db/src/
+   pull-label-captures.mjs) drains the index, saves the photos to
+   label-photos/<barcode>/, appends the manifest, and deletes the
+   keys. Photos are base64 JPEG, downscaled on the page to <=1400px
+   before upload; the caps below are sanity bounds, not targets.
+   ===================================================================== */
+
+/* label-capture:start */
+const LABELCAP_TTL_SEC = 7 * 24 * 3600;
+const LABELCAP_MAX_B64 = 2000100; /* per photo, ~1.5 MB decoded */
+const LABELCAP_INDEX_MAX = 500;
+
+function labelCapKeyOk(got) {
+  const want = String(process.env.LABEL_CAPTURE_KEY || '');
+  if (!want) return false;
+  const a = Buffer.from(String(got || ''));
+  const b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function labelCapPhotoOk(s) {
+  if (typeof s !== 'string' || !s || s.length > LABELCAP_MAX_B64) return false;
+  if (!/^[A-Za-z0-9+/=]+$/.test(s)) return false;
+  return Buffer.from(s, 'base64').length <= 1572864;
+}
+
+export async function labelCaptureHandler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ ok: false, error: 'method not allowed' });
+  }
+  /* Fail closed: no key configured -> the door does not exist. */
+  if (!process.env.LABEL_CAPTURE_KEY) {
+    return res.status(503).json({ ok: false, error: 'label capture not enabled' });
+  }
+  if (!(process.env.UPSTASH_REDIS_REST_URL || process.env.NEONRUSH_UPSTASH_URL) ||
+      !(process.env.UPSTASH_REDIS_REST_TOKEN || process.env.NEONRUSH_UPSTASH_TOKEN)) {
+    return res.status(503).json({ ok: false, error: 'storage not configured' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }
+  if (!body || typeof body !== 'object') {
+    return res.status(400).json({ ok: false, error: 'bad request' });
+  }
+  const key = body.key || (req.headers && req.headers['x-labelcap-key']) || (req.query && req.query.k) || '';
+  if (!labelCapKeyOk(key)) {
+    return res.status(401).json({ ok: false, error: 'unauthorized' });
+  }
+  const barcode = String(body.barcode || '').replace(/\D/g, '');
+  if (barcode.length < 8 || barcode.length > 14) {
+    return res.status(400).json({ ok: false, error: 'bad barcode' });
+  }
+  if (!labelCapPhotoOk(body.frontPhoto)) {
+    return res.status(400).json({ ok: false, error: 'front photo missing or too big' });
+  }
+  if (!labelCapPhotoOk(body.ingredientsPhoto)) {
+    return res.status(400).json({ ok: false, error: 'ingredients photo missing or too big' });
+  }
+  let capturedAt = Number(body.capturedAt || 0);
+  if (!Number.isFinite(capturedAt) || capturedAt <= 0 || capturedAt > Date.now() + 3600000) {
+    capturedAt = Date.now();
+  }
+  const id = crypto.randomBytes(8).toString('hex');
+  const rec = {
+    barcode,
+    frontPhoto: body.frontPhoto,
+    ingredientsPhoto: body.ingredientsPhoto,
+    capturedAt,
+    receivedAt: Date.now(),
+  };
+  try {
+    await upstashPipeline([
+      ['SET', 'labelcap:pending:' + id, JSON.stringify(rec), 'EX', String(LABELCAP_TTL_SEC)],
+      ['LPUSH', 'labelcap:index', id],
+      ['LTRIM', 'labelcap:index', '0', String(LABELCAP_INDEX_MAX - 1)],
+    ]);
+  } catch (e) {
+    console.error('labelcap store failed', e && e.message);
+    return res.status(500).json({ ok: false, error: 'service unavailable' });
+  }
+  return res.status(200).json({ ok: true, id });
+}
+/* label-capture:end */
+
 /* dairy-photo:start */
 const DAIRY_JOB_TTL = 600;
 const DAIRY_IMAGE_MAX_B64 = 2000100; /* ~1.5 MB decoded */
@@ -21323,6 +21427,11 @@ export default async function handler(req, res) {
      block above). The server counts completed lookups per visitor
      hash per NY day; the page's localStorage count is a hint only. */
   if (req.query && req.query.scanlookup !== undefined) return scanLookupHandler(req, res);
+  /* Label Capture (cosmetics label database): Tom's private capture
+     page calls /api/luna-games?labelcap=1 directly (see the
+     label-capture block above). Gated by the LABEL_CAPTURE_KEY env
+     var; fails closed when it is unset. */
+  if (req.query && req.query.labelcap !== undefined) return labelCaptureHandler(req, res);
   /* LUNC Dev NFTs launchpad: the page calls /api/luna-games?ldnft=1
      directly (see the lunc-dev-nfts block above). Image + metadata
      serving, and the on-chain-verified showcase index. */

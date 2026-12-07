@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex, nofollow">
+<title>Label Capture</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #101418; color: #f2f5f7;
+         padding: 14px 14px 40px; -webkit-tap-highlight-color: transparent; }
+  h1 { font-size: 20px; text-align: center; margin: 4px 0 2px; }
+  #count { text-align: center; font-size: 17px; color: #8be08b; margin-bottom: 12px; font-weight: 600; }
+  .step { display: none; }
+  .step.show { display: block; }
+  .steplabel { font-size: 22px; font-weight: 700; text-align: center; margin: 10px 0 12px; }
+  #videoWrap { position: relative; border-radius: 14px; overflow: hidden; background: #000; }
+  video { width: 100%; display: block; min-height: 240px; object-fit: cover; }
+  .frame { position: absolute; left: 8%; right: 8%; top: 30%; bottom: 30%;
+           border: 3px solid #ffd94d; border-radius: 10px; pointer-events: none; }
+  #barcodeBig { font-size: 30px; font-weight: 800; text-align: center; letter-spacing: 1px;
+                background: #1c7c34; border-radius: 12px; padding: 12px 6px; margin-bottom: 12px; }
+  .bigbtn { display: block; width: 100%; border: none; border-radius: 14px; cursor: pointer;
+            font-size: 24px; font-weight: 800; padding: 22px 10px; margin: 10px 0; color: #fff; }
+  .green { background: #1c7c34; } .blue { background: #14549e; } .gray { background: #3a4249; }
+  .red { background: #a12622; }
+  .bigbtn:active { filter: brightness(1.25); }
+  .bigbtn[disabled] { opacity: .45; }
+  img.preview { width: 100%; border-radius: 12px; display: block; margin-bottom: 6px; background:#000; }
+  #status { text-align: center; font-size: 18px; min-height: 26px; margin: 10px 0; font-weight: 600; }
+  #status.err { color: #ff8a80; } #status.ok { color: #8be08b; }
+  #manualBox { display: none; margin-top: 8px; }
+  #manualBox.show { display: block; }
+  #manualInput { width: 100%; font-size: 26px; padding: 14px; border-radius: 12px; border: 2px solid #555;
+                 background: #1a2027; color: #fff; text-align: center; letter-spacing: 2px; }
+  .linkbtn { background: none; border: none; color: #9ecbff; font-size: 18px; width: 100%;
+             padding: 12px; cursor: pointer; text-decoration: underline; }
+  input[type=file] { display: none; }
+</style>
+</head>
+<body>
+<h1>🏷️ Label Capture</h1>
+<div id="count">0 products this trip</div>
+<div id="status"></div>
+
+<!-- STEP 1: barcode -->
+<section class="step" id="stepScan">
+  <div class="steplabel">1️⃣ Point at the BARCODE</div>
+  <div id="videoWrap"><video id="scanVideo" playsinline muted></video><div class="frame"></div></div>
+  <button class="linkbtn" id="btnManual">No luck? Type the barcode instead</button>
+  <div id="manualBox">
+    <input id="manualInput" inputmode="numeric" autocomplete="off" placeholder="barcode numbers">
+    <button class="bigbtn blue" id="btnManualGo">USE THIS BARCODE ➡️</button>
+  </div>
+</section>
+
+<!-- STEP 2: front photo -->
+<section class="step" id="stepFront">
+  <div class="steplabel">2️⃣ Photo of the FRONT</div>
+  <div id="barcodeBig"></div>
+  <img class="preview" id="frontPreview" alt="" style="display:none">
+  <button class="bigbtn blue" id="btnFront">📷 TAKE FRONT PHOTO</button>
+  <button class="bigbtn green" id="btnFrontUse" style="display:none">✔️ USE THIS PHOTO</button>
+  <button class="bigbtn gray" id="btnFrontRetake" style="display:none">↩️ RETAKE</button>
+  <input type="file" id="frontFile" accept="image/*" capture="environment">
+</section>
+
+<!-- STEP 3: ingredients photo -->
+<section class="step" id="stepIng">
+  <div class="steplabel">3️⃣ Photo of the INGREDIENTS</div>
+  <div style="text-align:center;font-size:16px;color:#c8d2da;margin-bottom:8px">Get the whole list in one shot — flat and readable.</div>
+  <img class="preview" id="ingPreview" alt="" style="display:none">
+  <button class="bigbtn blue" id="btnIng">📷 TAKE INGREDIENTS PHOTO</button>
+  <button class="bigbtn green" id="btnIngUse" style="display:none">✔️ USE THIS PHOTO</button>
+  <button class="bigbtn gray" id="btnIngRetake" style="display:none">↩️ RETAKE</button>
+  <input type="file" id="ingFile" accept="image/*" capture="environment">
+</section>
+
+<!-- STEP 4: save -->
+<section class="step" id="stepSave">
+  <div class="steplabel">✅ Got it — all three</div>
+  <div id="saveSummary" style="text-align:center;font-size:19px;margin-bottom:8px"></div>
+  <button class="bigbtn green" id="btnSave">💾 SAVE + NEXT PRODUCT ➡️</button>
+  <button class="bigbtn red" id="btnDiscard">🗑️ Throw this one away</button>
+</section>
+
+<script>
+"use strict";
+var KEY = new URLSearchParams(location.search).get("k") || "";
+var API = "/api/luna-games?labelcap=1";
+var state = { barcode: "", frontB64: "", ingB64: "", capturedAt: 0 };
+var tripCount = 0;
+try {
+  var today = new Date().toDateString();
+  var saved = JSON.parse(localStorage.getItem("lcTripV1") || "null");
+  if (saved && saved.day === today) tripCount = saved.n | 0;
+} catch (e) {}
+
+var $ = function (id) { return document.getElementById(id); };
+function setStatus(msg, cls) { var s = $("status"); s.textContent = msg || ""; s.className = cls || ""; }
+function renderCount() { $("count").textContent = tripCount + (tripCount === 1 ? " product" : " products") + " this trip"; }
+function bumpCount() {
+  tripCount++;
+  try { localStorage.setItem("lcTripV1", JSON.stringify({ day: new Date().toDateString(), n: tripCount })); } catch (e) {}
+  renderCount();
+}
+function show(stepId) {
+  ["stepScan", "stepFront", "stepIng", "stepSave"].forEach(function (id) {
+    $(id).className = "step" + (id === stepId ? " show" : "");
+  });
+  window.scrollTo(0, 0);
+}
+
+/* ---------- barcode scanning (same pattern as the main app:
+   native BarcodeDetector first, ZXing-JS CDN as fallback) ---------- */
+var scanStream = null, scanDetector = null, scanRAF = 0, scanZxingReader = null, scanZxingLoading = false;
+function stopScanCamera() {
+  if (scanRAF) { cancelAnimationFrame(scanRAF); scanRAF = 0; }
+  if (scanZxingReader) { try { scanZxingReader.reset(); } catch (e) {} scanZxingReader = null; }
+  if (scanStream) { scanStream.getTracks().forEach(function (tr) { tr.stop(); }); scanStream = null; }
+  var v = $("scanVideo");
+  try { v.srcObject = null; } catch (e) {}
+}
+function gotBarcode(code) {
+  code = String(code || "").replace(/\D/g, "");
+  if (code.length < 8 || code.length > 14) return;
+  stopScanCamera();
+  state.barcode = code;
+  state.capturedAt = Date.now();
+  if (navigator.vibrate) { try { navigator.vibrate(120); } catch (e) {} } 
+  $("barcodeBig").textContent = code;
+  setStatus("Barcode ✓ — now the front of the product", "ok");
+  show("stepFront");
+}
+function camFail() {
+  stopScanCamera();
+  setStatus("Camera didn't answer — type the barcode numbers below 👇", "err");
+  $("manualBox").className = "show";
+  try { $("manualInput").focus(); } catch (e) {}
+}
+function startScan() {
+  show("stepScan");
+  setStatus("");
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camFail(); return; }
+  if ("BarcodeDetector" in window) { startNative(); return; }
+  startZxing();
+}
+function startNative() {
+  var v = $("scanVideo");
+  try { scanDetector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"] }); }
+  catch (e) {
+    try { scanDetector = new window.BarcodeDetector(); }
+    catch (e2) { camFail(); return; }
+  }
+  var settled = false;
+  var timer = setTimeout(function () { if (!settled) { settled = true; camFail(); } }, 7000);
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function (stream) {
+    if (settled) { stream.getTracks().forEach(function (tr) { tr.stop(); }); return; }
+    settled = true; clearTimeout(timer);
+    scanStream = stream;
+    v.srcObject = stream;
+    try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () { camFail(); }); } catch (e) {}
+    var lastTry = 0, errCount = 0;
+    function loop(ts) {
+      if (!scanStream) return;
+      scanRAF = requestAnimationFrame(loop);
+      if (!ts || ts - lastTry < 250 || v.readyState < 2) return;
+      lastTry = ts;
+      scanDetector.detect(v).then(function (codes) {
+        errCount = 0;
+        if (codes && codes.length && codes[0].rawValue) gotBarcode(codes[0].rawValue);
+      }).catch(function () {
+        errCount++;
+        if (errCount >= 12) camFail();
+      });
+    }
+    scanRAF = requestAnimationFrame(loop);
+  }).catch(function () { if (!settled) { settled = true; clearTimeout(timer); camFail(); } });
+}
+function startZxing() {
+  var v = $("scanVideo");
+  function begin() {
+    try {
+      var Reader = window.ZXing && window.ZXing.BrowserMultiFormatReader;
+      if (!Reader) { camFail(); return; }
+      scanZxingReader = new Reader();
+      var p = scanZxingReader.decodeFromVideoDevice(null, v, function (result) {
+        if (!result) return;
+        var raw = "";
+        try { raw = result.getText ? result.getText() : String(result.text || ""); } catch (e) {}
+        if (raw) gotBarcode(raw);
+      });
+      if (p && p.catch) p.catch(function () { camFail(); });
+    } catch (e) { camFail(); }
+  }
+  if (window.ZXing && window.ZXing.BrowserMultiFormatReader) { begin(); return; }
+  if (scanZxingLoading) return;
+  scanZxingLoading = true;
+  var done = false;
+  var timer = setTimeout(function () { if (!done) { done = true; scanZxingLoading = false; camFail(); } }, 12000);
+  var s = document.createElement("script");
+  s.src = "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js";
+  s.onload = function () { if (done) return; done = true; scanZxingLoading = false; clearTimeout(timer); begin(); };
+  s.onerror = function () { if (done) return; done = true; scanZxingLoading = false; clearTimeout(timer); camFail(); };
+  (document.head || document.body).appendChild(s);
+}
+$("btnManual").addEventListener("click", function () {
+  stopScanCamera();
+  $("manualBox").className = "show";
+  try { $("manualInput").focus(); } catch (e) {}
+});
+$("btnManualGo").addEventListener("click", function () { gotBarcode($("manualInput").value); });
+
+/* ---------- photos: file input -> downscale to <=1400px JPEG ---------- */
+function downscaleToB64(file, cb) {
+  var url = URL.createObjectURL(file);
+  var img = new Image();
+  img.onload = function () {
+    try {
+      var max = 1400;
+      var w = img.naturalWidth, h = img.naturalHeight;
+      var scale = Math.min(1, max / Math.max(w, h));
+      var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
+      var c = document.createElement("canvas");
+      c.width = cw; c.height = ch;
+      c.getContext("2d").drawImage(img, 0, 0, cw, ch);
+      URL.revokeObjectURL(url);
+      var dataUrl = c.toDataURL("image/jpeg", 0.82);
+      cb(dataUrl, dataUrl.split(",")[1] || "");
+    } catch (e) { URL.revokeObjectURL(url); cb("", ""); }
+  };
+  img.onerror = function () { URL.revokeObjectURL(url); cb("", ""); };
+  img.src = url;
+}
+function wirePhoto(fileId, previewId, takeId, useId, retakeId, field, nextStep) {
+  $(takeId).addEventListener("click", function () { $(fileId).click(); });
+  $(retakeId).addEventListener("click", function () { $(fileId).click(); });
+  $(fileId).addEventListener("change", function () {
+    var f = this.files && this.files[0];
+    this.value = "";
+    if (!f) return;
+    setStatus("Reading photo…");
+    downscaleToB64(f, function (dataUrl, b64) {
+      if (!b64) { setStatus("That photo didn't read — try again", "err"); return; }
+      state[field] = b64;
+      var pv = $(previewId);
+      pv.src = dataUrl; pv.style.display = "block";
+      $(takeId).style.display = "none";
+      $(useId).style.display = "block";
+      $(retakeId).style.display = "block";
+      setStatus("Photo ✓ — tap USE THIS PHOTO", "ok");
+    });
+  });
+  $(useId).addEventListener("click", function () {
+    if (!state[field]) return;
+    setStatus("");
+    if (nextStep === "stepSave") {
+      $("saveSummary").textContent = "Barcode " + state.barcode + " · front ✓ · ingredients ✓";
+    }
+    show(nextStep);
+  });
+}
+function resetPhoto(previewId, takeId, useId, retakeId) {
+  var pv = $(previewId);
+  pv.removeAttribute("src"); pv.style.display = "none";
+  $(takeId).style.display = "block";
+  $(useId).style.display = "none";
+  $(retakeId).style.display = "none";
+}
+wirePhoto("frontFile", "frontPreview", "btnFront", "btnFrontUse", "btnFrontRetake", "frontB64", "stepIng");
+wirePhoto("ingFile", "ingPreview", "btnIng", "btnIngUse", "btnIngRetake", "ingB64", "stepSave");
+
+/* ---------- save ---------- */
+function resetProduct() {
+  state = { barcode: "", frontB64: "", ingB64: "", capturedAt: 0 };
+  $("manualInput").value = "";
+  $("manualBox").className = "";
+  resetPhoto("frontPreview", "btnFront", "btnFrontUse", "btnFrontRetake");
+  resetPhoto("ingPreview", "btnIng", "btnIngUse", "btnIngRetake");
+}
+$("btnDiscard").addEventListener("click", function () {
+  resetProduct();
+  setStatus("Thrown away — next product", "");
+  startScan();
+});
+$("btnSave").addEventListener("click", function () {
+  var btn = $("btnSave");
+  btn.disabled = true;
+  setStatus("Saving…");
+  fetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      key: KEY,
+      barcode: state.barcode,
+      frontPhoto: state.frontB64,
+      ingredientsPhoto: state.ingB64,
+      capturedAt: state.capturedAt || Date.now()
+    })
+  }).then(function (r) {
+    return r.json().then(function (j) { return { status: r.status, j: j }; });
+  }).then(function (out) {
+    btn.disabled = false;
+    if (out.j && out.j.ok) {
+      bumpCount();
+      resetProduct();
+      setStatus("Saved ✓ — next product", "ok");
+      startScan();
+    } else if (out.status === 401) {
+      setStatus("This link's key was refused — tell Muse", "err");
+    } else if (out.status === 503) {
+      setStatus("Saving isn't switched on yet — tell Muse", "err");
+    } else {
+      setStatus("Save failed — check signal and tap SAVE again", "err");
+      show("stepSave");
+    }
+  }).catch(function () {
+    btn.disabled = false;
+    setStatus("Save failed — check signal and tap SAVE again", "err");
+    show("stepSave");
+  });
+});
+
+/* ---------- boot ---------- */
+renderCount();
+if (!KEY) {
+  setStatus("⚠️ This link is missing its key — ask Muse for the full link", "err");
+  show("stepScan");
+} else {
+  startScan();
+}
+</script>
+</body>
+</html>
