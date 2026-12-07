@@ -11600,6 +11600,58 @@ const SF_LUA_VERIFY_CONSUME = [
   "redis.call('SET', KEYS[2], ARGV[3])",
   'return 1',
 ].join('\n');
+/* Password reset (Marcus Pass 1 spec, Dec 7, 2026): the
+   second-request pointer swap. Token #2's record is already
+   written and the mail send has returned 2xx — only NOW does
+   the account's active-token pointer move to token #2 and
+   token #1's record die, as ONE transition. A failed send
+   never reaches this script (the caller deletes token #2 and
+   token #1 stays live). KEYS = [acctPointerKey,
+   oldTokenKeyOrEmpty], ARGV = [newTokenHashHex]. */
+const SF_LUA_PWRESET_SWAP = [
+  '--SF:pwreset-swap',
+  "redis.call('SET', KEYS[1], ARGV[1], 'EX', 3600)",
+  "if KEYS[2] ~= '' and KEYS[2] ~= KEYS[1] then redis.call('DEL', KEYS[2]) end",
+  'return 1',
+].join('\n');
+/* Password reset (Marcus Pass 1 spec, Dec 7, 2026): the
+   ATOMIC consume + commit. The caller has already validated
+   the new password's policy and computed its hash (slow KDF
+   work stays OUTSIDE the critical section), pre-read the
+   token record to learn the account, prepared the account's
+   new record JSON (passwordHash replaced, sessionEpoch
+   incremented, passwordChangedAt stamped — NO other field
+   touched) and listed the account's session keys from its
+   session index. This script re-verifies everything that
+   matters atomically — the token record exists, its stored
+   digest matches, it is unexpired on the SERVER clock, and
+   the account's active-token pointer still names THIS token
+   — then, as one transition: writes the prepared account
+   record, deletes the token record and the pointer, and
+   deletes every indexed session key with its paired CSRF
+   and epoch keys plus the index itself. Sessions minted
+   outside the index (or after the caller's read) survive the
+   deletes but carry the PRE-reset epoch stamp, and
+   sfSessionUser rejects any session whose stamp differs from
+   the account's sessionEpoch — revocation is complete either
+   way. KEYS = [tokenKey, acctPointerKey, userKey,
+   sessionIndexKey, sessionKey...], ARGV = [tokenHashHex,
+   nowMs, preparedUserJson]. Returns 'ok' | 'invalid'. */
+const SF_LUA_PWRESET_CONSUME = [
+  '--SF:pwreset-consume',
+  "local raw = redis.call('GET', KEYS[1])",
+  "if not raw then return 'invalid' end",
+  "local rec = cjson.decode(raw)",
+  "if not rec or rec.h ~= ARGV[1] then return 'invalid' end",
+  "if tonumber(rec.expiresAt or 0) <= tonumber(ARGV[2]) then redis.call('DEL', KEYS[1]) if redis.call('GET', KEYS[2]) == ARGV[1] then redis.call('DEL', KEYS[2]) end return 'invalid' end",
+  "if redis.call('GET', KEYS[2]) ~= ARGV[1] then return 'invalid' end",
+  "redis.call('SET', KEYS[3], ARGV[3])",
+  "redis.call('DEL', KEYS[1])",
+  "redis.call('DEL', KEYS[2])",
+  "for i = 5, #KEYS do redis.call('DEL', KEYS[i]) redis.call('DEL', KEYS[i] .. ':csrf') redis.call('DEL', KEYS[i] .. ':epoch') end",
+  "redis.call('DEL', KEYS[4])",
+  "return 'ok'",
+].join('\n');
 /* M9 round 10 (Marcus spec): ATOMIC account-link commit.
    KEYS = [linkKey, userKeyA, userKeyB],
    ARGV = [tokenHash, nowMs, emailA, emailB, expectHmA,
@@ -13765,6 +13817,19 @@ async function sfCheckPassword(password, stored) {
   const want = Buffer.from(parts[1], 'hex');
   return dk.length === want.length && crypto.timingSafeEqual(dk, want);
 }
+/* Password policy, SINGLE SOURCE OF TRUTH (Marcus Pass 1
+   spec item 10, Dec 7, 2026): sfSignup's rule — 8..200
+   characters — extracted verbatim so the password-reset
+   completion validates with the EXACT same bounds and the
+   two can never drift. The 200-char ceiling is the signup
+   bound (it caps scrypt CPU per attempt); the audit's
+   "e.g. <= 128" example yields to parity with the real
+   signup rule, per the spec's own "matching signup"
+   requirement. */
+function sfValidatePassword(pw) {
+  const s = String(pw == null ? '' : pw);
+  return s.length >= 8 && s.length <= 200;
+}
 function sfAccountView(u) {
   const now = Date.now();
   const trial = (u.trialEnds || 0) > now;
@@ -14304,6 +14369,10 @@ async function sfSaveUser(u) {
      not a save. */
   await sfSetStrict(sfUserKey(u.email), JSON.stringify(u));
 }
+function sfEmailHash(email) {
+  return crypto.createHash('sha256').update(String(email || '')).digest('hex');
+}
+function sfSessionIndexKey(email) { return 'sf:sessions:' + sfEmailHash(email); }
 async function sfNewSession(email) {
   const token = crypto.randomBytes(32).toString('base64url');
   /* Round 5E (L5): every session also carries a random CSRF
@@ -14311,9 +14380,29 @@ async function sfNewSession(email) {
      — it is bound to this session, dies with it, and is the
      only CSRF state there is. */
   const csrf = crypto.randomBytes(32).toString('base64url');
+  /* Password reset (Marcus Pass 1 spec item 4, Dec 7, 2026):
+     every session is ALSO stamped with the account's CURRENT
+     sessionEpoch and indexed under the account
+     (sf:sessions:<emailHash>, members are session-key hashes).
+     A reset increments the account epoch and deletes every
+     indexed session; sfSessionUser rejects any session whose
+     stamp differs from the account's epoch, so a session the
+     index somehow missed is still dead after a reset.
+     Sessions minted before this feature carry no stamp and
+     read as epoch 0 — matching accounts that have never
+     reset (their sessionEpoch is likewise absent = 0). */
+  let epoch = 0;
+  try {
+    const u0 = await sfLoadUser(email);
+    if (u0 && Number.isSafeInteger(u0.sessionEpoch)) epoch = u0.sessionEpoch;
+  } catch (e) { epoch = 0; }
+  const idxKey = sfSessionIndexKey(email);
   await upstashPipeline([
     ['SET', sfSessKey(token), email, 'EX', String(SF_SESSION_TTL_S)],
     ['SET', sfSessKey(token) + ':csrf', csrf, 'EX', String(SF_SESSION_TTL_S)],
+    ['SET', sfSessKey(token) + ':epoch', String(epoch), 'EX', String(SF_SESSION_TTL_S)],
+    ['SADD', idxKey, sfSessKey(token).slice('sf:sess:'.length)],
+    ['EXPIRE', idxKey, String(SF_SESSION_TTL_S)],
   ]);
   return token;
 }
@@ -14496,6 +14585,301 @@ async function sfStartVerification(email) {
   const delivered = await sfMailSendVerification(email, token);
   return { token, delivered };
 }
+/* ---- Password reset (Marcus Pass 1 audit, Dec 7, 2026) ----
+   Built EXACTLY to the Pass 1 spec; every control below names
+   its spec item. Design invariants:
+   - the raw token exists ONLY in the emailed link's URL
+     FRAGMENT (never a query string, never logged, never
+     stored); the store holds only its domain-separated
+     SHA-256 digest (items 1, 8, 11);
+   - sfResetRequest's response NEVER varies by whether the
+     account exists (item 5): one global mailConfigured flag,
+     identical bodies, a constant timing floor;
+   - consumption is ONE atomic Lua transition (item 2) that
+     also revokes every session (item 4);
+   - when mail is unconfigured the request short-circuits
+     BEFORE any account lookup or KV write (items 5, 9). */
+const SF_PWRESET_TTL_MS = 3600 * 1000;
+const SF_PWRESET_SEND_TIMEOUT_MS = 2500;
+function sfPwResetTokenHash(rawToken) {
+  return crypto.createHash('sha256').update('sf:pwreset:v1:' + String(rawToken), 'utf8').digest('hex');
+}
+function sfPwResetKey(tokenHash) { return 'sf:pwreset:' + tokenHash; }
+function sfPwResetAcctKey(email) { return 'sf:pwreset:acct:' + sfEmailHash(email); }
+function sfIpHash(req) {
+  const ip = sfReqIp(req);
+  return ip ? crypto.createHash('sha256').update(ip).digest('hex') : 'unknown';
+}
+/* Spec item 11: structured audit records. The record NEVER
+   carries a raw token, a token hash, a reset URL, a password
+   (plain or hashed) or the mail API key — only email/IP
+   SHA-256 digests, the outcome/reason enum and counts. */
+function sfPwAudit(rec) {
+  try { console.log(JSON.stringify(Object.assign({ ts: Date.now() }, rec))); } catch (e) { /* audit sink unavailable */ }
+}
+function sfIsResendTarget(url) {
+  return String(process.env.SF_MAIL_PROVIDER || '').trim().toLowerCase() === 'resend'
+    || String(url || '').trim() === 'https://api.resend.com/emails';
+}
+/* Configured = a delivery route that can actually run: a
+   generic webhook needs only its URL; a Resend target also
+   needs its API key and From address (spec item 9.2 — the
+   check happens before any KV write or token mint). */
+function sfResetMailConfigured() {
+  const url = String(process.env.SF_MAIL_WEBHOOK_URL || '').trim();
+  if (!url) return false;
+  if (sfIsResendTarget(url)) {
+    return !!String(process.env.SF_MAIL_API_KEY || '').trim()
+      && !!String(process.env.SF_MAIL_FROM || '').trim();
+  }
+  return true;
+}
+/* Spec item 9.1: NO relay and NO new file under client/api/ —
+   Resend's API contract is handled right here in the adapter:
+   POST {from, to:[email], subject, text, html} with the
+   Bearer key, a strict 2500 ms cap and redirect:'error'.
+   The generic webhook seam keeps the established
+   {to, kind, token, url} shape. Either way the reset URL
+   travels ONLY to the mail provider — it is never logged
+   (item 8.5). NOTE (account-side, flagged in the Pass 2
+   package): Resend click/open tracking must stay DISABLED on
+   the sending domain, or Resend would rewrite the link
+   through a tracking redirect and log the token. */
+async function sfMailSendPasswordReset(email, rawToken) {
+  const url = String(process.env.SF_MAIL_WEBHOOK_URL || '').trim();
+  if (!url) return false;
+  const link = 'https://scanthisitem.com/safe-check/reset/#token=' + rawToken;
+  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* already settled */ } }, SF_PWRESET_SEND_TIMEOUT_MS) : null;
+  try {
+    if (sfIsResendTarget(url)) {
+      const key = String(process.env.SF_MAIL_API_KEY || '');
+      const from = String(process.env.SF_MAIL_FROM || '');
+      if (!key || !from) return false;
+      const subject = 'Reset your Scan This Item password';
+      const text = 'We received a request to reset the password for your Scan This Item account.\n\n'
+        + 'Open this link within 1 hour to choose a new password:\n' + link + '\n\n'
+        + 'If you did not ask for this, ignore this email — your password stays the same.';
+      const html = '<p>We received a request to reset the password for your Scan This Item account.</p>'
+        + '<p><a href="' + link + '">Choose a new password</a> — this link works for 1 hour.</p>'
+        + '<p>If you did not ask for this, ignore this email — your password stays the same.</p>';
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+        body: JSON.stringify({ from, to: [email], subject, text, html }),
+        signal: ctl ? ctl.signal : undefined, redirect: 'error',
+      });
+      return !!(r && r.ok);
+    }
+    const headers = { 'Content-Type': 'application/json' };
+    const key = String(process.env.SF_MAIL_API_KEY || '');
+    if (key) headers.Authorization = 'Bearer ' + key;
+    const r = await fetch(url, {
+      method: 'POST', headers,
+      body: JSON.stringify({ to: email, kind: 'password-reset', token: rawToken, url: link }),
+      signal: ctl ? ctl.signal : undefined, redirect: 'error',
+    });
+    return !!(r && r.ok);
+  } catch (e) { return false; } finally { if (timer) clearTimeout(timer); }
+}
+/* Spec item 5.3: constant minimum response-time floor with
+   jitter on the configured branch, so the existing-account
+   path (KV write + provider RTT) and the unknown-account
+   path answer in overlapping time. */
+async function sfPwTimingFloor(startedAt) {
+  const target = 400 + crypto.randomInt(0, 120);
+  const elapsed = Date.now() - startedAt;
+  if (elapsed < target) await new Promise((r) => setTimeout(r, target - elapsed));
+}
+/* Spec item 7: signed-out actions cannot use the session-CSRF
+   scheme, so BOTH reset actions demand, fail-closed: POST
+   (the sf handler already enforces it), a JSON Content-Type,
+   an Origin on the same strict allowlist every sf* action
+   uses (sfOriginOk — never a wildcard, Vary: Origin is set
+   by the handler), and the non-simple X-SF-Requested-With
+   header, which forces a CORS preflight that fails for any
+   non-allowlisted origin. */
+function sfResetTransportOk(req) {
+  if (!req || req.method !== 'POST') return false;
+  const ct = String((req.headers && req.headers['content-type']) || '').toLowerCase();
+  if (ct.indexOf('application/json') === -1) return false;
+  if (!sfOriginOk(req)) return false;
+  if (String((req.headers && req.headers['x-sf-requested-with']) || '') !== '1') return false;
+  return true;
+}
+async function sfHandleResetRequest(req, res, body) {
+  const ipHash = sfIpHash(req);
+  if (!sfResetTransportOk(req)) {
+    sfPwAudit({ event: 'pw_reset_rejected', ipHash, reason: 'origin_denied' });
+    return res.status(403).json({ ok: false, error: 'origin not allowed', errorCode: 'ORIGIN_DENIED' });
+  }
+  /* Spec item 6.2: per-IP caps in the shared store (the
+     codebase's fixed-window counters — never in-memory). */
+  if ((await sfRateHit(req, 'pwresetreq15', 5, 900)) || (await sfRateHit(req, 'pwresetreq60', 15, 3600))) {
+    sfPwAudit({ event: 'pw_reset_requested', ipHash, outcome: 'rate_limited' });
+    res.setHeader('Retry-After', '900');
+    return res.status(429).json({ ok: false, error: 'too many requests — try again later', errorCode: 'RATE_LIMITED' });
+  }
+  const email = sfNormEmail(body && body.email);
+  if (!email) {
+    return res.status(400).json({ ok: false, error: 'bad email', errorCode: 'INVALID_EMAIL' });
+  }
+  const emailHash = sfEmailHash(email);
+  /* Spec items 5.1 + 9.2: unconfigured mail short-circuits
+     BEFORE any account lookup, token mint or per-email
+     counter — the flag is global, so it leaks nothing about
+     the address, and the client renders the honest
+     manual-reset copy. */
+  if (!sfResetMailConfigured()) {
+    sfPwAudit({ event: 'pw_reset_requested', emailHash, ipHash, outcome: 'mail_unconfigured' });
+    return res.status(200).json({ ok: true, mailConfigured: false });
+  }
+  const startedAt = Date.now();
+  /* Spec item 6.2: per-email send caps, keyed on the email
+     hash and counted for EVERY address (existing or not);
+     a cap hit silently suppresses the send — the response
+     stays the identical 200, so the caps are not an
+     existence oracle. */
+  const cd = await sfIncrWindow('sf:pwreset:sendcd:' + emailHash, 60);
+  const hr = await sfIncrWindow('sf:pwreset:sendhr:' + emailHash, 3600);
+  let outcome = 'noop_unknown_or_unverified';
+  if (cd > 1 || hr > 3) {
+    outcome = 'email_cooldown';
+  } else {
+    const u = await sfLoadUser(email);
+    /* Spec item 4.6, read with the recorded L4 round-6
+       grandfathering policy: only an EXPLICIT emailVerified
+       false is a pending-verification account (silent no-op
+       — a reset must not bypass signup verification); a
+       missing flag is legacy-grandfathered and resets
+       normally, exactly as it signs in. */
+    if (u && u.emailVerified !== false) {
+      const rawToken = crypto.randomBytes(32).toString('base64url');
+      const tokenHash = sfPwResetTokenHash(rawToken);
+      const now = Date.now();
+      await upstashPipeline([['SET', sfPwResetKey(tokenHash),
+        JSON.stringify({ h: tokenHash, email, createdAt: now, expiresAt: now + SF_PWRESET_TTL_MS }),
+        'EX', String(SF_PWRESET_TTL_MS / 1000)]]);
+      const sent = await sfMailSendPasswordReset(email, rawToken);
+      if (sent) {
+        /* Spec item 9.3: token #1 stays untouched until the
+           send has returned 2xx; only then does the pointer
+           swap (atomically) and token #1 die. */
+        const cur = await upstashPipeline([['GET', sfPwResetAcctKey(email)]]);
+        const oldHash = (cur && cur[0] && cur[0].result) ? String(cur[0].result) : '';
+        await sfEval(SF_LUA_PWRESET_SWAP,
+          [sfPwResetAcctKey(email), (oldHash && oldHash !== tokenHash) ? sfPwResetKey(oldHash) : ''],
+          [tokenHash]);
+        outcome = 'accepted';
+      } else {
+        /* Spec item 9.3: send failed — token #2 is rolled
+           back at once; token #1 (if any) stays live. */
+        await upstashPipeline([['DEL', sfPwResetKey(tokenHash)]]);
+        outcome = 'mail_failed';
+      }
+    }
+  }
+  sfPwAudit({ event: 'pw_reset_requested', emailHash, ipHash, outcome });
+  await sfPwTimingFloor(startedAt);
+  /* Spec item 5.1: the configured-branch response is byte-
+     identical for existing, unknown, unverified, cooldown
+     and mail-error outcomes. deliveryFailed is NEVER
+     exposed here. */
+  return res.status(200).json({ ok: true, mailConfigured: true });
+}
+async function sfHandleResetComplete(req, res, body) {
+  const ipHash = sfIpHash(req);
+  if (!sfResetTransportOk(req)) {
+    sfPwAudit({ event: 'pw_reset_rejected', ipHash, reason: 'origin_denied' });
+    return res.status(403).json({ ok: false, error: 'origin not allowed', errorCode: 'ORIGIN_DENIED' });
+  }
+  /* Spec item 6.3: per-IP attempt cap on completion. */
+  if (await sfRateHit(req, 'pwresetcomplete', 10, 900)) {
+    sfPwAudit({ event: 'pw_reset_rejected', ipHash, reason: 'rate_limited' });
+    res.setHeader('Retry-After', '900');
+    return res.status(429).json({ ok: false, error: 'too many attempts — try again later', errorCode: 'RATE_LIMITED' });
+  }
+  /* Spec item 7.4: the token is accepted ONLY from the JSON
+     body — never the query string or a cookie. Spec item
+     1.3: a syntactically invalid token is rejected
+     immediately with the one generic error. */
+  const token = String((body && body.token) || '');
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    sfPwAudit({ event: 'pw_reset_rejected', ipHash, reason: 'invalid_or_expired' });
+    return res.status(400).json({ ok: false, error: 'reset link invalid or expired', errorCode: 'RESET_TOKEN_INVALID' });
+  }
+  /* Spec item 2.1: password policy is validated BEFORE the
+     token is consumed — a typo never burns a reset link. */
+  const pw = String((body && body.password) || '');
+  if (!sfValidatePassword(pw)) {
+    sfPwAudit({ event: 'pw_reset_rejected', ipHash, reason: 'password_policy' });
+    return res.status(400).json({ ok: false, error: 'password must be at least 8 characters', errorCode: 'PASSWORD_POLICY' });
+  }
+  const tokenHash = sfPwResetTokenHash(token);
+  const tokenKey = sfPwResetKey(tokenHash);
+  const recOut = await upstashPipeline([['GET', tokenKey]]);
+  const recRaw = (recOut && recOut[0] && recOut[0].result) ? String(recOut[0].result) : '';
+  let rec = null;
+  try { rec = recRaw ? JSON.parse(recRaw) : null; } catch (e) { rec = null; }
+  /* Spec item 1.3: the stored digest is verified against the
+     recomputed one in constant time (both buffers exactly 32
+     bytes) — the same RESET_TOKEN_INVALID answers unknown,
+     consumed, superseded and expired tokens (item 3.3). */
+  const storedBuf = (rec && typeof rec.h === 'string') ? Buffer.from(rec.h, 'hex') : Buffer.alloc(0);
+  const recomputedBuf = Buffer.from(tokenHash, 'hex');
+  if (!rec || typeof rec !== 'object' || !rec.email
+      || storedBuf.length !== 32 || !crypto.timingSafeEqual(storedBuf, recomputedBuf)) {
+    sfPwAudit({ event: 'pw_reset_rejected', ipHash, reason: 'invalid_or_expired' });
+    return res.status(400).json({ ok: false, error: 'reset link invalid or expired', errorCode: 'RESET_TOKEN_INVALID' });
+  }
+  const email = sfNormEmail(rec.email);
+  const u = email ? await sfLoadUser(email) : null;
+  if (!email || !u) {
+    sfPwAudit({ event: 'pw_reset_rejected', ipHash, reason: 'invalid_or_expired' });
+    return res.status(400).json({ ok: false, error: 'reset link invalid or expired', errorCode: 'RESET_TOKEN_INVALID' });
+  }
+  const emailHash = sfEmailHash(email);
+  const idxKey = sfSessionIndexKey(email);
+  const memOut = await upstashPipeline([['SMEMBERS', idxKey]]);
+  const sessHashes = (memOut && memOut[0] && Array.isArray(memOut[0].result)) ? memOut[0].result.map(String) : [];
+  const sessKeys = sessHashes.map((h) => 'sf:sess:' + h);
+  /* Spec item 2.2: the new password hash is computed BEFORE
+     the atomic step. Spec item 4.5: the prepared record
+     changes ONLY ph, sessionEpoch and passwordChangedAt —
+     plan, planExpires, trialEnds, referredBy, verified and
+     promo fields ride through untouched. */
+  const newPh = await sfHashPassword(pw);
+  const now = Date.now();
+  const prepared = Object.assign({}, u, {
+    ph: newPh,
+    sessionEpoch: (Number.isSafeInteger(u.sessionEpoch) ? u.sessionEpoch : 0) + 1,
+    passwordChangedAt: now,
+  });
+  let verdict = null;
+  let verdictFailed = false;
+  try {
+    verdict = await sfEval(SF_LUA_PWRESET_CONSUME,
+      [tokenKey, sfPwResetAcctKey(email), sfUserKey(email), idxKey].concat(sessKeys),
+      [tokenHash, String(now), JSON.stringify(prepared)]);
+  } catch (e) { verdictFailed = true; }
+  if (verdictFailed) {
+    /* A store/script failure is NOT evidence about the
+       token: answer a retriable server error, never the
+       invalid-token verdict. */
+    return res.status(500).json({ ok: false, error: 'service unavailable — try again shortly', errorCode: 'SERVER_ERROR' });
+  }
+  if (verdict !== 'ok') {
+    sfPwAudit({ event: 'pw_reset_rejected', ipHash, reason: 'invalid_or_expired' });
+    return res.status(400).json({ ok: false, error: 'reset link invalid or expired', errorCode: 'RESET_TOKEN_INVALID' });
+  }
+  sfPwAudit({ event: 'pw_reset_completed', emailHash, ipHash, sessionsRevoked: sessKeys.length });
+  /* Spec item 4.4: the requesting browser's session cookie
+     is expired with the exact header sfSignout uses, and
+     the reset does NOT sign the user in — a fresh sign-in
+     with the new password is required. */
+  try { res.setHeader('Set-Cookie', sfExpireSessionCookieHeader()); } catch (e) { /* header sink unavailable */ }
+  return res.status(200).json({ ok: true });
+}
 /* L4 round 6 (Marcus spec): the LEGACY GRANDFATHERING policy,
    explicit and recorded — this predicate is the ONLY place it
    lives. Accounts created before the verification lifecycle
@@ -14530,11 +14914,24 @@ function sfSigninAllowedByVerification(u) {
 }
 async function sfSessionUser(token) {
   if (!token || typeof token !== 'string' || token.length < 20) return null;
-  const out = await upstashPipeline([['GET', sfSessKey(token)]]);
+  const out = await upstashPipeline([['GET', sfSessKey(token)], ['GET', sfSessKey(token) + ':epoch']]);
   const email = out && out[0] && out[0].result ? String(out[0].result) : null;
   if (!email) return null;
+  /* Password reset (Marcus Pass 1 spec item 4, Dec 7, 2026):
+     the session's epoch stamp must equal the account's
+     CURRENT sessionEpoch. An unstamped session (minted
+     before the epoch existed, including every legacy
+     sfTokenV1 session) reads as epoch 0 — so after ANY
+     reset (epoch >= 1) every pre-reset session, legacy
+     tokens included, stops resolving here, on every
+     authenticated action that resolves through this sole
+     resolver (sfMe, sfCsrf, the scan gate, checkout,
+     referral, gift redemption, ...). */
+  const stampRaw = (out && out[1] && out[1].result != null) ? String(out[1].result) : '';
+  const sessEpoch = /^[0-9]+$/.test(stampRaw) ? parseInt(stampRaw, 10) : 0;
   const u = await sfLoadUser(email);
   if (!u) return null;
+  if (sessEpoch !== (Number.isSafeInteger(u.sessionEpoch) ? u.sessionEpoch : 0)) return null;
   /* H1 round 5: EVERY authenticated resolution passes through
      the sole claim resolver — not just id-less records — so a
      record whose stored id disagrees with the canonical claim
@@ -17271,6 +17668,14 @@ export async function sfHandler(req, res) {
   if (!body || typeof body !== 'object') return res.status(400).json({ ok: false, error: 'bad body' });
   const action = String(body.action || '');
   try {
+    /* ---------- Password reset (Marcus Pass 1 spec, Dec 7, 2026) ----------
+       Signed-out actions with their OWN transport enforcement
+       (sfResetTransportOk): they are dispatched BEFORE the
+       cookie-session resolver below, whose session-CSRF scheme
+       a signed-out caller cannot satisfy — and they never
+       touch body.token session resolution at all. */
+    if (action === 'sfResetRequest') return await sfHandleResetRequest(req, res, body);
+    if (action === 'sfResetComplete') return await sfHandleResetComplete(req, res, body);
     /* ---------- Round 5E (L5): centralized cookie-session resolver ----------
        Every authenticated Safe Foods action resolves its session
        from the __Host-sf_session COOKIE here, once: the resolved
@@ -17419,7 +17824,7 @@ export async function sfHandler(req, res) {
       const email = sfNormEmail(body.email);
       const pw = String(body.password || '');
       if (!email) return res.status(400).json({ ok: false, error: 'bad email' });
-      if (pw.length < 8 || pw.length > 200) return res.status(400).json({ ok: false, error: 'password must be at least 8 characters' });
+      if (!sfValidatePassword(pw)) return res.status(400).json({ ok: false, error: 'password must be at least 8 characters' });
       /* N1 round 5 (Marcus spec): aggregate admission BEFORE
          the existence check and password hashing below. Signup
          consumes one signup-bucket token and one shared
@@ -17810,6 +18215,15 @@ export async function sfHandler(req, res) {
       if (!legacy || legacy.length < 20) return res.status(400).json({ ok: false, error: 'bad token' });
       const u = await sfSessionUser(legacy);
       if (!u) return res.status(401).json({ ok: false, error: 'invalid session' });
+      /* Password reset (Marcus Pass 1 spec item 4.3, Dec 7,
+         2026): once an account has reset (sessionEpoch > 0),
+         NO legacy token migrates — every legacy bearer was
+         issued before passwordChangedAt. (sfSessionUser's
+         epoch check already refuses these; this is the
+         explicit, spec-literal second lock.) */
+      if ((Number.isSafeInteger(u.sessionEpoch) ? u.sessionEpoch : 0) > 0) {
+        return res.status(401).json({ ok: false, error: 'invalid session' });
+      }
       /* L5 round 6 (Marcus spec): the remaining lifetime must
          be KNOWN before anything rotates. Round 5 fell back to
          the FULL seven-day TTL whenever PTTL was unavailable —
@@ -17869,6 +18283,18 @@ export async function sfHandler(req, res) {
       const acctView = await sfAccountViewAsync(u);
       const newToken = crypto.randomBytes(32).toString('base64url');
       const newCsrf = crypto.randomBytes(32).toString('base64url');
+      /* Password reset (Dec 7, 2026): the rotated session
+         joins the account's session index and carries the
+         epoch stamp, written BEFORE the rotate so the
+         post-rotate response path gains no extra yields (the
+         H1 concurrent-migration regression depends on that).
+         If the rotate then fails, both entries are inert
+         orphans naming a random token nobody holds. */
+      await upstashPipeline([
+        ['SET', sfSessKey(newToken) + ':epoch', String(Number.isSafeInteger(u.sessionEpoch) ? u.sessionEpoch : 0), 'PX', String(pttl)],
+        ['SADD', sfSessionIndexKey(u.email), sfSessKey(newToken).slice('sf:sess:'.length)],
+        ['EXPIRE', sfSessionIndexKey(u.email), String(Math.ceil(pttl / 1000))],
+      ]);
       let rotated = 0;
       try {
         rotated = parseInt(await sfEval(SF_LUA_SESSION_ROTATE,
@@ -18050,7 +18476,15 @@ export async function sfHandler(req, res) {
          token, never a client-supplied bearer) and expires the
          cookie. Idempotent: no session → still ok. */
       if (body.token) {
-        await upstashPipeline([['DEL', sfSessKey(String(body.token))], ['DEL', sfSessKey(String(body.token)) + ':csrf']]);
+        /* Password reset (Dec 7, 2026): signout also drops the
+           session's epoch stamp and its session-index entry,
+           so the index only ever names live sessions. */
+        const sk = sfSessKey(String(body.token));
+        const so = await upstashPipeline([['GET', sk]]);
+        const sEmail = (so && so[0] && so[0].result) ? String(so[0].result) : '';
+        const cmds = [['DEL', sk], ['DEL', sk + ':csrf'], ['DEL', sk + ':epoch']];
+        if (sEmail) cmds.push(['SREM', sfSessionIndexKey(sEmail), sk.slice('sf:sess:'.length)]);
+        await upstashPipeline(cmds);
       }
       try { res.setHeader('Set-Cookie', sfExpireSessionCookieHeader()); } catch (e) { /* ignore */ }
       return res.status(200).json({ ok: true });
