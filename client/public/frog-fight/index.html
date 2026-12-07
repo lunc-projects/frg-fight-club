@@ -266,6 +266,11 @@ body.playing .topbar{display:none;}
 .vsBadge{flex:none;align-self:center;line-height:0;filter:drop-shadow(0 0 10px rgba(80,140,255,.85)) drop-shadow(0 0 24px rgba(168,85,247,.55));}
 /* ===== Onboarding (Goliath GG-4F8354, Nov 25, 2026): first-entry guide, practice tips, first-steps checklist ===== */
 #ffGuide{position:fixed;inset:0;z-index:300;pointer-events:none;}
+/* Daily Missions board (Goliath, Dec 7, 2026) */
+.ffmsRow{border-top:1px solid rgba(255,255,255,.10);padding-top:10px;margin-top:10px;}
+.ffmsHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:800;font-size:15px;}
+.ffmsReward{color:#ff8fa3;white-space:nowrap;font-weight:900;}
+.ffmsRow .rowBtns{margin-top:8px;}
 /* Fighter Market NFT picker modal (GG-B4766D) */
 #ffmktModal{position:fixed;inset:0;z-index:400;background:rgba(4,2,14,.84);display:none;align-items:flex-start;justify-content:center;overflow-y:auto;padding:18px 10px;}
 #ffmktModal.open{display:flex;}
@@ -418,6 +423,8 @@ body.playing .topbar{display:none;}
           <input type="text" id="ffctlEvText" maxlength="200" style="width:100%">
           <label class="flabel" data-i="ffctlEvWinner">WINNER (WALLET SHOWN IN EVENTS)</label>
           <input type="text" id="ffctlEvWinner" placeholder="terra1…" style="width:100%">
+          <label class="flabel" data-i="ffctlMissionX">DAILY MISSION — X POST LINK (EMPTY = NO LINK IN THE MISSION)</label>
+          <input type="text" id="ffctlMissionXUrl" placeholder="https://x.com/…" autocomplete="off" spellcheck="false" style="width:100%">
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
             <button type="button" class="btn gold" id="ffctlFightSave"><span data-i="ffctlSave">SAVE</span></button>
             <button type="button" class="btn" id="ffctlFightReset">🗑 <span data-i="ffctlReset">WIPE LEADERBOARD</span></button>
@@ -618,13 +625,42 @@ body.playing .topbar{display:none;}
     </div>
 
     <div class="card" id="ffmCard">
-      <div class="subTitle" style="margin-bottom:4px">🎯 <span data-i="ffmTitle">DAILY MISSION — +3 LIVES</span></div>
-      <p class="note" data-i="ffmTxt">Like and retweet the Frogztrik post on X and earn 3 extra lives today. One mission per day.</p>
-      <div class="rowBtns">
-        <button type="button" class="ghostBtn" id="ffmOpenBtn" style="flex:1">𝕏 <span data-i="ffmOpen">OPEN ON X</span></button>
-        <button type="button" class="btn gold" id="ffmClaimBtn" style="flex:1">❤️ <span data-i="ffmClaim">CLAIM 3 LIVES</span></button>
+      <div class="subTitle" style="margin-bottom:4px">🎯 <span data-i="ffmsTitle">DAILY MISSIONS — LIVES</span></div>
+      <p class="note" data-i="ffmsTxt">Complete today's missions to earn extra lives. Finish all three and claim a +20 ❤️ bonus on top. Missions reset every day.</p>
+
+      <div class="ffmsRow" id="ffmsRowX">
+        <div class="ffmsHead"><span data-i="ffmsM1">Like + retweet on X</span><span class="ffmsReward">3 ❤️</span></div>
+        <p class="note" data-i="ffmsM1Txt" style="margin-top:4px">Like and retweet the Frogztrik post on X.</p>
+        <div class="rowBtns">
+          <button type="button" class="ghostBtn" id="ffmOpenBtn" style="flex:1">𝕏 <span data-i="ffmOpen">OPEN ON X</span></button>
+          <button type="button" class="btn gold" id="ffmClaimBtn" style="flex:1">❤️ <span data-i="ffmClaim">CLAIM 3 LIVES</span></button>
+        </div>
+        <div id="ffmLine" class="note" style="margin-top:8px"></div>
       </div>
-      <div id="ffmLine" class="note" style="margin-top:8px"></div>
+
+      <div class="ffmsRow" id="ffmsRowKing">
+        <div class="ffmsHead"><span data-i="ffmsM2">Beat the King Frog 10 times</span><span class="ffmsReward">5 ❤️</span></div>
+        <div class="rowBtns">
+          <button type="button" class="btn gold" id="ffmsKingBtn" style="flex:1">❤️ <span data-i="ffmsClaim5">CLAIM 5 LIVES</span></button>
+        </div>
+        <div id="ffmsKingLine" class="note" style="margin-top:8px"></div>
+      </div>
+
+      <div class="ffmsRow" id="ffmsRowBoost">
+        <div class="ffmsHead"><span data-i="ffmsM3">Buy 1 boost and equip it</span><span class="ffmsReward">20 ❤️</span></div>
+        <div class="rowBtns">
+          <button type="button" class="btn gold" id="ffmsBoostBtn" style="flex:1">❤️ <span data-i="ffmsClaim20">CLAIM 20 LIVES</span></button>
+        </div>
+        <div id="ffmsBoostLine" class="note" style="margin-top:8px"></div>
+      </div>
+
+      <div class="ffmsRow" id="ffmsRowBonus">
+        <div class="ffmsHead"><span>🏆 <span data-i="ffmsBonus">Complete all 3 missions</span></span><span class="ffmsReward">+20 ❤️</span></div>
+        <div class="rowBtns">
+          <button type="button" class="btn gold" id="ffmsBonusBtn" style="flex:1">❤️ <span data-i="ffmsClaim20">CLAIM 20 LIVES</span></button>
+        </div>
+        <div id="ffmsBonusLine" class="note" style="margin-top:8px"></div>
+      </div>
     </div>
 
     <div class="card" id="packCard">
@@ -1216,8 +1252,8 @@ Object.assign(I.en,{menuFmkt:"P2P MARKET",menuAds:"ADS FOR LIVES",ffmktTitle:"P2
 Object.assign(I.es,{menuFmkt:"MERCADO P2P",menuAds:"ANUNCIOS X VIDAS",ffmktTitle:"MERCADO P2P",ffmktTxt:"Compra y vende ranas LUCHADORAS entre jugadores. Vender: elige tu rana y toca PUBLICAR — pagas la tarifa de publicación de {fee} LUNC y el sistema mueve tu rana a custodia AUTOMÁTICAMENTE (aprobación única de la billetera); la publicación pasa a EN VENTA sola, sin envíos manuales. Comprar: toca COMPRAR NFT — el precio más un 7% de regalía a Goliath se muestra antes de pagar; la rana se entrega a tu billetera automáticamente cuando los pagos se verifican en la blockchain.",ffmktEmpty:"Aún no hay luchadores publicados.",ffmktSellTitle:"VENDE TU LUCHADOR",ffmktPick:"ELEGIR NFT PARA VENDER",ffmktPickTitle:"TUS LUCHADORES",ffmktPickLoading:"Cargando tus NFT desde la cadena…",ffmktPickHint:"Primero busca o conecta tu billetera (Mis Ranas) y luego toca aquí para elegir un NFT.",ffmktPickEmpty:"No hay luchadores disponibles para vender — todos los que tienes ya están publicados, o no se encontró ninguno para esta billetera.",ffrefTitle:"REFIERE Y GANA — REFER & EARN",ffrefTxt:"Comparte tu enlace. Cuando un jugador NUEVO lo abre, se registra con su billetera Y tiene un NFT luchador, ganas +5 vidas. Una recompensa por billetera invitada, para siempre.",ffrefCopy:"COPIAR",ffadTitle:"ANUNCIOS X VIDAS — MIRA ANUNCIOS, GANA VIDAS",ffadTxt:"Mira un anuncio corto y gana +1 vida, hasta 10 al día. La vida la acredita el servidor solo después de que la red de anuncios confirma la vista — nunca al instante.",ffadWatch:"VER ANUNCIO — +1 VIDA"});
 Object.assign(I.en,{ffapprTitle:"SELL FROM ANY WALLET — ONE-TIME APPROVAL",ffapprTxt:"Give the market ONE-TIME permission from the wallet that OWNS your frogs. After that single signature you can list and sell from ANY wallet — your frogs stay in your wallet until one is listed, then the system moves it to escrow by itself. You can revoke the permission at any time from the same wallet.",ffapprApprove:"APPROVE",ffapprApproved:"✅ APPROVED",ffapprNotApproved:"❌ NOT APPROVED",ffapprCheckFailed:"⚠️ COULDN'T CHECK — connection problem. Tap APPROVE to be sure (harmless to repeat)",ffapprUnknown:"⚠️ CAN'T BE CHECKED HERE — this collection hides its approvals; the market verifies it when you list. Tap APPROVE to be sure (harmless to repeat)",ffapprConnect:"Connect the wallet that owns your frogs to see and set its approval.",ffapprSigning:"⏳ Approve in your wallet…",ffapprDone:"✅ Approval set! You can now list from any wallet.",ffadmTitle:"ADMIN PANEL",ffadmTxt:"This panel only appears with your main wallet connected. Here you fund the rewards, set your limits, and give the market its one-time approval.",ffadmDepTitle:"DEPOSIT REWARDS",ffadmDepTxt:"Send LUNC from your wallet to the rewards wallet. You sign it yourself — the game only pays out what you deposited, up to your limits below.",ffadmDepBtn:"DEPOSIT",ffadmDepConfirm:"Tap DEPOSIT again to sign: send {a} LUNC to the rewards wallet {w}",ffadmDepSending:"✍️ Approve the deposit in your wallet…",ffadmDepSent:"✅ Deposit sent! Tx: ",ffadmDepBad:"Type the amount in LUNC first.",ffadmWalletLine:"Rewards wallet: {w} · balance: {b}",ffadmLimTitle:"YOUR LIMITS",ffadmLimTxt:"Your owner code unlocks the settings (the same code as your admin page). Changes apply immediately.",ffadmLoadBtn:"OPEN SETTINGS",ffadmPerRound:"PAID PER ROUND WON (LUNC)",ffadmKing:"KING PRIZE — BEAT THE KING (LUNC)",ffadmMinW:"MINIMUM WITHDRAWAL (LUNC)",ffadmMaxW:"PAYOUT CAP — MAX PER WITHDRAWAL (LUNC, 0 = NO CAP)",ffadmPayDay:"PAYOUT DAY",ffadmPayTime:"PAYOUT TIME (ET)",ffadmPaused:"PAUSE REWARDS",ffadmSaveBtn:"SAVE LIMITS",ffadmSaved:"✅ Limits saved — they apply right now.",ffadmState:"Owed to players right now: {a} LUNC · Rewards wallet balance: {b} · Signing key loaded: {k}",ffadmKeyYes:"YES",ffadmKeyNo:"NO — payouts still run from the signing wallet {w} until your key is loaded",menuAdmin:"ADMIN",ffmktFeePay:"💸 Listing created! Now pay the listing fee: {fee} LUNC to the market wallet — memo FFMKT-FEE {ref}. Your frog moves to escrow automatically once the fee lands.",ffmktFeeSent:"✅ Fee sent! Your frog moves to escrow automatically and goes FOR SALE in a few minutes.",ffmktFeeManual:"Listing created (ref {ref}). Pay the {fee} LUNC listing fee from your wallet app to the address below with memo FFMKT-FEE {ref} — your frog moves to escrow automatically once it lands.",ffmktStFee:"WAITING FOR FEE",ffmktStMoving:"MOVING TO ESCROW…",ffmktStNeedsAppr:"NEEDS ONE-TIME APPROVAL",ffmktPayFee:"PAY FEE",ffmktNeedsApproval:"The wallet that owns this frog has not given the market its ONE-TIME approval yet. Give it on the approval page — frg-fight-club.vercel.app/ffb-approve/ — from the owning wallet, then list again. / La billetera dueña de esta rana aún no dio su aprobación ÚNICA al mercado. Dala en la página de aprobación — frg-fight-club.vercel.app/ffb-approve/ — desde la billetera dueña, y vuelve a publicar."});
 Object.assign(I.es,{ffapprTitle:"VENDE DESDE CUALQUIER BILLETERA — APROBACIÓN ÚNICA",ffapprTxt:"Dale al mercado un permiso ÚNICO desde la billetera DUEÑA de tus ranas. Después de esa sola firma puedes publicar y vender desde CUALQUIER billetera — tus ranas quedan en tu billetera hasta que una se publica, y entonces el sistema la mueve a custodia solo. Puedes quitar el permiso cuando quieras desde la misma billetera.",ffapprApprove:"APROBAR",ffapprApproved:"✅ APROBADO",ffapprNotApproved:"❌ NO APROBADO",ffapprCheckFailed:"⚠️ NO SE PUDO REVISAR — problema de conexión. Toca APROBAR para estar seguro (repetir no hace daño)",ffapprUnknown:"⚠️ NO SE PUEDE REVISAR AQUÍ — esta colección oculta sus aprobaciones; el mercado lo verifica cuando publicas. Toca APROBAR para estar seguro (repetir no hace daño)",ffapprConnect:"Conecta la billetera dueña de tus ranas para ver y dar su aprobación.",ffapprSigning:"⏳ Aprueba en tu billetera…",ffapprDone:"✅ ¡Aprobación lista! Ya puedes publicar desde cualquier billetera.",ffadmTitle:"PANEL DE ADMINISTRACIÓN",ffadmTxt:"Este panel solo aparece con tu billetera principal conectada. Aquí financias las recompensas, pones tus límites y das la aprobación única del mercado.",ffadmDepTitle:"DEPOSITAR RECOMPENSAS",ffadmDepTxt:"Envía LUNC desde tu billetera a la billetera de recompensas. Lo firmas tú mismo — el juego solo paga lo que depositaste, hasta tus límites de abajo.",ffadmDepBtn:"DEPOSITAR",ffadmDepConfirm:"Toca DEPOSITAR otra vez para firmar: enviar {a} LUNC a la billetera de recompensas {w}",ffadmDepSending:"✍️ Aprueba el depósito en tu billetera…",ffadmDepSent:"✅ ¡Depósito enviado! Tx: ",ffadmDepBad:"Primero escribe la cantidad en LUNC.",ffadmWalletLine:"Billetera de recompensas: {w} · saldo: {b}",ffadmLimTitle:"TUS LÍMITES",ffadmLimTxt:"Tu código de dueño abre los ajustes (el mismo código de tu página de administración). Los cambios aplican al momento.",ffadmLoadBtn:"ABRIR AJUSTES",ffadmPerRound:"PAGO POR RONDA GANADA (LUNC)",ffadmKing:"PREMIO DEL REY — VENCER AL REY (LUNC)",ffadmMinW:"RETIRO MÍNIMO (LUNC)",ffadmMaxW:"TOPE DE PAGO — MÁXIMO POR RETIRO (LUNC, 0 = SIN TOPE)",ffadmPayDay:"DÍA DE PAGO",ffadmPayTime:"HORA DE PAGO (ET)",ffadmPaused:"PAUSAR RECOMPENSAS",ffadmSaveBtn:"GUARDAR LÍMITES",ffadmSaved:"✅ Límites guardados — aplican desde ahora mismo.",ffadmState:"Se debe a los jugadores ahora mismo: {a} LUNC · Saldo de la billetera de recompensas: {b} · Llave de firma cargada: {k}",ffadmKeyYes:"SÍ",ffadmKeyNo:"NO — los pagos siguen saliendo de la billetera de firma {w} hasta que se cargue tu llave",menuAdmin:"ADMIN",ffmktFeePay:"💸 ¡Publicación creada! Ahora paga la tarifa de publicación: {fee} LUNC a la billetera del mercado — memo FFMKT-FEE {ref}. Tu rana pasa a custodia automáticamente cuando llega la tarifa.",ffmktFeeSent:"✅ ¡Tarifa enviada! Tu rana pasa a custodia automáticamente y queda EN VENTA en unos minutos.",ffmktFeeManual:"Publicación creada (ref {ref}). Paga la tarifa de {fee} LUNC desde tu app de billetera a la dirección de abajo con el memo FFMKT-FEE {ref} — tu rana pasa a custodia automáticamente cuando llega.",ffmktStFee:"ESPERANDO LA TARIFA",ffmktStMoving:"PASANDO A CUSTODIA…",ffmktStNeedsAppr:"FALTA LA APROBACIÓN ÚNICA",ffmktPayFee:"PAGAR TARIFA",ffmktNeedsApproval:"La billetera dueña de esta rana aún no dio su aprobación ÚNICA al mercado. Dala en la página de aprobación — frg-fight-club.vercel.app/ffb-approve/ — desde la billetera dueña, y vuelve a publicar. / The wallet that owns this frog has not given the market its ONE-TIME approval yet. Give it on the approval page — frg-fight-club.vercel.app/ffb-approve/ — from the owning wallet, then list again."});
-Object.assign(I.en,{ffctlTitle:"GAME CONTROLS — RUN IT YOURSELF",ffctlTxt:"Every game setting lives here now: shops, market, prices, the sale, giveaways and the emergency stop. Sign in once with your wallet (a login signature — NOT a transaction, it cannot move funds) and the controls unlock. Changes apply immediately, no third party needed.",ffctlSignBtn:"SIGN IN TO CONTROLS",ffctlNoKeplr:"Keplr not found in this browser. On a phone, open this page inside the Keplr app browser, connect your main wallet, then tap sign in.",ffctlSigning:"⏳ Sign the login message in your wallet…",ffctlWrongWallet:"That is not your main wallet — connect your main wallet (…66g) first.",ffctlExpired:"Session expired — sign in to the controls again.",ffctlEstopTitle:"EMERGENCY STOP",ffctlEstopOn:"🔴 STOP ACTIVE — every shop, the market and all minting are paused",ffctlEstopOff:"🟢 Everything running",ffctlEstopSet:"🛑 TURN ON STOP",ffctlEstopLift:"▶️ LIFT STOP",ffctlOwnerOnly:"Owner only.",ffctlArm:"⚠️ TAP AGAIN TO CONFIRM",ffctlFightTitle:"FROG FIGHT — BOOSTS",ffctlShop:"SHOP",ffctlMarket:"P2P MARKET",ffctlOpen:"OPEN",ffctlClosed:"PAUSED",ffctlPrice:"Price",ffctlCap:"Cap",ffctlFxNote:"New power applies to the shop and to NEW mints — NFTs already minted keep their printed numbers. Cap 0 = that kind stops minting.",ffctlEvAmount:"EVENT PRIZE (LUNC)",ffctlEvText:"PRIZE TEXT (EMPTY = THE USUAL TEXT)",ffctlEvWinner:"WINNER (WALLET SHOWN IN EVENTS)",ffctlSave:"💾 SAVE",ffctlSaving:"Saving…",ffctlSaved:"✅ Saved — live now.",ffctlNotSaved:"Not saved — try again.",ffctlReset:"WIPE LEADERBOARD",ffctlResetArm:"⚠️ TAP AGAIN — wipes ALL scores",ffctlResetDone:"✅ Board wiped.",ffctlMoneyTitle:"MONEY & EXTRAS",ffctlProceedsCur:"WALLET THAT RECEIVES SALES",ffctlProceedsBtn:"CHANGE WALLET",ffctlProceedsBad:"The two wallets do not match or are invalid.",ffctlProceedsOk:"✅ Wallet changed.",ffctlSalePct:"SALE % (0 = NO SALE)",ffctlSaleStart:"SALE STARTS",ffctlSaleEnd:"SALE ENDS",ffctlFeatA2:"FEATURED WARRIOR (ARENA 2)",ffctlFeatFf:"FEATURED ITEM (FROG FIGHT)",ffctlNone:"(none)",ffctlGiveTitle:"GIVEAWAY — FREE MINT TO A WALLET",ffctlGiveKind:"KIND",ffctlGiveItem:"ITEM",ffctlGiveTier:"TIER",ffctlGiveTo:"RECIPIENT WALLET",ffctlGiveBtn:"QUEUE IT",ffctlQueued:"✅ Queued — the mint service delivers within minutes.",ffctlCancel:"✖ Cancel",ffctlGivePending:"Queued:",ffctlTier:"Tier",ffctlPower:"Power",ffctlA2Title:"FROG ARENA 2",ffctlLadder:"LADDER (LEVEL MODE)",ffctlLevels:"LEVELS (1–10)",ffctlDiff:"DIFFICULTY % (100 = NORMAL)",ffctlSeason:"SEASON",ffctlBanner:"ANNOUNCEMENT",ffctlGamesTitle:"OTHER GAMES",ffctlMaint:"MAINTENANCE (CLOSED SCREEN)",ffadmStWallet:"Rewards wallet:",ffadmStBalance:"Balance:",ffadmStOwed:"Owed to players right now:",ffadmStKeyYes:"Payout signing: YOUR key is loaded — payouts sign from YOUR wallet {w}. ✅ Handover complete: the payouts run 100% from your wallet, no third party can pay or block them.",ffadmStKeyNo:"Payout signing: your key is NOT loaded yet — payouts still sign from the Studio signing wallet {w}. Loading your own payout key is a step only you can do (your wallet, your seed — never share it). Once your key is loaded, payouts sign from YOUR wallet and the handover is complete."});
-Object.assign(I.es,{ffctlTitle:"CONTROLES DEL JUEGO — MANÉJALO TÚ MISMO",ffctlTxt:"Todos los ajustes del juego viven aquí ahora: tiendas, mercado, precios, la rebaja, los regalos y la parada de emergencia. Inicia sesión una vez con tu billetera (una firma de acceso — NO es una transacción, no puede mover fondos) y los controles se abren. Los cambios aplican al momento, sin terceros.",ffctlSignBtn:"INICIAR SESIÓN EN CONTROLES",ffctlNoKeplr:"Keplr no está en este navegador. En el teléfono, abre esta página dentro del navegador de la app Keplr, conecta tu billetera principal y luego toca iniciar sesión.",ffctlSigning:"⏳ Firma el mensaje de acceso en tu billetera…",ffctlWrongWallet:"Esa no es tu billetera principal — conecta primero tu billetera principal (…66g).",ffctlExpired:"Sesión vencida — inicia sesión en los controles otra vez.",ffctlEstopTitle:"PARADA DE EMERGENCIA",ffctlEstopOn:"🔴 PARADA ACTIVA — todas las tiendas, el mercado y las acuñaciones están pausados",ffctlEstopOff:"🟢 Todo funcionando",ffctlEstopSet:"🛑 ACTIVAR PARADA",ffctlEstopLift:"▶️ QUITAR PARADA",ffctlOwnerOnly:"Solo el dueño.",ffctlArm:"⚠️ TOCA OTRA VEZ PARA CONFIRMAR",ffctlFightTitle:"FROG FIGHT — POTENCIADORES",ffctlShop:"TIENDA",ffctlMarket:"MERCADO P2P",ffctlOpen:"ABIERTA",ffctlClosed:"PAUSADA",ffctlPrice:"Precio",ffctlCap:"Tope",ffctlFxNote:"El poder nuevo aplica a la tienda y a las acuñaciones NUEVAS — los NFT ya acuñados conservan sus números impresos. Tope 0 = ese tipo deja de acuñarse.",ffctlEvAmount:"PREMIO DEL EVENTO (LUNC)",ffctlEvText:"TEXTO DEL PREMIO (VACÍO = EL TEXTO DE SIEMPRE)",ffctlEvWinner:"GANADOR (BILLETERA QUE SE MUESTRA EN EVENTOS)",ffctlSave:"💾 GUARDAR",ffctlSaving:"Guardando…",ffctlSaved:"✅ Guardado — ya está en vivo.",ffctlNotSaved:"No se guardó — intenta de nuevo.",ffctlReset:"BORRAR TABLA DE PUNTOS",ffctlResetArm:"⚠️ TOCA OTRA VEZ — borra TODOS los puntos",ffctlResetDone:"✅ Tabla borrada.",ffctlMoneyTitle:"DINERO Y EXTRAS",ffctlProceedsCur:"BILLETERA QUE RECIBE LAS VENTAS",ffctlProceedsBtn:"CAMBIAR BILLETERA",ffctlProceedsBad:"Las dos billeteras no coinciden o no son válidas.",ffctlProceedsOk:"✅ Billetera cambiada.",ffctlSalePct:"REBAJA % (0 = SIN REBAJA)",ffctlSaleStart:"INICIO DE LA REBAJA",ffctlSaleEnd:"FIN DE LA REBAJA",ffctlFeatA2:"GUERRERO DESTACADO (ARENA 2)",ffctlFeatFf:"ARTÍCULO DESTACADO (FROG FIGHT)",ffctlNone:"(ninguno)",ffctlGiveTitle:"REGALO — ACUÑAR GRATIS A UNA BILLETERA",ffctlGiveKind:"TIPO",ffctlGiveItem:"ARTÍCULO",ffctlGiveTier:"NIVEL",ffctlGiveTo:"BILLETERA QUE RECIBE",ffctlGiveBtn:"PONER EN COLA",ffctlQueued:"✅ En cola — el servicio de acuñación lo entrega en minutos.",ffctlCancel:"✖ Cancelar",ffctlGivePending:"En cola:",ffctlTier:"Nivel",ffctlPower:"Poder",ffctlA2Title:"FROG ARENA 2",ffctlLadder:"ESCALERA (MODO NIVELES)",ffctlLevels:"NIVELES (1–10)",ffctlDiff:"DIFICULTAD % (100 = NORMAL)",ffctlSeason:"TEMPORADA",ffctlBanner:"ANUNCIO",ffctlGamesTitle:"OTROS JUEGOS",ffctlMaint:"MANTENIMIENTO (PANTALLA DE CERRADO)",ffadmStWallet:"Billetera de recompensas:",ffadmStBalance:"Saldo:",ffadmStOwed:"Se debe a los jugadores ahora mismo:",ffadmStKeyYes:"Firma de pagos: TU llave está cargada — los pagos salen de TU billetera {w}. ✅ Entrega completa: los pagos corren 100% desde tu billetera, ningún tercero puede pagarlos ni bloquearlos.",ffadmStKeyNo:"Firma de pagos: tu llave aún NO está cargada — los pagos siguen saliendo de la billetera de firma del Studio {w}. Cargar tu propia llave de pago es un paso que solo tú puedes hacer (tu billetera, tu semilla — nunca la compartas). Cuando tu llave esté cargada, los pagos saldrán de TU billetera y la entrega estará completa."});
+Object.assign(I.en,{ffctlTitle:"GAME CONTROLS — RUN IT YOURSELF",ffctlTxt:"Every game setting lives here now: shops, market, prices, the sale, giveaways and the emergency stop. Sign in once with your wallet (a login signature — NOT a transaction, it cannot move funds) and the controls unlock. Changes apply immediately, no third party needed.",ffctlSignBtn:"SIGN IN TO CONTROLS",ffctlNoKeplr:"Keplr not found in this browser. On a phone, open this page inside the Keplr app browser, connect your main wallet, then tap sign in.",ffctlSigning:"⏳ Sign the login message in your wallet…",ffctlWrongWallet:"That is not your main wallet — connect your main wallet (…66g) first.",ffctlExpired:"Session expired — sign in to the controls again.",ffctlEstopTitle:"EMERGENCY STOP",ffctlEstopOn:"🔴 STOP ACTIVE — every shop, the market and all minting are paused",ffctlEstopOff:"🟢 Everything running",ffctlEstopSet:"🛑 TURN ON STOP",ffctlEstopLift:"▶️ LIFT STOP",ffctlOwnerOnly:"Owner only.",ffctlArm:"⚠️ TAP AGAIN TO CONFIRM",ffctlFightTitle:"FROG FIGHT — BOOSTS",ffctlShop:"SHOP",ffctlMarket:"P2P MARKET",ffctlOpen:"OPEN",ffctlClosed:"PAUSED",ffctlPrice:"Price",ffctlCap:"Cap",ffctlFxNote:"New power applies to the shop and to NEW mints — NFTs already minted keep their printed numbers. Cap 0 = that kind stops minting.",ffctlEvAmount:"EVENT PRIZE (LUNC)",ffctlEvText:"PRIZE TEXT (EMPTY = THE USUAL TEXT)",ffctlEvWinner:"WINNER (WALLET SHOWN IN EVENTS)",ffctlMissionX:"DAILY MISSION — X POST LINK (EMPTY = NO LINK IN THE MISSION)",ffctlSave:"💾 SAVE",ffctlSaving:"Saving…",ffctlSaved:"✅ Saved — live now.",ffctlNotSaved:"Not saved — try again.",ffctlReset:"WIPE LEADERBOARD",ffctlResetArm:"⚠️ TAP AGAIN — wipes ALL scores",ffctlResetDone:"✅ Board wiped.",ffctlMoneyTitle:"MONEY & EXTRAS",ffctlProceedsCur:"WALLET THAT RECEIVES SALES",ffctlProceedsBtn:"CHANGE WALLET",ffctlProceedsBad:"The two wallets do not match or are invalid.",ffctlProceedsOk:"✅ Wallet changed.",ffctlSalePct:"SALE % (0 = NO SALE)",ffctlSaleStart:"SALE STARTS",ffctlSaleEnd:"SALE ENDS",ffctlFeatA2:"FEATURED WARRIOR (ARENA 2)",ffctlFeatFf:"FEATURED ITEM (FROG FIGHT)",ffctlNone:"(none)",ffctlGiveTitle:"GIVEAWAY — FREE MINT TO A WALLET",ffctlGiveKind:"KIND",ffctlGiveItem:"ITEM",ffctlGiveTier:"TIER",ffctlGiveTo:"RECIPIENT WALLET",ffctlGiveBtn:"QUEUE IT",ffctlQueued:"✅ Queued — the mint service delivers within minutes.",ffctlCancel:"✖ Cancel",ffctlGivePending:"Queued:",ffctlTier:"Tier",ffctlPower:"Power",ffctlA2Title:"FROG ARENA 2",ffctlLadder:"LADDER (LEVEL MODE)",ffctlLevels:"LEVELS (1–10)",ffctlDiff:"DIFFICULTY % (100 = NORMAL)",ffctlSeason:"SEASON",ffctlBanner:"ANNOUNCEMENT",ffctlGamesTitle:"OTHER GAMES",ffctlMaint:"MAINTENANCE (CLOSED SCREEN)",ffadmStWallet:"Rewards wallet:",ffadmStBalance:"Balance:",ffadmStOwed:"Owed to players right now:",ffadmStKeyYes:"Payout signing: YOUR key is loaded — payouts sign from YOUR wallet {w}. ✅ Handover complete: the payouts run 100% from your wallet, no third party can pay or block them.",ffadmStKeyNo:"Payout signing: your key is NOT loaded yet — payouts still sign from the Studio signing wallet {w}. Loading your own payout key is a step only you can do (your wallet, your seed — never share it). Once your key is loaded, payouts sign from YOUR wallet and the handover is complete."});
+Object.assign(I.es,{ffctlTitle:"CONTROLES DEL JUEGO — MANÉJALO TÚ MISMO",ffctlTxt:"Todos los ajustes del juego viven aquí ahora: tiendas, mercado, precios, la rebaja, los regalos y la parada de emergencia. Inicia sesión una vez con tu billetera (una firma de acceso — NO es una transacción, no puede mover fondos) y los controles se abren. Los cambios aplican al momento, sin terceros.",ffctlSignBtn:"INICIAR SESIÓN EN CONTROLES",ffctlNoKeplr:"Keplr no está en este navegador. En el teléfono, abre esta página dentro del navegador de la app Keplr, conecta tu billetera principal y luego toca iniciar sesión.",ffctlSigning:"⏳ Firma el mensaje de acceso en tu billetera…",ffctlWrongWallet:"Esa no es tu billetera principal — conecta primero tu billetera principal (…66g).",ffctlExpired:"Sesión vencida — inicia sesión en los controles otra vez.",ffctlEstopTitle:"PARADA DE EMERGENCIA",ffctlEstopOn:"🔴 PARADA ACTIVA — todas las tiendas, el mercado y las acuñaciones están pausados",ffctlEstopOff:"🟢 Todo funcionando",ffctlEstopSet:"🛑 ACTIVAR PARADA",ffctlEstopLift:"▶️ QUITAR PARADA",ffctlOwnerOnly:"Solo el dueño.",ffctlArm:"⚠️ TOCA OTRA VEZ PARA CONFIRMAR",ffctlFightTitle:"FROG FIGHT — POTENCIADORES",ffctlShop:"TIENDA",ffctlMarket:"MERCADO P2P",ffctlOpen:"ABIERTA",ffctlClosed:"PAUSADA",ffctlPrice:"Precio",ffctlCap:"Tope",ffctlFxNote:"El poder nuevo aplica a la tienda y a las acuñaciones NUEVAS — los NFT ya acuñados conservan sus números impresos. Tope 0 = ese tipo deja de acuñarse.",ffctlEvAmount:"PREMIO DEL EVENTO (LUNC)",ffctlEvText:"TEXTO DEL PREMIO (VACÍO = EL TEXTO DE SIEMPRE)",ffctlEvWinner:"GANADOR (BILLETERA QUE SE MUESTRA EN EVENTOS)",ffctlMissionX:"MISIÓN DIARIA — ENLACE DE LA PUBLICACIÓN DE X (VACÍO = SIN ENLACE EN LA MISIÓN)",ffctlSave:"💾 GUARDAR",ffctlSaving:"Guardando…",ffctlSaved:"✅ Guardado — ya está en vivo.",ffctlNotSaved:"No se guardó — intenta de nuevo.",ffctlReset:"BORRAR TABLA DE PUNTOS",ffctlResetArm:"⚠️ TOCA OTRA VEZ — borra TODOS los puntos",ffctlResetDone:"✅ Tabla borrada.",ffctlMoneyTitle:"DINERO Y EXTRAS",ffctlProceedsCur:"BILLETERA QUE RECIBE LAS VENTAS",ffctlProceedsBtn:"CAMBIAR BILLETERA",ffctlProceedsBad:"Las dos billeteras no coinciden o no son válidas.",ffctlProceedsOk:"✅ Billetera cambiada.",ffctlSalePct:"REBAJA % (0 = SIN REBAJA)",ffctlSaleStart:"INICIO DE LA REBAJA",ffctlSaleEnd:"FIN DE LA REBAJA",ffctlFeatA2:"GUERRERO DESTACADO (ARENA 2)",ffctlFeatFf:"ARTÍCULO DESTACADO (FROG FIGHT)",ffctlNone:"(ninguno)",ffctlGiveTitle:"REGALO — ACUÑAR GRATIS A UNA BILLETERA",ffctlGiveKind:"TIPO",ffctlGiveItem:"ARTÍCULO",ffctlGiveTier:"NIVEL",ffctlGiveTo:"BILLETERA QUE RECIBE",ffctlGiveBtn:"PONER EN COLA",ffctlQueued:"✅ En cola — el servicio de acuñación lo entrega en minutos.",ffctlCancel:"✖ Cancelar",ffctlGivePending:"En cola:",ffctlTier:"Nivel",ffctlPower:"Poder",ffctlA2Title:"FROG ARENA 2",ffctlLadder:"ESCALERA (MODO NIVELES)",ffctlLevels:"NIVELES (1–10)",ffctlDiff:"DIFICULTAD % (100 = NORMAL)",ffctlSeason:"TEMPORADA",ffctlBanner:"ANUNCIO",ffctlGamesTitle:"OTROS JUEGOS",ffctlMaint:"MANTENIMIENTO (PANTALLA DE CERRADO)",ffadmStWallet:"Billetera de recompensas:",ffadmStBalance:"Saldo:",ffadmStOwed:"Se debe a los jugadores ahora mismo:",ffadmStKeyYes:"Firma de pagos: TU llave está cargada — los pagos salen de TU billetera {w}. ✅ Entrega completa: los pagos corren 100% desde tu billetera, ningún tercero puede pagarlos ni bloquearlos.",ffadmStKeyNo:"Firma de pagos: tu llave aún NO está cargada — los pagos siguen saliendo de la billetera de firma del Studio {w}. Cargar tu propia llave de pago es un paso que solo tú puedes hacer (tu billetera, tu semilla — nunca la compartas). Cuando tu llave esté cargada, los pagos saldrán de TU billetera y la entrega estará completa."});
 /* Fighter Market rebuild (GG-883EAB) — EN + ES full; other languages fall back to English via t(). */
 Object.assign(I.en,{ffmktBuyNft:"BUY NFT",ffmktMineTitle:"MY LISTINGS",ffmktMineEmpty:"No listings of yours yet.",ffmktCompleteTransfer:"COMPLETE TRANSFER",ffmktCancel:"CANCEL",ffmktStAwaiting:"WAITING FOR NFT",ffmktStLive:"FOR SALE",ffmktStSettling:"SELLING…",ffmktStepCreate:"📝 Listing created — sending your NFT to escrow…",ffmktStepSign:"✍️ Sign the transfer in your wallet — your NFT goes to the escrow wallet (Goliath)…",ffmktStepSent:"✅ Transfer sent! Your listing goes FOR SALE as soon as the escrow lands (about a minute).",ffmktManual:"Send {a} from your wallet app to the escrow wallet:",ffmktManual2:"The listing goes FOR SALE when the escrow lands (about a minute).",ffmktNeedSigner:"Tip: connect this same wallet with a signing wallet (Keplr / Galaxy / LUNCDash) and you can send it from here with the COMPLETE TRANSFER button in MY LISTINGS below.",ffmktCancelled:"✅ Listing cancelled.",ffmktWrongWallet:"That frog belongs to the wallet you looked up — connect that same wallet (the one that owns the frog) and list it from there."});
 Object.assign(I.es,{ffmktBuyNft:"COMPRAR NFT",ffmktMineTitle:"MIS PUBLICACIONES",ffmktMineEmpty:"Aún no tienes publicaciones.",ffmktCompleteTransfer:"COMPLETAR ENVÍO",ffmktCancel:"CANCELAR",ffmktStAwaiting:"ESPERANDO EL NFT",ffmktStLive:"EN VENTA",ffmktStSettling:"VENDIÉNDOSE…",ffmktStepCreate:"📝 Publicación creada — enviando tu NFT a custodia…",ffmktStepSign:"✍️ Firma el envío en tu billetera — tu NFT va a la billetera de custodia (Goliath)…",ffmktStepSent:"✅ ¡Envío hecho! Tu publicación pasa a EN VENTA en cuanto llegue la custodia (como un minuto).",ffmktManual:"Envía {a} desde tu app de billetera a la billetera de custodia:",ffmktManual2:"La publicación pasa a EN VENTA cuando llega la custodia (como un minuto).",ffmktNeedSigner:"Consejo: conecta esta misma billetera con una billetera que firme (Keplr / Galaxy / LUNCDash) y podrás enviarlo desde aquí con el botón COMPLETAR ENVÍO en MIS PUBLICACIONES, abajo.",ffmktCancelled:"✅ Publicación cancelada.",ffmktWrongWallet:"Esa rana es de la billetera que buscaste — conecta esa misma billetera (la dueña de la rana) y publícala desde ahí."});
@@ -1232,7 +1268,9 @@ Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",f
    so the mission is honor-system and only the once-a-day limit is
    enforced by the server (ffLifeMission). */
 Object.assign(I.en,{ffmTitle:"DAILY MISSION — +3 LIVES",ffmTxt:"Like and retweet the Frogztrik post on X and earn 3 extra lives today. One mission per day.",ffmOpen:"OPEN ON X",ffmClaim:"CLAIM 3 LIVES",ffmReady:"Tap claim to add your 3 lives.",ffmNeedOpen:"Open the post on X first, then claim.",ffmClaimed:"✅ Claimed today — +3 lives added",ffmAlready:"✅ Already claimed today — come back tomorrow.",ffmClaiming:"Claiming…"});
+Object.assign(I.en,{ffmsTitle:"DAILY MISSIONS — LIVES",ffmsTxt:"Complete today's missions to earn extra lives. Finish all three and claim a +20 ❤️ bonus on top. Missions reset every day.",ffmsM1:"Like + retweet on X",ffmsM1Txt:"Like and retweet the Frogztrik post on X.",ffmsM2:"Beat the King Frog 10 times",ffmsM3:"Buy 1 boost and equip it",ffmsBonus:"Complete all 3 missions",ffmsClaim5:"CLAIM 5 LIVES",ffmsClaim20:"CLAIM 20 LIVES",ffmsNoLink:"The X post link is not set yet — check back soon.",ffmsKingProgress:"King wins today: {n}/10",ffmsKingReady:"You beat the King 10 times today — claim your 5 lives!",ffmsDoneKing:"✅ Claimed today — +5 lives added",ffmsDoneBoost:"✅ Claimed today — +20 lives added",ffmsDoneBonus:"✅ Bonus claimed today — +20 lives added",ffmsBoostNeedBuy:"Buy any boost in the shop today, then equip one.",ffmsBoostNeedEquip:"Boost bought today ✅ — now equip a boost to finish.",ffmsBoostReady:"Bought and equipped — claim your 20 lives!",ffmsBonusReady:"All 3 missions claimed — your +20 ❤️ bonus is ready!",ffmsBonusWait:"Claim all 3 missions above to unlock the +20 ❤️ bonus."});
 Object.assign(I.es,{ffmTitle:"MISIÓN DIARIA — +3 VIDAS",ffmTxt:"Dale like y retweet a la publicación de Frogztrik en X y gana 3 vidas extra hoy. Una misión por día.",ffmOpen:"ABRIR EN X",ffmClaim:"RECLAMAR 3 VIDAS",ffmReady:"Toca reclamar para sumar tus 3 vidas.",ffmNeedOpen:"Primero abre la publicación en X, luego reclama.",ffmClaimed:"✅ Reclamado hoy — +3 vidas agregadas",ffmAlready:"✅ Ya lo reclamaste hoy — vuelve mañana.",ffmClaiming:"Reclamando…"});
+Object.assign(I.es,{ffmsTitle:"MISIONES DIARIAS — VIDAS",ffmsTxt:"Completa las misiones de hoy para ganar vidas extra. Termina las tres y reclama un bono de +20 ❤️ aparte. Las misiones se reinician cada día.",ffmsM1:"Like + retweet en X",ffmsM1Txt:"Dale like y retweet a la publicación de Frogztrik en X.",ffmsM2:"Vence al Rey Rana 10 veces",ffmsM3:"Compra 1 potenciador y equípalo",ffmsBonus:"Completa las 3 misiones",ffmsClaim5:"RECLAMAR 5 VIDAS",ffmsClaim20:"RECLAMAR 20 VIDAS",ffmsNoLink:"El enlace de la publicación de X aún no está puesto — vuelve pronto.",ffmsKingProgress:"Victorias contra el Rey hoy: {n}/10",ffmsKingReady:"¡Venciste al Rey 10 veces hoy — reclama tus 5 vidas!",ffmsDoneKing:"✅ Reclamado hoy — +5 vidas agregadas",ffmsDoneBoost:"✅ Reclamado hoy — +20 vidas agregadas",ffmsDoneBonus:"✅ Bono reclamado hoy — +20 vidas agregadas",ffmsBoostNeedBuy:"Compra hoy cualquier potenciador en la tienda y luego equipa uno.",ffmsBoostNeedEquip:"Potenciador comprado hoy ✅ — ahora equipa uno para terminar.",ffmsBoostReady:"¡Comprado y equipado — reclama tus 20 vidas!",ffmsBonusReady:"¡Las 3 misiones reclamadas — tu bono de +20 ❤️ está listo!",ffmsBonusWait:"Reclama las 3 misiones de arriba para desbloquear el bono de +20 ❤️."});
 Object.assign(I.en,{ffrLinkWallet:"You earned LUNC for that fight! Link the wallet that holds your fighter frog in MY WALLET and your saved wins will be credited."});
 Object.assign(I.es,{ffrLinkWallet:"¡Ganaste LUNC por esa pelea! Vincula la billetera que tiene tu rana luchadora en MI BILLETERA y tus victorias guardadas se acreditarán."});
 Object.assign(I.pt,{ffrLinkWallet:"Você ganhou LUNC por essa luta! Vincule a carteira que tem seu sapo lutador em MINHA CARTEIRA e suas vitórias salvas serão creditadas."});
@@ -2328,18 +2366,46 @@ function hideVs(){ const o = $('vsOverlay'); if (o) o.classList.remove('show'); 
    economy, which needs a wallet. A server refusal (0 lives)
    stops the run before it starts; a transient API hiccup never
    traps a player — the server count re-syncs on the next read. */
-/* KING SCALING (Goliath, Nov 27, 2026): every 5 lives a player
-   has spent — lifetime, counted per wallet on this device at
-   each successful life deduction — raises THE FROG KING by
-   +100 HP and +15% damage per hit. Tier 0 is today's King,
-   exactly (200 HP, 1.35 dmg). The 20 LUNC kill reward is
-   server-side and does not change. */
+/* KING SCALING (Goliath, Nov 27, 2026; DAILY RESET added
+   Dec 7, 2026 on Goliath's new spec): every 5 lives a player
+   has spent TODAY — counted per wallet on this device at each
+   successful life deduction — raises THE FROG KING by +100 HP
+   and +15% damage per hit for the rest of that day. The counter
+   is keyed to the ET day (fflTodayStr, the same day boundary
+   the daily-lives gate uses), so at the start of the next day
+   the tiers fall back to 0 and the King is exactly himself
+   again (200 HP, 1.35 dmg). The 20 LUNC kill reward is
+   server-side and does not change. (The old lifetime counter,
+   ff_lives_spent_<wallet>, is still written for the record but
+   no longer drives the tiers.) */
+function ffDayCount(key, w){
+  try {
+    const raw = localStorage.getItem(key + w);
+    if (!raw) return 0;
+    const o = JSON.parse(raw);
+    return (o && o.day === fflTodayStr()) ? (parseInt(o.n, 10) || 0) : 0;
+  } catch (e) { return 0; }
+}
+function ffDayBump(key, w){
+  try { localStorage.setItem(key + w, JSON.stringify({ day: fflTodayStr(), n: ffDayCount(key, w) + 1 })); } catch (e) {}
+}
 function ffKingTiers(){
   try {
     const w = (typeof ownedAddr !== 'undefined' && ownedAddr) ? ownedAddr : '';
     if (!w) return 0;
-    const n = parseInt(localStorage.getItem('ff_lives_spent_' + w) || '0', 10) || 0;
-    return Math.floor(n / 5);
+    return Math.floor(ffDayCount('ff_lives_spent_day_', w) / 5);
+  } catch (e) { return 0; }
+}
+/* RIVAL SCALING (Goliath, Dec 7, 2026): the first 6 rivals
+   harden as the player keeps felling the King — every 5 King
+   wins TODAY raises each of them by +20 HP and +5% damage per
+   hit. Same ET day boundary as the King scaling: at the start
+   of the next day they are back to their standard stats. */
+function ffRivalTiers(){
+  try {
+    const w = (typeof ownedAddr !== 'undefined' && ownedAddr) ? ownedAddr : '';
+    if (!w) return 0;
+    return Math.floor(ffDayCount('ff_king_wins_day_', w) / 5);
   } catch (e) { return 0; }
 }
 function startMatch(idx, fresh, runStart){
@@ -2363,8 +2429,9 @@ function startMatchGo(idx, fresh){
   G.p.label = playerFrogLabel();
   let rHp = rv.hp, rDmg = rv.dmg;
   if (ci === RIVALS.length - 1) { const tiers = ffKingTiers(); if (tiers > 0) { rHp = rv.hp + 100 * tiers; rDmg = rv.dmg * (1 + 0.15 * tiers); } }
+  else { const rTiers = ffRivalTiers(); if (rTiers > 0) { rHp = rv.hp + 20 * rTiers; rDmg = rv.dmg * (1 + 0.05 * rTiers); } }
   G.r = mkFighter(565, -1, rv.skin, rv.name, rHp, rv.glove);
-  G.r.dmgMul = rDmg; G.r.ai = { nextThink:0.5, moveDir:0, blockUntil:0 };
+  G.r.dmgMul = rDmg; G.r.ai = { nextThink:0.5, moveDir:0, blockUntil:0, lastAtk:-10 };
   G.mode = gameMode;
   const pCutU = playerCutUrl(), rCutU = rivalCutUrl(ci);
   G.p.cut = artImg(pCutU, true);
@@ -2411,6 +2478,13 @@ function endRound(winner){ /* winner: 'p' | 'r' | 'draw' */
 function endMatch(playerWon){
   G.phase = 'matchEnd'; G.phaseT = 0;
   if (!G.practice) ffbRecordMatch(playerWon); /* practice pays nothing and records nothing (GG-4F8354) */
+  /* RIVAL SCALING feed (Goliath, Dec 7, 2026): a real King win
+     bumps today's King-win counter — every 5 raises the first
+     6 rivals (+20 HP, +5% dmg) for the rest of the ET day. */
+  if (playerWon && !G.practice && ladderChar(G.rivalIdx) === RIVALS.length - 1) {
+    const w = (typeof ownedAddr !== 'undefined' && ownedAddr) ? ownedAddr : '';
+    if (w) ffDayBump('ff_king_wins_day_', w);
+  }
   /* Bounty accrual for the KING RULE end-screen display (Goliath,
      Nov 23, 2026): rounds won across the whole run. The server
      keeps the real ledger — this only drives what the over screen
@@ -2524,7 +2598,10 @@ function resolveHit(att, def, kind){
   def.hp = Math.max(0, def.hp - dmg);
   att.meter = Math.min(100, att.meter + (A.meter + (blocked ? 5 : 0)) * (att === G.p ? (1 + ffbBoost.agi / 100) : 1));
   def.meter = Math.min(100, def.meter + (blocked ? 10 : dmg * 0.6));
-  def.vx = att.face * A.kb * (blocked ? 0.35 : 1);
+  /* KB boosts (Doble Fuerza, Goliath Dec 7, 2026): the player's
+     hits push +(kb)% harder — the equipped KB total scales the
+     knockback velocity of every player attack. */
+  def.vx = att.face * A.kb * (blocked ? 0.35 : 1) * (att === G.p ? (1 + (ffbBoost.kb || 0) / 100) : 1);
   crowdExcite = 1;
   if (blocked){
     FFSnd.block();
@@ -2594,18 +2671,38 @@ function aiControl(dt){
   const busy = r.state === 'punch' || r.state === 'kick' || r.state === 'special' || r.state === 'hurt' || r.state === 'ko';
   r.blocking = G.time < ai.blockUntil;
   if (busy) return;
+  /* ENGAGEMENT (Goliath report via Tom, Dec 7, 2026): fighters
+     stood around without attacking. Root cause: the decision
+     dice are memoryless — in range, only aggro*0.62 of think
+     ticks attack (28% for Mossback) and the leftover band was
+     "do nothing", so an AI could stand at point blank for ~2s
+     between swings; out of range, the approach roll could pick
+     stand/retreat tick after tick, and the 108px trigger sat
+     past punch reach (104) so some swings whiffed on air. Fix:
+     a patience clock — the AI remembers its last attack; past
+     the patience window an in-range AI attacks (kick past
+     punch reach, so it connects) and an out-of-range AI always
+     closes in; the old "do nothing" outcome now shuffles in.
+     The patience floor (~1.0–1.25s by rival) plus the think
+     cadence keeps the pace readable — no attack spam. */
+  if (ai.lastAtk === undefined) ai.lastAtk = -10;
+  const patience = 1.5 - rv.aggro * 0.55;
+  const hungry = (G.time - ai.lastAtk) >= patience;
+  const atk = (kind) => { if (startAttack(r, kind)) ai.lastAtk = G.time; };
   ai.nextThink -= dt;
   if (ai.nextThink <= 0){
     ai.nextThink = (rv.decide / 1000) * (0.7 + Math.random() * 0.6);
     ai.moveDir = 0;
-    if (r.meter >= 100 && dist < 580 && Math.random() < 0.85){ startAttack(r, 'special'); return; }
+    if (r.meter >= 100 && dist < 580 && Math.random() < 0.85){ atk('special'); return; }
     if ((p.state === 'punch' || p.state === 'kick' || p.state === 'special') && Math.random() < rv.block){ ai.blockUntil = G.time + 0.38; return; }
-    if (dist > 108){ ai.moveDir = Math.random() < rv.aggro + 0.25 ? Math.sign(p.x - r.x) : (Math.random() < 0.3 ? -Math.sign(p.x - r.x) : 0); }
+    if (dist > 120){ ai.moveDir = (hungry || Math.random() < rv.aggro + 0.25) ? Math.sign(p.x - r.x) : (Math.random() < 0.3 ? -Math.sign(p.x - r.x) : 0); }
+    else if (hungry){ atk(dist > 104 ? 'kick' : (Math.random() < 0.55 ? 'punch' : 'kick')); }
     else {
       const roll = Math.random();
-      if (roll < rv.aggro * 0.62) startAttack(r, Math.random() < 0.55 ? 'punch' : 'kick');
+      if (roll < rv.aggro * 0.62) atk(Math.random() < 0.55 ? 'punch' : 'kick');
       else if (roll < rv.aggro * 0.62 + 0.14) ai.blockUntil = G.time + 0.3;
       else if (roll < rv.aggro * 0.62 + 0.26) ai.moveDir = -Math.sign(p.x - r.x);
+      else ai.moveDir = Math.sign(p.x - r.x);
     }
   }
   if (r.blocking) r.state = 'block';
@@ -2812,6 +2909,19 @@ const FFB_BASE = [
   { code:'LEGS',  name:'Frog Legs',   art:'boost-art/legs.webp',        fx:{atk:3, def:3, agi:0}, price:8000,  start:151, count:30 },
   { code:'RPILL', name:'Red Pills',   art:'boost-art/red-pills.webp',   fx:{atk:8, def:8, agi:8}, price:15000, start:181, count:20 },
   { code:'TONGUE', name:'Lengua Afilada', art:'boost-art/tongue.webp', fx:{atk:0, def:0, agi:0, spc:5}, price:6000, start:201, count:30 },
+  /* Dec 7, 2026 (Goliath): three new boosts. KB is knockback —
+     +% push on every hit the player lands (Doble Fuerza = +100%,
+     a literal double push; Goliath can tune it in the panel data
+     later — the value lives here and in the NFT traits). WINGS is
+     a pure speed boost on the established AGI stat (+12% move
+     speed and meter gain, the GPILL convention, bigger). X2
+     carries no stats of its own: equipped, it duplicates the
+     strongest OTHER equipped boost (see ffbRecompute). Prices
+     are first-pass picks on the existing ladder, Goliath's to
+     set in the admin panel like every other price. */
+  { code:'FORCE', name:'Doble Fuerza',  art:'boost-art/force.webp', fx:{atk:0, def:0, agi:0, kb:100}, price:9000,  start:231, count:30 },
+  { code:'WINGS', name:'Winged Shoes',  art:'boost-art/wings.webp', fx:{atk:0, def:0, agi:12},       price:7000,  start:261, count:30 },
+  { code:'X2',    name:'X2 Duplicator', art:'boost-art/x2.webp',    fx:{atk:0, def:0, agi:0, x2:1},   price:12000, start:291, count:20 },
 ];
 const FFB_PREM = [
   { code:'SILVER',  name:'Silver Scale',  art:'boost-art/silver-scale.webp',  fx:{atk:0,  def:12, agi:4},  price:30000,  start:1,  count:30 },
@@ -2825,7 +2935,7 @@ const FFB_CHESTS = [
   { code:'SILVER', name:'Silver Chest', art:'boost-art/chest-silver.webp', inside:4, price:13000 },
   { code:'GOLD',   name:'Gold Chest',   art:'boost-art/chest-gold.webp',   inside:5, price:16000 },
 ];
-let ffbBoost = { atk: 0, def: 0, agi: 0, spc: 0 };
+let ffbBoost = { atk: 0, def: 0, agi: 0, spc: 0, kb: 0, x2: 0 };
 let ffbOwned = [];
 let ffbEquipped = new Set();
 let ffbAddr = '';
@@ -2893,14 +3003,31 @@ async function ffbLoadCtl(){
   } catch (e) { /* defaults stand */ }
 }
 
-function ffbFxLine(fx){ const p = []; if (fx.atk) p.push('ATK +' + fx.atk); if (fx.def) p.push('DEF +' + fx.def); if (fx.agi) p.push('AGI +' + fx.agi); if (fx.spc) p.push('SPC +' + fx.spc); return p.join(' · '); }
+function ffbFxLine(fx){ const p = []; if (fx.atk) p.push('ATK +' + fx.atk); if (fx.def) p.push('DEF +' + fx.def); if (fx.agi) p.push('AGI +' + fx.agi); if (fx.spc) p.push('SPC +' + fx.spc); if (fx.kb) p.push('KB +' + fx.kb + '%'); if (fx.x2) p.push('X2 — duplicates your strongest boost'); return p.join(' · '); }
 function ffbSaveEquipped(){ try { const all = JSON.parse(localStorage.getItem('ffb_equipped') || '{}'); all[ffbAddr] = [...ffbEquipped]; localStorage.setItem('ffb_equipped', JSON.stringify(all)); } catch (e) {} }
 function ffbLoadEquipped(){ try { const all = JSON.parse(localStorage.getItem('ffb_equipped') || '{}'); ffbEquipped = new Set(all[ffbAddr] || []); } catch (e) { ffbEquipped = new Set(); } }
 function ffbRecompute(){
-  ffbBoost = { atk: 0, def: 0, agi: 0, spc: 0 };
+  ffbBoost = { atk: 0, def: 0, agi: 0, spc: 0, kb: 0, x2: 0 };
   const ownedKeys = new Set(ffbOwned.map(b => b.key));
   for (const k of [...ffbEquipped]) if (!ownedKeys.has(k)) ffbEquipped.delete(k);
-  for (const b of ffbOwned) if (ffbEquipped.has(b.key)) { ffbBoost.atk += b.atk; ffbBoost.def += b.def; ffbBoost.agi += b.agi; ffbBoost.spc += (b.spc || 0); }
+  const eq = ffbOwned.filter(b => ffbEquipped.has(b.key));
+  for (const b of eq) { ffbBoost.atk += b.atk; ffbBoost.def += b.def; ffbBoost.agi += b.agi; ffbBoost.spc += (b.spc || 0); ffbBoost.kb += (b.kb || 0); ffbBoost.x2 += (b.x2 || 0); }
+  /* X2 (Goliath, Dec 7, 2026): an equipped X2 boost duplicates
+     the strongest OTHER equipped boost — its full stat line is
+     counted a second time. "Strongest" is measured on the flat
+     stat line (atk+def+agi+spc — the scale every stat boost
+     shares); KB is a percentage on its own scale, so it never
+     decides the ranking, but a duplicated boost's KB counts
+     with the rest of its line. X2 never duplicates itself, and
+     two X2s still only duplicate one boost. */
+  if (ffbBoost.x2 > 0) {
+    const others = eq.filter(b => !(b.x2 > 0));
+    if (others.length) {
+      const tot = (b) => (b.atk || 0) + (b.def || 0) + (b.agi || 0) + (b.spc || 0);
+      const best = others.reduce((m, b) => (tot(b) > tot(m) ? b : m), others[0]);
+      ffbBoost.atk += best.atk || 0; ffbBoost.def += best.def || 0; ffbBoost.agi += best.agi || 0; ffbBoost.spc += best.spc || 0; ffbBoost.kb += best.kb || 0;
+    }
+  }
   ffbRenderSlots();
 }
 function ffbRenderSlots(){
@@ -2916,7 +3043,7 @@ function ffbRenderSlots(){
       box.appendChild(d);
     }
   }
-  const line = ffbEquipped.size ? (['ATK +' + ffbBoost.atk, 'DEF +' + ffbBoost.def, 'AGI +' + ffbBoost.agi, ffbBoost.spc ? 'SPC +' + ffbBoost.spc : ''].filter(Boolean).join(' · ')) : '';
+  const line = ffbEquipped.size ? (['ATK +' + ffbBoost.atk, 'DEF +' + ffbBoost.def, 'AGI +' + ffbBoost.agi, ffbBoost.spc ? 'SPC +' + ffbBoost.spc : '', ffbBoost.kb ? 'KB +' + ffbBoost.kb + '%' : '', ffbBoost.x2 ? 'X2' : ''].filter(Boolean).join(' · ')) : '';
   if ($('ffbStats')) $('ffbStats').textContent = line;
   if ($('ffbStripTxt')) $('ffbStripTxt').textContent = ffbEquipped.size ? line : t('ffbNoBoosts');
 }
@@ -2928,6 +3055,7 @@ function ffbToggleEquip(key){
   }
   ffbSaveEquipped(); ffbRecompute();
   if (window.__ffwallet) window.__ffwallet.renderGrid();
+  if (typeof ffmsRender === 'function') ffmsRender();
 }
 window.__ffbEquipState = key => ffbEquipped.has(key);
 window.__ffbToggleEquip = key => ffbToggleEquip(key);
@@ -3001,6 +3129,11 @@ async function ffbBuy(type, code){
   ffbOrder('✍️ Sending ' + price.toLocaleString('en-US') + ' LUNC — approve it in your wallet…');
   try {
     const sent = await W.sendLunc(ffbPayTo, price * 1000000, memo);
+    /* DAILY MISSIONS (Dec 7, 2026): a completed shop purchase today
+       is half of mission M3 — stamp the day-keyed flag for the
+       paying wallet; the equip half reads ffbEquipped live. */
+    try { if (st.address) ffDayBump('ffms_bought_day_', st.address); } catch (e) {}
+    if (typeof ffmsRender === 'function') ffmsRender();
     ffbOrder('✅ Paid! Your ' + esc(item.name) + ' is being minted to your wallet — about a minute. Tx: ' +
       '<a target="_blank" rel="noopener" href="https://finder.terraclassic.community/mainnet/tx/' + sent.transactionHash + '">' + sent.transactionHash.slice(0, 16) + '…</a>');
     setTimeout(() => { if (window.__ffwallet) window.__ffwallet.refresh(); ffbLoadSupply(); }, 50000);
@@ -3469,6 +3602,7 @@ function ffctlRenderFight(){
   for (const it of FFB_CHESTS) box.appendChild(ffctlItemRow(it, (F.chestPrices || {})[it.code], null, null));
   $('ffctlEvAmount').value = (F.event || {}).amount != null ? F.event.amount : 100000;
   $('ffctlEvText').value = (F.event || {}).text || '';
+  $('ffctlMissionXUrl').value = F.missionXUrl != null ? F.missionXUrl : '';
   $('ffctlEvWinner').value = (F.event || {}).winner || '';
   $('ffctlFightReset').style.display = ffctlIsOwner() ? '' : 'none';
 }
@@ -3477,7 +3611,7 @@ async function ffctlSaveFight(){
   for (const it of FFB_BASE) { prices[it.code] = ffctlNum('ffctlPrice_' + it.code); fx[it.code] = { atk: ffctlNum('ffctlFxA_' + it.code), def: ffctlNum('ffctlFxD_' + it.code), agi: ffctlNum('ffctlFxG_' + it.code) }; caps[it.code] = ffctlNum('ffctlCap_' + it.code); }
   for (const it of FFB_PREM) { premPrices[it.code] = ffctlNum('ffctlPrice_' + it.code); fx[it.code] = { atk: ffctlNum('ffctlFxA_' + it.code), def: ffctlNum('ffctlFxD_' + it.code), agi: ffctlNum('ffctlFxG_' + it.code) }; caps[it.code] = ffctlNum('ffctlCap_' + it.code); }
   for (const it of FFB_CHESTS) chestPrices[it.code] = ffctlNum('ffctlPrice_' + it.code);
-  const patch = { prices, premPrices, chestPrices, fx, caps, event: { amount: ffctlNum('ffctlEvAmount'), text: $('ffctlEvText').value, winner: $('ffctlEvWinner').value.trim() } };
+  const patch = { prices, premPrices, chestPrices, fx, caps, missionXUrl: $('ffctlMissionXUrl').value.trim(), event: { amount: ffctlNum('ffctlEvAmount'), text: $('ffctlEvText').value, winner: $('ffctlEvWinner').value.trim() } };
   if (await ffctlSave('fight', patch, 'ffctlFightLine')) ffctlRenderAll();
 }
 function ffctlRenderMoney(){
@@ -5093,8 +5227,11 @@ async function fflStartDeduct(w, runId){
   const d = await ffrPost({ action: 'ffLifeStart', wallet: w, runId });
   if (d && d.ok) {
     fflData = d; fflRender();
-    /* lifetime lives spent — drives the King scaling tiers */
+    /* lives spent TODAY — drives the King scaling tiers (daily
+       reset, Dec 7, 2026). The lifetime counter is still kept
+       alongside it for the record. */
     try { const k = 'ff_lives_spent_' + w; localStorage.setItem(k, String((parseInt(localStorage.getItem(k) || '0', 10) || 0) + 1)); } catch (e) {}
+    ffDayBump('ff_lives_spent_day_', w);
   }
   return d;
 }
@@ -5171,36 +5308,106 @@ try {
 } catch (e) {}
 fflRefresh();
 
-/* ================= DAILY MISSION (Goliath GG-0438EB, Nov 25, 2026) =================
-   +3 lives once a day for the like + retweet mission on the
-   Frogztrik X post. The claim button unlocks after the player
-   opens the post from here today (localStorage, NY day — the
-   same day the server uses). HONEST BY CONSTRUCTION: X gives us
-   no way to verify a like or retweet, so nothing here claims a
-   check happened — the server (ffLifeMission) only enforces the
-   once-per-wallet-per-day limit and credits the lives. */
+/* ================= DAILY MISSIONS x LIVES (Goliath, Dec 7, 2026) =================
+   Separate package (Goliath's order: it must not touch the sealed
+   PACKFIX chain) — the old single X-post card became a 3-mission
+   board that pays LIVES, plus a bonus for completing all three:
+     M1  Like + retweet on X ............ 3 ❤️  (the Nov 25 mission,
+                                                  unchanged underneath:
+                                                  ffLifeMission)
+     M2  Beat the King Frog 10 times .... 5 ❤️  (ffMissionClaim king)
+     M3  Buy 1 boost and equip it ....... 20 ❤️ (ffMissionClaim boost)
+     ALL THREE .......................... +20 ❤️ (ffMissionClaim bonus)
+   Everything resets at the ET day boundary.
+   The M1 post link is OWNER-CONFIGURED: it comes from frogctl
+   (fight.missionXUrl), which Goliath edits in his GAME CONTROLS
+   panel on this page (admin wallet session only — the field does
+   not exist anywhere a player can reach). The constant below is
+   only the fallback for a failed ctl read and equals the ctl
+   default; an owner-cleared link stays cleared and the mission
+   then renders with NO open button instead of a dead link.
+   HONEST BY CONSTRUCTION, same as the Nov 25 mission: X gives us
+   no way to verify a like or retweet, King wins are counted on
+   this page (the day-keyed counter that also drives the rival
+   scaling) and buy + equip is page state — nothing here claims a
+   check happened that didn't. The server (ffLifeMission /
+   ffMissionClaim) enforces the once-per-wallet-per-day limit per
+   mission, credits the lives into the same bonus pool, and for
+   the bonus verifies from its own record that all three missions
+   were claimed today. */
 const FFM_X_URL = 'https://x.com/Frogztrik_/status/2125617626894258236';
 let ffmBusy = false;
+function ffmXUrl(){
+  if (typeof ffbCtl !== 'undefined' && ffbCtl && ffbCtl.fight) return String(ffbCtl.fight.missionXUrl || '');
+  return FFM_X_URL;
+}
 function ffmOpenedToday(){ try { return localStorage.getItem('ffm_opened') === fflTodayStr(); } catch (e) { return false; } }
 function ffmClaimed(){ return !!(fflData && fflKnownToday() && fflData.missionClaimed); }
-function ffmRender(){
-  const btn = $('ffmClaimBtn'), line = $('ffmLine');
-  if (!btn || !line) return;
-  const w = fflWallet();
-  const claimed = ffmClaimed();
-  const opened = ffmOpenedToday();
-  btn.disabled = !!ffmBusy || claimed || !opened || !w;
+function ffmsClaimed(field){ return !!(fflData && fflKnownToday() && fflData[field]); }
+function ffmsKingWins(){ const w = fflWallet(); return w ? ffDayCount('ff_king_wins_day_', w) : 0; }
+function ffmsBoughtToday(){ const w = ffxWallet(); return w ? ffDayCount('ffms_bought_day_', w) > 0 : 0; }
+function ffmsEquipped(){ try { return typeof ffbEquipped !== 'undefined' && ffbEquipped.size > 0; } catch (e) { return false; } }
+function ffmsSetBtn(btn, enabled){
+  if (!btn) return;
+  btn.disabled = !enabled;
   btn.style.opacity = btn.disabled ? '.55' : '';
-  if (!w) line.textContent = t('fflNeedWallet');
-  else if (claimed) line.textContent = t('ffmClaimed');
-  else if (!opened) line.textContent = t('ffmNeedOpen');
-  else line.textContent = t('ffmReady');
+}
+function ffmsRender(){
+  const w = fflWallet();
+  /* --- M1: like + retweet on X (3 ❤️) --- */
+  const ob = $('ffmOpenBtn'), btn = $('ffmClaimBtn'), line = $('ffmLine');
+  if (btn && line) {
+    const url = ffmXUrl();
+    if (ob) ob.style.display = url ? '' : 'none';
+    const claimed = ffmClaimed();
+    const opened = ffmOpenedToday();
+    ffmsSetBtn(btn, !!w && !ffmBusy && !claimed && opened);
+    if (!w) line.textContent = t('fflNeedWallet');
+    else if (claimed) line.textContent = t('ffmClaimed');
+    else if (!url) line.textContent = t('ffmsNoLink');
+    else if (!opened) line.textContent = t('ffmNeedOpen');
+    else line.textContent = t('ffmReady');
+  }
+  /* --- M2: beat the King Frog 10 times (5 ❤️) --- */
+  const kBtn = $('ffmsKingBtn'), kLine = $('ffmsKingLine');
+  if (kBtn && kLine) {
+    const claimed = ffmsClaimed('missKingClaimed');
+    const wins = ffmsKingWins();
+    ffmsSetBtn(kBtn, !!w && !ffmBusy && !claimed && wins >= 10);
+    if (!w) kLine.textContent = t('fflNeedWallet');
+    else if (claimed) kLine.textContent = t('ffmsDoneKing');
+    else if (wins >= 10) kLine.textContent = t('ffmsKingReady');
+    else kLine.textContent = t('ffmsKingProgress').replace('{n}', String(Math.min(wins, 10)));
+  }
+  /* --- M3: buy 1 boost and equip it (20 ❤️) --- */
+  const bBtn = $('ffmsBoostBtn'), bLine = $('ffmsBoostLine');
+  if (bBtn && bLine) {
+    const claimed = ffmsClaimed('missBoostClaimed');
+    const bought = ffmsBoughtToday(), equipped = ffmsEquipped();
+    ffmsSetBtn(bBtn, !!w && !ffmBusy && !claimed && bought && equipped);
+    if (!w) bLine.textContent = t('fflNeedWallet');
+    else if (claimed) bLine.textContent = t('ffmsDoneBoost');
+    else if (bought && equipped) bLine.textContent = t('ffmsBoostReady');
+    else if (bought) bLine.textContent = t('ffmsBoostNeedEquip');
+    else bLine.textContent = t('ffmsBoostNeedBuy');
+  }
+  /* --- Bonus: all three claimed (+20 ❤️) --- */
+  const xBtn = $('ffmsBonusBtn'), xLine = $('ffmsBonusLine');
+  if (xBtn && xLine) {
+    const claimed = ffmsClaimed('missBonusClaimed');
+    const all = ffmClaimed() && ffmsClaimed('missKingClaimed') && ffmsClaimed('missBoostClaimed');
+    ffmsSetBtn(xBtn, !!w && !ffmBusy && !claimed && all);
+    if (!w) xLine.textContent = t('fflNeedWallet');
+    else if (claimed) xLine.textContent = t('ffmsDoneBonus');
+    else if (all) xLine.textContent = t('ffmsBonusReady');
+    else xLine.textContent = t('ffmsBonusWait');
+  }
 }
 async function ffmClaim(){
   if (ffmBusy || ffmClaimed() || !ffmOpenedToday()) return;
   const w = fflWallet();
-  if (!w) { ffmRender(); return; }
-  ffmBusy = true; ffmRender();
+  if (!w) { ffmsRender(); return; }
+  ffmBusy = true; ffmsRender();
   const line = $('ffmLine'); if (line) line.textContent = t('ffmClaiming');
   try {
     const d = await ffrPost({ action: 'ffLifeMission', wallet: w });
@@ -5210,14 +5417,34 @@ async function ffmClaim(){
   } catch (e) {
     if (line) line.textContent = '❌ ' + esc(String((e && e.message) || e));
   } finally {
-    ffmBusy = false; ffmRender();
+    ffmBusy = false; ffmsRender();
     if (ffmClaimed() && line) line.textContent = t('ffmClaimed');
   }
 }
-{ const ob = $('ffmOpenBtn'); if (ob) ob.addEventListener('click', () => { try { localStorage.setItem('ffm_opened', fflTodayStr()); } catch (e) {} window.open(FFM_X_URL, '_blank', 'noopener'); ffmRender(); }); }
+async function ffmsClaim(mission, lineId, doneKey){
+  if (ffmBusy || ffmsClaimed(doneKey)) return;
+  const w = fflWallet();
+  if (!w) { ffmsRender(); return; }
+  ffmBusy = true; ffmsRender();
+  const line = $(lineId); if (line) line.textContent = t('ffmClaiming');
+  try {
+    const d = await ffrPost({ action: 'ffMissionClaim', wallet: w, mission });
+    if (d && d.ok) { fflData = d; fflRender(); }
+    else if (d && d.error === 'already') { if (d.lives !== undefined) { fflData = d; fflRender(); } if (line) line.textContent = t('ffmAlready'); }
+    else if (line) line.textContent = '❌ ' + esc((d && d.error) || 'error');
+  } catch (e) {
+    if (line) line.textContent = '❌ ' + esc(String((e && e.message) || e));
+  } finally {
+    ffmBusy = false; ffmsRender();
+  }
+}
+{ const ob = $('ffmOpenBtn'); if (ob) ob.addEventListener('click', () => { const url = ffmXUrl(); if (!url) { ffmsRender(); return; } try { localStorage.setItem('ffm_opened', fflTodayStr()); } catch (e) {} window.open(url, '_blank', 'noopener'); ffmsRender(); }); }
 { const cb = $('ffmClaimBtn'); if (cb) cb.addEventListener('click', ffmClaim); }
-setInterval(ffmRender, 1500);
-ffmRender();
+{ const kb = $('ffmsKingBtn'); if (kb) kb.addEventListener('click', () => ffmsClaim('king', 'ffmsKingLine', 'missKingClaimed')); }
+{ const bb = $('ffmsBoostBtn'); if (bb) bb.addEventListener('click', () => ffmsClaim('boost', 'ffmsBoostLine', 'missBoostClaimed')); }
+{ const xb = $('ffmsBonusBtn'); if (xb) xb.addEventListener('click', () => ffmsClaim('bonus', 'ffmsBonusLine', 'missBonusClaimed')); }
+setInterval(ffmsRender, 1500);
+ffmsRender();
 </script>
 <script>
 /* ===== My Wallet balances card (Goliath ask, Nov 22, 2026) =====

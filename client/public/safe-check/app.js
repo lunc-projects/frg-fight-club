@@ -1422,7 +1422,19 @@ function foodResultHTML(r, opts){
          can contain quotes, and esc() does not escape quotes, so
          an attribute here was a stored injection path. runFood
          hands the text to each chip as a DOM property instead. */
-      html += '<button type="button" class="ingchip">' + esc(ing) + '</button>';
+      /* Chip colors restored (Tom, Dec 7, 2026): the same flag lookup
+         the tap-card uses colors the chip itself — red for flagged,
+         amber for careful, purple for declared allergens; ok/unknown
+         stay plain. The class comes only from our fixed level set,
+         never from ingredient text, so the M5 rule still holds. */
+      var info = lookupIngredient(ing);
+      var cls = "";
+      if (info) {
+        if (info.level === "flag") cls = " bad";
+        else if (info.level === "careful") cls = " mid";
+        else if (info.level === "allergen") cls = " alg";
+      }
+      html += '<button type="button" class="ingchip' + cls + '">' + esc(ing) + '</button>';
     });
     html += '</div><div class="ingcard" id="ingCardSlot"></div>';
   }

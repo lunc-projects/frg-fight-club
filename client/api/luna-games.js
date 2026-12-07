@@ -2259,10 +2259,13 @@ async function frogAdminHandler(req, res) {
 const FROG_CTL_KEY = 'frog:settings';
 const FROG_GIVEAWAY_KEY = 'frog:giveaway';
 const FROG_CTL_GOLIATH = 'terra183yjyennklj77uc47txds9mmpu6vlaecaxk66g';
-const FROG_CTL_FFB_CODES = ['LILY', 'GPILL', 'PADS', 'LEGS', 'RPILL', 'TONGUE'];
+const FROG_CTL_FFB_CODES = ['LILY', 'GPILL', 'PADS', 'LEGS', 'RPILL', 'TONGUE', 'FORCE', 'WINGS', 'X2'];
 const FROG_CTL_FFBP_CODES = ['SILVER', 'GOLD', 'DIAMOND', 'CRIMSON'];
 const FROG_CTL_CHEST_CODES = ['WOOD', 'BRONZE', 'SILVER', 'GOLD'];
-const FROG_CTL_CAPS_MAX = { LILY: 60, GPILL: 50, PADS: 40, LEGS: 30, RPILL: 20, TONGUE: 30, SILVER: 30, GOLD: 20, DIAMOND: 10, CRIMSON: 20 };
+/* Validation ceiling for an OWNER-SET cap only (a cap the owner
+   types in the panel) — it is not a supply limit: with no cap
+   stored, supply is unlimited (see frogCtlDefaults). */
+const FROG_CTL_CAPS_MAX = { LILY: 60, GPILL: 50, PADS: 40, LEGS: 30, RPILL: 20, TONGUE: 30, FORCE: 30, WINGS: 30, X2: 20, SILVER: 30, GOLD: 20, DIAMOND: 10, CRIMSON: 20 };
 const FROG_CTL_BOARDS = { arena2: 'frogarena2', fight: 'frogfight', cards: 'frogcards', clash: 'frogclash', arena: 'frogarena', hop: 'luncfrog' };
 
 function frogCtlDefaults() {
@@ -2275,17 +2278,37 @@ function frogCtlDefaults() {
     },
     fight: {
       shopPaused: false, marketPaused: false,
-      prices: { LILY: 2500, GPILL: 3000, PADS: 4500, LEGS: 8000, RPILL: 15000, TONGUE: 6000 },
+      prices: { LILY: 2500, GPILL: 3000, PADS: 4500, LEGS: 8000, RPILL: 15000, TONGUE: 6000, FORCE: 9000, WINGS: 7000, X2: 12000 },
       premPrices: { SILVER: 30000, GOLD: 60000, DIAMOND: 150000, CRIMSON: 100000 },
       chestPrices: { WOOD: 4000, BRONZE: 10000, SILVER: 13000, GOLD: 16000 },
+      /* DAILY MISSIONS X LINK (Goliath, Dec 7, 2026): the X post
+         the daily like + retweet mission points at. The default is
+         the post live today (it was hard-coded in the page as
+         FFM_X_URL); the owner rewrites it from his panel — an
+         empty stored value clears the link and the mission then
+         shows with no open button instead of a dead link. */
+      missionXUrl: 'https://x.com/Frogztrik_/status/2125617626894258236',
       fx: {
         LILY: { atk: 0, def: 5, agi: 0 }, GPILL: { atk: 0, def: 0, agi: 5 },
         PADS: { atk: 6, def: 0, agi: 0 }, LEGS: { atk: 3, def: 3, agi: 0 },
         RPILL: { atk: 8, def: 8, agi: 8 }, SILVER: { atk: 0, def: 12, agi: 4 },
         GOLD: { atk: 12, def: 6, agi: 0 }, DIAMOND: { atk: 16, def: 16, agi: 16 },
         TONGUE: { atk: 0, def: 0, agi: 0 }, CRIMSON: { atk: 14, def: 10, agi: 4 },
+        /* Dec 7, 2026 boosts: FORCE's power is its KB trait and
+           X2's is the duplicate rule — neither is an atk/def/agi
+           stat, so their ctl fx rows are zeros like TONGUE's SPC.
+           WINGS is a pure AGI (speed) boost. */
+        FORCE: { atk: 0, def: 0, agi: 0 }, WINGS: { atk: 0, def: 0, agi: 12 },
+        X2: { atk: 0, def: 0, agi: 0 },
       },
-      caps: { LILY: 60, GPILL: 50, PADS: 40, LEGS: 30, RPILL: 20, TONGUE: 30, SILVER: 30, GOLD: 20, DIAMOND: 10, CRIMSON: 20 },
+      /* INFINITE SUPPLY (Goliath, Nov 27, 2026 — completed
+         Dec 7, 2026): NO caps in the defaults. The page rule is
+         "no cap set = unlimited", but these defaults used to
+         carry the old edition sizes, and the merge below puts
+         defaults under every read — so the shop was silently
+         re-capped at 60/50/40… no matter what the page said.
+         A cap now exists only if the owner explicitly stores
+         one from the admin panel. */
       event: { amount: 100000, text: '', winner: '' },
     },
     cards: { banner: '', season: '', maintenance: false },
@@ -2375,6 +2398,14 @@ function frogCtlValidateSection(section, patch) {
         }
         if (!Object.keys(out).length) return null;
         clean[k] = out;
+      }
+      else if (k === 'missionXUrl') {
+        /* Daily-missions X post link: empty clears it (the mission
+           then renders without an open button); a non-empty value
+           must be an https x.com / twitter.com URL. */
+        const s = ctlText(patch[k], 300);
+        if (s === undefined || (s !== '' && !/^https:\/\/(x\.com|twitter\.com)\//.test(s))) return null;
+        clean[k] = s;
       }
       else if (k === 'event') {
         const e = patch[k];
@@ -8460,6 +8491,23 @@ const FFL_BOX_PRICE_LUNC = 150;
 const FFL_BOX_PRICE_ULUNA = '150000000';
 const FFL_MAX_BOXES_PER_DAY = 2;
 const FFL_MISSION_LIVES = 3; /* Daily mission (Goliath GG-0438EB, Nov 25, 2026): +3 lives, once per wallet per day */
+/* DAILY MISSIONS x LIVES (Goliath, Dec 7, 2026 — separate package,
+   the ffm card became a 3-mission board): beating the King Frog 10
+   times in a day pays FFL_MISS_KING_LIVES, buying + equipping a
+   boost pays FFL_MISS_BOOST_LIVES, and claiming all three missions
+   pays FFL_MISS_BONUS_LIVES on top. The like/retweet mission keeps
+   riding ffLifeMission above (FFL_MISSION_LIVES, missionDay). The
+   new claims ride ffMissionClaim with their own day stamps on the
+   same lives record (missKingDay / missBoostDay / missBonusDay).
+   Detection honesty, same as the X mission: King wins are counted
+   on the page (the day-keyed counter that also drives the rival
+   scaling) and buy + equip is page state — X, the fights and the
+   shop give this server no verifiable signal, so what the server
+   enforces is the once-per-wallet-per-day limit per mission and,
+   for the bonus, that the other three day stamps are all today. */
+const FFL_MISS_KING_LIVES = 5;
+const FFL_MISS_BOOST_LIVES = 20;
+const FFL_MISS_BONUS_LIVES = 20;
 const FFL_REWARDS_WALLET = 'terra1h8drf2d0rqckx65rzd5ll4ljdyuhd6mjw0glav';
 const FFL_STATE_TTL_SEC = 3 * 24 * 3600;
 const FFL_ORDER_TTL_SEC = 24 * 3600;
@@ -8470,7 +8518,7 @@ function fflDay(now) {
   for (const x of parts) p[x.type] = x.value;
   return p.year + '-' + p.month + '-' + p.day;
 }
-function fflBlank(day) { return { day, used: 0, bonus: 0, bought: 0, missionDay: '' }; }
+function fflBlank(day) { return { day, used: 0, bonus: 0, bought: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '' }; }
 async function fflGetState(wallet) {
   const day = fflDay(Date.now());
   const out = await packPipeline([['GET', 'ffl:state:' + wallet]]);
@@ -8494,6 +8542,9 @@ function fflView(s, awaiting) {
     used: Number(s.used || 0), bonus: Number(s.bonus || 0),
     boughtToday: Number(s.bought || 0), awaitingBoxes: Number(awaiting || 0),
     missionClaimed: String(s.missionDay || '') === s.day, missionLives: FFL_MISSION_LIVES,
+    missKingClaimed: String(s.missKingDay || '') === s.day, missKingLives: FFL_MISS_KING_LIVES,
+    missBoostClaimed: String(s.missBoostDay || '') === s.day, missBoostLives: FFL_MISS_BOOST_LIVES,
+    missBonusClaimed: String(s.missBonusDay || '') === s.day, missBonusLives: FFL_MISS_BONUS_LIVES,
     dailyFree: FFL_DAILY_FREE, boxLives: FFL_BOX_LIVES, boxPriceLunc: FFL_BOX_PRICE_LUNC,
     maxBoxes: FFL_MAX_BOXES_PER_DAY, day: s.day, rewardsWallet: FFL_REWARDS_WALLET,
   };
@@ -9118,6 +9169,40 @@ export async function ffrHandler(req, res) {
       await fflSaveState(wallet, s);
       const rows = await fflTodayOrders(wallet);
       return res.status(200).json({ ok: true, ...fflView(s, rows.filter((o) => o.status === 'awaiting').length) });
+    }
+    if (action === 'ffMissionClaim') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      /* DAILY MISSIONS x LIVES (Goliath, Dec 7, 2026): the king /
+         boost / bonus claims of the missions board. Completion is
+         detected on the page (King-win day counter, shop buy +
+         equip state — the same honor pattern as the X mission);
+         the server enforces once per wallet per ET day per mission
+         via the miss*Day stamps, and the bonus additionally
+         requires the other three stamps to all be today, checked
+         HERE from the record, not from the page's word. All
+         payouts ride the same bonus pool and expire with the day. */
+      const mission = String(body.mission || '').trim();
+      const spec = {
+        king: { field: 'missKingDay', lives: FFL_MISS_KING_LIVES },
+        boost: { field: 'missBoostDay', lives: FFL_MISS_BOOST_LIVES },
+        bonus: { field: 'missBonusDay', lives: FFL_MISS_BONUS_LIVES },
+      }[mission];
+      if (!spec) return res.status(400).json({ ok: false, error: 'bad mission' });
+      const s = await fflGetState(wallet);
+      const rows = await fflTodayOrders(wallet);
+      const view = () => fflView(s, rows.filter((o) => o.status === 'awaiting').length);
+      if (String(s[spec.field] || '') === s.day) {
+        return res.status(409).json({ ok: false, error: 'already', ...view() });
+      }
+      if (mission === 'bonus') {
+        const allDone = String(s.missionDay || '') === s.day && String(s.missKingDay || '') === s.day && String(s.missBoostDay || '') === s.day;
+        if (!allDone) return res.status(409).json({ ok: false, error: 'not-all-done', ...view() });
+      }
+      s[spec.field] = s.day;
+      s.bonus = Number(s.bonus || 0) + spec.lives;
+      await fflSaveState(wallet, s);
+      return res.status(200).json({ ok: true, ...view() });
     }
     if (action === 'ffLifeOrder') {
       const wallet = walletOf();
@@ -14245,7 +14330,10 @@ async function sfNewSession(email) {
    legacy bearer exactly once to rotate it). Cookie-authenticated
    POST mutations additionally require an exact configured
    Origin (SF_ALLOWED_ORIGINS, comma-separated; default
-   https://scanthisitem.com) and the session's CSRF token in
+   https://scanthisitem.com + https://www.scanthisitem.com —
+   both are our own hosts; www visitors hit the gate before the
+   www→apex redirect in some WebViews, Dec 7 fix) and the
+   session's CSRF token in
    the X-SF-CSRF header, compared in constant time. */
 function sfSessionCookieHeader(token, maxAgeSec) {
   /* L5 round 7 (Marcus spec, optional cleanup taken): a
@@ -14278,7 +14366,7 @@ function sfCookieSessionToken(req) {
 }
 function sfAllowedOrigins() {
   const list = String(process.env.SF_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return list.length ? list : ['https://scanthisitem.com'];
+  return list.length ? list : ['https://scanthisitem.com', 'https://www.scanthisitem.com'];
 }
 function sfOriginOk(req) {
   const origin = String((req && req.headers && req.headers.origin) || '').trim();

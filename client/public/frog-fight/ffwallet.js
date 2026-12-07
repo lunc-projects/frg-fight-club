@@ -103,10 +103,17 @@ async function ffbLoadBoosts(owner) {
           def: parseInt(fa2Trait(ext, 'DEF'), 10) || 0,
           agi: parseInt(fa2Trait(ext, 'AGI'), 10) || 0,
           spc: parseInt(fa2Trait(ext, 'SPC'), 10) || 0,
+          /* Dec 7, 2026 boosts: KB = knockback % (Doble Fuerza),
+             X2 = duplicates the strongest other equipped boost */
+          kb: parseInt(fa2Trait(ext, 'KB'), 10) || 0,
+          x2: parseInt(fa2Trait(ext, 'X2'), 10) || 0,
         });
       } catch (e) { /* one unreadable token never blocks the rest */ }
     }
   }
+  /* sort by the flat stat line (atk+def+agi+spc) — KB is a
+     percentage on its own scale and stays out of the ranking,
+     the same measure the X2 duplicate rule uses */
   out.sort((a, b) => (b.atk + b.def + b.agi + b.spc) - (a.atk + a.def + a.agi + a.spc) || (a.tokenId < b.tokenId ? -1 : 1));
   return out;
 }
@@ -128,6 +135,8 @@ function gdRenderPanel(msg) {
       if (g.def) fx.push('DEF +' + g.def);
       if (g.agi) fx.push('AGI +' + g.agi);
       if (g.spc) fx.push('SPC +' + g.spc);
+      if (g.kb) fx.push('KB +' + g.kb + '%');
+      if (g.x2) fx.push('X2');
       pw.textContent = fx.join(' · ') + (g.finish ? ' · ' + g.finish : '');
       const equipped = !!(window.__ffbEquipState && window.__ffbEquipState(g.key));
       const btn = document.createElement('button');
