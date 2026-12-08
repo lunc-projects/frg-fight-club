@@ -1114,7 +1114,7 @@ function analyzeFood(text, extra){
   if (extra && "iron" in extra) out.iron = extra.iron || null;
   /* Calories ride along under the same rule as iron: only when
      the caller read a real product record. */
-  if (extra && "calories" in extra) out.calories = extra.calories || null;
+  if (extra && "calories" in extra) out.calories = caloriesClean(extra.calories);
   /* Nutrition score rides along under the same rule as iron: only
      when the caller read a real product record. An object = the
      0-100 gauge, null = the record carried no usable score data. */
@@ -1342,6 +1342,11 @@ function caloriesFromNutriments(nutr){
   out = fin(typeof nutr["energy-kj_100g"] === "number" ? nutr["energy-kj_100g"] / 4.184 : null, "100g");
   return out;
 }
+function caloriesClean(v){
+  if (!v || typeof v !== "object" || typeof v.kcal !== "number" || !isFinite(v.kcal)) return null;
+  var kcal = Math.round(v.kcal);
+  return kcal > 0 ? { kcal: kcal, per: v.per === "serving" ? "serving" : "100g" } : null;
+}
 function fmtMg(mg){
   if (mg >= 10) return String(Math.round(mg * 10) / 10).replace(/\.0$/, "");
   return String(Math.round(mg * 100) / 100);
@@ -1429,9 +1434,10 @@ function ironHTML(iron){
    string) plus the basis. No value = no line at all (unlike iron
    there is no "not listed" variant). */
 function caloriesHTML(cal){
-  if (!cal || typeof cal.kcal !== "number" || !isFinite(cal.kcal) || cal.kcal <= 0) return "";
-  var basis = cal.per === "serving" ? t("caloriesPerServing") : t("caloriesPer100g");
-  return '<p class="calrow">' + esc(t("calories")) + ': <b>' + String(Math.round(cal.kcal)) + '</b> ' + esc(basis) + '</p>';
+  var c = caloriesClean(cal);
+  if (!c) return "";
+  var basis = c.per === "serving" ? t("caloriesPerServing") : t("caloriesPer100g");
+  return '<p class="calrow">' + esc(t("calories")) + ': <b>' + String(c.kcal) + '</b> ' + esc(basis) + '</p>';
 }
 function scaleBarHTML(label, level, posPct){
   var pct = (typeof posPct === "number") ? posPct : (level === 2 ? 92 : (level === 1 ? 52 : 10));
@@ -3133,7 +3139,7 @@ if (typeof document !== "undefined") {
     /* Same rule for calories: no key = no calories line; a stored
        null (or an unusable value) renders nothing — there is no
        not-listed variant for this line. */
-    if ("calories" in hit) ex.calories = (hit.calories && typeof hit.calories.kcal === "number" && hit.calories.kcal > 0) ? hit.calories : null;
+    if ("calories" in hit) ex.calories = caloriesClean(hit.calories);
     /* Same rule for the nutrition score: no key = no nutrition
        row; a stored null renders the not-provided line. */
     if ("nutriscore" in hit) ex.nutriscore = nutriClean(hit.nutriscore);

@@ -17430,10 +17430,12 @@ export async function sfHandler(req, res) {
       /* Calories ride along the same way (validated {kcal, per}
          object, or null = the product listed no energy data) so
          library hits render exactly like the live lookup. */
-      if (body.calories && typeof body.calories === 'object' && typeof body.calories.kcal === 'number' && isFinite(body.calories.kcal) && body.calories.kcal > 0) {
-        rec.calories = { kcal: Math.round(body.calories.kcal), per: body.calories.per === 'serving' ? 'serving' : '100g' };
-      } else if (body.calories === null) {
-        rec.calories = null;
+      if (kind === 'food') {
+        if (body.calories && typeof body.calories === 'object' && typeof body.calories.kcal === 'number' && isFinite(body.calories.kcal) && Math.round(body.calories.kcal) > 0) {
+          rec.calories = { kcal: Math.round(body.calories.kcal), per: body.calories.per === 'serving' ? 'serving' : '100g' };
+        } else if (body.calories === null) {
+          rec.calories = null;
+        }
       }
       /* Nutrition score rides along too (validated {score100,
          computed, grade} object, or null = the record carried no
