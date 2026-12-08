@@ -17442,7 +17442,7 @@ export async function sfCronHandler(req, res) {
    The ONLY writers of sf:prod2:* records are this server (after its
    own OFF/OBF fetch in the scan gate) and the SF_PUT_KEY admin
    path. The record builder mirrors the page's own computations
-   (allergen text+tag merge, iron, 0-100 nutriscore) so a cache hit
+   (allergen text+tag merge, iron, calories, 0-100 nutriscore) so a cache hit
    renders exactly like the live lookup it came from. */
 async function sfCacheStoreRecord(kind, code, rec, prov) {
   if (!SF_KINDS[kind] || !rec || typeof rec !== 'object') return false;
@@ -17528,6 +17528,31 @@ function sfIronFromNutriments(nutr) {
   if (mg !== null) return { mg: Math.round(mg * 100) / 100, basis: '100g' };
   return null;
 }
+/* Calories from the same nutriments, normalized to whole kcal.
+   Preference order: the label's own kcal figures first (serving,
+   then per 100 g), then the kJ figures converted at 4.184 kJ/kcal
+   (serving, then per 100 g). Returns { kcal, per: 'serving'|'100g' }
+   or null when the product lists no usable energy value — never 0
+   and never an estimate, exactly like the iron helper above. */
+function sfCaloriesFromNutriments(nutr) {
+  if (!nutr || typeof nutr !== 'object') return null;
+  const fin = (v, per) => {
+    if (typeof v !== 'number' || !isFinite(v) || v <= 0) return null;
+    const kcal = Math.round(v);
+    return kcal > 0 ? { kcal, per } : null;
+  };
+  let out = fin(nutr['energy-kcal_serving'], 'serving');
+  if (out) return out;
+  out = fin(nutr['energy-kcal_100g'], '100g');
+  if (out) return out;
+  const kjServing = typeof nutr['energy-kj_serving'] === 'number' ? nutr['energy-kj_serving'] / 4.184 : null;
+  out = fin(kjServing, 'serving');
+  if (out) return out;
+  const kj100g = typeof nutr['energy-kj_100g'] === 'number' ? nutr['energy-kj_100g'] / 4.184 : null;
+  out = fin(kj100g, '100g');
+  if (out) return out;
+  return null;
+}
 function sfNutriPts(v, th) { let p = 0; for (let i = 0; i < th.length; i++) { if (v > th[i]) p++; } return p; }
 function sfNutriScorePoints(nutr) {
   if (!nutr || typeof nutr !== 'object') return null;
@@ -17583,6 +17608,7 @@ function sfRecordFromOffProduct(prod) {
     src: 'off', ts: Date.now(),
     allergens: merged, allergensChecked: algChecked,
     iron: sfIronFromNutriments(prod.nutriments),
+    calories: sfCaloriesFromNutriments(prod.nutriments),
     nutriscore: sfNutriScoreFromProduct(prod),
   };
 }
@@ -17947,6 +17973,16 @@ export async function sfHandler(req, res) {
         rec.iron = { mg: body.iron.mg, basis: body.iron.basis === 'serving' ? 'serving' : '100g' };
       } else if (body.iron === null) {
         rec.iron = null;
+      }
+      /* Calories ride along the same way (validated {kcal, per}
+         object, or null = the product listed no energy data) so
+         library hits render exactly like the live lookup. */
+      if (kind === 'food') {
+        if (body.calories && typeof body.calories === 'object' && typeof body.calories.kcal === 'number' && isFinite(body.calories.kcal) && Math.round(body.calories.kcal) > 0) {
+          rec.calories = { kcal: Math.round(body.calories.kcal), per: body.calories.per === 'serving' ? 'serving' : '100g' };
+        } else if (body.calories === null) {
+          rec.calories = null;
+        }
       }
       /* Nutrition score rides along too (validated {score100,
          computed, grade} object, or null = the record carried no
