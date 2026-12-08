@@ -400,13 +400,20 @@
   try { window.history.replaceState(null, "", window.location.pathname); } catch (e) { /* noop */ }
   var savedLang = "";
   try { savedLang = String(window.localStorage.getItem("sfLangV1") || ""); } catch (e) { /* storage unavailable */ }
+  /* Marcus Pass 3 hardening note: STR is a plain object, so a
+     naive STR[code] lookup also matches inherited
+     Object.prototype members — #lang=toString used to set
+     document lang to "toString". Own-property checks only:
+     STR's own keys are exactly the supported locales, so this
+     doubles as the supported-locale validation. */
+  function ownLocale(code) { return !!code && Object.prototype.hasOwnProperty.call(STR, code); }
   var lang = "";
-  if (frag.lang && STR[frag.lang]) lang = frag.lang;
-  if (!lang && queryLang && STR[queryLang]) lang = queryLang;
-  if (!lang && savedLang && STR[savedLang]) lang = savedLang;
+  if (ownLocale(frag.lang)) lang = frag.lang;
+  if (!lang && ownLocale(queryLang)) lang = queryLang;
+  if (!lang && ownLocale(savedLang)) lang = savedLang;
   if (!lang) {
     var nav = String((navigator && navigator.language) || "en").slice(0, 2).toLowerCase();
-    lang = STR[nav] ? nav : "en";
+    lang = ownLocale(nav) ? nav : "en";
   }
   function t(k) { return (STR[lang] && STR[lang][k]) || STR.en[k] || k; }
   document.documentElement.lang = lang;

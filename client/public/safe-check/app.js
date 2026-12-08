@@ -3513,7 +3513,12 @@ if (typeof document !== "undefined") {
   document.getElementById("lang").addEventListener("change", function(ev){ LANG = ev.target.value; storeSet("sfLangV1", LANG); applyLang(); });
   (function(){
     var saved = storeGet("sfLangV1");
-    if (saved && I18N[saved] && saved !== LANG) {
+    /* Own-property check only (Marcus Pass 3 hardening note):
+       a naive I18N[saved] lookup would match inherited
+       Object.prototype members (e.g. "toString") if sfLangV1
+       were ever poisoned. I18N's own keys are exactly the
+       supported locales, so this is also the validation. */
+    if (saved && Object.prototype.hasOwnProperty.call(I18N, saved) && saved !== LANG) {
       LANG = saved;
       var sel = document.getElementById("lang");
       if (sel) sel.value = saved;
