@@ -17019,6 +17019,50 @@ function sfCaloriesFromNutriments(nutr) {
   if (out) return out;
   return null;
 }
+/* Servings-per-container counts are only ever stated exactly:
+   a count is usable when it is a whole number or an exact half
+   (labels state halves, e.g. "about 2.5 servings"). Anything
+   else — a long decimal produced by dividing two package
+   figures — is never rounded into a count; the package line
+   simply does not show. Range (1, 1000]: a 1-serving package
+   needs no package line (it equals the serving), and larger
+   counts are data errors, not labels. */
+function sfServingsExact(q) {
+  if (typeof q !== 'number' || !isFinite(q) || q <= 1 || q > 1000) return null;
+  const whole = Math.round(q);
+  if (Math.abs(q - whole) < 1e-9) return whole;
+  const half = Math.round(q * 2) / 2;
+  if (Math.abs(q - half) < 1e-9) return half;
+  return null;
+}
+/* Servings per container from the OFF record's own package
+   figures: product_quantity (the whole package) divided by
+   serving_quantity (one serving), both numeric and in the
+   record's stated unit. Strings are never parsed, mismatched
+   units refuse, and the quotient must satisfy sfServingsExact. */
+function sfServingsPerContainer(prod) {
+  if (!prod || typeof prod !== 'object') return null;
+  const sq = prod.serving_quantity, pq = prod.product_quantity;
+  if (typeof sq !== 'number' || typeof pq !== 'number' || !isFinite(sq) || !isFinite(pq) || sq <= 0 || pq <= 0) return null;
+  const su = prod.serving_quantity_unit, pu = prod.product_quantity_unit;
+  if (su && pu && String(su).toLowerCase() !== String(pu).toLowerCase()) return null;
+  return sfServingsExact(pq / sq);
+}
+/* Whole-package calories: returns the calories object with a
+   pkg member { kcal, servings } attached when the record
+   supports it — serving-based calories AND an exact servings
+   count. The package kcal is round(serving kcal x servings);
+   a package value that rounds to 0 is never attached (the
+   same never-0 rule as the serving value). When the record
+   does not support it, the object passes through unchanged. */
+function sfPackageFromProduct(prod, cal) {
+  if (!cal || cal.per !== 'serving') return cal;
+  const servings = sfServingsPerContainer(prod);
+  if (servings === null) return cal;
+  const kcal = Math.round(cal.kcal * servings);
+  if (!(kcal > 0)) return cal;
+  return { kcal: cal.kcal, per: cal.per, pkg: { kcal, servings } };
+}
 function sfNutriPts(v, th) { let p = 0; for (let i = 0; i < th.length; i++) { if (v > th[i]) p++; } return p; }
 function sfNutriScorePoints(nutr) {
   if (!nutr || typeof nutr !== 'object') return null;
@@ -17068,7 +17112,7 @@ function sfRecordFromOffProduct(prod) {
   let algChecked = Array.isArray(prod.allergens_tags);
   const traces = sfAllergensFromTags(prod.traces_tags);
   if (traces.some((a) => merged.indexOf(a) === -1)) algChecked = false;
-  return {
+  const rec = {
     name: String(prod.product_name || prod.product_name_en || '').slice(0, 200),
     ingredients: String(ing).slice(0, 8000),
     src: 'off', ts: Date.now(),
@@ -17077,6 +17121,11 @@ function sfRecordFromOffProduct(prod) {
     calories: sfCaloriesFromNutriments(prod.nutriments),
     nutriscore: sfNutriScoreFromProduct(prod),
   };
+  /* Whole-package calories ride inside the calories object
+     when the record supports them (see sfPackageFromProduct);
+     a record without them is byte-identical to before. */
+  rec.calories = sfPackageFromProduct(prod, rec.calories);
+  return rec;
 }
 function sfRecordFromObfProduct(prod) {
   if (!prod || typeof prod !== 'object') return null;
@@ -17435,6 +17484,15 @@ export async function sfHandler(req, res) {
           rec.calories = { kcal: Math.round(body.calories.kcal), per: body.calories.per === 'serving' ? 'serving' : '100g' };
         } else if (body.calories === null) {
           rec.calories = null;
+        }
+        /* Whole-package calories ride inside the calories object
+           under the same discipline: a finite package kcal that
+           rounds above 0, an exact servings count
+           (sfServingsExact), serving-based calories only.
+           Anything else is dropped, never stored. */
+        if (rec.calories && rec.calories.per === 'serving' && body.calories && typeof body.calories === 'object' && body.calories.pkg && typeof body.calories.pkg === 'object' && typeof body.calories.pkg.kcal === 'number' && isFinite(body.calories.pkg.kcal) && Math.round(body.calories.pkg.kcal) > 0) {
+          const sv = sfServingsExact(body.calories.pkg.servings);
+          if (sv !== null) rec.calories = { kcal: rec.calories.kcal, per: rec.calories.per, pkg: { kcal: Math.round(body.calories.pkg.kcal), servings: sv } };
         }
       }
       /* Nutrition score rides along too (validated {score100,
