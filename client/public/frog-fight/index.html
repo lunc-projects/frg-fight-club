@@ -355,6 +355,7 @@ body{font-weight:700}
       <button class="menuTab" type="button" data-mtab="wallet">🎒 <span data-i="menuWallet">MY WALLET</span></button>
       <button class="menuTab" type="button" data-mtab="events">🎉 <span data-i="menuEvents">EVENTS</span></button>
       <button class="menuTab" type="button" data-mtab="withdraw">💸 <span data-i="menuWithdraw">WITHDRAWAL</span></button>
+      <button class="menuTab" type="button" data-mtab="evo">🧬 <span>EVOLUCIÓN</span></button>
       <button class="menuTab" type="button" data-mtab="fmkt">🐸 <span data-i="menuFmkt">P2P MARKET</span></button>
       <button class="menuTab" type="button" data-mtab="admin" id="mtabAdmin" style="display:none">🛠 <span data-i="menuAdmin">ADMIN</span></button>
       <!-- ADS X VIDAS tab REMOVED Nov 24, 2026: Goliath cancelled the Monetag ads plan (cannot use it from Cuba). The server-side grant machinery stays dormant in the router (?ffx=1 ffad* actions); the card below is display:none and unreachable. -->
@@ -525,6 +526,12 @@ body{font-weight:700}
         <div class="subTitle" style="margin-bottom:4px">💸 <span data-i="menuWithdraw">WITHDRAWAL</span></div>
         <p class="note center" data-i="ffrNftOnly" style="margin-bottom:6px">LUNC rewards are for NFT players only — only wallets holding a fighter frog (Amphibians, Frogztrik or Kaiju) earn LUNC and can withdraw.</p>
         <div id="ffrBody"><p class="note center" data-i="ffrNeedWallet">Look up the wallet that holds your fighter frog (see MY WALLET) to see your LUNC balance here.</p></div>
+      </div>
+    </div>
+    <div class="menuSec hidden" id="msecEvo">
+      <div class="card" id="ffevoCard">
+        <div class="subTitle" style="margin-bottom:4px">🧬 <span>EVOLUCIÓN</span></div>
+        <div id="ffevoBody"><p class="note center">…</p></div>
       </div>
     </div>
   </div>
@@ -5651,6 +5658,18 @@ function ffrRender(){
     btn = '<button type="button" class="bigBtn" id="ffrWithdrawBtn"' + (ffrBusy ? ' disabled' : '') + '>' + esc(ffrT('ffrWithdrawBtn', { a: bal.toLocaleString() })) + '</button>';
   }
   let h = '<p class="note center" style="font-size:15px;margin-bottom:8px">' + status + '</p>';
+  /* EVOLUCIÓN 🧬 (GG-0BCEA4): the evolved player's rules, shown
+     plainly on his own rewards panel with the server's numbers. */
+  if (d.evolved) {
+    h += '<p class="note center" style="margin-bottom:8px;color:#ffe066">🧬 ' + esc(typeof lang !== 'undefined' && lang === 'es'
+      ? 'Evolucionado: ganas ' + Number(d.evoWinLunc || 30) + ' LUNC por pelea ganada · Comisión de retiro: ' + Number(d.evoFeePct || 25) + '%'
+      : 'Evolved: you earn ' + Number(d.evoWinLunc || 30) + ' LUNC per fight won · Withdrawal fee: ' + Number(d.evoFeePct || 25) + '%') + '</p>';
+    if (d.pending && Number(d.pending.evoFeeLunc || 0) > 0) {
+      h += '<p class="note center" style="margin-bottom:8px">' + esc(typeof lang !== 'undefined' && lang === 'es'
+        ? 'Tu retiro: ' + Number(d.pending.grossLunc || 0).toLocaleString() + ' LUNC − ' + Number(d.pending.evoFeeLunc).toLocaleString() + ' LUNC (25% evolución) = recibes ' + Number(d.pending.amountLunc || 0).toLocaleString() + ' LUNC'
+        : 'Your withdrawal: ' + Number(d.pending.grossLunc || 0).toLocaleString() + ' LUNC − ' + Number(d.pending.evoFeeLunc).toLocaleString() + ' LUNC (25% evolution fee) = you receive ' + Number(d.pending.amountLunc || 0).toLocaleString() + ' LUNC') + '</p>';
+    }
+  }
   if (bal > 0 && d.claimDeadline) {
     const dlDate = new Date(Number(d.claimDeadline));
     h += '<p class="note center" style="color:#ffb3b3;margin-bottom:8px">' + esc(ffrT('ffrBurn', { a: dlDate.toLocaleDateString() + ' ' + dlDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) })) + '</p>';
@@ -6108,7 +6127,7 @@ ffmsRender();
   var fightBtn = byId('fightBtn');
   if (fightBtn && panel) fightBtn.addEventListener('click', function(){ panel.classList.add('hidden'); });
   var tabs = document.querySelectorAll('.menuTab');
-  var secIds = { market:'msecMarket', deposit:'msecDeposit', wallet:'msecWallet', events:'msecEvents', withdraw:'msecWithdraw', fmkt:'msecFmkt', ads:'msecAds', admin:'msecAdmin' };
+  var secIds = { market:'msecMarket', deposit:'msecDeposit', wallet:'msecWallet', events:'msecEvents', withdraw:'msecWithdraw', fmkt:'msecFmkt', ads:'msecAds', admin:'msecAdmin', evo:'msecEvo' };
   tabs.forEach(function(tab){
     tab.addEventListener('click', function(){
       tabs.forEach(function(x){ x.classList.toggle('on', x === tab); });
@@ -6318,6 +6337,260 @@ ffmsRender();
   }
   tick();
   setInterval(tick, 1000);
+})();
+</script>
+<script>
+/* ================= EVOLUCIÓN 🧬 (Goliath GG-0BCEA4, Dec 9, 2026) =================
+   The Evolution card (menu tab 🧬 EVOLUCIÓN). The flow rides the
+   game's existing rails end to end: the server (ffevoStart)
+   reads the chosen fighter's owner + traits from the chain and
+   opens an order; the player pays 50,000 LUNC to Goliath with
+   the order's memo (the FFNEW memo-payment shape, through
+   __ffwallet.sendLunc); the player then BURNS the fighter from
+   his own wallet (a transfer_nft to the burn address, signed
+   through the market's ffmktExecWasm — this page never holds
+   keys); the server verifies BOTH transactions from the chain
+   (ffevoClaim) before anything is granted, sets the evolved
+   flag and queues the mint on the existing mint rails (the
+   ffevo mint pass mints the evolved fighter as a Frog Fighter
+   NFT). An in-flight order is kept in localStorage so a page
+   reload resumes at the claim/status step instead of paying or
+   burning twice. Evolved rules (server-enforced): 30 LUNC per
+   fight won, 25% fee on every withdrawal. */
+(function(){
+  'use strict';
+  var BURN = 'terra1sk06e3dyexuq4shw77y3dsv480xv42mq73anxu';
+  var PRICE = 50000;
+  var S = {
+    es: {
+      needWallet: 'Conecta la billetera que tiene tu luchador para evolucionarlo.',
+      intro: 'Evoluciona a uno de tus luchadores: pagas 50.000 LUNC, quemas ese NFT y recibes un luchador NUEVO, de la misma familia pero MÁS FUERTE (sube un nivel de rareza y su poder supera al mejor de su nueva rareza).',
+      perks: 'Desde ese momento ganas 30 LUNC por cada pelea ganada y tus retiros llevan una comisión del 25%.',
+      steps: 'Cómo funciona: 1) Eliges un luchador. 2) Pagas 50.000 LUNC. 3) Quemas ese luchador desde tu billetera. 4) Tu luchador evolucionado llega a tu billetera en unos minutos.',
+      warn: '⚠️ LA QUEMA ES PARA SIEMPRE: el luchador quemado va a la dirección de quema de la cadena y NO se puede recuperar.',
+      pick: 'ELIGE EL LUCHADOR QUE VAS A QUEMAR',
+      evolveBtn: 'EVOLUCIONAR 🧬',
+      noFrogs: 'Esta billetera no tiene luchadores. Conecta la billetera dueña de tus ranas (mira MY WALLET).',
+      evolvedBanner: '🧬 YA ERES UN JUGADOR EVOLUCIONADO — ganas 30 LUNC por pelea ganada · comisión de retiro: 25%. Puedes evolucionar más luchadores cuando quieras.',
+      confirm: 'Vas a EVOLUCIONAR a {a}.\n\nPagarás 50.000 LUNC y luego QUEMARÁS ese NFT para siempre (es irreversible). A cambio recibes un luchador nuevo más fuerte y las reglas de evolucionado (30 LUNC por victoria, 25% de comisión al retirar).\n\n¿Seguro que quieres seguir?',
+      paying: '✍️ Paso 1 de 3 — paga 50.000 LUNC: aprueba el pago en tu billetera…',
+      paid: '✅ Pago enviado. NO pagues de nuevo.',
+      burning: '🔥 Paso 2 de 3 — quema tu luchador: aprueba la transferencia a la dirección de quema en tu billetera…',
+      burned: '✅ Luchador quemado. NO lo quemes de nuevo.',
+      claiming: '🧬 Paso 3 de 3 — el servidor está verificando tu pago y tu quema en la cadena…',
+      queued: '🧬 ¡Verificado! Tu luchador evolucionado se está acuñando — llega a tu billetera en unos minutos.',
+      minted: '🎉 ¡LISTO! Tu luchador evolucionado ya está en tu billetera: {a}. Ya ganas 30 LUNC por pelea ganada.',
+      failed: '⚠️ La acuñación falló en el servicio de acuñado — tu pago y tu quema SÍ están verificados; el equipo lo resuelve manualmente. No pagues ni quemes otra vez.',
+      resume: 'Tienes una evolución en curso. El servidor verifica con las transacciones que ya hiciste — no pagues ni quemes de nuevo.',
+      resumeBtn: 'VERIFICAR / CONTINUAR 🧬',
+      startOver: 'Descartar y empezar de nuevo',
+      errGeneric: 'Algo falló — inténtalo de nuevo.',
+    },
+    en: {
+      needWallet: 'Connect the wallet that holds your fighter to evolve it.',
+      intro: 'Evolve one of your fighters: you pay 50,000 LUNC, burn that NFT and receive a NEW fighter of the same family but STRONGER (one rarity step up, with power above the best of its new rarity).',
+      perks: 'From that moment you earn 30 LUNC for every fight you win, and your withdrawals carry a 25% fee.',
+      steps: 'How it works: 1) Pick a fighter. 2) Pay 50,000 LUNC. 3) Burn that fighter from your wallet. 4) Your evolved fighter arrives in your wallet within a few minutes.',
+      warn: '⚠️ THE BURN IS FOREVER: the burned fighter goes to the chain burn address and can NOT be recovered.',
+      pick: 'PICK THE FIGHTER YOU WILL BURN',
+      evolveBtn: 'EVOLVE 🧬',
+      noFrogs: 'This wallet holds no fighters. Connect the wallet that owns your frogs (see MY WALLET).',
+      evolvedBanner: '🧬 YOU ARE AN EVOLVED PLAYER — you earn 30 LUNC per fight won · withdrawal fee: 25%. You can evolve more fighters any time.',
+      confirm: 'You are about to EVOLVE {a}.\n\nYou will pay 50,000 LUNC and then BURN that NFT forever (it is irreversible). In return you receive a new, stronger fighter and the evolved rules (30 LUNC per win, 25% withdrawal fee).\n\nAre you sure you want to continue?',
+      paying: '✍️ Step 1 of 3 — pay 50,000 LUNC: approve the payment in your wallet…',
+      paid: '✅ Payment sent. Do NOT pay again.',
+      burning: '🔥 Step 2 of 3 — burn your fighter: approve the transfer to the burn address in your wallet…',
+      burned: '✅ Fighter burned. Do NOT burn again.',
+      claiming: '🧬 Step 3 of 3 — the server is verifying your payment and your burn on-chain…',
+      queued: '🧬 Verified! Your evolved fighter is being minted — it lands in your wallet within a few minutes.',
+      minted: '🎉 DONE! Your evolved fighter is in your wallet: {a}. You now earn 30 LUNC per fight won.',
+      failed: '⚠️ The mint failed in the minting service — your payment and burn ARE verified; the team will resolve it manually. Do not pay or burn again.',
+      resume: 'You have an evolution in progress. The server verifies with the transactions you already made — do not pay or burn again.',
+      resumeBtn: 'VERIFY / CONTINUE 🧬',
+      startOver: 'Discard and start over',
+      errGeneric: 'Something failed — please try again.',
+    },
+  };
+  function L() { return (typeof lang !== 'undefined' && S[lang]) ? S[lang] : S.en; }
+  function $(id) { return document.getElementById(id); }
+  function escH(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function signerAddr() {
+    var W = window.__ffwallet;
+    var st = W && typeof W.state === 'function' ? W.state() : null;
+    return (st && st.connected && st.addr) ? st.addr : '';
+  }
+  function openOrder() {
+    try { var o = JSON.parse(localStorage.getItem('ffevo_open') || 'null'); return o && o.id ? o : null; } catch (e) { return null; }
+  }
+  function saveOpen(o) { try { if (o) localStorage.setItem('ffevo_open', JSON.stringify(o)); else localStorage.removeItem('ffevo_open'); } catch (e) {} }
+  var busy = false, flowActive = false, msg = '';
+  function contractOf(tk) { return (typeof FFMKT_ADDR_OF !== 'undefined' && FFMKT_ADDR_OF[tk.coll]) || ''; }
+  function render() {
+    var box = $('ffevoBody');
+    if (!box || flowActive) return;
+    var s = L();
+    var addr = signerAddr();
+    var open = openOrder();
+    var h = '';
+    if (typeof ffrData !== 'undefined' && ffrData && ffrData.evolved) {
+      h += '<p class="note center" style="color:#ffe066;margin-bottom:8px">' + escH(s.evolvedBanner) + '</p>';
+    }
+    h += '<p class="note" style="margin-bottom:6px">' + escH(s.intro) + '</p>';
+    h += '<p class="note" style="margin-bottom:6px">' + escH(s.perks) + '</p>';
+    h += '<p class="note" style="margin-bottom:6px">' + escH(s.steps) + '</p>';
+    h += '<p class="note" style="margin-bottom:10px;color:#ffb3b3">' + escH(s.warn) + '</p>';
+    if (msg) h += '<p class="note center" style="margin-bottom:10px">' + msg + '</p>';
+    if (open) {
+      h += '<p class="note center" style="margin-bottom:8px">' + escH(s.resume) + '</p>';
+      h += '<button type="button" class="bigBtn" id="ffevoResumeBtn"' + (busy ? ' disabled' : '') + '>' + escH(s.resumeBtn) + '</button>';
+      h += '<button type="button" class="btn" id="ffevoResetBtn" style="margin-top:8px">' + escH(s.startOver) + '</button>';
+      box.innerHTML = h;
+      var rb = $('ffevoResumeBtn'); if (rb) rb.addEventListener('click', resumeFlow);
+      var xb = $('ffevoResetBtn'); if (xb) xb.addEventListener('click', function(){ saveOpen(null); msg = ''; render(); });
+      return;
+    }
+    if (!addr) {
+      h += '<p class="note center">' + escH(s.needWallet) + '</p>';
+      box.innerHTML = h;
+      return;
+    }
+    var mine = (typeof ownedTokens !== 'undefined' && typeof ownedAddr !== 'undefined' && ownedAddr === addr) ? ownedTokens : [];
+    if (!mine.length) {
+      h += '<p class="note center">' + escH(s.noFrogs) + '</p>';
+      box.innerHTML = h;
+      return;
+    }
+    h += '<div class="subTitle" style="margin:8px 0 4px">' + escH(s.pick) + '</div>';
+    for (var i = 0; i < mine.length; i++) {
+      var tk = mine[i];
+      h += '<div class="rankRow" style="align-items:center">' +
+        (tk.img ? '<img src="' + escH(tk.img) + '" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px">' : '<span style="font-size:26px">🐸</span>') +
+        '<span class="rankName" style="text-align:left">' + escH(tk.name || ('#' + tk.id)) + '<br><small>' + escH(tk.rarity || '') + (tk.ability ? ' · ' + escH(tk.ability) : '') + ' · #' + escH(tk.id) + '</small></span>' +
+        '<button type="button" class="btn gold" data-ffevo="' + escH(tk.uid) + '"' + (busy ? ' disabled' : '') + '>' + escH(s.evolveBtn) + '</button></div>';
+    }
+    box.innerHTML = h;
+    var btns = box.querySelectorAll('[data-ffevo]');
+    for (var j = 0; j < btns.length; j++) {
+      btns[j].addEventListener('click', function(){ startFlow(this.getAttribute('data-ffevo')); });
+    }
+  }
+  async function startFlow(uid) {
+    var s = L();
+    var tk = (typeof ownedTokens !== 'undefined' ? ownedTokens : []).find(function(x){ return x.uid === uid; });
+    var addr = signerAddr();
+    if (!tk || !addr || busy) return;
+    if (!window.confirm(s.confirm.replace('{a}', tk.name || ('#' + tk.id)))) return;
+    var contract = contractOf(tk);
+    if (!contract) { msg = escH(s.errGeneric); render(); return; }
+    busy = true; flowActive = true;
+    try {
+      msg = escH(s.claiming); render2(msg);
+      var d = await ffrPost({ action: 'ffevoStart', wallet: addr, contract: contract, tokenId: tk.id });
+      if (!d || !d.ok) throw new Error((d && d.error) || s.errGeneric);
+      var o = { id: d.order.id, contract: contract, tokenId: String(tk.id), name: tk.name || '', payTx: d.order.payTx || '', burnTx: d.order.burnTx || '' };
+      saveOpen(o);
+      await payBurnClaim(o, addr);
+    } catch (e) {
+      msg = '❌ ' + escH(String((e && e.message) || e));
+    }
+    busy = false; flowActive = false;
+    render();
+  }
+  async function resumeFlow() {
+    var s = L();
+    var o = openOrder();
+    var addr = signerAddr();
+    if (!o || !addr || busy) return;
+    busy = true; flowActive = true;
+    try {
+      if (o.payTx && o.burnTx) {
+        msg = escH(s.claiming); render2(msg);
+        await claim(o, addr);
+      } else {
+        await payBurnClaim(o, addr);
+      }
+    } catch (e) {
+      msg = '❌ ' + escH(String((e && e.message) || e));
+    }
+    busy = false; flowActive = false;
+    render();
+  }
+  /* Pay (only when this order has no payment yet) -> burn (only
+     when it has no burn yet) -> claim. Each completed step is
+     written to localStorage BEFORE the next begins, so a reload
+     or a closed wallet can never make the player pay or burn
+     twice for the same evolution. */
+  async function payBurnClaim(o, addr) {
+    var s = L();
+    var W = window.__ffwallet;
+    if (!o.payTx) {
+      msg = escH(s.paying); render2(msg);
+      var st = await ffrPost({ action: 'ffevoStatus', wallet: addr, id: o.id });
+      if (!st || !st.ok) throw new Error((st && st.error) || s.errGeneric);
+      var sent = await W.sendLunc(st.order.payTo, Number(st.order.priceLunc || PRICE) * 1000000, st.order.memo);
+      o.payTx = sent.transactionHash; saveOpen(o);
+      msg = escH(s.paid); render2(msg);
+    }
+    if (!o.burnTx) {
+      msg = escH(s.burning); render2(msg);
+      if (typeof ffmktExecWasm !== 'function') throw new Error(s.errGeneric);
+      var b = await ffmktExecWasm(o.contract, { transfer_nft: { recipient: BURN, token_id: String(o.tokenId) } });
+      o.burnTx = b.transactionHash; saveOpen(o);
+      msg = escH(s.burned); render2(msg);
+    }
+    await claim(o, addr);
+  }
+  async function claim(o, addr) {
+    var s = L();
+    msg = escH(s.claiming); render2(msg);
+    var d = null;
+    for (var i = 0; i < 6; i++) {
+      d = await ffrPost({ action: 'ffevoClaim', wallet: addr, id: o.id, payTx: o.payTx, burnTx: o.burnTx });
+      if (d && d.ok) break;
+      if (d && d.notFound && i < 5) { await new Promise(function(r){ setTimeout(r, 20000); }); continue; }
+      throw new Error((d && d.error) || s.errGeneric);
+    }
+    if (!d || !d.ok) throw new Error((d && d.error) || s.errGeneric);
+    msg = escH(s.queued); render2(msg);
+    pollMinted(o, addr);
+  }
+  async function pollMinted(o, addr) {
+    for (var i = 0; i < 30; i++) {
+      await new Promise(function(r){ setTimeout(r, 20000); });
+      var d = null;
+      try { d = await ffrPost({ action: 'ffevoStatus', wallet: addr, id: o.id }); } catch (e) { /* keep polling */ }
+      if (!d || !d.ok) continue;
+      if (d.order.status === 'minted') {
+        saveOpen(null);
+        msg = escH(L().minted.replace('{a}', 'Frog Fighter #' + d.order.newTokenId));
+        try { if (typeof fetchOwned === 'function') fetchOwned(addr); } catch (e) {}
+        try { if (typeof ffrRefresh === 'function') ffrRefresh(); } catch (e) {}
+        render();
+        return;
+      }
+      if (d.order.status === 'mint-failed') {
+        saveOpen(null);
+        msg = escH(L().failed);
+        render();
+        return;
+      }
+    }
+  }
+  /* Status-line-only update while a flow runs (render() is
+     suppressed then, so the picker never rebuilds mid-signature). */
+  function render2(text) {
+    var box = $('ffevoBody');
+    if (!box) return;
+    var line = box.querySelector('[data-ffevo-msg]');
+    if (!line) { box.innerHTML = '<p class="note center" data-ffevo-msg></p>'; line = box.querySelector('[data-ffevo-msg]'); }
+    if (line) line.innerHTML = text;
+  }
+  render();
+  setInterval(function(){
+    var sec = $('msecEvo');
+    if (sec && !sec.classList.contains('hidden')) render();
+  }, 3000);
+  window.__ffevo = { render: render };
 })();
 </script>
 <script src="ffwallet.js"></script>
