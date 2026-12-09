@@ -8021,7 +8021,7 @@ async function ffrRunnerOk(bhash) {
 }
 
 function ffrBlankBal() {
-  return { balLunc: 0, pendingLunc: 0, pendingReq: '', seasonId: 0, seasonWins: 0, seasonFights: 0, seasonKingWins: 0, totalEarnedLunc: 0, totalPaidLunc: 0, updated: 0 };
+  return { balLunc: 0, pendingLunc: 0, pendingReq: '', seasonId: 0, seasonWins: 0, seasonFights: 0, seasonKingWins: 0, totalEarnedLunc: 0, totalPaidLunc: 0, updated: 0, evolved: false, evolvedAt: 0, evolutions: [] };
 }
 async function ffrGetBal(wallet) {
   const out = await packPipeline([['GET', 'ffr:bal:' + wallet]]);
@@ -8202,7 +8202,7 @@ async function ffrSaveReq(o) {
   return o;
 }
 function ffrPublicReq(o) {
-  return { id: o.id, wallet: o.wallet, amountLunc: o.amountLunc, status: o.status, terraTx: o.terraTx || '', note: o.note || '', created: o.created || 0, paidAt: o.paidAt || 0 };
+  return { id: o.id, wallet: o.wallet, amountLunc: o.amountLunc, status: o.status, terraTx: o.terraTx || '', note: o.note || '', created: o.created || 0, paidAt: o.paidAt || 0, grossLunc: Number(o.grossLunc || o.amountLunc || 0), evoFeeLunc: Number(o.evoFeeLunc || 0), evolved: o.evolved === true };
 }
 async function ffrSeasonTop(season) {
   const out = await packPipeline([['HGETALL', 'ffr:season:' + season.id + ':wins']]);
@@ -8264,6 +8264,257 @@ async function ffrLadderRows(season) {
     ((b.fights ? b.wins / b.fights : 0) - (a.fights ? a.wins / a.fights : 0)) ||
     (b.fights - a.fights) || (a.wallet < b.wallet ? -1 : 1));
   return rows;
+}
+
+/* ================= EVOLUCIÓN 🧬 (Goliath GG-0BCEA4, Dec 9, 2026) =================
+   A new menu option in the game: EVOLUCIÓN. The player pays
+   50,000 LUNC, picks one of his fighter NFTs, BURNS it (a CW721
+   transfer_nft from his own wallet to the chain burn address —
+   his signature; this router never holds keys) and a NEW fighter
+   is minted to him with the same class family as the burned one
+   but STRONGER (the definition is pinned in ffevoEvolvedTraits
+   below). From that moment the player's record carries the
+   evolved flag: he earns a flat 30 LUNC for every match WON
+   (the explicit branch in ffrCredit — it replaces the King-only
+   bounty) and pays a 25% fee on every withdrawal (ffrWithdraw:
+   the balance is debited gross, the request the Monday runner
+   pays carries the net).
+
+   Flow (the game's established rails, nothing parallel invented):
+   - ffevoStart (public): the server reads the token's owner +
+     traits FROM THE CHAIN (owner_of / nft_info), refuses
+     anything the wallet does not own, and records an order
+     carrying the burned fighter's traits and the evolved traits
+     derived from them. One open order per token, ever
+     (ffevo:token:<contract>:<tokenId>).
+   - The page pays 50,000 LUNC to Goliath's wallet with the memo
+     "FFEVO <orderId>" — the same memo-payment shape as FFNEW /
+     FFB-BUY — then the player signs the burn transfer himself.
+   - ffevoClaim (public): the server verifies BOTH transactions
+     from the chain before anything is granted: the payment
+     (successful MsgSend legs from this wallet to the proceeds
+     wallet, >= the price, memo naming this order, fresh) and
+     the burn (successful transfer_nft execute by this wallet on
+     the order's contract, recipient = the burn address, the
+     order's token id) PLUS the post-burn chain state
+     (owner_of == the burn address). Each tx hash is claimed
+     exactly once, bound to this order (ffevo:payused: /
+     ffevo:burnused:), so a resubmitted claim is idempotent and
+     the same burn can never mint twice or serve another order.
+   - Only then: the order is mint-queued and the evolved flag is
+     set on the player's rewards record. The actual mint runs on
+     the EXISTING mint rails: the VM pass ffevo-mint.mjs (sibling
+     of ffnew-mint.mjs, same Studio minter wallet, same NFROG
+     contract) polls the runner-gated ffevoOrders, mints the
+     evolved fighter as the next NFROG token with a token_uri on
+     THIS router (?ffevo=1&k=<orderId> — served by
+     ffevoMetaHandler from the order record) and reports back
+     through ffevoOrderDone / ffevoOrderFail. The evolved token's
+     on-chain extension and the ?ffevo metadata are built from
+     ONE shape (ffevoMetaFor here; evoMeta in the pass mirrors
+     it, exactly like ffmeta <-> ffnew-data).
+
+   "STRONGER", concretely (ffevoEvolvedTraits): the evolved
+   fighter keeps the burned fighter's class (the game's own
+   normClass mapping of its Skin trait) and its ability when it
+   has one; its rarity steps ONE rung up the ladder
+   Common -> Rare -> Epic -> Legendary (Legendary and Unique
+   stay at the top; the Kaiju collection's flat "Evolution"
+   rarity counts as the top rung); its Power is the NFROG
+   POWER_BASE of the STEPPED rarity + 15 — above the top of that
+   rarity's normal band (base + 0..15), so an evolved fighter is
+   always at least as strong as the strongest normal fighter of
+   its new rarity and a full rarity stronger than what burned. */
+const FFEVO_PRICE_LUNC = 50000;
+const FFEVO_WIN_LUNC = 30;
+const FFEVO_WITHDRAW_FEE_PCT = 25;
+const FFEVO_PAY_TO = 'terra183yjyennklj77uc47txds9mmpu6vlaecaxk66g'; /* Goliath — the FFB_GOLIATH / ffnew-config proceedsWallet */
+const FFEVO_BURN_ADDR = 'terra1sk06e3dyexuq4shw77y3dsv480xv42mq73anxu'; /* the project's established burn address */
+const FFEVO_ORDER_TTL_SEC = 90 * 24 * 3600;
+const FFEVO_TX_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+const FFEVO_POWER_UPLIFT = 15;
+const FFEVO_POWER_BASE = { Common: 15, Rare: 30, Epic: 48, Legendary: 70 }; /* mirror of NFROG POWER_BASE (ffnew-data.mjs) */
+const FFEVO_ABILITIES = ['Tongue Lash', 'Swamp Dash', 'Iron Skin', 'Venom Spit', 'Leap Slam', 'Mud Guard']; /* mirror of NFROG_ABILITIES */
+const FFEVO_COLL_OF_CONTRACT = {
+  'terra1pwyv50whk9xllqnyna4p5g9n0qt4nslg70g799': { coll: 'Z', name: 'Frogztrik' },
+  'terra1gah2e0ly97uz5hg7c48an6n9r5vxexq90wwwlv4jpg3ve8yhphjqtx4dmu': { coll: 'A', name: 'The Amphibians' },
+  'terra1s4zze0rhjd73qpze0hr3av7g9nsp2te0snp5kd4qe6mugtsewk6q27ah9q': { coll: 'K', name: 'FROGZ KAIJU' },
+  'terra19sqcm49qfh32lukn5yt503ql07rhu2hy6q2ccx0npqj4n2ph3gtsc6x3dc': { coll: 'N', name: 'Frog Fighter' },
+};
+/* The game page's own trait normalizers, mirrored (normClass /
+   normRarity in client/public/frog-fight/index.html). */
+function ffevoNormClass(c) {
+  c = String(c || '').toLowerCase();
+  if (c.includes('soldier')) return 'soldier';
+  if (c.includes('cosmo') || c.includes('astro')) return 'cosmo';
+  if (c.includes('blue')) return 'blue';
+  if (c.includes('warr') || c.includes('warior')) return 'warrior';
+  if (c.includes('special')) return 'special';
+  if (c.includes('gold')) return 'gold';
+  return 'green';
+}
+function ffevoNormRarity(r) {
+  r = String(r || 'Common');
+  if (/legen/i.test(r)) return 'Legendary';
+  if (/uniq/i.test(r)) return 'Unique';
+  if (/epic/i.test(r)) return 'Epic';
+  if (/rare/i.test(r)) return 'Rare';
+  return 'Common';
+}
+function ffevoStepRarity(rarityRaw, rarityNorm) {
+  if (rarityNorm === 'Common') return 'Rare';
+  if (rarityNorm === 'Rare') return 'Epic';
+  if (rarityNorm === 'Epic') return 'Legendary';
+  return 'Legendary'; /* Legendary / Unique / Kaiju "Evolution" — already the top rung */
+}
+function ffevoEvolvedTraits(from) {
+  const clsId = ffevoNormClass(from.cls);
+  const rarity = ffevoStepRarity(from.rarityRaw, ffevoNormRarity(from.rarityRaw));
+  return {
+    cls: clsId.charAt(0).toUpperCase() + clsId.slice(1),
+    rarity,
+    power: (FFEVO_POWER_BASE[rarity] || 15) + FFEVO_POWER_UPLIFT,
+  };
+}
+async function ffevoSmart(contract, msgObj) {
+  const q = Buffer.from(JSON.stringify(msgObj)).toString('base64');
+  const ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), 4000);
+  try {
+    const r = await fetch(FFR_LCD + '/cosmwasm/wasm/v1/contract/' + contract + '/smart/' + encodeURIComponent(q), { signal: ctl.signal });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return (j && j.data) || null;
+  } catch (e) { return null; }
+  finally { clearTimeout(to); }
+}
+async function ffevoOwnerOf(contract, tokenId) {
+  const d = await ffevoSmart(contract, { owner_of: { token_id: String(tokenId) } });
+  return d && d.owner ? String(d.owner).toLowerCase() : null;
+}
+/* The burned fighter's traits, read from its on-chain nft_info
+   extension with the same attribute parsing the game page uses
+   (addOwnedToken / addFrogzToken / addKaijuToken /
+   addNewFrogToken). Returns null when the chain read fails. */
+async function ffevoTokenTraits(contract, tokenId) {
+  const meta = FFEVO_COLL_OF_CONTRACT[contract];
+  if (!meta) return null;
+  const info = await ffevoSmart(contract, { nft_info: { token_id: String(tokenId) } });
+  if (!info) return null;
+  const ext = info.extension || {};
+  const attrs = Array.isArray(ext.attributes) ? ext.attributes : [];
+  const get = (k) => { const a = attrs.find((x) => String(x.trait_type || '').toLowerCase() === k); return a ? String(a.value) : ''; };
+  return {
+    coll: meta.coll, collName: meta.name,
+    name: String(ext.name || info.name || ''),
+    cls: get('skin'),
+    rarityRaw: get('rarity') || (meta.coll === 'K' ? 'Evolution' : 'Common'),
+    ability: get('ability'),
+    power: Number(get('power') || 0) || 0,
+    image: String(ext.image || ''),
+  };
+}
+/* One transaction by hash from the house LCD, reduced to the
+   facts an evolution claim needs: success, bank-send legs and
+   wasm executes (sender / contract / decoded msg). Sibling of
+   tdaLookupTx (which reads sends only). {found:false} when the
+   chain does not know the hash or the reader is unreachable —
+   the claim then grants nothing and can be retried. */
+async function ffevoLookupTx(txhash) {
+  let j = null;
+  const ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), 10000);
+  try {
+    const r = await fetch(FFR_LCD + '/cosmos/tx/v1beta1/txs/' + txhash, { signal: ctl.signal });
+    if (!r.ok) return { found: false };
+    j = await r.json();
+  } catch (e) { return { found: false }; }
+  finally { clearTimeout(to); }
+  const tr = j && j.tx_response;
+  if (!tr) return { found: false };
+  const code = tr.code === undefined || tr.code === null ? 0 : Number(tr.code);
+  const sends = [], executes = [];
+  for (const m of (((tr.tx || {}).body || {}).messages || [])) {
+    if (!m) continue;
+    const ty = String(m['@type'] || '');
+    if (ty.endsWith('MsgSend')) {
+      let tot = 0n;
+      for (const c of (m.amount || [])) if (c && c.denom === 'uluna') { try { tot += BigInt(String(c.amount)); } catch (e) { /* skip bad leg */ } }
+      sends.push({ from: String(m.from_address || ''), to: String(m.to_address || ''), uluna: tot });
+    } else if (ty.endsWith('MsgExecuteContract')) {
+      let msg = null;
+      try { msg = JSON.parse(Buffer.from(String(m.msg || ''), 'base64').toString('utf8')); } catch (e) { /* undecodable msg — never matches */ }
+      executes.push({ sender: String(m.sender || ''), contract: String(m.contract || ''), msg });
+    }
+  }
+  return { found: true, success: code === 0, sends, executes, memo: String(((tr.tx || {}).body || {}).memo || ''), timestamp: String(tr.timestamp || '') };
+}
+async function ffevoGetOrder(id) {
+  const out = await packPipeline([['GET', 'ffevo:order:' + id]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+async function ffevoSaveOrder(o) {
+  await packPipeline([['SET', 'ffevo:order:' + o.id, JSON.stringify(o), 'EX', String(FFEVO_ORDER_TTL_SEC)]]);
+  return o;
+}
+function ffevoPublicOrder(o) {
+  return {
+    id: o.id, status: o.status, wallet: o.wallet,
+    contract: o.contract, tokenId: o.tokenId, coll: o.coll || '', collName: o.collName || '',
+    fromName: o.fromName || '', fromCls: o.fromCls || '', fromRarity: o.fromRarity || '', fromAbility: o.fromAbility || '', fromPower: Number(o.fromPower || 0),
+    evoCls: o.evoCls || '', evoRarity: o.evoRarity || '', evoPower: Number(o.evoPower || 0),
+    priceLunc: FFEVO_PRICE_LUNC, payTo: FFEVO_PAY_TO, memo: 'FFEVO ' + o.id, burnAddress: FFEVO_BURN_ADDR,
+    payTx: o.payTx || '', burnTx: o.burnTx || '', newTokenId: o.newTokenId || '', mintTx: o.mintTx || '',
+    error: o.error || '', created: o.created || 0, claimedAt: o.claimedAt || 0, doneAt: o.doneAt || 0,
+  };
+}
+/* The evolved fighter's metadata — ONE shape for the on-chain
+   extension the mint pass writes and the ?ffevo=1 document this
+   router serves (evoMeta in ffevo-mint.mjs mirrors it). */
+function ffevoMetaFor(o) {
+  const n = Number(o.newTokenId || 0);
+  const pad = String(n || o.tokenId || '0').padStart(3, '0');
+  const name = 'Frog Fighter #' + String(n || 0).padStart(3, '0');
+  const clsLower = String(o.evoCls || 'Green').toLowerCase();
+  const ability = o.fromAbility || (n >= 1 ? FFEVO_ABILITIES[(n - 1) % FFEVO_ABILITIES.length] : FFEVO_ABILITIES[0]);
+  const description = name + ' — an EVOLVED Frog Fighter for Frog Fight, forged by burning a ' +
+    (o.collName || 'fighter') + ' fighter. ' + (o.evoCls || '') + ' class · ' + (o.evoRarity || '') +
+    ' · Ability: ' + ability + ' · Power ' + Number(o.evoPower || 0) + '.';
+  return {
+    name,
+    image: 'https://frg-fight-club.vercel.app/frog-fight/newfrog-art/' + clsLower + '.jpg?e=' + pad,
+    description,
+    attributes: [
+      { trait_type: 'Collection', value: 'Frog Fighter' },
+      { trait_type: 'Skin', value: o.evoCls || 'Green' },
+      { trait_type: 'Rarity', value: o.evoRarity || '' },
+      { trait_type: 'Ability', value: ability },
+      { trait_type: 'Power', value: String(Number(o.evoPower || 0)) },
+      { trait_type: 'Edition', value: String(n || '') },
+      { trait_type: 'Evolved', value: 'Yes' },
+      { trait_type: 'Evolved From', value: (o.collName || '') + ' #' + (o.tokenId || '') },
+    ],
+    token_uri: 'https://frg-fight-club.vercel.app/api/luna-games?ffevo=1&k=' + o.id,
+  };
+}
+/* GET ?ffevo=1&k=<orderId> — the token_uri target for EVOLVED
+   fighters. Served from the order record; only orders whose
+   payment + burn were verified (mint-queued and beyond) exist
+   as tokens, so earlier states 404. */
+async function ffevoMetaHandler(req, res) {
+  try {
+    const k = String((req.query && req.query.k) || '').trim().toLowerCase();
+    if (!/^[a-z0-9]{8,40}$/.test(k)) { res.status(404).json({ error: 'no such token' }); return; }
+    const o = await ffevoGetOrder(k);
+    if (!o || !['mint-queued', 'minted', 'mint-failed'].includes(o.status)) { res.status(404).json({ error: 'no such token' }); return; }
+    const meta = ffevoMetaFor(o);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).json({ name: meta.name, image: meta.image, description: meta.description, attributes: meta.attributes });
+  } catch (e) {
+    res.status(500).json({ error: 'metadata unavailable' });
+  }
 }
 
 /* PUBLIC Monday-payout pot (Goliath, Nov 22, 2026): the total of
@@ -9284,16 +9535,24 @@ export async function ffrHandler(req, res) {
          only — it never affects holder checks or amounts. */
       const creditName = ffrCleanName(body.name);
       if (creditName) bal.name = creditName;
+      /* EVOLUCIÓN 🧬 branch (Goliath GG-0BCEA4): an EVOLVED
+         player's win bounty is a flat FFEVO_WIN_LUNC (30 LUNC)
+         for ANY match won — it REPLACES the King-only formula
+         computed above. Everything else about the credit is
+         unchanged: the fight-id dedupe already ran, season
+         fights/wins and the King-kill counter below still count
+         exactly as before, and the credit still lands in lots. */
+      const earnedFinal = bal.evolved === true ? (matchWon ? FFEVO_WIN_LUNC : 0) : earned;
       /* The credit lands in a burn lot stamped with its cycle
          deadline (see the burn block); balLunc is the lot sum. */
-      if (earned > 0) {
+      if (earnedFinal > 0) {
         const dl = ffrClaimDeadlineFor(Date.now());
         const lot = (bal.lots || []).find((l) => Number(l.dl) === dl);
-        if (lot) lot.amt = ffrRound6(Number(lot.amt || 0) + earned);
-        else bal.lots = [...(bal.lots || []), { amt: earned, dl }];
+        if (lot) lot.amt = ffrRound6(Number(lot.amt || 0) + earnedFinal);
+        else bal.lots = [...(bal.lots || []), { amt: earnedFinal, dl }];
         bal.balLunc = ffrLotsSum(bal);
       }
-      bal.totalEarnedLunc = Number(bal.totalEarnedLunc || 0) + earned;
+      bal.totalEarnedLunc = Number(bal.totalEarnedLunc || 0) + earnedFinal;
       bal.seasonFights = Number(bal.seasonFights || 0) + 1;
       if (matchWon) {
         bal.seasonWins = Number(bal.seasonWins || 0) + 1;
@@ -9307,7 +9566,7 @@ export async function ffrHandler(req, res) {
         await packPipeline([['HINCRBY', 'ffr:season:' + season.id + ':wins', wallet, '1']]);
       }
       await ffrSaveBal(wallet, bal);
-      return res.status(200).json({ ok: true, holder: true, earned, balance: bal.balLunc, seasonWins: bal.seasonWins });
+      return res.status(200).json({ ok: true, holder: true, earned: earnedFinal, evolved: bal.evolved === true, balance: bal.balLunc, seasonWins: bal.seasonWins });
     }
     if (action === 'ffrLadder') {
       /* Public global ranking ladder — no wallet needed: the same
@@ -9346,6 +9605,11 @@ export async function ffrHandler(req, res) {
         season: { id: season.id, daysLeft: season.daysLeft, wins: sv.wins, fights: sv.fights },
         seasonTop: await ffrSeasonTop(season),
         totalEarnedLunc: Number(bal.totalEarnedLunc || 0), totalPaidLunc: Number(bal.totalPaidLunc || 0),
+        /* EVOLUCIÓN 🧬 (GG-0BCEA4): the flag + the player's two
+           evolved rules, so the rewards panel can show them
+           plainly ("Evolved: 30 LUNC per win · 25% withdrawal
+           fee") with the server's own numbers. */
+        evolved: bal.evolved === true, evoWinLunc: FFEVO_WIN_LUNC, evoFeePct: FFEVO_WITHDRAW_FEE_PCT,
       });
     }
     if (action === 'ffrWithdraw') {
@@ -9375,8 +9639,19 @@ export async function ffrHandler(req, res) {
          when the cap cuts through it. */
       const cap = Number(cfg.maxWithdraw || 0);
       const amount = cap > 0 ? Math.min(balance, cap) : balance;
+      /* EVOLUCIÓN 🧬 (GG-0BCEA4): an evolved player is charged
+         25% on EVERY withdrawal. The balance is debited the full
+         GROSS amount (the lots code below keeps using `amount`);
+         the REQUEST carries the NET — amountLunc is what the
+         Monday payout runner pays — with gross + fee recorded on
+         it, and pendingLunc tracks the net so ffrReqDone's
+         subtraction zeroes exactly. Non-evolved requests are
+         byte-for-byte what they were (fee 0, net == gross). */
+      const evoFee = bal.evolved === true ? ffrRound6(amount * FFEVO_WITHDRAW_FEE_PCT / 100) : 0;
+      const payAmount = ffrRound6(amount - evoFee);
       const id = 'ffr' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-      const o = { id, wallet, amountLunc: amount, status: 'pending', terraTx: '', note: '', created: Date.now(), paidAt: 0 };
+      const o = { id, wallet, amountLunc: payAmount, status: 'pending', terraTx: '', note: '', created: Date.now(), paidAt: 0 };
+      if (evoFee > 0) { o.grossLunc = amount; o.evoFeeLunc = evoFee; o.evolved = true; }
       if (amount >= balance) { bal.balLunc = 0; bal.lots = []; }
       else {
         let need = amount; const keep = [];
@@ -9389,7 +9664,7 @@ export async function ffrHandler(req, res) {
         bal.lots = keep;
         bal.balLunc = Math.round(keep.reduce((s, l) => s + Number(l.amt || 0), 0) * 1e6) / 1e6;
       }
-      bal.pendingLunc = amount; bal.pendingReq = id;
+      bal.pendingLunc = payAmount; bal.pendingReq = id;
       await ffrSaveBal(wallet, bal);
       await packPipeline([
         ['SET', 'ffr:req:' + id, JSON.stringify(o), 'EX', String(FFR_REQ_TTL_SEC)],
@@ -9397,6 +9672,186 @@ export async function ffrHandler(req, res) {
         ['LTRIM', 'ffr:reqs', '0', '499'],
       ]);
       return res.status(200).json({ ok: true, request: ffrPublicReq(o) });
+    }
+    /* ----- EVOLUCIÓN 🧬 (Goliath GG-0BCEA4 — see the FFEVO
+       block above for the full design) ----- */
+    if (action === 'ffevoStart') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const contract = String(body.contract || '').trim().toLowerCase();
+      if (!FFR_FIGHTER_CONTRACTS.includes(contract)) return res.status(400).json({ ok: false, error: 'unknown fighter contract' });
+      const tokenId = String(body.tokenId || '').trim();
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(tokenId)) return res.status(400).json({ ok: false, error: 'bad token id' });
+      /* One open order per token, ever: a repeat start for the
+         same token returns the existing order (idempotent), and
+         another wallet's order on the same token is refused. */
+      const tokKey = 'ffevo:token:' + contract + ':' + tokenId;
+      const prevOut = await packPipeline([['GET', tokKey]]);
+      const prevId = prevOut && prevOut[0] && prevOut[0].result;
+      if (prevId) {
+        const prev = await ffevoGetOrder(String(prevId));
+        /* Only an OPEN order resumes/blocks; a finished one
+           falls through to the chain checks below (its token
+           now sits at the burn address and is refused there). */
+        if (prev && (prev.status === 'awaiting' || prev.status === 'mint-queued')) {
+          if (prev.wallet === wallet) return res.status(200).json({ ok: true, order: ffevoPublicOrder(prev) });
+          return res.status(409).json({ ok: false, error: 'that fighter already has an evolution in progress' });
+        }
+      }
+      const owner = await ffevoOwnerOf(contract, tokenId);
+      if (!owner) return res.status(503).json({ ok: false, error: 'could not read the chain — try again in a moment' });
+      if (owner === FFEVO_BURN_ADDR) return res.status(400).json({ ok: false, error: 'that fighter was already burned' });
+      if (owner !== wallet) return res.status(403).json({ ok: false, error: 'that fighter is not in your wallet' });
+      const traits = await ffevoTokenTraits(contract, tokenId);
+      if (!traits) return res.status(503).json({ ok: false, error: 'could not read the fighter — try again in a moment' });
+      const evo = ffevoEvolvedTraits(traits);
+      const id = 'ev' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      const o = {
+        id, wallet, contract, tokenId, coll: traits.coll, collName: traits.collName,
+        fromName: traits.name, fromCls: traits.cls, fromRarity: traits.rarityRaw, fromAbility: traits.ability, fromPower: traits.power,
+        evoCls: evo.cls, evoRarity: evo.rarity, evoPower: evo.power,
+        status: 'awaiting', payTx: '', burnTx: '', newTokenId: '', mintTx: '', error: '', created: Date.now(), claimedAt: 0, doneAt: 0,
+      };
+      await ffevoSaveOrder(o);
+      await packPipeline([
+        ['SET', tokKey, id, 'EX', String(FFEVO_ORDER_TTL_SEC)],
+        ['LPUSH', 'ffevo:orders', id],
+        ['LTRIM', 'ffevo:orders', '0', '199'],
+      ]);
+      return res.status(200).json({ ok: true, order: ffevoPublicOrder(o) });
+    }
+    if (action === 'ffevoClaim') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const id = String(body.id || '').trim().toLowerCase();
+      if (!/^[a-z0-9]{8,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad order id' });
+      const payTx = String(body.payTx || '').trim().toUpperCase();
+      const burnTx = String(body.burnTx || '').trim().toUpperCase();
+      if (!/^[0-9A-F]{64}$/.test(payTx)) return res.status(400).json({ ok: false, error: 'bad payment tx hash' });
+      if (!/^[0-9A-F]{64}$/.test(burnTx)) return res.status(400).json({ ok: false, error: 'bad burn tx hash' });
+      const o = await ffevoGetOrder(id);
+      if (!o) return res.status(404).json({ ok: false, error: 'order not found' });
+      if (o.wallet !== wallet) return res.status(403).json({ ok: false, error: 'not your evolution' });
+      if (o.status === 'mint-queued' || o.status === 'minted' || o.status === 'mint-failed') {
+        /* Idempotent resubmit: the same pair of transactions
+           returns the order as-is — no second flag write, no
+           second queue entry, no second mint. */
+        if (o.payTx === payTx && o.burnTx === burnTx) return res.status(200).json({ ok: true, order: ffevoPublicOrder(o) });
+        return res.status(409).json({ ok: false, error: 'this evolution already used different transactions' });
+      }
+      if (o.status !== 'awaiting') return res.status(409).json({ ok: false, error: 'order is ' + o.status });
+      /* --- verify the PAYMENT from the chain (tdaLookupTx
+         discipline): successful, fresh, legs from THIS wallet to
+         the proceeds wallet covering the price, and the memo
+         naming THIS order (the game's memo-payment pattern). --- */
+      const pay = await tdaLookupTx(payTx);
+      if (!pay.found) return res.status(200).json({ ok: false, notFound: true, error: 'payment not found yet — if you just sent it, wait a minute and try again' });
+      if (!pay.success) return res.status(400).json({ ok: false, error: 'that payment transaction failed on-chain' });
+      const payTime = Date.parse(pay.timestamp || '');
+      if (Number.isFinite(payTime) && Date.now() - payTime > FFEVO_TX_MAX_AGE_MS) return res.status(400).json({ ok: false, error: 'that payment is too old' });
+      let paidUluna = 0n;
+      for (const leg of pay.sends) if (leg.from === wallet && leg.to === FFEVO_PAY_TO) paidUluna += leg.uluna;
+      if (paidUluna < BigInt(FFEVO_PRICE_LUNC) * 1000000n) return res.status(400).json({ ok: false, error: 'that payment does not cover the ' + FFEVO_PRICE_LUNC.toLocaleString('en-US') + ' LUNC evolution price to Goliath' });
+      if (String(pay.memo || '').trim() !== 'FFEVO ' + o.id) return res.status(400).json({ ok: false, error: 'that payment does not carry this evolution memo' });
+      /* Claim the payment hash for THIS order (bound to the
+         order, so this order's own retry passes and no other
+         order can ever spend the same payment). */
+      const pcOut = await packPipeline([['SET', 'ffevo:payused:' + payTx, o.id, 'NX']]);
+      if (!(pcOut && pcOut[0] && pcOut[0].result)) {
+        const curOut = await packPipeline([['GET', 'ffevo:payused:' + payTx]]);
+        const cur = curOut && curOut[0] && curOut[0].result;
+        if (cur !== o.id) return res.status(400).json({ ok: false, error: 'that payment was already used' });
+      }
+      /* --- verify the BURN from the chain: a successful
+         transfer_nft execute by THIS wallet on the order's
+         contract, recipient = the burn address, the order's
+         token — and the post-burn state must agree. --- */
+      const bx = await ffevoLookupTx(burnTx);
+      if (!bx.found) return res.status(200).json({ ok: false, notFound: true, error: 'burn not found yet — if you just sent it, wait a minute and try again' });
+      if (!bx.success) return res.status(400).json({ ok: false, error: 'that burn transaction failed on-chain' });
+      const burnTime = Date.parse(bx.timestamp || '');
+      if (Number.isFinite(burnTime) && Date.now() - burnTime > FFEVO_TX_MAX_AGE_MS) return res.status(400).json({ ok: false, error: 'that burn is too old' });
+      const burnLeg = bx.executes.find((e) => e.sender === wallet && e.contract === o.contract && e.msg && e.msg.transfer_nft &&
+        String(e.msg.transfer_nft.recipient || '').toLowerCase() === FFEVO_BURN_ADDR && String(e.msg.transfer_nft.token_id) === String(o.tokenId));
+      if (!burnLeg) return res.status(400).json({ ok: false, error: 'that transaction does not burn this fighter to the burn address' });
+      const ownerNow = await ffevoOwnerOf(o.contract, o.tokenId);
+      if (ownerNow !== FFEVO_BURN_ADDR) return res.status(200).json({ ok: false, notFound: true, error: 'the burn is not visible on-chain yet — wait a minute and try again' });
+      const bcOut = await packPipeline([['SET', 'ffevo:burnused:' + burnTx, o.id, 'NX']]);
+      if (!(bcOut && bcOut[0] && bcOut[0].result)) {
+        const curOut = await packPipeline([['GET', 'ffevo:burnused:' + burnTx]]);
+        const cur = curOut && curOut[0] && curOut[0].result;
+        if (cur !== o.id) return res.status(400).json({ ok: false, error: 'that burn was already used' });
+      }
+      /* --- commit: queue the mint on the existing mint rails
+         and set the evolved flag on the rewards record. --- */
+      o.status = 'mint-queued'; o.payTx = payTx; o.burnTx = burnTx; o.claimedAt = Date.now(); o.error = '';
+      await ffevoSaveOrder(o);
+      const bal = await ffrGetBalLive(wallet);
+      if (bal.evolved !== true) { bal.evolved = true; bal.evolvedAt = Date.now(); }
+      const evos = Array.isArray(bal.evolutions) ? bal.evolutions : [];
+      if (!evos.some((e) => e && e.id === o.id)) evos.push({ id: o.id, at: Date.now(), from: o.coll + ':' + o.tokenId, to: '' });
+      bal.evolutions = evos.slice(-20);
+      await ffrSaveBal(wallet, bal);
+      return res.status(200).json({ ok: true, order: ffevoPublicOrder(o) });
+    }
+    if (action === 'ffevoStatus') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const id = String(body.id || '').trim().toLowerCase();
+      if (!/^[a-z0-9]{8,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad order id' });
+      const o = await ffevoGetOrder(id);
+      if (!o) return res.status(404).json({ ok: false, error: 'order not found' });
+      if (o.wallet !== wallet) return res.status(403).json({ ok: false, error: 'not your evolution' });
+      return res.status(200).json({ ok: true, order: ffevoPublicOrder(o) });
+    }
+    if (action === 'ffevoOrders' || action === 'ffevoOrderDone' || action === 'ffevoOrderFail') {
+      if (!(await ffrRunnerOk(body.bhash))) return res.status(403).json({ ok: false, error: 'runner not authorized' });
+      if (action === 'ffevoOrders') {
+        const out = await packPipeline([['LRANGE', 'ffevo:orders', '0', '199']]);
+        const ids = (out && out[0] && out[0].result) || [];
+        const orders = [];
+        for (const oid of ids) {
+          const o = await ffevoGetOrder(String(oid));
+          if (o && o.status === 'mint-queued') orders.push(ffevoPublicOrder(o));
+        }
+        return res.status(200).json({ ok: true, orders });
+      }
+      const id = String(body.id || '').trim().toLowerCase();
+      if (!/^[a-z0-9]{8,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad order id' });
+      const o = await ffevoGetOrder(id);
+      if (!o) return res.status(404).json({ ok: false, error: 'order not found' });
+      if (action === 'ffevoOrderDone') {
+        const tokenId = String(body.tokenId || '').trim();
+        if (!/^[0-9]{1,10}$/.test(tokenId)) return res.status(400).json({ ok: false, error: 'bad minted token id' });
+        const mintTx = String(body.mintTx || '').trim().toUpperCase();
+        if (mintTx && !/^[0-9A-F]{64}$/.test(mintTx)) return res.status(400).json({ ok: false, error: 'bad mint tx hash' });
+        if (o.status === 'minted') {
+          if (o.newTokenId === tokenId) return res.status(200).json({ ok: true, order: ffevoPublicOrder(o) });
+          return res.status(409).json({ ok: false, error: 'order already minted as a different token' });
+        }
+        if (o.status !== 'mint-queued' && o.status !== 'mint-failed') return res.status(409).json({ ok: false, error: 'order is ' + o.status });
+        o.status = 'minted'; o.newTokenId = tokenId; o.mintTx = mintTx; o.error = ''; o.doneAt = Date.now();
+        await ffevoSaveOrder(o);
+        /* Record the evolved token on the player's record
+           (best-effort bookkeeping — the mint itself is done). */
+        try {
+          const bal = await ffrGetBalLive(o.wallet);
+          const evos = Array.isArray(bal.evolutions) ? bal.evolutions : [];
+          const entry = evos.find((e) => e && e.id === o.id);
+          if (entry && !entry.to) { entry.to = 'N:' + tokenId; bal.evolutions = evos; await ffrSaveBal(o.wallet, bal); }
+        } catch (e) { /* bookkeeping only */ }
+        return res.status(200).json({ ok: true, order: ffevoPublicOrder(o) });
+      }
+      /* ffevoOrderFail — the mint pass reports a DETERMINISTIC
+         failure (transient ones are simply left queued and
+         retried next pass). The evolved flag is NOT unset: the
+         payment and the burn both verified — the mint is an
+         operational debt, surfaced here for manual handling. */
+      if (o.status === 'minted') return res.status(200).json({ ok: true, order: ffevoPublicOrder(o) });
+      if (o.status !== 'mint-queued') return res.status(409).json({ ok: false, error: 'order is ' + o.status });
+      o.status = 'mint-failed'; o.error = String(body.error || 'mint failed').slice(0, 140);
+      await ffevoSaveOrder(o);
+      return res.status(200).json({ ok: true, order: ffevoPublicOrder(o) });
     }
     /* ----- Daily lives + Life Boxes (Goliath, Nov 24, 2026 — see
        the frog-lives block above for the full spec) ----- */
@@ -22421,6 +22876,9 @@ export default async function handler(req, res) {
   if (req.query && req.query.frogctl !== undefined) return frogCtlHandler(req, res);
   /* NEW FROG Fighters token metadata: ?ffmeta=1&id=<n> (Stage D). */
   if (req.query && req.query.ffmeta !== undefined) return ffmetaHandler(req, res);
+  /* EVOLVED Frog Fighters token metadata: ?ffevo=1&k=<orderId>
+     (Evolución 🧬, GG-0BCEA4) — served from the evolution order. */
+  if (req.query && req.query.ffevo !== undefined) return ffevoMetaHandler(req, res);
   /* Frog Fight extras: ?ffx=1 — P2P fighter market (Stage E),
      Refer & Earn (Stage F), ADs x vidas / Monetag postback (Stage G). */
   if (req.query && req.query.ffx !== undefined) return ffxHandler(req, res);
