@@ -8021,7 +8021,7 @@ async function ffrRunnerOk(bhash) {
 }
 
 function ffrBlankBal() {
-  return { balLunc: 0, pendingLunc: 0, pendingReq: '', seasonId: 0, seasonWins: 0, seasonFights: 0, totalEarnedLunc: 0, totalPaidLunc: 0, updated: 0 };
+  return { balLunc: 0, pendingLunc: 0, pendingReq: '', seasonId: 0, seasonWins: 0, seasonFights: 0, seasonKingWins: 0, totalEarnedLunc: 0, totalPaidLunc: 0, updated: 0 };
 }
 async function ffrGetBal(wallet) {
   const out = await packPipeline([['GET', 'ffr:bal:' + wallet]]);
@@ -8231,7 +8231,10 @@ function ffrCleanName(v) {
    whether or not they have looked up a wallet. (The old ladder
    card rendered only the viewer's own phone-local record, so a
    fresh player saw no ranking at all and nobody saw the other
-   players.) */
+   players.) GG-DD2157: rows also carry kingWins (bal.seasonKingWins,
+   maintained by ffrCredit) — the production page re-sorts by it
+   under the "POR VICTORIAS AL REY" title; the server-side order
+   here is unchanged. */
 async function ffrLadderRows(season) {
   const keys = [];
   const seen = new Set();
@@ -8254,7 +8257,7 @@ async function ffrLadderRows(season) {
       if (Number(b.seasonId) !== season.id) continue;
       const fights = Number(b.seasonFights || 0);
       if (!(fights > 0)) continue;
-      rows.push({ wallet: batch[j].slice('ffr:bal:'.length), name: ffrCleanName(b.name), fights, wins: Number(b.seasonWins || 0) });
+      rows.push({ wallet: batch[j].slice('ffr:bal:'.length), name: ffrCleanName(b.name), fights, wins: Number(b.seasonWins || 0), kingWins: Number(b.seasonKingWins || 0) });
     }
   }
   rows.sort((a, b) => (b.wins - a.wins) ||
@@ -9009,7 +9012,7 @@ export async function ffrHandler(req, res) {
         const sv = ffrSeasonView(bal, season);
         return res.status(200).json({ ok: true, holder: true, dup: true, earned: 0, balance: Number(bal.balLunc || 0), seasonWins: sv.wins });
       }
-      if (Number(bal.seasonId) !== season.id) { bal.seasonId = season.id; bal.seasonWins = 0; bal.seasonFights = 0; }
+      if (Number(bal.seasonId) !== season.id) { bal.seasonId = season.id; bal.seasonWins = 0; bal.seasonFights = 0; bal.seasonKingWins = 0; }
       /* The player's display name rides the credit so the public
          ranking ladder can show it (see ffrLadderRows). Display
          only — it never affects holder checks or amounts. */
@@ -9028,6 +9031,13 @@ export async function ffrHandler(req, res) {
       bal.seasonFights = Number(bal.seasonFights || 0) + 1;
       if (matchWon) {
         bal.seasonWins = Number(bal.seasonWins || 0) + 1;
+        /* GG-DD2157 (Goliath): per-player King-kill counter — the
+           production ladder ranks by this ("POR VICTORIAS AL REY").
+           Incremented ONLY on a verified King kill (kingDown: a won
+           match against the last rival), reset with the other season
+           counters above. Historical kills were never recorded, so
+           the count starts at 0 for everyone. */
+        if (kingDown) bal.seasonKingWins = Number(bal.seasonKingWins || 0) + 1;
         await packPipeline([['HINCRBY', 'ffr:season:' + season.id + ':wins', wallet, '1']]);
       }
       await ffrSaveBal(wallet, bal);
