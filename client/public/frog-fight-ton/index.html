@@ -401,6 +401,17 @@ body.playing .topbar{display:none;}
 .ffsRow.done{color:#e8ecff;}
 .ffsBox{flex:none;width:24px;height:24px;border-radius:7px;border:2px solid rgba(255,255,255,.35);display:flex;align-items:center;justify-content:center;font-size:15px;color:#7be495;}
 .ffsRow.done .ffsBox{border-color:#7be495;background:rgba(123,228,149,.12);}
+/* ===== GG-0B0F09 (Goliath): BOLD LETTERING EVERYWHERE in this TON
+   copy — every UI text renders bold ("sustituye toda la letra del
+   juego por letra negrita"). Method: the base weight goes to 700
+   on body so all inherited text is bold, and the only sub-bold
+   rules in this file (five font-weight:600 rows) are bumped to
+   700 below. Every other explicit weight in the file is already
+   700/800/900 and keeps its own value. Sizes, colors and layout
+   are untouched — weight only. Canvas fight text is drawn at
+   weight 900 already. */
+body{font-weight:700}
+.lbRow,.pvpReq,.rankRow,.footNote,.ffmktMineRow{font-weight:700}
 </style>
 </head>
 <body>
@@ -4355,6 +4366,27 @@ function ffbRecordMatch(won){
    nobody has fought yet this season, the card shows the honest
    NFT-only line with the mint links — no fake rows, no filled
    board. */
+/* GG-0B0F09 (Goliath): "El ranking debe ser por cada vez que matas
+   al rey, no por las peleas simples." — DATA GAP, checked
+   2026-12-09: this re-rank CANNOT be built honestly yet. The
+   ffrLadder payload rows carry only {wallet, name, fights, wins}
+   (season totals from the ffr:bal:* records: seasonFights /
+   seasonWins). No per-player king-kill count exists in any data
+   this page can read: ffrCredit computes kingDown server-side
+   (matchWon && rivalIdx === 6) but never stores a counter, and
+   the page-local ff_king_wins_day_<wallet> is this phone's own
+   DAILY count for the missions — not a global per-player field.
+   So the ladder below keeps ranking by wins/fights under its
+   existing honest title; it must NOT be relabeled "por
+   victorias al Rey" until the backend ships the field. Backend
+   change that supplies it (client/api/luna-games.js, production
+   round, NOT this copy): in ffrCredit, when kingDown, increment
+   a new bal.seasonKingWins (reset with seasonWins/seasonFights
+   on season change), and add kingWins to ffrLadderRows' rows.
+   Historical king kills are recorded nowhere and cannot be
+   backfilled — the count starts at 0 for everyone when that
+   ships. Once the field exists, sort ffbRankRows by it here and
+   retitle ffbRankTitle to "RANKING — POR VICTORIAS AL REY". */
 let ffbRankRows = null;      /* null = never loaded */
 let ffbRankBusy = false;
 let ffbRankHeal = null;      /* 10s self-heal timer while unloaded */
