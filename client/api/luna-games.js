@@ -9581,10 +9581,13 @@ export async function sdHandler(req, res) {
    namespace so they never mix with Studio Describe records:
    gg:req:<id> (JSON record) and gg:index (newest-first id list,
    trimmed to the newest GG_INDEX_CAP). Actions mirror sd exactly:
-   - ggSubmit {text, lang, img?} — PUBLIC by design and grants
-     NOTHING: it only drops a request (text 3–2000 chars, or a short
-     caption when a photo rides along) into the inbox with status
-     "new". Nothing is built, charged or promised from it. The
+   - ggSubmit {text, lang, img?, clientId?} — PUBLIC by design and
+     grants NOTHING: it only drops a request (text 3–2000 chars, or
+     a short caption when a photo rides along) into the inbox with
+     status "new". Nothing is built, charged or promised from it.
+     clientId is the page's idempotency token (Dec 8, 2026): a
+     retried send whose response was lost returns the ORIGINAL id
+     (stored at gg:client:<clientId>) instead of a duplicate. The
      optional img is ONE client-downscaled JPEG data URL (max
      GG_IMG_MAX chars, the dairy/jsa photo pattern); it is stored
      under its own key gg:img:<id> so request records stay light,
@@ -9646,6 +9649,20 @@ export async function ggHandler(req, res) {
         return res.status(400).json({ ok: false, error: 'text must be 3-2000 chars' });
       }
       const lang = String(body.lang || 'es').slice(0, 5);
+      /* Idempotency (Dec 8, 2026): Goliath's sends ride a flaky
+         connection — a request can land here while its response is
+         lost on the way back, and his page retries with the same
+         clientId. If this clientId already produced a request,
+         return THAT id; never drop a duplicate into the inbox. */
+      const clientId = String(body.clientId || '');
+      const clientKey = /^[A-Za-z0-9-]{8,64}$/.test(clientId) ? 'gg:client:' + clientId : null;
+      if (clientKey) {
+        const prior = await packPipeline([['GET', clientKey]]);
+        const priorId = prior && prior[0] && prior[0].result;
+        if (priorId && GG_ID_RE.test(String(priorId))) {
+          return res.status(200).json({ ok: true, id: String(priorId), dup: true });
+        }
+      }
       const id = 'GG-' + (Date.now().toString(36) + crypto.randomBytes(3).toString('hex')).toUpperCase().slice(-6);
       const rec = { id, text, lang, ts: Date.now(), status: 'new', reply: null, stage: 'received', link: null, hasImg: !!img, media: null, post: null };
       const cmds = [
@@ -9654,6 +9671,7 @@ export async function ggHandler(req, res) {
         ['LTRIM', 'gg:index', '0', String(GG_INDEX_CAP - 1)],
       ];
       if (img) cmds.push(['SET', 'gg:img:' + id, img]);
+      if (clientKey) cmds.push(['SET', clientKey, id]);
       await packPipeline(cmds);
       return res.status(200).json({ ok: true, id });
     }

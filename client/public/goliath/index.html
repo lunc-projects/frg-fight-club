@@ -64,6 +64,8 @@
     cursor:pointer; font-family:inherit; }
   .req img.thumb{ display:block; margin-top:10px; width:100%; max-width:230px;
     border-radius:12px; border:1px solid var(--line); }
+  .char-count{ font-size:12px; color:#5f8a68; text-align:right; margin-top:6px; min-height:15px; }
+  .char-count.over{ color:#ff8a8a; font-weight:700; }
   .send-line{ margin-top:10px; font-size:13px; text-align:center; color:var(--muted); min-height:18px; }
   .send-line.ok{ color:var(--good); font-weight:700; }
   .send-line.bad{ color:#ff8a8a; font-weight:700; }
@@ -139,6 +141,7 @@
   <div class="card">
     <label class="boxlabel" for="desc" id="boxLabel">Tu pedido</label>
     <textarea id="desc" placeholder="Ejemplo: Necesito que se pruebe el mercado con una venta real, de principio a fin…"></textarea>
+    <div class="char-count" id="charCount"></div>
     <div class="attach-preview" id="attachPreview" style="display:none">
       <img id="previewImg" alt="">
       <button type="button" class="remove-photo" id="removePhotoBtn">Quitar foto</button>
@@ -223,6 +226,20 @@ function TD(key){
   var p = DELIV_STR[langSel.value] || DELIV_STR.en;
   return p[key] || DELIV_STR.en[key] || key;
 }
+/* Send-failure strings (Dec 8, 2026): the page used to show ONE
+   generic "couldn't send" for every failure — a too-long text, a
+   too-short text and a dropped connection all looked identical,
+   and "try again" with the same text could never work. Now each
+   cause gets its own line. Spanish + English in full; the other
+   languages fall back to English (same precedent as DELIV_STR). */
+var SEND_STR = {
+es:{tooShort:"Muy corto — escribe al menos 3 caracteres, o adjunta una foto.",tooLong:"Muy largo — el máximo es 2.000 caracteres. Acórtalo y envía de nuevo.",retrying:"Sin conexión — reintentando…",netFail:"No se pudo enviar — la conexión falló. Tu texto sigue arriba; toca Enviar otra vez."},
+en:{tooShort:"Too short — write at least 3 characters, or attach a photo.",tooLong:"Too long — the maximum is 2,000 characters. Shorten it and send again.",retrying:"No connection — retrying…",netFail:"Couldn't send — the connection failed. Your text is still above; tap Send again."}
+};
+function TS(key){
+  var p = SEND_STR[langSel.value] || SEND_STR.en;
+  return p[key] || SEND_STR.en[key] || key;
+}
 function fallbackCopy(text){
   var ta = document.createElement("textarea");
   ta.value = text;
@@ -263,7 +280,11 @@ var attachBtn = document.getElementById("attachBtn");
 var photoInput = document.getElementById("photoInput");
 var attachPreview = document.getElementById("attachPreview");
 var previewImg = document.getElementById("previewImg");
-var IMG_CAP = 2450000;         /* data-URL chars; server hard cap is 2,500,000 */
+var IMG_CAP = 1200000;         /* data-URL chars; server hard cap is 2,500,000.
+                                  Kept well under it since Dec 8, 2026: photo
+                                  uploads from Goliath's slow phone connection
+                                  were dying at the old near-cap size — half
+                                  the bytes, still a legible screenshot. */
 
 function T(){ return I18N[langSel.value] || I18N.es; }
 
@@ -445,6 +466,7 @@ function startPoll(){
    language (TP "tooBig"). */
 function clearPhoto(){
   pendingImg = null;
+  sendNonce = null;   /* the composed message changed — new send token */
   photoInput.value = "";
   previewImg.removeAttribute("src");
   attachPreview.style.display = "none";
@@ -474,6 +496,7 @@ function processPhoto(file){
       return;
     }
     pendingImg = data;
+    sendNonce = null;   /* the composed message changed — new send token */
     previewImg.src = data;
     attachPreview.style.display = "";
     setSendLine("", "");
@@ -491,36 +514,92 @@ photoInput.addEventListener("change", function(){
 });
 document.getElementById("removePhotoBtn").addEventListener("click", clearPhoto);
 
+/* ---------- send: length-guarded, idempotent, retrying ----------
+   Dec 8, 2026 fix. The old handler showed ONE generic "couldn't
+   send" for every failure, so Goliath could not tell a refused
+   text from a dropped connection — and "try again" with the same
+   text could never succeed. Now:
+   - length is checked HERE, before the network, with its own
+     message and a live counter under the box;
+   - every composed message carries a send token (clientId): any
+     edit mints a new one, and a retry after a lost response reuses
+     the same token, so the server returns the ORIGINAL request id
+     instead of creating a duplicate (see ggSubmit);
+   - a network failure or a 5xx retries twice on its own before
+     giving up, and the composed text/photo are never cleared
+     except on a confirmed success. */
+var sendNonce = null;
+function composeNonce(){
+  if(sendNonce) return sendNonce;
+  var s = "";
+  try {
+    var b = new Uint8Array(12);
+    crypto.getRandomValues(b);
+    for(var i = 0; i < b.length; i++) s += ("0" + b[i].toString(16)).slice(-2);
+  } catch(e){
+    s = Date.now().toString(36) + Math.floor(Math.random() * 1e12).toString(36);
+  }
+  sendNonce = "w" + s;
+  return sendNonce;
+}
+var charCount = document.getElementById("charCount");
+function updateCount(){
+  var n = desc.value.trim().length;
+  charCount.textContent = n ? (n + " / 2000") : "";
+  charCount.className = "char-count" + (n > 2000 ? " over" : "");
+}
+desc.addEventListener("input", function(){ sendNonce = null; updateCount(); });
+updateCount();
+
+function sendAttempt(body){
+  return ggPost(body).then(function(r){ return r; }, function(){ return { http: 0, j: null }; });
+}
+function waitMs(ms){ return new Promise(function(res){ setTimeout(res, ms); }); }
+
 document.getElementById("sendBtn").addEventListener("click", function(){
   var text = desc.value.trim();
   var img = pendingImg;
   if(!text && !img){ if(desc.focus) desc.focus(); return; }
   if(!text && img) text = TP("photoOnly");
+  if(text.length > 2000){ setSendLine(TS("tooLong"), "bad"); return; }
+  if(!img && text.length < 3){ setSendLine(TS("tooShort"), "bad"); return; }
   setSendLine(T().sending, "");
-  var body = { action: "ggSubmit", text: text, lang: langSel.value };
+  var body = { action: "ggSubmit", text: text, lang: langSel.value, clientId: composeNonce() };
   if(img) body.img = img;
-  ggPost(body).then(function(r){
-    if(!r.j || !r.j.ok || !r.j.id){
+  var attempt = 0;
+  function tryOnce(){
+    attempt++;
+    return sendAttempt(body).then(function(r){
+      if(r.j && r.j.ok && r.j.id){
+        myReqs.unshift({ id: r.j.id, text: text, ts: Date.now(), hasImg: !!img });
+        myReqs = myReqs.slice(0, 30);
+        saveReqs();
+        if(img) imgCache[r.j.id] = img;
+        liveState[r.j.id] = { stage: "received", reply: null, link: null, hasImg: !!img, media: null, post: null };
+        desc.value = "";
+        clearPhoto();
+        sendNonce = null;
+        updateCount();
+        setSendLine(T().sentOk + r.j.id, "ok");
+        renderList();
+        startPoll();
+        return;
+      }
+      var retryable = (r.http === 0 || r.http >= 500);
+      if(retryable && attempt < 3){
+        setSendLine(TS("retrying"), "");
+        return waitMs(2500).then(tryOnce);
+      }
       if(r.j && r.j.error && String(r.j.error).indexOf("image") >= 0){
         setSendLine(TP("tooBig"), "bad");
+      } else if(retryable){
+        setSendLine(TS("netFail"), "bad");
       } else {
         setSendLine(T().couldnt, "bad");
       }
-      return;
-    }
-    myReqs.unshift({ id: r.j.id, text: text, ts: Date.now(), hasImg: !!img });
-    myReqs = myReqs.slice(0, 30);
-    saveReqs();
-    if(img) imgCache[r.j.id] = img;
-    liveState[r.j.id] = { stage: "received", reply: null, link: null, hasImg: !!img, media: null, post: null };
-    desc.value = "";
-    clearPhoto();
-    setSendLine(T().sentOk + r.j.id, "ok");
-    renderList();
-    startPoll();
-  }).catch(function(){
-    setSendLine(T().couldnt, "bad");
-  });
+    });
+  }
+  tryOnce();
 });
 
 applyLang();
