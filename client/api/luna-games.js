@@ -8931,6 +8931,272 @@ export async function ffxHandler(req, res) {
   }
 }
 
+/* ================= PvP LIVE MATCHES + LEDGER BETS =================
+   Goliath GG-65A04D + GG-A12284 + GG-A36FA4 + GG-319F9C, approved
+   by Tom Dec 9, 2026. Design as closed with Goliath:
+   - PvP fights are LIVE and synced between two phones (his
+     "option C"). The stack (Vercel serverless + the shared
+     Upstash store) has no socket transport, so the relay is
+     short-poll: the HOST (the player who sent the request) runs
+     the real fight engine and streams state snapshots through
+     the store (~7/s); the GUEST sends its held inputs + latched
+     attacks the same way and renders the host's snapshots. The
+     server sees the whole state stream.
+   - The bet is 80 LUNC, settled ONLY in the rewards ledger
+     (ffr:bal:* lots) — no on-chain escrow, no wallet transfers.
+     Winner +68 (80 less the 15% fee of 12, kept by the house
+     ledger — it is simply never credited), loser -80. Entry
+     requires BOTH players to hold >= 80 accumulated, checked at
+     send (sender) and again at accept (both).
+   - Disconnect rule (Goliath): if either side's heartbeat is
+     stale for FFPVP_HB_STALE_MS, the match ends at that moment
+     and whoever kept MORE REMAINING LIFE wins — measured on the
+     server's tracked state (the host snapshot stream) as the
+     higher hp/maxHp fraction (ties: higher absolute hp, then
+     the host). A match that never produced a snapshot settles
+     nothing: it aborts.
+   - Settlement consistency: a KO finish settles when both
+     clients report the same winner, OR one KO report is
+     confirmed by the tracked snapshot (loser at 0 hp), OR —
+     when the two reports conflict — the tracked snapshot
+     decides. Settlement runs exactly once: a SET NX claim on
+     ffpvp:settle:<id> plus the match record's settled status
+     make every retry a no-op.
+   Identity is the wallet address, the same trust model as the
+   rest of the rewards surface (ffrCredit already credits
+   client-reported match results behind the holder gate and the
+   fight-id dedupe). No holder check here: an accumulated
+   balance can only exist by having earned as a holder, and the
+   >= 80 balance is the entry gate. */
+const FFPVP_BET_LUNC = 80;
+const FFPVP_FEE_LUNC = 12; /* 15% of 80 */
+const FFPVP_WIN_LUNC = FFPVP_BET_LUNC - FFPVP_FEE_LUNC; /* 68 */
+const FFPVP_HB_STALE_MS = 8000;
+const FFPVP_START_GRACE_MS = 20000; /* both sides get this long to enter before a stale heartbeat can end the match */
+const FFPVP_REQ_TTL_SEC = 3600;
+const FFPVP_MATCH_TTL_SEC = 1800;
+
+function ffpvpId(prefix) { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+async function ffpvpGet(key) {
+  const out = await packPipeline([['GET', key]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+async function ffpvpSet(key, val, ttlSec) {
+  const args = ['SET', key, JSON.stringify(val)];
+  if (ttlSec) args.push('EX', String(ttlSec));
+  await packPipeline([args]);
+}
+function ffpvpGetReq(id) { return ffpvpGet('ffpvp:req:' + id); }
+function ffpvpGetMatch(id) { return ffpvpGet('ffpvp:match:' + id); }
+function ffpvpNum(v, min, max, dflt) { const n = Number(v); return isFinite(n) ? Math.max(min, Math.min(max, n)) : dflt; }
+function ffpvpCleanFighter(v) {
+  const o = (v && typeof v === 'object') ? v : {};
+  const b = (o.boost && typeof o.boost === 'object') ? o.boost : {};
+  const url = (u) => { const s = String(u || '').slice(0, 400); return /^https:\/\/[^\s"']+$/.test(s) ? s : ''; };
+  return {
+    name: ffrCleanName(o.name) || 'PLAYER',
+    label: String(o.label || '').replace(/[<>"']/g, '').slice(0, 40),
+    skin: String(o.skin || 'green').replace(/[^a-zA-Z0-9:_-]/g, '').slice(0, 24) || 'green',
+    maxHp: Math.round(ffpvpNum(o.maxHp, 50, 300, 100)),
+    boost: {
+      atk: ffpvpNum(b.atk, 0, 100, 0), def: ffpvpNum(b.def, 0, 100, 0),
+      agi: ffpvpNum(b.agi, 0, 100, 0), spc: ffpvpNum(b.spc, 0, 100, 0),
+      kb: ffpvpNum(b.kb, 0, 200, 0),
+    },
+    cutUrl: url(o.cutUrl), artUrl: url(o.artUrl),
+  };
+}
+function ffpvpCleanSnapFighter(v) {
+  const o = (v && typeof v === 'object') ? v : {};
+  const states = ['idle', 'walk', 'block', 'punch', 'kick', 'special', 'hurt', 'ko', 'win'];
+  const kinds = ['punch', 'kick', 'special'];
+  return {
+    x: Math.round(ffpvpNum(o.x, -100, 900, 400)),
+    hp: ffpvpNum(o.hp, 0, 999, 0), maxHp: Math.round(ffpvpNum(o.maxHp, 50, 400, 100)),
+    meter: ffpvpNum(o.meter, 0, 100, 0),
+    state: states.includes(o.state) ? o.state : 'idle',
+    kind: kinds.includes(o.kind) ? o.kind : null,
+    face: Number(o.face) < 0 ? -1 : 1,
+    jump: Math.round(ffpvpNum(o.jump, 0, 400, 0)),
+  };
+}
+function ffpvpCleanSnap(v, m) {
+  if (!v || typeof v !== 'object') return null;
+  const phases = ['intro', 'fight', 'ko', 'roundEnd', 'matchEnd', 'pvpEnd'];
+  return {
+    seq: Math.round(ffpvpNum(v.seq, 0, 1e9, 0)),
+    phase: phases.includes(v.phase) ? v.phase : 'intro',
+    phaseT: ffpvpNum(v.phaseT, 0, 99, 0),
+    round: Math.round(ffpvpNum(v.round, 1, 9, 1)),
+    pWins: Math.round(ffpvpNum(v.pWins, 0, 2, 0)), rWins: Math.round(ffpvpNum(v.rWins, 0, 2, 0)),
+    timer: ffpvpNum(v.timer, 0, 999, 60),
+    a: ffpvpCleanSnapFighter(v.a), b: ffpvpCleanSnapFighter(v.b),
+    ts: Date.now(),
+  };
+}
+function ffpvpCleanInput(v) {
+  if (!v || typeof v !== 'object') return null;
+  const kinds = ['punch', 'kick', 'special'];
+  return {
+    left: !!v.left, right: !!v.right, block: !!v.block,
+    atkSeq: Math.round(ffpvpNum(v.atkSeq, 0, 1e9, 0)),
+    atkKind: kinds.includes(v.atkKind) ? v.atkKind : null,
+    jumpSeq: Math.round(ffpvpNum(v.jumpSeq, 0, 1e9, 0)),
+    ts: Date.now(),
+  };
+}
+function ffpvpPublicReq(o) {
+  return { id: o.id, from: o.from, fromName: o.fromName, to: o.to, bet: Number(o.bet || 0), status: o.status, matchId: o.matchId || '', created: o.created || 0 };
+}
+function ffpvpPublicMatch(m, wallet) {
+  if (!m) return null;
+  const isA = wallet === m.a;
+  return {
+    id: m.id, bet: Number(m.bet || 0), status: m.status, role: isA ? 'a' : 'b',
+    foe: isA ? m.b : m.a, foeName: isA ? m.bName : m.aName,
+    foeFighter: isA ? m.bFighter : m.aFighter, myFighter: isA ? m.aFighter : m.bFighter,
+    winner: m.winner || '', reason: m.reason || '', settle: m.settle || null,
+    created: m.created || 0,
+  };
+}
+async function ffpvpHbTouch(id, wallet) {
+  await packPipeline([['SET', 'ffpvp:hb:' + id + ':' + wallet, String(Date.now()), 'EX', '60']]);
+}
+async function ffpvpHbAge(id, wallet) {
+  const out = await packPipeline([['GET', 'ffpvp:hb:' + id + ':' + wallet]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return Infinity;
+  const t = Number(raw);
+  return isFinite(t) && t > 0 ? Date.now() - t : Infinity;
+}
+/* Winner from the server's tracked state (the host snapshot):
+   a fighter at 0 hp loses; otherwise the higher remaining-life
+   fraction wins; ties fall to absolute hp, then to the host. */
+function ffpvpSnapWinner(m, snap) {
+  if (!snap || !snap.a || !snap.b) return '';
+  const aHp = Number(snap.a.hp || 0), bHp = Number(snap.b.hp || 0);
+  if (aHp <= 0 && bHp > 0) return m.b;
+  if (bHp <= 0 && aHp > 0) return m.a;
+  const aF = aHp / Math.max(1, Number(snap.a.maxHp || 100));
+  const bF = bHp / Math.max(1, Number(snap.b.maxHp || 100));
+  if (aF !== bF) return aF > bF ? m.a : m.b;
+  if (aHp !== bHp) return aHp > bHp ? m.a : m.b;
+  return m.a;
+}
+/* Exactly-once settlement. The SET NX claim elects a single
+   settler; everyone else re-reads the match and reports its
+   recorded outcome. Money moves only inside the claim. */
+async function ffpvpSettle(m) {
+  if (m.status === 'settled') return m;
+  const claim = await packPipeline([['SET', 'ffpvp:settle:' + m.id, '1', 'NX', 'EX', '120']]);
+  if (!(claim && claim[0] && claim[0].result)) {
+    const fresh = await ffpvpGetMatch(m.id);
+    return fresh || m;
+  }
+  const fresh = await ffpvpGetMatch(m.id);
+  if (fresh) m = fresh;
+  if (m.status === 'settled') return m;
+  const now = Date.now();
+  let gain = 0, loss = 0, shortfall = 0;
+  if (Number(m.bet) > 0 && m.winner) {
+    const loser = m.winner === m.a ? m.b : m.a;
+    /* winner: +68 into a burn lot at the current claim deadline,
+       exactly like an ffrCredit (ready for the Monday window) */
+    const wb = await ffrGetBalLive(m.winner);
+    const dl = ffrClaimDeadlineFor(now);
+    const lot = (wb.lots || []).find((l) => Number(l.dl) === dl);
+    if (lot) lot.amt = ffrRound6(Number(lot.amt || 0) + FFPVP_WIN_LUNC);
+    else wb.lots = [...(wb.lots || []), { amt: FFPVP_WIN_LUNC, dl }];
+    wb.balLunc = ffrLotsSum(wb);
+    wb.totalEarnedLunc = ffrRound6(Number(wb.totalEarnedLunc || 0) + FFPVP_WIN_LUNC);
+    await ffrSaveBal(m.winner, wb);
+    gain = FFPVP_WIN_LUNC;
+    /* loser: -80, lots consumed oldest-deadline-first (the same
+       shape ffrWithdraw uses); a balance that shrank mid-match
+       (burn cycle) can only pay what is actually there — the
+       shortfall is recorded on the match, never invented. */
+    const lb = await ffrGetBalLive(loser);
+    let need = FFPVP_BET_LUNC;
+    const keep = [];
+    const lots = [...(lb.lots || [])].sort((x, y) => Number(x.dl || 0) - Number(y.dl || 0));
+    for (const l of lots) {
+      const a = Number(l.amt || 0);
+      if (need <= 0) { keep.push(l); continue; }
+      if (a <= need) { need = ffrRound6(need - a); continue; }
+      keep.push({ ...l, amt: ffrRound6(a - need) }); need = 0;
+    }
+    shortfall = Math.max(0, need);
+    loss = FFPVP_BET_LUNC - shortfall;
+    lb.lots = keep;
+    lb.balLunc = ffrLotsSum(lb);
+    await ffrSaveBal(loser, lb);
+  }
+  m.status = 'settled';
+  m.settle = { gain, loss, fee: Number(m.bet) > 0 ? FFPVP_FEE_LUNC : 0, shortfall, at: now };
+  m.endedAt = now;
+  await ffpvpSet('ffpvp:match:' + m.id, m, FFPVP_MATCH_TTL_SEC);
+  await packPipeline([['DEL', 'ffpvp:live:' + m.a], ['DEL', 'ffpvp:live:' + m.b]]);
+  if (m.reqId) {
+    const r = await ffpvpGetReq(m.reqId);
+    if (r && r.status === 'accepted') { r.status = 'done'; await ffpvpSet('ffpvp:req:' + r.id, r, FFPVP_REQ_TTL_SEC); }
+  }
+  return m;
+}
+/* Lazy finish evaluation, run on every PvP action that touches
+   the match: agreed reports settle, a snapshot-confirmed KO
+   settles, conflicting reports defer to the tracked snapshot,
+   and a stale heartbeat ends the match by remaining life. */
+async function ffpvpTryFinish(m) {
+  if (!m || m.status !== 'live') return m;
+  const snap = await ffpvpGet('ffpvp:snap:' + m.id);
+  const now = Date.now();
+  let winner = '', reason = '';
+  const repA = m.repA, repB = m.repB;
+  if (repA && repB && repA.winner && repA.winner === repB.winner) {
+    winner = repA.winner;
+    reason = (repA.reason === 'ko' || repB.reason === 'ko') ? 'ko' : (repA.reason || 'ko');
+  } else if (repA && repB && repA.winner && repB.winner) {
+    winner = ffpvpSnapWinner(m, snap);
+    reason = 'ko';
+  }
+  if (!winner) {
+    const rep = (repA && repA.reason === 'ko' && repA.winner) ? repA
+      : ((repB && repB.reason === 'ko' && repB.winner) ? repB : null);
+    if (rep && snap) {
+      const loserHp = rep.winner === m.a ? Number(snap.b.hp || 0) : Number(snap.a.hp || 0);
+      const winnerHp = rep.winner === m.a ? Number(snap.a.hp || 0) : Number(snap.b.hp || 0);
+      if (loserHp <= 0 && winnerHp > 0) { winner = rep.winner; reason = 'ko'; }
+    }
+  }
+  if (!winner && (snap || now - Number(m.startedAt || 0) > FFPVP_START_GRACE_MS)) {
+    const ageA = await ffpvpHbAge(m.id, m.a);
+    const ageB = await ffpvpHbAge(m.id, m.b);
+    if (ageA > FFPVP_HB_STALE_MS || ageB > FFPVP_HB_STALE_MS) {
+      if (!snap) {
+        m.status = 'aborted'; m.endedAt = now;
+        await ffpvpSet('ffpvp:match:' + m.id, m, FFPVP_MATCH_TTL_SEC);
+        await packPipeline([['DEL', 'ffpvp:live:' + m.a], ['DEL', 'ffpvp:live:' + m.b]]);
+        if (m.reqId) {
+          const r = await ffpvpGetReq(m.reqId);
+          if (r && r.status === 'accepted') { r.status = 'done'; await ffpvpSet('ffpvp:req:' + r.id, r, FFPVP_REQ_TTL_SEC); }
+        }
+        return m;
+      }
+      winner = ffpvpSnapWinner(m, snap);
+      reason = 'disconnect';
+    }
+  }
+  if (!winner) return m;
+  m.winner = winner;
+  m.reason = reason;
+  /* persist BEFORE settling: ffpvpSettle re-reads the record
+     under its exactly-once claim and must see the winner there */
+  await ffpvpSet('ffpvp:match:' + m.id, m, FFPVP_MATCH_TTL_SEC);
+  return ffpvpSettle(m);
+}
+
 export async function ffrHandler(req, res) {
   /* GET ?ffrewards=1&pot=1 — the public Monday-payout aggregate
      (see ffrPotRead). GET is read-only here; every action below
@@ -9093,6 +9359,12 @@ export async function ffrHandler(req, res) {
         if (r && r.status === 'pending') return res.status(409).json({ ok: false, error: 'a withdrawal is already pending', request: ffrPublicReq(r) });
         bal.pendingReq = ''; bal.pendingLunc = 0; /* stale pointer — clear and continue */
       }
+      /* PvP guard: a player inside a live bet match cannot move
+         the balance out from under the settlement — the match
+         settles against this ledger, so withdrawals wait until
+         it ends (matches are minutes; the live key also expires). */
+      const pvpLive = await packPipeline([['GET', 'ffpvp:live:' + wallet]]);
+      if (pvpLive && pvpLive[0] && pvpLive[0].result) return res.status(409).json({ ok: false, error: 'finish your live PvP match first' });
       const balance = Number(bal.balLunc || 0);
       const cfg = await ffrGetConfig();
       if (balance < cfg.minWithdraw) return res.status(400).json({ ok: false, error: 'below the ' + cfg.minWithdraw + ' LUNC minimum', balance });
@@ -9440,6 +9712,178 @@ export async function ffrHandler(req, res) {
       o.note = String(body.error || 'waiting').slice(0, 140);
       await ffrSaveReq(o);
       return res.status(200).json({ ok: true, request: ffrPublicReq(o) });
+    }
+    /* ----- PvP live matches + ledger bets (see the FFPVP block
+       above ffrHandler for the full design) ----- */
+    if (action === 'ffpvpSend') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const to = String(body.to || '').trim().toLowerCase();
+      if (!tdaTerraAddrStrict(to)) return res.status(400).json({ ok: false, error: 'bad opponent wallet' });
+      if (to === wallet) return res.status(400).json({ ok: false, error: 'you cannot challenge yourself' });
+      const bet = Number(body.bet) === FFPVP_BET_LUNC ? FFPVP_BET_LUNC : 0;
+      const fighter = ffpvpCleanFighter(body.fighter);
+      if (bet > 0) {
+        const bal = await ffrGetBalLive(wallet);
+        if (Number(bal.balLunc || 0) < FFPVP_BET_LUNC) return res.status(400).json({ ok: false, error: 'need80', balance: Number(bal.balLunc || 0) });
+      }
+      const live = await packPipeline([['GET', 'ffpvp:live:' + wallet]]);
+      if (live && live[0] && live[0].result) return res.status(409).json({ ok: false, error: 'already in a live match' });
+      const dup = await packPipeline([['SET', 'ffpvp:dup:' + wallet + ':' + to, '1', 'NX', 'EX', String(FFPVP_REQ_TTL_SEC)]]);
+      if (!(dup && dup[0] && dup[0].result)) return res.status(409).json({ ok: false, error: 'a request to that player is already open' });
+      const o = { id: ffpvpId('pvp'), from: wallet, fromName: fighter.name, to, bet, status: 'open', matchId: '', created: Date.now(), fighter };
+      await ffpvpSet('ffpvp:req:' + o.id, o, FFPVP_REQ_TTL_SEC);
+      await packPipeline([
+        ['LPUSH', 'ffpvp:inbox:' + to, o.id], ['LTRIM', 'ffpvp:inbox:' + to, '0', '49'],
+        ['LPUSH', 'ffpvp:outbox:' + wallet, o.id], ['LTRIM', 'ffpvp:outbox:' + wallet, '0', '49'],
+      ]);
+      return res.status(200).json({ ok: true, request: ffpvpPublicReq(o), bet: FFPVP_BET_LUNC });
+    }
+    if (action === 'ffpvpInbox') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const readList = async (key) => {
+        const out = await packPipeline([['LRANGE', key, '0', '49']]);
+        const ids = (out && out[0] && out[0].result) || [];
+        const reqs = [];
+        for (const id of ids) { const r = await ffpvpGetReq(String(id)); if (r) reqs.push(r); }
+        return reqs;
+      };
+      const inReqs = await readList('ffpvp:inbox:' + wallet);
+      const outReqs = await readList('ffpvp:outbox:' + wallet);
+      let match = null;
+      const liveOut = await packPipeline([['GET', 'ffpvp:live:' + wallet]]);
+      const liveId = liveOut && liveOut[0] && liveOut[0].result;
+      if (liveId) {
+        let m = await ffpvpGetMatch(String(liveId));
+        if (m) {
+          await ffpvpHbTouch(m.id, wallet);
+          m = await ffpvpTryFinish(m);
+          if (m.status === 'live' || m.status === 'settled') match = ffpvpPublicMatch(m, wallet);
+        }
+      }
+      const bal = await ffrGetBalLive(wallet);
+      return res.status(200).json({
+        ok: true, balance: Number(bal.balLunc || 0), bet: FFPVP_BET_LUNC, win: FFPVP_WIN_LUNC, fee: FFPVP_FEE_LUNC,
+        incoming: inReqs.filter((r) => r.status === 'open').map(ffpvpPublicReq),
+        outgoing: outReqs.filter((r) => r.status === 'open' || r.status === 'accepted').map(ffpvpPublicReq),
+        match,
+      });
+    }
+    if (action === 'ffpvpAccept') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const r = await ffpvpGetReq(String(body.reqId || ''));
+      if (!r || r.status !== 'open') return res.status(409).json({ ok: false, error: 'request not open' });
+      if (r.to !== wallet) return res.status(403).json({ ok: false, error: 'not your request' });
+      const fighter = ffpvpCleanFighter(body.fighter);
+      if (Number(r.bet) > 0) {
+        const mine = await ffrGetBalLive(wallet);
+        if (Number(mine.balLunc || 0) < FFPVP_BET_LUNC) return res.status(400).json({ ok: false, error: 'need80', who: 'you', balance: Number(mine.balLunc || 0) });
+        const theirs = await ffrGetBalLive(r.from);
+        if (Number(theirs.balLunc || 0) < FFPVP_BET_LUNC) return res.status(400).json({ ok: false, error: 'need80', who: 'foe', balance: Number(theirs.balLunc || 0) });
+      }
+      const m = {
+        id: ffpvpId('pvpm'), reqId: r.id, a: r.from, b: wallet,
+        aName: r.fromName, bName: fighter.name, bet: Number(r.bet || 0), status: 'live',
+        aFighter: r.fighter, bFighter: fighter,
+        created: Date.now(), startedAt: Date.now(), repA: null, repB: null,
+        winner: '', reason: '', settle: null, endedAt: 0,
+      };
+      const la = await packPipeline([['SET', 'ffpvp:live:' + m.a, m.id, 'NX', 'EX', String(FFPVP_MATCH_TTL_SEC)]]);
+      if (!(la && la[0] && la[0].result)) return res.status(409).json({ ok: false, error: 'opponent is already in a match' });
+      const lb = await packPipeline([['SET', 'ffpvp:live:' + m.b, m.id, 'NX', 'EX', String(FFPVP_MATCH_TTL_SEC)]]);
+      if (!(lb && lb[0] && lb[0].result)) {
+        await packPipeline([['DEL', 'ffpvp:live:' + m.a]]);
+        return res.status(409).json({ ok: false, error: 'already in a live match' });
+      }
+      await ffpvpSet('ffpvp:match:' + m.id, m, FFPVP_MATCH_TTL_SEC);
+      r.status = 'accepted'; r.matchId = m.id;
+      await ffpvpSet('ffpvp:req:' + r.id, r, FFPVP_REQ_TTL_SEC);
+      await packPipeline([['DEL', 'ffpvp:dup:' + r.from + ':' + r.to]]);
+      await ffpvpHbTouch(m.id, wallet);
+      return res.status(200).json({ ok: true, match: ffpvpPublicMatch(m, wallet) });
+    }
+    if (action === 'ffpvpDecline' || action === 'ffpvpCancel') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const r = await ffpvpGetReq(String(body.reqId || ''));
+      if (!r || r.status !== 'open') return res.status(409).json({ ok: false, error: 'request not open' });
+      if (action === 'ffpvpDecline' && r.to !== wallet) return res.status(403).json({ ok: false, error: 'not your request' });
+      if (action === 'ffpvpCancel' && r.from !== wallet) return res.status(403).json({ ok: false, error: 'not your request' });
+      r.status = action === 'ffpvpDecline' ? 'declined' : 'cancelled';
+      await ffpvpSet('ffpvp:req:' + r.id, r, FFPVP_REQ_TTL_SEC);
+      await packPipeline([['DEL', 'ffpvp:dup:' + r.from + ':' + r.to]]);
+      return res.status(200).json({ ok: true, request: ffpvpPublicReq(r) });
+    }
+    if (action === 'ffpvpSnap') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const m = await ffpvpGetMatch(String(body.matchId || ''));
+      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
+      if (wallet !== m.a && wallet !== m.b) return res.status(403).json({ ok: false, error: 'not your match' });
+      if (wallet !== m.a) return res.status(403).json({ ok: false, error: 'only the host streams state' });
+      if (m.status !== 'live') return res.status(200).json({ ok: true, match: ffpvpPublicMatch(m, wallet) });
+      const snap = ffpvpCleanSnap(body.snap, m);
+      if (snap) await ffpvpSet('ffpvp:snap:' + m.id, snap, 120);
+      await ffpvpHbTouch(m.id, wallet);
+      const input = await ffpvpGet('ffpvp:in:' + m.id);
+      const guestAge = await ffpvpHbAge(m.id, m.b);
+      const done = await ffpvpTryFinish(m);
+      return res.status(200).json({
+        ok: true, input: input || null,
+        guestHbAge: guestAge === Infinity ? null : Math.round(guestAge),
+        match: ffpvpPublicMatch(done, wallet),
+      });
+    }
+    if (action === 'ffpvpPoll') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const m = await ffpvpGetMatch(String(body.matchId || ''));
+      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
+      if (wallet !== m.a && wallet !== m.b) return res.status(403).json({ ok: false, error: 'not your match' });
+      if (body.input && wallet === m.b) {
+        const input = ffpvpCleanInput(body.input);
+        if (input) await ffpvpSet('ffpvp:in:' + m.id, input, 120);
+      }
+      await ffpvpHbTouch(m.id, wallet);
+      const done = await ffpvpTryFinish(m);
+      const snap = await ffpvpGet('ffpvp:snap:' + m.id);
+      const foeAge = await ffpvpHbAge(m.id, wallet === m.a ? m.b : m.a);
+      return res.status(200).json({
+        ok: true, snap: snap || null,
+        foeHbAge: foeAge === Infinity ? null : Math.round(foeAge),
+        match: ffpvpPublicMatch(done, wallet),
+      });
+    }
+    if (action === 'ffpvpReport') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const m = await ffpvpGetMatch(String(body.matchId || ''));
+      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
+      if (wallet !== m.a && wallet !== m.b) return res.status(403).json({ ok: false, error: 'not your match' });
+      const winner = String(body.winner || '').trim().toLowerCase();
+      if (winner !== m.a && winner !== m.b) return res.status(400).json({ ok: false, error: 'bad winner' });
+      const rep = { winner, reason: body.reason === 'disconnect' ? 'disconnect' : 'ko', at: Date.now() };
+      if (wallet === m.a) m.repA = rep; else m.repB = rep;
+      if (m.status === 'live') await ffpvpSet('ffpvp:match:' + m.id, m, FFPVP_MATCH_TTL_SEC);
+      await ffpvpHbTouch(m.id, wallet);
+      const done = await ffpvpTryFinish(m);
+      return res.status(200).json({ ok: true, match: ffpvpPublicMatch(done, wallet) });
+    }
+    if (action === 'ffpvpLeave') {
+      const wallet = walletOf();
+      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const m = await ffpvpGetMatch(String(body.matchId || ''));
+      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
+      if (wallet !== m.a && wallet !== m.b) return res.status(403).json({ ok: false, error: 'not your match' });
+      /* Leaving = going silent: age out my own heartbeat so the
+         disconnect rule resolves the match by remaining life on
+         the next evaluation (or aborts it if no state ever
+         streamed). */
+      await packPipeline([['SET', 'ffpvp:hb:' + m.id + ':' + wallet, '1', 'EX', '60']]);
+      const done = await ffpvpTryFinish(m);
+      return res.status(200).json({ ok: true, match: ffpvpPublicMatch(done, wallet) });
     }
     return res.status(400).json({ ok: false, error: 'unknown action' });
   } catch (e) {

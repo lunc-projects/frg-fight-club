@@ -841,7 +841,7 @@ body{font-weight:700}
     <div class="card hidden" id="pvpCard">
       <div class="subTitle" style="margin-bottom:4px">⚔️ <span data-i="pvpTitle">PvP — PLAYER VS PLAYER</span></div>
       <div style="color:#ff5a4e;font-weight:900;font-size:15px;margin:2px 0 6px" data-i="pvpMinBet">La apuesta mínima es de 80 LUNC por pelea</div>
-      <p class="note" data-i="pvpNote">Preview: requests stay on this page for now — real player-to-player fights arrive with the backend phase.</p>
+      <p class="note" data-i="pvpNote">Live fights against real players. Bet matches stake 80 LUNC from your accumulated balance: the winner takes +68, the loser −80, settled by the server. If a player disconnects, whoever kept more life wins.</p>
       <div class="subTitle" style="margin:12px 0 4px">🔎 <span data-i="pvpSearchTitle">FIND A PLAYER</span></div>
       <input type="text" id="pvpNameInput" maxlength="24" autocomplete="off" placeholder="Player name">
       <div style="height:8px"></div>
@@ -2533,6 +2533,7 @@ function endRound(winner){ /* winner: 'p' | 'r' | 'draw' */
   updateHud();
 }
 function endMatch(playerWon){
+  if (G.pvp){ pvpEndMatch(playerWon); return; }
   G.phase = 'matchEnd'; G.phaseT = 0;
   if (!G.practice) ffbRecordMatch(playerWon); /* practice pays nothing and records nothing (GG-4F8354) */
   /* RIVAL SCALING feed (Goliath, Dec 7, 2026): a real King win
@@ -2636,6 +2637,16 @@ function spawnBurst(x, y, n, colors, power){
 function spawnText(x, y, str, color, size){
   G.texts.push({ x, y, str, color, size: size || 21, life: 0 });
 }
+/* Boost source for hit math. In a normal fight only the local
+   player (G.p) carries boosts (the page's own ffbBoost). In a PvP
+   match BOTH fighters carry their own boost totals on the fighter
+   object (f.boost, exchanged in the match handshake), so both
+   sides' equipment counts. Outside PvP this returns exactly what
+   the old att/def === G.p checks used. */
+function boostFor(f){
+  if (G && G.pvp) return f.boost || null;
+  return f === G.p ? ffbBoost : null;
+}
 function resolveHit(att, def, kind){
   const A = ATK[kind];
   const dist = Math.abs(def.x - att.x);
@@ -2647,18 +2658,19 @@ function resolveHit(att, def, kind){
   const blocked = def.state === 'block';
   let dmg = blocked ? (kind === 'special' ? 6 : kind === 'kick' ? 2 : 1) : Math.round(A.dmg * att.dmgMul);
   /* FFB boosts: ATK scales the player's damage, DEF softens unblocked hits taken */
-  if (!blocked && att === G.p) dmg = Math.round(dmg * (1 + ffbBoost.atk / 50));
+  const bAtt = boostFor(att), bDef = boostFor(def);
+  if (!blocked && bAtt) dmg = Math.round(dmg * (1 + bAtt.atk / 50));
   /* SPC (Lengua Afilada, Goliath Nov 24, 2026): flat +SPC damage on
      the player's SPECIAL technique (the tongue lash). */
-  if (!blocked && att === G.p && kind === 'special') dmg += (ffbBoost.spc || 0);
-  if (!blocked && def === G.p) dmg = Math.max(1, Math.round(dmg * (1 - Math.min(ffbBoost.def, 25) / 50)));
+  if (!blocked && bAtt && kind === 'special') dmg += (bAtt.spc || 0);
+  if (!blocked && bDef) dmg = Math.max(1, Math.round(dmg * (1 - Math.min(bDef.def, 25) / 50)));
   def.hp = Math.max(0, def.hp - dmg);
-  att.meter = Math.min(100, att.meter + (A.meter + (blocked ? 5 : 0)) * (att === G.p ? (1 + ffbBoost.agi / 100) : 1));
+  att.meter = Math.min(100, att.meter + (A.meter + (blocked ? 5 : 0)) * (bAtt ? (1 + bAtt.agi / 100) : 1));
   def.meter = Math.min(100, def.meter + (blocked ? 10 : dmg * 0.6));
   /* KB boosts (Doble Fuerza, Goliath Dec 7, 2026): the player's
      hits push +(kb)% harder — the equipped KB total scales the
      knockback velocity of every player attack. */
-  def.vx = att.face * A.kb * (blocked ? 0.35 : 1) * (att === G.p ? (1 + (ffbBoost.kb || 0) / 100) : 1);
+  def.vx = att.face * A.kb * (blocked ? 0.35 : 1) * (bAtt ? (1 + (bAtt.kb || 0) / 100) : 1);
   crowdExcite = 1;
   if (blocked){
     FFSnd.block();
@@ -2721,7 +2733,7 @@ function clampStage(){
     p.x = Math.max(52, Math.min(W - 52, p.x)); r.x = Math.max(52, Math.min(W - 52, r.x)); }
   p.face = p.x <= r.x ? 1 : -1; r.face = -p.face;
 }
-function freeMove(f, dir, dt){ f.x += dir * 245 * ((G && f === G.p) ? (1 + ffbBoost.agi / 100) : 1) * dt; }
+function freeMove(f, dir, dt){ const mul = (G && G.pvp) ? (1 + ((f.boost && f.boost.agi) || 0) / 100) : ((G && f === G.p) ? (1 + ffbBoost.agi / 100) : 1); f.x += dir * 245 * mul * dt; }
 function aiControl(dt){
   const r = G.r, p = G.p, ai = r.ai, rv = RIVALS[ladderChar(G.rivalIdx)];
   const dist = Math.abs(p.x - r.x);
@@ -2808,7 +2820,7 @@ function loop(ts){
   drawScene(time);
   if (G){
     crowdExcite = Math.max(0, crowdExcite - dt * 1.4);
-    if (!G.paused && !G.artHold){
+    if (!G.paused && !G.artHold && !(G.pvp && !G.pvpHost)){ /* a PvP guest never simulates: its phases, fighters and clock are the host's snapshots, applied by pvpApplySnap */
       if (G.hitstop > 0){ G.hitstop -= dt; }
       else if (G.phase === 'intro'){
         G.phaseT += dt;
@@ -2816,7 +2828,7 @@ function loop(ts){
         if (G.phaseT > 1.5){ G.phase = 'fight'; banner('', '', false); }
       } else if (G.phase === 'fight'){
         G.time += dt; G.runTime += dt; G.timer -= dt;
-        playerControl(dt); aiControl(dt);
+        playerControl(dt); if (G.pvp) pvpRemoteControl(dt); else aiControl(dt);
         fighterUpdate(G.p, G.r, dt); fighterUpdate(G.r, G.p, dt);
         clampStage();
         if (G.timer <= 0 && G.phase === 'fight'){
@@ -2847,6 +2859,7 @@ function loop(ts){
         }
       }
     }
+    if (G.pvp && !G.pvpHost) pvpMirrorStep(dt); /* guest: ease toward the host's snapshots, animate cosmetically */
     /* particles + texts */
     G.parts = G.parts.filter(pt => (pt.life += dt) < pt.max);
     G.parts.forEach(pt => { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 260 * dt;
@@ -2934,9 +2947,9 @@ window.addEventListener('keydown', e => {
   else if (e.code === 'KeyP' && G) togglePause();
 });
 window.addEventListener('keyup', e => { if (KEYMAP[e.code]) input[KEYMAP[e.code]] = false; });
-function togglePause(){ if (!G || G.phase === 'over') return; G.paused = !G.paused; if (!G.paused) banner('', '', false); }
+function togglePause(){ if (!G || G.phase === 'over') return; if (G.pvp) return; /* no pausing a live PvP match — the opponent's clock keeps running */ G.paused = !G.paused; if (!G.paused) banner('', '', false); }
 $('pauseBtn').onclick = togglePause;
-$('quitBtn').onclick = () => { G = null; banner('', '', false); showScreen('menu'); };
+$('quitBtn').onclick = () => { if (G && G.pvp){ pvpQuitMatch(); return; } G = null; banner('', '', false); showScreen('menu'); };
 $('fightBtn').onclick = () => startRun();
 $('againBtn').onclick = () => startRun();
 /* Back-to-menu lives on the OVER screen's own button (overMenuBtn).
@@ -4971,92 +4984,372 @@ $('lbWeekBtn').onclick = () => { boardWhich = 'week'; renderBoard(); };
 $('lbAllBtn2').onclick = () => { boardWhich = 'all'; renderBoard(); };
 $('lbWeekBtn2').onclick = () => { boardWhich = 'week'; renderBoard(); };
 
-/* ================= PvP panel (Goliath GG-A611CB, ported to production by GG-DD2157) =================
-   Front-end only: fight requests live in page memory for this
-   session (pvpReqs) — nothing is written to the network and no
-   money is involved anywhere near this panel. Real player-to-player
-   requests arrive with the backend phase. Search names come from
-   the score board the page already loads read-only (boardData —
-   the same data behind the ranking ladder). */
-Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Preview: requests stay on this page for now — real player-to-player fights arrive with the backend phase.",pvpSearchTitle:"FIND A PLAYER",pvpSearchPh:"Player name",pvpSearchBtn:"SEARCH",pvpSendBtn:"SEND FIGHT REQUEST",pvpNotFound:"Player not found.",pvpSentTo:"✅ Fight request sent to {n}.",pvpJoinTitle:"JOIN A FIGHT",pvpNoReq:"No active requests right now.",pvpJoinBtn:"JOIN FIGHT",pvpWaiting:"Waiting for a reply…",pvpAccepted:"✅ You joined the fight with {n} — see you in the arena!",pvpChallengedYou:"challenged you to a fight",pvpYouChallenged:"you challenged",pvpBoardLoading:"Loading the ladder…",pvpScore:"Score",pvpMinBet:"The minimum bet is 80 LUNC per fight"});
-Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Vista previa: las solicitudes se quedan en esta página por ahora — las peleas reales entre jugadores llegan con la fase del servidor.",pvpSearchTitle:"BUSCAR JUGADOR",pvpSearchPh:"Nombre del jugador",pvpSearchBtn:"BUSCAR",pvpSendBtn:"MANDAR SOLICITUD DE PELEA",pvpNotFound:"Jugador no encontrado.",pvpSentTo:"✅ Solicitud de pelea enviada a {n}.",pvpJoinTitle:"UNIRSE A PELEA",pvpNoReq:"No hay solicitudes activas ahora mismo.",pvpJoinBtn:"UNIRSE A LA PELEA",pvpWaiting:"Esperando respuesta…",pvpAccepted:"✅ Te uniste a la pelea con {n} — ¡nos vemos en la arena!",pvpChallengedYou:"te retó a pelear",pvpYouChallenged:"retaste a",pvpBoardLoading:"Cargando la clasificación…",pvpScore:"Puntos",pvpMinBet:"La apuesta mínima es de 80 LUNC por pelea"});
-let pvpReqs = [];          /* session-local requests: {name, dir:'out'|'in', state:'open'|'joined'} */
-let pvpFoundName = null;   /* canonical ladder name matched by the current search */
-let pvpSeeded = false;
-function pvpSelfName(){ return String(($('nameInput').value || '')).trim().toLowerCase(); }
-function pvpCleanName(raw){ return String(raw || '').replace(/\s*·\s*(2D|3D)\s*$/, '').trim(); }
-function pvpLadderRows(){
-  const seen = {}, out = [];
-  [].concat((boardData && boardData.all) || [], (boardData && boardData.week) || []).forEach(r => {
-    const n = pvpCleanName(r && r.name); const k = n.toLowerCase();
-    if (n && !seen[k]){ seen[k] = 1; out.push({ name: n, score: Number(r.score || 0) }); }
-    else if (n && seen[k]){ const ex = out.find(o => o.name.toLowerCase() === k); if (ex && Number(r.score || 0) > ex.score) ex.score = Number(r.score || 0); }
-  });
-  return out;
+/* ================= PvP LIVE MATCHES (Goliath GG-65A04D + GG-A12284 + GG-A36FA4 + GG-319F9C; Tom approved Dec 9, 2026) =================
+   The panel is SERVER-BACKED now (ffpvp* actions on the rewards
+   router): requests live in the store, not in page memory.
+   A match runs on the HOST's phone (the requester) with the real
+   engine; the host streams state snapshots through the server
+   (~7/s) and the GUEST renders them while sending its inputs
+   back the same way. Bets (80 LUNC) settle server-side in the
+   rewards ledger only — see the FFPVP block in the router.
+   Search names come from the REWARDS ladder (ffrLadder), the
+   one directory that maps a player name to a wallet. */
+Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Live fights against real players. Bet matches stake 80 LUNC from your accumulated balance: the winner takes +68, the loser −80, settled by the server. If a player disconnects, whoever kept more life wins.",pvpSearchTitle:"FIND A PLAYER",pvpSearchPh:"Player name",pvpSearchBtn:"SEARCH",pvpSendBtn:"SEND FIGHT REQUEST",pvpNotFound:"Player not found in the rewards ladder.",pvpSentTo:"✅ Fight request sent to {n}.",pvpJoinTitle:"JOIN A FIGHT",pvpNoReq:"No active requests right now.",pvpJoinBtn:"JOIN FIGHT",pvpWaiting:"Waiting for a reply…",pvpAccepted:"✅ You joined the fight with {n} — see you in the arena!",pvpChallengedYou:"challenged you to a fight",pvpYouChallenged:"you challenged",pvpBoardLoading:"Loading the ladder…",pvpScore:"Score",pvpMinBet:"The minimum bet is 80 LUNC per fight",pvpNeedWallet:"Look up or connect your wallet first (see MY WALLET) — PvP fights and bets run on your rewards account.",pvpNeed80:"You need at least 80 LUNC accumulated to bet. Beat THE FROG KING to earn more.",pvpFoeNeed80:"{n} does not have the 80 LUNC accumulated for a bet match yet.",pvpBetBtn:"🥊 BET 80 LUNC — SEND REQUEST",pvpFreeBtn:"SEND FREE REQUEST",pvpBetTag:"🥊 Bet match — 80 LUNC",pvpFreeTag:"Friendly match — no bet",pvpAcceptBtn:"ACCEPT — FIGHT!",pvpDeclineBtn:"DECLINE",pvpCancelBtn:"CANCEL",pvpRejoinBtn:"⚔️ REJOIN YOUR LIVE MATCH",pvpYourBal:"Your accumulated: {a} LUNC",pvpWonMatch:"YOU WIN THE MATCH!",pvpSettleWin:"+68 LUNC added to your balance — ready for Monday's payout",pvpSettleLose:"−80 LUNC taken from your balance",pvpFriendlyNote:"Friendly match — no LUNC bet was settled",pvpDiscEnd:"The match ended by disconnection — the player with more life left won.",pvpAborted:"MATCH CANCELLED",pvpAbortedSub:"The fight never started — nothing was settled.",pvpSendFailed:"Could not send — try again.",pvpWaitingFoe:"Waiting for {n} to enter the arena…"});
+Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Peleas en vivo contra jugadores reales. En las peleas con apuesta se juegan 80 LUNC de tu saldo acumulado: el ganador se lleva +68 y el perdedor −80, liquidado por el servidor. Si un jugador se desconecta, gana quien conserve más vida.",pvpSearchTitle:"BUSCAR JUGADOR",pvpSearchPh:"Nombre del jugador",pvpSearchBtn:"BUSCAR",pvpSendBtn:"MANDAR SOLICITUD DE PELEA",pvpNotFound:"Jugador no encontrado en la clasificación de recompensas.",pvpSentTo:"✅ Solicitud de pelea enviada a {n}.",pvpJoinTitle:"UNIRSE A PELEA",pvpNoReq:"No hay solicitudes activas ahora mismo.",pvpJoinBtn:"UNIRSE A LA PELEA",pvpWaiting:"Esperando respuesta…",pvpAccepted:"✅ Te uniste a la pelea con {n} — ¡nos vemos en la arena!",pvpChallengedYou:"te retó a pelear",pvpYouChallenged:"retaste a",pvpBoardLoading:"Cargando la clasificación…",pvpScore:"Puntos",pvpMinBet:"La apuesta mínima es de 80 LUNC por pelea",pvpNeedWallet:"Primero busca o conecta tu billetera (ver MI BILLETERA) — las peleas PvP y las apuestas corren sobre tu cuenta de recompensas.",pvpNeed80:"Necesitas al menos 80 LUNC acumulados para apostar. Vence al REY RANA para ganar más.",pvpFoeNeed80:"{n} aún no tiene los 80 LUNC acumulados para una pelea con apuesta.",pvpBetBtn:"🥊 APOSTAR 80 LUNC — MANDAR SOLICITUD",pvpFreeBtn:"MANDAR SOLICITUD GRATIS",pvpBetTag:"🥊 Pelea con apuesta — 80 LUNC",pvpFreeTag:"Pelea amistosa — sin apuesta",pvpAcceptBtn:"ACEPTAR — ¡A PELEAR!",pvpDeclineBtn:"RECHAZAR",pvpCancelBtn:"CANCELAR",pvpRejoinBtn:"⚔️ VOLVER A TU PELEA EN VIVO",pvpYourBal:"Tu acumulado: {a} LUNC",pvpWonMatch:"¡GANASTE LA PELEA!",pvpSettleWin:"+68 LUNC sumados a tu saldo — listos para el pago del lunes",pvpSettleLose:"−80 LUNC quitados de tu saldo",pvpFriendlyNote:"Pelea amistosa — no se liquidó ninguna apuesta",pvpDiscEnd:"La pelea terminó por desconexión — ganó quien conservó más vida.",pvpAborted:"PELEA CANCELADA",pvpAbortedSub:"La pelea nunca empezó — no se liquidó nada.",pvpSendFailed:"No se pudo mandar — inténtalo de nuevo.",pvpWaitingFoe:"Esperando a que {n} entre a la arena…"});
+
+let PVP = null;            /* live match session — see pvpEnterMatch */
+let pvpDeadIds = new Set();/* match ids this page already finished or left: never auto-entered again */
+let pvpDirRows = null;     /* rewards-ladder directory [{wallet, name}] */
+let pvpFound = null;       /* {wallet, name} matched by the current search */
+let pvpInbox = null;       /* last ffpvpInbox payload */
+let pvpPollOn = false;
+
+function pvpWallet(){ return ffxWallet() || ''; }
+function pvpMyName(){ return String(($('nameInput').value || '')).trim().slice(0, 16) || t('guest'); }
+function pvpMyFighter(){
+  return { name: pvpMyName(), label: playerFrogLabel(), skin: playerSkinId(), maxHp: playerMaxHp(),
+    boost: { atk: ffbBoost.atk || 0, def: ffbBoost.def || 0, agi: ffbBoost.agi || 0, spc: ffbBoost.spc || 0, kb: ffbBoost.kb || 0 },
+    cutUrl: playerCutUrl() || '', artUrl: playerFightArtUrl() || '' };
 }
-function pvpSeed(){
-  if (pvpSeeded) return; pvpSeeded = true;
-  const self = pvpSelfName();
-  pvpLadderRows().filter(r => r.name.toLowerCase() !== self).slice(0, 2)
-    .forEach(r => pvpReqs.push({ name: r.name, dir: 'in', state: 'open' }));
+async function pvpPost(body){
+  const r = await fetch(FFR_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return r.json().catch(() => null);
+}
+async function pvpLoadDir(){
+  try { const d = await ffrPost({ action: 'ffrLadder' }); if (d && d.ok) pvpDirRows = (d.rows || []).filter(r => r.wallet && r.name); } catch (e) {}
+}
+
+/* ---------- panel ---------- */
+function pvpOpen(){
+  if (!pvpWallet()) $('pvpMsg').textContent = t('pvpNeedWallet');
+  if (!pvpDirRows) pvpLoadDir();
+  pvpInboxTick();
+  if (!pvpPollOn){
+    pvpPollOn = true;
+    setInterval(() => { if (!$('pvpCard').classList.contains('hidden') && !PVP) pvpInboxTick(); }, 4000);
+  }
+  pvpRender();
+}
+async function pvpInboxTick(){
+  const w = pvpWallet();
+  if (!w){ pvpRender(); return; }
+  try {
+    const d = await pvpPost({ action: 'ffpvpInbox', wallet: w });
+    if (!d || !d.ok) return;
+    pvpInbox = d;
+    /* host flow: I was waiting in the panel and my challenge was
+       accepted — walk straight into the arena */
+    if (d.match && d.match.status === 'live' && !PVP && !pvpDeadIds.has(d.match.id)
+        && (d.outgoing || []).some(r => r.status === 'accepted' && r.matchId === d.match.id)){
+      pvpEnterMatch(d.match);
+      return;
+    }
+    pvpRender();
+  } catch (e) {}
 }
 function pvpRender(){
-  $('pvpNameInput').placeholder = t('pvpSearchPh');
   const box = $('pvpReqList');
-  if (!pvpReqs.length){ box.innerHTML = '<p class="note">' + t('pvpNoReq') + '</p>'; return; }
-  box.innerHTML = pvpReqs.map((r, i) => {
-    const sub = r.dir === 'in' ? t('pvpChallengedYou') : t('pvpYouChallenged');
-    const right = r.state === 'joined' ? '<span class="st">✅</span>'
-      : (r.dir === 'in' ? '<button type="button" class="btn" data-pvpjoin="' + i + '">' + esc(t('pvpJoinBtn')) + '</button>'
-                        : '<span class="st">' + esc(t('pvpWaiting')) + '</span>');
-    return '<div class="pvpReq"><span class="who">🥊 ' + esc(r.name) + '<span class="st">' + esc(sub) + '</span></span>' + right + '</div>';
-  }).join('');
-  box.querySelectorAll('[data-pvpjoin]').forEach(b => { b.onclick = () => pvpJoin(Number(b.dataset.pvpjoin)); });
+  const w = pvpWallet();
+  if (!w){ box.innerHTML = '<p class="note">' + esc(t('pvpNeedWallet')) + '</p>'; return; }
+  if (!pvpInbox){ box.innerHTML = '<p class="note">' + esc(t('pvpBoardLoading')) + '</p>'; return; }
+  let html = '<p class="note" style="margin:0 0 6px">' + esc(t('pvpYourBal').replace('{a}', Number(pvpInbox.balance || 0).toLocaleString())) + '</p>';
+  const m = pvpInbox.match;
+  if (m && m.status === 'live' && !PVP && !pvpDeadIds.has(m.id))
+    html += '<div class="pvpReq"><span class="who">🥊 ' + esc(m.foeName || '') + '<span class="st">' + esc(m.bet ? t('pvpBetTag') : t('pvpFreeTag')) + '</span></span><button type="button" class="btn gold" data-pvprejoin="1">' + esc(t('pvpRejoinBtn')) + '</button></div>';
+  (pvpInbox.incoming || []).forEach(r => {
+    html += '<div class="pvpReq"><span class="who">🥊 ' + esc(r.fromName || '') + '<span class="st">' + esc(t('pvpChallengedYou')) + ' · ' + esc(r.bet ? t('pvpBetTag') : t('pvpFreeTag')) + '</span></span>'
+      + '<span style="display:flex;gap:6px;flex:none"><button type="button" class="btn" data-pvpaccept="' + esc(r.id) + '">' + esc(t('pvpAcceptBtn')) + '</button>'
+      + '<button type="button" class="ghostBtn" data-pvpdecline="' + esc(r.id) + '">' + esc(t('pvpDeclineBtn')) + '</button></span></div>';
+  });
+  (pvpInbox.outgoing || []).forEach(r => {
+    const foeName = (pvpDirRows || []).filter(x => x.wallet === r.to).map(x => x.name)[0] || r.to.slice(0, 10) + '…';
+    html += '<div class="pvpReq"><span class="who">🥊 ' + esc(foeName) + '<span class="st">' + esc(t('pvpYouChallenged')) + ' · ' + esc(r.bet ? t('pvpBetTag') : t('pvpFreeTag')) + '</span></span>'
+      + (r.status === 'open'
+          ? '<span style="display:flex;gap:6px;flex:none;align-items:center"><span class="st">' + esc(t('pvpWaiting')) + '</span><button type="button" class="ghostBtn" data-pvpcancel="' + esc(r.id) + '">' + esc(t('pvpCancelBtn')) + '</button></span>'
+          : '<span class="st">' + esc(t('pvpWaiting')) + '</span>')
+      + '</div>';
+  });
+  if (!m && !(pvpInbox.incoming || []).length && !(pvpInbox.outgoing || []).length)
+    html += '<p class="note">' + esc(t('pvpNoReq')) + '</p>';
+  box.innerHTML = html;
+  box.querySelectorAll('[data-pvpaccept]').forEach(b => { b.onclick = () => pvpAccept(b.dataset.pvpaccept); });
+  box.querySelectorAll('[data-pvpdecline]').forEach(b => { b.onclick = () => pvpDecline(b.dataset.pvpdecline); });
+  box.querySelectorAll('[data-pvpcancel]').forEach(b => { b.onclick = () => pvpCancel(b.dataset.pvpcancel); });
+  box.querySelectorAll('[data-pvprejoin]').forEach(b => { b.onclick = () => { if (pvpInbox && pvpInbox.match) pvpEnterMatch(pvpInbox.match); }; });
 }
 function pvpRenderFound(){
   const box = $('pvpFound');
-  if (!pvpFoundName){ box.innerHTML = ''; return; }
-  const row = pvpLadderRows().find(r => r.name === pvpFoundName);
-  box.innerHTML = '<div class="pvpFound"><span><b>' + esc(pvpFoundName) + '</b><br><small>' +
-    esc(t('pvpScore')) + ': ' + (row ? row.score.toLocaleString() : '0') + '</small></span>' +
-    '<button type="button" class="btn gold" id="pvpSendBtn">' + esc(t('pvpSendBtn')) + '</button></div>';
-  $('pvpSendBtn').onclick = pvpSend;
-}
-function pvpOpen(){
-  pvpRender();
-  if (!boardData){ $('pvpMsg').textContent = t('pvpBoardLoading'); loadBoard().then(() => { pvpSeed(); pvpRender(); }); }
-  else { pvpSeed(); pvpRender(); }
+  if (!pvpFound){ box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="pvpFound"><span><b>' + esc(pvpFound.name) + '</b></span>'
+    + '<span style="display:flex;flex-direction:column;gap:6px;flex:none">'
+    + '<button type="button" class="btn gold" id="pvpSendBetBtn">' + esc(t('pvpBetBtn')) + '</button>'
+    + '<button type="button" class="ghostBtn" id="pvpSendFreeBtn">' + esc(t('pvpFreeBtn')) + '</button></span></div>';
+  $('pvpSendBetBtn').onclick = () => pvpSend(80);
+  $('pvpSendFreeBtn').onclick = () => pvpSend(0);
 }
 function pvpSearch(){
   const q = String($('pvpNameInput').value || '').trim().toLowerCase();
-  pvpFoundName = null; $('pvpMsg').textContent = '';
+  pvpFound = null; $('pvpMsg').textContent = '';
   if (!q){ pvpRenderFound(); return; }
-  if (!boardData){ $('pvpMsg').textContent = t('pvpBoardLoading'); loadBoard().then(pvpSearch); return; }
-  const rows = pvpLadderRows().filter(r => r.name.toLowerCase() !== pvpSelfName());
+  if (!pvpDirRows){ $('pvpMsg').textContent = t('pvpBoardLoading'); pvpLoadDir().then(pvpSearch); return; }
+  const w = pvpWallet();
+  const rows = pvpDirRows.filter(r => r.wallet !== w);
   const hit = rows.find(r => r.name.toLowerCase() === q)
     || rows.find(r => r.name.toLowerCase().startsWith(q))
     || rows.find(r => r.name.toLowerCase().includes(q));
-  if (hit){ pvpFoundName = hit.name; }
-  else { $('pvpMsg').textContent = t('pvpNotFound'); }
+  if (hit) pvpFound = { wallet: hit.wallet, name: hit.name };
+  else $('pvpMsg').textContent = t('pvpNotFound');
   pvpRenderFound();
 }
-function pvpSend(){
-  if (!pvpFoundName) return;
-  const name = pvpFoundName;
-  if (!pvpReqs.some(r => r.dir === 'out' && r.state === 'open' && r.name.toLowerCase() === name.toLowerCase()))
-    pvpReqs.unshift({ name, dir: 'out', state: 'open' });
-  $('pvpMsg').textContent = t('pvpSentTo').replace('{n}', name);
-  pvpFoundName = null; $('pvpNameInput').value = ''; pvpRenderFound(); pvpRender();
+async function pvpSend(bet){
+  if (!pvpFound) return;
+  const w = pvpWallet();
+  if (!w){ $('pvpMsg').textContent = t('pvpNeedWallet'); return; }
+  if (bet && pvpInbox && Number(pvpInbox.balance || 0) < bet){ $('pvpMsg').textContent = t('pvpNeed80'); return; }
+  try {
+    const d = await pvpPost({ action: 'ffpvpSend', wallet: w, to: pvpFound.wallet, bet, fighter: pvpMyFighter() });
+    if (d && d.ok){
+      $('pvpMsg').textContent = t('pvpSentTo').replace('{n}', pvpFound.name);
+      pvpFound = null; $('pvpNameInput').value = ''; pvpRenderFound(); pvpInboxTick();
+    } else $('pvpMsg').textContent = (d && d.error === 'need80') ? t('pvpNeed80') : t('pvpSendFailed');
+  } catch (e) { $('pvpMsg').textContent = t('pvpSendFailed'); }
 }
-function pvpJoin(i){
-  const r = pvpReqs[i]; if (!r || r.dir !== 'in' || r.state !== 'open') return;
-  r.state = 'joined';
-  $('pvpMsg').textContent = t('pvpAccepted').replace('{n}', r.name);
-  pvpRender();
+async function pvpAccept(reqId){
+  const w = pvpWallet(); if (!w) return;
+  try {
+    const d = await pvpPost({ action: 'ffpvpAccept', wallet: w, reqId, fighter: pvpMyFighter() });
+    if (d && d.ok && d.match){ $('pvpMsg').textContent = ''; pvpEnterMatch(d.match); }
+    else if (d && d.error === 'need80') $('pvpMsg').textContent = d.who === 'foe'
+      ? t('pvpFoeNeed80').replace('{n}', (pvpInbox.incoming.find(r => r.id === reqId) || {}).fromName || '')
+      : t('pvpNeed80');
+    else $('pvpMsg').textContent = t('pvpSendFailed');
+  } catch (e) { $('pvpMsg').textContent = t('pvpSendFailed'); }
+}
+async function pvpDecline(reqId){
+  try { await pvpPost({ action: 'ffpvpDecline', wallet: pvpWallet(), reqId }); } catch (e) {}
+  pvpInboxTick();
+}
+async function pvpCancel(reqId){
+  try { await pvpPost({ action: 'ffpvpCancel', wallet: pvpWallet(), reqId }); } catch (e) {}
+  pvpInboxTick();
 }
 $('pvpSearchBtn').onclick = pvpSearch;
 $('pvpNameInput').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); pvpSearch(); } });
-$('pvpNameInput').addEventListener('input', () => { if (pvpFoundName){ pvpFoundName = null; pvpRenderFound(); } });
+$('pvpNameInput').addEventListener('input', () => { if (pvpFound){ pvpFound = null; pvpRenderFound(); } });
+
+/* ---------- live match ---------- */
+function pvpFsnap(f){
+  return { x: Math.round(f.x), hp: Math.ceil(f.hp), maxHp: f.maxHp, meter: Math.round(f.meter),
+    state: f.state, kind: f.kind || null, face: f.face, jump: Math.round(f.jump) };
+}
+function pvpEnterMatch(m){
+  if (PVP || !m) return;
+  const me = pvpWallet(); if (!me) return;
+  const role = m.role;
+  PVP = { matchId: m.id, role, bet: Number(m.bet || 0), foeWallet: m.foe, foeName: m.foeName || '',
+    myWallet: me, seq: 0, lastSnapSeq: -1, lastPhase: '', over: false, reported: false, endShown: false,
+    inState: { left: false, right: false, block: false, atkSeq: 0, atkKind: null, jumpSeq: 0 },
+    appliedAtkSeq: 0, appliedJumpSeq: 0, guestIn: null, snapTimer: null, pollTimer: null };
+  const myF = m.myFighter || pvpMyFighter(), foeF = m.foeFighter || {};
+  G = { phase: 'intro', phaseT: 0, introStage: 0, rivalIdx: 0, round: 1, pWins: 0, rWins: 0,
+    score: 0, timer: roundTime(), hitstop: 0, shake: 0, time: 0, runTime: 0, paused: false,
+    accRounds: 0, ladder: [0], practice: false, pvp: true, pvpHost: role === 'a',
+    parts: [], texts: [], posted: true, playerName: pvpMyName(), toastT: 0 };
+  G.mode = gameMode;
+  const mkSide = (f, x, face, glove) => {
+    const fg = mkFighter(x, face, f.skin || 'green', f.name || 'PLAYER', Math.round(Number(f.maxHp) || 100), glove);
+    fg.boost = f.boost || { atk: 0, def: 0, agi: 0, spc: 0, kb: 0 };
+    fg.label = f.label || '';
+    fg.cut = artImg(f.cutUrl || null, true);
+    fg.art = f.cutUrl ? null : artImg(f.artUrl || null);
+    return fg;
+  };
+  if (role === 'a'){ G.p = mkSide(myF, 215, 1, '#ef4456'); G.r = mkSide(foeF, 565, -1, '#37d67a'); }
+  else { G.p = mkSide(myF, 565, -1, '#ef4456'); G.r = mkSide(foeF, 215, 1, '#37d67a'); }
+  showScreen('game');
+  showVs(myF.cutUrl || myF.artUrl, foeF.cutUrl || foeF.artUrl);
+  if (role === 'a'){
+    G.artHold = true;
+    const pF = G.p, rF = G.r;
+    ffWaitFightArt([G.p.cut || G.p.art, G.r.cut || G.r.art], () => {
+      if (!G || G.p !== pF || G.r !== rF || !PVP) return;
+      G.artHold = false; hideVs(); startRound();
+    });
+    PVP.snapTimer = setInterval(pvpHostTick, 150);
+  } else {
+    G.artHold = false;
+    banner(t('pvpWaitingFoe').replace('{n}', PVP.foeName || ''), '', true);
+    PVP.pollTimer = setInterval(pvpGuestTick, 150);
+    pvpGuestTick();
+  }
+  updateHud();
+}
+/* host: stream a snapshot, collect the guest's latest input */
+async function pvpHostTick(){
+  if (!PVP || !G || !G.pvp || PVP.over) return;
+  const snap = { seq: ++PVP.seq, phase: G.phase, phaseT: Math.round(G.phaseT * 10) / 10,
+    round: G.round, pWins: G.pWins, rWins: G.rWins, timer: Math.round(G.timer * 10) / 10,
+    a: pvpFsnap(G.p), b: pvpFsnap(G.r) };
+  try {
+    const d = await pvpPost({ action: 'ffpvpSnap', wallet: PVP.myWallet, matchId: PVP.matchId, snap });
+    if (!d || !d.ok || !PVP) return;
+    if (d.input) PVP.guestIn = d.input;
+    if (d.match && d.match.status !== 'live') pvpFinishFromServer(d.match);
+  } catch (e) {}
+}
+/* host-side control of the guest's fighter from its relayed
+   inputs — playerControl's twin: held movement/block are levels,
+   attacks are latched intents consumed when the fighter is free,
+   exactly like a local press. A stale input (>1.5s old) is
+   treated as neutral so a dead connection never walks a fighter
+   on its own. */
+function pvpRemoteControl(dt){
+  const r = G.r; if (!r || !PVP) return;
+  const inn = PVP.guestIn;
+  if (!inn || Date.now() - Number(inn.ts || 0) > 1500){
+    if (r.state === 'block' || r.state === 'walk') r.state = 'idle';
+    return;
+  }
+  const busy = r.state === 'punch' || r.state === 'kick' || r.state === 'special' || r.state === 'hurt' || r.state === 'ko';
+  if (busy) return;
+  if (inn.atkSeq > PVP.appliedAtkSeq && inn.atkKind){
+    startAttack(r, inn.atkKind);
+    PVP.appliedAtkSeq = inn.atkSeq; /* consumed even if refused (special without meter) — same as a local press */
+    return;
+  }
+  if (inn.jumpSeq > PVP.appliedJumpSeq){
+    PVP.appliedJumpSeq = inn.jumpSeq;
+    if (r.jump <= 0) r.jumpV = G.mode === '2d' ? 730 : 620;
+  }
+  if (inn.block){ r.state = 'block'; return; }
+  const dir = (inn.right ? 1 : 0) - (inn.left ? 1 : 0);
+  if (dir){ r.state = 'walk'; freeMove(r, dir, dt); }
+  else if (r.state === 'block' || r.state === 'walk') r.state = 'idle';
+}
+/* guest: sample the local controls into the relay state */
+function pvpSampleInput(){
+  const s = PVP.inState;
+  s.left = !!input.left; s.right = !!input.right; s.block = !!input.block;
+  if (input.punch){ input.punch = false; s.atkSeq++; s.atkKind = 'punch'; }
+  if (input.kick){ input.kick = false; s.atkSeq++; s.atkKind = 'kick'; }
+  if (input.special){ input.special = false; s.atkSeq++; s.atkKind = 'special'; }
+  if (input.jump){ input.jump = false; s.jumpSeq++; }
+}
+async function pvpGuestTick(){
+  if (!PVP || PVP.over) return;
+  pvpSampleInput();
+  try {
+    const d = await pvpPost({ action: 'ffpvpPoll', wallet: PVP.myWallet, matchId: PVP.matchId, input: PVP.inState });
+    if (!d || !d.ok || !PVP) return;
+    if (d.snap) pvpApplySnap(d.snap);
+    if (d.match && d.match.status !== 'live') pvpFinishFromServer(d.match);
+  } catch (e) {}
+}
+function pvpApplyFighter(f, s){
+  f.tx = s.x;
+  if (Math.abs(f.x - s.x) > 140) f.x = s.x;
+  f.hp = s.hp; f.maxHp = s.maxHp; f.meter = s.meter;
+  f.state = s.state; f.kind = s.kind; f.face = s.face; f.jump = s.jump;
+}
+function pvpApplySnap(snap){
+  if (!PVP || !G || snap.seq <= PVP.lastSnapSeq) return;
+  PVP.lastSnapSeq = snap.seq;
+  const mine = PVP.role === 'a' ? snap.a : snap.b;
+  const foe = PVP.role === 'a' ? snap.b : snap.a;
+  pvpApplyFighter(G.p, mine);
+  pvpApplyFighter(G.r, foe);
+  if (snap.phase !== PVP.lastPhase){
+    const ph = snap.phase;
+    PVP.lastPhase = ph;
+    if (ph !== 'pvpEnd'){ G.phase = ph; G.phaseT = snap.phaseT || 0; }
+    if (ph === 'intro') banner((snap.pWins === 1 && snap.rWins === 1) || snap.round === 3 ? t('finalRound') : t('round') + ' ' + snap.round, '', true);
+    else if (ph === 'fight'){ FFSnd.bell(); banner(t('fightWord'), '', true); setTimeout(() => { if (G && G.pvp && G.phase === 'fight') banner('', '', false); }, 550); }
+    else if (ph === 'ko') banner(t('ko'), '', true);
+    else if (ph === 'pvpEnd') banner(t('ko'), '', true);
+  } else if (snap.phase !== 'pvpEnd') G.phaseT = snap.phaseT || 0;
+  G.round = snap.round;
+  G.pWins = PVP.role === 'a' ? snap.pWins : snap.rWins;
+  G.rWins = PVP.role === 'a' ? snap.rWins : snap.pWins;
+  G.timer = snap.timer;
+  updateHud();
+}
+/* guest render step: ease positions toward the last snapshot and
+   advance the cosmetic animation clocks (limb extension, flash)
+   — the guest NEVER runs fighterUpdate/resolveHit. */
+function pvpMirrorStep(dt){
+  [G.p, G.r].forEach(f => {
+    if (typeof f.tx === 'number'){
+      const dx = f.tx - f.x;
+      f.x += dx * Math.min(1, dt * 14);
+      if (Math.abs(dx) < 1) f.x = f.tx;
+    }
+    f.tState += dt;
+    f.flash = Math.max(0, f.flash - dt);
+    const A = f.kind ? ATK[f.kind] : null;
+    if ((f.state === 'punch' || f.state === 'kick' || f.state === 'special') && A){
+      if (f.state === 'punch') f.armExt = f.tState < A.hitAt ? f.tState / A.hitAt : Math.max(0, 1 - (f.tState - A.hitAt) / (A.dur - A.hitAt));
+      if (f.state === 'kick') f.legExt = f.tState < A.hitAt ? (f.tState / A.hitAt) * 0.4 : Math.min(1, 0.4 + (f.tState - A.hitAt) / 0.07);
+    } else { f.armExt = 0; f.legExt = 0; }
+  });
+}
+/* host only: the engine's endMatch lands here for PvP */
+function pvpEndMatch(playerWon){
+  G.phase = 'pvpEnd'; G.phaseT = 0;
+  if (playerWon){ FFSnd.win(); if (G.p.state !== 'ko'){ G.p.state = 'win'; G.p.tState = 0; } }
+  else FFSnd.lose();
+  banner(playerWon ? t('matchWon') : '', playerWon ? '' : t('defeated'), true);
+  updateHud();
+  if (PVP && !PVP.reported){
+    PVP.reported = true;
+    const winner = playerWon ? PVP.myWallet : PVP.foeWallet;
+    pvpPost({ action: 'ffpvpReport', wallet: PVP.myWallet, matchId: PVP.matchId, winner, reason: 'ko' })
+      .then(d => { if (d && d.match) pvpFinishFromServer(d.match); }).catch(() => {});
+  }
+}
+/* both sides: the server's word is final — show its result */
+function pvpFinishFromServer(m){
+  if (!PVP || PVP.endShown || !m || m.status === 'live') return;
+  PVP.endShown = true; PVP.over = true;
+  if (PVP.snapTimer) clearInterval(PVP.snapTimer);
+  if (PVP.pollTimer) clearInterval(PVP.pollTimer);
+  const won = !!m.winner && m.winner === PVP.myWallet;
+  const aborted = m.status === 'aborted';
+  const bet = PVP.bet;
+  pvpDeadIds.add(PVP.matchId);
+  banner('', '', false); hideVs();
+  showScreen('over');
+  $('overArt').textContent = aborted ? '💨' : (won ? '🏆' : '💫');
+  $('overTitle').textContent = aborted ? t('pvpAborted') : (won ? t('pvpWonMatch') : t('defeated'));
+  $('overSub').textContent = aborted ? t('pvpAbortedSub') : (m.reason === 'disconnect' ? t('pvpDiscEnd') : '');
+  const earnEl = $('overEarn');
+  if (earnEl) earnEl.textContent = (aborted || !bet) ? t('pvpFriendlyNote') : (won ? t('pvpSettleWin') : t('pvpSettleLose'));
+  $('finalScore').textContent = G ? G.score.toLocaleString() : '0';
+  $('overBoardNote').textContent = '';
+  if (won && !aborted) FFSnd.coin();
+  PVP = null; G = null;
+  if (ownedAddr && typeof ffrRefresh === 'function') ffrRefresh();
+  pvpInboxTick();
+}
+function pvpQuitMatch(){
+  if (!PVP){ G = null; banner('', '', false); showScreen('menu'); return; }
+  const mid = PVP.matchId, w = PVP.myWallet;
+  if (PVP.snapTimer) clearInterval(PVP.snapTimer);
+  if (PVP.pollTimer) clearInterval(PVP.pollTimer);
+  pvpDeadIds.add(mid);
+  PVP = null; G = null;
+  banner('', '', false); showScreen('menu');
+  try {
+    fetch(FFR_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ action: 'ffpvpLeave', wallet: w, matchId: mid }) }).catch(() => {});
+  } catch (e) {}
+}
+window.addEventListener('pagehide', () => {
+  if (!PVP) return;
+  try {
+    fetch(FFR_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ action: 'ffpvpLeave', wallet: PVP.myWallet, matchId: PVP.matchId }) }).catch(() => {});
+  } catch (e) {}
+});
 
 /* ================= boot ================= */
 (function boot(){
