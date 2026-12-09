@@ -47,6 +47,17 @@ try {
     if (TG.setBackgroundColor) TG.setBackgroundColor('#0b1712');
   }
 } catch (e) {}
+/* GG-10E684 (Goliath): reference prices in TON. Every LUNC price in
+   this preview also shows its TON equivalent at the SAME USD value,
+   always rounded UP (ceiling) to 1 decimal place — display only,
+   no payment path uses these numbers. Rates: CoinGecko spot,
+   fetched 2026-12-09T03:52Z (LUNC terra-luna $0.00003815,
+   TON the-open-network $0.746129). */
+window.__TON_RATES__ = { luncUsd: 0.00003815, tonUsd: 0.746129 };
+window.tonCeil1 = function(v){ return Math.ceil(v * 10) / 10; };
+window.tonRefTon = function(lunc){ return window.tonCeil1(Number(lunc) * window.__TON_RATES__.luncUsd / window.__TON_RATES__.tonUsd); };
+window.tonRefTxt = function(lunc){ return '≈ ' + window.tonRefTon(lunc).toFixed(1) + ' TON'; };
+window.tonUsdTxt = function(usd){ return '≈ ' + window.tonCeil1(Number(usd) / window.__TON_RATES__.tonUsd).toFixed(1) + ' TON'; };
 </script>
 <style>
 /* TON preview: the owner admin card (deposit + code fields + game
@@ -58,6 +69,17 @@ try {
 #tonBar .tbN{color:#9fc4ae;font-size:12.5px;margin-top:5px;line-height:1.45}
 #tonConnectBtn{margin-top:9px;width:100%;padding:13px;border-radius:12px;border:1px solid rgba(232,193,90,.55);
   background:linear-gradient(180deg,#123324,#0b2016);color:#e9f5ee;font-size:15.5px;font-weight:800;opacity:.75;cursor:not-allowed}
+/* GG-10E684: TON reference prices + fighter stats panel */
+.tonRef{display:block;font-size:11.5px;color:var(--cyan);font-weight:800;margin-top:1px}
+.tonRefLine{margin-top:6px;color:var(--cyan);font-weight:800}
+.ffFighterRow{display:flex;gap:12px;align-items:flex-start;justify-content:center;flex-wrap:wrap}
+.ffStatPanel{flex:1 1 168px;max-width:252px;border:1px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(0,0,0,.35);padding:10px 12px;text-align:left}
+.ffStatPanel .ffStatT{font-weight:800;color:var(--gold);letter-spacing:.05em;font-size:13px;margin-bottom:6px;text-align:center}
+.ffStatRow{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:2.5px 0;border-bottom:1px dashed rgba(255,255,255,.09)}
+.ffStatRow span{color:var(--mut);font-weight:700}
+.ffStatRow b{color:var(--ink);font-weight:900}
+.ffStatDmg{margin-top:7px;font-size:12.5px;color:var(--ink);text-align:center;line-height:1.5}
+.ffStatDmg b{color:var(--gold)}
 </style>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Frog Fight 1v1 — Frogztrik</title>
@@ -366,7 +388,8 @@ body.playing .topbar{display:none;}
   <div class="tbT">🐸 FROG FIGHT · TELEGRAM / TON — VISTA PREVIA</div>
   <button id="tonConnectBtn" type="button" disabled>💎 Conectar billetera TON — Próximamente (Fase 2)</button>
   <div class="tbN">El mismo juego de siempre, en su nueva casa. En esta vista previa NO hay pagos activos:
-  compras, packs, retiros y la billetera TON llegan en la Fase 2. El juego es jugable como invitado.</div>
+  compras, packs, retiros y la billetera TON llegan en la Fase 2. El juego es jugable como invitado.
+  Los precios se muestran también en TON (💎 ≈) como referencia, al mismo valor en USD, redondeados hacia arriba.</div>
 </div>
 <div id="app">
   <div class="topbar">
@@ -611,12 +634,21 @@ body.playing .topbar{display:none;}
 
     <div class="card" id="fighterCard">
       <div class="subTitle" style="margin-bottom:4px" data-i="yourFighter">YOUR FIGHTER</div>
+      <div class="ffFighterRow">
       <div id="profNftBox">
         <div id="freeFrogArt" class="freeFighter">🐸</div>
         <img id="profNftImg" alt="" style="display:none">
         <div id="profNftCap">Green Frog</div>
         <div class="chipRow" id="profChips"></div>
         <p class="note center" id="freeNote" data-i="freeNote">Free fighter — no NFT needed. Connect a wallet below to fight as your own Amphibians frog.</p>
+      </div>
+      <!-- GG-10E684: real fighter stats, computed with the game's own
+           fight math (see ffTonStatsRender) -->
+      <div class="ffStatPanel" id="ffStatPanel">
+        <div class="ffStatT">📊 ESTADÍSTICAS</div>
+        <div id="ffStatRows"></div>
+        <div class="ffStatDmg" id="ffStatDmg"></div>
+      </div>
       </div>
       <div id="skinGrid"></div>
     </div>
@@ -683,6 +715,7 @@ body.playing .topbar{display:none;}
       <p class="note" data-i="fflBoxNote">10 extra lives for today — 150 LUNC paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.</p>
       <p class="note" id="fflBoxState" style="font-weight:800"></p>
       <button type="button" class="btn gold" id="fflBuyBtn" style="width:100%">❤️ <span data-i="fflBuyBtn">BUY LIFE BOX — 150 LUNC</span></button>
+      <div class="note center tonRefLine">💎 ≈ 0.1 TON · precio de referencia en TON / TON reference price</div>
       <div id="fflBoxLine" class="note" style="margin-top:8px"></div>
     </div>
 
@@ -789,6 +822,7 @@ body.playing .topbar{display:none;}
         <img src="newfrog-art/gold.jpg" alt="Gold" loading="lazy">
       </div>
       <button type="button" class="btn gold" id="nfrogBuyBtn" style="width:100%">🥚 <span data-i="nfrogBuy">MINT A FROG FIGHTER — 50,000 LUNC</span></button>
+      <div class="note center tonRefLine">💎 ≈ 2.6 TON · precio de referencia en TON / TON reference price</div>
       <div id="nfrogLine" class="note" style="margin-top:8px"></div>
     </div>
 
@@ -1527,6 +1561,7 @@ function updateProfNft(){
     $('profChips').innerHTML = '<span class="chip">' + esc(s.name) + '</span><span class="chip">' + esc(s.rarity) + '</span>';
     $('freeNote').style.display = curSkin === 'green' ? 'block' : 'none';
   }
+  try { ffTonStatsRender(); } catch (e) {} /* GG-10E684: stats panel follows the selected fighter */
 }
 function renderSkins(){
   const grid = $('skinGrid'); if (!grid) return; grid.innerHTML = '';
@@ -3091,7 +3126,33 @@ function ffbRecompute(){
     }
   }
   ffbRenderSlots();
+  try { ffTonStatsRender(); } catch (e) {} /* GG-10E684: stats panel follows equipment */
 }
+/* GG-10E684 (Goliath): fighter stats panel beside the selected
+   fighter on the main page. Every number is the game's own fight
+   math, not a display invention: the stat totals are ffbRecompute()'s
+   ffbBoost (the totals resolveHit reads); damage is the ATK table
+   scaled exactly as resolveHit() scales the player's hits —
+   round(dmg x (1 + atk/50)), with +SPC flat on the special;
+   VELOCIDAD is freeMove()'s walk speed, 245 x (1 + agi/100). */
+function ffTonStatsRender(){
+  const rows = $('ffStatRows'), dmg = $('ffStatDmg');
+  if (!rows || !dmg) return;
+  const B = ffbBoost || { atk: 0, def: 0, agi: 0, spc: 0, kb: 0 };
+  const mul = 1 + (B.atk || 0) / 50;
+  const row = (k, v) => '<div class="ffStatRow"><span>' + k + '</span><b>' + v + '</b></div>';
+  rows.innerHTML =
+    row('ATK', B.atk || 0) +
+    row('DEF', B.def || 0) +
+    row('AGI', B.agi || 0) +
+    row('EMPUJE', '+' + (B.kb || 0) + '%') +
+    row('VELOCIDAD', Math.round(245 * (1 + (B.agi || 0) / 100))) +
+    row('ESP', B.spc || 0);
+  dmg.innerHTML = '<b>DAÑO</b><br>👊 ' + Math.round(ATK.punch.dmg * mul) +
+    ' · 🦵 ' + Math.round(ATK.kick.dmg * mul) +
+    ' · 👅 ' + (Math.round(ATK.special.dmg * mul) + (B.spc || 0));
+}
+try { ffTonStatsRender(); } catch (e) {} /* first paint — later updates ride ffbRecompute + updateProfNft */
 function ffbRenderSlots(){
   const box = $('ffbSlots');
   if (box) {
@@ -3163,6 +3224,7 @@ function ffbShopCard(item, type, issued){
   return '<div class="ffbItem' + scaleCls + '"><img src="' + item.art + '" alt="" loading="lazy"><b>' + (featured ? '⭐ ' : '') + esc(item.name) + '</b>' +
     '<span class="fx">' + fxLine + '</span>' +
     '<span class="pr">' + (pct ? '<s>' + item.price.toLocaleString('en-US') + '</s> ' : '') + ffbPriceNow(item).toLocaleString('en-US') + ' LUNC' + (pct ? ' 🏷️' : '') + '</span>' +
+    '<span class="tonRef">💎 ' + tonRefTxt(ffbPriceNow(item)) + '</span>' +
     (left != null ? '<span class="left">' + left + ' / ' + cap + ' ' + t('ffbLeft') + '</span>' : '') +
     '<button type="button" data-buy="' + type + ':' + item.code + '"' + (soldOut ? ' disabled' : '') + '>' + (soldOut ? t('ffbSoldOut') : t('ffbBuy')) + '</button></div>';
 }
@@ -3312,13 +3374,14 @@ async function ffmktLoad(){
       '<b>' + esc(ffmktListingLabel(l)) + '</b>' +
       '<span class="left">' + esc(FFMKT_COLL_NAME[FFMKT_COLL_OF_REV[l.contract]] || l.contract) + ' · ' + esc(l.seller.slice(0, 10)) + '… · royalty ' + l.royaltyPct + '%</span>' +
       '<span class="pr">' + Number(l.priceLunc).toLocaleString('en-US') + ' LUNC</span>' +
+      '<span class="tonRef">💎 ' + tonRefTxt(l.priceLunc) + '</span>' +
       '<button type="button" data-ffmkt-buy="' + esc(l.ref) + '">' + esc(t('ffmktBuyNft')) + '</button></div>').join('') + '</div>';
     body.querySelectorAll('[data-ffmkt-buy]').forEach(b => { b.onclick = () => ffmktBuy(b.dataset.ffmktBuy); });
     ffmktFillSellForm(ffmktLastListings);
     ffmktRenderMine(ffmktLastListings);
     /* GG-5A49C2: fill the live listing fee into the explainer and
        refresh the one-time-approval panel. */
-    if (j.feeLunc) { const tx = document.querySelector('[data-i="ffmktTxt"]'); if (tx) tx.textContent = t('ffmktTxt').replace('{fee}', String(j.feeLunc)); }
+    if (j.feeLunc) { const tx = document.querySelector('[data-i="ffmktTxt"]'); if (tx) tx.textContent = t('ffmktTxt').replace('{fee}', String(j.feeLunc)) + ' (' + tonRefTxt(j.feeLunc) + ')'; }
     ffapprRender();
   } catch (e) { body.innerHTML = '<p class="note">' + esc(t('ffmktEmpty')) + '</p>'; }
 }
@@ -3858,7 +3921,7 @@ function ffmktRenderMine(listings){
     if (l.status === 'awaiting-escrow' && l.operatorEscrow && !l.feePaid) btns += '<button type="button" data-ffmkt-fee="' + esc(l.ref) + '">' + esc(t('ffmktPayFee') || 'PAY FEE') + '</button>';
     if (l.status === 'awaiting-escrow' || l.status === 'live') btns += '<button type="button" class="cancel" data-ffmkt-cancel="' + esc(l.ref) + '">' + esc(t('ffmktCancel')) + '</button>';
     return '<div class="ffmktMineRow"><img src="' + esc(ffmktListingImg(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
-      '<span style="flex:1;min-width:0"><b>' + esc(ffmktListingLabel(l)) + '</b><br><small>' + Number(l.priceLunc).toLocaleString('en-US') + ' LUNC</small></span>' +
+      '<span style="flex:1;min-width:0"><b>' + esc(ffmktListingLabel(l)) + '</b><br><small>' + Number(l.priceLunc).toLocaleString('en-US') + ' LUNC · 💎 ' + tonRefTxt(l.priceLunc) + '</small></span>' +
       '<span class="st">' + esc(stTxt) + '</span>' + btns + '</div>';
   }).join('');
   box.querySelectorAll('[data-ffmkt-send]').forEach(b => { b.onclick = () => ffmktCompleteTransfer(b.dataset.ffmktSend); });
@@ -4381,6 +4444,10 @@ async function packRenderPrice(){
       .replace('{l}', packTotalLunc(packCount).toLocaleString('en-US'))
       .replace('{p}', p.toFixed(6))
       .replace('{q}', packQuoteStr);
+    /* GG-10E684: the pack's price (the USDT quote) also shown in TON
+       at the same USD value, rounded up. */
+    const pq = parseFloat(packQuoteStr);
+    if (pq > 0) line.textContent += ' (' + tonUsdTxt(pq) + ')';
   } catch (e) { line.textContent = t('packPriceFail'); }
   packSyncPayBtn();
 }
