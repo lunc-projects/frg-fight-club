@@ -73,11 +73,14 @@ window.tonUsdTxt = function(usd){ return '≈ ' + window.tonCeil1(Number(usd) / 
 .tonRef{display:block;font-size:11.5px;color:var(--cyan);font-weight:800;margin-top:1px}
 .tonRefLine{margin-top:6px;color:var(--cyan);font-weight:800}
 .ffFighterRow{display:flex;gap:12px;align-items:flex-start;justify-content:center;flex-wrap:wrap}
-.ffStatPanel{flex:1 1 168px;max-width:252px;border:1px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(0,0,0,.35);padding:10px 12px;text-align:left}
-.ffStatPanel .ffStatT{font-weight:800;color:var(--gold);letter-spacing:.05em;font-size:13px;margin-bottom:6px;text-align:center}
-.ffStatRow{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:2.5px 0;border-bottom:1px dashed rgba(255,255,255,.09)}
-.ffStatRow span{color:var(--mut);font-weight:700}
-.ffStatRow b{color:var(--ink);font-weight:900}
+/* GG-B32EFE: stats as horizontal orange bars under the portrait */
+.ffStatBars{max-width:340px;margin:10px auto 2px;border:1px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(0,0,0,.35);padding:10px 14px 9px;text-align:left}
+.ffStatBars .ffStatT{font-weight:800;color:var(--gold);letter-spacing:.05em;font-size:13px;margin-bottom:7px;text-align:center}
+.ffBarRow{display:flex;align-items:center;gap:8px;font-size:12px;padding:3px 0}
+.ffBarRow .ffBarK{flex:0 0 76px;color:var(--mut);font-weight:800;letter-spacing:.03em}
+.ffBarTrack{flex:1;height:10px;border-radius:6px;background:rgba(255,255,255,.10);overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.5)}
+.ffBarFill{height:100%;border-radius:6px;background:linear-gradient(90deg,#e07b1f,#ffa726);box-shadow:0 0 6px rgba(255,140,0,.45);transition:width .35s ease}
+.ffBarRow .ffBarV{flex:0 0 42px;text-align:right;color:var(--ink);font-weight:900}
 .ffStatDmg{margin-top:7px;font-size:12.5px;color:var(--ink);text-align:center;line-height:1.5}
 .ffStatDmg b{color:var(--gold)}
 </style>
@@ -191,7 +194,6 @@ input[type=text]:focus{outline:none;border-color:var(--emer);box-shadow:0 0 0 3p
 .skinCard{border:1px solid rgba(255,255,255,.16);border-radius:12px;background:rgba(0,0,0,.35);color:var(--ink);padding:8px 4px;font-size:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06);}
 .skinCard.sel{border-color:var(--gold);background:rgba(232,193,90,.12);box-shadow:0 0 14px rgba(232,193,90,.3);}
 .skinCard.locked{opacity:.55;}
-.skinCard .dot{display:block;width:26px;height:26px;border-radius:50%;margin:0 auto 4px;border:2px solid rgba(255,255,255,.35);}
 #perkBox{font-size:13px;line-height:1.55;background:rgba(0,0,0,.35);border:1px dashed rgba(232,193,90,.5);border-radius:12px;padding:9px 11px;margin-top:10px;color:#e8dfc2;}
 /* leaderboard */
 .lbRow{display:flex;justify-content:space-between;padding:7px 4px;border-bottom:1px solid rgba(255,255,255,.08);font-weight:600;}
@@ -642,13 +644,16 @@ body.playing .topbar{display:none;}
         <div class="chipRow" id="profChips"></div>
         <p class="note center" id="freeNote" data-i="freeNote">Free fighter — no NFT needed. Connect a wallet below to fight as your own Amphibians frog.</p>
       </div>
-      <!-- GG-10E684: real fighter stats, computed with the game's own
-           fight math (see ffTonStatsRender) -->
-      <div class="ffStatPanel" id="ffStatPanel">
+      </div>
+      <!-- GG-B32EFE (Goliath): the fighter's real stats as horizontal
+           orange bars under the portrait, in the place where the eye
+           landed on the skin type-circles (removed from the squares
+           below). Numbers are the game's own fight math — see
+           ffTonStatsRender. -->
+      <div class="ffStatBars" id="ffStatPanel">
         <div class="ffStatT">📊 ESTADÍSTICAS</div>
         <div id="ffStatRows"></div>
         <div class="ffStatDmg" id="ffStatDmg"></div>
-      </div>
       </div>
       <div id="skinGrid"></div>
     </div>
@@ -1570,7 +1575,9 @@ function renderSkins(){
     const active = selectedToken ? false : s.id === curSkin;
     const d = document.createElement('button');
     d.className = 'skinCard' + (active ? ' sel' : '') + (un ? '' : ' locked');
-    d.innerHTML = '<span class="dot" style="background:#' + s.body.toString(16).padStart(6,'0') + '"></span><b>' + esc(s.name) + '</b><br><small>' + (un ? esc(s.rarity) : '🔒') + '</small>';
+    /* GG-B32EFE: no colored type-circle on the squares — the stats
+       bars above the grid took its place. Name, rarity and lock stay. */
+    d.innerHTML = '<b>' + esc(s.name) + '</b><br><small>' + (un ? esc(s.rarity) : '🔒') + '</small>';
     d.onclick = () => { if (un){ selectedToken = null; localStorage.removeItem('ffight_token'); applySkin(s.id); } else wStat('🔒 ' + s.name + ' — that frog lives in The Amphibians collection. Connect the wallet that owns one.'); };
     grid.appendChild(d);
   });
@@ -3128,26 +3135,39 @@ function ffbRecompute(){
   ffbRenderSlots();
   try { ffTonStatsRender(); } catch (e) {} /* GG-10E684: stats panel follows equipment */
 }
-/* GG-10E684 (Goliath): fighter stats panel beside the selected
-   fighter on the main page. Every number is the game's own fight
-   math, not a display invention: the stat totals are ffbRecompute()'s
-   ffbBoost (the totals resolveHit reads); damage is the ATK table
-   scaled exactly as resolveHit() scales the player's hits —
-   round(dmg x (1 + atk/50)), with +SPC flat on the special;
-   VELOCIDAD is freeMove()'s walk speed, 245 x (1 + agi/100). */
+/* GG-10E684 + GG-B32EFE (Goliath): the selected fighter's stats as
+   horizontal orange bars under its portrait on the main page (they
+   replaced the skin squares' colored type-circles). Every number is
+   the game's own fight math, not a display invention: the stat
+   totals are ffbRecompute()'s ffbBoost (the totals resolveHit
+   reads); damage is the ATK table scaled exactly as resolveHit()
+   scales the player's hits — round(dmg x (1 + atk/50)), with +SPC
+   flat on the special; VELOCIDAD is freeMove()'s walk speed,
+   245 x (1 + agi/100).
+   Bar scales (fill = value / scale, clamped at 100%): ATK/DEF/AGI
+   50 (the three strongest boosts sum to 42, X2 builds reach ~48);
+   EMPUJE 200% (one Doble Fuerza is +100% = half a bar); VELOCIDAD
+   400 (base frog 245, AGI 50 build ~368); ESP 20 (Tongue is +5,
+   a triple-Tongue/X2 build reaches ~15). */
 function ffTonStatsRender(){
   const rows = $('ffStatRows'), dmg = $('ffStatDmg');
   if (!rows || !dmg) return;
   const B = ffbBoost || { atk: 0, def: 0, agi: 0, spc: 0, kb: 0 };
   const mul = 1 + (B.atk || 0) / 50;
-  const row = (k, v) => '<div class="ffStatRow"><span>' + k + '</span><b>' + v + '</b></div>';
+  const bar = (k, v, max, label) => {
+    const pct = Math.max(0, Math.min(100, v / max * 100));
+    return '<div class="ffBarRow"><span class="ffBarK">' + k + '</span>' +
+      '<div class="ffBarTrack"><div class="ffBarFill" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+      '<span class="ffBarV">' + label + '</span></div>';
+  };
+  const spd = Math.round(245 * (1 + (B.agi || 0) / 100));
   rows.innerHTML =
-    row('ATK', B.atk || 0) +
-    row('DEF', B.def || 0) +
-    row('AGI', B.agi || 0) +
-    row('EMPUJE', '+' + (B.kb || 0) + '%') +
-    row('VELOCIDAD', Math.round(245 * (1 + (B.agi || 0) / 100))) +
-    row('ESP', B.spc || 0);
+    bar('ATK', B.atk || 0, 50, B.atk || 0) +
+    bar('DEF', B.def || 0, 50, B.def || 0) +
+    bar('AGI', B.agi || 0, 50, B.agi || 0) +
+    bar('EMPUJE', B.kb || 0, 200, '+' + (B.kb || 0) + '%') +
+    bar('VELOCIDAD', spd, 400, spd) +
+    bar('ESP', B.spc || 0, 20, B.spc || 0);
   dmg.innerHTML = '<b>DAÑO</b><br>👊 ' + Math.round(ATK.punch.dmg * mul) +
     ' · 🦵 ' + Math.round(ATK.kick.dmg * mul) +
     ' · 👅 ' + (Math.round(ATK.special.dmg * mul) + (B.spc || 0));
