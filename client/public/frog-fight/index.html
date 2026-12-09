@@ -91,6 +91,14 @@ input[type=text]:focus{outline:none;border-color:var(--emer);box-shadow:0 0 0 3p
 .center{text-align:center;}
 /* fighter panel */
 #profNftBox{text-align:center;}
+/* GG-EEEEDE: fighter stats bars — ported from the TON copy (GG-B32EFE) */
+.ffStatBars{max-width:340px;margin:10px auto 2px;border:1px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(0,0,0,.35);padding:10px 14px 9px;text-align:left}
+.ffStatBars .ffStatT{font-weight:800;color:var(--gold);letter-spacing:.05em;font-size:13px;margin-bottom:7px;text-align:center}
+.ffBarRow{display:flex;align-items:center;gap:8px;font-size:12px;padding:3px 0}
+.ffBarRow .ffBarK{flex:0 0 76px;color:var(--mut);font-weight:800;letter-spacing:.03em}
+.ffBarTrack{flex:1;height:10px;border-radius:6px;background:rgba(255,255,255,.10);overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.5)}
+.ffBarFill{height:100%;border-radius:6px;background:linear-gradient(90deg,#e07b1f,#ffa726);box-shadow:0 0 6px rgba(255,140,0,.45);transition:width .35s ease}
+.ffBarRow .ffBarV{flex:0 0 42px;text-align:right;color:var(--ink);font-weight:900}
 #profNftImg{width:172px;height:172px;object-fit:cover;border-radius:16px;border:2px solid var(--gold);box-shadow:0 14px 30px rgba(0,0,0,.6), 0 0 22px rgba(232,193,90,.3);background:#0a1410;}
 #profNftCap{font-weight:800;margin-top:7px;font-size:16px;color:var(--gold);letter-spacing:.05em;}
 .freeFighter{font-size:52px;line-height:1.2;}
@@ -579,6 +587,15 @@ body{font-weight:700}
         <div class="chipRow" id="profChips"></div>
         <p class="note center" id="freeNote" data-i="freeNote">Free fighter — no NFT needed. Connect a wallet below to fight as your own Amphibians frog.</p>
       </div>
+      <!-- GG-EEEEDE port of GG-B32EFE (Goliath): the fighter's real stats as horizontal
+                 orange bars under the portrait, in the place where the eye
+                 landed on the skin type-circles (removed from the squares
+                 below). Numbers are the game's own fight math — see
+                 ffTonStatsRender. -->
+            <div class="ffStatBars" id="ffStatPanel">
+              <div class="ffStatT">📊 ESTADÍSTICAS</div>
+              <div id="ffStatRows"></div>
+            </div>
       <!-- GG-DD2157 (GG-E38FD0): skin-picker grid removed at Goliath's request — the same fix as the TON copy, now ordered for Terra too. renderSkins() no-ops without the element. -->
     </div>
 
@@ -808,10 +825,7 @@ body{font-weight:700}
       <div id="ffadLine" class="note" style="margin-top:8px"></div>
     </div>
 
-    <div class="card">
-      <div class="subTitle" style="margin-bottom:4px" data-i="howto">HOW TO FIGHT</div>
-      <p class="note" data-i="howtoBody">◀ ▶ move · PUNCH is fast · KICK hits harder · hold BLOCK to guard · landing hits charges your SPECIAL — the TONGUE LASH. Win 2 rounds to take the match, beat all 7 rivals to be crowned Pond Champion. Keyboard: ←/→ move, J punch, K kick, L block, U special.</p>
-    </div>
+    <!-- GG-EEEEDE (Goliath GG-EEEEDE): HOW TO FIGHT card removed at his request — ONLY that card; the mint-rewards box stays. -->
 
     <div class="card hidden" id="boardCard">
       <div class="subTitle" style="margin-bottom:4px">🏆 <span data-i="leaderboard">Leaderboard</span></div>
@@ -826,6 +840,7 @@ body{font-weight:700}
          No network writes, no money. -->
     <div class="card hidden" id="pvpCard">
       <div class="subTitle" style="margin-bottom:4px">⚔️ <span data-i="pvpTitle">PvP — PLAYER VS PLAYER</span></div>
+      <div style="color:#ff5a4e;font-weight:900;font-size:15px;margin:2px 0 6px" data-i="pvpMinBet">La apuesta mínima es de 80 LUNC por pelea</div>
       <p class="note" data-i="pvpNote">Preview: requests stay on this page for now — real player-to-player fights arrive with the backend phase.</p>
       <div class="subTitle" style="margin:12px 0 4px">🔎 <span data-i="pvpSearchTitle">FIND A PLAYER</span></div>
       <input type="text" id="pvpNameInput" maxlength="24" autocomplete="off" placeholder="Player name">
@@ -1506,6 +1521,7 @@ function updateProfNft(){
     $('profChips').innerHTML = '<span class="chip">' + esc(s.name) + '</span><span class="chip">' + esc(s.rarity) + '</span>';
     $('freeNote').style.display = curSkin === 'green' ? 'block' : 'none';
   }
+  try { ffTonStatsRender(); } catch (e) {} /* GG-EEEEDE: stats panel follows the selected fighter */
 }
 function renderSkins(){
   const grid = $('skinGrid'); if (!grid) return; grid.innerHTML = '';
@@ -3070,7 +3086,75 @@ function ffbRecompute(){
     }
   }
   ffbRenderSlots();
+  try { ffTonStatsRender(); } catch (e) {} /* GG-EEEEDE: stats panel follows equipment */
 }
+/* GG-EEEEDE: ported to production from the TON copy.
+   GG-10E684 + GG-B32EFE + GG-63AC2B (Goliath): the selected
+   fighter's stats as horizontal orange bars under its portrait.
+   GG-63AC2B redefines what each bar MEANS; the mapping to the
+   engine, per stat:
+   - ATK = damage dealt to the enemy if it does NOT block:
+     the unblocked punch, round(ATK.punch.dmg x (1 + atk/50)) —
+     resolveHit()'s exact player scaling of the ATK table.
+     DIRECT engine number.
+   - DEF = the discount the shield/block applies to ATK:
+     resolveHit() cuts every unblocked hit the player takes by
+     min(def,25)/50 — the bar shows that real discount in %.
+     (The flat blocked-hit numbers 1/2/6 are the same constants
+     for every fighter, so the per-fighter bar is the DEF total's
+     discount — the part of the shield that is THIS fighter's.)
+     DERIVED from the real resolveHit DEF formula.
+   - AGI = the reaction speed the engine gives this fighter:
+     the AGI total's real engine effect is the meter-charge
+     multiplier (1 + agi/100) on every landed hit (resolveHit) —
+     how fast this fighter builds to its special. The bar shows
+     that multiplier. (The rivals' decide/patience numbers are
+     rival-only AI params; the selected fighter has none.)
+     DERIVED from the real ffbBoost AGI total + its formula.
+   - VEL = movement speed: freeMove()'s walk speed,
+     245 x (1 + agi/100) px/s. DIRECT engine number.
+   - EMP = the fighter's knockback: resolveHit() sets the
+     victim's velocity to ATK.punch.kb x (1 + kb/100) on an
+     unblocked punch — the bar shows that px/s figure.
+     DIRECT engine number.
+   - ESP = the tongue attack (lengüetazo), how much it removes:
+     the unblocked special, round(ATK.special.dmg x (1 + atk/50))
+     + spc flat — resolveHit()'s exact special scaling.
+     DIRECT engine number.
+   Equipped boosts move the bars through the same ffbBoost totals
+   ffbRecompute() maintains; the render hooks (selection +
+   equip) are unchanged.
+   Bar scales (fill = value / scale, clamped): ATK 12 (base 6,
+   strongest X2 builds ~12); DEF 50 (% — the engine cap);
+   AGI 50 (fill on the agi total; label shows the x-multiplier);
+   VEL 400 (base 245, AGI 50 build ~368); EMP 500 (base 170,
+   Doble Fuerza +100% = 340, X2 builds ~510 clamp);
+   ESP 60 (base 20, strongest builds ~54). */
+function ffTonStatsRender(){
+  const rows = $('ffStatRows');
+  if (!rows) return; /* GG-FFAFDF: DAÑO line removed — bars only */
+  const B = ffbBoost || { atk: 0, def: 0, agi: 0, spc: 0, kb: 0 };
+  const mul = 1 + (B.atk || 0) / 50;
+  const bar = (k, v, max, label) => {
+    const pct = Math.max(0, Math.min(100, v / max * 100));
+    return '<div class="ffBarRow"><span class="ffBarK">' + k + '</span>' +
+      '<div class="ffBarTrack"><div class="ffBarFill" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+      '<span class="ffBarV">' + label + '</span></div>';
+  };
+  const atkDmg = Math.round(ATK.punch.dmg * mul);
+  const defPct = Math.round(Math.min(B.def || 0, 25) / 50 * 100);
+  const spd = Math.round(245 * (1 + (B.agi || 0) / 100));
+  const empKb = Math.round(ATK.punch.kb * (1 + (B.kb || 0) / 100));
+  const espDmg = Math.round(ATK.special.dmg * mul) + (B.spc || 0);
+  rows.innerHTML =
+    bar('ATK', atkDmg, 12, atkDmg) +
+    bar('DEF', defPct, 50, defPct + '%') +
+    bar('AGI', B.agi || 0, 50, '×' + (1 + (B.agi || 0) / 100).toFixed(2)) +
+    bar('VEL', spd, 400, spd) +
+    bar('EMP', empKb, 500, empKb) +
+    bar('ESP', espDmg, 60, espDmg);
+}
+try { ffTonStatsRender(); } catch (e) {} /* first paint — later updates ride ffbRecompute + updateProfNft */
 function ffbRenderSlots(){
   const box = $('ffbSlots');
   if (box) {
@@ -4894,8 +4978,8 @@ $('lbWeekBtn2').onclick = () => { boardWhich = 'week'; renderBoard(); };
    requests arrive with the backend phase. Search names come from
    the score board the page already loads read-only (boardData —
    the same data behind the ranking ladder). */
-Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Preview: requests stay on this page for now — real player-to-player fights arrive with the backend phase.",pvpSearchTitle:"FIND A PLAYER",pvpSearchPh:"Player name",pvpSearchBtn:"SEARCH",pvpSendBtn:"SEND FIGHT REQUEST",pvpNotFound:"Player not found.",pvpSentTo:"✅ Fight request sent to {n}.",pvpJoinTitle:"JOIN A FIGHT",pvpNoReq:"No active requests right now.",pvpJoinBtn:"JOIN FIGHT",pvpWaiting:"Waiting for a reply…",pvpAccepted:"✅ You joined the fight with {n} — see you in the arena!",pvpChallengedYou:"challenged you to a fight",pvpYouChallenged:"you challenged",pvpBoardLoading:"Loading the ladder…",pvpScore:"Score"});
-Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Vista previa: las solicitudes se quedan en esta página por ahora — las peleas reales entre jugadores llegan con la fase del servidor.",pvpSearchTitle:"BUSCAR JUGADOR",pvpSearchPh:"Nombre del jugador",pvpSearchBtn:"BUSCAR",pvpSendBtn:"MANDAR SOLICITUD DE PELEA",pvpNotFound:"Jugador no encontrado.",pvpSentTo:"✅ Solicitud de pelea enviada a {n}.",pvpJoinTitle:"UNIRSE A PELEA",pvpNoReq:"No hay solicitudes activas ahora mismo.",pvpJoinBtn:"UNIRSE A LA PELEA",pvpWaiting:"Esperando respuesta…",pvpAccepted:"✅ Te uniste a la pelea con {n} — ¡nos vemos en la arena!",pvpChallengedYou:"te retó a pelear",pvpYouChallenged:"retaste a",pvpBoardLoading:"Cargando la clasificación…",pvpScore:"Puntos"});
+Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Preview: requests stay on this page for now — real player-to-player fights arrive with the backend phase.",pvpSearchTitle:"FIND A PLAYER",pvpSearchPh:"Player name",pvpSearchBtn:"SEARCH",pvpSendBtn:"SEND FIGHT REQUEST",pvpNotFound:"Player not found.",pvpSentTo:"✅ Fight request sent to {n}.",pvpJoinTitle:"JOIN A FIGHT",pvpNoReq:"No active requests right now.",pvpJoinBtn:"JOIN FIGHT",pvpWaiting:"Waiting for a reply…",pvpAccepted:"✅ You joined the fight with {n} — see you in the arena!",pvpChallengedYou:"challenged you to a fight",pvpYouChallenged:"you challenged",pvpBoardLoading:"Loading the ladder…",pvpScore:"Score",pvpMinBet:"The minimum bet is 80 LUNC per fight"});
+Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Vista previa: las solicitudes se quedan en esta página por ahora — las peleas reales entre jugadores llegan con la fase del servidor.",pvpSearchTitle:"BUSCAR JUGADOR",pvpSearchPh:"Nombre del jugador",pvpSearchBtn:"BUSCAR",pvpSendBtn:"MANDAR SOLICITUD DE PELEA",pvpNotFound:"Jugador no encontrado.",pvpSentTo:"✅ Solicitud de pelea enviada a {n}.",pvpJoinTitle:"UNIRSE A PELEA",pvpNoReq:"No hay solicitudes activas ahora mismo.",pvpJoinBtn:"UNIRSE A LA PELEA",pvpWaiting:"Esperando respuesta…",pvpAccepted:"✅ Te uniste a la pelea con {n} — ¡nos vemos en la arena!",pvpChallengedYou:"te retó a pelear",pvpYouChallenged:"retaste a",pvpBoardLoading:"Cargando la clasificación…",pvpScore:"Puntos",pvpMinBet:"La apuesta mínima es de 80 LUNC por pelea"});
 let pvpReqs = [];          /* session-local requests: {name, dir:'out'|'in', state:'open'|'joined'} */
 let pvpFoundName = null;   /* canonical ladder name matched by the current search */
 let pvpSeeded = false;
