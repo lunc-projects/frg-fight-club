@@ -208,6 +208,17 @@ input[type=text]:focus{outline:none;border-color:var(--emer);box-shadow:0 0 0 3p
 /* leaderboard */
 .lbRow{display:flex;justify-content:space-between;padding:7px 4px;border-bottom:1px solid rgba(255,255,255,.08);font-weight:600;}
 .lbRow .sc{font-weight:800;color:var(--gold);}
+/* PvP panel (Goliath GG-A611CB): darker blue-green/teal shell,
+   distinctly darker than the regular game cards */
+#pvpCard{background:linear-gradient(180deg, rgba(2,32,36,.97), rgba(1,16,22,.98));border-color:rgba(45,212,191,.45);box-shadow:0 22px 46px rgba(0,0,0,.6), inset 0 1px 0 rgba(94,234,212,.14);}
+#pvpCard .subTitle{color:#5eead4;}
+.pvpFound{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid rgba(45,212,191,.4);border-radius:12px;background:rgba(0,0,0,.35);padding:9px 11px;}
+.pvpFound b{font-size:15px;}
+.pvpFound small{color:var(--mut);font-weight:700;}
+.pvpReq{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.08);font-weight:600;}
+.pvpReq .who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pvpReq .st{display:block;font-size:12px;color:var(--mut);font-weight:700;white-space:normal;}
+.pvpReq button{flex:none;}
 .segBtns{display:flex;gap:8px;margin-bottom:6px;}
 .segBtns button{flex:1;border:1px solid rgba(255,255,255,.2);border-radius:11px;padding:9px;font-weight:800;background:rgba(0,0,0,.4);color:var(--ink);min-height:44px;}
 .segBtns button.on{background:linear-gradient(180deg,#1fe08a,#0a8a4e);color:#03130a;border-color:rgba(23,214,124,.6);}
@@ -617,7 +628,7 @@ body.playing .topbar{display:none;}
       <div style="height:6px"></div>
       <button class="bigBtn" id="fightBtn">🥊 <span data-i="fight">FIGHT!</span></button>
       <div style="height:8px"></div>
-      <button class="ghostBtn" id="boardBtn">🏆 <span data-i="leaderboard">Leaderboard</span></button>
+      <button class="ghostBtn" id="boardBtn">⚔️ <span data-i="pvpBtn">PvP</span></button>
       <div style="height:8px"></div>
       <button class="ghostBtn" id="practiceBtn" type="button">🎯 <span id="practiceBtnTxt">PRACTICE — FREE</span></button>
     </div>
@@ -904,6 +915,23 @@ body.playing .topbar{display:none;}
       <div class="subTitle" style="margin-bottom:4px">🏆 <span data-i="leaderboard">Leaderboard</span></div>
       <div class="segBtns"><button id="lbAllBtn" class="on" data-i="allTime">All time</button><button id="lbWeekBtn" data-i="thisWeek">This week</button></div>
       <div id="lbBody"><p class="note" data-i="loading">Loading…</p></div>
+    </div>
+
+    <!-- PvP PANEL (Goliath GG-A611CB): opened by the PvP button under
+         FIGHT. Front-end preview only — fight requests live in page
+         memory for this session; real player-to-player fights arrive
+         with the backend phase. No network writes, no money. -->
+    <div class="card hidden" id="pvpCard">
+      <div class="subTitle" style="margin-bottom:4px">⚔️ <span data-i="pvpTitle">PvP — PLAYER VS PLAYER</span></div>
+      <p class="note" data-i="pvpNote">Preview: requests stay on this page for now — real player-to-player fights arrive with the backend phase.</p>
+      <div class="subTitle" style="margin:12px 0 4px">🔎 <span data-i="pvpSearchTitle">FIND A PLAYER</span></div>
+      <input type="text" id="pvpNameInput" maxlength="24" autocomplete="off" placeholder="Player name">
+      <div style="height:8px"></div>
+      <button type="button" class="btn" id="pvpSearchBtn" style="width:100%">🔎 <span data-i="pvpSearchBtn">SEARCH</span></button>
+      <div id="pvpFound" style="margin-top:8px"></div>
+      <div id="pvpMsg" class="note" style="margin-top:6px;font-weight:700"></div>
+      <div class="subTitle" style="margin:14px 0 4px">🥊 <span data-i="pvpJoinTitle">JOIN A FIGHT</span></div>
+      <div id="pvpReqList"></div>
     </div>
     <p class="footNote">FROGZTRIK · Built by LUNC DEV STUDIO</p>
   </div>
@@ -5035,11 +5063,99 @@ async function postScore(name, score, seconds){ try { const tagged = String(name
     const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: tagged, score, seconds: Math.max(10, Math.round(seconds)), wallet: '' }) });
     const j = await r.json(); return !!(j && j.ok !== false); } catch(e){ return false; } }
-$('boardBtn').onclick = () => { $('boardCard').classList.toggle('hidden'); if (!$('boardCard').classList.contains('hidden')) loadBoard(); };
+$('boardBtn').onclick = () => { $('pvpCard').classList.toggle('hidden'); if (!$('pvpCard').classList.contains('hidden')) pvpOpen(); };
 $('lbAllBtn').onclick = () => { boardWhich = 'all'; renderBoard(); };
 $('lbWeekBtn').onclick = () => { boardWhich = 'week'; renderBoard(); };
 $('lbAllBtn2').onclick = () => { boardWhich = 'all'; renderBoard(); };
 $('lbWeekBtn2').onclick = () => { boardWhich = 'week'; renderBoard(); };
+
+/* ================= PvP panel (Goliath GG-A611CB, TON preview) =================
+   Front-end only: fight requests live in page memory for this
+   session (pvpReqs) — nothing is written to the network (the
+   preview fetch guard would block a state POST anyway) and no
+   money is involved anywhere near this panel. Real player-to-player
+   requests arrive with the backend phase. Search names come from
+   the score board the page already loads read-only (boardData —
+   the same data behind the ranking ladder). */
+Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Preview: requests stay on this page for now — real player-to-player fights arrive with the backend phase.",pvpSearchTitle:"FIND A PLAYER",pvpSearchPh:"Player name",pvpSearchBtn:"SEARCH",pvpSendBtn:"SEND FIGHT REQUEST",pvpNotFound:"Player not found.",pvpSentTo:"✅ Fight request sent to {n}.",pvpJoinTitle:"JOIN A FIGHT",pvpNoReq:"No active requests right now.",pvpJoinBtn:"JOIN FIGHT",pvpWaiting:"Waiting for a reply…",pvpAccepted:"✅ You joined the fight with {n} — see you in the arena!",pvpChallengedYou:"challenged you to a fight",pvpYouChallenged:"you challenged",pvpBoardLoading:"Loading the ladder…",pvpScore:"Score"});
+Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Vista previa: las solicitudes se quedan en esta página por ahora — las peleas reales entre jugadores llegan con la fase del servidor.",pvpSearchTitle:"BUSCAR JUGADOR",pvpSearchPh:"Nombre del jugador",pvpSearchBtn:"BUSCAR",pvpSendBtn:"MANDAR SOLICITUD DE PELEA",pvpNotFound:"Jugador no encontrado.",pvpSentTo:"✅ Solicitud de pelea enviada a {n}.",pvpJoinTitle:"UNIRSE A PELEA",pvpNoReq:"No hay solicitudes activas ahora mismo.",pvpJoinBtn:"UNIRSE A LA PELEA",pvpWaiting:"Esperando respuesta…",pvpAccepted:"✅ Te uniste a la pelea con {n} — ¡nos vemos en la arena!",pvpChallengedYou:"te retó a pelear",pvpYouChallenged:"retaste a",pvpBoardLoading:"Cargando la clasificación…",pvpScore:"Puntos"});
+let pvpReqs = [];          /* session-local requests: {name, dir:'out'|'in', state:'open'|'joined'} */
+let pvpFoundName = null;   /* canonical ladder name matched by the current search */
+let pvpSeeded = false;
+function pvpSelfName(){ return String(($('nameInput').value || '')).trim().toLowerCase(); }
+function pvpCleanName(raw){ return String(raw || '').replace(/\s*·\s*(2D|3D)\s*$/, '').trim(); }
+function pvpLadderRows(){
+  const seen = {}, out = [];
+  [].concat((boardData && boardData.all) || [], (boardData && boardData.week) || []).forEach(r => {
+    const n = pvpCleanName(r && r.name); const k = n.toLowerCase();
+    if (n && !seen[k]){ seen[k] = 1; out.push({ name: n, score: Number(r.score || 0) }); }
+    else if (n && seen[k]){ const ex = out.find(o => o.name.toLowerCase() === k); if (ex && Number(r.score || 0) > ex.score) ex.score = Number(r.score || 0); }
+  });
+  return out;
+}
+function pvpSeed(){
+  if (pvpSeeded) return; pvpSeeded = true;
+  const self = pvpSelfName();
+  pvpLadderRows().filter(r => r.name.toLowerCase() !== self).slice(0, 2)
+    .forEach(r => pvpReqs.push({ name: r.name, dir: 'in', state: 'open' }));
+}
+function pvpRender(){
+  $('pvpNameInput').placeholder = t('pvpSearchPh');
+  const box = $('pvpReqList');
+  if (!pvpReqs.length){ box.innerHTML = '<p class="note">' + t('pvpNoReq') + '</p>'; return; }
+  box.innerHTML = pvpReqs.map((r, i) => {
+    const sub = r.dir === 'in' ? t('pvpChallengedYou') : t('pvpYouChallenged');
+    const right = r.state === 'joined' ? '<span class="st">✅</span>'
+      : (r.dir === 'in' ? '<button type="button" class="btn" data-pvpjoin="' + i + '">' + esc(t('pvpJoinBtn')) + '</button>'
+                        : '<span class="st">' + esc(t('pvpWaiting')) + '</span>');
+    return '<div class="pvpReq"><span class="who">🥊 ' + esc(r.name) + '<span class="st">' + esc(sub) + '</span></span>' + right + '</div>';
+  }).join('');
+  box.querySelectorAll('[data-pvpjoin]').forEach(b => { b.onclick = () => pvpJoin(Number(b.dataset.pvpjoin)); });
+}
+function pvpRenderFound(){
+  const box = $('pvpFound');
+  if (!pvpFoundName){ box.innerHTML = ''; return; }
+  const row = pvpLadderRows().find(r => r.name === pvpFoundName);
+  box.innerHTML = '<div class="pvpFound"><span><b>' + esc(pvpFoundName) + '</b><br><small>' +
+    esc(t('pvpScore')) + ': ' + (row ? row.score.toLocaleString() : '0') + '</small></span>' +
+    '<button type="button" class="btn gold" id="pvpSendBtn">' + esc(t('pvpSendBtn')) + '</button></div>';
+  $('pvpSendBtn').onclick = pvpSend;
+}
+function pvpOpen(){
+  pvpRender();
+  if (!boardData){ $('pvpMsg').textContent = t('pvpBoardLoading'); loadBoard().then(() => { pvpSeed(); pvpRender(); }); }
+  else { pvpSeed(); pvpRender(); }
+}
+function pvpSearch(){
+  const q = String($('pvpNameInput').value || '').trim().toLowerCase();
+  pvpFoundName = null; $('pvpMsg').textContent = '';
+  if (!q){ pvpRenderFound(); return; }
+  if (!boardData){ $('pvpMsg').textContent = t('pvpBoardLoading'); loadBoard().then(pvpSearch); return; }
+  const rows = pvpLadderRows().filter(r => r.name.toLowerCase() !== pvpSelfName());
+  const hit = rows.find(r => r.name.toLowerCase() === q)
+    || rows.find(r => r.name.toLowerCase().startsWith(q))
+    || rows.find(r => r.name.toLowerCase().includes(q));
+  if (hit){ pvpFoundName = hit.name; }
+  else { $('pvpMsg').textContent = t('pvpNotFound'); }
+  pvpRenderFound();
+}
+function pvpSend(){
+  if (!pvpFoundName) return;
+  const name = pvpFoundName;
+  if (!pvpReqs.some(r => r.dir === 'out' && r.state === 'open' && r.name.toLowerCase() === name.toLowerCase()))
+    pvpReqs.unshift({ name, dir: 'out', state: 'open' });
+  $('pvpMsg').textContent = t('pvpSentTo').replace('{n}', name);
+  pvpFoundName = null; $('pvpNameInput').value = ''; pvpRenderFound(); pvpRender();
+}
+function pvpJoin(i){
+  const r = pvpReqs[i]; if (!r || r.dir !== 'in' || r.state !== 'open') return;
+  r.state = 'joined';
+  $('pvpMsg').textContent = t('pvpAccepted').replace('{n}', r.name);
+  pvpRender();
+}
+$('pvpSearchBtn').onclick = pvpSearch;
+$('pvpNameInput').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); pvpSearch(); } });
+$('pvpNameInput').addEventListener('input', () => { if (pvpFoundName){ pvpFoundName = null; pvpRenderFound(); } });
 
 /* ================= boot ================= */
 (function boot(){
