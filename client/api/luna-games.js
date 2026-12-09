@@ -20127,6 +20127,12 @@ function scanGateCanonicalLegacyVisitorHash(req) {
 function scanGateScoreStale(rec) {
   if (!rec || typeof rec !== 'object') return false;
   if (!('nutriscore' in rec)) return true;
+  /* Records stored before the calories line shipped carry no
+     calories key at all — treat them as stale so the lookup
+     refetches once and re-stores the record with calories.
+     Records stored since always carry the key (null when the
+     label record has no calorie data), so they never loop. */
+  if (!('calories' in rec)) return true;
   const ns = rec.nutriscore;
   return !!(ns && typeof ns === 'object' && (typeof ns.score100 !== 'number' || !isFinite(ns.score100)));
 }
