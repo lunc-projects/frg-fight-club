@@ -439,6 +439,14 @@ body{font-weight:700}
     <button id="tonDiscBtn" type="button">Desconectar</button>
   </div>
   <div id="tgPtsLine" style="display:none;margin-top:9px;color:#ffe9a8;font-size:14.5px;font-weight:800">⭐ <span id="tgPtsVal">0</span> pts · <span id="tgNameVal"></span><span id="tgCycleNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span></div>
+  <div id="tgRefBox" style="display:none;margin-top:9px;color:#bfe3c8;font-size:13.5px;font-weight:700">
+    <span id="tgRefLbl">🔗 Tu link de referidos — compártelo para invitar a jugar:</span>
+    <div style="display:flex;gap:6px;margin-top:5px;max-width:540px">
+      <input id="tgRefLink" type="text" readonly value="" style="flex:1;min-width:0;padding:7px 9px;border-radius:9px;border:1px solid #3f7d4e;background:#0d2417;color:#ffe9a8;font-size:12.5px;font-weight:700">
+      <button id="tgRefCopy" type="button" style="padding:7px 13px;border-radius:9px;border:1px solid #3f7d4e;background:#175c2c;color:#ffffff;font-size:13px;font-weight:800;cursor:pointer">📋 Copiar</button>
+    </div>
+    <span id="tgRefDone" style="display:none;color:#ffe9a8;font-size:12.5px">✅ ¡Copiado! / Copied!</span>
+  </div>
   <div id="tgGuestNote" class="tbN">🎮 <b>Modo invitado:</b> juegas la vista previa, sin puntos. Para jugar <b>POR PUNTOS</b> (vidas, misiones y ranking de Telegram) abre el juego desde el bot <b>@FrogFigthbot</b> en Telegram. / <b>Guest mode:</b> preview only, no points — open the game from the <b>@FrogFigthbot</b> bot in Telegram to play for points.</div>
   <div class="tbN">El mismo juego de siempre, en su nueva casa. Ya puedes conectar tu billetera TON:
   es SOLO LECTURA — verás tu dirección y tu saldo, aquí no se firma ni se envía nada.
@@ -6514,12 +6522,46 @@ ffmsRender();
     return guardedFetch.apply(this, arguments);
   };
 
+  /* --- referral link (Goliath GG-FD2F60): the player's own code
+     IS their Telegram id. The bot accepts /start ref_<id> (records
+     the invite, then its button forwards ?startapp=ref_<id>) and
+     tgHello records that code as refBy at first registration — so
+     the link below is the exact format both ends already accept.
+     Shown only inside Telegram, where the id exists. ES + EN,
+     every other language falls back to EN (same rule as the
+     cycle note above). */
+  function showRefBox(){
+    if (!tgId) return;
+    var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+    var lbl = document.getElementById('tgRefLbl');
+    if (lbl) lbl.textContent = (lg === 'es') ? '🔗 Tu link de referidos — compártelo para invitar a jugar:' : '🔗 Your referral link — share it to invite players:';
+    var inp = document.getElementById('tgRefLink');
+    if (inp) inp.value = 'https://t.me/FrogFigthbot?start=ref_' + tgId;
+    var btn = document.getElementById('tgRefCopy');
+    if (btn) {
+      btn.textContent = (lg === 'es') ? '📋 Copiar' : '📋 Copy';
+      if (!btn.__ffRefWired) {
+        btn.__ffRefWired = true;
+        btn.addEventListener('click', function(){
+          var done = function(){ var d = document.getElementById('tgRefDone'); if (d) { d.style.display = ''; setTimeout(function(){ d.style.display = 'none'; }, 2200); } };
+          var fallback = function(){ try { inp.focus(); inp.select(); document.execCommand('copy'); } catch (e) {} done(); };
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(inp.value).then(done, fallback);
+            else fallback();
+          } catch (e) { fallback(); }
+        });
+      }
+    }
+    var box = document.getElementById('tgRefBox'); if (box) box.style.display = '';
+  }
+
   /* --- boot: register (referral rides the first hello), then go --- */
   call('tgHello', { ref: startParam, name: profName() }).then(function(res){
     if (res.d && res.d.tg && res.d.ok) {
       ready = true;
       var gn = document.getElementById('tgGuestNote'); if (gn) gn.style.display = 'none';
       var pl = document.getElementById('tgPtsLine'); if (pl) pl.style.display = '';
+      showRefBox();
       applyState(res.d);
       flushQueue();
       try { ffbLoadRank(); } catch (e) {}
