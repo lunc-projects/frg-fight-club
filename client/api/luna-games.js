@@ -10414,6 +10414,21 @@ export async function ffrHandler(req, res) {
    current rule from GG-DD2157), served read-only (tgLadder needs
    no initData, like ffrLadder).
 
+   MONTHLY CYCLE (GG-3C54A7): the accumulated (spendable) points
+   run on a monthly cycle that ENDS at 00:00 ET on the 28th: a
+   cycle runs from the 28th of one month through the 27th of the
+   next, and its id is the "YYYY-MM" of the month whose 28th ENDS
+   it (the cycle with id "2026-12" runs 2026-11-28 -> 2026-12-27
+   ET and zeroes at 00:00 ET on 2026-12-28). The player record
+   carries its cycle id (p.cycle); on ANY tg action a record whose
+   cycle is stale is reset BEFORE the action applies — points
+   back to 0, cycle re-stamped — so points earned after the
+   boundary land in the new cycle. The LIFETIME totalPoints stat
+   is never reset. The ladder reads a stale record's points as 0
+   in-memory (the record itself is re-stamped on the player's
+   next action). Lives + missions keep their own ET-day logic,
+   untouched by the cycle.
+
    REFERRALS: tgHello accepts the bot's startapp ref code
    (start_param "ref_<code>") and records it on the player record
    at FIRST registration only (plus a tg:ref:<uid> SET NX marker)
@@ -10425,8 +10440,29 @@ const TG_WINS_GOAL = 3;       /* M3 (substituted): fights won today needed */
 const TG_STATE_TTL_SEC = 3 * 24 * 3600;
 const TG_FIGHT_TTL_SEC = 30 * 24 * 3600;
 
+/* The current monthly cycle (see the block comment): derived from
+   the ET calendar day (fflDay). On the 28th itself the NEW cycle
+   is already running — the boundary is 00:00 ET on the 28th. */
+function tgCycle(now) {
+  const day = fflDay(now); /* ET "YYYY-MM-DD" */
+  let y = Number(day.slice(0, 4)), m = Number(day.slice(5, 7));
+  const d = Number(day.slice(8, 10));
+  if (d >= 28) { m += 1; if (m > 12) { m = 1; y += 1; } }
+  const ends = y + '-' + String(m).padStart(2, '0') + '-28';
+  return { id: ends.slice(0, 7), ends };
+}
+/* Lazy period reset: if the record belongs to an older cycle, its
+   spendable points zero out and the record is re-stamped. Returns
+   true when the record changed (the caller saves). totalPoints is
+   the lifetime stat and is NEVER touched here. */
+function tgCycleTouch(p, now) {
+  const c = tgCycle(now);
+  if (String(p.cycle || '') !== c.id) { p.points = 0; p.cycle = c.id; return true; }
+  return false;
+}
+
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', 'tg:player:' + id]]);
@@ -10484,9 +10520,11 @@ async function tgMissionXUrl() {
   } catch (e) { return ''; }
 }
 async function tgPublic(p, s, xUrl) {
+  const cyc = tgCycle(Date.now());
   return {
     ok: true, tg: true, id: p.id, name: p.name || '',
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
+    cycle: cyc.id, cycleEnds: cyc.ends,
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     refBy: p.refBy || '', missionXUrl: xUrl || '',
     ptsWin: TG_PTS_WIN, ptsKingWin: TG_PTS_KING_WIN,
@@ -10505,6 +10543,7 @@ async function tgLadderRows() {
     if (cursor === '0') break;
   }
   const rows = [];
+  const cycId = tgCycle(Date.now()).id;
   for (let i = 0; i < keys.length; i += 100) {
     const batch = keys.slice(i, i + 100);
     const out = await packPipeline(batch.map((k) => ['GET', k]));
@@ -10518,7 +10557,9 @@ async function tgLadderRows() {
         wallet: 'tg:' + batch[j].slice('tg:player:'.length),
         name: ffrCleanName(p.name), fights,
         wins: Number(p.wins || 0), kingWins: Number(p.kingWins || 0),
-        points: Number(p.points || 0),
+        /* A stale-cycle record shows 0 spendable points (the
+           monthly zeroing) even before its owner acts again. */
+        points: String(p.cycle || '') === cycId ? Number(p.points || 0) : 0,
       });
     }
   }
@@ -10557,6 +10598,7 @@ export async function tgHandler(req, res) {
       let p = await tgGetPlayer(uid);
       if (!p) {
         p = tgBlankPlayer(uid, Date.now());
+        tgCycleTouch(p, Date.now()); /* stamp the current cycle */
         p.name = bodyName || tgName;
         if (action === 'tgHello') {
           /* Referral: recorded at FIRST registration only. The
@@ -10569,9 +10611,12 @@ export async function tgHandler(req, res) {
           }
         }
         await tgSavePlayer(p);
-      } else if (bodyName && bodyName !== p.name) {
-        p.name = bodyName;
-        await tgSavePlayer(p);
+      } else {
+        const cycChanged = tgCycleTouch(p, Date.now());
+        if (cycChanged || (bodyName && bodyName !== p.name)) {
+          if (bodyName && bodyName !== p.name) p.name = bodyName;
+          await tgSavePlayer(p);
+        }
       }
       const s = await tgGetState(uid);
       return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
@@ -10581,6 +10626,7 @@ export async function tgHandler(req, res) {
       const runId = String(body.runId || '').trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(runId)) return res.status(400).json({ ok: false, error: 'bad run id' });
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      if (tgCycleTouch(p, Date.now())) await tgSavePlayer(p);
       const s = await tgGetState(uid);
       const view = tgView(s);
       if (view.lives <= 0) return res.status(200).json({ ...(await tgPublic(p, s, '')), refused: true });
@@ -10606,6 +10652,10 @@ export async function tgHandler(req, res) {
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
       if (bodyName) p.name = bodyName;
       else if (!p.name) p.name = tgName;
+      /* Monthly zeroing lands BEFORE this fight's points: a stale
+         record starts the new cycle at 0, then this report credits
+         into the new cycle (the record is saved below either way). */
+      tgCycleTouch(p, Date.now());
       const s = await tgGetState(uid);
       const nx = await packPipeline([['SET', 'tg:fight:' + uid + ':' + fightId, '1', 'NX', 'EX', String(TG_FIGHT_TTL_SEC)]]);
       if (!(nx && nx[0] && nx[0].result)) {
@@ -10636,6 +10686,7 @@ export async function tgHandler(req, res) {
       }[mission];
       if (!spec) return res.status(400).json({ ok: false, error: 'bad mission' });
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      if (tgCycleTouch(p, Date.now())) await tgSavePlayer(p);
       const s = await tgGetState(uid);
       const pub = await tgPublic(p, s, '');
       if (String(s[spec.field] || '') === s.day) {
