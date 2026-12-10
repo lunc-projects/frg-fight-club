@@ -5,14 +5,19 @@
 <meta charset="UTF-8">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-/* ==== FROG FIGHT — TELEGRAM / TON PREVIEW SAFETY GUARD ====
-   This page is a front-end shell. It must NEVER move money or write
-   to the production backend:
+/* ==== FROG FIGHT — TELEGRAM / TON SAFETY GUARD ====
+   This page must NEVER move money or write to the TERRA production
+   backend:
    - POSTs to /api/luna-games are answered locally, except a small
      read-only allowlist (balances, ladders, lives state, market list,
      pack order status) which passes through untouched.
    - The score-board POST (?game=frogfight) is canned locally.
    - All wallet signing/sending is stubbed in ffwallet.js (this dir).
+   - PHASE 2 STEP 3 (GG-F51D58): the game's OWN Telegram backend
+     (?tg=1) is the ONE writable surface from this page. It holds
+     only tg:* state (points, lives, missions, ladder), takes no
+     payments, and authenticates every write with the player's
+     Telegram initData — so ?tg=1 requests pass through untouched.
    ============================================================ */
 window.__TON_PREVIEW__ = true;
 (function(){
@@ -24,6 +29,9 @@ window.__TON_PREVIEW__ = true;
   window.fetch = function(url, opts){
     try {
       var u = String((url && url.url) || url || '');
+      if (u.indexOf('/api/luna-games') !== -1 && u.indexOf('tg=1') !== -1) {
+        return of.apply(this, arguments); /* the tg surface guards itself */
+      }
       if (u.indexOf('/api/luna-games') !== -1) {
         var m = String((opts && opts.method) || 'GET').toUpperCase();
         if (m !== 'GET') {
@@ -430,6 +438,8 @@ body{font-weight:700}
     <div id="tonBalLine"></div>
     <button id="tonDiscBtn" type="button">Desconectar</button>
   </div>
+  <div id="tgPtsLine" style="display:none;margin-top:9px;color:#ffe9a8;font-size:14.5px;font-weight:800">⭐ <span id="tgPtsVal">0</span> pts · <span id="tgNameVal"></span></div>
+  <div id="tgGuestNote" class="tbN">🎮 <b>Modo invitado:</b> juegas la vista previa, sin puntos. Para jugar <b>POR PUNTOS</b> (vidas, misiones y ranking de Telegram) abre el juego desde el bot <b>@FrogFigthbot</b> en Telegram. / <b>Guest mode:</b> preview only, no points — open the game from the <b>@FrogFigthbot</b> bot in Telegram to play for points.</div>
   <div class="tbN">El mismo juego de siempre, en su nueva casa. Ya puedes conectar tu billetera TON:
   es SOLO LECTURA — verás tu dirección y tu saldo, aquí no se firma ni se envía nada.
   Compras, packs y retiros siguen sin estar activos (llegan en un paso posterior de la Fase 2).
@@ -790,7 +800,7 @@ body{font-weight:700}
       </div>
 
       <div class="ffmsRow" id="ffmsRowBoost">
-        <div class="ffmsHead"><span data-i="ffmsM3">Buy 1 boost and equip it</span><span class="ffmsReward">20 ❤️</span></div>
+        <div class="ffmsHead"><span data-i="ffmsM3">Win 3 fights today</span><span class="ffmsReward">20 ❤️</span></div>
         <div class="rowBtns">
           <button type="button" class="btn gold" id="ffmsBoostBtn" style="flex:1">❤️ <span data-i="ffmsClaim20">CLAIM 20 LIVES</span></button>
         </div>
@@ -829,7 +839,7 @@ body{font-weight:700}
     </div>
 
     <div class="card" id="ffbRankCard">
-      <div class="subTitle" style="margin-bottom:4px">🏆 <span data-i="ffbRankTitle">RANKING LADDER — BY FIGHTS</span></div>
+      <div class="subTitle" style="margin-bottom:4px">🏆 <span data-i="ffbRankTitle">RANKING — BY KING VICTORIES</span></div>
       <div id="ffbRankBody"></div>
       <p class="note" data-i="ffbRankNote">Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.</p>
     </div>
@@ -1286,8 +1296,8 @@ Object.assign(I.ko,{mode2dLocked:"2D 모드는 NFT 보유자 전용입니다 —
 Object.assign(I.ja,{mode2dLocked:"2DモードはNFTホルダー専用です — カエルNFTがない場合は3Dカエルで戦います。カエルをミントして2Dを解放:"});
 Object.assign(I.zh,{mode2dLocked:"2D 模式仅限 NFT 持有者 — 没有青蛙 NFT 时将使用 3D 青蛙战斗。铸造一只青蛙即可解锁 2D:"});
 /* FFB boost strings (en + es full; other languages fall back to en) */
-Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect the wallet that holds your boosts — this wallet can SIGN, so you can buy and equip. Boosts are real NFTs on Terra Classic.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay TON to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING LADDER — BY FIGHTS", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"1ST PLACE PRIZE — PREMIUM CHEST", ffbPrizeTxt:"Inside: 1 frog NFT (incl. an Amphibian) + 💎 5.2 TON. Funded and awarded by Goliath at events — not for sale.", ffbMarketTitle:"P2P MARKET", ffbMarketTxt:"How it will work: list a boost → it moves to escrow (Goliath's wallet) → the buyer pays YOU the price → the boost moves to the buyer, all on-chain. Listings switch on once Goliath's one-time escrow approval is set — no listings are live yet.", ffbMarketEmpty:"No listings yet.", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
-Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta la billetera que tiene tus potenciadores — esta billetera puede FIRMAR, así puedes comprar y equipar. Los potenciadores son NFT reales en Terra Classic.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga TON a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"ESCALERA DE RANKING — POR PELEAS", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"PREMIO 1ER LUGAR — COFRE PREMIUM", ffbPrizeTxt:"Dentro: 1 NFT de rana (incl. un Amphibian) + 💎 5.2 TON. Financiado y entregado por Goliath en los eventos — no está a la venta.", ffbMarketTitle:"MERCADO P2P", ffbMarketTxt:"Así funcionará: publicas un potenciador → pasa a custodia (la billetera de Goliath) → el comprador te paga el precio A TI → el potenciador pasa al comprador, todo en la blockchain. Las publicaciones se activan cuando Goliath haga su aprobación única de custodia — aún no hay publicaciones.", ffbMarketEmpty:"Aún no hay publicaciones.", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
+Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect the wallet that holds your boosts — this wallet can SIGN, so you can buy and equip. Boosts are real NFTs on Terra Classic.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay TON to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"1ST PLACE PRIZE — PREMIUM CHEST", ffbPrizeTxt:"Inside: 1 frog NFT (incl. an Amphibian) + 💎 5.2 TON. Funded and awarded by Goliath at events — not for sale.", ffbMarketTitle:"P2P MARKET", ffbMarketTxt:"How it will work: list a boost → it moves to escrow (Goliath's wallet) → the buyer pays YOU the price → the boost moves to the buyer, all on-chain. Listings switch on once Goliath's one-time escrow approval is set — no listings are live yet.", ffbMarketEmpty:"No listings yet.", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
+Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta la billetera que tiene tus potenciadores — esta billetera puede FIRMAR, así puedes comprar y equipar. Los potenciadores son NFT reales en Terra Classic.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga TON a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"PREMIO 1ER LUGAR — COFRE PREMIUM", ffbPrizeTxt:"Dentro: 1 NFT de rana (incl. un Amphibian) + 💎 5.2 TON. Financiado y entregado por Goliath en los eventos — no está a la venta.", ffbMarketTitle:"MERCADO P2P", ffbMarketTxt:"Así funcionará: publicas un potenciador → pasa a custodia (la billetera de Goliath) → el comprador te paga el precio A TI → el potenciador pasa al comprador, todo en la blockchain. Las publicaciones se activan cuando Goliath haga su aprobación única de custodia — aún no hay publicaciones.", ffbMarketEmpty:"Aún no hay publicaciones.", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
 Object.assign(I.en,{packTitle:'BUY LUNC PACKS',packNote:'No exchange needed. Pay USDT on BNB Chain with MetaMask or Trust Wallet and get native LUNC (Terra Classic) sent to your Terra wallet. Packs are sold by Goliath (Frogztrik).',packTerraLabel:'YOUR TERRA WALLET — THE LUNC GOES HERE',packConnect:'CONNECT WALLET (BNB CHAIN)',packCountLabel:'PACKS OF 10,000 LUNC',packPay:'PAY WITH USDT',packNoWallet:'No BNB wallet found. Open this page inside the MetaMask or Trust Wallet browser, then tap Connect.',packConnected:'Connected: ',packSwitching:'Switching to BNB Chain…',packBadTerra:"That Terra address doesn't look right — check it and try again.",packPriceFmt:'{n} pack(s) = {l} LUNC · live rate ${p} · you pay {q} USDT',packPaying:'Approve the USDT payment in your wallet…',packSeen:'✅ Payment seen — your LUNC is on its way.',packSent:'✅ LUNC sent! Terra tx: ',packWaiting:'⏳ Waiting for LUNC stock — your payment is recorded and safe; your pack will be sent as soon as the stock wallet is refilled.',packFailed:'❌ This order could not be completed: ',packNotOpen:'Pack sales are not open yet — Goliath is setting up his BNB wallet. Check back soon.',packPriceFail:'Live price unavailable right now — try again in a moment.',packChecking:'Checking your payment…',packNeedTerra:'Paste your Terra wallet address first — that is where your LUNC goes.',packNeedWallet:'Connect your BNB wallet first.'});
 Object.assign(I.es,{packTitle:'COMPRAR PAQUETES DE LUNC',packNote:'Sin necesidad de exchanges. Paga USDT en BNB Chain con MetaMask o Trust Wallet y recibe LUNC nativo (Terra Classic) en tu billetera Terra. Los paquetes los vende Goliath (Frogztrik).',packTerraLabel:'TU BILLETERA TERRA — AQUÍ LLEGA EL LUNC',packConnect:'CONECTAR BILLETERA (BNB CHAIN)',packCountLabel:'PAQUETES DE 10.000 LUNC',packPay:'PAGAR CON USDT',packNoWallet:'No se encontró una billetera BNB. Abre esta página dentro del navegador de MetaMask o Trust Wallet y toca Conectar.',packConnected:'Conectada: ',packSwitching:'Cambiando a BNB Chain…',packBadTerra:'Esa dirección Terra no parece correcta — revísala e inténtalo de nuevo.',packPriceFmt:'{n} paquete(s) = {l} LUNC · precio en vivo ${p} · pagas {q} USDT',packPaying:'Aprueba el pago en USDT en tu billetera…',packSeen:'✅ Pago recibido — tu LUNC va en camino.',packSent:'✅ ¡LUNC enviado! Tx de Terra: ',packWaiting:'⏳ Esperando stock de LUNC — tu pago está registrado y seguro; tu paquete se enviará en cuanto se recargue la billetera de stock.',packFailed:'❌ Esta orden no pudo completarse: ',packNotOpen:'La venta de paquetes aún no está abierta — Goliath está configurando su billetera BNB. Vuelve pronto.',packPriceFail:'Precio en vivo no disponible ahora — inténtalo en un momento.',packChecking:'Comprobando tu pago…',packNeedTerra:'Primero pega tu dirección de billetera Terra — ahí va tu LUNC.',packNeedWallet:'Primero conecta tu billetera BNB.'});
 Object.assign(I.pt,{packTitle:'COMPRAR PACOTES DE LUNC',packNote:'Sem precisar de corretora. Pague USDT na BNB Chain com MetaMask ou Trust Wallet e receba LUNC nativo (Terra Classic) na sua carteira Terra. Os pacotes são vendidos por Goliath (Frogztrik).',packTerraLabel:'SUA CARTEIRA TERRA — O LUNC VAI PARA AQUI',packConnect:'CONECTAR CARTEIRA (BNB CHAIN)',packCountLabel:'PACOTES DE 10.000 LUNC',packPay:'PAGAR COM USDT',packNoWallet:'Nenhuma carteira BNB encontrada. Abra esta página no navegador da MetaMask ou Trust Wallet e toque em Conectar.',packConnected:'Conectada: ',packSwitching:'Mudando para a BNB Chain…',packBadTerra:'Esse endereço Terra não parece certo — confira e tente de novo.',packPriceFmt:'{n} pacote(s) = {l} LUNC · preço ao vivo ${p} · você paga {q} USDT',packPaying:'Aprove o pagamento em USDT na sua carteira…',packSeen:'✅ Pagamento recebido — seu LUNC está a caminho.',packSent:'✅ LUNC enviado! Tx Terra: ',packWaiting:'⏳ Aguardando estoque de LUNC — seu pagamento está registrado e seguro; seu pacote será enviado assim que a carteira de estoque for recarregada.',packFailed:'❌ Este pedido não pôde ser concluído: ',packNotOpen:'A venda de pacotes ainda não abriu — Goliath está configurando sua carteira BNB. Volte em breve.',packPriceFail:'Preço ao vivo indisponível agora — tente em um momento.',packChecking:'Verificando seu pagamento…',packNeedTerra:'Primeiro cole o endereço da sua carteira Terra — é para lá que vai o seu LUNC.',packNeedWallet:'Primeiro conecte sua carteira BNB.'});
@@ -1441,9 +1451,9 @@ Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",f
    so the mission is honor-system and only the once-a-day limit is
    enforced by the server (ffLifeMission). */
 Object.assign(I.en,{ffmTitle:"DAILY MISSION — +3 LIVES",ffmTxt:"Like and retweet the Frogztrik post on X and earn 3 extra lives today. One mission per day.",ffmOpen:"OPEN ON X",ffmClaim:"CLAIM 3 LIVES",ffmReady:"Tap claim to add your 3 lives.",ffmNeedOpen:"Open the post on X first, then claim.",ffmClaimed:"✅ Claimed today — +3 lives added",ffmAlready:"✅ Already claimed today — come back tomorrow.",ffmClaiming:"Claiming…"});
-Object.assign(I.en,{ffmsTitle:"DAILY MISSIONS — LIVES",ffmsTxt:"Complete today's missions to earn extra lives. Finish all three and claim a +20 ❤️ bonus on top. Missions reset every day.",ffmsM1:"Like + retweet on X",ffmsM1Txt:"Like and retweet the Frogztrik post on X.",ffmsM2:"Beat the King Frog 10 times",ffmsM3:"Buy 1 boost and equip it",ffmsBonus:"Complete all 3 missions",ffmsClaim5:"CLAIM 5 LIVES",ffmsClaim20:"CLAIM 20 LIVES",ffmsNoLink:"The X post link is not set yet — check back soon.",ffmsKingProgress:"King wins today: {n}/10",ffmsKingReady:"You beat the King 10 times today — claim your 5 lives!",ffmsDoneKing:"✅ Claimed today — +5 lives added",ffmsDoneBoost:"✅ Claimed today — +20 lives added",ffmsDoneBonus:"✅ Bonus claimed today — +20 lives added",ffmsBoostNeedBuy:"Buy any boost in the shop today, then equip one.",ffmsBoostNeedEquip:"Boost bought today ✅ — now equip a boost to finish.",ffmsBoostReady:"Bought and equipped — claim your 20 lives!",ffmsBonusReady:"All 3 missions claimed — your +20 ❤️ bonus is ready!",ffmsBonusWait:"Claim all 3 missions above to unlock the +20 ❤️ bonus."});
+Object.assign(I.en,{ffmsTitle:"DAILY MISSIONS — LIVES",ffmsTxt:"Complete today's missions to earn extra lives. Finish all three and claim a +20 ❤️ bonus on top. Missions reset every day.",ffmsM1:"Like + retweet on X",ffmsM1Txt:"Like and retweet the Frogztrik post on X.",ffmsM2:"Beat the King Frog 10 times",ffmsM3:"Win 3 fights today",ffmsBonus:"Complete all 3 missions",ffmsClaim5:"CLAIM 5 LIVES",ffmsClaim20:"CLAIM 20 LIVES",ffmsNoLink:"The X post link is not set yet — check back soon.",ffmsKingProgress:"King wins today: {n}/10",ffmsKingReady:"You beat the King 10 times today — claim your 5 lives!",ffmsDoneKing:"✅ Claimed today — +5 lives added",ffmsDoneBoost:"✅ Claimed today — +20 lives added",ffmsDoneBonus:"✅ Bonus claimed today — +20 lives added",ffmsBoostNeedBuy:"Win 3 fights today — every victory counts.",ffmsBoostNeedEquip:"Good, you are winning — 3 fight wins today completes it.",ffmsBoostReady:"3 fights won today — claim your 20 lives!",ffmsBonusReady:"All 3 missions claimed — your +20 ❤️ bonus is ready!",ffmsBonusWait:"Claim all 3 missions above to unlock the +20 ❤️ bonus."});
 Object.assign(I.es,{ffmTitle:"MISIÓN DIARIA — +3 VIDAS",ffmTxt:"Dale like y retweet a la publicación de Frogztrik en X y gana 3 vidas extra hoy. Una misión por día.",ffmOpen:"ABRIR EN X",ffmClaim:"RECLAMAR 3 VIDAS",ffmReady:"Toca reclamar para sumar tus 3 vidas.",ffmNeedOpen:"Primero abre la publicación en X, luego reclama.",ffmClaimed:"✅ Reclamado hoy — +3 vidas agregadas",ffmAlready:"✅ Ya lo reclamaste hoy — vuelve mañana.",ffmClaiming:"Reclamando…"});
-Object.assign(I.es,{ffmsTitle:"MISIONES DIARIAS — VIDAS",ffmsTxt:"Completa las misiones de hoy para ganar vidas extra. Termina las tres y reclama un bono de +20 ❤️ aparte. Las misiones se reinician cada día.",ffmsM1:"Like + retweet en X",ffmsM1Txt:"Dale like y retweet a la publicación de Frogztrik en X.",ffmsM2:"Vence al Rey Rana 10 veces",ffmsM3:"Compra 1 potenciador y equípalo",ffmsBonus:"Completa las 3 misiones",ffmsClaim5:"RECLAMAR 5 VIDAS",ffmsClaim20:"RECLAMAR 20 VIDAS",ffmsNoLink:"El enlace de la publicación de X aún no está puesto — vuelve pronto.",ffmsKingProgress:"Victorias contra el Rey hoy: {n}/10",ffmsKingReady:"¡Venciste al Rey 10 veces hoy — reclama tus 5 vidas!",ffmsDoneKing:"✅ Reclamado hoy — +5 vidas agregadas",ffmsDoneBoost:"✅ Reclamado hoy — +20 vidas agregadas",ffmsDoneBonus:"✅ Bono reclamado hoy — +20 vidas agregadas",ffmsBoostNeedBuy:"Compra hoy cualquier potenciador en la tienda y luego equipa uno.",ffmsBoostNeedEquip:"Potenciador comprado hoy ✅ — ahora equipa uno para terminar.",ffmsBoostReady:"¡Comprado y equipado — reclama tus 20 vidas!",ffmsBonusReady:"¡Las 3 misiones reclamadas — tu bono de +20 ❤️ está listo!",ffmsBonusWait:"Reclama las 3 misiones de arriba para desbloquear el bono de +20 ❤️."});
+Object.assign(I.es,{ffmsTitle:"MISIONES DIARIAS — VIDAS",ffmsTxt:"Completa las misiones de hoy para ganar vidas extra. Termina las tres y reclama un bono de +20 ❤️ aparte. Las misiones se reinician cada día.",ffmsM1:"Like + retweet en X",ffmsM1Txt:"Dale like y retweet a la publicación de Frogztrik en X.",ffmsM2:"Vence al Rey Rana 10 veces",ffmsM3:"Gana 3 peleas hoy",ffmsBonus:"Completa las 3 misiones",ffmsClaim5:"RECLAMAR 5 VIDAS",ffmsClaim20:"RECLAMAR 20 VIDAS",ffmsNoLink:"El enlace de la publicación de X aún no está puesto — vuelve pronto.",ffmsKingProgress:"Victorias contra el Rey hoy: {n}/10",ffmsKingReady:"¡Venciste al Rey 10 veces hoy — reclama tus 5 vidas!",ffmsDoneKing:"✅ Reclamado hoy — +5 vidas agregadas",ffmsDoneBoost:"✅ Reclamado hoy — +20 vidas agregadas",ffmsDoneBonus:"✅ Bono reclamado hoy — +20 vidas agregadas",ffmsBoostNeedBuy:"Gana 3 peleas hoy — cada victoria cuenta.",ffmsBoostNeedEquip:"Vas ganando — con 3 victorias hoy lo completas.",ffmsBoostReady:"¡3 peleas ganadas hoy — reclama tus 20 vidas!",ffmsBonusReady:"¡Las 3 misiones reclamadas — tu bono de +20 ❤️ está listo!",ffmsBonusWait:"Reclama las 3 misiones de arriba para desbloquear el bono de +20 ❤️."});
 Object.assign(I.en,{ffrLinkWallet:"You earned TON for that fight! Link the wallet that holds your fighter frog in MY WALLET and your saved wins will be credited."});
 Object.assign(I.es,{ffrLinkWallet:"¡Ganaste TON por esa pelea! Vincula la billetera que tiene tu rana luchadora en MI BILLETERA y tus victorias guardadas se acreditarán."});
 Object.assign(I.pt,{ffrLinkWallet:"Você ganhou TON por essa luta! Vincule a carteira que tem seu sapo lutador em MINHA CARTEIRA e suas vitórias salvas serão creditadas."});
@@ -4424,7 +4434,7 @@ function ffbRenderRank(){
   box.innerHTML = ffbRankRows.map((r, i) => {
     const nm = r.name ? esc(r.name) : esc(ffbShortW(r.wallet));
     return '<div class="rankRow' + (me && r.wallet === me ? ' you' : '') + '"><span>' + (i + 1) + '. ' + nm + '</span><span class="sc">' +
-      r.fights + ' ' + t('ffbFights') + ' · ' + r.wins + ' ' + t('ffbWins') + (r.fights ? ' · ' + Math.round(r.wins / r.fights * 100) + '%' : '') + '</span></div>';
+      r.fights + ' ' + t('ffbFights') + ' · ' + r.wins + ' ' + t('ffbWins') + ' · 👑 ' + (r.kingWins || 0) + (r.fights ? ' · ' + Math.round(r.wins / r.fights * 100) + '%' : '') + '</span></div>';
   }).join('');
 }
 async function ffbLoadRank(){
@@ -5689,6 +5699,14 @@ fflRefresh();
      M2  Beat the King Frog 10 times .... 5 ❤️  (ffMissionClaim king)
      M3  Buy 1 boost and equip it ....... 20 ❤️ (ffMissionClaim boost)
      ALL THREE .......................... +20 ❤️ (ffMissionClaim bonus)
+   TON COPY (Phase 2 Step 3, GG-F51D58): inside Telegram this board
+   is served by the game's OWN tg backend (?tg=1) instead — same
+   lives, same amounts, but M3 is SUBSTITUTED: the TON shop takes
+   no payments in Phase 2, so "buy 1 boost" is impossible here and
+   M3 is WIN 3 FIGHTS TODAY (+20 ❤️, server-counted). The tg module
+   at the end of this file wires the board, lives, points and the
+   ladder to that surface; outside Telegram everything stays the
+   guest preview it was.
    Everything resets at the ET day boundary.
    The M1 post link is OWNER-CONFIGURED: it comes from frogctl
    (fight.missionXUrl), which Goliath edits in his GAME CONTROLS
@@ -6307,6 +6325,172 @@ ffmsRender();
     btn.disabled = true; btn.textContent = '💎 TON';
     if (box){ box.style.display = 'block'; if (addrLine) addrLine.textContent = T('tonLoadFail'); if (balLine) balLine.textContent = ''; if (discBtn) discBtn.style.display = 'none'; }
   });
+})();
+</script>
+<script>
+/* ===== FROG FIGHT · TELEGRAM BACKEND WIRING (Phase 2 Step 3, GG-F51D58) =====
+   Inside Telegram (WebApp initData present) this module points the
+   game's lives, daily missions, fight reports and ranking ladder
+   at the game's OWN Telegram backend (?tg=1 — tg:* state only,
+   points are internal and non-transferable, no payments anywhere).
+   Identity is the Telegram user from the initData the SERVER
+   validates; the id this script reads (initDataUnsafe) is display
+   plumbing only — the server never trusts a client-sent id.
+   Outside Telegram there is no initData, this module installs
+   NOTHING, and the page stays the guest preview it was (the guest
+   note in the TON bar says playing for points needs the bot). */
+(function(){
+  var WA = (window.Telegram && window.Telegram.WebApp) || null;
+  var INIT = (WA && WA.initData) ? String(WA.initData) : '';
+  if (!INIT) return;
+  var API = '/api/luna-games?tg=1';
+  var startParam = '', tgId = '';
+  try { startParam = String((WA.initDataUnsafe && WA.initDataUnsafe.start_param) || ''); } catch (e) {}
+  try { tgId = String((WA.initDataUnsafe && WA.initDataUnsafe.user && WA.initDataUnsafe.user.id) || ''); } catch (e) {}
+  var ST = null;      /* last full tg state pushed by the server */
+  var ready = false;  /* tgHello accepted — translations go live */
+
+  function profName(){ try { return typeof ffrName === 'function' ? ffrName() : ''; } catch (e) { return ''; } }
+  function call(action, extra){
+    var body = { action: action, initData: INIT };
+    if (extra) for (var k in extra) body[k] = extra[k];
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json().catch(function(){ return null; }).then(function(d){ return { status: r.status, d: d }; }); });
+  }
+  /* The ffl-shaped slice of a tg response — the lives pill and the
+     missions board read exactly these fields off fflData. */
+  function asFfl(d){
+    return { ok: true, lives: d.lives, freeLeft: d.freeLeft, used: d.used, bonus: d.bonus,
+      boughtToday: 0, awaitingBoxes: 0,
+      missionClaimed: d.missionClaimed, missionLives: d.missionLives,
+      missKingClaimed: d.missKingClaimed, missKingLives: d.missKingLives,
+      missBoostClaimed: d.missBoostClaimed, missBoostLives: d.missBoostLives,
+      missBonusClaimed: d.missBonusClaimed, missBonusLives: d.missBonusLives,
+      dailyFree: d.dailyFree, day: d.day, rewardsWallet: '' };
+  }
+  function applyState(d){
+    if (!d || !d.tg) return;
+    ST = d;
+    try { fflData = asFfl(d); } catch (e) {}
+    var pv = document.getElementById('tgPtsVal'); if (pv) pv.textContent = String(d.points || 0);
+    var nv = document.getElementById('tgNameVal'); if (nv) nv.textContent = d.name || '';
+    /* The missions X link comes from the owner's config, served by
+       the tg surface — keep the board's link in step with Terra. */
+    try { if (typeof ffbCtl !== 'undefined' && ffbCtl && ffbCtl.fight && typeof d.missionXUrl === 'string') ffbCtl.fight.missionXUrl = d.missionXUrl; } catch (e) {}
+    try { fflRender(); } catch (e) {}
+    try { ffmsRender(); } catch (e) {}
+  }
+
+  /* --- identity: the missions board keys off fflWallet() --- */
+  var origWallet = fflWallet;
+  fflWallet = function(){ return tgId ? ('tg:' + tgId) : origWallet(); };
+
+  /* --- mission progress reads the SERVER's day counters --- */
+  ffmsKingWins = function(){ return ST ? Number(ST.kingWinsToday || 0) : 0; };
+  ffmsBoughtToday = function(){ return !!(ST && Number(ST.winsToday || 0) >= 1); };
+  ffmsEquipped = function(){ return !!(ST && Number(ST.winsToday || 0) >= 3); };
+
+  /* --- lives + mission claims ride ffrPost; translate them --- */
+  var origPost = ffrPost;
+  ffrPost = async function(body){
+    if (!ready || !body || !body.action) return origPost(body);
+    var a = body.action;
+    if (a === 'ffLifeState') return ST ? asFfl(ST) : origPost(body);
+    if (a === 'ffLifeStart') {
+      var r1 = await call('tgLifeStart', { runId: body.runId });
+      if (r1.d && r1.d.tg) { applyState(r1.d); var v = asFfl(r1.d); if (r1.d.refused) v.refused = true; if (r1.d.dup) v.dup = true; return v; }
+      return { ok: false, error: (r1.d && r1.d.error) || 'tg' };
+    }
+    if (a === 'ffLifeMission' || a === 'ffMissionClaim') {
+      var mission = a === 'ffLifeMission' ? 'x' : ({ king: 'king', boost: 'wins', bonus: 'bonus' })[body.mission];
+      if (!mission) return { ok: false, error: 'bad mission' };
+      var r2 = await call('tgMissionClaim', { mission: mission });
+      if (r2.d && r2.d.tg && r2.d.ok) { applyState(r2.d); return asFfl(r2.d); }
+      if (r2.d && r2.d.tg) { applyState(r2.d); var e2 = { ...asFfl(r2.d), ok: false, error: r2.d.error || 'tg' }; return e2; }
+      return { ok: false, error: (r2.d && r2.d.error) || 'tg' };
+    }
+    if (a === 'ffrLadder') {
+      var r3 = await call('tgLadder', {});
+      return (r3.d && r3.d.ok) ? { ok: true, rows: r3.d.rows } : { ok: false, rows: [] };
+    }
+    return origPost(body);
+  };
+
+  /* --- run start charges the life on the tg surface --- */
+  var origStartMatch = startMatch;
+  startMatch = function(idx, fresh, runStart){
+    if (!runStart || !ready) return origStartMatch(idx, fresh, runStart);
+    if (ST && Number(ST.lives) <= 0) { try { fflNoLives(); } catch (e) {} return; }
+    var runId = 'tg' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    call('tgLifeStart', { runId: runId }).then(function(res){
+      if (res.d && res.d.tg) {
+        applyState(res.d);
+        if (res.d.refused) { try { fflNoLives(); } catch (e) {} return; }
+      }
+      origStartMatch(idx, fresh, false);
+    }).catch(function(){ origStartMatch(idx, fresh, false); });
+  };
+
+  /* --- fight reports: points, with the Terra queue discipline --- */
+  var QKEY = 'tg_credit_queue';
+  function qGet(){ try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch (e) { return []; } }
+  function qSet(q){ try { localStorage.setItem(QKEY, JSON.stringify(q.slice(-20))); } catch (e) {} }
+  async function sendFight(p){
+    var res = await call('tgFight', { fightId: p.fightId, roundsWon: p.roundsWon, matchWon: p.matchWon, rivalIdx: p.rivalIdx, name: profName() });
+    if (res.d && res.d.tg && res.d.ok) {
+      applyState(res.d);
+      if (Number(res.d.earned || 0) > 0 && !res.d.dup) { try { ffrToast('⭐ +' + res.d.earned + ' pts · ' + (res.d.points || 0) + ' pts'); } catch (e) {} }
+      return true;
+    }
+    return false;
+  }
+  async function flushQueue(){
+    if (!ready) return;
+    var q = qGet(), left = [];
+    for (var i = 0; i < q.length; i++) { if (!(await sendFight(q[i]))) left.push(q[i]); }
+    qSet(left);
+  }
+  window.__ffrCreditMatch = function(playerWon){
+    try {
+      var q = qGet();
+      q.push({ fightId: 'tg' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10), roundsWon: G.pWins, matchWon: !!playerWon, rivalIdx: G.rivalIdx });
+      qSet(q);
+      flushQueue();
+    } catch (e) {}
+  };
+
+  /* --- the ranking ladder reads the tg ladder --- */
+  var guardedFetch = window.fetch;
+  window.fetch = function(url, opts){
+    try {
+      var u = String((url && url.url) || url || '');
+      if (ready && u.indexOf('/api/luna-games') !== -1 && u.indexOf('ffrewards') !== -1 && opts && opts.body) {
+        var b = JSON.parse(opts.body || '{}');
+        if (b && b.action === 'ffrLadder') {
+          return call('tgLadder', {}).then(function(res){
+            return new Response(JSON.stringify({ ok: true, rows: (res.d && res.d.rows) || [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          });
+        }
+      }
+    } catch (e) {}
+    return guardedFetch.apply(this, arguments);
+  };
+
+  /* --- boot: register (referral rides the first hello), then go --- */
+  call('tgHello', { ref: startParam, name: profName() }).then(function(res){
+    if (res.d && res.d.tg && res.d.ok) {
+      ready = true;
+      var gn = document.getElementById('tgGuestNote'); if (gn) gn.style.display = 'none';
+      var pl = document.getElementById('tgPtsLine'); if (pl) pl.style.display = '';
+      applyState(res.d);
+      flushQueue();
+      try { ffbLoadRank(); } catch (e) {}
+    }
+  }).catch(function(){});
+  setInterval(function(){
+    if (!ready) return;
+    call('tgState', {}).then(function(res){ if (res.d && res.d.tg && res.d.ok) applyState(res.d); }).catch(function(){});
+  }, 30000);
 })();
 </script>
 </body>

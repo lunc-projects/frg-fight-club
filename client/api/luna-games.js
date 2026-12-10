@@ -10348,6 +10348,318 @@ export async function ffrHandler(req, res) {
 }
 /* frog-rewards:end */
 
+/* telegram-ton:start — FROG FIGHT · TELEGRAM / TON OWN BACKEND
+   (Phase 2, Step 3 — Goliath GG-F51D58, Dec 9, 2026). The Telegram
+   copy of the game (client/public/frog-fight-ton/) gets its OWN
+   server surface here (?tg=1) with ALL state under tg:* keys in the
+   same store the frog surfaces use (packPipeline) — fully separate
+   from the Terra data: no ffr/ffl/ffpvp/ffevo key is read or
+   written by this block, and the pack-order pipeline is untouched.
+
+   IDENTITY: the player IS their Telegram user id, taken ONLY from
+   WebApp initData validated server-side with the official scheme
+   (the existing verifyInitData above: secret = HMAC-SHA256 of the
+   bot token with "WebAppData", then HMAC-SHA256 of the sorted
+   data-check-string; auth_date older than 24h is rejected there).
+   The bot token comes from the TG_BOT_TOKEN env var (Vercel,
+   production + preview); with the var absent this surface FAILS
+   CLOSED (500 before any store call). A client-supplied id is
+   never trusted — there is no parameter that names a player.
+
+   POINTS (internal, non-transferable — they are NOT LUNC and NOT
+   TON; payments are Step 4 and do not exist here): the Terra game
+   pays its bounty ONLY for beating the King (14 rounds x 3 + 10
+   bonus = 52 LUNC at the owner's default rates) and an evolved
+   player earns a flat 30. The tg table mirrors that spirit at
+   points scale:
+     match won ......... 3 pts
+     King beaten ....... 10 pts (the King win pays 10 TOTAL,
+                         not 3 + 10 — it replaces the win points,
+                         the way the evolved flat rate replaces the
+                         King formula on Terra)
+     loss .............. 0 pts
+   Fight reports carry the page's fight id and are deduped with a
+   SET NX key (tg:fight:<uid>:<fightId>, 30-day TTL) exactly like
+   ffrCredit — a re-sent report can never credit twice.
+
+   LIVES + DAILY MISSIONS mirror the Terra rules on a per-Telegram-
+   user day record (tg:state:<uid>, ET day boundary, same fflDay):
+   20 free lives per ET day, one life charged per RUN via a SET NX
+   run key, mission claims pay LIVES into the same bonus pool and
+   are day-stamped so a double claim is a 409:
+     M1 like + retweet on X ... +3 ❤  (missionXUrl read from the
+        SAME frogctl config as Terra — fight.missionXUrl; the like
+        itself is honor-system, X has no verification API, exactly
+        as documented on the Terra board)
+     M2 beat the King 10x ..... +5 ❤  (the server counts King wins
+        from its own tgFight reports — stronger than Terra, where
+        the count is page-kept)
+     M3 SUBSTITUTION: Terra's "buy 1 boost and equip it" (+20 ❤)
+        is impossible here — the TON shop takes no payments in
+        Phase 2 — so on TON, M3 is WIN 3 FIGHTS TODAY (+20 ❤),
+        counted from the server's own fight reports. The board
+        labels it honestly as the wins mission.
+     ALL THREE ................ +20 ❤ bonus (the server checks its
+        own three day stamps, like Terra)
+   LADDER: tg:player:* records with fights > 0, sorted by King
+   wins, then wins, then win rate, then fights (the Terra ladder's
+   current rule from GG-DD2157), served read-only (tgLadder needs
+   no initData, like ffrLadder).
+
+   REFERRALS: tgHello accepts the bot's startapp ref code
+   (start_param "ref_<code>") and records it on the player record
+   at FIRST registration only (plus a tg:ref:<uid> SET NX marker)
+   — record only, no points, matching the bot's own discipline. */
+const TG_PTS_WIN = 3;
+const TG_PTS_KING_WIN = 10;
+const TG_KING_GOAL = 10;      /* M2: King wins today needed (Terra parity) */
+const TG_WINS_GOAL = 3;       /* M3 (substituted): fights won today needed */
+const TG_STATE_TTL_SEC = 3 * 24 * 3600;
+const TG_FIGHT_TTL_SEC = 30 * 24 * 3600;
+
+function tgBlankPlayer(id, now) {
+  return { id: String(id), name: '', points: 0, totalPoints: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', created: Number(now || Date.now()), updated: 0 };
+}
+async function tgGetPlayer(id) {
+  const out = await packPipeline([['GET', 'tg:player:' + id]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return { ...tgBlankPlayer(id), ...JSON.parse(raw) }; } catch (e) { /* fall through */ } }
+  return null;
+}
+async function tgSavePlayer(p) {
+  p.updated = Date.now();
+  await packPipeline([['SET', 'tg:player:' + p.id, JSON.stringify(p)]]);
+  return p;
+}
+function tgBlankState(day) {
+  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missWinsDay: '', missBonusDay: '', kingWins: 0, wins: 0 };
+}
+async function tgGetState(id) {
+  const day = fflDay(Date.now());
+  const out = await packPipeline([['GET', 'tg:state:' + id]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) {
+    try {
+      const s = { ...tgBlankState(day), ...JSON.parse(raw) };
+      if (s.day === day) return s;
+    } catch (e) { /* fall through to a fresh day */ }
+  }
+  return tgBlankState(day);
+}
+async function tgSaveState(id, s) {
+  await packPipeline([['SET', 'tg:state:' + id, JSON.stringify(s), 'EX', String(TG_STATE_TTL_SEC)]]);
+  return s;
+}
+/* The lives + missions view in the SAME shape the game's fflView
+   produces on Terra, so the TON page renders its board from this
+   surface with the one adapter in its tg module. missBoost* fields
+   carry the SUBSTITUTED wins mission (see the block comment). */
+function tgView(s) {
+  return {
+    lives: Math.max(0, FFL_DAILY_FREE - Number(s.used || 0) + Number(s.bonus || 0)),
+    freeLeft: Math.max(0, FFL_DAILY_FREE - Number(s.used || 0)),
+    used: Number(s.used || 0), bonus: Number(s.bonus || 0),
+    boughtToday: 0, awaitingBoxes: 0,
+    missionClaimed: String(s.missionDay || '') === s.day, missionLives: FFL_MISSION_LIVES,
+    missKingClaimed: String(s.missKingDay || '') === s.day, missKingLives: FFL_MISS_KING_LIVES,
+    missBoostClaimed: String(s.missWinsDay || '') === s.day, missBoostLives: FFL_MISS_BOOST_LIVES,
+    missBonusClaimed: String(s.missBonusDay || '') === s.day, missBonusLives: FFL_MISS_BONUS_LIVES,
+    dailyFree: FFL_DAILY_FREE, day: s.day,
+    kingWinsToday: Number(s.kingWins || 0), winsToday: Number(s.wins || 0),
+    kingGoal: TG_KING_GOAL, winsGoal: TG_WINS_GOAL,
+  };
+}
+async function tgMissionXUrl() {
+  try {
+    const eff = frogCtlMerge(frogCtlDefaults(), await frogCtlStored());
+    return String((eff.fight && eff.fight.missionXUrl) || '');
+  } catch (e) { return ''; }
+}
+async function tgPublic(p, s, xUrl) {
+  return {
+    ok: true, tg: true, id: p.id, name: p.name || '',
+    points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
+    wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
+    refBy: p.refBy || '', missionXUrl: xUrl || '',
+    ptsWin: TG_PTS_WIN, ptsKingWin: TG_PTS_KING_WIN,
+    ...tgView(s),
+  };
+}
+async function tgLadderRows() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', 'tg:player:*', 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      let p; try { p = JSON.parse(raw); } catch (e) { continue; }
+      const fights = Number(p.fights || 0);
+      if (!(fights > 0)) continue;
+      rows.push({
+        wallet: 'tg:' + batch[j].slice('tg:player:'.length),
+        name: ffrCleanName(p.name), fights,
+        wins: Number(p.wins || 0), kingWins: Number(p.kingWins || 0),
+        points: Number(p.points || 0),
+      });
+    }
+  }
+  rows.sort((a, b) => (b.kingWins - a.kingWins) || (b.wins - a.wins) ||
+    ((b.fights ? b.wins / b.fights : 0) - (a.fights ? a.wins / a.fights : 0)) ||
+    (b.fights - a.fights) || (a.wallet < b.wallet ? -1 : 1));
+  return rows.slice(0, 100);
+}
+
+export async function tgHandler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  res.setHeader('Cache-Control', 'no-store');
+  /* Fail closed: no bot token configured -> the whole surface is
+     dark. Nothing is read or written before this check. */
+  const token = String(process.env.TG_BOT_TOKEN || '');
+  if (!token) return res.status(500).json({ ok: false, unavailable: true, error: 'tg not configured' });
+  if (!storePairs().length) return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }
+  if (!body || typeof body !== 'object') return res.status(400).json({ ok: false, error: 'bad body' });
+  const action = String(body.action || '');
+  try {
+    /* Public read (no initData), exactly like ffrLadder on Terra. */
+    if (action === 'tgLadder') {
+      return res.status(200).json({ ok: true, rows: await tgLadderRows() });
+    }
+    /* Every other action needs a validated Telegram identity. The
+       user object comes from the initData signature check ONLY. */
+    const user = typeof body.initData === 'string' ? verifyInitData(body.initData, token) : null;
+    if (!user) return res.status(401).json({ ok: false, error: 'bad initData' });
+    const uid = String(user.id);
+    const tgName = ffrCleanName([user.first_name, user.last_name].filter(Boolean).join(' '));
+    const bodyName = ffrCleanName(body.name);
+
+    if (action === 'tgHello' || action === 'tgState') {
+      let p = await tgGetPlayer(uid);
+      if (!p) {
+        p = tgBlankPlayer(uid, Date.now());
+        p.name = bodyName || tgName;
+        if (action === 'tgHello') {
+          /* Referral: recorded at FIRST registration only. The
+             code is the bot's startapp ref code, kept opaque; a
+             player can never be their own inviter. */
+          const ref = String(body.ref || '').replace(/^ref_/, '').trim();
+          if (/^[A-Za-z0-9_-]{1,32}$/.test(ref) && ref !== uid) {
+            const nx = await packPipeline([['SET', 'tg:ref:' + uid, ref, 'NX']]);
+            if (nx && nx[0] && nx[0].result) p.refBy = ref;
+          }
+        }
+        await tgSavePlayer(p);
+      } else if (bodyName && bodyName !== p.name) {
+        p.name = bodyName;
+        await tgSavePlayer(p);
+      }
+      const s = await tgGetState(uid);
+      return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
+    }
+
+    if (action === 'tgLifeStart') {
+      const runId = String(body.runId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(runId)) return res.status(400).json({ ok: false, error: 'bad run id' });
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      const s = await tgGetState(uid);
+      const view = tgView(s);
+      if (view.lives <= 0) return res.status(200).json({ ...(await tgPublic(p, s, '')), refused: true });
+      const nx = await packPipeline([['SET', 'tg:run:' + uid + ':' + runId, '1', 'NX', 'EX', String(TG_FIGHT_TTL_SEC)]]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      s.used = Number(s.used || 0) + 1;
+      await tgSaveState(uid, s);
+      return res.status(200).json(await tgPublic(p, s, ''));
+    }
+
+    if (action === 'tgFight') {
+      const fightId = String(body.fightId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(fightId)) return res.status(400).json({ ok: false, error: 'bad fight id' });
+      const roundsWon = Number(body.roundsWon);
+      const rivalIdx = Number(body.rivalIdx);
+      const matchWon = body.matchWon === true;
+      if (!Number.isInteger(roundsWon) || roundsWon < 0 || roundsWon > 2) return res.status(400).json({ ok: false, error: 'bad rounds' });
+      if (!Number.isInteger(rivalIdx) || rivalIdx < 0 || rivalIdx > FFR_LAST_RIVAL_IDX) return res.status(400).json({ ok: false, error: 'bad rival' });
+      if (matchWon && roundsWon !== 2) return res.status(400).json({ ok: false, error: 'a won match has exactly 2 rounds won' });
+      if (!matchWon && roundsWon > 1) return res.status(400).json({ ok: false, error: 'a lost match has at most 1 round won' });
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      if (bodyName) p.name = bodyName;
+      else if (!p.name) p.name = tgName;
+      const s = await tgGetState(uid);
+      const nx = await packPipeline([['SET', 'tg:fight:' + uid + ':' + fightId, '1', 'NX', 'EX', String(TG_FIGHT_TTL_SEC)]]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, earned: 0 });
+      }
+      const kingDown = matchWon && rivalIdx === FFR_LAST_RIVAL_IDX;
+      const earned = matchWon ? (kingDown ? TG_PTS_KING_WIN : TG_PTS_WIN) : 0;
+      p.points = Number(p.points || 0) + earned;
+      p.totalPoints = Number(p.totalPoints || 0) + earned;
+      p.fights = Number(p.fights || 0) + 1;
+      if (matchWon) {
+        p.wins = Number(p.wins || 0) + 1;
+        s.wins = Number(s.wins || 0) + 1;
+        if (kingDown) { p.kingWins = Number(p.kingWins || 0) + 1; s.kingWins = Number(s.kingWins || 0) + 1; }
+      }
+      await tgSavePlayer(p);
+      await tgSaveState(uid, s);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown });
+    }
+
+    if (action === 'tgMissionClaim') {
+      const mission = String(body.mission || '').trim();
+      const spec = {
+        x: { field: 'missionDay', lives: FFL_MISSION_LIVES },
+        king: { field: 'missKingDay', lives: FFL_MISS_KING_LIVES },
+        wins: { field: 'missWinsDay', lives: FFL_MISS_BOOST_LIVES },
+        bonus: { field: 'missBonusDay', lives: FFL_MISS_BONUS_LIVES },
+      }[mission];
+      if (!spec) return res.status(400).json({ ok: false, error: 'bad mission' });
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      const s = await tgGetState(uid);
+      const pub = await tgPublic(p, s, '');
+      if (String(s[spec.field] || '') === s.day) {
+        return res.status(409).json({ ...pub, ok: false, error: 'already' });
+      }
+      /* Completion is checked from the SERVER's own fight reports
+         (tgFight above), never from the page's word. The X mission
+         stays honor-system like Terra — X offers no check. */
+      if (mission === 'king' && Number(s.kingWins || 0) < TG_KING_GOAL) {
+        return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
+      }
+      if (mission === 'wins' && Number(s.wins || 0) < TG_WINS_GOAL) {
+        return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
+      }
+      if (mission === 'bonus') {
+        const allDone = String(s.missionDay || '') === s.day && String(s.missKingDay || '') === s.day && String(s.missWinsDay || '') === s.day;
+        if (!allDone) return res.status(409).json({ ...pub, ok: false, error: 'not-all-done' });
+      }
+      s[spec.field] = s.day;
+      s.bonus = Number(s.bonus || 0) + spec.lives;
+      await tgSaveState(uid, s);
+      return res.status(200).json(await tgPublic(p, s, ''));
+    }
+
+    return res.status(400).json({ ok: false, error: 'unknown action' });
+  } catch (e) {
+    console.error('tg action failed', action, e && e.message);
+    return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
+  }
+}
+/* telegram-ton:end */
+
 /* studio-describe:start — STUDIO "DESCRIBE IT" PRIVATE TEST LOOP
    (client/public/studio-describe/). Tom's order Nov 23, 2026: make the
    Base44-style describe page actually work end to end, but PRIVATE —
@@ -22910,6 +23222,11 @@ export default async function handler(req, res) {
      Upstash store; the VM rewards runner pays requests on
      Mondays from the dedicated rewards wallet. */
   if (req.query && req.query.ffrewards !== undefined) return ffrHandler(req, res);
+  /* Frog Fight TELEGRAM backend: the TON copy calls
+     /api/luna-games?tg=1 directly (see the telegram-ton block
+     above). Telegram-identity state under tg:* keys only; fails
+     closed without TG_BOT_TOKEN. */
+  if (req.query && req.query.tg !== undefined) return tgHandler(req, res);
   /* Studio "describe it" PRIVATE test loop: the preview page calls
      /api/luna-games?sd=1 directly (see the studio-describe block
      above). Test inbox for Tom + Muse only; the page stays
