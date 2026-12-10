@@ -8274,9 +8274,11 @@ async function ffrLadderRows(season) {
    is minted to him with the same class family as the burned one
    but STRONGER (the definition is pinned in ffevoEvolvedTraits
    below). From that moment the player's record carries the
-   evolved flag: he earns a flat 30 LUNC for every match WON
-   (the explicit branch in ffrCredit — it replaces the King-only
-   bounty) and pays a 25% fee on every withdrawal (ffrWithdraw:
+   evolved flag: he earns a flat 30 LUNC for beating the King
+   ONLY (the explicit branch in ffrCredit — the flat rate
+   replaces the King-kill formula under the same King-only
+   gate; corrected per GG-15442A) and pays a 25% fee on every
+   withdrawal (ffrWithdraw:
    the balance is debited gross, the request the Monday runner
    pays carries the net).
 
@@ -9535,14 +9537,19 @@ export async function ffrHandler(req, res) {
          only — it never affects holder checks or amounts. */
       const creditName = ffrCleanName(body.name);
       if (creditName) bal.name = creditName;
-      /* EVOLUCIÓN 🧬 branch (Goliath GG-0BCEA4): an EVOLVED
-         player's win bounty is a flat FFEVO_WIN_LUNC (30 LUNC)
-         for ANY match won — it REPLACES the King-only formula
-         computed above. Everything else about the credit is
-         unchanged: the fight-id dedupe already ran, season
-         fights/wins and the King-kill counter below still count
-         exactly as before, and the credit still lands in lots. */
-      const earnedFinal = bal.evolved === true ? (matchWon ? FFEVO_WIN_LUNC : 0) : earned;
+      /* EVOLUCIÓN 🧬 branch (Goliath GG-0BCEA4; King-only gate
+         corrected per GG-15442A): an EVOLVED player earns the
+         flat FFEVO_WIN_LUNC (30 LUNC) ONLY for beating the King
+         (kingDown — the same King-only gate as the normal
+         formula); the flat 30 REPLACES the 14-rounds + kingBonus
+         computation on a King kill, and every other match pays
+         an evolved player 0, exactly like everyone else.
+         Everything else about the credit is unchanged: the
+         fight-id dedupe already ran, season fights/wins and the
+         King-kill counter below still count exactly as before
+         (a non-King evolved win still counts as a season win),
+         and the credit still lands in lots. */
+      const earnedFinal = bal.evolved === true ? (kingDown ? FFEVO_WIN_LUNC : 0) : earned;
       /* The credit lands in a burn lot stamped with its cycle
          deadline (see the burn block); balLunc is the lot sum. */
       if (earnedFinal > 0) {
@@ -9607,8 +9614,8 @@ export async function ffrHandler(req, res) {
         totalEarnedLunc: Number(bal.totalEarnedLunc || 0), totalPaidLunc: Number(bal.totalPaidLunc || 0),
         /* EVOLUCIÓN 🧬 (GG-0BCEA4): the flag + the player's two
            evolved rules, so the rewards panel can show them
-           plainly ("Evolved: 30 LUNC per win · 25% withdrawal
-           fee") with the server's own numbers. */
+           plainly ("Evolved: 30 LUNC for beating the King · 25%
+           withdrawal fee") with the server's own numbers. */
         evolved: bal.evolved === true, evoWinLunc: FFEVO_WIN_LUNC, evoFeePct: FFEVO_WITHDRAW_FEE_PCT,
       });
     }
@@ -10370,7 +10377,8 @@ export async function ffrHandler(req, res) {
    TON; payments are Step 4 and do not exist here): the Terra game
    pays its bounty ONLY for beating the King (14 rounds x 3 + 10
    bonus = 52 LUNC at the owner's default rates) and an evolved
-   player earns a flat 30. The tg table mirrors that spirit at
+   player earns a flat 30 for beating the King. The tg table
+   mirrors that spirit at
    points scale:
      match won ......... 3 pts
      King beaten ....... 10 pts (the King win pays 10 TOTAL,
