@@ -438,7 +438,7 @@ body{font-weight:700}
     <div id="tonBalLine"></div>
     <button id="tonDiscBtn" type="button">Desconectar</button>
   </div>
-  <div id="tgPtsLine" style="display:none;margin-top:9px;color:#ffe9a8;font-size:14.5px;font-weight:800">⭐ <span id="tgPtsVal">0</span> pts · <span id="tgNameVal"></span><span id="tgCycleNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span></div>
+  <div id="tgPtsLine" style="display:none;margin-top:9px;color:#ffe9a8;font-size:14.5px;font-weight:800">⭐ <span id="tgPtsVal">0</span> <span id="tgPtsUnit">pts</span> · <span id="tgNameVal"></span><span id="tgCycleNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span><span id="tgRedeemNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span></div>
   <div id="tgRefBox" style="display:none;margin-top:9px;color:#bfe3c8;font-size:13.5px;font-weight:700">
     <span id="tgRefLbl">🔗 Tu link de referidos — compártelo para invitar a jugar:</span>
     <div style="display:flex;gap:6px;margin-top:5px;max-width:540px">
@@ -447,7 +447,7 @@ body{font-weight:700}
     </div>
     <span id="tgRefDone" style="display:none;color:#ffe9a8;font-size:12.5px">✅ ¡Copiado! / Copied!</span>
   </div>
-  <div id="tgGuestNote" class="tbN">🎮 <b>Modo invitado:</b> juegas la vista previa, sin puntos. Para jugar <b>POR PUNTOS</b> (vidas, misiones y ranking de Telegram) abre el juego desde el bot <b>@FrogFigthbot</b> en Telegram. / <b>Guest mode:</b> preview only, no points — open the game from the <b>@FrogFigthbot</b> bot in Telegram to play for points.</div>
+  <div id="tgGuestNote" class="tbN">🎮 <b>Modo invitado:</b> juegas la vista previa, sin huevas. Para jugar <b>POR HUEVAS</b> (vidas, misiones y ranking de Telegram) abre el juego desde el bot <b>@FrogFigthbot</b> en Telegram. / <b>Guest mode:</b> preview only, no spawn — open the game from the <b>@FrogFigthbot</b> bot in Telegram to play for spawn.</div>
   <div class="tbN">El mismo juego de siempre, en su nueva casa. Ya puedes conectar tu billetera TON:
   es SOLO LECTURA — verás tu dirección y tu saldo, aquí no se firma ni se envía nada.
   Compras, packs y retiros siguen sin estar activos (llegan en un paso posterior de la Fase 2).
@@ -4507,8 +4507,8 @@ setInterval(ffbLoadRank, 30000);
    flow stays stubbed (Phase 2) and no order can be placed from here.
    GG-042FED (Goliath): the TON price used for the USDT quote is the
    market rate marked up 5% — see TON_USDT_MARKUP in packQuoteFor. */
-const PACK_TON_PER_PACK = 3;                    /* one pack = 💎 3 TON (Goliath, GG-666758) */
-const TON_USDT_MARKUP = 1.05;                   /* GG-042FED (Goliath): TON price for USDT quotes = market × 1.05 */
+let PACK_TON_PER_PACK = 3;                      /* one pack = 💎 3 TON (Goliath, GG-666758) — let, not const: the owner's price config (GG-28B083, tgPrices at boot) overrides it live */
+let TON_USDT_MARKUP = 1.05;                     /* GG-042FED (Goliath): TON price for USDT quotes = market × 1.05 — same GG-28B083 override */
 const PACK_USDT_CONTRACT = '0x55d398326f99059fF775485246999027B3197955'; /* BSC USDT (BEP20, 18 decimals) — verified on BscScan */
 const PACK_USDT_DECIMALS = 18;
 const PACK_BNB_CHAIN_ID = '0x38';               /* BNB Smart Chain mainnet = 56 */
@@ -5350,9 +5350,11 @@ const FFR_API = '/api/luna-games?ffrewards=1';
    GG-3C54A7 had lowered it from 5),
    withdrawal fee 5% (the player
    receives 95% of the amount). Display + preview validation only:
-   the withdraw action itself stays blocked at entry (Phase 2). */
-const FFR_MIN_WITHDRAW_TON = 0.4;
-const FFR_WITHDRAW_FEE = 0.05;
+   the withdraw action itself stays blocked at entry (Phase 2).
+   GG-28B083: both numbers are now the FALLBACK defaults — the
+   owner's saved price config (tgPrices) replaces them at boot. */
+let FFR_MIN_WITHDRAW_TON = 0.4;   /* let, not const: owner's price config (GG-28B083) overrides at boot */
+let FFR_WITHDRAW_FEE = 0.05;      /* fraction form of the config's withdrawFeePct */
 /* The owner's current reward rates, refreshed by every server read
    that carries them (pot + balance below). DISPLAY ONLY — the end
    screens price the bounty with these; the server always computes
@@ -6304,6 +6306,10 @@ ffmsRender();
     if (!sdkReady){ btn.disabled = true; btn.textContent = T('tonLoadingBtn'); if (box) box.style.display = 'none'; return; }
     if (wallet && wallet.account && wallet.account.address){
       var friendly = rawToFriendly(wallet.account.address);
+      /* Publish the connected wallet for the tg module's owner
+         gate (GG-28B083 admin price panel). Display plumbing
+         only — the server still trusts nothing but initData. */
+      try { window.__tonWallet = friendly; if (window.__tgGate) window.__tgGate(friendly); } catch (e) {}
       btn.disabled = false;
       btn.textContent = '💎 ' + shortAddr(friendly);
       if (box) box.style.display = 'block';
@@ -6313,6 +6319,7 @@ ffmsRender();
         if (wallet && balLine) balLine.textContent = T('tonBalance') + ': 💎 ' + fmtTon(nano) + ' TON';
       }).catch(function(){ if (balLine) balLine.textContent = T('tonBalance') + ': ' + T('tonBalFail'); });
     } else {
+      try { window.__tonWallet = ''; if (window.__tgGate) window.__tgGate(''); } catch (e) {}
       btn.disabled = false;
       btn.textContent = T('tonConnectBtn');
       if (box) box.style.display = 'none';
@@ -6362,6 +6369,90 @@ ffmsRender();
 })();
 </script>
 <script>
+/* ===== TON PRICE CONFIG (Goliath GG-28B083) =====
+   The game's TON prices live on the game's own backend
+   (tg:config:prices — ?tg=1 action tgPrices, a public read of
+   prices only). This script fetches them at boot and applies
+   them over the shipped constants: pack 💎/pack + the USDT
+   markup (pack block), withdraw minimum + fee (rewards block),
+   the premium chest's 💎 (ffbPrizeTxt) and the points parity
+   note next to the points line. If the read fails, the shipped
+   constants stand — they ARE the config defaults, so a dark
+   backend changes nothing on screen. Goliath edits the values
+   from his in-game admin panel (tg module below); the save is
+   gated server-side on his validated Telegram id. */
+(function(){
+  'use strict';
+  var DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027 };
+  window.__tgPrices = { packTon: DEFAULTS.packTon, markup: DEFAULTS.markup, withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100 };
+  var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon };
+  function fmtTon(n){ return String(Math.round(Number(n) * 10000) / 10000); }
+  /* The withdraw strings bake the minimum into all 18 dictionaries
+     (ffrMin / ffrNeedMore) — swap the 💎 figure for the configured
+     one. Only called when the value actually changed. */
+  function patchMinStrings(min){
+    for (var lg in I) { var d = I[lg]; if (!d) continue;
+      ['ffrMin', 'ffrNeedMore'].forEach(function(k){
+        if (typeof d[k] === 'string') d[k] = d[k].replace(/💎\s*[0-9.]+\s*TON/g, '💎 ' + fmtTon(min) + ' TON');
+      });
+    }
+  }
+  /* The fee lives inside ffrFee / ffrReceive as "5%", "5 %" or
+     "%5" depending on the language. The digit-guard keeps the
+     "95%" (what the player receives) untouched. */
+  function patchFeeStrings(pct){
+    for (var lg in I) { var d = I[lg]; if (!d) continue;
+      ['ffrFee', 'ffrReceive'].forEach(function(k){
+        if (typeof d[k] === 'string') d[k] = d[k].replace(/(^|[^0-9])5\s?%/g, '$1' + pct + '%').replace(/%\s?5(?![0-9])/g, '%' + pct);
+      });
+    }
+  }
+  function patchChestStrings(ton){
+    ['en', 'es'].forEach(function(lg){
+      if (I[lg] && typeof I[lg].ffbPrizeTxt === 'string') I[lg].ffbPrizeTxt = I[lg].ffbPrizeTxt.replace('💎 5.2 TON', '💎 ' + fmtTon(ton) + ' TON');
+    });
+  }
+  /* The points parity note (100 units ≈ 💎 rate) sits in the
+     points line; the unit word follows the GG-28B083 rename —
+     ES huevas, EN spawn, every other language keeps pts. */
+  function renderRedeem(){
+    var el = document.getElementById('tgRedeemNote'); if (!el) return;
+    var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+    var unit = lg === 'es' ? 'huevas' : (lg === 'en' ? 'spawn' : 'pts');
+    el.textContent = ' · 💱 100 ' + unit + ' ≈ 💎 ' + fmtTon(window.__tgPrices.redeemTonPer100) + ' TON';
+  }
+  window.__tgRenderRedeem = renderRedeem;
+  window.__tgApplyPrices = function(p){
+    if (!p) return;
+    var P = {};
+    for (var k in DEFAULTS) { var n = Number(p[k]); P[k] = Number.isFinite(n) && n > 0 ? n : DEFAULTS[k]; }
+    /* the fee alone may legitimately be 0 — the loop above treats
+       0 as missing, so settle it explicitly */
+    P.withdrawFeePct = Number.isFinite(Number(p.withdrawFeePct)) && Number(p.withdrawFeePct) >= 0 ? Number(p.withdrawFeePct) : DEFAULTS.withdrawFeePct;
+    window.__tgPrices = P;
+    try { PACK_TON_PER_PACK = P.packTon; } catch (e) {}
+    try { TON_USDT_MARKUP = P.markup; } catch (e) {}
+    try { FFR_MIN_WITHDRAW_TON = P.withdrawMinTon; } catch (e) {}
+    try { FFR_WITHDRAW_FEE = P.withdrawFeePct / 100; } catch (e) {}
+    var dirty = false;
+    if (P.withdrawMinTon !== applied.min) { patchMinStrings(P.withdrawMinTon); applied.min = P.withdrawMinTon; dirty = true; }
+    if (P.withdrawFeePct !== applied.fee) { patchFeeStrings(P.withdrawFeePct); applied.fee = P.withdrawFeePct; dirty = true; }
+    if (P.chestTon !== applied.chest) { patchChestStrings(P.chestTon); applied.chest = P.chestTon; dirty = true; }
+    if (dirty) { try { applyI18n(); } catch (e) {} }
+    try { if (typeof packRenderPrice === 'function') packRenderPrice(); } catch (e) {}
+    try { if (typeof ffrRender === 'function') ffrRender(); } catch (e) {}
+    renderRedeem();
+  };
+  renderRedeem();
+  try {
+    fetch('/api/luna-games?tg=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgPrices' }) })
+      .then(function(r){ return r.json(); })
+      .then(function(d){ if (d && d.ok && d.prices) window.__tgApplyPrices(d.prices); })
+      .catch(function(){});
+  } catch (e) {}
+})();
+</script>
+<script>
 /* ===== FROG FIGHT · TELEGRAM BACKEND WIRING (Phase 2 Step 3, GG-F51D58) =====
    Inside Telegram (WebApp initData present) this module points the
    game's lives, daily missions, fight reports and ranking ladder
@@ -6407,6 +6498,12 @@ ffmsRender();
     ST = d;
     try { fflData = asFfl(d); } catch (e) {}
     var pv = document.getElementById('tgPtsVal'); if (pv) pv.textContent = String(d.points || 0);
+    /* Unit rename (GG-28B083): the points are frog eggs now — ES
+       "huevas", EN "spawn"; every other language keeps "pts".
+       Display only: the server fields stay points/totalPoints. */
+    var pu = document.getElementById('tgPtsUnit');
+    if (pu) { var ulg = 'en'; try { ulg = String(lang || 'en').slice(0, 2); } catch (e) {} pu.textContent = ulg === 'es' ? 'huevas' : (ulg === 'en' ? 'spawn' : 'pts'); }
+    try { if (window.__tgRenderRedeem) window.__tgRenderRedeem(); } catch (e) {}
     var nv = document.getElementById('tgNameVal'); if (nv) nv.textContent = d.name || '';
     /* Monthly cycle note (GG-3C54A7): the accumulated points zero
        at 00:00 ET on the 28th — the server sends the current
@@ -6425,6 +6522,7 @@ ffmsRender();
     try { if (typeof ffbCtl !== 'undefined' && ffbCtl && ffbCtl.fight && typeof d.missionXUrl === 'string') ffbCtl.fight.missionXUrl = d.missionXUrl; } catch (e) {}
     try { fflRender(); } catch (e) {}
     try { ffmsRender(); } catch (e) {}
+    try { evalAdmin(); } catch (e) {}
   }
 
   /* --- identity: the missions board keys off fflWallet() --- */
@@ -6485,7 +6583,7 @@ ffmsRender();
     var res = await call('tgFight', { fightId: p.fightId, roundsWon: p.roundsWon, matchWon: p.matchWon, rivalIdx: p.rivalIdx, name: profName() });
     if (res.d && res.d.tg && res.d.ok) {
       applyState(res.d);
-      if (Number(res.d.earned || 0) > 0 && !res.d.dup) { try { ffrToast('⭐ +' + res.d.earned + ' pts · ' + (res.d.points || 0) + ' pts'); } catch (e) {} }
+      if (Number(res.d.earned || 0) > 0 && !res.d.dup) { try { var tlg = 'en'; try { tlg = String(lang || 'en').slice(0, 2); } catch (e) {} var tunit = tlg === 'es' ? 'huevas' : (tlg === 'en' ? 'spawn' : 'pts'); ffrToast('⭐ +' + res.d.earned + ' ' + tunit + ' · ' + (res.d.points || 0) + ' ' + tunit); } catch (e) {} }
       return true;
     }
     return false;
@@ -6554,6 +6652,69 @@ ffmsRender();
     }
     var box = document.getElementById('tgRefBox'); if (box) box.style.display = '';
   }
+
+  /* --- owner price panel (Goliath GG-28B083) ---
+     The panel is BUILT only when BOTH gates pass: (a) the server
+     validated this session's Telegram id as the owner (ST.id —
+     the id in the tg state the server itself returned, never a
+     client claim), and (b) the connected TON wallet is the
+     owner's wallet (the one his TON funding came from). For
+     everyone else the section is never created — there is
+     nothing hidden to unhide. No password: the initData
+     signature is the credential, and the server re-checks the
+     id on the save itself (tgAdminSavePrices → 403 for any
+     other id), so a forged panel could not write anyway. */
+  var ADMIN_ID = '5767128118';
+  var ADMIN_WALLET = 'UQB389SVij5f-2Af18bi2VLcTWJSjKOSus86cNoEe2ZGqMer';
+  var adminBox = null, adminWalletNow = '';
+  window.__tgGate = function(friendly){ adminWalletNow = String(friendly || ''); try { evalAdmin(); } catch (e) {} };
+  function evalAdmin(){
+    var ok = !!(ST && String(ST.id) === ADMIN_ID && adminWalletNow === ADMIN_WALLET);
+    if (ok) { if (!adminBox) buildAdmin(); }
+    else if (adminBox) { try { adminBox.remove(); } catch (e) {} adminBox = null; }
+  }
+  function buildAdmin(){
+    var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+    var es = lg === 'es';
+    var P = window.__tgPrices || { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027 };
+    var L = es
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', pack: 'Pack (TON)', markup: 'Recargo USDT (×)', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (TON)', chest: 'Cofre premium (TON)', redeem: 'Canje: 100 huevas = (TON)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.' }
+      : { title: '🛠 GAME PRICES — OWNER ONLY', pack: 'Pack (TON)', markup: 'USDT markup (×)', fee: 'Withdraw fee (%)', min: 'Withdraw minimum (TON)', chest: 'Premium chest (TON)', redeem: 'Redemption: 100 spawn = (TON)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.' };
+    var fields = [['packTon', L.pack], ['markup', L.markup], ['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['redeemTonPer100', L.redeem]];
+    adminBox = document.createElement('div');
+    adminBox.id = 'tgAdminPanel';
+    adminBox.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(232,193,90,.65);border-radius:12px;background:rgba(24,20,4,.65);text-align:left';
+    var h = '<div style="color:#ffe9a8;font-size:14px;font-weight:800;margin-bottom:8px">' + L.title + '</div>';
+    fields.forEach(function(f){
+      h += '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px;color:#e9f5ee;font-size:13px;font-weight:700;margin-top:6px">' + f[1] +
+        '<input id="tgAdm_' + f[0] + '" type="number" step="any" min="0" value="' + P[f[0]] + '" style="width:110px;padding:6px 8px;border-radius:8px;border:1px solid #7d6a2f;background:#0d2417;color:#ffe9a8;font-size:13px;font-weight:700"></label>';
+    });
+    h += '<button id="tgAdmSave" type="button" style="margin-top:10px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' + L.save + '</button>' +
+      '<div id="tgAdmLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>';
+    adminBox.innerHTML = h;
+    var anchor = document.getElementById('tgRefBox');
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(adminBox, anchor.nextSibling);
+    else { var bar = document.getElementById('tonBar'); if (bar) bar.appendChild(adminBox); }
+    var btn = document.getElementById('tgAdmSave');
+    if (btn) btn.addEventListener('click', function(){
+      var prices = {};
+      fields.forEach(function(f){ var el = document.getElementById('tgAdm_' + f[0]); if (el) prices[f[0]] = Number(el.value); });
+      var line = document.getElementById('tgAdmLine'); if (line) line.textContent = '…';
+      call('tgAdminSavePrices', { prices: prices }).then(function(res){
+        var line2 = document.getElementById('tgAdmLine');
+        if (res.d && res.d.ok && res.d.prices) {
+          try { if (window.__tgApplyPrices) window.__tgApplyPrices(res.d.prices); } catch (e) {}
+          if (line2) line2.textContent = L.saved;
+        } else if (line2) line2.textContent = L.fail;
+      }).catch(function(){ var line3 = document.getElementById('tgAdmLine'); if (line3) line3.textContent = L.fail; });
+    });
+  }
+  /* The wallet may already be connected before this module runs
+     (or connect while it idles) — keep the gate in step. */
+  setInterval(function(){
+    var w = ''; try { w = String(window.__tonWallet || ''); } catch (e) {}
+    if (w !== adminWalletNow) { adminWalletNow = w; try { evalAdmin(); } catch (e) {} }
+  }, 2000);
 
   /* --- boot: register (referral rides the first hello), then go --- */
   call('tgHello', { ref: startParam, name: profName() }).then(function(res){

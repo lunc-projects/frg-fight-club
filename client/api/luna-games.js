@@ -10435,6 +10435,49 @@ export async function ffrHandler(req, res) {
    — record only, no points, matching the bot's own discipline. */
 const TG_PTS_WIN = 3;
 const TG_PTS_KING_WIN = 10;
+const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
+/* Owner-editable TON price config (GG-28B083): stored at
+   tg:config:prices, read publicly by the TON copy at boot
+   (tgPrices) and written ONLY by the owner (tgAdminSavePrices,
+   gated on the validated initData user id above — no password,
+   the Telegram signature IS the credential). Defaults = the
+   values the TON copy shipped with: pack 💎 3 TON (GG-666758)
+   with the × 1.05 USDT markup (GG-042FED), withdraw minimum
+   💎 0.4 TON (GG-D3AB7F) with a 5% fee (GG-801A06), the premium
+   chest's 💎 5.2 TON, and the points parity rate (100 pts =
+   💎 0.027 TON). The page falls back to these same numbers when
+   the read fails, so a dark store changes nothing on screen. */
+const TG_PRICE_DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027 };
+const TG_PRICE_SPEC = {
+  packTon: { min: 0, max: 1000, minEx: true },
+  markup: { min: 1, max: 2, minEx: false },
+  withdrawFeePct: { min: 0, max: 50, minEx: false },
+  withdrawMinTon: { min: 0.01, max: 100, minEx: false },
+  chestTon: { min: 0, max: 10000, minEx: true },
+  redeemTonPer100: { min: 0, max: 10, minEx: true },
+};
+function tgPriceClean(v, key) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  const s = TG_PRICE_SPEC[key];
+  if ((s.minEx ? n <= s.min : n < s.min) || n > s.max) return null;
+  return Math.round(n * 1e6) / 1e6;
+}
+async function tgGetPrices() {
+  const out = { ...TG_PRICE_DEFAULTS };
+  try {
+    const r = await packPipeline([['GET', 'tg:config:prices']]);
+    const raw = r && r[0] && r[0].result;
+    if (raw) {
+      const stored = JSON.parse(raw);
+      for (const k of Object.keys(TG_PRICE_DEFAULTS)) {
+        const c = tgPriceClean(stored && stored[k], k);
+        if (c !== null) out[k] = c;
+      }
+    }
+  } catch (e) { /* defaults stand */ }
+  return out;
+}
 const TG_KING_GOAL = 10;      /* M2: King wins today needed (Terra parity) */
 const TG_WINS_GOAL = 3;       /* M3 (substituted): fights won today needed */
 const TG_STATE_TTL_SEC = 3 * 24 * 3600;
@@ -10586,6 +10629,11 @@ export async function tgHandler(req, res) {
     if (action === 'tgLadder') {
       return res.status(200).json({ ok: true, rows: await tgLadderRows() });
     }
+    /* Public read (no initData): the TON price config the page
+       applies at boot (GG-28B083). Prices only — no player data. */
+    if (action === 'tgPrices') {
+      return res.status(200).json({ ok: true, prices: await tgGetPrices() });
+    }
     /* Every other action needs a validated Telegram identity. The
        user object comes from the initData signature check ONLY. */
     const user = typeof body.initData === 'string' ? verifyInitData(body.initData, token) : null;
@@ -10593,6 +10641,24 @@ export async function tgHandler(req, res) {
     const uid = String(user.id);
     const tgName = ffrCleanName([user.first_name, user.last_name].filter(Boolean).join(' '));
     const bodyName = ffrCleanName(body.name);
+
+    /* Owner price save (GG-28B083): the validated Telegram id is
+       the whole gate — any other id gets a 403 and NOTHING is
+       written. Every supplied field must clean into its range or
+       the whole save is rejected (no partial writes). */
+    if (action === 'tgAdminSavePrices') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const inc = (body.prices && typeof body.prices === 'object') ? body.prices : {};
+      const next = { ...(await tgGetPrices()) };
+      for (const k of Object.keys(TG_PRICE_DEFAULTS)) {
+        if (inc[k] === undefined) continue;
+        const c = tgPriceClean(inc[k], k);
+        if (c === null) return res.status(400).json({ ok: false, error: 'bad ' + k });
+        next[k] = c;
+      }
+      await packPipeline([['SET', 'tg:config:prices', JSON.stringify(next)]]);
+      return res.status(200).json({ ok: true, tg: true, prices: next });
+    }
 
     if (action === 'tgHello' || action === 'tgState') {
       let p = await tgGetPlayer(uid);
