@@ -77,7 +77,14 @@ window.tonAmtSub = function(str, lunc){ return String(str).replace('{a}', '💎 
 #tonBar .tbT{font-weight:800;letter-spacing:.4px;color:#e8c15a;font-size:15px}
 #tonBar .tbN{color:#9fc4ae;font-size:12.5px;margin-top:5px;line-height:1.45}
 #tonConnectBtn{margin-top:9px;width:100%;padding:13px;border-radius:12px;border:1px solid rgba(232,193,90,.55);
-  background:linear-gradient(180deg,#123324,#0b2016);color:#e9f5ee;font-size:15.5px;font-weight:800;opacity:.75;cursor:not-allowed}
+  background:linear-gradient(180deg,#123324,#0b2016);color:#e9f5ee;font-size:15.5px;font-weight:800;cursor:pointer}
+#tonConnectBtn:disabled{opacity:.6;cursor:wait}
+/* GG-1B42A2: connected-wallet box (address + balance + disconnect) */
+#tonWalletBox{margin-top:9px;padding:10px 12px;border:1px solid rgba(63,227,255,.4);border-radius:12px;background:rgba(6,24,30,.65);text-align:left}
+#tonAddrLine{color:#e9f5ee;font-size:13.5px;font-weight:800;word-break:break-all}
+#tonBalLine{color:#3fe3ff;font-size:13.5px;font-weight:800;margin-top:3px}
+#tonDiscBtn{margin-top:8px;padding:8px 14px;border-radius:10px;border:1px solid rgba(255,90,78,.6);
+  background:rgba(60,14,10,.5);color:#ffb3ab;font-size:13px;font-weight:800;cursor:pointer}
 /* GG-10E684: TON reference prices + fighter stats panel */
 .tonRef{display:block;font-size:11.5px;color:var(--cyan);font-weight:800;margin-top:1px}
 .tonRefLine{margin-top:6px;color:var(--cyan);font-weight:800}
@@ -417,9 +424,16 @@ body{font-weight:700}
 <body>
 <div id="tonBar">
   <div class="tbT">🐸 FROG FIGHT · TELEGRAM / TON — VISTA PREVIA</div>
-  <button id="tonConnectBtn" type="button" disabled>💎 Conectar billetera TON — Próximamente (Fase 2)</button>
-  <div class="tbN">El mismo juego de siempre, en su nueva casa. En esta vista previa NO hay pagos activos:
-  compras, packs, retiros y la billetera TON llegan en la Fase 2. El juego es jugable como invitado.
+  <button id="tonConnectBtn" type="button" disabled>💎 Conectar billetera TON</button>
+  <div id="tonWalletBox" style="display:none">
+    <div id="tonAddrLine"></div>
+    <div id="tonBalLine"></div>
+    <button id="tonDiscBtn" type="button">Desconectar</button>
+  </div>
+  <div class="tbN">El mismo juego de siempre, en su nueva casa. Ya puedes conectar tu billetera TON:
+  es SOLO LECTURA — verás tu dirección y tu saldo, aquí no se firma ni se envía nada.
+  Compras, packs y retiros siguen sin estar activos (llegan en un paso posterior de la Fase 2).
+  El juego es jugable como invitado.
   Todos los precios y recompensas se muestran en TON (💎), al mismo valor en USD, redondeados hacia arriba.</div>
 </div>
 <div id="app">
@@ -6157,5 +6171,143 @@ ffmsRender();
 </script>
 <script src="ffwallet.js"></script>
 <script src="/t.js" defer></script>
+<script>
+/* ===== FASE 2 · PASO 1 (GG-1B42A2, Goliath): CONEXIÓN REAL DE
+   BILLETERA TON — SOLO LECTURA =====================================
+   Phase 2, Step 1: the TON wallet CONNECTS for real (TON Connect),
+   but it is identity + balance display ONLY:
+     - the SDK's transaction-sending API is never invoked — nothing
+       in this page can sign or send with the connected wallet;
+     - every Fase-2 money guard in this copy (packs, boosts, mint,
+       withdraw, market) stays exactly as it was and still answers
+       the Phase-2 message before any wallet is consulted;
+     - the balance is a read-only GET to a public TON API (no key).
+   Works inside Telegram (WebApp) and in a normal browser. */
+(function(){
+  'use strict';
+  /* i18n: full ES + EN; the page's t() falls back to English for the
+     other 16 languages, exactly like the rest of the page. */
+  try {
+    Object.assign(I.en, {
+      tonConnectBtn:'💎 Connect TON wallet', tonLoadingBtn:'💎 Loading wallet…',
+      tonDisconnect:'Disconnect', tonBalance:'Balance', tonConnected:'Connected',
+      tonBalFail:'balance unavailable right now',
+      tonLoadFail:'The wallet library could not load — check your connection and reload the page.'
+    });
+    Object.assign(I.es, {
+      tonConnectBtn:'💎 Conectar billetera TON', tonLoadingBtn:'💎 Cargando billetera…',
+      tonDisconnect:'Desconectar', tonBalance:'Saldo', tonConnected:'Conectada',
+      tonBalFail:'saldo no disponible por ahora',
+      tonLoadFail:'No se pudo cargar la librería de la billetera — revisa tu conexión y recarga la página.'
+    });
+  } catch (e) {}
+
+  var MANIFEST_URL = 'https://frg-fight-club.vercel.app/frog-fight-ton/tonconnect-manifest.json';
+  var SDK_URLS = [
+    'https://cdn.jsdelivr.net/npm/@tonconnect/ui@2.0.9/dist/tonconnect-ui.min.js',
+    'https://unpkg.com/@tonconnect/ui@2.0.9/dist/tonconnect-ui.min.js'
+  ];
+  var btn = document.getElementById('tonConnectBtn');
+  var box = document.getElementById('tonWalletBox');
+  var addrLine = document.getElementById('tonAddrLine');
+  var balLine = document.getElementById('tonBalLine');
+  var discBtn = document.getElementById('tonDiscBtn');
+  if (!btn) return;
+  var tc = null, wallet = null, sdkReady = false;
+
+  function T(k){ try { return t(k); } catch (e) { return k; } }
+
+  /* raw "0:<hex>" -> user-friendly non-bounceable address (display only) */
+  function crc16(data){ var reg = 0; for (var i = 0; i < data.length; i++){ reg ^= (data[i] << 8); for (var j = 0; j < 8; j++){ reg = (reg & 0x8000) ? ((reg << 1) ^ 0x1021) : (reg << 1); reg &= 0xFFFF; } } return reg; }
+  function rawToFriendly(raw){
+    try {
+      var p = String(raw || '').split(':'); if (p.length !== 2) return String(raw || '');
+      var hex = p[1]; if (!/^[0-9a-fA-F]{64}$/.test(hex)) return String(raw);
+      var bytes = [0x51, parseInt(p[0], 10) & 0xFF];
+      for (var i = 0; i < 64; i += 2) bytes.push(parseInt(hex.substr(i, 2), 16));
+      var c = crc16(bytes); bytes.push((c >> 8) & 0xFF, c & 0xFF);
+      var bin = ''; for (var k = 0; k < bytes.length; k++) bin += String.fromCharCode(bytes[k]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_');
+    } catch (e) { return String(raw || ''); }
+  }
+  function shortAddr(a){ return a && a.length > 14 ? a.slice(0, 6) + '…' + a.slice(-4) : (a || ''); }
+  function fmtTon(nano){
+    var s = String(nano == null ? '' : nano).replace(/[^0-9]/g, ''); if (!s) return '0';
+    while (s.length < 10) s = '0' + s;
+    var whole = s.slice(0, s.length - 9), frac = s.slice(s.length - 9).replace(/0+$/, '').slice(0, 4);
+    return frac ? whole + '.' + frac : whole;
+  }
+  /* Read-only balance: toncenter (keyless) first, tonapi as fallback. */
+  function fetchBalance(rawAddr){
+    return fetch('https://toncenter.com/api/v2/getAddressBalance?address=' + encodeURIComponent(rawAddr))
+      .then(function(r){ return r.json(); })
+      .then(function(j){ if (j && j.ok && j.result != null) return String(j.result); throw new Error('toncenter'); })
+      .catch(function(){
+        return fetch('https://tonapi.io/v2/accounts/' + encodeURIComponent(rawAddr))
+          .then(function(r){ return r.json(); })
+          .then(function(j){ if (j && j.balance != null) return String(j.balance); throw new Error('tonapi'); });
+      });
+  }
+
+  function render(){
+    if (discBtn) discBtn.textContent = T('tonDisconnect');
+    if (!sdkReady){ btn.disabled = true; btn.textContent = T('tonLoadingBtn'); if (box) box.style.display = 'none'; return; }
+    if (wallet && wallet.account && wallet.account.address){
+      var friendly = rawToFriendly(wallet.account.address);
+      btn.disabled = false;
+      btn.textContent = '💎 ' + shortAddr(friendly);
+      if (box) box.style.display = 'block';
+      if (addrLine) addrLine.textContent = '💎 ' + T('tonConnected') + ': ' + friendly;
+      if (balLine) balLine.textContent = T('tonBalance') + ': …';
+      fetchBalance(wallet.account.address).then(function(nano){
+        if (wallet && balLine) balLine.textContent = T('tonBalance') + ': 💎 ' + fmtTon(nano) + ' TON';
+      }).catch(function(){ if (balLine) balLine.textContent = T('tonBalance') + ': ' + T('tonBalFail'); });
+    } else {
+      btn.disabled = false;
+      btn.textContent = T('tonConnectBtn');
+      if (box) box.style.display = 'none';
+    }
+  }
+
+  /* Multi-route script loader — same pattern the page already uses
+     for its WalletConnect library (jsDelivr, then unpkg). */
+  function loadSdk(urls){
+    return new Promise(function(resolve, reject){
+      var i = 0;
+      (function next(){
+        if (i >= urls.length) return reject(new Error('sdk load failed'));
+        var s = document.createElement('script');
+        var done = false;
+        var to = setTimeout(function(){ if (!done){ done = true; try { s.remove(); } catch (e) {} i++; next(); } }, 12000);
+        s.onload = function(){ if (done) return; done = true; clearTimeout(to);
+          if (window.TON_CONNECT_UI && window.TON_CONNECT_UI.TonConnectUI) resolve(window.TON_CONNECT_UI.TonConnectUI);
+          else { i++; next(); } };
+        s.onerror = function(){ if (done) return; done = true; clearTimeout(to); i++; next(); };
+        s.src = urls[i]; s.async = true;
+        document.head.appendChild(s);
+      })();
+    });
+  }
+
+  btn.addEventListener('click', function(){ if (tc) { try { tc.openModal(); } catch (e) {} } });
+  if (discBtn) discBtn.addEventListener('click', function(){ if (tc) { try { tc.disconnect(); } catch (e) {} } });
+  var ls = document.getElementById('langSel');
+  if (ls) ls.addEventListener('change', function(){ setTimeout(render, 80); });
+
+  render();
+  loadSdk(SDK_URLS).then(function(TonConnectUI){
+    tc = new TonConnectUI({ manifestUrl: MANIFEST_URL, actionsConfiguration: { twaReturnUrl: 'https://frg-fight-club.vercel.app/frog-fight-ton/' } });
+    /* READ-ONLY WIRING: this page only ever LISTENS for connection
+       status. No transaction or signing method of this SDK is called
+       anywhere in this page — the wallet cannot move funds here. */
+    tc.onStatusChange(function(w){ wallet = w || null; render(); });
+    if (tc.connectionRestored) tc.connectionRestored.then(function(){ render(); }).catch(function(){});
+    sdkReady = true; render();
+  }).catch(function(){
+    btn.disabled = true; btn.textContent = '💎 TON';
+    if (box){ box.style.display = 'block'; if (addrLine) addrLine.textContent = T('tonLoadFail'); if (balLine) balLine.textContent = ''; if (discBtn) discBtn.style.display = 'none'; }
+  });
+})();
+</script>
 </body>
 </html>
