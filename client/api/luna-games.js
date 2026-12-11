@@ -11700,7 +11700,11 @@ export async function tgHandler(req, res) {
       if (op === 'refund_lookup') {
         const rec = await tgStarsGetPayment(String(body.chargeId || ''));
         if (!rec) return res.status(404).json({ ok: false, error: 'not found' });
-        return res.status(200).json({ ok: true, uid: rec.uid, status: rec.status, product: rec.product, stars: rec.stars });
+        /* GG-AA986F: refundedAt/refundedBy ride along so the bot
+           can CONFIRM a refund's registration to the owner from a
+           read-back (state + when it was registered), not from
+           its own say-so. */
+        return res.status(200).json({ ok: true, uid: rec.uid, status: rec.status, product: rec.product, stars: rec.stars, refundedAt: rec.refundedAt || null, refundedBy: rec.refundedBy || null });
       }
       if (op === 'refund_mark') {
         const rec = await tgStarsGetPayment(String(body.chargeId || ''));
