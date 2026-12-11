@@ -7032,8 +7032,11 @@ ffmsRender();
   /* --- owner month-end payout panel (Goliath GG-CF311C) ---
      The Terra flow's shape, on TON: the owner REVIEWS the
      month's table first (server-computed from the players'
-     current-cycle points at the live redemption rate — the
-     page invents no amounts), then pays each batch FROM HIS
+     current-cycle points at the live redemption rate, LESS
+     his live withdraw fee, and payable only at or above his
+     live withdraw minimum — every row shows bruto / comisión
+     / neto and the page invents no amounts; batches send the
+     NET and below-minimum rows never enter one), then pays each batch FROM HIS
      OWN connected wallet: TON Connect caps a transaction at
      4 messages, so the sendable rows go out in batches of at
      most 4 and EVERY batch needs his confirmation in the
@@ -7076,7 +7079,8 @@ ffmsRender();
     return lg === 'es' ? {
       title: '🧾 PAGOS DE FIN DE MES — SOLO TÚ', cycle: 'Ciclo', closes: 'cierra el',
       player: 'Jugador', pts: 'Huevas', noWallet: 'sin billetera', paidTag: '✅ PAGADO',
-      total: 'TOTAL', toPay: 'por pagar', paidWord: 'pagados',
+      gross: 'Bruto', fee: 'Comisión', net: 'Neto', belowMin: 'bajo el mínimo',
+      total: 'TOTAL', toPay: 'neto por pagar', paidWord: 'pagados',
       payBatch: '💸 PAGAR LOTE', payments: 'pagos', refresh: '↻ Actualizar tabla',
       loading: 'Cargando la tabla…', loadFail: 'La tabla no cargó — toca Actualizar.',
       empty: 'Nadie tiene saldo por pagar en este ciclo.',
@@ -7085,11 +7089,12 @@ ffmsRender();
       cancelled: 'Lote no enviado (cancelado o falló) — no se marcó nada.',
       markFail: '⚠️ El lote SE ENVIÓ pero el marcado falló — NO lo pagues otra vez; hay que registrarlo a mano.',
       noSender: 'La billetera no está lista para enviar — reconéctala e inténtalo de nuevo.',
-      note: 'Pagas desde TU billetera: revisa la tabla y cada lote (máx. 4 pagos) pide tu confirmación en la billetera. El juego no guarda llaves ni paga solo. «Sin billetera» = ese jugador aún no conectó la suya: no se le puede pagar todavía.'
+      note: 'Pagas desde TU billetera: revisa la tabla y cada lote (máx. 4 pagos) pide tu confirmación en la billetera. El juego no guarda llaves ni paga solo. Los montos son NETOS: ya traen tu comisión descontada, y lo que no llega a tu mínimo se muestra como «bajo el mínimo» pero no entra en ningún lote. «Sin billetera» = ese jugador aún no conectó la suya: no se le puede pagar todavía.'
     } : {
       title: '🧾 MONTH-END PAYOUTS — OWNER ONLY', cycle: 'Cycle', closes: 'closes',
       player: 'Player', pts: 'Spawn', noWallet: 'no wallet', paidTag: '✅ PAID',
-      total: 'TOTAL', toPay: 'to pay', paidWord: 'paid',
+      gross: 'Gross', fee: 'Fee', net: 'Net', belowMin: 'below minimum',
+      total: 'TOTAL', toPay: 'net to pay', paidWord: 'paid',
       payBatch: '💸 PAY BATCH', payments: 'payments', refresh: '↻ Refresh table',
       loading: 'Loading the table…', loadFail: 'The table did not load — tap Refresh.',
       empty: 'Nobody has a payable balance in this cycle.',
@@ -7098,7 +7103,7 @@ ffmsRender();
       cancelled: 'Batch not sent (cancelled or failed) — nothing was marked.',
       markFail: '⚠️ The batch WAS SENT but the marking failed — do NOT pay it again; it must be recorded by hand.',
       noSender: 'The wallet is not ready to send — reconnect it and try again.',
-      note: 'You pay from YOUR wallet: review the table, and every batch (max 4 payments) asks your confirmation in the wallet. The game holds no keys and never pays on its own. "No wallet" = that player has not connected theirs yet: they cannot be paid yet.'
+      note: 'You pay from YOUR wallet: review the table, and every batch (max 4 payments) asks your confirmation in the wallet. The game holds no keys and never pays on its own. Amounts are NET: your fee is already deducted, and anything under your minimum shows as "below minimum" but never enters a batch. "No wallet" = that player has not connected theirs yet: they cannot be paid yet.'
     };
   }
   function payLine(msg){
@@ -7132,9 +7137,12 @@ ffmsRender();
     }).catch(function(){ var b2 = document.getElementById('tgPayBody'); if (b2) b2.textContent = payStrings().loadFail; });
   }
   function payBatches(){
-    /* Sendable = has a linked wallet AND not yet paid. TON
-       Connect allows at most 4 messages per transaction. */
-    var sendable = (payData.rows || []).filter(function(r){ return !r.paid && r.wallet; });
+    /* Sendable = payable (NET at or above the owner's minimum,
+       as the server computed it) AND has a linked wallet AND
+       not yet paid. Batches carry the NET amount (amountNano
+       is the net server-side). TON Connect allows at most 4
+       messages per transaction. */
+    var sendable = (payData.rows || []).filter(function(r){ return !r.paid && r.payable && r.wallet; });
     var out = [];
     for (var i = 0; i < sendable.length; i += 4) out.push(sendable.slice(i, i + 4));
     return out;
@@ -7145,17 +7153,27 @@ ffmsRender();
     var L = payStrings();
     var rows = payData.rows || [];
     if (!rows.length) { body.innerHTML = '<div>' + L.empty + '</div>'; return; }
-    var h = '<div style="color:#9fc4ae;font-size:12px;margin-bottom:6px">' + L.cycle + ' ' + escH(payData.cycleKey) + ' · ' + L.closes + ' ' + escH(payData.cycleEnds) + '</div>';
+    var h = '<div style="color:#9fc4ae;font-size:12px;margin-bottom:6px">' + L.cycle + ' ' + escH(payData.cycleKey) + ' · ' + L.closes + ' ' + escH(payData.cycleEnds) +
+      (payData.withdrawFeePct != null && payData.withdrawMinTon != null ? ' · ' + L.fee + ' ' + escH(String(payData.withdrawFeePct)) + '% · min ' + escH(String(payData.withdrawMinTon)) + ' TON' : '') + '</div>';
     h += '<table style="width:100%;border-collapse:collapse;font-size:12.5px">';
-    h += '<tr style="color:#9fc4ae;text-align:left"><th style="padding:3px 4px">' + L.player + '</th><th style="padding:3px 4px;text-align:right">' + L.pts + '</th><th style="padding:3px 4px;text-align:right">💎 TON</th><th style="padding:3px 4px"></th></tr>';
+    h += '<tr style="color:#9fc4ae;text-align:left"><th style="padding:3px 4px">' + L.player + '</th><th style="padding:3px 4px;text-align:right">' + L.pts + '</th><th style="padding:3px 4px;text-align:right">' + L.gross + '</th><th style="padding:3px 4px;text-align:right">' + L.fee + '</th><th style="padding:3px 4px;text-align:right">' + L.net + '</th><th style="padding:3px 4px"></th></tr>';
     var unpaidNano = 0n, paidCount = 0;
     rows.forEach(function(r){
-      if (r.paid) paidCount++; else unpaidNano += BigInt(String(r.amountNano || '0'));
+      /* amountNano is the NET (server-computed). The total is
+         the total NET PAYABLE: unpaid rows at or above the
+         minimum only — below-minimum rows are shown, never
+         summed into what can go out. */
+      if (r.paid) paidCount++; else if (r.payable) unpaidNano += BigInt(String(r.amountNano || '0'));
+      var tag = '';
+      if (r.paid) tag = '<span style="color:#7ee2a0;font-weight:800">' + L.paidTag + '</span>';
+      else if (!r.payable) tag = '<span style="color:#e2a07e;font-weight:800">' + L.belowMin + '</span>';
       h += '<tr style="border-top:1px solid rgba(232,193,90,.18)">' +
         '<td style="padding:4px">' + escH(r.name || ('#' + r.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px">' + (r.wallet ? escH(shortW(r.wallet)) : L.noWallet) + '</span></td>' +
         '<td style="padding:4px;text-align:right">' + Number(r.points || 0).toLocaleString('en-US') + '</td>' +
+        '<td style="padding:4px;text-align:right;color:#9fc4ae">' + nanoToTonTxt(r.grossNano) + '</td>' +
+        '<td style="padding:4px;text-align:right;color:#9fc4ae">−' + nanoToTonTxt(r.feeNano) + '</td>' +
         '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">' + nanoToTonTxt(r.amountNano) + '</td>' +
-        '<td style="padding:4px;text-align:right">' + (r.paid ? '<span style="color:#7ee2a0;font-weight:800">' + L.paidTag + '</span>' : '') + '</td></tr>';
+        '<td style="padding:4px;text-align:right">' + tag + '</td></tr>';
     });
     h += '</table>';
     h += '<div style="margin-top:8px;color:#ffe9a8;font-weight:800">' + L.total + ': 💎 ' + nanoToTonTxt(String(unpaidNano)) + ' TON ' + L.toPay + ' · ' + paidCount + ' ' + L.paidWord + '</div>';

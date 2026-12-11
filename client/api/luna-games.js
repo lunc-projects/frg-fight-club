@@ -10490,17 +10490,22 @@ export async function ffrHandler(req, res) {
 
    MONTH-END PAYOUTS (GG-CF311C): the tg accrual is the
    player's current-cycle points; the TON owed is points x
-   tg:config:prices redeemTonPer100 / 100, computed with the
-   LIVE config (tgGetPrices) in integer nanotons — there is no
-   second accrual anywhere (the in-game pot card is a display
-   of the Terra pot converted at parity and is NOT a source
-   for these amounts). tgPayoutTable / tgPayoutMarkPaid are
+   tg:config:prices redeemTonPer100 / 100 LESS the LIVE
+   withdrawFeePct, payable only at or above the LIVE
+   withdrawMinTon, computed with the LIVE config (tgGetPrices)
+   in integer nanotons (see tgPayoutAmount for the exact fee
+   rounding rule) — there is no second accrual anywhere (the
+   in-game pot card is a display of the Terra pot converted at
+   parity and is NOT a source for these amounts).
+   tgPayoutTable / tgPayoutMarkPaid are
    OWNER-ONLY (validated initData id == TG_ADMIN_ID, else 403
    before any read or write). Marks live at tg:payout:<cycleId>
-   as { tgId: {points, amountNano, amountTon, txRef, at, by} };
-   marking is idempotent (an already-paid row is a no-op) and
-   rejects any row whose player has no payable balance in the
-   CURRENT cycle. This surface NEVER sends TON and holds no
+   as { tgId: {points, amountNano, amountTon, grossNano,
+   feeNano, txRef, at, by} } — amountNano/amountTon are the
+   server-computed NET; marking is idempotent (an already-paid
+   row is a no-op) and rejects any row whose player has no
+   payable balance in the CURRENT cycle (below-minimum rows
+   included). This surface NEVER sends TON and holds no
    keys: the page's owner panel sends from Goliath's own
    connected wallet (his signature per batch, via TON Connect)
    and only then reports the batch here to be marked. */
@@ -10728,14 +10733,40 @@ async function tgMarketGet(id) {
 /* ---- month-end payouts (GG-CF311C) ----
    The amount owed to a player is their CURRENT-cycle points at
    the LIVE redemption rate (tg:config:prices redeemTonPer100 =
-   TON per 100 points). Integer math only: the rate is cleaned
-   to at most 6 decimals, so rate x 1e6 is an integer count of
-   micro-TON per 100 points and nanotons per point is exactly
-   microPer100 x 10 — no float ever touches a payout amount. */
+   TON per 100 points), LESS the owner's LIVE withdraw fee, and
+   payable only at or above the owner's LIVE withdraw minimum
+   (GG-D3AB7F: fee 5%, minimum 0.4 TON — both owner-editable in
+   tg:config:prices and read through tgGetPrices, never the
+   defaults when a live value is stored).
+   Integer math only: the rate is cleaned to at most 6 decimals,
+   so rate x 1e6 is an integer count of micro-TON per 100 points
+   and gross nanotons per point is exactly microPer100 x 10.
+   ROUNDING RULE for the fee: the fee percentage is likewise
+   cleaned to at most 6 decimals, so feePct x 1e6 is an integer
+   count of micro-percent; feeNano = floor(grossNano x
+   feeMicro / (100 x 1e6)), computed in BigInt so the product
+   can never lose precision, and the truncation is a FLOOR
+   (amounts are non-negative) — the fee never rounds up, the
+   player keeps the sub-nanoton remainder. netNano = grossNano
+   - feeNano, and a row is payable iff netNano >= the minimum
+   in nanotons (minTon x 1e9, rounded to the nearest nanoton)
+   and netNano > 0. No float ever decides a payout amount (the
+   *Ton fields are display-only divisions of the integers). */
 function tgPayoutAmount(points, prices) {
   const microPer100 = Math.round(Number(prices.redeemTonPer100) * 1e6);
-  const nano = Math.max(0, Math.floor(Number(points) || 0)) * microPer100 * 10;
-  return { nano: String(nano), ton: nano / 1e9 };
+  const pts = Math.max(0, Math.floor(Number(points) || 0));
+  const grossNano = pts * microPer100 * 10;
+  const feeMicro = Math.round(Number(prices.withdrawFeePct) * 1e6);
+  const feeNano = Number((BigInt(grossNano) * BigInt(feeMicro)) / 100000000n);
+  const netNano = grossNano - feeNano;
+  const minNano = Math.round(Number(prices.withdrawMinTon) * 1e9);
+  return {
+    grossNano: String(grossNano), grossTon: grossNano / 1e9,
+    feeNano: String(feeNano), feeTon: feeNano / 1e9,
+    nano: String(netNano), ton: netNano / 1e9,
+    netNano: String(netNano), netTon: netNano / 1e9,
+    payable: netNano > 0 && netNano >= minNano,
+  };
 }
 async function tgAllPlayers() {
   const keys = [];
@@ -10768,10 +10799,17 @@ async function tgPayoutPaidMap(cycleId) {
   return {};
 }
 /* The full payout table for the CURRENT cycle: every player
-   with a payable balance (current-cycle points > 0), the TON
-   owed at the live rate, the wallet THEY linked ('' when none —
-   the row is listed but can never be sent to), and the paid
-   state recorded for this cycle. Sorted by amount, biggest
+   with a balance (current-cycle points > 0), the TON owed at
+   the live rate as gross / fee / NET (amountNano/amountTon are
+   the NET — the only figure that is ever sent or marked), the
+   wallet THEY linked ('' when none — the row is listed but can
+   never be sent to), the paid state recorded for this cycle,
+   and whether the row is payable at all: a row whose NET is
+   below the owner's live withdraw minimum stays VISIBLE with
+   payable=false / reason 'below-min' but is excluded from
+   marking and from the page's pay batches. totalNano/totalTon
+   are the TOTAL NET PAYABLE: the sum of netNano over rows that
+   are payable and not yet paid. Sorted by net amount, biggest
    first. This is the ONLY computation of tg payout amounts. */
 async function tgPayoutTableData() {
   const prices = await tgGetPrices();
@@ -10788,10 +10826,14 @@ async function tgPayoutTableData() {
     if (!(points > 0)) continue;
     const amt = tgPayoutAmount(points, prices);
     const paid = paidMap[id] && typeof paidMap[id] === 'object' ? paidMap[id] : null;
-    totalNano += Number(amt.nano);
+    if (amt.payable && !paid) totalNano += Number(amt.netNano);
     rows.push({
       tgId: id, name: ffrCleanName(rec.name), points,
-      amountTon: amt.ton, amountNano: amt.nano,
+      grossTon: amt.grossTon, grossNano: amt.grossNano,
+      feeTon: amt.feeTon, feeNano: amt.feeNano,
+      netTon: amt.netTon, netNano: amt.netNano,
+      amountTon: amt.netTon, amountNano: amt.netNano,
+      payable: amt.payable, reason: amt.payable ? '' : 'below-min',
       wallet: String(rec.wallet || ''),
       paid: !!paid, txRef: paid ? String(paid.txRef || '') : '', paidAt: paid ? Number(paid.at || 0) : 0,
     });
@@ -10800,6 +10842,7 @@ async function tgPayoutTableData() {
   return {
     cycleKey: cyc.id, cycleEnds: cyc.ends,
     redeemTonPer100: prices.redeemTonPer100,
+    withdrawFeePct: prices.withdrawFeePct, withdrawMinTon: prices.withdrawMinTon,
     rows, totalNano: String(totalNano), totalTon: totalNano / 1e9,
     paidMap,
   };
@@ -11094,7 +11137,9 @@ export async function tgHandler(req, res) {
       const d = await tgPayoutTableData();
       return res.status(200).json({
         ok: true, tg: true, cycleKey: d.cycleKey, cycleEnds: d.cycleEnds,
-        redeemTonPer100: d.redeemTonPer100, rows: d.rows,
+        redeemTonPer100: d.redeemTonPer100,
+        withdrawFeePct: d.withdrawFeePct, withdrawMinTon: d.withdrawMinTon,
+        rows: d.rows,
         totalTon: d.totalTon, totalNano: d.totalNano,
       });
     }
@@ -11104,9 +11149,13 @@ export async function tgHandler(req, res) {
        page sends from his TON Connect wallet and reports the
        batch here only after the wallet confirms). Idempotent:
        an already-paid row is a no-op. A row whose player has
-       no payable balance in the current cycle rejects the
-       whole call — marks are never written for money the
-       table does not show. */
+       no balance in the current cycle, whose NET is below the
+       owner's live withdraw minimum, or whose client-claimed
+       amount does not match the server's recomputed NET
+       rejects the whole call — marks are never written for
+       money the table does not show, and the amount recorded
+       is ALWAYS the server-computed net (a client amount is
+       only ever a cross-check, never the source). */
     if (action === 'tgPayoutMarkPaid') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       const cyc = tgCycle(Date.now());
@@ -11119,12 +11168,16 @@ export async function tgHandler(req, res) {
       for (const r of rowsIn) {
         const id = String((r && r.tgId) || '');
         const row = byId.get(id);
-        if (!row || !(Number(row.amountNano) > 0)) {
+        if (!row || !(Number(row.amountNano) > 0) || !row.payable) {
           return res.status(400).json({ ok: false, error: 'row not payable: ' + id });
+        }
+        if (r && r.amountNano !== undefined && String(r.amountNano) !== String(row.amountNano)) {
+          return res.status(400).json({ ok: false, error: 'amount mismatch: ' + id });
         }
         if (row.paid) continue; /* idempotent — already recorded */
         paidMap[id] = {
           points: row.points, amountNano: row.amountNano, amountTon: row.amountTon,
+          grossNano: row.grossNano, feeNano: row.feeNano,
           txRef: String((r && r.txRef) || '').slice(0, 128), at: Date.now(), by: uid,
         };
       }
@@ -11132,7 +11185,9 @@ export async function tgHandler(req, res) {
       const fresh = await tgPayoutTableData();
       return res.status(200).json({
         ok: true, tg: true, cycleKey: fresh.cycleKey, cycleEnds: fresh.cycleEnds,
-        redeemTonPer100: fresh.redeemTonPer100, rows: fresh.rows,
+        redeemTonPer100: fresh.redeemTonPer100,
+        withdrawFeePct: fresh.withdrawFeePct, withdrawMinTon: fresh.withdrawMinTon,
+        rows: fresh.rows,
         totalTon: fresh.totalTon, totalNano: fresh.totalNano,
       });
     }
