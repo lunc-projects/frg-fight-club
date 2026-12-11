@@ -1041,8 +1041,11 @@ body{font-weight:700}
            lives in the Mercado shop card (#tgBgShopCard, same
            module) — the player's flow is buy in Mercado → it
            lands here → select → the fight screen changes, like
-           the boost NFTs. No grant UI lives in this section: the
-           owner's test-grant sits inside his admin panel. -->
+           the boost NFTs. GG-A04387: acquiring is the RANDOM
+           mint in the Mercado shop card — this section stays
+           purely own/select. No grant UI lives in this section:
+           the owner's promo-set button sits inside his admin
+           panel. -->
       <div id="tgBgBox" style="margin-top:12px">
         <div class="subTitle" style="margin-bottom:4px">🖼️ <span id="tgBgTitle">BACKGROUNDS</span></div>
         <p class="note" id="tgBgNote" style="margin:2px 0 8px"></p>
@@ -1187,13 +1190,19 @@ body{font-weight:700}
          own/select grid inside #walletCard) → he selects it
          there → his fight screen changes. The nav module moves
          this card into the Mercado view with the other shops.
-         Tiles are rendered by the backgrounds module (same
-         catalog/art/price state as the wallet grid); the BUY
-         button opens the GG-8E3204 payment-choice sheet, whose
-         pay button stays locked in Phase 2 — nothing sells yet. -->
+         GG-A04387: the shop no longer sells individual tiles —
+         the collection is ONE product, the RANDOM mint at
+         ⭐ bgPriceStars (the mint box below), and the grid under
+         it is a display-only gallery of all 100 (owned tiles
+         carry a TUYO / YOURS badge). COMPRAR opens the
+         GG-8E3204 payment-choice sheet as the random mint (kind
+         'bgmint', NO specific background id); its pay button
+         stays locked in Phase 2 — nothing sells yet. -->
     <div class="card" id="tgBgShopCard">
-      <div class="subTitle" style="margin-bottom:4px">🖼️ <span id="tgBgShopTitle">BACKGROUNDS</span></div>
+      <div class="subTitle" style="margin-bottom:4px">🎲 <span id="tgBgShopTitle">RANDOM BACKGROUND</span></div>
       <p class="note" id="tgBgShopNote" style="margin:2px 0 8px"></p>
+      <div id="tgBgMintBox"></div>
+      <div class="subTitle" style="margin:12px 0 4px">🖼️ <span id="tgBgGalleryTitle">THE COLLECTION</span></div>
       <div id="tgBgShopGrid" style="display:none;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:8px"></div>
       <div id="tgBgShopLine" class="note" style="margin-top:6px"></div>
     </div>
@@ -7974,7 +7983,8 @@ ffmsRender();
    untouched).
 
    OWNERSHIP is an in-game ledger on the player's tg record
-   (server: `bgs` + `bgSel`, actions tgBgSelect / tgBgGrant) —
+   (server: `bgs` + `bgSel`, actions tgBgSelect / tgBgGrant /
+   tgBgPromoSet) —
    ids 1..100 are reserved to map 1:1 onto a future TON NFT
    collection when the mint route opens. Nothing is minted,
    transferred or sold here yet.
@@ -7984,17 +7994,28 @@ ffmsRender();
    (#tgBgShopCard, rendered by this module from the same
    catalog/art/price state) → it lands in his 🎒 wallet (the
    FONDOS grid below is the own/select surface) → he selects
-   it → his fight screen changes. The shop's BUY button opens
-   the GG-8E3204 payment-choice sheet (kind 'bg'); its pay
-   button stays locked in Phase 2, so nothing sells today —
-   purchase completion (appending the id to the buyer's bgs)
+   it → his fight screen changes.
+
+   GG-A04387 — the restructure (Goliath's ruling): Background
+   Skins are ONE collection at ONE price (⭐ bgPriceStars, 50)
+   sold as a RANDOM mint — the shop card's top is a single
+   mystery product (pay → the server's tgBgDraw draws a
+   background the player does not own yet, tier-weighted
+   60/25/10/5), and the 100 tiles below it are a display-only
+   GALLERY (owned tiles carry a TUYO / YOURS badge; there are
+   no per-tile buy buttons anymore). The mint's COMPRAR opens
+   the GG-8E3204 payment-choice sheet as kind 'bgmint' — NO
+   specific background id — and its pay button stays locked
+   in Phase 2, so nothing sells today; purchase completion
+   (the draw + appending the drawn id to the buyer's bgs)
    belongs to the payments phase and is NOT built here.
-   There is NO grant-to-a-player UI anywhere: the server's
-   tgBgGrant stays dormant and owner-gated, and its only UI
-   is the owner's TEST block, which this module mounts
-   INSIDE his admin panel (#tgAdminPanel) while the owner
-   gate passes — labeled as a test tool, out of the player's
-   way and out of the FONDOS section.
+   Goliath's own wallet keeps only the five PROMO backgrounds
+   [9, 63, 89, 96, 100]: the owner's admin-panel block now
+   carries ONE button that calls the server's tgBgPromoSet
+   (owner-gated, own record only) and trims him to exactly
+   those five. There is NO grant-to-a-player UI anywhere:
+   the server's tgBgGrant stays dormant and owner-gated with
+   no UI at all.
 
    *** ART BATCHES — how to land new backgrounds ***
    1. Drop the files at client/public/frog-fight-ton/bgs/
@@ -8063,12 +8084,6 @@ ffmsRender();
   var API = '/api/luna-games?tg=1';
   var WA = (window.Telegram && window.Telegram.WebApp) || null;
   var INIT = (WA && WA.initData) ? String(WA.initData) : '';
-  /* Own Telegram id (display plumbing, same read the tg module
-     makes) — the target of the owner's self-grant below. The
-     server never trusts it: tgBgGrant re-validates the caller
-     from the initData signature and checks the owner id. */
-  var myId = '';
-  try { myId = String((WA && WA.initDataUnsafe && WA.initDataUnsafe.user && WA.initDataUnsafe.user.id) || ''); } catch (e) {}
   var owned = [];        /* ids from the server record */
   var sel = 0;           /* 0 = the default arena */
   var curImg = null, curImgId = 0, wantId = 0;
@@ -8078,34 +8093,42 @@ ffmsRender();
   function S(){
     return lg() === 'es' ? {
       title: 'FONDOS',
-      note: 'Elige un fondo que tengas y tu arena de pelea lo usa. Los fondos nuevos llegan por tandas de arte; la venta abre con la fase de pagos.',
-      priceEach: 'Fondos de arena: {p} c/u.',
+      note: 'Elige un fondo que tengas y tu arena de pelea lo usa. Los fondos nuevos se ganan en el mint aleatorio de 🛒 Mercado; la venta abre con la fase de pagos.',
+      priceEach: 'Mint aleatorio: {p} por tirada.',
       defName: 'Arena Original', defChip: 'POR DEFECTO',
       rar: { common: 'Común', rare: 'Raro', epic: 'Épico', legendary: 'Legendario' },
       select: 'SELECCIONAR', selected: '✓ SELECCIONADO',
       applied: '🖼️ Fondo aplicado: {name} — ¡a LUCHAR!',
       err: 'No se pudo guardar tu fondo — inténtalo de nuevo.',
-      shopNote: 'Compra un fondo aquí y cae en tu 🎒 billetera; lo seleccionas allí y tu pantalla de pelea lo usa.',
-      buy: 'COMPRAR', ownedTag: 'YA ES TUYO',
+      mintTitle: 'FONDO ALEATORIO',
+      shopNote: 'Paga y te sale UN fondo al azar de la colección; cae en tu 🎒 billetera, lo seleccionas allí y tu pantalla de pelea lo usa.',
+      odds: 'Probabilidades — Común 60% · Raro 25% · Épico 10% · Legendario 5%',
+      noDup: 'Nunca te sale uno que ya tienes.',
+      galleryTitle: 'LA COLECCIÓN',
+      buy: 'COMPRAR', ownedTag: 'TUYO',
       testTitle: '🧪 PRUEBA DEL DUEÑO — FONDOS',
-      grantSelf: '🧪 Prueba del dueño — tomar los fondos publicados para probar',
-      grantedSelf: '✅ Fondos otorgados: ya tienes {n} fondos ({a} nuevos).',
-      grantErr: 'No se pudieron otorgar los fondos: {e}'
+      promoSelf: '🎁 Dejar solo mis 5 de promoción',
+      promoDone: '✅ Listo: tu billetera queda con solo los 5 fondos de promoción.',
+      promoErr: 'No se pudo aplicar el set de promoción: {e}'
     } : {
       title: 'BACKGROUNDS',
-      note: 'Pick a background you own and your fight arena wears it. New backgrounds arrive in art batches; sales open with the payments phase.',
-      priceEach: 'Arena backgrounds: {p} each.',
+      note: 'Pick a background you own and your fight arena wears it. New backgrounds are won in the random mint in the 🛒 Market; sales open with the payments phase.',
+      priceEach: 'Random mint: {p} per draw.',
       defName: 'Original Arena', defChip: 'DEFAULT',
       rar: { common: 'Common', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' },
       select: 'SELECT', selected: '✓ SELECTED',
       applied: '🖼️ Background applied: {name} — time to FIGHT!',
       err: 'Your background could not be saved — try again.',
-      shopNote: 'Buy a background here and it lands in your 🎒 wallet; select it there and your fight screen wears it.',
-      buy: 'BUY', ownedTag: 'OWNED',
+      mintTitle: 'RANDOM BACKGROUND',
+      shopNote: 'Pay and you get ONE random background from the collection; it lands in your 🎒 wallet, you select it there and your fight screen wears it.',
+      odds: 'Odds — Common 60% · Rare 25% · Epic 10% · Legendary 5%',
+      noDup: 'You never draw one you already own.',
+      galleryTitle: 'THE COLLECTION',
+      buy: 'BUY', ownedTag: 'YOURS',
       testTitle: '🧪 OWNER TEST — BACKGROUNDS',
-      grantSelf: '🧪 Owner test — take the published backgrounds to test',
-      grantedSelf: '✅ Backgrounds granted: you now own {n} backgrounds ({a} new).',
-      grantErr: 'The backgrounds could not be granted: {e}'
+      promoSelf: '🎁 Keep only my 5 promo backgrounds',
+      promoDone: '✅ Done: your wallet now holds only the 5 promo backgrounds.',
+      promoErr: 'The promo set could not be applied: {e}'
     };
   }
   var LOCKED = '🔜 Próximamente — Fase 2: en esta vista previa TON no hay pagos activos. / Phase 2 — no payments are active in this TON preview.';
@@ -8206,9 +8229,9 @@ ffmsRender();
     lastLang = lg();
     var title = document.getElementById('tgBgTitle'); if (title) title.textContent = S().title;
     var note = document.getElementById('tgBgNote'); if (note) note.textContent = S().note + ' ' + S().priceEach.replace('{p}', bgPriceTxt());
-    /* GG-CA1780: the Mercado shop grid renders from the same
-       state, and the owner's admin-panel test block stays
-       mounted/labeled while his gate passes. */
+    /* GG-A04387: the Mercado shop (random mint + gallery)
+       renders from the same state, and the owner's admin-panel
+       promo block stays mounted/labeled while his gate passes. */
     renderShop();
     if (gateOpen) { mountTest(); labelTest(); }
     var grid = document.getElementById('tgBgGrid'); if (!grid) return;
@@ -8259,24 +8282,69 @@ ffmsRender();
   }
   window.__tgBgRender = render;
 
-  /* --- the Mercado shop grid (GG-CA1780) ---
-     Same catalog, art and live price as the wallet grid, the
-     other side of Goliath's flow: every published background
-     is for sale here at ⭐ bgPriceStars (twin in TON at the
-     live rate, both from bgPriceTxt). COMPRAR opens the
-     GG-8E3204 payment-choice sheet with kind 'bg' — the sheet
-     resolves the item from the live config and its pay button
-     shows the locked Phase-2 notice, so the tap ends there
-     today; when the payments phase builds purchase completion
-     it will append the id to the buyer's bgs and this tile
-     flips to OWNED through the normal state push. A background
-     the player already owns shows YA ES TUYO / OWNED instead
-     of a buy button (he selects it in his wallet, not here).
-     The default arena (id 0) is never sold. */
+  /* --- the Mercado shop (GG-CA1780, restructured GG-A04387) ---
+     ONE collection, ONE price, sold as a RANDOM mint: the top
+     of the card is a single mystery product (renderMint) at
+     ⭐ bgPriceStars (twin in TON at the live rate, both from
+     bgPriceTxt) — COMPRAR opens the GG-8E3204 payment-choice
+     sheet as kind 'bgmint', carrying NO specific background
+     id, and its pay button shows the locked Phase-2 notice,
+     so the tap ends there today; when the payments phase
+     builds purchase completion, the server's tgBgDraw draws
+     an unowned id (tier-weighted, never a duplicate) and
+     appends it to the buyer's bgs. Below the mint, the grid
+     is a display-only GALLERY of the whole collection: art,
+     name, rarity — and a TUYO / YOURS badge on the tiles the
+     player already owns (he selects those in his wallet, not
+     here). No per-tile buy buttons, no per-tile prices. The
+     default arena (id 0) is never part of the collection. */
   function shopLine(msg){ var el = document.getElementById('tgBgShopLine'); if (el) el.textContent = msg || ''; }
+  function renderMint(){
+    var box = document.getElementById('tgBgMintBox'); if (!box) return;
+    box.innerHTML = '';
+    /* the mystery fan: three published arts fanned behind a
+       big gold "?" — a draw, not a pick, so no tile is the
+       product; the fan ids are pure decoration. */
+    var fan = document.createElement('div');
+    fan.style.cssText = 'position:relative;height:150px;border-radius:12px;overflow:hidden;background:#0a0d24;border:1px solid var(--hair)';
+    [[9, '2%', '-7deg'], [63, '27%', '0deg'], [100, '52%', '7deg']].forEach(function(spec){
+      var im = document.createElement('img');
+      im.src = artUrl(spec[0]); im.alt = '';
+      im.style.cssText = 'position:absolute;top:0;left:' + spec[1] + ';width:46%;height:100%;object-fit:cover;transform:rotate(' + spec[2] + ');opacity:.85';
+      im.onerror = function(){ im.style.display = 'none'; };
+      fan.appendChild(im);
+    });
+    var q = document.createElement('div');
+    q.textContent = '?';
+    q.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;background:rgba(6,12,8,.82);border:2px solid var(--gold);color:var(--gold);font-size:38px;font-weight:900;display:flex;align-items:center;justify-content:center';
+    fan.appendChild(q);
+    box.appendChild(fan);
+    var pr = document.createElement('div');
+    pr.textContent = bgPriceTxt();
+    pr.style.cssText = 'font-size:15px;font-weight:900;color:#ffe9a8;margin-top:8px;text-align:center';
+    box.appendChild(pr);
+    var od = document.createElement('div');
+    od.textContent = S().odds;
+    od.style.cssText = 'font-size:11.5px;font-weight:700;color:#bfe3c8;margin-top:3px;text-align:center';
+    box.appendChild(od);
+    var nd = document.createElement('div');
+    nd.textContent = S().noDup;
+    nd.style.cssText = 'font-size:11.5px;font-weight:700;color:#bfe3c8;text-align:center';
+    box.appendChild(nd);
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn gold'; b.textContent = S().buy;
+    b.style.cssText = 'width:100%;margin-top:8px';
+    b.addEventListener('click', function(){
+      if (window.tgSheetOpen) window.tgSheetOpen('bgmint');
+      else shopLine(LOCKED);
+    });
+    box.appendChild(b);
+  }
   function renderShop(){
-    var title = document.getElementById('tgBgShopTitle'); if (title) title.textContent = S().title;
+    var title = document.getElementById('tgBgShopTitle'); if (title) title.textContent = S().mintTitle;
     var note = document.getElementById('tgBgShopNote'); if (note) note.textContent = S().shopNote + ' ' + S().priceEach.replace('{p}', bgPriceTxt());
+    var gTitle = document.getElementById('tgBgGalleryTitle'); if (gTitle) gTitle.textContent = S().galleryTitle;
+    renderMint();
     var grid = document.getElementById('tgBgShopGrid'); if (!grid) return;
     var ready = Array.isArray(window.TG_BG_ART_READY) ? window.TG_BG_ART_READY.slice().sort(function(a, b){ return a - b; }) : [];
     grid.style.display = ready.length ? 'grid' : 'none';
@@ -8291,24 +8359,11 @@ ffmsRender();
       nm.style.cssText = 'font-size:12px;font-weight:800;margin-top:5px;line-height:1.2';
       t.appendChild(nm);
       t.appendChild(chip(S().rar[e.rarity], RAR_COLOR[e.rarity]));
-      var pr = document.createElement('div');
-      pr.textContent = bgPriceTxt();
-      pr.style.cssText = 'font-size:11px;font-weight:900;color:#ffe9a8;margin-top:5px';
-      t.appendChild(pr);
       if (isOwned) {
         var tag = document.createElement('div');
-        tag.textContent = S().ownedTag;
+        tag.textContent = '✔ ' + S().ownedTag;
         tag.style.cssText = 'font-size:11px;font-weight:900;color:var(--gold);margin-top:5px';
         t.appendChild(tag);
-      } else {
-        var b = document.createElement('button');
-        b.type = 'button'; b.className = 'ghostBtn'; b.textContent = S().buy;
-        b.style.cssText = 'width:100%;margin-top:5px';
-        b.addEventListener('click', function(){
-          if (window.tgSheetOpen) window.tgSheetOpen('bg', id);
-          else shopLine(LOCKED);
-        });
-        t.appendChild(b);
       }
       grid.appendChild(t);
     });
@@ -8322,30 +8377,33 @@ ffmsRender();
     render();
   };
 
-  /* --- owner TEST-grant (GG-CA1780) ---
-     The only grant UI left, and it is NOT part of the player
-     flow: a clearly-labeled TEST block this module mounts at
-     the end of the owner's admin panel (#tgAdminPanel) while
-     the tg module's owner gate (evalAdmin — the server-
-     validated Telegram id AND the owner's connected wallet)
-     reports open through window.__tgAdminGate. It exists so
-     Goliath can put each art batch on his own account and
-     review it in a real fight before sales open; players buy
-     backgrounds themselves in the Mercado shop. The click
-     calls the server's tgBgGrant with target = the owner's
-     own id and ids = every published background; the server
-     re-checks the owner id on the call itself, so a forged
-     visible button still gets a 403 and grants nothing. On
-     success both grids re-render from the bgs list the server
-     returns, and the block's own line reports how many he
-     owns now (and how many were new). evalAdmin calls
-     __tgAdminGate BEFORE buildAdmin in the same pass, so the
-     mount is retried on the next tick and on every render. */
+  /* --- owner PROMO set (GG-A04387; replaces the GG-CA1780
+     test-grant) ---
+     NOT part of the player flow: a clearly-labeled block this
+     module mounts at the end of the owner's admin panel
+     (#tgAdminPanel) while the tg module's owner gate
+     (evalAdmin — the server-validated Telegram id AND the
+     owner's connected wallet) reports open through
+     window.__tgAdminGate. Goliath's ruling: his wallet keeps
+     ONLY the five promo backgrounds [9, 63, 89, 96, 100] —
+     everything else stays unminted in the collection until a
+     player draws it in the random mint. The single button
+     calls the server's tgBgPromoSet, which re-checks the
+     owner id on the call itself and operates ONLY on the
+     caller's own record (no target, no ids from the client),
+     so a forged visible button still gets a 403 and changes
+     nothing. On success the returned public state is pushed
+     through __tgBgApply, so both grids re-render from truth
+     and the block's line confirms the trim. (The server's
+     tgBgGrant stays in place, dormant and owner-gated, with
+     no UI.) evalAdmin calls __tgAdminGate BEFORE buildAdmin
+     in the same pass, so the mount is retried on the next
+     tick and on every render. */
   var gateOpen = false;
   function testLine(msg){ var el = document.getElementById('tgBgTestLine'); if (el) el.textContent = msg || ''; }
   function labelTest(){
     var t = document.getElementById('tgBgTestTitle'); if (t) t.textContent = S().testTitle;
-    var b = document.getElementById('tgBgTestBtn'); if (b) b.textContent = S().grantSelf;
+    var b = document.getElementById('tgBgTestBtn'); if (b) b.textContent = S().promoSelf;
   }
   function mountTest(){
     if (!gateOpen) return;
@@ -8365,25 +8423,22 @@ ffmsRender();
     ln.style.cssText = 'margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700';
     box.appendChild(hd); box.appendChild(b); box.appendChild(ln);
     panel.appendChild(box);
-    b.addEventListener('click', onTestGrant);
+    b.addEventListener('click', onTestPromo);
     labelTest();
   }
-  function onTestGrant(){
-    var ids = Array.isArray(window.TG_BG_ART_READY) ? window.TG_BG_ART_READY.slice() : [];
-    if (!INIT || !myId) { testLine(S().grantErr.replace('{e}', 'Telegram')); return; }
-    if (!ids.length) { testLine(S().grantErr.replace('{e}', '—')); return; }
-    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgBgGrant', initData: INIT, targetId: myId, ids: ids }) })
+  function onTestPromo(){
+    if (!INIT) { testLine(S().promoErr.replace('{e}', 'Telegram')); return; }
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgBgPromoSet', initData: INIT }) })
       .then(function(r){ return r.json().catch(function(){ return null; }).then(function(d){ return { status: r.status, d: d }; }); })
       .then(function(res){
-        if (res.d && res.d.ok) {
-          owned = Array.isArray(res.d.bgs) ? res.d.bgs.slice() : owned;
-          render();
-          testLine(S().grantedSelf.replace('{n}', String(owned.length)).replace('{a}', String(res.d.added || 0)));
+        if (res.d && res.d.tg && res.d.ok) {
+          window.__tgBgApply(res.d);
+          testLine(S().promoDone);
         } else {
-          testLine(S().grantErr.replace('{e}', (res.d && res.d.error) ? String(res.d.error) : ('HTTP ' + res.status)));
+          testLine(S().promoErr.replace('{e}', (res.d && res.d.error) ? String(res.d.error) : ('HTTP ' + res.status)));
         }
       })
-      .catch(function(){ testLine(S().grantErr.replace('{e}', 'network')); });
+      .catch(function(){ testLine(S().promoErr.replace('{e}', 'network')); });
   }
   window.__tgAdminGate = function(ok){
     gateOpen = !!ok;
@@ -8401,8 +8456,9 @@ ffmsRender();
 
 <!-- Payment-method choice sheet (GG-8E3204): opened by the buy
      buttons of the boost shop, the pack card, the life box, the
-     NEW FROG mint and (GG-CA1780) the Mercado backgrounds shop
-     in this TON copy. UI only — see the module below. -->
+     NEW FROG mint and (GG-A04387) the Mercado backgrounds
+     random mint in this TON copy. UI only — see the module
+     below. -->
 <div id="tgPaySheet" role="dialog" aria-modal="true">
   <div class="tgpsCard">
     <div class="tgpsHead">
@@ -8517,24 +8573,27 @@ ffmsRender();
           : cnt * (Number(window.__tgPrices && window.__tgPrices.packTon) || 3);
         return { name: t('packTitle'), art: '', glyph: '💵', desc: t('packNote'), ton: pt, tonWas: null };
       }
-      if (cur.kind === 'bg') {
-        /* GG-CA1780: a Background Skin from the Mercado shop.
-           The price is set in STARS (bgPriceStars in the live
-           config); the TON figure is its twin at the live
-           starValueTon rate (TON = Stars × rate — the exact
-           inverse of the Stars twins this sheet derives for
-           TON-priced goods), so render() prints ⭐ 50 ·
-           💎 0.7 TON at the live config and the Stars row
-           resolves back to exactly bgPriceStars. */
-        var cat = Array.isArray(window.TG_BG_CATALOG) ? window.TG_BG_CATALOG : [];
-        var be = null;
-        for (var bi = 0; bi < cat.length; bi++) if (cat[bi].id === cur.id) { be = cat[bi]; break; }
-        if (!be) return null;
+      if (cur.kind === 'bgmint') {
+        /* GG-A04387: the RANDOM Background Skin mint — the
+           recipe carries NO background id on purpose: the
+           product is the draw itself (the server's tgBgDraw
+           picks an unowned background, tier-weighted, when
+           the payments phase completes a purchase). The price
+           is set in STARS (bgPriceStars in the live config);
+           the TON figure is its twin at the live starValueTon
+           rate (TON = Stars × rate — the exact inverse of the
+           Stars twins this sheet derives for TON-priced
+           goods), so render() prints ⭐ 50 · 💎 0.7 TON at the
+           live config and the Stars row resolves back to
+           exactly bgPriceStars. (The GG-CA1780 per-tile 'bg'
+           recipe is gone with the per-tile shop.) */
         var bp = Number(window.__tgPrices && window.__tgPrices.bgPriceStars);
         if (!(Number.isFinite(bp) && bp > 0)) bp = 50;
         var brate = (typeof window.tgStarRate === 'function') ? window.tgStarRate() : 0.01;
-        return { name: lg() === 'es' ? be.nameEs : be.nameEn, art: 'bgs/bg-' + be.id + '.webp', glyph: '',
-          desc: lg() === 'es' ? '🖼️ Fondo de arena — cómpralo y tu pantalla de pelea lo usa.' : '🖼️ Background skin — buy it and your fight screen wears it.',
+        return { name: lg() === 'es' ? 'Fondo aleatorio' : 'Random Background', art: '', glyph: '🎲',
+          desc: lg() === 'es'
+            ? '🎲 Un fondo al azar de la colección (Común 60% · Raro 25% · Épico 10% · Legendario 5%). Nunca te sale uno que ya tienes.'
+            : '🎲 One random background from the collection (Common 60% · Rare 25% · Epic 10% · Legendary 5%). You never draw one you already own.',
           ton: Math.round(bp) * brate, tonWas: null };
       }
     } catch (e) { return null; }
@@ -8591,7 +8650,7 @@ ffmsRender();
   window.tgSheetOpen = function(kind, a, b){
     if (!sheet) return;
     var recipe = kind === 'boost' ? { kind: 'boost', type: a, code: b }
-      : kind === 'bg' ? { kind: 'bg', id: a } : { kind: kind };
+      : kind === 'bgmint' ? { kind: 'bgmint' } : { kind: kind };
     var keep = cur; cur = recipe;
     if (!derive()) {
       cur = keep;

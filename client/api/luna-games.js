@@ -11424,6 +11424,14 @@ function tgBoostsView(p, now) {
    tgBgsClean is the persisting normalization, run wherever the
    record is already being touched (hello/state, select, grant). */
 const TG_BG_MAX_ID = 100;
+/* GG-A04387: Goliath's promo set — the ONLY backgrounds his own
+   wallet keeps once he switched the category to a single random
+   mint (see tgBgPromoSet below). One per showcase tier band:
+   9 Common, 63 Rare, 89 Epic, 96 + 100 Legendary. All five are
+   art-published (the page's TG_BG_ART_READY covers ids 1..100),
+   so the server-side intersection is the 1..TG_BG_MAX_ID range
+   tgBgsClean already enforces. */
+const TG_BG_PROMO_IDS = [9, 63, 89, 96, 100];
 function tgBgsCleanList(v) {
   const out = [];
   if (Array.isArray(v)) {
@@ -11854,6 +11862,33 @@ export async function tgHandler(req, res) {
       tp.bgs.sort((a, b) => a - b);
       await tgSavePlayer(tp);
       return res.status(200).json({ ok: true, tg: true, targetId, added, bgs: tp.bgs.slice() });
+    }
+
+    /* Promo set (GG-A04387): OWNER ONLY — the same validated-id
+       gate as tgBgGrant; any other id gets a 403 and nothing is
+       written. Goliath restructured Background Skins into ONE
+       collection sold as a single RANDOM mint, and ruled his own
+       wallet keeps only the five promo backgrounds
+       (TG_BG_PROMO_IDS) for promotion/giveaways — everything
+       else leaves his record and stays unminted in the
+       collection until a player draws it. This action operates
+       ONLY on the caller's own record (there is deliberately no
+       target parameter): it REPLACES his `bgs` with exactly the
+       promo set, and tgBgsClean then sanitizes `bgSel` — kept
+       when it is still one of the five, reset to the default
+       arena (0) when it is not. Returns the full public state,
+       like tgBgSelect, so the page re-renders from truth. */
+    if (action === 'tgBgPromoSet') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      if (bodyName) p.name = bodyName;
+      else if (!p.name) p.name = tgName;
+      tgCycleTouch(p, Date.now());
+      p.bgs = TG_BG_PROMO_IDS.slice();
+      tgBgsClean(p);
+      await tgSavePlayer(p);
+      const s = await tgGetState(uid);
+      return res.status(200).json(await tgPublic(p, s, ''));
     }
 
     /* Month-end payout table (GG-CF311C): OWNER ONLY — the
