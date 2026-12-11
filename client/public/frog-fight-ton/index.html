@@ -80,14 +80,14 @@ window.tonAmtSub = function(str, lunc){ return String(str).replace('{a}', '💎 
    (GG-28B083), default 0.01, so Stars = TON / rate (💎 3 TON →
    ⭐ 300). The rate is read LIVE from window.__tgPrices at call
    time, so an owner edit re-prices every twin on the next render.
-   Sub-1 convention: a positive price worth less than one whole
-   Star shows '<1⭐' — never a rounded-up '⭐ 1' the price does not
-   reach; zero/invalid shows no twin at all. NOTHING here can
+   Sub-1 convention (GG-C4B78F, Goliath): a positive price worth
+   less than one whole Star shows '⭐ 1' — a 1-Star floor on every
+   displayed twin; zero/invalid shows no twin at all. NOTHING here can
    charge anyone: no invoice, no Stars currency code, no payment
    path reads these strings — the GG-11DCF8 locks stand untouched. */
 window.tgStarRate = function(){ var p = window.__tgPrices; var r = p ? Number(p.starValueTon) : NaN; return (Number.isFinite(r) && r > 0) ? r : 0.01; };
 window.tgStarsFor = function(ton){ return Number(ton) / window.tgStarRate(); };
-window.tgStarsFmt = function(ton){ var v = window.tgStarsFor(ton); if (!(v > 0)) return ''; return v < 1 ? '<1⭐' : '⭐ ' + Math.round(v); };
+window.tgStarsFmt = function(ton){ var v = window.tgStarsFor(ton); if (!(v > 0)) return ''; return v < 1 ? '⭐ 1' : '⭐ ' + Math.round(v); };
 window.tgStarsSuffix = function(ton){ var s = window.tgStarsFmt(ton); return s ? ' · ' + s : ''; };
 </script>
 <style>
@@ -848,9 +848,9 @@ body{font-weight:700}
 
     <div class="card" id="fflBoxCard">
       <div class="subTitle" style="margin-bottom:4px">❤️ <span data-i="fflBoxTitle">LIFE BOX — +10 LIVES</span></div>
-      <p class="note" data-i="fflBoxNote">10 extra lives for today — 💎 0.0077 TON · <1⭐ paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.</p>
+      <p class="note" data-i="fflBoxNote">10 extra lives for today — 💎 0.0077 TON · ⭐ 1 paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.</p>
       <p class="note" id="fflBoxState" style="font-weight:800"></p>
-      <button type="button" class="btn gold" id="fflBuyBtn" style="width:100%">❤️ <span data-i="fflBuyBtn">BUY LIFE BOX — 💎 0.0077 TON · <1⭐</span></button>
+      <button type="button" class="btn gold" id="fflBuyBtn" style="width:100%">❤️ <span data-i="fflBuyBtn">BUY LIFE BOX — 💎 0.0077 TON · ⭐ 1</span></button>
       <div class="note center tonRefLine">💎 Precios y recompensas en TON / Prices &amp; rewards in TON</div>
       <div id="fflBoxLine" class="note" style="margin-top:8px"></div>
     </div>
@@ -1570,8 +1570,8 @@ Object.assign(I.es,{ffmktBuyNft:"COMPRAR NFT",ffmktMineTitle:"MIS PUBLICACIONES"
 /* Daily lives + Life Box (Goliath, Nov 24, 2026) — EN + ES full;
    other languages fall back to English via t(), the same pattern
    as the ffb feature block. */
-Object.assign(I.en,{fflLives:"LIVES",fflBoxTitle:"LIFE BOX — +10 LIVES",fflBoxNote:"10 extra lives for today — 💎 0.0077 TON · <1⭐ paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.",fflBuyBtn:"BUY LIFE BOX — 💎 0.0077 TON · <1⭐",fflTip:"1 life = 1 full run — all 7 rivals, King included",fflNone:"❤️ No lives left today — starting a run costs 1 life, and one run takes you through all 7 rivals. Buy a Life Box in the Market (☰ MENU) or come back tomorrow for 20 fresh lives.",fflYourLives:"Your lives today: {a}",fflBought:"Life boxes today: {a}/2",fflOnItsWay:" · 1 box on its way",fflNeedWallet:"Look up or connect your Terra wallet to see your lives.",fflConnectFirst:"🔗 Connect your wallet above first — buying needs a wallet that can sign the payment.",fflPaying:"✍️ Sending 💎 0.0077 TON · <1⭐ — approve it in your wallet…",fflPaid:"✅ Paid! Your 10 lives land as soon as the payment is confirmed (a few minutes). Tx: ",fflCredited:"✅ +10 lives credited — you now have {a} lives today.",fflLimit:"You already have 2 life boxes today — that's the daily max. More tomorrow!",fflFailed:"❌ This order could not be completed: ",fflChecking:"Checking your payment…"});
-Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",fflBoxNote:"10 vidas extra para hoy — 💎 0.0077 TON · <1⭐ pagados a la billetera de recompensas de Frog Fight. 1 vida = 1 ronda completa (los 7 rivales, Rey incluido). NO es un NFT: tus vidas se acreditan a tu cuenta en cuanto tu pago llega a la blockchain (unos minutos). Máximo 2 cajas por día.",fflBuyBtn:"COMPRAR CAJA DE VIDAS — 💎 0.0077 TON · <1⭐",fflTip:"1 vida = 1 ronda completa — los 7 rivales, Rey incluido",fflNone:"❤️ No te quedan vidas hoy — cada ronda cuesta 1 vida, y una ronda son los 7 rivales completos. Compra una Caja de Vidas en el Mercado (☰ MENÚ) o vuelve mañana por 20 vidas nuevas.",fflYourLives:"Tus vidas hoy: {a}",fflBought:"Cajas de vidas hoy: {a}/2",fflOnItsWay:" · 1 caja en camino",fflNeedWallet:"Busca o conecta tu billetera Terra para ver tus vidas.",fflConnectFirst:"🔗 Primero conecta tu billetera arriba — para comprar necesitas una billetera que pueda firmar el pago.",fflPaying:"✍️ Enviando 💎 0.0077 TON · <1⭐ — apruébalo en tu billetera…",fflPaid:"✅ ¡Pagado! Tus 10 vidas llegan en cuanto se confirme el pago (unos minutos). Tx: ",fflCredited:"✅ +10 vidas acreditadas — ahora tienes {a} vidas hoy.",fflLimit:"Ya tienes 2 cajas de vidas hoy — es el máximo diario. ¡Mañana más!",fflFailed:"❌ Esta orden no pudo completarse: ",fflChecking:"Comprobando tu pago…"});
+Object.assign(I.en,{fflLives:"LIVES",fflBoxTitle:"LIFE BOX — +10 LIVES",fflBoxNote:"10 extra lives for today — 💎 0.0077 TON · ⭐ 1 paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.",fflBuyBtn:"BUY LIFE BOX — 💎 0.0077 TON · ⭐ 1",fflTip:"1 life = 1 full run — all 7 rivals, King included",fflNone:"❤️ No lives left today — starting a run costs 1 life, and one run takes you through all 7 rivals. Buy a Life Box in the Market (☰ MENU) or come back tomorrow for 20 fresh lives.",fflYourLives:"Your lives today: {a}",fflBought:"Life boxes today: {a}/2",fflOnItsWay:" · 1 box on its way",fflNeedWallet:"Look up or connect your Terra wallet to see your lives.",fflConnectFirst:"🔗 Connect your wallet above first — buying needs a wallet that can sign the payment.",fflPaying:"✍️ Sending 💎 0.0077 TON · ⭐ 1 — approve it in your wallet…",fflPaid:"✅ Paid! Your 10 lives land as soon as the payment is confirmed (a few minutes). Tx: ",fflCredited:"✅ +10 lives credited — you now have {a} lives today.",fflLimit:"You already have 2 life boxes today — that's the daily max. More tomorrow!",fflFailed:"❌ This order could not be completed: ",fflChecking:"Checking your payment…"});
+Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",fflBoxNote:"10 vidas extra para hoy — 💎 0.0077 TON · ⭐ 1 pagados a la billetera de recompensas de Frog Fight. 1 vida = 1 ronda completa (los 7 rivales, Rey incluido). NO es un NFT: tus vidas se acreditan a tu cuenta en cuanto tu pago llega a la blockchain (unos minutos). Máximo 2 cajas por día.",fflBuyBtn:"COMPRAR CAJA DE VIDAS — 💎 0.0077 TON · ⭐ 1",fflTip:"1 vida = 1 ronda completa — los 7 rivales, Rey incluido",fflNone:"❤️ No te quedan vidas hoy — cada ronda cuesta 1 vida, y una ronda son los 7 rivales completos. Compra una Caja de Vidas en el Mercado (☰ MENÚ) o vuelve mañana por 20 vidas nuevas.",fflYourLives:"Tus vidas hoy: {a}",fflBought:"Cajas de vidas hoy: {a}/2",fflOnItsWay:" · 1 caja en camino",fflNeedWallet:"Busca o conecta tu billetera Terra para ver tus vidas.",fflConnectFirst:"🔗 Primero conecta tu billetera arriba — para comprar necesitas una billetera que pueda firmar el pago.",fflPaying:"✍️ Enviando 💎 0.0077 TON · ⭐ 1 — apruébalo en tu billetera…",fflPaid:"✅ ¡Pagado! Tus 10 vidas llegan en cuanto se confirme el pago (unos minutos). Tx: ",fflCredited:"✅ +10 vidas acreditadas — ahora tienes {a} vidas hoy.",fflLimit:"Ya tienes 2 cajas de vidas hoy — es el máximo diario. ¡Mañana más!",fflFailed:"❌ Esta orden no pudo completarse: ",fflChecking:"Comprobando tu pago…"});
 /* Daily mission (Goliath GG-0438EB, Nov 25, 2026) — EN + ES full;
    other languages fall back to English via t(). The card never
    claims the like/retweet is verified: X gives us no way to check,
@@ -3349,7 +3349,7 @@ async function ffbLoadCtl(){
     const ev = F.event || {};
     const pt = document.querySelector('[data-i="ffbPrizeTxt"]');
     if (pt && ev.text) pt.textContent = ev.text;
-    else if (pt && ev.amount !== undefined && ev.amount !== 100000) pt.textContent = pt.textContent.replace(/💎\s*[0-9.]+ TON(\s*·\s*(?:⭐\s*[0-9]+|<1⭐))?/, tonOnlyTxt(ev.amount) + (window.tgStarsSuffix ? window.tgStarsSuffix(window.tonRefTon(ev.amount)) : ''));
+    else if (pt && ev.amount !== undefined && ev.amount !== 100000) pt.textContent = pt.textContent.replace(/💎\s*[0-9.]+ TON(\s*·\s*(?:⭐\s*[0-9]+))?/, tonOnlyTxt(ev.amount) + (window.tgStarsSuffix ? window.tgStarsSuffix(window.tonRefTon(ev.amount)) : ''));
     const wn = $('ffbPrizeWinner');
     if (wn && ev.winner) { wn.classList.remove('hidden'); wn.textContent = '🏆 Winner / Ganador: ' + ev.winner; }
     ffbRenderShop();
@@ -6895,7 +6895,7 @@ ffmsRender();
     for (var lg in I) { var d = I[lg]; if (!d) continue;
       STAR_KEYS.forEach(function(k){
         if (typeof d[k] !== 'string') return;
-        d[k] = d[k].replace(/💎\s*([0-9.]+)\s*TON(\s*·\s*(?:⭐\s*[0-9]+|<1⭐))?/g, function(m, fig){
+        d[k] = d[k].replace(/💎\s*([0-9.]+)\s*TON(\s*·\s*(?:⭐\s*[0-9]+))?/g, function(m, fig){
           return '💎 ' + fig + ' TON' + window.tgStarsSuffix(parseFloat(fig));
         });
       });
