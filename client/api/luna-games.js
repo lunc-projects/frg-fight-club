@@ -10444,7 +10444,21 @@ export async function ffrHandler(req, res) {
    serves ffmeta id i+1 — the prefix the collection was minted
    with). Results cache in-memory for 60s per address. The
    surface's fail-closed gates above (bot token + store) apply
-   to it exactly as they do to tgLadder / tgPrices. */
+   to it exactly as they do to tgLadder / tgPrices.
+
+   FIGHTER DATA (GG-3485F9): every tgNfts item also carries the
+   fighter fields of its ffmeta document — the SAME metadata
+   the Terra game reads for NFROG tokens 1-10 (item i serves
+   ffmeta id i+1): rarity + cls normalized with the production
+   page's own normRarity / normClass rules (addNewFrogToken),
+   plus the raw Ability and Power attributes. The ffmeta doc
+   is fetched for every item (it is the canonical source of
+   the game's attributes; tonapi's resolved metadata only
+   mirrors its name/image), with tonapi's own attributes as a
+   second chance when the ffmeta fetch fails. A failed fetch
+   never drops the item: rarity/cls fall back to the same
+   defaults production uses for an attribute-less token
+   (Common / green), ability to '' and power to null. */
 const TG_PTS_WIN = 3;
 const TG_PTS_KING_WIN = 10;
 const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
@@ -10549,6 +10563,27 @@ function tgIsPlaceholderImage(u) {
   }
   return false;
 }
+/* Fighter-field mirrors of the production page's addNewFrogToken
+   normalization (GG-3485F9): the Terra game maps an NFROG token's
+   Skin trait through normClass and its Rarity trait through
+   normRarity before the token ever reaches the fighter card, so
+   tgNfts ships the TON items already normalized the same way. */
+function tgNfrogCls(c) {
+  c = String(c || '').toLowerCase();
+  if (c.includes('soldier')) return 'soldier'; if (c.includes('cosmo') || c.includes('astro')) return 'cosmo';
+  if (c.includes('blue')) return 'blue'; if (c.includes('warr') || c.includes('warior')) return 'warrior';
+  if (c.includes('special')) return 'special'; if (c.includes('gold')) return 'gold'; return 'green';
+}
+function tgNfrogRarity(r) {
+  r = String(r || 'Common');
+  if (/legen/i.test(r)) return 'Legendary'; if (/uniq/i.test(r)) return 'Unique';
+  if (/epic/i.test(r)) return 'Epic'; if (/rare/i.test(r)) return 'Rare'; return 'Common';
+}
+function tgMetaAttr(attrs, key) {
+  if (!Array.isArray(attrs)) return '';
+  const a = attrs.find(x => String((x && x.trait_type) || '').toLowerCase() === key);
+  return a && a.value != null ? String(a.value) : '';
+}
 async function tgNftsFor(rawAddr, givenAddr) {
   const hit = tgNftCache.get(rawAddr);
   if (hit && (Date.now() - hit.at) < TG_NFT_CACHE_MS) return hit.items;
@@ -10556,10 +10591,21 @@ async function tgNftsFor(rawAddr, givenAddr) {
     '/nfts?collection=' + encodeURIComponent(TG_NFT_COLLECTION) + '&limit=100&offset=0&indirect_ownership=false';
   const j = await tgFetchJson(url, 15000);
   const list = (j && Array.isArray(j.nft_items)) ? j.nft_items : [];
-  const items = [];
-  for (const it of list) {
+  /* The ffmeta document of EVERY item is fetched in parallel:
+     it carries the game's attribute set (Skin / Rarity /
+     Ability / Power) that the fighter card keys off, exactly
+     like the Terra game's NFROG loader reads the same fields
+     out of the token_uri document. A failed fetch leaves the
+     item standing with production's attribute-less defaults. */
+  const metas = await Promise.all(list.map(async (it) => {
     const index = Math.floor(Number(it && it.index));
-    if (!(index >= 0)) continue;
+    if (!(index >= 0)) return null;
+    try { return await tgFetchJson(TG_NFT_FFMETA + (index + 1), 8000); } catch (e) { return null; }
+  }));
+  const items = [];
+  list.forEach((it, k) => {
+    const index = Math.floor(Number(it && it.index));
+    if (!(index >= 0)) return;
     let name = String((it.metadata && it.metadata.name) || '');
     let image = String((it.metadata && it.metadata.image) || '');
     if (tgIsPlaceholderImage(image)) image = '';
@@ -10567,17 +10613,22 @@ async function tgNftsFor(rawAddr, givenAddr) {
       const pv = it.previews.find(p => p && p.resolution === '500x500') || it.previews[it.previews.length - 1];
       if (pv && pv.url && !tgIsPlaceholderImage(pv.url)) image = String(pv.url);
     }
-    if (!name || !image) {
-      try {
-        const m = await tgFetchJson(TG_NFT_FFMETA + (index + 1), 8000);
-        if (m) {
-          if (!name && m.name) name = String(m.name);
-          if (!image && m.image) image = String(m.image);
-        }
-      } catch (e) { /* partial metadata stands — the page renders what exists */ }
+    const m = metas[k];
+    if (m) {
+      if (!name && m.name) name = String(m.name);
+      if (!image && m.image) image = String(m.image);
     }
-    items.push({ index, address: String((it && it.address) || ''), name, image });
-  }
+    const attrs = (m && Array.isArray(m.attributes)) ? m.attributes
+      : (it.metadata && Array.isArray(it.metadata.attributes)) ? it.metadata.attributes : [];
+    const pw = Number(tgMetaAttr(attrs, 'power'));
+    items.push({
+      index, address: String((it && it.address) || ''), name, image,
+      rarity: tgNfrogRarity(tgMetaAttr(attrs, 'rarity')),
+      cls: tgNfrogCls(tgMetaAttr(attrs, 'skin')),
+      ability: tgMetaAttr(attrs, 'ability'),
+      power: Number.isFinite(pw) && tgMetaAttr(attrs, 'power') !== '' ? pw : null,
+    });
+  });
   items.sort((a, b) => a.index - b.index);
   tgNftCache.set(rawAddr, { at: Date.now(), items });
   return items;
