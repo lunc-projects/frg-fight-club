@@ -17030,37 +17030,40 @@ function sfCaloriesFromNutriments(nutr) {
 function sfServingsExact(q) {
   if (typeof q !== 'number' || !isFinite(q) || q <= 1 || q > 1000) return null;
   const whole = Math.round(q);
-  if (Math.abs(q - whole) < 1e-9) return whole;
+  if (Math.abs(q - whole) < 1e-9) return whole > 1 ? whole : null;
   const half = Math.round(q * 2) / 2;
-  if (Math.abs(q - half) < 1e-9) return half;
+  if (Math.abs(q - half) < 1e-9) return half > 1 ? half : null;
   return null;
 }
 /* Servings per container from the OFF record's own package
    figures: product_quantity (the whole package) divided by
    serving_quantity (one serving), both numeric and in the
    record's stated unit. Strings are never parsed, mismatched
-   units refuse, and the quotient must satisfy sfServingsExact. */
+   or asymmetric units refuse, and the quotient must satisfy
+   sfServingsExact. */
 function sfServingsPerContainer(prod) {
   if (!prod || typeof prod !== 'object') return null;
   const sq = prod.serving_quantity, pq = prod.product_quantity;
   if (typeof sq !== 'number' || typeof pq !== 'number' || !isFinite(sq) || !isFinite(pq) || sq <= 0 || pq <= 0) return null;
-  const su = prod.serving_quantity_unit, pu = prod.product_quantity_unit;
-  if (su && pu && String(su).toLowerCase() !== String(pu).toLowerCase()) return null;
+  const su = prod.serving_quantity_unit == null ? '' : String(prod.serving_quantity_unit).trim().toLowerCase();
+  const pu = prod.product_quantity_unit == null ? '' : String(prod.product_quantity_unit).trim().toLowerCase();
+  if (su !== pu) return null;
   return sfServingsExact(pq / sq);
 }
 /* Whole-package calories: returns the calories object with a
    pkg member { kcal, servings } attached when the record
    supports it — serving-based calories AND an exact servings
    count. The package kcal is round(serving kcal x servings);
-   a package value that rounds to 0 is never attached (the
-   same never-0 rule as the serving value). When the record
-   does not support it, the object passes through unchanged. */
+   a package value that is non-finite or rounds to 0 is never
+   attached (the same never-0 rule as the serving value). When
+   the record does not support it, the object passes through
+   unchanged. */
 function sfPackageFromProduct(prod, cal) {
   if (!cal || cal.per !== 'serving') return cal;
   const servings = sfServingsPerContainer(prod);
   if (servings === null) return cal;
   const kcal = Math.round(cal.kcal * servings);
-  if (!(kcal > 0)) return cal;
+  if (!isFinite(kcal) || kcal <= 0) return cal;
   return { kcal: cal.kcal, per: cal.per, pkg: { kcal, servings } };
 }
 function sfNutriPts(v, th) { let p = 0; for (let i = 0; i < th.length; i++) { if (v > th[i]) p++; } return p; }

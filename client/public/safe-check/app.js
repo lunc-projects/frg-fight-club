@@ -1350,9 +1350,9 @@ function caloriesFromNutriments(nutr){
 function servingsExact(q){
   if (typeof q !== "number" || !isFinite(q) || q <= 1 || q > 1000) return null;
   var whole = Math.round(q);
-  if (Math.abs(q - whole) < 1e-9) return whole;
+  if (Math.abs(q - whole) < 1e-9) return whole > 1 ? whole : null;
   var half = Math.round(q * 2) / 2;
-  if (Math.abs(q - half) < 1e-9) return half;
+  if (Math.abs(q - half) < 1e-9) return half > 1 ? half : null;
   return null;
 }
 /* Servings per container from the OFF record's own package
@@ -1362,8 +1362,9 @@ function servingsPerContainer(prod){
   if (!prod || typeof prod !== "object") return null;
   var sq = prod.serving_quantity, pq = prod.product_quantity;
   if (typeof sq !== "number" || typeof pq !== "number" || !isFinite(sq) || !isFinite(pq) || sq <= 0 || pq <= 0) return null;
-  var su = prod.serving_quantity_unit, pu = prod.product_quantity_unit;
-  if (su && pu && String(su).toLowerCase() !== String(pu).toLowerCase()) return null;
+  var su = prod.serving_quantity_unit == null ? "" : String(prod.serving_quantity_unit).trim().toLowerCase();
+  var pu = prod.product_quantity_unit == null ? "" : String(prod.product_quantity_unit).trim().toLowerCase();
+  if (su !== pu) return null;
   return servingsExact(pq / sq);
 }
 /* Whole-package calories: the calories object with a pkg
@@ -1374,7 +1375,7 @@ function packageFromProduct(prod, cal){
   var servings = servingsPerContainer(prod);
   if (servings === null) return cal;
   var kcal = Math.round(cal.kcal * servings);
-  if (!(kcal > 0)) return cal;
+  if (!isFinite(kcal) || kcal <= 0) return cal;
   return { kcal: cal.kcal, per: cal.per, pkg: { kcal: kcal, servings: servings } };
 }
 /* The stored pkg member, normalized under the same rules as
