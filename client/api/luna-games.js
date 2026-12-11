@@ -10406,11 +10406,17 @@ export async function ffrHandler(req, res) {
      M2 beat the King 10x ..... +5 ❤  (the server counts King wins
         from its own tgFight reports — stronger than Terra, where
         the count is page-kept)
-     M3 SUBSTITUTION: Terra's "buy 1 boost and equip it" (+20 ❤)
-        is impossible here — the TON shop takes no payments in
-        Phase 2 — so on TON, M3 is WIN 3 FIGHTS TODAY (+20 ❤),
-        counted from the server's own fight reports. The board
-        labels it honestly as the wins mission.
+     M3 EQUIP 1 BOOST ......... +20 ❤  (GG-9870F4, Goliath, Dec 11,
+        2026 — replaces the earlier WIN-3-FIGHTS substitution, which
+        itself replaced Terra's "buy 1 boost and equip it": buying
+        is still impossible here, so the mission is the equip half
+        alone. The page reports its equipped set through
+        tgBoostEquip; the server validates every reported instance
+        against the player's LIVE boost instances and stamps the
+        day state (eqDay) only when a NEWLY equipped instance
+        appears — an equip action today, never a stale selection.
+        The claim re-verifies from the record: eqDay is today AND
+        at least one equipped instance is still alive.)
      ALL THREE ................ +20 ❤ bonus (the server checks its
         own three day stamps, like Terra)
    LADDER: tg:player:* records with fights > 0, sorted by King
@@ -11342,7 +11348,6 @@ async function tgPayoutTableData(fresh) {
 }
 
 const TG_KING_GOAL = 10;      /* M2: King wins today needed (Terra parity) */
-const TG_WINS_GOAL = 3;       /* M3 (substituted): fights won today needed */
 const TG_STATE_TTL_SEC = 3 * 24 * 3600;
 const TG_FIGHT_TTL_SEC = 30 * 24 * 3600;
 
@@ -11403,6 +11408,38 @@ function tgBoostsView(p, now) {
   }
   return out;
 }
+/* GG-9870F4: the player's EQUIPPED boost instances, persisted on
+   the record by tgBoostEquip (the page's equip selection used to
+   live only in its localStorage — the server never saw it, so no
+   mission could verify an equip). Entries are {coll, code, at}
+   instance refs in the same normalized shape tgBoostsClean keeps;
+   tgEqBoostsClean intersects them with the LIVE instances, so an
+   expired or vanished instance silently leaves the equipped set.
+   tgEqDone is the M3 test, run from the record alone: an equip
+   was stamped TODAY (s.eqDay, written by tgBoostEquip only when a
+   newly equipped instance appears) AND at least one equipped
+   instance is still alive right now. */
+function tgEqKey(b) { return String(b.coll || '') + ':' + String(b.code || '') + ':' + Math.floor(Number(b.at) || 0); }
+function tgEqBoostsClean(p) {
+  const live = new Set((Array.isArray(p.boosts) ? p.boosts : []).map(tgEqKey));
+  const out = [];
+  if (Array.isArray(p.eqBoosts)) {
+    for (const b of p.eqBoosts) {
+      if (!b || typeof b !== 'object') continue;
+      const e = { coll: b.coll === 'ffbp' ? 'ffbp' : 'ffb', code: String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24), at: Math.floor(Number(b.at) || 0) };
+      if (!e.code || !e.at || !live.has(tgEqKey(e))) continue;
+      if (!out.some((x) => tgEqKey(x) === tgEqKey(e))) out.push(e);
+    }
+  }
+  const changed = JSON.stringify(p.eqBoosts || null) !== JSON.stringify(out);
+  p.eqBoosts = out.slice(0, 3);
+  return changed;
+}
+function tgEqDone(p, s, now) {
+  if (String((s && s.eqDay) || '') !== String((s && s.day) || '')) return false;
+  const live = new Set(tgBoostsView(p, now).map(tgEqKey));
+  return (Array.isArray(p.eqBoosts) ? p.eqBoosts : []).some((b) => live.has(tgEqKey(b)));
+}
 
 /* GG-2DFBA4: BACKGROUND SKINS — a new collectible category.
    The player record holds the owned background ids (`bgs`) and
@@ -11455,7 +11492,7 @@ function tgBgsClean(p) {
 }
 
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], bgs: [], bgSel: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', 'tg:player:' + id]]);
@@ -11469,7 +11506,7 @@ async function tgSavePlayer(p) {
   return p;
 }
 function tgBlankState(day) {
-  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missWinsDay: '', missBonusDay: '', kingWins: 0, wins: 0 };
+  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '', eqDay: '', kingWins: 0, wins: 0 };
 }
 async function tgGetState(id) {
   const day = fflDay(Date.now());
@@ -11490,8 +11527,10 @@ async function tgSaveState(id, s) {
 /* The lives + missions view in the SAME shape the game's fflView
    produces on Terra, so the TON page renders its board from this
    surface with the one adapter in its tg module. missBoost* fields
-   carry the SUBSTITUTED wins mission (see the block comment). */
-function tgView(s) {
+   carry the M3 equip mission (GG-9870F4 — see the block comment);
+   eqDone is the caller's tgEqDone verdict, computed from the
+   player record + this state (the view alone cannot see either). */
+function tgView(s, eqDone) {
   return {
     lives: Math.max(0, FFL_DAILY_FREE - Number(s.used || 0) + Number(s.bonus || 0)),
     freeLeft: Math.max(0, FFL_DAILY_FREE - Number(s.used || 0)),
@@ -11499,11 +11538,12 @@ function tgView(s) {
     boughtToday: 0, awaitingBoxes: 0,
     missionClaimed: String(s.missionDay || '') === s.day, missionLives: FFL_MISSION_LIVES,
     missKingClaimed: String(s.missKingDay || '') === s.day, missKingLives: FFL_MISS_KING_LIVES,
-    missBoostClaimed: String(s.missWinsDay || '') === s.day, missBoostLives: FFL_MISS_BOOST_LIVES,
+    missBoostClaimed: String(s.missBoostDay || '') === s.day, missBoostLives: FFL_MISS_BOOST_LIVES,
     missBonusClaimed: String(s.missBonusDay || '') === s.day, missBonusLives: FFL_MISS_BONUS_LIVES,
+    boostEquippedToday: !!eqDone,
     dailyFree: FFL_DAILY_FREE, day: s.day,
     kingWinsToday: Number(s.kingWins || 0), winsToday: Number(s.wins || 0),
-    kingGoal: TG_KING_GOAL, winsGoal: TG_WINS_GOAL,
+    kingGoal: TG_KING_GOAL,
   };
 }
 async function tgMissionXUrl() {
@@ -11524,7 +11564,7 @@ async function tgPublic(p, s, xUrl) {
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
     ptsWin: TG_PTS_WIN, ptsKingWin: TG_PTS_KING_WIN,
-    ...tgView(s),
+    ...tgView(s, tgEqDone(p, s, Date.now())),
   };
 }
 async function tgLadderRows() {
@@ -11810,6 +11850,48 @@ export async function tgHandler(req, res) {
        here: acquiring backgrounds stays locked with every other
        payment route in Phase 2 (the owner grants review copies
        with tgBgGrant below). */
+    /* Equip report (GG-9870F4): the page's boost equip selection
+       used to live only in its localStorage, so the server could
+       never verify an equip for the M3 mission. The page now
+       reports its CURRENT equipped set (instance refs
+       {coll, code, at}) here whenever the set changes and once
+       per state load. The server trusts nothing in the report
+       itself: every ref is re-validated against the player's LIVE
+       boost instances (post tgBoostsClean), the validated set
+       REPLACES p.eqBoosts, and the day state is stamped (eqDay)
+       ONLY when the new set contains an instance that was not
+       equipped before — a genuine equip action today, not a
+       stale selection re-reported. Unequipping everything clears
+       the set (the stamp stays, but tgEqDone also requires a live
+       equipped instance at claim time, so an empty set can never
+       pass). Returns the full public state like tgBgSelect. */
+    if (action === 'tgBoostEquip') {
+      const list = Array.isArray(body.equipped) ? body.equipped.slice(0, 12) : [];
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      if (bodyName) p.name = bodyName;
+      else if (!p.name) p.name = tgName;
+      const now = Date.now();
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      const prev = new Set((Array.isArray(p.eqBoosts) ? p.eqBoosts : []).map(tgEqKey));
+      const live = new Set((Array.isArray(p.boosts) ? p.boosts : []).map(tgEqKey));
+      const next = [];
+      for (const e of list) {
+        if (!e || typeof e !== 'object') continue;
+        const ent = { coll: e.coll === 'ffbp' ? 'ffbp' : 'ffb', code: String(e.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24), at: Math.floor(Number(e.at) || 0) };
+        if (!ent.code || !ent.at || !live.has(tgEqKey(ent))) continue;
+        if (!next.some((x) => tgEqKey(x) === tgEqKey(ent))) next.push(ent);
+      }
+      p.eqBoosts = next.slice(0, 3);
+      await tgSavePlayer(p);
+      const s = await tgGetState(uid);
+      if (next.length && next.some((b) => !prev.has(tgEqKey(b))) && String(s.eqDay || '') !== s.day) {
+        s.eqDay = s.day;
+        await tgSaveState(uid, s);
+      }
+      return res.status(200).json(await tgPublic(p, s, ''));
+    }
+
     if (action === 'tgBgSelect') {
       const bgId = body.bgId;
       if (typeof bgId !== 'number' || !Number.isInteger(bgId) || bgId < 0 || bgId > TG_BG_MAX_ID) {
@@ -11977,8 +12059,9 @@ export async function tgHandler(req, res) {
       } else {
         const cycChanged = tgCycleTouch(p, Date.now());
         const bstChanged = tgBoostsClean(p, Date.now());
+        const eqChanged = tgEqBoostsClean(p);
         const bgChanged = tgBgsClean(p);
-        if (cycChanged || bstChanged || bgChanged || (bodyName && bodyName !== p.name)) {
+        if (cycChanged || bstChanged || eqChanged || bgChanged || (bodyName && bodyName !== p.name)) {
           if (bodyName && bodyName !== p.name) p.name = bodyName;
           await tgSavePlayer(p);
         }
@@ -12053,30 +12136,33 @@ export async function tgHandler(req, res) {
       const spec = {
         x: { field: 'missionDay', lives: FFL_MISSION_LIVES },
         king: { field: 'missKingDay', lives: FFL_MISS_KING_LIVES },
-        wins: { field: 'missWinsDay', lives: FFL_MISS_BOOST_LIVES },
+        equip: { field: 'missBoostDay', lives: FFL_MISS_BOOST_LIVES },
         bonus: { field: 'missBonusDay', lives: FFL_MISS_BONUS_LIVES },
       }[mission];
       if (!spec) return res.status(400).json({ ok: false, error: 'bad mission' });
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
       const cycT2 = tgCycleTouch(p, Date.now());
       const bstT2 = tgBoostsClean(p, Date.now());
-      if (cycT2 || bstT2) await tgSavePlayer(p);
+      const eqT2 = tgEqBoostsClean(p);
+      if (cycT2 || bstT2 || eqT2) await tgSavePlayer(p);
       const s = await tgGetState(uid);
       const pub = await tgPublic(p, s, '');
       if (String(s[spec.field] || '') === s.day) {
         return res.status(409).json({ ...pub, ok: false, error: 'already' });
       }
-      /* Completion is checked from the SERVER's own fight reports
-         (tgFight above), never from the page's word. The X mission
+      /* Completion is checked from the SERVER's own records —
+         fight reports (tgFight above) for the King mission, the
+         validated equip record (tgBoostEquip) for the equip
+         mission — never from the page's word. The X mission
          stays honor-system like Terra — X offers no check. */
       if (mission === 'king' && Number(s.kingWins || 0) < TG_KING_GOAL) {
         return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
       }
-      if (mission === 'wins' && Number(s.wins || 0) < TG_WINS_GOAL) {
+      if (mission === 'equip' && !tgEqDone(p, s, Date.now())) {
         return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
       }
       if (mission === 'bonus') {
-        const allDone = String(s.missionDay || '') === s.day && String(s.missKingDay || '') === s.day && String(s.missWinsDay || '') === s.day;
+        const allDone = String(s.missionDay || '') === s.day && String(s.missKingDay || '') === s.day && String(s.missBoostDay || '') === s.day;
         if (!allDone) return res.status(409).json({ ...pub, ok: false, error: 'not-all-done' });
       }
       s[spec.field] = s.day;
