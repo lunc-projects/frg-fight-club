@@ -10551,8 +10551,20 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    DISCOUNT REFERENCE rate for huevas, together with
    discountMaxPct, default 25). The page falls back to these
    same numbers when the read fails, so a dark store changes
-   nothing on screen. */
-const TG_PRICE_DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25 };
+   nothing on screen.
+   GG-5535D6: lifeBoxTon — the life box at TERRA PARITY. Terra
+   charges exactly 150 LUNC (FFL_BOX_PRICE_LUNC, verified by the
+   runner on-chain). There is no live LUNC/TON pair feeding TON
+   pricing (the page's __TON_RATES__ is a frozen 2026-12-09
+   CoinGecko snapshot and every other TON price is a flat
+   config value), so the conversion uses the Dec 10 verified
+   parity anchor 1 TON ≈ 19,358 LUNC (TON $0.753606 /
+   LUNC $0.0000389293): 150 / 19358 = 0.007748734… TON,
+   stored at config precision (6 dp) as 0.007749 and displayed
+   by the page as 💎 0.0077 TON (its fmtTon 4 dp). The old
+   💎 0.1 TON was the GG-00C592 display ceiling (ceil to 1 dp)
+   of that same 150 LUNC — ~13× the parity value. */
+const TG_PRICE_DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749 };
 const TG_PRICE_SPEC = {
   packTon: { min: 0, max: 1000, minEx: true },
   markup: { min: 1, max: 2, minEx: false },
@@ -10564,6 +10576,9 @@ const TG_PRICE_SPEC = {
      discount reference may cover at most this % of the NFT
      price. A percentage, so 1..100 inclusive. */
   discountMaxPct: { min: 1, max: 100, minEx: false },
+  /* GG-5535D6: life box price in TON (Terra parity — see
+     TG_PRICE_DEFAULTS note). Same shape as chestTon. */
+  lifeBoxTon: { min: 0, max: 100, minEx: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
