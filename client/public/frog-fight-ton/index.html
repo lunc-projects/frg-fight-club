@@ -435,6 +435,30 @@ body.playing .topbar{display:none;}
 .tgpsRowName small{display:block;color:#9fc4ae;font-weight:700;font-size:12px;margin-top:2px}
 .tgpsRow b{font-size:15.5px;white-space:nowrap}
 #tgpsPay{margin-top:14px;padding:14px;font-size:16px}
+/* ===== GG-68BF68: BOTTOM NAVIGATION BAR (Goliath) =====
+   The main navigation is a fixed bottom bar now — Mercado ·
+   Mi billetera · ⚔️ PELEAR (center, raised; opens the PvP /
+   Coliseo choice sheet) · Ranking · Eventos, plus Goliath's
+   admin button which only his wallet reveals (ffadmRefresh).
+   The old ☰ MENU button and its tab panel are gone. The bar
+   hides while a fight runs (body.playing) and every sheet /
+   modal in this page outranks it. */
+#app{padding-bottom:calc(98px + env(safe-area-inset-bottom,0px))}
+#bnavBar{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:min(100%,560px);z-index:290;display:flex;align-items:flex-end;gap:2px;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));background:rgba(5,12,8,.96);border-top:1px solid rgba(232,193,90,.4);box-shadow:0 -8px 24px rgba(0,0,0,.55)}
+body.playing #bnavBar{display:none}
+.bnavBtn{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:1px;padding:7px 2px 5px;border:1px solid transparent;border-radius:12px;background:transparent;color:#cfe6d6;font-weight:800;font-size:11.5px;cursor:pointer;min-height:52px}
+.bnavBtn .bnavIco{font-size:21px;line-height:1.15}
+.bnavBtn.on{color:#ffe066;border-color:rgba(232,193,90,.55);background:rgba(232,193,90,.13)}
+.bnavBtn.bnavFight{flex-grow:1.3;transform:translateY(-9px);padding-top:9px;border:1px solid rgba(232,193,90,.8);border-radius:16px;background:linear-gradient(180deg,#ffd54a,#e8a812);color:#231a00;font-size:13px;box-shadow:0 8px 20px rgba(0,0,0,.55)}
+.bnavBtn.bnavFight .bnavIco{font-size:25px}
+.bnavView{animation:bnavIn .18s ease-out}
+@keyframes bnavIn{from{opacity:.3}to{opacity:1}}
+#tgFightSheet{position:fixed;inset:0;z-index:420;background:rgba(3,10,6,.78);display:none;align-items:flex-end;justify-content:center}
+#tgFightSheet.open{display:flex}
+#tgfsClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+#tgfsGlyph{display:block;font-size:44px;line-height:1;flex:none}
+#tgfsSub{color:#e8c15a;font-weight:800;font-size:14px;margin-top:3px}
+#ffGuidePanel{bottom:calc(94px + env(safe-area-inset-bottom,0px))}
 /* Fighter Market rebuild (GG-883EAB): MY LISTINGS rows in the sell section (buy side reuses .ffbGrid/.ffbItem cards) */
 .ffmktMineRow{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid rgba(255,255,255,.08);font-size:13.5px;font-weight:600;}
 .ffmktMineRow img{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none;background:#0a0618;}
@@ -508,39 +532,33 @@ body{font-weight:700}
     <div class="livesPill" id="fflPill" title="1 life = 1 full run — all 7 rivals, King included">❤️ <span id="fflCount">50</span></div>
     <select id="langSel" aria-label="Language"></select>
     <button id="sndBtn" class="menuBtn" type="button" aria-label="Sound on — tap to mute">🔊</button>
-    <button id="menuBtn" class="menuBtn" type="button" aria-label="Menu">☰ <span data-i="menuBtn">MENU</span></button>
   </div>
 
-  <!-- ================= GOLIATH MENU ================= -->
-  <div id="menuPanel" class="hidden">
-    <div class="menuTabs">
-      <button class="menuTab on" type="button" data-mtab="market">🛒 <span data-i="menuMarket">MARKET</span></button>
-      <button class="menuTab" type="button" data-mtab="deposit">💵 <span data-i="menuDeposit">DEPOSIT</span></button>
-      <button class="menuTab" type="button" data-mtab="wallet">🎒 <span data-i="menuWallet">MY WALLET</span></button>
-      <button class="menuTab" type="button" data-mtab="events">🎉 <span data-i="menuEvents">EVENTS</span></button>
-      <button class="menuTab" type="button" data-mtab="withdraw">🏷️ <span data-i="menuWithdraw">DISCOUNT</span></button>
-      <button class="menuTab" type="button" data-mtab="fmkt">🐸 <span data-i="menuFmkt">P2P MARKET</span></button>
-      <button class="menuTab" type="button" data-mtab="admin" id="mtabAdmin" style="display:none">🛠 <span data-i="menuAdmin">ADMIN</span></button>
-      <!-- ADS X VIDAS tab REMOVED Nov 24, 2026: Goliath cancelled the Monetag ads plan (cannot use it from Cuba). The server-side grant machinery stays dormant in the router (?ffx=1 ffad* actions); the card below is display:none and unreachable. -->
+  <!-- ================= MENU ================= -->
+  <div id="scrMenu">
+    <!-- GG-68BF68: bottom-bar VIEWS. Every card of the old ☰ menu
+         lives in exactly one view now; the nav module (last script
+         of this file) relocates the cards and switches views. -->
+    <div class="bnavView" id="viewHome" data-bnav-view="home"></div>
+    <div class="bnavView hidden" id="viewMarket" data-bnav-view="market"></div>
+    <div class="bnavView hidden" id="viewWallet" data-bnav-view="wallet">
+      <div class="card" id="discCard">
+        <div class="subTitle" style="margin-bottom:4px">🏷️ <span data-i="menuWithdraw">DISCOUNT</span></div>
+        <!-- GG-508B52 + GG-6C6B65: this tab no longer carries
+             withdrawal terms. Huevas are discount credit (first
+             line); owner payouts exist only for collection-NFT
+             holders at cycle close and are run by the owner
+             (second line). The inherited Terra rewards body
+             (#ffrBody) is gone, so the dead ffrRender path can
+             never paint a withdraw balance here. -->
+        <p class="note center" data-i="discTabTxt" style="margin-bottom:6px">Your spawn are DISCOUNT CREDIT: when you buy your Frog Fight NFT they take up to 25% off its price. The 💎 TON figure is only the reference for how much discount you have accumulated — spawn are never exchanged for TON and there is no self-serve withdrawal.</p>
+        <p class="note center" data-i="discTabPay" style="margin-bottom:8px">Owner payouts: at each monthly cycle close, the owner pays the accumulated TON ONLY to players holding a Frog Fight TON collection NFT in their wallet (verified on-chain when paying).</p>
+        <div id="tgDiscBody"><p class="note center" id="tgDiscMine" style="color:#ffe9a8;font-weight:800"></p></div>
+      </div>
     </div>
-    <div class="menuSec" id="msecMarket"></div>
-    <div class="menuSec hidden" id="msecFmkt"></div>
-    <div class="menuSec hidden" id="msecAds"></div>
-    <div class="menuSec hidden" id="msecDeposit"></div>
-    <div class="menuSec hidden" id="msecWallet"></div>
-    <div class="menuSec hidden" id="msecEvents">
-      <!-- The 1ST PLACE PRIZE — PREMIUM CHEST card (ffbEventsCard) is
-           relocated here by the menu script (Goliath, Nov 22, 2026:
-           "pon eso en la ventana de eventos"). It IS the events
-           content, so the old "no events" empty state is gone. -->
-    </div>
-    <div class="menuSec hidden" id="msecAdmin">
-      <!-- GG-917CC4: Goliath's admin panel — rendered only while HIS
-           main wallet (…66g) is the connected wallet (ffadmRefresh).
-           Deposit = his own signed send to the rewards wallet;
-           limits write ffr:config through the owner-code actions;
-           the market approve_all panel lives here now (moved out of
-           the P2P MARKET tab at his request, GG-917CC4 + GG-8B4FF3). -->
+    <div class="bnavView hidden" id="viewRank" data-bnav-view="rank"></div>
+    <div class="bnavView hidden" id="viewEvents" data-bnav-view="events"></div>
+    <div class="bnavView hidden" id="viewAdmin" data-bnav-view="admin">
       <div class="card" id="ffadmCard">
         <div class="subTitle" style="margin-bottom:4px">🛠 <span data-i="ffadmTitle">ADMIN PANEL</span></div>
         <p class="note" data-i="ffadmTxt">This panel only appears with your main wallet connected. Here you fund the rewards, set your limits, and give the market its one-time approval.</p>
@@ -684,26 +702,7 @@ body{font-weight:700}
         </div>
       </div>
     </div>
-    <div class="menuSec hidden" id="msecWithdraw">
-      <div class="card">
-        <div class="subTitle" style="margin-bottom:4px">🏷️ <span data-i="menuWithdraw">DISCOUNT</span></div>
-        <!-- GG-508B52 + GG-6C6B65: this tab no longer carries
-             withdrawal terms. Huevas are discount credit (first
-             line); owner payouts exist only for collection-NFT
-             holders at cycle close and are run by the owner
-             (second line). The inherited Terra rewards body
-             (#ffrBody) is gone, so the dead ffrRender path can
-             never paint a withdraw balance here. -->
-        <p class="note center" data-i="discTabTxt" style="margin-bottom:6px">Your spawn are DISCOUNT CREDIT: when you buy your Frog Fight NFT they take up to 25% off its price. The 💎 TON figure is only the reference for how much discount you have accumulated — spawn are never exchanged for TON and there is no self-serve withdrawal.</p>
-        <p class="note center" data-i="discTabPay" style="margin-bottom:8px">Owner payouts: at each monthly cycle close, the owner pays the accumulated TON ONLY to players holding a Frog Fight TON collection NFT in their wallet (verified on-chain when paying).</p>
-        <div id="tgDiscBody"><p class="note center" id="tgDiscMine" style="color:#ffe9a8;font-weight:800"></p></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= MENU ================= -->
-  <div id="scrMenu">
-    <div class="card">
+    <div class="card" id="heroCard">
       <div class="heroArt"><img class="heroFrog" src="amp118.webp" alt="The Amphibians #118"><span class="vsBadge" role="img" aria-label="VS"><svg width="74" height="74" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="vsGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4dd8ff"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#c44dff"/></linearGradient><linearGradient id="vsBolt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff7ae"/><stop offset=".55" stop-color="#ffd54a"/><stop offset="1" stop-color="#ff9d2e"/></linearGradient></defs><polygon points="70,4 33,66 53,66 44,116 90,48 67,48" fill="url(#vsBolt)" stroke="rgba(10,6,32,.45)" stroke-width="2" stroke-linejoin="round"/><text x="60" y="82" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="47" font-weight="900" font-style="italic" fill="url(#vsGrad)" stroke="#12082e" stroke-width="3" paint-order="stroke" letter-spacing="-2">VS</text></svg></span><img class="heroFrog" src="amp114.webp" alt="The Amphibians #114"></div>
       <h1 class="gameTitle">FROG FIGHT</h1>
       <div class="subTitle" data-i="tagline">1 v 1 · BEST OF 3 ROUNDS</div>
@@ -1346,7 +1345,7 @@ var FFSnd = (function(){
     document.addEventListener('click', function(ev){
       var el = ev.target && ev.target.closest ? ev.target.closest('button, select') : null;
       if (!el || el.id === 'sndBtn' || el.id === 'menuBtn') return;
-      if (el.closest('#scrMenu, #menuPanel, #scrOver')) api.click();
+      if (el.closest('#scrMenu, #scrOver, #bnavBar, #tgFightSheet, #tgPaySheet')) api.click();
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
@@ -3882,10 +3881,10 @@ async function ffrGateCall(code, line){
 function ffadmWalletOk(){ const W = window.__ffwallet; if (!W || !W.state) return false; const st = W.state(); return !!(st && st.connected && st.addr === FFADM_WALLET); }
 function ffadmRefresh(){
   const ok = ffadmWalletOk();
-  const tab = $('mtabAdmin'); if (tab) tab.style.display = ok ? '' : 'none';
+  const tab = $('bnavAdmin'); if (tab) tab.style.display = ok ? '' : 'none';
   if (!ok){
-    const sec = $('msecAdmin');
-    if (sec && !sec.classList.contains('hidden')){ const mt = document.querySelector('[data-mtab="fmkt"]'); if (mt) mt.click(); }
+    const sec = $('viewAdmin');
+    if (sec && !sec.classList.contains('hidden') && window.__bnavGo) window.__bnavGo('market');
     return;
   }
   const wl = $('ffadmWalletLine');
@@ -5735,7 +5734,7 @@ setInterval(() => {
   if (tm) tm.textContent = ffrFmtCountdown(ffrNextMondayMs() - Date.now());
   if (ownedAddr && ownedAddr !== ffrWalletSeen) { ffrWalletSeen = ownedAddr; ffrFlushCredits(); ffrRefresh(); }
 }, 1000);
-setInterval(() => { const sec = $('msecWithdraw'); if (sec && !sec.classList.contains('hidden')) ffrRefresh(); }, 30000);
+setInterval(() => { if (window.__bnavView === 'wallet') ffrRefresh(); }, 30000); /* GG-68BF68: the discount card lives in the wallet view now */
 ffrFlushCredits();
 ffrRefresh();
 </script>
@@ -6165,35 +6164,10 @@ ffmsRender();
 })();
 </script>
 <script>
-/* ===== Goliath menu: relocate cards into menu sections, tab switching, withdrawal countdown ===== */
-(function(){
-  var byId = function(id){ return document.getElementById(id); };
-  function move(id, dest){ var el = byId(id), d = byId(dest); if (el && d) d.appendChild(el); }
-  /* GG-FFAFDF: the perks sign (Miata mint links box) was deleted from this copy — no relocation needed. */
-  move('ffbShopCard', 'msecMarket'); move('fflBoxCard', 'msecMarket'); move('ffmCard', 'msecMarket'); move('ffbMarketCard', 'msecMarket'); move('nfrogCard', 'msecMarket');
-  move('ffmktCard', 'msecFmkt'); move('ffrefCard', 'msecWallet'); move('ffadCard', 'msecAds');
-  move('packCard', 'msecDeposit');
-  move('walletCard', 'msecWallet'); /* boosts live inside walletCard now (ONE CONNECT merge) */
-  move('ffbEventsCard', 'msecEvents'); /* prize chest card -> Events tab (Goliath, Nov 22, 2026) */
-  var panel = byId('menuPanel'), btn = byId('menuBtn');
-  if (btn && panel) btn.addEventListener('click', function(){ panel.classList.toggle('hidden'); if (panel.classList.contains('hidden')) FFSnd.close(); else FFSnd.open(); });
-  var fightBtn = byId('fightBtn');
-  if (fightBtn && panel) fightBtn.addEventListener('click', function(){ panel.classList.add('hidden'); });
-  var tabs = document.querySelectorAll('.menuTab');
-  var secIds = { market:'msecMarket', deposit:'msecDeposit', wallet:'msecWallet', events:'msecEvents', withdraw:'msecWithdraw', fmkt:'msecFmkt', ads:'msecAds', admin:'msecAdmin' };
-  tabs.forEach(function(tab){
-    tab.addEventListener('click', function(){
-      tabs.forEach(function(x){ x.classList.toggle('on', x === tab); });
-      Object.keys(secIds).forEach(function(k){
-        var s = byId(secIds[k]);
-        if (s) s.classList.toggle('hidden', k !== tab.dataset.mtab);
-      });
-    });
-  });
-  /* The old fake withdrawal countdown (fixed Dec 22, 2026 target)
-     is GONE — the Withdrawal tab is now the real LUNC rewards
-     balance, driven by the rewards script block below. */
-})();
+/* ===== GG-68BF68: the Goliath ☰ menu script that lived here
+   (card relocation + tab switching) was REMOVED — navigation is
+   the fixed bottom bar now; its module is the LAST script of
+   this file. ===== */
 </script>
 <script>
 /* ================= ONBOARDING (Goliath GG-4F8354, Nov 25, 2026) =================
@@ -6346,7 +6320,10 @@ ffmsRender();
     $id('ffGuideNext').textContent = (i === GUIDE.length - 1) ? t('ffgDone') : t('ffgNext');
     $id('ffGuideSkip').textContent = t('ffgSkip');
     var el = document.querySelector(GUIDE[i].sel);
-    if (el) { try { el.scrollIntoView({ block:'center', behavior:'smooth' }); } catch (e) { el.scrollIntoView(); } }
+    /* GG-68BF68: a guide target may live in another bottom-bar
+       view (the mint button is in Mercado now) — navigate first. */
+    if (el && window.__bnavGo) { var vw = el.closest('[data-bnav-view]'); if (vw) window.__bnavGo(vw.getAttribute('data-bnav-view')); }
+    if (el) { try { el.scrollIntoView({ block:'center', behavior:'smooth' }); } catch (e) { el.scrollIntoView(); } setTimeout(function(){ try { el.scrollIntoView({ block:'center', behavior:'smooth' }); } catch (e) {} }, 450); }
     setTimeout(guidePlace, 380); setTimeout(guidePlace, 750);
   }
   function guideStart(){
@@ -8214,6 +8191,148 @@ ffmsRender();
     if (ls) ls.addEventListener('change', function(){ setPackLabel(); if (sheet.classList.contains('open')) render(); });
   }
   init();
+})();
+</script>
+
+<!-- Bottom navigation bar (GG-68BF68): Mercado · Mi billetera ·
+     ⚔️ PELEAR (opens the fight choice sheet) · Ranking · Eventos.
+     The 🛠 button is Goliath's admin entry — hidden unless his
+     wallet is connected (ffadmRefresh toggles it). -->
+<nav id="bnavBar" aria-label="Main">
+  <button type="button" class="bnavBtn" data-bnav="market"><span class="bnavIco">🛒</span><span data-bnav-tx="market">Market</span></button>
+  <button type="button" class="bnavBtn" data-bnav="wallet"><span class="bnavIco">🎒</span><span data-bnav-tx="wallet">My wallet</span></button>
+  <button type="button" class="bnavBtn bnavFight" data-bnav="fight"><span class="bnavIco">⚔️</span><span data-bnav-tx="fight">FIGHT</span></button>
+  <button type="button" class="bnavBtn" data-bnav="rank"><span class="bnavIco">🏆</span><span data-bnav-tx="rank">Ranking</span></button>
+  <button type="button" class="bnavBtn" data-bnav="events"><span class="bnavIco">📅</span><span data-bnav-tx="events">Events</span></button>
+  <button type="button" class="bnavBtn" data-bnav="admin" id="bnavAdmin" style="display:none"><span class="bnavIco">🛠</span><span data-bnav-tx="admin">Admin</span></button>
+</nav>
+
+<!-- Fight choice sheet (GG-68BF68): the center PELEAR button opens
+     it — PvP lands on the exact boardBtn flow, Coliseo on the exact
+     fightBtn flow. Same bottom-sheet pattern as #tgPaySheet. -->
+<div id="tgFightSheet" role="dialog" aria-modal="true">
+  <div class="tgpsCard">
+    <div class="tgpsHead">
+      <span id="tgfsGlyph">⚔️</span>
+      <div class="tgpsHeadTx">
+        <b id="tgfsTitle">FIGHT</b>
+        <div id="tgfsSub">Choose your fight</div>
+      </div>
+      <button type="button" id="tgfsClose" aria-label="Close">✖</button>
+    </div>
+    <div class="tgpsRow" id="tgfsPvp" role="button" tabindex="0">
+      <span class="tgpsRowName">⚔️ PvP<small id="tgfsPvpSub">Player vs player</small></span>
+      <b>›</b>
+    </div>
+    <div class="tgpsRow" id="tgfsColi" role="button" tabindex="0">
+      <span class="tgpsRowName">👑 <span id="tgfsColiTx">Coliseum</span><small id="tgfsColiSub">Vs the AI ladder — beat the King</small></span>
+      <b>›</b>
+    </div>
+  </div>
+</div>
+<script>
+/* ===== BOTTOM NAVIGATION (GG-68BF68, Goliath) =====
+   The ☰ menu and its tab panel are gone. Navigation is the fixed
+   bottom bar: it switches VIEWS inside #scrMenu (the game's own
+   showScreen still owns menu/game/over). Every card that lived in
+   the old menu sections is relocated into exactly one view below
+   — nothing was deleted and no section lost its home:
+
+     home   — hero (FIGHT! / PvP / practice), PvP panel, first
+              steps, accumulated discount, your fighter
+     market — P2P market board + market explainer, boost shop,
+              life box, TON packs, mint a fighter
+     wallet — 🎒 my frogs (balances, boosts, backgrounds inside),
+              discount card, refer & earn
+     rank   — leaderboard + ranking by King victories
+     events — events / prize chest + daily missions
+     admin  — Goliath's admin panel (his wallet only)
+
+   window.__bnavGo(view) is THE navigation function — the
+   onboarding guide and ffadmRefresh route through it too. The
+   center button opens the fight choice sheet: PvP clicks the
+   hero's own PvP button (boardBtn — its toggle + pvpOpen flow,
+   untouched) and Coliseo clicks the hero's FIGHT! button
+   (fightBtn → startRun, with all its lives gating untouched).
+   No new fight functionality — navigation only. */
+(function(){
+  'use strict';
+  var byId = function(id){ return document.getElementById(id); };
+  function move(id, dest){ var el = byId(id), d = byId(dest); if (el && d) d.appendChild(el); }
+  move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('ffsCard', 'viewHome'); move('potCard', 'viewHome'); move('fighterCard', 'viewHome');
+  move('ffmktCard', 'viewMarket'); move('ffbMarketCard', 'viewMarket'); move('ffbShopCard', 'viewMarket'); move('fflBoxCard', 'viewMarket'); move('packCard', 'viewMarket'); move('nfrogCard', 'viewMarket');
+  move('walletCard', 'viewWallet'); move('discCard', 'viewWallet'); move('ffrefCard', 'viewWallet');
+  move('boardCard', 'viewRank'); move('ffbRankCard', 'viewRank');
+  /* The leaderboard card kept its .hidden class forever in this
+     copy (nothing ever unhid it) — inside its own Ranking view
+     the VIEW governs visibility, so the class comes off. */
+  var bc = byId('boardCard'); if (bc) bc.classList.remove('hidden');
+  move('ffbEventsCard', 'viewEvents'); move('ffmCard', 'viewEvents');
+
+  var VIEW_IDS = { home:'viewHome', market:'viewMarket', wallet:'viewWallet', rank:'viewRank', events:'viewEvents', admin:'viewAdmin' };
+  var cur = 'home';
+  function apply(){
+    Object.keys(VIEW_IDS).forEach(function(k){ var el = byId(VIEW_IDS[k]); if (el) el.classList.toggle('hidden', k !== cur); });
+    document.querySelectorAll('#bnavBar .bnavBtn').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-bnav') === cur); });
+    window.__bnavView = cur;
+  }
+  window.__bnavGo = function(v){
+    if (!Object.prototype.hasOwnProperty.call(VIEW_IDS, v)) return;
+    var g = byId('scrGame');
+    if (g && g.style.display === 'block') return; /* mid-fight the bar is hidden anyway */
+    var m = byId('scrMenu');
+    if (m && m.style.display === 'none' && typeof showScreen === 'function') showScreen('menu');
+    cur = v; apply();
+    window.scrollTo(0, 0);
+  };
+  window.__bnavView = 'home';
+
+  /* Labels: ES/EN in-module like the payment sheet; every other
+     language falls back to EN (codebase pattern). */
+  var EN = { market:'Market', wallet:'My wallet', fight:'FIGHT', rank:'Ranking', events:'Events', admin:'Admin',
+    sheetSub:'Choose your fight', pvpSub:'Player vs player', coli:'Coliseum', coliSub:'Vs the AI ladder — beat the King' };
+  var ES = { market:'Mercado', wallet:'Mi billetera', fight:'PELEAR', rank:'Ranking', events:'Eventos', admin:'Admin',
+    sheetSub:'Elige tu pelea', pvpSub:'Jugador contra jugador', coli:'Coliseo', coliSub:'Contra la IA — vence al Rey' };
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function S(k){ var d = lg() === 'es' ? ES : EN; return d[k] || EN[k] || k; }
+  function labels(){
+    document.querySelectorAll('[data-bnav-tx]').forEach(function(el){ el.textContent = S(el.getAttribute('data-bnav-tx')); });
+    var t = byId('tgfsTitle'); if (t) t.textContent = S('fight');
+    var sb = byId('tgfsSub'); if (sb) sb.textContent = S('sheetSub');
+    var ps = byId('tgfsPvpSub'); if (ps) ps.textContent = S('pvpSub');
+    var ct = byId('tgfsColiTx'); if (ct) ct.textContent = S('coli');
+    var cs = byId('tgfsColiSub'); if (cs) cs.textContent = S('coliSub');
+  }
+
+  /* The fight choice sheet (same pattern as #tgPaySheet). */
+  var sheet = byId('tgFightSheet');
+  function openSheet(){ if (sheet) { labels(); sheet.classList.add('open'); } }
+  function closeSheet(){ if (sheet) sheet.classList.remove('open'); }
+  window.__tgFightSheetOpen = openSheet;
+  if (sheet) sheet.addEventListener('click', function(e){ if (e.target === sheet) closeSheet(); });
+  var cx = byId('tgfsClose'); if (cx) cx.onclick = closeSheet;
+  var pv = byId('tgfsPvp');
+  if (pv) pv.onclick = function(){
+    closeSheet();
+    window.__bnavGo('home');
+    var pc = byId('pvpCard');
+    if (pc && pc.classList.contains('hidden')) { var bb = byId('boardBtn'); if (bb) bb.click(); }
+    else if (pc) { try { pc.scrollIntoView({ behavior:'smooth', block:'start' }); } catch (e) {} }
+  };
+  var co = byId('tgfsColi');
+  if (co) co.onclick = function(){ closeSheet(); var fb = byId('fightBtn'); if (fb) fb.click(); };
+
+  document.querySelectorAll('#bnavBar .bnavBtn').forEach(function(b){
+    b.addEventListener('click', function(){
+      var v = b.getAttribute('data-bnav');
+      if (v === 'fight') openSheet(); else window.__bnavGo(v);
+    });
+  });
+
+  labels();
+  apply();
+  var lastLang = lg();
+  setInterval(function(){ if (lg() !== lastLang) { lastLang = lg(); labels(); } }, 1500);
 })();
 </script>
 </body>
