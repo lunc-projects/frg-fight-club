@@ -405,6 +405,30 @@ body.playing .topbar{display:none;}
 #ffmktPickGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-top:12px;}
 .ffmktPickItem{background:#1d1840;border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:6px;cursor:pointer;color:#fff;text-align:center;font-size:12px;line-height:1.3;}
 .ffmktPickItem img{width:100%;height:86px;object-fit:cover;border-radius:8px;display:block;margin-bottom:5px;background:#0a0618;}
+/* Payment-method choice sheet (GG-8E3204, TON copy): bottom sheet in
+   the game's green/gold TON style — item head, two selectable method
+   rows (Stars / TON), one gold pay button. Display only: the pay
+   button is the locked Phase-2 dead end (see the module at the end
+   of the body). */
+#tgPaySheet{position:fixed;inset:0;z-index:420;background:rgba(3,10,6,.78);display:none;align-items:flex-end;justify-content:center}
+#tgPaySheet.open{display:flex}
+.tgpsCard{background:linear-gradient(180deg,#10281b,#08170f);border:1px solid rgba(232,193,90,.55);border-bottom:none;border-radius:18px 18px 0 0;width:min(100%,560px);max-height:88vh;overflow-y:auto;padding:16px 14px 20px;box-shadow:0 -12px 34px rgba(0,0,0,.65);animation:tgpsUp .22s ease-out}
+@keyframes tgpsUp{from{transform:translateY(40px);opacity:.4}to{transform:translateY(0);opacity:1}}
+.tgpsHead{display:flex;align-items:center;gap:12px}
+.tgpsHead img{width:64px;height:64px;object-fit:cover;border-radius:12px;background:#0a1610;flex:none}
+#tgpsGlyph{display:none;font-size:44px;line-height:1;flex:none}
+.tgpsHeadTx{flex:1;min-width:0}
+.tgpsHeadTx b{font-size:17px;color:#e9f5ee;display:block}
+#tgpsPrice{color:#e8c15a;font-weight:800;font-size:15px;margin-top:3px}
+#tgpsPrice s{color:#9fc4ae;font-weight:600;margin-right:6px}
+#tgpsClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+#tgpsDesc{margin:10px 0 4px}
+.tgpsRow{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:13px 14px;margin-top:8px;cursor:pointer;color:#e9f5ee}
+.tgpsRow.sel{border-color:#e8c15a;background:rgba(232,193,90,.13)}
+.tgpsRowName{font-weight:800;font-size:15px}
+.tgpsRowName small{display:block;color:#9fc4ae;font-weight:700;font-size:12px;margin-top:2px}
+.tgpsRow b{font-size:15.5px;white-space:nowrap}
+#tgpsPay{margin-top:14px;padding:14px;font-size:16px}
 /* Fighter Market rebuild (GG-883EAB): MY LISTINGS rows in the sell section (buy side reuses .ffbGrid/.ffbItem cards) */
 .ffmktMineRow{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid rgba(255,255,255,.08);font-size:13.5px;font-weight:600;}
 .ffmktMineRow img{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none;background:#0a0618;}
@@ -889,6 +913,12 @@ body{font-weight:700}
         <button class="ghostBtn" id="packPlus" type="button" style="min-width:40px">+</button>
       </div>
       <div id="packPriceLine" class="note" style="margin-top:6px"></div>
+      <!-- GG-8E3204: the pack card's buy affordance in this TON copy —
+           opens the payment-method choice sheet (display only; its
+           pay button is the locked Phase-2 dead end). The label is
+           stamped by the sheet module (ES/EN), not data-i: the sheet
+           script runs after the first applyI18n(). -->
+      <button type="button" class="btn gold" id="packSheetBtn" style="width:100%;margin-top:8px">💵 <span id="packSheetBtnTx">BUY PACK</span></button>
       <div id="packStatus" class="note" style="margin-top:8px"></div>
       <div id="packDiag" class="note" style="margin-top:6px;font-size:11px;opacity:.75;word-break:break-all;text-align:left"></div>
     </div>
@@ -3498,12 +3528,18 @@ function ffbRenderShop(){
   if ($('ffbShopGrid')) $('ffbShopGrid').innerHTML = ffbFeaturedFirst(FFB_BASE).map(k => ffbShopCard(k, 'buy', ffbIssued.ffb[k.code])).join('');
   if ($('ffbPremGrid')) $('ffbPremGrid').innerHTML = ffbFeaturedFirst(FFB_PREM).map(k => ffbShopCard(k, 'premium', ffbIssued.ffbp[k.code])).join('');
   if ($('ffbChestGrid')) $('ffbChestGrid').innerHTML = ffbFeaturedFirst(FFB_CHESTS).map(k => ffbShopCard(k, 'chest', null)).join('');
-  document.querySelectorAll('[data-buy]').forEach(b => { b.onclick = () => { const [ty, cd] = b.dataset.buy.split(':'); ffbBuy(ty, cd); }; });
+  document.querySelectorAll('[data-buy]').forEach(b => { b.onclick = () => { const [ty, cd] = b.dataset.buy.split(':'); if (window.tgSheetOpen) window.tgSheetOpen('boost', ty, cd); else ffbBuy(ty, cd); }; });
   ffbUpdateBuyBtns();
 }
 function ffbUpdateBuyBtns(){
-  const st = window.__ffwallet ? window.__ffwallet.state() : { connected: false };
-  document.querySelectorAll('[data-buy]').forEach(b => { if (!b.textContent.includes(t('ffbSoldOut'))) b.disabled = !st.connected || ffbShopPaused; });
+  /* TON copy (GG-8E3204): the buy buttons open the payment-method
+     choice sheet — a display-only surface whose pay button is the
+     locked Phase-2 dead end — so a wallet connection must NOT
+     disable them here (the inert ffwallet stub always reports
+     not-connected, which used to leave every button dead). Sold-out
+     buttons stay disabled (set in the card HTML above) and the
+     owner's shop pause still disables the grid. */
+  document.querySelectorAll('[data-buy]').forEach(b => { if (!b.textContent.includes(t('ffbSoldOut'))) b.disabled = ffbShopPaused; });
 }
 function ffbOrder(msg){ if ($('ffbOrderLine')) $('ffbOrderLine').innerHTML = msg; }
 async function ffbBuy(type, code){
@@ -3563,7 +3599,7 @@ async function nfrogBuy(){
     line('❌ ' + esc(String((e && e.message) || e)));
   }
 }
-{ const nb = document.getElementById('nfrogBuyBtn'); if (nb) nb.onclick = () => nfrogBuy(); }
+{ const nb = document.getElementById('nfrogBuyBtn'); if (nb) nb.onclick = () => { if (window.tgSheetOpen) window.tgSheetOpen('mint'); else nfrogBuy(); }; }
 
 /* ================= Stages E/F/G glue (Goliath, Nov 24, 2026) ================= */
 const FFX_URL = '/api/luna-games?ffx=1';
@@ -5752,7 +5788,7 @@ async function fflBuy(){
     fflBusy = false; fflRender();
   }
 }
-{ const b = $('fflBuyBtn'); if (b) b.addEventListener('click', fflBuy); }
+{ const b = $('fflBuyBtn'); if (b) b.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('life'); else fflBuy(); }); }
 setInterval(() => {
   const w = fflWallet();
   if (w !== fflWalletSeen) { fflWalletSeen = w; fflRefresh(); }
@@ -6909,6 +6945,7 @@ ffmsRender();
       try { if (typeof ffbRenderShop === 'function') ffbRenderShop(); } catch (e) {}
       try { if (typeof ffmktLoad === 'function' && typeof ffmktLastListings !== 'undefined' && ffmktLastListings && ffmktLastListings.length) ffmktLoad(); } catch (e) {}
       try { var psx = document.getElementById('ffmktPriceStars'); var pix = document.getElementById('ffmktPrice'); if (psx && pix && window.tgStarsSuffix) psx.textContent = window.tgStarsSuffix(Number(pix.value || 0)); } catch (e) {}
+      try { if (window.__tgSheetRefresh) window.__tgSheetRefresh(); } catch (e) {}
     }
     try { if (typeof packRenderPrice === 'function') packRenderPrice(); } catch (e) {}
     try { if (typeof ffrRender === 'function') ffrRender(); } catch (e) {}
@@ -7470,6 +7507,215 @@ ffmsRender();
     if (!ready) return;
     call('tgState', {}).then(function(res){ if (res.d && res.d.tg && res.d.ok) applyState(res.d); }).catch(function(){});
   }, 30000);
+})();
+</script>
+
+<!-- Payment-method choice sheet (GG-8E3204): opened by the buy
+     buttons of the boost shop, the pack card, the life box and the
+     NEW FROG mint in this TON copy. UI only — see the module below. -->
+<div id="tgPaySheet" role="dialog" aria-modal="true">
+  <div class="tgpsCard">
+    <div class="tgpsHead">
+      <img id="tgpsArt" alt="">
+      <span id="tgpsGlyph"></span>
+      <div class="tgpsHeadTx">
+        <b id="tgpsName"></b>
+        <div id="tgpsPrice"></div>
+      </div>
+      <button type="button" id="tgpsClose" aria-label="Close">✖</button>
+    </div>
+    <p class="note" id="tgpsDesc"></p>
+    <div class="tgpsRow sel" id="tgpsRowStars" role="button" tabindex="0">
+      <span class="tgpsRowName">⭐ Telegram Stars</span>
+      <b id="tgpsStarsVal"></b>
+    </div>
+    <div class="tgpsRow" id="tgpsRowTon" role="button" tabindex="0">
+      <span class="tgpsRowName">💎 TON<small id="tgpsBal"></small></span>
+      <b id="tgpsTonVal"></b>
+    </div>
+    <button type="button" class="btn gold" id="tgpsPay" style="width:100%"></button>
+    <div class="note" id="tgpsNote" style="margin-top:8px"></div>
+  </div>
+</div>
+<script>
+/* ===== PAYMENT-METHOD CHOICE SHEET (GG-8E3204, Goliath) =====
+   Modeled on Goliath's reference photo: tapping a priced item's buy
+   button opens a bottom sheet — item art + name, the price, a short
+   description, TWO selectable payment rows (Telegram Stars / TON,
+   the TON row carrying the connected wallet's read-only balance),
+   and ONE gold pay button whose label follows the selection. The
+   P2P market's COMPRAR is NOT wired to this sheet (route closed).
+
+   EXECUTION STAYS LOCKED (GG-11DCF8 checklist): the pay button, for
+   EITHER method, only shows the same Phase-2 locked notice every
+   buy handler in this copy already shows. This module contains no
+   invoice creation, no WebApp invoice opening and no transaction
+   sending of any kind — the sheet is a complete UI with a dead end
+   at payment, on purpose.
+
+   Prices render from LIVE state at open/render time: the Stars
+   twin reads the GG-2EC4E2 helpers (window.tgStarsFor/Fmt, rate =
+   window.tgStarRate() off the owner's tg:config:prices), the life
+   box reads window.__TON_LIFEBOX_TON, boosts read the shop's own
+   tonRefTon(ffbPriceNow(item)) the cards display, the pack reads
+   packTotalTon(count). __tgApplyPrices calls
+   window.__tgSheetRefresh() on a rate move, so an open sheet
+   re-prices with the config like every other surface. Selection
+   resets to Stars on every open — no state leaks between items. */
+(function(){
+  var LOCKED = "🔜 Próximamente — Fase 2: en esta vista previa TON no hay pagos activos. / Phase 2 — no payments are active in this TON preview.";
+  var EN = { balance: 'Balance', pay: 'Pay', buyPack: 'BUY PACK' };
+  var ES = { balance: 'Saldo', pay: 'Pagar', buyPack: 'COMPRAR PAQUETE' };
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function S(k){ var d = lg() === 'es' ? ES : EN; return d[k] || EN[k] || k; }
+  function $(id){ return document.getElementById(id); }
+  function fmtT(v){ v = Number(v); if (!Number.isFinite(v)) return '0'; return String(Math.round(v * 10000) / 10000); }
+  /* nanotons -> TON, up to 4 decimals — same shape as the TON bar's
+     read-only balance formatter. */
+  function nanoFmt(nano){
+    var s = String(nano == null ? '' : nano).replace(/[^0-9]/g, ''); if (!s) return '0';
+    while (s.length < 10) s = '0' + s;
+    var whole = s.slice(0, s.length - 9), frac = s.slice(s.length - 9).replace(/0+$/, '').slice(0, 4);
+    return frac ? whole + '.' + frac : whole;
+  }
+  function starsVal(ton){ var s = window.tgStarsFmt ? window.tgStarsFmt(ton) : ''; return s || '—'; }
+  function starsLabel(ton){
+    var v = window.tgStarsFor ? window.tgStarsFor(ton) : NaN;
+    if (Number.isFinite(v) && v >= 1) return '⭐ ' + Math.round(v);
+    return starsVal(ton);
+  }
+  function tonFigure(str){
+    var m = String(str || '').match(/💎\s*([0-9.]+)\s*TON/);
+    return m ? parseFloat(m[1]) : NaN;
+  }
+
+  var sheet = null, E = {}, cur = null, method = 'stars', balCache = {};
+
+  /* Item recipes: derive() re-reads live state on every render, so
+     a config edit re-prices an open sheet exactly like the cards
+     behind it. Returns null when the item cannot be resolved (the
+     caller then falls back to the legacy handler, which carries
+     its own Phase-2 gate). */
+  function derive(){
+    if (!cur) return null;
+    try {
+      if (cur.kind === 'boost') {
+        var list = cur.type === 'buy' ? FFB_BASE : cur.type === 'premium' ? FFB_PREM : FFB_CHESTS;
+        var item = null;
+        for (var i = 0; i < list.length; i++) if (list[i].code === cur.code) { item = list[i]; break; }
+        if (!item) return null;
+        var pct = ffbSalePctNow();
+        return { name: item.name, art: item.art, glyph: '',
+          desc: cur.type === 'chest' ? ('🎲 × ' + item.inside) : ffbFxLine(item.fx),
+          ton: tonRefTon(ffbPriceNow(item)), tonWas: pct ? tonRefTon(item.price) : null };
+      }
+      if (cur.kind === 'life') {
+        var lt = Number(window.__TON_LIFEBOX_TON);
+        if (!(lt > 0)) lt = tonFigure(t('fflBuyBtn'));
+        if (!(lt > 0)) lt = 0.0077;
+        return { name: t('fflBoxTitle'), art: '', glyph: '❤️', desc: t('fflTip'), ton: lt, tonWas: null };
+      }
+      if (cur.kind === 'mint') {
+        var mt = tonFigure(t('nfrogBuy'));
+        if (!(mt > 0)) mt = 2.6;
+        var note = String(t('nfrogNote') || '').replace(/Pay 💎[^—]*—\s*/, '').replace(/Paga 💎[^—]*—\s*/, '');
+        return { name: t('nfrogTitle'), art: 'newfrog-art/green.jpg', glyph: '', desc: note, ton: mt, tonWas: null };
+      }
+      if (cur.kind === 'pack') {
+        var cnt = parseInt((($('packCountTxt') || {}).textContent || '1'), 10) || 1;
+        var pt = (typeof packTotalTon === 'function') ? packTotalTon(cnt)
+          : cnt * (Number(window.__tgPrices && window.__tgPrices.packTon) || 3);
+        return { name: t('packTitle'), art: '', glyph: '💵', desc: t('packNote'), ton: pt, tonWas: null };
+      }
+    } catch (e) { return null; }
+    return null;
+  }
+
+  function renderBal(){
+    var addr = ''; try { addr = String(window.__tonWallet || ''); } catch (e) {}
+    if (!addr) { E.bal.textContent = S('balance') + ': —'; return; }
+    if (balCache[addr] != null) { E.bal.textContent = S('balance') + ': 💎 ' + balCache[addr] + ' TON'; return; }
+    E.bal.textContent = S('balance') + ': …';
+  }
+  /* Read-only balance: toncenter (keyless) first, tonapi as
+     fallback — the same pattern as the TON bar's balance read. */
+  function fetchBal(addr){
+    return fetch('https://toncenter.com/api/v2/getAddressBalance?address=' + encodeURIComponent(addr))
+      .then(function(r){ return r.json(); })
+      .then(function(j){ if (j && j.ok && j.result != null) return String(j.result); throw new Error('toncenter'); })
+      .catch(function(){
+        return fetch('https://tonapi.io/v2/accounts/' + encodeURIComponent(addr))
+          .then(function(r){ return r.json(); })
+          .then(function(j){ if (j && j.balance != null) return String(j.balance); throw new Error('tonapi'); });
+      });
+  }
+  function loadBal(){
+    var addr = ''; try { addr = String(window.__tonWallet || ''); } catch (e) {}
+    if (!addr || balCache[addr] != null) return;
+    fetchBal(addr).then(function(nano){
+      balCache[addr] = nanoFmt(nano);
+      if (sheet && sheet.classList.contains('open')) renderBal();
+    }).catch(function(){});
+  }
+
+  function render(){
+    if (!sheet) return;
+    var d = derive(); if (!d) return;
+    E.name.textContent = d.name;
+    if (d.art) { E.art.src = d.art; E.art.style.display = ''; E.glyph.style.display = 'none'; }
+    else { E.art.style.display = 'none'; E.glyph.textContent = d.glyph || ''; E.glyph.style.display = d.glyph ? 'block' : 'none'; }
+    E.desc.textContent = d.desc || '';
+    E.price.innerHTML = (d.tonWas ? '<s>💎 ' + fmtT(d.tonWas) + ' TON</s>' : '') +
+      '💎 ' + fmtT(d.ton) + ' TON' + (window.tgStarsSuffix ? window.tgStarsSuffix(d.ton) : '');
+    E.starsVal.textContent = starsVal(d.ton);
+    E.tonVal.textContent = '💎 ' + fmtT(d.ton) + ' TON';
+    E.rowStars.classList.toggle('sel', method === 'stars');
+    E.rowTon.classList.toggle('sel', method === 'ton');
+    E.pay.textContent = method === 'stars'
+      ? (S('pay') + ' ' + starsLabel(d.ton))
+      : (S('pay') + ' 💎 ' + fmtT(d.ton) + ' TON');
+    renderBal();
+  }
+  function closeSheet(){ if (sheet) sheet.classList.remove('open'); }
+
+  window.tgSheetOpen = function(kind, a, b){
+    if (!sheet) return;
+    var recipe = kind === 'boost' ? { kind: 'boost', type: a, code: b } : { kind: kind };
+    var keep = cur; cur = recipe;
+    if (!derive()) {
+      cur = keep;
+      if (kind === 'boost' && typeof ffbBuy === 'function') ffbBuy(a, b);
+      return;
+    }
+    method = 'stars';
+    E.note.textContent = '';
+    render();
+    sheet.classList.add('open');
+    loadBal();
+  };
+  window.__tgSheetRefresh = function(){ if (sheet && sheet.classList.contains('open') && cur) render(); };
+
+  function setPackLabel(){ var tx = $('packSheetBtnTx'); if (tx) tx.textContent = S('buyPack'); }
+  function init(){
+    sheet = $('tgPaySheet'); if (!sheet) return;
+    E = { art: $('tgpsArt'), glyph: $('tgpsGlyph'), name: $('tgpsName'), price: $('tgpsPrice'),
+      desc: $('tgpsDesc'), rowStars: $('tgpsRowStars'), rowTon: $('tgpsRowTon'),
+      starsVal: $('tgpsStarsVal'), tonVal: $('tgpsTonVal'), bal: $('tgpsBal'),
+      pay: $('tgpsPay'), note: $('tgpsNote') };
+    $('tgpsClose').onclick = closeSheet;
+    sheet.addEventListener('click', function(e){ if (e.target === sheet) closeSheet(); });
+    E.rowStars.onclick = function(){ method = 'stars'; render(); };
+    E.rowTon.onclick = function(){ method = 'ton'; render(); };
+    /* THE locked dead end: either method, the pay button only
+       shows the Phase-2 notice — no invoice, no transaction. */
+    E.pay.onclick = function(){ E.note.textContent = LOCKED; };
+    var pb = $('packSheetBtn');
+    if (pb) pb.onclick = function(){ window.tgSheetOpen('pack'); };
+    setPackLabel();
+    var ls = $('langSel');
+    if (ls) ls.addEventListener('change', function(){ setPackLabel(); if (sheet.classList.contains('open')) render(); });
+  }
+  init();
 })();
 </script>
 </body>
