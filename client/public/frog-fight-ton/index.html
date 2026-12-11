@@ -75,6 +75,20 @@ window.tonOnlyTxt = function(lunc){ return '💎 ' + window.tonRefTon(lunc).toFi
    unit word that follows it with TON (all 18 dictionaries phrase
    these strings as "{a} LUNC ..."). */
 window.tonAmtSub = function(str, lunc){ return String(str).replace('{a}', '💎 ' + window.tonRefTon(lunc).toFixed(1)).replace(/ LUNC/g, ' TON').replace(/LUNC/g, 'TON'); };
+/* GG-2EC4E2 (Goliath): DISPLAY-ONLY Stars twin of every TON price.
+   1 Star = starValueTon TON — the owner's tg:config:prices value
+   (GG-28B083), default 0.01, so Stars = TON / rate (💎 3 TON →
+   ⭐ 300). The rate is read LIVE from window.__tgPrices at call
+   time, so an owner edit re-prices every twin on the next render.
+   Sub-1 convention: a positive price worth less than one whole
+   Star shows '<1⭐' — never a rounded-up '⭐ 1' the price does not
+   reach; zero/invalid shows no twin at all. NOTHING here can
+   charge anyone: no invoice, no Stars currency code, no payment
+   path reads these strings — the GG-11DCF8 locks stand untouched. */
+window.tgStarRate = function(){ var p = window.__tgPrices; var r = p ? Number(p.starValueTon) : NaN; return (Number.isFinite(r) && r > 0) ? r : 0.01; };
+window.tgStarsFor = function(ton){ return Number(ton) / window.tgStarRate(); };
+window.tgStarsFmt = function(ton){ var v = window.tgStarsFor(ton); if (!(v > 0)) return ''; return v < 1 ? '<1⭐' : '⭐ ' + Math.round(v); };
+window.tgStarsSuffix = function(ton){ var s = window.tgStarsFmt(ton); return s ? ' · ' + s : ''; };
 </script>
 <style>
 /* TON preview: the owner admin card (deposit + code fields + game
@@ -810,9 +824,9 @@ body{font-weight:700}
 
     <div class="card" id="fflBoxCard">
       <div class="subTitle" style="margin-bottom:4px">❤️ <span data-i="fflBoxTitle">LIFE BOX — +10 LIVES</span></div>
-      <p class="note" data-i="fflBoxNote">10 extra lives for today — 💎 0.0077 TON paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.</p>
+      <p class="note" data-i="fflBoxNote">10 extra lives for today — 💎 0.0077 TON · <1⭐ paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.</p>
       <p class="note" id="fflBoxState" style="font-weight:800"></p>
-      <button type="button" class="btn gold" id="fflBuyBtn" style="width:100%">❤️ <span data-i="fflBuyBtn">BUY LIFE BOX — 💎 0.0077 TON</span></button>
+      <button type="button" class="btn gold" id="fflBuyBtn" style="width:100%">❤️ <span data-i="fflBuyBtn">BUY LIFE BOX — 💎 0.0077 TON · <1⭐</span></button>
       <div class="note center tonRefLine">💎 Precios y recompensas en TON / Prices &amp; rewards in TON</div>
       <div id="fflBoxLine" class="note" style="margin-top:8px"></div>
     </div>
@@ -891,7 +905,7 @@ body{font-weight:700}
         <img src="boost-art/chest-premium.webp" alt="">
         <div>
           <b data-i="ffbPrizeName">1ST PLACE PRIZE — PREMIUM CHEST</b>
-          <p class="note" data-i="ffbPrizeTxt" style="margin:4px 0 0">Inside: 1 frog NFT (incl. an Amphibian) + 💎 5.2 TON. Funded and awarded by Goliath at events — not for sale.</p>
+          <p class="note" data-i="ffbPrizeTxt" style="margin:4px 0 0">Inside: 1 frog NFT (incl. an Amphibian) + 💎 5.2 TON · ⭐ 520. Funded and awarded by Goliath at events — not for sale.</p>
           <p class="note hidden" id="ffbPrizeWinner" style="margin:4px 0 0;color:#ffe066;font-weight:800"></p>
         </div>
       </div>
@@ -904,7 +918,7 @@ body{font-weight:700}
 
     <div class="card" id="nfrogCard">
       <div class="subTitle" style="margin-bottom:4px">🥚 <span data-i="nfrogTitle">FROG FIGHTER — MINT A FIGHTER</span></div>
-      <p class="note" data-i="nfrogNote">The Frog Fighter collection: 10,000 frogs max, minted on demand. Pay 💎 2.6 TON to Goliath's wallet right from here — a fresh fighter NFT is minted straight to your wallet (about a minute). It fights in Frog Fight like the other collections.</p>
+      <p class="note" data-i="nfrogNote">The Frog Fighter collection: 10,000 frogs max, minted on demand. Pay 💎 2.6 TON · ⭐ 260 to Goliath's wallet right from here — a fresh fighter NFT is minted straight to your wallet (about a minute). It fights in Frog Fight like the other collections.</p>
       <div class="nfrogArt">
         <img src="newfrog-art/green.jpg" alt="Green" loading="lazy">
         <img src="newfrog-art/warrior.jpg" alt="Warrior" loading="lazy">
@@ -914,7 +928,7 @@ body{font-weight:700}
         <img src="newfrog-art/special.jpg" alt="Special" loading="lazy">
         <img src="newfrog-art/gold.jpg" alt="Gold" loading="lazy">
       </div>
-      <button type="button" class="btn gold" id="nfrogBuyBtn" style="width:100%">🥚 <span data-i="nfrogBuy">MINT A FROG FIGHTER — 💎 2.6 TON</span></button>
+      <button type="button" class="btn gold" id="nfrogBuyBtn" style="width:100%">🥚 <span data-i="nfrogBuy">MINT A FROG FIGHTER — 💎 2.6 TON · ⭐ 260</span></button>
       <div class="note center tonRefLine">💎 Precios y recompensas en TON / Prices &amp; rewards in TON</div>
       <div id="nfrogLine" class="note" style="margin-top:8px"></div>
     </div>
@@ -938,6 +952,7 @@ body{font-weight:700}
       <div class="rowBtns" style="margin-top:8px">
         <input type="number" id="ffmktPrice" min="0" step="any" placeholder="TON" style="width:110px">
         <button type="button" class="btn gold" id="ffmktListBtn">LIST</button>
+        <span id="ffmktPriceStars" class="note" style="align-self:center"></span>
       </div>
       <div id="ffmktLine" class="note" style="margin-top:8px"></div>
       <div class="subTitle" style="margin:12px 0 4px">📋 <span data-i="ffmktMineTitle">MY LISTINGS</span></div>
@@ -1336,8 +1351,8 @@ Object.assign(I.ko,{mode2dLocked:"2D 모드는 NFT 보유자 전용입니다 —
 Object.assign(I.ja,{mode2dLocked:"2DモードはNFTホルダー専用です — カエルNFTがない場合は3Dカエルで戦います。カエルをミントして2Dを解放:"});
 Object.assign(I.zh,{mode2dLocked:"2D 模式仅限 NFT 持有者 — 没有青蛙 NFT 时将使用 3D 青蛙战斗。铸造一只青蛙即可解锁 2D:"});
 /* FFB boost strings (en + es full; other languages fall back to en) */
-Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect your TON wallet with the 💎 button at the top of the page — your boosts live in that wallet. Boosts are real NFTs; buying and equipping opens with the TON wallet phase.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay TON to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"1ST PLACE PRIZE — PREMIUM CHEST", ffbPrizeTxt:"Inside: 1 frog NFT (incl. an Amphibian) + 💎 5.2 TON. Funded and awarded by Goliath at events — not for sale.", ffbMarketTitle:"P2P MARKET", ffbMarketTxt:"How it will work: list a boost → it moves to escrow (Goliath's wallet) → the buyer pays YOU the price → the boost moves to the buyer, all on-chain. Listings switch on once Goliath's one-time escrow approval is set — no listings are live yet.", ffbMarketEmpty:"No listings yet.", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
-Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta tu billetera TON con el botón 💎 en la parte superior de la página — tus potenciadores viven en esa billetera. Los potenciadores son NFT reales; comprar y equipar se abre con la fase de billetera TON.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga TON a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"PREMIO 1ER LUGAR — COFRE PREMIUM", ffbPrizeTxt:"Dentro: 1 NFT de rana (incl. un Amphibian) + 💎 5.2 TON. Financiado y entregado por Goliath en los eventos — no está a la venta.", ffbMarketTitle:"MERCADO P2P", ffbMarketTxt:"Así funcionará: publicas un potenciador → pasa a custodia (la billetera de Goliath) → el comprador te paga el precio A TI → el potenciador pasa al comprador, todo en la blockchain. Las publicaciones se activan cuando Goliath haga su aprobación única de custodia — aún no hay publicaciones.", ffbMarketEmpty:"Aún no hay publicaciones.", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
+Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect your TON wallet with the 💎 button at the top of the page — your boosts live in that wallet. Boosts are real NFTs; buying and equipping opens with the TON wallet phase.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay TON to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"1ST PLACE PRIZE — PREMIUM CHEST", ffbPrizeTxt:"Inside: 1 frog NFT (incl. an Amphibian) + 💎 5.2 TON · ⭐ 520. Funded and awarded by Goliath at events — not for sale.", ffbMarketTitle:"P2P MARKET", ffbMarketTxt:"How it will work: list a boost → it moves to escrow (Goliath's wallet) → the buyer pays YOU the price → the boost moves to the buyer, all on-chain. Listings switch on once Goliath's one-time escrow approval is set — no listings are live yet.", ffbMarketEmpty:"No listings yet.", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
+Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta tu billetera TON con el botón 💎 en la parte superior de la página — tus potenciadores viven en esa billetera. Los potenciadores son NFT reales; comprar y equipar se abre con la fase de billetera TON.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga TON a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"PREMIO 1ER LUGAR — COFRE PREMIUM", ffbPrizeTxt:"Dentro: 1 NFT de rana (incl. un Amphibian) + 💎 5.2 TON · ⭐ 520. Financiado y entregado por Goliath en los eventos — no está a la venta.", ffbMarketTitle:"MERCADO P2P", ffbMarketTxt:"Así funcionará: publicas un potenciador → pasa a custodia (la billetera de Goliath) → el comprador te paga el precio A TI → el potenciador pasa al comprador, todo en la blockchain. Las publicaciones se activan cuando Goliath haga su aprobación única de custodia — aún no hay publicaciones.", ffbMarketEmpty:"Aún no hay publicaciones.", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
 Object.assign(I.en,{packTitle:'BUY LUNC PACKS',packNote:'No exchange needed. Pay USDT on BNB Chain with MetaMask or Trust Wallet and get native LUNC (Terra Classic) sent to your Terra wallet. Packs are sold by Goliath (Frogztrik).',packTerraLabel:'YOUR TERRA WALLET — THE LUNC GOES HERE',packCountLabel:'PACKS OF 10,000 LUNC',packNoWallet:'No BNB wallet found. Open this page inside the MetaMask or Trust Wallet browser, then tap Connect.',packConnected:'Connected: ',packSwitching:'Switching to BNB Chain…',packBadTerra:"That Terra address doesn't look right — check it and try again.",packPriceFmt:'{n} pack(s) = {l} LUNC · live rate ${p} · you pay {q} USDT',packPaying:'Approve the USDT payment in your wallet…',packSeen:'✅ Payment seen — your LUNC is on its way.',packSent:'✅ LUNC sent! Terra tx: ',packWaiting:'⏳ Waiting for LUNC stock — your payment is recorded and safe; your pack will be sent as soon as the stock wallet is refilled.',packFailed:'❌ This order could not be completed: ',packNotOpen:'Pack sales are not open yet — Goliath is setting up his BNB wallet. Check back soon.',packPriceFail:'Live price unavailable right now — try again in a moment.',packChecking:'Checking your payment…',packNeedTerra:'Paste your Terra wallet address first — that is where your LUNC goes.',packNeedWallet:'Connect your BNB wallet first.'});
 Object.assign(I.es,{packTitle:'COMPRAR PAQUETES DE LUNC',packNote:'Sin necesidad de exchanges. Paga USDT en BNB Chain con MetaMask o Trust Wallet y recibe LUNC nativo (Terra Classic) en tu billetera Terra. Los paquetes los vende Goliath (Frogztrik).',packTerraLabel:'TU BILLETERA TERRA — AQUÍ LLEGA EL LUNC',packCountLabel:'PAQUETES DE 10.000 LUNC',packNoWallet:'No se encontró una billetera BNB. Abre esta página dentro del navegador de MetaMask o Trust Wallet y toca Conectar.',packConnected:'Conectada: ',packSwitching:'Cambiando a BNB Chain…',packBadTerra:'Esa dirección Terra no parece correcta — revísala e inténtalo de nuevo.',packPriceFmt:'{n} paquete(s) = {l} LUNC · precio en vivo ${p} · pagas {q} USDT',packPaying:'Aprueba el pago en USDT en tu billetera…',packSeen:'✅ Pago recibido — tu LUNC va en camino.',packSent:'✅ ¡LUNC enviado! Tx de Terra: ',packWaiting:'⏳ Esperando stock de LUNC — tu pago está registrado y seguro; tu paquete se enviará en cuanto se recargue la billetera de stock.',packFailed:'❌ Esta orden no pudo completarse: ',packNotOpen:'La venta de paquetes aún no está abierta — Goliath está configurando su billetera BNB. Vuelve pronto.',packPriceFail:'Precio en vivo no disponible ahora — inténtalo en un momento.',packChecking:'Comprobando tu pago…',packNeedTerra:'Primero pega tu dirección de billetera Terra — ahí va tu LUNC.',packNeedWallet:'Primero conecta tu billetera BNB.'});
 Object.assign(I.pt,{packTitle:'COMPRAR PACOTES DE LUNC',packNote:'Sem precisar de corretora. Pague USDT na BNB Chain com MetaMask ou Trust Wallet e receba LUNC nativo (Terra Classic) na sua carteira Terra. Os pacotes são vendidos por Goliath (Frogztrik).',packTerraLabel:'SUA CARTEIRA TERRA — O LUNC VAI PARA AQUI',packCountLabel:'PACOTES DE 10.000 LUNC',packNoWallet:'Nenhuma carteira BNB encontrada. Abra esta página no navegador da MetaMask ou Trust Wallet e toque em Conectar.',packConnected:'Conectada: ',packSwitching:'Mudando para a BNB Chain…',packBadTerra:'Esse endereço Terra não parece certo — confira e tente de novo.',packPriceFmt:'{n} pacote(s) = {l} LUNC · preço ao vivo ${p} · você paga {q} USDT',packPaying:'Aprove o pagamento em USDT na sua carteira…',packSeen:'✅ Pagamento recebido — seu LUNC está a caminho.',packSent:'✅ LUNC enviado! Tx Terra: ',packWaiting:'⏳ Aguardando estoque de LUNC — seu pagamento está registrado e seguro; seu pacote será enviado assim que a carteira de estoque for recarregada.',packFailed:'❌ Este pedido não pôde ser concluído: ',packNotOpen:'A venda de pacotes ainda não abriu — Goliath está configurando sua carteira BNB. Volte em breve.',packPriceFail:'Preço ao vivo indisponível agora — tente em um momento.',packChecking:'Verificando seu pagamento…',packNeedTerra:'Primeiro cole o endereço da sua carteira Terra — é para lá que vai o seu LUNC.',packNeedWallet:'Primeiro conecte sua carteira BNB.'});
@@ -1511,8 +1526,8 @@ Object.assign(I.ja,{ffrNftOnly:"TON報酬はNFTプレイヤー限定です — �
 Object.assign(I.zh,{ffrNftOnly:"TON 奖励仅限 NFT 玩家 — 只有持有战斗青蛙（Amphibians、Frogztrik 或 Kaiju）的钱包才能赚取 TON 并提现。",ffrNeedWallet:"查询持有你战斗青蛙的钱包（见我的钱包），即可在这里查看你的 TON 余额。",ffrBalance:"你的 TON 余额",ffrRates:"奖赏: 每赢一回合得 💎 0.1 TON, 击败青蛙王 +💎 0.1 TON — 只有击败第 7 个对手青蛙王才会发放。提前被击倒, 奖赏就没了。",ffrMin:"最低提现: 💎 0.4 TON",ffrFee:"提现手续费: 5% — 您将收到金额的 95%。",ffrReceive:"扣除 5% 手续费后，您将收到 {a} LUNC。",ffrPending:"提现待处理: {a} LUNC — 将在周一支付。",ffrSeason:"第 {a} 赛季 · 还剩 {b} 天 · 你本赛季的胜利: {c}",ffrSeasonTop:"赛季排行榜 — 获胜场次",ffrOpensIn:"下一次提现窗口（周一）在",ffrOpenNow:"今天（周一）提现已开放",ffrWithdrawBtn:"提现 {a} LUNC",ffrNotMonday:"提现仅在周一开放。",ffrNeedMore:"再赚 {a} LUNC 即可达到 💎 0.4 TON 的最低要求。",ffrLastEarn:"上一场: +{a} LUNC",ffrPaidNote:"每周一从 Frog Fight 奖励基金支付，基金由 Goliath 出资。"});
 Object.assign(I.en,{ffrBurn:"⚠️ Unclaimed rewards go to ZERO Tuesday 12:00am ET if not withdrawn — claim deadline for this balance: {a}"});
 Object.assign(I.es,{ffrBurn:"⚠️ Las recompensas no retiradas quedan en CERO el martes a las 12:00am ET si no se retiran — fecha límite de este saldo: {a}"});
-Object.assign(I.en,{nfrogTitle:"FROG FIGHTER — MINT A FIGHTER",nfrogNote:"The Frog Fighter collection: 10,000 frogs max, minted on demand. Pay 💎 2.6 TON to Goliath's wallet right from here — a fresh fighter NFT is minted straight to your wallet (about a minute). It fights in Frog Fight like the other collections.",nfrogBuy:"MINT A FROG FIGHTER — 💎 2.6 TON"});
-Object.assign(I.es,{nfrogTitle:"FROG FIGHTER — ACUÑA UN LUCHADOR",nfrogNote:"La colección Frog Fighter: máximo 10.000 ranas, acuñadas bajo demanda. Paga 💎 2.6 TON a la billetera de Goliath desde aquí — un NFT luchador nuevo se acuña directo a tu billetera (como un minuto). Pelea en Frog Fight como las demás colecciones.",nfrogBuy:"ACUÑAR UN FROG FIGHTER — 💎 2.6 TON"});
+Object.assign(I.en,{nfrogTitle:"FROG FIGHTER — MINT A FIGHTER",nfrogNote:"The Frog Fighter collection: 10,000 frogs max, minted on demand. Pay 💎 2.6 TON · ⭐ 260 to Goliath's wallet right from here — a fresh fighter NFT is minted straight to your wallet (about a minute). It fights in Frog Fight like the other collections.",nfrogBuy:"MINT A FROG FIGHTER — 💎 2.6 TON · ⭐ 260"});
+Object.assign(I.es,{nfrogTitle:"FROG FIGHTER — ACUÑA UN LUCHADOR",nfrogNote:"La colección Frog Fighter: máximo 10.000 ranas, acuñadas bajo demanda. Paga 💎 2.6 TON · ⭐ 260 a la billetera de Goliath desde aquí — un NFT luchador nuevo se acuña directo a tu billetera (como un minuto). Pelea en Frog Fight como las demás colecciones.",nfrogBuy:"ACUÑAR UN FROG FIGHTER — 💎 2.6 TON · ⭐ 260"});
 Object.assign(I.en,{menuFmkt:"P2P MARKET",menuAds:"ADS FOR LIVES",ffmktTitle:"P2P MARKET",ffmktTxt:"Buy and sell Frog Fight TON fighters player-to-player, in TON. Selling: connect your TON wallet, pick one of your collection NFTs and set a price in TON — it appears on this board right away. Buying: purchases switch on in the payments phase.",ffmktEmpty:"No Frog Fight TON fighters are listed yet — be the first to sell one.",ffmktSellTitle:"SELL YOUR FIGHTER",ffmktPick:"SELECT NFT TO SELL",ffmktPickTitle:"YOUR FIGHTERS",ffmktPickLoading:"Loading your NFTs from the chain…",ffmktPickHint:"Connect your TON wallet first (the button at the top) — then your Frog Fight TON NFTs show here to pick from.",ffmktPickEmpty:"No Frog Fight TON NFTs available to sell — this wallet holds none, or every one it holds is already listed.",tgmktBuySoon:"Purchases open in the payments phase — coming soon.",tgmktNeedTg:"Selling works inside Telegram — open the game from @FrogFigthbot so your account can sign the listing.",tgmktListed:"✅ Listed! Your fighter is on the board now.",tgmktPriceBad:"Enter a price in TON — more than 0 and up to 10,000.",tgmktConnectFirst:"🔗 Connect your TON wallet first (the button at the top).",tgmktSeller:"seller",tgmktNotOwner:"❌ That NFT is not in the connected wallet — the listing was not created.",tgmktFailed:"❌ The listing could not be created — try again.",ffrefTitle:"REFER & EARN — REFIERE Y GANA",ffrefTxt:"Share your link. When a NEW player opens it, registers with their wallet AND holds a fighter NFT, you earn +5 lives. One reward per invited wallet, ever.",ffrefCopy:"COPY",ffadTitle:"ADS FOR LIVES — WATCH ADS, EARN LIVES",ffadTxt:"Watch a short ad and earn +1 life, up to 10 a day. The life is credited by the server only after the ad network confirms the view — never instantly.",ffadWatch:"WATCH AD — +1 LIFE"});
 Object.assign(I.es,{menuFmkt:"MERCADO P2P",menuAds:"ANUNCIOS X VIDAS",ffmktTitle:"MERCADO P2P",ffmktTxt:"Compra y vende luchadores de Frog Fight TON entre jugadores, en TON. Vender: conecta tu billetera TON, elige uno de los NFT de tu colección y ponle precio en TON — aparece en este tablero al momento. Comprar: las compras se activan en la fase de pagos.",ffmktEmpty:"Aún no hay luchadores de Frog Fight TON publicados — sé el primero en vender uno.",ffmktSellTitle:"VENDE TU LUCHADOR",ffmktPick:"ELEGIR NFT PARA VENDER",ffmktPickTitle:"TUS LUCHADORES",ffmktPickLoading:"Cargando tus NFT desde la cadena…",ffmktPickHint:"Primero conecta tu billetera TON (el botón de arriba) — y aquí aparecen tus NFT de Frog Fight TON para elegir.",ffmktPickEmpty:"No hay NFT de Frog Fight TON disponibles para vender — esta billetera no tiene ninguno, o todos los que tiene ya están publicados.",tgmktBuySoon:"Las compras se activan en la fase de pagos — muy pronto.",tgmktNeedTg:"Vender funciona dentro de Telegram — abre el juego desde @FrogFigthbot para que tu cuenta firme la publicación.",tgmktListed:"✅ ¡Publicado! Tu luchador ya está en el tablero.",tgmktPriceBad:"Escribe un precio en TON — mayor que 0 y hasta 10.000.",tgmktConnectFirst:"🔗 Primero conecta tu billetera TON (el botón de arriba).",tgmktSeller:"vendedor",tgmktNotOwner:"❌ Ese NFT no está en la billetera conectada — no se creó la publicación.",tgmktFailed:"❌ No se pudo crear la publicación — prueba otra vez.",ffrefTitle:"REFIERE Y GANA — REFER & EARN",ffrefTxt:"Comparte tu enlace. Cuando un jugador NUEVO lo abre, se registra con su billetera Y tiene un NFT luchador, ganas +5 vidas. Una recompensa por billetera invitada, para siempre.",ffrefCopy:"COPIAR",ffadTitle:"ANUNCIOS X VIDAS — MIRA ANUNCIOS, GANA VIDAS",ffadTxt:"Mira un anuncio corto y gana +1 vida, hasta 10 al día. La vida la acredita el servidor solo después de que la red de anuncios confirma la vista — nunca al instante.",ffadWatch:"VER ANUNCIO — +1 VIDA"});
 Object.assign(I.en,{ffapprTitle:"SELL FROM ANY WALLET — ONE-TIME APPROVAL",ffapprTxt:"Give the market ONE-TIME permission from the wallet that OWNS your frogs. After that single signature you can list and sell from ANY wallet — your frogs stay in your wallet until one is listed, then the system moves it to escrow by itself. You can revoke the permission at any time from the same wallet.",ffapprApprove:"APPROVE",ffapprApproved:"✅ APPROVED",ffapprNotApproved:"❌ NOT APPROVED",ffapprCheckFailed:"⚠️ COULDN'T CHECK — connection problem. Tap APPROVE to be sure (harmless to repeat)",ffapprUnknown:"⚠️ CAN'T BE CHECKED HERE — this collection hides its approvals; the market verifies it when you list. Tap APPROVE to be sure (harmless to repeat)",ffapprConnect:"Connect the wallet that owns your frogs to see and set its approval.",ffapprSigning:"⏳ Approve in your wallet…",ffapprDone:"✅ Approval set! You can now list from any wallet.",ffadmTitle:"ADMIN PANEL",ffadmTxt:"This panel only appears with your main wallet connected. Here you fund the rewards, set your limits, and give the market its one-time approval.",ffadmDepTitle:"DEPOSIT REWARDS",ffadmDepTxt:"Send LUNC from your wallet to the rewards wallet. You sign it yourself — the game only pays out what you deposited, up to your limits below.",ffadmDepBtn:"DEPOSIT",ffadmDepConfirm:"Tap DEPOSIT again to sign: send {a} LUNC to the rewards wallet {w}",ffadmDepSending:"✍️ Approve the deposit in your wallet…",ffadmDepSent:"✅ Deposit sent! Tx: ",ffadmDepBad:"Type the amount in LUNC first.",ffadmWalletLine:"Rewards wallet: {w} · balance: {b}",ffadmLimTitle:"YOUR LIMITS",ffadmLimTxt:"Your owner code unlocks the settings (the same code as your admin page). Changes apply immediately.",ffadmLoadBtn:"OPEN SETTINGS",ffadmPerRound:"PAID PER ROUND WON (LUNC)",ffadmKing:"KING PRIZE — BEAT THE KING (LUNC)",ffadmMinW:"MINIMUM WITHDRAWAL (LUNC)",ffadmMaxW:"PAYOUT CAP — MAX PER WITHDRAWAL (LUNC, 0 = NO CAP)",ffadmPayDay:"PAYOUT DAY",ffadmPayTime:"PAYOUT TIME (ET)",ffadmPaused:"PAUSE REWARDS",ffadmSaveBtn:"SAVE LIMITS",ffadmSaved:"✅ Limits saved — they apply right now.",ffadmState:"Owed to players right now: {a} LUNC · Rewards wallet balance: {b} · Signing key loaded: {k}",ffadmKeyYes:"YES",ffadmKeyNo:"NO — payouts still run from the signing wallet {w} until your key is loaded",menuAdmin:"ADMIN",ffmktFeePay:"💸 Listing created! Now pay the listing fee: {fee} to the market wallet — memo FFMKT-FEE {ref}. Your frog moves to escrow automatically once the fee lands.",ffmktFeeSent:"✅ Fee sent! Your frog moves to escrow automatically and goes FOR SALE in a few minutes.",ffmktFeeManual:"Listing created (ref {ref}). Pay the {fee} listing fee from your wallet app to the address below with memo FFMKT-FEE {ref} — your frog moves to escrow automatically once it lands.",ffmktStFee:"WAITING FOR FEE",ffmktStMoving:"MOVING TO ESCROW…",ffmktStNeedsAppr:"NEEDS ONE-TIME APPROVAL",ffmktPayFee:"PAY FEE",ffmktNeedsApproval:"The wallet that owns this frog has not given the market its ONE-TIME approval yet. Give it on the approval page — frg-fight-club.vercel.app/ffb-approve/ — from the owning wallet, then list again. / La billetera dueña de esta rana aún no dio su aprobación ÚNICA al mercado. Dala en la página de aprobación — frg-fight-club.vercel.app/ffb-approve/ — desde la billetera dueña, y vuelve a publicar."});
@@ -1525,8 +1540,8 @@ Object.assign(I.es,{ffmktBuyNft:"COMPRAR NFT",ffmktMineTitle:"MIS PUBLICACIONES"
 /* Daily lives + Life Box (Goliath, Nov 24, 2026) — EN + ES full;
    other languages fall back to English via t(), the same pattern
    as the ffb feature block. */
-Object.assign(I.en,{fflLives:"LIVES",fflBoxTitle:"LIFE BOX — +10 LIVES",fflBoxNote:"10 extra lives for today — 💎 0.0077 TON paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.",fflBuyBtn:"BUY LIFE BOX — 💎 0.0077 TON",fflTip:"1 life = 1 full run — all 7 rivals, King included",fflNone:"❤️ No lives left today — starting a run costs 1 life, and one run takes you through all 7 rivals. Buy a Life Box in the Market (☰ MENU) or come back tomorrow for 20 fresh lives.",fflYourLives:"Your lives today: {a}",fflBought:"Life boxes today: {a}/2",fflOnItsWay:" · 1 box on its way",fflNeedWallet:"Look up or connect your Terra wallet to see your lives.",fflConnectFirst:"🔗 Connect your wallet above first — buying needs a wallet that can sign the payment.",fflPaying:"✍️ Sending 💎 0.0077 TON — approve it in your wallet…",fflPaid:"✅ Paid! Your 10 lives land as soon as the payment is confirmed (a few minutes). Tx: ",fflCredited:"✅ +10 lives credited — you now have {a} lives today.",fflLimit:"You already have 2 life boxes today — that's the daily max. More tomorrow!",fflFailed:"❌ This order could not be completed: ",fflChecking:"Checking your payment…"});
-Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",fflBoxNote:"10 vidas extra para hoy — 💎 0.0077 TON pagados a la billetera de recompensas de Frog Fight. 1 vida = 1 ronda completa (los 7 rivales, Rey incluido). NO es un NFT: tus vidas se acreditan a tu cuenta en cuanto tu pago llega a la blockchain (unos minutos). Máximo 2 cajas por día.",fflBuyBtn:"COMPRAR CAJA DE VIDAS — 💎 0.0077 TON",fflTip:"1 vida = 1 ronda completa — los 7 rivales, Rey incluido",fflNone:"❤️ No te quedan vidas hoy — cada ronda cuesta 1 vida, y una ronda son los 7 rivales completos. Compra una Caja de Vidas en el Mercado (☰ MENÚ) o vuelve mañana por 20 vidas nuevas.",fflYourLives:"Tus vidas hoy: {a}",fflBought:"Cajas de vidas hoy: {a}/2",fflOnItsWay:" · 1 caja en camino",fflNeedWallet:"Busca o conecta tu billetera Terra para ver tus vidas.",fflConnectFirst:"🔗 Primero conecta tu billetera arriba — para comprar necesitas una billetera que pueda firmar el pago.",fflPaying:"✍️ Enviando 💎 0.0077 TON — apruébalo en tu billetera…",fflPaid:"✅ ¡Pagado! Tus 10 vidas llegan en cuanto se confirme el pago (unos minutos). Tx: ",fflCredited:"✅ +10 vidas acreditadas — ahora tienes {a} vidas hoy.",fflLimit:"Ya tienes 2 cajas de vidas hoy — es el máximo diario. ¡Mañana más!",fflFailed:"❌ Esta orden no pudo completarse: ",fflChecking:"Comprobando tu pago…"});
+Object.assign(I.en,{fflLives:"LIVES",fflBoxTitle:"LIFE BOX — +10 LIVES",fflBoxNote:"10 extra lives for today — 💎 0.0077 TON · <1⭐ paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.",fflBuyBtn:"BUY LIFE BOX — 💎 0.0077 TON · <1⭐",fflTip:"1 life = 1 full run — all 7 rivals, King included",fflNone:"❤️ No lives left today — starting a run costs 1 life, and one run takes you through all 7 rivals. Buy a Life Box in the Market (☰ MENU) or come back tomorrow for 20 fresh lives.",fflYourLives:"Your lives today: {a}",fflBought:"Life boxes today: {a}/2",fflOnItsWay:" · 1 box on its way",fflNeedWallet:"Look up or connect your Terra wallet to see your lives.",fflConnectFirst:"🔗 Connect your wallet above first — buying needs a wallet that can sign the payment.",fflPaying:"✍️ Sending 💎 0.0077 TON · <1⭐ — approve it in your wallet…",fflPaid:"✅ Paid! Your 10 lives land as soon as the payment is confirmed (a few minutes). Tx: ",fflCredited:"✅ +10 lives credited — you now have {a} lives today.",fflLimit:"You already have 2 life boxes today — that's the daily max. More tomorrow!",fflFailed:"❌ This order could not be completed: ",fflChecking:"Checking your payment…"});
+Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",fflBoxNote:"10 vidas extra para hoy — 💎 0.0077 TON · <1⭐ pagados a la billetera de recompensas de Frog Fight. 1 vida = 1 ronda completa (los 7 rivales, Rey incluido). NO es un NFT: tus vidas se acreditan a tu cuenta en cuanto tu pago llega a la blockchain (unos minutos). Máximo 2 cajas por día.",fflBuyBtn:"COMPRAR CAJA DE VIDAS — 💎 0.0077 TON · <1⭐",fflTip:"1 vida = 1 ronda completa — los 7 rivales, Rey incluido",fflNone:"❤️ No te quedan vidas hoy — cada ronda cuesta 1 vida, y una ronda son los 7 rivales completos. Compra una Caja de Vidas en el Mercado (☰ MENÚ) o vuelve mañana por 20 vidas nuevas.",fflYourLives:"Tus vidas hoy: {a}",fflBought:"Cajas de vidas hoy: {a}/2",fflOnItsWay:" · 1 caja en camino",fflNeedWallet:"Busca o conecta tu billetera Terra para ver tus vidas.",fflConnectFirst:"🔗 Primero conecta tu billetera arriba — para comprar necesitas una billetera que pueda firmar el pago.",fflPaying:"✍️ Enviando 💎 0.0077 TON · <1⭐ — apruébalo en tu billetera…",fflPaid:"✅ ¡Pagado! Tus 10 vidas llegan en cuanto se confirme el pago (unos minutos). Tx: ",fflCredited:"✅ +10 vidas acreditadas — ahora tienes {a} vidas hoy.",fflLimit:"Ya tienes 2 cajas de vidas hoy — es el máximo diario. ¡Mañana más!",fflFailed:"❌ Esta orden no pudo completarse: ",fflChecking:"Comprobando tu pago…"});
 /* Daily mission (Goliath GG-0438EB, Nov 25, 2026) — EN + ES full;
    other languages fall back to English via t(). The card never
    claims the like/retweet is verified: X gives us no way to check,
@@ -3304,7 +3319,7 @@ async function ffbLoadCtl(){
     const ev = F.event || {};
     const pt = document.querySelector('[data-i="ffbPrizeTxt"]');
     if (pt && ev.text) pt.textContent = ev.text;
-    else if (pt && ev.amount !== undefined && ev.amount !== 100000) pt.textContent = pt.textContent.replace(/💎\s*[0-9.]+ TON/, tonOnlyTxt(ev.amount));
+    else if (pt && ev.amount !== undefined && ev.amount !== 100000) pt.textContent = pt.textContent.replace(/💎\s*[0-9.]+ TON(\s*·\s*(?:⭐\s*[0-9]+|<1⭐))?/, tonOnlyTxt(ev.amount) + (window.tgStarsSuffix ? window.tgStarsSuffix(window.tonRefTon(ev.amount)) : ''));
     const wn = $('ffbPrizeWinner');
     if (wn && ev.winner) { wn.classList.remove('hidden'); wn.textContent = '🏆 Winner / Ganador: ' + ev.winner; }
     ffbRenderShop();
@@ -3475,7 +3490,7 @@ function ffbShopCard(item, type, issued){
   const scaleCls = ['SILVER', 'GOLD', 'DIAMOND', 'CRIMSON'].includes(item.code) ? ' scaleItem' : '';
   return '<div class="ffbItem' + scaleCls + '"><img src="' + item.art + '" alt="" loading="lazy"><b>' + (featured ? '⭐ ' : '') + esc(item.name) + '</b>' +
     '<span class="fx">' + fxLine + '</span>' +
-    '<span class="pr">' + (pct ? '<s>' + tonOnlyTxt(item.price) + '</s> ' : '') + tonOnlyTxt(ffbPriceNow(item)) + (pct ? ' 🏷️' : '') + '</span>' +
+    '<span class="pr">' + (pct ? '<s>' + tonOnlyTxt(item.price) + tgStarsSuffix(tonRefTon(item.price)) + '</s> ' : '') + tonOnlyTxt(ffbPriceNow(item)) + tgStarsSuffix(tonRefTon(ffbPriceNow(item))) + (pct ? ' 🏷️' : '') + '</span>' +
     (left != null ? '<span class="left">' + left + ' / ' + cap + ' ' + t('ffbLeft') + '</span>' : '') +
     '<button type="button" data-buy="' + type + ':' + item.code + '"' + (soldOut ? ' disabled' : '') + '>' + (soldOut ? t('ffbSoldOut') : t('ffbBuy')) + '</button></div>';
 }
@@ -3645,7 +3660,7 @@ async function ffmktLoad(){
       '<div class="ffbItem"><img src="' + esc(ffmktListingImg(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
       '<b>' + esc(ffmktListingLabel(l)) + '</b>' +
       '<span class="left">' + esc(t('tgmktSeller')) + ' ' + esc(String(l.sellerWallet || '').slice(0, 10)) + '…</span>' +
-      '<span class="pr">💎 ' + esc(tgmktFmtTon(l.priceTon)) + ' TON</span>' +
+      '<span class="pr">💎 ' + esc(tgmktFmtTon(l.priceTon)) + ' TON' + esc(tgStarsSuffix(l.priceTon)) + '</span>' +
       '<button type="button" disabled aria-disabled="true" style="opacity:.55;cursor:not-allowed">' + esc(t('ffmktBuyNft')) + '</button>' +
       '<span class="left" style="font-size:11px">' + esc(t('tgmktBuySoon')) + '</span></div>').join('') + '</div>';
     ffmktRenderMine(ffmktLastListings);
@@ -4173,7 +4188,7 @@ function ffmktRenderMine(listings){
   if (!mine.length) { box.innerHTML = '<p class="note">' + esc(t('ffmktMineEmpty')) + '</p>'; return; }
   box.innerHTML = mine.map(l =>
     '<div class="ffmktMineRow"><img src="' + esc(ffmktListingImg(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
-    '<span style="flex:1;min-width:0"><b>' + esc(ffmktListingLabel(l)) + '</b><br><small>💎 ' + esc(tgmktFmtTon(l.priceTon)) + ' TON</small></span>' +
+    '<span style="flex:1;min-width:0"><b>' + esc(ffmktListingLabel(l)) + '</b><br><small>💎 ' + esc(tgmktFmtTon(l.priceTon)) + ' TON' + esc(tgStarsSuffix(l.priceTon)) + '</small></span>' +
     '<span class="st">' + esc(t('ffmktStLive')) + '</span>' +
     '<button type="button" class="cancel" data-tgmkt-cancel="' + esc(l.id) + '">' + esc(t('ffmktCancel')) + '</button></div>'
   ).join('');
@@ -4340,6 +4355,10 @@ async function ffmktCreateListing(){
   } catch (e) { ffmktStat('❌ ' + esc(String((e && e.message) || e))); }
 }
 { const lb = document.getElementById('ffmktListBtn'); if (lb) lb.onclick = () => ffmktCreateListing(); }
+/* GG-2EC4E2: live Stars twin of the price being typed into the
+   listing form (display only — the listing itself stays TON). */
+{ const pi = document.getElementById('ffmktPrice'); const ps = document.getElementById('ffmktPriceStars');
+  if (pi && ps) pi.addEventListener('input', () => { ps.textContent = window.tgStarsSuffix ? window.tgStarsSuffix(Number(pi.value || 0)) : ''; }); }
 /* BUY (GG-CDFA18): purchases activate in the payments phase.
    The board renders COMPRAR disabled; this stub exists only so
    no legacy caller can ever reach a payment path — it shows the
@@ -4624,7 +4643,8 @@ async function packRenderPrice(){
       .replace('{n}', String(packCount))
       .replace('{t}', String(packTotalTon(packCount)))
       .replace('{p}', p.toFixed(4))
-      .replace('{q}', packQuoteStr);
+      .replace('{q}', packQuoteStr)
+      + (window.tgStarsSuffix ? window.tgStarsSuffix(packTotalTon(packCount)) : '');
   } catch (e) { line.textContent = t('packPriceFail'); }
   packSyncPayBtn();
 }
@@ -4771,7 +4791,7 @@ async function packFetchStatus(bscTxHash){
 function packShowOrder(o){
   if (!o) return;
   const recvTon = Number(o.packCount || 0) * PACK_TON_PER_PACK;
-  const recvLine = '<br>' + esc(t('packReceiveFmt').replace('{t}', String(recvTon)));
+  const recvLine = '<br>' + esc(t('packReceiveFmt').replace('{t}', String(recvTon))) + esc(window.tgStarsSuffix ? window.tgStarsSuffix(recvTon) : '');
   if (o.status === 'sent') {
     packSetStatus(esc(t('packSent')) + '<a href="https://finder.terraclassic.community/mainnet/tx/' + esc(o.terraTx) + '" target="_blank" rel="noopener">' + esc(String(o.terraTx).slice(0, 14)) + '…</a>' + recvLine);
     packStopPoll();
@@ -6778,10 +6798,10 @@ ffmsRender();
    gated server-side on his validated Telegram id. */
 (function(){
   'use strict';
-  var DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749 };
-  window.__tgPrices = { packTon: DEFAULTS.packTon, markup: DEFAULTS.markup, withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon };
+  var DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01 };
+  window.__tgPrices = { packTon: DEFAULTS.packTon, markup: DEFAULTS.markup, withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon };
   window.__TON_LIFEBOX_TON = DEFAULTS.lifeBoxTon; /* GG-5535D6: the price the TON life-box flow charges when it activates */
-  var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon, life: DEFAULTS.lifeBoxTon };
+  var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon, life: DEFAULTS.lifeBoxTon, stars: null };
   function fmtTon(n){ return String(Math.round(Number(n) * 10000) / 10000); }
   /* The withdraw strings bake the minimum into all 18 dictionaries
      (ffrMin / ffrNeedMore) — swap the 💎 figure for the configured
@@ -6825,6 +6845,26 @@ ffmsRender();
       });
     });
   }
+  /* GG-2EC4E2: the price-bearing dictionary strings (life box,
+     NEW FROG mint, premium-chest prize) carry a baked Stars twin
+     after their 💎 figure. Keep the twin in step with the LIVE
+     starValueTon rate: strip any old twin and append the fresh
+     one, computed from the figure in the string itself — so this
+     also re-stamps correctly right after patchLifeStrings /
+     patchChestStrings move a figure. Idempotent; runs over every
+     language (the twin is language-neutral). Display only. */
+  var STAR_KEYS = ['fflBoxNote', 'fflBuyBtn', 'fflPaying', 'nfrogNote', 'nfrogBuy', 'ffbPrizeTxt'];
+  function patchStarsStrings(){
+    if (!window.tgStarsSuffix) return;
+    for (var lg in I) { var d = I[lg]; if (!d) continue;
+      STAR_KEYS.forEach(function(k){
+        if (typeof d[k] !== 'string') return;
+        d[k] = d[k].replace(/💎\s*([0-9.]+)\s*TON(\s*·\s*(?:⭐\s*[0-9]+|<1⭐))?/g, function(m, fig){
+          return '💎 ' + fig + ' TON' + window.tgStarsSuffix(parseFloat(fig));
+        });
+      });
+    }
+  }
   /* The points note (100 units ≈ 💎 rate) sits in the points
      line. GG-508B52: the rate is the DISCOUNT REFERENCE rate —
      the note says so, with the live discount cap: ES gets the
@@ -6857,11 +6897,24 @@ ffmsRender();
     if (P.chestTon !== applied.chest) { patchChestStrings(P.chestTon); applied.chest = P.chestTon; dirty = true; }
     if (P.lifeBoxTon !== applied.life) { patchLifeStrings(P.lifeBoxTon); applied.life = P.lifeBoxTon; dirty = true; }
     try { window.__TON_LIFEBOX_TON = P.lifeBoxTon; } catch (e) {}
+    /* GG-2EC4E2: the Stars twins hang off the TON figures — re-stamp
+       them when the rate moves (applied.stars starts null, so the
+       first apply always lands) OR when a figure patch above moved
+       a price they twin. Dynamic surfaces re-render only on a rate
+       move; packRenderPrice below already re-renders every apply. */
+    var starsMoved = P.starValueTon !== applied.stars;
+    if (starsMoved || dirty) { patchStarsStrings(); applied.stars = P.starValueTon; dirty = true; }
     if (dirty) { try { applyI18n(); } catch (e) {} }
+    if (starsMoved) {
+      try { if (typeof ffbRenderShop === 'function') ffbRenderShop(); } catch (e) {}
+      try { if (typeof ffmktLoad === 'function' && typeof ffmktLastListings !== 'undefined' && ffmktLastListings && ffmktLastListings.length) ffmktLoad(); } catch (e) {}
+      try { var psx = document.getElementById('ffmktPriceStars'); var pix = document.getElementById('ffmktPrice'); if (psx && pix && window.tgStarsSuffix) psx.textContent = window.tgStarsSuffix(Number(pix.value || 0)); } catch (e) {}
+    }
     try { if (typeof packRenderPrice === 'function') packRenderPrice(); } catch (e) {}
     try { if (typeof ffrRender === 'function') ffrRender(); } catch (e) {}
     renderRedeem();
   };
+  patchStarsStrings(); /* GG-2EC4E2: stamp the default-rate twins into every language's strings up front — a failed prices fetch then still shows correct twins */
   renderRedeem();
   try {
     fetch('/api/luna-games?tg=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgPrices' }) })
@@ -7147,11 +7200,11 @@ ffmsRender();
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var es = lg === 'es';
-    var P = window.__tgPrices || { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749 };
+    var P = window.__tgPrices || { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01 };
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', pack: 'Pack (TON)', markup: 'Recargo USDT (×)', fee: 'Comisión de pago (%)', min: 'Pago mínimo (TON)', chest: 'Cofre premium (TON)', life: 'Caja de vidas (TON)', redeem: 'Descuento: 100 huevas = (TON de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.' }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', pack: 'Pack (TON)', markup: 'USDT markup (×)', fee: 'Payout fee (%)', min: 'Payout minimum (TON)', chest: 'Premium chest (TON)', life: 'Life box (TON)', redeem: 'Discount: 100 spawn = (TON reference)', maxDisc: 'Max NFT discount (%)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.' };
-    var fields = [['packTon', L.pack], ['markup', L.markup], ['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc]];
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', pack: 'Pack (TON)', markup: 'Recargo USDT (×)', fee: 'Comisión de pago (%)', min: 'Pago mínimo (TON)', chest: 'Cofre premium (TON)', life: 'Caja de vidas (TON)', redeem: 'Descuento: 100 huevas = (TON de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (TON)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.' }
+      : { title: '🛠 GAME PRICES — OWNER ONLY', pack: 'Pack (TON)', markup: 'USDT markup (×)', fee: 'Payout fee (%)', min: 'Payout minimum (TON)', chest: 'Premium chest (TON)', life: 'Life box (TON)', redeem: 'Discount: 100 spawn = (TON reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (TON)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.' };
+    var fields = [['packTon', L.pack], ['markup', L.markup], ['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star]];
     adminBox = document.createElement('div');
     adminBox.id = 'tgAdminPanel';
     adminBox.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(232,193,90,.65);border-radius:12px;background:rgba(24,20,4,.65);text-align:left';

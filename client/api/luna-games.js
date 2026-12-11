@@ -10564,7 +10564,12 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    by the page as 💎 0.0077 TON (its fmtTon 4 dp). The old
    💎 0.1 TON was the GG-00C592 display ceiling (ceil to 1 dp)
    of that same 150 LUNC — ~13× the parity value. */
-const TG_PRICE_DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749 };
+/* GG-2EC4E2: starValueTon — Goliath's fixed DISPLAY valuation
+   of one Telegram Star in TON (default 0.01, so a 💎 X TON price
+   also shows ⭐ X/0.01). Display only: no Stars charging exists
+   anywhere — the GG-11DCF8 payment locks stand — this key only
+   feeds the page's tgStarsSuffix twin labels. */
+const TG_PRICE_DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01 };
 const TG_PRICE_SPEC = {
   packTon: { min: 0, max: 1000, minEx: true },
   markup: { min: 1, max: 2, minEx: false },
@@ -10579,6 +10584,9 @@ const TG_PRICE_SPEC = {
   /* GG-5535D6: life box price in TON (Terra parity — see
      TG_PRICE_DEFAULTS note). Same shape as chestTon. */
   lifeBoxTon: { min: 0, max: 100, minEx: true },
+  /* GG-2EC4E2: 1 Star valued in TON for the display twins —
+     a small positive rate, at most 1 TON per Star. */
+  starValueTon: { min: 0, max: 1, minEx: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
