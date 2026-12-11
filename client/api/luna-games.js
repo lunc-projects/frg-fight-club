@@ -10432,7 +10432,19 @@ export async function ffrHandler(req, res) {
    REFERRALS: tgHello accepts the bot's startapp ref code
    (start_param "ref_<code>") and records it on the player record
    at FIRST registration only (plus a tg:ref:<uid> SET NX marker)
-   — record only, no points, matching the bot's own discipline. */
+   — record only, no points, matching the bot's own discipline.
+
+   NFT VIEW (GG-D1C6B2): tgNfts is a public read (no initData,
+   like tgLadder) listing the FROG FIGHT TON collection NFTs a
+   TON address holds, proxied from tonapi so the page never
+   calls a third-party API directly. Only THIS collection is
+   ever returned (the collection filter rides the tonapi
+   query). An item whose tonapi metadata lacks a name or image
+   falls back to the ffmeta document for that index (item i
+   serves ffmeta id i+1 — the prefix the collection was minted
+   with). Results cache in-memory for 60s per address. The
+   surface's fail-closed gates above (bot token + store) apply
+   to it exactly as they do to tgLadder / tgPrices. */
 const TG_PTS_WIN = 3;
 const TG_PTS_KING_WIN = 10;
 const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
@@ -10478,6 +10490,81 @@ async function tgGetPrices() {
   } catch (e) { /* defaults stand */ }
   return out;
 }
+/* ---- tgNfts helpers (GG-D1C6B2) ---- */
+const TG_NFT_COLLECTION = 'EQAjowCUV0mvhTMvZoHChzHg2en0Xh1FoxCjqv9C038SZCKp';
+const TG_NFT_FFMETA = 'https://frg-fight-club.vercel.app/api/luna-games?ffmeta=1&id=';
+const tgNftCache = new Map(); /* rawAddr -> { at, items } */
+const TG_NFT_CACHE_MS = 60 * 1000;
+
+function tgCrc16(data) {
+  let reg = 0;
+  for (let i = 0; i < data.length; i++) {
+    reg ^= (data[i] << 8);
+    for (let j = 0; j < 8; j++) { reg = (reg & 0x8000) ? ((reg << 1) ^ 0x1021) : (reg << 1); reg &= 0xFFFF; }
+  }
+  return reg;
+}
+/* Validate a TON address (friendly or raw) and return its raw
+   "wc:hex" form, or null. The friendly form is checked byte by
+   byte including its CRC16 — a corrupted paste is a 400, never
+   a tonapi call. */
+function tgTonRaw(addr) {
+  const a = String(addr || '').trim();
+  const raw = /^(-?\d+):([0-9a-fA-F]{64})$/.exec(a);
+  if (raw) return raw[1] + ':' + raw[2].toLowerCase();
+  if (!/^[A-Za-z0-9_-]{48}$/.test(a)) return null;
+  let buf;
+  try { buf = Buffer.from(a.replace(/-/g, '+').replace(/_/g, '/'), 'base64'); } catch (e) { return null; }
+  if (!buf || buf.length !== 36) return null;
+  const tag = buf[0];
+  if (tag !== 0x11 && tag !== 0x51 && tag !== 0x91 && tag !== 0xD1) return null;
+  const crc = tgCrc16(buf.subarray(0, 34));
+  if (buf[34] !== ((crc >> 8) & 0xFF) || buf[35] !== (crc & 0xFF)) return null;
+  const wc = buf[1] > 127 ? buf[1] - 256 : buf[1];
+  return wc + ':' + buf.subarray(2, 34).toString('hex');
+}
+async function tgFetchJson(url, ms) {
+  const ctl = new AbortController();
+  const to = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, ms || 12000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, headers: { Accept: 'application/json' } });
+    if (!r.ok) throw new Error('http ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(to); }
+}
+async function tgNftsFor(rawAddr, givenAddr) {
+  const hit = tgNftCache.get(rawAddr);
+  if (hit && (Date.now() - hit.at) < TG_NFT_CACHE_MS) return hit.items;
+  const url = 'https://tonapi.io/v2/accounts/' + encodeURIComponent(givenAddr) +
+    '/nfts?collection=' + encodeURIComponent(TG_NFT_COLLECTION) + '&limit=100&offset=0&indirect_ownership=false';
+  const j = await tgFetchJson(url, 15000);
+  const list = (j && Array.isArray(j.nft_items)) ? j.nft_items : [];
+  const items = [];
+  for (const it of list) {
+    const index = Math.floor(Number(it && it.index));
+    if (!(index >= 0)) continue;
+    let name = String((it.metadata && it.metadata.name) || '');
+    let image = String((it.metadata && it.metadata.image) || '');
+    if (!image && Array.isArray(it.previews)) {
+      const pv = it.previews.find(p => p && p.resolution === '500x500') || it.previews[it.previews.length - 1];
+      if (pv && pv.url) image = String(pv.url);
+    }
+    if (!name || !image) {
+      try {
+        const m = await tgFetchJson(TG_NFT_FFMETA + (index + 1), 8000);
+        if (m) {
+          if (!name && m.name) name = String(m.name);
+          if (!image && m.image) image = String(m.image);
+        }
+      } catch (e) { /* partial metadata stands — the page renders what exists */ }
+    }
+    items.push({ index, address: String((it && it.address) || ''), name, image });
+  }
+  items.sort((a, b) => a.index - b.index);
+  tgNftCache.set(rawAddr, { at: Date.now(), items });
+  return items;
+}
+
 const TG_KING_GOAL = 10;      /* M2: King wins today needed (Terra parity) */
 const TG_WINS_GOAL = 3;       /* M3 (substituted): fights won today needed */
 const TG_STATE_TTL_SEC = 3 * 24 * 3600;
@@ -10633,6 +10720,20 @@ export async function tgHandler(req, res) {
        applies at boot (GG-28B083). Prices only — no player data. */
     if (action === 'tgPrices') {
       return res.status(200).json({ ok: true, prices: await tgGetPrices() });
+    }
+    /* Public read (no initData): the Frog Fight TON collection
+       NFTs of any TON address (GG-D1C6B2). Public chain data
+       proxied from tonapi — no player data, no store writes. */
+    if (action === 'tgNfts') {
+      const given = String(body.address || '').trim();
+      const rawAddr = tgTonRaw(given);
+      if (!rawAddr) return res.status(400).json({ ok: false, error: 'bad address' });
+      try {
+        const items = await tgNftsFor(rawAddr, given);
+        return res.status(200).json({ ok: true, address: given, items });
+      } catch (e) {
+        return res.status(502).json({ ok: false, error: 'tonapi unavailable' });
+      }
     }
     /* Every other action needs a validated Telegram identity. The
        user object comes from the initData signature check ONLY. */
