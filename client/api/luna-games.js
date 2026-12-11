@@ -10645,8 +10645,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    (tgPrices) and written ONLY by the owner (tgAdminSavePrices,
    gated on the validated initData user id above — no password,
    the Telegram signature IS the credential). Defaults = the
-   values the TON copy shipped with: pack 💎 3 TON (GG-666758)
-   with the × 1.05 USDT markup (GG-042FED), withdraw minimum
+   values the TON copy shipped with: withdraw minimum
    💎 0.4 TON (GG-D3AB7F) with a 5% fee (GG-801A06), the premium
    chest's 💎 5.2 TON, and the points parity rate (100 pts =
    💎 0.027 TON — since GG-508B52 this rate is published as the
@@ -10677,10 +10676,15 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    charging exists, and the page merely prints the price on the
    unowned FONDOS tiles with its TON twin (Stars × the live
    starValueTon rate). Selling stays locked (GG-11DCF8). */
-const TG_PRICE_DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
+/* GG-A5974B: packTon + markup are GONE from the defaults/spec —
+   Goliath removed pack sales from the TON copy entirely, so
+   tgPrices no longer serves the keys and the owner panel no
+   longer offers them. A stored config may still carry the old
+   keys; tgGetPrices only reads DEFAULTS keys, so they are
+   ignored, and tgAdminSavePrices likewise only writes
+   DEFAULTS keys, so they can never be saved back. */
 const TG_PRICE_SPEC = {
-  packTon: { min: 0, max: 1000, minEx: true },
-  markup: { min: 1, max: 2, minEx: false },
   withdrawFeePct: { min: 0, max: 50, minEx: false },
   withdrawMinTon: { min: 0.01, max: 100, minEx: false },
   chestTon: { min: 0, max: 10000, minEx: true },

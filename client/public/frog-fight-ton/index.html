@@ -9,8 +9,7 @@
    This page must NEVER move money or write to the TERRA production
    backend:
    - POSTs to /api/luna-games are answered locally, except a small
-     read-only allowlist (balances, ladders, lives state, market list,
-     pack order status) which passes through untouched.
+     read-only allowlist (balances, ladders, lives state, market list) which passes through untouched.
    - The score-board POST (?game=frogfight) is canned locally.
    - All wallet signing/sending is stubbed in ffwallet.js (this dir).
    - PHASE 2 STEP 3 (GG-F51D58): the game's OWN Telegram backend
@@ -21,7 +20,7 @@
    ============================================================ */
 window.__TON_PREVIEW__ = true;
 (function(){
-  var READ = { ffrBalance:1, ffrLadder:1, ffLifeState:1, ffmktList:1, ffrefStats:1, packOrderStatus:1 };
+  var READ = { ffrBalance:1, ffrLadder:1, ffLifeState:1, ffmktList:1, ffrefStats:1 };
   var of = window.fetch;
   function canned(obj){
     return Promise.resolve(new Response(JSON.stringify(obj), { status: 200, headers: { 'Content-Type': 'application/json' } }));
@@ -684,7 +683,7 @@ body{font-weight:700}
        price panel) reveals it only for Goliath. -->
   <div class="tbN" id="tgTonInfo" style="display:none">El mismo juego de siempre, en su nueva casa. Ya puedes conectar tu billetera TON:
   es SOLO LECTURA — verás tu dirección y tu saldo, aquí no se firma ni se envía nada.
-  Compras, packs y retiros siguen sin estar activos (llegan en un paso posterior de la Fase 2).
+  Compras y retiros siguen sin estar activos (llegan en un paso posterior de la Fase 2).
   El juego es jugable como invitado.
   Todos los precios y recompensas se muestran en TON (💎), al mismo valor en USD, redondeados hacia arriba.</div>
 </div>
@@ -1115,34 +1114,6 @@ body{font-weight:700}
       </div>
     </div>
 
-    <div class="card" id="packCard">
-      <div class="subTitle" style="margin-bottom:4px">💵 <span data-i="packTitle">BUY TON PACKS</span></div>
-      <p class="note" data-i="packNote">Packs are priced in 💎 TON, as shown. Purchases are not open yet — when sales open, digital goods will be sold through Telegram Stars. Packs are sold by Goliath (Frogztrik).</p>
-      <label class="flabel" data-i="packTerraLabel">YOUR TON WALLET — THE TON GOES HERE</label>
-      <div class="rowBtns"><input type="text" id="packTerraAddr" placeholder="UQ…" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"></div>
-      <!-- Manus hardening (2026-12-11): the BNB Chain / BSC-USDT payment
-           controls (the BNB wallet connect button and both USDT /
-           WalletConnect pay buttons) are REMOVED from this TON Mini App
-           copy — no BNB/USDT payment affordance renders here until a
-           route is approved. The pack card keeps its TON price display
-           only. Terra production /frog-fight/ keeps its BSC pack flow. -->
-      <div id="packWalletLine" class="note" style="margin-top:4px"></div>
-      <div class="rowBtns" style="margin-top:8px;align-items:center;gap:8px">
-        <label class="flabel" style="margin:0" data-i="packCountLabel">PACKS OF 💎 3 TON</label>
-        <button class="ghostBtn" id="packMinus" type="button" style="min-width:40px">−</button>
-        <b id="packCountTxt" style="min-width:2em;text-align:center">1</b>
-        <button class="ghostBtn" id="packPlus" type="button" style="min-width:40px">+</button>
-      </div>
-      <div id="packPriceLine" class="note" style="margin-top:6px"></div>
-      <!-- GG-8E3204: the pack card's buy affordance in this TON copy —
-           opens the payment-method choice sheet (display only; its
-           pay button is the locked Phase-2 dead end). The label is
-           stamped by the sheet module (ES/EN), not data-i: the sheet
-           script runs after the first applyI18n(). -->
-      <button type="button" class="btn gold" id="packSheetBtn" style="width:100%;margin-top:8px">💵 <span id="packSheetBtnTx">BUY PACK</span></button>
-      <div id="packStatus" class="note" style="margin-top:8px"></div>
-      <div id="packDiag" class="note" style="margin-top:6px;font-size:11px;opacity:.75;word-break:break-all;text-align:left"></div>
-    </div>
 
     <div class="card" id="ffbRankCard">
       <div class="subTitle" style="margin-bottom:4px">🏆 <span data-i="ffbRankTitle">RANKING — BY KING VICTORIES</span></div>
@@ -1627,139 +1598,6 @@ Object.assign(I.zh,{mode2dLocked:"2D 模式仅限 NFT 持有者 — 没有青蛙
 /* FFB boost strings (en + es full; other languages fall back to en) */
 Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect your TON wallet with the 💎 button at the top of the page — your boosts live in that wallet. Boosts are real NFTs; buying and equipping opens with the TON wallet phase.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay TON to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"1ST PLACE PRIZE — PREMIUM CHEST", ffbPrizeTxt:"Inside: 1 frog NFT (incl. an Amphibian) + 💎 5.2 TON · ⭐ 520. Funded and awarded by Goliath at events — not for sale.", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
 Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta tu billetera TON con el botón 💎 en la parte superior de la página — tus potenciadores viven en esa billetera. Los potenciadores son NFT reales; comprar y equipar se abre con la fase de billetera TON.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga TON a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"PREMIO 1ER LUGAR — COFRE PREMIUM", ffbPrizeTxt:"Dentro: 1 NFT de rana (incl. un Amphibian) + 💎 5.2 TON · ⭐ 520. Financiado y entregado por Goliath en los eventos — no está a la venta.", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
-Object.assign(I.en,{packTitle:'BUY LUNC PACKS',packNote:'No exchange needed. Pay USDT on BNB Chain with MetaMask or Trust Wallet and get native LUNC (Terra Classic) sent to your Terra wallet. Packs are sold by Goliath (Frogztrik).',packTerraLabel:'YOUR TERRA WALLET — THE LUNC GOES HERE',packCountLabel:'PACKS OF 10,000 LUNC',packNoWallet:'No BNB wallet found. Open this page inside the MetaMask or Trust Wallet browser, then tap Connect.',packConnected:'Connected: ',packSwitching:'Switching to BNB Chain…',packBadTerra:"That Terra address doesn't look right — check it and try again.",packPriceFmt:'{n} pack(s) = {l} LUNC · live rate ${p} · you pay {q} USDT',packPaying:'Approve the USDT payment in your wallet…',packSeen:'✅ Payment seen — your LUNC is on its way.',packSent:'✅ LUNC sent! Terra tx: ',packWaiting:'⏳ Waiting for LUNC stock — your payment is recorded and safe; your pack will be sent as soon as the stock wallet is refilled.',packFailed:'❌ This order could not be completed: ',packNotOpen:'Pack sales are not open yet — Goliath is setting up his BNB wallet. Check back soon.',packPriceFail:'Live price unavailable right now — try again in a moment.',packChecking:'Checking your payment…',packNeedTerra:'Paste your Terra wallet address first — that is where your LUNC goes.',packNeedWallet:'Connect your BNB wallet first.'});
-Object.assign(I.es,{packTitle:'COMPRAR PAQUETES DE LUNC',packNote:'Sin necesidad de exchanges. Paga USDT en BNB Chain con MetaMask o Trust Wallet y recibe LUNC nativo (Terra Classic) en tu billetera Terra. Los paquetes los vende Goliath (Frogztrik).',packTerraLabel:'TU BILLETERA TERRA — AQUÍ LLEGA EL LUNC',packCountLabel:'PAQUETES DE 10.000 LUNC',packNoWallet:'No se encontró una billetera BNB. Abre esta página dentro del navegador de MetaMask o Trust Wallet y toca Conectar.',packConnected:'Conectada: ',packSwitching:'Cambiando a BNB Chain…',packBadTerra:'Esa dirección Terra no parece correcta — revísala e inténtalo de nuevo.',packPriceFmt:'{n} paquete(s) = {l} LUNC · precio en vivo ${p} · pagas {q} USDT',packPaying:'Aprueba el pago en USDT en tu billetera…',packSeen:'✅ Pago recibido — tu LUNC va en camino.',packSent:'✅ ¡LUNC enviado! Tx de Terra: ',packWaiting:'⏳ Esperando stock de LUNC — tu pago está registrado y seguro; tu paquete se enviará en cuanto se recargue la billetera de stock.',packFailed:'❌ Esta orden no pudo completarse: ',packNotOpen:'La venta de paquetes aún no está abierta — Goliath está configurando su billetera BNB. Vuelve pronto.',packPriceFail:'Precio en vivo no disponible ahora — inténtalo en un momento.',packChecking:'Comprobando tu pago…',packNeedTerra:'Primero pega tu dirección de billetera Terra — ahí va tu LUNC.',packNeedWallet:'Primero conecta tu billetera BNB.'});
-Object.assign(I.pt,{packTitle:'COMPRAR PACOTES DE LUNC',packNote:'Sem precisar de corretora. Pague USDT na BNB Chain com MetaMask ou Trust Wallet e receba LUNC nativo (Terra Classic) na sua carteira Terra. Os pacotes são vendidos por Goliath (Frogztrik).',packTerraLabel:'SUA CARTEIRA TERRA — O LUNC VAI PARA AQUI',packCountLabel:'PACOTES DE 10.000 LUNC',packNoWallet:'Nenhuma carteira BNB encontrada. Abra esta página no navegador da MetaMask ou Trust Wallet e toque em Conectar.',packConnected:'Conectada: ',packSwitching:'Mudando para a BNB Chain…',packBadTerra:'Esse endereço Terra não parece certo — confira e tente de novo.',packPriceFmt:'{n} pacote(s) = {l} LUNC · preço ao vivo ${p} · você paga {q} USDT',packPaying:'Aprove o pagamento em USDT na sua carteira…',packSeen:'✅ Pagamento recebido — seu LUNC está a caminho.',packSent:'✅ LUNC enviado! Tx Terra: ',packWaiting:'⏳ Aguardando estoque de LUNC — seu pagamento está registrado e seguro; seu pacote será enviado assim que a carteira de estoque for recarregada.',packFailed:'❌ Este pedido não pôde ser concluído: ',packNotOpen:'A venda de pacotes ainda não abriu — Goliath está configurando sua carteira BNB. Volte em breve.',packPriceFail:'Preço ao vivo indisponível agora — tente em um momento.',packChecking:'Verificando seu pagamento…',packNeedTerra:'Primeiro cole o endereço da sua carteira Terra — é para lá que vai o seu LUNC.',packNeedWallet:'Primeiro conecte sua carteira BNB.'});
-Object.assign(I.fr,{packTitle:'ACHETER DES PACKS LUNC',packNote:"Pas besoin d'échange. Payez en USDT sur BNB Chain avec MetaMask ou Trust Wallet et recevez du LUNC natif (Terra Classic) sur votre portefeuille Terra. Les packs sont vendus par Goliath (Frogztrik).",packTerraLabel:'VOTRE PORTEFEUILLE TERRA — LE LUNC ARRIVE ICI',packCountLabel:'PACKS DE 10 000 LUNC',packNoWallet:"Aucun portefeuille BNB trouvé. Ouvrez cette page dans le navigateur MetaMask ou Trust Wallet, puis touchez Connecter.",packConnected:'Connecté : ',packSwitching:'Basculement vers BNB Chain…',packBadTerra:"Cette adresse Terra semble incorrecte — vérifiez-la et réessayez.",packPriceFmt:'{n} pack(s) = {l} LUNC · prix en direct ${p} · vous payez {q} USDT',packPaying:'Approuvez le paiement USDT dans votre portefeuille…',packSeen:'✅ Paiement reçu — votre LUNC est en route.',packSent:'✅ LUNC envoyé ! Tx Terra : ',packWaiting:"⏳ En attente de stock de LUNC — votre paiement est enregistré et en sécurité ; votre pack sera envoyé dès que le portefeuille de stock sera rechargé.",packFailed:"❌ Cette commande n'a pas pu être terminée : ",packNotOpen:"La vente de packs n'est pas encore ouverte — Goliath configure son portefeuille BNB. Revenez bientôt.",packPriceFail:'Prix en direct indisponible pour le moment — réessayez dans un instant.',packChecking:'Vérification de votre paiement…',packNeedTerra:"Collez d'abord l'adresse de votre portefeuille Terra — c'est là que va votre LUNC.",packNeedWallet:"Connectez d'abord votre portefeuille BNB."});
-Object.assign(I.de,{packTitle:'LUNC-PACKS KAUFEN',packNote:'Kein Exchange nötig. Zahle USDT auf der BNB Chain mit MetaMask oder Trust Wallet und erhalte natives LUNC (Terra Classic) in deine Terra-Wallet. Die Packs werden von Goliath (Frogztrik) verkauft.',packTerraLabel:'DEINE TERRA-WALLET — HIER KOMMT DAS LUNC AN',packCountLabel:'PACKS À 10.000 LUNC',packNoWallet:'Keine BNB-Wallet gefunden. Öffne diese Seite im Browser von MetaMask oder Trust Wallet und tippe auf Verbinden.',packConnected:'Verbunden: ',packSwitching:'Wechsle zur BNB Chain…',packBadTerra:'Diese Terra-Adresse sieht nicht richtig aus — prüfe sie und versuche es erneut.',packPriceFmt:'{n} Pack(s) = {l} LUNC · Live-Kurs ${p} · du zahlst {q} USDT',packPaying:'Bestätige die USDT-Zahlung in deiner Wallet…',packSeen:'✅ Zahlung gesehen — dein LUNC ist unterwegs.',packSent:'✅ LUNC gesendet! Terra-Tx: ',packWaiting:'⏳ Warte auf LUNC-Bestand — deine Zahlung ist gespeichert und sicher; dein Pack wird gesendet, sobald die Bestandswallet aufgefüllt ist.',packFailed:'❌ Diese Bestellung konnte nicht abgeschlossen werden: ',packNotOpen:'Der Pack-Verkauf ist noch nicht geöffnet — Goliath richtet seine BNB-Wallet ein. Schau bald wieder vorbei.',packPriceFail:'Live-Kurs gerade nicht verfügbar — versuche es gleich erneut.',packChecking:'Prüfe deine Zahlung…',packNeedTerra:'Füge zuerst deine Terra-Wallet-Adresse ein — dorthin geht dein LUNC.',packNeedWallet:'Verbinde zuerst deine BNB-Wallet.'});
-Object.assign(I.it,{packTitle:'COMPRA PACCHETTI LUNC',packNote:'Nessun exchange necessario. Paga USDT su BNB Chain con MetaMask o Trust Wallet e ricevi LUNC nativo (Terra Classic) nel tuo wallet Terra. I pacchetti sono venduti da Goliath (Frogztrik).',packTerraLabel:'IL TUO WALLET TERRA — QUI ARRIVA IL LUNC',packCountLabel:'PACCHETTI DA 10.000 LUNC',packNoWallet:'Nessun wallet BNB trovato. Apri questa pagina nel browser di MetaMask o Trust Wallet e tocca Collega.',packConnected:'Collegato: ',packSwitching:'Passaggio a BNB Chain…',packBadTerra:'Questo indirizzo Terra non sembra corretto — controllalo e riprova.',packPriceFmt:'{n} pacchetto/i = {l} LUNC · prezzo live ${p} · paghi {q} USDT',packPaying:'Approva il pagamento USDT nel tuo wallet…',packSeen:'✅ Pagamento ricevuto — il tuo LUNC è in arrivo.',packSent:'✅ LUNC inviato! Tx Terra: ',packWaiting:'⏳ In attesa di scorte LUNC — il tuo pagamento è registrato e al sicuro; il pacchetto sarà inviato appena il wallet di scorta verrà ricaricato.',packFailed:'❌ Questo ordine non è stato completato: ',packNotOpen:'La vendita dei pacchetti non è ancora aperta — Goliath sta configurando il suo wallet BNB. Torna presto.',packPriceFail:'Prezzo live non disponibile ora — riprova tra un momento.',packChecking:'Controllo del pagamento…',packNeedTerra:'Prima incolla l’indirizzo del tuo wallet Terra — è lì che va il tuo LUNC.',packNeedWallet:'Prima collega il tuo wallet BNB.'});
-Object.assign(I.nl,{packTitle:'LUNC-PAKKETTEN KOPEN',packNote:'Geen exchange nodig. Betaal USDT op BNB Chain met MetaMask of Trust Wallet en ontvang native LUNC (Terra Classic) in je Terra-wallet. De pakketten worden verkocht door Goliath (Frogztrik).',packTerraLabel:'JE TERRA-WALLET — HIER KOMT DE LUNC AAN',packCountLabel:'PAKKETTEN VAN 10.000 LUNC',packNoWallet:'Geen BNB-wallet gevonden. Open deze pagina in de browser van MetaMask of Trust Wallet en tik op Verbinden.',packConnected:'Verbonden: ',packSwitching:'Overschakelen naar BNB Chain…',packBadTerra:'Dit Terra-adres lijkt niet te kloppen — controleer het en probeer opnieuw.',packPriceFmt:'{n} pakket(ten) = {l} LUNC · live koers ${p} · je betaalt {q} USDT',packPaying:'Keur de USDT-betaling goed in je wallet…',packSeen:'✅ Betaling gezien — je LUNC is onderweg.',packSent:'✅ LUNC verzonden! Terra-tx: ',packWaiting:'⏳ Wachten op LUNC-voorraad — je betaling is vastgelegd en veilig; je pakket wordt verzonden zodra de voorraadwallet is bijgevuld.',packFailed:'❌ Deze bestelling kon niet worden voltooid: ',packNotOpen:'De pakketverkoop is nog niet open — Goliath stelt zijn BNB-wallet in. Kom snel terug.',packPriceFail:'Live koers nu niet beschikbaar — probeer het zo opnieuw.',packChecking:'Je betaling controleren…',packNeedTerra:'Plak eerst je Terra-walletadres — daar gaat je LUNC naartoe.',packNeedWallet:'Verbind eerst je BNB-wallet.'});
-Object.assign(I.ru,{packTitle:'КУПИТЬ ПАКЕТЫ LUNC',packNote:'Биржа не нужна. Оплатите USDT в сети BNB Chain через MetaMask или Trust Wallet и получите нативный LUNC (Terra Classic) на свой Terra-кошелёк. Пакеты продаёт Goliath (Frogztrik).',packTerraLabel:'ВАШ TERRA-КОШЕЛЁК — СЮДА ПРИДЁТ LUNC',packCountLabel:'ПАКЕТЫ ПО 10 000 LUNC',packNoWallet:'BNB-кошелёк не найден. Откройте эту страницу в браузере MetaMask или Trust Wallet и нажмите «Подключить».',packConnected:'Подключено: ',packSwitching:'Переключение на BNB Chain…',packBadTerra:'Этот Terra-адрес выглядит неверно — проверьте его и попробуйте снова.',packPriceFmt:'{n} пакет(ов) = {l} LUNC · живой курс ${p} · вы платите {q} USDT',packPaying:'Подтвердите оплату USDT в своём кошельке…',packSeen:'✅ Оплата получена — ваш LUNC уже в пути.',packSent:'✅ LUNC отправлен! Tx Terra: ',packWaiting:'⏳ Ожидание запаса LUNC — ваша оплата записана и в безопасности; пакет будет отправлен, как только запасной кошелёк пополнят.',packFailed:'❌ Этот заказ не удалось завершить: ',packNotOpen:'Продажа пакетов ещё не открыта — Goliath настраивает свой BNB-кошелёк. Загляните позже.',packPriceFail:'Живой курс сейчас недоступен — попробуйте через минуту.',packChecking:'Проверяем вашу оплату…',packNeedTerra:'Сначала вставьте адрес своего Terra-кошелька — туда придёт ваш LUNC.',packNeedWallet:'Сначала подключите свой BNB-кошелёк.'});
-Object.assign(I.uk,{packTitle:'КУПИТИ ПАКЕТИ LUNC',packNote:'Біржа не потрібна. Сплатіть USDT у мережі BNB Chain через MetaMask або Trust Wallet і отримайте нативний LUNC (Terra Classic) на свій Terra-гаманець. Пакети продає Goliath (Frogztrik).',packTerraLabel:'ВАШ TERRA-ГАМАНЕЦЬ — СЮДИ ПРИЙДЕ LUNC',packCountLabel:'ПАКЕТИ ПО 10 000 LUNC',packNoWallet:'BNB-гаманець не знайдено. Відкрийте цю сторінку у браузері MetaMask або Trust Wallet і натисніть «Підключити».',packConnected:'Підключено: ',packSwitching:'Перемикання на BNB Chain…',packBadTerra:'Ця Terra-адреса виглядає неправильно — перевірте її та спробуйте ще раз.',packPriceFmt:'{n} пакет(ів) = {l} LUNC · живий курс ${p} · ви платите {q} USDT',packPaying:'Підтвердіть оплату USDT у своєму гаманці…',packSeen:'✅ Оплату отримано — ваш LUNC уже в дорозі.',packSent:'✅ LUNC надіслано! Tx Terra: ',packWaiting:'⏳ Очікування запасу LUNC — ваша оплата записана і в безпеці; пакет надішлють, щойно запасний гаманець поповнять.',packFailed:'❌ Це замовлення не вдалося завершити: ',packNotOpen:'Продаж пакетів ще не відкрито — Goliath налаштовує свій BNB-гаманець. Завітайте пізніше.',packPriceFail:'Живий курс зараз недоступний — спробуйте за хвилину.',packChecking:'Перевіряємо вашу оплату…',packNeedTerra:'Спочатку вставте адресу свого Terra-гаманця — туди прийде ваш LUNC.',packNeedWallet:'Спочатку підключіть свій BNB-гаманець.'});
-Object.assign(I.tr,{packTitle:'LUNC PAKETLERİ SATIN AL',packNote:"Borsaya gerek yok. MetaMask veya Trust Wallet ile BNB Chain'de USDT öde, Terra cüzdanına yerel LUNC (Terra Classic) al. Paketler Goliath (Frogztrik) tarafından satılır.",packTerraLabel:'TERRA CÜZDANIN — LUNC BURAYA GELİR',packCountLabel:'10.000 LUNC’LİK PAKETLER',packNoWallet:'BNB cüzdanı bulunamadı. Bu sayfayı MetaMask veya Trust Wallet tarayıcısında aç ve Bağla’ya dokun.',packConnected:'Bağlı: ',packSwitching:'BNB Chain’e geçiliyor…',packBadTerra:'Bu Terra adresi doğru görünmüyor — kontrol edip tekrar dene.',packPriceFmt:'{n} paket = {l} LUNC · canlı kur ${p} · ödeyeceğin {q} USDT',packPaying:'Cüzdanında USDT ödemesini onayla…',packSeen:'✅ Ödeme görüldü — LUNC’un yolda.',packSent:'✅ LUNC gönderildi! Terra tx: ',packWaiting:'⏳ LUNC stoğu bekleniyor — ödemen kayıtlı ve güvende; stok cüzdanı dolduğunda paketin gönderilecek.',packFailed:'❌ Bu sipariş tamamlanamadı: ',packNotOpen:'Paket satışı henüz açık değil — Goliath BNB cüzdanını hazırlıyor. Yakında tekrar bak.',packPriceFail:'Canlı kur şu an yok — birazdan tekrar dene.',packChecking:'Ödemen kontrol ediliyor…',packNeedTerra:'Önce Terra cüzdan adresini yapıştır — LUNC’un oraya gider.',packNeedWallet:'Önce BNB cüzdanını bağla.'});
-Object.assign(I.ar,{packTitle:'شراء حزم LUNC',packNote:'لا حاجة لمنصة تداول. ادفع USDT على شبكة BNB عبر MetaMask أو Trust Wallet واستلم LUNC الأصلي (Terra Classic) في محفظة Terra الخاصة بك. الحزم يبيعها Goliath (Frogztrik).',packTerraLabel:'محفظة TERRA الخاصة بك — يصل LUNC إلى هنا',packCountLabel:'حزم من 10,000 LUNC',packNoWallet:'لم يتم العثور على محفظة BNB. افتح هذه الصفحة داخل متصفح MetaMask أو Trust Wallet ثم اضغط ربط.',packConnected:'متصل: ',packSwitching:'التبديل إلى BNB Chain…',packBadTerra:'يبدو أن عنوان Terra هذا غير صحيح — تحقق منه وحاول مجددًا.',packPriceFmt:'{n} حزمة = {l} LUNC · السعر المباشر ${p} · تدفع {q} USDT',packPaying:'وافق على دفع USDT في محفظتك…',packSeen:'✅ تم استلام الدفع — LUNC في الطريق إليك.',packSent:'✅ تم إرسال LUNC! معاملة Terra: ',packWaiting:'⏳ بانتظار مخزون LUNC — دفعتك مسجلة وآمنة؛ ستُرسل حزمتك فور إعادة تعبئة محفظة المخزون.',packFailed:'❌ تعذر إكمال هذا الطلب: ',packNotOpen:'بيع الحزم لم يفتح بعد — Goliath يجهز محفظة BNB الخاصة به. عد قريبًا.',packPriceFail:'السعر المباشر غير متاح الآن — حاول بعد قليل.',packChecking:'جارٍ التحقق من دفعتك…',packNeedTerra:'الصق أولًا عنوان محفظة Terra الخاصة بك — إلى هناك يذهب LUNC.',packNeedWallet:'اربط أولًا محفظة BNB الخاصة بك.'});
-Object.assign(I.hi,{packTitle:'LUNC पैक खरीदें',packNote:'एक्सचेंज की ज़रूरत नहीं। MetaMask या Trust Wallet से BNB Chain पर USDT में भुगतान करें और अपने Terra वॉलेट में मूल LUNC (Terra Classic) पाएं। पैक Goliath (Frogztrik) बेचता है।',packTerraLabel:'आपका TERRA वॉलेट — LUNC यहीं आएगा',packCountLabel:'10,000 LUNC के पैक',packNoWallet:'कोई BNB वॉलेट नहीं मिला। इस पेज को MetaMask या Trust Wallet ब्राउज़र में खोलें और जोड़ें पर टैप करें।',packConnected:'जुड़ा हुआ: ',packSwitching:'BNB Chain पर स्विच हो रहा है…',packBadTerra:'यह Terra पता सही नहीं लग रहा — जांचकर फिर से कोशिश करें।',packPriceFmt:'{n} पैक = {l} LUNC · लाइव दर ${p} · आप देंगे {q} USDT',packPaying:'अपने वॉलेट में USDT भुगतान की पुष्टि करें…',packSeen:'✅ भुगतान मिल गया — आपका LUNC आ रहा है।',packSent:'✅ LUNC भेजा गया! Terra tx: ',packWaiting:'⏳ LUNC स्टॉक की प्रतीक्षा — आपका भुगतान दर्ज और सुरक्षित है; स्टॉक वॉलेट भरते ही आपका पैक भेजा जाएगा।',packFailed:'❌ यह ऑर्डर पूरा नहीं हो सका: ',packNotOpen:'पैक बिक्री अभी खुली नहीं है — Goliath अपना BNB वॉलेट तैयार कर रहा है। जल्द ही फिर देखें।',packPriceFail:'लाइव दर अभी उपलब्ध नहीं — थोड़ी देर में फिर कोशिश करें।',packChecking:'आपका भुगतान जांचा जा रहा है…',packNeedTerra:'पहले अपना Terra वॉलेट पता चिपकाएं — आपका LUNC वहीं जाएगा।',packNeedWallet:'पहले अपना BNB वॉलेट जोड़ें।'});
-Object.assign(I.id,{packTitle:'BELI PAKET LUNC',packNote:'Tidak perlu exchange. Bayar USDT di BNB Chain dengan MetaMask atau Trust Wallet dan terima LUNC asli (Terra Classic) di dompet Terra kamu. Paket dijual oleh Goliath (Frogztrik).',packTerraLabel:'DOMPET TERRA KAMU — LUNC DIKIRIM KE SINI',packCountLabel:'PAKET 10.000 LUNC',packNoWallet:'Dompet BNB tidak ditemukan. Buka halaman ini di browser MetaMask atau Trust Wallet, lalu ketuk Hubungkan.',packConnected:'Terhubung: ',packSwitching:'Beralih ke BNB Chain…',packBadTerra:'Alamat Terra itu sepertinya salah — periksa dan coba lagi.',packPriceFmt:'{n} paket = {l} LUNC · harga live ${p} · kamu bayar {q} USDT',packPaying:'Setujui pembayaran USDT di dompet kamu…',packSeen:'✅ Pembayaran diterima — LUNC kamu sedang dikirim.',packSent:'✅ LUNC terkirim! Tx Terra: ',packWaiting:'⏳ Menunggu stok LUNC — pembayaranmu tercatat dan aman; paketmu akan dikirim begitu dompet stok diisi ulang.',packFailed:'❌ Pesanan ini tidak dapat diselesaikan: ',packNotOpen:'Penjualan paket belum dibuka — Goliath sedang menyiapkan dompet BNB-nya. Cek lagi nanti.',packPriceFail:'Harga live tidak tersedia sekarang — coba lagi sebentar.',packChecking:'Memeriksa pembayaranmu…',packNeedTerra:'Tempel dulu alamat dompet Terra kamu — LUNC kamu dikirim ke sana.',packNeedWallet:'Hubungkan dulu dompet BNB kamu.'});
-Object.assign(I.vi,{packTitle:'MUA GÓI LUNC',packNote:'Không cần sàn giao dịch. Trả USDT trên BNB Chain bằng MetaMask hoặc Trust Wallet và nhận LUNC gốc (Terra Classic) vào ví Terra của bạn. Các gói do Goliath (Frogztrik) bán.',packTerraLabel:'VÍ TERRA CỦA BẠN — LUNC SẼ VỀ ĐÂY',packCountLabel:'GÓI 10.000 LUNC',packNoWallet:'Không tìm thấy ví BNB. Mở trang này trong trình duyệt MetaMask hoặc Trust Wallet rồi chạm Kết nối.',packConnected:'Đã kết nối: ',packSwitching:'Đang chuyển sang BNB Chain…',packBadTerra:'Địa chỉ Terra đó có vẻ không đúng — kiểm tra lại và thử lại.',packPriceFmt:'{n} gói = {l} LUNC · giá trực tiếp ${p} · bạn trả {q} USDT',packPaying:'Xác nhận thanh toán USDT trong ví của bạn…',packSeen:'✅ Đã thấy thanh toán — LUNC của bạn đang trên đường.',packSent:'✅ Đã gửi LUNC! Tx Terra: ',packWaiting:'⏳ Đang chờ kho LUNC — khoản thanh toán của bạn đã được ghi lại và an toàn; gói sẽ được gửi ngay khi ví kho được nạp lại.',packFailed:'❌ Không thể hoàn tất đơn này: ',packNotOpen:'Bán gói chưa mở — Goliath đang thiết lập ví BNB của anh ấy. Quay lại sau nhé.',packPriceFail:'Giá trực tiếp hiện không có — thử lại sau ít phút.',packChecking:'Đang kiểm tra thanh toán của bạn…',packNeedTerra:'Dán địa chỉ ví Terra của bạn trước — LUNC của bạn sẽ về đó.',packNeedWallet:'Kết nối ví BNB của bạn trước.'});
-Object.assign(I.th,{packTitle:'ซื้อแพ็ก LUNC',packNote:'ไม่ต้องใช้ตลาดแลกเปลี่ยน จ่าย USDT บน BNB Chain ด้วย MetaMask หรือ Trust Wallet แล้วรับ LUNC ดั้งเดิม (Terra Classic) เข้ากระเป๋า Terra ของคุณ แพ็กขายโดย Goliath (Frogztrik)',packTerraLabel:'กระเป๋า TERRA ของคุณ — LUNC จะมาที่นี่',packCountLabel:'แพ็กละ 10,000 LUNC',packNoWallet:'ไม่พบกระเป๋า BNB เปิดหน้านี้ในเบราว์เซอร์ของ MetaMask หรือ Trust Wallet แล้วแตะเชื่อมต่อ',packConnected:'เชื่อมต่อแล้ว: ',packSwitching:'กำลังสลับไป BNB Chain…',packBadTerra:'ที่อยู่ Terra นั้นดูไม่ถูกต้อง — ตรวจสอบแล้วลองอีกครั้ง',packPriceFmt:'{n} แพ็ก = {l} LUNC · ราคาสด ${p} · คุณจ่าย {q} USDT',packPaying:'ยืนยันการจ่าย USDT ในกระเป๋าของคุณ…',packSeen:'✅ เห็นการชำระเงินแล้ว — LUNC ของคุณกำลังมา',packSent:'✅ ส่ง LUNC แล้ว! Tx Terra: ',packWaiting:'⏳ รอสต็อก LUNC — การชำระเงินของคุณถูกบันทึกและปลอดภัย แพ็กจะถูกส่งทันทีที่กระเป๋าสต็อกเติมเงิน',packFailed:'❌ ไม่สามารถทำคำสั่งซื้อนี้ให้เสร็จได้: ',packNotOpen:'การขายแพ็กยังไม่เปิด — Goliath กำลังตั้งค่ากระเป๋า BNB ของเขา กลับมาใหม่เร็ว ๆ นี้',packPriceFail:'ราคาสดไม่พร้อมตอนนี้ — ลองอีกครั้งในอีกสักครู่',packChecking:'กำลังตรวจสอบการชำระเงินของคุณ…',packNeedTerra:'วางที่อยู่กระเป๋า Terra ของคุณก่อน — LUNC ของคุณจะไปที่นั่น',packNeedWallet:'เชื่อมต่อกระเป๋า BNB ของคุณก่อน'});
-Object.assign(I.ko,{packTitle:'LUNC 팩 구매',packNote:'거래소가 필요 없습니다. MetaMask나 Trust Wallet으로 BNB 체인에서 USDT를 결제하면 Terra 지갑으로 네이티브 LUNC(Terra Classic)를 받습니다. 팩은 Goliath(Frogztrik)가 판매합니다.',packTerraLabel:'내 TERRA 지갑 — LUNC가 여기로 옵니다',packCountLabel:'10,000 LUNC 팩',packNoWallet:'BNB 지갑을 찾을 수 없습니다. MetaMask나 Trust Wallet 브라우저에서 이 페이지를 열고 연결을 누르세요.',packConnected:'연결됨: ',packSwitching:'BNB 체인으로 전환 중…',packBadTerra:'Terra 주소가 올바르지 않아 보입니다 — 확인 후 다시 시도하세요.',packPriceFmt:'{n}팩 = {l} LUNC · 실시간 가격 ${p} · 결제 금액 {q} USDT',packPaying:'지갑에서 USDT 결제를 승인하세요…',packSeen:'✅ 결제가 확인됐습니다 — LUNC가 전송 중입니다.',packSent:'✅ LUNC 전송 완료! Terra tx: ',packWaiting:'⏳ LUNC 재고 대기 중 — 결제는 기록되어 안전합니다. 재고 지갑이 충전되면 팩이 전송됩니다.',packFailed:'❌ 이 주문을 완료할 수 없습니다: ',packNotOpen:'팩 판매가 아직 열리지 않았습니다 — Goliath가 BNB 지갑을 준비 중입니다. 곧 다시 확인하세요.',packPriceFail:'실시간 가격을 불러올 수 없습니다 — 잠시 후 다시 시도하세요.',packChecking:'결제를 확인 중입니다…',packNeedTerra:'먼저 Terra 지갑 주소를 붙여넣으세요 — LUNC가 그곳으로 갑니다.',packNeedWallet:'먼저 BNB 지갑을 연결하세요.'});
-Object.assign(I.ja,{packTitle:'LUNCパックを購入',packNote:'取引所は不要です。MetaMaskまたはTrust WalletでBNBチェーン上のUSDTで支払うと、TerraウォレットにネイティブLUNC（Terra Classic）が届きます。パックの販売者はGoliath（Frogztrik）です。',packTerraLabel:'あなたのTERRAウォレット — LUNCの送付先',packCountLabel:'10,000 LUNCパック',packNoWallet:'BNBウォレットが見つかりません。MetaMaskまたはTrust Walletのブラウザでこのページを開き、接続をタップしてください。',packConnected:'接続済み: ',packSwitching:'BNBチェーンに切り替え中…',packBadTerra:'そのTerraアドレスは正しくないようです — 確認してもう一度お試しください。',packPriceFmt:'{n}パック = {l} LUNC · リアルタイム価格 ${p} · 支払額 {q} USDT',packPaying:'ウォレットでUSDTの支払いを承認してください…',packSeen:'✅ 支払いを確認しました — LUNCを送っています。',packSent:'✅ LUNCを送信しました！Terra tx: ',packWaiting:'⏳ LUNC在庫待ち — 支払いは記録され安全です。在庫ウォレットが補充され次第パックを送ります。',packFailed:'❌ この注文を完了できませんでした: ',packNotOpen:'パック販売はまだ開始していません — GoliathがBNBウォレットを準備中です。もう少しお待ちください。',packPriceFail:'リアルタイム価格が取得できません — しばらくしてからお試しください。',packChecking:'支払いを確認中です…',packNeedTerra:'まずTerraウォレットのアドレスを貼り付けてください — LUNCの送付先です。',packNeedWallet:'まずBNBウォレットを接続してください。'});
-Object.assign(I.zh,{packTitle:'购买 LUNC 礼包',packNote:'无需交易所。用 MetaMask 或 Trust Wallet 在 BNB 链上支付 USDT，即可在你的 Terra 钱包收到原生 LUNC（Terra Classic）。礼包由 Goliath（Frogztrik）出售。',packTerraLabel:'你的 TERRA 钱包 — LUNC 将发送到这里',packCountLabel:'每包 10,000 LUNC',packNoWallet:'未找到 BNB 钱包。请在 MetaMask 或 Trust Wallet 的浏览器中打开此页面，然后点连接。',packConnected:'已连接：',packSwitching:'正在切换到 BNB 链…',packBadTerra:'这个 Terra 地址看起来不对 — 请检查后重试。',packPriceFmt:'{n} 包 = {l} LUNC · 实时价格 ${p} · 你支付 {q} USDT',packPaying:'请在钱包中确认 USDT 付款…',packSeen:'✅ 已看到付款 — 你的 LUNC 正在发送。',packSent:'✅ LUNC 已发送！Terra 交易：',packWaiting:'⏳ 等待 LUNC 库存 — 你的付款已记录且安全；库存钱包补充后立即发送你的礼包。',packFailed:'❌ 此订单无法完成：',packNotOpen:'礼包销售尚未开启 — Goliath 正在设置他的 BNB 钱包。请稍后再来。',packPriceFail:'实时价格暂时不可用 — 请稍后再试。',packChecking:'正在检查你的付款…',packNeedTerra:'请先粘贴你的 Terra 钱包地址 — LUNC 会发到那里。',packNeedWallet:'请先连接你的 BNB 钱包。'});
-Object.assign(I.en,{packWrongChain:"Your wallet is not on BNB Chain — switch the network to BNB Smart Chain (56) in your wallet, then tap again."});
-Object.assign(I.es,{packWrongChain:"Tu billetera no está en BNB Chain — cambia la red a BNB Smart Chain (56) en tu billetera y toca de nuevo."});
-Object.assign(I.pt,{packWrongChain:"Sua carteira não está na BNB Chain — mude a rede para BNB Smart Chain (56) na carteira e toque de novo."});
-Object.assign(I.fr,{packWrongChain:"Votre portefeuille n'est pas sur BNB Chain — basculez le réseau sur BNB Smart Chain (56) dans votre portefeuille, puis touchez à nouveau."});
-Object.assign(I.de,{packWrongChain:"Deine Wallet ist nicht auf der BNB Chain — stelle das Netzwerk in deiner Wallet auf BNB Smart Chain (56) um und tippe erneut."});
-Object.assign(I.it,{packWrongChain:"Il tuo wallet non è su BNB Chain — cambia la rete a BNB Smart Chain (56) nel wallet e tocca di nuovo."});
-Object.assign(I.nl,{packWrongChain:"Je wallet staat niet op BNB Chain — zet het netwerk in je wallet op BNB Smart Chain (56) en tik opnieuw."});
-Object.assign(I.ru,{packWrongChain:"Ваш кошелёк не в сети BNB Chain — переключите сеть на BNB Smart Chain (56) в кошельке и нажмите снова."});
-Object.assign(I.uk,{packWrongChain:"Ваш гаманець не в мережі BNB Chain — перемкніть мережу на BNB Smart Chain (56) у гаманці й натисніть знову."});
-Object.assign(I.tr,{packWrongChain:"Cüzdanın BNB Chain'de değil — cüzdanında ağı BNB Smart Chain (56) yapıp tekrar dokun."});
-Object.assign(I.ar,{packWrongChain:"محفظتك ليست على BNB Chain — بدّل الشبكة إلى BNB Smart Chain (56) في محفظتك ثم اضغط مجددًا."});
-Object.assign(I.hi,{packWrongChain:"आपका वॉलेट BNB Chain पर नहीं है — वॉलेट में नेटवर्क BNB Smart Chain (56) पर बदलकर फिर से टैप करें।"});
-Object.assign(I.id,{packWrongChain:"Dompet kamu tidak di BNB Chain — ganti jaringan ke BNB Smart Chain (56) di dompetmu, lalu ketuk lagi."});
-Object.assign(I.vi,{packWrongChain:"Ví của bạn không ở BNB Chain — hãy chuyển mạng sang BNB Smart Chain (56) trong ví rồi chạm lại."});
-Object.assign(I.th,{packWrongChain:"กระเป๋าของคุณไม่ได้อยู่บน BNB Chain — เปลี่ยนเครือข่ายเป็น BNB Smart Chain (56) ในกระเป๋าแล้วแตะอีกครั้ง"});
-Object.assign(I.ko,{packWrongChain:"지갑이 BNB 체인에 없습니다 — 지갑에서 네트워크를 BNB Smart Chain(56)으로 바꾼 뒤 다시 누르세요."});
-Object.assign(I.ja,{packWrongChain:"ウォレットがBNBチェーンになっていません — ウォレットでネットワークをBNB Smart Chain（56）に切り替えて、もう一度タップしてください。"});
-Object.assign(I.zh,{packWrongChain:"你的钱包不在 BNB 链上 — 请在钱包中将网络切换到 BNB Smart Chain（56），然后重新点击。"});
-Object.assign(I.en,{packWcOpen:'Opening WalletConnect — approve the connection in your wallet app, then approve the payment…'});
-Object.assign(I.es,{packWcOpen:'Abriendo WalletConnect — aprueba la conexión en tu billetera y luego aprueba el pago…'});
-Object.assign(I.pt,{packWcOpen:'Abrindo o WalletConnect — aprove a conexão na sua carteira e depois aprove o pagamento…'});
-Object.assign(I.fr,{packWcOpen:'Ouverture de WalletConnect — approuvez la connexion dans votre portefeuille, puis approuvez le paiement…'});
-Object.assign(I.de,{packWcOpen:'WalletConnect wird geöffnet — bestätige die Verbindung in deiner Wallet und dann die Zahlung…'});
-Object.assign(I.it,{packWcOpen:'Apertura di WalletConnect — approva la connessione nel wallet e poi approva il pagamento…'});
-Object.assign(I.nl,{packWcOpen:'WalletConnect openen — keur de verbinding goed in je wallet en keur daarna de betaling goed…'});
-Object.assign(I.ru,{packWcOpen:'Открываем WalletConnect — подтвердите подключение в кошельке, затем подтвердите оплату…'});
-Object.assign(I.uk,{packWcOpen:'Відкриваємо WalletConnect — підтвердіть підключення в гаманці, потім підтвердіть оплату…'});
-Object.assign(I.tr,{packWcOpen:'WalletConnect açılıyor — cüzdanında bağlantıyı onayla, sonra ödemeyi onayla…'});
-Object.assign(I.ar,{packWcOpen:'جارٍ فتح WalletConnect — وافق على الاتصال في محفظتك ثم وافق على الدفع…'});
-Object.assign(I.hi,{packWcOpen:'WalletConnect खुल रहा है — अपने वॉलेट में कनेक्शन की पुष्टि करें, फिर भुगतान की पुष्टि करें…'});
-Object.assign(I.id,{packWcOpen:'Membuka WalletConnect — setujui koneksi di dompet kamu, lalu setujui pembayaran…'});
-Object.assign(I.vi,{packWcOpen:'Đang mở WalletConnect — xác nhận kết nối trong ví của bạn, rồi xác nhận thanh toán…'});
-Object.assign(I.th,{packWcOpen:'กำลังเปิด WalletConnect — ยืนยันการเชื่อมต่อในกระเป๋าของคุณ แล้วจึงยืนยันการจ่ายเงิน…'});
-Object.assign(I.ko,{packWcOpen:'WalletConnect 여는 중 — 지갑에서 연결을 승인한 뒤 결제를 승인하세요…'});
-Object.assign(I.ja,{packWcOpen:'WalletConnectを開いています — ウォレットで接続を承認し、次に支払いを承認してください…'});
-Object.assign(I.zh,{packWcOpen:'正在打开 WalletConnect — 请在钱包中确认连接，然后确认付款…'});
-Object.assign(I.en,{packCushion:"Recommended: +1,000 LUNC for fees — Luna Classic charges a 1.5% tax on every transfer, so the extra covers your fees when you spend in the game.",packReceiveFmt:"Total you receive: {l} LUNC"});
-Object.assign(I.es,{packCushion:"Recomendado: +1.000 LUNC para comisiones — Luna Classic cobra un impuesto del 1,5% en cada transferencia, así que el extra cubre tus comisiones cuando gastas en el juego.",packReceiveFmt:"Total que recibes: {l} LUNC"});
-Object.assign(I.pt,{packCushion:"Recomendado: +1.000 LUNC para taxas — a Luna Classic cobra um imposto de 1,5% em cada transferência, então o extra cobre suas taxas quando você gasta no jogo.",packReceiveFmt:"Total que você recebe: {l} LUNC"});
-Object.assign(I.fr,{packCushion:"Recommandé : +1 000 LUNC pour les frais — Luna Classic prélève une taxe de 1,5 % sur chaque transfert, donc le supplément couvre vos frais quand vous dépensez dans le jeu.",packReceiveFmt:"Total que vous recevez : {l} LUNC"});
-Object.assign(I.de,{packCushion:"Empfohlen: +1.000 LUNC für Gebühren — Luna Classic erhebt 1,5 % Steuer auf jede Übertragung, das Extra deckt also deine Gebühren, wenn du im Spiel ausgibst.",packReceiveFmt:"Du erhältst insgesamt: {l} LUNC"});
-Object.assign(I.it,{packCushion:"Consigliato: +1.000 LUNC per le commissioni — Luna Classic applica una tassa dell’1,5% su ogni trasferimento, quindi l’extra copre le tue commissioni quando spendi nel gioco.",packReceiveFmt:"Totale che ricevi: {l} LUNC"});
-Object.assign(I.nl,{packCushion:"Aanbevolen: +1.000 LUNC voor kosten — Luna Classic rekent 1,5% belasting op elke overdracht, dus het extra dekt je kosten wanneer je in het spel uitgeeft.",packReceiveFmt:"Totaal dat je ontvangt: {l} LUNC"});
-Object.assign(I.ru,{packCushion:"Рекомендуется: +1 000 LUNC на комиссии — Luna Classic взимает налог 1,5% с каждого перевода, поэтому добавка покрывает ваши комиссии при тратах в игре.",packReceiveFmt:"Всего вы получите: {l} LUNC"});
-Object.assign(I.uk,{packCushion:"Рекомендовано: +1 000 LUNC на комісії — Luna Classic стягує податок 1,5% з кожного переказу, тож додаток покриває ваші комісії під час витрат у грі.",packReceiveFmt:"Всього ви отримаєте: {l} LUNC"});
-Object.assign(I.tr,{packCushion:"Önerilen: ücretler için +1.000 LUNC — Luna Classic her transferden %1,5 vergi alır, bu yüzden ek miktar oyunda harcama yaparken ücretlerini karşılar.",packReceiveFmt:"Alacağın toplam: {l} LUNC"});
-Object.assign(I.ar,{packCushion:"موصى به: +1,000 LUNC للرسوم — تفرض Luna Classic ضريبة 1.5% على كل تحويل، لذا يغطي المبلغ الإضافي رسومك عندما تنفق داخل اللعبة.",packReceiveFmt:"المجموع الذي تستلمه: {l} LUNC"});
-Object.assign(I.hi,{packCushion:"अनुशंसित: शुल्क के लिए +1,000 LUNC — Luna Classic हर ट्रांसफर पर 1.5% कर लगाता है, इसलिए यह अतिरिक्त राशि गेम में खर्च करते समय आपके शुल्क को कवर करती है।",packReceiveFmt:"आपको कुल मिलेगा: {l} LUNC"});
-Object.assign(I.id,{packCushion:"Disarankan: +1.000 LUNC untuk biaya — Luna Classic mengenakan pajak 1,5% pada setiap transfer, jadi tambahan ini menutupi biayamu saat berbelanja di dalam game.",packReceiveFmt:"Total yang kamu terima: {l} LUNC"});
-Object.assign(I.vi,{packCushion:"Khuyên dùng: +1.000 LUNC cho phí — Luna Classic thu thuế 1,5% trên mỗi lần chuyển, nên phần thêm này sẽ trang trải phí khi bạn chi tiêu trong game.",packReceiveFmt:"Tổng bạn nhận được: {l} LUNC"});
-Object.assign(I.th,{packCushion:"แนะนำ: +1,000 LUNC สำหรับค่าธรรมเนียม — Luna Classic เก็บภาษี 1.5% ทุกการโอน ดังนั้นส่วนที่เพิ่มนี้จะครอบคลุมค่าธรรมเนียมของคุณเมื่อใช้จ่ายในเกม",packReceiveFmt:"ยอดรวมที่คุณได้รับ: {l} LUNC"});
-Object.assign(I.ko,{packCushion:"추천: 수수료용 +1,000 LUNC — Luna Classic은 모든 전송에 1.5% 세금을 부과하므로, 추가 금액이 게임 내 지출 시 수수료를 충당합니다.",packReceiveFmt:"받는 총액: {l} LUNC"});
-Object.assign(I.ja,{packCushion:"おすすめ：手数料用に+1,000 LUNC — Luna Classicはすべての送金に1.5%の税金がかかるため、この追加分がゲーム内での支出時の手数料をまかないます。",packReceiveFmt:"受け取り合計：{l} LUNC"});
-Object.assign(I.zh,{packCushion:"推荐：+1,000 LUNC 手续费备用 — Luna Classic 对每笔转账收取 1.5% 的税，因此这笔额外金额可以覆盖你在游戏中消费时的手续费。",packReceiveFmt:"你将收到总计：{l} LUNC"});
-/* GG-666758 (Goliath): in this TON preview the pack system is USDT × TON —
-   one pack = 💎 3 TON flat, paid as its USDT equivalent. These overrides
-   re-frame every pack string in all 18 languages (later Object.assign wins). */
-Object.assign(I.en,{packTitle:'BUY TON PACKS',packNote:'No exchange needed. Pay USDT on BNB Chain with MetaMask or Trust Wallet — the equivalent of 💎 3 TON per pack — and receive TON in your TON wallet. Packs are sold by Goliath (Frogztrik).',packTerraLabel:'YOUR TON WALLET — THE TON GOES HERE',packCountLabel:'PACKS OF 💎 3 TON',packPriceFmt:'{n} pack(s) = 💎 {t} TON — you pay the equivalent in USDT (≈ ${q} USDT)',packReceiveFmt:'Total you receive: 💎 {t} TON',packNeedTerra:'Paste your TON wallet address first — that is where your TON goes.',packBadTerra:"That address doesn't look right — check it and try again.",packSeen:'✅ Payment seen — your TON is on its way.',packSent:'✅ TON sent! Tx: ',packWaiting:'⏳ Waiting for TON stock — your payment is recorded and safe; your pack will be sent as soon as the stock wallet is refilled.'});
-Object.assign(I.es,{packTitle:'COMPRAR PAQUETES TON',packNote:'Sin necesidad de exchanges. Paga USDT en BNB Chain con MetaMask o Trust Wallet — el equivalente a 💎 3 TON por paquete — y recibe tus TON en tu billetera TON. Los paquetes los vende Goliath (Frogztrik).',packTerraLabel:'TU BILLETERA TON — AQUÍ LLEGAN TUS TON',packCountLabel:'PAQUETES DE 💎 3 TON',packPriceFmt:'{n} paquete(s) = 💎 {t} TON — pagas el equivalente en USDT (≈ ${q} USDT)',packReceiveFmt:'Total que recibes: 💎 {t} TON',packNeedTerra:'Primero pega tu dirección de billetera TON — ahí llegan tus TON.',packBadTerra:'Esa dirección no parece correcta — revísala e inténtalo de nuevo.',packSeen:'✅ Pago recibido — tus TON van en camino.',packSent:'✅ ¡TON enviado! Tx: ',packWaiting:'⏳ Esperando stock de TON — tu pago está registrado y seguro; tu paquete se enviará en cuanto se recargue la billetera de stock.'});
-Object.assign(I.pt,{packTitle:'COMPRAR PACOTES TON',packNote:'Sem precisar de corretora. Pague USDT na BNB Chain com MetaMask ou Trust Wallet — o equivalente a 💎 3 TON por pacote — e receba TON na sua carteira TON. Os pacotes são vendidos por Goliath (Frogztrik).',packTerraLabel:'SUA CARTEIRA TON — O TON VAI PARA AQUI',packCountLabel:'PACOTES DE 💎 3 TON',packPriceFmt:'{n} pacote(s) = 💎 {t} TON — você paga o equivalente em USDT (≈ ${q} USDT)',packReceiveFmt:'Total que você recebe: 💎 {t} TON',packNeedTerra:'Primeiro cole o endereço da sua carteira TON — é para lá que vai o seu TON.',packBadTerra:'Esse endereço não parece certo — confira e tente de novo.',packSeen:'✅ Pagamento recebido — seu TON está a caminho.',packSent:'✅ TON enviado! Tx: ',packWaiting:'⏳ Aguardando estoque de TON — seu pagamento está registrado e seguro; seu pacote será enviado assim que a carteira de estoque for recarregada.'});
-Object.assign(I.fr,{packTitle:'ACHETER DES PACKS TON',packNote:"Pas besoin d'échange. Payez en USDT sur BNB Chain avec MetaMask ou Trust Wallet — l'équivalent de 💎 3 TON par pack — et recevez vos TON sur votre portefeuille TON. Les packs sont vendus par Goliath (Frogztrik).",packTerraLabel:'VOTRE PORTEFEUILLE TON — LES TON ARRIVENT ICI',packCountLabel:'PACKS DE 💎 3 TON',packPriceFmt:"{n} pack(s) = 💎 {t} TON — vous payez l'équivalent en USDT (≈ ${q} USDT)",packReceiveFmt:'Total que vous recevez : 💎 {t} TON',packNeedTerra:"Collez d'abord l'adresse de votre portefeuille TON — c'est là que vont vos TON.",packBadTerra:"Cette adresse semble incorrecte — vérifiez-la et réessayez.",packSeen:'✅ Paiement reçu — vos TON sont en route.',packSent:'✅ TON envoyé ! Tx : ',packWaiting:"⏳ En attente de stock de TON — votre paiement est enregistré et en sécurité ; votre pack sera envoyé dès que le portefeuille de stock sera rechargé."});
-Object.assign(I.de,{packTitle:'TON-PACKS KAUFEN',packNote:'Kein Exchange nötig. Zahle USDT auf der BNB Chain mit MetaMask oder Trust Wallet — den Gegenwert von 💎 3 TON pro Pack — und erhalte TON in deine TON-Wallet. Die Packs werden von Goliath (Frogztrik) verkauft.',packTerraLabel:'DEINE TON-WALLET — HIER KOMMEN DIE TON AN',packCountLabel:'PACKS À 💎 3 TON',packPriceFmt:'{n} Pack(s) = 💎 {t} TON — du zahlst den Gegenwert in USDT (≈ ${q} USDT)',packReceiveFmt:'Du erhältst insgesamt: 💎 {t} TON',packNeedTerra:'Füge zuerst deine TON-Wallet-Adresse ein — dorthin gehen deine TON.',packBadTerra:'Diese Adresse sieht nicht richtig aus — prüfe sie und versuche es erneut.',packSeen:'✅ Zahlung gesehen — deine TON sind unterwegs.',packSent:'✅ TON gesendet! Tx: ',packWaiting:'⏳ Warte auf TON-Bestand — deine Zahlung ist gespeichert und sicher; dein Pack wird gesendet, sobald die Bestandswallet aufgefüllt ist.'});
-Object.assign(I.it,{packTitle:'COMPRA PACCHETTI TON',packNote:"Nessun exchange necessario. Paga USDT su BNB Chain con MetaMask o Trust Wallet — l'equivalente di 💎 3 TON per pacchetto — e ricevi TON nel tuo wallet TON. I pacchetti sono venduti da Goliath (Frogztrik).",packTerraLabel:'IL TUO WALLET TON — QUI ARRIVANO I TON',packCountLabel:'PACCHETTI DA 💎 3 TON',packPriceFmt:"{n} pacchetto/i = 💎 {t} TON — paghi l'equivalente in USDT (≈ ${q} USDT)",packReceiveFmt:'Totale che ricevi: 💎 {t} TON',packNeedTerra:"Prima incolla l'indirizzo del tuo wallet TON — è lì che vanno i tuoi TON.",packBadTerra:'Questo indirizzo non sembra corretto — controllalo e riprova.',packSeen:'✅ Pagamento ricevuto — i tuoi TON sono in arrivo.',packSent:'✅ TON inviato! Tx: ',packWaiting:'⏳ In attesa di scorte TON — il tuo pagamento è registrato e al sicuro; il pacchetto sarà inviato appena il wallet di scorta verrà ricaricato.'});
-Object.assign(I.nl,{packTitle:'TON-PAKKETTEN KOPEN',packNote:'Geen exchange nodig. Betaal USDT op de BNB Chain met MetaMask of Trust Wallet — de tegenwaarde van 💎 3 TON per pakket — en ontvang TON in je TON-wallet. De pakketten worden verkocht door Goliath (Frogztrik).',packTerraLabel:'JE TON-WALLET — HIER KOMEN DE TON AAN',packCountLabel:'PAKKETTEN VAN 💎 3 TON',packPriceFmt:'{n} pakket(ten) = 💎 {t} TON — je betaalt de tegenwaarde in USDT (≈ ${q} USDT)',packReceiveFmt:'Totaal dat je ontvangt: 💎 {t} TON',packNeedTerra:'Plak eerst je TON-walletadres — daar gaan je TON naartoe.',packBadTerra:'Dit adres lijkt niet te kloppen — controleer het en probeer opnieuw.',packSeen:'✅ Betaling gezien — je TON is onderweg.',packSent:'✅ TON verzonden! Tx: ',packWaiting:'⏳ Wachten op TON-voorraad — je betaling is vastgelegd en veilig; je pakket wordt verzonden zodra de voorraadwallet is bijgevuld.'});
-Object.assign(I.ru,{packTitle:'КУПИТЬ ПАКЕТЫ TON',packNote:'Биржа не нужна. Оплатите USDT в сети BNB Chain через MetaMask или Trust Wallet — эквивалент 💎 3 TON за пакет — и получите TON на свой TON-кошелёк. Пакеты продаёт Goliath (Frogztrik).',packTerraLabel:'ВАШ TON-КОШЕЛЁК — СЮДА ПРИДУТ TON',packCountLabel:'ПАКЕТЫ ПО 💎 3 TON',packPriceFmt:'{n} пакет(ов) = 💎 {t} TON — вы платите эквивалент в USDT (≈ ${q} USDT)',packReceiveFmt:'Итого вы получаете: 💎 {t} TON',packNeedTerra:'Сначала вставьте адрес своего TON-кошелька — туда придут ваши TON.',packBadTerra:'Этот адрес выглядит неверно — проверьте его и попробуйте снова.',packSeen:'✅ Оплата получена — ваши TON уже в пути.',packSent:'✅ TON отправлены! Tx: ',packWaiting:'⏳ Ожидание запаса TON — ваша оплата записана и в безопасности; пакет будет отправлен, как только запасной кошелёк пополнят.'});
-Object.assign(I.uk,{packTitle:'КУПИТИ ПАКЕТИ TON',packNote:'Біржа не потрібна. Сплатіть USDT у мережі BNB Chain через MetaMask або Trust Wallet — еквівалент 💎 3 TON за пакет — і отримайте TON на свій TON-гаманець. Пакети продає Goliath (Frogztrik).',packTerraLabel:'ВАШ TON-ГАМАНЕЦЬ — СЮДИ ПРИЙДУТЬ TON',packCountLabel:'ПАКЕТИ ПО 💎 3 TON',packPriceFmt:'{n} пакет(ів) = 💎 {t} TON — ви сплачуєте еквівалент в USDT (≈ ${q} USDT)',packReceiveFmt:'Усього ви отримуєте: 💎 {t} TON',packNeedTerra:'Спочатку вставте адресу свого TON-гаманця — туди прийдуть ваші TON.',packBadTerra:'Ця адреса виглядає неправильно — перевірте її та спробуйте ще раз.',packSeen:'✅ Оплату отримано — ваші TON уже в дорозі.',packSent:'✅ TON надіслано! Tx: ',packWaiting:'⏳ Очікування запасу TON — ваша оплата записана і в безпеці; пакет надішлють, щойно запасний гаманець поповнять.'});
-Object.assign(I.tr,{packTitle:'TON PAKETLERİ SATIN AL',packNote:"Borsaya gerek yok. MetaMask veya Trust Wallet ile BNB Chain'de USDT öde — paket başına 💎 3 TON karşılığı — ve TON cüzdanına TON al. Paketler Goliath (Frogztrik) tarafından satılır.",packTerraLabel:'TON CÜZDANIN — TON BURAYA GELİR',packCountLabel:'💎 3 TON’LUK PAKETLER',packPriceFmt:'{n} paket = 💎 {t} TON — USDT karşılığını ödersin (≈ ${q} USDT)',packReceiveFmt:'Toplam alacağın: 💎 {t} TON',packNeedTerra:'Önce TON cüzdan adresini yapıştır — TON’un oraya gider.',packBadTerra:'Bu adres doğru görünmüyor — kontrol edip tekrar dene.',packSeen:'✅ Ödeme görüldü — TON’un yolda.',packSent:'✅ TON gönderildi! Tx: ',packWaiting:'⏳ TON stoğu bekleniyor — ödemen kayıtlı ve güvende; stok cüzdanı dolduğunda paketin gönderilecek.'});
-Object.assign(I.ar,{packTitle:'شراء حزم TON',packNote:'لا حاجة لمنصة تداول. ادفع USDT على شبكة BNB عبر MetaMask أو Trust Wallet — ما يعادل 💎 3 TON للحزمة — واستلم TON في محفظة TON الخاصة بك. الحزم يبيعها Goliath (Frogztrik).',packTerraLabel:'محفظة TON الخاصة بك — يصل TON إلى هنا',packCountLabel:'حزم من 💎 3 TON',packPriceFmt:'{n} حزمة = 💎 {t} TON — تدفع المعادل بـ USDT (≈ ${q} USDT)',packReceiveFmt:'المجموع الذي تستلمه: 💎 {t} TON',packNeedTerra:'الصق أولًا عنوان محفظة TON الخاصة بك — إلى هناك يذهب TON.',packBadTerra:'يبدو أن هذا العنوان غير صحيح — تحقق منه وحاول مجددًا.',packSeen:'✅ تم استلام الدفع — TON في الطريق إليك.',packSent:'✅ تم إرسال TON! المعاملة: ',packWaiting:'⏳ بانتظار مخزون TON — دفعتك مسجلة وآمنة؛ ستُرسل حزمتك فور إعادة تعبئة محفظة المخزون.'});
-Object.assign(I.hi,{packTitle:'TON पैक खरीदें',packNote:'एक्सचेंज की ज़रूरत नहीं। MetaMask या Trust Wallet से BNB Chain पर USDT में भुगतान करें — प्रति पैक 💎 3 TON के बराबर — और अपने TON वॉलेट में TON पाएं। पैक Goliath (Frogztrik) बेचता है।',packTerraLabel:'आपका TON वॉलेट — TON यहीं आएगा',packCountLabel:'💎 3 TON के पैक',packPriceFmt:'{n} पैक = 💎 {t} TON — आप USDT में बराबर राशि देंगे (≈ ${q} USDT)',packReceiveFmt:'कुल आपको मिलेगा: 💎 {t} TON',packNeedTerra:'पहले अपना TON वॉलेट पता चिपकाएं — आपके TON वहीं जाएंगे।',packBadTerra:'यह पता सही नहीं लग रहा — जांचकर फिर से कोशिश करें।',packSeen:'✅ भुगतान मिल गया — आपका TON आ रहा है।',packSent:'✅ TON भेजा गया! Tx: ',packWaiting:'⏳ TON स्टॉक की प्रतीक्षा — आपका भुगतान दर्ज और सुरक्षित है; स्टॉक वॉलेट भरते ही आपका पैक भेजा जाएगा।'});
-Object.assign(I.id,{packTitle:'BELI PAKET TON',packNote:'Tidak perlu exchange. Bayar USDT di BNB Chain dengan MetaMask atau Trust Wallet — setara 💎 3 TON per paket — dan terima TON di dompet TON kamu. Paket dijual oleh Goliath (Frogztrik).',packTerraLabel:'DOMPET TON KAMU — TON DIKIRIM KE SINI',packCountLabel:'PAKET 💎 3 TON',packPriceFmt:'{n} paket = 💎 {t} TON — kamu bayar setara dalam USDT (≈ ${q} USDT)',packReceiveFmt:'Total yang kamu terima: 💎 {t} TON',packNeedTerra:'Tempel dulu alamat dompet TON kamu — TON kamu dikirim ke sana.',packBadTerra:'Alamat itu sepertinya salah — periksa dan coba lagi.',packSeen:'✅ Pembayaran diterima — TON kamu sedang dikirim.',packSent:'✅ TON terkirim! Tx: ',packWaiting:'⏳ Menunggu stok TON — pembayaranmu tercatat dan aman; paketmu akan dikirim begitu dompet stok diisi ulang.'});
-Object.assign(I.vi,{packTitle:'MUA GÓI TON',packNote:'Không cần sàn giao dịch. Trả USDT trên BNB Chain bằng MetaMask hoặc Trust Wallet — tương đương 💎 3 TON mỗi gói — và nhận TON vào ví TON của bạn. Các gói do Goliath (Frogztrik) bán.',packTerraLabel:'VÍ TON CỦA BẠN — TON SẼ VỀ ĐÂY',packCountLabel:'GÓI 💎 3 TON',packPriceFmt:'{n} gói = 💎 {t} TON — bạn trả khoản tương đương bằng USDT (≈ ${q} USDT)',packReceiveFmt:'Tổng bạn nhận: 💎 {t} TON',packNeedTerra:'Dán địa chỉ ví TON của bạn trước — TON của bạn sẽ về đó.',packBadTerra:'Địa chỉ đó có vẻ không đúng — kiểm tra lại và thử lại.',packSeen:'✅ Đã thấy thanh toán — TON của bạn đang trên đường.',packSent:'✅ Đã gửi TON! Tx: ',packWaiting:'⏳ Đang chờ kho TON — khoản thanh toán của bạn đã được ghi lại và an toàn; gói sẽ được gửi ngay khi ví kho được nạp lại.'});
-Object.assign(I.th,{packTitle:'ซื้อแพ็ก TON',packNote:'ไม่ต้องใช้ตลาดแลกเปลี่ยน จ่าย USDT บน BNB Chain ด้วย MetaMask หรือ Trust Wallet — เทียบเท่า 💎 3 TON ต่อแพ็ก — แล้วรับ TON เข้ากระเป๋า TON ของคุณ แพ็กขายโดย Goliath (Frogztrik)',packTerraLabel:'กระเป๋า TON ของคุณ — TON จะมาที่นี่',packCountLabel:'แพ็กละ 💎 3 TON',packPriceFmt:'{n} แพ็ก = 💎 {t} TON — คุณจ่ายเทียบเท่าเป็น USDT (≈ ${q} USDT)',packReceiveFmt:'รวมที่คุณได้รับ: 💎 {t} TON',packNeedTerra:'วางที่อยู่กระเป๋า TON ของคุณก่อน — TON ของคุณจะไปที่นั่น',packBadTerra:'ที่อยู่นั้นดูไม่ถูกต้อง — ตรวจสอบแล้วลองอีกครั้ง',packSeen:'✅ เห็นการชำระเงินแล้ว — TON ของคุณกำลังมา',packSent:'✅ ส่ง TON แล้ว! Tx: ',packWaiting:'⏳ รอสต็อก TON — การชำระเงินของคุณถูกบันทึกและปลอดภัย แพ็กจะถูกส่งทันทีที่กระเป๋าสต็อกเติมเงิน'});
-Object.assign(I.ko,{packTitle:'TON 팩 구매',packNote:'거래소가 필요 없습니다. MetaMask나 Trust Wallet으로 BNB 체인에서 USDT를 결제하면 — 팩당 💎 3 TON 상당 — TON 지갑으로 TON을 받습니다. 팩은 Goliath(Frogztrik)가 판매합니다.',packTerraLabel:'내 TON 지갑 — TON이 여기로 옵니다',packCountLabel:'💎 3 TON 팩',packPriceFmt:'{n}팩 = 💎 {t} TON — USDT로 환산한 금액을 결제합니다 (≈ ${q} USDT)',packReceiveFmt:'받는 총액: 💎 {t} TON',packNeedTerra:'먼저 TON 지갑 주소를 붙여넣으세요 — TON이 그곳으로 갑니다.',packBadTerra:'주소가 올바르지 않아 보입니다 — 확인 후 다시 시도하세요.',packSeen:'✅ 결제가 확인됐습니다 — TON이 전송 중입니다.',packSent:'✅ TON 전송 완료! Tx: ',packWaiting:'⏳ TON 재고 대기 중 — 결제는 기록되어 안전합니다. 재고 지갑이 충전되면 팩이 전송됩니다.'});
-Object.assign(I.ja,{packTitle:'TONパックを購入',packNote:'取引所は不要です。MetaMaskまたはTrust WalletでBNBチェーン上のUSDTで支払うと — 1パック 💎 3 TON 相当 — TONウォレットにTONが届きます。パックの販売者はGoliath（Frogztrik）です。',packTerraLabel:'あなたのTONウォレット — TONの送付先',packCountLabel:'💎 3 TONパック',packPriceFmt:'{n}パック = 💎 {t} TON · USDT換算で支払い (≈ ${q} USDT)',packReceiveFmt:'受け取り合計：💎 {t} TON',packNeedTerra:'まずTONウォレットのアドレスを貼り付けてください — TONの送付先です。',packBadTerra:'そのアドレスは正しくないようです — 確認してもう一度お試しください。',packSeen:'✅ 支払いを確認しました — TONを送っています。',packSent:'✅ TONを送信しました！Tx: ',packWaiting:'⏳ TON在庫待ち — 支払いは記録され安全です。在庫ウォレットが補充され次第パックを送ります。'});
-Object.assign(I.zh,{packTitle:'购买 TON 礼包',packNote:'无需交易所。用 MetaMask 或 Trust Wallet 在 BNB 链上支付 USDT — 每包等值 💎 3 TON — 即可在你的 TON 钱包收到 TON。礼包由 Goliath（Frogztrik）出售。',packTerraLabel:'你的 TON 钱包 — TON 将发送到这里',packCountLabel:'每包 💎 3 TON',packPriceFmt:'{n} 包 = 💎 {t} TON — 你支付等值 USDT (≈ ${q} USDT)',packReceiveFmt:'你总共收到：💎 {t} TON',packNeedTerra:'请先粘贴你的 TON 钱包地址 — TON 会发到那里。',packBadTerra:'这个地址看起来不对 — 请检查后重试。',packSeen:'✅ 已看到付款 — 你的 TON 正在发送。',packSent:'✅ TON 已发送！Tx：',packWaiting:'⏳ 等待 TON 库存 — 你的付款已记录且安全；库存钱包补充后立即发送你的礼包。'});
-/* GG-402FC7 (Goliath): pack card speaks TON only — no LUNC packs and no
-   Terra-wallet instructions in the Telegram app, in every language.
-   packCushion is a retired Terra-era string (no element renders it) —
-   emptied so the word LUNC survives nowhere in the pack surface. */
-Object.assign(I.en,{packNote:"No exchange needed. Each pack is 💎 3 TON — you pay the equivalent in USDT and receive TON in your TON wallet (Tonkeeper, MyTonWallet, OpenMask or any TON Connect wallet). Packs are sold by Goliath (Frogztrik).",packNoWallet:"No wallet found yet. Connect your TON wallet with the 💎 button at the top of the page (Tonkeeper, MyTonWallet, OpenMask or any TON Connect wallet), then come back here.",packCushion:''});
-Object.assign(I.es,{packNote:"Sin necesidad de exchanges. Cada paquete es 💎 3 TON — pagas el equivalente en USDT y recibes TON en tu billetera TON (Tonkeeper, MyTonWallet, OpenMask o cualquier billetera TON Connect). Los paquetes los vende Goliath (Frogztrik).",packNoWallet:"Aún no se encontró una billetera. Conecta tu billetera TON con el botón 💎 en la parte superior de la página (Tonkeeper, MyTonWallet, OpenMask o cualquier billetera TON Connect) y vuelve aquí.",packCushion:''});
-Object.assign(I.pt,{packNote:"Sem precisar de corretora. Cada pacote é 💎 3 TON — você paga o equivalente em USDT e recebe TON na sua carteira TON (Tonkeeper, MyTonWallet, OpenMask ou qualquer carteira TON Connect). Os pacotes são vendidos por Goliath (Frogztrik).",packNoWallet:"Nenhuma carteira encontrada ainda. Conecte sua carteira TON com o botão 💎 no topo da página (Tonkeeper, MyTonWallet, OpenMask ou qualquer carteira TON Connect) e volte aqui.",packCushion:''});
-Object.assign(I.fr,{packNote:"Pas besoin d'échange. Chaque pack vaut 💎 3 TON — vous payez l'équivalent en USDT et recevez des TON sur votre portefeuille TON (Tonkeeper, MyTonWallet, OpenMask ou tout portefeuille TON Connect). Les packs sont vendus par Goliath (Frogztrik).",packNoWallet:"Aucun portefeuille trouvé pour le moment. Connectez votre portefeuille TON avec le bouton 💎 en haut de la page (Tonkeeper, MyTonWallet, OpenMask ou tout portefeuille TON Connect), puis revenez ici.",packCushion:''});
-Object.assign(I.de,{packNote:"Kein Exchange nötig. Jedes Pack sind 💎 3 TON — du zahlst den Gegenwert in USDT und erhältst TON in deine TON-Wallet (Tonkeeper, MyTonWallet, OpenMask oder jede TON-Connect-Wallet). Die Packs werden von Goliath (Frogztrik) verkauft.",packNoWallet:"Noch keine Wallet gefunden. Verbinde deine TON-Wallet mit dem 💎-Button oben auf der Seite (Tonkeeper, MyTonWallet, OpenMask oder jede TON-Connect-Wallet) und komm dann hierher zurück.",packCushion:''});
-Object.assign(I.it,{packNote:"Nessun exchange necessario. Ogni pacchetto è 💎 3 TON — paghi l'equivalente in USDT e ricevi TON nel tuo wallet TON (Tonkeeper, MyTonWallet, OpenMask o qualsiasi wallet TON Connect). I pacchetti sono venduti da Goliath (Frogztrik).",packNoWallet:"Nessun wallet trovato ancora. Collega il tuo wallet TON con il pulsante 💎 in cima alla pagina (Tonkeeper, MyTonWallet, OpenMask o qualsiasi wallet TON Connect), poi torna qui.",packCushion:''});
-Object.assign(I.nl,{packNote:"Geen exchange nodig. Elk pakket is 💎 3 TON — je betaalt de tegenwaarde in USDT en ontvangt TON in je TON-wallet (Tonkeeper, MyTonWallet, OpenMask of elke TON Connect-wallet). De pakketten worden verkocht door Goliath (Frogztrik).",packNoWallet:"Nog geen wallet gevonden. Verbind je TON-wallet met de 💎-knop bovenaan de pagina (Tonkeeper, MyTonWallet, OpenMask of elke TON Connect-wallet) en kom dan hier terug.",packCushion:''});
-Object.assign(I.ru,{packNote:"Биржа не нужна. Каждый пакет — это 💎 3 TON: вы платите эквивалент в USDT и получаете TON на свой TON-кошелёк (Tonkeeper, MyTonWallet, OpenMask или любой кошелёк TON Connect). Пакеты продаёт Goliath (Frogztrik).",packNoWallet:"Кошелёк пока не найден. Подключите свой TON-кошелёк кнопкой 💎 вверху страницы (Tonkeeper, MyTonWallet, OpenMask или любой кошелёк TON Connect) и вернитесь сюда.",packCushion:''});
-Object.assign(I.uk,{packNote:"Біржа не потрібна. Кожен пакет — це 💎 3 TON: ви сплачуєте еквівалент в USDT і отримуєте TON на свій TON-гаманець (Tonkeeper, MyTonWallet, OpenMask або будь-який гаманець TON Connect). Пакети продає Goliath (Frogztrik).",packNoWallet:"Гаманець ще не знайдено. Підключіть свій TON-гаманець кнопкою 💎 вгорі сторінки (Tonkeeper, MyTonWallet, OpenMask або будь-який гаманець TON Connect) і поверніться сюди.",packCushion:''});
-Object.assign(I.tr,{packNote:"Borsaya gerek yok. Her paket 💎 3 TON — USDT karşılığını ödersin ve TON cüzdanına TON alırsın (Tonkeeper, MyTonWallet, OpenMask veya herhangi bir TON Connect cüzdanı). Paketler Goliath (Frogztrik) tarafından satılır.",packNoWallet:"Henüz cüzdan bulunamadı. TON cüzdanını sayfanın üstündeki 💎 düğmesiyle bağla (Tonkeeper, MyTonWallet, OpenMask veya herhangi bir TON Connect cüzdanı) ve buraya geri dön.",packCushion:''});
-Object.assign(I.ar,{packNote:"لا حاجة لمنصة تداول. كل حزمة هي 💎 3 TON — تدفع ما يعادلها بـ USDT وتستلم TON في محفظة TON الخاصة بك (Tonkeeper أو MyTonWallet أو OpenMask أو أي محفظة TON Connect). الحزم يبيعها Goliath (Frogztrik).",packNoWallet:"لم يتم العثور على محفظة بعد. اربط محفظة TON الخاصة بك بالزر 💎 في أعلى الصفحة (Tonkeeper أو MyTonWallet أو OpenMask أو أي محفظة TON Connect) ثم عد إلى هنا.",packCushion:''});
-Object.assign(I.hi,{packNote:"एक्सचेंज की ज़रूरत नहीं। हर पैक 💎 3 TON है — आप USDT में बराबर राशि देते हैं और अपने TON वॉलेट में TON पाते हैं (Tonkeeper, MyTonWallet, OpenMask या कोई भी TON Connect वॉलेट)। पैक Goliath (Frogztrik) बेचता है।",packNoWallet:"अभी तक कोई वॉलेट नहीं मिला। पेज के ऊपर 💎 बटन से अपना TON वॉलेट जोड़ें (Tonkeeper, MyTonWallet, OpenMask या कोई भी TON Connect वॉलेट), फिर यहाँ वापस आएँ।",packCushion:''});
-Object.assign(I.id,{packNote:"Tidak perlu exchange. Setiap paket adalah 💎 3 TON — kamu membayar setara dalam USDT dan menerima TON di dompet TON kamu (Tonkeeper, MyTonWallet, OpenMask atau dompet TON Connect apa pun). Paket dijual oleh Goliath (Frogztrik).",packNoWallet:"Dompet belum ditemukan. Hubungkan dompet TON kamu dengan tombol 💎 di bagian atas halaman (Tonkeeper, MyTonWallet, OpenMask atau dompet TON Connect apa pun), lalu kembali ke sini.",packCushion:''});
-Object.assign(I.vi,{packNote:"Không cần sàn giao dịch. Mỗi gói là 💎 3 TON — bạn trả khoản tương đương bằng USDT và nhận TON vào ví TON của bạn (Tonkeeper, MyTonWallet, OpenMask hoặc bất kỳ ví TON Connect nào). Các gói do Goliath (Frogztrik) bán.",packNoWallet:"Chưa tìm thấy ví. Hãy kết nối ví TON của bạn bằng nút 💎 ở đầu trang (Tonkeeper, MyTonWallet, OpenMask hoặc bất kỳ ví TON Connect nào), rồi quay lại đây.",packCushion:''});
-Object.assign(I.th,{packNote:"ไม่ต้องใช้ตลาดแลกเปลี่ยน ทุกแพ็กคือ 💎 3 TON — คุณจ่ายเทียบเท่าเป็น USDT และรับ TON เข้ากระเป๋า TON ของคุณ (Tonkeeper, MyTonWallet, OpenMask หรือกระเป๋า TON Connect ใดก็ได้) แพ็กขายโดย Goliath (Frogztrik)",packNoWallet:"ยังไม่พบกระเป๋า เชื่อมต่อกระเป๋า TON ของคุณด้วยปุ่ม 💎 ที่ด้านบนของหน้า (Tonkeeper, MyTonWallet, OpenMask หรือกระเป๋า TON Connect ใดก็ได้) แล้วกลับมาที่นี่",packCushion:''});
-Object.assign(I.ko,{packNote:"거래소가 필요 없습니다. 각 팩은 💎 3 TON입니다 — USDT로 상당액을 결제하면 TON 지갑으로 TON을 받습니다(Tonkeeper, MyTonWallet, OpenMask 또는 모든 TON Connect 지갑). 팩은 Goliath(Frogztrik)가 판매합니다.",packNoWallet:"아직 지갑을 찾지 못했습니다. 페이지 상단의 💎 버튼으로 TON 지갑을 연결한 뒤(Tonkeeper, MyTonWallet, OpenMask 또는 모든 TON Connect 지갑) 여기로 돌아오세요.",packCushion:''});
-Object.assign(I.ja,{packNote:"取引所は不要です。各パックは💎 3 TON — USDTで相当額を支払うと、TONウォレットにTONが届きます（Tonkeeper、MyTonWallet、OpenMask、または任意のTON Connectウォレット）。パックの販売者はGoliath（Frogztrik）です。",packNoWallet:"ウォレットがまだ見つかりません。ページ上部の💎ボタンでTONウォレットを接続し（Tonkeeper、MyTonWallet、OpenMask、または任意のTON Connectウォレット）、ここに戻ってください。",packCushion:''});
-Object.assign(I.zh,{packNote:"无需交易所。每包为 💎 3 TON — 您支付等值 USDT，即可在您的 TON 钱包收到 TON（Tonkeeper、MyTonWallet、OpenMask 或任何 TON Connect 钱包）。礼包由 Goliath（Frogztrik）出售。",packNoWallet:"尚未找到钱包。请用页面顶部的 💎 按钮连接您的 TON 钱包（Tonkeeper、MyTonWallet、OpenMask 或任何 TON Connect 钱包），然后回到这里。",packCushion:''});
-/* Manus hardening follow-up (2026-12-11, after 8fb52d5): the BNB/USDT
-   payment BUTTONS are already gone from this TON copy, but the pack
-   card's public texts still offered USDT on BNB Chain as a way to
-   pay. Manus's governing document requires public texts to describe
-   precisely what is operational, and the BNB/USDT route is rejected
-   for the Mini App — so the note now states the TON price and that
-   purchases are not open yet (digital goods will be sold through
-   Telegram Stars when sales open), the price line shows the TON
-   price only (no USDT equivalence, no "you pay" — sales are
-   closed), and the not-open status no longer points at a BNB
-   wallet being set up. Spanish for es, English for all other
-   languages — the same fallback pattern as the GG-508B52 block.
-   Later Object.assign wins. */
-(function(){
-  var PACK_ES = { packNote:"Los paquetes tienen su precio en 💎 TON, como se muestra. Las compras aún no están abiertas — cuando se abra la venta, los bienes digitales se venderán a través de Telegram Stars. Los paquetes los vende Goliath (Frogztrik).", packPriceFmt:"{n} paquete(s) = 💎 {t} TON", packNotOpen:"La venta de paquetes aún no está abierta — vuelve pronto." };
-  var PACK_EN = { packNote:"Packs are priced in 💎 TON, as shown. Purchases are not open yet — when sales open, digital goods will be sold through Telegram Stars. Packs are sold by Goliath (Frogztrik).", packPriceFmt:"{n} pack(s) = 💎 {t} TON", packNotOpen:"Pack sales are not open yet — check back soon." };
-  for (var lg in I) Object.assign(I[lg], lg === 'es' ? PACK_ES : PACK_EN);
-})();
 Object.assign(I.en,{ffbRankNftOnly:"The ranking ladder is only for NFT players. If your wallet holds a fighter frog — Amphibians, Frogztrik or Kaiju — your record shows here. No frog yet? Mint one:"});
 Object.assign(I.en,{ffbRankCollLive:"<b>The Frog Fight NFT collection on TON is live</b> — connect your TON wallet and your frogs appear in MY FROGS."});
 Object.assign(I.es,{ffbRankNftOnly:"La escalera de ranking es solo para jugadores con NFT. Si tu billetera tiene una rana luchadora — Amphibians, Frogztrik o Kaiju — tu récord aparece aquí. ¿Aún no tienes una rana? Acuña una:"});
@@ -4828,610 +4666,6 @@ async function ffbLoadRank(){
 ffbRenderShop(); ffbRenderRank(); ffbRenderSlots(); ffbLoadSupply(); ffbLoadCtl();
 setInterval(ffbLoadRank, 30000);
 
-/* ================= TON PACKS — USDT × TON (GG-666758) =================
-   Goliath's ruling for this TON preview: the pack system is USDT × TON.
-   One pack = 💎 3 TON flat; the buyer pays the USDT equivalent of the
-   TON total at the live TON/USD rate (quote = 3 × count × TON-USD,
-   normal rounding to 2 decimals). Quote/display basis only — the buy
-   flow stays stubbed (Phase 2) and no order can be placed from here.
-   GG-042FED (Goliath): the TON price used for the USDT quote is the
-   market rate marked up 5% — see TON_USDT_MARKUP in packQuoteFor. */
-let PACK_TON_PER_PACK = 3;                      /* one pack = 💎 3 TON (Goliath, GG-666758) — let, not const: the owner's price config (GG-28B083, tgPrices at boot) overrides it live */
-let TON_USDT_MARKUP = 1.05;                     /* GG-042FED (Goliath): TON price for USDT quotes = market × 1.05 — same GG-28B083 override */
-const PACK_USDT_CONTRACT = '0x55d398326f99059fF775485246999027B3197955'; /* BSC USDT (BEP20, 18 decimals) — verified on BscScan */
-const PACK_USDT_DECIMALS = 18;
-const PACK_BNB_CHAIN_ID = '0x38';               /* BNB Smart Chain mainnet = 56 */
-const GOLIATH_BNB = '0x0054b0F95D500d280A8d4a77dEEcecF970770EA3'; /* Goliath's BNB Chain wallet (sent by Goliath Nov 22, 2026, EIP-55 checksum verified). USDT pack payments go here. */
-const PACK_API = '/api/luna-games?pack=1';
-const PACK_PRICE_URL = 'https://api.coinpaprika.com/v1/tickers/toncoin-the-open-network';
-/* Fallback price feed: CoinGecko simple/price, id "the-open-network"
-   (TON) — verified live 2026-12-09 ($0.74782). */
-const PACK_PRICE_URL_FALLBACK = 'https://api.coingecko.com/api/v3/simple/price?ids=the-open-network&vs_currencies=usd';
-let packEvmAddr = '', packCount = 1, packPrice = null, packPriceAt = 0, packQuoteStr = '', packBusy = false, packPollTimer = null;
-
-/* Pack diagnostics stamp (Trust Wallet round 3, Nov 22, 2026): two small
-   lines under the pack status so a user's screenshot IS the diagnosis —
-   which provider the page sees, the RAW eth_chainId answer exactly as the
-   wallet returned it, the connected address, and the last step/error in
-   plain words. English-only on purpose: it is a support readout. */
-const PACK_BUILD = 'pack build 2026-12-09-ton2';
-let packDiagRawChain = '(not read yet)', packDiagStep = 'page loaded';
-function packDiagProvName(){
-  try {
-    const provs = (window.ethereum && window.ethereum.providers) || [];
-    const tw = provs.find(p => p && (p.isTrust || p.isTrustWallet));
-    if (tw) return 'Trust (providers[])';
-    if (window.trustwallet && window.trustwallet.ethereum) return 'Trust (trustwallet.ethereum)';
-    const p = window.ethereum;
-    if (!p) return 'none';
-    if (p.isTrust || p.isTrustWallet) return 'Trust (ethereum)';
-    if (p.isMetaMask) return 'MetaMask (ethereum)';
-    return 'other ethereum';
-  } catch (e) { return 'error reading provider'; }
-}
-function packDiagRender(){
-  const el = $('packDiag'); if (!el) return;
-  const addr = packEvmAddr ? packEvmAddr.slice(0, 8) + '…' + packEvmAddr.slice(-6) : '(none)';
-  el.textContent = PACK_BUILD + ' · wallet: ' + packDiagProvName() + ' · chain raw: ' + packDiagRawChain + ' · addr: ' + addr + ' · last: ' + packDiagStep;
-}
-function packDiagSet(step){
-  packDiagStep = String(step || '').slice(0, 140);
-  packDiagRender();
-}
-
-function packIsOpen(){ return /^0x[0-9a-fA-F]{40}$/.test(GOLIATH_BNB) && !/^0x0{40}$/.test(GOLIATH_BNB); }
-function packSetStatus(html){ const el = $('packStatus'); if (el) el.innerHTML = html; }
-function packTerraOk(a){ return /^terra1[a-z0-9]{38}$/.test(String(a || '').trim().toLowerCase()); }
-function packTotalTon(count){ return count * PACK_TON_PER_PACK; }
-function packQuoteFor(tonPrice, count){
-  /* USDT × TON quote (GG-666758): the buyer pays the USDT equivalent of
-     the TON total. GG-042FED (Goliath): the TON price used for the
-     quote is the market rate marked up 5% (TON_USDT_MARKUP) — USDT =
-     rate × 1.05 × total TON. Normal rounding to 2 decimals: this is a
-     payable quote, so it rounds like money. */
-  const raw = tonPrice * TON_USDT_MARKUP * packTotalTon(count);
-  return (Math.round(raw * 100) / 100).toFixed(2);
-}
-/* One price-feed fetch with a hard 6s ceiling (Nov 23, 2026, WC
-   speed pass): a plain fetch() on a flaky phone connection can
-   hang for tens of seconds before failing, and packLoadPrice's
-   retry loop multiplied that into the long dead wait players
-   felt between connecting their wallet and seeing the payment
-   prompt. Same feeds, same order — each attempt now fails fast. */
-async function packFetchJson(url){
-  const ctl = new AbortController();
-  const to = setTimeout(() => ctl.abort(), 6000);
-  try {
-    const r = await fetch(url, { signal: ctl.signal });
-    if (!r.ok) throw new Error('price http ' + r.status);
-    return await r.json();
-  } finally { clearTimeout(to); }
-}
-async function packLoadPrice(){
-  if (packPrice && Date.now() - packPriceAt < 60000) return packPrice;
-  /* Primary feed (CoinPaprika): up to 3 attempts with short backoff.
-     The old single fetch left the pack card stuck on "Live price
-     unavailable right now" after ONE transient failure even with the
-     feed healthy (Goliath, Nov 23, 2026). */
-  const backoffs = [0, 600, 1200];
-  for (let i = 0; i < backoffs.length; i++){
-    if (backoffs[i]) await new Promise(r => setTimeout(r, backoffs[i]));
-    try {
-      const d = await packFetchJson(PACK_PRICE_URL);
-      const p = d && d.quotes && d.quotes.USD && Number(d.quotes.USD.price);
-      if (!p || !(p > 0)) throw new Error('no price');
-      packPrice = p; packPriceAt = Date.now();
-      return p;
-    } catch (e) { /* next attempt, then the fallback feed */ }
-  }
-  /* Fallback feed (CoinGecko, id "the-open-network" = TON). If this
-     also fails, the throw keeps the existing honest "Live price
-     unavailable right now" state — never show a stale or hardcoded
-     number as live. */
-  const d = await packFetchJson(PACK_PRICE_URL_FALLBACK);
-  const p = d && d['the-open-network'] && Number(d['the-open-network'].usd);
-  if (!p || !(p > 0)) throw new Error('no price');
-  packPrice = p; packPriceAt = Date.now();
-  return p;
-}
-async function packRenderPrice(){
-  const line = $('packPriceLine'); if (!line) return;
-  try {
-    const p = await packLoadPrice();
-    packQuoteStr = packQuoteFor(p, packCount);
-    line.textContent = t('packPriceFmt')
-      .replace('{n}', String(packCount))
-      .replace('{t}', String(packTotalTon(packCount)))
-      .replace('{p}', p.toFixed(4))
-      .replace('{q}', packQuoteStr)
-      + (window.tgStarsSuffix ? window.tgStarsSuffix(packTotalTon(packCount)) : '');
-  } catch (e) { line.textContent = t('packPriceFail'); }
-  packSyncPayBtn();
-}
-function packSyncPayBtn(){
-  const b = $('packPayBtn'); if (!b) return;
-  b.disabled = packBusy || !packIsOpen() || !packQuoteStr;
-  const w = $('packWcBtn'); if (w) w.disabled = b.disabled;
-}
-/* Provider picker (Trust Wallet fix, Nov 22, 2026): Trust often injects
-   its provider as window.trustwallet.ethereum, or as one entry of
-   window.ethereum.providers[] flagged isTrust/isTrustWallet — while plain
-   window.ethereum may be a different wallet (or an aggregate that routes
-   switch requests badly). Prefer the Trust provider when present, then
-   fall back to window.ethereum. Every pack request goes through this. */
-function packProv(){
-  try {
-    const provs = (window.ethereum && window.ethereum.providers) || [];
-    for (const p of provs){ if (p && (p.isTrust || p.isTrustWallet)) return p; }
-  } catch (e) {}
-  try { if (window.trustwallet && window.trustwallet.ethereum) return window.trustwallet.ethereum; } catch (e) {}
-  return window.ethereum || null;
-}
-async function packChainId(){
-  const ch = await packProv().request({ method: 'eth_chainId' });
-  /* Diagnostics: keep the RAW answer verbatim (type + value) for the stamp. */
-  packDiagRawChain = (typeof ch === 'string' ? '"' + ch + '"' : String(ch)) + ' (' + typeof ch + ')';
-  packDiagRender();
-  return String(ch || '').toLowerCase();
-}
-/* Chain-id normalization (Trust Wallet fix #2, Nov 22, 2026): providers
-   do not all answer eth_chainId the same way — most give the hex string
-   "0x38", but some return the number 56 or the decimal string "56". The
-   old code compared the raw answer strictly against "0x38", so a wallet
-   that WAS on BNB Chain could be told forever that it was not, and no
-   switch could ever fix it. Normalize every answer to a number in ONE
-   place: 56 = BNB Chain. */
-function packChainNum(ch){
-  if (ch === null || ch === undefined) return NaN;
-  if (typeof ch === 'number') return ch;
-  const s = String(ch).trim().toLowerCase();
-  if (!s) return NaN;
-  return s.startsWith('0x') ? parseInt(s, 16) : parseInt(s, 10);
-}
-async function packOnBnb(){
-  try { return packChainNum(await packChainId()) === 56; } catch (e) { return false; }
-}
-/* Poll eth_chainId for a bit before judging: Trust Wallet can take a
-   moment to actually flip chains after a switch request resolves, and a
-   single immediate re-read is too fast — that produced false
-   packWrongChain errors on a wallet that did switch. */
-async function packWaitBnb(tries){
-  const n = tries || 5;
-  for (let i = 0; i < n; i++){
-    if (await packOnBnb()) return true;
-    if (i < n - 1) await new Promise(r => setTimeout(r, 400));
-  }
-  return false;
-}
-async function packEnsureChain(){
-  if (await packOnBnb()) { packDiagSet('chain already BNB'); return; }
-  packDiagSet('not on BNB (raw above) — asking wallet to switch to 56');
-  packSetStatus(esc(t('packSwitching')));
-  try {
-    await packProv().request({ method: 'wallet_switchEthereumChain', params: [{ chainId: PACK_BNB_CHAIN_ID }] });
-    packDiagSet('switch request accepted — verifying chain…');
-  } catch (e) {
-    packDiagSet('switch refused: ' + ((e && e.message) || String(e)) + ' — trying add-chain');
-    /* Chain unknown to the wallet (4902 — some wallets send the code as a
-       string or fail the switch with -32603 instead): add BNB Chain with
-       its full params; adding also selects it in most wallets. */
-    try {
-      await packProv().request({ method: 'wallet_addEthereumChain', params: [{ chainId: PACK_BNB_CHAIN_ID, chainName: 'BNB Smart Chain', nativeCurrency: { name: 'BNB', symbol: 'BNB', decimals: 18 }, rpcUrls: ['https://bsc-dataseed.binance.org'], blockExplorerUrls: ['https://bscscan.com'] }] });
-    } catch (e2) { /* fall through to the verification below */ }
-  }
-  /* Never trust that a switch landed — some wallets resolve the request
-     without changing chain. Poll the (normalized) chain id for a few
-     seconds; if it still has not flipped, retry the switch once, poll
-     again, and only then refuse to continue on any other chain. */
-  if (!(await packWaitBnb(4))) {
-    packDiagSet('chain still not BNB after switch — retrying switch once');
-    try { await packProv().request({ method: 'wallet_switchEthereumChain', params: [{ chainId: PACK_BNB_CHAIN_ID }] }); } catch (e) {}
-  }
-  if (!(await packWaitBnb(5))) { packDiagSet('FAILED: chain never became BNB (raw above) — wrong-chain error shown'); throw new Error(t('packWrongChain')); }
-  packDiagSet('chain verified BNB');
-}
-async function packConnect(){
-  if (window.__TON_PREVIEW__) { packSetStatus("🔜 Próximamente — Fase 2: en esta vista previa TON no hay pagos activos. / Phase 2 — no payments are active in this TON preview."); return; }
-  if (!packProv()) { packDiagSet('connect tapped — NO wallet provider found on this page'); packSetStatus(esc(t('packNoWallet'))); return; }
-  packDiagSet('connect tapped (injected wallet)');
-  try {
-    /* BNB FIRST (Goliath's bug, Nov 22, 2026: "Solo a ethereum network...
-       Not bnb"). The old flow called eth_requestAccounts while the wallet
-       still sat on Ethereum, so the wallet's connect sheet was an Ethereum
-       (0x1) connection and the switch afterwards was a second prompt that
-       could be missed or silently not land — while the line below claimed
-       "(BNB Chain)" without ever verifying. Now: switch/add to BNB Chain
-       (0x38) BEFORE requesting accounts, and verify eth_chainId before
-       the connected line is allowed to say BNB Chain.
-       TRUST WALLET FALLBACK (Nov 22, 2026): Trust's provider commonly
-       rejects/ignores the switch BEFORE the dapp is authorized (no
-       accounts yet), so switch-first dies at packWrongChain in Trust
-       while MetaMask works. If switch-first throws, authorize FIRST
-       (eth_requestAccounts), then run the same ensure-chain again —
-       Trust accepts the switch once connected. The final eth_chainId
-       verification below still gates the "(BNB Chain)" claim. */
-    try {
-      await packEnsureChain();
-    } catch (e1) {
-      packDiagSet('switch-first failed — authorizing accounts first, then switching again');
-      const a0 = await packProv().request({ method: 'eth_requestAccounts' });
-      if (!a0 || !a0[0]) throw e1;
-      await packEnsureChain();
-    }
-    const accts = await packProv().request({ method: 'eth_requestAccounts' });
-    if (!accts || !accts[0]) throw new Error('no account');
-    if (!(await packWaitBnb(4))) { packDiagSet('FAILED: accounts OK but chain never verified BNB (raw above)'); throw new Error(t('packWrongChain')); }
-    packEvmAddr = String(accts[0]).toLowerCase();
-    packDiagSet('connected (injected route), chain BNB verified');
-    $('packWalletLine').textContent = t('packConnected') + packEvmAddr.slice(0, 8) + '…' + packEvmAddr.slice(-6) + ' (BNB Chain)';
-    try { ffNameApply(); } catch (e) {} /* per-wallet name: this wallet's name takes the box (Nov 23, 2026) */
-    packSetStatus('');
-    packSyncPayBtn();
-  } catch (e) { packDiagSet('connect error: ' + ((e && e.message) || String(e))); packSetStatus(esc((e && e.message) || String(e))); }
-}
-function packUsdtToBase(qstr){
-  /* decimal string -> base units BigInt at PACK_USDT_DECIMALS, exact (no floats) */
-  const parts = String(qstr).split('.');
-  const whole = parts[0] || '0';
-  const frac = ((parts[1] || '') + '0'.repeat(PACK_USDT_DECIMALS)).slice(0, PACK_USDT_DECIMALS);
-  return BigInt(whole) * (10n ** BigInt(PACK_USDT_DECIMALS)) + BigInt(frac || '0');
-}
-async function packSubmitOrder(bscTxHash){
-  const r = await fetch(PACK_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'packOrder', bscTxHash, terraAddress: $('packTerraAddr').value.trim().toLowerCase(), fromWallet: packEvmAddr, packCount, extraUlunc: 0, usdtQuoted: packQuoteStr }) });
-  const d = await r.json().catch(() => null);
-  if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || ('order http ' + r.status));
-  return d.order;
-}
-async function packFetchStatus(bscTxHash){
-  const r = await fetch(PACK_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'packOrderStatus', bscTxHash }) });
-  const d = await r.json().catch(() => null);
-  if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || ('status http ' + r.status));
-  return d.order;
-}
-function packShowOrder(o){
-  if (!o) return;
-  const recvTon = Number(o.packCount || 0) * PACK_TON_PER_PACK;
-  const recvLine = '<br>' + esc(t('packReceiveFmt').replace('{t}', String(recvTon))) + esc(window.tgStarsSuffix ? window.tgStarsSuffix(recvTon) : '');
-  if (o.status === 'sent') {
-    packSetStatus(esc(t('packSent')) + '<a href="https://finder.terraclassic.community/mainnet/tx/' + esc(o.terraTx) + '" target="_blank" rel="noopener">' + esc(String(o.terraTx).slice(0, 14)) + '…</a>' + recvLine);
-    packStopPoll();
-  } else if (o.status === 'failed') {
-    packSetStatus(esc(t('packFailed') + (o.error || '')));
-    packStopPoll();
-  } else if (o.status === 'waiting') {
-    packSetStatus(esc(t('packWaiting')));
-  } else {
-    packSetStatus(esc(t('packSeen')) + recvLine);
-  }
-}
-function packStopPoll(){ if (packPollTimer) { clearInterval(packPollTimer); packPollTimer = null; } }
-function packStartPoll(bscTxHash){
-  packStopPoll();
-  packPollTimer = setInterval(async () => {
-    try { packShowOrder(await packFetchStatus(bscTxHash)); } catch (e) { /* keep polling */ }
-  }, 15000);
-}
-async function packPay(){
-  if (window.__TON_PREVIEW__) { packSetStatus("🔜 Próximamente — Fase 2: en esta vista previa TON no hay pagos activos. / Phase 2 — no payments are active in this TON preview."); return; }
-  if (packBusy) return;
-  packDiagSet('pay tapped (injected route)');
-  const terra = $('packTerraAddr').value.trim().toLowerCase();
-  if (!packTerraOk(terra)) { packSetStatus(esc(t('packNeedTerra') + ' ' + t('packBadTerra'))); return; }
-  if (!packProv()) { packSetStatus(esc(t('packNoWallet'))); return; }
-  if (!packEvmAddr) {
-    /* Tapped PAY before CONNECT (Goliath, Trust Wallet, Nov 22, 2026):
-       run the SAME connect flow as the Connect button (switch-first,
-       accounts-first fallback) instead of dead-ending here. Only stop
-       if connect itself failed — it already showed why. */
-    await packConnect();
-    if (!packEvmAddr) return;
-  }
-  if (!packIsOpen()) { packSetStatus(esc(t('packNotOpen'))); return; }
-  packBusy = true; packSyncPayBtn();
-  try {
-    await packEnsureChain();
-    const p = await packLoadPrice();                 /* fresh quote at pay time */
-    packQuoteStr = packQuoteFor(p, packCount);
-    await packRenderPrice();
-    const amount = packUsdtToBase(packQuoteStr);
-    const data = '0xa9059cbb' + GOLIATH_BNB.toLowerCase().replace('0x', '').padStart(64, '0') + amount.toString(16).padStart(64, '0');
-    packSetStatus(esc(t('packPaying')));
-    packDiagSet('chain OK — USDT transfer sent to wallet for approval');
-    const txHash = await packProv().request({ method: 'eth_sendTransaction', params: [{ from: packEvmAddr, to: PACK_USDT_CONTRACT, value: '0x0', data }] });
-    if (!/^0x[0-9a-fA-F]{64}$/.test(String(txHash || ''))) throw new Error('wallet returned no tx hash');
-    packDiagSet('tx sent ' + String(txHash).slice(0, 14) + '… — submitting order');
-    const order = await packSubmitOrder(String(txHash).toLowerCase());
-    packDiagSet('order recorded — TON delivery pending');
-    try { localStorage.setItem('packLastTx', order.bscTxHash); } catch (e) {}
-    packShowOrder(order);
-    packStartPoll(order.bscTxHash);
-  } catch (e) {
-    packDiagSet('pay error: ' + ((e && e.message) || String(e)));
-    packSetStatus(esc((e && e.message) || String(e)));
-  } finally { packBusy = false; packSyncPayBtn(); }
-}
-/* WalletConnect pay route (Trust Wallet round 3, Nov 22, 2026; WC v2
-   migration Nov 23, 2026): the injected-provider route keeps dying on
-   Trust Wallet's chain-switch behavior no matter how the switch is
-   sequenced. This route never asks for a switch at all: the
-   WalletConnect session is created FOR chain 56, so the wallet connects
-   already on BNB Chain, and the provider is EIP-1193 (request()), so
-   the order flow below mirrors packPay step for step — only the
-   transport differs.
-   PROTOCOL (Nov 23, 2026): rounds 3–4 ran on @walletconnect/
-   web3-provider v1, and Trust Wallet now rejects it outright ("the
-   dapp uses a WalletConnect version that is not compatible") — WC v1
-   is dead. This route now loads @walletconnect/ethereum-provider v2
-   (EthereumProvider.init + enable()). v2 REQUIRES a project ID — see
-   PACK_WC_PROJECT_ID below.
-   Library loading keeps the round-4 pattern: a plain <script> tag with
-   the package's own UMD build, jsDelivr first, unpkg second, the
-   esm.sh ESM import only as a last resort — see packWcLib() below.
-   Version pinned at 2.21.0: the newest 2.x (2.26.0) ships a UMD that
-   is NOT self-contained (it expects viem/lit/qrcode/bs58 as page
-   globals and would crash as a plain script tag); 2.21.0's UMD is
-   fully bundled (1,389,997 bytes, md5 c036b003…) and exposes
-   window['@walletconnect/ethereum-provider'].EthereumProvider with a
-   static init() — all verified against the real bundle Nov 23, 2026. */
-let packWcLibP = null, packWcProv = null, packWcProvP = null;
-/* The ONE place the WC provider is created (Nov 23, 2026, WC
-   speed pass). EthereumProvider.init() is the slow step of the
-   connect flow — it builds the WalletConnect SignClient and
-   opens the relay socket, several seconds on a phone — and it
-   used to run only AFTER the pay tap, inside the tap's serial
-   path. The factory is shared by the tap and by the Deposit-tab
-   preload (packWcPreload below), so the client is built and the
-   relay is connected AHEAD of the tap; the tap itself then only
-   has to enable() the session. Options are exactly the ones the
-   tap used before. A failed init clears the shared promise so
-   the next attempt retries cleanly; nothing here ever shows UI
-   (the pairing modal appears at enable(), on the tap). */
-function packWcProvider(){
-  if (packWcProv) return Promise.resolve(packWcProv);
-  if (packWcProvP) return packWcProvP;
-  packWcProvP = (async () => {
-    const EthereumProvider = await packWcLib();
-    const prov = await EthereumProvider.init({ projectId: PACK_WC_PROJECT_ID, chains: [56], rpcMap: { 56: 'https://bsc-dataseed.binance.org' }, showQrModal: true, metadata: { name: 'Frog Fight — TON Pack', description: 'Buy a pack of 💎 3 TON with USDT', url: 'https://frg-fight-club.vercel.app/frog-fight-ton/', icons: ['https://frg-fight-club.vercel.app/frog-fight-ton/og-cover.webp'] } });
-    packWcProv = prov;
-    return prov;
-  })().catch(e => { packWcProvP = null; throw e; });
-  return packWcProvP;
-}
-/* WalletConnect v2 project ID — free from cloud.walletconnect.com.
-   LIVE since Nov 23, 2026: the real Reown project ID is set below.
-   If it is ever cleared or malformed, the WC button stops with
-   "WC v2 needs a project ID — not set yet" on the diagnostics line
-   and never starts a session with a fake ID. */
-const PACK_WC_PROJECT_ID = 'ffe9d1215a3961f45348681f9df744c1';
-/* Multi-route library loader (round-4 pattern, v2 package). Route order:
-     A — UMD <script> from jsDelivr (the package's own dist build)
-     B — UMD <script> from unpkg (same file, different CDN)
-     C — the esm.sh ESM dynamic import (last resort)
-   Each route gets ~12s. The UMD global is
-   window['@walletconnect/ethereum-provider'], an object whose
-   .EthereumProvider is the class (and whose .default is the same
-   class); the esm.sh module carries it as .EthereumProvider / .default.
-   First function found wins. The loaded class is cached for the
-   session; if EVERY route fails the cache is cleared so a later tap
-   retries, and the rejection says so in plain words. */
-const PACK_WC_UMD_URLS = [
-  'https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2.21.0/dist/index.umd.js',
-  'https://unpkg.com/@walletconnect/ethereum-provider@2.21.0/dist/index.umd.js'
-];
-function packWcUnwrapGlobal(g){
-  const cands = [g && g.EthereumProvider, g && g.default, g];
-  for (const c of cands){ if (typeof c === 'function') return c; }
-  return null;
-}
-function packWcLoadScript(url, timeoutMs){
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    let done = false;
-    const to = setTimeout(() => { if (!done){ done = true; try { s.remove(); } catch (e) {} reject(new Error('timeout loading WC library')); } }, timeoutMs || 12000);
-    s.onload = () => { if (done) return; done = true; clearTimeout(to);
-      const C = packWcUnwrapGlobal(window['@walletconnect/ethereum-provider']);
-      if (C) resolve(C); else reject(new Error('WC library loaded but exposed no EthereumProvider')); };
-    s.onerror = () => { if (done) return; done = true; clearTimeout(to); reject(new Error('WC library script failed to load')); };
-    s.src = url; s.async = true;
-    document.head.appendChild(s);
-  });
-}
-function packWcLib(){
-  if (packWcLibP) return packWcLibP;
-  packWcLibP = (async () => {
-    for (const url of PACK_WC_UMD_URLS){
-      try { return await packWcLoadScript(url, 12000); } catch (e) { /* next route */ }
-    }
-    const m = await import('https://esm.sh/@walletconnect/ethereum-provider@2.21.0?bundle');
-    const C = packWcUnwrapGlobal(m);
-    if (C) return C;
-    throw new Error('WC library could not load (network)');
-  })().catch(e => {
-    if (e && String(e.message || e).indexOf('could not load') >= 0) throw e;
-    throw new Error('WC library could not load (network)');
-  });
-  /* A total failure must not poison the session: clear the cache so the
-     next tap (or preload) tries the routes again. */
-  packWcLibP.catch(() => { packWcLibP = null; });
-  return packWcLibP;
-}
-/* Preload: fired when the Deposit tab is opened and on the first
-   pointerdown on the WC button, so a slow CDN fetch happens BEFORE the
-   real tap instead of eating it. A failure is reported on the
-   diagnostics line in plain words; the injected PAY route is untouched
-   by any of this and stays fully usable. */
-function packWcPreload(){ if (window.__TON_PREVIEW__) return; /* TON preview: WalletConnect loader off */
-  try {
-    /* Warm the 60s price-quote cache too, so the pay tap does not
-       stop to refetch the price after the wallet connects. */
-    packLoadPrice().catch(() => {});
-    packWcLib().then(
-      () => { packDiagSet('WC library ready (loaded ahead of the tap)');
-        /* Build the provider (SignClient + relay) ahead of the tap
-           as well — init is the slow step, enable() is the fast
-           one. Only with a valid project ID, same rule as the tap. */
-        if (PACK_WC_PROJECT_ID && /^[0-9a-f]{32}$/i.test(PACK_WC_PROJECT_ID)) {
-          packWcProvider().then(
-            () => packDiagSet('WC provider ready (built ahead of the tap)'),
-            () => packDiagSet('WC provider warm-up failed — the tap will retry'));
-        }
-      },
-      () => packDiagSet('WC library could not load (network)'));
-  } catch (e) {}
-}
-/* WalletConnect chain helpers (Nov 23, 2026): the WC route's version
-   of packWaitBnb/packEnsureChain above. They talk to packWcProv (the
-   WC provider) instead of the injected provider — packWaitBnb polls
-   packProv(), which is the WRONG provider on this route. Same pattern
-   otherwise: switch 0x38, on refusal/4902 add the chain with the full
-   BSC params, poll the normalized chain id, retry the switch once,
-   and only then give up to the packWrongChain message. */
-async function packWcChainNum(){
-  const rawCh = await packWcProv.request({ method: 'eth_chainId' });
-  packDiagRawChain = (typeof rawCh === 'string' ? '"' + rawCh + '"' : String(rawCh)) + ' (' + typeof rawCh + ')';
-  packDiagRender();
-  return packChainNum(rawCh);
-}
-async function packWcWaitBnb(tries){
-  const n = tries || 5;
-  for (let i = 0; i < n; i++){
-    try { if ((await packWcChainNum()) === 56) return true; } catch (e) { /* keep polling */ }
-    if (i < n - 1) await new Promise(r => setTimeout(r, 400));
-  }
-  return false;
-}
-async function packWcEnsureChain(){
-  if (await packWcWaitBnb(1)) { packDiagSet('WC chain already BNB'); return; }
-  packDiagSet('WC session not on BNB (raw above) — asking wallet to switch to 56');
-  packSetStatus(esc(t('packSwitching')));
-  try {
-    await packWcProv.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: PACK_BNB_CHAIN_ID }] });
-    packDiagSet('WC switch request accepted — verifying chain…');
-  } catch (e) {
-    packDiagSet('WC switch refused: ' + ((e && e.message) || String(e)) + ' — trying add-chain');
-    /* Chain unknown to the wallet (4902 — some wallets send the code
-       as a string or fail the switch with -32603 instead): add BNB
-       Chain with its full params; adding also selects it in most
-       wallets. */
-    try {
-      await packWcProv.request({ method: 'wallet_addEthereumChain', params: [{ chainId: PACK_BNB_CHAIN_ID, chainName: 'BNB Smart Chain', nativeCurrency: { name: 'BNB', symbol: 'BNB', decimals: 18 }, rpcUrls: ['https://bsc-dataseed.binance.org'], blockExplorerUrls: ['https://bscscan.com'] }] });
-    } catch (e2) { /* fall through to the verification below */ }
-  }
-  /* Never trust that a switch landed — poll the (normalized) chain
-     id; if it still has not flipped, retry the switch once, poll
-     again, and only then refuse to continue on any other chain. */
-  if (!(await packWcWaitBnb(4))) {
-    packDiagSet('WC chain still not BNB after switch — retrying switch once');
-    try { await packWcProv.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: PACK_BNB_CHAIN_ID }] }); } catch (e) {}
-  }
-  if (!(await packWcWaitBnb(5))) { packDiagSet('FAILED: WC chain never became BNB (raw above) — wrong-chain error shown'); throw new Error(t('packWrongChain')); }
-  packDiagSet('WC chain verified BNB');
-}
-async function packPayWc(){
-  if (window.__TON_PREVIEW__) { packSetStatus("🔜 Próximamente — Fase 2: en esta vista previa TON no hay pagos activos. / Phase 2 — no payments are active in this TON preview."); return; }
-  if (packBusy) return;
-  packDiagSet('pay tapped (WalletConnect route)');
-  const terra = $('packTerraAddr').value.trim().toLowerCase();
-  if (!packTerraOk(terra)) { packSetStatus(esc(t('packNeedTerra') + ' ' + t('packBadTerra'))); return; }
-  if (!packIsOpen()) { packSetStatus(esc(t('packNotOpen'))); return; }
-  packBusy = true; packSyncPayBtn();
-  try {
-    /* WalletConnect v2 needs a real project ID (free from
-       cloud.walletconnect.com). If PACK_WC_PROJECT_ID is unset or
-       malformed, stop HERE in plain words — never start a session
-       with a fake ID (init would even accept one silently; the relay
-       handshake at connect time is where it would die). */
-    if (!PACK_WC_PROJECT_ID || !/^[0-9a-f]{32}$/i.test(PACK_WC_PROJECT_ID)) {
-      packDiagSet('WC v2 needs a project ID — not set yet');
-      return;
-    }
-    packSetStatus(esc(t('packWcOpen')));
-    /* Start the fresh price quote NOW, in parallel with the wallet
-       pairing below, instead of after it (Nov 23, 2026, WC speed
-       pass): the quote used to be fetched only once the wallet was
-       connected, so a slow price feed left a long dead wait between
-       connecting and the payment prompt appearing. The promise is
-       awaited at the point of use; the quote is computed by the
-       same packLoadPrice as before (60s cache + retries + fallback). */
-    const priceP = packLoadPrice(); priceP.catch(() => {});
-    packDiagSet('WC v2: loading provider library…');
-    /* Provider via the shared factory: normally already built by
-       the Deposit-tab preload, so this resolves immediately; on a
-       cold start it inits here exactly as the tap always did.
-       API per the package's own types (@walletconnect/
-       ethereum-provider@2.21.0): init() -> provider; enable()
-       resolves with the session accounts and renders the pairing
-       UI (QR on desktop, wallet deep links on mobile). */
-    await packWcProvider();
-    packDiagSet('WC v2: opening wallet pairing (session chain fixed at 56)…');
-    const accts = (await packWcProv.enable()) || packWcProv.accounts || (await packWcProv.request({ method: 'eth_accounts' }));
-    if (!accts || !accts[0]) throw new Error('no account');
-    /* The session was created for chain 56, but a wallet can still
-       pair it on another chain (Goliath's Trust Wallet test, Nov 23,
-       2026: session on Ethereum 0x1, page just told him to switch by
-       hand and stopped). Now ASK the wallet to switch in this same
-       tap — switch, add-chain fallback, poll-verify — mirroring the
-       injected route's packEnsureChain, and CONTINUE the pay flow
-       once the chain is verified 56. The packWrongChain message is
-       only the last resort, when the wallet refuses or never lands
-       on BNB. NEVER send on another chain. */
-    await packWcEnsureChain();
-    packEvmAddr = String(accts[0]).toLowerCase();
-    $('packWalletLine').textContent = t('packConnected') + packEvmAddr.slice(0, 8) + '…' + packEvmAddr.slice(-6) + ' (BNB Chain · WalletConnect)';
-    try { ffNameApply(); } catch (e) {} /* per-wallet name: this wallet's name takes the box (Nov 23, 2026) */
-    packDiagSet('WC connected on BNB — paying');
-    const p = await priceP;                          /* fresh quote, fetched in parallel with pairing */
-    packQuoteStr = packQuoteFor(p, packCount);
-    await packRenderPrice();
-    const amount = packUsdtToBase(packQuoteStr);
-    const data = '0xa9059cbb' + GOLIATH_BNB.toLowerCase().replace('0x', '').padStart(64, '0') + amount.toString(16).padStart(64, '0');
-    packSetStatus(esc(t('packPaying')));
-    packDiagSet('WC: USDT transfer sent to wallet for approval');
-    const txHash = await packWcProv.request({ method: 'eth_sendTransaction', params: [{ from: packEvmAddr, to: PACK_USDT_CONTRACT, value: '0x0', data }] });
-    if (!/^0x[0-9a-fA-F]{64}$/.test(String(txHash || ''))) throw new Error('wallet returned no tx hash');
-    packDiagSet('WC tx sent ' + String(txHash).slice(0, 14) + '… — submitting order');
-    const order = await packSubmitOrder(String(txHash).toLowerCase());
-    packDiagSet('WC order recorded — TON delivery pending');
-    try { localStorage.setItem('packLastTx', order.bscTxHash); } catch (e) {}
-    packShowOrder(order);
-    packStartPoll(order.bscTxHash);
-  } catch (e) {
-    const msg = (e && e.message) || String(e);
-    /* A library-load failure gets its own plain line on the diagnostics
-       stamp — that is the failure Goliath's screenshot has to explain. */
-    packDiagSet(msg.indexOf('could not load') >= 0 ? 'WC library could not load (network)' : 'WC pay error: ' + msg);
-    packSetStatus(esc(msg));
-  } finally { packBusy = false; packSyncPayBtn(); }
-}
-(function packInit(){
-  if (!$('packCard')) return;
-  /* Manus hardening (2026-12-11): the BNB/USDT payment buttons were
-     removed from this TON copy's DOM, so these wirings are guarded —
-     packConnect/packPay/packPayWc stay defined (Phase-2 locked) but
-     unreachable: no control exists that can invoke them. */
-  const cbBtn = $('packConnectBtn'); if (cbBtn) cbBtn.onclick = packConnect;
-  const pbBtn = $('packPayBtn'); if (pbBtn) pbBtn.onclick = packPay;
-  const wcBtn = $('packWcBtn'); if (wcBtn) { wcBtn.onclick = packPayWc; wcBtn.addEventListener('pointerdown', packWcPreload); }
-  /* Preload the WC library the moment the Deposit tab (where this card
-     lives) is opened — the click handler below runs alongside the menu's
-     own tab switching, it does not replace it. */
-  document.querySelectorAll('.menuTab').forEach(function(tb){
-    if (tb.dataset && tb.dataset.mtab === 'deposit') tb.addEventListener('click', packWcPreload);
-  });
-  packDiagRender();
-  $('packMinus').onclick = () => { packCount = Math.max(1, packCount - 1); $('packCountTxt').textContent = packCount; packRenderPrice(); };
-  $('packPlus').onclick = () => { packCount = Math.min(20, packCount + 1); $('packCountTxt').textContent = packCount; packRenderPrice(); };
-  /* GG-666758: no fees cushion in the TON pack — one pack = 💎 3 TON flat. */
-  if (!packIsOpen()) packSetStatus(esc(t('packNotOpen')));
-  packRenderPrice();
-  /* resume the status of the player's last order after a revisit */
-  let last = '';
-  try { last = localStorage.getItem('packLastTx') || ''; } catch (e) {}
-  if (/^0x[0-9a-f]{64}$/.test(last)) {
-    packSetStatus(esc(t('packChecking')));
-    packFetchStatus(last).then(o => { packShowOrder(o); if (o.status !== 'sent' && o.status !== 'failed') packStartPoll(last); }).catch(() => packSetStatus(''));
-  }
-})();
 
 /* ================= leaderboard (shared router, game=frogfight) ================= */
 /* Same-origin relative API path (Nov 23, 2026 fix): this page is
@@ -7071,8 +6305,7 @@ ffmsRender();
    The game's TON prices live on the game's own backend
    (tg:config:prices — ?tg=1 action tgPrices, a public read of
    prices only). This script fetches them at boot and applies
-   them over the shipped constants: pack 💎/pack + the USDT
-   markup (pack block), withdraw minimum + fee (the owner's
+   them over the shipped constants: withdraw minimum + fee (the owner's
    payout panel — GG-6C6B65 kept them for the owner payouts),
    the premium chest's 💎 (ffbPrizeTxt) and the points discount
    note next to the points line. If the read fails, the shipped
@@ -7082,8 +6315,8 @@ ffmsRender();
    gated server-side on his validated Telegram id. */
 (function(){
   'use strict';
-  var DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
-  window.__tgPrices = { packTon: DEFAULTS.packTon, markup: DEFAULTS.markup, withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars };
+  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
+  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars };
   window.__TON_LIFEBOX_TON = DEFAULTS.lifeBoxTon; /* GG-5535D6: the price the TON life-box flow charges when it activates */
   var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon, life: DEFAULTS.lifeBoxTon, stars: null, bg: DEFAULTS.bgPriceStars };
   function fmtTon(n){ return String(Math.round(Number(n) * 10000) / 10000); }
@@ -7171,8 +6404,6 @@ ffmsRender();
        0 as missing, so settle it explicitly */
     P.withdrawFeePct = Number.isFinite(Number(p.withdrawFeePct)) && Number(p.withdrawFeePct) >= 0 ? Number(p.withdrawFeePct) : DEFAULTS.withdrawFeePct;
     window.__tgPrices = P;
-    try { PACK_TON_PER_PACK = P.packTon; } catch (e) {}
-    try { TON_USDT_MARKUP = P.markup; } catch (e) {}
     try { FFR_MIN_WITHDRAW_TON = P.withdrawMinTon; } catch (e) {}
     try { FFR_WITHDRAW_FEE = P.withdrawFeePct / 100; } catch (e) {}
     var dirty = false;
@@ -7185,7 +6416,7 @@ ffmsRender();
        them when the rate moves (applied.stars starts null, so the
        first apply always lands) OR when a figure patch above moved
        a price they twin. Dynamic surfaces re-render only on a rate
-       move; packRenderPrice below already re-renders every apply. */
+       move. */
     var starsMoved = P.starValueTon !== applied.stars;
     if (starsMoved || dirty) { patchStarsStrings(); applied.stars = P.starValueTon; dirty = true; }
     /* GG-B4B7D2: the FONDOS grid prints the Background Skin price
@@ -7205,7 +6436,6 @@ ffmsRender();
       try { var psx = document.getElementById('ffmktPriceStars'); var pix = document.getElementById('ffmktPrice'); if (psx && pix && window.tgStarsSuffix) psx.textContent = window.tgStarsSuffix(Number(pix.value || 0)); } catch (e) {}
       try { if (window.__tgSheetRefresh) window.__tgSheetRefresh(); } catch (e) {}
     }
-    try { if (typeof packRenderPrice === 'function') packRenderPrice(); } catch (e) {}
     try { if (typeof ffrRender === 'function') ffrRender(); } catch (e) {}
     renderRedeem();
   };
@@ -7643,11 +6873,11 @@ ffmsRender();
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var es = lg === 'es';
-    var P = window.__tgPrices || { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
+    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', pack: 'Pack (TON)', markup: 'Recargo USDT (×)', fee: 'Comisión de pago (%)', min: 'Pago mínimo (TON)', chest: 'Cofre premium (TON)', life: 'Caja de vidas (TON)', redeem: 'Descuento: 100 huevas = (TON de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (TON)', bgPrice: 'Precio de fondo (Stars)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.' }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', pack: 'Pack (TON)', markup: 'USDT markup (×)', fee: 'Payout fee (%)', min: 'Payout minimum (TON)', chest: 'Premium chest (TON)', life: 'Life box (TON)', redeem: 'Discount: 100 spawn = (TON reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (TON)', bgPrice: 'Background price (Stars)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.' };
-    var fields = [['packTon', L.pack], ['markup', L.markup], ['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['bgPriceStars', L.bgPrice]];
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de pago (%)', min: 'Pago mínimo (TON)', chest: 'Cofre premium (TON)', life: 'Caja de vidas (TON)', redeem: 'Descuento: 100 huevas = (TON de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (TON)', bgPrice: 'Precio de fondo (Stars)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.' }
+      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Payout fee (%)', min: 'Payout minimum (TON)', chest: 'Premium chest (TON)', life: 'Life box (TON)', redeem: 'Discount: 100 spawn = (TON reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (TON)', bgPrice: 'Background price (Stars)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.' };
+    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['bgPriceStars', L.bgPrice]];
     adminBox = document.createElement('div');
     adminBox.id = 'tgAdminPanel';
     adminBox.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(232,193,90,.65);border-radius:12px;background:rgba(24,20,4,.65);text-align:left';
@@ -8503,7 +7733,7 @@ ffmsRender();
 </script>
 
 <!-- Payment-method choice sheet (GG-8E3204): opened by the buy
-     buttons of the boost shop, the pack card, the life box, the
+     buttons of the boost shop, the life box, the
      NEW FROG mint and (GG-A04387) the Mercado backgrounds
      random mint in this TON copy. UI only — see the module
      below. -->
@@ -8551,15 +7781,14 @@ ffmsRender();
    twin reads the GG-2EC4E2 helpers (window.tgStarsFor/Fmt, rate =
    window.tgStarRate() off the owner's tg:config:prices), the life
    box reads window.__TON_LIFEBOX_TON, boosts read the shop's own
-   tonRefTon(ffbPriceNow(item)) the cards display, the pack reads
-   packTotalTon(count). __tgApplyPrices calls
+   tonRefTon(ffbPriceNow(item)) the cards display. __tgApplyPrices calls
    window.__tgSheetRefresh() on a rate move, so an open sheet
    re-prices with the config like every other surface. Selection
    resets to Stars on every open — no state leaks between items. */
 (function(){
   var LOCKED = "🔜 Próximamente — Fase 2: en esta vista previa TON no hay pagos activos. / Phase 2 — no payments are active in this TON preview.";
-  var EN = { balance: 'Balance', pay: 'Pay', buyPack: 'BUY PACK' };
-  var ES = { balance: 'Saldo', pay: 'Pagar', buyPack: 'COMPRAR PAQUETE' };
+  var EN = { balance: 'Balance', pay: 'Pay' };
+  var ES = { balance: 'Saldo', pay: 'Pagar' };
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   function S(k){ var d = lg() === 'es' ? ES : EN; return d[k] || EN[k] || k; }
   function $(id){ return document.getElementById(id); }
@@ -8614,12 +7843,6 @@ ffmsRender();
         if (!(mt > 0)) mt = 2.6;
         var note = String(t('nfrogNote') || '').replace(/Pay 💎[^—]*—\s*/, '').replace(/Paga 💎[^—]*—\s*/, '');
         return { name: t('nfrogTitle'), art: 'newfrog-art/green.webp', glyph: '', desc: note, ton: mt, tonWas: null };
-      }
-      if (cur.kind === 'pack') {
-        var cnt = parseInt((($('packCountTxt') || {}).textContent || '1'), 10) || 1;
-        var pt = (typeof packTotalTon === 'function') ? packTotalTon(cnt)
-          : cnt * (Number(window.__tgPrices && window.__tgPrices.packTon) || 3);
-        return { name: t('packTitle'), art: '', glyph: '💵', desc: t('packNote'), ton: pt, tonWas: null };
       }
       if (cur.kind === 'bgmint') {
         /* GG-A04387: the RANDOM Background Skin mint — the
@@ -8713,7 +7936,6 @@ ffmsRender();
   };
   window.__tgSheetRefresh = function(){ if (sheet && sheet.classList.contains('open') && cur) render(); };
 
-  function setPackLabel(){ var tx = $('packSheetBtnTx'); if (tx) tx.textContent = S('buyPack'); }
   function init(){
     sheet = $('tgPaySheet'); if (!sheet) return;
     E = { art: $('tgpsArt'), glyph: $('tgpsGlyph'), name: $('tgpsName'), price: $('tgpsPrice'),
@@ -8727,11 +7949,8 @@ ffmsRender();
     /* THE locked dead end: either method, the pay button only
        shows the Phase-2 notice — no invoice, no transaction. */
     E.pay.onclick = function(){ E.note.textContent = LOCKED; };
-    var pb = $('packSheetBtn');
-    if (pb) pb.onclick = function(){ window.tgSheetOpen('pack'); };
-    setPackLabel();
     var ls = $('langSel');
-    if (ls) ls.addEventListener('change', function(){ setPackLabel(); if (sheet.classList.contains('open')) render(); });
+    if (ls) ls.addEventListener('change', function(){ if (sheet.classList.contains('open')) render(); });
   }
   init();
 })();
@@ -8784,7 +8003,7 @@ ffmsRender();
      home   — hero (FIGHT! / PvP / practice), PvP panel, first
               steps, accumulated discount, your fighter
      market — P2P market board + market explainer, boost shop,
-              life box, TON packs, mint a fighter, backgrounds
+              life box, mint a fighter, backgrounds
               shop (GG-CA1780)
      wallet — 🎒 my frogs (balances, boosts, backgrounds inside),
               discount card, refer & earn
@@ -8804,7 +8023,7 @@ ffmsRender();
   var byId = function(id){ return document.getElementById(id); };
   function move(id, dest){ var el = byId(id), d = byId(dest); if (el && d) d.appendChild(el); }
   move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('ffsCard', 'viewHome'); move('potCard', 'viewHome'); move('fighterCard', 'viewHome');
-  move('ffmktCard', 'viewMarket'); move('ffbShopCard', 'viewMarket'); move('fflBoxCard', 'viewMarket'); move('packCard', 'viewMarket'); move('nfrogCard', 'viewMarket'); move('tgBgShopCard', 'viewMarket');
+  move('ffmktCard', 'viewMarket'); move('ffbShopCard', 'viewMarket'); move('fflBoxCard', 'viewMarket'); move('nfrogCard', 'viewMarket'); move('tgBgShopCard', 'viewMarket');
   move('walletCard', 'viewWallet'); move('discCard', 'viewWallet'); move('ffrefCard', 'viewWallet');
   move('boardCard', 'viewRank'); move('ffbRankCard', 'viewRank');
   /* The leaderboard card kept its .hidden class forever in this
