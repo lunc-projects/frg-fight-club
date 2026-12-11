@@ -3201,6 +3201,7 @@ if (typeof document !== "undefined") {
   function sfHitScoreStale(hit){
     if (!hit) return false;
     if (!("nutriscore" in hit)) return true;
+    if (!("calories" in hit)) return true;
     var ns = hit.nutriscore;
     return !!(ns && typeof ns === "object" && nutriClean(ns) === null);
   }
