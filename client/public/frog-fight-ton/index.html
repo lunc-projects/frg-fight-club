@@ -667,7 +667,7 @@ body{font-weight:700}
       </div>
       <p class="note center" data-i="modeNote" style="margin:2px 0 4px">2D — your NFT's real artwork steps into the ring and fights. 3D — the toon frog wears your frog's gear.</p>
       <p class="note center" id="modeLockNote" style="margin:2px 0 4px;display:none">🔒 <span data-i="mode2dLocked">2D mode is for NFT holders only — players without a frog NFT fight with the 3D toon frog. Mint a frog to unlock 2D:</span><br>
-      🐸 <b>The Frog Fight NFT collection on TON is on its way</b> — the same frog art, minted on TON. Watch <b>@FrogFigthbot</b> for the drop.</p>
+      🐸 <b>La colección Frog Fight NFT en TON ya está VIVA</b> — el mismo arte de rana, acuñado en TON. Si tienes una, conecta tu billetera TON y pelea con tu rana. / <b>The Frog Fight NFT collection on TON is LIVE</b> — the same frog art, minted on TON. If you hold one, connect your TON wallet and fight as your frog.</p>
       <div style="height:6px"></div>
       <button class="bigBtn" id="fightBtn">🥊 <span data-i="fight">FIGHT!</span></button>
       <div style="height:8px"></div>
@@ -6048,7 +6048,19 @@ ffmsRender();
     var s = {};
     try { s = JSON.parse(lsGet('ff_steps_done') || '{}') || {}; } catch (e) { s = {}; }
     var w = '';
-    try { if (window.__ffwallet && __ffwallet.state) w = __ffwallet.state().addr || ''; } catch (e) {}
+    /* TON copy (Goliath GG-7EE6A5): the wallet here is TON Connect —
+       the top-bar module publishes window.__tonWallet, the same
+       source the MIS RANAS grid and the admin-gate poller read.
+       The inherited reads below could never fire in this copy:
+       __ffwallet is the inert stub (state().addr is always '') and
+       ownedAddr is only set by the Terra chain loader, which the
+       TON NFT module never calls — so this step never completed
+       even with his TON wallet connected. TON source first; the
+       old reads stay as harmless fallbacks. Like every step here,
+       once earned it is persisted (never un-earned by a later
+       disconnect) — see how s.frog / ff_practice_won behave. */
+    try { if (window.__tonWallet) w = String(window.__tonWallet); } catch (e) {}
+    if (!w) { try { if (window.__ffwallet && __ffwallet.state) w = __ffwallet.state().addr || ''; } catch (e) {} }
     if (!w) { try { w = ownedAddr || ''; } catch (e) {} }
     if (w) s.wallet = true;                                   /* real event: a wallet is connected / looked up */
     try { if (typeof ownedTokens !== 'undefined' && ownedTokens.length > 0) s.frog = true; } catch (e) {} /* real event: holds a frog */
@@ -6467,6 +6479,7 @@ ffmsRender();
     selectedToken = keep || null;
     if (selectedToken) selSave(selectedToken); else selClear();
     try { updateProfNft(); } catch (e) {}
+    try { ffModeGate(); } catch (e) {} /* 2D is NFT-only — TON ownership just (re)loaded, re-gate it (GG-7EE6A5: production re-gates at the end of fetchOwned; the TON loader never called it, so the lock note/button stayed stale for TON holders) */
     try { artImg(playerCutUrl(), true); } catch (e) {} /* warm the pick's fight cutout, like applySkin */
   }
   function clearFighter(){
@@ -6474,6 +6487,7 @@ ffmsRender();
     selectedToken = null;
     selClear();
     try { updateProfNft(); } catch (e) {}
+    try { ffModeGate(); } catch (e) {} /* disconnected: no TON frogs held — 2D locks again */
   }
   function selUid(){ try { return String(selectedToken || ''); } catch (e) { return ''; } }
   function selectFighter(uid){
