@@ -474,7 +474,7 @@ body{font-weight:700}
       <button class="menuTab" type="button" data-mtab="deposit">💵 <span data-i="menuDeposit">DEPOSIT</span></button>
       <button class="menuTab" type="button" data-mtab="wallet">🎒 <span data-i="menuWallet">MY WALLET</span></button>
       <button class="menuTab" type="button" data-mtab="events">🎉 <span data-i="menuEvents">EVENTS</span></button>
-      <button class="menuTab" type="button" data-mtab="withdraw">💸 <span data-i="menuWithdraw">WITHDRAWAL</span></button>
+      <button class="menuTab" type="button" data-mtab="withdraw">🏷️ <span data-i="menuWithdraw">DISCOUNT</span></button>
       <button class="menuTab" type="button" data-mtab="fmkt">🐸 <span data-i="menuFmkt">P2P MARKET</span></button>
       <button class="menuTab" type="button" data-mtab="admin" id="mtabAdmin" style="display:none">🛠 <span data-i="menuAdmin">ADMIN</span></button>
       <!-- ADS X VIDAS tab REMOVED Nov 24, 2026: Goliath cancelled the Monetag ads plan (cannot use it from Cuba). The server-side grant machinery stays dormant in the router (?ffx=1 ffad* actions); the card below is display:none and unreachable. -->
@@ -642,11 +642,17 @@ body{font-weight:700}
     </div>
     <div class="menuSec hidden" id="msecWithdraw">
       <div class="card">
-        <div class="subTitle" style="margin-bottom:4px">💸 <span data-i="menuWithdraw">WITHDRAWAL</span></div>
-        <p class="note center" data-i="ffrNftOnly" style="margin-bottom:6px">TON rewards are for NFT players only — only wallets holding a fighter frog (Amphibians, Frogztrik or Kaiju) earn TON and can withdraw.</p>
-        <p class="note center" data-i="ffrMin" style="margin-bottom:4px">Minimum withdrawal: 💎 0.4 TON</p>
-        <p class="note center" data-i="ffrFee" style="margin-bottom:8px">Withdrawal fee: 5% — you receive 95% of the amount.</p>
-        <div id="ffrBody"><p class="note center" data-i="ffrNeedWallet">Look up the wallet that holds your fighter frog (see MY WALLET) to see your TON balance here.</p></div>
+        <div class="subTitle" style="margin-bottom:4px">🏷️ <span data-i="menuWithdraw">DISCOUNT</span></div>
+        <!-- GG-508B52 + GG-6C6B65: this tab no longer carries
+             withdrawal terms. Huevas are discount credit (first
+             line); owner payouts exist only for collection-NFT
+             holders at cycle close and are run by the owner
+             (second line). The inherited Terra rewards body
+             (#ffrBody) is gone, so the dead ffrRender path can
+             never paint a withdraw balance here. -->
+        <p class="note center" data-i="discTabTxt" style="margin-bottom:6px">Your spawn are DISCOUNT CREDIT: when you buy your Frog Fight NFT they take up to 25% off its price. The 💎 TON figure is only the reference for how much discount you have accumulated — spawn are never exchanged for TON and there is no self-serve withdrawal.</p>
+        <p class="note center" data-i="discTabPay" style="margin-bottom:8px">Owner payouts: at each monthly cycle close, the owner pays the accumulated TON ONLY to players holding a Frog Fight TON collection NFT in their wallet (verified on-chain when paying).</p>
+        <div id="tgDiscBody"><p class="note center" id="tgDiscMine" style="color:#ffe9a8;font-weight:800"></p></div>
       </div>
     </div>
   </div>
@@ -685,22 +691,24 @@ body{font-weight:700}
       <div id="ffsList"></div>
     </div>
 
-    <!-- ACCUMULATED-TO-PAY pot (Goliath, Nov 22, 2026; wording
-         GG-CF311C, Dec 11, 2026): public total of ALL rewards
-         accumulated to be paid, read live from the rewards router
-         (?ffrewards=1&pot=1 — aggregate only, no wallet data).
-         On TON the payout runs at the MONTHLY cycle close (the
-         28th, 00:00 ET), so the card counts down to that.
-         Balances in the game are referential until the payment
-         lands. -->
+    <!-- ACCUMULATED DISCOUNT card (Goliath, Nov 22, 2026;
+         rebuilt GG-508B52 + GG-5F21F8, Dec 11, 2026): the
+         public total of the players' accumulated DISCOUNT
+         credit, computed live from the tg player records by
+         the tgDiscountTotals action (current-cycle huevas x
+         the live reference rate, integer nanotons — NEVER the
+         Terra pot endpoint, never a payment promise). The
+         countdown runs to the monthly cycle close (the 28th,
+         00:00 ET), when the accumulated credit resets. -->
     <div class="card" id="potCard">
-      <div class="subTitle" style="margin-bottom:4px">💰 <span data-i="potTitle">ACCUMULATED TO PAY</span></div>
-      <p class="note center" style="margin-bottom:2px" data-i="potLabel">TOTAL REWARDS TO BE PAID</p>
+      <div class="subTitle" style="margin-bottom:4px">💰 <span data-i="potTitle">ACCUMULATED DISCOUNT</span></div>
+      <p class="note center" style="margin-bottom:2px" data-i="potLabel">PLAYERS' ACCUMULATED DISCOUNT CREDIT</p>
       <div id="potTotal" style="text-align:center;font-size:34px;font-weight:900;color:#ffe066;line-height:1.1">…</div>
       <p class="note center" id="potPlayers"></p>
-      <p class="note center" style="margin-top:8px;margin-bottom:2px" data-i="potPaysIn">PAID AT THE MONTHLY CYCLE CLOSE · IN</p>
+      <p class="note center" id="potMine" style="display:none;color:#ffe9a8;font-weight:800"></p>
+      <p class="note center" style="margin-top:8px;margin-bottom:2px" data-i="potPaysIn">CREDIT RESETS AT THE CYCLE CLOSE · IN</p>
       <div class="wdTimer" id="potTimer">…</div>
-      <p class="note center" data-i="potNote">Balances shown in the game are for reference only — your rewards are final once the monthly payment lands in your wallet.</p>
+      <p class="note center" data-i="potNote">Reference value only: spawn are NEVER exchanged for TON — they are your discount when buying the Frog Fight NFT (max 25% of the price).</p>
     </div>
 
     <div class="card" id="fighterCard">
@@ -1568,8 +1576,8 @@ Object.assign(I.th,{mwBalTitle:"ยอดคงเหลือของคุณ
 Object.assign(I.ko,{mwBalTitle:"내 잔액",mwLuncBal:"TON 잔액",mwRewBal:"보상 잔액",mwBalFail:"불러오지 못했습니다"});
 Object.assign(I.ja,{mwBalTitle:"あなたの残高",mwLuncBal:"TON残高",mwRewBal:"報酬残高",mwBalFail:"読み込めませんでした"});
 Object.assign(I.zh,{mwBalTitle:"你的余额",mwLuncBal:"TON 余额",mwRewBal:"奖励余额",mwBalFail:"无法加载"});
-Object.assign(I.en,{potTitle:"ACCUMULATED TO PAY",potLabel:"TOTAL REWARDS TO BE PAID",potPlayers:"{a} players have rewards waiting",potPaysIn:"PAID AT THE MONTHLY CYCLE CLOSE · IN",potNote:"Balances shown in the game are for reference only — your rewards are final once the monthly payment lands in your wallet."});
-Object.assign(I.es,{potTitle:"ACUMULADO A PAGAR",potLabel:"TOTAL DE RECOMPENSAS POR PAGAR",potPlayers:"{a} jugadores tienen recompensas en espera",potPaysIn:"SE PAGA AL CIERRE DEL CICLO MENSUAL · EN",potNote:"Los saldos que se muestran en el juego son solo referenciales — tus recompensas son finales cuando el pago mensual llega a tu billetera."});
+Object.assign(I.en,{potTitle:"ACCUMULATED DISCOUNT",potLabel:"PLAYERS' ACCUMULATED DISCOUNT CREDIT",potPlayers:"{a} players holding accumulated credit",potPaysIn:"CREDIT RESETS AT THE CYCLE CLOSE · IN",potNote:"Reference value only: spawn are NEVER exchanged for TON — they are your discount when buying the Frog Fight NFT (max 25% of the price)."});
+Object.assign(I.es,{potTitle:"DESCUENTO ACUMULADO",potLabel:"CRÉDITO DE DESCUENTO ACUMULADO DE LOS JUGADORES",potPlayers:"{a} jugadores con crédito acumulado",potPaysIn:"EL CRÉDITO SE REINICIA AL CIERRE DEL CICLO · EN",potNote:"Valor de referencia solamente: las huevas NO se cambian por TON — son tu descuento al comprar el NFT de Frog Fight (máx 25% del precio)."});
 Object.assign(I.pt,{potTitle:"PAGAMENTO DE SEGUNDA",potLabel:"TOTAL DE RECOMPENSAS A PAGAR",potPlayers:"{a} jogadores têm recompensas aguardando",potPaysIn:"PAGO NA SEGUNDA ÀS 12:00 PM ET · EM",potNote:"Os saldos mostrados no jogo são apenas de referência — suas recompensas são finais quando o pagamento de segunda chegar à sua carteira."});
 Object.assign(I.fr,{potTitle:"PAIEMENT DU LUNDI",potLabel:"TOTAL DES RÉCOMPENSES À PAYER",potPlayers:"{a} joueurs ont des récompenses en attente",potPaysIn:"PAYÉ LUNDI À 12 H 00 ET · DANS",potNote:"Les soldes affichés dans le jeu sont donnés à titre indicatif — vos récompenses sont définitives une fois le paiement du lundi arrivé dans votre portefeuille."});
 Object.assign(I.de,{potTitle:"MONTAGS-AUSZAHLUNG",potLabel:"GESAMTE ZU ZAHLENDE BELOHNUNGEN",potPlayers:"{a} Spieler haben Belohnungen in Wartestellung",potPaysIn:"AUSZAHLUNG MONTAG 12:00 PM ET · IN",potNote:"Die im Spiel angezeigten Guthaben sind nur Richtwerte — deine Belohnungen sind endgültig, sobald die Montagszahlung in deiner Wallet ankommt."});
@@ -1586,6 +1594,43 @@ Object.assign(I.th,{potTitle:"การจ่ายวันจันทร์",
 Object.assign(I.ko,{potTitle:"월요일 지급",potLabel:"지급 예정 총 보상",potPlayers:"{a}명의 플레이어가 보상을 기다리고 있습니다",potPaysIn:"월요일 12:00 PM ET 지급 · 남은 시간",potNote:"게임에 표시되는 잔액은 참고용입니다 — 월요일 지급이 지갑에 도착하면 보상이 확정됩니다."});
 Object.assign(I.ja,{potTitle:"月曜日の支払い",potLabel:"支払い予定の報酬合計",potPlayers:"{a} 人のプレイヤーが報酬を待っています",potPaysIn:"月曜日 12:00 PM ET に支払い · あと",potNote:"ゲーム内に表示される残高は参考値です — 月曜日の支払いがウォレットに届いた時点で報酬が確定します。"});
 Object.assign(I.zh,{potTitle:"周一支付",potLabel:"待支付奖励总额",potPlayers:"{a} 位玩家有奖励等待中",potPaysIn:"周一 12:00 PM ET 支付 · 倒计时",potNote:"游戏中显示的余额仅供参考 — 周一付款到达你的钱包后，奖励才最终确定。"});
+
+/* GG-508B52 + GG-6C6B65 (Goliath, Dec 11, 2026): in THIS copy
+   (Frog Fight TON) huevas/spawn are DISCOUNT CREDIT ONLY —
+   they are never exchanged for TON and there is no player
+   self-serve withdrawal; the 💎 figure is the reference value
+   of the accumulated discount toward the NFT (max 25% of the
+   price). The dictionaries above still carry the Terra game's
+   Monday-payment wording for the pot card and the "withdraw"
+   menu tab in 16 languages, so this block overrides those
+   keys for EVERY language — Spanish for es, English for all
+   others (the same fallback the TON modules use) — before the
+   first applyI18n() call below. It also defines the discount
+   tab's two explanation lines (en/es; t() falls back to en). */
+(function(){
+  var POT_ES = { potTitle:"DESCUENTO ACUMULADO", potLabel:"CRÉDITO DE DESCUENTO ACUMULADO DE LOS JUGADORES", potPlayers:"{a} jugadores con crédito acumulado", potPaysIn:"EL CRÉDITO SE REINICIA AL CIERRE DEL CICLO · EN", potNote:"Valor de referencia solamente: las huevas NO se cambian por TON — son tu descuento al comprar el NFT de Frog Fight (máx 25% del precio)." };
+  var POT_EN = { potTitle:"ACCUMULATED DISCOUNT", potLabel:"PLAYERS' ACCUMULATED DISCOUNT CREDIT", potPlayers:"{a} players holding accumulated credit", potPaysIn:"CREDIT RESETS AT THE CYCLE CLOSE · IN", potNote:"Reference value only: spawn are NEVER exchanged for TON — they are your discount when buying the Frog Fight NFT (max 25% of the price)." };
+  /* The inherited Terra rewards strings (ffr*) are rendered
+     ONLY by ffrRender, which is dead in this copy (its #ffrBody
+     host element is gone) — but their withdraw framing is
+     neutralized here anyway, for every language, so no path
+     can ever surface "you can withdraw" copy in the TON copy. */
+  var FFR_ES = { ffrNftOnly:"Las huevas son crédito de descuento: sirven SOLO para descontar al comprar tu NFT de Frog Fight (máx 25% del precio). Nunca se cambian por TON.", ffrBalance:"TU DESCUENTO ACUMULADO", ffrMin:"Descuento máximo: 25% del precio del NFT.", ffrFee:"El valor en 💎 TON es solo una referencia de cuánto descuento llevas acumulado.", ffrReceive:"Tu descuento acumulado es la referencia para comprar tu NFT.", ffrNeedMore:"Sigue venciendo al Rey Rana para acumular más descuento.", ffrWithdrawBtn:"🏷️ DESCUENTO", ffrOpenNow:"El descuento aplica al comprar tu NFT.", ffrNotMonday:"Las huevas no se retiran: son descuento para tu NFT.", ffrOpensIn:"El crédito se reinicia en", ffrPending:"Descuento acumulado: {a}", ffrPaidNote:"Los pagos en TON los hace el dueño solo a jugadores con un NFT de la colección, al cierre del ciclo." };
+  var FFR_EN = { ffrNftOnly:"Spawn are discount credit: they work ONLY as a discount when you buy your Frog Fight NFT (max 25% of the price). They are never exchanged for TON.", ffrBalance:"YOUR ACCUMULATED DISCOUNT", ffrMin:"Maximum discount: 25% of the NFT price.", ffrFee:"The 💎 TON figure is only a reference for how much discount you have accumulated.", ffrReceive:"Your accumulated discount is the reference toward buying your NFT.", ffrNeedMore:"Keep defeating the Frog King to accumulate more discount.", ffrWithdrawBtn:"🏷️ DISCOUNT", ffrOpenNow:"The discount applies when you buy your NFT.", ffrNotMonday:"Spawn are not withdrawn: they are a discount toward your NFT.", ffrOpensIn:"Credit resets in", ffrPending:"Accumulated discount: {a}", ffrPaidNote:"TON payouts are made by the owner only to players holding a collection NFT, at cycle close." };
+  for (var lg in I) {
+    Object.assign(I[lg], lg === 'es' ? POT_ES : POT_EN);
+    Object.assign(I[lg], lg === 'es' ? FFR_ES : FFR_EN);
+    I[lg].menuWithdraw = lg === 'es' ? 'DESCUENTO' : 'DISCOUNT';
+  }
+  Object.assign(I.en, {
+    discTabTxt: "Your spawn are DISCOUNT CREDIT: when you buy your Frog Fight NFT they take up to 25% off its price. The 💎 TON figure is only the reference for how much discount you have accumulated — spawn are never exchanged for TON and there is no self-serve withdrawal.",
+    discTabPay: "Owner payouts: at each monthly cycle close, the owner pays the accumulated TON ONLY to players holding a Frog Fight TON collection NFT in their wallet (verified on-chain when paying).",
+  });
+  Object.assign(I.es, {
+    discTabTxt: "Tus huevas son CRÉDITO DE DESCUENTO: al comprar tu NFT de Frog Fight descuentan hasta el 25% de su precio. El valor en 💎 TON es solo la referencia de cuánto descuento llevas acumulado — las huevas nunca se cambian por TON y no hay retiro por tu cuenta.",
+    discTabPay: "Pagos del dueño: al cierre de cada ciclo mensual, el dueño paga en TON lo acumulado SOLO a los jugadores que tengan un NFT de la colección Frog Fight TON en su billetera (se verifica en cadena al pagar).",
+  });
+})();
 
 /* WIN SIGN (Goliath, Nov 23, 2026): the banner hung over the ring at
    the moment the King falls — "You win +{a} LUNC" with the run's real
@@ -5883,22 +5928,40 @@ ffmsRender();
 })();
 </script>
 <script>
-/* ===== Accumulated-to-pay pot (Goliath ask, Nov 22, 2026;
-   monthly wording GG-CF311C, Dec 11, 2026) =====
-   Public card on the main page: the TOTAL of every player's
-   rewards balance accumulated to be paid, read from the
-   rewards router's aggregate endpoint (?ffrewards=1&pot=1 —
-   totals + player count only, no wallet data). On TON the
-   payout runs monthly, so the countdown targets the MONTHLY
-   CYCLE CLOSE — 00:00 ET on the 28th, the same boundary the
-   tg backend zeroes points at (GG-3C54A7) — when Goliath runs
-   the month-end payouts from his owner panel. Display only —
-   this script moves nothing; player balances are referential
-   until the payment lands. A failed read shows an honest
-   "couldn't load", never a fake 0. */
+/* ===== Accumulated DISCOUNT card (Goliath ask, Nov 22, 2026;
+   rebuilt GG-508B52 + GG-5F21F8, Dec 11, 2026) =====
+   Public card on the main page: the TOTAL of every tg player's
+   accumulated DISCOUNT credit, read from the tg backend's
+   tgDiscountTotals action — computed server-side from the
+   ACTUAL tg player records (current-cycle huevas x the live
+   reference rate, integer nanotons end-to-end) with the REAL
+   count of players holding credit this cycle. It NEVER reads
+   the Terra pot endpoint (the old version of this card showed
+   the Terra LUNC pot converted at parity — a payment figure
+   this copy must not promise). The 💎 figure is a REFERENCE
+   value for the NFT discount only (max 25% of the price);
+   huevas are never exchanged for TON. The countdown targets
+   the MONTHLY CYCLE CLOSE — 00:00 ET on the 28th, the same
+   boundary the tg backend zeroes points at (GG-3C54A7) — when
+   the accumulated credit resets. Display only — this script
+   moves nothing. A failed read shows an honest "couldn't
+   load", never a fake 0; a real zero shows as zero. */
 (function(){
-  var POT_API = '/api/luna-games?ffrewards=1&pot=1';
+  var POT_API = '/api/luna-games?tg=1';
   var totalTxt = null, playersTxt = null, fail = false, seenLang = null;
+  /* Full-precision nanoton rendering (GG-5F21F8: "el valor en
+     vivo con sus decimales" — if it is zero it shows zero, if
+     it is 0.01512 it shows 0.01512, never a rounded 0.1/0.02).
+     Input is the integer-nanoton STRING from the server; the
+     conversion is pure string work, no float ever touches it. */
+  function fmtNanoFull(nano){
+    var s = String(nano == null ? '0' : nano).replace(/[^0-9]/g, '') || '0';
+    s = s.replace(/^0+(?=\d)/, '');
+    while (s.length < 10) s = '0' + s;
+    var whole = s.slice(0, s.length - 9).replace(/^0+(?=\d)/, '');
+    var frac = s.slice(s.length - 9).replace(/0+$/, '');
+    return frac ? whole + '.' + frac : whole;
+  }
   /* Next cycle close (00:00 ET on the 28th) as a real
      timestamp — the same ET wall-clock frame trick as the old
      Monday target: etWall is a local-frame timestamp whose
@@ -5931,15 +5994,11 @@ ffmsRender();
   }
   async function load(){
     try {
-      var r = await fetch(POT_API);
+      var r = await fetch(POT_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgDiscountTotals' }) });
       var d = await r.json().catch(function(){ return null; });
       if (d && d.ok) {
         fail = false;
-        /* The pot read also carries the owner's payout weekday —
-           keep the withdrawal countdown aimed at the right day. */
-        if (Number.isInteger(Number(d.payWeekday))) FFR_PAYDAY = Number(d.payWeekday);
-        if (Number(d.perRound) > 0) window.FFR_RATES = { perRound: Number(d.perRound), kingBonus: Number(d.kingBonus) >= 0 ? Number(d.kingBonus) : 0 };
-        totalTxt = tonOnlyTxt(d.totalLunc || 0);
+        totalTxt = '💎 ' + fmtNanoFull(d.totalNano) + ' TON';
         playersTxt = t('potPlayers').replace('{a}', Number(d.players || 0).toLocaleString('en-US'));
       } else { fail = true; }
     } catch (e) { fail = true; }
@@ -6686,8 +6745,9 @@ ffmsRender();
    (tg:config:prices — ?tg=1 action tgPrices, a public read of
    prices only). This script fetches them at boot and applies
    them over the shipped constants: pack 💎/pack + the USDT
-   markup (pack block), withdraw minimum + fee (rewards block),
-   the premium chest's 💎 (ffbPrizeTxt) and the points parity
+   markup (pack block), withdraw minimum + fee (the owner's
+   payout panel — GG-6C6B65 kept them for the owner payouts),
+   the premium chest's 💎 (ffbPrizeTxt) and the points discount
    note next to the points line. If the read fails, the shipped
    constants stand — they ARE the config defaults, so a dark
    backend changes nothing on screen. Goliath edits the values
@@ -6695,8 +6755,8 @@ ffmsRender();
    gated server-side on his validated Telegram id. */
 (function(){
   'use strict';
-  var DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027 };
-  window.__tgPrices = { packTon: DEFAULTS.packTon, markup: DEFAULTS.markup, withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100 };
+  var DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25 };
+  window.__tgPrices = { packTon: DEFAULTS.packTon, markup: DEFAULTS.markup, withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct };
   var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon };
   function fmtTon(n){ return String(Math.round(Number(n) * 10000) / 10000); }
   /* The withdraw strings bake the minimum into all 18 dictionaries
@@ -6724,14 +6784,18 @@ ffmsRender();
       if (I[lg] && typeof I[lg].ffbPrizeTxt === 'string') I[lg].ffbPrizeTxt = I[lg].ffbPrizeTxt.replace('💎 5.2 TON', '💎 ' + fmtTon(ton) + ' TON');
     });
   }
-  /* The points parity note (100 units ≈ 💎 rate) sits in the
-     points line; the unit word follows the GG-28B083 rename —
-     ES huevas, EN spawn, every other language keeps pts. */
+  /* The points note (100 units ≈ 💎 rate) sits in the points
+     line. GG-508B52: the rate is the DISCOUNT REFERENCE rate —
+     the note says so, with the live discount cap: ES gets the
+     Spanish sentence, every other language the English one
+     (the fallback the tg module's notes use). */
   function renderRedeem(){
     var el = document.getElementById('tgRedeemNote'); if (!el) return;
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
-    var unit = lg === 'es' ? 'huevas' : (lg === 'en' ? 'spawn' : 'pts');
-    el.textContent = ' · 💱 100 ' + unit + ' ≈ 💎 ' + fmtTon(window.__tgPrices.redeemTonPer100) + ' TON';
+    var maxPct = Number(window.__tgPrices.discountMaxPct) || 25;
+    el.textContent = lg === 'es'
+      ? ' · 💱 100 huevas ≈ 💎 ' + fmtTon(window.__tgPrices.redeemTonPer100) + ' TON de DESCUENTO para tu NFT (máx ' + maxPct + '%)'
+      : ' · 💱 100 spawn ≈ 💎 ' + fmtTon(window.__tgPrices.redeemTonPer100) + ' TON of DISCOUNT toward your NFT (max ' + maxPct + '%)';
   }
   window.__tgRenderRedeem = renderRedeem;
   window.__tgApplyPrices = function(p){
@@ -6843,9 +6907,42 @@ ffmsRender();
     /* The missions X link comes from the owner's config, served by
        the tg surface — keep the board's link in step with Terra. */
     try { if (typeof ffbCtl !== 'undefined' && ffbCtl && ffbCtl.fight && typeof d.missionXUrl === 'string') ffbCtl.fight.missionXUrl = d.missionXUrl; } catch (e) {}
+    try { renderOwnDisc(d); } catch (e) {}
     try { fflRender(); } catch (e) {}
     try { ffmsRender(); } catch (e) {}
     try { evalAdmin(); } catch (e) {}
+  }
+
+  /* GG-508B52 + GG-5F21F8: the player's OWN accumulated discount,
+     shown on the discount card (#potMine) and in the discount
+     tab (#tgDiscMine). Computed from the player's REAL tg state
+     (current-cycle points from the server) x the LIVE reference
+     rate, in integer nanotons (points x microPer100 x 10 — the
+     server's own per-point rule), rendered at FULL precision:
+     zero shows as zero, 0.01512 shows as 0.01512. The figure is
+     a discount REFERENCE only — huevas never become TON. */
+  function fmtNanoFullP(nano){
+    var s = String(nano == null ? '0' : nano).replace(/[^0-9]/g, '') || '0';
+    s = s.replace(/^0+(?=\d)/, '');
+    while (s.length < 10) s = '0' + s;
+    var whole = s.slice(0, s.length - 9).replace(/^0+(?=\d)/, '');
+    var frac = s.slice(s.length - 9).replace(/0+$/, '');
+    return frac ? whole + '.' + frac : whole;
+  }
+  function renderOwnDisc(d){
+    var pts = Math.max(0, Math.floor(Number(d && d.points) || 0));
+    var P = window.__tgPrices || {};
+    var rate = Number(P.redeemTonPer100) || 0.027;
+    var maxPct = Number(P.discountMaxPct) || 25;
+    var nano = pts * Math.round(rate * 1e6) * 10;
+    var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+    var txt = lg === 'es'
+      ? 'Tu descuento acumulado: 💎 ' + fmtNanoFullP(nano) + ' TON (≈ ' + pts + ' huevas) — hasta el ' + maxPct + '% al comprar tu NFT'
+      : 'Your accumulated discount: 💎 ' + fmtNanoFullP(nano) + ' TON (≈ ' + pts + ' spawn) — up to ' + maxPct + '% toward your NFT';
+    var mine = document.getElementById('potMine');
+    if (mine) { mine.textContent = txt; mine.style.display = ''; }
+    var tab = document.getElementById('tgDiscMine');
+    if (tab) tab.textContent = txt;
   }
 
   /* --- identity: the missions board keys off fflWallet() --- */
@@ -7007,11 +7104,11 @@ ffmsRender();
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var es = lg === 'es';
-    var P = window.__tgPrices || { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027 };
+    var P = window.__tgPrices || { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25 };
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', pack: 'Pack (TON)', markup: 'Recargo USDT (×)', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (TON)', chest: 'Cofre premium (TON)', redeem: 'Canje: 100 huevas = (TON)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.' }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', pack: 'Pack (TON)', markup: 'USDT markup (×)', fee: 'Withdraw fee (%)', min: 'Withdraw minimum (TON)', chest: 'Premium chest (TON)', redeem: 'Redemption: 100 spawn = (TON)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.' };
-    var fields = [['packTon', L.pack], ['markup', L.markup], ['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['redeemTonPer100', L.redeem]];
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', pack: 'Pack (TON)', markup: 'Recargo USDT (×)', fee: 'Comisión de pago (%)', min: 'Pago mínimo (TON)', chest: 'Cofre premium (TON)', redeem: 'Descuento: 100 huevas = (TON de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.' }
+      : { title: '🛠 GAME PRICES — OWNER ONLY', pack: 'Pack (TON)', markup: 'USDT markup (×)', fee: 'Payout fee (%)', min: 'Payout minimum (TON)', chest: 'Premium chest (TON)', redeem: 'Discount: 100 spawn = (TON reference)', maxDisc: 'Max NFT discount (%)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.' };
+    var fields = [['packTon', L.pack], ['markup', L.markup], ['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc]];
     adminBox = document.createElement('div');
     adminBox.id = 'tgAdminPanel';
     adminBox.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(232,193,90,.65);border-radius:12px;background:rgba(24,20,4,.65);text-align:left';
@@ -7059,7 +7156,17 @@ ffmsRender();
      a wallet shows "sin billetera" and is excluded from every
      batch — no address is ever guessed. The panel is built
      only while the SAME owner gate as the price panel passes
-     (evalAdmin above); for everyone else it does not exist. */
+     (evalAdmin above); for everyone else it does not exist.
+     GG-6C6B65 GATE: a row is payable ONLY if the player
+     CURRENTLY holds a Frog Fight TON-collection NFT — the
+     server verifies ownership (tgNftsFor) when it builds the
+     table AND re-verifies it fresh when a batch is marked
+     paid, so this panel trusts row.payable / row.holder from
+     the server and never decides ownership itself: non-holder
+     rows render "sin NFT", never enter a batch (payBatches
+     also requires holder client-side, belt and braces), and a
+     mark for one rejects server-side. The 5% fee and the
+     0.4 TON minimum are unchanged. */
   var payBox = null, payData = null, payBusy = false;
 
   /* TON -> nanotons by STRING math only (no float dust):
@@ -7090,7 +7197,7 @@ ffmsRender();
     return lg === 'es' ? {
       title: '🧾 PAGOS DE FIN DE MES — SOLO TÚ', cycle: 'Ciclo', closes: 'cierra el',
       player: 'Jugador', pts: 'Huevas', noWallet: 'sin billetera', paidTag: '✅ PAGADO',
-      gross: 'Bruto', fee: 'Comisión', net: 'Neto', belowMin: 'bajo el mínimo',
+      gross: 'Bruto', fee: 'Comisión', net: 'Neto', belowMin: 'bajo el mínimo', noNft: 'sin NFT', maxDisc: 'desc. máx',
       total: 'TOTAL', toPay: 'neto por pagar', paidWord: 'pagados',
       payBatch: '💸 PAGAR LOTE', payments: 'pagos', refresh: '↻ Actualizar tabla',
       loading: 'Cargando la tabla…', loadFail: 'La tabla no cargó — toca Actualizar.',
@@ -7100,11 +7207,11 @@ ffmsRender();
       cancelled: 'Lote no enviado (cancelado o falló) — no se marcó nada.',
       markFail: '⚠️ El lote SE ENVIÓ pero el marcado falló — NO lo pagues otra vez; hay que registrarlo a mano.',
       noSender: 'La billetera no está lista para enviar — reconéctala e inténtalo de nuevo.',
-      note: 'Pagas desde TU billetera: revisa la tabla y cada lote (máx. 4 pagos) pide tu confirmación en la billetera. El juego no guarda llaves ni paga solo. Los montos son NETOS: ya traen tu comisión descontada, y lo que no llega a tu mínimo se muestra como «bajo el mínimo» pero no entra en ningún lote. «Sin billetera» = ese jugador aún no conectó la suya: no se le puede pagar todavía.'
+      note: 'Pagas desde TU billetera: revisa la tabla y cada lote (máx. 4 pagos) pide tu confirmación en la billetera. El juego no guarda llaves ni paga solo. Los montos son NETOS: ya traen tu comisión descontada, y lo que no llega a tu mínimo se muestra como «bajo el mínimo» pero no entra en ningún lote. «Sin billetera» = ese jugador aún no conectó la suya: no se le puede pagar todavía. SOLO se paga a quien tenga un NFT de la colección Frog Fight TON en su billetera: la propiedad se verifica en cadena al armar la tabla y OTRA VEZ al marcar el pago — quien no tiene NFT sale como «sin NFT» y nunca entra en un lote.'
     } : {
       title: '🧾 MONTH-END PAYOUTS — OWNER ONLY', cycle: 'Cycle', closes: 'closes',
       player: 'Player', pts: 'Spawn', noWallet: 'no wallet', paidTag: '✅ PAID',
-      gross: 'Gross', fee: 'Fee', net: 'Net', belowMin: 'below minimum',
+      gross: 'Gross', fee: 'Fee', net: 'Net', belowMin: 'below minimum', noNft: 'no NFT', maxDisc: 'max disc.',
       total: 'TOTAL', toPay: 'net to pay', paidWord: 'paid',
       payBatch: '💸 PAY BATCH', payments: 'payments', refresh: '↻ Refresh table',
       loading: 'Loading the table…', loadFail: 'The table did not load — tap Refresh.',
@@ -7114,7 +7221,7 @@ ffmsRender();
       cancelled: 'Batch not sent (cancelled or failed) — nothing was marked.',
       markFail: '⚠️ The batch WAS SENT but the marking failed — do NOT pay it again; it must be recorded by hand.',
       noSender: 'The wallet is not ready to send — reconnect it and try again.',
-      note: 'You pay from YOUR wallet: review the table, and every batch (max 4 payments) asks your confirmation in the wallet. The game holds no keys and never pays on its own. Amounts are NET: your fee is already deducted, and anything under your minimum shows as "below minimum" but never enters a batch. "No wallet" = that player has not connected theirs yet: they cannot be paid yet.'
+      note: 'You pay from YOUR wallet: review the table, and every batch (max 4 payments) asks your confirmation in the wallet. The game holds no keys and never pays on its own. Amounts are NET: your fee is already deducted, and anything under your minimum shows as "below minimum" but never enters a batch. "No wallet" = that player has not connected theirs yet: they cannot be paid yet. ONLY players holding a Frog Fight TON collection NFT in their wallet get paid: ownership is verified on-chain when the table is built and AGAIN when a payment is marked — a player with no NFT shows as "no NFT" and never enters a batch.'
     };
   }
   function payLine(msg){
@@ -7148,12 +7255,14 @@ ffmsRender();
     }).catch(function(){ var b2 = document.getElementById('tgPayBody'); if (b2) b2.textContent = payStrings().loadFail; });
   }
   function payBatches(){
-    /* Sendable = payable (NET at or above the owner's minimum,
-       as the server computed it) AND has a linked wallet AND
-       not yet paid. Batches carry the NET amount (amountNano
-       is the net server-side). TON Connect allows at most 4
-       messages per transaction. */
-    var sendable = (payData.rows || []).filter(function(r){ return !r.paid && r.payable && r.wallet; });
+    /* Sendable = payable (NET at or above the owner's minimum
+       AND a current collection-NFT holder, as the server
+       computed it — row.payable already includes the GG-6C6B65
+       gate; r.holder is required again here, belt and braces)
+       AND has a linked wallet AND not yet paid. Batches carry
+       the NET amount (amountNano is the net server-side). TON
+       Connect allows at most 4 messages per transaction. */
+    var sendable = (payData.rows || []).filter(function(r){ return !r.paid && r.payable && r.holder && r.wallet; });
     var out = [];
     for (var i = 0; i < sendable.length; i += 4) out.push(sendable.slice(i, i + 4));
     return out;
@@ -7165,7 +7274,8 @@ ffmsRender();
     var rows = payData.rows || [];
     if (!rows.length) { body.innerHTML = '<div>' + L.empty + '</div>'; return; }
     var h = '<div style="color:#9fc4ae;font-size:12px;margin-bottom:6px">' + L.cycle + ' ' + escH(payData.cycleKey) + ' · ' + L.closes + ' ' + escH(payData.cycleEnds) +
-      (payData.withdrawFeePct != null && payData.withdrawMinTon != null ? ' · ' + L.fee + ' ' + escH(String(payData.withdrawFeePct)) + '% · min ' + escH(String(payData.withdrawMinTon)) + ' TON' : '') + '</div>';
+      (payData.withdrawFeePct != null && payData.withdrawMinTon != null ? ' · ' + L.fee + ' ' + escH(String(payData.withdrawFeePct)) + '% · min ' + escH(String(payData.withdrawMinTon)) + ' TON' : '') +
+      (payData.discountMaxPct != null ? ' · ' + L.maxDisc + ' ' + escH(String(payData.discountMaxPct)) + '%' : '') + '</div>';
     h += '<table style="width:100%;border-collapse:collapse;font-size:12.5px">';
     h += '<tr style="color:#9fc4ae;text-align:left"><th style="padding:3px 4px">' + L.player + '</th><th style="padding:3px 4px;text-align:right">' + L.pts + '</th><th style="padding:3px 4px;text-align:right">' + L.gross + '</th><th style="padding:3px 4px;text-align:right">' + L.fee + '</th><th style="padding:3px 4px;text-align:right">' + L.net + '</th><th style="padding:3px 4px"></th></tr>';
     var unpaidNano = 0n, paidCount = 0;
@@ -7177,9 +7287,10 @@ ffmsRender();
       if (r.paid) paidCount++; else if (r.payable) unpaidNano += BigInt(String(r.amountNano || '0'));
       var tag = '';
       if (r.paid) tag = '<span style="color:#7ee2a0;font-weight:800">' + L.paidTag + '</span>';
+      else if (r.reason === 'no-nft') tag = '<span style="color:#e2a07e;font-weight:800">' + L.noNft + '</span>';
       else if (!r.payable) tag = '<span style="color:#e2a07e;font-weight:800">' + L.belowMin + '</span>';
       h += '<tr style="border-top:1px solid rgba(232,193,90,.18)">' +
-        '<td style="padding:4px">' + escH(r.name || ('#' + r.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px">' + (r.wallet ? escH(shortW(r.wallet)) : L.noWallet) + '</span></td>' +
+        '<td style="padding:4px">' + escH(r.name || ('#' + r.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px">' + (r.wallet ? escH(shortW(r.wallet)) : L.noWallet) + (r.holder ? ' · 🐸×' + Number(r.nftCount || 1) : '') + '</span></td>' +
         '<td style="padding:4px;text-align:right">' + Number(r.points || 0).toLocaleString('en-US') + '</td>' +
         '<td style="padding:4px;text-align:right;color:#9fc4ae">' + nanoToTonTxt(r.grossNano) + '</td>' +
         '<td style="padding:4px;text-align:right;color:#9fc4ae">−' + nanoToTonTxt(r.feeNano) + '</td>' +

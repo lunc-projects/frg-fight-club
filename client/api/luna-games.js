@@ -10512,7 +10512,29 @@ export async function ffrHandler(req, res) {
    included). This surface NEVER sends TON and holds no
    keys: the page's owner panel sends from Goliath's own
    connected wallet (his signature per batch, via TON Connect)
-   and only then reports the batch here to be marked. */
+   and only then reports the batch here to be marked.
+   GG-508B52 + GG-6C6B65 (Goliath, Dec 11, 2026 — RULE
+   RESTATEMENT, read together): as a CURRENCY, huevas are
+   DISCOUNT-ONLY. No player-facing flow redeems, swaps or
+   withdraws huevas into TON on demand; the TON figure attached
+   to huevas anywhere player-facing is the REFERENCE value of
+   the player's accumulated discount toward buying the Frog
+   Fight NFT, capped at the owner's discountMaxPct of the NFT
+   price (default 25, stored in tg:config:prices, published by
+   tgPrices). The public tgDiscountTotals action feeds the
+   TON copy's discount card from THESE records (never the
+   Terra pot endpoint). The owner payouts above REMAIN — they
+   are the owner's own month-end settlement, not a player
+   withdrawal — with one NEW GATE (GG-6C6B65): a row is
+   payable ONLY if the player CURRENTLY holds at least one
+   Frog Fight TON-collection NFT. Ownership is verified
+   server-side via tgNftsFor when tgPayoutTableData builds the
+   table AND re-verified FRESH (cache bypassed) inside
+   tgPayoutMarkPaid, so an NFT transferred away between
+   viewing and paying makes the mark reject. Non-holders stay
+   visible with reason 'no-nft', are excluded from the payable
+   total, and can never be marked paid. The 5% fee and the
+   0.4 TON minimum stay exactly as built (GG-CF311C fix). */
 const TG_PTS_WIN = 0; /* GG-B8BED0: a normal match win pays NO points — huevas are King-only now */
 const TG_PTS_KING_WIN = 10;
 const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
@@ -10525,9 +10547,12 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    with the × 1.05 USDT markup (GG-042FED), withdraw minimum
    💎 0.4 TON (GG-D3AB7F) with a 5% fee (GG-801A06), the premium
    chest's 💎 5.2 TON, and the points parity rate (100 pts =
-   💎 0.027 TON). The page falls back to these same numbers when
-   the read fails, so a dark store changes nothing on screen. */
-const TG_PRICE_DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027 };
+   💎 0.027 TON — since GG-508B52 this rate is published as the
+   DISCOUNT REFERENCE rate for huevas, together with
+   discountMaxPct, default 25). The page falls back to these
+   same numbers when the read fails, so a dark store changes
+   nothing on screen. */
+const TG_PRICE_DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25 };
 const TG_PRICE_SPEC = {
   packTon: { min: 0, max: 1000, minEx: true },
   markup: { min: 1, max: 2, minEx: false },
@@ -10535,6 +10560,10 @@ const TG_PRICE_SPEC = {
   withdrawMinTon: { min: 0.01, max: 100, minEx: false },
   chestTon: { min: 0, max: 10000, minEx: true },
   redeemTonPer100: { min: 0, max: 10, minEx: true },
+  /* GG-508B52: the huevas discount cap — the accumulated
+     discount reference may cover at most this % of the NFT
+     price. A percentage, so 1..100 inclusive. */
+  discountMaxPct: { min: 1, max: 100, minEx: false },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -10638,7 +10667,12 @@ function tgMetaAttr(attrs, key) {
   const a = attrs.find(x => String((x && x.trait_type) || '').toLowerCase() === key);
   return a && a.value != null ? String(a.value) : '';
 }
-async function tgNftsFor(rawAddr, givenAddr) {
+async function tgNftsFor(rawAddr, givenAddr, fresh) {
+  /* GG-6C6B65: `fresh` bypasses the 60s cache — the payout
+     mark path re-verifies NFT ownership at pay time, and a
+     cached answer could still show an NFT the player has
+     already transferred away. */
+  if (fresh) tgNftCache.delete(rawAddr);
   const hit = tgNftCache.get(rawAddr);
   if (hit && (Date.now() - hit.at) < TG_NFT_CACHE_MS) return hit.items;
   const url = 'https://tonapi.io/v2/accounts/' + encodeURIComponent(givenAddr) +
@@ -10755,7 +10789,14 @@ async function tgMarketGet(id) {
    - feeNano, and a row is payable iff netNano >= the minimum
    in nanotons (minTon x 1e9, rounded to the nearest nanoton)
    and netNano > 0. No float ever decides a payout amount (the
-   *Ton fields are display-only divisions of the integers). */
+   *Ton fields are display-only divisions of the integers).
+   GG-6C6B65 GATE: the fee/min test above is necessary but no
+   longer sufficient — tgPayoutTableData ANDs it with CURRENT
+   Frog Fight TON-collection NFT ownership (tgHolderStatus,
+   via the same tgNftsFor/tonapi path the market uses). A
+   player with no linked wallet, an unverifiable wallet, or
+   zero collection NFTs is NOT payable (reason 'no-nft') no
+   matter how large the balance. */
 function tgPayoutAmount(points, prices) {
   const microPer100 = Math.round(Number(prices.redeemTonPer100) * 1e6);
   const pts = Math.max(0, Math.floor(Number(points) || 0));
@@ -10771,6 +10812,24 @@ function tgPayoutAmount(points, prices) {
     netNano: String(netNano), netTon: netNano / 1e9,
     payable: netNano > 0 && netNano >= minNano,
   };
+}
+/* GG-6C6B65 holder gate: does this wallet CURRENTLY hold at
+   least one Frog Fight TON-collection NFT? Reads through
+   tgNftsFor (the market's tonapi path). `fresh` bypasses the
+   60s cache — the mark-paid path passes it so an NFT moved
+   after the table was built still blocks the payment.
+   FAIL-CLOSED: no wallet, an unparseable address, or a
+   tonapi failure all answer "not a holder" — an unverified
+   row is never payable. */
+async function tgHolderStatus(wallet, fresh) {
+  const given = String(wallet || '').trim();
+  const raw = tgTonRaw(given);
+  if (!raw) return { holder: false, count: 0 };
+  try {
+    const items = await tgNftsFor(raw, given, fresh);
+    const n = Array.isArray(items) ? items.length : 0;
+    return { holder: n > 0, count: n };
+  } catch (e) { return { holder: false, count: 0 }; }
 }
 async function tgAllPlayers() {
   const keys = [];
@@ -10815,7 +10874,7 @@ async function tgPayoutPaidMap(cycleId) {
    are the TOTAL NET PAYABLE: the sum of netNano over rows that
    are payable and not yet paid. Sorted by net amount, biggest
    first. This is the ONLY computation of tg payout amounts. */
-async function tgPayoutTableData() {
+async function tgPayoutTableData(fresh) {
   const prices = await tgGetPrices();
   const cyc = tgCycle(Date.now());
   const paidMap = await tgPayoutPaidMap(cyc.id);
@@ -10829,15 +10888,24 @@ async function tgPayoutTableData() {
     const points = String(rec.cycle || '') === cyc.id ? Math.max(0, Math.floor(Number(rec.points) || 0)) : 0;
     if (!(points > 0)) continue;
     const amt = tgPayoutAmount(points, prices);
+    /* GG-6C6B65: the NFT-holder gate. Ownership is read
+       through tgNftsFor for every row with points; `fresh`
+       (the mark-paid path) bypasses the 60s cache so the
+       check reflects ownership at pay time, not at view time.
+       A non-holder row stays VISIBLE with reason 'no-nft' but
+       is never payable and never joins the payable total. */
+    const hs = await tgHolderStatus(rec.wallet, fresh);
+    const payable = amt.payable && hs.holder;
     const paid = paidMap[id] && typeof paidMap[id] === 'object' ? paidMap[id] : null;
-    if (amt.payable && !paid) totalNano += Number(amt.netNano);
+    if (payable && !paid) totalNano += Number(amt.netNano);
     rows.push({
       tgId: id, name: ffrCleanName(rec.name), points,
       grossTon: amt.grossTon, grossNano: amt.grossNano,
       feeTon: amt.feeTon, feeNano: amt.feeNano,
       netTon: amt.netTon, netNano: amt.netNano,
       amountTon: amt.netTon, amountNano: amt.netNano,
-      payable: amt.payable, reason: amt.payable ? '' : 'below-min',
+      payable, reason: payable ? '' : (!hs.holder ? 'no-nft' : 'below-min'),
+      holder: hs.holder, nftCount: hs.count,
       wallet: String(rec.wallet || ''),
       paid: !!paid, txRef: paid ? String(paid.txRef || '') : '', paidAt: paid ? Number(paid.at || 0) : 0,
     });
@@ -10845,7 +10913,7 @@ async function tgPayoutTableData() {
   rows.sort((a, b) => (Number(b.amountNano) - Number(a.amountNano)) || (a.tgId < b.tgId ? -1 : 1));
   return {
     cycleKey: cyc.id, cycleEnds: cyc.ends,
-    redeemTonPer100: prices.redeemTonPer100,
+    redeemTonPer100: prices.redeemTonPer100, discountMaxPct: prices.discountMaxPct,
     withdrawFeePct: prices.withdrawFeePct, withdrawMinTon: prices.withdrawMinTon,
     rows, totalNano: String(totalNano), totalTon: totalNano / 1e9,
     paidMap,
@@ -11008,6 +11076,39 @@ export async function tgHandler(req, res) {
     if (action === 'tgPrices') {
       return res.status(200).json({ ok: true, prices: await tgGetPrices() });
     }
+    /* Public read (no initData): the accumulated DISCOUNT
+       credit aggregate behind the TON copy's discount card
+       (GG-508B52 + GG-5F21F8). Computed from the ACTUAL tg
+       player records — current-cycle points only — at the LIVE
+       redeem reference rate, in integer nanotons end-to-end
+       (BigInt sum; the same microPer100 x 10 per-point rule as
+       tgPayoutAmount, before any fee: this is a reference
+       figure for the NFT discount, never a payment promise).
+       players = the real count of tg players holding credit
+       this cycle. Aggregate only — no per-player data leaves
+       here. */
+    if (action === 'tgDiscountTotals') {
+      const prices = await tgGetPrices();
+      const cyc = tgCycle(Date.now());
+      const microPer100 = Math.round(Number(prices.redeemTonPer100) * 1e6);
+      const players = await tgAllPlayers();
+      let count = 0;
+      let totalPts = 0;
+      let totalNano = 0n;
+      for (const { rec } of players) {
+        const points = String(rec.cycle || '') === cyc.id ? Math.max(0, Math.floor(Number(rec.points) || 0)) : 0;
+        if (!(points > 0)) continue;
+        count += 1;
+        totalPts += points;
+        totalNano += BigInt(points) * BigInt(microPer100) * 10n;
+      }
+      return res.status(200).json({
+        ok: true, tg: true, cycleKey: cyc.id, cycleEnds: cyc.ends,
+        players: count, totalPoints: totalPts,
+        totalNano: totalNano.toString(), totalTon: Number(totalNano) / 1e9,
+        redeemTonPer100: prices.redeemTonPer100, discountMaxPct: prices.discountMaxPct,
+      });
+    }
     /* Public read (no initData): the Frog Fight TON collection
        NFTs of any TON address (GG-D1C6B2). Public chain data
        proxied from tonapi — no player data, no store writes. */
@@ -11141,7 +11242,7 @@ export async function tgHandler(req, res) {
       const d = await tgPayoutTableData();
       return res.status(200).json({
         ok: true, tg: true, cycleKey: d.cycleKey, cycleEnds: d.cycleEnds,
-        redeemTonPer100: d.redeemTonPer100,
+        redeemTonPer100: d.redeemTonPer100, discountMaxPct: d.discountMaxPct,
         withdrawFeePct: d.withdrawFeePct, withdrawMinTon: d.withdrawMinTon,
         rows: d.rows,
         totalTon: d.totalTon, totalNano: d.totalNano,
@@ -11159,21 +11260,27 @@ export async function tgHandler(req, res) {
        rejects the whole call — marks are never written for
        money the table does not show, and the amount recorded
        is ALWAYS the server-computed net (a client amount is
-       only ever a cross-check, never the source). */
+       only ever a cross-check, never the source).
+       GG-6C6B65: the table is rebuilt with fresh=true, so the
+       NFT-holder gate is re-verified against tonapi AT MARK
+       TIME — a player who held a collection NFT when the
+       owner viewed the table but has since transferred it
+       away fails row.payable here and the whole call rejects,
+       exactly like a below-minimum row. */
     if (action === 'tgPayoutMarkPaid') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       const cyc = tgCycle(Date.now());
       if (String(body.cycleKey || '') !== cyc.id) return res.status(400).json({ ok: false, error: 'stale cycle' });
       const rowsIn = Array.isArray(body.rows) ? body.rows : null;
       if (!rowsIn || !rowsIn.length || rowsIn.length > 100) return res.status(400).json({ ok: false, error: 'bad rows' });
-      const d = await tgPayoutTableData();
+      const d = await tgPayoutTableData(true);
       const byId = new Map(d.rows.map((r) => [r.tgId, r]));
       const paidMap = d.paidMap;
       for (const r of rowsIn) {
         const id = String((r && r.tgId) || '');
         const row = byId.get(id);
         if (!row || !(Number(row.amountNano) > 0) || !row.payable) {
-          return res.status(400).json({ ok: false, error: 'row not payable: ' + id });
+          return res.status(400).json({ ok: false, error: 'row not payable' + (row && row.reason ? ' (' + row.reason + ')' : '') + ': ' + id });
         }
         if (r && r.amountNano !== undefined && String(r.amountNano) !== String(row.amountNano)) {
           return res.status(400).json({ ok: false, error: 'amount mismatch: ' + id });
@@ -11186,10 +11293,10 @@ export async function tgHandler(req, res) {
         };
       }
       await packPipeline([['SET', 'tg:payout:' + cyc.id, JSON.stringify(paidMap)]]);
-      const fresh = await tgPayoutTableData();
+      const fresh = await tgPayoutTableData(true);
       return res.status(200).json({
         ok: true, tg: true, cycleKey: fresh.cycleKey, cycleEnds: fresh.cycleEnds,
-        redeemTonPer100: fresh.redeemTonPer100,
+        redeemTonPer100: fresh.redeemTonPer100, discountMaxPct: fresh.discountMaxPct,
         withdrawFeePct: fresh.withdrawFeePct, withdrawMinTon: fresh.withdrawMinTon,
         rows: fresh.rows,
         totalTon: fresh.totalTon, totalNano: fresh.totalNano,
