@@ -10605,7 +10605,13 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    also shows ⭐ X/0.01). Display only: no Stars charging exists
    anywhere — the GG-11DCF8 payment locks stand — this key only
    feeds the page's tgStarsSuffix twin labels. */
-const TG_PRICE_DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01 };
+/* GG-B4B7D2: bgPriceStars — Goliath's price for one Background
+   Skin: ⭐ 50 Stars. Whole Stars only (the SPEC marks it int).
+   Display/config only, like everything in this block: no Stars
+   charging exists, and the page merely prints the price on the
+   unowned FONDOS tiles with its TON twin (Stars × the live
+   starValueTon rate). Selling stays locked (GG-11DCF8). */
+const TG_PRICE_DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
 const TG_PRICE_SPEC = {
   packTon: { min: 0, max: 1000, minEx: true },
   markup: { min: 1, max: 2, minEx: false },
@@ -10623,11 +10629,15 @@ const TG_PRICE_SPEC = {
   /* GG-2EC4E2: 1 Star valued in TON for the display twins —
      a small positive rate, at most 1 TON per Star. */
   starValueTon: { min: 0, max: 1, minEx: true },
+  /* GG-B4B7D2: Background Skin price in WHOLE Telegram Stars —
+     int:true makes tgPriceClean reject fractions (2.5) outright. */
+  bgPriceStars: { min: 1, max: 100000, minEx: false, int: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
   if (!Number.isFinite(n)) return null;
   const s = TG_PRICE_SPEC[key];
+  if (s.int && !Number.isInteger(n)) return null;
   if ((s.minEx ? n <= s.min : n < s.min) || n > s.max) return null;
   return Math.round(n * 1e6) / 1e6;
 }

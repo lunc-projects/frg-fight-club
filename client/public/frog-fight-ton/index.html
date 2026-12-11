@@ -6888,10 +6888,10 @@ ffmsRender();
    gated server-side on his validated Telegram id. */
 (function(){
   'use strict';
-  var DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01 };
-  window.__tgPrices = { packTon: DEFAULTS.packTon, markup: DEFAULTS.markup, withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon };
+  var DEFAULTS = { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
+  window.__tgPrices = { packTon: DEFAULTS.packTon, markup: DEFAULTS.markup, withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars };
   window.__TON_LIFEBOX_TON = DEFAULTS.lifeBoxTon; /* GG-5535D6: the price the TON life-box flow charges when it activates */
-  var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon, life: DEFAULTS.lifeBoxTon, stars: null };
+  var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon, life: DEFAULTS.lifeBoxTon, stars: null, bg: DEFAULTS.bgPriceStars };
   function fmtTon(n){ return String(Math.round(Number(n) * 10000) / 10000); }
   /* The withdraw strings bake the minimum into all 18 dictionaries
      (ffrMin / ffrNeedMore) — swap the 💎 figure for the configured
@@ -6994,6 +6994,16 @@ ffmsRender();
        move; packRenderPrice below already re-renders every apply. */
     var starsMoved = P.starValueTon !== applied.stars;
     if (starsMoved || dirty) { patchStarsStrings(); applied.stars = P.starValueTon; dirty = true; }
+    /* GG-B4B7D2: the FONDOS grid prints the Background Skin price
+       (⭐ bgPriceStars + its TON twin at the live rate) on the
+       section note and every unowned tile — re-render it when the
+       price OR the rate moved. The backgrounds module registers
+       window.__tgBgRender and loads after this module; its own
+       first render reads window.__tgPrices, so an apply that
+       lands before it loads is never lost. Display only. */
+    var bgMoved = P.bgPriceStars !== applied.bg;
+    if (bgMoved) applied.bg = P.bgPriceStars;
+    if (starsMoved || bgMoved) { try { if (window.__tgBgRender) window.__tgBgRender(); } catch (e) {} }
     if (dirty) { try { applyI18n(); } catch (e) {} }
     if (starsMoved) {
       try { if (typeof ffbRenderShop === 'function') ffbRenderShop(); } catch (e) {}
@@ -7391,11 +7401,11 @@ ffmsRender();
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var es = lg === 'es';
-    var P = window.__tgPrices || { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01 };
+    var P = window.__tgPrices || { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', pack: 'Pack (TON)', markup: 'Recargo USDT (×)', fee: 'Comisión de pago (%)', min: 'Pago mínimo (TON)', chest: 'Cofre premium (TON)', life: 'Caja de vidas (TON)', redeem: 'Descuento: 100 huevas = (TON de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (TON)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.', bgTitle: '🖼️ Fondos — otorgar a un jugador', bgTarget: 'Telegram ID del jugador', bgGrant: 'Otorgar fondos publicados', bgNeedId: 'Escribe primero el Telegram ID del jugador.', bgNone: 'Todavía no hay fondos publicados.', bgDone: '✅ Listo — ese jugador ya tiene {n} fondos ({a} nuevos).', bgFail: 'No se pudo otorgar: {e}' }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', pack: 'Pack (TON)', markup: 'USDT markup (×)', fee: 'Payout fee (%)', min: 'Payout minimum (TON)', chest: 'Premium chest (TON)', life: 'Life box (TON)', redeem: 'Discount: 100 spawn = (TON reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (TON)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.', bgTitle: '🖼️ Backgrounds — grant to a player', bgTarget: 'Player Telegram ID', bgGrant: 'Grant published backgrounds', bgNeedId: 'Enter the player’s Telegram ID first.', bgNone: 'No published backgrounds yet.', bgDone: '✅ Done — that player now owns {n} backgrounds ({a} new).', bgFail: 'Could not grant: {e}' };
-    var fields = [['packTon', L.pack], ['markup', L.markup], ['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star]];
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', pack: 'Pack (TON)', markup: 'Recargo USDT (×)', fee: 'Comisión de pago (%)', min: 'Pago mínimo (TON)', chest: 'Cofre premium (TON)', life: 'Caja de vidas (TON)', redeem: 'Descuento: 100 huevas = (TON de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (TON)', bgPrice: 'Precio de fondo (Stars)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.', bgTitle: '🖼️ Fondos — otorgar a un jugador', bgTarget: 'Telegram ID del jugador', bgGrant: 'Otorgar fondos publicados', bgNeedId: 'Escribe primero el Telegram ID del jugador.', bgNone: 'Todavía no hay fondos publicados.', bgDone: '✅ Listo — ese jugador ya tiene {n} fondos ({a} nuevos).', bgFail: 'No se pudo otorgar: {e}' }
+      : { title: '🛠 GAME PRICES — OWNER ONLY', pack: 'Pack (TON)', markup: 'USDT markup (×)', fee: 'Payout fee (%)', min: 'Payout minimum (TON)', chest: 'Premium chest (TON)', life: 'Life box (TON)', redeem: 'Discount: 100 spawn = (TON reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (TON)', bgPrice: 'Background price (Stars)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.', bgTitle: '🖼️ Backgrounds — grant to a player', bgTarget: 'Player Telegram ID', bgGrant: 'Grant published backgrounds', bgNeedId: 'Enter the player’s Telegram ID first.', bgNone: 'No published backgrounds yet.', bgDone: '✅ Done — that player now owns {n} backgrounds ({a} new).', bgFail: 'Could not grant: {e}' };
+    var fields = [['packTon', L.pack], ['markup', L.markup], ['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['bgPriceStars', L.bgPrice]];
     adminBox = document.createElement('div');
     adminBox.id = 'tgAdminPanel';
     adminBox.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(232,193,90,.65);border-radius:12px;background:rgba(24,20,4,.65);text-align:left';
@@ -7880,6 +7890,7 @@ ffmsRender();
     return lg() === 'es' ? {
       title: 'FONDOS',
       note: 'Elige un fondo que tengas y tu arena de pelea lo usa. Los fondos nuevos llegan por tandas de arte; la venta abre con la fase de pagos.',
+      priceEach: 'Fondos de arena: {p} c/u.',
       defName: 'Arena Original', defChip: 'POR DEFECTO',
       rar: { common: 'Común', rare: 'Raro', epic: 'Épico', legendary: 'Legendario' },
       select: 'SELECCIONAR', selected: '✓ SELECCIONADO',
@@ -7891,6 +7902,7 @@ ffmsRender();
     } : {
       title: 'BACKGROUNDS',
       note: 'Pick a background you own and your fight arena wears it. New backgrounds arrive in art batches; sales open with the payments phase.',
+      priceEach: 'Arena backgrounds: {p} each.',
       defName: 'Original Arena', defChip: 'DEFAULT',
       rar: { common: 'Common', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' },
       select: 'SELECT', selected: '✓ SELECTED',
@@ -7907,6 +7919,23 @@ ffmsRender();
   function entry(id){ for (var i = 0; i < CATALOG.length; i++) if (CATALOG[i].id === id) return CATALOG[i]; return null; }
   function nameOf(id){ var e = entry(id); if (!e) return '#' + id; return lg() === 'es' ? e.nameEs : e.nameEn; }
   function line(msg){ var el = document.getElementById('tgBgLine'); if (el) el.textContent = msg || ''; }
+  /* GG-B4B7D2: the Background Skin price — ⭐ bgPriceStars from
+     the owner's LIVE price config (default 50) with its TON twin
+     at the LIVE starValueTon rate (TON = Stars × rate, trimmed
+     the same 4dp way the price module's fmtTon trims). Read at
+     render time, and __tgApplyPrices re-renders this grid when
+     either value moves, so an owner edit re-prices every tile
+     and the note line below on the spot. Display only — the
+     unowned tile's tap still shows the locked Phase-2 notice. */
+  function fmtTon4(n){ return String(Math.round(Number(n) * 10000) / 10000); }
+  function bgPriceTxt(){
+    var p = window.__tgPrices || {};
+    var stars = Number(p.bgPriceStars);
+    if (!(Number.isFinite(stars) && stars > 0)) stars = 50;
+    stars = Math.round(stars);
+    var rate = (typeof window.tgStarRate === 'function') ? window.tgStarRate() : 0.01;
+    return '⭐ ' + stars + ' · 💎 ' + fmtTon4(stars * rate) + ' TON';
+  }
 
   /* --- the arena backdrop itself --- */
   function setSel(id){
@@ -7981,7 +8010,7 @@ ffmsRender();
   function render(){
     lastLang = lg();
     var title = document.getElementById('tgBgTitle'); if (title) title.textContent = S().title;
-    var note = document.getElementById('tgBgNote'); if (note) note.textContent = S().note;
+    var note = document.getElementById('tgBgNote'); if (note) note.textContent = S().note + ' ' + S().priceEach.replace('{p}', bgPriceTxt());
     var grantBtn = document.getElementById('tgBgGrantSelf'); if (grantBtn) grantBtn.textContent = S().grantSelf;
     var grid = document.getElementById('tgBgGrid'); if (!grid) return;
     var ready = Array.isArray(window.TG_BG_ART_READY) ? window.TG_BG_ART_READY.slice().sort(function(a, b){ return a - b; }) : [];
@@ -8013,6 +8042,13 @@ ffmsRender();
         b.addEventListener('click', function(){ choose(id); });
         t.appendChild(b);
       } else {
+        /* GG-B4B7D2: the price rides the unowned tile (the live
+           ⭐ bgPriceStars + its 💎 TON twin); the tap below still
+           only shows the locked Phase-2 notice — nothing sells. */
+        var pr = document.createElement('div');
+        pr.textContent = bgPriceTxt();
+        pr.style.cssText = 'font-size:11px;font-weight:900;color:#ffe9a8;margin-top:5px';
+        t.appendChild(pr);
         var lb = document.createElement('button');
         lb.type = 'button'; lb.className = 'ghostBtn'; lb.textContent = '🔒';
         lb.style.cssText = 'width:100%;margin-top:5px';
