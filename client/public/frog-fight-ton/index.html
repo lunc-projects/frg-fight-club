@@ -498,6 +498,169 @@ body{font-weight:700}
 </style>
 </head>
 <body>
+<!-- ===== GG-F60154: EPIC SPLASH / LOADING SCREEN =====
+     Full-screen versus art (Frog Fighter #005 Blue vs #008 Warrior,
+     generated from their real NFT paintings) shown from first paint.
+     The progress bar is REAL — no fake timer: it blends (a) a
+     preload manifest of the game's initial-view image assets (the
+     splash art itself, the light fight set newfrog-fight/*, and the
+     shop/boost thumbs boost-art/* — the 100 arena backgrounds and
+     the lazy mint paintings stay on-demand, as designed) with
+     (b) three readiness gates: DOM ready, Telegram WebApp ready
+     (passes as N/A outside Telegram) and the first tg state
+     response settled (window.__splashGate('state'), fired from the
+     tg module's applyState + the boot tgHello settle). 100% is
+     displayed ONLY when every asset has settled (load OR error —
+     an error is logged, never hangs the game) and every gate has
+     passed; then, after a ~900ms minimum on screen, the veil fades
+     and leaves the DOM flow. A 12s safety timeout force-settles
+     everything so a hung asset can never lock a player out. The
+     game initializes underneath exactly as before — this is a
+     veil, not a gate on init. -->
+<style>
+#ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
+#ffSplash.ffsDone{opacity:0;pointer-events:none}
+#ffSplashArt{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 30%}
+#ffSplash .ffsShade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(4,12,8,.42) 0%,rgba(4,12,8,0) 26%,rgba(4,12,8,0) 52%,rgba(4,12,8,.78) 82%,rgba(4,12,8,.94) 100%)}
+#ffSplash .ffsTop{position:absolute;top:calc(18px + env(safe-area-inset-top));left:0;right:0;text-align:center;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.75)}
+#ffSplash .ffsLogo{font-size:44px;line-height:1;filter:drop-shadow(0 3px 8px rgba(0,0,0,.6))}
+#ffSplash .ffsTitle{font-size:34px;font-weight:900;letter-spacing:2.5px;margin-top:6px}
+#ffSplash .ffsTitle span{color:#ffd75e}
+#ffSplash .ffsSub{font-size:12.5px;font-weight:800;letter-spacing:3.5px;color:#bfe3c8;margin-top:3px}
+#ffSplash .ffsBottom{position:absolute;left:0;right:0;bottom:0;padding:0 22px calc(20px + env(safe-area-inset-bottom));text-align:center}
+#ffSplash .ffsBarWrap{height:14px;border-radius:99px;background:rgba(255,255,255,.14);border:1px solid rgba(255,215,94,.45);overflow:hidden;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+#ffSplashBar{height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#37d67a,#ffd75e);transition:width .18s ease}
+#ffSplash .ffsRow{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;color:#eafff1}
+#ffSplashPct{font-size:19px;font-weight:900;color:#ffd75e;text-shadow:0 1px 6px rgba(0,0,0,.7)}
+#ffSplash .ffsHint{font-size:13px;font-weight:700;color:#bfe3c8}
+#ffSplash .ffsCredits{margin-top:14px;font-size:13.5px;font-weight:800;letter-spacing:.6px;color:#ffe9a8;text-shadow:0 1px 8px rgba(0,0,0,.8)}
+</style>
+<div id="ffSplash" role="status" aria-label="Loading Frog Fight">
+  <img id="ffSplashArt" src="splash-vs.webp" alt="">
+  <div class="ffsShade"></div>
+  <div class="ffsTop">
+    <div class="ffsLogo">🐸</div>
+    <div class="ffsTitle">FROG FIGHT <span>1v1</span></div>
+    <div class="ffsSub">FROGZTRIK · POND DOJO</div>
+  </div>
+  <div class="ffsBottom">
+    <div class="ffsBarWrap"><div id="ffSplashBar"></div></div>
+    <div class="ffsRow"><span id="ffSplashPct">0%</span><span class="ffsHint" id="ffSplashHint">Cargando… / Loading…</span></div>
+    <div class="ffsCredits">Creado por LUNC Dev Studio y Frogztrik</div>
+  </div>
+</div>
+<script>
+/* GG-F60154 splash controller — see the block comment above. The
+   two timing constants can be overridden before this script runs
+   (window.__FF_SPLASH_MIN_MS / __FF_SPLASH_TIMEOUT_MS) — used by
+   the offline test harness; production defaults are 900 / 12000. */
+(function(){
+  var MIN_MS = (typeof window.__FF_SPLASH_MIN_MS === 'number') ? window.__FF_SPLASH_MIN_MS : 900;
+  var TIMEOUT_MS = (typeof window.__FF_SPLASH_TIMEOUT_MS === 'number') ? window.__FF_SPLASH_TIMEOUT_MS : 12000;
+  var MANIFEST = [
+    'newfrog-fight/green.webp','newfrog-fight/warrior.webp','newfrog-fight/soldier.webp',
+    'newfrog-fight/blue.webp','newfrog-fight/cosmo.webp','newfrog-fight/special.webp','newfrog-fight/gold.webp',
+    'boost-art/lily.webp','boost-art/green-pills.webp','boost-art/pads.webp','boost-art/legs.webp',
+    'boost-art/red-pills.webp','boost-art/tongue.webp','boost-art/force.webp','boost-art/wings.webp',
+    'boost-art/x2.webp','boost-art/silver-scale.webp','boost-art/gold-scale.webp','boost-art/diamond-scale.webp',
+    'boost-art/crimson-scale.webp','boost-art/chest-wood.webp','boost-art/chest-bronze.webp',
+    'boost-art/chest-silver.webp','boost-art/chest-gold.webp','boost-art/chest-premium.webp'
+  ];
+  var root = document.getElementById('ffSplash');
+  if (!root) { window.__splashGate = function(){}; return; }
+  var barEl = document.getElementById('ffSplashBar');
+  var pctEl = document.getElementById('ffSplashPct');
+  var hintEl = document.getElementById('ffSplashHint');
+  var artEl = document.getElementById('ffSplashArt');
+  var t0 = Date.now();
+  var totalAssets = MANIFEST.length + 1; /* +1: the splash art itself */
+  var settled = 0;
+  var gates = { dom: false, tg: false, state: false };
+  var done = false, shown = 0;
+
+  function gatesPassed(){ var n = 0; for (var k in gates) if (gates[k]) n++; return n; }
+  function paint(){
+    if (done) return;
+    var frac = (settled + gatesPassed()) / (totalAssets + 3);
+    var pct = Math.floor(frac * 100);
+    if (frac < 1 && pct > 99) pct = 99;
+    if (pct < shown) pct = shown;
+    shown = pct;
+    if (barEl) barEl.style.width = pct + '%';
+    if (pctEl) pctEl.textContent = pct + '%';
+    if (frac >= 1) finish();
+  }
+  function finish(){
+    if (done) return;
+    done = true;
+    if (barEl) barEl.style.width = '100%';
+    if (pctEl) pctEl.textContent = '100%';
+    if (hintEl) hintEl.textContent = '¡Listo! / Ready!';
+    var wait = Math.max(0, MIN_MS - (Date.now() - t0));
+    setTimeout(function(){
+      root.classList.add('ffsDone');
+      setTimeout(function(){ root.style.display = 'none'; }, 500);
+    }, wait);
+  }
+  function settleAsset(url, ok){
+    settled++;
+    if (!ok) { try { console.warn('[splash] asset failed to load:', url); } catch (e) {} }
+    paint();
+  }
+  /* the splash art counts through its own <img> element */
+  (function(){
+    var counted = false;
+    function once(ok){ if (counted) return; counted = true; settleAsset('splash-vs.webp', ok); }
+    if (!artEl) { once(false); return; }
+    if (artEl.complete && artEl.naturalWidth > 0) { once(true); return; }
+    if (artEl.complete && artEl.naturalHeight === 0 && artEl.src) {
+      /* complete but broken in some engines — still settled */
+      artEl.addEventListener('error', function(){ once(false); });
+      setTimeout(function(){ once(artEl.naturalWidth > 0); }, 300);
+      return;
+    }
+    artEl.addEventListener('load', function(){ once(true); });
+    artEl.addEventListener('error', function(){ once(false); });
+  })();
+  /* preload the manifest — plain Image() so the browser cache
+     warms the exact URLs the game will request later */
+  MANIFEST.forEach(function(url){
+    var im = new Image();
+    var counted = false;
+    function once(ok){ if (counted) return; counted = true; settleAsset(url, ok); }
+    im.onload = function(){ once(true); };
+    im.onerror = function(){ once(false); };
+    im.src = url;
+    if (im.complete) once(im.naturalWidth > 0);
+  });
+  /* gate: DOM ready */
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function(){ gates.dom = true; paint(); });
+  } else { gates.dom = true; }
+  /* gate: Telegram WebApp ready — the head script already called
+     ready(); calling it again is a documented no-op. Absent
+     Telegram (plain browser) the gate passes as N/A. */
+  try {
+    var TW = window.Telegram && window.Telegram.WebApp;
+    if (TW) { if (TW.ready) TW.ready(); gates.tg = true; }
+    else gates.tg = true;
+  } catch (e) { gates.tg = true; }
+  /* gate: first tg state — fired by the tg module (applyState and
+     the boot tgHello settle). Idempotent; a no-op after finish. */
+  window.__splashGate = function(name){
+    if (name === 'state' && !gates.state) { gates.state = true; paint(); }
+  };
+  /* safety: nothing may hang — force-settle everything */
+  setTimeout(function(){
+    if (done) return;
+    try { console.warn('[splash] safety timeout — force-settling'); } catch (e) {}
+    settled = totalAssets;
+    gates.dom = gates.tg = gates.state = true;
+    paint();
+  }, TIMEOUT_MS);
+  paint();
+})();
+</script>
 <div id="tonBar">
   <div class="tbT">🐸 FROG FIGHT · TELEGRAM / TON — VISTA PREVIA</div>
   <button id="tonConnectBtn" type="button" disabled>💎 Conectar billetera TON</button>
@@ -7104,6 +7267,9 @@ ffmsRender();
     /* GG-2DFBA4: owned backgrounds + the selection ride the same
        push into the backgrounds module (grid + arena backdrop). */
     try { if (window.__tgBgApply) window.__tgBgApply(d); } catch (e) {}
+    /* GG-F60154: the splash's state gate — an applied tg state
+       means the game's data channel is live. */
+    try { if (window.__splashGate) window.__splashGate('state'); } catch (e) {}
     var nv = document.getElementById('tgNameVal'); if (nv) nv.textContent = d.name || '';
     /* Monthly cycle note (GG-3C54A7): the accumulated points zero
        at 00:00 ET on the 28th — the server sends the current
@@ -7695,7 +7861,12 @@ ffmsRender();
       flushQueue();
       try { ffbLoadRank(); } catch (e) {}
     }
-  }).catch(function(){});
+    /* GG-F60154: the hello round-trip settled — if it carried no
+       applicable state (guest / refused), the splash's state gate
+       still passes here so nobody waits on data that isn't coming.
+       On the success path applyState already fired the gate. */
+    try { if (window.__splashGate) window.__splashGate('state'); } catch (e) {}
+  }).catch(function(){ try { if (window.__splashGate) window.__splashGate('state'); } catch (e) {} });
   setInterval(function(){
     if (!ready) return;
     call('tgState', {}).then(function(res){ if (res.d && res.d.tg && res.d.ok) applyState(res.d); }).catch(function(){});
