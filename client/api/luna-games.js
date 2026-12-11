@@ -10534,7 +10534,19 @@ export async function ffrHandler(req, res) {
    viewing and paying makes the mark reject. Non-holders stay
    visible with reason 'no-nft', are excluded from the payable
    total, and can never be marked paid. The 5% fee and the
-   0.4 TON minimum stay exactly as built (GG-CF311C fix). */
+   0.4 TON minimum stay exactly as built (GG-CF311C fix).
+
+   IN-GAME STARS COUNTER (GG-5F350B): the player record carries
+   a `stars` field — OUR OWN in-game Stars counter, served by
+   tgPublic so the TON copy's 🎒 wallet card can show the
+   player's three balances (Stars / TON / huevas) side by side.
+   It is NOT a read of the player's Telegram account: Telegram
+   exposes no API for a bot to read a user's personal Stars
+   balance, and this surface never claims to. Nothing credits
+   the counter today (charging is locked — the GG-11DCF8
+   checklist), so it reads 0 for everyone until the payments
+   phase gives it a source; the field exists so the display is
+   the real stored figure, never a page-invented one. */
 const TG_PTS_WIN = 0; /* GG-B8BED0: a normal match win pays NO points — huevas are King-only now */
 const TG_PTS_KING_WIN = 10;
 const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
@@ -10970,7 +10982,7 @@ function tgCycleTouch(p, now) {
 }
 
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', 'tg:player:' + id]]);
@@ -11032,6 +11044,7 @@ async function tgPublic(p, s, xUrl) {
   return {
     ok: true, tg: true, id: p.id, name: p.name || '',
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
+    stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter (see block comment) */
     cycle: cyc.id, cycleEnds: cyc.ends,
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',

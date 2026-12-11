@@ -813,6 +813,31 @@ body{font-weight:700}
         <div id="tonNftLine" class="note" style="margin-top:6px"></div>
         <div id="tonNftGrid" style="display:none;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:8px"></div>
       </div>
+      <!-- GG-5F350B: 🎒 in-game balances — the player's three
+           figures side by side: ⭐ Stars (OUR in-game counter on
+           the player's tg record, NOT their Telegram account —
+           Telegram gives bots no way to read a user's personal
+           Stars balance), 💎 TON (the connected TON wallet's live
+           chain balance), 🥚 huevas (current-cycle tg points).
+           Driven by the balances module near the end of the page;
+           hidden until a tg state or a TON wallet exists. -->
+      <div id="tgBalBox" style="display:none;margin:10px 0 2px">
+        <div class="subTitle" style="margin-bottom:4px">🎒 <span data-i="tgBalTitle">IN-GAME BALANCES</span></div>
+        <div style="display:flex;gap:8px">
+          <div style="flex:1;background:#0b1712;border:1px solid var(--hair);border-radius:12px;padding:8px 4px;text-align:center">
+            <div class="note" style="margin:0" data-i="tgBalStars">⭐ STARS (IN-GAME)</div>
+            <div id="tgBalStarsVal" style="font-size:18px;font-weight:900;color:#ffe066;line-height:1.25">—</div>
+          </div>
+          <div style="flex:1;background:#0b1712;border:1px solid var(--hair);border-radius:12px;padding:8px 4px;text-align:center">
+            <div class="note" style="margin:0" data-i="tgBalTon">💎 TON BALANCE</div>
+            <div id="tgBalTonVal" style="font-size:18px;font-weight:900;color:#8ad8ff;line-height:1.25">—</div>
+          </div>
+          <div style="flex:1;background:#0b1712;border:1px solid var(--hair);border-radius:12px;padding:8px 4px;text-align:center">
+            <div class="note" style="margin:0" id="tgBalPtsLbl">🥚 Spawn</div>
+            <div id="tgBalPtsVal" style="font-size:18px;font-weight:900;color:#8affc1;line-height:1.25">—</div>
+          </div>
+        </div>
+      </div>
       <div id="mwBalBox" style="display:none;margin:10px 0 2px">
         <div class="subTitle" style="margin-bottom:4px">💰 <span data-i="mwBalTitle">YOUR BALANCES</span></div>
         <div style="display:flex;gap:8px">
@@ -1624,6 +1649,8 @@ Object.assign(I.zh,{ffrKingEarned:"👑 赢得 +{a} LUNC — 青蛙王的奖赏�
 
 Object.assign(I.en,{mwBalTitle:"YOUR BALANCES",mwLuncBal:"TON BALANCE",mwRewBal:"REWARDS BALANCE",mwBalFail:"Couldn't load"});
 Object.assign(I.es,{mwBalTitle:"TUS SALDOS",mwLuncBal:"SALDO TON",mwRewBal:"SALDO DE RECOMPENSAS",mwBalFail:"No se pudo cargar"});
+Object.assign(I.en,{tgBalTitle:"IN-GAME BALANCES",tgBalStars:"⭐ STARS (IN-GAME)",tgBalTon:"💎 TON BALANCE"});
+Object.assign(I.es,{tgBalTitle:"SALDOS EN EL JUEGO",tgBalStars:"⭐ STARS (EN EL JUEGO)",tgBalTon:"💎 SALDO TON"});
 Object.assign(I.pt,{mwBalTitle:"SEUS SALDOS",mwLuncBal:"SALDO TON",mwRewBal:"SALDO DE RECOMPENSAS",mwBalFail:"Não foi possível carregar"});
 Object.assign(I.fr,{mwBalTitle:"VOS SOLDES",mwLuncBal:"SOLDE TON",mwRewBal:"SOLDE DE RÉCOMPENSES",mwBalFail:"Échec du chargement"});
 Object.assign(I.de,{mwBalTitle:"DEINE GUTHABEN",mwLuncBal:"TON-GUTHABEN",mwRewBal:"BELOHNUNGSGUTHABEN",mwBalFail:"Laden fehlgeschlagen"});
@@ -7013,6 +7040,14 @@ ffmsRender();
     var pu = document.getElementById('tgPtsUnit');
     if (pu) { var ulg = 'en'; try { ulg = String(lang || 'en').slice(0, 2); } catch (e) {} pu.textContent = ulg === 'es' ? 'huevas' : (ulg === 'en' ? 'spawn' : 'pts'); }
     try { if (window.__tgRenderRedeem) window.__tgRenderRedeem(); } catch (e) {}
+    /* GG-5F350B: the 🎒 balances card rides the same state push
+       (points + the in-game stars counter off the record). */
+    try { if (window.__tgBalApply) window.__tgBalApply(d); } catch (e) {}
+    /* GG-A1E178: the in-game boost inventory rides it too — the
+       server list is already expiry-filtered, so what lands here
+       is exactly what the wallet, the slots and the fight engine
+       may use. */
+    try { tgApplyBoosts(d); } catch (e) {}
     var nv = document.getElementById('tgNameVal'); if (nv) nv.textContent = d.name || '';
     /* Monthly cycle note (GG-3C54A7): the accumulated points zero
        at 00:00 ET on the 28th — the server sends the current
@@ -7507,6 +7542,96 @@ ffmsRender();
     if (!ready) return;
     call('tgState', {}).then(function(res){ if (res.d && res.d.tg && res.d.ok) applyState(res.d); }).catch(function(){});
   }, 30000);
+})();
+</script>
+<script>
+/* ===== 🎒 IN-GAME BALANCES CARD (GG-5F350B) =====
+   The three figures of the player's 🎒 wallet card (#tgBalBox,
+   inside #walletCard):
+   - ⭐ Stars: OUR in-game counter, read off the player's tg
+     record (the `stars` field tgPublic serves). It is NOT the
+     player's Telegram Stars balance — Telegram exposes no API
+     for a bot to read a user's personal Stars — and the label
+     says "(in-game)" / "(en el juego)" so nobody mistakes it.
+     Nothing credits it while charging is locked, so today it
+     shows the real stored figure: 0.
+   - 💎 TON: the connected TON wallet's LIVE chain balance —
+     the same read-only toncenter → tonapi pattern the TON bar
+     and the payment sheet use. No wallet connected → "—".
+   - 🥚 Huevas: the player's current-cycle tg points, the same
+     figure the points line shows (unit follows the GG-28B083
+     rename: ES huevas, EN spawn, other languages pts).
+   State arrives through window.__tgBalApply (the tg module's
+   applyState pushes every tg response here) and through a
+   window.__tonWallet watch for the TON side. The card stays
+   hidden until a tg state or a TON wallet exists. A failed
+   chain read shows "—", never an invented number. Refreshes
+   on every state push, on wallet connect/disconnect, and
+   when the 🎒 wallet tab opens. */
+(function(){
+  var pts = null, stars = null;
+  var tonAddr = '', tonTxt = null;
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function fmtTon(nano){
+    var s = String(nano == null ? '' : nano).replace(/[^0-9]/g, ''); if (!s) return '0';
+    while (s.length < 10) s = '0' + s;
+    var whole = s.slice(0, s.length - 9).replace(/^0+(?=\d)/, '');
+    var frac = s.slice(s.length - 9).replace(/0+$/, '').slice(0, 4);
+    return (whole || '0') + (frac ? '.' + frac : '');
+  }
+  /* Read-only balance: toncenter (keyless) first, tonapi as
+     fallback — the TON bar's exact pattern. */
+  function fetchBalance(addr){
+    return fetch('https://toncenter.com/api/v2/getAddressBalance?address=' + encodeURIComponent(addr))
+      .then(function(r){ return r.json(); })
+      .then(function(j){ if (j && j.ok && j.result != null) return String(j.result); throw new Error('toncenter'); })
+      .catch(function(){
+        return fetch('https://tonapi.io/v2/accounts/' + encodeURIComponent(addr))
+          .then(function(r){ return r.json(); })
+          .then(function(j){ if (j && j.balance != null) return String(j.balance); throw new Error('tonapi'); });
+      });
+  }
+  function render(){
+    var box = document.getElementById('tgBalBox'); if (!box) return;
+    var show = (pts !== null) || !!tonAddr;
+    box.style.display = show ? '' : 'none';
+    if (!show) return;
+    var sv = document.getElementById('tgBalStarsVal');
+    if (sv) sv.textContent = (stars === null) ? '—' : String(stars);
+    var pv = document.getElementById('tgBalPtsVal');
+    if (pv) pv.textContent = (pts === null) ? '—' : String(pts);
+    var pl = document.getElementById('tgBalPtsLbl');
+    if (pl) pl.textContent = (lg() === 'es') ? '🥚 Huevas' : ((lg() === 'en') ? '🥚 Spawn' : '🥚 Pts');
+    var tv = document.getElementById('tgBalTonVal');
+    if (tv) tv.textContent = !tonAddr ? '—' : ((tonTxt === null) ? '…' : tonTxt);
+  }
+  window.__tgBalApply = function(d){
+    if (!d || !d.tg) return;
+    pts = Math.max(0, Math.floor(Number(d.points) || 0));
+    stars = Math.max(0, Math.floor(Number(d.stars) || 0));
+    render();
+  };
+  function watchTon(){
+    var w = ''; try { w = String(window.__tonWallet || ''); } catch (e) {}
+    if (w !== tonAddr) {
+      tonAddr = w; tonTxt = null; render();
+      if (w) {
+        var want = w;
+        fetchBalance(w).then(function(nano){ if (tonAddr === want) { tonTxt = '💎 ' + fmtTon(nano); render(); } })
+          .catch(function(){ if (tonAddr === want) { tonTxt = '—'; render(); } });
+      }
+      return;
+    }
+    render(); /* language may have changed under us */
+  }
+  /* Refresh when the 🎒 wallet view opens. */
+  try {
+    document.querySelectorAll('.menuTab').forEach(function(tb){
+      if (tb.dataset && tb.dataset.mtab === 'wallet') tb.addEventListener('click', function(){ watchTon(); });
+    });
+  } catch (e) {}
+  setInterval(watchTon, 1500);
+  watchTon();
 })();
 </script>
 
