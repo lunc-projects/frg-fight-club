@@ -878,6 +878,11 @@ body{font-weight:700}
       <div id="tgBgBox" style="margin-top:12px">
         <div class="subTitle" style="margin-bottom:4px">🖼️ <span id="tgBgTitle">BACKGROUNDS</span></div>
         <p class="note" id="tgBgNote" style="margin:2px 0 8px"></p>
+        <!-- Owner self-grant: stays display:none for everyone
+             until the tg module's owner gate (evalAdmin) opens it
+             via window.__tgAdminGate; the backgrounds module
+             wires the click to the server's tgBgGrant. -->
+        <button type="button" id="tgBgGrantSelf" class="ghostBtn" style="display:none;width:100%;margin:2px 0 4px">🎁 Grant me the published backgrounds</button>
         <div id="tgBgGrid" style="display:none;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:8px"></div>
         <div id="tgBgLine" class="note" style="margin-top:6px"></div>
       </div>
@@ -7373,6 +7378,10 @@ ffmsRender();
        (display:none, no layout gap) for everyone else. */
     var info = document.getElementById('tgTonInfo');
     if (info) info.style.display = ok ? '' : 'none';
+    /* The Background Skins self-grant button (in the FONDOS
+       section) rides THIS same gate — the backgrounds module
+       registers window.__tgAdminGate to show/hide it. */
+    try { if (window.__tgAdminGate) window.__tgAdminGate(ok); } catch (e) {}
     if (ok) { if (!adminBox) buildAdmin(); if (!payBox) buildPayout(); }
     else {
       if (adminBox) { try { adminBox.remove(); } catch (e) {} adminBox = null; }
@@ -7384,8 +7393,8 @@ ffmsRender();
     var es = lg === 'es';
     var P = window.__tgPrices || { packTon: 3, markup: 1.05, withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01 };
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', pack: 'Pack (TON)', markup: 'Recargo USDT (×)', fee: 'Comisión de pago (%)', min: 'Pago mínimo (TON)', chest: 'Cofre premium (TON)', life: 'Caja de vidas (TON)', redeem: 'Descuento: 100 huevas = (TON de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (TON)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.' }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', pack: 'Pack (TON)', markup: 'USDT markup (×)', fee: 'Payout fee (%)', min: 'Payout minimum (TON)', chest: 'Premium chest (TON)', life: 'Life box (TON)', redeem: 'Discount: 100 spawn = (TON reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (TON)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.' };
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', pack: 'Pack (TON)', markup: 'Recargo USDT (×)', fee: 'Comisión de pago (%)', min: 'Pago mínimo (TON)', chest: 'Cofre premium (TON)', life: 'Caja de vidas (TON)', redeem: 'Descuento: 100 huevas = (TON de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (TON)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.', bgTitle: '🖼️ Fondos — otorgar a un jugador', bgTarget: 'Telegram ID del jugador', bgGrant: 'Otorgar fondos publicados', bgNeedId: 'Escribe primero el Telegram ID del jugador.', bgNone: 'Todavía no hay fondos publicados.', bgDone: '✅ Listo — ese jugador ya tiene {n} fondos ({a} nuevos).', bgFail: 'No se pudo otorgar: {e}' }
+      : { title: '🛠 GAME PRICES — OWNER ONLY', pack: 'Pack (TON)', markup: 'USDT markup (×)', fee: 'Payout fee (%)', min: 'Payout minimum (TON)', chest: 'Premium chest (TON)', life: 'Life box (TON)', redeem: 'Discount: 100 spawn = (TON reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (TON)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.', bgTitle: '🖼️ Backgrounds — grant to a player', bgTarget: 'Player Telegram ID', bgGrant: 'Grant published backgrounds', bgNeedId: 'Enter the player’s Telegram ID first.', bgNone: 'No published backgrounds yet.', bgDone: '✅ Done — that player now owns {n} backgrounds ({a} new).', bgFail: 'Could not grant: {e}' };
     var fields = [['packTon', L.pack], ['markup', L.markup], ['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star]];
     adminBox = document.createElement('div');
     adminBox.id = 'tgAdminPanel';
@@ -7397,6 +7406,19 @@ ffmsRender();
     });
     h += '<button id="tgAdmSave" type="button" style="margin-top:10px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' + L.save + '</button>' +
       '<div id="tgAdmLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>';
+    /* Background grant row (GG-2DFBA4 follow-up): the owner
+       types a player's Telegram id and grants them every
+       published background (TG_BG_ART_READY) in one tap, so
+       testers can review each art batch. The call is the
+       server's tgBgGrant — owner-gated and deduping on the
+       server, exactly like the save above; this row is only
+       ever built while evalAdmin passes. */
+    h += '<div style="margin-top:12px;border-top:1px solid rgba(232,193,90,.35);padding-top:10px">' +
+      '<div style="color:#ffe9a8;font-size:13px;font-weight:800">' + L.bgTitle + '</div>' +
+      '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px;color:#e9f5ee;font-size:13px;font-weight:700;margin-top:6px">' + L.bgTarget +
+      '<input id="tgAdmBgTarget" type="number" step="1" min="0" inputmode="numeric" style="width:110px;padding:6px 8px;border-radius:8px;border:1px solid #7d6a2f;background:#0d2417;color:#ffe9a8;font-size:13px;font-weight:700"></label>' +
+      '<button id="tgAdmBgGrant" type="button" style="margin-top:10px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' + L.bgGrant + '</button>' +
+      '<div id="tgAdmBgLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div></div>';
     adminBox.innerHTML = h;
     var anchor = document.getElementById('tgRefBox');
     if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(adminBox, anchor.nextSibling);
@@ -7413,6 +7435,21 @@ ffmsRender();
           if (line2) line2.textContent = L.saved;
         } else if (line2) line2.textContent = L.fail;
       }).catch(function(){ var line3 = document.getElementById('tgAdmLine'); if (line3) line3.textContent = L.fail; });
+    });
+    var bgBtn = document.getElementById('tgAdmBgGrant');
+    if (bgBtn) bgBtn.addEventListener('click', function(){
+      var tEl = document.getElementById('tgAdmBgTarget');
+      var line = document.getElementById('tgAdmBgLine');
+      var target = tEl ? String(tEl.value || '').trim() : '';
+      var ids = Array.isArray(window.TG_BG_ART_READY) ? window.TG_BG_ART_READY.slice() : [];
+      if (!/^\d{1,20}$/.test(target)) { if (line) line.textContent = L.bgNeedId; return; }
+      if (!ids.length) { if (line) line.textContent = L.bgNone; return; }
+      if (line) line.textContent = '…';
+      call('tgBgGrant', { targetId: target, ids: ids }).then(function(res){
+        var l2 = document.getElementById('tgAdmBgLine'); if (!l2) return;
+        if (res.d && res.d.ok) l2.textContent = L.bgDone.replace('{n}', String((res.d.bgs || []).length)).replace('{a}', String(res.d.added || 0));
+        else l2.textContent = L.bgFail.replace('{e}', (res.d && res.d.error) ? String(res.d.error) : ('HTTP ' + res.status));
+      }).catch(function(){ var l3 = document.getElementById('tgAdmBgLine'); if (l3) l3.textContent = L.bgFail.replace('{e}', 'network'); });
     });
   }
   /* --- owner month-end payout panel (Goliath GG-CF311C) ---
@@ -7825,6 +7862,12 @@ ffmsRender();
   var API = '/api/luna-games?tg=1';
   var WA = (window.Telegram && window.Telegram.WebApp) || null;
   var INIT = (WA && WA.initData) ? String(WA.initData) : '';
+  /* Own Telegram id (display plumbing, same read the tg module
+     makes) — the target of the owner's self-grant below. The
+     server never trusts it: tgBgGrant re-validates the caller
+     from the initData signature and checks the owner id. */
+  var myId = '';
+  try { myId = String((WA && WA.initDataUnsafe && WA.initDataUnsafe.user && WA.initDataUnsafe.user.id) || ''); } catch (e) {}
   var owned = [];        /* ids from the server record */
   var sel = 0;           /* 0 = the default arena */
   var curImg = null, curImgId = 0, wantId = 0;
@@ -7839,7 +7882,10 @@ ffmsRender();
       rar: { common: 'Común', rare: 'Raro', epic: 'Épico', legendary: 'Legendario' },
       select: 'SELECCIONAR', selected: '✓ SELECCIONADO',
       applied: '🖼️ Fondo aplicado: {name} — ¡a LUCHAR!',
-      err: 'No se pudo guardar tu fondo — inténtalo de nuevo.'
+      err: 'No se pudo guardar tu fondo — inténtalo de nuevo.',
+      grantSelf: '🎁 Otorgarme los fondos publicados',
+      grantedSelf: '✅ Fondos otorgados: ya tienes {n} fondos ({a} nuevos).',
+      grantErr: 'No se pudieron otorgar los fondos: {e}'
     } : {
       title: 'BACKGROUNDS',
       note: 'Pick a background you own and your fight arena wears it. New backgrounds arrive in art batches; sales open with the payments phase.',
@@ -7847,7 +7893,10 @@ ffmsRender();
       rar: { common: 'Common', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' },
       select: 'SELECT', selected: '✓ SELECTED',
       applied: '🖼️ Background applied: {name} — time to FIGHT!',
-      err: 'Your background could not be saved — try again.'
+      err: 'Your background could not be saved — try again.',
+      grantSelf: '🎁 Grant me the published backgrounds',
+      grantedSelf: '✅ Backgrounds granted: you now own {n} backgrounds ({a} new).',
+      grantErr: 'The backgrounds could not be granted: {e}'
     };
   }
   var LOCKED = '🔜 Próximamente — Fase 2: en esta vista previa TON no hay pagos activos. / Phase 2 — no payments are active in this TON preview.';
@@ -7931,6 +7980,7 @@ ffmsRender();
     lastLang = lg();
     var title = document.getElementById('tgBgTitle'); if (title) title.textContent = S().title;
     var note = document.getElementById('tgBgNote'); if (note) note.textContent = S().note;
+    var grantBtn = document.getElementById('tgBgGrantSelf'); if (grantBtn) grantBtn.textContent = S().grantSelf;
     var grid = document.getElementById('tgBgGrid'); if (!grid) return;
     var ready = Array.isArray(window.TG_BG_ART_READY) ? window.TG_BG_ART_READY.slice().sort(function(a, b){ return a - b; }) : [];
     grid.style.display = 'grid';
@@ -7979,6 +8029,44 @@ ffmsRender();
     setSel(Math.floor(Number(d.bgSel) || 0));
     render();
   };
+
+  /* --- owner self-grant ---
+     The #tgBgGrantSelf button sits in the section header for
+     everyone in the markup but stays display:none until the tg
+     module's owner gate (evalAdmin — the server-validated
+     Telegram id AND the owner's connected wallet) reports open
+     through window.__tgAdminGate. The click calls the server's
+     tgBgGrant with target = the owner's own id and ids = every
+     published background; the server re-checks the owner id on
+     the call itself, so a forged visible button still gets a
+     403 and grants nothing. On success the grid re-renders from
+     the bgs list the server returns, and the line reports how
+     many he owns now (and how many were new). */
+  window.__tgAdminGate = function(ok){
+    var b = document.getElementById('tgBgGrantSelf');
+    if (b) b.style.display = ok ? '' : 'none';
+  };
+  var gsb = document.getElementById('tgBgGrantSelf');
+  if (gsb) gsb.addEventListener('click', function(){
+    var ids = Array.isArray(window.TG_BG_ART_READY) ? window.TG_BG_ART_READY.slice() : [];
+    if (!INIT || !myId) { line(S().grantErr.replace('{e}', 'Telegram')); return; }
+    if (!ids.length) { line(S().grantErr.replace('{e}', '—')); return; }
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgBgGrant', initData: INIT, targetId: myId, ids: ids }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }).then(function(d){ return { status: r.status, d: d }; }); })
+      .then(function(res){
+        if (res.d && res.d.ok) {
+          owned = Array.isArray(res.d.bgs) ? res.d.bgs.slice() : owned;
+          render();
+          line(S().grantedSelf.replace('{n}', String(owned.length)).replace('{a}', String(res.d.added || 0)));
+        } else {
+          line(S().grantErr.replace('{e}', (res.d && res.d.error) ? String(res.d.error) : ('HTTP ' + res.status)));
+        }
+      })
+      .catch(function(){ line(S().grantErr.replace('{e}', 'network')); });
+  });
+  /* If the owner gate had already passed before this module
+     loaded, the price panel exists — match its state. */
+  if (document.getElementById('tgAdminPanel')) window.__tgAdminGate(true);
 
   try { render(); } catch (e) {}
   setInterval(function(){ if (lg() !== lastLang) render(); }, 1500);
