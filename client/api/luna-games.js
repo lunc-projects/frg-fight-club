@@ -10606,12 +10606,7 @@ export async function ffrHandler(req, res) {
    an update is by construction an anomaly (or a harness
    replay), never a delivery to fulfill silently.
    Products: 'lives' (the life box — FFL_BOX_LIVES lives into
-   the day state's bonus pool), 'pack' (the LUNC pack of the
-   pack block: 10,000 LUNC per pack — the Stars flow collects
-   no Terra address, so the credit is an entitlement counted
-   on the player record as `packsOwed`, served by tgPublic;
-   the LUNC itself is fulfilled through the existing pack
-   channel, exactly as pack orders are claims on a runner),
+   the day state's bonus pool),
    'boost:<CODE>' (a direct-buy boost from the frogctl FFB /
    FFBP catalogs at its LIVE price — chests are NOT in the
    Stars set: a chest is a Terra mint-runner draw, not a
@@ -10620,6 +10615,17 @@ export async function ffrHandler(req, res) {
    60/25/10/5 composition, excluding backgrounds the player
    already owns; when every tier is exhausted it returns null
    and the payment records bgId null — collection complete).
+   The pack is NOT a Stars product (GG-42B422): its only
+   fulfillment definition belonged to another version of the
+   game and is undefined in this one — Manus's dictamen
+   flagged it and Goliath ruled it out. The route sells ONLY
+   products fully defined in the Telegram game's own terms.
+   The TON-denominated pack card stays on the page as display
+   with its locked payment sheet, but tgStarsParseProduct
+   rejects 'pack' like any unknown product, no pack price is
+   computed anywhere in this route, and no code path can
+   credit one — a fabricated pack payment matches no pending
+   invoice and lands as 'unmatched'.
    Refunds: the bot's owner-only /refund looks the payment up
    here (refund_lookup), calls refundStarPayment itself, then
    marks the record (refund_mark). A refund does NOT un-credit
@@ -10768,10 +10774,11 @@ async function tgStarsBoostLunc(code) {
   return { coll, code: c, lunc, paused: !!(F.shopPaused || g.emergencyStop) };
 }
 /* Parse a Stars product string into canonical form, or null.
-   Grammar: 'lives' | 'pack' | 'bg' | 'boost:<CODE>'. */
+   Grammar: 'lives' | 'bg' | 'boost:<CODE>'. GG-42B422: 'pack'
+   is deliberately NOT in the grammar — see the block comment. */
 function tgStarsParseProduct(raw) {
   const s = String(raw || '').trim().toLowerCase();
-  if (s === 'lives' || s === 'pack' || s === 'bg') return s;
+  if (s === 'lives' || s === 'bg') return s;
   const m = /^boost:([a-z0-9]{2,24})$/.exec(s);
   if (m) return 'boost:' + m[1].toUpperCase();
   return null;
@@ -10790,10 +10797,6 @@ async function tgStarsPriceFor(product, prices) {
   if (product === 'lives') {
     const stars = tgStarsTwin(prices.lifeBoxTon, prices);
     return stars ? { stars, title: 'Frog Fight Life Box', desc: FFL_BOX_LIVES + ' extra lives, credited in-game. / ' + FFL_BOX_LIVES + ' vidas extra, acreditadas en el juego.' } : null;
-  }
-  if (product === 'pack') {
-    const stars = tgStarsTwin(prices.packTon, prices);
-    return stars ? { stars, title: 'Frog Fight LUNC Pack', desc: 'One pack of 10,000 LUNC, fulfilled through the pack channel. / Un paquete de 10.000 LUNC, entregado por el canal de paquetes.' } : null;
   }
   if (product.startsWith('boost:')) {
     const b = await tgStarsBoostLunc(product.slice(6));
@@ -10893,12 +10896,6 @@ async function tgStarsApplyCredit(uid, product) {
     s.bonus = Number(s.bonus || 0) + FFL_BOX_LIVES;
     await tgSaveState(uid, s);
     return { kind: 'lives', lives: FFL_BOX_LIVES };
-  }
-  if (product === 'pack') {
-    p.packsOwed = Math.max(0, Math.floor(Number(p.packsOwed) || 0)) + 1;
-    tgBoostsClean(p, now); tgBgsClean(p);
-    await tgSavePlayer(p);
-    return { kind: 'pack', packsOwed: p.packsOwed, luncPerPack: 10000 };
   }
   if (product === 'bg') {
     tgBgsClean(p);
@@ -11458,7 +11455,7 @@ function tgBgsClean(p) {
 }
 
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], bgs: [], bgSel: 0, packsOwed: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], bgs: [], bgSel: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', 'tg:player:' + id]]);
@@ -11521,7 +11518,6 @@ async function tgPublic(p, s, xUrl) {
     ok: true, tg: true, id: p.id, name: p.name || '',
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter (see block comment) */
-    packsOwed: Math.max(0, Math.floor(Number(p.packsOwed) || 0)), /* GG-EC94CD: LUNC packs bought in Stars, awaiting pack-channel fulfillment */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     cycle: cyc.id, cycleEnds: cyc.ends,
