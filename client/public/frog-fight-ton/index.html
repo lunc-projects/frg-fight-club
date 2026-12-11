@@ -685,19 +685,22 @@ body{font-weight:700}
       <div id="ffsList"></div>
     </div>
 
-    <!-- MONDAY PAYOUT pot (Goliath, Nov 22, 2026): public total of
-         ALL rewards accumulated for the Monday 12:00 PM ET payout,
-         read live from the rewards router (?ffrewards=1&pot=1 —
-         aggregate only, no wallet data). Balances in the game are
-         referential until the Monday payment lands. -->
+    <!-- ACCUMULATED-TO-PAY pot (Goliath, Nov 22, 2026; wording
+         GG-CF311C, Dec 11, 2026): public total of ALL rewards
+         accumulated to be paid, read live from the rewards router
+         (?ffrewards=1&pot=1 — aggregate only, no wallet data).
+         On TON the payout runs at the MONTHLY cycle close (the
+         28th, 00:00 ET), so the card counts down to that.
+         Balances in the game are referential until the payment
+         lands. -->
     <div class="card" id="potCard">
-      <div class="subTitle" style="margin-bottom:4px">💰 <span data-i="potTitle">MONDAY PAYOUT</span></div>
+      <div class="subTitle" style="margin-bottom:4px">💰 <span data-i="potTitle">ACCUMULATED TO PAY</span></div>
       <p class="note center" style="margin-bottom:2px" data-i="potLabel">TOTAL REWARDS TO BE PAID</p>
       <div id="potTotal" style="text-align:center;font-size:34px;font-weight:900;color:#ffe066;line-height:1.1">…</div>
       <p class="note center" id="potPlayers"></p>
-      <p class="note center" style="margin-top:8px;margin-bottom:2px" data-i="potPaysIn">PAID MONDAY AT 12:00 PM ET · IN</p>
+      <p class="note center" style="margin-top:8px;margin-bottom:2px" data-i="potPaysIn">PAID AT THE MONTHLY CYCLE CLOSE · IN</p>
       <div class="wdTimer" id="potTimer">…</div>
-      <p class="note center" data-i="potNote">Balances shown in the game are for reference only — your rewards are final once the Monday payment lands in your wallet.</p>
+      <p class="note center" data-i="potNote">Balances shown in the game are for reference only — your rewards are final once the monthly payment lands in your wallet.</p>
     </div>
 
     <div class="card" id="fighterCard">
@@ -1563,8 +1566,8 @@ Object.assign(I.th,{mwBalTitle:"ยอดคงเหลือของคุณ
 Object.assign(I.ko,{mwBalTitle:"내 잔액",mwLuncBal:"TON 잔액",mwRewBal:"보상 잔액",mwBalFail:"불러오지 못했습니다"});
 Object.assign(I.ja,{mwBalTitle:"あなたの残高",mwLuncBal:"TON残高",mwRewBal:"報酬残高",mwBalFail:"読み込めませんでした"});
 Object.assign(I.zh,{mwBalTitle:"你的余额",mwLuncBal:"TON 余额",mwRewBal:"奖励余额",mwBalFail:"无法加载"});
-Object.assign(I.en,{potTitle:"MONDAY PAYOUT",potLabel:"TOTAL REWARDS TO BE PAID",potPlayers:"{a} players have rewards waiting",potPaysIn:"PAID MONDAY AT 12:00 PM ET · IN",potNote:"Balances shown in the game are for reference only — your rewards are final once the Monday payment lands in your wallet."});
-Object.assign(I.es,{potTitle:"PAGO DEL LUNES",potLabel:"TOTAL DE RECOMPENSAS POR PAGAR",potPlayers:"{a} jugadores tienen recompensas en espera",potPaysIn:"SE PAGA EL LUNES A LAS 12:00 PM ET · EN",potNote:"Los saldos que se muestran en el juego son solo referenciales — tus recompensas son finales cuando el pago del lunes llega a tu billetera."});
+Object.assign(I.en,{potTitle:"ACCUMULATED TO PAY",potLabel:"TOTAL REWARDS TO BE PAID",potPlayers:"{a} players have rewards waiting",potPaysIn:"PAID AT THE MONTHLY CYCLE CLOSE · IN",potNote:"Balances shown in the game are for reference only — your rewards are final once the monthly payment lands in your wallet."});
+Object.assign(I.es,{potTitle:"ACUMULADO A PAGAR",potLabel:"TOTAL DE RECOMPENSAS POR PAGAR",potPlayers:"{a} jugadores tienen recompensas en espera",potPaysIn:"SE PAGA AL CIERRE DEL CICLO MENSUAL · EN",potNote:"Los saldos que se muestran en el juego son solo referenciales — tus recompensas son finales cuando el pago mensual llega a tu billetera."});
 Object.assign(I.pt,{potTitle:"PAGAMENTO DE SEGUNDA",potLabel:"TOTAL DE RECOMPENSAS A PAGAR",potPlayers:"{a} jogadores têm recompensas aguardando",potPaysIn:"PAGO NA SEGUNDA ÀS 12:00 PM ET · EM",potNote:"Os saldos mostrados no jogo são apenas de referência — suas recompensas são finais quando o pagamento de segunda chegar à sua carteira."});
 Object.assign(I.fr,{potTitle:"PAIEMENT DU LUNDI",potLabel:"TOTAL DES RÉCOMPENSES À PAYER",potPlayers:"{a} joueurs ont des récompenses en attente",potPaysIn:"PAYÉ LUNDI À 12 H 00 ET · DANS",potNote:"Les soldes affichés dans le jeu sont donnés à titre indicatif — vos récompenses sont définitives une fois le paiement du lundi arrivé dans votre portefeuille."});
 Object.assign(I.de,{potTitle:"MONTAGS-AUSZAHLUNG",potLabel:"GESAMTE ZU ZAHLENDE BELOHNUNGEN",potPlayers:"{a} Spieler haben Belohnungen in Wartestellung",potPaysIn:"AUSZAHLUNG MONTAG 12:00 PM ET · IN",potNote:"Die im Spiel angezeigten Guthaben sind nur Richtwerte — deine Belohnungen sind endgültig, sobald die Montagszahlung in deiner Wallet ankommt."});
@@ -5878,29 +5881,38 @@ ffmsRender();
 })();
 </script>
 <script>
-/* ===== Monday payout pot (Goliath ask, Nov 22, 2026) =====
+/* ===== Accumulated-to-pay pot (Goliath ask, Nov 22, 2026;
+   monthly wording GG-CF311C, Dec 11, 2026) =====
    Public card on the main page: the TOTAL of every player's
-   rewards balance accumulated for the Monday payout, read from
-   the rewards router's aggregate endpoint (?ffrewards=1&pot=1 —
-   totals + player count only, no wallet data). The countdown
-   targets the next Monday 12:00 PM America/New_York, when the
-   accumulation freezes and Goliath loads the rewards wallet for
-   the payout. Display only — this script moves nothing; player
-   balances are referential until the payment lands. A failed
-   read shows an honest "couldn't load", never a fake 0. */
+   rewards balance accumulated to be paid, read from the
+   rewards router's aggregate endpoint (?ffrewards=1&pot=1 —
+   totals + player count only, no wallet data). On TON the
+   payout runs monthly, so the countdown targets the MONTHLY
+   CYCLE CLOSE — 00:00 ET on the 28th, the same boundary the
+   tg backend zeroes points at (GG-3C54A7) — when Goliath runs
+   the month-end payouts from his owner panel. Display only —
+   this script moves nothing; player balances are referential
+   until the payment lands. A failed read shows an honest
+   "couldn't load", never a fake 0. */
 (function(){
   var POT_API = '/api/luna-games?ffrewards=1&pot=1';
   var totalTxt = null, playersTxt = null, fail = false, seenLang = null;
-  /* Next Monday 12:00 PM ET as a real timestamp — same ET
-     wall-clock frame trick as ffrNextMondayMs in the rewards
-     block, with the target set to noon instead of midnight. */
+  /* Next cycle close (00:00 ET on the 28th) as a real
+     timestamp — the same ET wall-clock frame trick as the old
+     Monday target: etWall is a local-frame timestamp whose
+     local components ARE the ET wall time, so local getters
+     and Date construction work in ET terms, and the frame
+     offset converts back at the end. On/after the 28th the
+     target is the FOLLOWING month's 28th. */
   function potTargetMs(){
     var now = new Date();
     var etWall = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' })).getTime();
     var offset = etWall - now.getTime();
-    var wd = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short' }).format(now)];
-    var targetWall = Math.floor(etWall / 86400000) * 86400000 + ((8 - wd) % 7) * 86400000 + 12 * 3600000;
-    if (targetWall <= etWall) targetWall += 7 * 86400000;
+    var w = new Date(etWall);
+    var ty = w.getFullYear(), tm = w.getMonth();
+    if (w.getDate() >= 28) { tm += 1; if (tm > 11) { tm = 0; ty += 1; } }
+    var targetWall = new Date(ty, tm, 28, 0, 0, 0).getTime();
+    if (targetWall <= etWall) { tm += 1; if (tm > 11) { tm = 0; ty += 1; } targetWall = new Date(ty, tm, 28, 0, 0, 0).getTime(); }
     return targetWall - offset;
   }
   function fmtCd(ms){
@@ -6187,8 +6199,15 @@ ffmsRender();
    BILLETERA TON — SOLO LECTURA =====================================
    Phase 2, Step 1: the TON wallet CONNECTS for real (TON Connect),
    but it is identity + balance display ONLY:
-     - the SDK's transaction-sending API is never invoked — nothing
-       in this page can sign or send with the connected wallet;
+     - this module never sends: it only listens for connection
+       status and reads the balance. The ONE deliberate exception
+       in the page is the OWNER month-end payout panel
+       (GG-CF311C), which reaches the SDK through the narrow
+       window.__tonSendTx bridge published below — and that
+       panel exists only while the owner gate passes (Goliath's
+       validated Telegram id + his admin wallet), so the sender
+       can only ever move GOLIATH's OWN funds, with his own
+       wallet's confirmation per batch;
      - every Fase-2 money guard in this copy (packs, boosts, mint,
        withdraw, market) stays exactly as it was and still answers
        the Phase-2 message before any wallet is consulted;
@@ -6314,9 +6333,18 @@ ffmsRender();
   render();
   loadSdk(SDK_URLS).then(function(TonConnectUI){
     tc = new TonConnectUI({ manifestUrl: MANIFEST_URL, actionsConfiguration: { twaReturnUrl: 'https://t.me/FrogFigthbot' } });
-    /* READ-ONLY WIRING: this page only ever LISTENS for connection
-       status. No transaction or signing method of this SDK is called
-       anywhere in this page — the wallet cannot move funds here. */
+    /* READ-ONLY WIRING: this module only ever LISTENS for
+       connection status. The single bridge below exists for the
+       OWNER month-end payout panel (GG-CF311C) in the tg module:
+       that panel is built only while the owner gate passes and
+       it is the only caller — a send still needs Goliath's own
+       wallet confirmation, and with no wallet connected the
+       bridge simply rejects. Nothing else in this page calls
+       any transaction or signing method of this SDK. */
+    window.__tonSendTx = function(tx){
+      if (!tc || !wallet) return Promise.reject(new Error('wallet not connected'));
+      return tc.sendTransaction(tx);
+    };
     tc.onStatusChange(function(w){ wallet = w || null; render(); });
     if (tc.connectionRestored) tc.connectionRestored.then(function(){ render(); }).catch(function(){});
     sdkReady = true; render();
@@ -6957,8 +6985,11 @@ ffmsRender();
        (display:none, no layout gap) for everyone else. */
     var info = document.getElementById('tgTonInfo');
     if (info) info.style.display = ok ? '' : 'none';
-    if (ok) { if (!adminBox) buildAdmin(); }
-    else if (adminBox) { try { adminBox.remove(); } catch (e) {} adminBox = null; }
+    if (ok) { if (!adminBox) buildAdmin(); if (!payBox) buildPayout(); }
+    else {
+      if (adminBox) { try { adminBox.remove(); } catch (e) {} adminBox = null; }
+      if (payBox) { try { payBox.remove(); } catch (e) {} payBox = null; payData = null; }
+    }
   }
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
@@ -6996,11 +7027,193 @@ ffmsRender();
       }).catch(function(){ var line3 = document.getElementById('tgAdmLine'); if (line3) line3.textContent = L.fail; });
     });
   }
+  /* --- owner month-end payout panel (Goliath GG-CF311C) ---
+     The Terra flow's shape, on TON: the owner REVIEWS the
+     month's table first (server-computed from the players'
+     current-cycle points at the live redemption rate — the
+     page invents no amounts), then pays each batch FROM HIS
+     OWN connected wallet: TON Connect caps a transaction at
+     4 messages, so the sendable rows go out in batches of at
+     most 4 and EVERY batch needs his confirmation in the
+     wallet app. Only after the wallet confirms a batch does
+     the page report it (tgPayoutMarkPaid, owner-gated and
+     idempotent server-side) — a cancelled batch marks NOTHING.
+     A row already paid for the cycle renders PAGADO and can
+     never be sent again from here; a player who never linked
+     a wallet shows "sin billetera" and is excluded from every
+     batch — no address is ever guessed. The panel is built
+     only while the SAME owner gate as the price panel passes
+     (evalAdmin above); for everyone else it does not exist. */
+  var payBox = null, payData = null, payBusy = false;
+
+  /* TON -> nanotons by STRING math only (no float dust):
+     "0.1" -> "100000000", "2.675" -> "2675000000". More than
+     9 decimals is rejected, never rounded silently. */
+  function tonToNano(v){
+    var s = String(v == null ? '' : v).trim();
+    if (!/^\d+(\.\d+)?$/.test(s)) return null;
+    var parts = s.split('.');
+    var whole = parts[0].replace(/^0+(?=\d)/, '');
+    var frac = parts[1] || '';
+    if (frac.length > 9) return null;
+    while (frac.length < 9) frac += '0';
+    return (whole + frac).replace(/^0+(?=\d)/, '');
+  }
+  window.__tgTonToNano = tonToNano;
+  function nanoToTonTxt(nano){
+    var s = String(nano == null ? '0' : nano).replace(/[^0-9]/g, '') || '0';
+    while (s.length < 10) s = '0' + s;
+    var whole = s.slice(0, s.length - 9).replace(/^0+(?=\d)/, '');
+    var frac = s.slice(s.length - 9).replace(/0+$/, '').slice(0, 4);
+    return frac ? whole + '.' + frac : whole;
+  }
+  function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function shortW(a){ return a && a.length > 14 ? a.slice(0, 6) + '…' + a.slice(-4) : (a || ''); }
+  function payStrings(){
+    var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+    return lg === 'es' ? {
+      title: '🧾 PAGOS DE FIN DE MES — SOLO TÚ', cycle: 'Ciclo', closes: 'cierra el',
+      player: 'Jugador', pts: 'Huevas', noWallet: 'sin billetera', paidTag: '✅ PAGADO',
+      total: 'TOTAL', toPay: 'por pagar', paidWord: 'pagados',
+      payBatch: '💸 PAGAR LOTE', payments: 'pagos', refresh: '↻ Actualizar tabla',
+      loading: 'Cargando la tabla…', loadFail: 'La tabla no cargó — toca Actualizar.',
+      empty: 'Nadie tiene saldo por pagar en este ciclo.',
+      approve: '✍️ Aprueba el lote en tu billetera…',
+      sent: '✅ Lote enviado y marcado como pagado.',
+      cancelled: 'Lote no enviado (cancelado o falló) — no se marcó nada.',
+      markFail: '⚠️ El lote SE ENVIÓ pero el marcado falló — NO lo pagues otra vez; hay que registrarlo a mano.',
+      noSender: 'La billetera no está lista para enviar — reconéctala e inténtalo de nuevo.',
+      note: 'Pagas desde TU billetera: revisa la tabla y cada lote (máx. 4 pagos) pide tu confirmación en la billetera. El juego no guarda llaves ni paga solo. «Sin billetera» = ese jugador aún no conectó la suya: no se le puede pagar todavía.'
+    } : {
+      title: '🧾 MONTH-END PAYOUTS — OWNER ONLY', cycle: 'Cycle', closes: 'closes',
+      player: 'Player', pts: 'Spawn', noWallet: 'no wallet', paidTag: '✅ PAID',
+      total: 'TOTAL', toPay: 'to pay', paidWord: 'paid',
+      payBatch: '💸 PAY BATCH', payments: 'payments', refresh: '↻ Refresh table',
+      loading: 'Loading the table…', loadFail: 'The table did not load — tap Refresh.',
+      empty: 'Nobody has a payable balance in this cycle.',
+      approve: '✍️ Approve the batch in your wallet…',
+      sent: '✅ Batch sent and marked as paid.',
+      cancelled: 'Batch not sent (cancelled or failed) — nothing was marked.',
+      markFail: '⚠️ The batch WAS SENT but the marking failed — do NOT pay it again; it must be recorded by hand.',
+      noSender: 'The wallet is not ready to send — reconnect it and try again.',
+      note: 'You pay from YOUR wallet: review the table, and every batch (max 4 payments) asks your confirmation in the wallet. The game holds no keys and never pays on its own. "No wallet" = that player has not connected theirs yet: they cannot be paid yet.'
+    };
+  }
+  function payLine(msg){
+    var el = document.getElementById('tgPayLine');
+    if (el) el.textContent = msg || '';
+  }
+  function buildPayout(){
+    var L = payStrings();
+    payBox = document.createElement('div');
+    payBox.id = 'tgPayoutPanel';
+    payBox.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(232,193,90,.65);border-radius:12px;background:rgba(24,20,4,.65);text-align:left';
+    payBox.innerHTML =
+      '<div style="color:#ffe9a8;font-size:14px;font-weight:800;margin-bottom:6px">' + L.title + '</div>' +
+      '<div id="tgPayBody" style="color:#e9f5ee;font-size:13px;font-weight:600">' + L.loading + '</div>' +
+      '<button id="tgPayRefresh" type="button" style="margin-top:10px;width:100%;padding:9px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#123324;color:#ffe9a8;font-size:13.5px;font-weight:800;cursor:pointer">' + L.refresh + '</button>' +
+      '<div id="tgPayLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>' +
+      '<div style="margin-top:6px;color:#9fc4ae;font-size:12px;line-height:1.45">' + L.note + '</div>';
+    if (adminBox && adminBox.parentNode) adminBox.parentNode.insertBefore(payBox, adminBox.nextSibling);
+    else { var bar = document.getElementById('tonBar'); if (bar) bar.appendChild(payBox); }
+    var rb = document.getElementById('tgPayRefresh');
+    if (rb) rb.addEventListener('click', function(){ loadPayTable(); });
+    loadPayTable();
+  }
+  function loadPayTable(){
+    payLine('');
+    var body = document.getElementById('tgPayBody');
+    if (body) body.textContent = payStrings().loading;
+    call('tgPayoutTable', {}).then(function(res){
+      if (res.d && res.d.ok) { payData = res.d; renderPayTable(); }
+      else if (body) body.textContent = payStrings().loadFail;
+    }).catch(function(){ var b2 = document.getElementById('tgPayBody'); if (b2) b2.textContent = payStrings().loadFail; });
+  }
+  function payBatches(){
+    /* Sendable = has a linked wallet AND not yet paid. TON
+       Connect allows at most 4 messages per transaction. */
+    var sendable = (payData.rows || []).filter(function(r){ return !r.paid && r.wallet; });
+    var out = [];
+    for (var i = 0; i < sendable.length; i += 4) out.push(sendable.slice(i, i + 4));
+    return out;
+  }
+  function renderPayTable(){
+    var body = document.getElementById('tgPayBody');
+    if (!body || !payData) return;
+    var L = payStrings();
+    var rows = payData.rows || [];
+    if (!rows.length) { body.innerHTML = '<div>' + L.empty + '</div>'; return; }
+    var h = '<div style="color:#9fc4ae;font-size:12px;margin-bottom:6px">' + L.cycle + ' ' + escH(payData.cycleKey) + ' · ' + L.closes + ' ' + escH(payData.cycleEnds) + '</div>';
+    h += '<table style="width:100%;border-collapse:collapse;font-size:12.5px">';
+    h += '<tr style="color:#9fc4ae;text-align:left"><th style="padding:3px 4px">' + L.player + '</th><th style="padding:3px 4px;text-align:right">' + L.pts + '</th><th style="padding:3px 4px;text-align:right">💎 TON</th><th style="padding:3px 4px"></th></tr>';
+    var unpaidNano = 0n, paidCount = 0;
+    rows.forEach(function(r){
+      if (r.paid) paidCount++; else unpaidNano += BigInt(String(r.amountNano || '0'));
+      h += '<tr style="border-top:1px solid rgba(232,193,90,.18)">' +
+        '<td style="padding:4px">' + escH(r.name || ('#' + r.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px">' + (r.wallet ? escH(shortW(r.wallet)) : L.noWallet) + '</span></td>' +
+        '<td style="padding:4px;text-align:right">' + Number(r.points || 0).toLocaleString('en-US') + '</td>' +
+        '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">' + nanoToTonTxt(r.amountNano) + '</td>' +
+        '<td style="padding:4px;text-align:right">' + (r.paid ? '<span style="color:#7ee2a0;font-weight:800">' + L.paidTag + '</span>' : '') + '</td></tr>';
+    });
+    h += '</table>';
+    h += '<div style="margin-top:8px;color:#ffe9a8;font-weight:800">' + L.total + ': 💎 ' + nanoToTonTxt(String(unpaidNano)) + ' TON ' + L.toPay + ' · ' + paidCount + ' ' + L.paidWord + '</div>';
+    var batches = payBatches();
+    batches.forEach(function(batch, i){
+      var bn = 0n; batch.forEach(function(r){ bn += BigInt(String(r.amountNano || '0')); });
+      h += '<button type="button" data-paybatch="' + i + '" style="margin-top:8px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' +
+        L.payBatch + ' ' + (i + 1) + ' — ' + batch.length + ' ' + L.payments + ' · 💎 ' + nanoToTonTxt(String(bn)) + ' TON</button>';
+    });
+    body.innerHTML = h;
+    batches.forEach(function(batch, i){
+      var btn = body.querySelector('[data-paybatch="' + i + '"]');
+      if (btn) btn.addEventListener('click', function(){ payBatch(batch, btn); });
+    });
+  }
+  function payBatch(batch, btn){
+    if (payBusy || !payData) return;
+    var L = payStrings();
+    if (typeof window.__tonSendTx !== 'function') { payLine(L.noSender); return; }
+    payBusy = true;
+    if (btn) btn.disabled = true;
+    payLine(L.approve);
+    var msgs = batch.map(function(r){ return { address: r.wallet, amount: String(r.amountNano) }; });
+    var tx = { validUntil: Math.floor(Date.now() / 1000) + 600, messages: msgs };
+    window.__tonSendTx(tx).then(function(res){
+      var ref = (res && res.boc) ? String(res.boc).slice(0, 44) : 'sent';
+      var rows = batch.map(function(r){ return { tgId: r.tgId, txRef: ref }; });
+      return call('tgPayoutMarkPaid', { cycleKey: payData.cycleKey, rows: rows }).then(function(mres){
+        payBusy = false;
+        if (mres.d && mres.d.ok) { payData = mres.d; renderPayTable(); payLine(L.sent); }
+        else payLine(L.markFail);
+      }).catch(function(){ payBusy = false; payLine(L.markFail); });
+    }).catch(function(){
+      /* Rejected/cancelled in the wallet: nothing was sent,
+         and NOTHING is marked — the batch stays payable. */
+      payBusy = false;
+      payLine(L.cancelled);
+      renderPayTable();
+    });
+  }
+
   /* The wallet may already be connected before this module runs
      (or connect while it idles) — keep the gate in step. */
+  var linkedWallet = '';
   setInterval(function(){
     var w = ''; try { w = String(window.__tonWallet || ''); } catch (e) {}
     if (w !== adminWalletNow) { adminWalletNow = w; try { evalAdmin(); } catch (e) {} }
+    /* GG-CF311C: a connected wallet becomes THIS player's
+       payout address (tgLinkWallet) — once per distinct wallet
+       per session; the server validates the address and binds
+       it to the validated Telegram id, never to a client
+       claim. A failed link is not retried for that wallet. */
+    if (ready && w && w !== linkedWallet) {
+      var want = w;
+      linkedWallet = want;
+      call('tgLinkWallet', { wallet: want }).then(function(res){
+        if (!(res.d && res.d.ok) && linkedWallet === want) linkedWallet = want + '#bad';
+      }).catch(function(){ if (linkedWallet === want) linkedWallet = want + '#bad'; });
+    }
+    if (!w) linkedWallet = '';
   }, 2000);
 
   /* --- boot: register (referral rides the first hello), then go --- */

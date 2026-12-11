@@ -10477,7 +10477,33 @@ export async function ffrHandler(req, res) {
    BUYING DOES NOT EXIST on this surface: purchases activate in
    the payments phase, and the TON page's COMPRAR button is a
    disabled stub — no sale can be created, marked or settled
-   here, exactly like the pack/withdraw Phase-2 discipline. */
+   here, exactly like the pack/withdraw Phase-2 discipline.
+
+   WALLET LINK (GG-CF311C): a player's payout address is their
+   own TON wallet, recorded by tgLinkWallet (validated
+   initData; the address itself is validated with tgTonRaw)
+   onto the player record (p.wallet, friendly form as given).
+   It exists so the month-end payout table below can pay the
+   player at an address THEY connected — the server never
+   invents or guesses an address, and a player who never
+   connected one simply has no payout destination yet.
+
+   MONTH-END PAYOUTS (GG-CF311C): the tg accrual is the
+   player's current-cycle points; the TON owed is points x
+   tg:config:prices redeemTonPer100 / 100, computed with the
+   LIVE config (tgGetPrices) in integer nanotons — there is no
+   second accrual anywhere (the in-game pot card is a display
+   of the Terra pot converted at parity and is NOT a source
+   for these amounts). tgPayoutTable / tgPayoutMarkPaid are
+   OWNER-ONLY (validated initData id == TG_ADMIN_ID, else 403
+   before any read or write). Marks live at tg:payout:<cycleId>
+   as { tgId: {points, amountNano, amountTon, txRef, at, by} };
+   marking is idempotent (an already-paid row is a no-op) and
+   rejects any row whose player has no payable balance in the
+   CURRENT cycle. This surface NEVER sends TON and holds no
+   keys: the page's owner panel sends from Goliath's own
+   connected wallet (his signature per batch, via TON Connect)
+   and only then reports the batch here to be marked. */
 const TG_PTS_WIN = 3;
 const TG_PTS_KING_WIN = 10;
 const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
@@ -10699,6 +10725,86 @@ async function tgMarketGet(id) {
   return null;
 }
 
+/* ---- month-end payouts (GG-CF311C) ----
+   The amount owed to a player is their CURRENT-cycle points at
+   the LIVE redemption rate (tg:config:prices redeemTonPer100 =
+   TON per 100 points). Integer math only: the rate is cleaned
+   to at most 6 decimals, so rate x 1e6 is an integer count of
+   micro-TON per 100 points and nanotons per point is exactly
+   microPer100 x 10 — no float ever touches a payout amount. */
+function tgPayoutAmount(points, prices) {
+  const microPer100 = Math.round(Number(prices.redeemTonPer100) * 1e6);
+  const nano = Math.max(0, Math.floor(Number(points) || 0)) * microPer100 * 10;
+  return { nano: String(nano), ton: nano / 1e9 };
+}
+async function tgAllPlayers() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', 'tg:player:*', 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      let p; try { p = JSON.parse(raw); } catch (e) { continue; }
+      rows.push({ id: batch[j].slice('tg:player:'.length), rec: p });
+    }
+  }
+  return rows;
+}
+async function tgPayoutPaidMap(cycleId) {
+  const out = await packPipeline([['GET', 'tg:payout:' + cycleId]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { const m = JSON.parse(raw); if (m && typeof m === 'object') return m; } catch (e) { /* fall through */ } }
+  return {};
+}
+/* The full payout table for the CURRENT cycle: every player
+   with a payable balance (current-cycle points > 0), the TON
+   owed at the live rate, the wallet THEY linked ('' when none —
+   the row is listed but can never be sent to), and the paid
+   state recorded for this cycle. Sorted by amount, biggest
+   first. This is the ONLY computation of tg payout amounts. */
+async function tgPayoutTableData() {
+  const prices = await tgGetPrices();
+  const cyc = tgCycle(Date.now());
+  const paidMap = await tgPayoutPaidMap(cyc.id);
+  const players = await tgAllPlayers();
+  const rows = [];
+  let totalNano = 0;
+  for (const { id, rec } of players) {
+    /* A stale-cycle record owes 0 — its points zeroed at the
+       boundary even before the record is re-stamped (the same
+       read the ladder does). */
+    const points = String(rec.cycle || '') === cyc.id ? Math.max(0, Math.floor(Number(rec.points) || 0)) : 0;
+    if (!(points > 0)) continue;
+    const amt = tgPayoutAmount(points, prices);
+    const paid = paidMap[id] && typeof paidMap[id] === 'object' ? paidMap[id] : null;
+    totalNano += Number(amt.nano);
+    rows.push({
+      tgId: id, name: ffrCleanName(rec.name), points,
+      amountTon: amt.ton, amountNano: amt.nano,
+      wallet: String(rec.wallet || ''),
+      paid: !!paid, txRef: paid ? String(paid.txRef || '') : '', paidAt: paid ? Number(paid.at || 0) : 0,
+    });
+  }
+  rows.sort((a, b) => (Number(b.amountNano) - Number(a.amountNano)) || (a.tgId < b.tgId ? -1 : 1));
+  return {
+    cycleKey: cyc.id, cycleEnds: cyc.ends,
+    redeemTonPer100: prices.redeemTonPer100,
+    rows, totalNano: String(totalNano), totalTon: totalNano / 1e9,
+    paidMap,
+  };
+}
+
 const TG_KING_GOAL = 10;      /* M2: King wins today needed (Terra parity) */
 const TG_WINS_GOAL = 3;       /* M3 (substituted): fights won today needed */
 const TG_STATE_TTL_SEC = 3 * 24 * 3600;
@@ -10726,7 +10832,7 @@ function tgCycleTouch(p, now) {
 }
 
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', 'tg:player:' + id]]);
@@ -10790,7 +10896,7 @@ async function tgPublic(p, s, xUrl) {
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     cycle: cyc.id, cycleEnds: cyc.ends,
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
-    refBy: p.refBy || '', missionXUrl: xUrl || '',
+    refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
     ptsWin: TG_PTS_WIN, ptsKingWin: TG_PTS_KING_WIN,
     ...tgView(s),
   };
@@ -10958,6 +11064,77 @@ export async function tgHandler(req, res) {
       l.status = 'cancelled';
       await packPipeline([['SET', 'tg:market:listing:' + id, JSON.stringify(l)]]);
       return res.status(200).json({ ok: true, tg: true, id });
+    }
+
+    /* Wallet link (GG-CF311C): the player records the TON
+       wallet they connected as their payout address. The
+       identity is the validated initData (a player can only
+       ever link a wallet to THEIR OWN record) and the address
+       must pass the same tgTonRaw validation as every other
+       TON address on this surface. */
+    if (action === 'tgLinkWallet') {
+      const w = String(body.wallet || '').trim();
+      if (!tgTonRaw(w)) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      if (bodyName) p.name = bodyName;
+      else if (!p.name) p.name = tgName;
+      tgCycleTouch(p, Date.now());
+      p.wallet = w;
+      await tgSavePlayer(p);
+      const s = await tgGetState(uid);
+      return res.status(200).json(await tgPublic(p, s, ''));
+    }
+
+    /* Month-end payout table (GG-CF311C): OWNER ONLY — the
+       validated Telegram id is the whole gate, exactly like
+       tgAdminSavePrices; any other id gets a 403 and nothing
+       is read out. */
+    if (action === 'tgPayoutTable') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const d = await tgPayoutTableData();
+      return res.status(200).json({
+        ok: true, tg: true, cycleKey: d.cycleKey, cycleEnds: d.cycleEnds,
+        redeemTonPer100: d.redeemTonPer100, rows: d.rows,
+        totalTon: d.totalTon, totalNano: d.totalNano,
+      });
+    }
+
+    /* Month-end payout mark (GG-CF311C): OWNER ONLY. Records
+       rows the owner has ALREADY paid from his own wallet (the
+       page sends from his TON Connect wallet and reports the
+       batch here only after the wallet confirms). Idempotent:
+       an already-paid row is a no-op. A row whose player has
+       no payable balance in the current cycle rejects the
+       whole call — marks are never written for money the
+       table does not show. */
+    if (action === 'tgPayoutMarkPaid') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const cyc = tgCycle(Date.now());
+      if (String(body.cycleKey || '') !== cyc.id) return res.status(400).json({ ok: false, error: 'stale cycle' });
+      const rowsIn = Array.isArray(body.rows) ? body.rows : null;
+      if (!rowsIn || !rowsIn.length || rowsIn.length > 100) return res.status(400).json({ ok: false, error: 'bad rows' });
+      const d = await tgPayoutTableData();
+      const byId = new Map(d.rows.map((r) => [r.tgId, r]));
+      const paidMap = d.paidMap;
+      for (const r of rowsIn) {
+        const id = String((r && r.tgId) || '');
+        const row = byId.get(id);
+        if (!row || !(Number(row.amountNano) > 0)) {
+          return res.status(400).json({ ok: false, error: 'row not payable: ' + id });
+        }
+        if (row.paid) continue; /* idempotent — already recorded */
+        paidMap[id] = {
+          points: row.points, amountNano: row.amountNano, amountTon: row.amountTon,
+          txRef: String((r && r.txRef) || '').slice(0, 128), at: Date.now(), by: uid,
+        };
+      }
+      await packPipeline([['SET', 'tg:payout:' + cyc.id, JSON.stringify(paidMap)]]);
+      const fresh = await tgPayoutTableData();
+      return res.status(200).json({
+        ok: true, tg: true, cycleKey: fresh.cycleKey, cycleEnds: fresh.cycleEnds,
+        redeemTonPer100: fresh.redeemTonPer100, rows: fresh.rows,
+        totalTon: fresh.totalTon, totalNano: fresh.totalNano,
+      });
     }
 
     if (action === 'tgHello' || action === 'tgState') {
