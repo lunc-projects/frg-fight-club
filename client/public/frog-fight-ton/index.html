@@ -869,6 +869,19 @@ body{font-weight:700}
            these boosts never leave the game (no wallet mint). -->
       <div id="tgBoostGrid"></div>
       <p class="note hidden" id="tgBoostNote" style="margin-top:6px" data-i="tgBoostNote">⏳ In-game boosts last 45 days from the day you get them — the number is the days left. They live only inside the game and are never sent to your wallet.</p>
+      <!-- GG-2DFBA4: FONDOS · BACKGROUND SKINS — the new
+           collectible category: 100 arena backdrops (catalog in
+           the backgrounds module near the end of the page). The
+           grid shows the default arena plus every background
+           whose art has landed (TG_BG_ART_READY); owned ones can
+           be selected and the fight stage wears the pick. Buying
+           stays locked like every payment route in Phase 2. -->
+      <div id="tgBgBox" style="margin-top:12px">
+        <div class="subTitle" style="margin-bottom:4px">🖼️ <span id="tgBgTitle">BACKGROUNDS</span></div>
+        <p class="note" id="tgBgNote" style="margin:2px 0 8px"></p>
+        <div id="tgBgGrid" style="display:none;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:8px"></div>
+        <div id="tgBgLine" class="note" style="margin-top:6px"></div>
+      </div>
     </div>
 
     <div class="card" id="ffbShopCard">
@@ -2157,6 +2170,15 @@ function drawCrowdEyes(x, y, s, ph, time, tint){
   ctx.restore();
 }
 function drawScene(time){
+  /* GG-2DFBA4: a selected background skin replaces the whole
+     procedural backdrop — the image is the stage's background
+     layer (drawn by the backgrounds module: cover-fit plus a
+     readability wash), and only the stage floor (platform, pond,
+     vignette) is drawn over it so the frogs keep their ground.
+     No skin selected — or its art has not loaded — and this
+     branch is not taken: the default scene below runs exactly
+     as it always has. */
+  if (window.__tgBgDraw && window.__tgBgDraw(ctx, W, H)) { drawStageFloor(time); return; }
   /* deep indigo / charcoal night sky */
   const sky = ctx.createLinearGradient(0, 0, 0, H);
   sky.addColorStop(0, '#04050e'); sky.addColorStop(0.35, '#0a0d24'); sky.addColorStop(0.62, '#0c1128'); sky.addColorStop(0.84, '#081020'); sky.addColorStop(1, '#05080f');
@@ -2231,6 +2253,14 @@ function drawScene(time){
     ctx.fillStyle = '#ffd76e'; ellipse(x + 20, 158, 3, 3); ctx.fill();
   }
   banner(20, 0); banner(720, 1);
+  drawStageFloor(time);
+}
+/* The stage floor: dojo platform, builder sign, deck fog, pond and
+   the cinematic vignette. Split out of drawScene (GG-2DFBA4) so a
+   background-skin scene draws the SAME floor over its image — the
+   default path calls it in exactly the place it always ran, so the
+   default look is unchanged byte-for-byte. */
+function drawStageFloor(time){
   /* dojo platform — dark solid timber, shaded face */
   ctx.fillStyle = '#4c3a1e'; ctx.fillRect(0, FLOOR, W, 16);
   ctx.fillStyle = '#382a12'; for (let x = 0; x < W; x += 78) ctx.fillRect(x, FLOOR, 3, 16);
@@ -7063,6 +7093,9 @@ ffmsRender();
        is exactly what the wallet, the slots and the fight engine
        may use. */
     try { tgApplyBoosts(d); } catch (e) {}
+    /* GG-2DFBA4: owned backgrounds + the selection ride the same
+       push into the backgrounds module (grid + arena backdrop). */
+    try { if (window.__tgBgApply) window.__tgBgApply(d); } catch (e) {}
     var nv = document.getElementById('tgNameVal'); if (nv) nv.textContent = d.name || '';
     /* Monthly cycle note (GG-3C54A7): the accumulated points zero
        at 00:00 ET on the 28th — the server sends the current
@@ -7733,6 +7766,245 @@ ffmsRender();
   } catch (e) {}
   setInterval(watchTon, 1500);
   watchTon();
+})();
+</script>
+<script>
+/* ===== 🖼️ BACKGROUND SKINS · FONDOS (GG-2DFBA4) =====
+   The new collectible category: 100 arena backdrops a player can
+   own and select; the picked one becomes the fight stage's
+   background layer (drawScene asks window.__tgBgDraw first —
+   a loaded skin image is drawn cover-fit with a readability
+   wash, then the SAME stage floor is drawn over it; no skin, or
+   art not loaded yet, and the default procedural scene runs
+   untouched).
+
+   OWNERSHIP is an in-game ledger on the player's tg record
+   (server: `bgs` + `bgSel`, actions tgBgSelect / tgBgGrant) —
+   ids 1..100 are reserved to map 1:1 onto a future TON NFT
+   collection when the mint route opens. Nothing is minted,
+   transferred or sold here: unowned tiles show the locked
+   Phase-2 notice, exactly like every other buy surface in
+   this copy. The owner grants review copies with tgBgGrant.
+
+   *** ART BATCHES — how to land new backgrounds ***
+   1. Drop the files at client/public/frog-fight-ton/bgs/
+      named bg-<id>.jpg (id = the catalog id below).
+   2. Add those ids to TG_BG_ART_READY in this module.
+   That is all: the FONDOS grid renders the default arena plus
+   every TG_BG_ART_READY entry (a tile whose file 404s hides
+   itself defensively), and a selected skin whose file goes
+   missing falls back to the default scene on its own.
+   Names below are placeholder themes per tier — a batch may
+   rename its entries here when its art lands; ids and rarity
+   tiers (1-60 Common, 61-85 Rare, 86-95 Epic, 96-100
+   Legendary) do NOT move, because the server ledger and the
+   future collection are keyed to them.
+
+   State arrives through window.__tgBgApply (the tg module's
+   applyState pushes every tg response here). Outside Telegram
+   there is no server identity, so selection applies locally
+   for the session — display only, like the rest of the guest
+   preview. ES + EN; every other language falls back to EN. */
+(function(){
+  'use strict';
+  /* --- the catalog: [EN, ES] name pairs, in id order --- */
+  var COMMON = [
+    ['Misty Pond','Estanque de Niebla'],['Lily Shore','Orilla de Lirios'],['Bamboo Grove','Bosque de Bambú'],['Muddy Bank','Orilla de Barro'],['Rainy Leaves','Hojas de Lluvia'],
+    ['Old Dock','Muelle Viejo'],['Stone Bridge','Puente de Piedra'],['Fern Hollow','Hondonada de Helechos'],['Willow Shade','Sombra de Sauce'],['Cattail Marsh','Pantano de Totora'],
+    ['Frog Creek','Arroyo de las Ranas'],['Moss Rocks','Rocas de Musgo'],['Pine Edge','Borde de Pinos'],['Quiet Lagoon','Laguna Tranquila'],['Reed Beds','Lecho de Juncos'],
+    ['Sunset Puddle','Charco del Atardecer'],['Moonlit Mire','Ciénaga de Luna'],['Dew Meadow','Pradera de Rocío'],['Acorn Trail','Sendero de Bellotas'],['Pebble Shore','Orilla de Guijarros'],
+    ['Birch Grove','Bosque de Abedules'],['Maple Shade','Sombra de Arce'],['Cypress Swamp','Pantano de Cipreses'],['Heron Nest','Nido de Garza'],['Turtle Cove','Cala de la Tortuga'],
+    ['Otter Den','Guarida de la Nutria'],['Dragonfly Field','Campo de Libélulas'],['Firefly Night','Noche de Luciérnagas'],['Starry Bank','Orilla Estrellada'],['Cloudy Ford','Vado Nublado'],
+    ['Sandy Shoal','Banco de Arena'],['Rocky Ford','Vado Rocoso'],['Ivy Wall','Muro de Hiedra'],['Fallen Log','Tronco Caído'],['Hollow Stump','Tocón Hueco'],
+    ['Mushroom Ring','Anillo de Hongos'],['Clover Patch','Parche de Trébol'],['Dandelion Field','Campo de Dientes de León'],['Thistle Bank','Orilla de Cardos'],['Bramble Edge','Borde de Zarzamora'],
+    ['Heather Moor','Páramo de Brezo'],['Lavender Bank','Orilla de Lavanda'],['Sunflower Edge','Borde de Girasoles'],['Wheat Field','Campo de Trigo'],['Cornfield Edge','Borde del Maizal'],
+    ['Pumpkin Patch','Huerto de Calabazas'],['Apple Orchard','Huerto de Manzanos'],['Cherry Grove','Bosque de Cerezos'],['Plum Thicket','Matorral de Ciruelos'],['Walnut Grove','Bosque de Nogales'],
+    ['Chestnut Shade','Sombra de Castaños'],['Hazel Hollow','Hondonada de Avellanos'],['Elder Grove','Bosque de Saúcos'],['Juniper Ridge','Cresta de Enebros'],['Cedar Hollow','Hondonada de Cedros'],
+    ['Spruce Line','Línea de Píceas'],['Alder Bank','Orilla de Alisos'],['Aspen Grove','Bosque de Álamos'],['Poplar Row','Fila de Chopos'],['Lotus Shore','Orilla de Lotos']
+  ];
+  var RARE = [
+    ['Crystal Pond','Estanque de Cristal'],['Sapphire Falls','Cascadas de Zafiro'],['Emerald Falls','Cascadas de Esmeralda'],['Golden Lily','Lirio Dorado'],['Silver Mist','Niebla de Plata'],
+    ['Jade Stream','Arroyo de Jade'],['Opal Lake','Lago de Ópalo'],['Amber Shore','Orilla de Ámbar'],['Coral Cove','Cala de Coral'],['Pearl Lagoon','Laguna de Perla'],
+    ['Topaz Creek','Arroyo de Topacio'],['Garnet Falls','Cascadas de Granate'],['Amethyst Pool','Poza de Amatista'],['Turquoise Bay','Bahía Turquesa'],['Cobalt Deep','Fondo de Cobalto'],
+    ['Ruby Spring','Manantial de Rubí'],['Onyx Pool','Poza de Ónix'],['Quartz Grotto','Gruta de Cuarzo'],['Marble Falls','Cascadas de Mármol'],['Bronze Lake','Lago de Bronce'],
+    ['Copper Creek','Arroyo de Cobre'],['Velvet Marsh','Pantano de Terciopelo'],['Silk Lagoon','Laguna de Seda'],['Ivory Shore','Orilla de Marfil'],['Ebony Deep','Fondo de Ébano']
+  ];
+  var EPIC = [
+    ['Aurora Pond','Estanque Aurora'],['Thunder Falls','Cascadas del Trueno'],['Phoenix Lagoon','Laguna del Fénix'],["Dragon's Mire",'Ciénaga del Dragón'],['Celestial Lake','Lago Celestial'],
+    ['Volcano Spring','Manantial del Volcán'],['Glacier Pond','Estanque Glaciar'],['Eclipse Shore','Orilla del Eclipse'],["Stormcaller's Deep",'Fondo del Invocador de Tormentas'],['Starfall Lake','Lago de la Lluvia de Estrellas']
+  ];
+  var LEGENDARY = [
+    ['The First Pond','El Primer Estanque'],['Crown of the Frog King','Corona del Rey Rana'],['Heart of the World Tree','Corazón del Árbol del Mundo'],['Throne of Tides','Trono de las Mareas'],['The Eternal Dojo','El Dojo Eterno']
+  ];
+  function tierOf(id){ return id <= 60 ? 'common' : (id <= 85 ? 'rare' : (id <= 95 ? 'epic' : 'legendary')); }
+  var NAMES = COMMON.concat(RARE, EPIC, LEGENDARY);
+  var CATALOG = [];
+  for (var ci = 0; ci < NAMES.length; ci++) CATALOG.push({ id: ci + 1, nameEn: NAMES[ci][0], nameEs: NAMES[ci][1], rarity: tierOf(ci + 1) });
+  window.TG_BG_CATALOG = CATALOG;
+  /* ART BATCHES: append the ids whose bgs/bg-<id>.jpg files have
+     landed (see the header comment). Empty until batch 1. */
+  window.TG_BG_ART_READY = [];
+
+  var API = '/api/luna-games?tg=1';
+  var WA = (window.Telegram && window.Telegram.WebApp) || null;
+  var INIT = (WA && WA.initData) ? String(WA.initData) : '';
+  var owned = [];        /* ids from the server record */
+  var sel = 0;           /* 0 = the default arena */
+  var curImg = null, curImgId = 0, wantId = 0;
+  var lastLang = '';
+
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function S(){
+    return lg() === 'es' ? {
+      title: 'FONDOS',
+      note: 'Elige un fondo que tengas y tu arena de pelea lo usa. Los fondos nuevos llegan por tandas de arte; la venta abre con la fase de pagos.',
+      defName: 'Arena Original', defChip: 'POR DEFECTO',
+      rar: { common: 'Común', rare: 'Raro', epic: 'Épico', legendary: 'Legendario' },
+      select: 'SELECCIONAR', selected: '✓ SELECCIONADO',
+      applied: '🖼️ Fondo aplicado: {name} — ¡a LUCHAR!',
+      err: 'No se pudo guardar tu fondo — inténtalo de nuevo.'
+    } : {
+      title: 'BACKGROUNDS',
+      note: 'Pick a background you own and your fight arena wears it. New backgrounds arrive in art batches; sales open with the payments phase.',
+      defName: 'Original Arena', defChip: 'DEFAULT',
+      rar: { common: 'Common', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' },
+      select: 'SELECT', selected: '✓ SELECTED',
+      applied: '🖼️ Background applied: {name} — time to FIGHT!',
+      err: 'Your background could not be saved — try again.'
+    };
+  }
+  var LOCKED = '🔜 Próximamente — Fase 2: en esta vista previa TON no hay pagos activos. / Phase 2 — no payments are active in this TON preview.';
+  var RAR_COLOR = { common: '#9fb4a4', rare: '#57b6ff', epic: '#c77dff', legendary: '#ffd76e' };
+  function artUrl(id){ return 'bgs/bg-' + id + '.jpg'; }
+  function entry(id){ for (var i = 0; i < CATALOG.length; i++) if (CATALOG[i].id === id) return CATALOG[i]; return null; }
+  function nameOf(id){ var e = entry(id); if (!e) return '#' + id; return lg() === 'es' ? e.nameEs : e.nameEn; }
+  function line(msg){ var el = document.getElementById('tgBgLine'); if (el) el.textContent = msg || ''; }
+
+  /* --- the arena backdrop itself --- */
+  function setSel(id){
+    sel = id; wantId = id;
+    if (!id) { curImg = null; curImgId = 0; return; }
+    if (curImgId === id && curImg) return;
+    var im = new Image();
+    im.onload = function(){ if (wantId === id) { curImg = im; curImgId = id; } };
+    im.onerror = function(){ if (wantId === id) { curImg = null; curImgId = 0; } };
+    curImg = null; curImgId = id; /* until it loads, __tgBgDraw says no and the default scene shows */
+    im.src = artUrl(id);
+  }
+  window.__tgBgDraw = function(c, w, h){
+    if (!curImg || !curImg.complete || !curImg.naturalWidth) return false;
+    var iw = curImg.naturalWidth, ih = curImg.naturalHeight;
+    var sc = Math.max(w / iw, h / ih), dw = iw * sc, dh = ih * sc;
+    c.drawImage(curImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    /* readability wash — darker at the top (HUD) and toward the
+       floor line, light in the middle so the art still reads */
+    var g = c.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, 'rgba(3,5,12,.30)'); g.addColorStop(0.45, 'rgba(3,5,12,.08)'); g.addColorStop(1, 'rgba(3,5,12,.36)');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    return true;
+  };
+
+  /* --- selection --- */
+  function choose(id){
+    if (id !== 0 && owned.indexOf(id) < 0) { line(LOCKED); return; }
+    if (!INIT) { /* guest preview: session-local, display only */
+      setSel(id); render();
+      line(S().applied.replace('{name}', id === 0 ? S().defName : nameOf(id)));
+      return;
+    }
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgBgSelect', initData: INIT, bgId: id }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }).then(function(d){ return { status: r.status, d: d }; }); })
+      .then(function(res){
+        if (res.d && res.d.tg && res.d.ok) {
+          window.__tgBgApply(res.d);
+          line(S().applied.replace('{name}', id === 0 ? S().defName : nameOf(id)));
+        } else { line(S().err); }
+      })
+      .catch(function(){ line(S().err); });
+  }
+
+  /* --- the grid --- */
+  function tileBase(){
+    var t = document.createElement('div');
+    t.style.cssText = 'background:#0b1712;border:1px solid var(--hair);border-radius:12px;padding:6px;text-align:center;position:relative';
+    return t;
+  }
+  function chip(txt, color){
+    var s = document.createElement('div');
+    s.textContent = txt;
+    s.style.cssText = 'font-size:10px;font-weight:900;letter-spacing:.4px;color:' + color + ';margin-top:2px';
+    return s;
+  }
+  function artImg(id){
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'border-radius:8px;overflow:hidden;aspect-ratio:780/880;background:#0a0d24';
+    var im = document.createElement('img');
+    im.src = artUrl(id); im.alt = '';
+    im.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block';
+    im.onerror = function(){ var t = wrap.parentNode; if (t) t.style.display = 'none'; };
+    wrap.appendChild(im);
+    return wrap;
+  }
+  function defArt(){
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'border-radius:8px;overflow:hidden;aspect-ratio:780/880;background:linear-gradient(180deg,#04050e 0%,#0c1128 55%,#382a12 84%,#0a1728 100%)';
+    return wrap;
+  }
+  function render(){
+    lastLang = lg();
+    var title = document.getElementById('tgBgTitle'); if (title) title.textContent = S().title;
+    var note = document.getElementById('tgBgNote'); if (note) note.textContent = S().note;
+    var grid = document.getElementById('tgBgGrid'); if (!grid) return;
+    var ready = Array.isArray(window.TG_BG_ART_READY) ? window.TG_BG_ART_READY.slice().sort(function(a, b){ return a - b; }) : [];
+    grid.style.display = 'grid';
+    grid.innerHTML = '';
+    var ids = [0].concat(ready);
+    ids.forEach(function(id){
+      var isDef = id === 0, e = isDef ? null : entry(id);
+      if (!isDef && !e) return;
+      var isSel = sel === id;
+      var isOwned = isDef || owned.indexOf(id) >= 0;
+      var t = tileBase();
+      if (isSel) t.style.border = '2px solid var(--gold)';
+      t.appendChild(isDef ? defArt() : artImg(id));
+      var nm = document.createElement('div');
+      nm.textContent = isDef ? S().defName : nameOf(id);
+      nm.style.cssText = 'font-size:12px;font-weight:800;margin-top:5px;line-height:1.2';
+      t.appendChild(nm);
+      t.appendChild(chip(isDef ? S().defChip : S().rar[e.rarity], isDef ? '#ffe9a8' : RAR_COLOR[e.rarity]));
+      if (isSel) {
+        var tag = document.createElement('div');
+        tag.textContent = S().selected;
+        tag.style.cssText = 'font-size:11px;font-weight:900;color:var(--gold);margin-top:5px';
+        t.appendChild(tag);
+      } else if (isOwned) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'ghostBtn'; b.textContent = S().select;
+        b.style.cssText = 'width:100%;margin-top:5px';
+        b.addEventListener('click', function(){ choose(id); });
+        t.appendChild(b);
+      } else {
+        var lb = document.createElement('button');
+        lb.type = 'button'; lb.className = 'ghostBtn'; lb.textContent = '🔒';
+        lb.style.cssText = 'width:100%;margin-top:5px';
+        lb.addEventListener('click', function(){ line(LOCKED); });
+        t.appendChild(lb);
+      }
+      grid.appendChild(t);
+    });
+  }
+  window.__tgBgRender = render;
+
+  /* Server state push (tg module applyState). */
+  window.__tgBgApply = function(d){
+    if (!d || !d.tg) return;
+    owned = Array.isArray(d.bgs) ? d.bgs.slice() : [];
+    setSel(Math.floor(Number(d.bgSel) || 0));
+    render();
+  };
+
+  try { render(); } catch (e) {}
+  setInterval(function(){ if (lg() !== lastLang) render(); }, 1500);
 })();
 </script>
 

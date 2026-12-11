@@ -11042,8 +11042,50 @@ function tgBoostsView(p, now) {
   return out;
 }
 
+/* GG-2DFBA4: BACKGROUND SKINS — a new collectible category.
+   The player record holds the owned background ids (`bgs`) and
+   the selected one (`bgSel`; 0 = the game's default arena, owned
+   by everyone). Backgrounds are IN-GAME items on this surface,
+   exactly like the boost instances above: server-side records,
+   no mint, no transfer, no payment path (buying stays locked
+   with everything else in Phase 2). Ids run 1..100 and are
+   RESERVED to map 1:1 onto a future TON NFT collection when the
+   mint route opens — the page-side catalog (TG_BG_CATALOG in
+   frog-fight-ton/index.html) carries the names/rarities in the
+   same id order, with rarity tiers 1-60 Common, 61-85 Rare,
+   86-95 Epic, 96-100 Legendary. tgBgsView/tgBgSelView are the
+   read side (tgPublic serves ONLY valid data: unique integer
+   ids in range, and a selection that is 0 or actually owned);
+   tgBgsClean is the persisting normalization, run wherever the
+   record is already being touched (hello/state, select, grant). */
+const TG_BG_MAX_ID = 100;
+function tgBgsCleanList(v) {
+  const out = [];
+  if (Array.isArray(v)) {
+    for (const x of v) {
+      const n = Math.floor(Number(x));
+      if (Number.isInteger(n) && n >= 1 && n <= TG_BG_MAX_ID && !out.includes(n)) out.push(n);
+    }
+  }
+  out.sort((a, b) => a - b);
+  return out;
+}
+function tgBgsView(p) { return tgBgsCleanList(p && p.bgs); }
+function tgBgSelView(p) {
+  const sel = Math.floor(Number((p && p.bgSel) || 0));
+  if (!(sel >= 1 && sel <= TG_BG_MAX_ID)) return 0;
+  return tgBgsView(p).includes(sel) ? sel : 0;
+}
+function tgBgsClean(p) {
+  const bgs = tgBgsView(p);
+  const sel = tgBgSelView(p);
+  const changed = JSON.stringify(p.bgs || null) !== JSON.stringify(bgs) || Number(p.bgSel || 0) !== sel;
+  p.bgs = bgs; p.bgSel = sel;
+  return changed;
+}
+
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], bgs: [], bgSel: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', 'tg:player:' + id]]);
@@ -11107,6 +11149,7 @@ async function tgPublic(p, s, xUrl) {
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter (see block comment) */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
+    bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     cycle: cyc.id, cycleEnds: cyc.ends,
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
@@ -11332,6 +11375,64 @@ export async function tgHandler(req, res) {
       return res.status(200).json(await tgPublic(p, s, ''));
     }
 
+    /* Background select (GG-2DFBA4): the player picks which of
+       their owned backgrounds the fight arena wears. Id 0 (the
+       default arena) is always allowed; any other id must be in
+       the player's own `bgs` — an unowned id gets a 403 and
+       NOTHING is written. There is deliberately no buy path
+       here: acquiring backgrounds stays locked with every other
+       payment route in Phase 2 (the owner grants review copies
+       with tgBgGrant below). */
+    if (action === 'tgBgSelect') {
+      const bgId = body.bgId;
+      if (typeof bgId !== 'number' || !Number.isInteger(bgId) || bgId < 0 || bgId > TG_BG_MAX_ID) {
+        return res.status(400).json({ ok: false, error: 'bad bg id' });
+      }
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      if (bodyName) p.name = bodyName;
+      else if (!p.name) p.name = tgName;
+      tgCycleTouch(p, Date.now());
+      tgBgsClean(p);
+      if (bgId !== 0 && !p.bgs.includes(bgId)) {
+        return res.status(403).json({ ok: false, error: 'not owned' });
+      }
+      p.bgSel = bgId;
+      await tgSavePlayer(p);
+      const s = await tgGetState(uid);
+      return res.status(200).json(await tgPublic(p, s, ''));
+    }
+
+    /* Background grant (GG-2DFBA4): OWNER ONLY — the same
+       validated-id gate as tgAdminSavePrices; any other id gets
+       a 403 and nothing is written. Appends background ids to a
+       TARGET player's record (the owner granting himself and
+       testers the art batches for review). Ids must be integers
+       in 1..100; duplicates — inside the call or against the
+       record — are dropped, never doubled. No payment, no mint:
+       this is the in-game item ledger, nothing leaves it. */
+    if (action === 'tgBgGrant') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const targetId = String(body.targetId || '').trim();
+      if (!/^\d{1,20}$/.test(targetId)) return res.status(400).json({ ok: false, error: 'bad target' });
+      const idsIn = Array.isArray(body.ids) ? body.ids : (body.id !== undefined ? [body.id] : []);
+      if (!idsIn.length || idsIn.length > TG_BG_MAX_ID) return res.status(400).json({ ok: false, error: 'bad ids' });
+      const ids = [];
+      for (const v of idsIn) {
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 1 || n > TG_BG_MAX_ID) {
+          return res.status(400).json({ ok: false, error: 'bad bg id' });
+        }
+        if (!ids.includes(n)) ids.push(n);
+      }
+      const tp = (await tgGetPlayer(targetId)) || tgBlankPlayer(targetId, Date.now());
+      tgBgsClean(tp);
+      let added = 0;
+      for (const n of ids) { if (!tp.bgs.includes(n)) { tp.bgs.push(n); added += 1; } }
+      tp.bgs.sort((a, b) => a - b);
+      await tgSavePlayer(tp);
+      return res.status(200).json({ ok: true, tg: true, targetId, added, bgs: tp.bgs.slice() });
+    }
+
     /* Month-end payout table (GG-CF311C): OWNER ONLY — the
        validated Telegram id is the whole gate, exactly like
        tgAdminSavePrices; any other id gets a 403 and nothing
@@ -11422,7 +11523,8 @@ export async function tgHandler(req, res) {
       } else {
         const cycChanged = tgCycleTouch(p, Date.now());
         const bstChanged = tgBoostsClean(p, Date.now());
-        if (cycChanged || bstChanged || (bodyName && bodyName !== p.name)) {
+        const bgChanged = tgBgsClean(p);
+        if (cycChanged || bstChanged || bgChanged || (bodyName && bodyName !== p.name)) {
           if (bodyName && bodyName !== p.name) p.name = bodyName;
           await tgSavePlayer(p);
         }
