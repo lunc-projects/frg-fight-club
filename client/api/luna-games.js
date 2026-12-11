@@ -10458,7 +10458,26 @@ export async function ffrHandler(req, res) {
    second chance when the ffmeta fetch fails. A failed fetch
    never drops the item: rarity/cls fall back to the same
    defaults production uses for an attribute-less token
-   (Common / green), ability to '' and power to null. */
+   (Common / green), ability to '' and power to null.
+
+   P2P MARKET (GG-CDFA18): the TON copy's market board is
+   TON-native — it reads and writes ONLY tg:market:listing:*
+   records on THIS surface; the Terra market (ffmkt* actions,
+   Terra escrow, LUNC prices) is never read or written here and
+   its listings never render in the TON copy. A listing is
+   {id, sellerWallet, sellerTgId, itemAddress, index, name,
+   image, priceTon, created, status} for one Frog Fight TON
+   collection item. tgMarketList is a public read (live listings
+   only). tgMarketCreate / tgMarketCancel need a validated
+   Telegram identity; create ADDITIONALLY verifies on tonapi
+   (through tgNftsFor, which is collection-filtered) that the
+   caller's connected wallet actually owns the item, and cancel
+   is the listing's seller only (Telegram id match, or the
+   seller wallet itself). Price must be > 0 and <= 10,000 TON.
+   BUYING DOES NOT EXIST on this surface: purchases activate in
+   the payments phase, and the TON page's COMPRAR button is a
+   disabled stub — no sale can be created, marked or settled
+   here, exactly like the pack/withdraw Phase-2 discipline. */
 const TG_PTS_WIN = 3;
 const TG_PTS_KING_WIN = 10;
 const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
@@ -10634,6 +10653,52 @@ async function tgNftsFor(rawAddr, givenAddr) {
   return items;
 }
 
+/* ---- P2P market storage (GG-CDFA18) ----
+   One record per listing at tg:market:listing:<id>; the board
+   reads them with the same SCAN walk the ladder uses. Records
+   are never deleted — a cancel flips status to 'cancelled' and
+   the board (live-only) stops showing the row. */
+const TG_MARKET_MAX_TON = 10000;
+function tgMarketId() {
+  return 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+function tgMarketPublic(l) {
+  return {
+    id: l.id, sellerWallet: l.sellerWallet, sellerTgId: l.sellerTgId,
+    itemAddress: l.itemAddress, index: l.index, name: l.name, image: l.image,
+    priceTon: l.priceTon, created: l.created, status: l.status,
+  };
+}
+async function tgMarketAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', 'tg:market:listing:*', 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the board */ }
+    }
+  }
+  return rows;
+}
+async function tgMarketGet(id) {
+  const out = await packPipeline([['GET', 'tg:market:listing:' + id]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+
 const TG_KING_GOAL = 10;      /* M2: King wins today needed (Terra parity) */
 const TG_WINS_GOAL = 3;       /* M3 (substituted): fights won today needed */
 const TG_STATE_TTL_SEC = 3 * 24 * 3600;
@@ -10804,6 +10869,17 @@ export async function tgHandler(req, res) {
         return res.status(502).json({ ok: false, error: 'tonapi unavailable' });
       }
     }
+    /* Public read (no initData): the TON-native P2P market board
+       (GG-CDFA18) — live tg:market listings only. The Terra
+       market is a different surface and is never read here. */
+    if (action === 'tgMarketList') {
+      const all = await tgMarketAll();
+      const live = all
+        .filter(l => l && l.status === 'live')
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map(tgMarketPublic);
+      return res.status(200).json({ ok: true, listings: live });
+    }
     /* Every other action needs a validated Telegram identity. The
        user object comes from the initData signature check ONLY. */
     const user = typeof body.initData === 'string' ? verifyInitData(body.initData, token) : null;
@@ -10828,6 +10904,60 @@ export async function tgHandler(req, res) {
       }
       await packPipeline([['SET', 'tg:config:prices', JSON.stringify(next)]]);
       return res.status(200).json({ ok: true, tg: true, prices: next });
+    }
+
+    /* P2P market create (GG-CDFA18): the caller names their
+       connected TON wallet and one collection item; the server
+       verifies on tonapi (via tgNftsFor — collection-filtered,
+       ffmeta-backed) that the wallet OWNS the item right now.
+       A wallet that does not hold it gets a 403 and nothing is
+       written. One live listing per item, ever. */
+    if (action === 'tgMarketCreate') {
+      const wallet = String(body.wallet || '').trim();
+      const walletRaw = tgTonRaw(wallet);
+      if (!walletRaw) return res.status(400).json({ ok: false, error: 'bad wallet' });
+      const itemRaw = tgTonRaw(String(body.itemAddress || ''));
+      if (!itemRaw) return res.status(400).json({ ok: false, error: 'bad item' });
+      const price = Number(body.priceTon);
+      if (!Number.isFinite(price) || price <= 0 || price > TG_MARKET_MAX_TON) {
+        return res.status(400).json({ ok: false, error: 'bad price' });
+      }
+      let items;
+      try { items = await tgNftsFor(walletRaw, wallet); }
+      catch (e) { return res.status(502).json({ ok: false, error: 'tonapi unavailable' }); }
+      const item = (items || []).find(it => tgTonRaw(it.address) === itemRaw);
+      if (!item) return res.status(403).json({ ok: false, error: 'not owner' });
+      const all = await tgMarketAll();
+      if (all.some(l => l && l.status === 'live' && tgTonRaw(l.itemAddress) === itemRaw)) {
+        return res.status(409).json({ ok: false, error: 'already listed' });
+      }
+      const listing = {
+        id: tgMarketId(), sellerWallet: wallet, sellerTgId: uid,
+        itemAddress: item.address, index: item.index,
+        name: item.name || '', image: item.image || '',
+        priceTon: Math.round(price * 1e6) / 1e6,
+        created: Date.now(), status: 'live',
+      };
+      await packPipeline([['SET', 'tg:market:listing:' + listing.id, JSON.stringify(listing)]]);
+      return res.status(200).json({ ok: true, tg: true, listing: tgMarketPublic(listing) });
+    }
+
+    /* P2P market cancel (GG-CDFA18): the listing's seller only —
+       the validated Telegram id on the listing, or the seller
+       wallet itself. Anyone else gets a 403 and the listing
+       stands. */
+    if (action === 'tgMarketCancel') {
+      const id = String(body.id || '').trim();
+      if (!/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const l = await tgMarketGet(id);
+      if (!l || l.status !== 'live') return res.status(404).json({ ok: false, error: 'not found' });
+      const wRaw = tgTonRaw(String(body.wallet || ''));
+      if (String(l.sellerTgId) !== uid && (!wRaw || tgTonRaw(l.sellerWallet) !== wRaw)) {
+        return res.status(403).json({ ok: false, error: 'not seller' });
+      }
+      l.status = 'cancelled';
+      await packPipeline([['SET', 'tg:market:listing:' + id, JSON.stringify(l)]]);
+      return res.status(200).json({ ok: true, tg: true, id });
     }
 
     if (action === 'tgHello' || action === 'tgState') {
