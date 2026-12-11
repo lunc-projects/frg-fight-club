@@ -448,7 +448,10 @@ body{font-weight:700}
     <span id="tgRefDone" style="display:none;color:#ffe9a8;font-size:12.5px">✅ ¡Copiado! / Copied!</span>
   </div>
   <div id="tgGuestNote" class="tbN">🎮 <b>Modo invitado:</b> juegas la vista previa, sin huevas. Para jugar <b>POR HUEVAS</b> (vidas, misiones y ranking de Telegram) abre el juego desde el bot <b>@FrogFigthbot</b> en Telegram. / <b>Guest mode:</b> preview only, no spawn — open the game from the <b>@FrogFigthbot</b> bot in Telegram to play for spawn.</div>
-  <div class="tbN">El mismo juego de siempre, en su nueva casa. Ya puedes conectar tu billetera TON:
+  <!-- GG-0EDD5C: this explainer banner is OWNER-ONLY — it starts hidden
+       and the owner gate (evalAdmin, the same check that builds the
+       price panel) reveals it only for Goliath. -->
+  <div class="tbN" id="tgTonInfo" style="display:none">El mismo juego de siempre, en su nueva casa. Ya puedes conectar tu billetera TON:
   es SOLO LECTURA — verás tu dirección y tu saldo, aquí no se firma ni se envía nada.
   Compras, packs y retiros siguen sin estar activos (llegan en un paso posterior de la Fase 2).
   El juego es jugable como invitado.
@@ -2499,8 +2502,12 @@ function showScreen(which){
   $('scrGame').style.display = which === 'game' ? 'block' : 'none';
   $('scrOver').style.display = which === 'over' ? 'block' : 'none';
   document.body.classList.toggle('playing', which === 'game');
-  window.scrollTo(0, 0);
-  if (which === 'game') requestAnimationFrame(ffFitStage);
+  /* GG-0EDD5C (TON copy only): entering the fight scrolls to the top
+     of #app — production's page STARTS at #app, but this copy carries
+     the #tonBar above it; landing on the app top is what makes the
+     fight view (and ffFitStage's math below) match production. */
+  if (which === 'game'){ const ap = $('app'); window.scrollTo(0, ap ? ap.offsetTop : 0); requestAnimationFrame(ffFitStage); }
+  else window.scrollTo(0, 0);
 }
 /* STAGE FIT (GG-AAC411): the arena is tall (780x880). On phones whose
    visible browser area is short — in-app browsers like Terra Station
@@ -2515,8 +2522,14 @@ function ffFitStage(){
   if (!wrap || !game || game.style.display === 'none') return;
   wrap.style.width = '';
   const vh = window.innerHeight || document.documentElement.clientHeight;
+  /* GG-0EDD5C (TON copy only): measure the stage top from the top of
+     #app, NOT from the document top. Production's page starts at #app
+     (its offsetTop is 0 there, so the sums are identical), but this
+     copy's #tonBar sits above #app — counting it shrank the arena to
+     ~60% on phones (worst for the owner, whose bar is tallest). The
+     walk stops at #app, whose own offsetTop is never added. */
   let top = 0, el = wrap;
-  while (el){ top += el.offsetTop || 0; el = el.offsetParent; }
+  while (el && el.id !== 'app'){ top += el.offsetTop || 0; el = el.offsetParent; }
   let below = 0, sib = wrap.nextElementSibling;
   while (sib){ const cs = getComputedStyle(sib); below += sib.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0); sib = sib.nextElementSibling; }
   const availH = vh - top - below - 12;
@@ -6925,6 +6938,11 @@ ffmsRender();
   window.__tgGate = function(friendly){ adminWalletNow = String(friendly || ''); try { evalAdmin(); } catch (e) {} };
   function evalAdmin(){
     var ok = !!(ST && String(ST.id) === ADMIN_ID && adminWalletNow === ADMIN_WALLET);
+    /* GG-0EDD5C: the top explainer banner (#tgTonInfo) rides THIS
+       same gate — visible only while the owner gate passes, hidden
+       (display:none, no layout gap) for everyone else. */
+    var info = document.getElementById('tgTonInfo');
+    if (info) info.style.display = ok ? '' : 'none';
     if (ok) { if (!adminBox) buildAdmin(); }
     else if (adminBox) { try { adminBox.remove(); } catch (e) {} adminBox = null; }
   }
