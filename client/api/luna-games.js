@@ -10532,6 +10532,23 @@ async function tgFetchJson(url, ms) {
     return await r.json();
   } finally { clearTimeout(to); }
 }
+/* tonapi sometimes resolves an item's name but serves its own
+   token_placeholder as the image (its indexer could not fetch
+   the real art). A placeholder is not the NFT's image: detect
+   it (direct marker, or the imgproxy payload — the last URL
+   segment base64-decodes to the origin URL) and treat the
+   image as missing so the ffmeta fallback below supplies the
+   item's canonical art. */
+function tgIsPlaceholderImage(u) {
+  const s = String(u || '');
+  if (!s) return true;
+  if (s.toLowerCase().includes('placeholder')) return true;
+  const seg = s.split('/').pop().replace(/\.[a-z0-9]+$/i, '');
+  if (/^[A-Za-z0-9_-]{16,}$/.test(seg)) {
+    try { if (Buffer.from(seg.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8').includes('placeholder')) return true; } catch (e) {}
+  }
+  return false;
+}
 async function tgNftsFor(rawAddr, givenAddr) {
   const hit = tgNftCache.get(rawAddr);
   if (hit && (Date.now() - hit.at) < TG_NFT_CACHE_MS) return hit.items;
@@ -10545,9 +10562,10 @@ async function tgNftsFor(rawAddr, givenAddr) {
     if (!(index >= 0)) continue;
     let name = String((it.metadata && it.metadata.name) || '');
     let image = String((it.metadata && it.metadata.image) || '');
+    if (tgIsPlaceholderImage(image)) image = '';
     if (!image && Array.isArray(it.previews)) {
       const pv = it.previews.find(p => p && p.resolution === '500x500') || it.previews[it.previews.length - 1];
-      if (pv && pv.url) image = String(pv.url);
+      if (pv && pv.url && !tgIsPlaceholderImage(pv.url)) image = String(pv.url);
     }
     if (!name || !image) {
       try {
