@@ -10378,14 +10378,18 @@ export async function ffrHandler(req, res) {
    pays its bounty ONLY for beating the King (14 rounds x 3 + 10
    bonus = 52 LUNC at the owner's default rates) and an evolved
    player earns a flat 30 for beating the King. The tg table
-   mirrors that spirit at
-   points scale:
-     match won ......... 3 pts
-     King beaten ....... 10 pts (the King win pays 10 TOTAL,
-                         not 3 + 10 — it replaces the win points,
-                         the way the evolved flat rate replaces the
-                         King formula on Terra)
+   follows the SAME King-only rule (Goliath GG-B8BED0, Dec 11,
+   2026: "las huevas solo deben ser entregadas si el jugador
+   vence al rey rana" — until that ruling a normal match win paid
+   3; that path is now closed and TG_PTS_WIN is 0):
+     match won ......... 0 pts
+     King beaten ....... 10 pts (the ONLY points award on this
+                         surface — the King win pays 10 TOTAL,
+                         the way the evolved flat rate replaces
+                         the King formula on Terra)
      loss .............. 0 pts
+   The gate is FORWARD-ONLY: points already earned stand (no
+   clawback of balances or totalPoints).
    Fight reports carry the page's fight id and are deduped with a
    SET NX key (tg:fight:<uid>:<fightId>, 30-day TTL) exactly like
    ffrCredit — a re-sent report can never credit twice.
@@ -10509,7 +10513,7 @@ export async function ffrHandler(req, res) {
    keys: the page's owner panel sends from Goliath's own
    connected wallet (his signature per batch, via TON Connect)
    and only then reports the batch here to be marked. */
-const TG_PTS_WIN = 3;
+const TG_PTS_WIN = 0; /* GG-B8BED0: a normal match win pays NO points — huevas are King-only now */
 const TG_PTS_KING_WIN = 10;
 const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
 /* Owner-editable TON price config (GG-28B083): stored at
@@ -11260,6 +11264,10 @@ export async function tgHandler(req, res) {
         return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, earned: 0 });
       }
       const kingDown = matchWon && rivalIdx === FFR_LAST_RIVAL_IDX;
+      /* GG-B8BED0: points land ONLY on a King kill (TG_PTS_WIN is
+         0, so a normal win records the fight but earns nothing).
+         Fights/wins/kingWins below still count every match —
+         only the points award is gated. */
       const earned = matchWon ? (kingDown ? TG_PTS_KING_WIN : TG_PTS_WIN) : 0;
       p.points = Number(p.points || 0) + earned;
       p.totalPoints = Number(p.totalPoints || 0) + earned;

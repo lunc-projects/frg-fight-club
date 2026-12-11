@@ -438,7 +438,7 @@ body{font-weight:700}
     <div id="tonBalLine"></div>
     <button id="tonDiscBtn" type="button">Desconectar</button>
   </div>
-  <div id="tgPtsLine" style="display:none;margin-top:9px;color:#ffe9a8;font-size:14.5px;font-weight:800">⭐ <span id="tgPtsVal">0</span> <span id="tgPtsUnit">pts</span> · <span id="tgNameVal"></span><span id="tgCycleNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span><span id="tgRedeemNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span></div>
+  <div id="tgPtsLine" style="display:none;margin-top:9px;color:#ffe9a8;font-size:14.5px;font-weight:800">⭐ <span id="tgPtsVal">0</span> <span id="tgPtsUnit">pts</span> · <span id="tgNameVal"></span><span id="tgCycleNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span><span id="tgRedeemNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span><span id="tgEarnNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span></div>
   <div id="tgRefBox" style="display:none;margin-top:9px;color:#bfe3c8;font-size:13.5px;font-weight:700">
     <span id="tgRefLbl">🔗 Tu link de referidos — compártelo para invitar a jugar:</span>
     <div style="display:flex;gap:6px;margin-top:5px;max-width:540px">
@@ -6828,6 +6828,17 @@ ffmsRender();
                   en: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] };
       var mm = MON[lg] || MON.en, em = Number(d.cycleEnds.slice(5, 7)), ed = Number(d.cycleEnds.slice(8, 10));
       cn.textContent = (lg === 'es') ? (' · 🔄 se reinicia el ' + ed + ' de ' + mm[em - 1]) : (' · 🔄 resets on ' + mm[em - 1] + ' ' + ed);
+    }
+    /* Earn rule (GG-B8BED0): huevas/spawn are awarded ONLY for
+       defeating the Frog King (+10 per King win) — an ordinary
+       match win earns none. ES + EN here, every other language
+       falls back to EN, same pattern as the cycle note above. */
+    var en = document.getElementById('tgEarnNote');
+    if (en) {
+      var elg = 'en'; try { elg = String(lang || 'en').slice(0, 2); } catch (e) {}
+      en.textContent = (elg === 'es')
+        ? ' · 👑 las huevas se ganan venciendo al Rey Rana: +10 por cada victoria contra el Rey'
+        : ' · 👑 spawn are earned by defeating the Frog King: +10 per King win';
     }
     /* The missions X link comes from the owner's config, served by
        the tg surface — keep the board's link in step with Terra. */
