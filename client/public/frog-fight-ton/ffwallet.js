@@ -41,7 +41,7 @@ function gdShortAddr(a){ return a && a.length > 20 ? a.slice(0, 10) + '…' + a.
 function gdValidAddr(a){ return /^terra1[02-9ac-hj-np-z]{38}$/.test(String(a || '')); }
 
 function tonPhase2Error(){
-  return new Error('🔜 Próximamente — Fase 2: la billetera TON llega en la siguiente fase; en esta vista previa no se firma ni se envía nada. / Phase 2: the TON wallet arrives in the next phase — nothing is signed or sent in this preview.');
+  return new Error('Esta ruta heredada no firma ni envía nada — la billetera TON ya se conecta con TON Connect (el botón de arriba). / This legacy path signs and sends nothing — the TON wallet already connects via TON Connect (the button at the top).');
 }
 
 /* Every money-moving entry point the page knows about ends here. */
