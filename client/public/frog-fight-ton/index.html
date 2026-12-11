@@ -350,6 +350,12 @@ body.playing .topbar{display:none;}
 .ffbown img{width:88px;height:88px;object-fit:cover;border-radius:9px;}
 .ffbown .on{display:block;font-size:11px;font-weight:800;margin-top:4px;line-height:1.25;}
 .ffbown .op{display:block;font-size:10.5px;color:var(--gold);font-weight:700;margin-top:2px;line-height:1.3;}
+/* GG-A1E178: in-game boost cards (tg inventory) + the days-left
+   countdown badge in the card's corner. */
+#tgBoostGrid{display:none;flex-wrap:wrap;gap:8px;margin-top:8px;}
+.tgBoostCard{position:relative;cursor:pointer;}
+.tgBoostCard.eq{outline:2px solid var(--gold);outline-offset:-2px;}
+.tgBoostDays{position:absolute;top:4px;right:4px;min-width:22px;height:22px;line-height:22px;padding:0 5px;border-radius:11px;background:var(--gold);color:#231a00;font-size:12px;font-weight:900;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.55);z-index:2;}
 .ffbequip{margin-top:5px;width:100%;border:1px solid rgba(23,214,124,.5);background:#0d2c1c;color:#b9ffd9;border-radius:8px;padding:6px 2px;font-size:11px;font-weight:800;min-height:34px;}
 .ffbequip.on{background:linear-gradient(180deg,#1fe08a,#0a8a4e);color:#03130a;}
 .ffbSlots{display:flex;gap:6px;margin-top:10px;}
@@ -856,6 +862,13 @@ body{font-weight:700}
       <div class="ffbSlots" id="ffbSlots"></div>
       <div class="ffbStats" id="ffbStats"></div>
       <div id="ffbOwnedGrid"></div>
+      <!-- GG-A1E178: the player's IN-GAME boosts (tg inventory) —
+           server-held instances with a 45-day life; the number in
+           each card's corner is the whole days left. Rendered by
+           the tg module from the server's expiry-filtered list;
+           these boosts never leave the game (no wallet mint). -->
+      <div id="tgBoostGrid"></div>
+      <p class="note hidden" id="tgBoostNote" style="margin-top:6px" data-i="tgBoostNote">⏳ In-game boosts last 45 days from the day you get them — the number is the days left. They live only inside the game and are never sent to your wallet.</p>
     </div>
 
     <div class="card" id="ffbShopCard">
@@ -1651,6 +1664,8 @@ Object.assign(I.en,{mwBalTitle:"YOUR BALANCES",mwLuncBal:"TON BALANCE",mwRewBal:
 Object.assign(I.es,{mwBalTitle:"TUS SALDOS",mwLuncBal:"SALDO TON",mwRewBal:"SALDO DE RECOMPENSAS",mwBalFail:"No se pudo cargar"});
 Object.assign(I.en,{tgBalTitle:"IN-GAME BALANCES",tgBalStars:"⭐ STARS (IN-GAME)",tgBalTon:"💎 TON BALANCE"});
 Object.assign(I.es,{tgBalTitle:"SALDOS EN EL JUEGO",tgBalStars:"⭐ STARS (EN EL JUEGO)",tgBalTon:"💎 SALDO TON"});
+Object.assign(I.en,{tgBoostNote:"⏳ In-game boosts last 45 days from the day you get them — the number is the days left. They live only inside the game and are never sent to your wallet."});
+Object.assign(I.es,{tgBoostNote:"⏳ Los potenciadores del juego duran 45 días desde que los recibes — el número son los días que quedan. Viven solo dentro del juego y nunca se envían a tu billetera."});
 Object.assign(I.pt,{mwBalTitle:"SEUS SALDOS",mwLuncBal:"SALDO TON",mwRewBal:"SALDO DE RECOMPENSAS",mwBalFail:"Não foi possível carregar"});
 Object.assign(I.fr,{mwBalTitle:"VOS SOLDES",mwLuncBal:"SOLDE TON",mwRewBal:"SOLDE DE RÉCOMPENSES",mwBalFail:"Échec du chargement"});
 Object.assign(I.de,{mwBalTitle:"DEINE GUTHABEN",mwLuncBal:"TON-GUTHABEN",mwRewBal:"BELOHNUNGSGUTHABEN",mwBalFail:"Laden fehlgeschlagen"});
@@ -7113,6 +7128,91 @@ ffmsRender();
     if (tab) tab.textContent = txt;
   }
 
+  /* --- GG-A1E178: IN-GAME boosts, 45-day expiry ---
+     The server record holds the instances and tgPublic serves
+     ONLY the live ones (expired are dropped server-side before
+     they can reach this page). Here they become the game's
+     boost inventory through the SAME door the wallet boosts
+     use (__ffbOnWallet -> ffbOwned -> ffbRecompute), so the
+     wallet grid, the equip slots, the stat bars and the fight
+     engine all read this one filtered list — an expired boost
+     stops working everywhere at day 0, not just visually.
+     fx/art/name come from the page's own catalogs (FFB_BASE /
+     FFB_PREM) by code; an unknown code is skipped, never
+     invented. These boosts live and die inside the game: no
+     code here or server-side mints or transfers them out. */
+  function tgApplyBoosts(d){
+    var list = (d && Array.isArray(d.boosts)) ? d.boosts : [];
+    var owned = [];
+    for (var i = 0; i < list.length; i++) {
+      var b = list[i] || {};
+      var cat = (b.coll === 'ffbp') ? FFB_PREM : FFB_BASE;
+      var item = null;
+      for (var j = 0; j < cat.length; j++) { if (cat[j].code === b.code) { item = cat[j]; break; } }
+      if (!item) continue;
+      var fx = item.fx || {};
+      owned.push({
+        key: 'tg:' + (b.coll === 'ffbp' ? 'ffbp' : 'ffb') + ':' + b.code + ':' + (Number(b.at) || 0),
+        coll: b.coll, code: b.code, at: Number(b.at) || 0, daysLeft: Number(b.daysLeft) || 0,
+        name: item.name, image: item.art, art: item.art,
+        atk: fx.atk || 0, def: fx.def || 0, agi: fx.agi || 0,
+        spc: fx.spc || 0, kb: fx.kb || 0, x2: fx.x2 || 0,
+      });
+    }
+    if (window.__ffbOnWallet) window.__ffbOnWallet({ addr: 'tg:' + tgId, owned: owned });
+    tgRenderBoostGrid();
+  }
+  window.__tgApplyBoosts = tgApplyBoosts;
+  var tgBoostSig = '__none__';
+  function tgBoostEntries(){
+    var all = [];
+    try { all = Array.isArray(ffbOwned) ? ffbOwned : []; } catch (e) {}
+    return all.filter(function(b){ return String((b && b.key) || '').indexOf('tg:') === 0; });
+  }
+  function tgBoostComputeSig(){
+    return tgBoostEntries().map(function(b){
+      return b.key + ':' + b.daysLeft + ':' + ((window.__ffbEquipState && window.__ffbEquipState(b.key)) ? 1 : 0);
+    }).join('|');
+  }
+  function tgRenderBoostGrid(){
+    tgBoostSig = tgBoostComputeSig();
+    var grid = document.getElementById('tgBoostGrid'); if (!grid) return;
+    var note = document.getElementById('tgBoostNote');
+    var mine = tgBoostEntries();
+    if (!mine.length) {
+      grid.style.display = 'none'; grid.innerHTML = '';
+      if (note) note.classList.add('hidden');
+      return;
+    }
+    grid.style.display = 'flex';
+    if (note) note.classList.remove('hidden');
+    grid.innerHTML = '';
+    mine.forEach(function(b){
+      var fx = [];
+      if (b.atk) fx.push('ATK +' + b.atk);
+      if (b.def) fx.push('DEF +' + b.def);
+      if (b.agi) fx.push('AGI +' + b.agi);
+      if (b.spc) fx.push('SPC +' + b.spc);
+      if (b.kb) fx.push('KB +' + b.kb + '%');
+      if (b.x2) fx.push('X2');
+      var card = document.createElement('div');
+      card.className = 'ffbown tgBoostCard' + ((window.__ffbEquipState && window.__ffbEquipState(b.key)) ? ' eq' : '');
+      card.innerHTML = '<img src="' + escH(b.image || '') + '" alt="" loading="lazy">' +
+        '<span class="tgBoostDays">' + (b.daysLeft || '') + '</span>' +
+        '<span class="on">' + escH(b.name || '') + '</span>' +
+        '<span class="op">' + escH(fx.join(' · ')) + '</span>';
+      card.addEventListener('click', function(){
+        try { ffbToggleEquip(b.key); } catch (e) {}
+        tgRenderBoostGrid();
+      });
+      grid.appendChild(card);
+    });
+  }
+  /* Keep the corner badges + equip outlines in step when a slot
+     click (ffbRenderSlots -> ffbToggleEquip) changes equipment
+     behind this grid's back — re-render only on a real change. */
+  function tgBoostGridSync(){ if (tgBoostComputeSig() !== tgBoostSig) tgRenderBoostGrid(); }
+
   /* --- identity: the missions board keys off fflWallet() --- */
   var origWallet = fflWallet;
   fflWallet = function(){ return tgId ? ('tg:' + tgId) : origWallet(); };
@@ -7509,6 +7609,7 @@ ffmsRender();
      (or connect while it idles) — keep the gate in step. */
   var linkedWallet = '';
   setInterval(function(){
+    try { tgBoostGridSync(); } catch (e) {} /* GG-A1E178: badges/equip outlines stay in step */
     var w = ''; try { w = String(window.__tonWallet || ''); } catch (e) {}
     if (w !== adminWalletNow) { adminWalletNow = w; try { evalAdmin(); } catch (e) {} }
     /* GG-CF311C: a connected wallet becomes THIS player's

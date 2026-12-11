@@ -10546,7 +10546,31 @@ export async function ffrHandler(req, res) {
    the counter today (charging is locked — the GG-11DCF8
    checklist), so it reads 0 for everyone until the payments
    phase gives it a source; the field exists so the display is
-   the real stored figure, never a page-invented one. */
+   the real stored figure, never a page-invented one.
+
+   IN-GAME BOOSTS WITH 45-DAY EXPIRY (GG-A1E178): boosts on
+   this surface are IN-GAME ONLY — instances on the player
+   record (`boosts`: [{coll:'ffb'|'ffbp', code, at}]), never
+   minted to, held by, or transferable to an external wallet.
+   There is no mint/transfer/withdraw path for them anywhere
+   on this surface (grep the block: the only writer of the
+   field is tgBoostsClean's normalization below; purchases are
+   locked in Phase 2, so today nothing appends instances —
+   when a grant/purchase flow lands it appends {coll, code,
+   at: Date.now()} and this machinery takes it from there).
+   Each instance lives exactly 45 days from its `at`. Expiry
+   is LAZY: tgBoostsClean runs on the state-returning actions
+   and drops expired instances from the record itself, and
+   tgPublic serves only the live ones (with daysLeft), so the
+   TON page's wallet grid, equip slots, stat bars and fight
+   totals — all fed from that one list — can never see or use
+   an expired boost. MIGRATION: records predate the field
+   (tgGetPlayer merges tgBlankPlayer, so a missing field reads
+   as [] — no tg record has ever held a server-side boost);
+   any entry that ever lacks a valid `at` is STAMPED with the
+   moment of its first load under this code — its 45 days
+   start at migration, never retroactively expired and never
+   immortal. */
 const TG_PTS_WIN = 0; /* GG-B8BED0: a normal match win pays NO points — huevas are King-only now */
 const TG_PTS_KING_WIN = 10;
 const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
@@ -10981,8 +11005,45 @@ function tgCycleTouch(p, now) {
   return false;
 }
 
+/* GG-A1E178: in-game boost instances live exactly 45 days from
+   acquisition. tgBoostsClean normalizes the record's list and
+   drops the expired (lazy expiry — no cron), stamping any
+   unstamped legacy entry with `now` (the migration rule in the
+   block comment). Returns true when the record changed (the
+   caller saves). tgBoostsView is the read side: only instances
+   still alive at `now`, each with its whole days remaining. */
+const TG_BOOST_TTL_MS = 45 * 24 * 3600 * 1000;
+function tgBoostsClean(p, now) {
+  let changed = false;
+  if (!Array.isArray(p.boosts)) { p.boosts = []; changed = true; }
+  const out = [];
+  for (const b of p.boosts) {
+    if (!b || typeof b !== 'object') { changed = true; continue; }
+    const coll = b.coll === 'ffbp' ? 'ffbp' : (b.coll === 'ffb' ? 'ffb' : '');
+    const code = String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
+    if (!coll || !code) { changed = true; continue; }
+    let at = Number(b.at);
+    if (!Number.isFinite(at) || at <= 0) { at = now; changed = true; } /* migration stamp */
+    if (now - at >= TG_BOOST_TTL_MS) { changed = true; continue; }    /* expired — gone */
+    if (b.coll !== coll || b.code !== code || Number(b.at) !== at) changed = true;
+    out.push({ coll, code, at });
+  }
+  if (out.length !== p.boosts.length) changed = true;
+  p.boosts = out;
+  return changed;
+}
+function tgBoostsView(p, now) {
+  const out = [];
+  for (const b of (Array.isArray(p.boosts) ? p.boosts : [])) {
+    const left = Number(b.at) + TG_BOOST_TTL_MS - now;
+    if (!(left > 0)) continue;
+    out.push({ coll: b.coll, code: b.code, at: Number(b.at), daysLeft: Math.max(1, Math.ceil(left / 86400000)) });
+  }
+  return out;
+}
+
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', 'tg:player:' + id]]);
@@ -11045,6 +11106,7 @@ async function tgPublic(p, s, xUrl) {
     ok: true, tg: true, id: p.id, name: p.name || '',
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter (see block comment) */
+    boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
     cycle: cyc.id, cycleEnds: cyc.ends,
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
@@ -11263,6 +11325,7 @@ export async function tgHandler(req, res) {
       if (bodyName) p.name = bodyName;
       else if (!p.name) p.name = tgName;
       tgCycleTouch(p, Date.now());
+      tgBoostsClean(p, Date.now());
       p.wallet = w;
       await tgSavePlayer(p);
       const s = await tgGetState(uid);
@@ -11358,7 +11421,8 @@ export async function tgHandler(req, res) {
         await tgSavePlayer(p);
       } else {
         const cycChanged = tgCycleTouch(p, Date.now());
-        if (cycChanged || (bodyName && bodyName !== p.name)) {
+        const bstChanged = tgBoostsClean(p, Date.now());
+        if (cycChanged || bstChanged || (bodyName && bodyName !== p.name)) {
           if (bodyName && bodyName !== p.name) p.name = bodyName;
           await tgSavePlayer(p);
         }
@@ -11371,7 +11435,9 @@ export async function tgHandler(req, res) {
       const runId = String(body.runId || '').trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(runId)) return res.status(400).json({ ok: false, error: 'bad run id' });
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
-      if (tgCycleTouch(p, Date.now())) await tgSavePlayer(p);
+      const cycT = tgCycleTouch(p, Date.now());
+      const bstT = tgBoostsClean(p, Date.now());
+      if (cycT || bstT) await tgSavePlayer(p);
       const s = await tgGetState(uid);
       const view = tgView(s);
       if (view.lives <= 0) return res.status(200).json({ ...(await tgPublic(p, s, '')), refused: true });
@@ -11401,6 +11467,7 @@ export async function tgHandler(req, res) {
          record starts the new cycle at 0, then this report credits
          into the new cycle (the record is saved below either way). */
       tgCycleTouch(p, Date.now());
+      tgBoostsClean(p, Date.now()); /* GG-A1E178: expiry lands before the response's boost list too */
       const s = await tgGetState(uid);
       const nx = await packPipeline([['SET', 'tg:fight:' + uid + ':' + fightId, '1', 'NX', 'EX', String(TG_FIGHT_TTL_SEC)]]);
       if (!(nx && nx[0] && nx[0].result)) {
@@ -11435,7 +11502,9 @@ export async function tgHandler(req, res) {
       }[mission];
       if (!spec) return res.status(400).json({ ok: false, error: 'bad mission' });
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
-      if (tgCycleTouch(p, Date.now())) await tgSavePlayer(p);
+      const cycT2 = tgCycleTouch(p, Date.now());
+      const bstT2 = tgBoostsClean(p, Date.now());
+      if (cycT2 || bstT2) await tgSavePlayer(p);
       const s = await tgGetState(uid);
       const pub = await tgPublic(p, s, '');
       if (String(s[spec.field] || '') === s.day) {
