@@ -10570,7 +10570,61 @@ export async function ffrHandler(req, res) {
    any entry that ever lacks a valid `at` is STAMPED with the
    moment of its first load under this code — its 45 days
    start at migration, never retroactively expired and never
-   immortal. */
+   immortal.
+
+   STARS PAYMENTS — PREPARATION, NON-LIVE (GG-EC94CD): the
+   Telegram Stars route (GG-11DCF8 step 3) is BUILT but DARK.
+   A single master switch — the TG_STARS_LIVE env var ('1' or
+   'true' = on; absent/anything else = OFF) — gates every
+   moving part, and production runs with it OFF: tgStarsInvoice
+   answers 503 stars_not_live, pre-checkout answers refuse,
+   and no charge can be created or credited. The switch flips
+   only in a later, separately approved step.
+   Shape of the route when it opens: the game asks THIS
+   surface (tgStarsInvoice, validated initData) for an invoice;
+   the surface prices the product from the LIVE config (the
+   same figures the GG-8E3204 payment sheet displays), records
+   a pending invoice (tg:starsinv:<nonce>) and returns a
+   createInvoiceLink URL made with the bot token (TG_BOT_TOKEN,
+   already this surface's env var — never logged). The payload
+   is just 'ffstars:<nonce>'; everything else lives in the
+   store record, so a payload can name nothing the server did
+   not issue. Telegram then runs the payment through the BOT:
+   the bot relays pre_checkout_query and successful_payment
+   updates to the internal tgBotPayment action, authenticated
+   by the bot token itself in an x-tg-bot-token header
+   (timing-safe compare against TG_BOT_TOKEN — the bot holds
+   no store credentials, its env file carries only proxy vars,
+   so this HTTPS relay is the least-machinery channel; no new
+   secret exists anywhere). successful_payment is the ONLY
+   crediting point: tgStarsProcessPayment claims the payment
+   record (tg:payments:<telegram charge id>) with SET NX
+   BEFORE crediting, so a replayed update can never credit
+   twice. A payment that somehow arrives while the switch is
+   OFF is recorded as status 'anomaly_switch_off' and NOTHING
+   is credited — no real invoice can exist while off, so such
+   an update is by construction an anomaly (or a harness
+   replay), never a delivery to fulfill silently.
+   Products: 'lives' (the life box — FFL_BOX_LIVES lives into
+   the day state's bonus pool), 'pack' (the LUNC pack of the
+   pack block: 10,000 LUNC per pack — the Stars flow collects
+   no Terra address, so the credit is an entitlement counted
+   on the player record as `packsOwed`, served by tgPublic;
+   the LUNC itself is fulfilled through the existing pack
+   channel, exactly as pack orders are claims on a runner),
+   'boost:<CODE>' (a direct-buy boost from the frogctl FFB /
+   FFBP catalogs at its LIVE price — chests are NOT in the
+   Stars set: a chest is a Terra mint-runner draw, not a
+   direct item), and 'bg' (the GG-A04387 random Background
+   Skin mint: tgBgDraw picks by rarity tier at the catalog's
+   60/25/10/5 composition, excluding backgrounds the player
+   already owns; when every tier is exhausted it returns null
+   and the payment records bgId null — collection complete).
+   Refunds: the bot's owner-only /refund looks the payment up
+   here (refund_lookup), calls refundStarPayment itself, then
+   marks the record (refund_mark). A refund does NOT un-credit
+   delivered goods — that stays an owner decision, never an
+   automatic clawback. */
 const TG_PTS_WIN = 0; /* GG-B8BED0: a normal match win pays NO points — huevas are King-only now */
 const TG_PTS_KING_WIN = 10;
 const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
@@ -10656,6 +10710,307 @@ async function tgGetPrices() {
   } catch (e) { /* defaults stand */ }
   return out;
 }
+
+/* ---- STARS PAYMENTS — PREPARATION, NON-LIVE (GG-EC94CD) ----
+   Everything in this section is gated by tgStarsLive(); see
+   the block comment at the top of the telegram-ton block for
+   the full design. Nothing here can move money while the
+   TG_STARS_LIVE env var is absent or not '1'/'true'. */
+function tgStarsLive() {
+  const v = String(process.env.TG_STARS_LIVE || '').trim().toLowerCase();
+  return v === '1' || v === 'true';
+}
+/* The TON copy's frozen display rates (window.__TON_RATES__, a
+   2026-12-09 CoinGecko snapshot) and its tonCeil1 rounding,
+   mirrored so a Stars invoice for a TON-priced good charges
+   exactly the figure the payment sheet shows for it. */
+const TG_STARS_LUNC_USD = 0.00003821;
+const TG_STARS_TON_USD = 0.748114;
+function tgTonCeil1(v) { return Math.ceil(v * 10) / 10; }
+function tgTonRefTon(lunc) { return tgTonCeil1(Number(lunc) * TG_STARS_LUNC_USD / TG_STARS_TON_USD); }
+/* The whole-Star twin of a TON figure — the page's tgStarsFmt
+   rule: below 1 Star it still reads (and so charges) 1 Star,
+   otherwise the nearest whole Star. Stars amounts are
+   integers; Telegram has no fractional invoice. */
+function tgStarsTwin(ton, prices) {
+  const rate = Number(prices && prices.starValueTon);
+  if (!(Number(ton) > 0) || !(rate > 0)) return null;
+  const v = Number(ton) / rate;
+  return v < 1 ? 1 : Math.round(v);
+}
+/* The effective LUNC price of a direct-buy boost, resolved the
+   way the TON page resolves it (ffbPriceNow): the frogctl
+   fight price maps (owner-editable; the defaults ARE the
+   shipped catalog) with the live global sale percentage
+   applied. Returns { coll, code, lunc, paused } or null for an
+   unknown code. Chest codes are deliberately NOT in this set
+   (see the block comment). */
+async function tgStarsBoostLunc(code) {
+  const c = String(code || '').toUpperCase();
+  let coll = '';
+  if (FROG_CTL_FFB_CODES.includes(c)) coll = 'ffb';
+  else if (FROG_CTL_FFBP_CODES.includes(c)) coll = 'ffbp';
+  if (!coll) return null;
+  let eff;
+  try { eff = frogCtlMerge(frogCtlDefaults(), await frogCtlStored()); }
+  catch (e) { eff = frogCtlDefaults(); }
+  const F = (eff && eff.fight) || {};
+  const map = coll === 'ffb' ? (F.prices || {}) : (F.premPrices || {});
+  let lunc = Number(map[c]);
+  if (!(lunc > 0)) return null;
+  const g = (eff && eff.global) || {};
+  if (Number(g.salePct) > 0 && g.saleStart && g.saleEnd) {
+    const now = Date.now(), s = Date.parse(g.saleStart), e = Date.parse(g.saleEnd);
+    if (Number.isFinite(s) && Number.isFinite(e) && now >= s && now <= e) {
+      lunc = Math.round(lunc * (100 - Number(g.salePct)) / 100);
+    }
+  }
+  return { coll, code: c, lunc, paused: !!(F.shopPaused || g.emergencyStop) };
+}
+/* Parse a Stars product string into canonical form, or null.
+   Grammar: 'lives' | 'pack' | 'bg' | 'boost:<CODE>'. */
+function tgStarsParseProduct(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'lives' || s === 'pack' || s === 'bg') return s;
+  const m = /^boost:([a-z0-9]{2,24})$/.exec(s);
+  if (m) return 'boost:' + m[1].toUpperCase();
+  return null;
+}
+/* The Stars price of a product from the LIVE config — the same
+   figures the GG-8E3204 sheet displays. Returns { stars,
+   title, desc } (+ coll/code for a boost), { paused: true }
+   for a boost while the shop is paused, or null. Titles stay
+   inside Telegram's 32-char createInvoiceLink limit. */
+async function tgStarsPriceFor(product, prices) {
+  if (product === 'bg') {
+    const stars = Math.round(Number(prices.bgPriceStars));
+    if (!(stars > 0)) return null;
+    return { stars, title: 'Frog Fight Background Skin', desc: 'One random Background Skin for your fight arena, drawn by rarity. / Un fondo de arena aleatorio, sorteado por rareza.' };
+  }
+  if (product === 'lives') {
+    const stars = tgStarsTwin(prices.lifeBoxTon, prices);
+    return stars ? { stars, title: 'Frog Fight Life Box', desc: FFL_BOX_LIVES + ' extra lives, credited in-game. / ' + FFL_BOX_LIVES + ' vidas extra, acreditadas en el juego.' } : null;
+  }
+  if (product === 'pack') {
+    const stars = tgStarsTwin(prices.packTon, prices);
+    return stars ? { stars, title: 'Frog Fight LUNC Pack', desc: 'One pack of 10,000 LUNC, fulfilled through the pack channel. / Un paquete de 10.000 LUNC, entregado por el canal de paquetes.' } : null;
+  }
+  if (product.startsWith('boost:')) {
+    const b = await tgStarsBoostLunc(product.slice(6));
+    if (!b) return null;
+    if (b.paused) return { paused: true };
+    const stars = tgStarsTwin(tgTonRefTon(b.lunc), prices);
+    return stars ? { stars, coll: b.coll, code: b.code, title: 'Frog Fight Boost ' + b.code, desc: 'In-game boost ' + b.code + ' — 45 days, in-game only. / Potenciador ' + b.code + ' — 45 días, solo dentro del juego.' } : null;
+  }
+  return null;
+}
+/* GG-A04387: the random Background Skin draw. Rarity tiers by
+   catalog id (the ranges tgBgsClean documents) weighted by
+   the catalog's own composition 60/25/10/5; ids the player
+   already owns are excluded, and a tier with nothing left
+   drops out of the weights (the rest renormalize). Returns
+   the drawn id, or null when the player owns all 100. Kept
+   self-contained so the A04387 shop restructure can reuse
+   it unchanged. */
+const TG_BG_TIER_W = [60, 25, 10, 5];
+const TG_BG_TIER_RANGE = [[1, 60], [61, 85], [86, 95], [96, 100]];
+function tgBgDraw(p) {
+  const owned = new Set(tgBgsView(p));
+  const pools = TG_BG_TIER_RANGE.map(([a, b]) => {
+    const out = [];
+    for (let i = a; i <= b; i++) if (!owned.has(i)) out.push(i);
+    return out;
+  });
+  let total = 0;
+  const w = pools.map((pool, i) => { const x = pool.length ? TG_BG_TIER_W[i] : 0; total += x; return x; });
+  if (!total) return null;
+  let r = Math.random() * total, tier = -1;
+  for (let i = 0; i < 4; i++) { if (r < w[i]) { tier = i; break; } r -= w[i]; }
+  if (tier < 0 || !pools[tier].length) tier = pools.findIndex((pool) => pool.length > 0);
+  const pool = pools[tier];
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+/* ---- payments log + pending invoices (tg:payments:* /
+   tg:starsinv:*) ---- */
+function tgStarsPayKey(chargeId) {
+  return 'tg:payments:' + String(chargeId || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+}
+async function tgStarsGetPayment(chargeId) {
+  const out = await packPipeline([['GET', tgStarsPayKey(chargeId)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { /* fall through */ } }
+  return null;
+}
+async function tgStarsSavePayment(rec) {
+  await packPipeline([['SET', tgStarsPayKey(rec.chargeId), JSON.stringify(rec)]]);
+  return rec;
+}
+const TG_STARS_INV_TTL_SEC = 7 * 24 * 3600;
+async function tgStarsGetInvoice(nonce) {
+  if (!/^[a-f0-9]{18}$/.test(String(nonce || ''))) return null;
+  const out = await packPipeline([['GET', 'tg:starsinv:' + nonce]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { /* fall through */ } }
+  return null;
+}
+function tgStarsNonceOf(payload) {
+  const m = /^ffstars:([a-f0-9]{18})$/.exec(String(payload || ''));
+  return m ? m[1] : '';
+}
+/* createInvoiceLink with the bot token this surface already
+   holds (TG_BOT_TOKEN). The token rides the URL — it is never
+   logged; only Telegram's error description is. TG_API_BASE
+   exists so the test harness can point this at a mock. */
+async function tgStarsCreateInvoiceLink(token, priced, payload) {
+  const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+  try {
+    const r = await fetch(base + '/bot' + token + '/createInvoiceLink', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: priced.title, description: priced.desc, payload,
+        currency: 'XTR', prices: [{ label: priced.title, amount: priced.stars }],
+      }),
+    });
+    const j = await r.json().catch(() => null);
+    if (j && j.ok && typeof j.result === 'string') return j.result;
+    console.error('createInvoiceLink failed:', j && j.description);
+  } catch (e) { console.error('createInvoiceLink error:', e && e.message); }
+  return null;
+}
+/* Apply a paid product's credit. Loads and saves the player
+   record (and the day state, for lives) itself; returns the
+   detail object recorded on the payment. Called ONLY from
+   tgStarsProcessPayment, after the payment claim is held. */
+async function tgStarsApplyCredit(uid, product) {
+  const now = Date.now();
+  const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+  tgCycleTouch(p, now);
+  if (product === 'lives') {
+    tgBoostsClean(p, now); tgBgsClean(p);
+    await tgSavePlayer(p);
+    const s = await tgGetState(uid);
+    s.bonus = Number(s.bonus || 0) + FFL_BOX_LIVES;
+    await tgSaveState(uid, s);
+    return { kind: 'lives', lives: FFL_BOX_LIVES };
+  }
+  if (product === 'pack') {
+    p.packsOwed = Math.max(0, Math.floor(Number(p.packsOwed) || 0)) + 1;
+    tgBoostsClean(p, now); tgBgsClean(p);
+    await tgSavePlayer(p);
+    return { kind: 'pack', packsOwed: p.packsOwed, luncPerPack: 10000 };
+  }
+  if (product === 'bg') {
+    tgBgsClean(p);
+    const drawn = tgBgDraw(p);
+    if (drawn) { p.bgs.push(drawn); p.bgs.sort((a, b) => a - b); }
+    tgBoostsClean(p, now);
+    await tgSavePlayer(p);
+    return { kind: 'bg', bgId: drawn };
+  }
+  if (product.startsWith('boost:')) {
+    const b = await tgStarsBoostLunc(product.slice(6));
+    if (!b) throw new Error('boost no longer priced: ' + product);
+    tgBoostsClean(p, now);
+    p.boosts.push({ coll: b.coll, code: b.code, at: now });
+    tgBgsClean(p);
+    await tgSavePlayer(p);
+    return { kind: 'boost', coll: b.coll, code: b.code };
+  }
+  throw new Error('unknown product: ' + product);
+}
+/* pre_checkout validation (relayed by the bot): the pending
+   invoice record is the whole truth — buyer, product and
+   amount must match it exactly, and the master switch must
+   be ON. */
+async function tgStarsPreCheckout(ev) {
+  if (!tgStarsLive()) return { ok: false, error: 'sales_not_open' };
+  const nonce = tgStarsNonceOf(ev && ev.payload);
+  if (!nonce) return { ok: false, error: 'bad payload' };
+  const inv = await tgStarsGetInvoice(nonce);
+  if (!inv) return { ok: false, error: 'unknown invoice' };
+  if (inv.status !== 'pending') return { ok: false, error: 'invoice not pending' };
+  if (String(inv.uid) !== String((ev && ev.uid) || '')) return { ok: false, error: 'buyer mismatch' };
+  if (Number(ev && ev.totalAmount) !== Number(inv.stars) || String((ev && ev.currency) || '') !== 'XTR') {
+    return { ok: false, error: 'amount mismatch' };
+  }
+  return { ok: true };
+}
+/* successful_payment processing (relayed by the bot) — THE
+   crediting point of the Stars route. Idempotent on the
+   Telegram charge id: an existing terminal record answers
+   from the record, and a fresh payment is claimed with SET NX
+   BEFORE any credit moves, so a replay can never credit
+   twice. A record stuck in 'processing' or 'credit_failed'
+   is a manual-review case (the owner refunds or reviews) —
+   it is never silently retried. With the switch OFF the
+   payment is recorded as an anomaly and NOTHING is credited. */
+async function tgStarsProcessPayment(ev) {
+  const chargeId = String((ev && ev.chargeId) || '');
+  if (!chargeId) return { ok: false, error: 'no charge id' };
+  const existing = await tgStarsGetPayment(chargeId);
+  if (existing) {
+    if (existing.status === 'credited') return { ok: true, credited: true, already: true, product: existing.product, detail: existing.detail || null };
+    if (existing.status === 'anomaly_switch_off') return { ok: true, credited: false, anomaly: true, already: true, product: existing.product || '' };
+    if (existing.status === 'refunded') return { ok: false, error: 'already refunded' };
+    return { ok: false, error: 'payment ' + existing.status + ' — manual review' };
+  }
+  const nonce = tgStarsNonceOf(ev && ev.payload);
+  const inv = nonce ? await tgStarsGetInvoice(nonce) : null;
+  const rec = {
+    chargeId,
+    providerChargeId: String((ev && ev.providerChargeId) || ''),
+    uid: String((ev && ev.uid) || ''), nonce,
+    product: inv ? String(inv.product || '') : '',
+    stars: Number((ev && ev.totalAmount) || 0),
+    currency: String((ev && ev.currency) || ''),
+    status: 'processing', at: Date.now(), detail: null,
+  };
+  const nx = await packPipeline([['SET', tgStarsPayKey(chargeId), JSON.stringify(rec), 'NX']]);
+  if (!(nx && nx[0] && nx[0].result)) return { ok: false, error: 'in progress' };
+  if (!tgStarsLive()) {
+    rec.status = 'anomaly_switch_off';
+    await tgStarsSavePayment(rec);
+    console.error('STARS ANOMALY: successful_payment arrived while TG_STARS_LIVE is off — recorded, NOT credited. chargeId=' + chargeId);
+    return { ok: true, credited: false, anomaly: true, product: rec.product };
+  }
+  const matched = inv && inv.status === 'pending'
+    && String(inv.uid) === rec.uid
+    && Number(inv.stars) === rec.stars && rec.currency === 'XTR';
+  if (!matched) {
+    rec.status = 'unmatched';
+    await tgStarsSavePayment(rec);
+    console.error('STARS UNMATCHED: successful_payment matches no pending invoice — recorded, NOT credited. chargeId=' + chargeId);
+    return { ok: false, error: 'unmatched', product: rec.product };
+  }
+  try {
+    rec.detail = await tgStarsApplyCredit(rec.uid, rec.product);
+  } catch (e) {
+    rec.status = 'credit_failed';
+    rec.error = String((e && e.message) || e).slice(0, 200);
+    await tgStarsSavePayment(rec);
+    console.error('STARS CREDIT FAILED for chargeId=' + chargeId + ':', rec.error);
+    return { ok: false, error: 'credit_failed', product: rec.product };
+  }
+  rec.status = 'credited';
+  rec.creditedAt = Date.now();
+  await tgStarsSavePayment(rec);
+  inv.status = 'paid';
+  inv.chargeId = chargeId;
+  await packPipeline([['SET', 'tg:starsinv:' + nonce, JSON.stringify(inv), 'EX', String(TG_STARS_INV_TTL_SEC)]]);
+  return { ok: true, credited: true, product: rec.product, detail: rec.detail };
+}
+/* The bot relay's authentication: the bot token itself, in a
+   header, compared timing-safe against the token this surface
+   already holds. The bot is the only caller; a wrong or
+   missing header is a 401 before anything is read or written. */
+function tgBotTokenOk(req, token) {
+  const h = String((req.headers && req.headers['x-tg-bot-token']) || '');
+  if (!h || !token || h.length !== token.length) return false;
+  try { return crypto.timingSafeEqual(Buffer.from(h, 'utf8'), Buffer.from(token, 'utf8')); }
+  catch (e) { return false; }
+}
+
 /* ---- tgNfts helpers (GG-D1C6B2) ---- */
 const TG_NFT_COLLECTION = 'EQAjowCUV0mvhTMvZoHChzHg2en0Xh1FoxCjqv9C038SZCKp';
 const TG_NFT_FFMETA = 'https://frg-fight-club.vercel.app/api/luna-games?ffmeta=1&id=';
@@ -11095,7 +11450,7 @@ function tgBgsClean(p) {
 }
 
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], bgs: [], bgSel: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], bgs: [], bgSel: 0, packsOwed: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', 'tg:player:' + id]]);
@@ -11158,6 +11513,7 @@ async function tgPublic(p, s, xUrl) {
     ok: true, tg: true, id: p.id, name: p.name || '',
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter (see block comment) */
+    packsOwed: Math.max(0, Math.floor(Number(p.packsOwed) || 0)), /* GG-EC94CD: LUNC packs bought in Stars, awaiting pack-channel fulfillment */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     cycle: cyc.id, cycleEnds: cyc.ends,
@@ -11285,6 +11641,37 @@ export async function tgHandler(req, res) {
         .map(tgMarketPublic);
       return res.status(200).json({ ok: true, listings: live });
     }
+    /* Bot relay (GG-EC94CD): the companion bot forwards
+       Telegram payment updates here. NOT initData-gated — the
+       caller authenticates with the bot token itself in the
+       x-tg-bot-token header (tgBotTokenOk); a bad header is a
+       401 before anything is read or written. Ops:
+       pre_checkout / successful_payment (the payment flow),
+       refund_lookup / refund_mark (the bot's owner /refund). */
+    if (action === 'tgBotPayment') {
+      if (!tgBotTokenOk(req, token)) return res.status(401).json({ ok: false, error: 'bad bot token' });
+      const op = String(body.op || '');
+      if (op === 'pre_checkout') return res.status(200).json(await tgStarsPreCheckout(body));
+      if (op === 'successful_payment') return res.status(200).json(await tgStarsProcessPayment(body));
+      if (op === 'refund_lookup') {
+        const rec = await tgStarsGetPayment(String(body.chargeId || ''));
+        if (!rec) return res.status(404).json({ ok: false, error: 'not found' });
+        return res.status(200).json({ ok: true, uid: rec.uid, status: rec.status, product: rec.product, stars: rec.stars });
+      }
+      if (op === 'refund_mark') {
+        const rec = await tgStarsGetPayment(String(body.chargeId || ''));
+        if (!rec) return res.status(404).json({ ok: false, error: 'not found' });
+        if (rec.status !== 'refunded') {
+          rec.status = 'refunded';
+          rec.refundedAt = Date.now();
+          rec.refundedBy = String(body.by || '');
+          await tgStarsSavePayment(rec);
+        }
+        return res.status(200).json({ ok: true, status: rec.status });
+      }
+      return res.status(400).json({ ok: false, error: 'bad op' });
+    }
+
     /* Every other action needs a validated Telegram identity. The
        user object comes from the initData signature check ONLY. */
     const user = typeof body.initData === 'string' ? verifyInitData(body.initData, token) : null;
@@ -11292,6 +11679,32 @@ export async function tgHandler(req, res) {
     const uid = String(user.id);
     const tgName = ffrCleanName([user.first_name, user.last_name].filter(Boolean).join(' '));
     const bodyName = ffrCleanName(body.name);
+
+    /* Stars invoice (GG-EC94CD): the future purchase entry —
+       the game will ask here for an invoice link when the
+       route opens. NON-LIVE: with the TG_STARS_LIVE switch off
+       this answers 503 stars_not_live before anything is
+       priced, recorded or created, so no charge can exist.
+       When on: the product is priced from the LIVE config,
+       a pending invoice is recorded (tg:starsinv:<nonce>),
+       and createInvoiceLink (bot token) returns the link.
+       The payload is only the nonce — the record is the
+       truth the bot relay later validates against. */
+    if (action === 'tgStarsInvoice') {
+      if (!tgStarsLive()) return res.status(503).json({ ok: false, error: 'stars_not_live' });
+      const product = tgStarsParseProduct(body.product);
+      if (!product) return res.status(400).json({ ok: false, error: 'bad product' });
+      const prices = await tgGetPrices();
+      const priced = await tgStarsPriceFor(product, prices);
+      if (!priced) return res.status(400).json({ ok: false, error: 'bad product' });
+      if (priced.paused) return res.status(409).json({ ok: false, error: 'shop paused' });
+      const nonce = crypto.randomBytes(9).toString('hex');
+      const inv = { nonce, uid, product, stars: priced.stars, status: 'pending', created: Date.now() };
+      await packPipeline([['SET', 'tg:starsinv:' + nonce, JSON.stringify(inv), 'EX', String(TG_STARS_INV_TTL_SEC)]]);
+      const link = await tgStarsCreateInvoiceLink(token, priced, 'ffstars:' + nonce);
+      if (!link) return res.status(502).json({ ok: false, error: 'invoice failed' });
+      return res.status(200).json({ ok: true, tg: true, product, stars: priced.stars, invoiceLink: link });
+    }
 
     /* Owner price save (GG-28B083): the validated Telegram id is
        the whole gate — any other id gets a 403 and NOTHING is
