@@ -1004,6 +1004,20 @@ body{font-weight:700}
             <div id="tgBalPtsVal" style="font-size:18px;font-weight:900;color:#8affc1;line-height:1.25">—</div>
           </div>
         </div>
+        <!-- GG-C085A2: FOURTH line, OWNER ONLY — the BOT's own
+             Telegram Stars balance (getMyStarBalance), i.e. the
+             owner's business balance, rendered by the balances
+             module ONLY while the evalAdmin() gate passes. It
+             is NOT any player's personal Stars balance —
+             Telegram exposes no API for that and this page never
+             shows one. Hidden (display:none) for everyone else;
+             the module never even calls the action for them. -->
+        <div id="tgBalBotRow" style="display:none;margin-top:8px">
+          <div style="background:#0b1712;border:1px solid rgba(232,193,90,.65);border-radius:12px;padding:8px 4px;text-align:center">
+            <div class="note" style="margin:0" id="tgBalBotLbl">⭐ BOT STARS (YOUR BUSINESS)</div>
+            <div id="tgBalBotVal" style="font-size:18px;font-weight:900;color:#ffe066;line-height:1.25">—</div>
+          </div>
+        </div>
       </div>
       <div id="mwBalBox" style="display:none;margin:10px 0 2px">
         <div class="subTitle" style="margin-bottom:4px">💰 <span data-i="mwBalTitle">YOUR BALANCES</span></div>
@@ -6864,6 +6878,11 @@ ffmsRender();
        test tool in the panel only — no grant UI sits in the
        player's FONDOS section or anywhere a player looks. */
     try { if (window.__tgAdminGate) window.__tgAdminGate(ok); } catch (e) {}
+    /* GG-C085A2: the balances card's owner-only BOT Stars line
+       rides THIS same gate — evalAdmin tells the balances
+       module (window.__tgBalAdminGate) whether the gate
+       passes; the line exists for nobody else. */
+    try { if (window.__tgBalAdminGate) window.__tgBalAdminGate(ok); } catch (e) {}
     if (ok) { if (!adminBox) buildAdmin(); if (!payBox) buildPayout(); }
     else {
       if (adminBox) { try { adminBox.remove(); } catch (e) {} adminBox = null; }
@@ -7163,7 +7182,10 @@ ffmsRender();
 <script>
 /* ===== 🎒 IN-GAME BALANCES CARD (GG-5F350B) =====
    The three figures of the player's 🎒 wallet card (#tgBalBox,
-   inside #walletCard):
+   inside #walletCard), plus a FOURTH line (GG-C085A2) that
+   only the owner ever sees — the BOT's own Telegram Stars
+   balance (his business balance), gated by evalAdmin() and
+   served by the owner-only tgBotStarsBalance action:
    - ⭐ Stars: OUR in-game counter, read off the player's tg
      record (the `stars` field tgPublic serves). It is NOT the
      player's Telegram Stars balance — Telegram exposes no API
@@ -7187,6 +7209,19 @@ ffmsRender();
 (function(){
   var pts = null, stars = null;
   var tonAddr = '', tonTxt = null;
+  /* GG-C085A2: the owner-only BOT Stars line. botAdmin mirrors
+     the tg module's evalAdmin() gate (it calls
+     window.__tgBalAdminGate, registered below); botStars is
+     the bot's own Telegram Stars balance from the
+     tgBotStarsBalance action (null = not loaded / failed →
+     "—"). The action is called ONLY while the gate passes —
+     for anyone else it is never called and the row never
+     renders. Cached per page load; a failed read may retry
+     when the 🎒 wallet view re-opens. */
+  var botAdmin = false, botStars = null, botNanos = 0, botBusy = false;
+  var API = '/api/luna-games?tg=1';
+  var WA = (window.Telegram && window.Telegram.WebApp) || null;
+  var INIT = (WA && WA.initData) ? String(WA.initData) : '';
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   function fmtTon(nano){
     var s = String(nano == null ? '' : nano).replace(/[^0-9]/g, ''); if (!s) return '0';
@@ -7220,7 +7255,44 @@ ffmsRender();
     if (pl) pl.textContent = (lg() === 'es') ? '🥚 Huevas' : ((lg() === 'en') ? '🥚 Spawn' : '🥚 Pts');
     var tv = document.getElementById('tgBalTonVal');
     if (tv) tv.textContent = !tonAddr ? '—' : ((tonTxt === null) ? '…' : tonTxt);
+    /* GG-C085A2: the BOT Stars row — owner gate only. */
+    var brow = document.getElementById('tgBalBotRow');
+    if (brow) {
+      brow.style.display = botAdmin ? '' : 'none';
+      if (botAdmin) {
+        var bl = document.getElementById('tgBalBotLbl');
+        if (bl) bl.textContent = (lg() === 'es') ? '⭐ STARS DEL BOT (TU NEGOCIO)' : '⭐ BOT STARS (YOUR BUSINESS)';
+        var bv = document.getElementById('tgBalBotVal');
+        if (bv) bv.textContent = (botStars === null) ? '—' : fmtBotStars();
+      }
+    }
   }
+  function fmtBotStars(){
+    if (!botNanos) return String(botStars);
+    var s = (botStars + botNanos / 1e9).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+    return s;
+  }
+  function fetchBotStars(){
+    if (!botAdmin || botBusy || botStars !== null) return;
+    botBusy = true;
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgBotStarsBalance', initData: INIT }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(d){
+        botBusy = false;
+        if (d && d.ok) { botStars = Math.max(0, Math.floor(Number(d.stars) || 0)); botNanos = Math.max(0, Math.floor(Number(d.nanos) || 0)); }
+        render();
+      })
+      .catch(function(){ botBusy = false; render(); });
+  }
+  window.__tgBalAdminGate = function(ok){
+    botAdmin = !!ok;
+    if (botAdmin) fetchBotStars();
+    render();
+  };
+  /* If the admin panel already stands when this module loads
+     (gate passed before we registered), adopt the gate — the
+     same catch-up the backgrounds module does. */
+  if (document.getElementById('tgAdminPanel')) { botAdmin = true; fetchBotStars(); }
   window.__tgBalApply = function(d){
     if (!d || !d.tg) return;
     pts = Math.max(0, Math.floor(Number(d.points) || 0));
@@ -7243,7 +7315,7 @@ ffmsRender();
   /* Refresh when the 🎒 wallet view opens. */
   try {
     document.querySelectorAll('.menuTab').forEach(function(tb){
-      if (tb.dataset && tb.dataset.mtab === 'wallet') tb.addEventListener('click', function(){ watchTon(); });
+      if (tb.dataset && tb.dataset.mtab === 'wallet') tb.addEventListener('click', function(){ watchTon(); fetchBotStars(); });
     });
   } catch (e) {}
   setInterval(watchTon, 1500);

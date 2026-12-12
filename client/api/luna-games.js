@@ -10891,6 +10891,35 @@ async function tgStarsCreateInvoiceLink(token, priced, payload) {
   } catch (e) { console.error('createInvoiceLink error:', e && e.message); }
   return null;
 }
+/* getMyStarBalance with the bot token this surface already
+   holds (TG_BOT_TOKEN) — the BOT's own Stars balance, i.e.
+   the owner's business balance (GG-C085A2). Telegram exposes
+   NO API for a USER's personal Stars balance; this reads the
+   bot's, and the only caller is the owner-gated
+   tgBotStarsBalance action below. The token rides the URL —
+   it is never logged; only Telegram's error description is.
+   TG_API_BASE exists so the test harness can point this at a
+   mock, same as tgStarsCreateInvoiceLink. Returns
+   { amount, nanos } or null on any failure. */
+async function tgBotStarsBalanceFetch(token) {
+  const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+  try {
+    const r = await fetch(base + '/bot' + token + '/getMyStarBalance', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const j = await r.json().catch(() => null);
+    if (j && j.ok && j.result && Number.isFinite(Number(j.result.amount))) {
+      return {
+        amount: Math.max(0, Math.floor(Number(j.result.amount))),
+        nanos: Math.max(0, Math.floor(Number(j.result.nanostar_amount) || 0)),
+      };
+    }
+    console.error('getMyStarBalance failed:', j && j.description);
+  } catch (e) { console.error('getMyStarBalance error:', e && e.message); }
+  return null;
+}
 /* Apply a paid product's credit. Loads and saves the player
    record (and the day state, for lives) itself; returns the
    detail object recorded on the payment. Called ONLY from
@@ -11774,6 +11803,24 @@ export async function tgHandler(req, res) {
       }
       await packPipeline([['SET', 'tg:config:prices', JSON.stringify(next)]]);
       return res.status(200).json({ ok: true, tg: true, prices: next });
+    }
+
+    /* Bot Stars balance (GG-C085A2): the BOT's own Stars
+       balance — the owner's business balance, read live from
+       Telegram (getMyStarBalance). OWNER-ONLY: the validated
+       Telegram id is the whole gate; any other id gets a 403
+       and Telegram is never even called, so nothing about the
+       bot's balance leaks to players. A USER's personal Stars
+       balance is NOT readable — Telegram exposes no API for
+       it — and this action never pretends otherwise: it only
+       ever returns the bot's figure, to the owner alone. A
+       Telegram failure answers 200 ok:false so the page
+       renders "—" instead of inventing a number. */
+    if (action === 'tgBotStarsBalance') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const bal = token ? await tgBotStarsBalanceFetch(token) : null;
+      if (!bal) return res.status(200).json({ ok: false, error: 'stars_balance_unavailable' });
+      return res.status(200).json({ ok: true, tg: true, stars: bal.amount, nanos: bal.nanos });
     }
 
     /* P2P market create (GG-CDFA18): the caller names their
