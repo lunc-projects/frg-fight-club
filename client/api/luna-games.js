@@ -10645,18 +10645,23 @@ const TG_PTS_KING_WIN = 10;
    (`evos`: {addr, color, startedAt, readyAt, state}) that
    matures after 24h (state 'ready', lazy — tgEvosClean flips it
    wherever the record is touched). One evolution per NFT
-   address, EVER. A READY evolved fighter used in a King kill
-   pays TG_PTS_KING_WIN_EVO instead of TG_PTS_KING_WIN — the
-   server verifies the claimed fighter against the player's
-   linked-wallet NFTs (tgNftsFor) AND the record's ready set, so
-   a forged claim earns the plain 10. A player owning at least
+   address, EVER. A player owning at least
    one READY evolved NFT pays TG_EVO_FEE_PCT (25%) instead of
    the config withdrawFeePct on the owner's month-end payout
    table — per-player, same integer-nanoton floor math. The
    evolved form itself is delivered by the OWNER minting the
    evolved collection NFT himself (the tgEvoDeliveries owner
-   read lists what is owed); this surface never mints. */
-const TG_PTS_KING_WIN_EVO = 15;
+   read lists what is owed); this surface never mints.
+   CORRECTION (GG-A067FA + GG-BC1264, Dec 11, 2026): the +15
+   huevas King bonus this build originally shipped is REMOVED —
+   evolution changes NO huevas figure anywhere. Goliath's
+   evolved +50% King bonus is a COINS rule ("monedas del
+   juego"), never huevas; and the tg fight flow credits NO coin
+   balance (the tg player record carries no coins/rewards field
+   — tgFight credits points only), so in this version there is
+   no coin credit for the +50% to multiply and none is invented
+   here. Huevas themselves are gated to NON-owners only — see
+   tgOwnsCollectionNft and the tgFight award. */
 const TG_EVO_FEE_PCT = 25;
 const TG_EVO_MS = 24 * 3600 * 1000;
 const TG_EVO_COLORS = ['red', 'violet', 'orange'];
@@ -11405,6 +11410,41 @@ async function tgHolderStatus(wallet, fresh) {
     return { holder: n > 0, count: n };
   } catch (e) { return { holder: false, count: 0 }; }
 }
+/* GG-BC1264 (Goliath, Dec 11, 2026): huevas belong ONLY to
+   players who do NOT own a collection NFT yet — they accumulate
+   toward the FIRST NFT's mint discount and for nobody else.
+   This is the server-side ownership resolution the huevas
+   award gate uses: the player's LINKED wallet read through
+   tgNftsFor (60s cache — a stale-by-seconds answer is fine).
+   No linked wallet = owns none. The client cannot forge the
+   answer: the read is the server's own tonapi query against
+   the wallet the player linked, never a client-supplied flag.
+   A failed chain read answers false ("not proven an owner") —
+   the same fail-toward-the-base-award philosophy the old evo
+   check used, so a tonapi outage never strips a non-owner's
+   earnings; the moment the read succeeds, an owner's gate is
+   exact. (Money OUT stays fail-closed — see tgHolderStatus.) */
+async function tgOwnsCollectionNft(p) {
+  const wRaw = tgTonRaw(String((p && p.wallet) || ''));
+  if (!wRaw) return false;
+  try {
+    const items = await tgNftsFor(wRaw, String(p.wallet));
+    return Array.isArray(items) && items.length > 0;
+  } catch (e) { return false; }
+}
+/* GG-BC1264: the Frog Fight NFT mint base price (the page's
+   mint button prints it: 💎 2.6 TON) and the per-player cap on
+   huevas discount credit — discountMaxPct of that base, in
+   integer nanotons with tgPayoutAmount's floor math. At the
+   settled figures: 25% of 2.6 TON = a max credit of 0.65 TON,
+   so the discounted mint floor price is 1.95 TON. One player's
+   huevas can never be worth more than the cap as discount, no
+   matter how many they bank. */
+const TG_NFT_PRICE_TON = 2.6;
+function tgDiscountCapNano(prices) {
+  const pctMicro = Math.round(Number(prices.discountMaxPct) * 1e6);
+  return Number((BigInt(Math.round(TG_NFT_PRICE_TON * 1e9)) * BigInt(pctMicro)) / 100000000n);
+}
 async function tgAllPlayers() {
   const keys = [];
   const seen = new Set();
@@ -11842,11 +11882,23 @@ export async function tgHandler(req, res) {
        figure for the NFT discount, never a payment promise).
        players = the real count of tg players holding credit
        this cycle. Aggregate only — no per-player data leaves
-       here. */
+       here.
+       GG-BC1264 enforcement: huevas are discount credit ONLY
+       for players who do not own a collection NFT yet, so an
+       owner's banked points are NOT discount credit and are
+       excluded here entirely (ownership resolved server-side
+       per player, tgOwnsCollectionNft — those points belong to
+       the owner's holder-payout design, not to this figure).
+       And each counted player's credit is CAPPED at
+       discountMaxPct of the 2.6 TON mint base
+       (tgDiscountCapNano — 0.65 TON at the settled 25%), so
+       the aggregate can never show discount value past the
+       1.95 TON floor price, however many huevas are banked. */
     if (action === 'tgDiscountTotals') {
       const prices = await tgGetPrices();
       const cyc = tgCycle(Date.now());
       const microPer100 = Math.round(Number(prices.redeemTonPer100) * 1e6);
+      const capNano = BigInt(tgDiscountCapNano(prices));
       const players = await tgAllPlayers();
       let count = 0;
       let totalPts = 0;
@@ -11854,15 +11906,19 @@ export async function tgHandler(req, res) {
       for (const { rec } of players) {
         const points = String(rec.cycle || '') === cyc.id ? Math.max(0, Math.floor(Number(rec.points) || 0)) : 0;
         if (!(points > 0)) continue;
+        if (await tgOwnsCollectionNft(rec)) continue;
         count += 1;
         totalPts += points;
-        totalNano += BigInt(points) * BigInt(microPer100) * 10n;
+        const nano = BigInt(points) * BigInt(microPer100) * 10n;
+        totalNano += nano > capNano ? capNano : nano;
       }
       return res.status(200).json({
         ok: true, tg: true, cycleKey: cyc.id, cycleEnds: cyc.ends,
         players: count, totalPoints: totalPts,
         totalNano: totalNano.toString(), totalTon: Number(totalNano) / 1e9,
         redeemTonPer100: prices.redeemTonPer100, discountMaxPct: prices.discountMaxPct,
+        nftPriceTon: TG_NFT_PRICE_TON, discountCapTon: Number(capNano) / 1e9,
+        discountFloorTon: TG_NFT_PRICE_TON - Number(capNano) / 1e9,
       });
     }
     /* Public read (no initData): the Frog Fight TON collection
@@ -12362,33 +12418,25 @@ export async function tgHandler(req, res) {
         return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, earned: 0 });
       }
       const kingDown = matchWon && rivalIdx === FFR_LAST_RIVAL_IDX;
-      /* GG-94398A: the evolved King bonus. The page names the
-         fighter it used (body.fighter — the selected NFT's
-         address); the server believes NONE of it until BOTH
-         checks pass: the address is in this record's READY
-         evolved set (tgEvosClean has just matured it), AND the
-         player's linked wallet CURRENTLY holds that NFT
-         (tgNftsFor). A forged or stale claim simply earns the
-         plain King award — never an error, never the bonus. */
-      let evoBonus = false;
-      if (kingDown) {
-        tgEvosClean(p, Date.now());
-        const fRaw = tgTonRaw(String(body.fighter || ''));
-        if (fRaw && tgEvoReadySet(p, Date.now()).has(fRaw)) {
-          const wRaw = tgTonRaw(String(p.wallet || ''));
-          if (wRaw) {
-            try {
-              const items = await tgNftsFor(wRaw, String(p.wallet));
-              evoBonus = (items || []).some((it) => tgTonRaw(it.address) === fRaw);
-            } catch (e) { evoBonus = false; }
-          }
-        }
-      }
+      /* GG-BC1264 (Goliath): the huevas award is for NON-OWNERS
+         only. A King kill pays TG_PTS_KING_WIN to a player who
+         owns no collection NFT and 0 to an owner — ownership is
+         resolved server-side from the linked wallet
+         (tgOwnsCollectionNft), never from anything the page
+         claims. GG-A067FA: the evolved fighter's +50% King
+         bonus is a COINS rule, NOT huevas, and this handler
+         credits no coin balance (no coins field exists on the
+         tg record), so evolution moves NO figure here — the
+         +15 huevas bonus GG-94398A shipped is removed. The
+         fight itself still counts for everyone below (fights /
+         wins / kingWins are records, not huevas). */
+      let ownsNft = false;
+      if (kingDown) ownsNft = await tgOwnsCollectionNft(p);
       /* GG-B8BED0: points land ONLY on a King kill (TG_PTS_WIN is
          0, so a normal win records the fight but earns nothing).
          Fights/wins/kingWins below still count every match —
          only the points award is gated. */
-      const earned = matchWon ? (kingDown ? (evoBonus ? TG_PTS_KING_WIN_EVO : TG_PTS_KING_WIN) : TG_PTS_WIN) : 0;
+      const earned = matchWon ? (kingDown ? (ownsNft ? 0 : TG_PTS_KING_WIN) : TG_PTS_WIN) : 0;
       p.points = Number(p.points || 0) + earned;
       p.totalPoints = Number(p.totalPoints || 0) + earned;
       p.fights = Number(p.fights || 0) + 1;
@@ -12399,7 +12447,7 @@ export async function tgHandler(req, res) {
       }
       await tgSavePlayer(p);
       await tgSaveState(uid, s);
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown, evoBonus });
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown, ownsNft });
     }
 
     if (action === 'tgMissionClaim') {
