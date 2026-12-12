@@ -13716,9 +13716,9 @@ export async function tgHandler(req, res) {
         equip: { field: 'missBoostDay', lives: FFL_MISS_BOOST_LIVES },
         bonus: { field: 'missBonusDay', lives: FFL_MISS_BONUS_LIVES },
         /* GG-DCE957: M4 — invite 5 friends with your referral
-           link and have them join: +10 lives. STANDALONE: it is
-           not one of the three the 'bonus' mission counts, and
-           claiming it neither needs nor feeds the bonus. */
+           link and have them join: +10 lives. GG-819B10: M4 now
+           COUNTS toward the daily bonus — the 'bonus' claim below
+           requires ALL FOUR day stamps, this one included. */
         refs: { field: 'missRefDay', lives: TG_REF_MISSION_LIVES },
       }[mission];
       if (!spec) return res.status(400).json({ ok: false, error: 'bad mission' });
@@ -13750,7 +13750,11 @@ export async function tgHandler(req, res) {
         return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
       }
       if (mission === 'bonus') {
-        const allDone = String(s.missionDay || '') === s.day && String(s.missKingDay || '') === s.day && String(s.missBoostDay || '') === s.day;
+        /* GG-819B10: the bonus requires ALL FOUR missions claimed
+           today — the original three (x / king / equip) PLUS the
+           referral mission (missRefDay). Three alone no longer
+           unlock it. */
+        const allDone = String(s.missionDay || '') === s.day && String(s.missKingDay || '') === s.day && String(s.missBoostDay || '') === s.day && String(s.missRefDay || '') === s.day;
         if (!allDone) return res.status(409).json({ ...pub, ok: false, error: 'not-all-done' });
       }
       s[spec.field] = s.day;

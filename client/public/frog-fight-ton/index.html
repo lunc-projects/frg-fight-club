@@ -742,6 +742,32 @@ window.__tgEnvApply = function(env){
   Todos los precios y recompensas se muestran en GRAM (💎), al mismo valor en USD, redondeados hacia arriba.</div>
 </div>
 <div id="app">
+  <!-- GG-18CA4C: 💰 BALANCE STRIP — the player's balances as
+       small pills at the TOP of the screen (Goliath's reference
+       photo: slim counters above everything), driven by the
+       balances module near the end of this page — the same
+       state push that used to feed the 🎒 card rows (removed
+       below; the card keeps only the withdrawal rows).
+       Everyone sees THREE: ⭐ in-game Stars (orange figure),
+       💰 in-game GRAM (light-violet figure), 🥚 huevas.
+       Goliath (the evalAdmin gate) sees FIVE: his game Stars
+       and the BOT's Stars as two labeled pills, the in-game
+       GRAM and his WALLET's GRAM as two labeled pills, and
+       huevas. Hidden while a fight runs (body.playing), like
+       the topbar, so it never touches the arena. -->
+  <style>
+  #tgStrip{display:none;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 8px}
+  #tgStrip .tgPill{display:flex;align-items:center;gap:5px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:4px 10px;font-size:13.5px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.2;box-shadow:0 3px 8px rgba(0,0,0,.35)}
+  #tgStrip .tgLbl{font-size:9px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
+  body.playing #tgStrip{display:none!important}
+  </style>
+  <div id="tgStrip" aria-label="Balances">
+    <div class="tgPill"><span>⭐</span><span class="tgLbl" id="tgStripStarsLbl" style="display:none"></span><span id="tgStripStarsVal" style="color:#ffa726">—</span></div>
+    <div class="tgPill" id="tgStripBot" style="display:none"><span>⭐</span><span class="tgLbl">BOT</span><span id="tgStripBotVal" style="color:#ffe066">—</span></div>
+    <div class="tgPill"><span>💰</span><span class="tgLbl" id="tgStripGramLbl" style="display:none"></span><span id="tgStripGramVal" style="color:#d9b3ff">—</span></div>
+    <div class="tgPill" id="tgStripWal" style="display:none"><span>💎</span><span class="tgLbl" id="tgStripWalLbl"></span><span id="tgStripWalVal" style="color:#8ad8ff">—</span></div>
+    <div class="tgPill"><span>🥚</span><span id="tgStripPtsVal" style="color:#8affc1">—</span></div>
+  </div>
   <div class="topbar">
     <div class="logoBadge">🐸</div>
     <div class="topTitle"><b>FROG FIGHT 1v1</b><small>FROGZTRIK · POND DOJO</small></div>
@@ -1059,57 +1085,16 @@ window.__tgEnvApply = function(env){
         <div id="tgEvoMine"></div>
         <div id="tgEvoAdmin" style="display:none;margin-top:10px"></div>
       </div>
-      <!-- GG-5F350B: 🎒 in-game balances — the player's three
-           figures side by side: ⭐ Stars (OUR in-game counter on
-           the player's tg record, NOT their Telegram account —
-           Telegram gives bots no way to read a user's personal
-           Stars balance), 💎 TON (the connected TON wallet's live
-           chain balance), 🥚 huevas (current-cycle tg points).
-           Driven by the balances module near the end of the page;
-           hidden until a tg state or a TON wallet exists. -->
+      <!-- GG-18CA4C: the balance FIGURES that used to live here
+           (GG-5F350B three figures, GG-114EA6 GRAM row, GG-C085A2
+           owner-only BOT Stars row) MOVED to the slim pill strip
+           at the top of the screen (#tgStrip, first row of #app).
+           This box now holds ONLY the withdrawal rows the
+           balances module builds lazily into it (Stars balance
+           → GRAM, GG-D65F63; GRAM bounty → GRAM, GG-114EA6) and
+           shows only when there is something to withdraw or a
+           withdrawal is pending. -->
       <div id="tgBalBox" style="display:none;margin:10px 0 2px">
-        <div class="subTitle" style="margin-bottom:4px">🎒 <span data-i="tgBalTitle">IN-GAME BALANCES</span></div>
-        <div style="display:flex;gap:8px">
-          <div style="flex:1;background:#0b1712;border:1px solid var(--hair);border-radius:12px;padding:8px 4px;text-align:center">
-            <div class="note" style="margin:0" data-i="tgBalStars">⭐ STARS (IN-GAME)</div>
-            <div id="tgBalStarsVal" style="font-size:18px;font-weight:900;color:#ffe066;line-height:1.25">—</div>
-          </div>
-          <div style="flex:1;background:#0b1712;border:1px solid var(--hair);border-radius:12px;padding:8px 4px;text-align:center">
-            <div class="note" style="margin:0" data-i="tgBalTon">💎 GRAM BALANCE</div>
-            <div id="tgBalTonVal" style="font-size:18px;font-weight:900;color:#8ad8ff;line-height:1.25">—</div>
-          </div>
-          <div style="flex:1;background:#0b1712;border:1px solid var(--hair);border-radius:12px;padding:8px 4px;text-align:center">
-            <div class="note" style="margin:0" id="tgBalPtsLbl">🥚 Spawn</div>
-            <div id="tgBalPtsVal" style="font-size:18px;font-weight:900;color:#8affc1;line-height:1.25">—</div>
-          </div>
-        </div>
-        <!-- GG-114EA6: the IN-GAME GRAM balance (King-kill
-             bounty, server-held integer nanograms) — its OWN
-             row, distinct from the 💎 cell above (the connected
-             wallet's live chain balance) and from the ⭐ cell
-             (the in-game Stars counter). Rendered by the
-             balances module; the withdrawal row under it is
-             built lazily by the same module. -->
-        <div id="tgBalGramRow" style="margin-top:8px">
-          <div style="background:#0b1712;border:1px solid rgba(138,216,255,.45);border-radius:12px;padding:8px 4px;text-align:center">
-            <div class="note" style="margin:0" id="tgBalGramLbl">💰 GRAM balance</div>
-            <div id="tgBalGramVal" style="font-size:18px;font-weight:900;color:#ffd98a;line-height:1.25">—</div>
-          </div>
-        </div>
-        <!-- GG-C085A2: FOURTH line, OWNER ONLY — the BOT's own
-             Telegram Stars balance (getMyStarBalance), i.e. the
-             owner's business balance, rendered by the balances
-             module ONLY while the evalAdmin() gate passes. It
-             is NOT any player's personal Stars balance —
-             Telegram exposes no API for that and this page never
-             shows one. Hidden (display:none) for everyone else;
-             the module never even calls the action for them. -->
-        <div id="tgBalBotRow" style="display:none;margin-top:8px">
-          <div style="background:#0b1712;border:1px solid rgba(232,193,90,.65);border-radius:12px;padding:8px 4px;text-align:center">
-            <div class="note" style="margin:0" id="tgBalBotLbl">⭐ BOT STARS (YOUR BUSINESS)</div>
-            <div id="tgBalBotVal" style="font-size:18px;font-weight:900;color:#ffe066;line-height:1.25">—</div>
-          </div>
-        </div>
       </div>
       <div id="mwBalBox" style="display:none;margin:10px 0 2px">
         <div class="subTitle" style="margin-bottom:4px">💰 <span data-i="mwBalTitle">YOUR BALANCES</span></div>
@@ -1183,7 +1168,7 @@ window.__tgEnvApply = function(env){
 
     <div class="card" id="ffmCard">
       <div class="subTitle" style="margin-bottom:4px">🎯 <span data-i="ffmsTitle">DAILY MISSIONS — LIVES</span></div>
-      <p class="note" data-i="ffmsTxt">Complete today's missions to earn extra lives. Finish all three and claim a +20 ❤️ bonus on top. Missions reset every day.</p>
+      <p class="note" data-i="ffmsTxt">Complete today's missions to earn extra lives. Finish all four and claim a +20 ❤️ bonus on top. Missions reset every day.</p>
 
       <div class="ffmsRow" id="ffmsRowX">
         <div class="ffmsHead"><span data-i="ffmsM1">Like + retweet on X</span><span class="ffmsReward">3 ❤️</span></div>
@@ -1212,9 +1197,10 @@ window.__tgEnvApply = function(env){
       </div>
 
       <!-- GG-DCE957: M4 — invite 5 friends with your referral link
-           and have them join: +10 ❤️. Standalone mission: it is NOT
-           one of the three the bonus row counts. Progress + claim
-           ride the tg surface's own records (missRef* fields). -->
+           and have them join: +10 ❤️. GG-819B10: it also COUNTS
+           toward the bonus row below — the bonus needs ALL FOUR
+           missions claimed. Progress + claim ride the tg surface's
+           own records (missRef* fields). -->
       <div class="ffmsRow" id="ffmsRowRef">
         <div class="ffmsHead"><span data-i="ffmsM4">Invite 5 friends with your link</span><span class="ffmsReward">10 ❤️</span></div>
         <div class="rowBtns">
@@ -1224,7 +1210,7 @@ window.__tgEnvApply = function(env){
       </div>
 
       <div class="ffmsRow" id="ffmsRowBonus">
-        <div class="ffmsHead"><span>🏆 <span data-i="ffmsBonus">Complete all 3 missions</span></span><span class="ffmsReward">+20 ❤️</span></div>
+        <div class="ffmsHead"><span>🏆 <span data-i="ffmsBonus">Complete all 4 missions</span></span><span class="ffmsReward">+20 ❤️</span></div>
         <div class="rowBtns">
           <button type="button" class="btn gold" id="ffmsBonusBtn" style="flex:1">❤️ <span data-i="ffmsClaim20">CLAIM 20 LIVES</span></button>
         </div>
@@ -1780,9 +1766,9 @@ Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",f
    so the mission is honor-system and only the once-a-day limit is
    enforced by the server (ffLifeMission). */
 Object.assign(I.en,{ffmTitle:"DAILY MISSION — +3 LIVES",ffmTxt:"Like and retweet the Frogztrik post on X and earn 3 extra lives today. One mission per day.",ffmOpen:"OPEN ON X",ffmClaim:"CLAIM 3 LIVES",ffmReady:"Tap claim to add your 3 lives.",ffmNeedOpen:"Open the post on X first, then claim.",ffmClaimed:"✅ Claimed today — +3 lives added",ffmAlready:"✅ Already claimed today — come back tomorrow.",ffmClaiming:"Claiming…"});
-Object.assign(I.en,{ffmsTitle:"DAILY MISSIONS — LIVES",ffmsTxt:"Complete today's missions to earn extra lives. Finish all three and claim a +20 ❤️ bonus on top. Missions reset every day.",ffmsM1:"Like + retweet on X",ffmsM1Txt:"Like and retweet the Frogztrik post on X.",ffmsM2:"Beat the King Frog 10 times",ffmsM3:"Equip 1 boost",ffmsBonus:"Complete all 3 missions",ffmsClaim5:"CLAIM 5 LIVES",ffmsClaim20:"CLAIM 20 LIVES",ffmsNoLink:"The X post link is not set yet — check back soon.",ffmsKingProgress:"King wins today: {n}/10",ffmsKingReady:"You beat the King 10 times today — claim your 5 lives!",ffmsDoneKing:"✅ Claimed today — +5 lives added",ffmsDoneBoost:"✅ Claimed today — +20 lives added",ffmsDoneBonus:"✅ Bonus claimed today — +20 lives added",ffmsBoostNeedBuy:"Equip 1 boost today — tap one of your boosts in your wallet to equip it.",ffmsBoostNeedEquip:"Almost there — equip the boost to complete it.",ffmsBoostReady:"Boost equipped today — claim your 20 lives!",ffmsBonusReady:"All 3 missions claimed — your +20 ❤️ bonus is ready!",ffmsBonusWait:"Claim all 3 missions above to unlock the +20 ❤️ bonus.",ffmsM4:"Invite 5 friends with your link",ffmsClaim10:"CLAIM 10 LIVES",ffmsRefProgress:"Friends joined today: {n}/5",ffmsRefReady:"5 friends joined today — claim your 10 lives!",ffmsDoneRef:"✅ Claimed today — +10 lives added"});
+Object.assign(I.en,{ffmsTitle:"DAILY MISSIONS — LIVES",ffmsTxt:"Complete today's missions to earn extra lives. Finish all four and claim a +20 ❤️ bonus on top. Missions reset every day.",ffmsM1:"Like + retweet on X",ffmsM1Txt:"Like and retweet the Frogztrik post on X.",ffmsM2:"Beat the King Frog 10 times",ffmsM3:"Equip 1 boost",ffmsBonus:"Complete all 4 missions",ffmsClaim5:"CLAIM 5 LIVES",ffmsClaim20:"CLAIM 20 LIVES",ffmsNoLink:"The X post link is not set yet — check back soon.",ffmsKingProgress:"King wins today: {n}/10",ffmsKingReady:"You beat the King 10 times today — claim your 5 lives!",ffmsDoneKing:"✅ Claimed today — +5 lives added",ffmsDoneBoost:"✅ Claimed today — +20 lives added",ffmsDoneBonus:"✅ Bonus claimed today — +20 lives added",ffmsBoostNeedBuy:"Equip 1 boost today — tap one of your boosts in your wallet to equip it.",ffmsBoostNeedEquip:"Almost there — equip the boost to complete it.",ffmsBoostReady:"Boost equipped today — claim your 20 lives!",ffmsBonusReady:"All 4 missions claimed — your +20 ❤️ bonus is ready!",ffmsBonusWait:"Claim all 4 missions above to unlock the +20 ❤️ bonus.",ffmsM4:"Invite 5 friends with your link",ffmsClaim10:"CLAIM 10 LIVES",ffmsRefProgress:"Friends joined today: {n}/5",ffmsRefReady:"5 friends joined today — claim your 10 lives!",ffmsDoneRef:"✅ Claimed today — +10 lives added"});
 Object.assign(I.es,{ffmTitle:"MISIÓN DIARIA — +3 VIDAS",ffmTxt:"Dale like y retweet a la publicación de Frogztrik en X y gana 3 vidas extra hoy. Una misión por día.",ffmOpen:"ABRIR EN X",ffmClaim:"RECLAMAR 3 VIDAS",ffmReady:"Toca reclamar para sumar tus 3 vidas.",ffmNeedOpen:"Primero abre la publicación en X, luego reclama.",ffmClaimed:"✅ Reclamado hoy — +3 vidas agregadas",ffmAlready:"✅ Ya lo reclamaste hoy — vuelve mañana.",ffmClaiming:"Reclamando…"});
-Object.assign(I.es,{ffmsTitle:"MISIONES DIARIAS — VIDAS",ffmsTxt:"Completa las misiones de hoy para ganar vidas extra. Termina las tres y reclama un bono de +20 ❤️ aparte. Las misiones se reinician cada día.",ffmsM1:"Like + retweet en X",ffmsM1Txt:"Dale like y retweet a la publicación de Frogztrik en X.",ffmsM2:"Vence al Rey Rana 10 veces",ffmsM3:"Equipa 1 potenciador",ffmsBonus:"Completa las 3 misiones",ffmsClaim5:"RECLAMAR 5 VIDAS",ffmsClaim20:"RECLAMAR 20 VIDAS",ffmsNoLink:"El enlace de la publicación de X aún no está puesto — vuelve pronto.",ffmsKingProgress:"Victorias contra el Rey hoy: {n}/10",ffmsKingReady:"¡Venciste al Rey 10 veces hoy — reclama tus 5 vidas!",ffmsDoneKing:"✅ Reclamado hoy — +5 vidas agregadas",ffmsDoneBoost:"✅ Reclamado hoy — +20 vidas agregadas",ffmsDoneBonus:"✅ Bono reclamado hoy — +20 vidas agregadas",ffmsBoostNeedBuy:"Equipa 1 potenciador hoy — toca uno de tus potenciadores en tu billetera para equiparlo.",ffmsBoostNeedEquip:"Casi listo — equipa el potenciador para completarla.",ffmsBoostReady:"¡Potenciador equipado hoy — reclama tus 20 vidas!",ffmsBonusReady:"¡Las 3 misiones reclamadas — tu bono de +20 ❤️ está listo!",ffmsBonusWait:"Reclama las 3 misiones de arriba para desbloquear el bono de +20 ❤️.",ffmsM4:"Invita a 5 amigos con tu enlace",ffmsClaim10:"RECLAMAR 10 VIDAS",ffmsRefProgress:"Amigos que entraron hoy: {n}/5",ffmsRefReady:"¡5 amigos entraron hoy — reclama tus 10 vidas!",ffmsDoneRef:"✅ Reclamado hoy — +10 vidas agregadas"});
+Object.assign(I.es,{ffmsTitle:"MISIONES DIARIAS — VIDAS",ffmsTxt:"Completa las misiones de hoy para ganar vidas extra. Termina las cuatro y reclama un bono de +20 ❤️ aparte. Las misiones se reinician cada día.",ffmsM1:"Like + retweet en X",ffmsM1Txt:"Dale like y retweet a la publicación de Frogztrik en X.",ffmsM2:"Vence al Rey Rana 10 veces",ffmsM3:"Equipa 1 potenciador",ffmsBonus:"Completa las 4 misiones",ffmsClaim5:"RECLAMAR 5 VIDAS",ffmsClaim20:"RECLAMAR 20 VIDAS",ffmsNoLink:"El enlace de la publicación de X aún no está puesto — vuelve pronto.",ffmsKingProgress:"Victorias contra el Rey hoy: {n}/10",ffmsKingReady:"¡Venciste al Rey 10 veces hoy — reclama tus 5 vidas!",ffmsDoneKing:"✅ Reclamado hoy — +5 vidas agregadas",ffmsDoneBoost:"✅ Reclamado hoy — +20 vidas agregadas",ffmsDoneBonus:"✅ Bono reclamado hoy — +20 vidas agregadas",ffmsBoostNeedBuy:"Equipa 1 potenciador hoy — toca uno de tus potenciadores en tu billetera para equiparlo.",ffmsBoostNeedEquip:"Casi listo — equipa el potenciador para completarla.",ffmsBoostReady:"¡Potenciador equipado hoy — reclama tus 20 vidas!",ffmsBonusReady:"¡Las 4 misiones reclamadas — tu bono de +20 ❤️ está listo!",ffmsBonusWait:"Reclama las 4 misiones de arriba para desbloquear el bono de +20 ❤️.",ffmsM4:"Invita a 5 amigos con tu enlace",ffmsClaim10:"RECLAMAR 10 VIDAS",ffmsRefProgress:"Amigos que entraron hoy: {n}/5",ffmsRefReady:"¡5 amigos entraron hoy — reclama tus 10 vidas!",ffmsDoneRef:"✅ Reclamado hoy — +10 vidas agregadas"});
 Object.assign(I.en,{ffrLinkWallet:"You earned GRAM for that fight! Link the wallet that holds your fighter frog in MY WALLET and your saved wins will be credited."});
 Object.assign(I.es,{ffrLinkWallet:"¡Ganaste GRAM por esa pelea! Vincula la billetera que tiene tu rana luchadora en MI BILLETERA y tus victorias guardadas se acreditarán."});
 Object.assign(I.pt,{ffrLinkWallet:"Você ganhou GRAM por essa luta! Vincule a carteira que tem seu sapo lutador em MINHA CARTEIRA e suas vitórias salvas serão creditadas."});
@@ -5748,7 +5734,7 @@ function ffmsRender(){
     else bLine.textContent = t('ffmsBoostNeedBuy');
   }
   /* --- M4: invite 5 friends with your link, they join (10 ❤️) ---
-     GG-DCE957: standalone — NOT part of the all-three bonus. */
+     GG-DCE957; GG-819B10: M4 also counts toward the bonus below. */
   const rBtn = $('ffmsRefBtn'), rLine = $('ffmsRefLine');
   if (rBtn && rLine) {
     const claimed = ffmsClaimed('missRefClaimed');
@@ -5759,11 +5745,13 @@ function ffmsRender(){
     else if (joined >= goal) rLine.textContent = t('ffmsRefReady');
     else rLine.textContent = t('ffmsRefProgress').replace('{n}', String(Math.min(joined, goal)));
   }
-  /* --- Bonus: all three claimed (+20 ❤️) --- */
+  /* --- Bonus: all FOUR claimed (+20 ❤️) — GG-819B10: the
+     referral mission (missRefClaimed) counts too, exactly like
+     the server's tgMissionClaim gate. --- */
   const xBtn = $('ffmsBonusBtn'), xLine = $('ffmsBonusLine');
   if (xBtn && xLine) {
     const claimed = ffmsClaimed('missBonusClaimed');
-    const all = ffmClaimed() && ffmsClaimed('missKingClaimed') && ffmsClaimed('missBoostClaimed');
+    const all = ffmClaimed() && ffmsClaimed('missKingClaimed') && ffmsClaimed('missBoostClaimed') && ffmsClaimed('missRefClaimed');
     ffmsSetBtn(xBtn, !!w && !ffmBusy && !claimed && all);
     if (!w) xLine.textContent = t('fflNeedWallet');
     else if (claimed) xLine.textContent = t('ffmsDoneBonus');
@@ -6926,8 +6914,9 @@ ffmsRender();
     var pu = document.getElementById('tgPtsUnit');
     if (pu) { var ulg = 'en'; try { ulg = String(lang || 'en').slice(0, 2); } catch (e) {} pu.textContent = ulg === 'es' ? 'huevas' : (ulg === 'en' ? 'spawn' : 'pts'); }
     try { if (window.__tgRenderRedeem) window.__tgRenderRedeem(); } catch (e) {}
-    /* GG-5F350B: the 🎒 balances card rides the same state push
-       (points + the in-game stars counter off the record). */
+    /* GG-5F350B / GG-18CA4C: the balance strip rides the same
+       state push (points + the in-game stars counter off the
+       record). */
     try { if (window.__tgBalApply) window.__tgBalApply(d); } catch (e) {}
     /* GG-A1E178: the in-game boost inventory rides it too — the
        server list is already expiry-filtered, so what lands here
@@ -7399,10 +7388,10 @@ ffmsRender();
        test tool in the panel only — no grant UI sits in the
        player's FONDOS section or anywhere a player looks. */
     try { if (window.__tgAdminGate) window.__tgAdminGate(ok); } catch (e) {}
-    /* GG-C085A2: the balances card's owner-only BOT Stars line
+    /* GG-C085A2: the balance strip's owner-only BOT Stars pill
        rides THIS same gate — evalAdmin tells the balances
        module (window.__tgBalAdminGate) whether the gate
-       passes; the line exists for nobody else. */
+       passes; the pill exists for nobody else. */
     try { if (window.__tgBalAdminGate) window.__tgBalAdminGate(ok); } catch (e) {}
     /* GG-94398A, corrected GG-9888D4: the evolutions card's
        owner block (the PASSIVE RECORD of all evolutions —
@@ -8021,42 +8010,52 @@ ffmsRender();
 })();
 </script>
 <script>
-/* ===== 🎒 IN-GAME BALANCES CARD (GG-5F350B) =====
-   The three figures of the player's 🎒 wallet card (#tgBalBox,
-   inside #walletCard), plus a FOURTH line (GG-C085A2) that
-   only the owner ever sees — the BOT's own Telegram Stars
-   balance (his business balance), gated by evalAdmin() and
-   served by the owner-only tgBotStarsBalance action:
-   - ⭐ Stars: OUR in-game counter, read off the player's tg
-     record (the `stars` field tgPublic serves). It is NOT the
-     player's Telegram Stars balance — Telegram exposes no API
-     for a bot to read a user's personal Stars — and the label
-     says "(in-game)" / "(en el juego)" so nobody mistakes it.
-     Nothing credits it while charging is locked, so today it
-     shows the real stored figure: 0.
-   - 💎 TON: the connected TON wallet's LIVE chain balance —
-     the same read-only toncenter → tonapi pattern the TON bar
-     and the payment sheet use. No wallet connected → "—".
+/* ===== 💰 BALANCES — TOP STRIP + WITHDRAWALS (GG-5F350B, moved GG-18CA4C) =====
+   The player's figures live in the slim pill strip at the TOP
+   of the screen (#tgStrip, first row of #app — Goliath's
+   reference photo), NOT in the 🎒 card anymore:
+   - ⭐ Stars: OUR in-game balance, read off the player's tg
+     record (the `stars` field tgPublic serves; credited by
+     completed P2P sales, GG-D65F63). It is NOT the player's
+     Telegram Stars balance — Telegram exposes no API for a
+     bot to read a user's personal Stars. Orange figure.
+   - 💰 GRAM: the in-game GRAM balance (King-kill bounty,
+     GG-114EA6) — server-held integer nanograms, exact format.
+     Light-violet figure.
    - 🥚 Huevas: the player's current-cycle tg points, the same
      figure the points line shows (unit follows the GG-28B083
      rename: ES huevas, EN spawn, other languages pts).
+   The OWNER (evalAdmin gate) sees two more pills, labeled so
+   they can never be confused with the game figures:
+   - ⭐ BOT: the BOT's own Telegram Stars balance (GG-C085A2,
+     his business balance), served by the owner-only
+     tgBotStarsBalance action, called ONLY while the gate
+     passes — for anyone else it is never called and the pill
+     never renders.
+   - 💎 BILLETERA / WALLET: the connected wallet's LIVE chain
+     balance — the same read-only toncenter → tonapi pattern
+     the TON bar and the payment sheet use. No wallet → "—".
+   What stayed in the 🎒 card (#tgBalBox, inside #walletCard)
+   is ONLY the two withdrawal rows (Stars balance → GRAM and
+   GRAM bounty → GRAM), built lazily below and shown only when
+   there is something to withdraw or a withdrawal is pending.
    State arrives through window.__tgBalApply (the tg module's
    applyState pushes every tg response here) and through a
-   window.__tonWallet watch for the TON side. The card stays
-   hidden until a tg state or a TON wallet exists. A failed
-   chain read shows "—", never an invented number. Refreshes
-   on every state push, on wallet connect/disconnect, and
-   when the 🎒 wallet tab opens. */
+   window.__tonWallet watch for the wallet side. The strip
+   stays hidden until a tg state, a TON wallet or the owner
+   gate exists. A failed chain read shows "—", never an
+   invented number. Refreshes on every state push, on wallet
+   connect/disconnect, and when the 🎒 wallet tab opens. */
 (function(){
   var pts = null, stars = null;
   var tonAddr = '', tonTxt = null;
-  /* GG-C085A2: the owner-only BOT Stars line. botAdmin mirrors
+  /* GG-C085A2: the owner-only BOT Stars pill. botAdmin mirrors
      the tg module's evalAdmin() gate (it calls
      window.__tgBalAdminGate, registered below); botStars is
      the bot's own Telegram Stars balance from the
      tgBotStarsBalance action (null = not loaded / failed →
      "—"). The action is called ONLY while the gate passes —
-     for anyone else it is never called and the row never
+     for anyone else it is never called and the pill never
      renders. Cached per page load; a failed read may retry
      when the 🎒 wallet view re-opens. */
   var botAdmin = false, botStars = null, botNanos = 0, botBusy = false;
@@ -8106,38 +8105,58 @@ ffmsRender();
       });
   }
   function render(){
-    var box = document.getElementById('tgBalBox'); if (!box) return;
-    var show = (pts !== null) || !!tonAddr;
-    box.style.display = show ? '' : 'none';
-    if (!show) return;
-    var sv = document.getElementById('tgBalStarsVal');
-    if (sv) sv.textContent = (stars === null) ? '—' : String(stars);
-    var pv = document.getElementById('tgBalPtsVal');
-    if (pv) pv.textContent = (pts === null) ? '—' : String(pts);
-    var pl = document.getElementById('tgBalPtsLbl');
-    if (pl) pl.textContent = (lg() === 'es') ? '🥚 Huevas' : ((lg() === 'en') ? '🥚 Spawn' : '🥚 Pts');
-    var tv = document.getElementById('tgBalTonVal');
-    if (tv) tv.textContent = !tonAddr ? '—' : ((tonTxt === null) ? '…' : tonTxt);
-    /* GG-C085A2: the BOT Stars row — owner gate only. */
-    var brow = document.getElementById('tgBalBotRow');
-    if (brow) {
-      brow.style.display = botAdmin ? '' : 'none';
-      if (botAdmin) {
-        var bl = document.getElementById('tgBalBotLbl');
-        if (bl) bl.textContent = (lg() === 'es') ? '⭐ STARS DEL BOT (TU NEGOCIO)' : '⭐ BOT STARS (YOUR BUSINESS)';
-        var bv = document.getElementById('tgBalBotVal');
-        if (bv) bv.textContent = (botStars === null) ? '—' : fmtBotStars();
+    /* GG-18CA4C: the figures render into the TOP STRIP pills.
+       Users get ⭐ Stars (orange) · 💰 GRAM (light violet) ·
+       🥚 huevas; the owner gate adds the two labeled pills
+       (⭐ BOT and 💎 BILLETERA/WALLET) and JUEGO/GAME labels on
+       the game pills so his five can never be confused. */
+    var strip = document.getElementById('tgStrip');
+    if (strip) {
+      var showStrip = (pts !== null) || !!tonAddr || botAdmin;
+      strip.style.display = showStrip ? 'flex' : 'none';
+      if (showStrip) {
+        var es = lg() === 'es';
+        var sv = document.getElementById('tgStripStarsVal');
+        if (sv) sv.textContent = (stars === null) ? '—' : String(stars);
+        var sl = document.getElementById('tgStripStarsLbl');
+        if (sl) { sl.style.display = botAdmin ? '' : 'none'; if (botAdmin) sl.textContent = es ? 'JUEGO' : 'GAME'; }
+        /* GG-C085A2: the BOT Stars pill — owner gate only. */
+        var bp = document.getElementById('tgStripBot');
+        if (bp) {
+          bp.style.display = botAdmin ? 'flex' : 'none';
+          if (botAdmin) {
+            var bv = document.getElementById('tgStripBotVal');
+            if (bv) bv.textContent = (botStars === null) ? '—' : fmtBotStars();
+          }
+        }
+        /* GG-114EA6: the in-game GRAM figure (light violet). */
+        var gv = document.getElementById('tgStripGramVal');
+        if (gv) gv.textContent = (gramNano === null) ? '—' : fmtGramNano(gramNano);
+        var gl = document.getElementById('tgStripGramLbl');
+        if (gl) { gl.style.display = botAdmin ? '' : 'none'; if (botAdmin) gl.textContent = es ? 'JUEGO' : 'GAME'; }
+        /* The connected wallet's live GRAM — owner pill only. */
+        var wp = document.getElementById('tgStripWal');
+        if (wp) {
+          wp.style.display = botAdmin ? 'flex' : 'none';
+          if (botAdmin) {
+            var wl = document.getElementById('tgStripWalLbl');
+            if (wl) wl.textContent = es ? 'BILLETERA' : 'WALLET';
+            var wv = document.getElementById('tgStripWalVal');
+            if (wv) wv.textContent = !tonAddr ? '—' : ((tonTxt === null) ? '…' : tonTxt);
+          }
+        }
+        var pv = document.getElementById('tgStripPtsVal');
+        if (pv) pv.textContent = (pts === null) ? '—' : String(pts);
       }
     }
-    /* GG-114EA6: the in-game GRAM balance row (its label is
-       ES/EN, every other language falls back to EN — the
-       page's standing pattern). */
-    var gl = document.getElementById('tgBalGramLbl');
-    if (gl) gl.textContent = (lg() === 'es') ? '💰 Saldo GRAM' : '💰 GRAM balance';
-    var gv = document.getElementById('tgBalGramVal');
-    if (gv) gv.textContent = (gramNano === null) ? '—' : (fmtGramNano(gramNano) + ' GRAM');
-    renderWd(box);
-    renderGramWd(box);
+    /* The 🎒 card keeps ONLY the withdrawal rows: the box
+       shows when a withdrawal exists to make or is pending. */
+    var box = document.getElementById('tgBalBox');
+    if (box) {
+      var showBox = !!((stars !== null && stars > 0) || starsWd || (gramNano !== null && gramNano > 0) || gramWd);
+      box.style.display = showBox ? '' : 'none';
+      if (showBox) { renderWd(box); renderGramWd(box); }
+    }
   }
   /* GG-114EA6: the GRAM withdrawal row — built lazily inside
      the balances box, the renderWd discipline: pending → the
@@ -8326,7 +8345,7 @@ ffmsRender();
       tonAddr = w; tonTxt = null; render();
       if (w) {
         var want = w;
-        fetchBalance(w).then(function(nano){ if (tonAddr === want) { tonTxt = '💎 ' + fmtTon(nano); render(); } })
+        fetchBalance(w).then(function(nano){ if (tonAddr === want) { tonTxt = fmtTon(nano); render(); } })
           .catch(function(){ if (tonAddr === want) { tonTxt = '—'; render(); } });
       }
       return;
