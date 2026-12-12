@@ -1033,21 +1033,27 @@ window.__tgEnvApply = function(env){
         <div id="tonNftLine" class="note" style="margin-top:6px"></div>
         <div id="tonNftGrid" style="display:none;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:8px"></div>
       </div>
-      <!-- GG-94398A: 🧬 EVOLUCIONES — evolve one of your Frog
-           Fight TON NFTs into its glowing evolved form (3
-           colorways). The evolutions module near the end of
-           this page drives it: owned NFTs with their EVOLVE
-           buttons, the colorway chooser, the live config
-           price, and the pending list with its live countdown
-           + speed-up. Payment runs through the GG-8E3204 sheet
-           (kinds 'evo' / 'evospeed') and stays Phase-2 LOCKED;
-           the server record (tgPublic evos) is the truth for
+      <!-- GG-94398A, corrected GG-9888D4: 🧬 EVOLUCIONES —
+           evolve one of your Frog Fight TON NFTs into its
+           glowing evolved form. NO colorway chooser: the color
+           is drawn at random on the server when the payment
+           completes (the #tgEvoChooser element below stays in
+           the DOM only so the module's reference never breaks —
+           it renders hidden and empty). The evolutions module
+           near the end of this page drives the card: owned NFTs
+           with their EVOLVE buttons, the live config price, and
+           the pending list with its live countdown + speed-up;
+           a pending fighter is LOCKED (no fighting, no P2P
+           listing) until it matures, and the image change at
+           maturation is automatic. Payment runs through the
+           GG-8E3204 sheet (kinds 'evo' / 'evospeed'); the
+           server record (tgPublic evos) is the truth for
            pending/matured state — this card invents nothing. -->
       <div id="tgEvoBox" style="margin-top:12px">
         <div class="subTitle" style="margin-bottom:4px">🧬 <span id="tgEvoTitle">EVOLUTIONS</span></div>
         <p class="note" id="tgEvoNote" style="margin:2px 0 8px"></p>
         <div id="tgEvoPrice" style="font-size:14px;font-weight:900;color:#ffe9a8;margin:2px 0 8px"></div>
-        <div id="tgEvoChooser" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px"></div>
+        <div id="tgEvoChooser" style="display:none"></div>
         <div id="tgEvoList" style="margin-top:10px"></div>
         <div id="tgEvoMine"></div>
         <div id="tgEvoAdmin" style="display:none;margin-top:10px"></div>
@@ -2982,6 +2988,18 @@ function ffRivalTiers(){
   } catch (e) { return 0; }
 }
 function startMatch(idx, fresh, runStart){
+  /* GG-9888D4: a fighter whose evolution is pending is LOCKED
+     for its 24h — a real match with it never starts (no life
+     is spent, and the server refuses its report too: tgFight
+     'evo_locked'). The toast carries the live countdown the
+     evolution card shows. Practice is exempt: it pays and
+     records nothing, and never reaches tgFight. */
+  try {
+    if (!(typeof G !== 'undefined' && G && G.practice) && window.__tgEvoLockMsg && window.__tgSelFighterAddr) {
+      const lockMsg = window.__tgEvoLockMsg(window.__tgSelFighterAddr());
+      if (lockMsg) { ffrToast(lockMsg); return; }
+    }
+  } catch (e) {}
   if (!runStart) { startMatchGo(idx, fresh); return; }
   const w = (typeof ownedAddr !== 'undefined' && ownedAddr) ? ownedAddr : '';
   if (!w || typeof fflStartDeduct !== 'function') { startMatchGo(idx, fresh); return; }
@@ -4787,6 +4805,17 @@ async function ffmktCreateListing(){
     const j = await tgmktCall('tgMarketCreate', { wallet: w, itemAddress: ffmktPick.itemAddress, priceStars: price });
     if (!j || !j.ok) {
       if (j && j.error === 'not owner') { ffmktStat(esc(t('tgmktNotOwner'))); return; }
+      /* GG-9888D4: a fighter whose evolution is pending is
+         locked — it cannot be listed until it matures. */
+      if (j && j.error === 'evo_locked') {
+        let mleft = Math.max(0, Number(j.readyAt || 0) - Date.now());
+        let ms2 = Math.floor(mleft / 1000);
+        let mp2 = (n) => String(n).padStart(2, '0');
+        let mclock = mp2(Math.floor(ms2 / 3600)) + ':' + mp2(Math.floor((ms2 % 3600) / 60)) + ':' + mp2(ms2 % 60);
+        let mlg = 'en'; try { mlg = String(lang || 'en').slice(0, 2); } catch (e) {}
+        ffmktStat('🧬 ' + (mlg === 'es' ? 'Evolucionando — no se puede vender hasta que madure. Disponible en ' : 'Evolving — it cannot be listed until it matures. Available in ') + mclock);
+        return;
+      }
       ffmktStat(esc(t('tgmktFailed')) + (j && j.error ? ' (' + esc(j.error) + ')' : ''));
       return;
     }
@@ -7131,10 +7160,12 @@ ffmsRender();
     }).catch(function(){ origStartMatch(idx, fresh, false); });
   };
 
-  /* --- GG-94398A: the owner's matured-evolution deliveries ---
-     Fetched once per owner-gate opening; the evolutions module
-     renders them (window.__tgEvoDeliveries). Read-only: the
-     owner mints the evolved collection NFTs himself. */
+  /* --- GG-94398A, corrected GG-9888D4: the owner's evolution
+     RECORD --- Fetched once per owner-gate opening; the
+     evolutions module renders it (window.__tgEvoDeliveries).
+     Read-only and passive: every evolution with its state —
+     the image change at maturation is automatic and no owner
+     step exists. */
   var evoDelivLoaded = false;
   function loadEvoDeliveries(){
     if (evoDelivLoaded) return;
@@ -7203,6 +7234,20 @@ ffmsRender();
     var fighterAddr = '';
     try { fighterAddr = String((window.__tgSelFighterAddr && window.__tgSelFighterAddr()) || ''); } catch (e) {}
     var res = await call('tgFight', { fightId: p.fightId, roundsWon: p.roundsWon, matchWon: p.matchWon, rivalIdx: p.rivalIdx, name: profName(), fighter: fighterAddr });
+    /* GG-9888D4: the server's evolution-lock refusal — render
+       it as "evolving — available in HH:MM:SS" from the
+       server's readyAt, and DROP the report (returning true):
+       a locked fight must never be retried into a credit. */
+    if (res.d && res.d.error === 'evo_locked') {
+      try {
+        var elg = 'en'; try { elg = String(lang || 'en').slice(0, 2); } catch (e) {}
+        var eleft = Math.max(0, Number(res.d.readyAt || 0) - Date.now());
+        var es2 = Math.floor(eleft / 1000);
+        var ep2 = function(n){ return String(n).padStart(2, '0'); };
+        ffrToast('🧬 ' + (elg === 'es' ? 'Evolucionando — disponible en ' : 'Evolving — available in ') + ep2(Math.floor(es2 / 3600)) + ':' + ep2(Math.floor((es2 % 3600) / 60)) + ':' + ep2(es2 % 60));
+      } catch (e) {}
+      return true;
+    }
     if (res.d && res.d.tg && res.d.ok) {
       applyState(res.d);
       if (Number(res.d.earned || 0) > 0 && !res.d.dup) { try { var tlg = 'en'; try { tlg = String(lang || 'en').slice(0, 2); } catch (e) {} var tunit = tlg === 'es' ? 'huevas' : (tlg === 'en' ? 'spawn' : 'pts'); ffrToast('⭐ +' + res.d.earned + ' ' + tunit + ' · ' + (res.d.points || 0) + ' ' + tunit); } catch (e) {} }
@@ -7315,10 +7360,11 @@ ffmsRender();
        module (window.__tgBalAdminGate) whether the gate
        passes; the line exists for nobody else. */
     try { if (window.__tgBalAdminGate) window.__tgBalAdminGate(ok); } catch (e) {}
-    /* GG-94398A: the evolutions card's owner block (matured
-       evolutions = NFT deliveries he still owes) rides THIS
-       same gate; while it passes, the deliveries list is
-       fetched once per gate-open from tgEvoDeliveries. */
+    /* GG-94398A, corrected GG-9888D4: the evolutions card's
+       owner block (the PASSIVE RECORD of all evolutions —
+       nothing is owed or delivered by anyone) rides THIS
+       same gate; while it passes, the record is fetched once
+       per gate-open from tgEvoDeliveries. */
     try { if (window.__tgEvoAdminGate) window.__tgEvoAdminGate(ok); } catch (e) {}
     if (ok) { if (!adminBox) buildAdmin(); if (!payBox) buildPayout(); if (!ordBox) buildOrders(); loadEvoDeliveries(); }
     else {
@@ -8772,25 +8818,31 @@ ffmsRender();
 </script>
 
 <script>
-/* ===== 🧬 EVOLUTIONS (GG-94398A, Goliath) =====
+/* ===== 🧬 EVOLUTIONS (GG-94398A, corrected GG-9888D4) =====
    The 🎒 wallet card's evolution desk. A player evolves ONE of
    their Frog Fight TON collection NFTs into a glowing evolved
-   form — three colorways (red / fluorescent violet /
-   fluorescent orange, the paintings in newfrog-art/evo-*.webp).
+   form. GG-9888D4 (Goliath's corrections): there is NO color
+   picker — the colorway (red / fluorescent violet /
+   fluorescent orange, the paintings in newfrog-art/evo-*.webp)
+   is drawn AT RANDOM on the server when the payment completes;
+   the image change at maturation is AUTOMATIC (nobody approves
+   or delivers anything); and while an evolution is pending the
+   fighter is LOCKED for 24h — it cannot fight (this module
+   gates match start and renders the server's 'evo_locked'
+   refusal) and cannot be listed on the P2P market.
    The SERVER record is the whole truth: tgPublic serves `evos`
    ({addr, color, startedAt, readyAt, state}) and this module
    only renders it — a pending evolution shows a LIVE countdown
    to its server readyAt, a matured one reads ✅ EVOLUCIONADO.
    Buying runs through the GG-8E3204 payment sheet (kinds 'evo'
-   and 'evospeed') whose pay button is Phase-2 LOCKED: no
-   evolution is created from this page, ever — credits land
-   only through the prepared Stars route's server-side
-   tgStarsApplyCredit, which re-verifies ownership there.
-   The owner block at the bottom (matured evolutions across
-   players = the evolved NFTs he still has to mint and
-   deliver) rides the tg module's evalAdmin gate and the
-   owner-only tgEvoDeliveries read. ES + EN; every other
-   language falls back to EN, like the other TON modules. */
+   and 'evospeed'); credits land only through the Stars route's
+   server-side tgStarsApplyCredit, which re-verifies ownership
+   there and draws the color.
+   The owner block at the bottom is a PASSIVE RECORD of all
+   evolutions (pending + ready) from the owner-only
+   tgEvoDeliveries read — no action is required or offered
+   there. ES + EN; every other language falls back to EN, like
+   the other TON modules. */
 (function(){
   'use strict';
   var box = document.getElementById('tgEvoBox');
@@ -8803,8 +8855,6 @@ ffmsRender();
   var mineEl = document.getElementById('tgEvoMine');
   var adminEl = document.getElementById('tgEvoAdmin');
 
-  var COLORS = ['red', 'violet', 'orange'];
-  var selColor = 'red';
   var evos = [];
   var byRaw = {};
   var deliveries = [];
@@ -8815,34 +8865,38 @@ ffmsRender();
   function S(){
     return lg() === 'es' ? {
       title: 'EVOLUCIONES',
-      note: 'Evoluciona una de tus ranas de la colección a su forma evolucionada brillante. Madura en 24 horas y el dueño acuña tu NFT evolucionado. Un luchador evolucionado gana +50% más MONEDAS por victoria contra el Rey (las huevas no cambian: son solo para jugadores que aún no tienen un NFT). Una sola evolución por NFT.',
+      note: 'Evoluciona una de tus ranas de la colección a su forma evolucionada brillante: el color (roja, violeta fluorescente o naranja fluorescente) sale AL AZAR cuando el pago se completa — no se elige. Madura en 24 horas y la imagen cambia AUTOMÁTICAMENTE: nadie tiene que aprobar ni entregar nada. Mientras evoluciona, ese luchador queda BLOQUEADO: no puede pelear ni venderse. Un luchador evolucionado gana +50% más MONEDAS por victoria contra el Rey (las huevas no cambian: son solo para jugadores que aún no tienen un NFT). Una sola evolución por NFT.',
       price: 'Precio de evolución',
       speed: 'Acelerar',
       evolve: 'EVOLUCIONAR',
       ready: '✅ EVOLUCIONADO',
+      evolving: '⏳ EVOLUCIONANDO',
+      locked: '🔒 Bloqueado mientras evoluciona — no puede pelear ni venderse',
       matures: 'Maduro en',
       yourEvos: 'TUS EVOLUCIONES',
       none: 'Conecta tu billetera GRAM — tus ranas de la colección aparecen en MIS RANAS y aquí puedes evolucionarlas.',
       noEvos: 'Todavía no tienes evoluciones.',
       colors: { red: 'Roja', violet: 'Violeta fluorescente', orange: 'Naranja fluorescente' },
-      adminTitle: '🧬 ENTREGAS NFT PENDIENTES DEL DUEÑO',
-      adminEmpty: 'Sin evoluciones maduras pendientes de entrega.',
-      adminNote: 'Evoluciones maduras de los jugadores — el NFT evolucionado lo acuñas y entregas tú.'
+      adminTitle: '🧬 REGISTRO DE EVOLUCIONES',
+      adminEmpty: 'Todavía no hay evoluciones registradas.',
+      adminNote: 'Registro automático de TODAS las evoluciones (en curso y maduras). El cambio de imagen al madurar es automático — aquí no hay nada que aprobar, acuñar ni entregar.'
     } : {
       title: 'EVOLUTIONS',
-      note: 'Evolve one of your collection frogs into its glowing evolved form. It matures in 24 hours and the owner mints your evolved NFT. An evolved fighter earns +50% more COINS per King win (spawn never change: they are only for players who don\'t own an NFT yet). One evolution per NFT.',
+      note: 'Evolve one of your collection frogs into its glowing evolved form: the color (red, fluorescent violet or fluorescent orange) is drawn AT RANDOM when the payment completes — it is not chosen. It matures in 24 hours and the image changes AUTOMATICALLY: nobody has to approve or deliver anything. While it evolves, that fighter is LOCKED: it cannot fight or be listed for sale. An evolved fighter earns +50% more COINS per King win (spawn never change: they are only for players who don\'t own an NFT yet). One evolution per NFT.',
       price: 'Evolution price',
       speed: 'Speed up',
       evolve: 'EVOLVE',
       ready: '✅ EVOLVED',
+      evolving: '⏳ EVOLVING',
+      locked: '🔒 Locked while evolving — it cannot fight or be listed',
       matures: 'Matures in',
       yourEvos: 'YOUR EVOLUTIONS',
       none: 'Connect your GRAM wallet — your collection frogs appear in MY GRAM FROGS and can be evolved here.',
       noEvos: 'You have no evolutions yet.',
       colors: { red: 'Red', violet: 'Fluorescent Violet', orange: 'Fluorescent Orange' },
-      adminTitle: '🧬 OWNER — PENDING NFT DELIVERIES',
-      adminEmpty: 'No matured evolutions awaiting delivery.',
-      adminNote: 'Matured player evolutions — you mint and deliver the evolved NFT yourself.'
+      adminTitle: '🧬 EVOLUTION RECORD',
+      adminEmpty: 'No evolutions recorded yet.',
+      adminNote: 'Automatic record of EVERY evolution (in progress and matured). The image change at maturation is automatic — there is nothing to approve, mint or deliver here.'
     };
   }
   function fmtT(v){ v = Number(v); if (!Number.isFinite(v)) return '0'; return String(Math.round(v * 10000) / 10000); }
@@ -8903,6 +8957,26 @@ ffmsRender();
   };
   window.__tgEvoNameFor = nameFor;
 
+  /* GG-9888D4: the 24h lock, page side. __tgEvoPendingLeft
+     returns the milliseconds until the pending evolution of
+     an address matures (0 when the fighter is free), and
+     __tgEvoLockMsg renders the refusal the way the card
+     already shows it: "evolving — available in HH:MM:SS".
+     The game reads these at match start (a real match with a
+     locked fighter never starts) and when the server answers
+     a fight report with 'evo_locked'. */
+  window.__tgEvoPendingLeft = function(addr){
+    var r = rawOf(addr); if (!r) return 0;
+    var e = byRaw[r];
+    if (!e || e.state !== 'pending') return 0;
+    return Math.max(0, Number(e.readyAt || 0) - Date.now());
+  };
+  window.__tgEvoLockMsg = function(addr){
+    var left = window.__tgEvoPendingLeft(addr);
+    if (!(left > 0)) return '';
+    return '🧬 ' + (lg() === 'es' ? 'Evolucionando — disponible en ' : 'Evolving — available in ') + fmtClock(left);
+  };
+
   function fmtClock(ms){
     if (!(ms > 0)) ms = 0;
     var s = Math.floor(ms / 1000);
@@ -8923,26 +8997,10 @@ ffmsRender();
         (window.tgStarsSuffix ? window.tgStarsSuffix(evoTon()) : '') +
         ' · ⚡ ' + s.speed + ': ⭐ ' + speedStars();
     }
-    /* colorway chooser */
-    if (chooserEl) {
-      chooserEl.innerHTML = '';
-      COLORS.forEach(function(c){
-        var cell = document.createElement('div');
-        var sel = c === selColor;
-        cell.style.cssText = 'cursor:pointer;text-align:center;background:#0b1712;border:' + (sel ? '2px solid #e8c15a' : '1px solid rgba(255,255,255,.14)') + ';border-radius:12px;padding:6px' + (sel ? ';box-shadow:0 0 14px rgba(232,193,90,.45)' : '');
-        var im = document.createElement('img');
-        im.src = 'newfrog-art/evo-' + c + '.webp'; im.alt = ''; im.loading = 'lazy';
-        im.style.cssText = 'width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#0d2417';
-        im.onerror = function(){ im.style.display = 'none'; };
-        cell.appendChild(im);
-        var nm = document.createElement('div');
-        nm.style.cssText = 'font-size:11px;font-weight:800;margin-top:5px;line-height:1.25';
-        nm.textContent = s.colors[c];
-        cell.appendChild(nm);
-        cell.addEventListener('click', function(){ selColor = c; render(); });
-        chooserEl.appendChild(cell);
-      });
-    }
+    /* GG-9888D4: there is NO colorway chooser anymore — the
+       color is a server-side draw at payment completion. The
+       chooser element stays hidden and empty. */
+    if (chooserEl) { chooserEl.innerHTML = ''; chooserEl.style.display = 'none'; }
     /* owned NFTs + their evolve buttons */
     if (listEl) {
       listEl.innerHTML = '';
@@ -8973,7 +9031,8 @@ ffmsRender();
         if (e && e.state === 'ready') {
           right.innerHTML = '<span style="font-size:12px;font-weight:900;color:#c9a7ff">' + s.ready + '</span>';
         } else if (e) {
-          right.innerHTML = '<div style="font-size:12px">' + s.matures + ' ' + cdSpan(e) + '</div>';
+          right.innerHTML = '<div style="font-size:12px">' + s.matures + ' ' + cdSpan(e) + '</div>' +
+            '<div style="font-size:10.5px;color:#ffb3ab;font-weight:800;margin-top:3px">' + s.locked + '</div>';
           var sb = document.createElement('button');
           sb.type = 'button'; sb.className = 'btn gold';
           sb.style.cssText = 'margin-top:6px;padding:7px 12px;font-size:12.5px';
@@ -8985,7 +9044,7 @@ ffmsRender();
           eb.type = 'button'; eb.className = 'btn gold';
           eb.style.cssText = 'padding:8px 14px;font-size:13px';
           eb.textContent = '🧬 ' + s.evolve;
-          eb.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('evo', tk.addr, selColor); });
+          eb.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('evo', tk.addr); });
           right.appendChild(eb);
         }
         row.appendChild(right);
@@ -9020,7 +9079,8 @@ ffmsRender();
           if (e.state === 'ready') {
             right.innerHTML = '<span style="font-size:12px;font-weight:900;color:#c9a7ff">' + s.ready + '</span>';
           } else {
-            right.innerHTML = '<div style="font-size:12px">' + s.matures + ' ' + cdSpan(e) + '</div>';
+            right.innerHTML = '<div style="font-size:12px">' + s.matures + ' ' + cdSpan(e) + '</div>' +
+              '<div style="font-size:10.5px;color:#ffb3ab;font-weight:800;margin-top:3px">' + s.locked + '</div>';
             var sb2 = document.createElement('button');
             sb2.type = 'button'; sb2.className = 'btn gold';
             sb2.style.cssText = 'margin-top:6px;padding:7px 12px;font-size:12.5px';
@@ -9050,9 +9110,12 @@ ffmsRender();
       deliveries.forEach(function(d){
         var when = '';
         try { when = new Date(Number(d.readyAt || 0)).toLocaleString(); } catch (e) {}
+        var st = d.state === 'ready'
+          ? '<span style="color:#c9a7ff;font-weight:900">' + s.ready + '</span>'
+          : '<span style="color:#ffe9a8;font-weight:900">' + s.evolving + '</span>';
         h += '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid rgba(201,167,255,.2);padding:6px 0;margin-top:6px;font-size:12.5px">' +
           '<span style="font-weight:800">' + escH(d.name || ('#' + d.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px;font-weight:700">' + escH(shortAddr(d.addr)) + '</span></span>' +
-          '<span style="text-align:right"><span style="color:#c9a7ff;font-weight:900">' + escH(s.colors[d.color] || d.color) + '</span><br><span style="color:#9fc4ae;font-size:11px;font-weight:700">' + escH(when) + '</span></span></div>';
+          '<span style="text-align:right"><span style="color:#c9a7ff;font-weight:900">' + escH(s.colors[d.color] || d.color) + '</span><br>' + st + '<br><span style="color:#9fc4ae;font-size:11px;font-weight:700">' + escH(when) + '</span></span></div>';
       });
     }
     h += '</div>';
@@ -9237,7 +9300,7 @@ ffmsRender();
     if (cur.kind === 'boost') return cur.type === 'chest' ? '' : ('boost:' + cur.code);
     if (cur.kind === 'mint') return 'mint';
     if (cur.kind === 'p2p') return 'p2p:' + cur.id;
-    if (cur.kind === 'evo') return 'evo:' + cur.addr + ':' + cur.color;
+    if (cur.kind === 'evo') return 'evo:' + cur.addr;
     if (cur.kind === 'evospeed') return 'evospeed:' + cur.addr;
     return '';
   }
@@ -9321,22 +9384,20 @@ ffmsRender();
           ton: Math.round(bp) * brate, tonWas: null };
       }
       if (cur.kind === 'evo') {
-        /* GG-94398A: an EVOLUTION for one named NFT in the
-           chosen colorway. Priced in TON from the LIVE config
+        /* GG-94398A, corrected GG-9888D4: an EVOLUTION for one
+           named NFT — the colorway is NOT chosen here: it is
+           drawn AT RANDOM on the server when the payment
+           completes. Priced in TON from the LIVE config
            (evoTon); the Stars row is its twin at the live
            starValueTon rate, exactly like every TON-priced
-           good on this sheet. Execution stays locked below —
-           the pay button shows the Phase-2 notice and no
-           evolution is created anywhere by this sheet. */
+           good on this sheet. */
         var et = Number(window.__tgPrices && window.__tgPrices.evoTon);
         if (!(Number.isFinite(et) && et > 0)) et = 2.6;
-        var cNames = { red: lg() === 'es' ? 'Roja' : 'Red', violet: lg() === 'es' ? 'Violeta fluorescente' : 'Fluorescent Violet', orange: lg() === 'es' ? 'Naranja fluorescente' : 'Fluorescent Orange' };
-        var cn = cNames[cur.color] || cur.color;
-        return { name: (lg() === 'es' ? 'Evolución ' : 'Evolution ') + cn + (cur.name ? ' — ' + cur.name : ''),
-          art: 'newfrog-art/evo-' + cur.color + '.webp', glyph: '',
+        return { name: (lg() === 'es' ? 'Evolución' : 'Evolution') + (cur.name ? ' — ' + cur.name : ''),
+          art: '', glyph: '🧬',
           desc: lg() === 'es'
-            ? '🧬 Tu rana evoluciona a su forma ' + cn.toLowerCase() + ': madura en 24 horas y el dueño acuña el NFT evolucionado. Una sola evolución por NFT.'
-            : '🧬 Your frog evolves into its ' + cn + ' form: it matures in 24 hours and the owner mints the evolved NFT. One evolution per NFT.',
+            ? '🧬 Tu rana evoluciona a una de sus tres formas brillantes — el color sale AL AZAR (roja, violeta fluorescente o naranja fluorescente) cuando el pago se completa. Madura en 24 horas, el cambio de imagen es AUTOMÁTICO, y mientras evoluciona este luchador queda bloqueado: no puede pelear ni venderse. Una sola evolución por NFT.'
+            : '🧬 Your frog evolves into one of its three glowing forms — the color is drawn AT RANDOM (red, fluorescent violet or fluorescent orange) when the payment completes. It matures in 24 hours, the image change is AUTOMATIC, and while it evolves this fighter is locked: it cannot fight or be listed for sale. One evolution per NFT.',
           ton: et, tonWas: null };
       }
       if (cur.kind === 'evospeed') {
@@ -9429,13 +9490,13 @@ ffmsRender();
     var recipe = kind === 'boost' ? { kind: 'boost', type: a, code: b }
       : kind === 'bgmint' ? { kind: 'bgmint' }
       : kind === 'p2p' ? { kind: 'p2p', id: String(a || '') }
-      : kind === 'evo' ? { kind: 'evo', addr: String(a || ''), color: String(b || ''), name: '' }
+      : kind === 'evo' ? { kind: 'evo', addr: String(a || ''), name: '' }
       : kind === 'evospeed' ? { kind: 'evospeed', addr: String(a || ''), name: '' }
       : { kind: kind };
     /* GG-94398A: the evo recipes carry the NFT's display name
-       when the evolutions module offers one (it stashes the
-       name on the open call's third slot for 'evo' — see the
-       module; 'evospeed' names ride window.__tgEvoNameFor). */
+       when the evolutions module offers one (window.
+       __tgEvoNameFor). GG-9888D4: no color rides the 'evo'
+       open call anymore — the colorway is a server-side draw. */
     if ((kind === 'evo' || kind === 'evospeed') && window.__tgEvoNameFor) {
       try { recipe.name = String(window.__tgEvoNameFor(recipe.addr) || ''); } catch (e) {}
     }

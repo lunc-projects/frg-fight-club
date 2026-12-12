@@ -10706,10 +10706,12 @@ const TG_PTS_KING_WIN = 10;
    address, EVER. A player owning at least
    one READY evolved NFT pays TG_EVO_FEE_PCT (25%) instead of
    the config withdrawFeePct on the owner's month-end payout
-   table — per-player, same integer-nanoton floor math. The
-   evolved form itself is delivered by the OWNER minting the
-   evolved collection NFT himself (the tgEvoDeliveries owner
-   read lists what is owed); this surface never mints.
+   table — per-player, same integer-nanoton floor math.
+   GG-9888D4: the evolved form takes effect AUTOMATICALLY at
+   maturation (the portrait swap reads this same record) — no
+   owner step exists in the player's path, and the
+   tgEvoDeliveries owner read is a passive record of all
+   evolutions, not a delivery queue.
    CORRECTION (GG-A067FA + GG-BC1264, Dec 11, 2026): the +15
    huevas King bonus this build originally shipped is REMOVED —
    evolution changes NO huevas figure anywhere. Goliath's
@@ -10723,6 +10725,26 @@ const TG_PTS_KING_WIN = 10;
 const TG_EVO_FEE_PCT = 25;
 const TG_EVO_MS = 24 * 3600 * 1000;
 const TG_EVO_COLORS = ['red', 'violet', 'orange'];
+/* GG-9888D4 (Goliath's corrections to the evolution flow):
+   (1) RANDOM COLOR — the player no longer picks a colorway;
+   the color is drawn HERE, server-side, at payment completion
+   (tgStarsApplyCredit), and the product grammar drops the
+   color segment: 'evo:<itemAddress>'. (2) AUTOMATIC — the
+   portrait swap at maturation reads the same record and needs
+   NO owner step; tgEvoDeliveries is a passive record, not a
+   queue anyone works. (3) 24h FIGHT LOCK — while an evolution
+   is pending, tgFight refuses any report naming that fighter
+   ('evo_locked'). (4) P2P GUARD — tgMarketCreate refuses to
+   list a fighter whose evolution is pending (same window). */
+function tgEvoDrawColor() { return TG_EVO_COLORS[crypto.randomInt(TG_EVO_COLORS.length)]; }
+/* The pending (still-evolving) entry for an address on a
+   player record, or null — the norm view computes the current
+   truth, so an entry whose readyAt has passed is 'ready' and
+   never locks. Shared by the fight lock and the P2P guard. */
+function tgEvoPendingFor(p, addrRaw, now) {
+  if (!p || !addrRaw) return null;
+  return tgEvosNorm(p.evos, now).find((e) => e.addr === addrRaw && e.state === 'pending') || null;
+}
 const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
 /* Owner-editable TON price config (GG-28B083): stored at
    tg:config:prices, read publicly by the TON copy at boot
@@ -10933,8 +10955,10 @@ async function tgBoostStarsAuto(prices) {
 /* Parse a Stars product string into canonical form, or null.
    Grammar: 'lives' | 'bg' | 'boost:<CODE>'. GG-42B422: 'pack'
    is deliberately NOT in the grammar — see the block comment.
-   GG-94398A adds 'evo:<itemAddress>:<color>' and
-   'evospeed:<itemAddress>' (color in TG_EVO_COLORS). The
+   GG-94398A added 'evo:<itemAddress>:<color>' and
+   'evospeed:<itemAddress>'; GG-9888D4 drops the color from
+   the grammar — 'evo:<itemAddress>' only, the colorway is
+   drawn server-side at payment completion. The
    address may be raw ("0:<hex>") or friendly (48-char
    base64url — case-sensitive, so these two are matched on the
    ORIGINAL string, not the lowercased one) and is canonicalized
@@ -10955,10 +10979,18 @@ function tgStarsParseProduct(raw) {
   if (pm) return 'p2p:' + pm[1];
   const m = /^boost:([a-z0-9]{2,24})$/.exec(s);
   if (m) return 'boost:' + m[1].toUpperCase();
-  const em = /^evo:(.+):(red|violet|orange)$/i.exec(orig);
+  /* GG-9888D4: 'evo:<itemAddress>' — NO color segment. A
+     request that still carries one ('evo:<addr>:<color>')
+     fails tgTonRaw on the whole remainder and rejects: a
+     client-sent color is never honored as a choice. (Legacy
+     PAID invoices recorded before this change keep the old
+     product string on their invoice record — the credit path
+     reads it through tgEvoProductParts and honors its
+     recorded color, so no paid order is orphaned.) */
+  const em = /^evo:(.+)$/i.exec(orig);
   if (em) {
     const r = tgTonRaw(em[1]);
-    return r ? 'evo:' + r + ':' + em[2].toLowerCase() : null;
+    return r ? 'evo:' + r : null;
   }
   const sm = /^evospeed:(.+)$/i.exec(orig);
   if (sm) {
@@ -10969,12 +11001,20 @@ function tgStarsParseProduct(raw) {
 }
 /* Split a canonical evo product (the address inside is raw
    form and itself contains a ':' — hence the anchored regexes,
-   never a naive split). */
+   never a naive split). GG-9888D4: the live grammar is
+   'evo:<addr>' with NO color (drawn at credit time); the
+   legacy 'evo:<addr>:<color>' form is still read HERE — and
+   only here — because pending invoices recorded before the
+   change carry it, and a late completion must credit the
+   color that was recorded on the paid invoice. */
 function tgEvoProductParts(product) {
-  const m = /^evo:(-?\d+:[0-9a-f]{64}):(red|violet|orange)$/.exec(String(product || ''));
-  if (m) return { kind: 'evo', addr: m[1], color: m[2] };
-  const s = /^evospeed:(-?\d+:[0-9a-f]{64})$/.exec(String(product || ''));
-  if (s) return { kind: 'evospeed', addr: s[1] };
+  const s = String(product || '');
+  const m = /^evo:(-?\d+:[0-9a-f]{64})$/.exec(s);
+  if (m) return { kind: 'evo', addr: m[1] };
+  const lm = /^evo:(-?\d+:[0-9a-f]{64}):(red|violet|orange)$/.exec(s);
+  if (lm) return { kind: 'evo', addr: lm[1], color: lm[2], legacy: true };
+  const sp = /^evospeed:(-?\d+:[0-9a-f]{64})$/.exec(s);
+  if (sp) return { kind: 'evospeed', addr: sp[1] };
   return null;
 }
 /* The Stars price of a product from the LIVE config — the same
@@ -11009,7 +11049,7 @@ async function tgStarsPriceFor(product, prices) {
      'evospeed' at its flat whole-Star price (evoSpeedStars). */
   if (product.startsWith('evo:')) {
     const stars = tgStarsTwin(prices.evoTon, prices);
-    return stars ? { stars, title: 'Frog Fight Evolution', desc: 'Evolution for one of your Frog Fight NFTs — ready in 24 hours. / Evolución para uno de tus NFT de Frog Fight — lista en 24 horas.' } : null;
+    return stars ? { stars, title: 'Frog Fight Evolution', desc: 'Evolution for one of your Frog Fight NFTs — the colorway is drawn at random and it is ready in 24 hours. / Evolución para uno de tus NFT de Frog Fight — el color sale al azar y está lista en 24 horas.' } : null;
   }
   if (product.startsWith('evospeed:')) {
     const stars = Math.round(Number(prices.evoSpeedStars));
@@ -11349,7 +11389,15 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
      one per address, ever). Any failure throws, so the payment
      lands as credit_failed for manual review and NOTHING is
      appended. The pending entry matures 24h later (lazy —
-     tgEvosClean flips it wherever the record is touched). */
+     tgEvosClean flips it wherever the record is touched).
+     GG-9888D4: the COLOR is drawn HERE — server-side, at
+     payment completion (this function IS the completion point
+     for both the Telegram payment and the balance-pay path) —
+     from TG_EVO_COLORS, never from anything the client sent.
+     The one exception is a legacy invoice: its recorded
+     product string still carries the color chosen under the
+     old grammar (part.legacy), and that paid order credits
+     its recorded color rather than being re-drawn. */
   if (product.startsWith('evo:')) {
     const part = tgEvoProductParts(product);
     if (!part || part.kind !== 'evo') throw new Error('bad evo product: ' + product);
@@ -11362,7 +11410,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     if (!Array.isArray(items) || !items.some((it) => tgTonRaw(it.address) === part.addr)) {
       throw new Error('evo: not owner: ' + part.addr);
     }
-    const evo = { addr: part.addr, color: part.color, startedAt: now, readyAt: now + TG_EVO_MS, state: 'pending' };
+    const evo = { addr: part.addr, color: part.color || tgEvoDrawColor(), startedAt: now, readyAt: now + TG_EVO_MS, state: 'pending' };
     p.evos.push(evo);
     tgBoostsClean(p, now); tgBgsClean(p);
     await tgSavePlayer(p);
@@ -12895,6 +12943,17 @@ export async function tgHandler(req, res) {
       catch (e) { return res.status(502).json({ ok: false, error: 'tonapi unavailable' }); }
       const item = (items || []).find(it => tgTonRaw(it.address) === itemRaw);
       if (!item) return res.status(403).json({ ok: false, error: 'not owner' });
+      /* GG-9888D4: an NFT whose evolution is pending is LOCKED
+         — it cannot be listed until the evolution matures
+         (the same 24h window as the tgFight lock). The lock
+         lives on the seller's own player record; the norm
+         view computes its current truth, so a matured
+         evolution never blocks a listing. */
+      const sellerRec = await tgGetPlayer(uid);
+      const mktPend = tgEvoPendingFor(sellerRec, itemRaw, Date.now());
+      if (mktPend) {
+        return res.status(409).json({ ok: false, error: 'evo_locked', readyAt: mktPend.readyAt, retryAfterMs: Math.max(0, mktPend.readyAt - Date.now()) });
+      }
       const all = await tgMarketAll();
       /* One open listing per item, ever: 'live' AND a paid
          sale still awaiting its transfer both block a relist;
@@ -13113,24 +13172,27 @@ export async function tgHandler(req, res) {
       return res.status(200).json(await tgPublic(p, s, ''));
     }
 
-    /* Evolution deliveries (GG-94398A): OWNER ONLY — the same
-       validated-id gate as tgPayoutTable; any other id gets a
-       403 and nothing is read out. Lists every MATURED (ready)
-       evolution across all players: the evolved collection
-       NFTs the owner still has to mint and deliver by hand.
-       Read-only — maturing is computed by the norm view, and
-       nothing here writes or mints. */
+    /* Evolution record (GG-94398A, corrected by GG-9888D4):
+       OWNER ONLY — the same validated-id gate as
+       tgPayoutTable; any other id gets a 403 and nothing is
+       read out. A PASSIVE RECORD of every evolution across
+       all players — pending and ready alike, each with its
+       state. The image change at maturation is AUTOMATIC
+       (the portrait swap reads the same norm view): nothing
+       here is a step in any player's path, nothing waits on
+       the owner, and this read offers no action — it only
+       shows what the system already did. Read-only; the
+       response key stays 'deliveries' for the page's sake. */
     if (action === 'tgEvoDeliveries') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       const players = await tgAllPlayers();
       const deliveries = [];
       for (const { id, rec } of players) {
         for (const e of tgEvosNorm(rec.evos, Date.now())) {
-          if (e.state !== 'ready') continue;
-          deliveries.push({ tgId: id, name: ffrCleanName(rec.name), addr: e.addr, color: e.color, readyAt: e.readyAt });
+          deliveries.push({ tgId: id, name: ffrCleanName(rec.name), addr: e.addr, color: e.color, startedAt: e.startedAt, readyAt: e.readyAt, state: e.state });
         }
       }
-      deliveries.sort((a, b) => a.readyAt - b.readyAt);
+      deliveries.sort((a, b) => a.startedAt - b.startedAt);
       return res.status(200).json({ ok: true, tg: true, deliveries });
     }
 
@@ -13467,6 +13529,22 @@ export async function tgHandler(req, res) {
       const nx = await packPipeline([['SET', tgKey('fight:' + uid + ':' + fightId), '1', 'NX', 'EX', String(TG_FIGHT_TTL_SEC)]]);
       if (!(nx && nx[0] && nx[0].result)) {
         return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, earned: 0, bountyNano: 0 });
+      }
+      /* GG-9888D4: the 24h EVOLUTION LOCK — a fighter whose
+         evolution is still pending cannot fight, so a report
+         naming it is refused with the 'evo_locked' code (the
+         page renders "evolving — available in HH:MM:SS" from
+         readyAt). The refusal lands AFTER the NX claim above
+         on purpose: the fight id is spent, so this report can
+         never be replayed into a credit once the lock lifts.
+         The lock itself lifts by itself at readyAt — the norm
+         view flips the entry to 'ready' (maturation on state
+         loads, as everywhere on this surface). Nothing below
+         this line runs for a locked fighter: no counts, no
+         huevas, no bounty. */
+      const lockPend = tgEvoPendingFor(p, tgTonRaw(String(body.fighter || '')), Date.now());
+      if (lockPend) {
+        return res.status(409).json({ ok: false, tg: true, error: 'evo_locked', addr: lockPend.addr, readyAt: lockPend.readyAt, retryAfterMs: Math.max(0, lockPend.readyAt - Date.now()) });
       }
       const kingDown = matchWon && rivalIdx === FFR_LAST_RIVAL_IDX;
       /* GG-BC1264 (Goliath): the huevas award is for NON-OWNERS
