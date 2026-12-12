@@ -10443,6 +10443,14 @@ export async function ffrHandler(req, res) {
    (start_param "ref_<code>") and records it on the player record
    at FIRST registration only (plus a tg:ref:<uid> SET NX marker)
    — record only, no points, matching the bot's own discipline.
+   The REWARD lives on the bot's side of the link (GG-2A965B):
+   a first-ever /start through a ref_<id> link makes the bot
+   relay the pair to the internal tgBotReferral action, which
+   pays the referrer TG_REFERRAL_POINTS huevas under the
+   standing non-owner gate (see tgBotReferralCredit) and bumps
+   the referrer's per-day joins counter for the M4 daily
+   mission (GG-DCE957: 5 joins today -> +10 lives, standalone
+   from the all-three bonus).
 
    NFT VIEW (GG-D1C6B2): tgNfts is a public read (no initData,
    like tgLadder) listing the FROG FIGHT TON collection NFTs a
@@ -11527,6 +11535,72 @@ function tgBotTokenOk(req, token) {
   catch (e) { return false; }
 }
 
+/* GG-2A965B (Goliath): the REFERRAL REWARD — when a brand-new
+   user /starts the bot through someone's referral link, the
+   referrer earns TG_REFERRAL_POINTS huevas. The bot detects
+   the first-ever /start (its own seen-set is the first guard)
+   and relays the pair here over the SAME bot-token channel as
+   tgBotPayment; this action is the crediting point. Rules:
+   - one award per invitee, EVER: the outcome record
+     (tg:refpay:<inviteeId> — a different key from tgHello's
+     tg:ref:<uid> first-registration marker) is claimed with
+     SET NX BEFORE any credit, so a replayed relay returns the
+     recorded outcome and credits nothing;
+   - self-referral is rejected by the action's validation;
+   - the STANDING huevas gate (GG-BC1264) applies unchanged:
+     a referrer who owns a collection NFT earns 0 (outcome
+     'owner_no_award') — huevas are the path TO the first NFT;
+   - the credit mirrors tgFight's award exactly: the monthly
+     cycle touch lands first, then points AND totalPoints rise.
+   GG-DCE957: the same credit also bumps the referrer's
+   per-ET-day referred-joins counter (refsDay / refsCount on
+   the player record, in the SAME save) — the count moves for
+   every first-time join, paid or owner_no_award alike, and
+   feeds the M4 daily mission below. */
+const TG_REFERRAL_POINTS = 50;
+function tgRefsToday(p, now) {
+  if (!p) return 0;
+  return String(p.refsDay || '') === fflDay(now || Date.now())
+    ? Math.max(0, Math.floor(Number(p.refsCount) || 0)) : 0;
+}
+function tgRefsBump(p, now) {
+  const day = fflDay(now);
+  if (String(p.refsDay || '') !== day) { p.refsDay = day; p.refsCount = 0; }
+  p.refsCount = Math.max(0, Math.floor(Number(p.refsCount) || 0)) + 1;
+  return p.refsCount;
+}
+async function tgBotReferralCredit(referrerId, inviteeId) {
+  const key = tgKey('refpay:' + inviteeId);
+  const claim = { referrerId: String(referrerId), inviteeId: String(inviteeId), awarded: 0, reason: 'processing', at: Date.now() };
+  const nx = await packPipeline([['SET', key, JSON.stringify(claim), 'NX']]);
+  if (!(nx && nx[0] && nx[0].result)) {
+    const out = await packPipeline([['GET', key]]);
+    const raw = out && out[0] && out[0].result;
+    let rec = null;
+    if (raw) { try { rec = JSON.parse(raw); } catch (e) { /* fall through */ } }
+    if (rec) return { ok: true, already: true, awarded: Number(rec.awarded || 0), reason: String(rec.reason || ''), refsToday: Number(rec.refsToday || 0) };
+    return { ok: false, error: 'in progress' };
+  }
+  const now = Date.now();
+  const p = (await tgGetPlayer(referrerId)) || tgBlankPlayer(referrerId, now);
+  tgCycleTouch(p, now); /* monthly zeroing lands BEFORE this credit, exactly like tgFight */
+  tgRefsBump(p, now);
+  const owns = await tgOwnsCollectionNft(p);
+  if (owns) {
+    claim.awarded = 0;
+    claim.reason = 'owner_no_award';
+  } else {
+    p.points = Number(p.points || 0) + TG_REFERRAL_POINTS;
+    p.totalPoints = Number(p.totalPoints || 0) + TG_REFERRAL_POINTS;
+    claim.awarded = TG_REFERRAL_POINTS;
+    claim.reason = 'credited';
+  }
+  claim.refsToday = tgRefsToday(p, now);
+  await tgSavePlayer(p);
+  await packPipeline([['SET', key, JSON.stringify(claim)]]);
+  return { ok: true, awarded: claim.awarded, reason: claim.reason, refsToday: claim.refsToday };
+}
+
 /* ---- tgNfts helpers (GG-D1C6B2) ---- */
 const TG_NFT_COLLECTION = 'EQAjowCUV0mvhTMvZoHChzHg2en0Xh1FoxCjqv9C038SZCKp';
 const TG_NFT_FFMETA = 'https://frg-fight-club.vercel.app/api/luna-games?ffmeta=1&id=';
@@ -12102,6 +12176,8 @@ async function tgPayoutTableData(fresh) {
 }
 
 const TG_KING_GOAL = 10;      /* M2: King wins today needed (Terra parity) */
+const TG_REF_MISSION_GOAL = 5;   /* M4 (GG-DCE957): first-time referred joins today needed */
+const TG_REF_MISSION_LIVES = 10; /* M4 reward: +10 lives, standalone — NOT part of the all-three bonus */
 const TG_STATE_TTL_SEC = 3 * 24 * 3600;
 const TG_FIGHT_TTL_SEC = 30 * 24 * 3600;
 
@@ -12289,7 +12365,7 @@ function tgEvoReadySet(p, now) {
 }
 
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -12303,7 +12379,7 @@ async function tgSavePlayer(p) {
   return p;
 }
 function tgBlankState(day) {
-  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '', eqDay: '', kingWins: 0, wins: 0 };
+  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '', missRefDay: '', eqDay: '', kingWins: 0, wins: 0 };
 }
 async function tgGetState(id) {
   const day = fflDay(Date.now());
@@ -12370,6 +12446,12 @@ async function tgPublic(p, s, xUrl) {
     cycle: cyc.id, cycleEnds: cyc.ends,
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
+    /* GG-DCE957: the M4 referral mission's board fields — claimed
+       stamp off the day state, progress off the player record's
+       own per-day counter (tgRefsToday), goal + reward as
+       constants so the page renders the server's figures. */
+    missRefClaimed: String(s.missRefDay || '') === s.day, missRefLives: TG_REF_MISSION_LIVES,
+    missRefGoal: TG_REF_MISSION_GOAL, missRefToday: tgRefsToday(p, Date.now()),
     ptsWin: TG_PTS_WIN, ptsKingWin: TG_PTS_KING_WIN,
     ...tgView(s, tgEqDone(p, s, Date.now())),
   };
@@ -12572,6 +12654,26 @@ export async function tgHandler(req, res) {
         return res.status(200).json({ ok: true, status: rec.status });
       }
       return res.status(400).json({ ok: false, error: 'bad op' });
+    }
+
+    /* GG-2A965B: the bot's referral-reward relay — same
+       bot-token-only authentication as tgBotPayment (the bot
+       holds no store credentials; the token header is the
+       credential). Fired by the bot exactly once per first-ever
+       /start with a ref_<id> param; the credit itself is
+       idempotent per invitee inside tgBotReferralCredit. NOT
+       gated by TG_STARS_LIVE or the test-mode sales lock: no
+       money moves — huevas are internal points, and in test
+       mode the whole flow lands in the tgtest: namespace. */
+    if (action === 'tgBotReferral') {
+      if (!tgBotTokenOk(req, token)) return res.status(401).json({ ok: false, error: 'bad bot token' });
+      const referrerId = String(body.referrerId || '').trim();
+      const inviteeId = String(body.inviteeId || '').trim();
+      if (!/^\d{1,20}$/.test(referrerId) || !/^\d{1,20}$/.test(inviteeId)) {
+        return res.status(400).json({ ok: false, error: 'bad ids' });
+      }
+      if (referrerId === inviteeId) return res.status(400).json({ ok: false, error: 'self_referral' });
+      return res.status(200).json(await tgBotReferralCredit(referrerId, inviteeId));
     }
 
     /* Every other action needs a validated Telegram identity. The
@@ -13613,6 +13715,11 @@ export async function tgHandler(req, res) {
         king: { field: 'missKingDay', lives: FFL_MISS_KING_LIVES },
         equip: { field: 'missBoostDay', lives: FFL_MISS_BOOST_LIVES },
         bonus: { field: 'missBonusDay', lives: FFL_MISS_BONUS_LIVES },
+        /* GG-DCE957: M4 — invite 5 friends with your referral
+           link and have them join: +10 lives. STANDALONE: it is
+           not one of the three the 'bonus' mission counts, and
+           claiming it neither needs nor feeds the bonus. */
+        refs: { field: 'missRefDay', lives: TG_REF_MISSION_LIVES },
       }[mission];
       if (!spec) return res.status(400).json({ ok: false, error: 'bad mission' });
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
@@ -13634,6 +13741,12 @@ export async function tgHandler(req, res) {
         return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
       }
       if (mission === 'equip' && !tgEqDone(p, s, Date.now())) {
+        return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
+      }
+      /* GG-DCE957: M4 completion reads the SERVER's own counter
+         — the per-day referred-joins count tgBotReferralCredit
+         stamps on this player's record, never a page figure. */
+      if (mission === 'refs' && tgRefsToday(p, Date.now()) < TG_REF_MISSION_GOAL) {
         return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
       }
       if (mission === 'bonus') {
