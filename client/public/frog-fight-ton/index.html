@@ -713,6 +713,35 @@ window.__tgEnvApply = function(env){
   paint();
 })();
 </script>
+<!-- GG-16588F: 💰 BALANCE STRIP — moved ABOVE #tonBar, to the
+     very top of the screen. As the first row of #app it sat
+     BELOW the whole #tonBar — and for the owner the price /
+     payout / orders panels mount INSIDE #tonBar, making it
+     more than a full screen tall, so Goliath never saw the
+     strip at all ("no me salen los saldos"). Now it renders
+     immediately (placeholder figures until state lands) and
+     stays at the top on every view. Driven by the balances
+     module near the end of this page.
+     Everyone sees THREE pills: ⭐ in-game Stars (orange
+     figure), 💰 in-game GRAM (light-violet figure), 🥚 huevas.
+     Goliath (the evalAdmin gate) sees FIVE: his game Stars and
+     the BOT's Stars as two labeled pills, the in-game GRAM and
+     his WALLET's GRAM as two labeled pills, and huevas. Hidden
+     while a fight runs (body.playing), like the topbar, so it
+     never touches the arena. -->
+<style>
+#tgStrip{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:center;max-width:560px;margin:10px auto 0;padding:0 10px;box-sizing:border-box}
+#tgStrip .tgPill{display:flex;align-items:center;gap:5px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:4px 9px;font-size:13px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.2;box-shadow:0 3px 8px rgba(0,0,0,.35);white-space:nowrap}
+#tgStrip .tgLbl{font-size:9px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
+body.playing #tgStrip{display:none!important}
+</style>
+<div id="tgStrip" aria-label="Balances">
+  <div class="tgPill"><span>⭐</span><span class="tgLbl" id="tgStripStarsLbl" style="display:none"></span><span id="tgStripStarsVal" style="color:#ffa726">—</span></div>
+  <div class="tgPill" id="tgStripBot" style="display:none"><span>⭐</span><span class="tgLbl">BOT</span><span id="tgStripBotVal" style="color:#ffe066">—</span></div>
+  <div class="tgPill"><span>💰</span><span class="tgLbl" id="tgStripGramLbl" style="display:none"></span><span id="tgStripGramVal" style="color:#d9b3ff">—</span></div>
+  <div class="tgPill" id="tgStripWal" style="display:none"><span>💎</span><span class="tgLbl" id="tgStripWalLbl"></span><span id="tgStripWalVal" style="color:#8ad8ff">—</span></div>
+  <div class="tgPill"><span>🥚</span><span id="tgStripPtsVal" style="color:#8affc1">—</span></div>
+</div>
 <div id="tonBar">
   <div class="tbT">🐸 FROG FIGHT · TELEGRAM / GRAM — VISTA PREVIA</div>
   <button id="tonConnectBtn" type="button" disabled>💎 Conectar billetera GRAM</button>
@@ -742,32 +771,10 @@ window.__tgEnvApply = function(env){
   Todos los precios y recompensas se muestran en GRAM (💎), al mismo valor en USD, redondeados hacia arriba.</div>
 </div>
 <div id="app">
-  <!-- GG-18CA4C: 💰 BALANCE STRIP — the player's balances as
-       small pills at the TOP of the screen (Goliath's reference
-       photo: slim counters above everything), driven by the
-       balances module near the end of this page — the same
-       state push that used to feed the 🎒 card rows (removed
-       below; the card keeps only the withdrawal rows).
-       Everyone sees THREE: ⭐ in-game Stars (orange figure),
-       💰 in-game GRAM (light-violet figure), 🥚 huevas.
-       Goliath (the evalAdmin gate) sees FIVE: his game Stars
-       and the BOT's Stars as two labeled pills, the in-game
-       GRAM and his WALLET's GRAM as two labeled pills, and
-       huevas. Hidden while a fight runs (body.playing), like
-       the topbar, so it never touches the arena. -->
-  <style>
-  #tgStrip{display:none;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 8px}
-  #tgStrip .tgPill{display:flex;align-items:center;gap:5px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:4px 10px;font-size:13.5px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.2;box-shadow:0 3px 8px rgba(0,0,0,.35)}
-  #tgStrip .tgLbl{font-size:9px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
-  body.playing #tgStrip{display:none!important}
-  </style>
-  <div id="tgStrip" aria-label="Balances">
-    <div class="tgPill"><span>⭐</span><span class="tgLbl" id="tgStripStarsLbl" style="display:none"></span><span id="tgStripStarsVal" style="color:#ffa726">—</span></div>
-    <div class="tgPill" id="tgStripBot" style="display:none"><span>⭐</span><span class="tgLbl">BOT</span><span id="tgStripBotVal" style="color:#ffe066">—</span></div>
-    <div class="tgPill"><span>💰</span><span class="tgLbl" id="tgStripGramLbl" style="display:none"></span><span id="tgStripGramVal" style="color:#d9b3ff">—</span></div>
-    <div class="tgPill" id="tgStripWal" style="display:none"><span>💎</span><span class="tgLbl" id="tgStripWalLbl"></span><span id="tgStripWalVal" style="color:#8ad8ff">—</span></div>
-    <div class="tgPill"><span>🥚</span><span id="tgStripPtsVal" style="color:#8affc1">—</span></div>
-  </div>
+  <!-- GG-16588F: the 💰 balance strip (#tgStrip) lives ABOVE
+       #tonBar now (see the comment there) — as #app's first row
+       it rendered below the whole #tonBar and the owner never
+       saw it. The 🎒 card keeps only the withdrawal rows. -->
   <div class="topbar">
     <div class="logoBadge">🐸</div>
     <div class="topTitle"><b>FROG FIGHT 1v1</b><small>FROGZTRIK · POND DOJO</small></div>
@@ -1088,7 +1095,7 @@ window.__tgEnvApply = function(env){
       <!-- GG-18CA4C: the balance FIGURES that used to live here
            (GG-5F350B three figures, GG-114EA6 GRAM row, GG-C085A2
            owner-only BOT Stars row) MOVED to the slim pill strip
-           at the top of the screen (#tgStrip, first row of #app).
+           at the top of the screen (#tgStrip, above #tonBar since GG-16588F).
            This box now holds ONLY the withdrawal rows the
            balances module builds lazily into it (Stars balance
            → GRAM, GG-D65F63; GRAM bounty → GRAM, GG-114EA6) and
@@ -8012,7 +8019,7 @@ ffmsRender();
 <script>
 /* ===== 💰 BALANCES — TOP STRIP + WITHDRAWALS (GG-5F350B, moved GG-18CA4C) =====
    The player's figures live in the slim pill strip at the TOP
-   of the screen (#tgStrip, first row of #app — Goliath's
+   of the screen (#tgStrip, above #tonBar since GG-16588F — Goliath's
    reference photo), NOT in the 🎒 card anymore:
    - ⭐ Stars: OUR in-game balance, read off the player's tg
      record (the `stars` field tgPublic serves; credited by
@@ -8041,10 +8048,11 @@ ffmsRender();
    there is something to withdraw or a withdrawal is pending.
    State arrives through window.__tgBalApply (the tg module's
    applyState pushes every tg response here) and through a
-   window.__tonWallet watch for the wallet side. The strip
-   stays hidden until a tg state, a TON wallet or the owner
-   gate exists. A failed chain read shows "—", never an
-   invented number. Refreshes on every state push, on wallet
+   window.__tonWallet watch for the wallet side. GG-16588F:
+   the strip sits ABOVE #tonBar at the very top of the screen
+   and renders immediately — figures that have not loaded yet
+   show "—" (a failed chain read too), never an invented
+   number. Refreshes on every state push, on wallet
    connect/disconnect, and when the 🎒 wallet tab opens. */
 (function(){
   var pts = null, stars = null;
@@ -8112,8 +8120,13 @@ ffmsRender();
        the game pills so his five can never be confused. */
     var strip = document.getElementById('tgStrip');
     if (strip) {
-      var showStrip = (pts !== null) || !!tonAddr || botAdmin;
-      strip.style.display = showStrip ? 'flex' : 'none';
+      /* GG-16588F: the strip is ALWAYS shown (it sits at the
+         very top of the screen, above #tonBar); figures that
+         have not loaded yet read "—" instead of the whole
+         strip staying invisible until a state/wallet/gate
+         exists, which is how it hid from Goliath. */
+      var showStrip = true;
+      strip.style.display = 'flex';
       if (showStrip) {
         var es = lg() === 'es';
         var sv = document.getElementById('tgStripStarsVal');
