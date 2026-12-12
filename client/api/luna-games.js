@@ -10775,8 +10775,35 @@ function tgPriceClean(v, key) {
   if ((s.minEx ? n <= s.min : n < s.min) || n > s.max) return null;
   return Math.round(n * 1e6) / 1e6;
 }
+/* GG-64F886: per-boost-code STARS prices from the owner's
+   panel — a boostStars map inside the same tg:config:prices
+   record as the flat fields above. A code WITH an entry here
+   charges exactly that many whole Stars (tgStarsPriceFor reads
+   it first); a code WITHOUT one falls back to the derived rule
+   (frogctl LUNC price → TON reference → Stars twin), so no
+   price moves unless the owner sets it — opening or saving the
+   panel with untouched boost fields writes nothing here.
+   Entries are whole Stars 1..100000 (the bgPriceStars shape);
+   anything else stored under a code is dropped on read and can
+   never be written by the save. */
+const TG_BOOST_CODES = [...FROG_CTL_FFB_CODES, ...FROG_CTL_FFBP_CODES];
+function tgBoostStarsClean(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 100000) return null;
+  return n;
+}
+function tgBoostStarsMap(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const code of TG_BOOST_CODES) {
+      const c = tgBoostStarsClean(raw[code]);
+      if (c !== null) out[code] = c;
+    }
+  }
+  return out;
+}
 async function tgGetPrices() {
-  const out = { ...TG_PRICE_DEFAULTS };
+  const out = { ...TG_PRICE_DEFAULTS, boostStars: {} };
   try {
     const r = await packPipeline([['GET', tgKey('config:prices')]]);
     const raw = r && r[0] && r[0].result;
@@ -10786,6 +10813,7 @@ async function tgGetPrices() {
         const c = tgPriceClean(stored && stored[k], k);
         if (c !== null) out[k] = c;
       }
+      out.boostStars = tgBoostStarsMap(stored && stored.boostStars);
     }
   } catch (e) { /* defaults stand */ }
   return out;
@@ -10825,15 +10853,17 @@ function tgStarsTwin(ton, prices) {
    applied. Returns { coll, code, lunc, paused } or null for an
    unknown code. Chest codes are deliberately NOT in this set
    (see the block comment). */
-async function tgStarsBoostLunc(code) {
+async function tgStarsBoostLunc(code, effPre) {
   const c = String(code || '').toUpperCase();
   let coll = '';
   if (FROG_CTL_FFB_CODES.includes(c)) coll = 'ffb';
   else if (FROG_CTL_FFBP_CODES.includes(c)) coll = 'ffbp';
   if (!coll) return null;
-  let eff;
-  try { eff = frogCtlMerge(frogCtlDefaults(), await frogCtlStored()); }
-  catch (e) { eff = frogCtlDefaults(); }
+  let eff = effPre;
+  if (!eff) {
+    try { eff = frogCtlMerge(frogCtlDefaults(), await frogCtlStored()); }
+    catch (e) { eff = frogCtlDefaults(); }
+  }
   const F = (eff && eff.fight) || {};
   const map = coll === 'ffb' ? (F.prices || {}) : (F.premPrices || {});
   let lunc = Number(map[c]);
@@ -10846,6 +10876,26 @@ async function tgStarsBoostLunc(code) {
     }
   }
   return { coll, code: c, lunc, paused: !!(F.shopPaused || g.emergencyStop) };
+}
+/* GG-64F886: the CURRENT effective Stars price of every boost
+   code under the DERIVED rule, resolved against ONE merged
+   frogctl config (the exact resolution tgStarsPriceFor uses).
+   Served only by tgPrices so the owner's panel can print the
+   live price beside each code's panel field: a code with no
+   panel entry displays — and charges — exactly this figure.
+   Read-only response decoration; never stored. */
+async function tgBoostStarsAuto(prices) {
+  let eff;
+  try { eff = frogCtlMerge(frogCtlDefaults(), await frogCtlStored()); }
+  catch (e) { eff = frogCtlDefaults(); }
+  const out = {};
+  for (const code of TG_BOOST_CODES) {
+    const b = await tgStarsBoostLunc(code, eff);
+    if (!b) continue;
+    const stars = tgStarsTwin(tgTonRefTon(b.lunc), prices);
+    if (stars) out[code] = stars;
+  }
+  return out;
 }
 /* Parse a Stars product string into canonical form, or null.
    Grammar: 'lives' | 'bg' | 'boost:<CODE>'. GG-42B422: 'pack'
@@ -10904,7 +10954,11 @@ async function tgStarsPriceFor(product, prices) {
     const b = await tgStarsBoostLunc(product.slice(6));
     if (!b) return null;
     if (b.paused) return { paused: true };
-    const stars = tgStarsTwin(tgTonRefTon(b.lunc), prices);
+    /* GG-64F886: a panel-set Stars price for this code wins
+       over the derived rule; a code with no panel entry derives
+       exactly as before (frogctl LUNC → TON ref → Stars twin). */
+    const fixed = tgBoostStarsClean(prices && prices.boostStars && prices.boostStars[b.code]);
+    const stars = fixed !== null ? fixed : tgStarsTwin(tgTonRefTon(b.lunc), prices);
     return stars ? { stars, coll: b.coll, code: b.code, title: 'Frog Fight Boost ' + b.code, desc: 'In-game boost ' + b.code + ' — 45 days, in-game only. / Potenciador ' + b.code + ' — 45 días, solo dentro del juego.' } : null;
   }
   /* GG-94398A: evolutions are priced from the LIVE config —
@@ -11918,7 +11972,13 @@ export async function tgHandler(req, res) {
     /* Public read (no initData): the TON price config the page
        applies at boot (GG-28B083). Prices only — no player data. */
     if (action === 'tgPrices') {
-      return res.status(200).json({ ok: true, env: TG_ENV_NAME, prices: await tgGetPrices() });
+      const prices = await tgGetPrices();
+      /* GG-64F886: boostStarsAuto — the live derived Stars price
+         of every boost code (see tgBoostStarsAuto), so the
+         owner's panel can show what an unset code charges
+         today. Response decoration only; never stored. */
+      prices.boostStarsAuto = await tgBoostStarsAuto(prices);
+      return res.status(200).json({ ok: true, env: TG_ENV_NAME, prices });
     }
     /* Public read (no initData): the accumulated DISCOUNT
        credit aggregate behind the TON copy's discount card
@@ -12090,6 +12150,28 @@ export async function tgHandler(req, res) {
         const c = tgPriceClean(inc[k], k);
         if (c === null) return res.status(400).json({ ok: false, error: 'bad ' + k });
         next[k] = c;
+      }
+      /* GG-64F886: boostStars entries ride the same save — a
+         whole-Star value SETS the code's panel price, null
+         CLEARS it back to the derived rule. An unknown code or
+         an out-of-range value rejects the WHOLE save, exactly
+         like a bad flat field (no partial writes). Entries for
+         codes the save does not mention keep their value. */
+      if (inc.boostStars !== undefined) {
+        if (!inc.boostStars || typeof inc.boostStars !== 'object' || Array.isArray(inc.boostStars)) {
+          return res.status(400).json({ ok: false, error: 'bad boostStars' });
+        }
+        const map = { ...(next.boostStars || {}) };
+        for (const k of Object.keys(inc.boostStars)) {
+          const code = String(k).toUpperCase();
+          if (!TG_BOOST_CODES.includes(code)) return res.status(400).json({ ok: false, error: 'bad boost ' + k });
+          const v = inc.boostStars[k];
+          if (v === null) { delete map[code]; continue; }
+          const c = tgBoostStarsClean(v);
+          if (c === null) return res.status(400).json({ ok: false, error: 'bad boost ' + code });
+          map[code] = c;
+        }
+        next.boostStars = map;
       }
       await packPipeline([['SET', tgKey('config:prices'), JSON.stringify(next)]]);
       return res.status(200).json({ ok: true, tg: true, prices: next });
