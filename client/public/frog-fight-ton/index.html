@@ -1076,6 +1076,19 @@ window.__tgEnvApply = function(env){
             <div id="tgBalPtsVal" style="font-size:18px;font-weight:900;color:#8affc1;line-height:1.25">—</div>
           </div>
         </div>
+        <!-- GG-114EA6: the IN-GAME GRAM balance (King-kill
+             bounty, server-held integer nanograms) — its OWN
+             row, distinct from the 💎 cell above (the connected
+             wallet's live chain balance) and from the ⭐ cell
+             (the in-game Stars counter). Rendered by the
+             balances module; the withdrawal row under it is
+             built lazily by the same module. -->
+        <div id="tgBalGramRow" style="margin-top:8px">
+          <div style="background:#0b1712;border:1px solid rgba(138,216,255,.45);border-radius:12px;padding:8px 4px;text-align:center">
+            <div class="note" style="margin:0" id="tgBalGramLbl">💰 GRAM balance</div>
+            <div id="tgBalGramVal" style="font-size:18px;font-weight:900;color:#ffd98a;line-height:1.25">—</div>
+          </div>
+        </div>
         <!-- GG-C085A2: FOURTH line, OWNER ONLY — the BOT's own
              Telegram Stars balance (getMyStarBalance), i.e. the
              owner's business balance, rendered by the balances
@@ -1373,6 +1386,7 @@ window.__tgEnvApply = function(env){
       <div id="bannerTxt"><div id="bannerMain"></div><div id="bannerSub"></div></div>
       <div id="ffTip" style="display:none"></div>
       <div id="vsOverlay"><div class="vsSide p" id="vsP"></div><div id="vsMid">VS</div><div class="vsSide r" id="vsR"></div></div>
+      <div id="vsBounty" style="display:none;position:absolute;left:50%;bottom:54px;transform:translateX(-50%);z-index:7;background:rgba(24,20,4,.88);border:1px solid rgba(232,193,90,.75);border-radius:999px;padding:6px 14px;color:#ffe9a8;font-size:14px;font-weight:900;white-space:nowrap;pointer-events:none"></div>
       <div class="gameBtns">
         <button id="pauseBtn">⏸ <span data-i="pause">Pause</span></button>
         <button id="quitBtn">✖ <span data-i="quit">Quit</span></button>
@@ -3008,6 +3022,10 @@ function startMatchGo(idx, fresh){
      stands in, and the art upgrades in place when it lands. */
   G.artHold = true;
   showVs(pCutU || playerFightArtUrl(), rCutU || rivalArtUrl(ci));
+  /* GG-114EA6: the King fight card carries the GRAM bounty
+     line (the tg module renders it from the live config —
+     evolved rate when the selected fighter is evolved). */
+  try { if (window.__tgKingCard) window.__tgKingCard(ci === RIVALS.length - 1 && !G.practice); } catch (e) {}
   const pF = G.p, rF = G.r;
   ffWaitFightArt([G.p.cut || G.p.art, G.r.cut || G.r.art], () => {
     if (!G || G.p !== pF || G.r !== rF) return; /* a newer match superseded this gate */
@@ -6641,8 +6659,8 @@ ffmsRender();
    gated server-side on his validated Telegram id. */
 (function(){
   'use strict';
-  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50 };
-  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, evoSpeedStars: DEFAULTS.evoSpeedStars };
+  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155 };
+  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, evoSpeedStars: DEFAULTS.evoSpeedStars, kingBountyGram: DEFAULTS.kingBountyGram, kingBountyEvoGram: DEFAULTS.kingBountyEvoGram };
   /* GG-64F886: the owner's per-boost Stars prices (panel-set
      overrides) and the server's live derived price for every
      boost code — stashed off the same tgPrices read for the
@@ -7132,6 +7150,48 @@ ffmsRender();
   var QKEY = 'tg_credit_queue';
   function qGet(){ try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch (e) { return []; } }
   function qSet(q){ try { localStorage.setItem(QKEY, JSON.stringify(q.slice(-20))); } catch (e) {} }
+  /* GG-114EA6: exact GRAM figures for the bounty (nanograms
+     → GRAM, every digit kept: 1030000 → "0.00103"). */
+  function fmtNanoExact(nano){
+    var s = String(Math.max(0, Math.floor(Number(nano) || 0)));
+    while (s.length < 10) s = '0' + s;
+    var whole = s.slice(0, s.length - 9).replace(/^0+(?=\d)/, '');
+    var frac = s.slice(s.length - 9).replace(/0+$/, '');
+    return (whole || '0') + (frac ? '.' + frac : '');
+  }
+  function fmtGramRate(rate){
+    var n = Number(rate);
+    if (!(n > 0)) return '';
+    return String(Math.round(n * 1e6) / 1e6);
+  }
+  /* GG-114EA6: the King fight card's bounty line — rendered
+     on the VS card when the match is against the King (the
+     game calls this from startMatchGo for every match; a
+     non-King match hides it). The rate is the owner's LIVE
+     config (window.__tgPrices): the evolved rate when the
+     selected fighter carries a ready evolution (the same
+     __tgEvoByAddr map the wallet tiles read). ES/EN — every
+     other language falls back to EN, the page's pattern. */
+  window.__tgKingCard = function(isKing){
+    var el = document.getElementById('vsBounty');
+    if (!el) return;
+    if (!isKing) { el.style.display = 'none'; return; }
+    var P = window.__tgPrices || {};
+    var evo = false;
+    try {
+      var a = String((window.__tgSelFighterAddr && window.__tgSelFighterAddr()) || '');
+      var m = window.__tgEvoByAddr || {};
+      var ent = a ? (m[a.toLowerCase()] || m[a]) : null;
+      evo = !!(ent && ent.state === 'ready');
+    } catch (e) {}
+    var rate = fmtGramRate(evo ? P.kingBountyEvoGram : P.kingBountyGram);
+    if (!rate) { el.style.display = 'none'; return; }
+    var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+    el.textContent = '👑 ' + (lg === 'es' ? 'Botín del Rey: ' : "King's bounty: ") + rate + ' GRAM' + (evo ? ' 🧬' : '');
+    el.style.display = '';
+    clearTimeout(window.__tgKingCardT);
+    window.__tgKingCardT = setTimeout(function(){ el.style.display = 'none'; }, 4200);
+  };
   async function sendFight(p){
     /* GG-94398A named the fighter this match was fought with
        (the selected NFT's address, from the NFT module). Since
@@ -7146,6 +7206,11 @@ ffmsRender();
     if (res.d && res.d.tg && res.d.ok) {
       applyState(res.d);
       if (Number(res.d.earned || 0) > 0 && !res.d.dup) { try { var tlg = 'en'; try { tlg = String(lang || 'en').slice(0, 2); } catch (e) {} var tunit = tlg === 'es' ? 'huevas' : (tlg === 'en' ? 'spawn' : 'pts'); ffrToast('⭐ +' + res.d.earned + ' ' + tunit + ' · ' + (res.d.points || 0) + ' ' + tunit); } catch (e) {} }
+      /* GG-114EA6: the King-kill GRAM bounty lands server-side
+         with this same report — the victory toast shows the
+         credited amount (the server's own figure, never a
+         page computation). A dup report shows nothing. */
+      if (Number(res.d.bountyNano || 0) > 0 && !res.d.dup) { try { var blg = 'en'; try { blg = String(lang || 'en').slice(0, 2); } catch (e) {} ffrToast('👑 +' + fmtNanoExact(res.d.bountyNano) + ' GRAM · ' + (blg === 'es' ? 'Botín del Rey' : "King's bounty")); } catch (e) {} }
       return true;
     }
     return false;
@@ -7357,13 +7422,13 @@ ffmsRender();
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var es = lg === 'es';
-    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50 };
+    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155 };
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de pago (%)', min: 'Pago mínimo (GRAM)', life: 'Caja de vidas (GRAM)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', evo: 'Evolución (GRAM)', evoSpeed: 'Acelerar evolución (Stars)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de pago (%)', min: 'Pago mínimo (GRAM)', life: 'Caja de vidas (GRAM)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', evo: 'Evolución (GRAM)', evoSpeed: 'Acelerar evolución (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
           shop: '🛒 TIENDA — POTENCIADORES · COFRE · FONDOS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. El fondo se cobra en Stars.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Fondo aleatorio (Stars)', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto' }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Payout fee (%)', min: 'Payout minimum (GRAM)', life: 'Life box (GRAM)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', evo: 'Evolution (GRAM)', evoSpeed: 'Evolution speed-up (Stars)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
+      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Payout fee (%)', min: 'Payout minimum (GRAM)', life: 'Life box (GRAM)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', evo: 'Evolution (GRAM)', evoSpeed: 'Evolution speed-up (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
           shop: '🛒 SHOP — BOOSTS · CHEST · BACKGROUNDS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The background is charged in Stars.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random background (Stars)', auto: 'auto', fixed: 'set by you', clear: '↩ auto' };
-    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['evoTon', L.evo], ['evoSpeedStars', L.evoSpeed]];
+    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['evoTon', L.evo], ['evoSpeedStars', L.evoSpeed], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo]];
     /* GG-64F886: the TIENDA section — the premium chest and the
        random background moved out of the general list into their
        own clearly separated block, together with the NEW
@@ -7670,6 +7735,36 @@ ffmsRender();
         payData.__wdBatches = sb;
       }
     }
+    /* GG-114EA6: pending GRAM-BALANCE withdrawals (the King
+       bounty) — their own rows and their own batches, the
+       Stars-withdrawal pattern exactly: he pays the NET GRAM
+       from his wallet, then the row is marked via
+       tgGramWithdrawMarkPaid. They never mix with the other
+       batches. */
+    var gwds = payData.gramWithdrawals || [];
+    if (gwds.length) {
+      var es3 = false; try { es3 = String(lang || 'en').slice(0, 2) === 'es'; } catch (e) {}
+      h += '<div style="margin-top:14px;color:#ffe9a8;font-weight:800">' + (es3 ? '💰 RETIROS DE SALDO GRAM — PENDIENTES' : '💰 GRAM-BALANCE WITHDRAWALS — PENDING') + '</div>';
+      h += '<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px">';
+      gwds.forEach(function(w){
+        h += '<tr style="border-top:1px solid rgba(232,193,90,.18)">' +
+          '<td style="padding:4px">' + escH(w.name || ('#' + w.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px">' + escH(shortW(w.wallet)) + '</span></td>' +
+          '<td style="padding:4px;text-align:right">💰 ' + nanoToTonTxt(w.gramNano) + ' GRAM</td>' +
+          '<td style="padding:4px;text-align:right;color:#9fc4ae">' + (es3 ? 'Bruto' : 'Gross') + ' ' + nanoToTonTxt(w.grossNano) + ' · −' + nanoToTonTxt(w.feeNano) + '</td>' +
+          '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(w.netNano) + ' GRAM</td></tr>';
+      });
+      h += '</table>';
+      if (!window.__TG_TEST_MODE) {
+        var gb = [];
+        for (var gi = 0; gi < gwds.length; gi += 4) gb.push(gwds.slice(gi, gi + 4));
+        gb.forEach(function(batch, i){
+          var bn = 0n; batch.forEach(function(w){ bn += BigInt(String(w.netNano || '0')); });
+          h += '<button type="button" data-gbatch="' + i + '" style="margin-top:8px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' +
+            L.payBatch + ' 💰 ' + (i + 1) + ' — ' + batch.length + ' ' + L.payments + ' · 💎 ' + nanoToTonTxt(String(bn)) + ' GRAM</button>';
+        });
+        payData.__gramBatches = gb;
+      }
+    }
     /* GG-9D4349: in TEST MODE the send bridge is disabled — no
        batch buttons render at all (payBatch refuses besides),
        so the owner's wallet can never be asked to send from a
@@ -7689,6 +7784,39 @@ ffmsRender();
     (payData.__wdBatches || []).forEach(function(batch, i){
       var btn = body.querySelector('[data-wdbatch="' + i + '"]');
       if (btn) btn.addEventListener('click', function(){ payWdBatch(batch, btn); });
+    });
+    (payData.__gramBatches || []).forEach(function(batch, i){
+      var btn = body.querySelector('[data-gbatch="' + i + '"]');
+      if (btn) btn.addEventListener('click', function(){ payGramBatch(batch, btn); });
+    });
+  }
+  /* GG-114EA6: pay one GRAM-withdrawal batch from the owner's
+     own wallet (NET amounts), then mark each row paid. A
+     cancelled send marks NOTHING. */
+  function payGramBatch(batch, btn){
+    if (window.__TG_TEST_MODE) { payLine(payStrings().testMode); return; }
+    if (payBusy || !payData) return;
+    var L = payStrings();
+    if (typeof window.__tonSendTx !== 'function') { payLine(L.noSender); return; }
+    payBusy = true;
+    if (btn) btn.disabled = true;
+    payLine(L.approve);
+    var msgs = batch.map(function(w){ return { address: w.wallet, amount: String(w.netNano) }; });
+    var tx = { validUntil: Math.floor(Date.now() / 1000) + 600, messages: msgs };
+    window.__tonSendTx(tx).then(function(res){
+      var ref = (res && res.boc) ? String(res.boc).slice(0, 44) : 'sent';
+      var chain = Promise.resolve();
+      batch.forEach(function(w){
+        chain = chain.then(function(){ return call('tgGramWithdrawMarkPaid', { id: w.id, txRef: ref }); });
+      });
+      return chain.then(function(){
+        payBusy = false;
+        loadPayTable();
+        payLine(L.sent);
+      });
+    }).catch(function(){
+      payBusy = false;
+      payLine(L.cancelled);
     });
   }
   /* GG-D65F63: pay one Stars-withdrawal batch from the owner's
@@ -7847,6 +7975,11 @@ ffmsRender();
      starsWd mirrors the player's pending withdrawal summary
      from tgPublic (null = none); wdMsg is a transient line. */
   var starsWd = null, wdBusy = false, wdMsg = '';
+  /* GG-114EA6: the in-game GRAM balance (King-kill bounty) —
+     gramNano is the server-held integer-nanogram figure from
+     tgPublic (null = no state yet); gramWd mirrors the
+     player's pending GRAM withdrawal summary. */
+  var gramNano = null, gramWd = null, gramWdBusy = false, gramWdMsg = '';
   var API = '/api/luna-games?tg=1';
   var WA = (window.Telegram && window.Telegram.WebApp) || null;
   var INIT = (WA && WA.initData) ? String(WA.initData) : '';
@@ -7856,6 +7989,18 @@ ffmsRender();
     while (s.length < 10) s = '0' + s;
     var whole = s.slice(0, s.length - 9).replace(/^0+(?=\d)/, '');
     var frac = s.slice(s.length - 9).replace(/0+$/, '').slice(0, 4);
+    return (whole || '0') + (frac ? '.' + frac : '');
+  }
+  /* GG-114EA6: EXACT nanogram formatting for the in-game GRAM
+     balance — the bounty lands in thousandths of a GRAM
+     (0.00103), which fmtTon's 4-decimal display would round
+     away, so this one keeps every digit (up to 9 places,
+     trailing zeros trimmed). */
+  function fmtGramNano(nano){
+    var s = String(Math.max(0, Math.floor(Number(nano) || 0)));
+    while (s.length < 10) s = '0' + s;
+    var whole = s.slice(0, s.length - 9).replace(/^0+(?=\d)/, '');
+    var frac = s.slice(s.length - 9).replace(/0+$/, '');
     return (whole || '0') + (frac ? '.' + frac : '');
   }
   /* Read-only balance: toncenter (keyless) first, tonapi as
@@ -7894,7 +8039,85 @@ ffmsRender();
         if (bv) bv.textContent = (botStars === null) ? '—' : fmtBotStars();
       }
     }
+    /* GG-114EA6: the in-game GRAM balance row (its label is
+       ES/EN, every other language falls back to EN — the
+       page's standing pattern). */
+    var gl = document.getElementById('tgBalGramLbl');
+    if (gl) gl.textContent = (lg() === 'es') ? '💰 Saldo GRAM' : '💰 GRAM balance';
+    var gv = document.getElementById('tgBalGramVal');
+    if (gv) gv.textContent = (gramNano === null) ? '—' : (fmtGramNano(gramNano) + ' GRAM');
     renderWd(box);
+    renderGramWd(box);
+  }
+  /* GG-114EA6: the GRAM withdrawal row — built lazily inside
+     the balances box, the renderWd discipline: pending → the
+     request's figures; balance > 0 → a withdraw button (the
+     server applies the owner's fee/minimum config 1:1 in
+     GRAM; a below-min answer comes back with the real figures
+     and is shown). */
+  function renderGramWd(box){
+    var row = document.getElementById('tgBalGramWdRow');
+    if (!gramWd && !(gramNano > 0)) { if (row) row.style.display = 'none'; return; }
+    if (!row) {
+      row = document.createElement('div');
+      row.id = 'tgBalGramWdRow';
+      row.style.cssText = 'margin-top:8px;border-top:1px dashed rgba(255,255,255,.18);padding-top:8px';
+      box.appendChild(row);
+    }
+    row.style.display = '';
+    var es = lg() === 'es';
+    if (gramWd) {
+      row.innerHTML = '';
+      var p = document.createElement('div');
+      p.className = 'note';
+      p.textContent = es
+        ? ('⏳ Retiro en curso: 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — el dueño lo paga desde su billetera.')
+        : ('⏳ Withdrawal pending: 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — the owner pays it from his wallet.');
+      row.appendChild(p);
+      return;
+    }
+    row.innerHTML = '';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn gold';
+    btn.style.cssText = 'width:100%';
+    btn.disabled = gramWdBusy;
+    btn.textContent = es ? ('💸 Retirar 💰 ' + fmtGramNano(gramNano) + ' GRAM') : ('💸 Withdraw 💰 ' + fmtGramNano(gramNano) + ' GRAM');
+    btn.onclick = doGramWithdraw;
+    row.appendChild(btn);
+    var hint = document.createElement('div');
+    hint.className = 'note';
+    hint.style.cssText = 'margin-top:4px';
+    hint.textContent = gramWdMsg || (es
+      ? 'Tu botín del Rey se retira en GRAM; el dueño lo paga desde su billetera.'
+      : 'Your King bounty withdraws in GRAM; the owner pays it from his wallet.');
+    row.appendChild(hint);
+  }
+  function doGramWithdraw(){
+    if (gramWdBusy) return;
+    gramWdBusy = true; gramWdMsg = ''; render();
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgGramWithdraw', initData: INIT }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(d){
+        gramWdBusy = false;
+        var es = lg() === 'es';
+        if (d && d.ok) {
+          gramNano = Math.max(0, Math.floor(Number(d.gram) || 0));
+          gramWd = d.gramWd || null;
+          gramWdMsg = '';
+          if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+        } else if (d && d.error === 'below-min') {
+          gramWdMsg = es
+            ? ('Tu saldo neto sería 💎 ' + d.netTon + ' GRAM — el mínimo de retiro es 💎 ' + d.withdrawMinTon + ' GRAM. Sigue venciendo al Rey.')
+            : ('Your net balance would be 💎 ' + d.netTon + ' GRAM — the withdrawal minimum is 💎 ' + d.withdrawMinTon + ' GRAM. Keep beating the King.');
+        } else if (d && d.code === 'no_wallet') {
+          gramWdMsg = es ? 'Conecta primero tu billetera GRAM — el pago va a ella.' : 'Connect your GRAM wallet first — the payment goes to it.';
+        } else {
+          gramWdMsg = es ? 'No se pudo pedir el retiro. Inténtalo de nuevo.' : 'The withdrawal could not be requested. Try again.';
+        }
+        render();
+      })
+      .catch(function(){ gramWdBusy = false; gramWdMsg = ''; render(); });
   }
   /* GG-D65F63: the withdrawal row — built lazily inside the
      balances box. Pending → the request's figures; balance > 0
@@ -8001,6 +8224,10 @@ ffmsRender();
        withdrawal summary. */
     window.__tgStarsBal = stars;
     starsWd = d.starsWd || null;
+    /* GG-114EA6: the in-game GRAM balance + its pending
+       withdrawal ride the same state push. */
+    gramNano = Math.max(0, Math.floor(Number(d.gram) || 0));
+    gramWd = d.gramWd || null;
     render();
   };
   function watchTon(){

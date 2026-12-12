@@ -10760,7 +10760,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    charging exists, and the page merely prints the price on the
    unowned FONDOS tiles with its TON twin (Stars × the live
    starValueTon rate). Selling stays locked (GG-11DCF8). */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50 };
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155 };
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -10791,6 +10791,14 @@ const TG_PRICE_SPEC = {
      and the evolution speed-up price in WHOLE Stars. */
   evoTon: { min: 0, max: 100, minEx: true },
   evoSpeedStars: { min: 1, max: 100000, minEx: false, int: true },
+  /* GG-114EA6: the King-kill GRAM bounty rates (in GRAM) —
+     the plain rate and the evolved-fighter rate (+50%). Small
+     positive GRAM figures; tgPriceClean's 6-decimal rounding
+     keeps both defaults exact (0.001030 / 0.001550), and the
+     credit converts with Math.round(rate x 1e9) into integer
+     nanograms (1,030,000 / 1,550,000). */
+  kingBountyGram: { min: 0, max: 100, minEx: true },
+  kingBountyEvoGram: { min: 0, max: 100, minEx: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -11107,6 +11115,26 @@ function tgStarsWithdrawAmount(stars, prices) {
   const n = Math.max(0, Math.floor(Number(stars) || 0));
   const rateMicro = Math.round(Number(prices.starValueTon) * 1e6);
   const grossNano = n * rateMicro * 1000;
+  const feeMicro = Math.round(Number(prices.withdrawFeePct) * 1e6);
+  const feeNano = Number((BigInt(grossNano) * BigInt(feeMicro)) / 100000000n);
+  const netNano = grossNano - feeNano;
+  const minNano = Math.round(Number(prices.withdrawMinTon) * 1e9);
+  return {
+    grossNano: String(grossNano), grossTon: grossNano / 1e9,
+    feeNano: String(feeNano), feeTon: feeNano / 1e9,
+    netNano: String(netNano), netTon: netNano / 1e9,
+    payable: netNano > 0 && netNano >= minNano,
+  };
+}
+/* GG-114EA6: a GRAM-balance withdrawal's figures — the
+   balance already IS GRAM (integer nanograms), so the
+   conversion is 1:1 and only the owner's live withdraw fee
+   and minimum apply. The same integer discipline as
+   tgStarsWithdrawAmount / tgPayoutAmount: the fee percentage
+   is cleaned to 6 decimals and the fee is a BigInt FLOOR in
+   nanograms — it never rounds up. */
+function tgGramWithdrawAmount(gramNano, prices) {
+  const grossNano = Math.max(0, Math.floor(Number(gramNano) || 0));
   const feeMicro = Math.round(Number(prices.withdrawFeePct) * 1e6);
   const feeNano = Number((BigInt(grossNano) * BigInt(feeMicro)) / 100000000n);
   const netNano = grossNano - feeNano;
@@ -11678,6 +11706,32 @@ async function tgStarsWdAll() {
   }
   return rows;
 }
+/* GG-114EA6: every GRAM-balance withdrawal record
+   (tg:gramwd:<id>) — the owner's payout surface reads the
+   pending ones. Same SCAN walk as tgStarsWdAll. */
+async function tgGramWdAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('gramwd:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the table */ }
+    }
+  }
+  return rows;
+}
 async function tgMarketAll() {
   const keys = [];
   const seen = new Set();
@@ -12187,7 +12241,7 @@ function tgEvoReadySet(p, now) {
 }
 
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -12256,6 +12310,11 @@ async function tgPublic(p, s, xUrl) {
     starsWd: (p.starsWd && typeof p.starsWd === 'object')
       ? { id: String(p.starsWd.id || ''), stars: Math.floor(Number(p.starsWd.stars) || 0), netTon: Number(p.starsWd.netNano || 0) / 1e9, at: Number(p.starsWd.at || 0) }
       : null, /* GG-D65F63: the player's pending Stars-balance withdrawal, if one stands */
+    gram: Math.max(0, Math.floor(Number(p.gram) || 0)), /* GG-114EA6: the in-game GRAM balance in integer NANOGRAMS (King-kill bounty) — distinct from the wallet's live chain GRAM */
+    gramTon: Math.max(0, Math.floor(Number(p.gram) || 0)) / 1e9,
+    gramWd: (p.gramWd && typeof p.gramWd === 'object')
+      ? { id: String(p.gramWd.id || ''), gramNano: String(p.gramWd.gramNano || '0'), gramTon: Number(p.gramWd.gramNano || 0) / 1e9, netTon: Number(p.gramWd.netNano || 0) / 1e9, at: Number(p.gramWd.at || 0) }
+      : null, /* GG-114EA6: the player's pending GRAM-balance withdrawal, if one stands */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: tgEvosView(p, Date.now()), /* GG-94398A: the player's evolutions, maturation already applied by the norm view */
@@ -12676,6 +12735,64 @@ export async function tgHandler(req, res) {
       return res.status(200).json({
         ...(await tgPublic(p, s, '')),
         withdrawal: { id: wd.id, stars: wd.stars, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon },
+      });
+    }
+
+    /* GRAM-balance withdrawal request (GG-114EA6): the player
+       withdraws their in-game GRAM balance (King-kill bounty,
+       integer nanograms) 1:1 in GRAM, LESS the owner's live
+       withdraw fee, at or above the owner's live withdraw
+       minimum — tgGramWithdrawAmount does the integer math.
+       The GRAM is DEBITED at request time (the request holds
+       it: the balance can never be spent twice) and the
+       request joins the owner's payout surface as its own
+       record (tg:gramwd:<id>); the owner pays the NET GRAM
+       from his own wallet and marks it paid
+       (tgGramWithdrawMarkPaid) — the server holds no keys and
+       pays nothing itself. One pending request per player; a
+       below-minimum request rejects BEFORE any debit, balance
+       untouched. The payout wallet is the player's linked
+       wallet — no wallet, no request. The tgStarsWithdraw
+       discipline, mirrored field for field. */
+    if (action === 'tgGramWithdraw') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      if (bodyName) p.name = bodyName;
+      else if (!p.name) p.name = tgName;
+      if (p.gramWd && typeof p.gramWd === 'object' && p.gramWd.id) {
+        return res.status(409).json({ ok: false, error: 'withdrawal already pending' });
+      }
+      if (!tgTonRaw(String(p.wallet || ''))) {
+        return res.status(400).json({ ok: false, error: 'no linked wallet — connect your GRAM wallet first / sin billetera vinculada — conecta primero tu billetera GRAM', code: 'no_wallet' });
+      }
+      const bal = Math.max(0, Math.floor(Number(p.gram) || 0));
+      const want = body.gramNano === undefined ? bal : Math.floor(Number(body.gramNano));
+      if (!Number.isInteger(want) || want < 1 || want > bal) {
+        return res.status(400).json({ ok: false, error: 'bad amount', balance: bal });
+      }
+      const prices = await tgGetPrices();
+      const amt = tgGramWithdrawAmount(want, prices);
+      if (!amt.payable) {
+        return res.status(409).json({
+          ok: false, error: 'below-min', balance: bal,
+          netTon: amt.netTon, withdrawMinTon: prices.withdrawMinTon,
+        });
+      }
+      const wd = {
+        id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        tgId: String(uid), name: String(p.name || ''), gramNano: String(want),
+        grossNano: amt.grossNano, feeNano: amt.feeNano, netNano: amt.netNano,
+        wallet: String(p.wallet), status: 'pending', at: Date.now(),
+      };
+      p.gram = bal - want;
+      p.gramWd = { id: wd.id, gramNano: want, netNano: amt.netNano, at: wd.at };
+      tgCycleTouch(p, Date.now());
+      await tgSavePlayer(p);
+      await packPipeline([['SET', tgKey('gramwd:' + wd.id), JSON.stringify(wd)]]);
+      const s = await tgGetState(uid);
+      return res.status(200).json({
+        ...(await tgPublic(p, s, '')),
+        withdrawal: { id: wd.id, gramNano: wd.gramNano, gramTon: want / 1e9, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon },
       });
     }
 
@@ -13125,6 +13242,40 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
     }
 
+    /* GRAM-withdrawal mark-paid (GG-114EA6): OWNER ONLY.
+       Records a GRAM-balance withdrawal the owner has ALREADY
+       paid in GRAM from his own wallet (the page sends from
+       his TON Connect wallet and reports here only after the
+       wallet confirms — the tgStarsWithdrawMarkPaid
+       discipline). Idempotent: an already-paid record is a
+       no-op. Paying clears the player's pending marker, so
+       they may request again. Test mode refuses, like every
+       payout mark on this surface. */
+    if (action === 'tgGramWithdrawMarkPaid') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
+      const id = String(body.id || '').trim();
+      if (!/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const out = await packPipeline([['GET', tgKey('gramwd:' + id)]]);
+      const raw = out && out[0] && out[0].result;
+      let wd = null;
+      if (raw) { try { wd = JSON.parse(raw); } catch (e) { /* fall through */ } }
+      if (!wd) return res.status(404).json({ ok: false, error: 'not found' });
+      if (wd.status === 'paid') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
+      if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not pending' });
+      wd.status = 'paid';
+      wd.paidAt = Date.now();
+      wd.txRef = String(body.txRef || '').slice(0, 128);
+      wd.paidBy = uid;
+      await packPipeline([['SET', tgKey('gramwd:' + id), JSON.stringify(wd)]]);
+      const tp = await tgGetPlayer(String(wd.tgId));
+      if (tp && tp.gramWd && String(tp.gramWd.id) === id) {
+        tp.gramWd = null;
+        await tgSavePlayer(tp);
+      }
+      return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
+    }
+
     /* Month-end payout table (GG-CF311C): OWNER ONLY — the
        validated Telegram id is the whole gate, exactly like
        tgAdminSavePrices; any other id gets a 403 and nothing
@@ -13148,6 +13299,23 @@ export async function tgHandler(req, res) {
           netTon: Number(w.netNano || 0) / 1e9, netNano: String(w.netNano || '0'),
           wallet: String(w.wallet || ''), at: Number(w.at || 0),
         }));
+      /* GG-114EA6: the pending GRAM-balance withdrawals ride
+         the same response as their OWN rows — the owner pays
+         them from the same panel, in their own section, at
+         their server-computed NET (the fee and minimum were
+         settled at request time and are never recomputed
+         here). */
+      const gramWithdrawals = (await tgGramWdAll())
+        .filter(w => w && w.status === 'pending')
+        .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
+        .map(w => ({
+          id: String(w.id || ''), tgId: String(w.tgId || ''), name: String(w.name || ''),
+          gramNano: String(w.gramNano || '0'), gramTon: Number(w.gramNano || 0) / 1e9,
+          grossNano: String(w.grossNano || '0'), feeNano: String(w.feeNano || '0'),
+          grossTon: Number(w.grossNano || 0) / 1e9, feeTon: Number(w.feeNano || 0) / 1e9,
+          netTon: Number(w.netNano || 0) / 1e9, netNano: String(w.netNano || '0'),
+          wallet: String(w.wallet || ''), at: Number(w.at || 0),
+        }));
       return res.status(200).json({
         ok: true, tg: true, cycleKey: d.cycleKey, cycleEnds: d.cycleEnds,
         redeemTonPer100: d.redeemTonPer100, discountMaxPct: d.discountMaxPct,
@@ -13155,6 +13323,7 @@ export async function tgHandler(req, res) {
         rows: d.rows,
         totalTon: d.totalTon, totalNano: d.totalNano,
         starWithdrawals,
+        gramWithdrawals,
       });
     }
 
@@ -13297,7 +13466,7 @@ export async function tgHandler(req, res) {
       const s = await tgGetState(uid);
       const nx = await packPipeline([['SET', tgKey('fight:' + uid + ':' + fightId), '1', 'NX', 'EX', String(TG_FIGHT_TTL_SEC)]]);
       if (!(nx && nx[0] && nx[0].result)) {
-        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, earned: 0 });
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, earned: 0, bountyNano: 0 });
       }
       const kingDown = matchWon && rivalIdx === FFR_LAST_RIVAL_IDX;
       /* GG-BC1264 (Goliath): the huevas award is for NON-OWNERS
@@ -13319,6 +13488,33 @@ export async function tgHandler(req, res) {
          Fights/wins/kingWins below still count every match —
          only the points award is gated. */
       const earned = matchWon ? (kingDown ? (ownsNft ? 0 : TG_PTS_KING_WIN) : TG_PTS_WIN) : 0;
+      /* GG-114EA6 (Goliath): the King-kill GRAM bounty — a
+         REAL in-game GRAM credit (integer nanograms on the
+         record's `gram` field), paid on a King kill to EVERY
+         player, owners and non-owners alike (unlike huevas,
+         which stay non-owner-only above — the two awards are
+         independent and both land on the same report). The
+         evolved rate (+50%) applies when the fighter this
+         match was fought with carries a MATURED evolution on
+         the player's own record — tgEvoReadySet, the same
+         tgEvosNorm-based ready set the 25% evolved payout fee
+         is built from (tgPayoutTableData). The rates are the
+         owner's live config (kingBountyGram /
+         kingBountyEvoGram), read at credit time and converted
+         to integer nanograms. IDEMPOTENCY: this credit sits
+         BELOW the fight: NX guard above — a duplicated or
+         replayed report returns at the dup branch and can
+         never credit twice, exactly like the huevas award. */
+      let bountyNano = 0;
+      let bountyEvolved = false;
+      if (kingDown) {
+        const prices = await tgGetPrices();
+        const fighterRaw = tgTonRaw(String(body.fighter || ''));
+        bountyEvolved = !!(fighterRaw && tgEvoReadySet(p, Date.now()).has(fighterRaw));
+        const rateGram = Number(bountyEvolved ? prices.kingBountyEvoGram : prices.kingBountyGram);
+        bountyNano = Number.isFinite(rateGram) && rateGram > 0 ? Math.round(rateGram * 1e9) : 0;
+        if (bountyNano > 0) p.gram = Math.max(0, Math.floor(Number(p.gram) || 0)) + bountyNano;
+      }
       p.points = Number(p.points || 0) + earned;
       p.totalPoints = Number(p.totalPoints || 0) + earned;
       p.fights = Number(p.fights || 0) + 1;
@@ -13329,7 +13525,7 @@ export async function tgHandler(req, res) {
       }
       await tgSavePlayer(p);
       await tgSaveState(uid, s);
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown, ownsNft });
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown, ownsNft, bountyNano, bountyEvolved });
     }
 
     if (action === 'tgMissionClaim') {
