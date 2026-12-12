@@ -11918,7 +11918,7 @@ export async function tgHandler(req, res) {
         totalNano: totalNano.toString(), totalTon: Number(totalNano) / 1e9,
         redeemTonPer100: prices.redeemTonPer100, discountMaxPct: prices.discountMaxPct,
         nftPriceTon: TG_NFT_PRICE_TON, discountCapTon: Number(capNano) / 1e9,
-        discountFloorTon: TG_NFT_PRICE_TON - Number(capNano) / 1e9,
+        discountFloorTon: (Math.round(TG_NFT_PRICE_TON * 1e9) - Number(capNano)) / 1e9,
       });
     }
     /* Public read (no initData): the Frog Fight TON collection
