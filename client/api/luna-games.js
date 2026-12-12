@@ -10637,6 +10637,39 @@ export async function ffrHandler(req, res) {
    marks the record (refund_mark). A refund does NOT un-credit
    delivered goods — that stays an owner decision, never an
    automatic clawback. */
+/* GG-9D4349 (Goliath + the GG-11DCF8 checklist, step 1): TEST /
+   PRODUCTION SEPARATION. A non-production deployment of this
+   surface (Vercel Preview — VERCEL_ENV !== 'production') lives
+   in its OWN world: every store key this block reads or writes
+   is built by tgKey() below, which prefixes 'tgtest:' instead
+   of 'tg:' outside production, so test buttons can be pressed
+   freely without a single byte landing in the production
+   namespace (and test config seeds from TG_PRICE_DEFAULTS,
+   never from the production values). Money fails CLOSED in
+   test mode on top of the namespace: tgStarsInvoice answers
+   503 preview_no_sales, the bot payment relay refuses with
+   the sales-closed shape, and tgPayoutMarkPaid / tgMarketCreate
+   refuse outright — no invoice, payment, payout mark or
+   listing can be created from a test deployment at all.
+   IDENTITY in test mode: initData (and the bot relay) validate
+   against TG_BOT_TOKEN_PREVIEW when that var is set, else
+   TG_BOT_TOKEN — a preview deployment with its own test bot
+   uses the test bot's token; one without falls back to the
+   production bot token so the surface still works (its data
+   stays in the test namespace either way). In production all
+   of this resolves to exactly the pre-separation behavior:
+   VERCEL_ENV === 'production' makes the prefix 'tg:' and the
+   token TG_BOT_TOKEN. The ONE additive production change is
+   the `env` field tgPublic / tgPrices now carry, so the page
+   can show its TEST MODE banner only when the server says
+   'test'. HONEST LIMIT: this is LOGICAL separation (a key
+   namespace) inside the same store — a physically separate
+   database remains possible through the owner's own store
+   account if a reviewer ever requires that stronger form. */
+const TG_TEST_MODE = String(process.env.VERCEL_ENV || '') !== 'production';
+const TG_ENV_NAME = TG_TEST_MODE ? 'test' : 'production';
+const TG_KEY_PREFIX = TG_TEST_MODE ? 'tgtest:' : 'tg:';
+function tgKey(suffix) { return TG_KEY_PREFIX + suffix; }
 const TG_PTS_WIN = 0; /* GG-B8BED0: a normal match win pays NO points — huevas are King-only now */
 const TG_PTS_KING_WIN = 10;
 /* GG-94398A: EVOLUTIONS — a player pays (Stars route, preparation
@@ -10745,7 +10778,7 @@ function tgPriceClean(v, key) {
 async function tgGetPrices() {
   const out = { ...TG_PRICE_DEFAULTS };
   try {
-    const r = await packPipeline([['GET', 'tg:config:prices']]);
+    const r = await packPipeline([['GET', tgKey('config:prices')]]);
     const raw = r && r[0] && r[0].result;
     if (raw) {
       const stored = JSON.parse(raw);
@@ -10918,7 +10951,7 @@ function tgBgDraw(p) {
 /* ---- payments log + pending invoices (tg:payments:* /
    tg:starsinv:*) ---- */
 function tgStarsPayKey(chargeId) {
-  return 'tg:payments:' + String(chargeId || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+  return tgKey('payments:' + String(chargeId || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120));
 }
 async function tgStarsGetPayment(chargeId) {
   const out = await packPipeline([['GET', tgStarsPayKey(chargeId)]]);
@@ -10933,7 +10966,7 @@ async function tgStarsSavePayment(rec) {
 const TG_STARS_INV_TTL_SEC = 7 * 24 * 3600;
 async function tgStarsGetInvoice(nonce) {
   if (!/^[a-f0-9]{18}$/.test(String(nonce || ''))) return null;
-  const out = await packPipeline([['GET', 'tg:starsinv:' + nonce]]);
+  const out = await packPipeline([['GET', tgKey('starsinv:' + nonce)]]);
   const raw = out && out[0] && out[0].result;
   if (raw) { try { return JSON.parse(raw); } catch (e) { /* fall through */ } }
   return null;
@@ -11148,7 +11181,7 @@ async function tgStarsProcessPayment(ev) {
   await tgStarsSavePayment(rec);
   inv.status = 'paid';
   inv.chargeId = chargeId;
-  await packPipeline([['SET', 'tg:starsinv:' + nonce, JSON.stringify(inv), 'EX', String(TG_STARS_INV_TTL_SEC)]]);
+  await packPipeline([['SET', tgKey('starsinv:' + nonce), JSON.stringify(inv), 'EX', String(TG_STARS_INV_TTL_SEC)]]);
   return { ok: true, credited: true, product: rec.product, detail: rec.detail };
 }
 /* The bot relay's authentication: the bot token itself, in a
@@ -11318,7 +11351,7 @@ async function tgMarketAll() {
   const seen = new Set();
   let cursor = '0';
   for (let page = 0; page < 100; page++) {
-    const out = await packPipeline([['SCAN', cursor, 'MATCH', 'tg:market:listing:*', 'COUNT', '500']]);
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('market:listing:*'), 'COUNT', '500']]);
     const r = (out && out[0] && out[0].result) || [];
     cursor = String(r[0] || '0');
     if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
@@ -11337,7 +11370,7 @@ async function tgMarketAll() {
   return rows;
 }
 async function tgMarketGet(id) {
-  const out = await packPipeline([['GET', 'tg:market:listing:' + id]]);
+  const out = await packPipeline([['GET', tgKey('market:listing:' + id)]]);
   const raw = out && out[0] && out[0].result;
   if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
   return null;
@@ -11450,7 +11483,7 @@ async function tgAllPlayers() {
   const seen = new Set();
   let cursor = '0';
   for (let page = 0; page < 100; page++) {
-    const out = await packPipeline([['SCAN', cursor, 'MATCH', 'tg:player:*', 'COUNT', '500']]);
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('player:*'), 'COUNT', '500']]);
     const r = (out && out[0] && out[0].result) || [];
     cursor = String(r[0] || '0');
     if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
@@ -11464,13 +11497,13 @@ async function tgAllPlayers() {
       const raw = out[j] && out[j].result;
       if (!raw) continue;
       let p; try { p = JSON.parse(raw); } catch (e) { continue; }
-      rows.push({ id: batch[j].slice('tg:player:'.length), rec: p });
+      rows.push({ id: batch[j].slice(tgKey('player:').length), rec: p });
     }
   }
   return rows;
 }
 async function tgPayoutPaidMap(cycleId) {
-  const out = await packPipeline([['GET', 'tg:payout:' + cycleId]]);
+  const out = await packPipeline([['GET', tgKey('payout:' + cycleId)]]);
   const raw = out && out[0] && out[0].result;
   if (raw) { try { const m = JSON.parse(raw); if (m && typeof m === 'object') return m; } catch (e) { /* fall through */ } }
   return {};
@@ -11738,14 +11771,14 @@ function tgBlankPlayer(id, now) {
   return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
-  const out = await packPipeline([['GET', 'tg:player:' + id]]);
+  const out = await packPipeline([['GET', tgKey('player:' + id)]]);
   const raw = out && out[0] && out[0].result;
   if (raw) { try { return { ...tgBlankPlayer(id), ...JSON.parse(raw) }; } catch (e) { /* fall through */ } }
   return null;
 }
 async function tgSavePlayer(p) {
   p.updated = Date.now();
-  await packPipeline([['SET', 'tg:player:' + p.id, JSON.stringify(p)]]);
+  await packPipeline([['SET', tgKey('player:' + p.id), JSON.stringify(p)]]);
   return p;
 }
 function tgBlankState(day) {
@@ -11753,7 +11786,7 @@ function tgBlankState(day) {
 }
 async function tgGetState(id) {
   const day = fflDay(Date.now());
-  const out = await packPipeline([['GET', 'tg:state:' + id]]);
+  const out = await packPipeline([['GET', tgKey('state:' + id)]]);
   const raw = out && out[0] && out[0].result;
   if (raw) {
     try {
@@ -11764,7 +11797,7 @@ async function tgGetState(id) {
   return tgBlankState(day);
 }
 async function tgSaveState(id, s) {
-  await packPipeline([['SET', 'tg:state:' + id, JSON.stringify(s), 'EX', String(TG_STATE_TTL_SEC)]]);
+  await packPipeline([['SET', tgKey('state:' + id), JSON.stringify(s), 'EX', String(TG_STATE_TTL_SEC)]]);
   return s;
 }
 /* The lives + missions view in the SAME shape the game's fflView
@@ -11798,7 +11831,7 @@ async function tgMissionXUrl() {
 async function tgPublic(p, s, xUrl) {
   const cyc = tgCycle(Date.now());
   return {
-    ok: true, tg: true, id: p.id, name: p.name || '',
+    ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '',
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter (see block comment) */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
@@ -11817,7 +11850,7 @@ async function tgLadderRows() {
   const seen = new Set();
   let cursor = '0';
   for (let page = 0; page < 100; page++) {
-    const out = await packPipeline([['SCAN', cursor, 'MATCH', 'tg:player:*', 'COUNT', '500']]);
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('player:*'), 'COUNT', '500']]);
     const r = (out && out[0] && out[0].result) || [];
     cursor = String(r[0] || '0');
     if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
@@ -11835,7 +11868,11 @@ async function tgLadderRows() {
       const fights = Number(p.fights || 0);
       if (!(fights > 0)) continue;
       rows.push({
-        wallet: 'tg:' + batch[j].slice('tg:player:'.length),
+        /* The 'tg:' here is the ladder's DISPLAY identity for a
+           Telegram player, not a store key — it stays 'tg:' in
+           both modes; only the slice strips the namespaced
+           store prefix (GG-9D4349). */
+        wallet: 'tg:' + batch[j].slice(tgKey('player:').length),
         name: ffrCleanName(p.name), fights,
         wins: Number(p.wins || 0), kingWins: Number(p.kingWins || 0),
         /* A stale-cycle record shows 0 spendable points (the
@@ -11855,7 +11892,18 @@ export async function tgHandler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   /* Fail closed: no bot token configured -> the whole surface is
      dark. Nothing is read or written before this check. */
-  const token = String(process.env.TG_BOT_TOKEN || '');
+  /* GG-9D4349: in test mode the surface validates against the
+     PREVIEW bot token when one is configured (a preview
+     deployment with its own test bot), else falls back to the
+     production bot token — see the separation note at the top
+     of this block. In production this is exactly TG_BOT_TOKEN,
+     as before. The one resolved `token` feeds initData
+     validation, the bot relay check and the Telegram API calls
+     alike, so a test deployment speaks to its test bot
+     end-to-end. */
+  const token = TG_TEST_MODE
+    ? (String(process.env.TG_BOT_TOKEN_PREVIEW || '') || String(process.env.TG_BOT_TOKEN || ''))
+    : String(process.env.TG_BOT_TOKEN || '');
   if (!token) return res.status(500).json({ ok: false, unavailable: true, error: 'tg not configured' });
   if (!storePairs().length) return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
   let body = req.body;
@@ -11870,7 +11918,7 @@ export async function tgHandler(req, res) {
     /* Public read (no initData): the TON price config the page
        applies at boot (GG-28B083). Prices only — no player data. */
     if (action === 'tgPrices') {
-      return res.status(200).json({ ok: true, prices: await tgGetPrices() });
+      return res.status(200).json({ ok: true, env: TG_ENV_NAME, prices: await tgGetPrices() });
     }
     /* Public read (no initData): the accumulated DISCOUNT
        credit aggregate behind the TON copy's discount card
@@ -11956,6 +12004,16 @@ export async function tgHandler(req, res) {
     if (action === 'tgBotPayment') {
       if (!tgBotTokenOk(req, token)) return res.status(401).json({ ok: false, error: 'bad bot token' });
       const op = String(body.op || '');
+      /* GG-9D4349: in test mode the payment ops refuse with the
+         same sales-closed shape the live route gives while its
+         master switch is off — before anything is read or
+         written, so no payment record can ever exist in the
+         test namespace. (The refund ops below fall through to
+         the namespaced keys: with no record creatable there,
+         they answer 404 in test mode.) */
+      if (TG_TEST_MODE && (op === 'pre_checkout' || op === 'successful_payment')) {
+        return res.status(200).json({ ok: false, error: 'sales_not_open' });
+      }
       if (op === 'pre_checkout') return res.status(200).json(await tgStarsPreCheckout(body));
       if (op === 'successful_payment') return res.status(200).json(await tgStarsProcessPayment(body));
       if (op === 'refund_lookup') {
@@ -12000,6 +12058,10 @@ export async function tgHandler(req, res) {
        The payload is only the nonce — the record is the
        truth the bot relay later validates against. */
     if (action === 'tgStarsInvoice') {
+      /* GG-9D4349: a test deployment sells NOTHING — refused
+         before the live switch is even consulted, so no invoice
+         (and no pending-invoice record) can exist there. */
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_sales' });
       if (!tgStarsLive()) return res.status(503).json({ ok: false, error: 'stars_not_live' });
       const product = tgStarsParseProduct(body.product);
       if (!product) return res.status(400).json({ ok: false, error: 'bad product' });
@@ -12009,7 +12071,7 @@ export async function tgHandler(req, res) {
       if (priced.paused) return res.status(409).json({ ok: false, error: 'shop paused' });
       const nonce = crypto.randomBytes(9).toString('hex');
       const inv = { nonce, uid, product, stars: priced.stars, status: 'pending', created: Date.now() };
-      await packPipeline([['SET', 'tg:starsinv:' + nonce, JSON.stringify(inv), 'EX', String(TG_STARS_INV_TTL_SEC)]]);
+      await packPipeline([['SET', tgKey('starsinv:' + nonce), JSON.stringify(inv), 'EX', String(TG_STARS_INV_TTL_SEC)]]);
       const link = await tgStarsCreateInvoiceLink(token, priced, 'ffstars:' + nonce);
       if (!link) return res.status(502).json({ ok: false, error: 'invoice failed' });
       return res.status(200).json({ ok: true, tg: true, product, stars: priced.stars, invoiceLink: link });
@@ -12029,7 +12091,7 @@ export async function tgHandler(req, res) {
         if (c === null) return res.status(400).json({ ok: false, error: 'bad ' + k });
         next[k] = c;
       }
-      await packPipeline([['SET', 'tg:config:prices', JSON.stringify(next)]]);
+      await packPipeline([['SET', tgKey('config:prices'), JSON.stringify(next)]]);
       return res.status(200).json({ ok: true, tg: true, prices: next });
     }
 
@@ -12058,6 +12120,10 @@ export async function tgHandler(req, res) {
        A wallet that does not hold it gets a 403 and nothing is
        written. One live listing per item, ever. */
     if (action === 'tgMarketCreate') {
+      /* GG-9D4349: no listing can be created from a test
+         deployment — a live listing is a money surface, so the
+         refusal comes before any validation or chain read. */
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_market' });
       const wallet = String(body.wallet || '').trim();
       const walletRaw = tgTonRaw(wallet);
       if (!walletRaw) return res.status(400).json({ ok: false, error: 'bad wallet' });
@@ -12083,7 +12149,7 @@ export async function tgHandler(req, res) {
         priceTon: Math.round(price * 1e6) / 1e6,
         created: Date.now(), status: 'live',
       };
-      await packPipeline([['SET', 'tg:market:listing:' + listing.id, JSON.stringify(listing)]]);
+      await packPipeline([['SET', tgKey('market:listing:' + listing.id), JSON.stringify(listing)]]);
       return res.status(200).json({ ok: true, tg: true, listing: tgMarketPublic(listing) });
     }
 
@@ -12101,7 +12167,7 @@ export async function tgHandler(req, res) {
         return res.status(403).json({ ok: false, error: 'not seller' });
       }
       l.status = 'cancelled';
-      await packPipeline([['SET', 'tg:market:listing:' + id, JSON.stringify(l)]]);
+      await packPipeline([['SET', tgKey('market:listing:' + id), JSON.stringify(l)]]);
       return res.status(200).json({ ok: true, tg: true, id });
     }
 
@@ -12309,6 +12375,10 @@ export async function tgHandler(req, res) {
        exactly like a below-minimum row. */
     if (action === 'tgPayoutMarkPaid') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      /* GG-9D4349: a test deployment never marks a payout — no
+         real payment can stand behind a mark there, and the
+         page's send bridge is disabled in test mode besides. */
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
       const cyc = tgCycle(Date.now());
       if (String(body.cycleKey || '') !== cyc.id) return res.status(400).json({ ok: false, error: 'stale cycle' });
       const rowsIn = Array.isArray(body.rows) ? body.rows : null;
@@ -12332,7 +12402,7 @@ export async function tgHandler(req, res) {
           txRef: String((r && r.txRef) || '').slice(0, 128), at: Date.now(), by: uid,
         };
       }
-      await packPipeline([['SET', 'tg:payout:' + cyc.id, JSON.stringify(paidMap)]]);
+      await packPipeline([['SET', tgKey('payout:' + cyc.id), JSON.stringify(paidMap)]]);
       const fresh = await tgPayoutTableData(true);
       return res.status(200).json({
         ok: true, tg: true, cycleKey: fresh.cycleKey, cycleEnds: fresh.cycleEnds,
@@ -12355,7 +12425,7 @@ export async function tgHandler(req, res) {
              player can never be their own inviter. */
           const ref = String(body.ref || '').replace(/^ref_/, '').trim();
           if (/^[A-Za-z0-9_-]{1,32}$/.test(ref) && ref !== uid) {
-            const nx = await packPipeline([['SET', 'tg:ref:' + uid, ref, 'NX']]);
+            const nx = await packPipeline([['SET', tgKey('ref:' + uid), ref, 'NX']]);
             if (nx && nx[0] && nx[0].result) p.refBy = ref;
           }
         }
@@ -12385,7 +12455,7 @@ export async function tgHandler(req, res) {
       const s = await tgGetState(uid);
       const view = tgView(s);
       if (view.lives <= 0) return res.status(200).json({ ...(await tgPublic(p, s, '')), refused: true });
-      const nx = await packPipeline([['SET', 'tg:run:' + uid + ':' + runId, '1', 'NX', 'EX', String(TG_FIGHT_TTL_SEC)]]);
+      const nx = await packPipeline([['SET', tgKey('run:' + uid + ':' + runId), '1', 'NX', 'EX', String(TG_FIGHT_TTL_SEC)]]);
       if (!(nx && nx[0] && nx[0].result)) {
         return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
       }
@@ -12413,7 +12483,7 @@ export async function tgHandler(req, res) {
       tgCycleTouch(p, Date.now());
       tgBoostsClean(p, Date.now()); /* GG-A1E178: expiry lands before the response's boost list too */
       const s = await tgGetState(uid);
-      const nx = await packPipeline([['SET', 'tg:fight:' + uid + ':' + fightId, '1', 'NX', 'EX', String(TG_FIGHT_TTL_SEC)]]);
+      const nx = await packPipeline([['SET', tgKey('fight:' + uid + ':' + fightId), '1', 'NX', 'EX', String(TG_FIGHT_TTL_SEC)]]);
       if (!(nx && nx[0] && nx[0].result)) {
         return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, earned: 0 });
       }

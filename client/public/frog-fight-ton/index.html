@@ -512,6 +512,29 @@ body{font-weight:700}
 </style>
 </head>
 <body>
+<!-- ===== GG-9D4349: TEST MODE banner =====
+     Shown ONLY when the tg server says env='test' (a Preview
+     deployment — the server's tgPublic / tgPrices carry the
+     field; window.__tgEnvApply below is called from both).
+     In production the server says 'production', the hook keeps
+     the banner display:none and window.__TG_TEST_MODE false,
+     and the page renders exactly as before. The flag also
+     hard-locks the payment sheet's pay button (test notice
+     instead of the Phase-2 one) and disables the owner payout
+     panel's send bridge — see those modules. -->
+<style>
+#tgTestBanner{position:fixed;top:0;left:0;right:0;z-index:90000;display:none;background:#8a1c1c;color:#ffe9a8;text-align:center;font-weight:900;font-size:13.5px;letter-spacing:.4px;padding:calc(6px + env(safe-area-inset-top)) 10px 7px;box-shadow:0 2px 12px rgba(0,0,0,.5)}
+</style>
+<div id="tgTestBanner" role="alert">🧪 MODO PRUEBA — SIN DINERO REAL / TEST MODE — NO REAL MONEY</div>
+<script>
+window.__TG_TEST_MODE = false;
+window.__tgEnvApply = function(env){
+  var test = env === 'test';
+  window.__TG_TEST_MODE = test;
+  var b = document.getElementById('tgTestBanner');
+  if (b) b.style.display = test ? 'block' : 'none';
+};
+</script>
 <!-- ===== GG-F60154: EPIC SPLASH / LOADING SCREEN =====
      Full-screen versus art (Frog Fighter #005 Blue vs #008 Warrior,
      generated from their real NFT paintings) shown from first paint.
@@ -6626,7 +6649,7 @@ ffmsRender();
   try {
     fetch('/api/luna-games?tg=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgPrices' }) })
       .then(function(r){ return r.json(); })
-      .then(function(d){ if (d && d.ok && d.prices) window.__tgApplyPrices(d.prices); })
+      .then(function(d){ if (d && d.ok && d.env && window.__tgEnvApply) window.__tgEnvApply(d.env); if (d && d.ok && d.prices) window.__tgApplyPrices(d.prices); })
       .catch(function(){});
   } catch (e) {}
 })();
@@ -6675,6 +6698,10 @@ ffmsRender();
   function applyState(d){
     if (!d || !d.tg) return;
     ST = d;
+    /* GG-9D4349: the server's env verdict rides every state
+       push — 'test' raises the TEST MODE banner + locks (see
+       the banner block at the top of <body>). */
+    try { if (window.__tgEnvApply) window.__tgEnvApply(d.env); } catch (e) {}
     try { fflData = asFfl(d); } catch (e) {}
     var pv = document.getElementById('tgPtsVal'); if (pv) pv.textContent = String(d.points || 0);
     /* Unit rename (GG-28B083): the points are frog eggs now — ES
@@ -7214,6 +7241,7 @@ ffmsRender();
       cancelled: 'Lote no enviado (cancelado o falló) — no se marcó nada.',
       markFail: '⚠️ El lote SE ENVIÓ pero el marcado falló — NO lo pagues otra vez; hay que registrarlo a mano.',
       noSender: 'La billetera no está lista para enviar — reconéctala e inténtalo de nuevo.',
+      testMode: '🧪 MODO PRUEBA: los envíos están desactivados en este entorno — ningún pago sale de aquí.',
       note: 'Pagas desde TU billetera: revisa la tabla y cada lote (máx. 4 pagos) pide tu confirmación en la billetera. El juego no guarda llaves ni paga solo. Los montos son NETOS: ya traen tu comisión descontada, y lo que no llega a tu mínimo se muestra como «bajo el mínimo» pero no entra en ningún lote. «Sin billetera» = ese jugador aún no conectó la suya: no se le puede pagar todavía. SOLO se paga a quien tenga un NFT de la colección Frog Fight TON en su billetera: la propiedad se verifica en cadena al armar la tabla y OTRA VEZ al marcar el pago — quien no tiene NFT sale como «sin NFT» y nunca entra en un lote.'
     } : {
       title: '🧾 MONTH-END PAYOUTS — OWNER ONLY', cycle: 'Cycle', closes: 'closes',
@@ -7228,6 +7256,7 @@ ffmsRender();
       cancelled: 'Batch not sent (cancelled or failed) — nothing was marked.',
       markFail: '⚠️ The batch WAS SENT but the marking failed — do NOT pay it again; it must be recorded by hand.',
       noSender: 'The wallet is not ready to send — reconnect it and try again.',
+      testMode: '🧪 TEST MODE: sends are disabled in this environment — no payment leaves here.',
       note: 'You pay from YOUR wallet: review the table, and every batch (max 4 payments) asks your confirmation in the wallet. The game holds no keys and never pays on its own. Amounts are NET: your fee is already deducted, and anything under your minimum shows as "below minimum" but never enters a batch. "No wallet" = that player has not connected theirs yet: they cannot be paid yet. ONLY players holding a Frog Fight TON collection NFT in their wallet get paid: ownership is verified on-chain when the table is built and AGAIN when a payment is marked — a player with no NFT shows as "no NFT" and never enters a batch.'
     };
   }
@@ -7306,7 +7335,12 @@ ffmsRender();
     });
     h += '</table>';
     h += '<div style="margin-top:8px;color:#ffe9a8;font-weight:800">' + L.total + ': 💎 ' + nanoToTonTxt(String(unpaidNano)) + ' TON ' + L.toPay + ' · ' + paidCount + ' ' + L.paidWord + '</div>';
-    var batches = payBatches();
+    /* GG-9D4349: in TEST MODE the send bridge is disabled — no
+       batch buttons render at all (payBatch refuses besides),
+       so the owner's wallet can never be asked to send from a
+       test deployment. */
+    if (window.__TG_TEST_MODE) h += '<div style="margin-top:8px;color:#ffb3a8;font-weight:800">' + L.testMode + '</div>';
+    var batches = window.__TG_TEST_MODE ? [] : payBatches();
     batches.forEach(function(batch, i){
       var bn = 0n; batch.forEach(function(r){ bn += BigInt(String(r.amountNano || '0')); });
       h += '<button type="button" data-paybatch="' + i + '" style="margin-top:8px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' +
@@ -7319,6 +7353,9 @@ ffmsRender();
     });
   }
   function payBatch(batch, btn){
+    /* GG-9D4349: belt and braces — even if a batch button were
+       somehow rendered in TEST MODE, the send never starts. */
+    if (window.__TG_TEST_MODE) { payLine(payStrings().testMode); return; }
     if (payBusy || !payData) return;
     var L = payStrings();
     if (typeof window.__tonSendTx !== 'function') { payLine(L.noSender); return; }
@@ -8439,6 +8476,11 @@ ffmsRender();
    resets to Stars on every open — no state leaks between items. */
 (function(){
   var LOCKED = "🔜 Próximamente — Fase 2: en esta vista previa TON no hay pagos activos. / Phase 2 — no payments are active in this TON preview.";
+  /* GG-9D4349: on a TEST deployment the lock is harder and says
+     so — the server itself refuses every sale there
+     (preview_no_sales), and this sheet never even pretends a
+     payment could start. */
+  var TESTLOCKED = "🧪 MODO PRUEBA: los pagos están desactivados en este entorno — aquí no se mueve dinero real. / TEST MODE: payments are disabled in this environment — no real money moves here.";
   var EN = { balance: 'Balance', pay: 'Pay' };
   var ES = { balance: 'Saldo', pay: 'Pagar' };
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
@@ -8626,7 +8668,7 @@ ffmsRender();
       return;
     }
     method = 'stars';
-    E.note.textContent = '';
+    E.note.textContent = window.__TG_TEST_MODE ? TESTLOCKED : '';
     render();
     sheet.classList.add('open');
     loadBal();
@@ -8644,8 +8686,9 @@ ffmsRender();
     E.rowStars.onclick = function(){ method = 'stars'; render(); };
     E.rowTon.onclick = function(){ method = 'ton'; render(); };
     /* THE locked dead end: either method, the pay button only
-       shows the Phase-2 notice — no invoice, no transaction. */
-    E.pay.onclick = function(){ E.note.textContent = LOCKED; };
+       shows the Phase-2 notice — no invoice, no transaction.
+       GG-9D4349: in TEST MODE the notice is the test one. */
+    E.pay.onclick = function(){ E.note.textContent = window.__TG_TEST_MODE ? TESTLOCKED : LOCKED; };
     var ls = $('langSel');
     if (ls) ls.addEventListener('change', function(){ if (sheet.classList.contains('open')) render(); });
   }
