@@ -17,6 +17,10 @@
      only tg:* state (points, lives, missions, ladder), takes no
      payments, and authenticates every write with the player's
      Telegram initData — so ?tg=1 requests pass through untouched.
+     - EXCEPTION (preview/production separation): the one ?tg=1
+     action that creates a real-money artifact — tgStarsInvoice
+     (a live Telegram Stars invoice) — is canned locally and never
+     passed through. All other ?tg=1 traffic is unchanged.
    ============================================================ */
 window.__TON_PREVIEW__ = true;
 (function(){
@@ -29,6 +33,12 @@ window.__TON_PREVIEW__ = true;
     try {
       var u = String((url && url.url) || url || '');
       if (u.indexOf('/api/luna-games') !== -1 && u.indexOf('tg=1') !== -1) {
+        var tm = String((opts && opts.method) || 'GET').toUpperCase();
+        if (tm !== 'GET') {
+          var taction = '';
+          try { taction = (JSON.parse((opts && opts.body) || '{}') || {}).action || ''; } catch (e) {}
+          if (taction === 'tgStarsInvoice') return canned({ ok: false, preview: true, error: 'ton-preview' });
+        }
         return of.apply(this, arguments); /* the tg surface guards itself */
       }
       if (u.indexOf('/api/luna-games') !== -1) {
