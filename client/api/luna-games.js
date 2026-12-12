@@ -10639,6 +10639,27 @@ export async function ffrHandler(req, res) {
    automatic clawback. */
 const TG_PTS_WIN = 0; /* GG-B8BED0: a normal match win pays NO points — huevas are King-only now */
 const TG_PTS_KING_WIN = 10;
+/* GG-94398A: EVOLUTIONS — a player pays (Stars route, preparation
+   only) to evolve one of their Frog Fight TON collection NFTs:
+   the credit appends a PENDING evolution to the player record
+   (`evos`: {addr, color, startedAt, readyAt, state}) that
+   matures after 24h (state 'ready', lazy — tgEvosClean flips it
+   wherever the record is touched). One evolution per NFT
+   address, EVER. A READY evolved fighter used in a King kill
+   pays TG_PTS_KING_WIN_EVO instead of TG_PTS_KING_WIN — the
+   server verifies the claimed fighter against the player's
+   linked-wallet NFTs (tgNftsFor) AND the record's ready set, so
+   a forged claim earns the plain 10. A player owning at least
+   one READY evolved NFT pays TG_EVO_FEE_PCT (25%) instead of
+   the config withdrawFeePct on the owner's month-end payout
+   table — per-player, same integer-nanoton floor math. The
+   evolved form itself is delivered by the OWNER minting the
+   evolved collection NFT himself (the tgEvoDeliveries owner
+   read lists what is owed); this surface never mints. */
+const TG_PTS_KING_WIN_EVO = 15;
+const TG_EVO_FEE_PCT = 25;
+const TG_EVO_MS = 24 * 3600 * 1000;
+const TG_EVO_COLORS = ['red', 'violet', 'orange'];
 const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may save prices (GG-28B083) */
 /* Owner-editable TON price config (GG-28B083): stored at
    tg:config:prices, read publicly by the TON copy at boot
@@ -10676,7 +10697,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    charging exists, and the page merely prints the price on the
    unowned FONDOS tiles with its TON twin (Stars × the live
    starValueTon rate). Selling stays locked (GG-11DCF8). */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50 };
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -10702,6 +10723,11 @@ const TG_PRICE_SPEC = {
   /* GG-B4B7D2: Background Skin price in WHOLE Telegram Stars —
      int:true makes tgPriceClean reject fractions (2.5) outright. */
   bgPriceStars: { min: 1, max: 100000, minEx: false, int: true },
+  /* GG-94398A: the Evolution price in TON (its Stars twin is
+     derived through starValueTon like every TON-priced good),
+     and the evolution speed-up price in WHOLE Stars. */
+  evoTon: { min: 0, max: 100, minEx: true },
+  evoSpeedStars: { min: 1, max: 100000, minEx: false, int: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -10785,12 +10811,40 @@ async function tgStarsBoostLunc(code) {
 }
 /* Parse a Stars product string into canonical form, or null.
    Grammar: 'lives' | 'bg' | 'boost:<CODE>'. GG-42B422: 'pack'
-   is deliberately NOT in the grammar — see the block comment. */
+   is deliberately NOT in the grammar — see the block comment.
+   GG-94398A adds 'evo:<itemAddress>:<color>' and
+   'evospeed:<itemAddress>' (color in TG_EVO_COLORS). The
+   address may be raw ("0:<hex>") or friendly (48-char
+   base64url — case-sensitive, so these two are matched on the
+   ORIGINAL string, not the lowercased one) and is canonicalized
+   to its raw form through tgTonRaw: an address that fails
+   validation rejects the whole product. */
 function tgStarsParseProduct(raw) {
-  const s = String(raw || '').trim().toLowerCase();
+  const orig = String(raw || '').trim();
+  const s = orig.toLowerCase();
   if (s === 'lives' || s === 'bg') return s;
   const m = /^boost:([a-z0-9]{2,24})$/.exec(s);
   if (m) return 'boost:' + m[1].toUpperCase();
+  const em = /^evo:(.+):(red|violet|orange)$/i.exec(orig);
+  if (em) {
+    const r = tgTonRaw(em[1]);
+    return r ? 'evo:' + r + ':' + em[2].toLowerCase() : null;
+  }
+  const sm = /^evospeed:(.+)$/i.exec(orig);
+  if (sm) {
+    const r = tgTonRaw(sm[1]);
+    return r ? 'evospeed:' + r : null;
+  }
+  return null;
+}
+/* Split a canonical evo product (the address inside is raw
+   form and itself contains a ':' — hence the anchored regexes,
+   never a naive split). */
+function tgEvoProductParts(product) {
+  const m = /^evo:(-?\d+:[0-9a-f]{64}):(red|violet|orange)$/.exec(String(product || ''));
+  if (m) return { kind: 'evo', addr: m[1], color: m[2] };
+  const s = /^evospeed:(-?\d+:[0-9a-f]{64})$/.exec(String(product || ''));
+  if (s) return { kind: 'evospeed', addr: s[1] };
   return null;
 }
 /* The Stars price of a product from the LIVE config — the same
@@ -10814,6 +10868,19 @@ async function tgStarsPriceFor(product, prices) {
     if (b.paused) return { paused: true };
     const stars = tgStarsTwin(tgTonRefTon(b.lunc), prices);
     return stars ? { stars, coll: b.coll, code: b.code, title: 'Frog Fight Boost ' + b.code, desc: 'In-game boost ' + b.code + ' — 45 days, in-game only. / Potenciador ' + b.code + ' — 45 días, solo dentro del juego.' } : null;
+  }
+  /* GG-94398A: evolutions are priced from the LIVE config —
+     'evo' at its TON price's Stars twin (tgStarsTwin of
+     evoTon, the same rule the payment sheet displays),
+     'evospeed' at its flat whole-Star price (evoSpeedStars). */
+  if (product.startsWith('evo:')) {
+    const stars = tgStarsTwin(prices.evoTon, prices);
+    return stars ? { stars, title: 'Frog Fight Evolution', desc: 'Evolution for one of your Frog Fight NFTs — ready in 24 hours. / Evolución para uno de tus NFT de Frog Fight — lista en 24 horas.' } : null;
+  }
+  if (product.startsWith('evospeed:')) {
+    const stars = Math.round(Number(prices.evoSpeedStars));
+    if (!(stars > 0)) return null;
+    return { stars, title: 'Frog Fight Evo Speed-Up', desc: 'Your pending evolution matures right away. / Tu evolución en curso madura al instante.' };
   }
   return null;
 }
@@ -10952,6 +11019,49 @@ async function tgStarsApplyCredit(uid, product) {
     tgBgsClean(p);
     await tgSavePlayer(p);
     return { kind: 'boost', coll: b.coll, code: b.code };
+  }
+  /* GG-94398A: an evolution credit RE-VERIFIES everything at
+     credit time — the buyer must CURRENTLY own the named NFT
+     (their linked wallet's collection items via tgNftsFor) and
+     the address must carry no evolution yet (pending or ready:
+     one per address, ever). Any failure throws, so the payment
+     lands as credit_failed for manual review and NOTHING is
+     appended. The pending entry matures 24h later (lazy —
+     tgEvosClean flips it wherever the record is touched). */
+  if (product.startsWith('evo:')) {
+    const part = tgEvoProductParts(product);
+    if (!part || part.kind !== 'evo') throw new Error('bad evo product: ' + product);
+    tgEvosClean(p, now);
+    if (p.evos.some((e) => e.addr === part.addr)) throw new Error('evo: already evolved: ' + part.addr);
+    const wRaw = tgTonRaw(String(p.wallet || ''));
+    if (!wRaw) throw new Error('evo: no linked wallet');
+    let items = null;
+    try { items = await tgNftsFor(wRaw, String(p.wallet)); } catch (e) { items = null; }
+    if (!Array.isArray(items) || !items.some((it) => tgTonRaw(it.address) === part.addr)) {
+      throw new Error('evo: not owner: ' + part.addr);
+    }
+    const evo = { addr: part.addr, color: part.color, startedAt: now, readyAt: now + TG_EVO_MS, state: 'pending' };
+    p.evos.push(evo);
+    tgBoostsClean(p, now); tgBgsClean(p);
+    await tgSavePlayer(p);
+    return { kind: 'evo', addr: evo.addr, color: evo.color, startedAt: evo.startedAt, readyAt: evo.readyAt };
+  }
+  /* GG-94398A: a speed-up credit finds the buyer's PENDING
+     evolution for the address and zeroes its wait — readyAt
+     becomes now and the cleaner run right after flips it to
+     'ready' in the same save. No pending entry (never bought,
+     or already matured) throws: credit_failed, nothing moves. */
+  if (product.startsWith('evospeed:')) {
+    const part = tgEvoProductParts(product);
+    if (!part || part.kind !== 'evospeed') throw new Error('bad evospeed product: ' + product);
+    tgEvosClean(p, now);
+    const evo = p.evos.find((e) => e.addr === part.addr && e.state === 'pending');
+    if (!evo) throw new Error('evospeed: no pending evolution: ' + part.addr);
+    evo.readyAt = now;
+    tgEvosClean(p, now);
+    tgBoostsClean(p, now); tgBgsClean(p);
+    await tgSavePlayer(p);
+    return { kind: 'evospeed', addr: evo.addr, color: evo.color, readyAt: evo.readyAt };
   }
   throw new Error('unknown product: ' + product);
 }
@@ -11257,11 +11367,15 @@ async function tgMarketGet(id) {
    player with no linked wallet, an unverifiable wallet, or
    zero collection NFTs is NOT payable (reason 'no-nft') no
    matter how large the balance. */
-function tgPayoutAmount(points, prices) {
+function tgPayoutAmount(points, prices, feePctOverride) {
   const microPer100 = Math.round(Number(prices.redeemTonPer100) * 1e6);
   const pts = Math.max(0, Math.floor(Number(points) || 0));
   const grossNano = pts * microPer100 * 10;
-  const feeMicro = Math.round(Number(prices.withdrawFeePct) * 1e6);
+  /* GG-94398A: a per-player fee override (the evolved-owner
+     25%) runs through the SAME integer floor math — only the
+     percentage input changes. */
+  const feePct = Number.isFinite(Number(feePctOverride)) ? Number(feePctOverride) : Number(prices.withdrawFeePct);
+  const feeMicro = Math.round(feePct * 1e6);
   const feeNano = Number((BigInt(grossNano) * BigInt(feeMicro)) / 100000000n);
   const netNano = grossNano - feeNano;
   const minNano = Math.round(Number(prices.withdrawMinTon) * 1e9);
@@ -11347,21 +11461,34 @@ async function tgPayoutTableData(fresh) {
        read the ladder does). */
     const points = String(rec.cycle || '') === cyc.id ? Math.max(0, Math.floor(Number(rec.points) || 0)) : 0;
     if (!(points > 0)) continue;
-    const amt = tgPayoutAmount(points, prices);
     /* GG-6C6B65: the NFT-holder gate. Ownership is read
        through tgNftsFor for every row with points; `fresh`
        (the mark-paid path) bypasses the 60s cache so the
        check reflects ownership at pay time, not at view time.
        A non-holder row stays VISIBLE with reason 'no-nft' but
-       is never payable and never joins the payable total. */
-    const hs = await tgHolderStatus(rec.wallet, fresh);
+       is never payable and never joins the payable total.
+       GG-94398A: the SAME items read decides the evolved fee —
+       a player whose record carries a READY evolution for an
+       address they CURRENTLY hold pays TG_EVO_FEE_PCT (25%)
+       instead of the config fee. The items list is fetched
+       once here and answers both questions (fail-closed like
+       tgHolderStatus: no wallet / bad address / tonapi failure
+       all read as not-a-holder, hence never evolved either). */
+    let items = null;
+    const wRaw = tgTonRaw(String(rec.wallet || ''));
+    if (wRaw) { try { items = await tgNftsFor(wRaw, String(rec.wallet), fresh); } catch (e) { items = null; } }
+    const hs = { holder: !!(items && items.length), count: items ? items.length : 0 };
+    const ownedRaw = new Set((items || []).map((it) => tgTonRaw(it.address)).filter(Boolean));
+    const evoReady = tgEvosNorm(rec.evos, Date.now()).some((e) => e.state === 'ready' && ownedRaw.has(e.addr));
+    const feePct = evoReady ? TG_EVO_FEE_PCT : Number(prices.withdrawFeePct);
+    const amt = tgPayoutAmount(points, prices, feePct);
     const payable = amt.payable && hs.holder;
     const paid = paidMap[id] && typeof paidMap[id] === 'object' ? paidMap[id] : null;
     if (payable && !paid) totalNano += Number(amt.netNano);
     rows.push({
       tgId: id, name: ffrCleanName(rec.name), points,
       grossTon: amt.grossTon, grossNano: amt.grossNano,
-      feeTon: amt.feeTon, feeNano: amt.feeNano,
+      feeTon: amt.feeTon, feeNano: amt.feeNano, feePct, evoFee: evoReady,
       netTon: amt.netTon, netNano: amt.netNano,
       amountTon: amt.netTon, amountNano: amt.netNano,
       payable, reason: payable ? '' : (!hs.holder ? 'no-nft' : 'below-min'),
@@ -11524,8 +11651,51 @@ function tgBgsClean(p) {
   return changed;
 }
 
+/* GG-94398A: EVOLUTIONS on the player record (`evos`). An entry
+   is {addr (raw TON form), color, startedAt, readyAt, state} —
+   'pending' from its credit until readyAt, then 'ready'
+   forever. Maturation is LAZY, exactly like the boost expiry:
+   tgEvosNorm computes the current truth from any stored list
+   (dropping malformed entries, deduping by address — one
+   evolution per address EVER — and flipping pending entries
+   whose readyAt has passed), tgEvosClean persists that truth
+   wherever the record is already being touched, and tgPublic
+   serves the norm view so no reader can see a stale state.
+   tgEvosNorm is pure (no store access), so read paths that
+   hold a bare record copy (the payout table) use it too. */
+function tgEvosNorm(v, now) {
+  const out = [];
+  const seen = new Set();
+  if (Array.isArray(v)) {
+    for (const e of v) {
+      if (!e || typeof e !== 'object') continue;
+      const addr = tgTonRaw(String(e.addr || ''));
+      if (!addr || seen.has(addr)) continue;
+      const color = TG_EVO_COLORS.includes(e.color) ? e.color : '';
+      const startedAt = Math.floor(Number(e.startedAt) || 0);
+      const readyAt = Math.floor(Number(e.readyAt) || 0);
+      if (!color || !(startedAt > 0) || !(readyAt > 0)) continue;
+      seen.add(addr);
+      const state = (e.state === 'ready' || readyAt <= now) ? 'ready' : 'pending';
+      out.push({ addr, color, startedAt, readyAt, state });
+    }
+  }
+  out.sort((a, b) => a.startedAt - b.startedAt);
+  return out;
+}
+function tgEvosClean(p, now) {
+  const list = tgEvosNorm(p && p.evos, now);
+  const changed = JSON.stringify((p && p.evos) || null) !== JSON.stringify(list);
+  p.evos = list;
+  return changed;
+}
+function tgEvosView(p, now) { return tgEvosNorm(p && p.evos, now); }
+function tgEvoReadySet(p, now) {
+  return new Set(tgEvosNorm(p && p.evos, now).filter((e) => e.state === 'ready').map((e) => e.addr));
+}
+
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', 'tg:player:' + id]]);
@@ -11593,6 +11763,8 @@ async function tgPublic(p, s, xUrl) {
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter (see block comment) */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
+    evos: tgEvosView(p, Date.now()), /* GG-94398A: the player's evolutions, maturation already applied by the norm view */
+    evolvedAddrs: tgEvosView(p, Date.now()).filter((e) => e.state === 'ready').map((e) => e.addr), /* GG-94398A: the derived ready-evolved address set */
     cycle: cyc.id, cycleEnds: cyc.ends,
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
@@ -12024,6 +12196,27 @@ export async function tgHandler(req, res) {
       return res.status(200).json(await tgPublic(p, s, ''));
     }
 
+    /* Evolution deliveries (GG-94398A): OWNER ONLY — the same
+       validated-id gate as tgPayoutTable; any other id gets a
+       403 and nothing is read out. Lists every MATURED (ready)
+       evolution across all players: the evolved collection
+       NFTs the owner still has to mint and deliver by hand.
+       Read-only — maturing is computed by the norm view, and
+       nothing here writes or mints. */
+    if (action === 'tgEvoDeliveries') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const players = await tgAllPlayers();
+      const deliveries = [];
+      for (const { id, rec } of players) {
+        for (const e of tgEvosNorm(rec.evos, Date.now())) {
+          if (e.state !== 'ready') continue;
+          deliveries.push({ tgId: id, name: ffrCleanName(rec.name), addr: e.addr, color: e.color, readyAt: e.readyAt });
+        }
+      }
+      deliveries.sort((a, b) => a.readyAt - b.readyAt);
+      return res.status(200).json({ ok: true, tg: true, deliveries });
+    }
+
     /* Month-end payout table (GG-CF311C): OWNER ONLY — the
        validated Telegram id is the whole gate, exactly like
        tgAdminSavePrices; any other id gets a 403 and nothing
@@ -12116,7 +12309,8 @@ export async function tgHandler(req, res) {
         const bstChanged = tgBoostsClean(p, Date.now());
         const eqChanged = tgEqBoostsClean(p);
         const bgChanged = tgBgsClean(p);
-        if (cycChanged || bstChanged || eqChanged || bgChanged || (bodyName && bodyName !== p.name)) {
+        const evoChanged = tgEvosClean(p, Date.now());
+        if (cycChanged || bstChanged || eqChanged || bgChanged || evoChanged || (bodyName && bodyName !== p.name)) {
           if (bodyName && bodyName !== p.name) p.name = bodyName;
           await tgSavePlayer(p);
         }
@@ -12168,11 +12362,33 @@ export async function tgHandler(req, res) {
         return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, earned: 0 });
       }
       const kingDown = matchWon && rivalIdx === FFR_LAST_RIVAL_IDX;
+      /* GG-94398A: the evolved King bonus. The page names the
+         fighter it used (body.fighter — the selected NFT's
+         address); the server believes NONE of it until BOTH
+         checks pass: the address is in this record's READY
+         evolved set (tgEvosClean has just matured it), AND the
+         player's linked wallet CURRENTLY holds that NFT
+         (tgNftsFor). A forged or stale claim simply earns the
+         plain King award — never an error, never the bonus. */
+      let evoBonus = false;
+      if (kingDown) {
+        tgEvosClean(p, Date.now());
+        const fRaw = tgTonRaw(String(body.fighter || ''));
+        if (fRaw && tgEvoReadySet(p, Date.now()).has(fRaw)) {
+          const wRaw = tgTonRaw(String(p.wallet || ''));
+          if (wRaw) {
+            try {
+              const items = await tgNftsFor(wRaw, String(p.wallet));
+              evoBonus = (items || []).some((it) => tgTonRaw(it.address) === fRaw);
+            } catch (e) { evoBonus = false; }
+          }
+        }
+      }
       /* GG-B8BED0: points land ONLY on a King kill (TG_PTS_WIN is
          0, so a normal win records the fight but earns nothing).
          Fights/wins/kingWins below still count every match —
          only the points award is gated. */
-      const earned = matchWon ? (kingDown ? TG_PTS_KING_WIN : TG_PTS_WIN) : 0;
+      const earned = matchWon ? (kingDown ? (evoBonus ? TG_PTS_KING_WIN_EVO : TG_PTS_KING_WIN) : TG_PTS_WIN) : 0;
       p.points = Number(p.points || 0) + earned;
       p.totalPoints = Number(p.totalPoints || 0) + earned;
       p.fights = Number(p.fights || 0) + 1;
@@ -12183,7 +12399,7 @@ export async function tgHandler(req, res) {
       }
       await tgSavePlayer(p);
       await tgSaveState(uid, s);
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown });
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown, evoBonus });
     }
 
     if (action === 'tgMissionClaim') {

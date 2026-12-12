@@ -980,6 +980,25 @@ body{font-weight:700}
         <div id="tonNftLine" class="note" style="margin-top:6px"></div>
         <div id="tonNftGrid" style="display:none;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:8px"></div>
       </div>
+      <!-- GG-94398A: 🧬 EVOLUCIONES — evolve one of your Frog
+           Fight TON NFTs into its glowing evolved form (3
+           colorways). The evolutions module near the end of
+           this page drives it: owned NFTs with their EVOLVE
+           buttons, the colorway chooser, the live config
+           price, and the pending list with its live countdown
+           + speed-up. Payment runs through the GG-8E3204 sheet
+           (kinds 'evo' / 'evospeed') and stays Phase-2 LOCKED;
+           the server record (tgPublic evos) is the truth for
+           pending/matured state — this card invents nothing. -->
+      <div id="tgEvoBox" style="margin-top:12px">
+        <div class="subTitle" style="margin-bottom:4px">🧬 <span id="tgEvoTitle">EVOLUTIONS</span></div>
+        <p class="note" id="tgEvoNote" style="margin:2px 0 8px"></p>
+        <div id="tgEvoPrice" style="font-size:14px;font-weight:900;color:#ffe9a8;margin:2px 0 8px"></div>
+        <div id="tgEvoChooser" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px"></div>
+        <div id="tgEvoList" style="margin-top:10px"></div>
+        <div id="tgEvoMine"></div>
+        <div id="tgEvoAdmin" style="display:none;margin-top:10px"></div>
+      </div>
       <!-- GG-5F350B: 🎒 in-game balances — the player's three
            figures side by side: ⭐ Stars (OUR in-game counter on
            the player's tg record, NOT their Telegram account —
@@ -1899,7 +1918,10 @@ function updateProfNft(){
   const tk = selectedToken ? ownedTokens.find(o => o.uid === selectedToken) : null;
   const img = $('profNftImg'), art = $('freeFrogArt');
   if (tk){
-    img.src = tk.img; img.style.display = 'inline-block'; art.style.display = 'none';
+    /* GG-94398A: a READY evolved fighter's portrait IS its
+       evolved colorway painting (the evolutions module answers
+       window.__tgEvoArtFor from the server-served evo state). */
+    img.src = ((window.__tgEvoArtFor && window.__tgEvoArtFor(tk)) || tk.img); img.style.display = 'inline-block'; art.style.display = 'none';
     const s = skinById(skinForToken(tk));
     $('profNftCap').textContent = tokenLabel(tk);
     $('profChips').innerHTML = (tk.coll === 'Z' ? '<span class="chip">FROGZ</span>' : (tk.coll === 'K' ? '<span class="chip">KAIJU</span>' : '<span class="chip">' + esc(s.name) + '</span>')) +
@@ -2583,7 +2605,13 @@ function playerArtUrl(){
    surfaces (mint gallery, market, token list) keep full-size art. */
 function playerFightArtUrl(){
   if (selectedToken){ const tk = ownedTokens.find(o => o.uid === selectedToken);
-    if (tk && tk.coll === 'N') return 'newfrog-fight/' + tk.cls + '.webp'; }
+    if (tk && tk.coll === 'N'){
+      /* GG-94398A: an evolved fighter enters the fight scene in
+         its evolved colorway painting, not the class art. */
+      const ea = (window.__tgEvoArtFor && window.__tgEvoArtFor(tk)) || null;
+      if (ea) return ea;
+      return 'newfrog-fight/' + tk.cls + '.webp';
+    } }
   return playerArtUrl();
 }
 function ffArtSettled(rec){ return !rec || rec.ok || rec.failed; }
@@ -2636,7 +2664,13 @@ function cutUrl(coll, id){
 }
 function playerCutUrl(){
   if (selectedToken){ const tk = ownedTokens.find(o => o.uid === selectedToken);
-    if (tk) return tk.coll === 'N' ? cutUrl('N', tk.cls) : cutUrl(tk.coll, tk.id); }
+    if (tk){
+      /* GG-94398A: an evolved fighter has no class cutout of its
+         evolved form — returning null makes the fight fall back
+         to the framed evolved painting (playerFightArtUrl). */
+      if (window.__tgEvoArtFor && window.__tgEvoArtFor(tk)) return null;
+      return tk.coll === 'N' ? cutUrl('N', tk.cls) : cutUrl(tk.coll, tk.id);
+    } }
   return cutUrl('A', SKIN_ART[curSkin] || '23');
 }
 /* ---- one living NFT-art cutout; same fighter state as drawFrog ---- */
@@ -6047,6 +6081,7 @@ ffmsRender();
   var titleEl = document.getElementById('tonNftTitle');
 
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function S(){
     return lg() === 'es' ? {
       title: 'MIS RANAS TON',
@@ -6130,6 +6165,7 @@ ffmsRender();
       rarity: String((it && it.rarity) || 'Common'),
       ability: String((it && it.ability) || ''),
       img: String((it && it.image) || ''),
+      addr: String((it && it.address) || ''), /* GG-94398A: the item's own TON address — evolutions key off it */
       power: (it && it.power != null) ? Number(it.power) : null
     };
     try { newFrogSkin(tk); } catch (e) {} /* register its class body, like production's loader */
@@ -6154,6 +6190,17 @@ ffmsRender();
     try { ffModeGate(); } catch (e) {} /* disconnected: no TON frogs held — 2D locks again */
   }
   function selUid(){ try { return String(selectedToken || ''); } catch (e) { return ''; } }
+  /* GG-94398A: the selected fighter's NFT address, for the tg
+     module's fight reports (the server verifies it against the
+     player's owned + ready-evolved sets — this only NAMES the
+     fighter, it proves nothing by itself). */
+  window.__tgSelFighterAddr = function(){
+    try {
+      var uid = selUid(); if (!uid) return '';
+      for (var i = 0; i < ownedTokens.length; i++) if (ownedTokens[i].uid === uid) return String(ownedTokens[i].addr || '');
+    } catch (e) {}
+    return '';
+  };
   function selectFighter(uid){
     if (!curMine) return; /* the paste-view never selects */
     var tk = null;
@@ -6204,15 +6251,31 @@ ffmsRender();
       var ix = Math.max(0, Math.floor(Number(it && it.index) || 0));
       var uid = 'T:' + ix;
       var sel = curMine && selUid() === uid;
+      /* GG-94398A: an evolved NFT wears its evolved form right
+         here — the evolutions module publishes the player's
+         evo map (window.__tgEvoByAddr, keyed by raw address);
+         a READY evolution swaps the tile art to the colorway
+         painting and adds the 🧬 tag, a pending one only
+         tags. Display only — the server record is the truth. */
+      var evoEnt = null;
+      try { evoEnt = (window.__tgEvoByAddr && it.address) ? (window.__tgEvoByAddr[String(it.address).toLowerCase()] || window.__tgEvoByAddr[String(it.address)]) : null; } catch (e) {}
+      var evoReady = !!(evoEnt && evoEnt.state === 'ready');
       var card = document.createElement('div');
       card.style.cssText = 'background:#0b1712;border:' + (sel ? '2px solid #e8c15a' : '1px solid rgba(255,255,255,.14)') + ';border-radius:12px;padding:6px;text-align:center' +
         (sel ? ';box-shadow:0 0 14px rgba(232,193,90,.45)' : '') + (curMine ? ';cursor:pointer' : '');
-      if (it.image) {
+      var tileImg = (evoReady && evoEnt) ? ('newfrog-art/evo-' + evoEnt.color + '.webp') : it.image;
+      if (tileImg) {
         var im = document.createElement('img');
-        im.src = it.image; im.alt = ''; im.loading = 'lazy';
+        im.src = tileImg; im.alt = ''; im.loading = 'lazy';
         im.style.cssText = 'width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#0d2417';
         im.onerror = function(){ im.style.display = 'none'; };
         card.appendChild(im);
+      }
+      if (evoEnt) {
+        var etag = document.createElement('div');
+        etag.style.cssText = 'font-size:10px;font-weight:900;color:#0b1712;background:' + (evoReady ? '#c9a7ff' : '#8a7d5a') + ';border-radius:6px;margin-top:4px;padding:2px 4px;letter-spacing:.04em';
+        etag.textContent = evoReady ? ('🧬 ' + (lg() === 'es' ? 'EVOLUCIONADO' : 'EVOLVED')) : '🧬 ⏳';
+        card.appendChild(etag);
       }
       var nm = document.createElement('div');
       nm.style.cssText = 'font-size:12px;font-weight:800;margin-top:5px;line-height:1.25';
@@ -6306,6 +6369,16 @@ ffmsRender();
     }
   }
   setInterval(syncWallet, 1500);
+  /* GG-94398A: when the evolutions module's map changes (a
+     state push landed), repaint the grid so the 🧬 tags and
+     evolved thumbs appear without waiting for a reload. */
+  var paintEvoSig = '';
+  setInterval(function(){
+    try {
+      var sig = window.__tgEvoSig ? window.__tgEvoSig() : '';
+      if (sig !== paintEvoSig) { paintEvoSig = sig; if (curItems && curItems.length) paintGrid(); }
+    } catch (e) {}
+  }, 1500);
   var ls = document.getElementById('langSel');
   if (ls) ls.addEventListener('change', function(){ setTimeout(render, 80); });
 
@@ -6329,8 +6402,8 @@ ffmsRender();
    gated server-side on his validated Telegram id. */
 (function(){
   'use strict';
-  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
-  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars };
+  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50 };
+  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, evoSpeedStars: DEFAULTS.evoSpeedStars };
   window.__TON_LIFEBOX_TON = DEFAULTS.lifeBoxTon; /* GG-5535D6: the price the TON life-box flow charges when it activates */
   var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon, life: DEFAULTS.lifeBoxTon, stars: null, bg: DEFAULTS.bgPriceStars };
   function fmtTon(n){ return String(Math.round(Number(n) * 10000) / 10000); }
@@ -6526,6 +6599,9 @@ ffmsRender();
     /* GG-2DFBA4: owned backgrounds + the selection ride the same
        push into the backgrounds module (grid + arena backdrop). */
     try { if (window.__tgBgApply) window.__tgBgApply(d); } catch (e) {}
+    /* GG-94398A: the player's evolutions ride the same push into
+       the evolutions module (card, countdowns, fighter look). */
+    try { if (window.__tgEvoApply) window.__tgEvoApply(d); } catch (e) {}
     /* GG-F60154: the splash's state gate — an applied tg state
        means the game's data channel is live. */
     try { if (window.__splashGate) window.__splashGate('state'); } catch (e) {}
@@ -6770,12 +6846,34 @@ ffmsRender();
     }).catch(function(){ origStartMatch(idx, fresh, false); });
   };
 
+  /* --- GG-94398A: the owner's matured-evolution deliveries ---
+     Fetched once per owner-gate opening; the evolutions module
+     renders them (window.__tgEvoDeliveries). Read-only: the
+     owner mints the evolved collection NFTs himself. */
+  var evoDelivLoaded = false;
+  function loadEvoDeliveries(){
+    if (evoDelivLoaded) return;
+    evoDelivLoaded = true;
+    call('tgEvoDeliveries', {}).then(function(res){
+      if (res.d && res.d.ok && Array.isArray(res.d.deliveries)) {
+        try { if (window.__tgEvoDeliveries) window.__tgEvoDeliveries(res.d.deliveries); } catch (e) {}
+      } else evoDelivLoaded = false;
+    }).catch(function(){ evoDelivLoaded = false; });
+  }
+
   /* --- fight reports: points, with the Terra queue discipline --- */
   var QKEY = 'tg_credit_queue';
   function qGet(){ try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch (e) { return []; } }
   function qSet(q){ try { localStorage.setItem(QKEY, JSON.stringify(q.slice(-20))); } catch (e) {} }
   async function sendFight(p){
-    var res = await call('tgFight', { fightId: p.fightId, roundsWon: p.roundsWon, matchWon: p.matchWon, rivalIdx: p.rivalIdx, name: profName() });
+    /* GG-94398A: name the fighter this match was fought with
+       (the selected NFT's address, from the NFT module) — the
+       server verifies it against the player's owned +
+       ready-evolved sets before paying the +15 King bonus; a
+       missing or forged address simply earns the plain +10. */
+    var fighterAddr = '';
+    try { fighterAddr = String((window.__tgSelFighterAddr && window.__tgSelFighterAddr()) || ''); } catch (e) {}
+    var res = await call('tgFight', { fightId: p.fightId, roundsWon: p.roundsWon, matchWon: p.matchWon, rivalIdx: p.rivalIdx, name: profName(), fighter: fighterAddr });
     if (res.d && res.d.tg && res.d.ok) {
       applyState(res.d);
       if (Number(res.d.earned || 0) > 0 && !res.d.dup) { try { var tlg = 'en'; try { tlg = String(lang || 'en').slice(0, 2); } catch (e) {} var tunit = tlg === 'es' ? 'huevas' : (tlg === 'en' ? 'spawn' : 'pts'); ffrToast('⭐ +' + res.d.earned + ' ' + tunit + ' · ' + (res.d.points || 0) + ' ' + tunit); } catch (e) {} }
@@ -6883,8 +6981,14 @@ ffmsRender();
        module (window.__tgBalAdminGate) whether the gate
        passes; the line exists for nobody else. */
     try { if (window.__tgBalAdminGate) window.__tgBalAdminGate(ok); } catch (e) {}
-    if (ok) { if (!adminBox) buildAdmin(); if (!payBox) buildPayout(); }
+    /* GG-94398A: the evolutions card's owner block (matured
+       evolutions = NFT deliveries he still owes) rides THIS
+       same gate; while it passes, the deliveries list is
+       fetched once per gate-open from tgEvoDeliveries. */
+    try { if (window.__tgEvoAdminGate) window.__tgEvoAdminGate(ok); } catch (e) {}
+    if (ok) { if (!adminBox) buildAdmin(); if (!payBox) buildPayout(); loadEvoDeliveries(); }
     else {
+      evoDelivLoaded = false;
       if (adminBox) { try { adminBox.remove(); } catch (e) {} adminBox = null; }
       if (payBox) { try { payBox.remove(); } catch (e) {} payBox = null; payData = null; }
     }
@@ -6892,11 +6996,11 @@ ffmsRender();
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var es = lg === 'es';
-    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50 };
+    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50 };
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de pago (%)', min: 'Pago mínimo (TON)', chest: 'Cofre premium (TON)', life: 'Caja de vidas (TON)', redeem: 'Descuento: 100 huevas = (TON de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (TON)', bgPrice: 'Precio de fondo (Stars)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.' }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Payout fee (%)', min: 'Payout minimum (TON)', chest: 'Premium chest (TON)', life: 'Life box (TON)', redeem: 'Discount: 100 spawn = (TON reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (TON)', bgPrice: 'Background price (Stars)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.' };
-    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['bgPriceStars', L.bgPrice]];
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de pago (%)', min: 'Pago mínimo (TON)', chest: 'Cofre premium (TON)', life: 'Caja de vidas (TON)', redeem: 'Descuento: 100 huevas = (TON de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (TON)', bgPrice: 'Precio de fondo (Stars)', evo: 'Evolución (TON)', evoSpeed: 'Acelerar evolución (Stars)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.' }
+      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Payout fee (%)', min: 'Payout minimum (TON)', chest: 'Premium chest (TON)', life: 'Life box (TON)', redeem: 'Discount: 100 spawn = (TON reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (TON)', bgPrice: 'Background price (Stars)', evo: 'Evolution (TON)', evoSpeed: 'Evolution speed-up (Stars)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.' };
+    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['chestTon', L.chest], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['bgPriceStars', L.bgPrice], ['evoTon', L.evo], ['evoSpeedStars', L.evoSpeed]];
     adminBox = document.createElement('div');
     adminBox.id = 'tgAdminPanel';
     adminBox.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(232,193,90,.65);border-radius:12px;background:rgba(24,20,4,.65);text-align:left';
@@ -7089,7 +7193,7 @@ ffmsRender();
         '<td style="padding:4px">' + escH(r.name || ('#' + r.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px">' + (r.wallet ? escH(shortW(r.wallet)) : L.noWallet) + (r.holder ? ' · 🐸×' + Number(r.nftCount || 1) : '') + '</span></td>' +
         '<td style="padding:4px;text-align:right">' + Number(r.points || 0).toLocaleString('en-US') + '</td>' +
         '<td style="padding:4px;text-align:right;color:#9fc4ae">' + nanoToTonTxt(r.grossNano) + '</td>' +
-        '<td style="padding:4px;text-align:right;color:#9fc4ae">−' + nanoToTonTxt(r.feeNano) + '</td>' +
+        '<td style="padding:4px;text-align:right;color:#9fc4ae">−' + nanoToTonTxt(r.feeNano) + (r.feePct != null ? ' <span style="font-size:11px' + (r.evoFee ? ';color:#c9a7ff;font-weight:800' : '') + '">(' + escH(String(r.feePct)) + '%' + (r.evoFee ? ' 🧬' : '') + ')</span>' : '') + '</td>' +
         '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">' + nanoToTonTxt(r.amountNano) + '</td>' +
         '<td style="padding:4px;text-align:right">' + tag + '</td></tr>';
     });
@@ -7804,6 +7908,339 @@ ffmsRender();
 })();
 </script>
 
+<script>
+/* ===== 🧬 EVOLUTIONS (GG-94398A, Goliath) =====
+   The 🎒 wallet card's evolution desk. A player evolves ONE of
+   their Frog Fight TON collection NFTs into a glowing evolved
+   form — three colorways (red / fluorescent violet /
+   fluorescent orange, the paintings in newfrog-art/evo-*.webp).
+   The SERVER record is the whole truth: tgPublic serves `evos`
+   ({addr, color, startedAt, readyAt, state}) and this module
+   only renders it — a pending evolution shows a LIVE countdown
+   to its server readyAt, a matured one reads ✅ EVOLUCIONADO.
+   Buying runs through the GG-8E3204 payment sheet (kinds 'evo'
+   and 'evospeed') whose pay button is Phase-2 LOCKED: no
+   evolution is created from this page, ever — credits land
+   only through the prepared Stars route's server-side
+   tgStarsApplyCredit, which re-verifies ownership there.
+   The owner block at the bottom (matured evolutions across
+   players = the evolved NFTs he still has to mint and
+   deliver) rides the tg module's evalAdmin gate and the
+   owner-only tgEvoDeliveries read. ES + EN; every other
+   language falls back to EN, like the other TON modules. */
+(function(){
+  'use strict';
+  var box = document.getElementById('tgEvoBox');
+  if (!box) return;
+  var titleEl = document.getElementById('tgEvoTitle');
+  var noteEl = document.getElementById('tgEvoNote');
+  var priceEl = document.getElementById('tgEvoPrice');
+  var chooserEl = document.getElementById('tgEvoChooser');
+  var listEl = document.getElementById('tgEvoList');
+  var mineEl = document.getElementById('tgEvoMine');
+  var adminEl = document.getElementById('tgEvoAdmin');
+
+  var COLORS = ['red', 'violet', 'orange'];
+  var selColor = 'red';
+  var evos = [];
+  var byRaw = {};
+  var deliveries = [];
+  var adminOpen = false;
+
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function S(){
+    return lg() === 'es' ? {
+      title: 'EVOLUCIONES',
+      note: 'Evoluciona una de tus ranas de la colección a su forma evolucionada brillante. Madura en 24 horas y el dueño acuña tu NFT evolucionado. Un luchador evolucionado gana +15 huevas por victoria contra el Rey (en vez de +10). Una sola evolución por NFT.',
+      price: 'Precio de evolución',
+      speed: 'Acelerar',
+      evolve: 'EVOLUCIONAR',
+      ready: '✅ EVOLUCIONADO',
+      matures: 'Maduro en',
+      yourEvos: 'TUS EVOLUCIONES',
+      none: 'Conecta tu billetera TON — tus ranas de la colección aparecen en MIS RANAS y aquí puedes evolucionarlas.',
+      noEvos: 'Todavía no tienes evoluciones.',
+      colors: { red: 'Roja', violet: 'Violeta fluorescente', orange: 'Naranja fluorescente' },
+      adminTitle: '🧬 ENTREGAS NFT PENDIENTES DEL DUEÑO',
+      adminEmpty: 'Sin evoluciones maduras pendientes de entrega.',
+      adminNote: 'Evoluciones maduras de los jugadores — el NFT evolucionado lo acuñas y entregas tú.'
+    } : {
+      title: 'EVOLUTIONS',
+      note: 'Evolve one of your collection frogs into its glowing evolved form. It matures in 24 hours and the owner mints your evolved NFT. An evolved fighter earns +15 spawn per King win (instead of +10). One evolution per NFT.',
+      price: 'Evolution price',
+      speed: 'Speed up',
+      evolve: 'EVOLVE',
+      ready: '✅ EVOLVED',
+      matures: 'Matures in',
+      yourEvos: 'YOUR EVOLUTIONS',
+      none: 'Connect your TON wallet — your collection frogs appear in MY TON FROGS and can be evolved here.',
+      noEvos: 'You have no evolutions yet.',
+      colors: { red: 'Red', violet: 'Fluorescent Violet', orange: 'Fluorescent Orange' },
+      adminTitle: '🧬 OWNER — PENDING NFT DELIVERIES',
+      adminEmpty: 'No matured evolutions awaiting delivery.',
+      adminNote: 'Matured player evolutions — you mint and deliver the evolved NFT yourself.'
+    };
+  }
+  function fmtT(v){ v = Number(v); if (!Number.isFinite(v)) return '0'; return String(Math.round(v * 10000) / 10000); }
+  function prices(){ return window.__tgPrices || {}; }
+  function evoTon(){ var v = Number(prices().evoTon); return (Number.isFinite(v) && v > 0) ? v : 2.6; }
+  function speedStars(){ var v = Number(prices().evoSpeedStars); return (Number.isFinite(v) && v > 0) ? Math.round(v) : 50; }
+
+  /* TON address → raw "wc:hex" (display matching only — the
+     server re-validates everything that matters). Friendly
+     form decodes without a CRC check: a corrupt paste simply
+     matches nothing here. */
+  function rawOf(a){
+    a = String(a || '').trim();
+    if (/^(-?\d+):[0-9a-fA-F]{64}$/.test(a)) return a.toLowerCase();
+    if (!/^[A-Za-z0-9_-]{48}$/.test(a)) return '';
+    try {
+      var bin = atob(a.replace(/-/g, '+').replace(/_/g, '/'));
+      if (bin.length !== 36) return '';
+      var wc = bin.charCodeAt(1); if (wc > 127) wc -= 256;
+      var hex = '';
+      for (var i = 2; i < 34; i++) hex += ('0' + bin.charCodeAt(i).toString(16)).slice(-2);
+      return wc + ':' + hex;
+    } catch (e) { return ''; }
+  }
+  window.__tgRawOf = rawOf;
+
+  function tokens(){
+    try {
+      if (typeof ownedTokens === 'undefined' || !Array.isArray(ownedTokens)) return [];
+      return ownedTokens.filter(function(tk){ return tk && tk.coll === 'N' && tk.addr; });
+    } catch (e) { return []; }
+  }
+  function evoOf(tk){ var r = tk ? rawOf(tk.addr) : ''; return r ? (byRaw[r] || null) : null; }
+  function nameFor(addr){
+    var r = rawOf(addr); if (!r) return '';
+    var tks = tokens();
+    for (var i = 0; i < tks.length; i++) if (rawOf(tks[i].addr) === r) return tks[i].name || '';
+    return '';
+  }
+  function shortAddr(a){ a = String(a || ''); return a.length > 14 ? (a.slice(0, 8) + '…' + a.slice(-4)) : a; }
+
+  /* The maps the rest of the page reads (MIS RANAS tiles, the
+     fighter card, the fight scene, the sheet's name lookup). */
+  window.__tgEvoByAddr = {};
+  function rebuildMap(){
+    byRaw = {};
+    window.__tgEvoByAddr = {};
+    evos.forEach(function(e){
+      byRaw[e.addr] = e;
+      window.__tgEvoByAddr[e.addr] = e;
+    });
+  }
+  window.__tgEvoSig = function(){ return evos.map(function(e){ return e.addr + ':' + e.state + ':' + e.color; }).join('|'); };
+  window.__tgEvoArtFor = function(tk){
+    if (!tk || tk.coll !== 'N' || !tk.addr) return null;
+    var e = evoOf(tk);
+    return (e && e.state === 'ready') ? ('newfrog-art/evo-' + e.color + '.webp') : null;
+  };
+  window.__tgEvoNameFor = nameFor;
+
+  function fmtClock(ms){
+    if (!(ms > 0)) ms = 0;
+    var s = Math.floor(ms / 1000);
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+    function p2(n){ return String(n).padStart(2, '0'); }
+    return p2(h) + ':' + p2(m) + ':' + p2(ss);
+  }
+  function cdSpan(e){
+    return '<span data-evo-cd="' + Number(e.readyAt || 0) + '" style="color:#ffe9a8;font-weight:900">' + fmtClock(Number(e.readyAt || 0) - Date.now()) + '</span>';
+  }
+
+  function render(){
+    var s = S();
+    if (titleEl) titleEl.textContent = s.title;
+    if (noteEl) noteEl.textContent = s.note;
+    if (priceEl) {
+      priceEl.innerHTML = '🧬 ' + s.price + ': 💎 ' + fmtT(evoTon()) + ' TON' +
+        (window.tgStarsSuffix ? window.tgStarsSuffix(evoTon()) : '') +
+        ' · ⚡ ' + s.speed + ': ⭐ ' + speedStars();
+    }
+    /* colorway chooser */
+    if (chooserEl) {
+      chooserEl.innerHTML = '';
+      COLORS.forEach(function(c){
+        var cell = document.createElement('div');
+        var sel = c === selColor;
+        cell.style.cssText = 'cursor:pointer;text-align:center;background:#0b1712;border:' + (sel ? '2px solid #e8c15a' : '1px solid rgba(255,255,255,.14)') + ';border-radius:12px;padding:6px' + (sel ? ';box-shadow:0 0 14px rgba(232,193,90,.45)' : '');
+        var im = document.createElement('img');
+        im.src = 'newfrog-art/evo-' + c + '.webp'; im.alt = ''; im.loading = 'lazy';
+        im.style.cssText = 'width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#0d2417';
+        im.onerror = function(){ im.style.display = 'none'; };
+        cell.appendChild(im);
+        var nm = document.createElement('div');
+        nm.style.cssText = 'font-size:11px;font-weight:800;margin-top:5px;line-height:1.25';
+        nm.textContent = s.colors[c];
+        cell.appendChild(nm);
+        cell.addEventListener('click', function(){ selColor = c; render(); });
+        chooserEl.appendChild(cell);
+      });
+    }
+    /* owned NFTs + their evolve buttons */
+    if (listEl) {
+      listEl.innerHTML = '';
+      var tks = tokens();
+      if (!tks.length) {
+        var none = document.createElement('p');
+        none.className = 'note'; none.style.margin = '2px 0 0';
+        none.textContent = s.none;
+        listEl.appendChild(none);
+      }
+      tks.forEach(function(tk){
+        var e = evoOf(tk);
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;background:#0b1712;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:8px;margin-top:8px';
+        var im = document.createElement('img');
+        im.src = (e && e.state === 'ready') ? ('newfrog-art/evo-' + e.color + '.webp') : (tk.img || '');
+        im.alt = ''; im.loading = 'lazy';
+        im.style.cssText = 'width:52px;height:52px;object-fit:cover;border-radius:8px;background:#0d2417;flex:none';
+        im.onerror = function(){ im.style.display = 'none'; };
+        row.appendChild(im);
+        var mid = document.createElement('div');
+        mid.style.cssText = 'flex:1;text-align:left;min-width:0';
+        mid.innerHTML = '<div style="font-size:13px;font-weight:800;line-height:1.3">' + escH(tk.name || '') + '</div>' +
+          '<div style="font-size:11px;color:#9fc4ae;font-weight:700">' + escH(shortAddr(tk.addr)) + '</div>';
+        row.appendChild(mid);
+        var right = document.createElement('div');
+        right.style.cssText = 'flex:none;text-align:right';
+        if (e && e.state === 'ready') {
+          right.innerHTML = '<span style="font-size:12px;font-weight:900;color:#c9a7ff">' + s.ready + '</span>';
+        } else if (e) {
+          right.innerHTML = '<div style="font-size:12px">' + s.matures + ' ' + cdSpan(e) + '</div>';
+          var sb = document.createElement('button');
+          sb.type = 'button'; sb.className = 'btn gold';
+          sb.style.cssText = 'margin-top:6px;padding:7px 12px;font-size:12.5px';
+          sb.textContent = '⚡ ' + s.speed + ' · ⭐ ' + speedStars();
+          sb.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('evospeed', tk.addr); });
+          right.appendChild(sb);
+        } else {
+          var eb = document.createElement('button');
+          eb.type = 'button'; eb.className = 'btn gold';
+          eb.style.cssText = 'padding:8px 14px;font-size:13px';
+          eb.textContent = '🧬 ' + s.evolve;
+          eb.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('evo', tk.addr, selColor); });
+          right.appendChild(eb);
+        }
+        row.appendChild(right);
+        listEl.appendChild(row);
+      });
+    }
+    /* the player's own evolutions (server state, incl. any
+       whose NFT has since left the wallet) */
+    if (mineEl) {
+      mineEl.innerHTML = '';
+      if (evos.length) {
+        var hd = document.createElement('div');
+        hd.className = 'subTitle';
+        hd.style.cssText = 'margin:12px 0 4px;font-size:13px';
+        hd.textContent = '🧬 ' + s.yourEvos;
+        mineEl.appendChild(hd);
+        evos.forEach(function(e){
+          var row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;gap:10px;background:#0b1712;border:1px solid rgba(201,167,255,.35);border-radius:12px;padding:8px;margin-top:8px';
+          var im = document.createElement('img');
+          im.src = 'newfrog-art/evo-' + e.color + '.webp'; im.alt = ''; im.loading = 'lazy';
+          im.style.cssText = 'width:52px;height:52px;object-fit:cover;border-radius:8px;background:#0d2417;flex:none';
+          im.onerror = function(){ im.style.display = 'none'; };
+          row.appendChild(im);
+          var mid = document.createElement('div');
+          mid.style.cssText = 'flex:1;text-align:left;min-width:0';
+          mid.innerHTML = '<div style="font-size:13px;font-weight:800;line-height:1.3">' + escH(nameFor(e.addr) || shortAddr(e.addr)) + '</div>' +
+            '<div style="font-size:11px;color:#c9a7ff;font-weight:800">' + escH(s.colors[e.color] || e.color) + '</div>';
+          row.appendChild(mid);
+          var right = document.createElement('div');
+          right.style.cssText = 'flex:none;text-align:right';
+          if (e.state === 'ready') {
+            right.innerHTML = '<span style="font-size:12px;font-weight:900;color:#c9a7ff">' + s.ready + '</span>';
+          } else {
+            right.innerHTML = '<div style="font-size:12px">' + s.matures + ' ' + cdSpan(e) + '</div>';
+            var sb2 = document.createElement('button');
+            sb2.type = 'button'; sb2.className = 'btn gold';
+            sb2.style.cssText = 'margin-top:6px;padding:7px 12px;font-size:12.5px';
+            sb2.textContent = '⚡ ' + s.speed + ' · ⭐ ' + speedStars();
+            sb2.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('evospeed', e.addr); });
+            right.appendChild(sb2);
+          }
+          row.appendChild(right);
+          mineEl.appendChild(row);
+        });
+      }
+    }
+    renderAdmin();
+  }
+
+  function renderAdmin(){
+    if (!adminEl) return;
+    adminEl.style.display = adminOpen ? '' : 'none';
+    if (!adminOpen) { adminEl.innerHTML = ''; return; }
+    var s = S();
+    var h = '<div style="border:1px solid rgba(201,167,255,.5);border-radius:12px;padding:10px 12px;background:rgba(20,8,32,.5)">' +
+      '<div style="color:#e6d7ff;font-size:13.5px;font-weight:900">' + s.adminTitle + '</div>' +
+      '<div style="color:#9fc4ae;font-size:12px;margin-top:2px">' + s.adminNote + '</div>';
+    if (!deliveries.length) {
+      h += '<div style="margin-top:8px;font-size:12.5px;font-weight:700">' + s.adminEmpty + '</div>';
+    } else {
+      deliveries.forEach(function(d){
+        var when = '';
+        try { when = new Date(Number(d.readyAt || 0)).toLocaleString(); } catch (e) {}
+        h += '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid rgba(201,167,255,.2);padding:6px 0;margin-top:6px;font-size:12.5px">' +
+          '<span style="font-weight:800">' + escH(d.name || ('#' + d.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px;font-weight:700">' + escH(shortAddr(d.addr)) + '</span></span>' +
+          '<span style="text-align:right"><span style="color:#c9a7ff;font-weight:900">' + escH(s.colors[d.color] || d.color) + '</span><br><span style="color:#9fc4ae;font-size:11px;font-weight:700">' + escH(when) + '</span></span></div>';
+      });
+    }
+    h += '</div>';
+    adminEl.innerHTML = h;
+  }
+
+  /* Server state push (tg module applyState). */
+  window.__tgEvoApply = function(d){
+    if (!d || !d.tg) return;
+    evos = Array.isArray(d.evos) ? d.evos.slice() : [];
+    rebuildMap();
+    render();
+    try { updateProfNft(); } catch (e) {} /* the fighter portrait follows the evo state */
+  };
+  window.__tgEvoAdminGate = function(ok){
+    adminOpen = !!ok;
+    renderAdmin();
+  };
+  window.__tgEvoDeliveries = function(list){
+    deliveries = Array.isArray(list) ? list.slice() : [];
+    renderAdmin();
+  };
+
+  /* LIVE countdowns: one tick per second rewrites every pending
+     timer from its server readyAt; a timer that runs out reads
+     ✅ (the server's own state flips on the next state push). */
+  setInterval(function(){
+    var spans = box.querySelectorAll('[data-evo-cd]');
+    for (var i = 0; i < spans.length; i++) {
+      var readyAt = Number(spans[i].getAttribute('data-evo-cd') || 0);
+      var left = readyAt - Date.now();
+      spans[i].textContent = left > 0 ? fmtClock(left) : '✅';
+    }
+  }, 1000);
+
+  /* Repaint on language flips, price moves and roster changes. */
+  var lastLang = lg(), lastSig = '', lastPriceSig = '';
+  setInterval(function(){
+    var ps = evoTon() + '/' + speedStars();
+    var ts = tokens().map(function(tk){ return tk.uid; }).join(',');
+    if (lg() !== lastLang || ps !== lastPriceSig || ts !== lastSig) {
+      lastLang = lg(); lastPriceSig = ps; lastSig = ts;
+      render();
+    }
+  }, 1500);
+
+  rebuildMap();
+  render();
+})();
+</script>
+
 <!-- Payment-method choice sheet (GG-8E3204): opened by the buy
      buttons of the boost shop, the life box, the
      NEW FROG mint and (GG-A04387) the Mercado backgrounds
@@ -7939,6 +8376,41 @@ ffmsRender();
             : '🎲 One random background from the collection (Common 60% · Rare 25% · Epic 10% · Legendary 5%). You never draw one you already own.',
           ton: Math.round(bp) * brate, tonWas: null };
       }
+      if (cur.kind === 'evo') {
+        /* GG-94398A: an EVOLUTION for one named NFT in the
+           chosen colorway. Priced in TON from the LIVE config
+           (evoTon); the Stars row is its twin at the live
+           starValueTon rate, exactly like every TON-priced
+           good on this sheet. Execution stays locked below —
+           the pay button shows the Phase-2 notice and no
+           evolution is created anywhere by this sheet. */
+        var et = Number(window.__tgPrices && window.__tgPrices.evoTon);
+        if (!(Number.isFinite(et) && et > 0)) et = 2.6;
+        var cNames = { red: lg() === 'es' ? 'Roja' : 'Red', violet: lg() === 'es' ? 'Violeta fluorescente' : 'Fluorescent Violet', orange: lg() === 'es' ? 'Naranja fluorescente' : 'Fluorescent Orange' };
+        var cn = cNames[cur.color] || cur.color;
+        return { name: (lg() === 'es' ? 'Evolución ' : 'Evolution ') + cn + (cur.name ? ' — ' + cur.name : ''),
+          art: 'newfrog-art/evo-' + cur.color + '.webp', glyph: '',
+          desc: lg() === 'es'
+            ? '🧬 Tu rana evoluciona a su forma ' + cn.toLowerCase() + ': madura en 24 horas y el dueño acuña el NFT evolucionado. Una sola evolución por NFT.'
+            : '🧬 Your frog evolves into its ' + cn + ' form: it matures in 24 hours and the owner mints the evolved NFT. One evolution per NFT.',
+          ton: et, tonWas: null };
+      }
+      if (cur.kind === 'evospeed') {
+        /* GG-94398A: the evolution SPEED-UP — priced in STARS
+           (evoSpeedStars in the live config); the TON figure
+           is its twin at the live rate (TON = Stars × rate),
+           the bgmint rule, so the Stars row resolves back to
+           exactly evoSpeedStars. */
+        var sp = Number(window.__tgPrices && window.__tgPrices.evoSpeedStars);
+        if (!(Number.isFinite(sp) && sp > 0)) sp = 50;
+        var srate = (typeof window.tgStarRate === 'function') ? window.tgStarRate() : 0.01;
+        return { name: (lg() === 'es' ? 'Acelerar evolución' : 'Evolution Speed-Up') + (cur.name ? ' — ' + cur.name : ''),
+          art: '', glyph: '⚡',
+          desc: lg() === 'es'
+            ? '⚡ Tu evolución en curso madura al instante, sin esperar las 24 horas.'
+            : '⚡ Your pending evolution matures right away, skipping the 24-hour wait.',
+          ton: Math.round(sp) * srate, tonWas: null };
+      }
     } catch (e) { return null; }
     return null;
   }
@@ -7993,7 +8465,17 @@ ffmsRender();
   window.tgSheetOpen = function(kind, a, b){
     if (!sheet) return;
     var recipe = kind === 'boost' ? { kind: 'boost', type: a, code: b }
-      : kind === 'bgmint' ? { kind: 'bgmint' } : { kind: kind };
+      : kind === 'bgmint' ? { kind: 'bgmint' }
+      : kind === 'evo' ? { kind: 'evo', addr: String(a || ''), color: String(b || ''), name: '' }
+      : kind === 'evospeed' ? { kind: 'evospeed', addr: String(a || ''), name: '' }
+      : { kind: kind };
+    /* GG-94398A: the evo recipes carry the NFT's display name
+       when the evolutions module offers one (it stashes the
+       name on the open call's third slot for 'evo' — see the
+       module; 'evospeed' names ride window.__tgEvoNameFor). */
+    if ((kind === 'evo' || kind === 'evospeed') && window.__tgEvoNameFor) {
+      try { recipe.name = String(window.__tgEvoNameFor(recipe.addr) || ''); } catch (e) {}
+    }
     var keep = cur; cur = recipe;
     if (!derive()) {
       cur = keep;
