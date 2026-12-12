@@ -10548,11 +10548,36 @@ export async function ffrHandler(req, res) {
    player's three balances (Stars / TON / huevas) side by side.
    It is NOT a read of the player's Telegram account: Telegram
    exposes no API for a bot to read a user's personal Stars
-   balance, and this surface never claims to. Nothing credits
-   the counter today (charging is locked — the GG-11DCF8
-   checklist), so it reads 0 for everyone until the payments
-   phase gives it a source; the field exists so the display is
-   the real stored figure, never a page-invented one.
+   balance, and this surface never claims to.
+   GG-D65F63 AUDIT + PROMOTION (Part C): the field WAS a plain
+   display counter — no code credited or debited it, it simply
+   read 0 for everyone. It is now THE in-game Stars balance
+   (the same field, the same display — there is no second
+   balance anywhere): credited ONLY by tgStarsBalanceCredit
+   from the P2P settlement (a verified transfer completing a
+   sale; the balance-refund of an expired balance-paid sale),
+   debited ONLY by tgStarsPayBalance (a full-price internal
+   purchase) and tgStarsWithdraw (a withdrawal request, whose
+   GRAM the owner pays from his own wallet via the payout
+   panel's Stars-withdrawal rows). Every movement is backed
+   by a persisted record (listing / payments / starswd), so
+   the figure on the card is always the real stored one.
+
+   PRIMARY MINT + P2P IN STARS (GG-9E5C50 + GG-D65F63): the
+   Stars route now also sells 'mint' (the primary fighter
+   mint — buyer-aware price: the 2.6 GRAM base in Stars LESS
+   the buyer's huevas discount under the standing rules,
+   tgMintPriceFor; the payment consumes the huevas and
+   records an owner-delivered mint ORDER, tg:mintorder:*) and
+   'p2p:<listingId>' (a Stars-priced market listing — payment
+   parks the listing in 'paid_pending_transfer'; the seller's
+   own signed NFT transfer to the buyer's linked wallet,
+   verified on-chain by tgMarketSettle, completes it and
+   credits the seller's in-game Stars balance in full; 72h
+   unverified expires it to the owner's refund queue).
+   TON-denominated selling stays paused throughout: GRAM
+   listings keep buying disabled and no GRAM price is ever
+   charged by this route.
 
    IN-GAME BOOSTS WITH 45-DAY EXPIRY (GG-A1E178): boosts on
    this surface are IN-GAME ONLY — instances on the player
@@ -10911,6 +10936,15 @@ function tgStarsParseProduct(raw) {
   const orig = String(raw || '').trim();
   const s = orig.toLowerCase();
   if (s === 'lives' || s === 'bg') return s;
+  /* GG-9E5C50: 'mint' — the primary Frog Fight fighter mint,
+     priced buyer-aware at invoice time (tgMintPriceFor), never
+     by the flat tgStarsPriceFor table. */
+  if (s === 'mint') return 'mint';
+  /* GG-D65F63: 'p2p:<listingId>' — a Stars-priced P2P market
+     listing; priced from the listing record itself at invoice
+     time (tgP2pQuote), never from the config. */
+  const pm = /^p2p:([a-z0-9]{6,40})$/.exec(s);
+  if (pm) return 'p2p:' + pm[1];
   const m = /^boost:([a-z0-9]{2,24})$/.exec(s);
   if (m) return 'boost:' + m[1].toUpperCase();
   const em = /^evo:(.+):(red|violet|orange)$/i.exec(orig);
@@ -10976,6 +11010,115 @@ async function tgStarsPriceFor(product, prices) {
   }
   return null;
 }
+/* GG-9E5C50: the buyer-aware price of the PRIMARY MINT in
+   Stars. The base is the config mint price (TG_NFT_PRICE_TON,
+   2.6 GRAM) converted at the LIVE starValueTon rate, rounded
+   UP to whole Stars. The buyer's huevas discount follows the
+   EXISTING rules exactly (the same figures tgDiscountTotals
+   enforces): discount only for a player who does NOT own a
+   collection NFT yet, valued at the live redeem reference
+   rate, capped at discountMaxPct of the base
+   (tgDiscountCapNano), and the final Stars price never drops
+   below 75% of the full Stars price (the floor). All math is
+   integer nanotons until the final whole-Star figures.
+   huevasUsed is the exact number of huevas whose reference
+   value covers the discount ACTUALLY granted in Stars (the
+   Stars granularity can make the granted discount a hair
+   under the nano figure) — those are the huevas the payment
+   consumes, no more. A buyer with NO linked wallet cannot be
+   priced at all: the mint is delivered to that wallet, so the
+   invoice refuses with a clear reason. */
+async function tgMintPriceFor(uid, prices) {
+  const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+  const wRaw = tgTonRaw(String(p.wallet || ''));
+  if (!wRaw) {
+    return { error: 'no linked wallet — connect your GRAM wallet first so the NFT can be delivered to it / sin billetera vinculada — conecta primero tu billetera GRAM para poder entregarte el NFT', code: 'no_wallet' };
+  }
+  const rateNano = Math.round(Number(prices.starValueTon) * 1e9);
+  if (!(rateNano > 0)) return { error: 'bad rate', code: 'bad_rate' };
+  const baseNano = Math.round(TG_NFT_PRICE_TON * 1e9);
+  const fullStars = Math.max(1, Math.ceil(baseNano / rateNano));
+  const cyc = tgCycle(Date.now());
+  const points = String(p.cycle || '') === cyc.id ? Math.max(0, Math.floor(Number(p.points) || 0)) : 0;
+  const owns = await tgOwnsCollectionNft(p);
+  const microPer100 = Math.round(Number(prices.redeemTonPer100) * 1e6);
+  const perPointNano = microPer100 * 10;
+  let discountStars = 0;
+  if (!owns && points > 0 && perPointNano > 0) {
+    const capNano = tgDiscountCapNano(prices);
+    const discNano = Math.min(points * perPointNano, capNano);
+    discountStars = Math.floor(discNano / rateNano);
+  }
+  const floorStars = Math.ceil(fullStars * 3 / 4);
+  const stars = Math.max(fullStars - discountStars, floorStars, 1);
+  const appliedDisc = fullStars - stars;
+  const huevasUsed = (appliedDisc > 0 && perPointNano > 0)
+    ? Math.min(points, Math.ceil(appliedDisc * rateNano / perPointNano))
+    : 0;
+  return { stars, fullStars, discountStars: appliedDisc, huevasUsed, wallet: String(p.wallet), ownsNft: owns, points };
+}
+/* GG-D65F63: the buyer-aware price of a P2P listing in Stars.
+   The listing record is the only price source. Refusals carry
+   an HTTP status so the invoice and balance-pay paths answer
+   alike: a missing listing 404s, a non-live one 409s, a
+   TON-priced one (buying stays disabled for those, as today),
+   a self-buy, or a buyer with no linked wallet (the NFT can
+   only be delivered to a linked wallet) all 400. */
+async function tgP2pQuote(uid, product) {
+  const id = String(product || '').slice(4);
+  const l = await tgMarketGet(id);
+  if (!l) return { error: 'listing not found', status: 404 };
+  if (l.status !== 'live') return { error: 'listing not live', status: 409 };
+  if (l.currency !== 'stars') return { error: 'listing is not Stars-priced — TON selling stays paused', status: 400 };
+  if (String(l.sellerTgId) === String(uid)) return { error: 'own listing', status: 400 };
+  const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+  if (!tgTonRaw(String(p.wallet || ''))) {
+    return { error: 'no linked wallet — connect your GRAM wallet first so the NFT can be delivered to it / sin billetera vinculada — conecta primero tu billetera GRAM para poder entregarte el NFT', status: 400, code: 'no_wallet' };
+  }
+  return { stars: Math.floor(Number(l.priceStars) || 0), listing: l, wallet: String(p.wallet) };
+}
+/* GG-D65F63 (Part C): THE in-game Stars balance credit. The
+   player record's `stars` field (GG-5F350B's display counter)
+   becomes a real, server-authoritative balance with this one
+   writer on the credit side: it is called ONLY from the P2P
+   settlement transition (a verified transfer completing a
+   sale, and the balance-refund of an expired balance-paid
+   sale) — both one-way state flips, so a credit can never
+   land twice for the same sale. Debits happen only in
+   tgStarsPayBalance / tgStarsWithdraw, each against its own
+   persisted record. No other code path moves this field. */
+async function tgStarsBalanceCredit(uid, stars) {
+  const n = Math.floor(Number(stars) || 0);
+  if (!(n > 0)) return 0;
+  const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+  tgCycleTouch(p, Date.now());
+  p.stars = Math.max(0, Math.floor(Number(p.stars) || 0)) + n;
+  await tgSavePlayer(p);
+  return p.stars;
+}
+/* GG-D65F63 (Part C): a Stars-balance withdrawal's GRAM
+   figures — Stars × the live starValueTon rate = gross GRAM,
+   LESS the owner's live withdrawFeePct, payable only at or
+   above the owner's live withdrawMinTon. The same integer
+   discipline as tgPayoutAmount: the rate is cleaned to 6
+   decimals (micro-GRAM per Star), gross nanotons are exact,
+   and the fee is a BigInt FLOOR — it never rounds up. */
+function tgStarsWithdrawAmount(stars, prices) {
+  const n = Math.max(0, Math.floor(Number(stars) || 0));
+  const rateMicro = Math.round(Number(prices.starValueTon) * 1e6);
+  const grossNano = n * rateMicro * 1000;
+  const feeMicro = Math.round(Number(prices.withdrawFeePct) * 1e6);
+  const feeNano = Number((BigInt(grossNano) * BigInt(feeMicro)) / 100000000n);
+  const netNano = grossNano - feeNano;
+  const minNano = Math.round(Number(prices.withdrawMinTon) * 1e9);
+  return {
+    grossNano: String(grossNano), grossTon: grossNano / 1e9,
+    feeNano: String(feeNano), feeTon: feeNano / 1e9,
+    netNano: String(netNano), netTon: netNano / 1e9,
+    payable: netNano > 0 && netNano >= minNano,
+  };
+}
+
 /* GG-A04387: the random Background Skin draw. Rarity tiers by
    catalog id (the ranges tgBgsClean documents) weighted by
    the catalog's own composition 60/25/10/5; ids the player
@@ -11082,11 +11225,70 @@ async function tgBotStarsBalanceFetch(token) {
 /* Apply a paid product's credit. Loads and saves the player
    record (and the day state, for lives) itself; returns the
    detail object recorded on the payment. Called ONLY from
-   tgStarsProcessPayment, after the payment claim is held. */
-async function tgStarsApplyCredit(uid, product) {
+   tgStarsProcessPayment (after the payment claim is held) and
+   from tgStarsPayBalance (after the balance debit is held) —
+   the two crediting points of the Stars route. `inv` is the
+   pending-invoice record (or the balance path's synthetic
+   twin): the buyer context the invoice priced against (the
+   mint's wallet + huevas, the P2P listing) rides on it, and
+   `chargeId` is the payment's claim id (a Telegram charge id,
+   or the balance record's bal_ id). */
+async function tgStarsApplyCredit(uid, product, inv, chargeId) {
   const now = Date.now();
   const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
   tgCycleTouch(p, now);
+  /* GG-9E5C50: the PRIMARY MINT. The huevas that funded the
+     discount are CONSUMED (they were earned toward exactly
+     this purchase — the invoice priced them in, and the
+     credit settles them), and a mint ORDER is recorded for
+     the owner to fulfill by hand: delivery is OWNER-EXECUTED
+     (he mints the NFT to the buyer's linked wallet himself
+     and closes the order with tgMintMarkDelivered) — this
+     surface holds no keys and mints nothing. The order id IS
+     the payment's charge id, and the charge-id claim upstream
+     means a replay can never record a second order. */
+  if (product === 'mint') {
+    const mi = (inv && inv.mint) || {};
+    const used = Math.max(0, Math.floor(Number(mi.huevasUsed) || 0));
+    if (used > 0) p.points = Math.max(0, Math.floor(Number(p.points) || 0) - used);
+    tgBoostsClean(p, now); tgBgsClean(p);
+    await tgSavePlayer(p);
+    const order = {
+      id: String(chargeId || ''), buyerId: String(uid), name: String(p.name || ''),
+      wallet: String(mi.wallet || p.wallet || ''),
+      starsPaid: Math.floor(Number((inv && inv.stars) || 0)),
+      huevasUsed: used, state: 'paid', at: now,
+    };
+    await packPipeline([['SET', tgKey('mintorder:' + order.id), JSON.stringify(order)]]);
+    return { kind: 'mint', orderId: order.id, wallet: order.wallet, huevasUsed: used };
+  }
+  /* GG-D65F63: a P2P purchase. The buyer's Stars are IN (the
+     payment upstream is claimed), but NOTHING is credited to
+     anyone yet: the listing flips to 'paid_pending_transfer'
+     and the sale completes only when the seller's own signed
+     transfer of the NFT to the buyer's linked wallet is
+     verified on-chain (tgMarketSettle). The listing is
+     re-read HERE, at credit time: if it is no longer live
+     (another buyer paid first, or it was cancelled), this
+     throws and the payment lands as credit_failed for the
+     owner's manual review — the first payer wins the flip. */
+  if (product.startsWith('p2p:')) {
+    const id = product.slice(4);
+    const l = await tgMarketGet(id);
+    if (!l || l.status !== 'live' || l.currency !== 'stars') {
+      throw new Error('p2p: listing no longer live: ' + id);
+    }
+    const bw = tgTonRaw(String(p.wallet || ''));
+    if (!bw) throw new Error('p2p: buyer has no linked wallet');
+    l.status = 'paid_pending_transfer';
+    l.buyerId = String(uid);
+    l.buyerWallet = String(p.wallet);
+    l.paidAt = now;
+    l.paidStars = Math.floor(Number((inv && inv.stars) || l.priceStars || 0));
+    l.chargeId = String(chargeId || '');
+    await tgMarketSave(l);
+    return { kind: 'p2p', listingId: id, priceStars: l.priceStars };
+  }
   if (product === 'lives') {
     tgBoostsClean(p, now); tgBgsClean(p);
     await tgSavePlayer(p);
@@ -11222,7 +11424,7 @@ async function tgStarsProcessPayment(ev) {
     return { ok: false, error: 'unmatched', product: rec.product };
   }
   try {
-    rec.detail = await tgStarsApplyCredit(rec.uid, rec.product);
+    rec.detail = await tgStarsApplyCredit(rec.uid, rec.product, inv, chargeId);
   } catch (e) {
     rec.status = 'credit_failed';
     rec.error = String((e && e.message) || e).slice(0, 200);
@@ -11398,7 +11600,83 @@ function tgMarketPublic(l) {
     id: l.id, sellerWallet: l.sellerWallet, sellerTgId: l.sellerTgId,
     itemAddress: l.itemAddress, index: l.index, name: l.name, image: l.image,
     priceTon: l.priceTon, created: l.created, status: l.status,
+    /* GG-D65F63: the listing's currency. Records written
+       before Stars pricing have no field and read as 'ton'
+       (their buying stays disabled, exactly as today); a
+       Stars listing carries its whole-Star price. */
+    currency: l.currency === 'stars' ? 'stars' : 'ton',
+    priceStars: l.currency === 'stars' ? Math.floor(Number(l.priceStars) || 0) : null,
   };
+}
+/* The fuller view the seller / buyer of a listing see in
+   their own market sections (tgMarketMine) — the settlement
+   state the public board never shows. */
+function tgMarketMineView(l) {
+  return {
+    ...tgMarketPublic(l),
+    buyerId: l.buyerId || '', buyerWallet: l.buyerWallet || '',
+    paidStars: Math.floor(Number(l.paidStars || 0)), paidAt: Number(l.paidAt || 0),
+    completedAt: Number(l.completedAt || 0), expiredAt: Number(l.expiredAt || 0),
+    sellerCredited: Math.floor(Number(l.sellerCredited || 0)),
+    chargeId: l.chargeId || '', refundedVia: l.refundedVia || '',
+  };
+}
+/* GG-9E5C50: every mint order (tg:mintorder:<chargeId>) — the
+   owner's delivery queue. Same SCAN walk as the market. */
+async function tgMintOrdersAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('mintorder:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the queue */ }
+    }
+  }
+  return rows;
+}
+async function tgMintOrderGet(id) {
+  const out = await packPipeline([['GET', tgKey('mintorder:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+/* GG-D65F63 (Part C): every Stars-balance withdrawal record
+   (tg:starswd:<id>) — the owner's payout surface reads the
+   pending ones. Same SCAN walk. */
+async function tgStarsWdAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('starswd:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the table */ }
+    }
+  }
+  return rows;
 }
 async function tgMarketAll() {
   const keys = [];
@@ -11428,6 +11706,93 @@ async function tgMarketGet(id) {
   const raw = out && out[0] && out[0].result;
   if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
   return null;
+}
+async function tgMarketSave(l) {
+  await packPipeline([['SET', tgKey('market:listing:' + l.id), JSON.stringify(l)]]);
+  return l;
+}
+/* GG-D65F63: the P2P settlement. A listing in
+   'paid_pending_transfer' completes ONLY when the NFT's
+   current on-chain owner IS the buyer's linked wallet —
+   read through tgNftsFor against the BUYER's wallet (the
+   same collection-filtered tonapi path as every ownership
+   check on this surface), so a transfer to anyone else, or
+   no transfer at all, can never complete a sale. On
+   verification the seller is credited the listing's full
+   Stars amount as IN-GAME BALANCE (no market fee exists —
+   tgStarsBalanceCredit is the only writer) and the credit
+   is recorded on the listing, so the transition can never
+   pay twice: settle only acts on 'paid_pending_transfer',
+   plus a recovery branch for a listing that flipped to
+   'completed' but whose credit write was interrupted.
+   If the transfer is still unverified 72h after payment,
+   the sale expires: the listing unlocks (the seller may
+   relist — 'expired_refundable' never blocks a new listing)
+   and the purchase joins the owner's refund queue — a
+   Telegram-paid purchase is refunded by the owner through
+   the bot's existing /refund (its charge id rides on the
+   listing); a BALANCE-paid purchase has no Telegram charge
+   to refund, so the buyer's in-game balance is re-credited
+   here directly instead. */
+const TG_P2P_TRANSFER_MS = 72 * 3600 * 1000;
+async function tgMarketSettle(l, fresh) {
+  if (!l || typeof l !== 'object') return l;
+  if (l.status === 'completed' && !Number(l.sellerCredited || 0) && Number(l.priceStars || 0) > 0 && l.currency === 'stars') {
+    /* Recovery: the flip landed but the credit did not. */
+    await tgStarsBalanceCredit(l.sellerTgId, l.priceStars);
+    l.sellerCredited = Math.floor(Number(l.priceStars) || 0);
+    await tgMarketSave(l);
+    return l;
+  }
+  if (l.status !== 'paid_pending_transfer') return l;
+  let verified = false;
+  const bw = tgTonRaw(String(l.buyerWallet || ''));
+  const itemRaw = tgTonRaw(String(l.itemAddress || ''));
+  if (bw && itemRaw) {
+    try {
+      const items = await tgNftsFor(bw, String(l.buyerWallet), fresh);
+      verified = (items || []).some((it) => tgTonRaw(it.address) === itemRaw);
+    } catch (e) { verified = false; }
+  }
+  if (verified) {
+    l.status = 'completed';
+    l.completedAt = Date.now();
+    await tgMarketSave(l);
+    await tgStarsBalanceCredit(l.sellerTgId, l.priceStars);
+    l.sellerCredited = Math.floor(Number(l.priceStars) || 0);
+    await tgMarketSave(l);
+    return l;
+  }
+  if (Date.now() - Number(l.paidAt || 0) > TG_P2P_TRANSFER_MS) {
+    l.status = 'expired_refundable';
+    l.expiredAt = Date.now();
+    await tgMarketSave(l);
+    if (String(l.chargeId || '').indexOf('bal_') === 0) {
+      await tgStarsBalanceCredit(l.buyerId, l.priceStars);
+      l.refundedVia = 'balance';
+      l.refundedAt = Date.now();
+      await tgMarketSave(l);
+    }
+    return l;
+  }
+  return l;
+}
+/* The settle sweep over the listings a state load touches:
+   only the caller's own sales and purchases, so a player's
+   tgHello / tgState keeps THEIR pending sales moving without
+   scanning strangers' transfers into every poll. */
+async function tgMarketSettleFor(uid) {
+  try {
+    const all = await tgMarketAll();
+    for (const l of all) {
+      if (!l) continue;
+      const involved = String(l.buyerId || '') === String(uid) || String(l.sellerTgId || '') === String(uid);
+      if (!involved) continue;
+      if (l.status === 'paid_pending_transfer' || (l.status === 'completed' && !Number(l.sellerCredited || 0))) {
+        await tgMarketSettle(l, false);
+      }
+    }
+  } catch (e) { /* settlement never breaks a state load */ }
 }
 
 /* ---- month-end payouts (GG-CF311C) ----
@@ -11822,7 +12187,7 @@ function tgEvoReadySet(p, now) {
 }
 
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -11887,7 +12252,10 @@ async function tgPublic(p, s, xUrl) {
   return {
     ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '',
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
-    stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter (see block comment) */
+    stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter — since GG-D65F63 a real balance (see tgStarsBalanceCredit) */
+    starsWd: (p.starsWd && typeof p.starsWd === 'object')
+      ? { id: String(p.starsWd.id || ''), stars: Math.floor(Number(p.starsWd.stars) || 0), netTon: Number(p.starsWd.netNano || 0) / 1e9, at: Number(p.starsWd.at || 0) }
+      : null, /* GG-D65F63: the player's pending Stars-balance withdrawal, if one stands */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: tgEvosView(p, Date.now()), /* GG-94398A: the player's evolutions, maturation already applied by the norm view */
@@ -12126,15 +12494,189 @@ export async function tgHandler(req, res) {
       const product = tgStarsParseProduct(body.product);
       if (!product) return res.status(400).json({ ok: false, error: 'bad product' });
       const prices = await tgGetPrices();
-      const priced = await tgStarsPriceFor(product, prices);
+      /* GG-9E5C50 + GG-D65F63: 'mint' and 'p2p:<id>' price
+         BUYER-AWARE (the mint's huevas discount + linked-wallet
+         gate; the listing's own Stars price + linked-wallet
+         gate) and carry their context on the invoice record —
+         the record the bot relay later validates the payment
+         against and the credit settles from. Every other
+         product prices from the flat config table as before. */
+      let priced = null;
+      const invExtra = {};
+      if (product === 'mint') {
+        const q = await tgMintPriceFor(uid, prices);
+        if (q.error) return res.status(400).json({ ok: false, error: q.error, code: q.code || '' });
+        priced = { stars: q.stars, title: 'Frog Fight Fighter Mint', desc: 'One Frog Fight fighter NFT, minted to your linked GRAM wallet by the owner. / Un NFT luchador de Frog Fight, acuñado a tu billetera GRAM vinculada por el dueño.' };
+        invExtra.mint = { wallet: q.wallet, huevasUsed: q.huevasUsed, fullStars: q.fullStars, discountStars: q.discountStars };
+      } else if (product.startsWith('p2p:')) {
+        const q = await tgP2pQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        priced = { stars: q.stars, title: 'Frog Fight P2P NFT', desc: 'A Frog Fight fighter NFT from another player — delivered when the seller transfers it to your wallet. / Un NFT luchador de Frog Fight de otro jugador — se entrega cuando el vendedor lo transfiera a tu billetera.' };
+        invExtra.p2p = { listingId: product.slice(4), wallet: q.wallet };
+      } else {
+        priced = await tgStarsPriceFor(product, prices);
+      }
       if (!priced) return res.status(400).json({ ok: false, error: 'bad product' });
       if (priced.paused) return res.status(409).json({ ok: false, error: 'shop paused' });
       const nonce = crypto.randomBytes(9).toString('hex');
-      const inv = { nonce, uid, product, stars: priced.stars, status: 'pending', created: Date.now() };
+      const inv = { nonce, uid, product, stars: priced.stars, status: 'pending', created: Date.now(), ...invExtra };
       await packPipeline([['SET', tgKey('starsinv:' + nonce), JSON.stringify(inv), 'EX', String(TG_STARS_INV_TTL_SEC)]]);
       const link = await tgStarsCreateInvoiceLink(token, priced, 'ffstars:' + nonce);
       if (!link) return res.status(502).json({ ok: false, error: 'invoice failed' });
-      return res.status(200).json({ ok: true, tg: true, product, stars: priced.stars, invoiceLink: link });
+      return res.status(200).json({ ok: true, tg: true, product, stars: priced.stars, invoiceLink: link, ...(invExtra.mint ? { mint: invExtra.mint } : {}) });
+    }
+
+    /* Mint quote (GG-9E5C50): the caller's OWN mint price —
+       full Stars price, their huevas discount broken out, the
+       final figure — computed by the same tgMintPriceFor the
+       invoice path prices with, so the sheet can show the
+       personal price before anyone pays. Read-only: nothing
+       is recorded, no invoice exists until tgStarsInvoice. */
+    if (action === 'tgMintQuote') {
+      const prices = await tgGetPrices();
+      const q = await tgMintPriceFor(uid, prices);
+      if (q.error) return res.status(400).json({ ok: false, error: q.error, code: q.code || '' });
+      return res.status(200).json({
+        ok: true, tg: true, stars: q.stars, fullStars: q.fullStars,
+        discountStars: q.discountStars, huevasUsed: q.huevasUsed,
+        points: q.points, ownsNft: q.ownsNft, wallet: q.wallet,
+      });
+    }
+
+    /* Pay with the in-game Stars balance (GG-D65F63, Part C):
+       when the player's balance covers a product's FULL Stars
+       price, the purchase completes INTERNALLY — no Telegram
+       invoice exists. The debit and the credit are one
+       disciplined step: the balance is debited, the good is
+       credited through the SAME tgStarsApplyCredit every
+       Telegram payment uses (with the same buyer context the
+       invoice path would have priced), a balance-paid record
+       is kept (tg:payments:bal_<id> — the audit twin of a
+       Telegram payment record), and a credit failure refunds
+       the debit in full before answering. Partial coverage
+       never reaches here usefully: the price check rejects
+       with 409 and the balance is untouched (the caller then
+       offers the normal full invoice). The page's per-open
+       payNonce is claimed NX, so a double-tap can never debit
+       twice. */
+    if (action === 'tgStarsPayBalance') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_sales' });
+      if (!tgStarsLive()) return res.status(503).json({ ok: false, error: 'stars_not_live' });
+      const product = tgStarsParseProduct(body.product);
+      if (!product) return res.status(400).json({ ok: false, error: 'bad product' });
+      const payNonce = String(body.payNonce || '');
+      if (!/^[a-z0-9]{8,32}$/.test(payNonce)) return res.status(400).json({ ok: false, error: 'bad pay nonce' });
+      const nx = await packPipeline([['SET', tgKey('balpay:' + uid + ':' + payNonce), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) return res.status(409).json({ ok: false, error: 'duplicate' });
+      const prices = await tgGetPrices();
+      let stars = 0;
+      const invCtx = { product, uid, status: 'balance' };
+      if (product === 'mint') {
+        const q = await tgMintPriceFor(uid, prices);
+        if (q.error) return res.status(400).json({ ok: false, error: q.error, code: q.code || '' });
+        stars = q.stars;
+        invCtx.mint = { wallet: q.wallet, huevasUsed: q.huevasUsed, fullStars: q.fullStars, discountStars: q.discountStars };
+      } else if (product.startsWith('p2p:')) {
+        const q = await tgP2pQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        stars = q.stars;
+        invCtx.p2p = { listingId: product.slice(4), wallet: q.wallet };
+      } else {
+        const priced = await tgStarsPriceFor(product, prices);
+        if (!priced) return res.status(400).json({ ok: false, error: 'bad product' });
+        if (priced.paused) return res.status(409).json({ ok: false, error: 'shop paused' });
+        stars = priced.stars;
+      }
+      invCtx.stars = stars;
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      const bal = Math.max(0, Math.floor(Number(p.stars) || 0));
+      if (bal < stars) return res.status(409).json({ ok: false, error: 'insufficient balance', balance: bal, stars });
+      const recId = 'bal_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      p.stars = bal - stars;
+      tgCycleTouch(p, Date.now());
+      await tgSavePlayer(p);
+      let detail = null;
+      try {
+        detail = await tgStarsApplyCredit(uid, product, invCtx, recId);
+      } catch (e) {
+        /* The credit failed AFTER the debit: refund the debit
+           in full and keep the failed record for review. */
+        const p2 = (await tgGetPlayer(uid)) || p;
+        p2.stars = Math.max(0, Math.floor(Number(p2.stars) || 0)) + stars;
+        await tgSavePlayer(p2);
+        await packPipeline([['SET', tgKey('payments:' + recId), JSON.stringify({
+          chargeId: recId, uid: String(uid), product, stars, currency: 'XTR',
+          status: 'credit_failed', error: String((e && e.message) || e).slice(0, 200), at: Date.now(), detail: null,
+        })]]);
+        return res.status(502).json({ ok: false, error: 'credit_failed' });
+      }
+      await packPipeline([['SET', tgKey('payments:' + recId), JSON.stringify({
+        chargeId: recId, uid: String(uid), product, stars, currency: 'XTR',
+        status: 'balance_paid', at: Date.now(), detail,
+      })]]);
+      const pAfter = (await tgGetPlayer(uid)) || p;
+      const sAfter = await tgGetState(uid);
+      return res.status(200).json({
+        ...(await tgPublic(pAfter, sAfter, '')),
+        paidWithBalance: true, product, starsPaid: stars, detail,
+      });
+    }
+
+    /* Stars-balance withdrawal request (GG-D65F63, Part C):
+       the player converts their in-game Stars balance to GRAM
+       at the live starValueTon rate, LESS the owner's live
+       withdraw fee, at or above the owner's live withdraw
+       minimum — tgStarsWithdrawAmount does the integer math.
+       The Stars are DEBITED at request time (the request
+       holds them: the balance can never be spent twice) and
+       the request joins the owner's payout surface as its own
+       record (tg:starswd:<id>); the owner pays the NET GRAM
+       from his own wallet and marks it paid
+       (tgStarsWithdrawMarkPaid) — the server holds no keys
+       and pays nothing itself. One pending request per
+       player; a below-minimum request rejects BEFORE any
+       debit, balance untouched. The payout wallet is the
+       player's linked wallet — no wallet, no request. */
+    if (action === 'tgStarsWithdraw') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      if (bodyName) p.name = bodyName;
+      else if (!p.name) p.name = tgName;
+      if (p.starsWd && typeof p.starsWd === 'object' && p.starsWd.id) {
+        return res.status(409).json({ ok: false, error: 'withdrawal already pending' });
+      }
+      if (!tgTonRaw(String(p.wallet || ''))) {
+        return res.status(400).json({ ok: false, error: 'no linked wallet — connect your GRAM wallet first / sin billetera vinculada — conecta primero tu billetera GRAM', code: 'no_wallet' });
+      }
+      const bal = Math.max(0, Math.floor(Number(p.stars) || 0));
+      const want = body.stars === undefined ? bal : Math.floor(Number(body.stars));
+      if (!Number.isInteger(want) || want < 1 || want > bal) {
+        return res.status(400).json({ ok: false, error: 'bad amount', balance: bal });
+      }
+      const prices = await tgGetPrices();
+      const amt = tgStarsWithdrawAmount(want, prices);
+      if (!amt.payable) {
+        return res.status(409).json({
+          ok: false, error: 'below-min', balance: bal,
+          netTon: amt.netTon, withdrawMinTon: prices.withdrawMinTon,
+        });
+      }
+      const wd = {
+        id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        tgId: String(uid), name: String(p.name || ''), stars: want,
+        grossNano: amt.grossNano, feeNano: amt.feeNano, netNano: amt.netNano,
+        wallet: String(p.wallet), status: 'pending', at: Date.now(),
+      };
+      p.stars = bal - want;
+      p.starsWd = { id: wd.id, stars: want, netNano: amt.netNano, at: wd.at };
+      tgCycleTouch(p, Date.now());
+      await tgSavePlayer(p);
+      await packPipeline([['SET', tgKey('starswd:' + wd.id), JSON.stringify(wd)]]);
+      const s = await tgGetState(uid);
+      return res.status(200).json({
+        ...(await tgPublic(p, s, '')),
+        withdrawal: { id: wd.id, stars: wd.stars, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon },
+      });
     }
 
     /* Owner price save (GG-28B083): the validated Telegram id is
@@ -12211,9 +12753,25 @@ export async function tgHandler(req, res) {
       if (!walletRaw) return res.status(400).json({ ok: false, error: 'bad wallet' });
       const itemRaw = tgTonRaw(String(body.itemAddress || ''));
       if (!itemRaw) return res.status(400).json({ ok: false, error: 'bad item' });
-      const price = Number(body.priceTon);
-      if (!Number.isFinite(price) || price <= 0 || price > TG_MARKET_MAX_TON) {
-        return res.status(400).json({ ok: false, error: 'bad price' });
+      /* GG-D65F63: a listing is priced in STARS (priceStars —
+         the reference currency of this market now) or, as
+         before, in GRAM (priceTon). A Stars price is a whole
+         number of Stars; a GRAM listing keeps buying disabled
+         exactly as today. When both are sent, Stars wins —
+         it is what the current page sends. */
+      let currency = 'ton', priceTonVal = null, priceStarsVal = null;
+      if (body.priceStars !== undefined && body.priceStars !== null && body.priceStars !== '') {
+        const ps = Number(body.priceStars);
+        if (!Number.isInteger(ps) || ps < 1 || ps > 1000000) {
+          return res.status(400).json({ ok: false, error: 'bad price' });
+        }
+        currency = 'stars'; priceStarsVal = ps;
+      } else {
+        const price = Number(body.priceTon);
+        if (!Number.isFinite(price) || price <= 0 || price > TG_MARKET_MAX_TON) {
+          return res.status(400).json({ ok: false, error: 'bad price' });
+        }
+        priceTonVal = Math.round(price * 1e6) / 1e6;
       }
       let items;
       try { items = await tgNftsFor(walletRaw, wallet); }
@@ -12221,18 +12779,56 @@ export async function tgHandler(req, res) {
       const item = (items || []).find(it => tgTonRaw(it.address) === itemRaw);
       if (!item) return res.status(403).json({ ok: false, error: 'not owner' });
       const all = await tgMarketAll();
-      if (all.some(l => l && l.status === 'live' && tgTonRaw(l.itemAddress) === itemRaw)) {
+      /* One open listing per item, ever: 'live' AND a paid
+         sale still awaiting its transfer both block a relist;
+         a completed / cancelled / expired sale never does. */
+      if (all.some(l => l && (l.status === 'live' || l.status === 'paid_pending_transfer') && tgTonRaw(l.itemAddress) === itemRaw)) {
         return res.status(409).json({ ok: false, error: 'already listed' });
       }
       const listing = {
         id: tgMarketId(), sellerWallet: wallet, sellerTgId: uid,
         itemAddress: item.address, index: item.index,
         name: item.name || '', image: item.image || '',
-        priceTon: Math.round(price * 1e6) / 1e6,
+        priceTon: priceTonVal, currency, priceStars: priceStarsVal,
         created: Date.now(), status: 'live',
       };
       await packPipeline([['SET', tgKey('market:listing:' + listing.id), JSON.stringify(listing)]]);
       return res.status(200).json({ ok: true, tg: true, listing: tgMarketPublic(listing) });
+    }
+
+    /* My market (GG-D65F63): the caller's own sales AND
+       purchases, in every settlement state — the rows the
+       guided transfer action and the verify buttons work on.
+       The caller's pending listings settle first (the same
+       sweep a state load runs), so what renders is current. */
+    if (action === 'tgMarketMine') {
+      await tgMarketSettleFor(uid);
+      const all = await tgMarketAll();
+      const sales = all
+        .filter(l => l && String(l.sellerTgId) === uid)
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map(tgMarketMineView);
+      const purchases = all
+        .filter(l => l && String(l.buyerId || '') === uid)
+        .sort((a, b) => (Number(b.paidAt || b.created) || 0) - (Number(a.paidAt || a.created) || 0))
+        .map(tgMarketMineView);
+      return res.status(200).json({ ok: true, tg: true, sales, purchases });
+    }
+
+    /* Verify a P2P transfer (GG-D65F63): the buyer or the
+       seller asks the server to check the chain NOW (a fresh
+       tonapi read, cache bypassed). Anyone else gets a 403 —
+       a sale's settlement state is its parties' business. */
+    if (action === 'tgMarketVerify') {
+      const id = String(body.id || '').trim();
+      if (!/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      let l = await tgMarketGet(id);
+      if (!l) return res.status(404).json({ ok: false, error: 'not found' });
+      if (String(l.sellerTgId) !== uid && String(l.buyerId || '') !== uid) {
+        return res.status(403).json({ ok: false, error: 'not a party' });
+      }
+      l = await tgMarketSettle(l, true);
+      return res.status(200).json({ ok: true, tg: true, listing: tgMarketMineView(l) });
     }
 
     /* P2P market cancel (GG-CDFA18): the listing's seller only —
@@ -12421,6 +13017,114 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ok: true, tg: true, deliveries });
     }
 
+    /* Mint deliveries (GG-9E5C50): OWNER ONLY — the same
+       validated-id gate as tgEvoDeliveries. Lists the PAID
+       primary-mint orders the owner still has to fulfill: he
+       mints each NFT to the buyer's linked wallet himself
+       (this surface holds no keys and mints nothing) and
+       closes the order with tgMintMarkDelivered. Read-only. */
+    if (action === 'tgMintDeliveries') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const orders = (await tgMintOrdersAll())
+        .filter(o => o && o.state === 'paid')
+        .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
+        .map(o => ({
+          id: String(o.id || ''), buyerId: String(o.buyerId || ''), name: String(o.name || ''),
+          wallet: String(o.wallet || ''), starsPaid: Math.floor(Number(o.starsPaid) || 0),
+          huevasUsed: Math.floor(Number(o.huevasUsed) || 0), at: Number(o.at || 0),
+        }));
+      return res.status(200).json({ ok: true, tg: true, orders });
+    }
+
+    /* Mint mark-delivered (GG-9E5C50): OWNER ONLY. Records the
+       NFT the owner minted for a paid order and closes it.
+       The minted item's address must validate like every TON
+       address on this surface; an already-delivered order is
+       an idempotent no-op that answers with the standing
+       record. Test mode refuses: no order can exist there,
+       and no delivery bookkeeping belongs to a test world. */
+    if (action === 'tgMintMarkDelivered') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_orders' });
+      const orderId = String(body.orderId || '').trim().slice(0, 140);
+      if (!orderId) return res.status(400).json({ ok: false, error: 'bad order' });
+      const nftRaw = tgTonRaw(String(body.nftAddress || ''));
+      if (!nftRaw) return res.status(400).json({ ok: false, error: 'bad nft address' });
+      const o = await tgMintOrderGet(orderId);
+      if (!o) return res.status(404).json({ ok: false, error: 'not found' });
+      if (o.state === 'delivered') {
+        return res.status(200).json({ ok: true, tg: true, order: o, already: true });
+      }
+      if (o.state !== 'paid') return res.status(409).json({ ok: false, error: 'order not paid' });
+      o.state = 'delivered';
+      o.nftAddress = String(body.nftAddress || '').trim();
+      o.deliveredAt = Date.now();
+      o.deliveredBy = uid;
+      await packPipeline([['SET', tgKey('mintorder:' + orderId), JSON.stringify(o)]]);
+      return res.status(200).json({ ok: true, tg: true, order: o });
+    }
+
+    /* P2P refund queue (GG-D65F63): OWNER ONLY. The sales
+       whose 72h transfer window expired unverified and whose
+       buyer paid through Telegram — those refunds are the
+       owner's to execute through the bot's existing /refund,
+       and the Telegram charge id each one needs rides here.
+       (Balance-paid expiries never appear: the buyer's
+       in-game balance was already re-credited by the
+       settlement itself.) The read runs the expiry sweep
+       first (cached chain reads), so the queue is current. */
+    if (action === 'tgMarketRefundQueue') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const all = await tgMarketAll();
+      for (const l of all) {
+        if (l && l.status === 'paid_pending_transfer') await tgMarketSettle(l, false);
+      }
+      const queue = (await tgMarketAll())
+        .filter(l => l && l.status === 'expired_refundable' && String(l.chargeId || '').indexOf('bal_') !== 0)
+        .sort((a, b) => (Number(a.expiredAt) || 0) - (Number(b.expiredAt) || 0))
+        .map(l => ({
+          listingId: l.id, chargeId: l.chargeId || '', buyerId: String(l.buyerId || ''),
+          stars: Math.floor(Number(l.paidStars || l.priceStars) || 0),
+          itemAddress: l.itemAddress, name: l.name || '', index: l.index,
+          paidAt: Number(l.paidAt || 0), expiredAt: Number(l.expiredAt || 0),
+        }));
+      return res.status(200).json({ ok: true, tg: true, queue });
+    }
+
+    /* Stars-withdrawal mark-paid (GG-D65F63, Part C): OWNER
+       ONLY. Records a balance withdrawal the owner has
+       ALREADY paid in GRAM from his own wallet (the page
+       sends from his TON Connect wallet and reports here only
+       after the wallet confirms — the tgPayoutMarkPaid
+       discipline). Idempotent: an already-paid record is a
+       no-op. Paying clears the player's pending marker, so
+       they may request again. Test mode refuses, like every
+       payout mark on this surface. */
+    if (action === 'tgStarsWithdrawMarkPaid') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
+      const id = String(body.id || '').trim();
+      if (!/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const out = await packPipeline([['GET', tgKey('starswd:' + id)]]);
+      const raw = out && out[0] && out[0].result;
+      let wd = null;
+      if (raw) { try { wd = JSON.parse(raw); } catch (e) { /* fall through */ } }
+      if (!wd) return res.status(404).json({ ok: false, error: 'not found' });
+      if (wd.status === 'paid') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
+      if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not pending' });
+      wd.status = 'paid';
+      wd.paidAt = Date.now();
+      wd.txRef = String(body.txRef || '').slice(0, 128);
+      wd.paidBy = uid;
+      await packPipeline([['SET', tgKey('starswd:' + id), JSON.stringify(wd)]]);
+      const tp = await tgGetPlayer(String(wd.tgId));
+      if (tp && tp.starsWd && String(tp.starsWd.id) === id) {
+        tp.starsWd = null;
+        await tgSavePlayer(tp);
+      }
+      return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
+    }
+
     /* Month-end payout table (GG-CF311C): OWNER ONLY — the
        validated Telegram id is the whole gate, exactly like
        tgAdminSavePrices; any other id gets a 403 and nothing
@@ -12428,12 +13132,29 @@ export async function tgHandler(req, res) {
     if (action === 'tgPayoutTable') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       const d = await tgPayoutTableData();
+      /* GG-D65F63 (Part C): the pending Stars-balance
+         withdrawals ride the same response as their OWN rows —
+         the owner pays them from the same panel, in their own
+         section, at their server-computed NET (the fee and
+         minimum were settled at request time and are never
+         recomputed here). */
+      const starWithdrawals = (await tgStarsWdAll())
+        .filter(w => w && w.status === 'pending')
+        .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
+        .map(w => ({
+          id: String(w.id || ''), tgId: String(w.tgId || ''), name: String(w.name || ''),
+          stars: Math.floor(Number(w.stars) || 0),
+          grossTon: Number(w.grossNano || 0) / 1e9, feeTon: Number(w.feeNano || 0) / 1e9,
+          netTon: Number(w.netNano || 0) / 1e9, netNano: String(w.netNano || '0'),
+          wallet: String(w.wallet || ''), at: Number(w.at || 0),
+        }));
       return res.status(200).json({
         ok: true, tg: true, cycleKey: d.cycleKey, cycleEnds: d.cycleEnds,
         redeemTonPer100: d.redeemTonPer100, discountMaxPct: d.discountMaxPct,
         withdrawFeePct: d.withdrawFeePct, withdrawMinTon: d.withdrawMinTon,
         rows: d.rows,
         totalTon: d.totalTon, totalNano: d.totalNano,
+        starWithdrawals,
       });
     }
 
@@ -12523,6 +13244,15 @@ export async function tgHandler(req, res) {
           await tgSavePlayer(p);
         }
       }
+      /* GG-D65F63: a state load is one of the P2P settlement's
+         triggers — the caller's own pending sales/purchases
+         verify (or expire) here, so balances and listing
+         states are current in what the page renders next.
+         The sweep reloads the player afterwards: a completed
+         sale may have just credited this player's balance. */
+      await tgMarketSettleFor(uid);
+      const pFresh = await tgGetPlayer(uid);
+      if (pFresh) p = pFresh;
       const s = await tgGetState(uid);
       return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
     }

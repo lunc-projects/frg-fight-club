@@ -19,8 +19,13 @@
      Telegram initData — so ?tg=1 requests pass through untouched.
      - EXCEPTION (preview/production separation): the one ?tg=1
      action that creates a real-money artifact — tgStarsInvoice
-     (a live Telegram Stars invoice) — is canned locally and never
-     passed through. All other ?tg=1 traffic is unchanged.
+     (a live Telegram Stars invoice) — is canned locally UNTIL
+     the server itself reports env='production' (the
+     window.__TG_STARS_OK flag __tgEnvApply raises — GG-9E5C50
+     opened Stars selling in production on Goliath's order;
+     a test deployment never raises it, so there the invoice
+     stays canned forever). All other ?tg=1 traffic is
+     unchanged.
    ============================================================ */
 window.__TON_PREVIEW__ = true;
 (function(){
@@ -37,7 +42,7 @@ window.__TON_PREVIEW__ = true;
         if (tm !== 'GET') {
           var taction = '';
           try { taction = (JSON.parse((opts && opts.body) || '{}') || {}).action || ''; } catch (e) {}
-          if (taction === 'tgStarsInvoice') return canned({ ok: false, preview: true, error: 'ton-preview' });
+          if (taction === 'tgStarsInvoice' && !window.__TG_STARS_OK) return canned({ ok: false, preview: true, error: 'ton-preview' });
         }
         return of.apply(this, arguments); /* the tg surface guards itself */
       }
@@ -528,9 +533,19 @@ body{font-weight:700}
 <div id="tgTestBanner" role="alert">🧪 MODO PRUEBA — SIN DINERO REAL / TEST MODE — NO REAL MONEY</div>
 <script>
 window.__TG_TEST_MODE = false;
+/* GG-9E5C50: the fetch guard at the top of this page cans
+   tgStarsInvoice locally UNLESS this flag stands — and this
+   flag stands only once the server itself has said
+   env='production' (the same verdict that drives the banner).
+   A test deployment therefore can never create a Stars
+   invoice from the page, even before its own server-side
+   refusal is consulted; production passes through to the
+   server's live switch. */
+window.__TG_STARS_OK = false;
 window.__tgEnvApply = function(env){
   var test = env === 'test';
   window.__TG_TEST_MODE = test;
+  window.__TG_STARS_OK = env === 'production';
   var b = document.getElementById('tgTestBanner');
   if (b) b.style.display = test ? 'block' : 'none';
 };
@@ -1266,7 +1281,7 @@ window.__tgEnvApply = function(env){
       </div>
       <div id="ffmktPickLine" class="note" style="margin-top:6px"></div>
       <div class="rowBtns" style="margin-top:8px">
-        <input type="number" id="ffmktPrice" min="0" step="any" placeholder="GRAM" style="width:110px">
+        <input type="number" id="ffmktPrice" min="1" step="1" placeholder="⭐ Stars" style="width:110px">
         <button type="button" class="btn gold" id="ffmktListBtn">LIST</button>
         <span id="ffmktPriceStars" class="note" style="align-self:center"></span>
       </div>
@@ -1712,8 +1727,8 @@ Object.assign(I.en,{ffrBurn:"⚠️ Unclaimed rewards go to ZERO Tuesday 12:00am
 Object.assign(I.es,{ffrBurn:"⚠️ Las recompensas no retiradas quedan en CERO el martes a las 12:00am ET si no se retiran — fecha límite de este saldo: {a}"});
 Object.assign(I.en,{nfrogTitle:"FROG FIGHTER — MINT A FIGHTER",nfrogNote:"The Frog Fighter collection: 10,000 frogs max, minted on demand. Pay 💎 2.6 GRAM · ⭐ 260 to Goliath's wallet right from here — a fresh fighter NFT is minted straight to your wallet (about a minute). It fights in Frog Fight like the other collections.",nfrogBuy:"MINT A FROG FIGHTER — 💎 2.6 GRAM · ⭐ 260"});
 Object.assign(I.es,{nfrogTitle:"FROG FIGHTER — ACUÑA UN LUCHADOR",nfrogNote:"La colección Frog Fighter: máximo 10.000 ranas, acuñadas bajo demanda. Paga 💎 2.6 GRAM · ⭐ 260 a la billetera de Goliath desde aquí — un NFT luchador nuevo se acuña directo a tu billetera (como un minuto). Pelea en Frog Fight como las demás colecciones.",nfrogBuy:"ACUÑAR UN FROG FIGHTER — 💎 2.6 GRAM · ⭐ 260"});
-Object.assign(I.en,{menuFmkt:"P2P MARKET",menuAds:"ADS FOR LIVES",ffmktTitle:"P2P MARKET",ffmktTxt:"Buy and sell Frog Fight GRAM fighters player-to-player, in GRAM. Selling: connect your GRAM wallet, pick one of your collection NFTs and set a price in GRAM — it appears on this board right away. Buying: purchases switch on in the payments phase.",ffmktEmpty:"No Frog Fight GRAM fighters are listed yet — be the first to sell one.",ffmktSellTitle:"SELL YOUR FIGHTER",ffmktPick:"SELECT NFT TO SELL",ffmktPickTitle:"YOUR FIGHTERS",ffmktPickLoading:"Loading your NFTs from the chain…",ffmktPickHint:"Connect your GRAM wallet first (the button at the top) — then your Frog Fight GRAM NFTs show here to pick from.",ffmktPickEmpty:"No Frog Fight GRAM NFTs available to sell — this wallet holds none, or every one it holds is already listed.",tgmktBuySoon:"Purchases open in the payments phase — coming soon.",tgmktNeedTg:"Selling works inside Telegram — open the game from @FrogFigthbot so your account can sign the listing.",tgmktListed:"✅ Listed! Your fighter is on the board now.",tgmktPriceBad:"Enter a price in GRAM — more than 0 and up to 10,000.",tgmktConnectFirst:"🔗 Connect your GRAM wallet first (the button at the top).",tgmktSeller:"seller",tgmktNotOwner:"❌ That NFT is not in the connected wallet — the listing was not created.",tgmktFailed:"❌ The listing could not be created — try again.",ffrefTitle:"REFER & EARN — REFIERE Y GANA",ffrefTxt:"Share your link. When a NEW player opens it, registers with their wallet AND holds a fighter NFT, you earn +5 lives. One reward per invited wallet, ever.",ffrefCopy:"COPY",ffadTitle:"ADS FOR LIVES — WATCH ADS, EARN LIVES",ffadTxt:"Watch a short ad and earn +1 life, up to 10 a day. The life is credited by the server only after the ad network confirms the view — never instantly.",ffadWatch:"WATCH AD — +1 LIFE"});
-Object.assign(I.es,{menuFmkt:"MERCADO P2P",menuAds:"ANUNCIOS X VIDAS",ffmktTitle:"MERCADO P2P",ffmktTxt:"Compra y vende luchadores de Frog Fight GRAM entre jugadores, en GRAM. Vender: conecta tu billetera GRAM, elige uno de los NFT de tu colección y ponle precio en GRAM — aparece en este tablero al momento. Comprar: las compras se activan en la fase de pagos.",ffmktEmpty:"Aún no hay luchadores de Frog Fight GRAM publicados — sé el primero en vender uno.",ffmktSellTitle:"VENDE TU LUCHADOR",ffmktPick:"ELEGIR NFT PARA VENDER",ffmktPickTitle:"TUS LUCHADORES",ffmktPickLoading:"Cargando tus NFT desde la cadena…",ffmktPickHint:"Primero conecta tu billetera GRAM (el botón de arriba) — y aquí aparecen tus NFT de Frog Fight GRAM para elegir.",ffmktPickEmpty:"No hay NFT de Frog Fight GRAM disponibles para vender — esta billetera no tiene ninguno, o todos los que tiene ya están publicados.",tgmktBuySoon:"Las compras se activan en la fase de pagos — muy pronto.",tgmktNeedTg:"Vender funciona dentro de Telegram — abre el juego desde @FrogFigthbot para que tu cuenta firme la publicación.",tgmktListed:"✅ ¡Publicado! Tu luchador ya está en el tablero.",tgmktPriceBad:"Escribe un precio en GRAM — mayor que 0 y hasta 10.000.",tgmktConnectFirst:"🔗 Primero conecta tu billetera GRAM (el botón de arriba).",tgmktSeller:"vendedor",tgmktNotOwner:"❌ Ese NFT no está en la billetera conectada — no se creó la publicación.",tgmktFailed:"❌ No se pudo crear la publicación — prueba otra vez.",ffrefTitle:"REFIERE Y GANA — REFER & EARN",ffrefTxt:"Comparte tu enlace. Cuando un jugador NUEVO lo abre, se registra con su billetera Y tiene un NFT luchador, ganas +5 vidas. Una recompensa por billetera invitada, para siempre.",ffrefCopy:"COPIAR",ffadTitle:"ANUNCIOS X VIDAS — MIRA ANUNCIOS, GANA VIDAS",ffadTxt:"Mira un anuncio corto y gana +1 vida, hasta 10 al día. La vida la acredita el servidor solo después de que la red de anuncios confirma la vista — nunca al instante.",ffadWatch:"VER ANUNCIO — +1 VIDA"});
+Object.assign(I.en,{menuFmkt:"P2P MARKET",menuAds:"ADS FOR LIVES",ffmktTitle:"P2P MARKET",ffmktTxt:"Buy and sell Frog Fight GRAM fighters player-to-player, in GRAM. Selling: connect your GRAM wallet, pick one of your collection NFTs and set a price in GRAM — it appears on this board right away. Buying: purchases switch on in the payments phase.",ffmktEmpty:"No Frog Fight GRAM fighters are listed yet — be the first to sell one.",ffmktSellTitle:"SELL YOUR FIGHTER",ffmktPick:"SELECT NFT TO SELL",ffmktPickTitle:"YOUR FIGHTERS",ffmktPickLoading:"Loading your NFTs from the chain…",ffmktPickHint:"Connect your GRAM wallet first (the button at the top) — then your Frog Fight GRAM NFTs show here to pick from.",ffmktPickEmpty:"No Frog Fight GRAM NFTs available to sell — this wallet holds none, or every one it holds is already listed.",tgmktBuySoon:"GRAM-priced listings stay paused — only ⭐ Stars listings can be bought.",tgmktNeedTg:"Selling works inside Telegram — open the game from @FrogFigthbot so your account can sign the listing.",tgmktListed:"✅ Listed! Your fighter is on the board now.",tgmktPriceBad:"Enter a price in Stars — a whole number from 1 to 1,000,000.",tgmktConnectFirst:"🔗 Connect your GRAM wallet first (the button at the top).",tgmktSeller:"seller",tgmktNotOwner:"❌ That NFT is not in the connected wallet — the listing was not created.",tgmktFailed:"❌ The listing could not be created — try again.",tgmktSales:"MY SALES",tgmktPurchases:"MY PURCHASES",tgmktPurchasesEmpty:"You have not bought anything here yet.",tgmktStPending:"⏳ Paid — waiting for the NFT transfer",tgmktStCompleted:"✅ Completed",tgmktStExpired:"↩️ Expired — refund on its way",tgmktTransfer:"📤 TRANSFER NFT TO THE BUYER",tgmktVerify:"🔍 VERIFY TRANSFER",tgmktBuyer:"buyer",tgmktSending:"⏳ Opening your wallet — approve the transfer…",tgmktSentVerify:"✅ Transfer sent — checking it on the chain…",ffrefTitle:"REFER & EARN — REFIERE Y GANA",ffrefTxt:"Share your link. When a NEW player opens it, registers with their wallet AND holds a fighter NFT, you earn +5 lives. One reward per invited wallet, ever.",ffrefCopy:"COPY",ffadTitle:"ADS FOR LIVES — WATCH ADS, EARN LIVES",ffadTxt:"Watch a short ad and earn +1 life, up to 10 a day. The life is credited by the server only after the ad network confirms the view — never instantly.",ffadWatch:"WATCH AD — +1 LIFE"});
+Object.assign(I.es,{menuFmkt:"MERCADO P2P",menuAds:"ANUNCIOS X VIDAS",ffmktTitle:"MERCADO P2P",ffmktTxt:"Compra y vende luchadores de Frog Fight GRAM entre jugadores, en GRAM. Vender: conecta tu billetera GRAM, elige uno de los NFT de tu colección y ponle precio en GRAM — aparece en este tablero al momento. Comprar: las compras se activan en la fase de pagos.",ffmktEmpty:"Aún no hay luchadores de Frog Fight GRAM publicados — sé el primero en vender uno.",ffmktSellTitle:"VENDE TU LUCHADOR",ffmktPick:"ELEGIR NFT PARA VENDER",ffmktPickTitle:"TUS LUCHADORES",ffmktPickLoading:"Cargando tus NFT desde la cadena…",ffmktPickHint:"Primero conecta tu billetera GRAM (el botón de arriba) — y aquí aparecen tus NFT de Frog Fight GRAM para elegir.",ffmktPickEmpty:"No hay NFT de Frog Fight GRAM disponibles para vender — esta billetera no tiene ninguno, o todos los que tiene ya están publicados.",tgmktBuySoon:"Las publicaciones en GRAM siguen pausadas — solo se pueden comprar las de ⭐ Stars.",tgmktNeedTg:"Vender funciona dentro de Telegram — abre el juego desde @FrogFigthbot para que tu cuenta firme la publicación.",tgmktListed:"✅ ¡Publicado! Tu luchador ya está en el tablero.",tgmktPriceBad:"Escribe un precio en Stars — un número entero de 1 a 1.000.000.",tgmktConnectFirst:"🔗 Primero conecta tu billetera GRAM (el botón de arriba).",tgmktSeller:"vendedor",tgmktNotOwner:"❌ Ese NFT no está en la billetera conectada — no se creó la publicación.",tgmktFailed:"❌ No se pudo crear la publicación — prueba otra vez.",tgmktSales:"MIS VENTAS",tgmktPurchases:"MIS COMPRAS",tgmktPurchasesEmpty:"Todavía no compraste nada aquí.",tgmktStPending:"⏳ Pagado — esperando la transferencia del NFT",tgmktStCompleted:"✅ Completada",tgmktStExpired:"↩️ Vencida — reembolso en camino",tgmktTransfer:"📤 TRANSFERIR EL NFT AL COMPRADOR",tgmktVerify:"🔍 VERIFICAR TRANSFERENCIA",tgmktBuyer:"comprador",tgmktSending:"⏳ Abriendo tu billetera — aprueba la transferencia…",tgmktSentVerify:"✅ Transferencia enviada — verificándola en la cadena…",ffrefTitle:"REFIERE Y GANA — REFER & EARN",ffrefTxt:"Comparte tu enlace. Cuando un jugador NUEVO lo abre, se registra con su billetera Y tiene un NFT luchador, ganas +5 vidas. Una recompensa por billetera invitada, para siempre.",ffrefCopy:"COPIAR",ffadTitle:"ANUNCIOS X VIDAS — MIRA ANUNCIOS, GANA VIDAS",ffadTxt:"Mira un anuncio corto y gana +1 vida, hasta 10 al día. La vida la acredita el servidor solo después de que la red de anuncios confirma la vista — nunca al instante.",ffadWatch:"VER ANUNCIO — +1 VIDA"});
 Object.assign(I.en,{ffapprTitle:"SELL FROM ANY WALLET — ONE-TIME APPROVAL",ffapprTxt:"Give the market ONE-TIME permission from the wallet that OWNS your frogs. After that single signature you can list and sell from ANY wallet — your frogs stay in your wallet until one is listed, then the system moves it to escrow by itself. You can revoke the permission at any time from the same wallet.",ffapprApprove:"APPROVE",ffapprApproved:"✅ APPROVED",ffapprNotApproved:"❌ NOT APPROVED",ffapprCheckFailed:"⚠️ COULDN'T CHECK — connection problem. Tap APPROVE to be sure (harmless to repeat)",ffapprUnknown:"⚠️ CAN'T BE CHECKED HERE — this collection hides its approvals; the market verifies it when you list. Tap APPROVE to be sure (harmless to repeat)",ffapprConnect:"Connect the wallet that owns your frogs to see and set its approval.",ffapprSigning:"⏳ Approve in your wallet…",ffapprDone:"✅ Approval set! You can now list from any wallet.",ffadmTitle:"ADMIN PANEL",ffadmTxt:"This panel only appears with your main wallet connected. Here you fund the rewards, set your limits, and give the market its one-time approval.",ffadmDepTitle:"DEPOSIT REWARDS",ffadmDepTxt:"Send LUNC from your wallet to the rewards wallet. You sign it yourself — the game only pays out what you deposited, up to your limits below.",ffadmDepBtn:"DEPOSIT",ffadmDepConfirm:"Tap DEPOSIT again to sign: send {a} LUNC to the rewards wallet {w}",ffadmDepSending:"✍️ Approve the deposit in your wallet…",ffadmDepSent:"✅ Deposit sent! Tx: ",ffadmDepBad:"Type the amount in LUNC first.",ffadmWalletLine:"Rewards wallet: {w} · balance: {b}",ffadmLimTitle:"YOUR LIMITS",ffadmLimTxt:"Your owner code unlocks the settings (the same code as your admin page). Changes apply immediately.",ffadmLoadBtn:"OPEN SETTINGS",ffadmPerRound:"PAID PER ROUND WON (LUNC)",ffadmKing:"KING PRIZE — BEAT THE KING (LUNC)",ffadmMinW:"MINIMUM WITHDRAWAL (LUNC)",ffadmMaxW:"PAYOUT CAP — MAX PER WITHDRAWAL (LUNC, 0 = NO CAP)",ffadmPayDay:"PAYOUT DAY",ffadmPayTime:"PAYOUT TIME (ET)",ffadmPaused:"PAUSE REWARDS",ffadmSaveBtn:"SAVE LIMITS",ffadmSaved:"✅ Limits saved — they apply right now.",ffadmState:"Owed to players right now: {a} LUNC · Rewards wallet balance: {b} · Signing key loaded: {k}",ffadmKeyYes:"YES",ffadmKeyNo:"NO — payouts still run from the signing wallet {w} until your key is loaded",menuAdmin:"ADMIN",ffmktFeePay:"💸 Listing created! Now pay the listing fee: {fee} to the market wallet — memo FFMKT-FEE {ref}. Your frog moves to escrow automatically once the fee lands.",ffmktFeeSent:"✅ Fee sent! Your frog moves to escrow automatically and goes FOR SALE in a few minutes.",ffmktFeeManual:"Listing created (ref {ref}). Pay the {fee} listing fee from your wallet app to the address below with memo FFMKT-FEE {ref} — your frog moves to escrow automatically once it lands.",ffmktStFee:"WAITING FOR FEE",ffmktStMoving:"MOVING TO ESCROW…",ffmktStNeedsAppr:"NEEDS ONE-TIME APPROVAL",ffmktPayFee:"PAY FEE",ffmktNeedsApproval:"The wallet that owns this frog has not given the market its ONE-TIME approval yet. Give it on the approval page — frg-fight-club.vercel.app/ffb-approve/ — from the owning wallet, then list again. / La billetera dueña de esta rana aún no dio su aprobación ÚNICA al mercado. Dala en la página de aprobación — frg-fight-club.vercel.app/ffb-approve/ — desde la billetera dueña, y vuelve a publicar."});
 Object.assign(I.es,{ffapprTitle:"VENDE DESDE CUALQUIER BILLETERA — APROBACIÓN ÚNICA",ffapprTxt:"Dale al mercado un permiso ÚNICO desde la billetera DUEÑA de tus ranas. Después de esa sola firma puedes publicar y vender desde CUALQUIER billetera — tus ranas quedan en tu billetera hasta que una se publica, y entonces el sistema la mueve a custodia solo. Puedes quitar el permiso cuando quieras desde la misma billetera.",ffapprApprove:"APROBAR",ffapprApproved:"✅ APROBADO",ffapprNotApproved:"❌ NO APROBADO",ffapprCheckFailed:"⚠️ NO SE PUDO REVISAR — problema de conexión. Toca APROBAR para estar seguro (repetir no hace daño)",ffapprUnknown:"⚠️ NO SE PUEDE REVISAR AQUÍ — esta colección oculta sus aprobaciones; el mercado lo verifica cuando publicas. Toca APROBAR para estar seguro (repetir no hace daño)",ffapprConnect:"Conecta la billetera dueña de tus ranas para ver y dar su aprobación.",ffapprSigning:"⏳ Aprueba en tu billetera…",ffapprDone:"✅ ¡Aprobación lista! Ya puedes publicar desde cualquier billetera.",ffadmTitle:"PANEL DE ADMINISTRACIÓN",ffadmTxt:"Este panel solo aparece con tu billetera principal conectada. Aquí financias las recompensas, pones tus límites y das la aprobación única del mercado.",ffadmDepTitle:"DEPOSITAR RECOMPENSAS",ffadmDepTxt:"Envía LUNC desde tu billetera a la billetera de recompensas. Lo firmas tú mismo — el juego solo paga lo que depositaste, hasta tus límites de abajo.",ffadmDepBtn:"DEPOSITAR",ffadmDepConfirm:"Toca DEPOSITAR otra vez para firmar: enviar {a} LUNC a la billetera de recompensas {w}",ffadmDepSending:"✍️ Aprueba el depósito en tu billetera…",ffadmDepSent:"✅ ¡Depósito enviado! Tx: ",ffadmDepBad:"Primero escribe la cantidad en LUNC.",ffadmWalletLine:"Billetera de recompensas: {w} · saldo: {b}",ffadmLimTitle:"TUS LÍMITES",ffadmLimTxt:"Tu código de dueño abre los ajustes (el mismo código de tu página de administración). Los cambios aplican al momento.",ffadmLoadBtn:"ABRIR AJUSTES",ffadmPerRound:"PAGO POR RONDA GANADA (LUNC)",ffadmKing:"PREMIO DEL REY — VENCER AL REY (LUNC)",ffadmMinW:"RETIRO MÍNIMO (LUNC)",ffadmMaxW:"TOPE DE PAGO — MÁXIMO POR RETIRO (LUNC, 0 = SIN TOPE)",ffadmPayDay:"DÍA DE PAGO",ffadmPayTime:"HORA DE PAGO (ET)",ffadmPaused:"PAUSAR RECOMPENSAS",ffadmSaveBtn:"GUARDAR LÍMITES",ffadmSaved:"✅ Límites guardados — aplican desde ahora mismo.",ffadmState:"Se debe a los jugadores ahora mismo: {a} LUNC · Saldo de la billetera de recompensas: {b} · Llave de firma cargada: {k}",ffadmKeyYes:"SÍ",ffadmKeyNo:"NO — los pagos siguen saliendo de la billetera de firma {w} hasta que se cargue tu llave",menuAdmin:"ADMIN",ffmktFeePay:"💸 ¡Publicación creada! Ahora paga la tarifa de publicación: {fee} a la billetera del mercado — memo FFMKT-FEE {ref}. Tu rana pasa a custodia automáticamente cuando llega la tarifa.",ffmktFeeSent:"✅ ¡Tarifa enviada! Tu rana pasa a custodia automáticamente y queda EN VENTA en unos minutos.",ffmktFeeManual:"Publicación creada (ref {ref}). Paga la tarifa de {fee} desde tu app de billetera a la dirección de abajo con el memo FFMKT-FEE {ref} — tu rana pasa a custodia automáticamente cuando llega.",ffmktStFee:"ESPERANDO LA TARIFA",ffmktStMoving:"PASANDO A CUSTODIA…",ffmktStNeedsAppr:"FALTA LA APROBACIÓN ÚNICA",ffmktPayFee:"PAGAR TARIFA",ffmktNeedsApproval:"La billetera dueña de esta rana aún no dio su aprobación ÚNICA al mercado. Dala en la página de aprobación — frg-fight-club.vercel.app/ffb-approve/ — desde la billetera dueña, y vuelve a publicar. / The wallet that owns this frog has not given the market its ONE-TIME approval yet. Give it on the approval page — frg-fight-club.vercel.app/ffb-approve/ — from the owning wallet, then list again."});
 Object.assign(I.en,{ffctlTitle:"GAME CONTROLS — RUN IT YOURSELF",ffctlTxt:"Every game setting lives here now: shops, market, prices, the sale, giveaways and the emergency stop. Sign in once with your wallet (a login signature — NOT a transaction, it cannot move funds) and the controls unlock. Changes apply immediately, no third party needed.",ffctlSignBtn:"SIGN IN TO CONTROLS",ffctlNoKeplr:"Keplr not found in this browser. On a phone, open this page inside the Keplr app browser, connect your main wallet, then tap sign in.",ffctlSigning:"⏳ Sign the login message in your wallet…",ffctlWrongWallet:"That is not your main wallet — connect your main wallet (…66g) first.",ffctlExpired:"Session expired — sign in to the controls again.",ffctlEstopTitle:"EMERGENCY STOP",ffctlEstopOn:"🔴 STOP ACTIVE — every shop, the market and all minting are paused",ffctlEstopOff:"🟢 Everything running",ffctlEstopSet:"🛑 TURN ON STOP",ffctlEstopLift:"▶️ LIFT STOP",ffctlOwnerOnly:"Owner only.",ffctlArm:"⚠️ TAP AGAIN TO CONFIRM",ffctlFightTitle:"FROG FIGHT — BOOSTS",ffctlShop:"SHOP",ffctlMarket:"P2P MARKET",ffctlOpen:"OPEN",ffctlClosed:"PAUSED",ffctlPrice:"Price",ffctlCap:"Cap",ffctlFxNote:"New power applies to the shop and to NEW mints — NFTs already minted keep their printed numbers. Cap 0 = that kind stops minting.",ffctlEvAmount:"EVENT PRIZE (GRAM)",ffctlEvText:"PRIZE TEXT (EMPTY = THE USUAL TEXT)",ffctlEvWinner:"WINNER (WALLET SHOWN IN EVENTS)",ffctlMissionX:"DAILY MISSION — X POST LINK (EMPTY = NO LINK IN THE MISSION)",ffctlSave:"💾 SAVE",ffctlSaving:"Saving…",ffctlSaved:"✅ Saved — live now.",ffctlNotSaved:"Not saved — try again.",ffctlReset:"WIPE LEADERBOARD",ffctlResetArm:"⚠️ TAP AGAIN — wipes ALL scores",ffctlResetDone:"✅ Board wiped.",ffctlMoneyTitle:"MONEY & EXTRAS",ffctlProceedsCur:"WALLET THAT RECEIVES SALES",ffctlProceedsBtn:"CHANGE WALLET",ffctlProceedsBad:"The two wallets do not match or are invalid.",ffctlProceedsOk:"✅ Wallet changed.",ffctlSalePct:"SALE % (0 = NO SALE)",ffctlSaleStart:"SALE STARTS",ffctlSaleEnd:"SALE ENDS",ffctlFeatA2:"FEATURED WARRIOR (ARENA 2)",ffctlFeatFf:"FEATURED ITEM (FROG FIGHT)",ffctlNone:"(none)",ffctlGiveTitle:"GIVEAWAY — FREE MINT TO A WALLET",ffctlGiveKind:"KIND",ffctlGiveItem:"ITEM",ffctlGiveTier:"TIER",ffctlGiveTo:"RECIPIENT WALLET",ffctlGiveBtn:"QUEUE IT",ffctlQueued:"✅ Queued — the mint service delivers within minutes.",ffctlCancel:"✖ Cancel",ffctlGivePending:"Queued:",ffctlTier:"Tier",ffctlPower:"Power",ffctlA2Title:"FROG ARENA 2",ffctlLadder:"LADDER (LEVEL MODE)",ffctlLevels:"LEVELS (1–10)",ffctlDiff:"DIFFICULTY % (100 = NORMAL)",ffctlSeason:"SEASON",ffctlBanner:"ANNOUNCEMENT",ffctlGamesTitle:"OTHER GAMES",ffctlMaint:"MAINTENANCE (CLOSED SCREEN)",ffadmStWallet:"Rewards wallet:",ffadmStBalance:"Balance:",ffadmStOwed:"Owed to players right now:",ffadmStKeyYes:"Payout signing: YOUR key is loaded — payouts sign from YOUR wallet {w}. ✅ Handover complete: the payouts run 100% from your wallet, no third party can pay or block them.",ffadmStKeyNo:"Payout signing: your key is NOT loaded yet — payouts still sign from the Studio signing wallet {w}. Loading your own payout key is a step only you can do (your wallet, your seed — never share it). Once your key is loaded, payouts sign from YOUR wallet and the handover is complete."});
@@ -3952,18 +3967,33 @@ async function ffmktLoad(){
   const body = $('ffmktBody'); if (!body) return;
   try {
     const j = await tgmktCall('tgMarketList', {});
-    if (!j || !j.ok) { body.innerHTML = '<p class="note">' + esc(t('ffmktEmpty')) + '</p>'; ffmktRenderMine([]); return; }
+    if (!j || !j.ok) { body.innerHTML = '<p class="note">' + esc(t('ffmktEmpty')) + '</p>'; ffmktLoadMine(); return; }
     ffmktLastListings = j.listings || [];
+    /* GG-D65F63: the payment sheet reads P2P recipes from this
+       board snapshot (window.__tgP2pItem). */
+    const byId = {};
+    ffmktLastListings.forEach(l => { byId[l.id] = l; });
+    window.__tgP2pItems = byId;
+    window.__tgP2pItem = id => byId[id] || null;
     const live = ffmktLastListings.filter(l => l.status === 'live');
     if (!live.length) body.innerHTML = '<p class="note">' + esc(t('ffmktEmpty')) + '</p>';
-    else body.innerHTML = '<div class="ffbGrid">' + live.map(l =>
-      '<div class="ffbItem"><img src="' + esc(ffmktListingImg(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
-      '<b>' + esc(ffmktListingLabel(l)) + '</b>' +
-      '<span class="left">' + esc(t('tgmktSeller')) + ' ' + esc(String(l.sellerWallet || '').slice(0, 10)) + '…</span>' +
-      '<span class="pr">💎 ' + esc(tgmktFmtTon(l.priceTon)) + ' GRAM' + esc(tgStarsSuffix(l.priceTon)) + '</span>' +
-      '<button type="button" disabled aria-disabled="true" style="opacity:.55;cursor:not-allowed">' + esc(t('ffmktBuyNft')) + '</button>' +
-      '<span class="left" style="font-size:11px">' + esc(t('tgmktBuySoon')) + '</span></div>').join('') + '</div>';
-    ffmktRenderMine(ffmktLastListings);
+    else body.innerHTML = '<div class="ffbGrid">' + live.map(l => {
+      const head = '<div class="ffbItem"><img src="' + esc(ffmktListingImg(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
+        '<b>' + esc(ffmktListingLabel(l)) + '</b>' +
+        '<span class="left">' + esc(t('tgmktSeller')) + ' ' + esc(String(l.sellerWallet || '').slice(0, 10)) + '…</span>';
+      if (l.currency === 'stars') {
+        const rate = (typeof window.tgStarRate === 'function') ? window.tgStarRate() : 0.014;
+        return head +
+          '<span class="pr">⭐ ' + esc(String(l.priceStars)) + ' <small>≈ 💎 ' + esc(tgmktFmtTon(Number(l.priceStars) * rate)) + ' GRAM</small></span>' +
+          '<button type="button" data-tgmkt-buy="' + esc(l.id) + '">' + esc(t('ffmktBuyNft')) + '</button></div>';
+      }
+      return head +
+        '<span class="pr">💎 ' + esc(tgmktFmtTon(l.priceTon)) + ' GRAM' + esc(tgStarsSuffix(l.priceTon)) + '</span>' +
+        '<button type="button" disabled aria-disabled="true" style="opacity:.55;cursor:not-allowed">' + esc(t('ffmktBuyNft')) + '</button>' +
+        '<span class="left" style="font-size:11px">' + esc(t('tgmktBuySoon')) + '</span></div>';
+    }).join('') + '</div>';
+    body.querySelectorAll('[data-tgmkt-buy]').forEach(b => { b.onclick = () => { if (window.tgSheetOpen) window.tgSheetOpen('p2p', b.dataset.tgmktBuy); }; });
+    ffmktLoadMine();
   } catch (e) { body.innerHTML = '<p class="note">' + esc(t('ffmktEmpty')) + '</p>'; }
 }
 /* GG-FB35B1: the one-time-approval panel. q=true collections
@@ -4481,18 +4511,113 @@ async function ffctlGiveAdd(){
   const a2rb = $('ffctlA2Reset'); if (a2rb) a2rb.addEventListener('click', () => ffctlReset('arena2', 'ffctlA2Line'));
   const gk = $('ffctlGiveKind'); if (gk) gk.addEventListener('change', ffctlRenderGiveItems);
   const gb = $('ffctlGiveBtn'); if (gb) gb.addEventListener('click', ffctlGiveAdd); }
-function ffmktRenderMine(listings){
+function ffmktPriceLine(l){
+  if (l.currency === 'stars') {
+    const rate = (typeof window.tgStarRate === 'function') ? window.tgStarRate() : 0.014;
+    return '⭐ ' + l.priceStars + ' <small>≈ 💎 ' + tgmktFmtTon(Number(l.priceStars) * rate) + ' GRAM</small>';
+  }
+  return '💎 ' + tgmktFmtTon(l.priceTon) + ' GRAM' + tgStarsSuffix(l.priceTon);
+}
+function ffmktStatusLine(l){
+  if (l.status === 'live') return esc(t('ffmktStLive'));
+  if (l.status === 'paid_pending_transfer') return esc(t('tgmktStPending'));
+  if (l.status === 'completed') return esc(t('tgmktStCompleted'));
+  if (l.status === 'expired_refundable') return esc(t('tgmktStExpired'));
+  return esc(l.status || '');
+}
+/* GG-D65F63: MY LISTINGS + MY SALES + MY PURCHASES, from the
+   server's tgMarketMine (every status, settlement fields
+   included). Live listings keep the cancel button; a PAID
+   sale shows the buyer wallet + the guided TRANSFER action
+   (the seller signs the NFT transfer with his OWN wallet —
+   the server verifies it on tonapi before crediting him);
+   purchases get a verify button too. */
+async function ffmktLoadMine(){
   const box = $('ffmktMine'); if (!box) return;
-  const w = tgmktWallet(), myId = tgmktMyId();
-  const mine = (listings || []).filter(l => l.status === 'live' && ((myId && String(l.sellerTgId) === myId) || (w && l.sellerWallet === w)));
-  if (!mine.length) { box.innerHTML = '<p class="note">' + esc(t('ffmktMineEmpty')) + '</p>'; return; }
-  box.innerHTML = mine.map(l =>
+  let sales = [], purchases = [];
+  try {
+    const j = await tgmktCall('tgMarketMine', {});
+    if (j && j.ok) { sales = j.sales || []; purchases = j.purchases || []; }
+  } catch (e) {}
+  window.__tgMineSales = sales;
+  const live = sales.filter(l => l.status === 'live');
+  const sold = sales.filter(l => l.status !== 'live');
+  let h = '';
+  if (!live.length) h += '<p class="note">' + esc(t('ffmktMineEmpty')) + '</p>';
+  h += live.map(l =>
     '<div class="ffmktMineRow"><img src="' + esc(ffmktListingImg(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
-    '<span style="flex:1;min-width:0"><b>' + esc(ffmktListingLabel(l)) + '</b><br><small>💎 ' + esc(tgmktFmtTon(l.priceTon)) + ' GRAM' + esc(tgStarsSuffix(l.priceTon)) + '</small></span>' +
-    '<span class="st">' + esc(t('ffmktStLive')) + '</span>' +
+    '<span style="flex:1;min-width:0"><b>' + esc(ffmktListingLabel(l)) + '</b><br><small>' + ffmktPriceLine(l) + '</small></span>' +
+    '<span class="st">' + ffmktStatusLine(l) + '</span>' +
     '<button type="button" class="cancel" data-tgmkt-cancel="' + esc(l.id) + '">' + esc(t('ffmktCancel')) + '</button></div>'
   ).join('');
+  if (sold.length) {
+    h += '<p class="note" style="margin-top:10px"><b>' + esc(t('tgmktSales')) + '</b></p>' + sold.map(l =>
+      '<div class="ffmktMineRow"><img src="' + esc(ffmktListingImg(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
+      '<span style="flex:1;min-width:0"><b>' + esc(ffmktListingLabel(l)) + '</b><br><small>' + ffmktPriceLine(l) + '</small><br>' +
+      '<small>' + esc(t('tgmktBuyer')) + ': ' + esc(String(l.buyerWallet || '').slice(0, 14)) + '…</small></span>' +
+      '<span class="st">' + ffmktStatusLine(l) + '</span>' +
+      (l.status === 'paid_pending_transfer'
+        ? '<button type="button" data-tgmkt-transfer="' + esc(l.id) + '">' + esc(t('tgmktTransfer')) + '</button>'
+        : '') +
+      '</div>'
+    ).join('');
+  }
+  h += '<p class="note" style="margin-top:10px"><b>' + esc(t('tgmktPurchases')) + '</b></p>';
+  if (!purchases.length) h += '<p class="note">' + esc(t('tgmktPurchasesEmpty')) + '</p>';
+  h += purchases.map(l =>
+    '<div class="ffmktMineRow"><img src="' + esc(ffmktListingImg(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
+    '<span style="flex:1;min-width:0"><b>' + esc(ffmktListingLabel(l)) + '</b><br><small>' + ffmktPriceLine(l) + '</small></span>' +
+    '<span class="st">' + ffmktStatusLine(l) + '</span>' +
+    (l.status === 'paid_pending_transfer'
+      ? '<button type="button" class="cancel" data-tgmkt-verify="' + esc(l.id) + '">' + esc(t('tgmktVerify')) + '</button>'
+      : '') +
+    '</div>'
+  ).join('');
+  box.innerHTML = h;
   box.querySelectorAll('[data-tgmkt-cancel]').forEach(b => { b.onclick = () => ffmktCancelListing(b.dataset.tgmktCancel); });
+  box.querySelectorAll('[data-tgmkt-transfer]').forEach(b => { b.onclick = () => tgmktTransferNft(b.dataset.tgmktTransfer); });
+  box.querySelectorAll('[data-tgmkt-verify]').forEach(b => { b.onclick = () => tgmktVerifyListing(b.dataset.tgmktVerify); });
+}
+/* The guided seller transfer: builds the standard NFT
+   transfer body (op 0x5fcc3d14) and sends it through the
+   page's TON Connect bridge — the SELLER's own wallet signs;
+   0.05 GRAM covers the item's forward fee. After the send,
+   the server-side verify runs (tonapi owner check); the
+   sale completes only when the chain agrees. */
+let tgmktCorePromise = null;
+function tgmktLoadCore(){
+  if (!tgmktCorePromise){
+    tgmktCorePromise = import('https://esm.sh/@ton/core@0.59.0?bundle')
+      .catch(err => { tgmktCorePromise = null; throw err; });
+  }
+  return tgmktCorePromise;
+}
+async function tgmktTransferNft(id){
+  const l = (window.__tgMineSales || []).find(x => x.id === id);
+  if (!l) { await ffmktLoadMine(); return; }
+  if (window.__TG_TEST_MODE) { ffmktStat('🧪 TEST MODE'); return; }
+  if (typeof window.__tonSendTx !== 'function') { ffmktStat(esc(t('tgmktConnectFirst'))); return; }
+  ffmktStat(esc(t('tgmktSending')));
+  try {
+    const core = await tgmktLoadCore();
+    const payload = core.beginCell()
+      .storeUint(0x5fcc3d14, 32)
+      .storeUint(0, 64)
+      .storeAddress(core.Address.parse(l.buyerWallet))
+      .storeAddress(core.Address.parse(l.sellerWallet))
+      .storeBit(false)
+      .storeCoins(1)
+      .storeBit(false)
+      .endCell().toBoc().toString('base64');
+    await window.__tonSendTx({ validUntil: Math.floor(Date.now() / 1000) + 600, messages: [{ address: l.itemAddress, amount: '50000000', payload }] });
+    ffmktStat(esc(t('tgmktSentVerify')));
+    await tgmktCall('tgMarketVerify', { id });
+  } catch (e) { ffmktStat('❌ ' + esc(String((e && e.message) || e))); }
+  ffmktLoad();
+}
+async function tgmktVerifyListing(id){
+  try { await tgmktCall('tgMarketVerify', { id }); } catch (e) {}
+  ffmktLoad();
 }
 /* ---- NFT picker window (GG-CDFA18): the connected TON wallet's
    Frog Fight TON collection NFTs, read FRESH from the game's own
@@ -4637,11 +4762,11 @@ async function ffmktCreateListing(){
   const w = tgmktWallet();
   if (!w) { ffmktStat(esc(t('tgmktConnectFirst'))); return; }
   if (!ffmktPick) { ffmktOpenPicker(); return; } /* nothing picked yet — open the NFT window */
-  const price = Number(($('ffmktPrice') || {}).value || 0);
-  if (!(price > 0) || price > 10000) { ffmktStat(esc(t('tgmktPriceBad'))); return; }
+  const price = Math.floor(Number(($('ffmktPrice') || {}).value || 0));
+  if (!(price >= 1) || price > 1000000) { ffmktStat(esc(t('tgmktPriceBad'))); return; }
   if (!tgmktInitData()) { ffmktStat(esc(t('tgmktNeedTg'))); return; }
   try {
-    const j = await tgmktCall('tgMarketCreate', { wallet: w, itemAddress: ffmktPick.itemAddress, priceTon: price });
+    const j = await tgmktCall('tgMarketCreate', { wallet: w, itemAddress: ffmktPick.itemAddress, priceStars: price });
     if (!j || !j.ok) {
       if (j && j.error === 'not owner') { ffmktStat(esc(t('tgmktNotOwner'))); return; }
       ffmktStat(esc(t('tgmktFailed')) + (j && j.error ? ' (' + esc(j.error) + ')' : ''));
@@ -4655,10 +4780,10 @@ async function ffmktCreateListing(){
   } catch (e) { ffmktStat('❌ ' + esc(String((e && e.message) || e))); }
 }
 { const lb = document.getElementById('ffmktListBtn'); if (lb) lb.onclick = () => ffmktCreateListing(); }
-/* GG-2EC4E2: live Stars twin of the price being typed into the
-   listing form (display only — the listing itself stays TON). */
+/* GG-D65F63: the price typed into the listing form IS Stars
+   now — the twin line shows its GRAM value at the live rate. */
 { const pi = document.getElementById('ffmktPrice'); const ps = document.getElementById('ffmktPriceStars');
-  if (pi && ps) pi.addEventListener('input', () => { ps.textContent = window.tgStarsSuffix ? window.tgStarsSuffix(Number(pi.value || 0)) : ''; }); }
+  if (pi && ps) pi.addEventListener('input', () => { const rate = (typeof window.tgStarRate === 'function') ? window.tgStarRate() : 0.014; const v = Number(pi.value || 0); ps.textContent = v > 0 ? (' ≈ 💎 ' + tgmktFmtTon(v * rate) + ' GRAM') : ''; }); }
 /* BUY (GG-CDFA18): purchases activate in the payments phase.
    The board renders COMPRAR disabled; this stub exists only so
    no legacy caller can ever reach a payment path — it shows the
@@ -6648,7 +6773,7 @@ ffmsRender();
     if (starsMoved) {
       try { if (typeof ffbRenderShop === 'function') ffbRenderShop(); } catch (e) {}
       try { if (typeof ffmktLoad === 'function' && typeof ffmktLastListings !== 'undefined' && ffmktLastListings && ffmktLastListings.length) ffmktLoad(); } catch (e) {}
-      try { var psx = document.getElementById('ffmktPriceStars'); var pix = document.getElementById('ffmktPrice'); if (psx && pix && window.tgStarsSuffix) psx.textContent = window.tgStarsSuffix(Number(pix.value || 0)); } catch (e) {}
+      try { var psx = document.getElementById('ffmktPriceStars'); var pix = document.getElementById('ffmktPrice'); if (psx && pix) { var pv = Number(pix.value || 0); psx.textContent = pv > 0 ? (' ≈ 💎 ' + String(Math.round(pv * P.starValueTon * 10000) / 10000) + ' GRAM') : ''; } } catch (e) {}
       try { if (window.__tgSheetRefresh) window.__tgSheetRefresh(); } catch (e) {}
     }
     try { if (typeof ffrRender === 'function') ffrRender(); } catch (e) {}
@@ -7130,12 +7255,104 @@ ffmsRender();
        same gate; while it passes, the deliveries list is
        fetched once per gate-open from tgEvoDeliveries. */
     try { if (window.__tgEvoAdminGate) window.__tgEvoAdminGate(ok); } catch (e) {}
-    if (ok) { if (!adminBox) buildAdmin(); if (!payBox) buildPayout(); loadEvoDeliveries(); }
+    if (ok) { if (!adminBox) buildAdmin(); if (!payBox) buildPayout(); if (!ordBox) buildOrders(); loadEvoDeliveries(); }
     else {
       evoDelivLoaded = false;
       if (adminBox) { try { adminBox.remove(); } catch (e) {} adminBox = null; }
       if (payBox) { try { payBox.remove(); } catch (e) {} payBox = null; payData = null; }
+      if (ordBox) { try { ordBox.remove(); } catch (e) {} ordBox = null; }
     }
+  }
+  /* --- owner orders box (GG-9E5C50 + GG-D65F63) ---
+     Two owner-executed queues, same discipline as evolutions:
+     (1) MINT DELIVERIES — fighters bought with Stars; the
+     owner mints the NFT himself (his collection, his wallet),
+     pastes the new item's address and marks the order
+     delivered. (2) P2P REFUND QUEUE — paid sales whose seller
+     never transferred within 72h; the refund itself runs
+     through the bot's owner /refund with the charge id shown
+     here (no second refund path exists). Built only while the
+     owner gate passes. */
+  var ordBox = null;
+  function ordStrings(){
+    var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+    return lg === 'es' ? {
+      title: '📦 PEDIDOS POR ENTREGAR — SOLO TÚ', mints: '🐸 Acuñaciones pagadas (Stars) — acuña el NFT y marca la entrega',
+      empty: 'Sin pedidos pendientes.', buyer: 'Comprador', paid: 'Pagó', huevas: 'huevas usadas',
+      addrPh: 'Dirección del NFT acuñado (EQ…/UQ…/0:…)', mark: '✅ MARCAR ENTREGADO', marked: '✅ Entrega registrada.',
+      badAddr: 'Esa dirección no parece válida — revísala.', fail: 'No se pudo — intenta de nuevo.',
+      refunds: '↩️ Reembolsos P2P pendientes (72 h sin transferencia)', refundsNote: 'Devuelve cada pago desde el bot con /refund usando el ID de cargo mostrado. Al reembolsar, el comprador recupera sus Stars de Telegram.',
+      seller: 'Vendedor', charge: 'ID de cargo', refresh: '↻ Actualizar'
+    } : {
+      title: '📦 ORDERS TO DELIVER — OWNER ONLY', mints: '🐸 Paid fighter mints (Stars) — mint the NFT and mark the delivery',
+      empty: 'No pending orders.', buyer: 'Buyer', paid: 'Paid', huevas: 'spawn used',
+      addrPh: 'Address of the minted NFT (EQ…/UQ…/0:…)', mark: '✅ MARK DELIVERED', marked: '✅ Delivery recorded.',
+      badAddr: 'That address does not look valid — check it.', fail: 'It failed — try again.',
+      refunds: '↩️ P2P refunds pending (72 h without a transfer)', refundsNote: 'Refund each payment from the bot with /refund using the charge ID shown. Refunding returns the buyer their Telegram Stars.',
+      seller: 'Seller', charge: 'Charge ID', refresh: '↻ Refresh'
+    };
+  }
+  function buildOrders(){
+    var L = ordStrings();
+    ordBox = document.createElement('div');
+    ordBox.id = 'tgOrdersPanel';
+    ordBox.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(140,200,255,.55);border-radius:12px;background:rgba(6,18,28,.65);text-align:left';
+    ordBox.innerHTML =
+      '<div style="color:#bfe0ff;font-size:14px;font-weight:800;margin-bottom:6px">' + L.title + '</div>' +
+      '<div style="color:#bfe0ff;font-size:12.5px;font-weight:800">' + L.mints + '</div>' +
+      '<div id="tgMintDelivBody" style="color:#e9f5ee;font-size:13px;font-weight:600;margin-top:4px">…</div>' +
+      '<div style="color:#bfe0ff;font-size:12.5px;font-weight:800;margin-top:12px">' + L.refunds + '</div>' +
+      '<div id="tgRefundBody" style="color:#e9f5ee;font-size:13px;font-weight:600;margin-top:4px">…</div>' +
+      '<div style="margin-top:4px;color:#9fc4ae;font-size:12px;line-height:1.45">' + L.refundsNote + '</div>' +
+      '<button id="tgOrdRefresh" type="button" style="margin-top:10px;width:100%;padding:9px;border-radius:10px;border:1px solid rgba(140,200,255,.55);background:#12283c;color:#bfe0ff;font-size:13.5px;font-weight:800;cursor:pointer">' + L.refresh + '</button>' +
+      '<div id="tgOrdLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>';
+    if (payBox && payBox.parentNode) payBox.parentNode.insertBefore(ordBox, payBox.nextSibling);
+    else if (adminBox && adminBox.parentNode) adminBox.parentNode.insertBefore(ordBox, adminBox.nextSibling);
+    var rb = document.getElementById('tgOrdRefresh');
+    if (rb) rb.addEventListener('click', function(){ loadOrders(); });
+    loadOrders();
+  }
+  function ordLine(msg){ var el = document.getElementById('tgOrdLine'); if (el) el.textContent = msg || ''; }
+  function loadOrders(){
+    var L = ordStrings();
+    call('tgMintDeliveries', {}).then(function(res){
+      var body = document.getElementById('tgMintDelivBody'); if (!body) return;
+      if (!res.d || !res.d.ok) { body.textContent = L.fail; return; }
+      var orders = res.d.orders || [];
+      if (!orders.length) { body.innerHTML = '<div>' + L.empty + '</div>'; return; }
+      body.innerHTML = orders.map(function(o){
+        return '<div style="border-top:1px solid rgba(140,200,255,.18);padding:6px 0">' +
+          '<div>🐸 ' + escH(o.name || ('#' + o.buyerId)) + ' · ' + L.paid + ' ⭐ ' + Number(o.starsPaid || 0) + (o.huevasUsed ? ' · ' + Number(o.huevasUsed) + ' ' + L.huevas : '') + '</div>' +
+          '<div style="color:#9fc4ae;font-size:11.5px">' + L.buyer + ': ' + escH(shortW(o.wallet)) + ' · ' + escH(String(o.id || '').slice(0, 18)) + '…</div>' +
+          '<div style="display:flex;gap:6px;margin-top:5px"><input type="text" data-mint-addr="' + escH(o.id) + '" placeholder="' + L.addrPh + '" style="flex:1;min-width:0;padding:7px;border-radius:8px;border:1px solid rgba(140,200,255,.4);background:rgba(0,0,0,.35);color:#fff;font-size:12px">' +
+          '<button type="button" data-mint-mark="' + escH(o.id) + '" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(126,226,160,.6);background:#175c2c;color:#fff;font-size:12px;font-weight:800;cursor:pointer">' + L.mark + '</button></div></div>';
+      }).join('');
+      body.querySelectorAll('[data-mint-mark]').forEach(function(btn){
+        btn.addEventListener('click', function(){
+          var id = btn.getAttribute('data-mint-mark');
+          var inp = body.querySelector('[data-mint-addr="' + id + '"]');
+          var addr = inp ? String(inp.value || '').trim() : '';
+          if (!addr) { ordLine(L.badAddr); return; }
+          btn.disabled = true;
+          call('tgMintMarkDelivered', { orderId: id, nftAddress: addr }).then(function(mres){
+            if (mres.d && mres.d.ok) { ordLine(L.marked); loadOrders(); }
+            else { ordLine((mres.d && mres.d.error) || L.fail); btn.disabled = false; }
+          }).catch(function(){ ordLine(L.fail); btn.disabled = false; });
+        });
+      });
+    }).catch(function(){});
+    call('tgMarketRefundQueue', {}).then(function(res){
+      var body = document.getElementById('tgRefundBody'); if (!body) return;
+      if (!res.d || !res.d.ok) { body.textContent = L.fail; return; }
+      var q = res.d.queue || [];
+      if (!q.length) { body.innerHTML = '<div>' + L.empty + '</div>'; return; }
+      body.innerHTML = q.map(function(x){
+        return '<div style="border-top:1px solid rgba(140,200,255,.18);padding:5px 0">🐸 ' + escH(x.name || 'NFT') +
+          ' · ⭐ ' + Number(x.paidStars || 0) + '<br><span style="color:#9fc4ae;font-size:11.5px">' +
+          L.buyer + ': ' + escH(shortW(x.buyerWallet)) + ' · ' + L.seller + ': ' + escH(shortW(x.sellerWallet)) +
+          '<br>' + L.charge + ': <b>' + escH(x.chargeId || '') + '</b></span></div>';
+      }).join('');
+    }).catch(function(){});
   }
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
@@ -7424,6 +7641,35 @@ ffmsRender();
     });
     h += '</table>';
     h += '<div style="margin-top:8px;color:#ffe9a8;font-weight:800">' + L.total + ': 💎 ' + nanoToTonTxt(String(unpaidNano)) + ' GRAM ' + L.toPay + ' · ' + paidCount + ' ' + L.paidWord + '</div>';
+    /* GG-D65F63: pending IN-GAME STARS BALANCE withdrawals —
+       their own rows and their own batches (same owner-signed
+       pattern: he pays the NET GRAM from his wallet, then the
+       row is marked via tgStarsWithdrawMarkPaid). They never
+       mix with the huevas batches above. */
+    var swds = payData.starWithdrawals || [];
+    if (swds.length) {
+      var es2 = false; try { es2 = String(lang || 'en').slice(0, 2) === 'es'; } catch (e) {}
+      h += '<div style="margin-top:14px;color:#ffe9a8;font-weight:800">' + (es2 ? '⭐ RETIROS DE SALDO STARS — PENDIENTES' : '⭐ STARS-BALANCE WITHDRAWALS — PENDING') + '</div>';
+      h += '<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px">';
+      swds.forEach(function(w){
+        h += '<tr style="border-top:1px solid rgba(232,193,90,.18)">' +
+          '<td style="padding:4px">' + escH(w.name || ('#' + w.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px">' + escH(shortW(w.wallet)) + '</span></td>' +
+          '<td style="padding:4px;text-align:right">⭐ ' + Number(w.stars || 0).toLocaleString('en-US') + '</td>' +
+          '<td style="padding:4px;text-align:right;color:#9fc4ae">' + (es2 ? 'Bruto' : 'Gross') + ' ' + nanoToTonTxt(w.grossNano) + ' · −' + nanoToTonTxt(w.feeNano) + '</td>' +
+          '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(w.netNano) + ' GRAM</td></tr>';
+      });
+      h += '</table>';
+      if (!window.__TG_TEST_MODE) {
+        var sb = [];
+        for (var si = 0; si < swds.length; si += 4) sb.push(swds.slice(si, si + 4));
+        sb.forEach(function(batch, i){
+          var bn = 0n; batch.forEach(function(w){ bn += BigInt(String(w.netNano || '0')); });
+          h += '<button type="button" data-wdbatch="' + i + '" style="margin-top:8px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' +
+            L.payBatch + ' ⭐ ' + (i + 1) + ' — ' + batch.length + ' ' + L.payments + ' · 💎 ' + nanoToTonTxt(String(bn)) + ' GRAM</button>';
+        });
+        payData.__wdBatches = sb;
+      }
+    }
     /* GG-9D4349: in TEST MODE the send bridge is disabled — no
        batch buttons render at all (payBatch refuses besides),
        so the owner's wallet can never be asked to send from a
@@ -7439,6 +7685,39 @@ ffmsRender();
     batches.forEach(function(batch, i){
       var btn = body.querySelector('[data-paybatch="' + i + '"]');
       if (btn) btn.addEventListener('click', function(){ payBatch(batch, btn); });
+    });
+    (payData.__wdBatches || []).forEach(function(batch, i){
+      var btn = body.querySelector('[data-wdbatch="' + i + '"]');
+      if (btn) btn.addEventListener('click', function(){ payWdBatch(batch, btn); });
+    });
+  }
+  /* GG-D65F63: pay one Stars-withdrawal batch from the owner's
+     own wallet (NET amounts), then mark each row paid. A
+     cancelled send marks NOTHING. */
+  function payWdBatch(batch, btn){
+    if (window.__TG_TEST_MODE) { payLine(payStrings().testMode); return; }
+    if (payBusy || !payData) return;
+    var L = payStrings();
+    if (typeof window.__tonSendTx !== 'function') { payLine(L.noSender); return; }
+    payBusy = true;
+    if (btn) btn.disabled = true;
+    payLine(L.approve);
+    var msgs = batch.map(function(w){ return { address: w.wallet, amount: String(w.netNano) }; });
+    var tx = { validUntil: Math.floor(Date.now() / 1000) + 600, messages: msgs };
+    window.__tonSendTx(tx).then(function(res){
+      var ref = (res && res.boc) ? String(res.boc).slice(0, 44) : 'sent';
+      var chain = Promise.resolve();
+      batch.forEach(function(w){
+        chain = chain.then(function(){ return call('tgStarsWithdrawMarkPaid', { id: w.id, txRef: ref }); });
+      });
+      return chain.then(function(){
+        payBusy = false;
+        loadPayTable();
+        payLine(L.sent);
+      });
+    }).catch(function(){
+      payBusy = false;
+      payLine(L.cancelled);
     });
   }
   function payBatch(batch, btn){
@@ -7514,6 +7793,13 @@ ffmsRender();
     if (!ready) return;
     call('tgState', {}).then(function(res){ if (res.d && res.d.tg && res.d.ok) applyState(res.d); }).catch(function(){});
   }, 30000);
+  /* GG-9E5C50: the payment sheet asks for a fresh state after
+     a completed purchase (goods credited / balance debited
+     server-side) — same pull the 30s loop makes, on demand. */
+  window.__tgStateRefresh = function(){
+    if (!ready) return;
+    call('tgState', {}).then(function(res){ if (res.d && res.d.tg && res.d.ok) applyState(res.d); }).catch(function(){});
+  };
 })();
 </script>
 <script>
@@ -7556,6 +7842,11 @@ ffmsRender();
      renders. Cached per page load; a failed read may retry
      when the 🎒 wallet view re-opens. */
   var botAdmin = false, botStars = null, botNanos = 0, botBusy = false;
+  /* GG-D65F63: the in-game Stars balance is now a REAL balance
+     (credited by completed P2P sales) and can be withdrawn:
+     starsWd mirrors the player's pending withdrawal summary
+     from tgPublic (null = none); wdMsg is a transient line. */
+  var starsWd = null, wdBusy = false, wdMsg = '';
   var API = '/api/luna-games?tg=1';
   var WA = (window.Telegram && window.Telegram.WebApp) || null;
   var INIT = (WA && WA.initData) ? String(WA.initData) : '';
@@ -7603,6 +7894,77 @@ ffmsRender();
         if (bv) bv.textContent = (botStars === null) ? '—' : fmtBotStars();
       }
     }
+    renderWd(box);
+  }
+  /* GG-D65F63: the withdrawal row — built lazily inside the
+     balances box. Pending → the request's figures; balance > 0
+     → a withdraw button (the server converts at the live rate
+     and applies the owner's fee/minimum config; a below-min
+     answer comes back with the real figures and is shown). */
+  function renderWd(box){
+    var row = document.getElementById('tgBalWdRow');
+    if (!starsWd && !(stars > 0)) { if (row) row.style.display = 'none'; return; }
+    if (!row) {
+      row = document.createElement('div');
+      row.id = 'tgBalWdRow';
+      row.style.cssText = 'margin-top:8px;border-top:1px dashed rgba(255,255,255,.18);padding-top:8px';
+      box.appendChild(row);
+    }
+    row.style.display = '';
+    var es = lg() === 'es';
+    if (starsWd) {
+      row.innerHTML = '';
+      var p = document.createElement('div');
+      p.className = 'note';
+      p.textContent = es
+        ? ('⏳ Retiro en curso: ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — el dueño lo paga desde su billetera.')
+        : ('⏳ Withdrawal pending: ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — the owner pays it from his wallet.');
+      row.appendChild(p);
+      return;
+    }
+    row.innerHTML = '';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn gold';
+    btn.style.cssText = 'width:100%';
+    btn.disabled = wdBusy;
+    btn.textContent = es ? ('💸 Retirar ⭐ ' + stars) : ('💸 Withdraw ⭐ ' + stars);
+    btn.onclick = doWithdraw;
+    row.appendChild(btn);
+    var hint = document.createElement('div');
+    hint.className = 'note';
+    hint.style.cssText = 'margin-top:4px';
+    hint.textContent = wdMsg || (es
+      ? 'Tu saldo se convierte a GRAM al precio actual; el dueño lo paga desde su billetera.'
+      : 'Your balance converts to GRAM at the current rate; the owner pays it from his wallet.');
+    row.appendChild(hint);
+  }
+  function doWithdraw(){
+    if (wdBusy) return;
+    wdBusy = true; wdMsg = ''; render();
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgStarsWithdraw', initData: INIT }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(d){
+        wdBusy = false;
+        var es = lg() === 'es';
+        if (d && d.ok) {
+          stars = Math.max(0, Math.floor(Number(d.stars) || 0));
+          window.__tgStarsBal = stars;
+          starsWd = d.starsWd || null;
+          wdMsg = '';
+          if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+        } else if (d && d.error === 'below-min') {
+          wdMsg = es
+            ? ('Ese saldo vale 💎 ' + d.netTon + ' GRAM — el mínimo de retiro es 💎 ' + d.withdrawMinTon + ' GRAM. Sigue juntando Stars.')
+            : ('That balance is worth 💎 ' + d.netTon + ' GRAM — the withdrawal minimum is 💎 ' + d.withdrawMinTon + ' GRAM. Keep earning Stars.');
+        } else if (d && d.code === 'no_wallet') {
+          wdMsg = es ? 'Conecta primero tu billetera GRAM — el pago va a ella.' : 'Connect your GRAM wallet first — the payment goes to it.';
+        } else {
+          wdMsg = es ? 'No se pudo pedir el retiro. Inténtalo de nuevo.' : 'The withdrawal could not be requested. Try again.';
+        }
+        render();
+      })
+      .catch(function(){ wdBusy = false; wdMsg = ''; render(); });
   }
   function fmtBotStars(){
     if (!botNanos) return String(botStars);
@@ -7634,6 +7996,11 @@ ffmsRender();
     if (!d || !d.tg) return;
     pts = Math.max(0, Math.floor(Number(d.points) || 0));
     stars = Math.max(0, Math.floor(Number(d.stars) || 0));
+    /* GG-D65F63: publish the REAL balance for the payment
+       sheet's pay-with-balance row, and mirror the pending
+       withdrawal summary. */
+    window.__tgStarsBal = stars;
+    starsWd = d.starsWd || null;
     render();
   };
   function watchTon(){
@@ -8535,6 +8902,13 @@ ffmsRender();
       <span class="tgpsRowName">💎 GRAM<small id="tgpsBal"></small></span>
       <b id="tgpsTonVal"></b>
     </div>
+    <!-- GG-D65F63: pay with the IN-GAME Stars balance — shown
+         only when the player's balance covers the item's FULL
+         Stars price (the server re-checks at pay time). -->
+    <div class="tgpsRow" id="tgpsRowBalance" role="button" tabindex="0" style="display:none">
+      <span class="tgpsRowName">⭐ <span id="tgpsBalName">In-game balance</span><small id="tgpsBalHave"></small></span>
+      <b id="tgpsBalVal"></b>
+    </div>
     <button type="button" class="btn gold" id="tgpsPay" style="width:100%"></button>
     <div class="note" id="tgpsNote" style="margin-top:8px"></div>
   </div>
@@ -8570,8 +8944,22 @@ ffmsRender();
      (preview_no_sales), and this sheet never even pretends a
      payment could start. */
   var TESTLOCKED = "🧪 MODO PRUEBA: los pagos están desactivados en este entorno — aquí no se mueve dinero real. / TEST MODE: payments are disabled in this environment — no real money moves here.";
-  var EN = { balance: 'Balance', pay: 'Pay' };
-  var ES = { balance: 'Saldo', pay: 'Pagar' };
+  var EN = { balance: 'Balance', pay: 'Pay',
+    balRow: 'In-game balance', balHave: 'you have', payWithBalance: 'Pay with balance',
+    processing: 'Processing…', paidOk: '✅ Paid — your purchase is on its way.',
+    invoiceFail: 'The payment could not be completed. Nothing was charged.',
+    openTg: 'Open the game inside Telegram to pay with Stars.',
+    noWallet: 'Connect your GRAM wallet first — delivery goes to it.',
+    mintFull: 'Full price', mintDisc: 'Your huevas discount', mintYours: 'Your price',
+    tonPaused: 'GRAM payments are still paused — pay with Telegram Stars or your in-game balance. Nothing was charged.' };
+  var ES = { balance: 'Saldo', pay: 'Pagar',
+    balRow: 'Saldo del juego', balHave: 'tienes', payWithBalance: 'Pagar con saldo',
+    processing: 'Procesando…', paidOk: '✅ Pagado — tu compra está en camino.',
+    invoiceFail: 'El pago no pudo completarse. No se cobró nada.',
+    openTg: 'Abre el juego dentro de Telegram para pagar con Stars.',
+    noWallet: 'Conecta primero tu billetera GRAM — la entrega va a ella.',
+    mintFull: 'Precio completo', mintDisc: 'Tu descuento en huevas', mintYours: 'Tu precio',
+    tonPaused: 'Los pagos en GRAM siguen pausados — paga con Telegram Stars o con tu saldo del juego. No se cobró nada.' };
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   function S(k){ var d = lg() === 'es' ? ES : EN; return d[k] || EN[k] || k; }
   function $(id){ return document.getElementById(id); }
@@ -8596,6 +8984,36 @@ ffmsRender();
   }
 
   var sheet = null, E = {}, cur = null, method = 'stars', balCache = {};
+  /* GG-9E5C50: payNonce identifies ONE balance payment per
+     sheet open (the server claims it once — a double tap can
+     never debit twice); mintOv carries the buyer's PERSONAL
+     mint price from tgMintQuote (server-side huevas discount)
+     while the mint sheet is open. */
+  var payNonce = '', mintOv = null;
+  function apiCall(action, extra){
+    var WA = window.Telegram && window.Telegram.WebApp;
+    var body = { action: action, initData: (WA && WA.initData) ? String(WA.initData) : '' };
+    if (extra) for (var k in extra) body[k] = extra[k];
+    return fetch('/api/luna-games?tg=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json(); });
+  }
+  function starsOf(ton){ var v = window.tgStarsFor ? window.tgStarsFor(ton) : NaN; return Number.isFinite(v) ? Math.max(1, Math.round(v)) : 0; }
+  function myStarsBal(){ var b = Number(window.__tgStarsBal || 0); return isFinite(b) && b > 0 ? Math.floor(b) : 0; }
+  /* The SERVER product string for the open item — the server
+     re-prices everything from its own config, so these are
+     identifiers, never prices. Chests have NO Stars product
+     (display/prize only) and stay locked. */
+  function productOf(){
+    if (!cur) return '';
+    if (cur.kind === 'life') return 'lives';
+    if (cur.kind === 'bgmint') return 'bg';
+    if (cur.kind === 'boost') return cur.type === 'chest' ? '' : ('boost:' + cur.code);
+    if (cur.kind === 'mint') return 'mint';
+    if (cur.kind === 'p2p') return 'p2p:' + cur.id;
+    if (cur.kind === 'evo') return 'evo:' + cur.addr + ':' + cur.color;
+    if (cur.kind === 'evospeed') return 'evospeed:' + cur.addr;
+    return '';
+  }
 
   /* Item recipes: derive() re-reads live state on every render, so
      a config edit re-prices an open sheet exactly like the cards
@@ -8625,7 +9043,32 @@ ffmsRender();
         var mt = tonFigure(t('nfrogBuy'));
         if (!(mt > 0)) mt = 2.6;
         var note = String(t('nfrogNote') || '').replace(/Pay 💎[^—]*—\s*/, '').replace(/Paga 💎[^—]*—\s*/, '');
+        if (mintOv) {
+          /* GG-9E5C50: the buyer's PERSONAL price — the figure
+             is the quote's Stars at the live rate (so the Stars
+             row resolves back to exactly the quoted price) and
+             the breakdown rides the description. */
+          var mrate = (typeof window.tgStarRate === 'function') ? window.tgStarRate() : 0.014;
+          var mdesc = note + ' · ' + S('mintFull') + ' ⭐ ' + mintOv.fullStars +
+            (mintOv.discountStars > 0 ? ' · ' + S('mintDisc') + ' −⭐ ' + mintOv.discountStars : '') +
+            ' · ' + S('mintYours') + ' ⭐ ' + mintOv.stars;
+          return { name: t('nfrogTitle'), art: 'newfrog-art/green.webp', glyph: '', desc: mdesc, ton: mintOv.stars * mrate, tonWas: null };
+        }
         return { name: t('nfrogTitle'), art: 'newfrog-art/green.webp', glyph: '', desc: note, ton: mt, tonWas: null };
+      }
+      if (cur.kind === 'p2p') {
+        /* GG-D65F63: a P2P listing priced in Stars — the recipe
+           comes from the market module's board snapshot; the
+           TON figure is the twin at the live rate so the Stars
+           row resolves back to exactly priceStars. */
+        var pit = (window.__tgP2pItem && cur.id) ? window.__tgP2pItem(cur.id) : null;
+        if (!pit || pit.currency !== 'stars') return null;
+        var prate = (typeof window.tgStarRate === 'function') ? window.tgStarRate() : 0.014;
+        return { name: '🐸 ' + (pit.name || 'NFT'), art: pit.image || '', glyph: '🐸',
+          desc: lg() === 'es'
+            ? 'Compra P2P: pagas con Stars, el vendedor te transfiere el NFT y solo entonces recibe el saldo. Si no transfiere en 72 h, el dueño te devuelve las Stars.'
+            : 'P2P purchase: you pay in Stars, the seller transfers the NFT to you, and only then receives the balance. If they do not transfer within 72 h, the owner refunds your Stars.',
+          ton: Number(pit.priceStars) * prate, tonWas: null };
       }
       if (cur.kind === 'bgmint') {
         /* GG-A04387: the RANDOM Background Skin mint — the
@@ -8727,9 +9170,25 @@ ffmsRender();
       '💎 ' + fmtT(d.ton) + ' GRAM' + (window.tgStarsSuffix ? window.tgStarsSuffix(d.ton) : '');
     E.starsVal.textContent = starsVal(d.ton);
     E.tonVal.textContent = '💎 ' + fmtT(d.ton) + ' GRAM';
+    /* GG-D65F63: the balance row shows only when the player's
+       in-game Stars balance covers the item's FULL Stars price
+       (the server re-checks at pay time); if the selection was
+       balance and it no longer covers, fall back to Stars. */
+    var itemStars = starsOf(d.ton);
+    var canBal = !!(productOf() && itemStars > 0 && myStarsBal() >= itemStars);
+    if (E.rowBalance) {
+      E.rowBalance.style.display = canBal ? '' : 'none';
+      var bn = document.getElementById('tgpsBalName'); if (bn) bn.textContent = S('balRow');
+      var bh = document.getElementById('tgpsBalHave'); if (bh) bh.textContent = ' · ' + S('balHave') + ': ⭐ ' + myStarsBal();
+      var bv = document.getElementById('tgpsBalVal'); if (bv) bv.textContent = '⭐ ' + itemStars;
+    }
+    if (method === 'balance' && !canBal) method = 'stars';
     E.rowStars.classList.toggle('sel', method === 'stars');
     E.rowTon.classList.toggle('sel', method === 'ton');
-    E.pay.textContent = method === 'stars'
+    if (E.rowBalance) E.rowBalance.classList.toggle('sel', method === 'balance');
+    E.pay.textContent = method === 'balance'
+      ? (S('payWithBalance') + ' · ⭐ ' + itemStars)
+      : method === 'stars'
       ? (S('pay') + ' ' + starsLabel(d.ton))
       : (S('pay') + ' 💎 ' + fmtT(d.ton) + ' GRAM');
     renderBal();
@@ -8738,8 +9197,11 @@ ffmsRender();
 
   window.tgSheetOpen = function(kind, a, b){
     if (!sheet) return;
+    mintOv = null;
+    payNonce = 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
     var recipe = kind === 'boost' ? { kind: 'boost', type: a, code: b }
       : kind === 'bgmint' ? { kind: 'bgmint' }
+      : kind === 'p2p' ? { kind: 'p2p', id: String(a || '') }
       : kind === 'evo' ? { kind: 'evo', addr: String(a || ''), color: String(b || ''), name: '' }
       : kind === 'evospeed' ? { kind: 'evospeed', addr: String(a || ''), name: '' }
       : { kind: kind };
@@ -8761,23 +9223,101 @@ ffmsRender();
     render();
     sheet.classList.add('open');
     loadBal();
+    /* GG-9E5C50: the mint sheet shows the buyer's PERSONAL
+       price — fetch the server quote (its huevas-discount
+       math) and re-render with the breakdown. A no_wallet
+       answer is shown as the note: delivery needs the wallet. */
+    if (kind === 'mint') {
+      apiCall('tgMintQuote', {}).then(function(q){
+        if (!cur || cur.kind !== 'mint' || !sheet.classList.contains('open')) return;
+        if (q && q.ok) { mintOv = { stars: q.stars, fullStars: q.fullStars, discountStars: q.discountStars }; render(); }
+        else if (q && q.code === 'no_wallet') E.note.textContent = S('noWallet');
+      }).catch(function(){});
+    }
   };
   window.__tgSheetRefresh = function(){ if (sheet && sheet.classList.contains('open') && cur) render(); };
+
+  function busy(on){
+    if (!E.pay) return;
+    E.pay.disabled = !!on;
+    if (on) E.pay.textContent = S('processing');
+    else render();
+  }
+  function afterPurchase(){
+    /* Goods/balance changed server-side — the tg module pulls
+       the fresh state (the balances card re-renders from it). */
+    if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+  }
+  /* Stars execution (GG-9E5C50): the server creates the
+     invoice (it prices from its own config and records the
+     pending order) and the WebApp opens it. Crediting happens
+     ONLY from Telegram's successful_payment on the server —
+     a 'paid' status here just refreshes the view. */
+  function payStars(product){
+    var WA = window.Telegram && window.Telegram.WebApp;
+    if (!WA || !WA.openInvoice) { E.note.textContent = S('openTg'); return; }
+    busy(true);
+    apiCall('tgStarsInvoice', { product: product }).then(function(r){
+      busy(false);
+      if (!r || !r.ok || !r.invoiceLink) {
+        E.note.textContent = (r && r.code === 'no_wallet') ? S('noWallet')
+          : (r && r.error === 'stars_not_live') ? S('tonPaused') : S('invoiceFail');
+        return;
+      }
+      if (cur && cur.kind === 'mint' && r.mint) {
+        mintOv = { stars: r.stars, fullStars: r.mint.fullStars, discountStars: r.mint.discountStars };
+        render();
+      }
+      WA.openInvoice(r.invoiceLink, function(status){
+        if (status === 'paid') { E.note.textContent = S('paidOk'); afterPurchase(); setTimeout(closeSheet, 1200); }
+        else if (status === 'failed') E.note.textContent = S('invoiceFail');
+      });
+    }).catch(function(){ busy(false); E.note.textContent = S('invoiceFail'); });
+  }
+  /* Balance execution (GG-D65F63): the FULL price leaves the
+     in-game balance and the purchase completes through the
+     server's credit path — no Telegram invoice exists. */
+  function payBalance(product){
+    busy(true);
+    apiCall('tgStarsPayBalance', { product: product, payNonce: payNonce }).then(function(r){
+      busy(false);
+      if (!r || !r.ok) {
+        E.note.textContent = (r && r.code === 'no_wallet') ? S('noWallet')
+          : (r && r.error === 'insufficient balance') ? (S('balRow') + ': ' + S('invoiceFail')) : S('invoiceFail');
+        return;
+      }
+      if (typeof r.stars === 'number') window.__tgStarsBal = r.stars;
+      E.note.textContent = S('paidOk');
+      afterPurchase();
+      setTimeout(closeSheet, 1200);
+    }).catch(function(){ busy(false); E.note.textContent = S('invoiceFail'); });
+  }
 
   function init(){
     sheet = $('tgPaySheet'); if (!sheet) return;
     E = { art: $('tgpsArt'), glyph: $('tgpsGlyph'), name: $('tgpsName'), price: $('tgpsPrice'),
-      desc: $('tgpsDesc'), rowStars: $('tgpsRowStars'), rowTon: $('tgpsRowTon'),
+      desc: $('tgpsDesc'), rowStars: $('tgpsRowStars'), rowTon: $('tgpsRowTon'), rowBalance: $('tgpsRowBalance'),
       starsVal: $('tgpsStarsVal'), tonVal: $('tgpsTonVal'), bal: $('tgpsBal'),
       pay: $('tgpsPay'), note: $('tgpsNote') };
     $('tgpsClose').onclick = closeSheet;
     sheet.addEventListener('click', function(e){ if (e.target === sheet) closeSheet(); });
     E.rowStars.onclick = function(){ method = 'stars'; render(); };
     E.rowTon.onclick = function(){ method = 'ton'; render(); };
-    /* THE locked dead end: either method, the pay button only
-       shows the Phase-2 notice — no invoice, no transaction.
-       GG-9D4349: in TEST MODE the notice is the test one. */
-    E.pay.onclick = function(){ E.note.textContent = window.__TG_TEST_MODE ? TESTLOCKED : LOCKED; };
+    if (E.rowBalance) E.rowBalance.onclick = function(){ method = 'balance'; render(); };
+    /* EXECUTION (GG-9E5C50 + GG-D65F63, Goliath's orders):
+       Stars and in-game-balance payments are LIVE in
+       production; the GRAM row stays LOCKED (GRAM selling
+       paused pending Telegram's written answer); chests have
+       no Stars product and stay locked. GG-9D4349: in TEST
+       MODE the notice is the test one and nothing runs. */
+    E.pay.onclick = function(){
+      if (window.__TG_TEST_MODE) { E.note.textContent = TESTLOCKED; return; }
+      if (!cur) return;
+      var product = productOf();
+      if (method === 'ton' || !product) { E.note.textContent = method === 'ton' ? S('tonPaused') : LOCKED; return; }
+      if (method === 'balance') { payBalance(product); return; }
+      payStars(product);
+    };
     var ls = $('langSel');
     if (ls) ls.addEventListener('change', function(){ if (sheet.classList.contains('open')) render(); });
   }
