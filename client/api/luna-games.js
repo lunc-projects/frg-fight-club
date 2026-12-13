@@ -25332,6 +25332,149 @@ export async function sfHandler(req, res) {
        session on the same account is idempotent — it returns the
        current account view WITHOUT extending the plan again. Any
        mismatch grants nothing. */
+    /* ---------- Owner bind (Dec 13, 2026) ----------
+       Owner-only recovery for legacy (Payment Link era) Stripe
+       payments that no return trip ever bound: the buyer paid,
+       Stripe holds an active subscription, but the payment
+       arrived with no account identity stamp, so sfStripeVerify
+       has nothing to redeem and the entitlement is orphaned.
+       This action binds a dashboard-verified subscription
+       DIRECTLY to an account record, through the exact grant
+       sequence sfCompleteStripeClaim completes with
+       (sfApplyStripeGrant + lastPlanChange + sfSaveUser +
+       strict subscription index), so the stored stamp is
+       indistinguishable from a verify bind. It is NOT a buyer
+       surface: it is gated by the SF_OWNER_BIND_SECRET env
+       value presented as body.ownerSecret (timing-safe
+       compare, the sfPut SF_PUT_KEY shape; an unset secret
+       disables the action), it needs no session, and every
+       refusal is logged with its reason. The account is
+       resolved STRICTLY — by referral code through
+       sfResolveRefOwner (fails closed) or by email through
+       sfLoadUserStrict — and the subscription is re-read from
+       Stripe and validated the way claim completion re-reads
+       it: config gate, mode, active/trialing status, exactly
+       one item, plan by price, a future period end, and a
+       nonempty customer. */
+    if (action === 'sfOwnerBind') {
+      const bindSecret = String(process.env.SF_OWNER_BIND_SECRET || '');
+      const givenSecret = String(body.ownerSecret || '');
+      let secretOk = false;
+      if (bindSecret && givenSecret) {
+        const a = Buffer.from(givenSecret), b = Buffer.from(bindSecret);
+        secretOk = a.length === b.length && crypto.timingSafeEqual(a, b);
+      }
+      if (!secretOk) return res.status(403).json({ ok: false, error: 'sfOwnerBind requires the owner secret' });
+      const subId = String(body.subscriptionId || '');
+      if (!/^sub_[A-Za-z0-9_]{6,}$/.test(subId)) {
+        return res.status(400).json({ ok: false, error: 'bad subscription id' });
+      }
+      const accountRef = String(body.accountRef || '').trim();
+      if (!accountRef) return res.status(400).json({ ok: false, error: 'account reference required' });
+      const bindCfgErr = sfStripeConfigError();
+      if (bindCfgErr) return res.status(503).json({ ok: false, error: 'stripe configuration error: ' + bindCfgErr });
+      /* Resolve the account STRICTLY, by referral code or by
+         email; any gap is a plain not-found, never a guess. */
+      let u = null;
+      if (accountRef.includes('@')) {
+        try { u = await sfLoadUserStrict(sfNormEmail(accountRef)); } catch (e) { u = null; }
+      } else {
+        const ownerRes = await sfResolveRefOwner(accountRef);
+        if (ownerRes) u = ownerRes.user;
+      }
+      if (!u) {
+        console.log('sfOwnerBind refused: account not found for ref ' + accountRef.slice(0, 40));
+        return res.status(404).json({ ok: false, error: 'account not found' });
+      }
+      /* Re-read the subscription from Stripe — the record the
+         owner verified in the dashboard, never a caller-
+         supplied shape. A transport failure is a 502 (the
+         provider state is unknown); a definitive 404 refuses. */
+      let sub = null;
+      try { sub = await sfStripeFetchSubscription(subId); }
+      catch (e) {
+        console.error('sfOwnerBind subscription fetch failed', subId, e && e.message ? e.message : e);
+        return res.status(502).json({ ok: false, error: 'could not read the subscription from Stripe' });
+      }
+      if (!sub) {
+        console.log('sfOwnerBind refused: subscription not found at Stripe ' + subId);
+        return res.status(404).json({ ok: false, error: 'subscription not found' });
+      }
+      if (!sfStripeModeOk(sub.livemode)) {
+        console.log('sfOwnerBind refused: subscription mode mismatch ' + subId);
+        return res.status(409).json({ ok: false, error: 'subscription mode does not match this deployment' });
+      }
+      if (sub.status !== 'active' && sub.status !== 'trialing') {
+        console.log('sfOwnerBind refused: subscription not active ' + subId + ' status ' + sub.status);
+        return res.status(409).json({ ok: false, error: 'subscription is not active' });
+      }
+      const bindItems = (sub.items && Array.isArray(sub.items.data)) ? sub.items.data : [];
+      if (bindItems.length !== 1) {
+        console.log('sfOwnerBind refused: subscription does not carry exactly one item ' + subId);
+        return res.status(409).json({ ok: false, error: 'subscription does not carry exactly one item' });
+      }
+      const bindMapped = sfPlanFromStripePrice(bindItems[0].price);
+      if (!bindMapped) {
+        console.log('sfOwnerBind refused: price maps to no plan ' + subId);
+        return res.status(409).json({ ok: false, error: 'subscription price does not match a plan' });
+      }
+      const bindPeriodEndSec = sfStripeSubPeriodEnd(sub);
+      if (!(bindPeriodEndSec * 1000 > Date.now())) {
+        console.log('sfOwnerBind refused: subscription period has ended ' + subId);
+        return res.status(409).json({ ok: false, error: 'subscription period has ended' });
+      }
+      if (typeof sub.customer !== 'string' || !sub.customer) {
+        console.log('sfOwnerBind refused: subscription carries no customer ' + subId);
+        return res.status(409).json({ ok: false, error: 'subscription carries no customer' });
+      }
+      /* Binding conflicts: the subscription index naming a
+         DIFFERENT account refuses outright (the binding
+         invariant — one subscription, one account); the same
+         subscription already backing THIS account's active
+         plan is the idempotent already-bound answer. */
+      let idxEmail = null;
+      try { idxEmail = await sfStripeIndexEmailStrict(subId); }
+      catch (e) {
+        console.error('sfOwnerBind index read failed', subId, e && e.message ? e.message : e);
+        return res.status(500).json({ ok: false, error: 'subscription index unreadable' });
+      }
+      if (idxEmail && idxEmail !== u.email) {
+        console.log('sfOwnerBind refused: subscription bound to another account ' + subId);
+        return res.status(409).json({ ok: false, error: 'subscription is bound to another account' });
+      }
+      const from = (await sfAccountViewAsync(u)).plan;
+      const storedActivePlan = (u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > Date.now()) ? u.plan : null;
+      const prevSubId = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
+        ? String(u.stripe.subscription) : '';
+      if (prevSubId === subId && storedActivePlan) {
+        return res.status(200).json({ ok: true, already: true, account: await sfAccountViewAsync(u) });
+      }
+      /* M11 mirror: a Standard bind never lands on an active
+         Premium (stored or proof-governed), exactly as claim
+         completion refuses it. */
+      if ((storedActivePlan === 'premium' || from === 'premium') && bindMapped.plan === 'standard') {
+        console.log('sfOwnerBind refused: account holds an active Premium ' + u.email);
+        return res.status(409).json({ ok: false, error: 'account already holds an active Premium plan' });
+      }
+      if (prevSubId && prevSubId !== subId && storedActivePlan) {
+        console.log('sfOwnerBind refused: account holds a different active subscription ' + u.email);
+        return res.status(409).json({ ok: false, error: 'account already holds a different active paid subscription' });
+      }
+      /* The grant write — sfCompleteStripeClaim's completion
+         sequence minus the claim record: the same grant
+         helper, the same stamps, the same index discipline.
+         No session id is fabricated; the binding's sessionId
+         keeps whatever the account already carries (null for
+         a Payment Link era account). */
+      sfApplyStripeGrant(u, bindMapped.plan, bindPeriodEndSec * 1000, subId, bindMapped.priceId, sub.status, sub.customer);
+      u.lastPlanChange = { from, to: bindMapped.plan, at: Date.now(), test: false };
+      await sfSaveUser(u);
+      if (prevSubId && prevSubId !== subId) await sfUnindexStripeSub(prevSubId, u.email);
+      await sfIndexStripeSub(subId, u.email, true);
+      console.log('sfOwnerBind granted ' + bindMapped.plan + ' sub ' + subId + ' account ' + u.email);
+      const fresh = await sfLoadUserStrict(u.email);
+      return res.status(200).json({ ok: true, account: await sfAccountViewAsync(fresh) });
+    }
     if (action === 'sfStripeVerify') {
       const u = await sfSessionUser(body.token);
       if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
