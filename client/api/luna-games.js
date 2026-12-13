@@ -14371,15 +14371,33 @@ export async function tgHandler(req, res) {
          balance already debited by a pending withdrawal
          request is no longer in these fields, so nothing is
          counted twice (the pending requests render in their
-         own sections above). Huevas (points) are NOT read
-         here at all: per GG-95BC33 they are never
-         withdrawable. Sorted biggest first, like the old
-         month-end table. */
+         own sections above). Huevas (points) never enter any
+         money figure here: per GG-95BC33 they are never
+         withdrawable. (GG-AA79E1: a row now also DISPLAYS a
+         non-owner's huevas count — display only, for the
+         owner's tracking.) Sorted biggest first, like the
+         old month-end table. */
       const balances = [];
       for (const prow of await tgAllPlayers()) {
         const gramNano = Math.max(0, Math.floor(Number(prow.rec.gram) || 0));
         const stars = Math.max(0, Math.floor(Number(prow.rec.stars) || 0));
-        if (!(gramNano > 0) && !(stars > 0)) continue;
+        /* GG-AA79E1 (Goliath): the row ALSO carries the player's
+           huevas — but ONLY as a display figure for players who
+           do NOT own a collection NFT (they are the ones earning
+           huevas toward their first NFT; owners earn none, and
+           his panel should say so by showing them nothing).
+           Cycle-aware like tgLadderRows: a stale-cycle record's
+           points are already spent by the monthly zeroing.
+           A non-owner whose only accumulation is huevas (he
+           withdrew his GRAM, or his huevas came from referrals)
+           still gets a row, so the owner can see every
+           non-owner's huevas in this one table. Huevas stay
+           OUT of every money figure here — OPCIÓN A stands:
+           they are discount-only, never withdrawable. */
+        const pts = String(prow.rec.cycle || '') === cyc.id
+          ? Math.max(0, Math.floor(Number(prow.rec.points) || 0)) : 0;
+        const ownsNft = await tgOwnsCollectionNft(prow.rec);
+        if (!(gramNano > 0) && !(stars > 0) && !(!ownsNft && pts > 0)) continue;
         const starsAmt = tgStarsWithdrawAmount(stars, prices);
         const combined = tgGramWithdrawAmount(gramNano + Number(starsAmt.grossNano), prices);
         balances.push({
@@ -14390,6 +14408,7 @@ export async function tgHandler(req, res) {
           feeNano: combined.feeNano, feeTon: combined.feeTon,
           netNano: combined.netNano, netTon: combined.netTon,
           payable: combined.payable,
+          points: pts, ownsNft,
         });
       }
       balances.sort((a, b) => {

@@ -8183,7 +8183,8 @@ ffmsRender();
       testMode: '🧪 MODO PRUEBA: los envíos están desactivados en este entorno — ningún pago sale de aquí.',
       huevasNote: '🥚 LAS HUEVAS NO SE PAGAN EN GRAM (tu decisión — OPCIÓN A): sirven SOLO como descuento para el primer NFT (máx 25% · piso 1.95 GRAM) y se reinician a 0 al cierre del ciclo. Aquí abajo solo aparecen los retiros de verdad: el saldo en Stars del juego y el saldo en GRAM del botín del Rey — eso nunca fue huevas.',
       accTitle: '💼 ACUMULADO POR RETIRAR — EN TIEMPO REAL', accNet: 'Neto', accBelowMin: 'bajo el mínimo',
-      accNote: 'Todo el crédito retirable que cada jugador lleva acumulado AHORA — tenga o no tenga NFT: su GRAM del botín del Rey y sus Stars del juego (con su equivalente en GRAM). El neto es la referencia con tu comisión y tu mínimo actuales; cuando un jugador pide su retiro, su fila pasa a la lista de pendientes de abajo.',
+      accNote: 'Todo el crédito retirable que cada jugador lleva acumulado AHORA — tenga o no tenga NFT: su GRAM del botín del Rey y sus Stars del juego (con su equivalente en GRAM). El neto es la referencia con tu comisión y tu mínimo actuales; cuando un jugador pide su retiro, su fila pasa a la lista de pendientes de abajo. La línea 🥚 de cada fila muestra las huevas que lleva un jugador SIN NFT (solo sirven de descuento para su primer NFT; no se retiran).',
+      accHuevas: 'huevas',
       accEmpty: 'Nadie tiene saldo acumulado todavía.',
       note: 'Pagas desde TU billetera: cada lote (máx. 4 pagos) pide tu confirmación en la billetera. El juego no guarda llaves ni paga solo. Los montos de los retiros son NETOS: ya traen tu comisión descontada (la comisión y el mínimo son los de tu panel de precios).'
     } : {
@@ -8197,7 +8198,8 @@ ffmsRender();
       testMode: '🧪 TEST MODE: sends are disabled in this environment — no payment leaves here.',
       huevasNote: '🥚 SPAWN ARE NEVER PAID IN GRAM (your decision — OPTION A): they serve ONLY as a discount toward the first NFT (max 25% · floor 1.95 GRAM) and reset to 0 at the cycle close. Below are only the real withdrawals: the in-game Stars balance and the GRAM King-bounty balance — those never were spawn.',
       accTitle: '💼 ACCUMULATED TO WITHDRAW — REAL TIME', accNet: 'Net', accBelowMin: 'below the minimum',
-      accNote: 'All the withdrawable credit each player has accumulated RIGHT NOW — whether or not they own an NFT: their GRAM from the King bounty and their in-game Stars (with their GRAM equivalent). The net is the reference under your current fee and minimum; when a player requests a withdrawal, their row moves to the pending list below.',
+      accNote: 'All the withdrawable credit each player has accumulated RIGHT NOW — whether or not they own an NFT: their GRAM from the King bounty and their in-game Stars (with their GRAM equivalent). The net is the reference under your current fee and minimum; when a player requests a withdrawal, their row moves to the pending list below. The 🥚 line on a row shows the spawn a player WITHOUT an NFT has accumulated (discount toward their first NFT only; never withdrawn).',
+      accHuevas: 'spawn',
       accEmpty: 'Nobody has an accumulated balance yet.',
       note: 'You pay from YOUR wallet: every batch (max 4 payments) asks your confirmation in the wallet. The game holds no keys and never pays on its own. Withdrawal amounts are NET: your fee is already deducted (the fee and minimum are the ones in your price panel).'
     };
@@ -8263,7 +8265,13 @@ ffmsRender();
       bals.forEach(function(b){
         h += '<tr style="border-top:1px solid rgba(232,193,90,.18)">' +
           '<td style="padding:4px">' + escH(b.name || ('#' + b.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px">' + escH(shortW(b.wallet)) + '</span></td>' +
-          '<td style="padding:4px;text-align:right">💰 ' + nanoToTonTxt(b.gramNano) + ' GRAM<br><span style="color:#9fc4ae;font-size:11px">⭐ ' + Number(b.stars || 0).toLocaleString('en-US') + ' ≈ ' + nanoToTonTxt(b.starsNano) + ' GRAM</span></td>' +
+          '<td style="padding:4px;text-align:right">💰 ' + nanoToTonTxt(b.gramNano) + ' GRAM<br><span style="color:#9fc4ae;font-size:11px">⭐ ' + Number(b.stars || 0).toLocaleString('en-US') + ' ≈ ' + nanoToTonTxt(b.starsNano) + ' GRAM</span>' +
+          /* GG-AA79E1: the huevas line Goliath drew onto this
+             table — shown ONLY for players who do NOT own a
+             collection NFT (they are the ones earning huevas
+             toward their first NFT); owners earn none and
+             their rows show nothing extra. */
+          (b.ownsNft === false && typeof b.points === 'number' ? '<br><span style="color:#ffd98a;font-size:11px">🥚 ' + Number(b.points || 0).toLocaleString('en-US') + ' ' + L.accHuevas + '</span>' : '') + '</td>' +
           '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(b.totalNano) + ' GRAM<br><span style="color:#9fc4ae;font-size:11px;font-weight:600">' + L.accNet + ' ' + nanoToTonTxt(b.netNano) + (b.payable ? '' : ' · ' + L.accBelowMin) + '</span></td></tr>';
       });
       h += '</table>';
