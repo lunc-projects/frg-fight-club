@@ -7577,10 +7577,10 @@ ffmsRender();
     var L = es
       ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (GRAM)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', evo: 'Evolución (GRAM)', evoSpeed: 'Acelerar evolución (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
           shop: '🛒 TIENDA — POTENCIADORES · COFRE · FONDOS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. El fondo se cobra en Stars.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Fondo aleatorio (Stars)', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
-          resetTitle: '🧹 LIMPIAR DATOS DE PRUEBA — SOLO TÚ', resetNote: 'Pone a 0 las huevas, el histórico, el GRAM del botín y las estadísticas de pelea de UN jugador — para borrar lo de las pruebas. La cuenta, la billetera, los NFT, los fondos, las evoluciones y el saldo en Stars NO se tocan.', resetId: 'Telegram ID del jugador', resetBtn: '🧹 Poner a 0', resetConfirm: '¿Seguro? Se ponen a 0 las huevas, el histórico, el GRAM del botín y las estadísticas del jugador {id}. No se puede deshacer.', resetDone: '✅ Listo — {name} quedó a 0', resetFail: 'No se pudo — intenta de nuevo.', resetBad: 'Escribe un Telegram ID válido (solo números).' }
+          }
       : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (GRAM)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', evo: 'Evolution (GRAM)', evoSpeed: 'Evolution speed-up (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
           shop: '🛒 SHOP — BOOSTS · CHEST · BACKGROUNDS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The background is charged in Stars.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random background (Stars)', auto: 'auto', fixed: 'set by you', clear: '↩ auto',
-          resetTitle: '🧹 WIPE TEST DATA — OWNER ONLY', resetNote: 'Zeroes ONE player\'s spawn, lifetime total, GRAM bounty balance and fight statistics — for erasing test data. The account, wallet, NFTs, backgrounds, evolutions and the Stars balance are NOT touched.', resetId: 'Player Telegram ID', resetBtn: '🧹 Zero it', resetConfirm: 'Sure? This zeroes the spawn, lifetime total, GRAM bounty and fight statistics of player {id}. It cannot be undone.', resetDone: '✅ Done — {name} is at 0', resetFail: 'Could not do it — try again.', resetBad: 'Type a valid Telegram ID (numbers only).' };
+          };
     var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['evoTon', L.evo], ['evoSpeedStars', L.evoSpeed], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo]];
     /* GG-64F886: the TIENDA section — the premium chest and the
        random background moved out of the general list into their
@@ -7633,16 +7633,11 @@ ffmsRender();
     h += '<div id="tgAdmBoostRows">' + boostRowsHtml() + '</div>';
     h += '<button id="tgAdmSave" type="button" style="margin-top:10px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' + L.save + '</button>' +
       '<div id="tgAdmLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>';
-    /* GG-764D3A + GG-4418C1: the test-data wipe control — one
-       Telegram id, one confirm, one tgAdminResetPlayer call.
-       The server zeroes only the six test-derived fields; the
-       note above the button says plainly what is NOT touched. */
-    h += '<div style="margin-top:14px;padding-top:10px;border-top:1px dashed rgba(232,193,90,.45);color:#ffe9a8;font-size:13.5px;font-weight:800">' + L.resetTitle + '</div>' +
-      '<div style="color:#cfe6d6;font-size:12px;font-weight:600;margin-top:4px;line-height:1.45">' + L.resetNote + '</div>' +
-      '<label style="' + ROW_LBL + '">' + L.resetId +
-      '<input id="tgAdmResetId" type="number" step="1" min="0" value="" style="' + ROW_INP + '"></label>' +
-      '<button id="tgAdmResetBtn" type="button" style="margin-top:10px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#7a1f1f;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' + L.resetBtn + '</button>' +
-      '<div id="tgAdmResetLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>';
+    /* GG-5608EF: the test-data wipe control that sat here
+       (GG-764D3A) is REMOVED at Goliath's word — he asked for
+       the cartel gone from his panel. The server actions
+       tgAdminResetPlayer / tgAdminSetPlayer stay in place,
+       dormant and owner-gated, with no UI. */
     /* GG-CA1780: the player-grant row that used to sit here is
        GONE — Goliath's model is buy-in-market (the player buys
        a background himself in Mercado, like the boost NFTs);
@@ -7703,27 +7698,6 @@ ffmsRender();
           if (line2) line2.textContent = L.saved;
         } else if (line2) line2.textContent = L.fail;
       }).catch(function(){ var line3 = document.getElementById('tgAdmLine'); if (line3) line3.textContent = L.fail; });
-    });
-    var rbtn = document.getElementById('tgAdmResetBtn');
-    if (rbtn) rbtn.addEventListener('click', function(){
-      var line = document.getElementById('tgAdmResetLine');
-      var inp = document.getElementById('tgAdmResetId');
-      var id = String((inp && inp.value) || '').trim();
-      if (!/^\d{1,20}$/.test(id)) { if (line) line.textContent = L.resetBad; return; }
-      if (!window.confirm(L.resetConfirm.replace('{id}', id))) return;
-      if (line) line.textContent = '…';
-      call('tgAdminResetPlayer', { targetId: id }).then(function(res){
-        var line2 = document.getElementById('tgAdmResetLine'); if (!line2) return;
-        if (res.d && res.d.ok) {
-          var b = res.d.before || {}, a = res.d.after || {};
-          line2.textContent = L.resetDone.replace('{name}', res.d.name || id) +
-            ' — 🥚 ' + (b.points || 0) + '→' + (a.points || 0) +
-            ' · 🏆 ' + (b.totalPoints || 0) + '→' + (a.totalPoints || 0) +
-            ' · 💎 ' + (Number(b.gram || 0) / 1e9) + '→' + (Number(a.gram || 0) / 1e9) +
-            ' · ⚔️ ' + (b.fights || 0) + '→' + (a.fights || 0) +
-            ' · 👑 ' + (b.kingWins || 0) + '→' + (a.kingWins || 0);
-        } else line2.textContent = L.resetFail + (res.d && res.d.error ? ' (' + res.d.error + ')' : '');
-      }).catch(function(){ var line3 = document.getElementById('tgAdmResetLine'); if (line3) line3.textContent = L.resetFail; });
     });
   }
   /* --- owner withdrawals panel (Goliath GG-CF311C; the
@@ -7795,6 +7769,9 @@ ffmsRender();
       noSender: 'La billetera no está lista para enviar — reconéctala e inténtalo de nuevo.',
       testMode: '🧪 MODO PRUEBA: los envíos están desactivados en este entorno — ningún pago sale de aquí.',
       huevasNote: '🥚 LAS HUEVAS NO SE PAGAN EN GRAM (tu decisión — OPCIÓN A): sirven SOLO como descuento para el primer NFT (máx 25% · piso 1.95 GRAM) y se reinician a 0 al cierre del ciclo. Aquí abajo solo aparecen los retiros de verdad: el saldo en Stars del juego y el saldo en GRAM del botín del Rey — eso nunca fue huevas.',
+      accTitle: '💼 ACUMULADO POR RETIRAR — EN TIEMPO REAL', accNet: 'Neto', accBelowMin: 'bajo el mínimo',
+      accNote: 'Todo el crédito retirable que cada jugador lleva acumulado AHORA — tenga o no tenga NFT: su GRAM del botín del Rey y sus Stars del juego (con su equivalente en GRAM). El neto es la referencia con tu comisión y tu mínimo actuales; cuando un jugador pide su retiro, su fila pasa a la lista de pendientes de abajo.',
+      accEmpty: 'Nadie tiene saldo acumulado todavía.',
       note: 'Pagas desde TU billetera: cada lote (máx. 4 pagos) pide tu confirmación en la billetera. El juego no guarda llaves ni paga solo. Los montos de los retiros son NETOS: ya traen tu comisión descontada (la comisión y el mínimo son los de tu panel de precios).'
     } : {
       title: '🧾 WITHDRAWALS TO PAY — OWNER ONLY', cycle: 'Cycle', closes: 'closes',
@@ -7806,6 +7783,9 @@ ffmsRender();
       noSender: 'The wallet is not ready to send — reconnect it and try again.',
       testMode: '🧪 TEST MODE: sends are disabled in this environment — no payment leaves here.',
       huevasNote: '🥚 SPAWN ARE NEVER PAID IN GRAM (your decision — OPTION A): they serve ONLY as a discount toward the first NFT (max 25% · floor 1.95 GRAM) and reset to 0 at the cycle close. Below are only the real withdrawals: the in-game Stars balance and the GRAM King-bounty balance — those never were spawn.',
+      accTitle: '💼 ACCUMULATED TO WITHDRAW — REAL TIME', accNet: 'Net', accBelowMin: 'below the minimum',
+      accNote: 'All the withdrawable credit each player has accumulated RIGHT NOW — whether or not they own an NFT: their GRAM from the King bounty and their in-game Stars (with their GRAM equivalent). The net is the reference under your current fee and minimum; when a player requests a withdrawal, their row moves to the pending list below.',
+      accEmpty: 'Nobody has an accumulated balance yet.',
       note: 'You pay from YOUR wallet: every batch (max 4 payments) asks your confirmation in the wallet. The game holds no keys and never pays on its own. Withdrawal amounts are NET: your fee is already deducted (the fee and minimum are the ones in your price panel).'
     };
   }
@@ -7851,6 +7831,32 @@ ffmsRender();
        then GRAM bounty balance), exactly as before. */
     var h = '<div style="color:#9fc4ae;font-size:12px;margin-bottom:6px">' + L.cycle + ' ' + escH(payData.cycleKey) + ' · ' + L.closes + ' ' + escH(payData.cycleEnds) + '</div>';
     h += '<div style="color:#e9f5ee;font-size:12.5px;line-height:1.5">' + L.huevasNote + '</div>';
+    /* GG-5608EF + GG-B4E524: the real-time ACCUMULATED table —
+       every player's withdrawable credit right now (GRAM
+       King-bounty balance + in-game Stars balance at its
+       GRAM equivalent), served by the server as
+       payData.balances and rendered above the two pending
+       queues. EVERY player counts, owners included: this is
+       real accumulated money, not the huevas discount pool —
+       the pot card (tgDiscountTotals) reads 0 for an owner
+       like Efra by design, because that pool only counts
+       non-owners saving huevas toward a first NFT; his real
+       credit (the GRAM bounty) lives HERE. */
+    var bals = payData.balances || [];
+    h += '<div style="margin-top:14px;color:#ffe9a8;font-weight:800">' + L.accTitle + '</div>';
+    h += '<div style="color:#9fc4ae;font-size:12px;line-height:1.45;margin-top:2px">' + L.accNote + '</div>';
+    if (bals.length) {
+      h += '<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px">';
+      bals.forEach(function(b){
+        h += '<tr style="border-top:1px solid rgba(232,193,90,.18)">' +
+          '<td style="padding:4px">' + escH(b.name || ('#' + b.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px">' + escH(shortW(b.wallet)) + '</span></td>' +
+          '<td style="padding:4px;text-align:right">💰 ' + nanoToTonTxt(b.gramNano) + ' GRAM<br><span style="color:#9fc4ae;font-size:11px">⭐ ' + Number(b.stars || 0).toLocaleString('en-US') + ' ≈ ' + nanoToTonTxt(b.starsNano) + ' GRAM</span></td>' +
+          '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(b.totalNano) + ' GRAM<br><span style="color:#9fc4ae;font-size:11px;font-weight:600">' + L.accNet + ' ' + nanoToTonTxt(b.netNano) + (b.payable ? '' : ' · ' + L.accBelowMin) + '</span></td></tr>';
+      });
+      h += '</table>';
+    } else {
+      h += '<div style="color:#9fc4ae;font-size:12.5px;margin-top:4px">' + L.accEmpty + '</div>';
+    }
     /* GG-D65F63: pending IN-GAME STARS BALANCE withdrawals —
        their own rows and their own batches (same owner-signed
        pattern: he pays the NET GRAM from his wallet, then the

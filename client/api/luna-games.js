@@ -13628,7 +13628,14 @@ export async function tgHandler(req, res) {
        withdrawal sections ride the same response (below):
        the Stars balance and the GRAM bounty balance are
        separate money that never was huevas, and their flows
-       are exactly as before. */
+       are exactly as before.
+       GG-5608EF: the same response ALSO carries `balances` —
+       the real-time accumulated-withdrawable table Goliath
+       asked back for: every player's current GRAM bounty
+       balance and in-game Stars balance (at its live GRAM
+       equivalent), a combined total and the NET reference
+       under his live fee/minimum. Huevas are NOT in it —
+       they are never withdrawable (OPCIÓN A stands). */
     if (action === 'tgPayoutTable') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       const prices = await tgGetPrices();
@@ -13672,6 +13679,44 @@ export async function tgHandler(req, res) {
           netTon: Number(w.netNano || 0) / 1e9, netNano: String(w.netNano || '0'),
           wallet: String(w.wallet || ''), at: Number(w.at || 0),
         }));
+      /* GG-5608EF: the real-time ACCUMULATED balances — one
+         row per player who right now holds a withdrawable
+         balance: the GRAM bounty balance (the `gram` field,
+         integer nanograms) and the in-game Stars balance
+         (the `stars` field) at its GRAM equivalent under the
+         live starValueTon rate, a combined GRAM total, and
+         the NET reference under the owner's live fee and
+         minimum — the fee taken once, on the combined gross,
+         with the same BigInt-floor discipline as
+         tgGramWithdrawAmount / tgStarsWithdrawAmount. A
+         balance already debited by a pending withdrawal
+         request is no longer in these fields, so nothing is
+         counted twice (the pending requests render in their
+         own sections above). Huevas (points) are NOT read
+         here at all: per GG-95BC33 they are never
+         withdrawable. Sorted biggest first, like the old
+         month-end table. */
+      const balances = [];
+      for (const prow of await tgAllPlayers()) {
+        const gramNano = Math.max(0, Math.floor(Number(prow.rec.gram) || 0));
+        const stars = Math.max(0, Math.floor(Number(prow.rec.stars) || 0));
+        if (!(gramNano > 0) && !(stars > 0)) continue;
+        const starsAmt = tgStarsWithdrawAmount(stars, prices);
+        const combined = tgGramWithdrawAmount(gramNano + Number(starsAmt.grossNano), prices);
+        balances.push({
+          tgId: String(prow.id), name: String(prow.rec.name || ''), wallet: String(prow.rec.wallet || ''),
+          gramNano: String(gramNano), gramTon: gramNano / 1e9,
+          stars, starsNano: starsAmt.grossNano, starsTon: starsAmt.grossTon,
+          totalNano: combined.grossNano, totalTon: combined.grossTon,
+          feeNano: combined.feeNano, feeTon: combined.feeTon,
+          netNano: combined.netNano, netTon: combined.netTon,
+          payable: combined.payable,
+        });
+      }
+      balances.sort((a, b) => {
+        const x = BigInt(b.totalNano), y = BigInt(a.totalNano);
+        return x > y ? 1 : x < y ? -1 : 0;
+      });
       return res.status(200).json({
         ok: true, tg: true, cycleKey: d.cycleKey, cycleEnds: d.cycleEnds,
         redeemTonPer100: d.redeemTonPer100, discountMaxPct: d.discountMaxPct,
@@ -13681,6 +13726,7 @@ export async function tgHandler(req, res) {
         totalTon: d.totalTon, totalNano: d.totalNano,
         starWithdrawals,
         gramWithdrawals,
+        balances,
       });
     }
 
