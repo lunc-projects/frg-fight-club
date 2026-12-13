@@ -10553,6 +10553,27 @@ export async function ffrHandler(req, res) {
    visible with reason 'no-nft', are excluded from the payable
    total, and can never be marked paid. The 5% fee and the
    0.4 TON minimum stay exactly as built (GG-CF311C fix).
+   GG-95BC33 (Goliath, Dec 12, 2026 — OPCIÓN A, FINAL): the
+   owner payouts above are ABOLISHED. Huevas NEVER convert to
+   GRAM under any circumstances — the GG-508B52 discount-only
+   rule is now the WHOLE rule and the "owner payouts REMAIN"
+   carve-out is gone. tgPayoutTable no longer computes or
+   lists any huevas payout (its rows are always empty and its
+   totals zero; it keeps serving the panel's Stars-balance
+   and GRAM-balance withdrawal sections, which are separate
+   balances that never were huevas and are unchanged), and
+   tgPayoutMarkPaid refuses every call with 410
+   huevas_not_payable before anything is read or written.
+   tgPayoutAmount / tgPayoutTableData remain in the file as
+   inert history — nothing calls them — and any stored
+   tg:payout:* marks are inert (no payout was ever made).
+   redeemTonPer100 survives in tg:config:prices ONLY as the
+   per-point reference rate of the mint DISCOUNT
+   (tgMintPriceFor / tgDiscountTotals): it prices a discount
+   toward the first NFT, never a payment. The 5% fee and the
+   0.4 GRAM minimum live on as the Stars/GRAM withdrawal
+   terms (tgStarsWithdrawAmount / tgGramWithdraw), which is
+   what they were always shared with.
 
    IN-GAME STARS COUNTER (GG-5F350B): the player record carries
    a `stars` field — OUR OWN in-game Stars counter, served by
@@ -12003,7 +12024,11 @@ async function tgMarketSettleFor(uid) {
    via the same tgNftsFor/tonapi path the market uses). A
    player with no linked wallet, an unverifiable wallet, or
    zero collection NFTs is NOT payable (reason 'no-nft') no
-   matter how large the balance. */
+   matter how large the balance.
+   GG-95BC33 (OPCIÓN A): DISABLED — nothing calls
+   tgPayoutAmount or tgPayoutTableData any more. Huevas are
+   never paid in GRAM; the functions stay only as the record
+   of how the abolished payout used to be computed. */
 function tgPayoutAmount(points, prices, feePctOverride) {
   const microPer100 = Math.round(Number(prices.redeemTonPer100) * 1e6);
   const pts = Math.max(0, Math.floor(Number(points) || 0));
@@ -12191,7 +12216,9 @@ const TG_FIGHT_TTL_SEC = 30 * 24 * 3600;
    GG-E4BD59 ONE-TIME MERGE BRIDGE: Goliath merged the cycle that
    would have closed 2026-12-28 with the following one, so the
    first players get a full extra cycle to accumulate before the
-   combined payout. While the natural computation lands on the
+   combined close (GG-95BC33: that close now zeroes huevas with
+   NO payout attached — huevas are discount-only). While the
+   natural computation lands on the
    "2026-12" cycle (2026-11-28 -> 2026-12-27) OR the "2027-01"
    cycle (2026-12-28 -> 2027-01-27), the effective cycle is the
    single merged cycle: id stays "2026-12" (records stamped in
@@ -12576,7 +12603,17 @@ export async function tgHandler(req, res) {
        discountMaxPct of the 2.6 TON mint base
        (tgDiscountCapNano — 0.65 TON at the settled 25%), so
        the aggregate can never show discount value past the
-       1.95 TON floor price, however many huevas are banked. */
+       1.95 TON floor price, however many huevas are banked.
+       GG-95BC33 (OPCIÓN A): totalTon in this response is that
+       capped DISCOUNT-CREDIT aggregate and nothing else.
+       Since the decision there is no huevas payout anywhere
+       for it to be confused with — it is never an amount owed
+       or payable to anyone; it only sizes the discount pool
+       toward first-NFT mints. (The comment above about owner
+       points belonging to "the owner's holder-payout design"
+       is superseded: an owner's banked points now simply sit
+       outside the discount pool and zero at the cycle close
+       like everyone else's.) */
     if (action === 'tgDiscountTotals') {
       const prices = await tgGetPrices();
       const cyc = tgCycle(Date.now());
@@ -13458,13 +13495,30 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
     }
 
-    /* Month-end payout table (GG-CF311C): OWNER ONLY — the
-       validated Telegram id is the whole gate, exactly like
-       tgAdminSavePrices; any other id gets a 403 and nothing
-       is read out. */
+    /* Owner panel data (GG-CF311C, reshaped by GG-95BC33):
+       OWNER ONLY — the validated Telegram id is the whole
+       gate, exactly like tgAdminSavePrices; any other id gets
+       a 403 and nothing is read out.
+       GG-95BC33 (OPCIÓN A): the huevas month-end payout is
+       ABOLISHED — this action no longer computes or lists any
+       huevas payout: rows are always empty, the totals always
+       zero, and the response carries huevasPayouts:'disabled'
+       so the page renders its discount-only note instead of a
+       table. The action survives because the panel's two
+       withdrawal sections ride the same response (below):
+       the Stars balance and the GRAM bounty balance are
+       separate money that never was huevas, and their flows
+       are exactly as before. */
     if (action === 'tgPayoutTable') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
-      const d = await tgPayoutTableData();
+      const prices = await tgGetPrices();
+      const cyc = tgCycle(Date.now());
+      const d = {
+        cycleKey: cyc.id, cycleEnds: cyc.ends,
+        redeemTonPer100: prices.redeemTonPer100, discountMaxPct: prices.discountMaxPct,
+        withdrawFeePct: prices.withdrawFeePct, withdrawMinTon: prices.withdrawMinTon,
+        rows: [], totalNano: '0', totalTon: 0,
+      };
       /* GG-D65F63 (Part C): the pending Stars-balance
          withdrawals ride the same response as their OWN rows —
          the owner pays them from the same panel, in their own
@@ -13502,6 +13556,7 @@ export async function tgHandler(req, res) {
         ok: true, tg: true, cycleKey: d.cycleKey, cycleEnds: d.cycleEnds,
         redeemTonPer100: d.redeemTonPer100, discountMaxPct: d.discountMaxPct,
         withdrawFeePct: d.withdrawFeePct, withdrawMinTon: d.withdrawMinTon,
+        huevasPayouts: 'disabled',
         rows: d.rows,
         totalTon: d.totalTon, totalNano: d.totalNano,
         starWithdrawals,
@@ -13509,62 +13564,16 @@ export async function tgHandler(req, res) {
       });
     }
 
-    /* Month-end payout mark (GG-CF311C): OWNER ONLY. Records
-       rows the owner has ALREADY paid from his own wallet (the
-       page sends from his TON Connect wallet and reports the
-       batch here only after the wallet confirms). Idempotent:
-       an already-paid row is a no-op. A row whose player has
-       no balance in the current cycle, whose NET is below the
-       owner's live withdraw minimum, or whose client-claimed
-       amount does not match the server's recomputed NET
-       rejects the whole call — marks are never written for
-       money the table does not show, and the amount recorded
-       is ALWAYS the server-computed net (a client amount is
-       only ever a cross-check, never the source).
-       GG-6C6B65: the table is rebuilt with fresh=true, so the
-       NFT-holder gate is re-verified against tonapi AT MARK
-       TIME — a player who held a collection NFT when the
-       owner viewed the table but has since transferred it
-       away fails row.payable here and the whole call rejects,
-       exactly like a below-minimum row. */
+    /* Month-end payout mark (GG-CF311C) — ABOLISHED by
+       GG-95BC33 (Goliath, OPCIÓN A): huevas are NEVER paid in
+       GRAM, under any circumstances, so there is nothing to
+       mark. OWNER ONLY as before (any other id gets the 403);
+       the owner himself gets a clean 410 huevas_not_payable,
+       before anything is read or written — no payout record
+       can ever be created through this action again. */
     if (action === 'tgPayoutMarkPaid') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
-      /* GG-9D4349: a test deployment never marks a payout — no
-         real payment can stand behind a mark there, and the
-         page's send bridge is disabled in test mode besides. */
-      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
-      const cyc = tgCycle(Date.now());
-      if (String(body.cycleKey || '') !== cyc.id) return res.status(400).json({ ok: false, error: 'stale cycle' });
-      const rowsIn = Array.isArray(body.rows) ? body.rows : null;
-      if (!rowsIn || !rowsIn.length || rowsIn.length > 100) return res.status(400).json({ ok: false, error: 'bad rows' });
-      const d = await tgPayoutTableData(true);
-      const byId = new Map(d.rows.map((r) => [r.tgId, r]));
-      const paidMap = d.paidMap;
-      for (const r of rowsIn) {
-        const id = String((r && r.tgId) || '');
-        const row = byId.get(id);
-        if (!row || !(Number(row.amountNano) > 0) || !row.payable) {
-          return res.status(400).json({ ok: false, error: 'row not payable' + (row && row.reason ? ' (' + row.reason + ')' : '') + ': ' + id });
-        }
-        if (r && r.amountNano !== undefined && String(r.amountNano) !== String(row.amountNano)) {
-          return res.status(400).json({ ok: false, error: 'amount mismatch: ' + id });
-        }
-        if (row.paid) continue; /* idempotent — already recorded */
-        paidMap[id] = {
-          points: row.points, amountNano: row.amountNano, amountTon: row.amountTon,
-          grossNano: row.grossNano, feeNano: row.feeNano,
-          txRef: String((r && r.txRef) || '').slice(0, 128), at: Date.now(), by: uid,
-        };
-      }
-      await packPipeline([['SET', tgKey('payout:' + cyc.id), JSON.stringify(paidMap)]]);
-      const fresh = await tgPayoutTableData(true);
-      return res.status(200).json({
-        ok: true, tg: true, cycleKey: fresh.cycleKey, cycleEnds: fresh.cycleEnds,
-        redeemTonPer100: fresh.redeemTonPer100, discountMaxPct: fresh.discountMaxPct,
-        withdrawFeePct: fresh.withdrawFeePct, withdrawMinTon: fresh.withdrawMinTon,
-        rows: fresh.rows,
-        totalTon: fresh.totalTon, totalNano: fresh.totalNano,
-      });
+      return res.status(410).json({ ok: false, error: 'huevas_not_payable' });
     }
 
     if (action === 'tgHello' || action === 'tgState') {

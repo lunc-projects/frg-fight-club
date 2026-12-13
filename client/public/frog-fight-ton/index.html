@@ -6214,7 +6214,7 @@ ffmsRender();
    but it is identity + balance display ONLY:
      - this module never sends: it only listens for connection
        status and reads the balance. The ONE deliberate exception
-       in the page is the OWNER month-end payout panel
+       in the page is the OWNER withdrawals panel
        (GG-CF311C), which reaches the SDK through the narrow
        window.__tonSendTx bridge published below — and that
        panel exists only while the owner gate passes (Goliath's
@@ -6348,7 +6348,7 @@ ffmsRender();
     tc = new TonConnectUI({ manifestUrl: MANIFEST_URL, actionsConfiguration: { twaReturnUrl: 'https://t.me/FrogFigthbot' } });
     /* READ-ONLY WIRING: this module only ever LISTENS for
        connection status. The single bridge below exists for the
-       OWNER month-end payout panel (GG-CF311C) in the tg module:
+       OWNER withdrawals panel (GG-CF311C) in the tg module:
        that panel is built only while the owner gate passes and
        it is the only caller — a send still needs Goliath's own
        wallet confirmation, and with no wallet connected the
@@ -7575,9 +7575,9 @@ ffmsRender();
     var es = lg === 'es';
     var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155 };
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de pago (%)', min: 'Pago mínimo (GRAM)', life: 'Caja de vidas (GRAM)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', evo: 'Evolución (GRAM)', evoSpeed: 'Acelerar evolución (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (GRAM)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', evo: 'Evolución (GRAM)', evoSpeed: 'Acelerar evolución (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
           shop: '🛒 TIENDA — POTENCIADORES · COFRE · FONDOS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. El fondo se cobra en Stars.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Fondo aleatorio (Stars)', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto' }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Payout fee (%)', min: 'Payout minimum (GRAM)', life: 'Life box (GRAM)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', evo: 'Evolution (GRAM)', evoSpeed: 'Evolution speed-up (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
+      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (GRAM)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', evo: 'Evolution (GRAM)', evoSpeed: 'Evolution speed-up (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
           shop: '🛒 SHOP — BOOSTS · CHEST · BACKGROUNDS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The background is charged in Stars.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random background (Stars)', auto: 'auto', fixed: 'set by you', clear: '↩ auto' };
     var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['evoTon', L.evo], ['evoSpeedStars', L.evoSpeed], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo]];
     /* GG-64F886: the TIENDA section — the premium chest and the
@@ -7693,36 +7693,27 @@ ffmsRender();
       }).catch(function(){ var line3 = document.getElementById('tgAdmLine'); if (line3) line3.textContent = L.fail; });
     });
   }
-  /* --- owner month-end payout panel (Goliath GG-CF311C) ---
-     The Terra flow's shape, on TON: the owner REVIEWS the
-     month's table first (server-computed from the players'
-     current-cycle points at the live redemption rate, LESS
-     his live withdraw fee, and payable only at or above his
-     live withdraw minimum — every row shows bruto / comisión
-     / neto and the page invents no amounts; batches send the
-     NET and below-minimum rows never enter one), then pays each batch FROM HIS
-     OWN connected wallet: TON Connect caps a transaction at
-     4 messages, so the sendable rows go out in batches of at
-     most 4 and EVERY batch needs his confirmation in the
-     wallet app. Only after the wallet confirms a batch does
-     the page report it (tgPayoutMarkPaid, owner-gated and
-     idempotent server-side) — a cancelled batch marks NOTHING.
-     A row already paid for the cycle renders PAGADO and can
-     never be sent again from here; a player who never linked
-     a wallet shows "sin billetera" and is excluded from every
-     batch — no address is ever guessed. The panel is built
-     only while the SAME owner gate as the price panel passes
-     (evalAdmin above); for everyone else it does not exist.
-     GG-6C6B65 GATE: a row is payable ONLY if the player
-     CURRENTLY holds a Frog Fight TON-collection NFT — the
-     server verifies ownership (tgNftsFor) when it builds the
-     table AND re-verifies it fresh when a batch is marked
-     paid, so this panel trusts row.payable / row.holder from
-     the server and never decides ownership itself: non-holder
-     rows render "sin NFT", never enter a batch (payBatches
-     also requires holder client-side, belt and braces), and a
-     mark for one rejects server-side. The 5% fee and the
-     0.4 TON minimum are unchanged. */
+  /* --- owner withdrawals panel (Goliath GG-CF311C; the
+     huevas payout was ABOLISHED by GG-95BC33, OPCIÓN A) ---
+     This panel used to be the month-end HUEVAS payout table.
+     GG-95BC33 (Dec 12, 2026): huevas are NEVER paid in GRAM —
+     they are discount-only (the first-NFT mint discount) — so
+     the table, its batches and tgPayoutMarkPaid are gone: the
+     server answers rows:[] / huevasPayouts:'disabled' and
+     refuses every mark with 410 huevas_not_payable. What
+     remains in this panel is the two REAL withdrawal queues,
+     unchanged: pending in-game STARS-balance withdrawals
+     (GG-D65F63) and pending GRAM-balance withdrawals — the
+     King bounty (GG-114EA6). Those balances never were
+     huevas. The owner still pays each batch FROM HIS OWN
+     connected wallet (TON Connect caps a transaction at 4
+     messages; every batch needs his confirmation in the
+     wallet app) and only after the wallet confirms does the
+     page mark the rows (tgStarsWithdrawMarkPaid /
+     tgGramWithdrawMarkPaid) — a cancelled batch marks
+     NOTHING. The panel is built only while the SAME owner
+     gate as the price panel passes (evalAdmin above); for
+     everyone else it does not exist. */
   var payBox = null, payData = null, payBusy = false;
 
   /* TON -> nanotons by STRING math only (no float dust):
@@ -7762,35 +7753,27 @@ ffmsRender();
   function payStrings(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     return lg === 'es' ? {
-      title: '🧾 PAGOS DE FIN DE MES — SOLO TÚ', cycle: 'Ciclo', closes: 'cierra el',
-      player: 'Jugador', pts: 'Huevas', noWallet: 'sin billetera', paidTag: '✅ PAGADO',
-      gross: 'Bruto', fee: 'Comisión', net: 'Neto', belowMin: 'bajo el mínimo', noNft: 'sin NFT', maxDisc: 'desc. máx',
-      total: 'TOTAL', toPay: 'neto por pagar', paidWord: 'pagados',
-      payBatch: '💸 PAGAR LOTE', payments: 'pagos', refresh: '↻ Actualizar tabla',
-      loading: 'Cargando la tabla…', loadFail: 'La tabla no cargó — toca Actualizar.',
-      empty: 'Nadie tiene saldo por pagar en este ciclo.',
+      title: '🧾 RETIROS POR PAGAR — SOLO TÚ', cycle: 'Ciclo', closes: 'cierra el',
+      payBatch: '💸 PAGAR LOTE', payments: 'pagos', refresh: '↻ Actualizar',
+      loading: 'Cargando…', loadFail: 'No cargó — toca Actualizar.',
       approve: '✍️ Aprueba el lote en tu billetera…',
       sent: '✅ Lote enviado y marcado como pagado.',
       cancelled: 'Lote no enviado (cancelado o falló) — no se marcó nada.',
-      markFail: '⚠️ El lote SE ENVIÓ pero el marcado falló — NO lo pagues otra vez; hay que registrarlo a mano.',
       noSender: 'La billetera no está lista para enviar — reconéctala e inténtalo de nuevo.',
       testMode: '🧪 MODO PRUEBA: los envíos están desactivados en este entorno — ningún pago sale de aquí.',
-      note: 'Pagas desde TU billetera: revisa la tabla y cada lote (máx. 4 pagos) pide tu confirmación en la billetera. El juego no guarda llaves ni paga solo. Los montos son NETOS: ya traen tu comisión descontada, y lo que no llega a tu mínimo se muestra como «bajo el mínimo» pero no entra en ningún lote. «Sin billetera» = ese jugador aún no conectó la suya: no se le puede pagar todavía. SOLO se paga a quien tenga un NFT de la colección Frog Fight GRAM en su billetera: la propiedad se verifica en cadena al armar la tabla y OTRA VEZ al marcar el pago — quien no tiene NFT sale como «sin NFT» y nunca entra en un lote.'
+      huevasNote: '🥚 LAS HUEVAS NO SE PAGAN EN GRAM (tu decisión — OPCIÓN A): sirven SOLO como descuento para el primer NFT (máx 25% · piso 1.95 GRAM) y se reinician a 0 al cierre del ciclo. Aquí abajo solo aparecen los retiros de verdad: el saldo en Stars del juego y el saldo en GRAM del botín del Rey — eso nunca fue huevas.',
+      note: 'Pagas desde TU billetera: cada lote (máx. 4 pagos) pide tu confirmación en la billetera. El juego no guarda llaves ni paga solo. Los montos de los retiros son NETOS: ya traen tu comisión descontada (la comisión y el mínimo son los de tu panel de precios).'
     } : {
-      title: '🧾 MONTH-END PAYOUTS — OWNER ONLY', cycle: 'Cycle', closes: 'closes',
-      player: 'Player', pts: 'Spawn', noWallet: 'no wallet', paidTag: '✅ PAID',
-      gross: 'Gross', fee: 'Fee', net: 'Net', belowMin: 'below minimum', noNft: 'no NFT', maxDisc: 'max disc.',
-      total: 'TOTAL', toPay: 'net to pay', paidWord: 'paid',
-      payBatch: '💸 PAY BATCH', payments: 'payments', refresh: '↻ Refresh table',
-      loading: 'Loading the table…', loadFail: 'The table did not load — tap Refresh.',
-      empty: 'Nobody has a payable balance in this cycle.',
+      title: '🧾 WITHDRAWALS TO PAY — OWNER ONLY', cycle: 'Cycle', closes: 'closes',
+      payBatch: '💸 PAY BATCH', payments: 'payments', refresh: '↻ Refresh',
+      loading: 'Loading…', loadFail: 'It did not load — tap Refresh.',
       approve: '✍️ Approve the batch in your wallet…',
       sent: '✅ Batch sent and marked as paid.',
       cancelled: 'Batch not sent (cancelled or failed) — nothing was marked.',
-      markFail: '⚠️ The batch WAS SENT but the marking failed — do NOT pay it again; it must be recorded by hand.',
       noSender: 'The wallet is not ready to send — reconnect it and try again.',
       testMode: '🧪 TEST MODE: sends are disabled in this environment — no payment leaves here.',
-      note: 'You pay from YOUR wallet: review the table, and every batch (max 4 payments) asks your confirmation in the wallet. The game holds no keys and never pays on its own. Amounts are NET: your fee is already deducted, and anything under your minimum shows as "below minimum" but never enters a batch. "No wallet" = that player has not connected theirs yet: they cannot be paid yet. ONLY players holding a Frog Fight GRAM collection NFT in their wallet get paid: ownership is verified on-chain when the table is built and AGAIN when a payment is marked — a player with no NFT shows as "no NFT" and never enters a batch.'
+      huevasNote: '🥚 SPAWN ARE NEVER PAID IN GRAM (your decision — OPTION A): they serve ONLY as a discount toward the first NFT (max 25% · floor 1.95 GRAM) and reset to 0 at the cycle close. Below are only the real withdrawals: the in-game Stars balance and the GRAM King-bounty balance — those never were spawn.',
+      note: 'You pay from YOUR wallet: every batch (max 4 payments) asks your confirmation in the wallet. The game holds no keys and never pays on its own. Withdrawal amounts are NET: your fee is already deducted (the fee and minimum are the ones in your price panel).'
     };
   }
   function payLine(msg){
@@ -7823,51 +7806,18 @@ ffmsRender();
       else if (body) body.textContent = payStrings().loadFail;
     }).catch(function(){ var b2 = document.getElementById('tgPayBody'); if (b2) b2.textContent = payStrings().loadFail; });
   }
-  function payBatches(){
-    /* Sendable = payable (NET at or above the owner's minimum
-       AND a current collection-NFT holder, as the server
-       computed it — row.payable already includes the GG-6C6B65
-       gate; r.holder is required again here, belt and braces)
-       AND has a linked wallet AND not yet paid. Batches carry
-       the NET amount (amountNano is the net server-side). TON
-       Connect allows at most 4 messages per transaction. */
-    var sendable = (payData.rows || []).filter(function(r){ return !r.paid && r.payable && r.holder && r.wallet; });
-    var out = [];
-    for (var i = 0; i < sendable.length; i += 4) out.push(sendable.slice(i, i + 4));
-    return out;
-  }
   function renderPayTable(){
     var body = document.getElementById('tgPayBody');
     if (!body || !payData) return;
     var L = payStrings();
-    var rows = payData.rows || [];
-    if (!rows.length) { body.innerHTML = '<div>' + L.empty + '</div>'; return; }
-    var h = '<div style="color:#9fc4ae;font-size:12px;margin-bottom:6px">' + L.cycle + ' ' + escH(payData.cycleKey) + ' · ' + L.closes + ' ' + escH(payData.cycleEnds) +
-      (payData.withdrawFeePct != null && payData.withdrawMinTon != null ? ' · ' + L.fee + ' ' + escH(String(payData.withdrawFeePct)) + '% · min ' + escH(String(payData.withdrawMinTon)) + ' GRAM' : '') +
-      (payData.discountMaxPct != null ? ' · ' + L.maxDisc + ' ' + escH(String(payData.discountMaxPct)) + '%' : '') + '</div>';
-    h += '<table style="width:100%;border-collapse:collapse;font-size:12.5px">';
-    h += '<tr style="color:#9fc4ae;text-align:left"><th style="padding:3px 4px">' + L.player + '</th><th style="padding:3px 4px;text-align:right">' + L.pts + '</th><th style="padding:3px 4px;text-align:right">' + L.gross + '</th><th style="padding:3px 4px;text-align:right">' + L.fee + '</th><th style="padding:3px 4px;text-align:right">' + L.net + '</th><th style="padding:3px 4px"></th></tr>';
-    var unpaidNano = 0n, paidCount = 0;
-    rows.forEach(function(r){
-      /* amountNano is the NET (server-computed). The total is
-         the total NET PAYABLE: unpaid rows at or above the
-         minimum only — below-minimum rows are shown, never
-         summed into what can go out. */
-      if (r.paid) paidCount++; else if (r.payable) unpaidNano += BigInt(String(r.amountNano || '0'));
-      var tag = '';
-      if (r.paid) tag = '<span style="color:#7ee2a0;font-weight:800">' + L.paidTag + '</span>';
-      else if (r.reason === 'no-nft') tag = '<span style="color:#e2a07e;font-weight:800">' + L.noNft + '</span>';
-      else if (!r.payable) tag = '<span style="color:#e2a07e;font-weight:800">' + L.belowMin + '</span>';
-      h += '<tr style="border-top:1px solid rgba(232,193,90,.18)">' +
-        '<td style="padding:4px">' + escH(r.name || ('#' + r.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px">' + (r.wallet ? escH(shortW(r.wallet)) : L.noWallet) + (r.holder ? ' · 🐸×' + Number(r.nftCount || 1) : '') + '</span></td>' +
-        '<td style="padding:4px;text-align:right">' + Number(r.points || 0).toLocaleString('en-US') + '</td>' +
-        '<td style="padding:4px;text-align:right;color:#9fc4ae">' + nanoToTonTxt(r.grossNano) + '</td>' +
-        '<td style="padding:4px;text-align:right;color:#9fc4ae">−' + nanoToTonTxt(r.feeNano) + (r.feePct != null ? ' <span style="font-size:11px' + (r.evoFee ? ';color:#c9a7ff;font-weight:800' : '') + '">(' + escH(String(r.feePct)) + '%' + (r.evoFee ? ' 🧬' : '') + ')</span>' : '') + '</td>' +
-        '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">' + nanoToTonTxt(r.amountNano) + '</td>' +
-        '<td style="padding:4px;text-align:right">' + tag + '</td></tr>';
-    });
-    h += '</table>';
-    h += '<div style="margin-top:8px;color:#ffe9a8;font-weight:800">' + L.total + ': 💎 ' + nanoToTonTxt(String(unpaidNano)) + ' GRAM ' + L.toPay + ' · ' + paidCount + ' ' + L.paidWord + '</div>';
+    /* GG-95BC33 (OPCIÓN A): no huevas table any more — the
+       server no longer computes one (rows always empty,
+       huevasPayouts:'disabled'). The panel opens with the
+       cycle line and the discount-only note; below it, only
+       the two real withdrawal queues render (Stars balance,
+       then GRAM bounty balance), exactly as before. */
+    var h = '<div style="color:#9fc4ae;font-size:12px;margin-bottom:6px">' + L.cycle + ' ' + escH(payData.cycleKey) + ' · ' + L.closes + ' ' + escH(payData.cycleEnds) + '</div>';
+    h += '<div style="color:#e9f5ee;font-size:12.5px;line-height:1.5">' + L.huevasNote + '</div>';
     /* GG-D65F63: pending IN-GAME STARS BALANCE withdrawals —
        their own rows and their own batches (same owner-signed
        pattern: he pays the NET GRAM from his wallet, then the
@@ -7928,21 +7878,11 @@ ffmsRender();
       }
     }
     /* GG-9D4349: in TEST MODE the send bridge is disabled — no
-       batch buttons render at all (payBatch refuses besides),
-       so the owner's wallet can never be asked to send from a
-       test deployment. */
+       batch buttons render at all (the batch senders refuse
+       besides), so the owner's wallet can never be asked to
+       send from a test deployment. */
     if (window.__TG_TEST_MODE) h += '<div style="margin-top:8px;color:#ffb3a8;font-weight:800">' + L.testMode + '</div>';
-    var batches = window.__TG_TEST_MODE ? [] : payBatches();
-    batches.forEach(function(batch, i){
-      var bn = 0n; batch.forEach(function(r){ bn += BigInt(String(r.amountNano || '0')); });
-      h += '<button type="button" data-paybatch="' + i + '" style="margin-top:8px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' +
-        L.payBatch + ' ' + (i + 1) + ' — ' + batch.length + ' ' + L.payments + ' · 💎 ' + nanoToTonTxt(String(bn)) + ' GRAM</button>';
-    });
     body.innerHTML = h;
-    batches.forEach(function(batch, i){
-      var btn = body.querySelector('[data-paybatch="' + i + '"]');
-      if (btn) btn.addEventListener('click', function(){ payBatch(batch, btn); });
-    });
     (payData.__wdBatches || []).forEach(function(batch, i){
       var btn = body.querySelector('[data-wdbatch="' + i + '"]');
       if (btn) btn.addEventListener('click', function(){ payWdBatch(batch, btn); });
@@ -8008,34 +7948,6 @@ ffmsRender();
     }).catch(function(){
       payBusy = false;
       payLine(L.cancelled);
-    });
-  }
-  function payBatch(batch, btn){
-    /* GG-9D4349: belt and braces — even if a batch button were
-       somehow rendered in TEST MODE, the send never starts. */
-    if (window.__TG_TEST_MODE) { payLine(payStrings().testMode); return; }
-    if (payBusy || !payData) return;
-    var L = payStrings();
-    if (typeof window.__tonSendTx !== 'function') { payLine(L.noSender); return; }
-    payBusy = true;
-    if (btn) btn.disabled = true;
-    payLine(L.approve);
-    var msgs = batch.map(function(r){ return { address: r.wallet, amount: String(r.amountNano) }; });
-    var tx = { validUntil: Math.floor(Date.now() / 1000) + 600, messages: msgs };
-    window.__tonSendTx(tx).then(function(res){
-      var ref = (res && res.boc) ? String(res.boc).slice(0, 44) : 'sent';
-      var rows = batch.map(function(r){ return { tgId: r.tgId, txRef: ref }; });
-      return call('tgPayoutMarkPaid', { cycleKey: payData.cycleKey, rows: rows }).then(function(mres){
-        payBusy = false;
-        if (mres.d && mres.d.ok) { payData = mres.d; renderPayTable(); payLine(L.sent); }
-        else payLine(L.markFail);
-      }).catch(function(){ payBusy = false; payLine(L.markFail); });
-    }).catch(function(){
-      /* Rejected/cancelled in the wallet: nothing was sent,
-         and NOTHING is marked — the batch stays payable. */
-      payBusy = false;
-      payLine(L.cancelled);
-      renderPayTable();
     });
   }
 
