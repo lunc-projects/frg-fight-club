@@ -991,7 +991,10 @@ body.playing #tgStrip{display:none!important}
          the live reference rate, integer nanotons — NEVER the
          Terra pot endpoint, never a payment promise). The
          countdown runs to the monthly cycle close (the 28th,
-         00:00 ET), when the accumulated credit resets. -->
+         00:00 ET), when the accumulated credit resets.
+         GG-E4BD59: the Dec-2026 + Jan-2027 cycles are merged
+         server-side — this cycle closes 2027-01-28 (potTargetMs
+         carries the matching one-time bridge). -->
     <div class="card" id="potCard">
       <div class="subTitle" style="margin-bottom:4px">💰 <span data-i="potTitle">ACCUMULATED DISCOUNT</span></div>
       <p class="note center" style="margin-bottom:2px" data-i="potLabel">PLAYERS' ACCUMULATED DISCOUNT CREDIT</p>
@@ -5922,6 +5925,12 @@ ffmsRender();
     if (w.getDate() >= 28) { tm += 1; if (tm > 11) { tm = 0; ty += 1; } }
     var targetWall = new Date(ty, tm, 28, 0, 0, 0).getTime();
     if (targetWall <= etWall) { tm += 1; if (tm > 11) { tm = 0; ty += 1; } targetWall = new Date(ty, tm, 28, 0, 0, 0).getTime(); }
+    /* GG-E4BD59 one-time merge (mirrors the server's tgCycle
+       bridge): the 2026-12-28 close does not exist — the merged
+       cycle closes 2027-01-28 — so a countdown landing on
+       2026-12-28 ET jumps to the January close. */
+    var tw = new Date(targetWall);
+    if (tw.getFullYear() === 2026 && tw.getMonth() === 11 && tw.getDate() === 28) { targetWall = new Date(2027, 0, 28, 0, 0, 0).getTime(); }
     return targetWall - offset;
   }
   function fmtCd(ms){

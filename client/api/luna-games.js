@@ -10438,6 +10438,10 @@ export async function ffrHandler(req, res) {
    in-memory (the record itself is re-stamped on the player's
    next action). Lives + missions keep their own ET-day logic,
    untouched by the cycle.
+   GG-E4BD59 ONE-TIME EXCEPTION: the "2026-12" and "2027-01"
+   cycles are MERGED into one (see tgCycle) — no reset at
+   2026-12-28; the combined cycle zeroes at 00:00 ET on
+   2027-01-28 and monthly rhythm resumes from "2027-02".
 
    REFERRALS: tgHello accepts the bot's startapp ref code
    (start_param "ref_<code>") and records it on the player record
@@ -12183,14 +12187,28 @@ const TG_FIGHT_TTL_SEC = 30 * 24 * 3600;
 
 /* The current monthly cycle (see the block comment): derived from
    the ET calendar day (fflDay). On the 28th itself the NEW cycle
-   is already running — the boundary is 00:00 ET on the 28th. */
+   is already running — the boundary is 00:00 ET on the 28th.
+   GG-E4BD59 ONE-TIME MERGE BRIDGE: Goliath merged the cycle that
+   would have closed 2026-12-28 with the following one, so the
+   first players get a full extra cycle to accumulate before the
+   combined payout. While the natural computation lands on the
+   "2026-12" cycle (2026-11-28 -> 2026-12-27) OR the "2027-01"
+   cycle (2026-12-28 -> 2027-01-27), the effective cycle is the
+   single merged cycle: id stays "2026-12" (records stamped in
+   December never go stale, January joins land in the same
+   cycle) and it ends 2027-01-28 (00:00 ET), when the single
+   reset lands. From 2027-01-28 the natural computation yields
+   "2027-02" and the monthly rhythm resumes — the bridge can
+   never re-trigger, as no later cycle id matches either key. */
 function tgCycle(now) {
   const day = fflDay(now); /* ET "YYYY-MM-DD" */
   let y = Number(day.slice(0, 4)), m = Number(day.slice(5, 7));
   const d = Number(day.slice(8, 10));
   if (d >= 28) { m += 1; if (m > 12) { m = 1; y += 1; } }
   const ends = y + '-' + String(m).padStart(2, '0') + '-28';
-  return { id: ends.slice(0, 7), ends };
+  const id = ends.slice(0, 7);
+  if (id === '2026-12' || id === '2027-01') return { id: '2026-12', ends: '2027-01-28' }; /* GG-E4BD59 merged cycle */
+  return { id, ends };
 }
 /* Lazy period reset: if the record belongs to an older cycle, its
    spendable points zero out and the record is re-stamped. Returns
