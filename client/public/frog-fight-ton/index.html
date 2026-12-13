@@ -185,9 +185,10 @@ body::before{
    the round 🌐 button in the topbar) — same element, same i18n
    wiring, styled as a readable full-width dropdown for the sheet. */
 select#langSel{appearance:none;-webkit-appearance:none;width:100%;min-height:46px;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:#0b1712;color:#e9f5ee;font-size:15px;font-weight:700;padding:10px 12px;cursor:pointer}
-/* GG-D1123E: the ONE ⚙️ gear (topbar, far right — it hides with
-   the topbar while a fight runs) and its small settings sheet,
-   same bottom-sheet pattern as #tgPaySheet. */
+/* GG-D1123E: the ONE ⚙️ gear and its small settings sheet, same
+   bottom-sheet pattern as #tgPaySheet. GG-49EE31: the gear moved
+   from the topbar to the far right of the #tgStrip row (it hides
+   with the strip while a fight runs). */
 #ffGearBtn{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--hair);background:#0b1712;color:#e9f5ee;font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 #ffSetSheet{position:fixed;inset:0;z-index:430;background:rgba(3,10,6,.78);display:none;align-items:flex-end;justify-content:center}
 #ffSetSheet.open{display:flex}
@@ -745,7 +746,11 @@ window.__tgEnvApply = function(env){
      while a fight runs (body.playing), like the topbar, so it
      never touches the arena. -->
 <style>
-#tgStrip{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:center;max-width:560px;margin:10px auto 0;padding:0 10px;box-sizing:border-box}
+#tgStrip{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-start;max-width:560px;margin:10px auto 0;padding:0 10px;box-sizing:border-box}
+/* GG-49EE31: the ⚙️ gear moved here from the topbar — the far
+   right end of the strip row (margin-left:auto), same button,
+   same settings sheet. It hides with the strip during fights. */
+#tgStrip #ffGearBtn{margin-left:auto;width:36px;height:36px;font-size:17px}
 #tgStrip .tgPill{display:flex;align-items:center;gap:5px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:4px 9px;font-size:13px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.2;box-shadow:0 3px 8px rgba(0,0,0,.35);white-space:nowrap}
 #tgStrip .tgLbl{font-size:9px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
 body.playing #tgStrip{display:none!important}
@@ -757,6 +762,11 @@ body.playing #tgStrip{display:none!important}
   <div class="tgPill"><span>💰</span><span class="tgLbl" id="tgStripGramLbl" style="display:none"></span><span id="tgStripGramVal" style="color:#d9b3ff">—</span></div>
   <div class="tgPill" id="tgStripWal" style="display:none"><span>💎</span><span class="tgLbl" id="tgStripWalLbl"></span><span id="tgStripWalVal" style="color:#8ad8ff">—</span></div>
   <div class="tgPill"><span>🥚</span><span id="tgStripPtsVal" style="color:#8affc1">—</span></div>
+  <!-- GG-49EE31: the ⚙️ gear lives at the strip row's far right
+       now (moved out of the FROG FIGHT 1V1 topbar at Goliath's
+       photo marks); its settings sheet (#ffSetSheet) and wiring
+       are unchanged — everything binds by id. -->
+  <button id="ffGearBtn" type="button" aria-label="Ajustes / Settings">⚙️</button>
 </div>
 <div id="tonBar">
   <div class="tbT">🐸 FROG FIGHT · TELEGRAM / GRAM — VISTA PREVIA</div>
@@ -800,8 +810,14 @@ body.playing #tgStrip{display:none!important}
   <div class="topbar">
     <div class="logoBadge">🐸</div>
     <div class="topTitle"><b>FROG FIGHT 1v1</b><small>FROGZTRIK · POND DOJO</small></div>
-    <div class="livesPill" id="fflPill" title="1 life = 1 full run — all 7 rivals, King included">❤️ <span id="fflCount">50</span></div>
-    <button id="ffGearBtn" type="button" aria-label="Ajustes / Settings">⚙️</button>
+    <!-- GG-49EE31 (Goliath's photo): the ❤️ lives pill that sat
+         here (#fflPill / #fflCount) is REMOVED — crossed out in
+         his photo; lives live ONLY in the strip pill now (top
+         left, GG-0B7D6A). fflRender() already null-guards both
+         nodes, so it no-ops; the game logic (fflData) and the
+         strip pill (same d.lives state push via __tgBalApply)
+         are untouched. The ⚙️ gear also moved out of this band
+         to the strip row's far right (see #tgStrip). -->
   </div>
 
   <!-- GG-D1123E (Goliath): the settings sheet — the topbar's 🌐
