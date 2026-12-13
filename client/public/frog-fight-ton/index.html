@@ -103,6 +103,21 @@ window.tgStarRate = function(){ var p = window.__tgPrices; var r = p ? Number(p.
 window.tgStarsFor = function(ton){ return Number(ton) / window.tgStarRate(); };
 window.tgStarsFmt = function(ton){ var v = window.tgStarsFor(ton); if (!(v > 0)) return ''; return v < 1 ? '⭐ 1' : '⭐ ' + Math.round(v); };
 window.tgStarsSuffix = function(ton){ var s = window.tgStarsFmt(ton); return s ? ' · ' + s : ''; };
+/* GG-54DC92: the owner's panel-set Stars price for a boost code
+   (tg:config:prices boostStars, published by tgPrices into
+   window.__tgBoostStars). The SERVER charges exactly this for
+   the code (tgStarsPriceFor reads the same map first), so
+   every page surface that prints a boost's Stars figure must
+   use it when an entry exists — the shop cards and the payment
+   sheet never read the map, so after the owner set his prices
+   they kept printing the derived "default" figures (his save
+   was fine; the displays were not). Mirrors the server's
+   clean: whole Stars 1..100000, else null. */
+window.tgBoostFixedStars = function(code){
+  var m = window.__tgBoostStars || {};
+  var v = Number(m[String(code || '').toUpperCase()]);
+  return (Number.isFinite(v) && Math.floor(v) === v && v >= 1 && v <= 100000) ? v : null;
+};
 </script>
 <style>
 /* TON preview: the owner admin card (deposit + code fields + game
@@ -3960,9 +3975,18 @@ function ffbShopCard(item, type, issued){
   const pct = ffbSalePctNow();
   const featured = ffbCtl && ffbCtl.global && ffbCtl.global.featuredFfb === item.code;
   const scaleCls = ['SILVER', 'GOLD', 'DIAMOND', 'CRIMSON'].includes(item.code) ? ' scaleItem' : '';
+  /* GG-54DC92: a panel-set Stars price for this code is THE
+     price (the server charges it, sale or not) — print it with
+     its GRAM twin at the live rate, the sheet's Stars-priced
+     convention; the derived line rules only codes the owner
+     has not set. */
+  const fixedStars = type !== 'chest' && typeof window.tgBoostFixedStars === 'function' ? window.tgBoostFixedStars(item.code) : null;
+  const priceHtml = fixedStars != null
+    ? '💎 ' + window.tonCeil1(fixedStars * window.tgStarRate()).toFixed(1) + ' GRAM · ⭐ ' + fixedStars
+    : (pct ? '<s>' + tonOnlyTxt(item.price) + tgStarsSuffix(tonRefTon(item.price)) + '</s> ' : '') + tonOnlyTxt(ffbPriceNow(item)) + tgStarsSuffix(tonRefTon(ffbPriceNow(item))) + (pct ? ' 🏷️' : '');
   return '<div class="ffbItem' + scaleCls + '"><img src="' + item.art + '" alt="" loading="lazy"><b>' + (featured ? '⭐ ' : '') + esc(item.name) + '</b>' +
     '<span class="fx">' + fxLine + '</span>' +
-    '<span class="pr">' + (pct ? '<s>' + tonOnlyTxt(item.price) + tgStarsSuffix(tonRefTon(item.price)) + '</s> ' : '') + tonOnlyTxt(ffbPriceNow(item)) + tgStarsSuffix(tonRefTon(ffbPriceNow(item))) + (pct ? ' 🏷️' : '') + '</span>' +
+    '<span class="pr">' + priceHtml + '</span>' +
     (left != null ? '<span class="left">' + left + ' / ' + cap + ' ' + t('ffbLeft') + '</span>' : '') +
     '<button type="button" data-buy="' + type + ':' + item.code + '"' + (soldOut ? ' disabled' : '') + '>' + (soldOut ? t('ffbSoldOut') : t('ffbBuy')) + '</button></div>';
 }
@@ -7196,7 +7220,7 @@ ffmsRender();
   window.__tgBoostStars = {};
   window.__tgBoostStarsAuto = {};
   window.__TON_LIFEBOX_TON = DEFAULTS.lifeBoxTon; /* GG-5535D6: the price the TON life-box flow charges when it activates */
-  var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon, life: DEFAULTS.lifeBoxTon, stars: null, bg: DEFAULTS.bgPriceStars };
+  var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon, life: DEFAULTS.lifeBoxTon, stars: null, bg: DEFAULTS.bgPriceStars, boost: null };
   function fmtTon(n){ return String(Math.round(Number(n) * 10000) / 10000); }
   /* The withdraw strings bake the minimum into all 18 dictionaries
      (ffrMin / ffrNeedMore) — swap the 💎 figure for the configured
@@ -7315,6 +7339,17 @@ ffmsRender();
     var bgMoved = P.bgPriceStars !== applied.bg;
     if (bgMoved) applied.bg = P.bgPriceStars;
     if (starsMoved || bgMoved) { try { if (window.__tgBgRender) window.__tgBgRender(); } catch (e) {} }
+    /* GG-54DC92: a boostStars-only save moves no flat figure
+       and no rate, so nothing above re-rendered the shop —
+       the cards kept the old Stars figures until a reload. A
+       changed map re-renders the shop and an open sheet, the
+       way a rate move does. */
+    var boostSig = ''; try { boostSig = JSON.stringify(window.__tgBoostStars || {}); } catch (e) {}
+    if (boostSig !== applied.boost) {
+      applied.boost = boostSig;
+      try { if (typeof ffbRenderShop === 'function') ffbRenderShop(); } catch (e) {}
+      try { if (window.__tgSheetRefresh) window.__tgSheetRefresh(); } catch (e) {}
+    }
     if (dirty) { try { applyI18n(); } catch (e) {} }
     if (starsMoved) {
       try { if (typeof ffbRenderShop === 'function') ffbRenderShop(); } catch (e) {}
@@ -9864,6 +9899,20 @@ ffmsRender();
         var item = null;
         for (var i = 0; i < list.length; i++) if (list[i].code === cur.code) { item = list[i]; break; }
         if (!item) return null;
+        /* GG-54DC92: a panel-set Stars price for this code is
+           THE price — the recipe carries its GRAM twin at the
+           live rate (the bgmint/evospeed rule below), so the
+           Stars row, the balance row and the pay button all
+           resolve back to exactly the owner's figure, which is
+           what the server charges. The derived figure rules
+           only codes the owner has not set. */
+        var fxStars = cur.type === 'chest' || typeof window.tgBoostFixedStars !== 'function' ? null : window.tgBoostFixedStars(cur.code);
+        if (fxStars != null) {
+          var frate = (typeof window.tgStarRate === 'function') ? window.tgStarRate() : 0.01;
+          return { name: item.name, art: item.art, glyph: '',
+            desc: ffbFxLine(item.fx),
+            ton: fxStars * frate, tonWas: null };
+        }
         var pct = ffbSalePctNow();
         return { name: item.name, art: item.art, glyph: '',
           desc: cur.type === 'chest' ? ('🎲 × ' + item.inside) : ffbFxLine(item.fx),
