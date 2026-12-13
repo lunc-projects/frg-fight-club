@@ -792,19 +792,13 @@ body.playing #tgStrip{display:none!important}
     <div class="bnavView" id="viewHome" data-bnav-view="home"></div>
     <div class="bnavView hidden" id="viewMarket" data-bnav-view="market"></div>
     <div class="bnavView hidden" id="viewWallet" data-bnav-view="wallet">
-      <div class="card" id="discCard">
-        <div class="subTitle" style="margin-bottom:4px">🏷️ <span data-i="menuWithdraw">DISCOUNT</span></div>
-        <!-- GG-508B52 + GG-6C6B65: this tab no longer carries
-             withdrawal terms. Huevas are discount credit (first
-             line); owner payouts exist only for collection-NFT
-             holders at cycle close and are run by the owner
-             (second line). The inherited Terra rewards body
-             (#ffrBody) is gone, so the dead ffrRender path can
-             never paint a withdraw balance here. -->
-        <p class="note center" data-i="discTabTxt" style="margin-bottom:6px">Your spawn are DISCOUNT CREDIT — only for players who don't own a Frog Fight NFT yet: when you buy yours they take up to 25% off its price (floor price 1.95 GRAM). The 💎 GRAM figure is only the reference for how much discount you have accumulated — spawn are never exchanged for GRAM and there is no self-serve withdrawal.</p>
-        <p class="note center" data-i="discTabPay" style="margin-bottom:8px">Owner payouts: at each monthly cycle close, the owner pays the accumulated GRAM ONLY to players holding a Frog Fight GRAM collection NFT in their wallet (verified on-chain when paying).</p>
-        <div id="tgDiscBody"><p class="note center" id="tgDiscMine" style="color:#ffe9a8;font-weight:800"></p></div>
-      </div>
+      <!-- GG-065148: the 🏷️ DISCOUNT card (#discCard) was removed
+           from this view at Goliath's request ("Elimina esos dos
+           carteles"). UI removal only — the huevas discount still
+           applies at the mint sheet (tgMintQuote) and the player's
+           own figure still renders on the home pot card (#potMine
+           via renderOwnDisc, whose #tgDiscMine write is gone with
+           the card). -->
     </div>
     <div class="bnavView hidden" id="viewRank" data-bnav-view="rank"></div>
     <div class="bnavView hidden" id="viewEvents" data-bnav-view="events"></div>
@@ -1280,7 +1274,9 @@ body.playing #tgStrip{display:none!important}
          the collection is ONE product, the RANDOM mint at
          ⭐ bgPriceStars (the mint box below), and the grid under
          it is a display-only gallery of all 100 (owned tiles
-         carry a TUYO / YOURS badge). COMPRAR opens the
+         carry a TUYO / YOURS badge). GG-E61861: that gallery
+         grid is REMOVED — the mint box is the whole card now.
+         COMPRAR opens the
          GG-8E3204 payment-choice sheet as the random mint (kind
          'bgmint', NO specific background id); its pay button
          stays locked in Phase 2 — nothing sells yet. -->
@@ -1288,8 +1284,6 @@ body.playing #tgStrip{display:none!important}
       <div class="subTitle" style="margin-bottom:4px">🎲 <span id="tgBgShopTitle">RANDOM BACKGROUND</span></div>
       <p class="note" id="tgBgShopNote" style="margin:2px 0 8px"></p>
       <div id="tgBgMintBox"></div>
-      <div class="subTitle" style="margin:12px 0 4px">🖼️ <span id="tgBgGalleryTitle">THE COLLECTION</span></div>
-      <div id="tgBgShopGrid" style="display:none;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:8px"></div>
       <div id="tgBgShopLine" class="note" style="margin-top:6px"></div>
     </div>
 
@@ -1333,12 +1327,13 @@ body.playing #tgStrip{display:none!important}
       </div>
     </div>
 
-    <div class="card" id="ffrefCard">
-      <div class="subTitle" style="margin-bottom:4px">🎁 <span data-i="ffrefTitle">REFER &amp; EARN — REFIERE Y GANA</span></div>
-      <p class="note" data-i="ffrefTxt">Share your link. When a NEW player opens it, registers with their wallet AND holds a fighter NFT, you earn +5 lives. One reward per invited wallet, ever.</p>
-      <div class="rowBtns"><input type="text" id="ffrefLink" readonly style="flex:1;min-width:0"><button type="button" class="btn gold" id="ffrefCopyBtn">📋 <span data-i="ffrefCopy">COPY</span></button></div>
-      <p class="note" id="ffrefStats" style="font-weight:800;margin-top:6px"></p>
-    </div>
+    <!-- GG-065148: the 🎁 REFER & EARN card (#ffrefCard, the legacy
+         web-link referral sign) was removed at Goliath's request
+         ("Elimina esos dos carteles"). UI removal only — referral
+         crediting is untouched: the Telegram referral link
+         (#tgRefBox in #tonBar, the one that pays the 50 huevas)
+         stays where it was, and ffrefTryRegister/ffrefRender
+         remain (both fully guarded; they no-op without the card). -->
 
     <div class="card" id="ffadCard" style="display:none">
       <div class="subTitle" style="margin-bottom:4px">📺 <span data-i="ffadTitle">ADS X VIDAS — WATCH ADS, EARN LIVES</span></div>
@@ -3982,7 +3977,8 @@ async function ffrefRender(addr){
     } catch (e) {}
   }
 }
-{ const cb = document.getElementById('ffrefCopyBtn'); if (cb) cb.onclick = () => { const el = $('ffrefLink'); if (el && el.value) { el.select(); try { navigator.clipboard.writeText(el.value); } catch (e) { document.execCommand('copy'); } const old = cb.innerHTML; cb.innerHTML = '✅'; setTimeout(() => { cb.innerHTML = old; }, 1500); } }; }
+/* GG-065148: the #ffrefCopyBtn binding went away with the
+   #ffrefCard removal above — the button no longer exists. */
 
 /* ---- Stage E: fighter market ----
    GG-CDFA18 rewired this section to the TON-native market (see
@@ -7007,8 +7003,9 @@ ffmsRender();
   }
 
   /* GG-508B52 + GG-5F21F8: the player's OWN accumulated discount,
-     shown on the discount card (#potMine) and in the discount
-     tab (#tgDiscMine). Computed from the player's REAL tg state
+     shown on the discount card (#potMine). (GG-065148: the wallet
+     tab's #tgDiscMine line went away with the #discCard removal.)
+     Computed from the player's REAL tg state
      (current-cycle points from the server) x the LIVE reference
      rate, in integer nanotons (points x microPer100 x 10 — the
      server's own per-point rule), rendered at FULL precision:
@@ -7041,8 +7038,6 @@ ffmsRender();
       : 'Your accumulated discount: 💎 ' + fmtNanoFullP(nano) + ' GRAM (≈ ' + pts + ' spawn) — up to ' + maxPct + '% toward your NFT (floor price ' + floorTxt + ' GRAM)';
     var mine = document.getElementById('potMine');
     if (mine) { mine.textContent = txt; mine.style.display = ''; }
-    var tab = document.getElementById('tgDiscMine');
-    if (tab) tab.textContent = txt;
   }
 
   /* --- GG-A1E178: IN-GAME boosts, 45-day expiry ---
@@ -8449,7 +8444,8 @@ ffmsRender();
    background the player does not own yet, tier-weighted
    60/25/10/5), and the 100 tiles below it are a display-only
    GALLERY (owned tiles carry a TUYO / YOURS badge; there are
-   no per-tile buy buttons anymore). The mint's COMPRAR opens
+   no per-tile buy buttons anymore). GG-E61861: the GALLERY
+   is removed — the shop card is the mint alone. The mint's COMPRAR opens
    the GG-8E3204 payment-choice sheet as kind 'bgmint' — NO
    specific background id — and its pay button stays locked
    in Phase 2, so nothing sells today; purchase completion
@@ -8687,8 +8683,9 @@ ffmsRender();
     lastLang = lg();
     var title = document.getElementById('tgBgTitle'); if (title) title.textContent = S().title;
     var note = document.getElementById('tgBgNote'); if (note) note.textContent = S().note + ' ' + S().priceEach.replace('{p}', bgPriceTxt());
-    /* GG-A04387: the Mercado shop (random mint + gallery)
-       renders from the same state, and the owner's admin-panel
+    /* GG-A04387: the Mercado shop (random mint; the gallery
+       was removed by GG-E61861) renders from the same state,
+       and the owner's admin-panel
        promo block stays mounted/labeled while his gate passes. */
     renderShop();
     if (gateOpen) { mountTest(); labelTest(); }
@@ -8759,13 +8756,9 @@ ffmsRender();
      so the tap ends there today; when the payments phase
      builds purchase completion, the server's tgBgDraw draws
      an unowned id (tier-weighted, never a duplicate) and
-     appends it to the buyer's bgs. Below the mint, the grid
-     is a display-only GALLERY of the whole collection: art
-     and name — NO per-tile rarity (GG-E34A66: rarity is a
-     post-mint surprise) — and a TUYO / YOURS badge on the
-     tiles the player already owns (he selects those in his
-     wallet, not here). No per-tile buy buttons, no per-tile
-     prices. The
+     appends it to the buyer's bgs. GG-E61861: the display-only
+     collection GALLERY that used to sit below the mint is
+     REMOVED — the mint is the card's only product now. The
      default arena (id 0) is never part of the collection. */
   function shopLine(msg){ var el = document.getElementById('tgBgShopLine'); if (el) el.textContent = msg || ''; }
   function renderMint(){
@@ -8820,35 +8813,11 @@ ffmsRender();
   function renderShop(){
     var title = document.getElementById('tgBgShopTitle'); if (title) title.textContent = S().mintTitle;
     var note = document.getElementById('tgBgShopNote'); if (note) note.textContent = S().shopNote + ' ' + S().priceEach.replace('{p}', bgPriceTxt());
-    var gTitle = document.getElementById('tgBgGalleryTitle'); if (gTitle) gTitle.textContent = S().galleryTitle;
+    /* GG-E61861 (Goliath): the collection GALLERY is gone —
+       the Mercado card carries ONLY the random mint. Owned
+       backgrounds live in the wallet grid (#tgBgGrid), where
+       they are selected for the fight scene. */
     renderMint();
-    var grid = document.getElementById('tgBgShopGrid'); if (!grid) return;
-    var ready = Array.isArray(window.TG_BG_ART_READY) ? window.TG_BG_ART_READY.slice().sort(function(a, b){ return a - b; }) : [];
-    grid.style.display = ready.length ? 'grid' : 'none';
-    grid.innerHTML = '';
-    ready.forEach(function(id){
-      var e = entry(id); if (!e) return;
-      var isOwned = owned.indexOf(id) >= 0;
-      var t = tileBase();
-      t.appendChild(artImg(id));
-      var nm = document.createElement('div');
-      nm.textContent = nameOf(id);
-      nm.style.cssText = 'font-size:12px;font-weight:800;margin-top:5px;line-height:1.2';
-      t.appendChild(nm);
-      /* GG-E34A66 (Goliath's surprise rule): NO rarity on gallery
-         tiles — a background's tier is known only after it is
-         minted/owned (the wallet grid is where an owned tile
-         shows its rarity and, for Epic/Legendary, its GG-B84279
-         drain). The mint card's odds + effects lines carry the
-         tier information in aggregate instead. */
-      if (isOwned) {
-        var tag = document.createElement('div');
-        tag.textContent = '✔ ' + S().ownedTag;
-        tag.style.cssText = 'font-size:11px;font-weight:900;color:var(--gold);margin-top:5px';
-        t.appendChild(tag);
-      }
-      grid.appendChild(t);
-    });
   }
 
   /* Server state push (tg module applyState). */
@@ -9781,8 +9750,9 @@ ffmsRender();
      market — P2P market board + market explainer, boost shop,
               life box, mint a fighter, backgrounds
               shop (GG-CA1780)
-     wallet — 🎒 my frogs (balances, boosts, backgrounds inside),
-              discount card, refer & earn
+     wallet — 🎒 my frogs (balances, boosts, backgrounds inside)
+              (GG-065148: discount card + refer & earn card removed
+              at Goliath's request)
      rank   — leaderboard + ranking by King victories
      events — events / prize chest + daily missions
      admin  — Goliath's admin panel (his wallet only)
@@ -9800,7 +9770,7 @@ ffmsRender();
   function move(id, dest){ var el = byId(id), d = byId(dest); if (el && d) d.appendChild(el); }
   move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('ffsCard', 'viewHome'); move('potCard', 'viewHome'); move('fighterCard', 'viewHome');
   move('ffmktCard', 'viewMarket'); move('ffbShopCard', 'viewMarket'); move('fflBoxCard', 'viewMarket'); move('nfrogCard', 'viewMarket'); move('tgBgShopCard', 'viewMarket');
-  move('walletCard', 'viewWallet'); move('discCard', 'viewWallet'); move('ffrefCard', 'viewWallet');
+  move('walletCard', 'viewWallet'); /* GG-065148: #discCard + #ffrefCard removed at Goliath's request — no longer relocated into the wallet view. */
   move('boardCard', 'viewRank'); move('ffbRankCard', 'viewRank');
   /* The leaderboard card kept its .hidden class forever in this
      copy (nothing ever unhid it) — inside its own Ranking view
