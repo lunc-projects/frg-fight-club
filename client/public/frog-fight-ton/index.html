@@ -118,6 +118,18 @@ window.tgBoostFixedStars = function(code){
   var v = Number(m[String(code || '').toUpperCase()]);
   return (Number.isFinite(v) && Math.floor(v) === v && v >= 1 && v <= 100000) ? v : null;
 };
+/* GG-1AB536: the owner's panel-set Stars price for a SHOP
+   CHEST code (tg:config:prices chestStars, published by
+   tgPrices into window.__tgChestStars) — the tgBoostFixedStars
+   rule for the four chests, whose prices until now could only
+   ever be the derived "proposed" ones. Same clean: whole
+   Stars 1..100000, else null. The chest map is its own field —
+   its SILVER/GOLD codes never mix with the boost map's. */
+window.tgChestFixedStars = function(code){
+  var m = window.__tgChestStars || {};
+  var v = Number(m[String(code || '').toUpperCase()]);
+  return (Number.isFinite(v) && Math.floor(v) === v && v >= 1 && v <= 100000) ? v : null;
+};
 </script>
 <style>
 /* TON preview: the owner admin card (deposit + code fields + game
@@ -4132,8 +4144,12 @@ function ffbShopCard(item, type, issued){
      price (the server charges it, sale or not) — print it with
      its GRAM twin at the live rate, the sheet's Stars-priced
      convention; the derived line rules only codes the owner
-     has not set. */
-  const fixedStars = type !== 'chest' && typeof window.tgBoostFixedStars === 'function' ? window.tgBoostFixedStars(item.code) : null;
+     has not set. GG-1AB536: chests read their OWN map
+     (tgChestFixedStars) — until now they were excluded here,
+     so a chest could only ever print the derived figure. */
+  const fixedStars = type === 'chest'
+    ? (typeof window.tgChestFixedStars === 'function' ? window.tgChestFixedStars(item.code) : null)
+    : (typeof window.tgBoostFixedStars === 'function' ? window.tgBoostFixedStars(item.code) : null);
   const priceHtml = fixedStars != null
     ? '💎 ' + window.tonCeil1(fixedStars * window.tgStarRate()).toFixed(1) + ' GRAM · ⭐ ' + fixedStars
     : (pct ? '<s>' + tonOnlyTxt(item.price) + tgStarsSuffix(tonRefTon(item.price)) + '</s> ' : '') + tonOnlyTxt(ffbPriceNow(item)) + tgStarsSuffix(tonRefTon(ffbPriceNow(item))) + (pct ? ' 🏷️' : '');
@@ -4147,6 +4163,16 @@ function ffbRenderShop(){
   if ($('ffbShopGrid')) $('ffbShopGrid').innerHTML = ffbFeaturedFirst(FFB_BASE).map(k => ffbShopCard(k, 'buy', ffbIssued.ffb[k.code])).join('');
   if ($('ffbPremGrid')) $('ffbPremGrid').innerHTML = ffbFeaturedFirst(FFB_PREM).map(k => ffbShopCard(k, 'premium', ffbIssued.ffbp[k.code])).join('');
   if ($('ffbChestGrid')) $('ffbChestGrid').innerHTML = ffbFeaturedFirst(FFB_CHESTS).map(k => ffbShopCard(k, 'chest', null)).join('');
+  /* GG-1AB536: the "PROPOSED PRICE" tag over the chest grid
+     describes prices the owner has not set. Once HE has priced
+     all four chests from his panel, the tag no longer tells
+     the truth and comes off; any chest still on the derived
+     price keeps it. */
+  var propTag = document.querySelector('[data-i="ffbProposed"]');
+  if (propTag) {
+    var allChestsFixed = FFB_CHESTS.every(k => typeof window.tgChestFixedStars === 'function' && window.tgChestFixedStars(k.code) != null);
+    propTag.style.display = allChestsFixed ? 'none' : '';
+  }
   document.querySelectorAll('[data-buy]').forEach(b => { b.onclick = () => { const [ty, cd] = b.dataset.buy.split(':'); if (window.tgSheetOpen) window.tgSheetOpen('boost', ty, cd); else ffbBuy(ty, cd); }; });
   ffbUpdateBuyBtns();
 }
@@ -7423,8 +7449,11 @@ ffmsRender();
      admin panel's TIENDA section. */
   window.__tgBoostStars = {};
   window.__tgBoostStarsAuto = {};
+  /* GG-1AB536: the same pair for the four shop chests. */
+  window.__tgChestStars = {};
+  window.__tgChestStarsAuto = {};
   window.__TON_LIFEBOX_TON = DEFAULTS.lifeBoxTon; /* GG-5535D6: the price the TON life-box flow charges when it activates */
-  var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon, life: DEFAULTS.lifeBoxTon, stars: null, bg: DEFAULTS.bgPriceStars, boost: null };
+  var applied = { min: DEFAULTS.withdrawMinTon, fee: DEFAULTS.withdrawFeePct, chest: DEFAULTS.chestTon, life: DEFAULTS.lifeBoxTon, stars: null, bg: DEFAULTS.bgPriceStars, boost: null, chestMap: null };
   function fmtTon(n){ return String(Math.round(Number(n) * 10000) / 10000); }
   /* The withdraw strings bake the minimum into all 18 dictionaries
      (ffrMin / ffrNeedMore) — swap the 💎 figure for the configured
@@ -7518,6 +7547,9 @@ ffmsRender();
        admin panel's TIENDA section renders from these). */
     if (p.boostStars && typeof p.boostStars === 'object') window.__tgBoostStars = p.boostStars;
     if (p.boostStarsAuto && typeof p.boostStarsAuto === 'object') window.__tgBoostStarsAuto = p.boostStarsAuto;
+    /* GG-1AB536: the chest Stars maps ride the same read. */
+    if (p.chestStars && typeof p.chestStars === 'object') window.__tgChestStars = p.chestStars;
+    if (p.chestStarsAuto && typeof p.chestStarsAuto === 'object') window.__tgChestStarsAuto = p.chestStarsAuto;
     try { FFR_MIN_WITHDRAW_TON = P.withdrawMinTon; } catch (e) {}
     try { FFR_WITHDRAW_FEE = P.withdrawFeePct / 100; } catch (e) {}
     var dirty = false;
@@ -7549,8 +7581,12 @@ ffmsRender();
        changed map re-renders the shop and an open sheet, the
        way a rate move does. */
     var boostSig = ''; try { boostSig = JSON.stringify(window.__tgBoostStars || {}); } catch (e) {}
-    if (boostSig !== applied.boost) {
+    /* GG-1AB536: a chestStars-only save moves no flat figure
+       either — the chest cards re-render on the same rule. */
+    var chestSig = ''; try { chestSig = JSON.stringify(window.__tgChestStars || {}); } catch (e) {}
+    if (boostSig !== applied.boost || chestSig !== applied.chestMap) {
       applied.boost = boostSig;
+      applied.chestMap = chestSig;
       try { if (typeof ffbRenderShop === 'function') ffbRenderShop(); } catch (e) {}
       try { if (window.__tgSheetRefresh) window.__tgSheetRefresh(); } catch (e) {}
     }
@@ -8256,10 +8292,12 @@ ffmsRender();
     var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155 };
     var L = es
       ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (GRAM)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', evo: 'Evolución (GRAM)', evoSpeed: 'Acelerar evolución (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
-          shop: '🛒 TIENDA — POTENCIADORES · COFRE · FONDOS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. El fondo se cobra en Stars.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Fondo aleatorio (Stars)', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
+          shop: '🛒 TIENDA — POTENCIADORES · COFRE · FONDOS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. El fondo se cobra en Stars. Los cofres de la tienda (madera, bronce, plata, oro) también se fijan en Stars, igual que los potenciadores.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Fondo aleatorio (Stars)', chests: '🎁 COFRES DE LA TIENDA', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
+          rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — al ajustar un precio en ⭐, su precio en 💎 se recalcula solo con esta tasa.', twin: 'en ⭐',
           }
       : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (GRAM)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', evo: 'Evolution (GRAM)', evoSpeed: 'Evolution speed-up (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
-          shop: '🛒 SHOP — BOOSTS · CHEST · BACKGROUNDS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The background is charged in Stars.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random background (Stars)', auto: 'auto', fixed: 'set by you', clear: '↩ auto',
+          shop: '🛒 SHOP — BOOSTS · CHEST · BACKGROUNDS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The background is charged in Stars. The shop chests (wood, bronze, silver, gold) are also set in Stars, like the boosts.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random background (Stars)', chests: '🎁 SHOP CHESTS', auto: 'auto', fixed: 'set by you', clear: '↩ auto',
+          rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — adjust a price in ⭐ and its 💎 price recalculates itself at this rate.', twin: 'in ⭐',
           };
     var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['evoTon', L.evo], ['evoSpeedStars', L.evoSpeed], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo]];
     /* GG-64F886: the TIENDA section — the premium chest and the
@@ -8270,6 +8308,12 @@ ffmsRender();
     var shopFields = [['chestTon', L.chest], ['bgPriceStars', L.bgPrice]];
     var BOOST_CODES = ['LILY', 'GPILL', 'PADS', 'LEGS', 'RPILL', 'TONGUE', 'FORCE', 'WINGS', 'X2', 'SILVER', 'GOLD', 'DIAMOND', 'CRIMSON'];
     var boostCleared = {}; /* codes the owner tapped back to the calculated price */
+    /* GG-1AB536: the four shop chests get panel rows of their
+       own (their own map — the SILVER/GOLD names here are the
+       chests, never the premium boost scales). */
+    var CHEST_CODES = ['WOOD', 'BRONZE', 'SILVER', 'GOLD'];
+    var CHEST_NAMES = { WOOD: 'Wood', BRONZE: 'Bronze', SILVER: 'Silver', GOLD: 'Gold' };
+    var chestCleared = {}; /* chests the owner tapped back to the calculated price */
     var ROW_LBL = 'display:flex;justify-content:space-between;align-items:center;gap:8px;color:#e9f5ee;font-size:13px;font-weight:700;margin-top:6px';
     var ROW_INP = 'width:110px;padding:6px 8px;border-radius:8px;border:1px solid #7d6a2f;background:#0d2417;color:#ffe9a8;font-size:13px;font-weight:700';
     function rowHtml(key, label){
@@ -8285,6 +8329,7 @@ ffmsRender();
         var tag = has ? L.fixed : (auto[code] != null ? L.auto + ' ⭐' + auto[code] : L.auto);
         h += '<label style="' + ROW_LBL + '">⭐ ' + code + ' <span style="color:#9fc7ab;font-size:11px;font-weight:700">' + tag + '</span>' +
           '<span style="display:flex;gap:6px;align-items:center"><input id="tgAdmBoost_' + code + '" type="number" step="1" min="1" max="100000" value="' + (eff != null ? eff : '') + '" placeholder="⭐" style="width:84px;padding:6px 8px;border-radius:8px;border:1px solid #7d6a2f;background:#0d2417;color:#ffe9a8;font-size:13px;font-weight:700">' +
+          '<span id="tgAdmBoostGram_' + code + '" style="color:#9fc7ab;font-size:11px;font-weight:700;min-width:64px"></span>' +
           (has ? '<button type="button" data-clear="' + code + '" style="padding:6px 8px;border-radius:8px;border:1px solid #7d6a2f;background:#3a2c07;color:#ffe9a8;font-size:11.5px;font-weight:800;cursor:pointer">' + L.clear + '</button>' : '') + '</span></label>';
       });
       return h;
@@ -8302,14 +8347,49 @@ ffmsRender();
         });
       });
     }
+    /* GG-1AB536: the chest rows — boostRowsHtml's twin over the
+       chest maps (window.__tgChestStars / __tgChestStarsAuto). */
+    function chestRowsHtml(){
+      var set = window.__tgChestStars || {}, auto = window.__tgChestStarsAuto || {};
+      var h = '';
+      CHEST_CODES.forEach(function(code){
+        var has = Object.prototype.hasOwnProperty.call(set, code);
+        var eff = has ? set[code] : auto[code];
+        var tag = has ? L.fixed : (auto[code] != null ? L.auto + ' ⭐' + auto[code] : L.auto);
+        h += '<label style="' + ROW_LBL + '">🎁 ' + CHEST_NAMES[code] + ' <span style="color:#9fc7ab;font-size:11px;font-weight:700">' + tag + '</span>' +
+          '<span style="display:flex;gap:6px;align-items:center"><input id="tgAdmChest_' + code + '" type="number" step="1" min="1" max="100000" value="' + (eff != null ? eff : '') + '" placeholder="⭐" style="width:84px;padding:6px 8px;border-radius:8px;border:1px solid #7d6a2f;background:#0d2417;color:#ffe9a8;font-size:13px;font-weight:700">' +
+          '<span id="tgAdmChestGram_' + code + '" style="color:#9fc7ab;font-size:11px;font-weight:700;min-width:64px"></span>' +
+          (has ? '<button type="button" data-clear-chest="' + code + '" style="padding:6px 8px;border-radius:8px;border:1px solid #7d6a2f;background:#3a2c07;color:#ffe9a8;font-size:11.5px;font-weight:800;cursor:pointer">' + L.clear + '</button>' : '') + '</span></label>';
+      });
+      return h;
+    }
+    function wireChestClears(){
+      if (!adminBox) return;
+      adminBox.querySelectorAll('[data-clear-chest]').forEach(function(b){
+        b.addEventListener('click', function(){
+          var code = b.getAttribute('data-clear-chest');
+          chestCleared[code] = true;
+          var inp = document.getElementById('tgAdmChest_' + code);
+          var auto = (window.__tgChestStarsAuto || {})[code];
+          if (inp && auto != null) inp.value = auto;
+          b.style.display = 'none';
+        });
+      });
+    }
     adminBox = document.createElement('div');
     adminBox.id = 'tgAdminPanel';
     adminBox.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(232,193,90,.65);border-radius:12px;background:rgba(24,20,4,.65);text-align:left';
     var h = '<div style="color:#ffe9a8;font-size:14px;font-weight:800;margin-bottom:8px">' + L.title + '</div>';
+    /* GG-1AB536: the live rate line — every Stars↔GRAM twin in
+       this panel recalculates at this rate (the starValueTon
+       field below, while it is being edited). */
+    h += '<div id="tgAdmRateNote" style="color:#9fc7ab;font-size:11.5px;font-weight:700;margin:-2px 0 6px"></div>';
     fields.forEach(function(f){ h += rowHtml(f[0], f[1]); });
     h += '<div style="margin-top:14px;padding-top:10px;border-top:1px dashed rgba(232,193,90,.45);color:#ffe9a8;font-size:13.5px;font-weight:800">' + L.shop + '</div>' +
       '<div style="color:#cfe6d6;font-size:12px;font-weight:600;margin-top:4px;line-height:1.45">' + L.shopNote + '</div>';
     shopFields.forEach(function(f){ h += rowHtml(f[0], f[1]); });
+    h += '<div style="margin-top:10px;color:#ffe9a8;font-size:12.5px;font-weight:800">' + L.chests + '</div>';
+    h += '<div id="tgAdmChestRows">' + chestRowsHtml() + '</div>';
     h += '<div id="tgAdmBoostRows">' + boostRowsHtml() + '</div>';
     h += '<button id="tgAdmSave" type="button" style="margin-top:10px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' + L.save + '</button>' +
       '<div id="tgAdmLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>';
@@ -8331,6 +8411,103 @@ ffmsRender();
     if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(adminBox, anchor.nextSibling);
     else { var bar = document.getElementById('tonBar'); if (bar) bar.appendChild(adminBox); }
     wireClears();
+    wireChestClears();
+    /* GG-1AB536: Stars↔GRAM twins. The rate is the panel's own
+       starValueTon field while it is being edited, else the
+       live config rate — never a hard-coded figure. GRAM-stored
+       dual prices (life box, evolution, premium chest) gain an
+       editable ⭐ twin: typing Stars rewrites the GRAM field to
+       Stars × rate at config precision (6 dp — the exact figure
+       the save stores, and the server's tgStarsTwin inverts it
+       back to the same whole Stars, so the pair he sees is the
+       pair the game charges); typing GRAM re-derives the twin
+       by the server's rule (GRAM ÷ rate, 1-Star floor).
+       Stars-stored prices (background, evo speed-up, boosts,
+       chests) gain a live 💎 readout of Stars × rate. Only the
+       canonical field is ever collected by the save below —
+       a twin never sends anything itself. */
+    var twinSyncers = [];
+    function panelRate(){
+      var el = document.getElementById('tgAdm_starValueTon');
+      var v = el ? Number(el.value) : NaN;
+      if (Number.isFinite(v) && v > 0) return v;
+      return (typeof window.tgStarRate === 'function') ? window.tgStarRate() : 0.01;
+    }
+    function fmtGT(v){ return String(Math.round(Number(v) * 10000) / 10000); }
+    function gramStrOfStars(s){
+      var n = Number(s);
+      if (!(n > 0)) return '';
+      return String(Math.round(n * panelRate() * 1e6) / 1e6);
+    }
+    function starsStrOfGram(g){
+      var n = Number(g);
+      if (!(n > 0)) return '';
+      var v = n / panelRate();
+      return String(v < 1 ? 1 : Math.round(v));
+    }
+    function syncRateNote(){
+      var el = document.getElementById('tgAdmRateNote');
+      if (el) el.textContent = L.rateA + fmtGT(panelRate()) + L.rateB;
+    }
+    function pairWrap(inp){
+      var pair = document.createElement('span');
+      pair.style.cssText = 'display:flex;gap:6px;align-items:center';
+      inp.parentNode.appendChild(pair);
+      pair.appendChild(inp);
+      return pair;
+    }
+    function wireDualGram(key){
+      var gInp = document.getElementById('tgAdm_' + key);
+      if (!gInp) return;
+      var pair = pairWrap(gInp);
+      var sWrap = document.createElement('span');
+      sWrap.style.cssText = 'display:flex;gap:4px;align-items:center;color:#ffe9a8;font-size:12px;font-weight:800';
+      sWrap.innerHTML = '⭐<input id="tgAdmStars_' + key + '" type="number" step="1" min="0" style="width:76px;padding:6px 8px;border-radius:8px;border:1px solid #7d6a2f;background:#0d2417;color:#ffe9a8;font-size:13px;font-weight:700">';
+      pair.appendChild(sWrap);
+      var sInp = document.getElementById('tgAdmStars_' + key);
+      var lock = false;
+      function fromGram(){ if (lock) return; lock = true; sInp.value = starsStrOfGram(gInp.value); lock = false; }
+      function fromStars(){ if (lock) return; lock = true; var gv = gramStrOfStars(sInp.value); if (gv !== '') gInp.value = gv; lock = false; }
+      gInp.addEventListener('input', fromGram);
+      sInp.addEventListener('input', fromStars);
+      fromGram();
+      twinSyncers.push(fromGram);
+    }
+    function wireStarFlat(key){
+      var sInp = document.getElementById('tgAdm_' + key);
+      if (!sInp) return;
+      var pair = pairWrap(sInp);
+      var ro = document.createElement('span');
+      ro.id = 'tgAdmGram_' + key;
+      ro.style.cssText = 'color:#9fc7ab;font-size:11px;font-weight:700;min-width:64px';
+      pair.appendChild(ro);
+      function sync(){ var gv = gramStrOfStars(sInp.value); ro.textContent = gv !== '' ? ('≈ 💎 ' + fmtGT(Number(gv))) : ''; }
+      sInp.addEventListener('input', sync);
+      sync();
+      twinSyncers.push(sync);
+    }
+    function wireOneRowTwin(inpId, roId){
+      var inp = document.getElementById(inpId), ro = document.getElementById(roId);
+      if (!inp || !ro || inp.getAttribute('data-twin')) return;
+      inp.setAttribute('data-twin', '1');
+      function sync(){ var gv = gramStrOfStars(inp.value); ro.textContent = gv !== '' ? ('≈ 💎 ' + fmtGT(Number(gv))) : ''; }
+      inp.addEventListener('input', sync);
+      sync();
+      twinSyncers.push(sync);
+    }
+    function wireRowTwins(){
+      BOOST_CODES.forEach(function(code){ wireOneRowTwin('tgAdmBoost_' + code, 'tgAdmBoostGram_' + code); });
+      CHEST_CODES.forEach(function(code){ wireOneRowTwin('tgAdmChest_' + code, 'tgAdmChestGram_' + code); });
+    }
+    ['lifeBoxTon', 'evoTon', 'chestTon'].forEach(wireDualGram);
+    ['bgPriceStars', 'evoSpeedStars'].forEach(wireStarFlat);
+    wireRowTwins();
+    syncRateNote();
+    var rateInp = document.getElementById('tgAdm_starValueTon');
+    if (rateInp) rateInp.addEventListener('input', function(){
+      syncRateNote();
+      twinSyncers.slice().forEach(function(f){ try { f(); } catch (e) {} });
+    });
     var btn = document.getElementById('tgAdmSave');
     if (btn) btn.addEventListener('click', function(){
       var prices = {};
@@ -8358,13 +8535,36 @@ ffmsRender();
         diff[code] = v; anyDiff = true;
       });
       if (anyDiff) prices.boostStars = diff;
+      /* GG-1AB536: the same diff rule for the chest rows — an
+         untouched chest field sends nothing, a changed value
+         sets it, the ↩ auto tap (or typing the calculated
+         price back) clears it. */
+      var cset = window.__tgChestStars || {}, cauto = window.__tgChestStarsAuto || {}, cdiff = {}, anyCDiff = false;
+      CHEST_CODES.forEach(function(code){
+        var el = document.getElementById('tgAdmChest_' + code);
+        if (!el) return;
+        var has = Object.prototype.hasOwnProperty.call(cset, code);
+        if (chestCleared[code]) { if (has) { cdiff[code] = null; anyCDiff = true; } return; }
+        var raw = String(el.value).trim();
+        if (raw === '') return;
+        var v = Number(raw);
+        var eff = has ? cset[code] : cauto[code];
+        if (v === eff) {
+          if (has && cauto[code] != null && v === cauto[code]) { cdiff[code] = null; anyCDiff = true; }
+          return;
+        }
+        cdiff[code] = v; anyCDiff = true;
+      });
+      if (anyCDiff) prices.chestStars = cdiff;
       var line = document.getElementById('tgAdmLine'); if (line) line.textContent = '…';
       call('tgAdminSavePrices', { prices: prices }).then(function(res){
         var line2 = document.getElementById('tgAdmLine');
         if (res.d && res.d.ok && res.d.prices) {
           try { if (window.__tgApplyPrices) window.__tgApplyPrices(res.d.prices); } catch (e) {}
           if (res.d.prices.boostStars) window.__tgBoostStars = res.d.prices.boostStars;
+          if (res.d.prices.chestStars) window.__tgChestStars = res.d.prices.chestStars;
           boostCleared = {};
+          chestCleared = {};
           /* Re-read so the calculated prices and the fixed/auto
              tags reflect the save (a starValueTon edit moves
              every calculated boost price). */
@@ -8373,6 +8573,9 @@ ffmsRender();
               try { if (window.__tgApplyPrices) window.__tgApplyPrices(r2.d.prices); } catch (e) {}
               var box = document.getElementById('tgAdmBoostRows');
               if (box) { box.innerHTML = boostRowsHtml(); wireClears(); }
+              var cbox = document.getElementById('tgAdmChestRows');
+              if (cbox) { cbox.innerHTML = chestRowsHtml(); wireChestClears(); }
+              wireRowTwins();
             }
           }).catch(function(){});
           if (line2) line2.textContent = L.saved;
@@ -10126,11 +10329,18 @@ ffmsRender();
            resolve back to exactly the owner's figure, which is
            what the server charges. The derived figure rules
            only codes the owner has not set. */
-        var fxStars = cur.type === 'chest' || typeof window.tgBoostFixedStars !== 'function' ? null : window.tgBoostFixedStars(cur.code);
+        /* GG-1AB536: a chest with a panel-set Stars price takes
+           the same branch off its OWN map — the recipe's TON
+           figure is the fixed Stars' twin at the live rate, so
+           the sheet's price line and GRAM row resolve back to
+           exactly the owner's figure, like a fixed boost. */
+        var fxStars = cur.type === 'chest'
+          ? (typeof window.tgChestFixedStars === 'function' ? window.tgChestFixedStars(cur.code) : null)
+          : (typeof window.tgBoostFixedStars === 'function' ? window.tgBoostFixedStars(cur.code) : null);
         if (fxStars != null) {
           var frate = (typeof window.tgStarRate === 'function') ? window.tgStarRate() : 0.01;
           return { name: item.name, art: item.art, glyph: '',
-            desc: ffbFxLine(item.fx),
+            desc: cur.type === 'chest' ? ('🎲 × ' + item.inside) : ffbFxLine(item.fx),
             ton: fxStars * frate, tonWas: null };
         }
         var pct = ffbSalePctNow();

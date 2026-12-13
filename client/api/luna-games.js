@@ -10901,8 +10901,38 @@ function tgBoostStarsMap(raw) {
   }
   return out;
 }
+/* GG-1AB536: per-chest-code STARS prices from the owner's
+   panel — a chestStars map inside the same tg:config:prices
+   record, the boostStars model applied to the four SHOP
+   chests. Until now the panel carried NO field for them (its
+   only "chest" was chestTon, the premium event-prize value),
+   so the shop chests could only ever show the derived
+   "proposed" price (frogctl chestPrices LUNC → TON reference
+   → Stars twin). A code WITH an entry here is the price the
+   shop card and the payment sheet print for that chest (its
+   GRAM twin at the live starValueTon rate, the GG-54DC92
+   convention); a code WITHOUT one derives exactly as before.
+   Chests still have NO Stars invoice product (the tgStars-
+   ParseProduct grammar stands) — a panel price here rules
+   the displayed price pair, never a new charge path. Whole
+   Stars 1..100000 (the boostStars clean); anything else is
+   dropped on read and can never be written by the save.
+   NOTE: the chest codes SILVER/GOLD collide with premium
+   BOOST codes by name only — the two maps are separate
+   fields of the record and never mix. */
+const TG_CHEST_CODES = ['WOOD', 'BRONZE', 'SILVER', 'GOLD'];
+function tgChestStarsMap(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const code of TG_CHEST_CODES) {
+      const c = tgBoostStarsClean(raw[code]);
+      if (c !== null) out[code] = c;
+    }
+  }
+  return out;
+}
 async function tgGetPrices() {
-  const out = { ...TG_PRICE_DEFAULTS, boostStars: {} };
+  const out = { ...TG_PRICE_DEFAULTS, boostStars: {}, chestStars: {} };
   try {
     const r = await packPipeline([['GET', tgKey('config:prices')]]);
     const raw = r && r[0] && r[0].result;
@@ -10913,6 +10943,7 @@ async function tgGetPrices() {
         if (c !== null) out[k] = c;
       }
       out.boostStars = tgBoostStarsMap(stored && stored.boostStars);
+      out.chestStars = tgChestStarsMap(stored && stored.chestStars);
     }
   } catch (e) { /* defaults stand */ }
   return out;
@@ -10992,6 +11023,38 @@ async function tgBoostStarsAuto(prices) {
     const b = await tgStarsBoostLunc(code, eff);
     if (!b) continue;
     const stars = tgStarsTwin(tgTonRefTon(b.lunc), prices);
+    if (stars) out[code] = stars;
+  }
+  return out;
+}
+/* GG-1AB536: the CURRENT effective Stars price of every shop
+   chest under the DERIVED rule — the frogctl chestPrices LUNC
+   figure (owner-editable on the Terra side; the defaults ARE
+   the shipped catalog) with the live global sale percentage
+   applied, resolved exactly the way the TON page resolves it
+   (ffbPriceNow → tonRefTon → Stars twin). Served only by
+   tgPrices so the owner's panel can print the live price
+   beside each chest's panel field: a chest with no panel
+   entry displays exactly this figure. Read-only response
+   decoration; never stored. */
+async function tgChestStarsAuto(prices) {
+  let eff;
+  try { eff = frogCtlMerge(frogCtlDefaults(), await frogCtlStored()); }
+  catch (e) { eff = frogCtlDefaults(); }
+  const F = (eff && eff.fight) || {};
+  const map = F.chestPrices || {};
+  const g = (eff && eff.global) || {};
+  let sale = 0;
+  if (Number(g.salePct) > 0 && g.saleStart && g.saleEnd) {
+    const now = Date.now(), s = Date.parse(g.saleStart), e = Date.parse(g.saleEnd);
+    if (Number.isFinite(s) && Number.isFinite(e) && now >= s && now <= e) sale = Number(g.salePct);
+  }
+  const out = {};
+  for (const code of TG_CHEST_CODES) {
+    let lunc = Number(map[code]);
+    if (!(lunc > 0)) continue;
+    if (sale) lunc = Math.round(lunc * (100 - sale) / 100);
+    const stars = tgStarsTwin(tgTonRefTon(lunc), prices);
     if (stars) out[code] = stars;
   }
   return out;
@@ -13002,6 +13065,9 @@ export async function tgHandler(req, res) {
          owner's panel can show what an unset code charges
          today. Response decoration only; never stored. */
       prices.boostStarsAuto = await tgBoostStarsAuto(prices);
+      /* GG-1AB536: chestStarsAuto — the same decoration for
+         the four shop chests (see tgChestStarsAuto). */
+      prices.chestStarsAuto = await tgChestStarsAuto(prices);
       return res.status(200).json({ ok: true, env: TG_ENV_NAME, prices });
     }
     /* Public read (no initData): the accumulated DISCOUNT
@@ -13727,6 +13793,27 @@ export async function tgHandler(req, res) {
           map[code] = c;
         }
         next.boostStars = map;
+      }
+      /* GG-1AB536: chestStars entries ride the same save with
+         the same semantics — a whole-Star value SETS the
+         chest's panel price, null CLEARS it back to the
+         derived rule; an unknown code or an out-of-range
+         value rejects the WHOLE save (no partial writes). */
+      if (inc.chestStars !== undefined) {
+        if (!inc.chestStars || typeof inc.chestStars !== 'object' || Array.isArray(inc.chestStars)) {
+          return res.status(400).json({ ok: false, error: 'bad chestStars' });
+        }
+        const map = { ...(next.chestStars || {}) };
+        for (const k of Object.keys(inc.chestStars)) {
+          const code = String(k).toUpperCase();
+          if (!TG_CHEST_CODES.includes(code)) return res.status(400).json({ ok: false, error: 'bad chest ' + k });
+          const v = inc.chestStars[k];
+          if (v === null) { delete map[code]; continue; }
+          const c = tgBoostStarsClean(v);
+          if (c === null) return res.status(400).json({ ok: false, error: 'bad chest ' + code });
+          map[code] = c;
+        }
+        next.chestStars = map;
       }
       await packPipeline([['SET', tgKey('config:prices'), JSON.stringify(next)]]);
       return res.status(200).json({ ok: true, tg: true, prices: next });
