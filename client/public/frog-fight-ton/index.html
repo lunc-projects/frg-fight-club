@@ -279,6 +279,8 @@ input[type=text]:focus{outline:none;border-color:var(--emer);box-shadow:0 0 0 3p
 .segBtns button{flex:1;border:1px solid rgba(255,255,255,.2);border-radius:11px;padding:9px;font-weight:800;background:rgba(0,0,0,.4);color:var(--ink);min-height:44px;}
 .segBtns button.on{background:linear-gradient(180deg,#1fe08a,#0a8a4e);color:#03130a;border-color:rgba(23,214,124,.6);}
 .segBtns button.locked{opacity:.45;filter:grayscale(.7);}
+/* GG-78082B: the mint sign that stands where the MODE art picker was */
+.mintSign{border:1px solid rgba(255,209,102,.65);border-radius:12px;padding:13px 12px;text-align:center;font-size:17px;font-weight:800;letter-spacing:.04em;color:#ffe9a8;background:linear-gradient(180deg,rgba(255,209,102,.14),rgba(255,209,102,.05));box-shadow:0 8px 20px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18);margin:2px 0 4px;}
 /* ============ GAME SCREEN ============ */
 #scrGame{display:none;}
 .hud{display:flex;gap:8px;align-items:flex-start;margin-bottom:6px;}
@@ -1010,14 +1012,13 @@ body.playing #tgStrip{display:none!important}
       <p class="note center" data-i="intro">Your frog steps into the pond dojo. Punch, kick, block and unleash the TONGUE LASH — climb the ladder of rival frogs to face the Frog King!</p>
       <label class="flabel" data-i="yourName">YOUR NAME</label>
       <input type="text" id="nameInput" maxlength="16" autocomplete="off">
-      <label class="flabel" data-i="modeLabel">MODE</label>
-      <div class="segBtns" style="margin-bottom:2px">
-        <button id="mode2dBtn" type="button" class="on">🎨 <span data-i="mode2d">2D · NFT ART</span></button>
-        <button id="mode3dBtn" type="button">🐸 <span data-i="mode3d">3D · TOON FROG</span></button>
-      </div>
-      <p class="note center" data-i="modeNote" style="margin:2px 0 4px">2D — your NFT's real artwork steps into the ring and fights. 3D — the toon frog wears your frog's gear.</p>
-      <p class="note center" id="modeLockNote" style="margin:2px 0 4px;display:none">🔒 <span data-i="mode2dLocked">2D mode is for NFT holders only — players without a frog NFT fight with the 3D toon frog. Mint a frog to unlock 2D:</span><br>
-      🐸 <b>La colección Frog Fight NFT en GRAM ya está VIVA</b> — el mismo arte de rana, acuñado en GRAM. Si tienes una, conecta tu billetera GRAM y pelea con tu rana. / <b>The Frog Fight NFT collection on GRAM is LIVE</b> — the same frog art, minted on GRAM. If you hold one, connect your GRAM wallet and fight as your frog.</p>
+      <!-- GG-78082B (Goliath): the MODE art picker is GONE — the
+           player no longer selects the art. The fighter is
+           AUTOMATIC: the NFT they have selected in MIS RANAS, or
+           the 3D toon frog when they hold none (the derivation
+           lives in the mode block below). Only this sign remains
+           where the picker and its notes stood. -->
+      <div class="mintSign">Mint a frog fight to earn GRAM rewards.</div>
       <div style="height:6px"></div>
       <button class="bigBtn" id="fightBtn">🥊 <span data-i="fight">FIGHT!</span></button>
       <div style="height:8px"></div>
@@ -2656,41 +2657,33 @@ function drawFrog(f, time){
   }
 }
 
-/* ================= Mode picker — 2D (NFT art fights) / 3D (toon frog) =================
-   One game, one link (Zombie 2.0 / AFL 2.0 house pattern). 3D is the
-   original toon-frog game, untouched. 2D is the same engine and scene,
-   but the fighters ARE the NFTs' real artwork: living cutouts that hop,
-   lunge, crouch and flop. If an image fails to load, that fighter falls
-   back to its class-gear toon frog. */
-let gameMode = localStorage.getItem('ffight_mode') || '2d';
-if (gameMode !== '2d' && gameMode !== '3d') gameMode = '2d';
-/* Goliath's ruling (Nov 22, 2026): 2D · NFT ART is reserved for players
-   whose wallet holds a Frogztrik NFT (Amphibians / Frogztrik / Kaiju —
-   the same ownedTokens read as My Frogs, the NFT-only ranking and the
-   LUNC rewards). Everyone else fights with the 3D toon frog only. The
-   stored pick is remembered, but 2D only takes effect while a holder
-   wallet is looked up on this device. */
+/* ================= Fight art — AUTOMATIC (GG-78082B) =================
+   Goliath's ruling (GG-78082B, Dec 12, 2026): the player does NOT
+   select the art — the MODE picker that lived in the hero card is
+   gone, and the mode is DERIVED, never chosen:
+     - the player holds a collection NFT -> '2d': the fighter IS
+       the NFT they have selected in MIS RANAS. The TON loader's
+       syncFighter keeps selectedToken set for every holder (the
+       stored pick, or that wallet's first frog when none is
+       stored), and playerCutUrl / playerFightArtUrl resolve its
+       art — evolved colorway included, via __tgEvoArtFor;
+     - the player holds none -> '3d': the toon frog fights.
+   One game, one link; same engine and scene either way. In 2D the
+   fighters are the NFTs' real artwork — living cutouts that hop,
+   lunge, crouch and flop; if an image fails to load, that fighter
+   falls back to its class-gear toon frog.
+   (History: Nov 22, 2026 made 2D holder-only behind a manual
+   toggle; GG-78082B removed the toggle and made the derivation
+   itself the rule. The old 'ffight_mode' localStorage pick is
+   simply never read anymore.) */
+let gameMode = '3d'; /* until ownership loads: the free 3D toon frog */
 function ffHasNft(){ return typeof ownedTokens !== 'undefined' && ownedTokens.length > 0; }
 function ffApplyMode(){
-  $('mode2dBtn').classList.toggle('on', gameMode === '2d');
-  $('mode3dBtn').classList.toggle('on', gameMode === '3d');
-  const has = ffHasNft(), b = $('mode2dBtn'), note = $('modeLockNote');
-  if (b) b.classList.toggle('locked', !has);
-  if (note) note.style.display = has ? 'none' : '';
+  gameMode = ffHasNft() ? '2d' : '3d'; /* automatic — there is no pick left to paint */
 }
-function setMode(m){
-  localStorage.setItem('ffight_mode', m === '3d' ? '3d' : '2d'); /* remember the pick */
-  gameMode = (m !== '3d' && ffHasNft()) ? '2d' : '3d';           /* 2D takes effect only for NFT holders */
-  ffApplyMode();
-}
-function ffModeGate(){ /* re-evaluate after ownership is (re)loaded */
-  const pref = localStorage.getItem('ffight_mode');
-  gameMode = (pref !== '3d' && ffHasNft()) ? '2d' : '3d';
-  ffApplyMode();
-}
-$('mode2dBtn').onclick = () => { if (!ffHasNft()){ ffApplyMode(); const n = $('modeLockNote'); if (n) n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; } setMode('2d'); };
-$('mode3dBtn').onclick = () => setMode('3d');
-ffModeGate(); /* boot: a stored 2D pick falls back to 3D until a holder wallet is looked up */
+function setMode(){ ffApplyMode(); } /* kept for the window.GAME surface — a "pick" now just re-derives the automatic mode */
+function ffModeGate(){ ffApplyMode(); } /* re-derive after ownership is (re)loaded */
+ffModeGate(); /* boot: no wallet read yet -> 3D; every ownership loader re-gates when it lands */
 /* Representative real Amphibians art per class skin (2D player when a
    class skin — not a specific token — is picked) and per ladder rival. */
 const SKIN_ART = { green:'23', soldier:'21', cosmo:'27', blue:'18', warrior:'24', gold:'214', special:'2',
