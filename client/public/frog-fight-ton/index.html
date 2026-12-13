@@ -7576,9 +7576,11 @@ ffmsRender();
     var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155 };
     var L = es
       ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (GRAM)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', evo: 'Evolución (GRAM)', evoSpeed: 'Acelerar evolución (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
-          shop: '🛒 TIENDA — POTENCIADORES · COFRE · FONDOS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. El fondo se cobra en Stars.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Fondo aleatorio (Stars)', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto' }
+          shop: '🛒 TIENDA — POTENCIADORES · COFRE · FONDOS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. El fondo se cobra en Stars.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Fondo aleatorio (Stars)', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
+          resetTitle: '🧹 LIMPIAR DATOS DE PRUEBA — SOLO TÚ', resetNote: 'Pone a 0 las huevas, el histórico, el GRAM del botín y las estadísticas de pelea de UN jugador — para borrar lo de las pruebas. La cuenta, la billetera, los NFT, los fondos, las evoluciones y el saldo en Stars NO se tocan.', resetId: 'Telegram ID del jugador', resetBtn: '🧹 Poner a 0', resetConfirm: '¿Seguro? Se ponen a 0 las huevas, el histórico, el GRAM del botín y las estadísticas del jugador {id}. No se puede deshacer.', resetDone: '✅ Listo — {name} quedó a 0', resetFail: 'No se pudo — intenta de nuevo.', resetBad: 'Escribe un Telegram ID válido (solo números).' }
       : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (GRAM)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', evo: 'Evolution (GRAM)', evoSpeed: 'Evolution speed-up (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
-          shop: '🛒 SHOP — BOOSTS · CHEST · BACKGROUNDS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The background is charged in Stars.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random background (Stars)', auto: 'auto', fixed: 'set by you', clear: '↩ auto' };
+          shop: '🛒 SHOP — BOOSTS · CHEST · BACKGROUNDS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The background is charged in Stars.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random background (Stars)', auto: 'auto', fixed: 'set by you', clear: '↩ auto',
+          resetTitle: '🧹 WIPE TEST DATA — OWNER ONLY', resetNote: 'Zeroes ONE player\'s spawn, lifetime total, GRAM bounty balance and fight statistics — for erasing test data. The account, wallet, NFTs, backgrounds, evolutions and the Stars balance are NOT touched.', resetId: 'Player Telegram ID', resetBtn: '🧹 Zero it', resetConfirm: 'Sure? This zeroes the spawn, lifetime total, GRAM bounty and fight statistics of player {id}. It cannot be undone.', resetDone: '✅ Done — {name} is at 0', resetFail: 'Could not do it — try again.', resetBad: 'Type a valid Telegram ID (numbers only).' };
     var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxTon', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['evoTon', L.evo], ['evoSpeedStars', L.evoSpeed], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo]];
     /* GG-64F886: the TIENDA section — the premium chest and the
        random background moved out of the general list into their
@@ -7631,6 +7633,16 @@ ffmsRender();
     h += '<div id="tgAdmBoostRows">' + boostRowsHtml() + '</div>';
     h += '<button id="tgAdmSave" type="button" style="margin-top:10px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' + L.save + '</button>' +
       '<div id="tgAdmLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>';
+    /* GG-764D3A + GG-4418C1: the test-data wipe control — one
+       Telegram id, one confirm, one tgAdminResetPlayer call.
+       The server zeroes only the six test-derived fields; the
+       note above the button says plainly what is NOT touched. */
+    h += '<div style="margin-top:14px;padding-top:10px;border-top:1px dashed rgba(232,193,90,.45);color:#ffe9a8;font-size:13.5px;font-weight:800">' + L.resetTitle + '</div>' +
+      '<div style="color:#cfe6d6;font-size:12px;font-weight:600;margin-top:4px;line-height:1.45">' + L.resetNote + '</div>' +
+      '<label style="' + ROW_LBL + '">' + L.resetId +
+      '<input id="tgAdmResetId" type="number" step="1" min="0" value="" style="' + ROW_INP + '"></label>' +
+      '<button id="tgAdmResetBtn" type="button" style="margin-top:10px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#7a1f1f;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' + L.resetBtn + '</button>' +
+      '<div id="tgAdmResetLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>';
     /* GG-CA1780: the player-grant row that used to sit here is
        GONE — Goliath's model is buy-in-market (the player buys
        a background himself in Mercado, like the boost NFTs);
@@ -7691,6 +7703,27 @@ ffmsRender();
           if (line2) line2.textContent = L.saved;
         } else if (line2) line2.textContent = L.fail;
       }).catch(function(){ var line3 = document.getElementById('tgAdmLine'); if (line3) line3.textContent = L.fail; });
+    });
+    var rbtn = document.getElementById('tgAdmResetBtn');
+    if (rbtn) rbtn.addEventListener('click', function(){
+      var line = document.getElementById('tgAdmResetLine');
+      var inp = document.getElementById('tgAdmResetId');
+      var id = String((inp && inp.value) || '').trim();
+      if (!/^\d{1,20}$/.test(id)) { if (line) line.textContent = L.resetBad; return; }
+      if (!window.confirm(L.resetConfirm.replace('{id}', id))) return;
+      if (line) line.textContent = '…';
+      call('tgAdminResetPlayer', { targetId: id }).then(function(res){
+        var line2 = document.getElementById('tgAdmResetLine'); if (!line2) return;
+        if (res.d && res.d.ok) {
+          var b = res.d.before || {}, a = res.d.after || {};
+          line2.textContent = L.resetDone.replace('{name}', res.d.name || id) +
+            ' — 🥚 ' + (b.points || 0) + '→' + (a.points || 0) +
+            ' · 🏆 ' + (b.totalPoints || 0) + '→' + (a.totalPoints || 0) +
+            ' · 💎 ' + (Number(b.gram || 0) / 1e9) + '→' + (Number(a.gram || 0) / 1e9) +
+            ' · ⚔️ ' + (b.fights || 0) + '→' + (a.fights || 0) +
+            ' · 👑 ' + (b.kingWins || 0) + '→' + (a.kingWins || 0);
+        } else line2.textContent = L.resetFail + (res.d && res.d.error ? ' (' + res.d.error + ')' : '');
+      }).catch(function(){ var line3 = document.getElementById('tgAdmResetLine'); if (line3) line3.textContent = L.resetFail; });
     });
   }
   /* --- owner withdrawals panel (Goliath GG-CF311C; the

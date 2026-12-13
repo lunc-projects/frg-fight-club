@@ -13329,6 +13329,61 @@ export async function tgHandler(req, res) {
       return res.status(200).json(await tgPublic(p, s, ''));
     }
 
+    /* Test-data reset (GG-764D3A + GG-4418C1): OWNER ONLY —
+       the same validated-id gate as tgBgGrant; any other id
+       gets a 403 and nothing is written. Goliath ordered every
+       trace of the pre-payment-activation TESTS deleted
+       ("elimina todo de las pruebas que se hicieron antes de
+       activar los pagos"): Efra's 56 huevas, his lifetime
+       total, the 0.00515 GRAM of King bounty his test wins
+       credited and his test fight statistics were all earned
+       while the game was under construction, testing — agreed
+       with Efra himself. This action zeroes exactly the six
+       test-derived fields of ONE target record: points,
+       totalPoints, gram, fights, wins, kingWins. It does NOT
+       touch the account itself, the linked wallet, the Stars
+       balance (Stars come only from real P2P sales), boosts,
+       backgrounds, evolutions, lives/mission stamps or
+       referral markers — and the player's on-chain NFTs are
+       not game data at all. tgCycleTouch runs first so a
+       stale-cycle record is re-stamped before its figures are
+       read (the before/after the response returns are the
+       record's real spendable figures, and a stale record can
+       never be double-counted). Idempotent: re-running on an
+       already-zeroed record is a no-op success that returns
+       the same zeros. */
+    if (action === 'tgAdminResetPlayer') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const targetId = String(body.targetId || '').trim();
+      if (!/^\d{1,20}$/.test(targetId)) return res.status(400).json({ ok: false, error: 'bad target' });
+      const tp = await tgGetPlayer(targetId);
+      if (!tp) return res.status(404).json({ ok: false, error: 'unknown player' });
+      tgCycleTouch(tp, Date.now());
+      const fig = (p) => ({
+        points: Math.max(0, Math.floor(Number(p.points) || 0)),
+        totalPoints: Math.max(0, Math.floor(Number(p.totalPoints) || 0)),
+        gram: Math.max(0, Math.floor(Number(p.gram) || 0)),
+        fights: Math.max(0, Math.floor(Number(p.fights) || 0)),
+        wins: Math.max(0, Math.floor(Number(p.wins) || 0)),
+        kingWins: Math.max(0, Math.floor(Number(p.kingWins) || 0)),
+      });
+      const before = fig(tp);
+      tp.points = 0; tp.totalPoints = 0; tp.gram = 0;
+      tp.fights = 0; tp.wins = 0; tp.kingWins = 0;
+      await tgSavePlayer(tp);
+      return res.status(200).json({
+        ok: true, tg: true, targetId, name: String(tp.name || ''),
+        before, after: fig(tp),
+        kept: {
+          stars: Math.max(0, Math.floor(Number(tp.stars) || 0)),
+          wallet: String(tp.wallet || ''),
+          boosts: tgBoostsView(tp, Date.now()).length,
+          bgs: tgBgsView(tp),
+          evos: tgEvosView(tp, Date.now()).length,
+        },
+      });
+    }
+
     /* Evolution record (GG-94398A, corrected by GG-9888D4):
        OWNER ONLY — the same validated-id gate as
        tgPayoutTable; any other id gets a 403 and nothing is
