@@ -736,6 +736,7 @@ window.__tgEnvApply = function(env){
 body.playing #tgStrip{display:none!important}
 </style>
 <div id="tgStrip" aria-label="Balances">
+  <div class="tgPill"><span>❤️</span><span id="tgStripLivesVal" style="color:#ff8fa3">—</span></div>
   <div class="tgPill"><span>⭐</span><span class="tgLbl" id="tgStripStarsLbl" style="display:none"></span><span id="tgStripStarsVal" style="color:#ffa726">—</span></div>
   <div class="tgPill" id="tgStripBot" style="display:none"><span>⭐</span><span class="tgLbl">BOT</span><span id="tgStripBotVal" style="color:#ffe066">—</span></div>
   <div class="tgPill"><span>💰</span><span class="tgLbl" id="tgStripGramLbl" style="display:none"></span><span id="tgStripGramVal" style="color:#d9b3ff">—</span></div>
@@ -8083,6 +8084,14 @@ ffmsRender();
    connect/disconnect, and when the 🎒 wallet tab opens. */
 (function(){
   var pts = null, stars = null;
+  /* GG-0B7D6A: the LIVES pill — Goliath wants the lives at
+     the very top next to the funds, same pill size, on the
+     LEFT. The value is d.lives off the SAME tg state push
+     __tgBalApply already consumes (applyState reads that
+     exact field into fflData for the header pill), so the
+     strip can never drift from the game's own count. null
+     until the first state push lands → "—". */
+  var lives = null;
   var tonAddr = '', tonTxt = null;
   /* GG-C085A2: the owner-only BOT Stars pill. botAdmin mirrors
      the tg module's evalAdmin() gate (it calls
@@ -8156,6 +8165,9 @@ ffmsRender();
       strip.style.display = 'flex';
       if (showStrip) {
         var es = lg() === 'es';
+        /* GG-0B7D6A: lives first — the leftmost pill. */
+        var lv = document.getElementById('tgStripLivesVal');
+        if (lv) lv.textContent = (lives === null) ? '—' : String(lives);
         var sv = document.getElementById('tgStripStarsVal');
         if (sv) sv.textContent = (stars === null) ? '—' : String(stars);
         var sl = document.getElementById('tgStripStarsLbl');
@@ -8366,6 +8378,10 @@ ffmsRender();
   if (document.getElementById('tgAdminPanel')) { botAdmin = true; fetchBotStars(); }
   window.__tgBalApply = function(d){
     if (!d || !d.tg) return;
+    /* GG-0B7D6A: lives ride the same push — the same d.lives
+       applyState hands to the lives pill, so strip and game
+       always agree. Only a real number overwrites. */
+    if (d.lives != null && isFinite(Number(d.lives))) lives = Math.max(0, Math.floor(Number(d.lives)));
     pts = Math.max(0, Math.floor(Number(d.points) || 0));
     stars = Math.max(0, Math.floor(Number(d.stars) || 0));
     /* GG-D65F63: publish the REAL balance for the payment
