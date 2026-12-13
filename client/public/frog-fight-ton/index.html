@@ -7683,11 +7683,22 @@ ffmsRender();
     return (whole + frac).replace(/^0+(?=\d)/, '');
   }
   window.__tgTonToNano = tonToNano;
+  /* GG-094806: this formatter serves ONLY the payout panel
+     (every call site is inside renderPayTable), and there it
+     must render the EXACT nanogram value — trailing zeros
+     trimmed, never truncated. It used to cut the fraction at
+     4 decimals, independently per figure, which made a row
+     visibly not add up: Efra's 56-hueva row showed bruto
+     0.0151, comisión −0.0007, neto 0.0143, but 0.0151 − 0.0007
+     = 0.0144 on paper. The server's integer math was always
+     exact (0.01512 − 0.000756 = 0.014364); only the display
+     lied. Exact figures keep the owner's by-eye check equal
+     to the arithmetic the server actually ran. */
   function nanoToTonTxt(nano){
     var s = String(nano == null ? '0' : nano).replace(/[^0-9]/g, '') || '0';
     while (s.length < 10) s = '0' + s;
     var whole = s.slice(0, s.length - 9).replace(/^0+(?=\d)/, '');
-    var frac = s.slice(s.length - 9).replace(/0+$/, '').slice(0, 4);
+    var frac = s.slice(s.length - 9).replace(/0+$/, '');
     return frac ? whole + '.' + frac : whole;
   }
   function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
