@@ -3094,10 +3094,11 @@ function endMatch(playerWon){
     const w = (typeof ownedAddr !== 'undefined' && ownedAddr) ? ownedAddr : '';
     if (w) ffDayBump('ff_king_wins_day_', w);
   }
-  /* Bounty accrual for the KING RULE end-screen display (Goliath,
-     Nov 23, 2026): rounds won across the whole run. The server
-     keeps the real ledger — this only drives what the over screen
-     shows as earned (King beaten) or lost (knocked out). */
+  /* Rounds won across the whole run (kept from the Nov 23, 2026
+     KING RULE display; since GG-B2E06A the over screen prices
+     nothing from it — the Telegram bounty is the single
+     King-kill credit, shown from the owner's live rate and
+     the server's credited figure). */
   G.accRounds = (G.accRounds || 0) + G.pWins;
   /* LUNC rewards: credit this match server-side (NFT holders only;
      the router recomputes the amount and verifies ownership). */
@@ -3105,18 +3106,24 @@ function endMatch(playerWon){
   if (playerWon){ FFSnd.win(); G.score += 1000 + G.rivalIdx * 500 + Math.ceil(G.p.hp) * 5; G.p.state = 'win'; G.p.tState = 0;
     if (G.practice) banner(t('matchWon'), t('ffpracGoReal'), true);
     else if (G.rivalIdx === RIVALS.length - 1){
-      /* WIN SIGN (Goliath, Nov 23, 2026): "You win +X LUNC". Under
-         the King rule the ONLY real LUNC credit in a run lands at
-         this exact moment — beating the King — so the sign hangs
-         here and nowhere else: a regular match win credits 0 LUNC
-         (the bounty pays only when the King falls) and must never
-         flash an amount. X is the server's own formula at the
-         owner's live rates (window.FFR_RATES, refreshed from the
-         pot/balance reads): 14 round-wins x perRound + kingBonus —
-         the same number the over screen shows as earned. */
-      const rates = window.FFR_RATES || { perRound: 3, kingBonus: 10 };
-      const amt = Math.round((14 * rates.perRound + rates.kingBonus) * 100) / 100;
-      banner(tonAmtSub(t('ffrWinSign'), amt), t('matchWon'), true);
+      /* WIN SIGN (Goliath, Nov 23, 2026; GG-B2E06A fix): the
+         sign hangs only here — beating the King — because that
+         is the only moment a real credit lands in a run. It
+         names the REAL King bounty: the owner's live tg rate
+         for the fighter used (evolved rate with a ready
+         evolution), read from window.__tgKingBounty — the
+         same figure the King card shows before the fight and
+         the amount the server credits with the fight report
+         (tgFight bountyNano; its toast confirms the exact
+         credited amount). The old sign priced the Terra LUNC
+         formula (14 x perRound + kingBonus) through a frozen
+         Dec-9 exchange rate and flashed a fictional "💎 0.1"
+         — no such prize exists. Any stale exact figure is
+         cleared here: this run's credit refills it. */
+      window.__tgKingBountyNano = 0;
+      const kb = (window.__tgKingBounty && window.__tgKingBounty()) || null;
+      if (kb) { let blg = 'en'; try { blg = String(lang || 'en').slice(0, 2); } catch (e) {} banner('🏆 +' + kb.rate + ' GRAM' + (kb.evo ? ' 🧬' : '') + ' · ' + (blg === 'es' ? 'Botín del Rey' : "King's bounty"), t('matchWon'), true); }
+      else banner(t('matchWon'), t('championSub'), true);
     } else banner(t('matchWon'), t('nextRival') + ': ' + RIVALS[ladderChar(G.rivalIdx + 1)].name, true); }
   else banner('', t('defeated'), true);
   updateHud();
@@ -3130,22 +3137,36 @@ function endRun(champion){
   $('overTitle').textContent = champion ? t('champion') : t('defeated');
   $('overSub').textContent = champion ? t('championSub') : t('defeatedSub');
   $('finalScore').textContent = G.score.toLocaleString();
-  /* KING RULE (Goliath, Nov 23, 2026): the over screen leads with
-     the LUNC amount, not just score points. A champion run banked
-     exactly 14 round-wins (2 per match x 7 rivals), so the credit
-     is 14 x perRound + kingBonus — the same formula the server
-     applies; the rates shown here are the owner's live config,
-     refreshed from the pot/balance reads (window.FFR_RATES). A
-     knockout forfeits the bounty the run had built: accRounds x
-     perRound, gone. */
+  /* KING BOUNTY LINE (GG-B2E06A; replaces the Nov 23, 2026
+     Terra KING RULE display): the over screen names the REAL
+     King bounty in GRAM. Champion: the exact amount the
+     server credited for the King kill when its fight-report
+     response already landed (window.__tgKingBountyNano, set
+     by the tg module); until then the owner's live rate for
+     the fighter used, with a pending marker so the report
+     upgrades the line to the exact figure the moment it
+     lands. Knockout: nothing accrued and nothing is lost —
+     in the Telegram game rounds pay nothing; only the King
+     pays — so the line is the plain no-bounty text. (The old
+     screen priced the Terra formula 14 x perRound + kingBonus
+     through a frozen exchange rate and showed a fictional
+     "💎 0.1", plus a fictional "lost" amount on knockouts.) */
   const earnEl = $('overEarn');
   if (earnEl) {
-    const rates = window.FFR_RATES || { perRound: 3, kingBonus: 10 };
+    earnEl.removeAttribute('data-king-pending');
     if (champion) {
-      earnEl.textContent = tonAmtSub(t('ffrKingEarned'), 14 * rates.perRound + rates.kingBonus);
+      const nano = Number(window.__tgKingBountyNano || 0);
+      if (nano > 0 && window.__tgKingEarnedTxt) {
+        earnEl.textContent = window.__tgKingEarnedTxt(nano);
+      } else {
+        const kb = (window.__tgKingBounty && window.__tgKingBounty()) || null;
+        if (kb) {
+          earnEl.textContent = String(t('ffrKingEarned')).replace('{a}', kb.rate).replace(/ LUNC/g, ' GRAM').replace(/LUNC/g, 'GRAM');
+          earnEl.setAttribute('data-king-pending', '1');
+        } else earnEl.textContent = t('ffrNoEarn');
+      }
     } else {
-      const lost = (G.accRounds || 0) * rates.perRound;
-      earnEl.textContent = lost > 0 ? tonAmtSub(t('ffrKingStands'), lost) : t('ffrNoEarn');
+      earnEl.textContent = t('ffrNoEarn');
     }
   }
   $('overBoardNote').textContent = '';
@@ -7245,10 +7266,15 @@ ffmsRender();
      selected fighter carries a ready evolution (the same
      __tgEvoByAddr map the wallet tiles read). ES/EN — every
      other language falls back to EN, the page's pattern. */
-  window.__tgKingCard = function(isKing){
-    var el = document.getElementById('vsBounty');
-    if (!el) return;
-    if (!isKing) { el.style.display = 'none'; return; }
+  /* GG-B2E06A: the King bounty for the fighter currently
+     selected — the owner's LIVE rates (window.__tgPrices),
+     the evolved rate when the selected fighter carries a
+     ready evolution (the same __tgEvoByAddr map the wallet
+     tiles read). ONE source shared by the King fight card
+     and the win messages in the game script (which read it
+     via window): the amount the server credits for a King
+     kill is exactly this rate (tgFight bountyNano). */
+  window.__tgKingBounty = function(){
     var P = window.__tgPrices || {};
     var evo = false;
     try {
@@ -7258,7 +7284,28 @@ ffmsRender();
       evo = !!(ent && ent.state === 'ready');
     } catch (e) {}
     var rate = fmtGramRate(evo ? P.kingBountyEvoGram : P.kingBountyGram);
-    if (!rate) { el.style.display = 'none'; return; }
+    return rate ? { rate: rate, evo: evo } : null;
+  };
+  /* GG-B2E06A: the over-screen King line carrying the EXACT
+     credited figure (nanograms → GRAM, every digit kept) in
+     the player's language — the ffrKingEarned dictionary
+     string with the server's real amount substituted in. */
+  window.__tgKingEarnedTxt = function(nano){
+    var s = '';
+    try { s = String(t('ffrKingEarned') || ''); } catch (e) {}
+    if (!s || s.indexOf('{a}') === -1) {
+      var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+      s = lg === 'es' ? '👑 +{a} GRAM GANADOS — ¡el botín del Rey es tuyo!' : "👑 +{a} GRAM EARNED — the King's bounty is yours!";
+    }
+    return s.replace('{a}', fmtNanoExact(nano)).replace(/ LUNC/g, ' GRAM').replace(/LUNC/g, 'GRAM');
+  };
+  window.__tgKingCard = function(isKing){
+    var el = document.getElementById('vsBounty');
+    if (!el) return;
+    if (!isKing) { el.style.display = 'none'; return; }
+    var kb = window.__tgKingBounty();
+    if (!kb) { el.style.display = 'none'; return; }
+    var rate = kb.rate, evo = kb.evo;
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     el.textContent = '👑 ' + (lg === 'es' ? 'Botín del Rey: ' : "King's bounty: ") + rate + ' GRAM' + (evo ? ' 🧬' : '');
     el.style.display = '';
@@ -7297,7 +7344,16 @@ ffmsRender();
          with this same report — the victory toast shows the
          credited amount (the server's own figure, never a
          page computation). A dup report shows nothing. */
-      if (Number(res.d.bountyNano || 0) > 0 && !res.d.dup) { try { var blg = 'en'; try { blg = String(lang || 'en').slice(0, 2); } catch (e) {} ffrToast('👑 +' + fmtNanoExact(res.d.bountyNano) + ' GRAM · ' + (blg === 'es' ? 'Botín del Rey' : "King's bounty")); } catch (e) {} }
+      if (Number(res.d.bountyNano || 0) > 0 && !res.d.dup) {
+        /* GG-B2E06A: keep the server's exact credited figure
+           for the over screen — if that screen is already up
+           showing the live rate with the pending marker, it
+           upgrades to the exact amount right now; if it is
+           not up yet, endRun reads the figure from here. */
+        window.__tgKingBountyNano = Number(res.d.bountyNano);
+        try { var oe = document.getElementById('overEarn'); if (oe && oe.getAttribute('data-king-pending') === '1' && window.__tgKingEarnedTxt) { oe.textContent = window.__tgKingEarnedTxt(window.__tgKingBountyNano); oe.removeAttribute('data-king-pending'); } } catch (e) {}
+        try { var blg = 'en'; try { blg = String(lang || 'en').slice(0, 2); } catch (e) {} ffrToast('👑 +' + fmtNanoExact(res.d.bountyNano) + ' GRAM · ' + (blg === 'es' ? 'Botín del Rey' : "King's bounty")); } catch (e) {}
+      }
       return true;
     }
     return false;
