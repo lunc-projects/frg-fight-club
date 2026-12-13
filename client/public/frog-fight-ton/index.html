@@ -1019,12 +1019,12 @@ body.playing #tgStrip{display:none!important}
            lives in the mode block below). Only this sign remains
            where the picker and its notes stood. -->
       <div class="mintSign">Mint a frog fight to earn GRAM rewards.</div>
-      <div style="height:6px"></div>
-      <button class="bigBtn" id="fightBtn">🥊 <span data-i="fight">FIGHT!</span></button>
-      <div style="height:8px"></div>
-      <button class="ghostBtn" id="boardBtn">⚔️ <span data-i="pvpBtn">PvP</span></button>
-      <div style="height:8px"></div>
-      <button class="ghostBtn" id="practiceBtn" type="button">🎯 <span id="practiceBtnTxt">PRACTICE — FREE</span></button>
+      <!-- GG-F72AE6 (Goliath): the hero card's three launcher
+           buttons (FIGHT! / PvP / PRACTICE) are GONE at his order —
+           "abajo en el centro está el botón de pelear": fighting
+           starts from the bottom-center ⚔️ PELEAR button, whose
+           choice sheet now calls startRun() (Coliseo) and the
+           pvpCard toggle + pvpOpen() (PvP) directly. -->
     </div>
 
     <!-- FIRST STEPS checklist (Goliath GG-4F8354, Nov 25, 2026):
@@ -3628,7 +3628,9 @@ window.addEventListener('keyup', e => { if (KEYMAP[e.code]) input[KEYMAP[e.code]
 function togglePause(){ if (!G || G.phase === 'over') return; G.paused = !G.paused; if (!G.paused) banner('', '', false); }
 $('pauseBtn').onclick = togglePause;
 $('quitBtn').onclick = () => { G = null; banner('', '', false); showScreen('menu'); };
-$('fightBtn').onclick = () => startRun();
+/* GG-F72AE6: the hero FIGHT! button is removed — startRun() is
+   called directly by the bottom-nav fight choice sheet (Coliseo)
+   and by the over screen's FIGHT AGAIN button below. */
 $('againBtn').onclick = () => startRun();
 /* Back-to-menu lives on the OVER screen's own button (overMenuBtn).
    It used to share the id "menuBtn" with the header ☰ MENU button,
@@ -5109,7 +5111,9 @@ async function postScore(name, score, seconds){ try { const tagged = String(name
     const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: tagged, score, seconds: Math.max(10, Math.round(seconds)), wallet: '' }) });
     const j = await r.json(); return !!(j && j.ok !== false); } catch(e){ return false; } }
-$('boardBtn').onclick = () => { $('pvpCard').classList.toggle('hidden'); if (!$('pvpCard').classList.contains('hidden')) pvpOpen(); };
+/* GG-F72AE6: the hero PvP button is removed — the bottom-nav
+   fight choice sheet (PvP row) performs this same pvpCard
+   toggle + pvpOpen() directly. */
 $('lbAllBtn').onclick = () => { boardWhich = 'all'; renderBoard(); };
 $('lbWeekBtn').onclick = () => { boardWhich = 'week'; renderBoard(); };
 $('lbAllBtn2').onclick = () => { boardWhich = 'all'; renderBoard(); };
@@ -6090,11 +6094,10 @@ ffmsRender();
   var lsGet = function(k){ try { return localStorage.getItem(k); } catch (e) { return null; } };
   var lsSet = function(k, v){ try { localStorage.setItem(k, v); } catch (e) {} };
 
-  /* ---------- PRACTICE button + in-fight tips ---------- */
-  var pracBtn = $id('practiceBtn');
-  if (pracBtn) pracBtn.addEventListener('click', function(){
-    if (window.GAME && GAME.startPractice) GAME.startPractice();
-  });
+  /* ---------- in-fight tips ---------- */
+  /* GG-F72AE6: the hero PRACTICE button (the only entry to
+     startPractice) is removed at Goliath's order — the practice
+     engine stays in the main script, it just has no button now. */
   var tipEl = $id('ffTip'), tipKeys = ['ffTip1', 'ffTip2', 'ffTip3', 'ffTip4'];
   function tickTips(){
     var g = null;
@@ -6166,7 +6169,7 @@ ffmsRender();
   var GUIDE = [
     { sel:'#tonConnectBtn', key:'ffgStep1' },
     { sel:'#nfrogBuyBtn', key:'ffgStep2' },
-    { sel:'#fightBtn',    key:'ffgStep3' }
+    { sel:'#bnavBar .bnavFight', key:'ffgStep3' }
   ];
   var guideIdx = -1, guideTimer = null;
   function guideFinish(){
@@ -9768,8 +9771,10 @@ ffmsRender();
 </nav>
 
 <!-- Fight choice sheet (GG-68BF68): the center PELEAR button opens
-     it — PvP lands on the exact boardBtn flow, Coliseo on the exact
-     fightBtn flow. Same bottom-sheet pattern as #tgPaySheet. -->
+     it — PvP performs the pvpCard toggle + pvpOpen() flow and
+     Coliseo calls startRun(), the exact flows the hero card's
+     buttons ran before GG-F72AE6 removed them. Same bottom-sheet
+     pattern as #tgPaySheet. -->
 <div id="tgFightSheet" role="dialog" aria-modal="true">
   <div class="tgpsCard">
     <div class="tgpsHead">
@@ -9812,10 +9817,11 @@ ffmsRender();
 
    window.__bnavGo(view) is THE navigation function — the
    onboarding guide and ffadmRefresh route through it too. The
-   center button opens the fight choice sheet: PvP clicks the
-   hero's own PvP button (boardBtn — its toggle + pvpOpen flow,
-   untouched) and Coliseo clicks the hero's FIGHT! button
-   (fightBtn → startRun, with all its lives gating untouched).
+   center button opens the fight choice sheet: PvP performs the
+   pvpCard toggle + pvpOpen() flow and Coliseo calls startRun()
+   directly (with all its lives gating untouched) — the exact
+   flows the hero card's PvP / FIGHT! buttons ran before
+   GG-F72AE6 removed those buttons at Goliath's order.
    No new fight functionality — navigation only. */
 (function(){
   'use strict';
@@ -9878,11 +9884,17 @@ ffmsRender();
     closeSheet();
     window.__bnavGo('home');
     var pc = byId('pvpCard');
-    if (pc && pc.classList.contains('hidden')) { var bb = byId('boardBtn'); if (bb) bb.click(); }
+    if (pc && pc.classList.contains('hidden')) {
+      /* GG-F72AE6: the hero PvP button is gone — run its exact
+         flow here: unhide the panel, then pvpOpen(). */
+      pc.classList.remove('hidden');
+      if (typeof pvpOpen === 'function') pvpOpen();
+      try { pc.scrollIntoView({ behavior:'smooth', block:'start' }); } catch (e) {}
+    }
     else if (pc) { try { pc.scrollIntoView({ behavior:'smooth', block:'start' }); } catch (e) {} }
   };
   var co = byId('tgfsColi');
-  if (co) co.onclick = function(){ closeSheet(); var fb = byId('fightBtn'); if (fb) fb.click(); };
+  if (co) co.onclick = function(){ closeSheet(); if (typeof startRun === 'function') startRun(); };
 
   document.querySelectorAll('#bnavBar .bnavBtn').forEach(function(b){
     b.addEventListener('click', function(){
