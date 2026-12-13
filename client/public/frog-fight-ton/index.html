@@ -8749,7 +8749,12 @@ ffmsRender();
     var ready = Array.isArray(window.TG_BG_ART_READY) ? window.TG_BG_ART_READY.slice().sort(function(a, b){ return a - b; }) : [];
     grid.style.display = 'grid';
     grid.innerHTML = '';
-    var ids = [0].concat(ready);
+    /* GG-88B22C: the wallet grid shows ONLY the backgrounds the
+       viewing player owns (their record's bgs, already in state
+       via __tgBgApply) plus the default arena — no locked tiles,
+       no full gallery. For the owner (promo set 9/63/89/96/100)
+       that is exactly his 5 + the default tile. */
+    var ids = [0].concat(ready.filter(function(id){ return owned.indexOf(id) >= 0; }));
     ids.forEach(function(id){
       var isDef = id === 0, e = isDef ? null : entry(id);
       if (!isDef && !e) return;
