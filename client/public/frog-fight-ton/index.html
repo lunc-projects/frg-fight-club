@@ -326,6 +326,9 @@ input[type=text]:focus{outline:none;border-color:var(--emer);box-shadow:0 0 0 3p
 #bgDrainChip.leg{color:#fff3c4;background:rgba(120,72,0,.55);border-color:rgba(255,215,110,.75);}
 #bgDrainChip.tick{animation:bgDrainPulse .45s ease;}
 @keyframes bgDrainPulse{0%{filter:brightness(1.9);transform:scale(1.07)}100%{filter:brightness(1);transform:scale(1)}}
+/* GG-7BF358: background-regen chip under the player HUD (mirror of the drain chip, green healing palette) */
+#bgRegenChip{margin-top:4px;font-size:10.5px;font-weight:900;letter-spacing:.4px;text-align:left;color:#bbf7d0;background:rgba(20,83,45,.55);border:1px solid rgba(74,222,128,.65);border-radius:999px;padding:2px 8px;text-shadow:0 1px 2px #000;}
+#bgRegenChip.tick{animation:bgDrainPulse .45s ease;}
 .hudMid{width:74px;text-align:center;flex:none;}
 #hudTimer{font-size:27px;font-weight:800;color:var(--gold);text-shadow:0 0 12px rgba(232,193,90,.4);background:linear-gradient(180deg, rgba(20,32,24,.95), rgba(8,12,10,.95));border:1px solid var(--hair);border-radius:12px;line-height:1.15;}
 #hudRound{font-size:11px;font-weight:800;letter-spacing:1.4px;margin-top:3px;color:var(--gold);text-transform:uppercase;}
@@ -1477,6 +1480,7 @@ body.playing #tgStrip{display:none!important}
         <div class="hpWrap"><div class="hpGhost" id="hpPGhost"></div><div class="hpBar" id="hpP"></div><div class="hpTxt" id="hpPTxt"></div></div>
         <div class="spWrap"><div class="spBar" id="spP"></div></div>
         <div class="pips" id="pipsP"></div>
+        <div id="bgRegenChip" style="display:none"></div>
       </div>
       <div class="hudMid">
         <div id="hudTimer">60</div>
@@ -3160,6 +3164,11 @@ function startRound(){
   G.bgDrainRate = (typeof window.__tgBgDrainRate === 'function') ? window.__tgBgDrainRate() : 0;
   G.bgDrainAcc = 0; G.bgDrainTicks = 0;
   bgDrainChipSync();
+  /* GG-7BF358: same snapshot for the background REGEN rate
+     (Common/Rare heal the player; 0 otherwise) */
+  G.bgRegenRate = (typeof window.__tgBgRegenRate === 'function') ? window.__tgBgRegenRate() : 0;
+  G.bgRegenAcc = 0; G.bgRegenTicks = 0;
+  bgRegenChipSync();
   banner((G.pWins === 1 && G.rWins === 1) || G.round === 3 ? t('finalRound') : t('round') + ' ' + G.round,
          t('ladderOf').replace('{a}', G.rivalIdx + 1).replace('{b}', RIVALS.length) + ' · ' + r.name, true);
   updateHud();
@@ -3438,6 +3447,58 @@ function bgDrainChipSync(){
   chip.style.display = 'block';
 }
 /* GG-B84279 DRAIN END */
+/* GG-7BF358 REGEN BEGIN */
+/* GG-7BF358 — BACKGROUND REGEN (Goliath's rule): where Epic /
+   Legendary backgrounds DRAIN the enemy (GG-B84279, written
+   with a minus), Common / Rare backgrounds carry PLUS values
+   and so they heal their OWNER — the player regains +0.25 ♥/s
+   with a Common background selected, +0.50 ♥/s with a Rare,
+   for the whole fight. Same unit mapping as the drain
+   (1 ♥ = 1 HP of this engine's pool) and the same loop
+   conditions: runs only in the 'fight' phase, freezes with
+   the sim during hitstop, and is skipped entirely in PvP
+   (the loop guards both steps with !G.pvp). The heal never
+   raises the player above that fighter's own maxHp (100, or
+   120 with the HP perk). The rate is snapshotted at round
+   start from the selected background's tier (startRound, via
+   the bg module's window.__tgBgRegenRate), exactly like the
+   drain rate. One selected background carries ONE effect:
+   Common/Rare regen, Epic/Legendary drain, default nothing. */
+Object.assign(I.en, { bgRegenCommon: '🖼 COMMON BACKGROUND +0.25 ♥/s', bgRegenRare: '🖼 RARE BACKGROUND +0.50 ♥/s' });
+Object.assign(I.es, { bgRegenCommon: '🖼 FONDO COMÚN +0.25 ♥/s', bgRegenRare: '🖼 FONDO RARO +0.50 ♥/s' });
+function bgRegenStep(dt){
+  if (!G || G.phase !== 'fight') return;
+  const rate = G.bgRegenRate || 0;
+  if (!rate || !G.p || G.p.hp <= 0) return;
+  const me = G.p;
+  if (me.hp >= me.maxHp) return; /* full: nothing to heal, never above max */
+  G.bgRegenAcc = (G.bgRegenAcc || 0) + rate * dt;
+  me.hp = Math.min(me.maxHp, me.hp + rate * dt);
+  /* the player hp bar follows the heal between the loop's
+     per-second HUD refreshes (mirror of the drain's foe-bar sync) */
+  $('hpP').style.width = (me.hp / me.maxHp * 100) + '%';
+  $('hpPGhost').style.width = (me.hp / me.maxHp * 100) + '%';
+  $('hpPTxt').textContent = Math.ceil(me.hp) + ' / ' + me.maxHp;
+  /* one visible tick per whole second healed: the chip pulses
+     and a floating +rate♥ rises off the player */
+  const ticks = Math.floor((G.bgRegenAcc || 0) / rate);
+  if (ticks > (G.bgRegenTicks || 0)){
+    G.bgRegenTicks = ticks;
+    const chip = $('bgRegenChip');
+    if (chip){ chip.classList.remove('tick'); void chip.offsetWidth; chip.classList.add('tick'); }
+    const EK = G.mode === '2d' ? 210 / 152 : 1;
+    spawnText(me.x, FLOOR - 150 * EK, '+' + (rate === 0.5 ? '0.5' : '0.25') + '♥', '#7dff9a', 16);
+  }
+}
+function bgRegenChipSync(){
+  const chip = $('bgRegenChip'); if (!chip) return;
+  const rate = G ? (G.bgRegenRate || 0) : 0;
+  if (!rate){ chip.style.display = 'none'; return; }
+  const tier = (typeof window.__tgBgTier === 'function') ? window.__tgBgTier() : null;
+  chip.textContent = t(tier === 'rare' ? 'bgRegenRare' : 'bgRegenCommon');
+  chip.style.display = 'block';
+}
+/* GG-7BF358 REGEN END */
 function fighterUpdate(f, foe, dt){
   f.tState += dt; f.flash = Math.max(0, f.flash - dt);
   /* jump physics — the renderers already lift the sprite by f.jump and
@@ -3570,6 +3631,7 @@ function loop(ts){
         fighterUpdate(G.p, G.r, dt); fighterUpdate(G.r, G.p, dt);
         clampStage();
         if (!G.pvp) bgDrainStep(dt); /* GG-B84279: the equipped background drains the enemy (no-op unless Epic/Legendary; never in PvP) */
+        if (!G.pvp) bgRegenStep(dt); /* GG-7BF358: a Common/Rare background heals the player (no-op otherwise; never in PvP, same as the drain) */
         if (G.timer <= 0 && G.phase === 'fight'){
           G.timer = 0; banner(t('timeUp'), '', true);
           const pf = G.p.hp / G.p.maxHp, rf = G.r.hp / G.r.maxHp;
@@ -9033,8 +9095,8 @@ ffmsRender();
       mintTitle: 'FONDO ALEATORIO',
       shopNote: 'Paga y te sale UN fondo al azar de la colección; cae en tu 🎒 billetera, lo seleccionas allí y tu pantalla de pelea lo usa.',
       odds: 'Probabilidades — Común 60% · Raro 25% · Épico 10% · Legendario 5%',
-      fxTable: '⚔️ Efectos en pelea — Épico: el enemigo pierde −0.50 ♥/s · Legendario: −0.70 ♥/s (tu fondo equipado es un arma)',
-      drainFx: { epic: 'ÉPICO — drena −0.50 ♥/s al enemigo', legendary: 'LEGENDARIO — drena −0.70 ♥/s al enemigo' },
+      fxTable: '⚔️ Efectos en pelea — Común: te cura +0.25 ♥/s · Raro: te cura +0.50 ♥/s · Épico: el enemigo pierde −0.50 ♥/s · Legendario: −0.70 ♥/s (tu fondo equipado es un arma)',
+      drainFx: { common: 'COMÚN — te cura +0.25 ♥/s en pelea', rare: 'RARO — te cura +0.50 ♥/s en pelea', epic: 'ÉPICO — drena −0.50 ♥/s al enemigo', legendary: 'LEGENDARIO — drena −0.70 ♥/s al enemigo' },
       noDup: 'Nunca te sale uno que ya tienes.',
       galleryTitle: 'LA COLECCIÓN',
       buy: 'COMPRAR', ownedTag: 'TUYO',
@@ -9054,8 +9116,8 @@ ffmsRender();
       mintTitle: 'RANDOM BACKGROUND',
       shopNote: 'Pay and you get ONE random background from the collection; it lands in your 🎒 wallet, you select it there and your fight screen wears it.',
       odds: 'Odds — Common 60% · Rare 25% · Epic 10% · Legendary 5%',
-      fxTable: '⚔️ Fight effects — Epic: the enemy loses −0.50 ♥/s · Legendary: −0.70 ♥/s (your equipped background is a weapon)',
-      drainFx: { epic: 'EPIC — drains −0.50 ♥/s from the enemy', legendary: 'LEGENDARY — drains −0.70 ♥/s from the enemy' },
+      fxTable: '⚔️ Fight effects — Common: heals you +0.25 ♥/s · Rare: heals you +0.50 ♥/s · Epic: the enemy loses −0.50 ♥/s · Legendary: −0.70 ♥/s (your equipped background is a weapon)',
+      drainFx: { common: 'COMMON — heals you +0.25 ♥/s in a fight', rare: 'RARE — heals you +0.50 ♥/s in a fight', epic: 'EPIC — drains −0.50 ♥/s from the enemy', legendary: 'LEGENDARY — drains −0.70 ♥/s from the enemy' },
       noDup: 'You never draw one you already own.',
       galleryTitle: 'THE COLLECTION',
       buy: 'BUY', ownedTag: 'YOURS',
@@ -9076,6 +9138,13 @@ ffmsRender();
      and server-validated on change, via tgBgSelect). */
   function drainRateOf(rarity){ return rarity === 'epic' ? 0.5 : (rarity === 'legendary' ? 0.7 : 0); }
   window.__tgBgDrainRate = function(){ var e = entry(sel); return e ? drainRateOf(e.rarity) : 0; };
+  /* GG-7BF358: the combat REGEN of a rarity tier — Common
+     heals the owner 0.25 ♥/s, Rare 0.50 ♥/s, the rest nothing
+     (Epic/Legendary drain instead, above). The fight engine
+     reads the SELECTED background's rate through this accessor,
+     mirroring __tgBgDrainRate. */
+  function regenRateOf(rarity){ return rarity === 'common' ? 0.25 : (rarity === 'rare' ? 0.5 : 0); }
+  window.__tgBgRegenRate = function(){ var e = entry(sel); return e ? regenRateOf(e.rarity) : 0; };
   window.__tgBgTier = function(){ var e = entry(sel); return e ? e.rarity : null; };
   function nameOf(id){ var e = entry(id); if (!e) return '#' + id; return lg() === 'es' ? e.nameEs : e.nameEn; }
   function line(msg){ var el = document.getElementById('tgBgLine'); if (el) el.textContent = msg || ''; }
@@ -9200,9 +9269,10 @@ ffmsRender();
       nm.style.cssText = 'font-size:12px;font-weight:800;margin-top:5px;line-height:1.2';
       t.appendChild(nm);
       t.appendChild(chip(isDef ? S().defChip : S().rar[e.rarity], isDef ? '#ffe9a8' : RAR_COLOR[e.rarity]));
-      /* GG-B84279: an OWNED Epic/Legendary tile states its combat
-         drain — the owner sees what his background does in a
-         fight. Common/Rare tiles carry no drain line. */
+      /* GG-B84279 + GG-7BF358: an OWNED tile states its combat
+         effect — the owner sees what his background does in a
+         fight (Epic/Legendary: the drain; Common/Rare: the
+         regen line, via the same drainFx table). */
       if (isOwned && !isDef && S().drainFx[e.rarity]) {
         var fx = document.createElement('div');
         fx.textContent = '⚔️ ' + S().drainFx[e.rarity];
@@ -9282,8 +9352,9 @@ ffmsRender();
     od.textContent = S().odds;
     od.style.cssText = 'font-size:11.5px;font-weight:700;color:#bfe3c8;margin-top:3px;text-align:center';
     box.appendChild(od);
-    /* GG-B84279: the tier-effects table rides the mint card —
-       buyers know what Epic/Legendary DO (the drain) before
+    /* GG-B84279 + GG-7BF358: the tier-effects table rides the
+       mint card — buyers know what each tier DOES (Common/Rare
+       heal the owner; Epic/Legendary drain the enemy) before
        they buy, without any tile's own rarity being revealed
        (GG-E34A66: rarity is a post-mint surprise). */
     var fxT = document.createElement('div');
