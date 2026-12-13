@@ -12254,6 +12254,7 @@ async function tgPayoutTableData(fresh) {
 const TG_KING_GOAL = 10;      /* M2: King wins today needed (Terra parity) */
 const TG_REF_MISSION_GOAL = 5;   /* M4 (GG-DCE957): first-time referred joins today needed */
 const TG_REF_MISSION_LIVES = 10; /* M4 reward: +10 lives, standalone — NOT part of the all-three bonus */
+const TG_MISS_BOOST_LIVES = 3;   /* M3 equip reward on THIS surface (GG-64367B): +3 lives — Terra keeps its own FFL_MISS_BOOST_LIVES (20); the two surfaces do NOT share this figure */
 const TG_STATE_TTL_SEC = 3 * 24 * 3600;
 const TG_FIGHT_TTL_SEC = 30 * 24 * 3600;
 
@@ -12503,7 +12504,7 @@ function tgView(s, eqDone) {
     boughtToday: 0, awaitingBoxes: 0,
     missionClaimed: String(s.missionDay || '') === s.day, missionLives: FFL_MISSION_LIVES,
     missKingClaimed: String(s.missKingDay || '') === s.day, missKingLives: FFL_MISS_KING_LIVES,
-    missBoostClaimed: String(s.missBoostDay || '') === s.day, missBoostLives: FFL_MISS_BOOST_LIVES,
+    missBoostClaimed: String(s.missBoostDay || '') === s.day, missBoostLives: TG_MISS_BOOST_LIVES,
     missBonusClaimed: String(s.missBonusDay || '') === s.day, missBonusLives: FFL_MISS_BONUS_LIVES,
     boostEquippedToday: !!eqDone,
     dailyFree: FFL_DAILY_FREE, day: s.day,
@@ -14616,7 +14617,7 @@ export async function tgHandler(req, res) {
       const spec = {
         x: { field: 'missionDay', lives: FFL_MISSION_LIVES },
         king: { field: 'missKingDay', lives: FFL_MISS_KING_LIVES },
-        equip: { field: 'missBoostDay', lives: FFL_MISS_BOOST_LIVES },
+        equip: { field: 'missBoostDay', lives: TG_MISS_BOOST_LIVES },
         bonus: { field: 'missBonusDay', lives: FFL_MISS_BONUS_LIVES },
         /* GG-DCE957: M4 — invite 5 friends with your referral
            link and have them join: +10 lives. GG-819B10: M4 now
