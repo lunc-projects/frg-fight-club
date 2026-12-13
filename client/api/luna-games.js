@@ -20954,6 +20954,19 @@ const SF_STRIPE_RULES = {
   price_1Uj6AWRuDn1XunY5RQ8a2C50: { priceId: 'price_1Uj6AWRuDn1XunY5RQ8a2C50', plan: 'standard', amount: 1000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
   price_1Uj5NARuDn1XunY50FPosfrY: { priceId: 'price_1Uj5NARuDn1XunY50FPosfrY', plan: 'premium', amount: 2000, currency: 'usd', interval: 'year', intervalCount: 1, months: 12 },
 };
+/* Checkout keys for sfCreateCheckout (Stripe binding fix A,
+   Dec 13, 2026): the page names a plan by KEY only; the
+   canonical production price ID is chosen HERE, server-side,
+   from the rule table above — a client-supplied price ID is
+   never accepted. The sfCreateCheckout action additionally
+   refuses when the mapped ID has no rule, so a table edit
+   that dropped a price fails closed instead of selling an
+   unverifiable plan. */
+const SF_CHECKOUT_KEYS = {
+  standard6: 'price_1Uj65wRuDn1XunY5UBuYQ5hJ',
+  standard12: 'price_1Uj6AWRuDn1XunY5RQ8a2C50',
+  premium: 'price_1Uj5NARuDn1XunY50FPosfrY',
+};
 /* H2 round 13 (Marcus spec step 3): TEST-HARNESS FIXTURE
    RULES live in the test files, never in this table. A test
    suite that imports this module directly installs its
@@ -23114,6 +23127,44 @@ export async function sfWebhookHandler(req, res) {
   let applyFailed = false;
   try {
     const obj = (evt.data && evt.data.object) || {};
+    /* Stripe binding fix B (Dec 13, 2026): a completed checkout
+       binds HERE, from the webhook, so a buyer whose return trip
+       broke (tab closed, other phone, stash cleared) still gets
+       the plan they paid for. The identity comes ONLY from the
+       stamp this server put on the session it created
+       (client_reference_id / metadata.sf_account, Fix A) — the
+       event payload is never trusted beyond the session id and
+       that stamp: sfVerifyAndBindSession re-reads the session
+       and subscription from Stripe and runs the full audited
+       validation before binding through the same atomic claim.
+       A session with no stamp (an anonymous Payment Link
+       purchase) is a successful no-op — it binds on the return
+       trip exactly as before. Outcome mapping: the core's 200
+       (granted or idempotent already) applies; its 402/409
+       refusals are DEFINITIVE (validation refusal, foreign
+       binding, Premium-active) — logged and treated as an
+       applied no-op, because redelivery can never change them
+       (the Premium-active session stays redeemable later via
+       the return-trip path, as today); its 500/502 outcomes are
+       TRANSIENT — they throw, so this delivery answers 500 with
+       no done marker and Stripe redelivers into the claim
+       machinery, which converges. A stamped account that is
+       missing or corrupt makes sfLoadUserStrict throw into the
+       same retryable path. */
+    if (evt.type === 'checkout.session.completed') {
+      const whSessId = String(obj.id || '');
+      const whStamp = String(obj.client_reference_id || '')
+        || String((obj.metadata && obj.metadata.sf_account) || '');
+      if (whSessId && whStamp) {
+        const whU = await sfLoadUserStrict(whStamp);
+        const whCore = await sfVerifyAndBindSession(whU, whSessId);
+        if (whCore.http === 402 || whCore.http === 409) {
+          console.log('sf webhook checkout bind declined (definitive)', whCore.http, whSessId, whCore.body && whCore.body.error);
+        } else if (whCore.http !== 200) {
+          throw new Error('checkout bind transient failure: http ' + whCore.http);
+        }
+      }
+    }
     if (evt.type === 'invoice.paid' || evt.type === 'invoice.payment_failed'
         || evt.type === 'customer.subscription.updated' || evt.type === 'customer.subscription.deleted') {
       const subId = evt.type.indexOf('invoice.') === 0 ? String(obj.subscription || '') : String(obj.id || '');
@@ -23184,6 +23235,276 @@ export async function sfWebhookHandler(req, res) {
     }
   }
   return res.status(200).json({ ok: true, received: true });
+}
+
+/* ---------- Shared Stripe verify-and-bind core ----------
+   Extracted verbatim from the sfStripeVerify action (Dec 13,
+   2026, Stripe binding fix B): every check, claim write and
+   grant below is the audited pipeline, unchanged and in the
+   original order — only the transport changed. Callers pass
+   an already-loaded account and a Checkout Session id; the
+   core re-reads the session and subscription from Stripe
+   itself and returns { http, body } with exactly the status
+   and body the action returns for the same outcome. Two
+   callers: the sfStripeVerify action (the buyer's return
+   trip) and the webhook's checkout.session.completed branch
+   (the same bind when the return trip never happens). The
+   identity bound is always the account the CALLER loaded —
+   for the action that is the authenticated session's account,
+   for the webhook it is the account named by the identity
+   THIS SERVER stamped into the session at creation time
+   (Fix A); a buyer-typed Stripe email is never consulted. */
+async function sfVerifyAndBindSession(u, sessionId) {
+  if (!/^cs_[A-Za-z0-9_]{10,}$/.test(sessionId)) {
+    return { http: 400, body: { ok: false, error: 'bad session' } };
+  }
+  const sk = process.env.STRIPE_SECRET_KEY || '';
+  if (!sk) return { http: 503, body: { ok: false, error: 'payments are not configured yet' } };
+  const bindKey = 'sf:stripe:sess:' + sessionId;
+  const bound = await upstashPipeline([['GET', bindKey]]);
+  const boundEmail = bound && bound[0] && bound[0].result ? String(bound[0].result) : null;
+  if (boundEmail && boundEmail !== u.email) {
+    return { http: 409, body: { ok: false, error: 'this payment is already linked to another account' } };
+  }
+  if (boundEmail === u.email && u.stripe && u.stripe.sessionId === sessionId) {
+    /* Idempotent replay: this session already granted here. */
+    return { http: 200, body: { ok: true, already: true, account: await sfAccountViewAsync(u) } };
+  }
+  let sess = null;
+  try {
+    const r = await fetch('https://api.stripe.com/v1/checkout/sessions/' + encodeURIComponent(sessionId) + '?expand[]=line_items', {
+      headers: { Authorization: 'Bearer ' + sk },
+    });
+    const d = await r.json();
+    if (r.ok && d && !d.error) sess = d;
+  } catch (e) { sess = null; }
+  if (!sess) return { http: 502, body: { ok: false, error: 'could not verify the payment with Stripe' } };
+  /* M7/L2/L3 round 2 — FAIL CLOSED on every leg (round 1 let
+     a paid session grant on an ESTIMATED period whenever the
+     subscription read failed or the id was missing, and only
+     compared livemode when both sides were well-formed):
+     - the session must be PAID (payment_status, not merely
+       status=complete) and in subscription mode;
+     - the session's livemode must be a boolean matching the
+       deployment's expected Stripe mode;
+     - a line item must match a plan (the matcher itself now
+       fails closed on currency/price identity);
+     - the matched item must be a single unit and the
+       session's settlement must reconcile exactly (L3
+       round 5, below): session currency, subtotal equal
+       to the unit amount, zero discount/shipping, and
+       total equal to subtotal plus reported tax;
+     - the subscription must be retrievable from Stripe, in
+       active/trialing state, mode-consistent, with a valid
+       FUTURE current_period_end — that period end, never a
+       local estimate, sets the expiry. */
+  if (sess.payment_status !== 'paid' || sess.mode !== 'subscription' || !sfStripeModeOk(sess.livemode)) {
+    return { http: 402, body: { ok: false, error: 'that payment is not complete' } };
+  }
+  const items = (sess.line_items && Array.isArray(sess.line_items.data)) ? sess.line_items.data : [];
+  /* L3 round 4: the session must carry EXACTLY ONE line
+     item. Round 3 took the FIRST item that matched a plan,
+     so a session bundling a plan item with anything else
+     (a second plan, an add-on, a decoy) verified on the
+     strength of the matching slice. These Payment Links
+     sell exactly one thing; more than one line item is not
+     a session this app issued. */
+  if (items.length !== 1) return { http: 402, body: { ok: false, error: 'that payment does not match a Scan This Item plan' } };
+  let plan = null;
+  let priceId = null;
+  let matchedItem = null;
+  for (let i = 0; i < items.length; i++) {
+    const m = sfPlanFromStripePrice(items[i] && items[i].price);
+    if (m) {
+      plan = m.plan;
+      priceId = m.priceId;
+      matchedItem = items[i];
+      break;
+    }
+  }
+  if (!plan || !matchedItem) return { http: 402, body: { ok: false, error: 'that payment does not match a Scan This Item plan' } };
+  /* L3 round 3: quantity must be a REAL number equal to 1 —
+     round 2 defaulted a missing/non-number quantity to 1,
+     which is a pass-through, not a check.
+     L3 round 5 (Marcus spec): full settlement
+     reconciliation, still BEFORE any claim, binding or
+     grant write:
+     - the session currency must be nonempty and equal the
+       matched price's currency (the matcher pins prices to
+       USD, so the session must report USD too);
+     - amount_subtotal and amount_total must be integer
+       nonnegative, and total_details must carry valid
+       integer nonnegative tax/discount/shipping fields;
+     - with quantity one, the subtotal must equal the
+       listed unit amount exactly;
+     - discounts must be zero and shipping (or any other
+       unsupported adjustment) must be zero — these Payment
+       Links sell one subscription, nothing else;
+     - the total must equal subtotal plus tax, exactly:
+       reconciled Stripe tax is accepted, an unexplained
+       excess (or shortfall) is not.
+     Any missing or inconsistent field fails closed here. */
+  const td = (sess.total_details && typeof sess.total_details === 'object') ? sess.total_details : null;
+  const sfIntNN = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+  if (typeof sess.currency !== 'string' || !sess.currency || sess.currency !== matchedItem.price.currency
+      || typeof matchedItem.quantity !== 'number' || matchedItem.quantity !== 1
+      || !sfIntNN(sess.amount_subtotal) || !sfIntNN(sess.amount_total)
+      || !td || !sfIntNN(td.amount_tax) || !sfIntNN(td.amount_discount) || !sfIntNN(td.amount_shipping)
+      || sess.amount_subtotal !== matchedItem.price.unit_amount
+      || td.amount_discount !== 0 || td.amount_shipping !== 0
+      || sess.amount_total !== sess.amount_subtotal + td.amount_tax) {
+    return { http: 402, body: { ok: false, error: 'that payment does not match a Scan This Item plan' } };
+  }
+  const subId = typeof sess.subscription === 'string' ? sess.subscription : null;
+  if (!subId) return { http: 402, body: { ok: false, error: 'that payment is not complete' } };
+  /* Round 6: the fetch throws on transport/5xx failures —
+     for the verifier that is the same retryable 502 as an
+     unreadable subscription, never a grant. */
+  let sub = null;
+  try { sub = await sfStripeFetchSubscription(subId); } catch (e) { sub = null; }
+  if (!sub) return { http: 502, body: { ok: false, error: 'could not verify the payment with Stripe' } };
+  /* M7 residual (round 3): the retrieved subscription must
+     BE the subscription the session names — a read that
+     returns a different object proves nothing about this
+     payment — and its period end must be a true integer
+     number of seconds, never a coerced value. */
+  if (String(sub.id || '') !== subId) {
+    return { http: 502, body: { ok: false, error: 'could not verify the payment with Stripe' } };
+  }
+  if (!sfStripeModeOk(sub.livemode)) {
+    return { http: 402, body: { ok: false, error: 'that payment is not complete' } };
+  }
+  if (sub.status !== 'active' && sub.status !== 'trialing') {
+    return { http: 402, body: { ok: false, error: 'that subscription is not active' } };
+  }
+  const now = Date.now();
+  if (typeof sub.current_period_end !== 'number' || !Number.isInteger(sub.current_period_end)) {
+    return { http: 402, body: { ok: false, error: 'that subscription is not active' } };
+  }
+  const expiresMs = sub.current_period_end * 1000;
+  if (!(expiresMs > now)) {
+    return { http: 402, body: { ok: false, error: 'that subscription is not active' } };
+  }
+  /* L3 round 4: the SUBSCRIPTION's item set must match the
+     session's matched plan exactly — one item, the same
+     price id, the same plan. Round 3 verified the session's
+     line item and separately that SOME subscription existed
+     and was active; a session/subscription pair that
+     disagreed about what was bought verified anyway. */
+  const subItems = (sub.items && Array.isArray(sub.items.data)) ? sub.items.data : [];
+  const subMatch = subItems.length === 1 ? sfPlanFromStripePrice(subItems[0] && subItems[0].price) : null;
+  if (!subMatch || subMatch.plan !== plan || subMatch.priceId !== priceId) {
+    return { http: 402, body: { ok: false, error: 'that payment does not match a Scan This Item plan' } };
+  }
+  /* M11: a lower-tier payment never overwrites an active
+     Premium. The session is NOT bound here, so it stays
+     redeemable once Premium lapses. (M1 round 12: like
+     the claim-completion guard, this WRITE guard also
+     honours the stored active Premium, not only the
+     proof-governed view.) */
+  const from = (await sfAccountViewAsync(u)).plan;
+  const storedActivePlanV = (u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > Date.now()) ? u.plan : null;
+  if ((storedActivePlanV === 'premium' || from === 'premium') && plan === 'standard') {
+    return { http: 409, body: { ok: false, error: 'premium already active', premiumActive: true } };
+  }
+  /* M6 round 4 — WRITE-AHEAD CLAIM. Round 3 bound the
+     session (SET NX) and then granted + saved + indexed as
+     separate writes; Marcus's re-check flipped M6 back to
+     NOT FIXED on exactly that: a failure between the bind
+     and the save stranded a PAID session — bound forever,
+     granted never, and the idempotent-replay check (which
+     requires the session id ON the account) could not heal
+     it. Now the full grant payload is written FIRST as a
+     claim record (sf:stripe:claim:<sessionId>):
+     whoever holds the claim owns the session, and applying
+     it (sfCompleteStripeClaim) is idempotent — the
+     verifier completes a stranded claim on any later
+     attempt, and the cron sweep completes claims whose
+     verifier never came back.
+     M6 round 6 (Marcus spec): the claim and the session
+     binding are now created by ONE atomic transition
+     (SF_LUA_STRIPE_CLAIM). Round 5's separate SET NX claim,
+     GET, SET NX binding and best-effort DEL cleanup are
+     gone: a foreign claim or a foreign (legacy) binding
+     refuses the transition WITHOUT any write, so no
+     claimant claim can survive against another account's
+     binding, and swallowed cleanup is no longer the
+     ownership mechanism.
+     L2 round 6: the claim record persists the boolean
+     livemode — taken from the already-validated Checkout
+     Session, with the retrieved Subscription required to
+     AGREE before anything is written. */
+  if (typeof sess.livemode !== 'boolean' || sess.livemode !== sub.livemode) {
+    return { http: 402, body: { ok: false, error: 'that payment is not complete' } };
+  }
+  /* M1 round 13 (spec step 1 + OWNER DECISION 5): the
+     claim's customer is the PROVIDER-VALIDATED
+     subscription's customer — never the session's say-so.
+     The strictly fetched subscription must carry a
+     nonempty customer string, and a session customer
+     that is present and disagrees refuses the claim
+     outright; claim completion later requires the
+     provider subscription's customer to equal THIS
+     value before granting. */
+  if (typeof sub.customer !== 'string' || !sub.customer) {
+    return { http: 402, body: { ok: false, error: 'that payment is not complete' } };
+  }
+  if (typeof sess.customer === 'string' && sess.customer && sess.customer !== sub.customer) {
+    return { http: 402, body: { ok: false, error: 'that payment does not match a Scan This Item plan' } };
+  }
+  const claimKey = 'sf:stripe:claim:' + sessionId;
+  const claimRec = {
+    sessionId, email: u.email, plan, priceId, subId,
+    customer: sub.customer,
+    periodEnd: sub.current_period_end, livemode: sess.livemode, at: now, appliedAt: 0,
+    /* M1 round 10: the validated subscription status at
+       claim creation (the verifier above required it to
+       be active/trialing) — claim completion stamps it as
+       the binding evidence status. */
+    subStatus: sub.status,
+  };
+  let transition = null;
+  try {
+    transition = await sfEval(SF_LUA_STRIPE_CLAIM, [claimKey, bindKey], [u.email, JSON.stringify(claimRec)]);
+  } catch (e) { transition = null; }
+  if (transition === 'foreign-claim' || transition === 'foreign-binding') {
+    return { http: 409, body: { ok: false, error: 'this payment is already linked to another account' } };
+  }
+  if (transition !== 'created' && transition !== 'exists' && transition !== 'recovered-binding' && transition !== 'replaced-mode-claim') {
+    /* The transition's outcome is unknown (script error or
+       a lost response — the writes may or may not stand).
+       Nothing is granted on an unconfirmed claim; a retry
+       re-runs the transition and converges. */
+    return { http: 500, body: { ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' } };
+  }
+  let toComplete = claimRec;
+  if (transition === 'exists' || transition === 'recovered-binding') {
+    /* Same-account recovery: the STORED claim is the
+       authority — complete it, not this request's rebuild.
+       ('created' and 'replaced-mode-claim' both leave THIS
+       request's validated claimRec as the stored record.) */
+    const cur = await upstashPipeline([['GET', claimKey]]);
+    let existing = null;
+    try { existing = JSON.parse((cur && cur[0] && cur[0].result) || 'null'); } catch (e) { existing = null; }
+    if (!existing || existing.email !== u.email) {
+      return { http: 500, body: { ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' } };
+    }
+    toComplete = existing;
+  }
+  /* Completion confirms its writes and THROWS on an
+     unconfirmed one — a throw is just "not done": the
+     claim stays pending for the sweep. */
+  let done = false;
+  try { done = await sfCompleteStripeClaim(toComplete); } catch (e) { done = false; }
+  if (!done) {
+    return { http: 500, body: { ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' } };
+  }
+  const u2 = await sfLoadUser(u.email);
+  if (transition === 'exists' || transition === 'recovered-binding') {
+    return { http: 200, body: { ok: true, already: true, account: await sfAccountViewAsync(u2 || u) } };
+  }
+  console.log('sfStripeVerify granted', plan, 'price', priceId, 'session', sessionId);
+  return { http: 200, body: { ok: true, account: await sfAccountViewAsync(u2 || u), plan, stripePriceId: priceId } };
 }
 
 export async function sfHandler(req, res) {
@@ -24841,6 +25162,63 @@ export async function sfHandler(req, res) {
       await sfSaveUser(u);
       return res.status(200).json({ ok: true, testMode: true, account: await sfAccountViewAsync(u) });
     }
+    /* ---------- REAL payments: server-created Checkout Session ----------
+       Stripe binding fix A (Dec 13, 2026). Until now the buy
+       buttons navigated to generic Payment Links, so a payment
+       arrived at Stripe carrying NO account identity: the only
+       thing that ever connected it to an account was the
+       buyer's return trip (sfStripeVerify below), and a broken
+       return trip orphaned the payment permanently. A signed-in
+       buyer now gets a Checkout Session created HERE, stamped
+       with the account identity taken from the AUTHENTICATED
+       server session (client_reference_id + metadata.sf_account,
+       plus subscription_data metadata so the identity survives
+       onto the subscription) — the identity WE stamp, never an
+       email the buyer types at Stripe (H1: an email string is
+       not an identity). The webhook's checkout.session.completed
+       branch binds from that stamp even when the return trip
+       never happens; the return trip itself is unchanged and
+       stays the fast path. Any failure here answers non-200 and
+       the page falls back to the Payment Link, so a Stripe
+       outage never blocks a sale. Signed-out callers get 401 —
+       the page's account-first flow signs them up first, and
+       the post-signup continuation comes back through here, so
+       every buyer in the normal flow is stamped. */
+    if (action === 'sfCreateCheckout') {
+      const u = await sfSessionUser(body.token);
+      if (!u) return res.status(401).json({ ok: false, error: 'not signed in' });
+      const coCfgErr = sfStripeConfigError();
+      if (coCfgErr) return res.status(503).json({ ok: false, error: 'stripe configuration error: ' + coCfgErr });
+      const checkoutKey = String(body.checkoutKey || '');
+      const priceId = Object.prototype.hasOwnProperty.call(SF_CHECKOUT_KEYS, checkoutKey)
+        ? SF_CHECKOUT_KEYS[checkoutKey] : null;
+      if (!priceId || !SF_STRIPE_RULES[priceId]) {
+        return res.status(400).json({ ok: false, error: 'bad checkout key' });
+      }
+      const sk = process.env.STRIPE_SECRET_KEY || '';
+      if (!sk) return res.status(503).json({ ok: false, error: 'payments are not configured yet' });
+      const form = new URLSearchParams();
+      form.set('mode', 'subscription');
+      form.set('line_items[0][price]', priceId);
+      form.set('line_items[0][quantity]', '1');
+      form.set('client_reference_id', u.email);
+      form.set('metadata[sf_account]', u.email);
+      form.set('subscription_data[metadata][sf_account]', u.email);
+      form.set('success_url', 'https://scanthisitem.com/safe-check/?paid=1&session_id={CHECKOUT_SESSION_ID}');
+      form.set('cancel_url', 'https://scanthisitem.com/safe-check/');
+      let created = null;
+      try {
+        const r = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + sk, 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: form.toString(),
+        });
+        const d = await r.json();
+        if (r.ok && d && !d.error && typeof d.url === 'string' && d.url) created = d;
+      } catch (e) { created = null; }
+      if (!created) return res.status(502).json({ ok: false, error: 'could not start checkout with Stripe' });
+      return res.status(200).json({ ok: true, url: created.url });
+    }
     /* ---------- REAL payments: Stripe return verification ----------
        The buyer pays on a Stripe Payment Link; Stripe redirects
        back to the app at ?paid=1&session_id={CHECKOUT_SESSION_ID}
@@ -24899,256 +25277,8 @@ export async function sfHandler(req, res) {
         if (!resolved) return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
         sessionId = String(resolved.id);
       }
-      if (!/^cs_[A-Za-z0-9_]{10,}$/.test(sessionId)) {
-        return res.status(400).json({ ok: false, error: 'bad session' });
-      }
-      const sk = process.env.STRIPE_SECRET_KEY || '';
-      if (!sk) return res.status(503).json({ ok: false, error: 'payments are not configured yet' });
-      const bindKey = 'sf:stripe:sess:' + sessionId;
-      const bound = await upstashPipeline([['GET', bindKey]]);
-      const boundEmail = bound && bound[0] && bound[0].result ? String(bound[0].result) : null;
-      if (boundEmail && boundEmail !== u.email) {
-        return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
-      }
-      if (boundEmail === u.email && u.stripe && u.stripe.sessionId === sessionId) {
-        /* Idempotent replay: this session already granted here. */
-        return res.status(200).json({ ok: true, already: true, account: await sfAccountViewAsync(u) });
-      }
-      let sess = null;
-      try {
-        const r = await fetch('https://api.stripe.com/v1/checkout/sessions/' + encodeURIComponent(sessionId) + '?expand[]=line_items', {
-          headers: { Authorization: 'Bearer ' + sk },
-        });
-        const d = await r.json();
-        if (r.ok && d && !d.error) sess = d;
-      } catch (e) { sess = null; }
-      if (!sess) return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
-      /* M7/L2/L3 round 2 — FAIL CLOSED on every leg (round 1 let
-         a paid session grant on an ESTIMATED period whenever the
-         subscription read failed or the id was missing, and only
-         compared livemode when both sides were well-formed):
-         - the session must be PAID (payment_status, not merely
-           status=complete) and in subscription mode;
-         - the session's livemode must be a boolean matching the
-           deployment's expected Stripe mode;
-         - a line item must match a plan (the matcher itself now
-           fails closed on currency/price identity);
-         - the matched item must be a single unit and the
-           session's settlement must reconcile exactly (L3
-           round 5, below): session currency, subtotal equal
-           to the unit amount, zero discount/shipping, and
-           total equal to subtotal plus reported tax;
-         - the subscription must be retrievable from Stripe, in
-           active/trialing state, mode-consistent, with a valid
-           FUTURE current_period_end — that period end, never a
-           local estimate, sets the expiry. */
-      if (sess.payment_status !== 'paid' || sess.mode !== 'subscription' || !sfStripeModeOk(sess.livemode)) {
-        return res.status(402).json({ ok: false, error: 'that payment is not complete' });
-      }
-      const items = (sess.line_items && Array.isArray(sess.line_items.data)) ? sess.line_items.data : [];
-      /* L3 round 4: the session must carry EXACTLY ONE line
-         item. Round 3 took the FIRST item that matched a plan,
-         so a session bundling a plan item with anything else
-         (a second plan, an add-on, a decoy) verified on the
-         strength of the matching slice. These Payment Links
-         sell exactly one thing; more than one line item is not
-         a session this app issued. */
-      if (items.length !== 1) return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
-      let plan = null;
-      let priceId = null;
-      let matchedItem = null;
-      for (let i = 0; i < items.length; i++) {
-        const m = sfPlanFromStripePrice(items[i] && items[i].price);
-        if (m) {
-          plan = m.plan;
-          priceId = m.priceId;
-          matchedItem = items[i];
-          break;
-        }
-      }
-      if (!plan || !matchedItem) return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
-      /* L3 round 3: quantity must be a REAL number equal to 1 —
-         round 2 defaulted a missing/non-number quantity to 1,
-         which is a pass-through, not a check.
-         L3 round 5 (Marcus spec): full settlement
-         reconciliation, still BEFORE any claim, binding or
-         grant write:
-         - the session currency must be nonempty and equal the
-           matched price's currency (the matcher pins prices to
-           USD, so the session must report USD too);
-         - amount_subtotal and amount_total must be integer
-           nonnegative, and total_details must carry valid
-           integer nonnegative tax/discount/shipping fields;
-         - with quantity one, the subtotal must equal the
-           listed unit amount exactly;
-         - discounts must be zero and shipping (or any other
-           unsupported adjustment) must be zero — these Payment
-           Links sell one subscription, nothing else;
-         - the total must equal subtotal plus tax, exactly:
-           reconciled Stripe tax is accepted, an unexplained
-           excess (or shortfall) is not.
-         Any missing or inconsistent field fails closed here. */
-      const td = (sess.total_details && typeof sess.total_details === 'object') ? sess.total_details : null;
-      const sfIntNN = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
-      if (typeof sess.currency !== 'string' || !sess.currency || sess.currency !== matchedItem.price.currency
-          || typeof matchedItem.quantity !== 'number' || matchedItem.quantity !== 1
-          || !sfIntNN(sess.amount_subtotal) || !sfIntNN(sess.amount_total)
-          || !td || !sfIntNN(td.amount_tax) || !sfIntNN(td.amount_discount) || !sfIntNN(td.amount_shipping)
-          || sess.amount_subtotal !== matchedItem.price.unit_amount
-          || td.amount_discount !== 0 || td.amount_shipping !== 0
-          || sess.amount_total !== sess.amount_subtotal + td.amount_tax) {
-        return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
-      }
-      const subId = typeof sess.subscription === 'string' ? sess.subscription : null;
-      if (!subId) return res.status(402).json({ ok: false, error: 'that payment is not complete' });
-      /* Round 6: the fetch throws on transport/5xx failures —
-         for the verifier that is the same retryable 502 as an
-         unreadable subscription, never a grant. */
-      let sub = null;
-      try { sub = await sfStripeFetchSubscription(subId); } catch (e) { sub = null; }
-      if (!sub) return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
-      /* M7 residual (round 3): the retrieved subscription must
-         BE the subscription the session names — a read that
-         returns a different object proves nothing about this
-         payment — and its period end must be a true integer
-         number of seconds, never a coerced value. */
-      if (String(sub.id || '') !== subId) {
-        return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
-      }
-      if (!sfStripeModeOk(sub.livemode)) {
-        return res.status(402).json({ ok: false, error: 'that payment is not complete' });
-      }
-      if (sub.status !== 'active' && sub.status !== 'trialing') {
-        return res.status(402).json({ ok: false, error: 'that subscription is not active' });
-      }
-      const now = Date.now();
-      if (typeof sub.current_period_end !== 'number' || !Number.isInteger(sub.current_period_end)) {
-        return res.status(402).json({ ok: false, error: 'that subscription is not active' });
-      }
-      const expiresMs = sub.current_period_end * 1000;
-      if (!(expiresMs > now)) {
-        return res.status(402).json({ ok: false, error: 'that subscription is not active' });
-      }
-      /* L3 round 4: the SUBSCRIPTION's item set must match the
-         session's matched plan exactly — one item, the same
-         price id, the same plan. Round 3 verified the session's
-         line item and separately that SOME subscription existed
-         and was active; a session/subscription pair that
-         disagreed about what was bought verified anyway. */
-      const subItems = (sub.items && Array.isArray(sub.items.data)) ? sub.items.data : [];
-      const subMatch = subItems.length === 1 ? sfPlanFromStripePrice(subItems[0] && subItems[0].price) : null;
-      if (!subMatch || subMatch.plan !== plan || subMatch.priceId !== priceId) {
-        return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
-      }
-      /* M11: a lower-tier payment never overwrites an active
-         Premium. The session is NOT bound here, so it stays
-         redeemable once Premium lapses. (M1 round 12: like
-         the claim-completion guard, this WRITE guard also
-         honours the stored active Premium, not only the
-         proof-governed view.) */
-      const from = (await sfAccountViewAsync(u)).plan;
-      const storedActivePlanV = (u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > Date.now()) ? u.plan : null;
-      if ((storedActivePlanV === 'premium' || from === 'premium') && plan === 'standard') {
-        return res.status(409).json({ ok: false, error: 'premium already active', premiumActive: true });
-      }
-      /* M6 round 4 — WRITE-AHEAD CLAIM. Round 3 bound the
-         session (SET NX) and then granted + saved + indexed as
-         separate writes; Marcus's re-check flipped M6 back to
-         NOT FIXED on exactly that: a failure between the bind
-         and the save stranded a PAID session — bound forever,
-         granted never, and the idempotent-replay check (which
-         requires the session id ON the account) could not heal
-         it. Now the full grant payload is written FIRST as a
-         claim record (sf:stripe:claim:<sessionId>):
-         whoever holds the claim owns the session, and applying
-         it (sfCompleteStripeClaim) is idempotent — the
-         verifier completes a stranded claim on any later
-         attempt, and the cron sweep completes claims whose
-         verifier never came back.
-         M6 round 6 (Marcus spec): the claim and the session
-         binding are now created by ONE atomic transition
-         (SF_LUA_STRIPE_CLAIM). Round 5's separate SET NX claim,
-         GET, SET NX binding and best-effort DEL cleanup are
-         gone: a foreign claim or a foreign (legacy) binding
-         refuses the transition WITHOUT any write, so no
-         claimant claim can survive against another account's
-         binding, and swallowed cleanup is no longer the
-         ownership mechanism.
-         L2 round 6: the claim record persists the boolean
-         livemode — taken from the already-validated Checkout
-         Session, with the retrieved Subscription required to
-         AGREE before anything is written. */
-      if (typeof sess.livemode !== 'boolean' || sess.livemode !== sub.livemode) {
-        return res.status(402).json({ ok: false, error: 'that payment is not complete' });
-      }
-      /* M1 round 13 (spec step 1 + OWNER DECISION 5): the
-         claim's customer is the PROVIDER-VALIDATED
-         subscription's customer — never the session's say-so.
-         The strictly fetched subscription must carry a
-         nonempty customer string, and a session customer
-         that is present and disagrees refuses the claim
-         outright; claim completion later requires the
-         provider subscription's customer to equal THIS
-         value before granting. */
-      if (typeof sub.customer !== 'string' || !sub.customer) {
-        return res.status(402).json({ ok: false, error: 'that payment is not complete' });
-      }
-      if (typeof sess.customer === 'string' && sess.customer && sess.customer !== sub.customer) {
-        return res.status(402).json({ ok: false, error: 'that payment does not match a Scan This Item plan' });
-      }
-      const claimKey = 'sf:stripe:claim:' + sessionId;
-      const claimRec = {
-        sessionId, email: u.email, plan, priceId, subId,
-        customer: sub.customer,
-        periodEnd: sub.current_period_end, livemode: sess.livemode, at: now, appliedAt: 0,
-        /* M1 round 10: the validated subscription status at
-           claim creation (the verifier above required it to
-           be active/trialing) — claim completion stamps it as
-           the binding evidence status. */
-        subStatus: sub.status,
-      };
-      let transition = null;
-      try {
-        transition = await sfEval(SF_LUA_STRIPE_CLAIM, [claimKey, bindKey], [u.email, JSON.stringify(claimRec)]);
-      } catch (e) { transition = null; }
-      if (transition === 'foreign-claim' || transition === 'foreign-binding') {
-        return res.status(409).json({ ok: false, error: 'this payment is already linked to another account' });
-      }
-      if (transition !== 'created' && transition !== 'exists' && transition !== 'recovered-binding' && transition !== 'replaced-mode-claim') {
-        /* The transition's outcome is unknown (script error or
-           a lost response — the writes may or may not stand).
-           Nothing is granted on an unconfirmed claim; a retry
-           re-runs the transition and converges. */
-        return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
-      }
-      let toComplete = claimRec;
-      if (transition === 'exists' || transition === 'recovered-binding') {
-        /* Same-account recovery: the STORED claim is the
-           authority — complete it, not this request's rebuild.
-           ('created' and 'replaced-mode-claim' both leave THIS
-           request's validated claimRec as the stored record.) */
-        const cur = await upstashPipeline([['GET', claimKey]]);
-        let existing = null;
-        try { existing = JSON.parse((cur && cur[0] && cur[0].result) || 'null'); } catch (e) { existing = null; }
-        if (!existing || existing.email !== u.email) {
-          return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
-        }
-        toComplete = existing;
-      }
-      /* Completion confirms its writes and THROWS on an
-         unconfirmed one — a throw is just "not done": the
-         claim stays pending for the sweep. */
-      let done = false;
-      try { done = await sfCompleteStripeClaim(toComplete); } catch (e) { done = false; }
-      if (!done) {
-        return res.status(500).json({ ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' });
-      }
-      const u2 = await sfLoadUser(u.email);
-      if (transition === 'exists' || transition === 'recovered-binding') {
-        return res.status(200).json({ ok: true, already: true, account: await sfAccountViewAsync(u2 || u) });
-      }
-      console.log('sfStripeVerify granted', plan, 'price', priceId, 'session', sessionId);
-      return res.status(200).json({ ok: true, account: await sfAccountViewAsync(u2 || u), plan, stripePriceId: priceId });
+      const core = await sfVerifyAndBindSession(u, sessionId);
+      return res.status(core.http).json(core.body);
     }
     return res.status(400).json({ ok: false, error: 'unknown action' });
   } catch (e) {

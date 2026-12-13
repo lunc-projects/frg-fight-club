@@ -2265,7 +2265,11 @@ if (typeof document !== "undefined") {
     var noteEl = document.getElementById("authNote"); if (noteEl) noteEl.hidden = true;
     tryStripeVerify();
     refreshAccount();
-    if (goKey && CHECKOUT.mode === "live" && CHECKOUT[goKey]) { window.location.href = CHECKOUT[goKey]; }
+    /* Stripe binding fix A (Dec 13, 2026): the continuation goes
+       through openCheckout so the post-signup purchase also gets
+       an identity-stamped server session (with the same Payment
+       Link fallback), not a bare anonymous link. */
+    if (goKey && CHECKOUT.mode === "live" && CHECKOUT[goKey]) { openCheckout(goKey); }
   }
   function submitAuth(){
     var email = document.getElementById("authEmail").value, pw = document.getElementById("authPass").value;
@@ -2406,6 +2410,13 @@ if (typeof document !== "undefined") {
           sfCsrf = d.csrf || "";
           if (d.account) { sfSetAcct(d.account); sfMarkAcctVerified(); }
           refreshAccount();
+          /* Stripe binding fix C (Dec 13, 2026): init runs
+             handleStripeReturn() before this bootstrap resolves,
+             so its verify attempt saw a signed-out page and
+             bailed. Now that the session is adopted, run the
+             verify again — a stashed Stripe return on an
+             already-signed-in device finally reaches the server. */
+          tryStripeVerify();
           return;
         }
         /* The server rejected the legacy token: clear it and
@@ -2424,6 +2435,10 @@ if (typeof document !== "undefined") {
         sfSetAcct(d.account);
         sfMarkAcctVerified();
         refreshAccount();
+        /* Stripe binding fix C (Dec 13, 2026): same re-verify
+           as the migration path above — the return handler ran
+           before this cookie session was restored. */
+        tryStripeVerify();
       } else if (d && d.error === "not signed in") {
         /* L1 round 6 (Marcus spec): a DEFINITIVE no-session
            answer at bootstrap revokes the local session
@@ -2449,10 +2464,12 @@ if (typeof document !== "undefined") {
      ONE config point for plan checkout. mode "test" runs the
      TEST-MODE stub below (Stripe's public test card — nothing is
      charged, the plan activates instantly on this device). In
-     "live" mode the plan buttons send a SIGNED-IN buyer straight
-     to the Stripe Payment Link pasted here (account-first: a
+     "live" mode the plan buttons send a SIGNED-IN buyer to a
+     server-created, identity-stamped Checkout Session
+     (sfCreateCheckout), falling back to the Stripe Payment Link
+     pasted here on any failure (account-first: a
      signed-out tap opens create-account first and continues to
-     the link right after sign-up — see openCheckout) and the
+     checkout right after sign-up — see openCheckout) and the
      TEST MODE banner hides itself. THREE links (Tom's prices, Dec 4, 2026):
      Standard $6/6 months, Standard $10/year, Premium $20/year.
      A link left EMPTY hides its buy button (renderTiers) — the
@@ -2482,7 +2499,19 @@ if (typeof document !== "undefined") {
         if (n) n.hidden = false;
         return;
       }
-      if (CHECKOUT[key]) { window.location.href = CHECKOUT[key]; }
+      /* Stripe binding fix A (Dec 13, 2026): a signed-in buyer
+         first asks the server for a Checkout Session stamped
+         with their account identity (sfCreateCheckout), so the
+         payment can be bound to this account even if the return
+         trip breaks. ANY failure — or a reply without a URL —
+         falls back to the Payment Link below, so this can never
+         sell worse than the link alone did. */
+      sfPost({ action: "sfCreateCheckout", checkoutKey: key }).then(function(d){
+        if (d && d.ok && d.url) { window.location.href = d.url; return; }
+        if (CHECKOUT[key]) { window.location.href = CHECKOUT[key]; }
+      }).catch(function(){
+        if (CHECKOUT[key]) { window.location.href = CHECKOUT[key]; }
+      });
       return;
     }
     var plan = (key === "premium") ? "premium" : "standard";
