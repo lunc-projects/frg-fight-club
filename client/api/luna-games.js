@@ -11182,6 +11182,21 @@ async function tgStarsBalanceCredit(uid, stars) {
   await tgSavePlayer(p);
   return p.stars;
 }
+/* GG-28B4E7: the GRAM twin of tgStarsBalanceCredit — credits
+   integer nanograms to the player's server-side `gram`
+   balance (the King-bounty balance). Its only caller today
+   is the PvP stake refund path, paying a GRAM-paid stake
+   back IN KIND; the matching debit lives in tgPvpPayGram
+   against the challenge record. */
+async function tgGramBalanceCredit(uid, nano) {
+  const n = Math.floor(Number(nano) || 0);
+  if (!(n > 0)) return 0;
+  const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+  tgCycleTouch(p, Date.now());
+  p.gram = Math.max(0, Math.floor(Number(p.gram) || 0)) + n;
+  await tgSavePlayer(p);
+  return p.gram;
+}
 /* GG-D65F63 (Part C): a Stars-balance withdrawal's GRAM
    figures — Stars × the live starValueTon rate = gross GRAM,
    LESS the owner's live withdrawFeePct, payable only at or
@@ -11382,6 +11397,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
       throw new Error('pvp: challenge not payable: ' + product);
     }
     ch.status = 'active';
+    ch.payMethod = 'stars';
     ch.paidAt = now;
     ch.expiresAt = now + TG_PVP_WINDOW_MS;
     ch.chargeId = String(chargeId || '');
@@ -12599,7 +12615,21 @@ async function tgLadderRows() {
    is recorded on the match as a shortfall, never invented.
    An aborted match (a side never showed / both went silent
    before any state streamed) refunds the challenger's stake
-   as internal Stars and charges nobody. */
+   as internal Stars and charges nobody.
+   GG-28B4E7 (Goliath): the challenger may ALSO pay the stake
+   from his internal GRAM balance at the live starValueTon
+   rate (action tgPvpPayGram) — the debit is NX-claimed under
+   the challenge id, so a replay never debits twice; the
+   5-minute window starts at the debit and the same DM fires.
+   An insufficient GRAM balance debits NOTHING and CANCELS the
+   challenge on the spot (pointers cleared) — an unpaid
+   challenge is never left in a payable limbo. Refunds
+   (decline / expiry / abort) are IN KIND from then on: a
+   GRAM-paid stake returns to the challenger's `gram` field
+   in the exact nanograms debited (recorded on the challenge
+   as paidGramNano); a Stars-paid stake keeps the rule above
+   (back as internal Stars). The record's payMethod says
+   which. Settlement is unchanged either way. */
 const TG_PVP_STAKE = 10;            /* Stars — Goliath's figure */
 const TG_PVP_WIN = 8;               /* internal Stars to the winner */
 const TG_PVP_WINDOW_MS = 5 * 60 * 1000;
@@ -12733,6 +12763,7 @@ function tgPvpPublicCh(ch, uid) {
     fromName: ch.fromName || '', fromUser: ch.fromUser || '',
     toName: ch.toName || '', toUser: ch.toUser || '',
     role: String(uid) === String(ch.from) ? 'challenger' : (String(uid) === String(ch.to) ? 'challenged' : ''),
+    payMethod: ch.payMethod || '', paidGramNano: Math.max(0, Math.floor(Number(ch.paidGramNano) || 0)),
     expiresAt: Number(ch.expiresAt || 0),
     msLeft: ch.status === 'active' ? Math.max(0, Number(ch.expiresAt || 0) - Date.now()) : 0,
     matchId: ch.matchId || '', winner: ch.winner || '', settle: ch.settle || null,
@@ -12750,6 +12781,7 @@ function tgPvpPublicMatch(m, uid) {
     foeFighter: role === 'a' ? (m.bFighter || null) : (m.aFighter || null),
     winner: m.winner || '',
     winnerRole: m.winner ? (String(m.winner) === String(uid) ? 'me' : 'foe') : '',
+    payMethod: m.payMethod || '',
     reason: m.reason || '', settle: m.settle || null,
   };
 }
@@ -12759,15 +12791,25 @@ async function tgPvpClearPointers(ch) {
   if (out && out[0] && out[0].result === ch.id) cmds.push(['DEL', tgKey('pvpin:' + ch.to)]);
   await packPipeline(cmds);
 }
-/* The stake comes back to the challenger as INTERNAL Stars —
-   decline and expiry share this exactly-once path (the claim
-   key elects a single refunder; a replay changes nothing). */
+/* The stake comes back to the challenger — decline and
+   expiry share this exactly-once path (the claim key elects
+   a single refunder; a replay changes nothing). GG-28B4E7:
+   the refund is IN KIND — a GRAM-paid stake returns to the
+   challenger's `gram` balance in the exact nanograms that
+   were debited (ch.paidGramNano); a Stars-paid stake returns
+   as INTERNAL Stars, as before. */
 async function tgPvpRefundStake(ch, endStatus) {
   const claim = await packPipeline([['SET', tgKey('pvpsettle:' + ch.id), '1', 'NX', 'EX', String(TG_PVP_DONE_TTL_SEC)]]);
   ch.status = endStatus;
   if (claim && claim[0] && claim[0].result) {
-    await tgStarsBalanceCredit(ch.from, TG_PVP_STAKE);
-    ch.settle = { refundedStars: TG_PVP_STAKE, at: Date.now() };
+    const gramNano = Math.max(0, Math.floor(Number(ch.paidGramNano) || 0));
+    if (ch.payMethod === 'gram' && gramNano > 0) {
+      await tgGramBalanceCredit(ch.from, gramNano);
+      ch.settle = { refundedGramNano: gramNano, at: Date.now() };
+    } else {
+      await tgStarsBalanceCredit(ch.from, TG_PVP_STAKE);
+      ch.settle = { refundedStars: TG_PVP_STAKE, at: Date.now() };
+    }
   }
   await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
   await tgPvpClearPointers(ch);
@@ -12879,8 +12921,17 @@ async function tgPvpTryFinish(m) {
         m.status = 'aborted'; m.endedAt = now;
         await tgPvpMatchSave(m);
         if (claim && claim[0] && claim[0].result) {
-          await tgStarsBalanceCredit(m.a, TG_PVP_STAKE);
-          m.settle = { refundedStars: TG_PVP_STAKE, aborted: true, at: now };
+          /* GG-28B4E7: the abort refund is IN KIND too — the
+             challenge record says how the stake was paid. */
+          const ach = await tgPvpGet(m.chId);
+          const aGram = ach ? Math.max(0, Math.floor(Number(ach.paidGramNano) || 0)) : 0;
+          if (ach && ach.payMethod === 'gram' && aGram > 0) {
+            await tgGramBalanceCredit(m.a, aGram);
+            m.settle = { refundedGramNano: aGram, aborted: true, at: now };
+          } else {
+            await tgStarsBalanceCredit(m.a, TG_PVP_STAKE);
+            m.settle = { refundedStars: TG_PVP_STAKE, aborted: true, at: now };
+          }
           await tgPvpMatchSave(m);
         }
         const ch = await tgPvpGet(m.chId);
@@ -13146,11 +13197,81 @@ export async function tgHandler(req, res) {
         id: tgPvpId('pvp'), from: String(uid), fromName: String(me.name || tgName || ''), fromUser: String(me.username || tgUsername || ''),
         to: String(hit.id), toName: String(hit.rec.name || ''), toUser: uname,
         status: 'pending_payment', createdAt: Date.now(), payExpiresAt: Date.now() + 10 * 60 * 1000,
-        paidAt: 0, expiresAt: 0, chargeId: '', matchId: '', winner: '', settle: null,
+        paidAt: 0, expiresAt: 0, chargeId: '', payMethod: '', paidGramNano: 0, matchId: '', winner: '', settle: null,
       };
       await tgPvpSave(ch, TG_PVP_PAY_TTL_SEC);
       await packPipeline([['SET', tgKey('pvpout:' + uid), ch.id, 'EX', String(TG_PVP_PAY_TTL_SEC)]]);
-      return res.status(200).json({ ok: true, tg: true, challenge: tgPvpPublicCh(ch, uid), product: 'pvp:' + ch.id, stars: TG_PVP_STAKE });
+      /* GG-28B4E7: the GRAM alternative rides along — the
+         stake's exact cost in nanograms at the live rate and
+         the challenger's current GRAM balance, so the page's
+         payment choice can price and gate itself (the server
+         re-checks both at pay time). */
+      return res.status(200).json({ ok: true, tg: true, challenge: tgPvpPublicCh(ch, uid), product: 'pvp:' + ch.id, stars: TG_PVP_STAKE, gramNano: Number(tgPvpStakeNano(prices)), gramBalance: Math.max(0, Math.floor(Number(me.gram) || 0)) });
+    }
+    /* GG-28B4E7: pay the challenge stake from the challenger's
+       internal GRAM balance instead of real Stars — Goliath:
+       "también se pueda pagar para retar con 10 stars o al
+       cambio en saldo interno GRAM". The cost is the stake at
+       the LIVE starValueTon rate (tgPvpStakeNano, BigInt
+       nanograms — the same figure the challenged-side cover
+       check uses). The debit is claimed NX under the
+       challenge id, so a replayed call can never debit twice;
+       a replay against the already-active challenge simply
+       returns it. On success the challenge activates exactly
+       as a Stars payment does (5-minute window from the
+       debit, pvpin pointer, the same bot DM). INSUFFICIENT
+       balance debits nothing and CANCELS the challenge
+       (pointers cleared) — the challenge is never left in a
+       payable limbo. */
+    if (action === 'tgPvpPayGram') {
+      let ch = await tgPvpGet(String(body.challengeId || ''));
+      if (!ch) return res.status(404).json({ ok: false, error: 'not found' });
+      if (String(ch.from) !== String(uid)) return res.status(403).json({ ok: false, error: 'not your challenge' });
+      if (ch.status === 'active' && ch.payMethod === 'gram') {
+        const meNow = await tgGetPlayer(uid);
+        return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid), gramBalance: meNow ? Math.max(0, Math.floor(Number(meNow.gram) || 0)) : 0, gramNano: Math.max(0, Math.floor(Number(ch.paidGramNano) || 0)) });
+      }
+      if (ch.status !== 'pending_payment') return res.status(409).json({ ok: false, error: 'challenge no longer payable / el reto ya no se puede pagar', code: 'not_payable', challenge: tgPvpPublicCh(ch, uid) });
+      if (Date.now() > Number(ch.payExpiresAt || 0)) {
+        ch.status = 'expired_unpaid';
+        await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
+        await packPipeline([['DEL', tgKey('pvpout:' + ch.from)]]);
+        return res.status(409).json({ ok: false, error: 'challenge expired before payment / el reto venció antes del pago', code: 'expired', challenge: tgPvpPublicCh(ch, uid) });
+      }
+      const claim = await packPipeline([['SET', tgKey('pvppay:' + ch.id), 'gram', 'NX', 'EX', String(TG_PVP_TTL_SEC)]]);
+      if (!(claim && claim[0] && claim[0].result)) {
+        const fresh = await tgPvpGet(ch.id);
+        if (fresh && fresh.status === 'active') return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(fresh, uid) });
+        return res.status(409).json({ ok: false, error: 'payment already in progress / el pago ya está en curso', code: 'paying' });
+      }
+      const prices = await tgGetPrices();
+      const costNano = tgPvpStakeNano(prices);
+      let me = await tgGetPlayer(uid);
+      if (!me) { me = tgBlankPlayer(uid, Date.now()); me.name = bodyName || tgName; if (tgUsername) me.username = tgUsername; }
+      const gramHave = Math.max(0, Math.floor(Number(me.gram) || 0));
+      if (!(costNano > 0n) || BigInt(gramHave) < costNano) {
+        /* No debit — and no limbo: the challenge is cancelled
+           on the spot, its pointers cleared, the claim freed. */
+        ch.status = 'cancelled';
+        await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
+        await tgPvpClearPointers(ch);
+        await packPipeline([['DEL', tgKey('pvppay:' + ch.id)]]);
+        return res.status(409).json({ ok: false, error: 'saldo GRAM insuficiente / insufficient GRAM balance', code: 'insufficient_gram', challenge: tgPvpPublicCh(ch, uid), gramNano: Number(costNano), gramBalance: gramHave });
+      }
+      const now = Date.now();
+      tgCycleTouch(me, now);
+      me.gram = gramHave - Number(costNano);
+      await tgSavePlayer(me);
+      ch.status = 'active';
+      ch.payMethod = 'gram';
+      ch.paidGramNano = Number(costNano);
+      ch.paidAt = now;
+      ch.expiresAt = now + TG_PVP_WINDOW_MS;
+      ch.chargeId = 'gram:' + ch.id;
+      await tgPvpSave(ch, TG_PVP_TTL_SEC);
+      await packPipeline([['SET', tgKey('pvpin:' + ch.to), ch.id, 'EX', String(TG_PVP_TTL_SEC)]]);
+      try { await tgPvpDm(ch); } catch (e) { console.error('pvp dm failed:', e && e.message); }
+      return res.status(200).json({ ok: true, tg: true, challenge: tgPvpPublicCh(ch, uid), gramBalance: me.gram, gramNano: Number(costNano) });
     }
     if (action === 'tgPvpCancel') {
       const ch = await tgPvpGet(String(body.challengeId || ''));
@@ -13197,7 +13318,7 @@ export async function tgHandler(req, res) {
         return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid) });
       }
       const m = {
-        id: tgPvpId('mtc'), chId: ch.id,
+        id: tgPvpId('mtc'), chId: ch.id, payMethod: ch.payMethod || '',
         a: String(ch.from), b: String(ch.to),
         aName: ch.fromName || '', bName: ch.toName || '', aUser: ch.fromUser || '', bUser: ch.toUser || '',
         status: 'forming', aFighter: null, bFighter: ffpvpCleanFighter(body.fighter),
