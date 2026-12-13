@@ -19214,6 +19214,14 @@ function sfAccountView(u) {
      never touched by it — and it is 'standard', never 'premium',
      so the cosmetics gate (plan === 'premium') stays shut. */
   const refReward = (u.refRewardExpires || 0) > now;
+  /* SCANFREE1 campaign grant (Dec 13, 2026): Standard tier for
+     6 months from the account's redemption stamp (u.scanfree1At,
+     written only by sfRedeemCode inside the campaign window).
+     Like the referral reward it only fills the plan slot when
+     no paid plan is active, and it is 'standard', never
+     'premium', so the cosmetics gate stays shut. */
+  const scanfree1Expires = (u.scanfree1At || 0) > 0 ? u.scanfree1At + SF_HALF_YEAR_MS : 0;
+  const scanfree1 = scanfree1Expires > now;
   /* M1 round 12 (Marcus spec): the view's paid state is
      GOVERNED BY THE PROOF, never by the raw stored plan
      snapshot. When sfPaidProof has stamped this request's
@@ -19267,13 +19275,13 @@ function sfAccountView(u) {
        provider is wired, the confirm flow and any gating read
        it from here (see the sfSignup note). */
     emailVerified: !!u.emailVerified,
-    plan: paid ? proofPlan : (diagPlan || (refReward ? 'standard' : (trial ? 'trial' : 'free'))),
+    plan: paid ? proofPlan : (diagPlan || ((refReward || scanfree1) ? 'standard' : (trial ? 'trial' : 'free'))),
     premium: trial || paid,
     offline: paid && proofPlan === 'premium',
     addons: { receipt: !!(u.addons && u.addons.receipt && (u.addons.receipt.expires || 0) > now) },
     receiptAddon: SF_ADDONS.receipt.available ? 'buyable' : 'coming',
     trialEnds: u.trialEnds || 0,
-    planExpires: paid ? proofExpires : (diagPlan ? (u.planExpires || 0) : (refReward ? u.refRewardExpires : 0)),
+    planExpires: paid ? proofExpires : (diagPlan ? (u.planExpires || 0) : Math.max(refReward ? u.refRewardExpires : 0, scanfree1 ? scanfree1Expires : 0)),
     referralReward: refReward,
     /* FOUNDING100 grant state (fix, Dec 13, 2026): the per-account
        launch-promo stamp rides the view so the page can show and
@@ -19281,6 +19289,10 @@ function sfAccountView(u) {
        relying on the device-local promo record alone. Scan-only:
        it never changes plan and never feeds the Premium tier. */
     founding100Expires: (u.founding100At || 0) > 0 ? u.founding100At + SF_YEAR_MS : 0,
+    /* SCANFREE1 grant state (Dec 13, 2026): rides the view like
+       founding100Expires so the page can sync and show the
+       Standard grant the account holds, on any device. */
+    scanfree1Expires: scanfree1Expires,
     testMode: u.subSource === 'test-stub',
   };
 }
@@ -24140,6 +24152,30 @@ export async function sfHandler(req, res) {
       if (SCAN_GATE_PROMOS_PREMIUM[code] && sfOwnerOverrideApplies(u, code)) {
         return res.status(200).json({ ok: true, static: true, tier: 'premium', months: 12 });
       }
+      /* SCANFREE1 campaign (Dec 13, 2026): a 24-hour public
+         signup push — Standard free for 6 months, stamped on
+         THIS account (u.scanfree1At) at first redemption inside
+         the window; re-entry returns the same grantExpires and
+         never extends it. Outside the window the code is
+         refused (promoNotActive) before any stamp is written.
+         Deliberately NOT in SCAN_GATE_PROMOS: that map feeds
+         the presented-code FOUNDING100 path (12-month scan-only
+         semantics); SCANFREE1 is an account grant, recognised
+         from the account record by the gate and the view. */
+      if (code === 'SCANFREE1') {
+        if (!sfScanfree1WindowOpen()) {
+          return res.status(200).json({ ok: false, error: 'promo not active', promoNotActive: true });
+        }
+        if (!u.scanfree1At) {
+          u.scanfree1At = Date.now();
+          await sfSaveUser(u);
+        }
+        const sf1Expires = u.scanfree1At + SF_HALF_YEAR_MS;
+        if (Date.now() >= sf1Expires) {
+          return res.status(200).json({ ok: false, error: 'promo expired', promoExpired: true });
+        }
+        return res.status(200).json({ ok: true, static: true, tier: 'standard', months: 6, grantExpires: sf1Expires });
+      }
       const rec = await sfLoadGiftCode(code);
       if (!rec) return res.status(404).json({ ok: false, error: 'bad code' });
       /* M8/L6 (round 4). Round 3 made marker+record atomic but
@@ -25229,6 +25265,23 @@ const SCAN_GATE_PROMOS = { FOUNDING100: 1 };
    must never pass scanGatePremiumPlan, and (M3) it is honoured
    only inside the redeemer's own server-side 12-month grant. */
 const SCAN_GATE_PROMOS_PREMIUM = { OWNER100: 1 };
+/* SCANFREE1 campaign window (Dec 13, 2026): the code redeems
+   ONLY inside a 24-hour window that opens at SCANFREE1_STARTS_AT
+   (epoch ms). Shipped INACTIVE: 0 means the window never opens.
+   ACTIVATION: when the announcement post goes up, set
+   SCANFREE1_STARTS_AT to the post time in epoch ms and redeploy
+   — that single value is the whole switch. Redemption opens at
+   that instant and closes automatically 24 hours later
+   (STARTS_AT + SCANFREE1_WINDOW_MS); no second change is needed
+   to close it. Grants stamped inside the window are unaffected
+   by the close — each runs its own 6 months from its stamp. */
+const SCANFREE1_STARTS_AT = 0;
+const SCANFREE1_WINDOW_MS = 24 * 3600 * 1000;
+function sfScanfree1WindowOpen() {
+  return SCANFREE1_STARTS_AT > 0
+    && Date.now() >= SCANFREE1_STARTS_AT
+    && Date.now() < SCANFREE1_STARTS_AT + SCANFREE1_WINDOW_MS;
+}
 /* ---- One-time gift codes (owner directive Dec 4, 2026) ----
    Single-use Premium codes the owner hands out in person (first
    one: the Canada partner). Unlike the static campaign codes
@@ -25589,6 +25642,14 @@ async function scanGateResolveContext(p, req) {
         /* The referral reward (Standard-tier scans) is
            neither a paid plan nor the stub: it entitles on
            its own, at the Standard tier. */
+        ctx.plan = 'standard';
+        ctx.entitled = true;
+      }
+      else if ((u.scanfree1At || 0) > 0 && Date.now() < u.scanfree1At + SF_HALF_YEAR_MS) {
+        /* The SCANFREE1 campaign grant (Dec 13, 2026) is the
+           same shape as the referral reward beside it:
+           account-stamped, Standard-tier scans for its term
+           (6 months from the redemption stamp), never Premium. */
         ctx.plan = 'standard';
         ctx.entitled = true;
       }

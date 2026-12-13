@@ -1699,6 +1699,7 @@ if (typeof document !== "undefined") {
      SCAN_GATE_PROMOS); never reuse a retired code. */
   var PROMO_CODES = {
     "FOUNDING100": { months: 12 },  /* 100th-follower prize — X launch, Dec 2026 */
+    "SCANFREE1": { months: 6, accountOnly: true },  /* 24-hour signup push, Dec 2026 — Standard free for 6 months. accountOnly: the grant is stamped server-side on the account inside the campaign window, so there is NO signed-out local grant (unlike FOUNDING100's anonymous path). */
     /* The owner's personal code is NOT here on purpose (audit
        H1, Dec 5, 2026): it lives only on the server, honoured
        solely for the owner's own signed-in account. A code
@@ -1757,6 +1758,11 @@ if (typeof document !== "undefined") {
        signed-in redeemer is unlimited on any device — not only
        where the local promo record survives. */
     if (sfAcct && (sfAcct.founding100Expires || 0) > Date.now()) return true;
+    /* Server-synced SCANFREE1 (Dec 13, 2026): same pattern —
+       the account view carries the account's own Standard
+       grant expiry (the view also reports plan 'standard'
+       while it runs; this is the direct belt-and-braces). */
+    if (sfAcct && (sfAcct.scanfree1Expires || 0) > Date.now()) return true;
     return !!(sfAcct && (sfAcct.plan === "standard" || sfAcct.plan === "premium" || sfAcct.plan === "trial"));
   }
   function scanLimitReached(){
@@ -1779,6 +1785,7 @@ if (typeof document !== "undefined") {
        record on this device, show the account's own FOUNDING100
        expiry so the promo is visible where it is honoured. */
     if (!s && sfAcct && (sfAcct.founding100Expires || 0) > Date.now()) s = { expires: sfAcct.founding100Expires };
+    if (!s && sfAcct && (sfAcct.scanfree1Expires || 0) > Date.now()) s = { expires: sfAcct.scanfree1Expires };
     st.textContent = s ? t("promoActive").replace("{d}", new Date(s.expires).toLocaleDateString()) : "";
   }
   function redeemPromo(){
@@ -1793,6 +1800,14 @@ if (typeof document !== "undefined") {
          (sfRedeemCode); signed out there is no account to grant
          to, so the answer is the same as any unknown code. */
       if (code && sfAuthed) { redeemGiftCode(code); return; }
+      if (st) st.textContent = t("promoBad");
+      return;
+    }
+    if (def.accountOnly && !sfAuthed) {
+      /* Account-only campaign (SCANFREE1): the grant lives on
+         the server-side account record inside a fixed window —
+         signed out there is no account to stamp, so the answer
+         is the same as any unknown code (mirrors gift codes). */
       if (st) st.textContent = t("promoBad");
       return;
     }
