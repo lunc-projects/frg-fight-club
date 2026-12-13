@@ -13816,16 +13816,22 @@ export async function tgHandler(req, res) {
        purchases, in every settlement state — the rows the
        guided transfer action and the verify buttons work on.
        The caller's pending listings settle first (the same
-       sweep a state load runs), so what renders is current. */
+       sweep a state load runs), so what renders is current.
+       GG-942F2C: cancelled listings are never sent — Goliath
+       ruled the cancelled-sales record unnecessary, so a
+       cancelled sale appears in NO player-facing list (the
+       public board already shows live only). The records
+       themselves stay in the store untouched: the settle /
+       verify / refund machinery still reads them. */
     if (action === 'tgMarketMine') {
       await tgMarketSettleFor(uid);
       const all = await tgMarketAll();
       const sales = all
-        .filter(l => l && String(l.sellerTgId) === uid)
+        .filter(l => l && String(l.sellerTgId) === uid && l.status !== 'cancelled')
         .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
         .map(tgMarketMineView);
       const purchases = all
-        .filter(l => l && String(l.buyerId || '') === uid)
+        .filter(l => l && String(l.buyerId || '') === uid && l.status !== 'cancelled')
         .sort((a, b) => (Number(b.paidAt || b.created) || 0) - (Number(a.paidAt || a.created) || 0))
         .map(tgMarketMineView);
       return res.status(200).json({ ok: true, tg: true, sales, purchases });
