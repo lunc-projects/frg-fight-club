@@ -181,7 +181,22 @@ body::before{
 .topTitle{flex:1;line-height:1.05;}
 .topTitle b{font-size:19px;letter-spacing:.1em;color:#f2f7f3;text-transform:uppercase;}
 .topTitle small{display:block;font-size:11px;font-weight:700;color:var(--gold);letter-spacing:1.6px;text-transform:uppercase;}
-select#langSel{appearance:none;-webkit-appearance:none;width:40px;height:40px;border-radius:50%;border:1px solid var(--hair);background:#0b1712;color:transparent;font-size:0;padding:0;text-align:center;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2772%27 x=%2750%25%27 text-anchor=%27middle%27%3E%F0%9F%8C%90%3C/text%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:24px 24px;flex:0 0 auto;}
+/* GG-D1123E: #langSel lives in the ⚙️ settings sheet now (it was
+   the round 🌐 button in the topbar) — same element, same i18n
+   wiring, styled as a readable full-width dropdown for the sheet. */
+select#langSel{appearance:none;-webkit-appearance:none;width:100%;min-height:46px;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:#0b1712;color:#e9f5ee;font-size:15px;font-weight:700;padding:10px 12px;cursor:pointer}
+/* GG-D1123E: the ONE ⚙️ gear (topbar, far right — it hides with
+   the topbar while a fight runs) and its small settings sheet,
+   same bottom-sheet pattern as #tgPaySheet. */
+#ffGearBtn{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--hair);background:#0b1712;color:#e9f5ee;font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+#ffSetSheet{position:fixed;inset:0;z-index:430;background:rgba(3,10,6,.78);display:none;align-items:flex-end;justify-content:center}
+#ffSetSheet.open{display:flex}
+.ffSetCard{background:linear-gradient(180deg,#10281b,#08170f);border:1px solid rgba(232,193,90,.55);border-bottom:none;border-radius:18px 18px 0 0;width:min(100%,560px);max-height:88vh;overflow-y:auto;padding:16px 14px 20px;box-shadow:0 -12px 34px rgba(0,0,0,.65);animation:tgpsUp .22s ease-out}
+.ffSetHead{display:flex;align-items:center;gap:12px}
+.ffSetHead b{flex:1;font-size:17px;color:#e9f5ee}
+#ffSetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+.ffSetLbl{margin:14px 0 6px;font-weight:800;font-size:13px;letter-spacing:.06em;color:#e8c15a;text-transform:uppercase}
+#ffSetSheet #sndBtn{width:100%;margin-left:0}
 /* ===== Daily lives (Goliath, Nov 24, 2026) ===== */
 .livesPill{flex:none;display:flex;align-items:center;gap:5px;border:1px solid rgba(255,110,140,.55);background:linear-gradient(180deg,#33101c,#1f0a12);color:#ffd7de;border-radius:12px;padding:9px 11px;font-weight:900;font-size:16px;min-height:44px;font-variant-numeric:tabular-nums;}
 .livesPill small{font-size:10px;font-weight:800;letter-spacing:.08em;color:#ff9db0;text-transform:uppercase;}
@@ -751,7 +766,13 @@ body.playing #tgStrip{display:none!important}
     <div id="tonBalLine"></div>
     <button id="tonDiscBtn" type="button">Desconectar</button>
   </div>
-  <div id="tgPtsLine" style="display:none;margin-top:9px;color:#ffe9a8;font-size:14.5px;font-weight:800">⭐ <span id="tgPtsVal">0</span> <span id="tgPtsUnit">pts</span> · <span id="tgNameVal"></span><span id="tgCycleNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span><span id="tgRedeemNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span><span id="tgEarnNote" style="color:#bfe3c8;font-size:12.5px;font-weight:700"></span></div>
+  <!-- GG-D1123E (Goliath): the ⭐ spawn line that lived here
+       (#tgPtsLine — balance + cycle / redeem / earn notes) was
+       removed at his request (struck through in his photo). Every
+       writer was already null-guarded (applyState, __tgRenderRedeem,
+       the line's own show toggle), so they no-op without it; the
+       spawn balance still shows in the 🥚 strip pill and the
+       discount still applies at the mint sheet. -->
   <div id="tgRefBox" style="display:none;margin-top:9px;color:#bfe3c8;font-size:13.5px;font-weight:700">
     <span id="tgRefLbl">🔗 Tu link de referidos — compártelo para invitar a jugar:</span>
     <div style="display:flex;gap:6px;margin-top:5px;max-width:540px">
@@ -780,8 +801,28 @@ body.playing #tgStrip{display:none!important}
     <div class="logoBadge">🐸</div>
     <div class="topTitle"><b>FROG FIGHT 1v1</b><small>FROGZTRIK · POND DOJO</small></div>
     <div class="livesPill" id="fflPill" title="1 life = 1 full run — all 7 rivals, King included">❤️ <span id="fflCount">50</span></div>
-    <select id="langSel" aria-label="Language"></select>
-    <button id="sndBtn" class="menuBtn" type="button" aria-label="Sound on — tap to mute">🔊</button>
+    <button id="ffGearBtn" type="button" aria-label="Ajustes / Settings">⚙️</button>
+  </div>
+
+  <!-- GG-D1123E (Goliath): the settings sheet — the topbar's 🌐
+       language select and 🔊 sound button moved in here behind
+       ONE ⚙️ gear (his photo struck both buttons; the gear alone
+       stays top-right and the sheet holds idioma + volumen). The
+       elements are the SAME #langSel / #sndBtn nodes with their
+       original wiring — the i18n script populates #langSel by id
+       and FFSnd's paint/wire look #sndBtn up by id — only their
+       home (and the select's styling) moved. The sheet markup
+       sits before every script on purpose: the i18n script
+       populates #langSel at parse time. -->
+  <div id="ffSetSheet" role="dialog" aria-modal="true">
+    <div class="ffSetCard">
+      <div class="ffSetHead"><b>⚙️ Ajustes · Settings</b><button type="button" id="ffSetClose" aria-label="Close">✖</button></div>
+      <div class="ffSetLbl">🌐 Idioma · Language</div>
+      <select id="langSel" aria-label="Language"></select>
+      <div class="ffSetLbl">🔊 Volumen · Volume</div>
+      <button id="sndBtn" class="menuBtn" type="button" aria-label="Sound on — tap to mute">🔊</button>
+      <p class="note" style="margin-top:8px">El botón activa o silencia todos los sonidos del juego. / The button turns all game sounds on or off.</p>
+    </div>
   </div>
 
   <!-- ================= MENU ================= -->
@@ -1296,7 +1337,10 @@ body.playing #tgStrip{display:none!important}
 
     <div class="card" id="ffmktCard">
       <div class="subTitle" style="margin-bottom:4px">🐸 <span data-i="ffmktTitle">P2P MARKET</span></div>
-      <p class="note" data-i="ffmktTxt">Buy and sell Frog Fight GRAM fighters player-to-player, in GRAM. Selling: connect your GRAM wallet, pick one of your collection NFTs and set a price in GRAM — it appears on this board right away. Buying: purchases switch on in the payments phase.</p>
+      <!-- GG-D1123E (Goliath): the P2P explainer paragraph
+           (data-i ffmktTxt) was removed at his request — struck
+           through in his photo. It was static text painted by
+           applyI18n; the market itself is untouched. -->
       <div id="ffmktBody"><p class="note" data-i="ffmktEmpty">No Frog Fight GRAM fighters are listed yet — be the first to sell one.</p></div>
       <div class="subTitle" style="margin:12px 0 4px">💰 <span data-i="ffmktSellTitle">SELL YOUR FIGHTER</span></div>
       <div class="rowBtns">
@@ -9842,6 +9886,27 @@ ffmsRender();
   apply();
   var lastLang = lg();
   setInterval(function(){ if (lg() !== lastLang) { lastLang = lg(); labels(); } }, 1500);
+})();
+</script>
+<script>
+/* ===== SETTINGS SHEET (GG-D1123E, Goliath) =====
+   One ⚙️ gear in the topbar (it hides with the topbar while a
+   fight runs — body.playing) opens this small sheet holding the
+   only two settings he named: language (#langSel, the original
+   select with its original i18n wiring — population, onchange,
+   persistence and every module's change listener all look it up
+   by id) and volume (#sndBtn, the original FFSnd on/off toggle:
+   the game's sound is a single on/off persisted as ff_sound,
+   there is no level to slide, so the sheet carries the real
+   toggle, not a fake slider). Tap ✖ or the backdrop to close;
+   opening the sheet reloads nothing and touches no state. */
+(function(){
+  var sheet = document.getElementById('ffSetSheet'); if (!sheet) return;
+  var gear = document.getElementById('ffGearBtn');
+  if (gear) gear.addEventListener('click', function(){ sheet.classList.add('open'); });
+  var cl = document.getElementById('ffSetClose');
+  if (cl) cl.addEventListener('click', function(){ sheet.classList.remove('open'); });
+  sheet.addEventListener('click', function(ev){ if (ev.target === sheet) sheet.classList.remove('open'); });
 })();
 </script>
 </body>
