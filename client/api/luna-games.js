@@ -21244,6 +21244,30 @@ function sfPlanFromStripePrice(price) {
   const rule = sfStripeRuleForPrice(price);
   return rule ? { plan: rule.plan, priceId: rule.id } : null;
 }
+/* Basil fix (Dec 13, 2026): Stripe API 2025-03-31 (Basil)
+   moved current_period_end OFF the Subscription object and
+   onto each subscription ITEM (items.data[].current_period_
+   end); API versions from Basil on (incl. 2026-11-18) no
+   longer return the top-level field at all. Every consumer
+   that demanded the top-level field therefore failed on
+   every real subscription. This resolver is the ONE place
+   that knows both locations: the first item's field wins
+   when it is a positive integer, the classic top-level
+   field is the fallback, and 0 means "no usable period end"
+   so every existing fail-closed check keeps its exact
+   semantics. */
+function sfStripeSubPeriodEnd(sub) {
+  if (!sub || typeof sub !== 'object' || Array.isArray(sub)) return 0;
+  const data = (sub.items && typeof sub.items === 'object' && !Array.isArray(sub.items)
+    && Array.isArray(sub.items.data)) ? sub.items.data : null;
+  const it = data && data.length ? data[0] : null;
+  if (it && typeof it === 'object' && Number.isInteger(it.current_period_end) && it.current_period_end > 0) {
+    return it.current_period_end;
+  }
+  if (Number.isInteger(sub.current_period_end) && sub.current_period_end > 0) return sub.current_period_end;
+  return 0;
+}
+
 async function sfStripeFetchSubscription(subId) {
   const sk = process.env.STRIPE_SECRET_KEY || '';
   /* H2 round 7 (Marcus spec): a missing Stripe key or a
@@ -21333,8 +21357,13 @@ async function sfStripeFetchSubscription(subId) {
      POSITIVE finite integer — zero or a negative epoch is
      semantically invalid provider data (no real subscription
      period ends at or before the epoch) and throws; it is
-     never a "no entitlement" answer. */
-  if (!Number.isInteger(d.current_period_end) || d.current_period_end <= 0) {
+     never a "no entitlement" answer.
+     Basil fix (Dec 13, 2026): the field now lives on the
+     subscription ITEM (API 2025-03-31+), not the object —
+     sfStripeSubPeriodEnd resolves either location, so this
+     demand reads the value wherever the account's API
+     version puts it. */
+  if (sfStripeSubPeriodEnd(d) <= 0) {
     throw new Error('stripe subscription fetch failed: current_period_end missing, not an integer, or not positive');
   }
   if (d.customer !== undefined && d.customer !== null && typeof d.customer !== 'string') {
@@ -21561,7 +21590,10 @@ function sfStripeSubShapeOk(sub) {
   if (!sfOwn(sub, 'customer') || typeof sub.customer !== 'string' || !sub.customer) return false;
   if (!sfOwn(sub, 'status') || typeof sub.status !== 'string'
       || !sfOwn(SF_STRIPE_SUB_STATUSES, sub.status)) return false;
-  if (!sfOwn(sub, 'current_period_end') || !Number.isInteger(sub.current_period_end) || sub.current_period_end <= 0) return false;
+  /* Basil fix (Dec 13, 2026): the period end may live on
+     the item (API 2025-03-31+) or on the object (classic)
+     — sfStripeSubPeriodEnd resolves both locations. */
+  if (sfStripeSubPeriodEnd(sub) <= 0) return false;
   if (!sfOwn(sub, 'items') || !sfPlainObject(sub.items)) return false;
   if (!sfOwn(sub.items, 'data') || !Array.isArray(sub.items.data) || sub.items.data.length !== 1) return false;
   const item = sub.items.data[0];
@@ -21658,8 +21690,7 @@ function sfApplySubscriptionState(u, sub) {
      their semantics below. */
   const curPaid = !!(u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > now);
   if (curPaid && (SF_PLAN_RANK[m.plan] || 0) < (SF_PLAN_RANK[u.plan] || 0)) return false;
-  const endSec = (typeof sub.current_period_end === 'number' && Number.isInteger(sub.current_period_end) && sub.current_period_end > 0)
-    ? sub.current_period_end : 0;
+  const endSec = sfStripeSubPeriodEnd(sub);
   const endMs = endSec * 1000;
   const before = String(u.plan) + '|' + String(u.planExpires) + '|' + String(u.stripeStatus || '')
     + '|' + JSON.stringify(u.stripe || null);
@@ -23179,7 +23210,16 @@ export async function sfWebhookHandler(req, res) {
     }
     if (evt.type === 'invoice.paid' || evt.type === 'invoice.payment_failed'
         || evt.type === 'customer.subscription.updated' || evt.type === 'customer.subscription.deleted') {
-      const subId = evt.type.indexOf('invoice.') === 0 ? String(obj.subscription || '') : String(obj.id || '');
+      /* Basil fix (Dec 13, 2026): Basil removed the Invoice
+         object's top-level subscription field — it now
+         lives at parent.subscription_details.subscription.
+         Resolve the classic field first, then the Basil
+         location, so invoice lifecycle events keep finding
+         their subscription on either API shape. */
+      const subId = evt.type.indexOf('invoice.') === 0
+        ? String(obj.subscription
+          || (obj.parent && obj.parent.subscription_details && obj.parent.subscription_details.subscription) || '')
+        : String(obj.id || '');
       /* H2 round 7 (Marcus spec): STRICT index + account
          reads. A confirmed absent index is the explicit
          no-associated-account case (a successful no-op — the
@@ -23289,7 +23329,13 @@ async function sfVerifyAndBindSession(u, sessionId) {
     });
     const d = await r.json();
     if (r.ok && d && !d.error) sess = d;
-  } catch (e) { sess = null; }
+  } catch (e) {
+    /* Basil fix (Dec 13, 2026): a failed verify leg must
+       never be silent — log the reason (message only, no
+       provider bodies, no secrets) before the 502 below. */
+    console.error('sfStripeVerify session fetch failed', sessionId, e && e.message);
+    sess = null;
+  }
   if (!sess) return { http: 502, body: { ok: false, error: 'could not verify the payment with Stripe' } };
   /* M7/L2/L3 round 2 — FAIL CLOSED on every leg (round 1 let
      a paid session grant on an ESTIMATED period whenever the
@@ -23373,7 +23419,15 @@ async function sfVerifyAndBindSession(u, sessionId) {
      for the verifier that is the same retryable 502 as an
      unreadable subscription, never a grant. */
   let sub = null;
-  try { sub = await sfStripeFetchSubscription(subId); } catch (e) { sub = null; }
+  try { sub = await sfStripeFetchSubscription(subId); } catch (e) {
+    /* Basil fix (Dec 13, 2026): this catch swallowed the
+       fetch validator's throw, so a shape failure answered
+       a bare 502 with zero log trace — the silence that hid
+       the Basil current_period_end break. Log the reason
+       (message only) before failing closed. */
+    console.error('sfStripeVerify subscription fetch failed', subId, e && e.message);
+    sub = null;
+  }
   if (!sub) return { http: 502, body: { ok: false, error: 'could not verify the payment with Stripe' } };
   /* M7 residual (round 3): the retrieved subscription must
      BE the subscription the session names — a read that
@@ -23390,10 +23444,11 @@ async function sfVerifyAndBindSession(u, sessionId) {
     return { http: 402, body: { ok: false, error: 'that subscription is not active' } };
   }
   const now = Date.now();
-  if (typeof sub.current_period_end !== 'number' || !Number.isInteger(sub.current_period_end)) {
+  const periodEndSec = sfStripeSubPeriodEnd(sub);
+  if (!periodEndSec) {
     return { http: 402, body: { ok: false, error: 'that subscription is not active' } };
   }
-  const expiresMs = sub.current_period_end * 1000;
+  const expiresMs = periodEndSec * 1000;
   if (!(expiresMs > now)) {
     return { http: 402, body: { ok: false, error: 'that subscription is not active' } };
   }
@@ -23468,7 +23523,7 @@ async function sfVerifyAndBindSession(u, sessionId) {
   const claimRec = {
     sessionId, email: u.email, plan, priceId, subId,
     customer: sub.customer,
-    periodEnd: sub.current_period_end, livemode: sess.livemode, at: now, appliedAt: 0,
+    periodEnd: periodEndSec, livemode: sess.livemode, at: now, appliedAt: 0,
     /* M1 round 10: the validated subscription status at
        claim creation (the verifier above required it to
        be active/trialing) — claim completion stamps it as
@@ -23507,7 +23562,10 @@ async function sfVerifyAndBindSession(u, sessionId) {
      unconfirmed one — a throw is just "not done": the
      claim stays pending for the sweep. */
   let done = false;
-  try { done = await sfCompleteStripeClaim(toComplete); } catch (e) { done = false; }
+  try { done = await sfCompleteStripeClaim(toComplete); } catch (e) {
+    console.error('sfStripeVerify claim completion failed', sessionId, e && e.message);
+    done = false;
+  }
   if (!done) {
     return { http: 500, body: { ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' } };
   }
