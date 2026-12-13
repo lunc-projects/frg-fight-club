@@ -23577,6 +23577,202 @@ async function sfVerifyAndBindSession(u, sessionId) {
   return { http: 200, body: { ok: true, account: await sfAccountViewAsync(u2 || u), plan, stripePriceId: priceId } };
 }
 
+/* ---------- PI recovery fallback: PI -> invoice -> subscription ----------
+   Hardening (Dec 13, 2026): the sfStripeVerify action's primary
+   recovery leg lists Checkout Sessions by payment_intent — and
+   for at least one real Payment Link era payment that list came
+   back empty even though the payment was real (Stripe's own API
+   log showed the list GET answer 200 and then nothing: the leg
+   died silently and the buyer stayed unbound). This fallback
+   resolves the same payment the other way: the PaymentIntent
+   names its invoice, the invoice names its subscription, and
+   from there the payment re-enters the audited machinery —
+   if a Checkout Session exists for the subscription it runs
+   through sfVerifyAndBindSession unchanged; otherwise the
+   subscription itself is verified (strict fetch, mode, status,
+   single plan-mapped item, Basil-safe period end, the PI's
+   amount/currency reconciled against the price) and granted
+   through the same grant helper and index discipline the
+   claim completion and sfOwnerBind use, with the PI id bound
+   to the account (sf:stripe:pi:<pi>) so the account-binding
+   rules hold for replays. NOTHING here fails silently: every
+   dead end logs its reason (message only, no secrets), and a
+   payment that is definitively not a subscription payment
+   answers a distinct 402 instead of the retryable 502.
+   Returns { http, body } for a definitive outcome, or null
+   when the payment could not be resolved at all (the caller
+   answers the same 502 the primary leg always answered). */
+async function sfVerifyAndBindViaPaymentIntent(u, pi) {
+  const sk = process.env.STRIPE_SECRET_KEY || '';
+  const auth = { Authorization: 'Bearer ' + sk };
+  let piObj = null;
+  try {
+    const r = await fetch('https://api.stripe.com/v1/payment_intents/' + encodeURIComponent(pi), { headers: auth });
+    const d = await r.json();
+    if (r.ok && d && !d.error && d.id === pi) piObj = d;
+    else console.error('sfStripeVerify payment intent fetch refused', pi, 'http', r.status);
+  } catch (e) {
+    console.error('sfStripeVerify payment intent fetch failed', pi, e && e.message);
+  }
+  if (!piObj) return null;
+  if (typeof piObj.livemode !== 'boolean' || !sfStripeModeOk(piObj.livemode)) {
+    return { http: 402, body: { ok: false, error: 'that payment is not complete' } };
+  }
+  if (piObj.status !== 'succeeded') {
+    console.error('sfStripeVerify payment intent not succeeded', pi, String(piObj.status || ''));
+    return { http: 402, body: { ok: false, error: 'that payment is not complete' } };
+  }
+  const invoiceId = typeof piObj.invoice === 'string' ? piObj.invoice : '';
+  if (!invoiceId) {
+    console.error('sfStripeVerify payment intent carries no invoice', pi);
+    return { http: 402, body: { ok: false, error: 'that payment is not a subscription payment' } };
+  }
+  let inv = null;
+  try {
+    const r = await fetch('https://api.stripe.com/v1/invoices/' + encodeURIComponent(invoiceId), { headers: auth });
+    const d = await r.json();
+    if (r.ok && d && !d.error && d.id === invoiceId) inv = d;
+    else console.error('sfStripeVerify invoice fetch refused', invoiceId, 'http', r.status);
+  } catch (e) {
+    console.error('sfStripeVerify invoice fetch failed', invoiceId, e && e.message);
+  }
+  if (!inv) return null;
+  if (typeof inv.livemode === 'boolean' && inv.livemode !== piObj.livemode) {
+    return { http: 402, body: { ok: false, error: 'that payment is not complete' } };
+  }
+  /* Basil (API 2025-03-31): the Invoice's top-level
+     subscription field is gone — the reference lives at
+     parent.subscription_details.subscription. Resolve the
+     classic field first, then the Basil location, exactly as
+     the webhook's invoice leg does. */
+  const subId = String(inv.subscription
+    || (inv.parent && inv.parent.subscription_details && inv.parent.subscription_details.subscription) || '');
+  if (!subId) {
+    console.error('sfStripeVerify invoice carries no subscription', invoiceId);
+    return { http: 402, body: { ok: false, error: 'that payment is not a subscription payment' } };
+  }
+  /* Prefer the session path: a Checkout Session for this
+     subscription (the session this payment rode) runs through
+     the shared verify-and-bind core with every check intact. */
+  let sessId = '';
+  try {
+    const r = await fetch('https://api.stripe.com/v1/checkout/sessions?subscription=' + encodeURIComponent(subId), { headers: auth });
+    const d = await r.json();
+    if (r.ok && d && !d.error && Array.isArray(d.data)) {
+      for (let i = 0; i < d.data.length; i++) {
+        if (d.data[i] && d.data[i].id && d.data[i].payment_intent === pi) { sessId = String(d.data[i].id); break; }
+      }
+      if (!sessId && d.data.length && d.data[0] && d.data[0].id) sessId = String(d.data[0].id);
+    }
+  } catch (e) {
+    console.error('sfStripeVerify subscription session lookup failed', subId, e && e.message);
+  }
+  if (sessId) return sfVerifyAndBindSession(u, sessId);
+  /* No session anywhere: verify the subscription itself. The
+     strict fetch throws on any malformed provider shape; a
+     definitive 404 answers null — both are the retryable 502,
+     logged, never a grant. */
+  let sub = null;
+  try { sub = await sfStripeFetchSubscription(subId); } catch (e) {
+    console.error('sfStripeVerify payment intent subscription fetch failed', subId, e && e.message);
+    return { http: 502, body: { ok: false, error: 'could not verify the payment with Stripe' } };
+  }
+  if (!sub) {
+    console.error('sfStripeVerify payment intent subscription not found', subId);
+    return { http: 502, body: { ok: false, error: 'could not verify the payment with Stripe' } };
+  }
+  if (!sfStripeModeOk(sub.livemode) || sub.livemode !== piObj.livemode) {
+    return { http: 402, body: { ok: false, error: 'that payment is not complete' } };
+  }
+  if (sub.status !== 'active' && sub.status !== 'trialing') {
+    return { http: 402, body: { ok: false, error: 'that subscription is not active' } };
+  }
+  const subItems = (sub.items && Array.isArray(sub.items.data)) ? sub.items.data : [];
+  if (subItems.length !== 1) {
+    return { http: 402, body: { ok: false, error: 'that payment does not match a Scan This Item plan' } };
+  }
+  const mapped = sfPlanFromStripePrice(subItems[0] && subItems[0].price);
+  if (!mapped) {
+    return { http: 402, body: { ok: false, error: 'that payment does not match a Scan This Item plan' } };
+  }
+  /* The PI is this path's money proof: its amount and currency
+     must reconcile exactly with the subscription item's price
+     (the reduced form of the session path's settlement
+     reconciliation — a PI carries no tax/shipping split). */
+  if (piObj.amount !== subItems[0].price.unit_amount || piObj.currency !== subItems[0].price.currency) {
+    return { http: 402, body: { ok: false, error: 'that payment does not match a Scan This Item plan' } };
+  }
+  const periodEndSec = sfStripeSubPeriodEnd(sub);
+  if (!(periodEndSec * 1000 > Date.now())) {
+    return { http: 402, body: { ok: false, error: 'that subscription is not active' } };
+  }
+  if (typeof sub.customer !== 'string' || !sub.customer) {
+    return { http: 402, body: { ok: false, error: 'that payment is not complete' } };
+  }
+  if (typeof piObj.customer === 'string' && piObj.customer && piObj.customer !== sub.customer) {
+    return { http: 402, body: { ok: false, error: 'that payment does not match a Scan This Item plan' } };
+  }
+  /* Account-binding rules, mirroring the session core and
+     sfOwnerBind: the PI binding and the subscription index
+     each name at most one account, and a foreign name refuses
+     outright. */
+  const piBindKey = 'sf:stripe:pi:' + pi;
+  const piBound = await upstashPipeline([['GET', piBindKey]]);
+  const piBoundEmail = piBound && piBound[0] && piBound[0].result ? String(piBound[0].result) : null;
+  if (piBoundEmail && piBoundEmail !== u.email) {
+    return { http: 409, body: { ok: false, error: 'this payment is already linked to another account' } };
+  }
+  let idxEmail = null;
+  try { idxEmail = await sfStripeIndexEmailStrict(subId); } catch (e) {
+    console.error('sfStripeVerify payment intent index read failed', subId, e && e.message);
+    return { http: 500, body: { ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' } };
+  }
+  if (idxEmail && idxEmail !== u.email) {
+    return { http: 409, body: { ok: false, error: 'this payment is already linked to another account' } };
+  }
+  const view = await sfAccountViewAsync(u);
+  const from = view.plan;
+  const storedActivePlan = (u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > Date.now()) ? u.plan : null;
+  const prevSubId = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
+    ? String(u.stripe.subscription) : '';
+  if (prevSubId === subId && view.plan === mapped.plan && view.planExpires > Date.now()) {
+    /* Idempotent replay — and heal a missing PI binding so a
+       later cross-account attempt is refused by it too. */
+    if (!piBoundEmail) {
+      try { await sfSetStrict(piBindKey, u.email); } catch (e) { /* the account record is the authority */ }
+    }
+    return { http: 200, body: { ok: true, already: true, account: view } };
+  }
+  /* M11 mirror: a lower-tier payment never overwrites an
+     active Premium, and the refusal leaves the payment
+     redeemable (the client marks the stash deferred). */
+  if ((storedActivePlan === 'premium' || from === 'premium') && mapped.plan === 'standard') {
+    return { http: 409, body: { ok: false, error: 'premium already active', premiumActive: true } };
+  }
+  if (prevSubId && prevSubId !== subId && storedActivePlan) {
+    return { http: 409, body: { ok: false, error: 'this account already has an active paid plan' } };
+  }
+  /* The grant write: the PI binding first (strict — a failed
+     binding write grants nothing), then sfOwnerBind's exact
+     completion sequence. A throw anywhere answers the core's
+     unconfirmed-completion 500; a retry converges through the
+     idempotent checks above. */
+  try {
+    await sfSetStrict(piBindKey, u.email);
+    sfApplyStripeGrant(u, mapped.plan, periodEndSec * 1000, subId, mapped.priceId, sub.status, sub.customer);
+    u.lastPlanChange = { from, to: mapped.plan, at: Date.now(), test: false };
+    await sfSaveUser(u);
+    if (prevSubId && prevSubId !== subId) await sfUnindexStripeSub(prevSubId, u.email);
+    await sfIndexStripeSub(subId, u.email, true);
+  } catch (e) {
+    console.error('sfStripeVerify payment intent grant failed', pi, e && e.message);
+    return { http: 500, body: { ok: false, error: 'payment recorded — your plan is being applied; open the app again in a moment' } };
+  }
+  console.log('sfStripeVerify granted', mapped.plan, 'price', mapped.priceId, 'paymentIntent', pi, 'via invoice fallback');
+  const u2 = await sfLoadUser(u.email);
+  return { http: 200, body: { ok: true, account: await sfAccountViewAsync(u2 || u), plan: mapped.plan, stripePriceId: mapped.priceId } };
+}
+
 export async function sfHandler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
   if (!((process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) ||
@@ -25513,14 +25709,29 @@ export async function sfHandler(req, res) {
         const skPi = process.env.STRIPE_SECRET_KEY || '';
         if (!skPi) return res.status(503).json({ ok: false, error: 'payments are not configured yet' });
         let resolved = null;
+        let listErr = null;
         try {
           const r = await fetch('https://api.stripe.com/v1/checkout/sessions?payment_intent=' + encodeURIComponent(pi), {
             headers: { Authorization: 'Bearer ' + skPi },
           });
           const d = await r.json();
           if (r.ok && d && !d.error && Array.isArray(d.data) && d.data.length && d.data[0] && d.data[0].id) resolved = d.data[0];
-        } catch (e) { resolved = null; }
-        if (!resolved) return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
+        } catch (e) { listErr = e; resolved = null; }
+        if (!resolved) {
+          /* Hardening (Dec 13, 2026): this catch used to swallow
+             every failure into a bare 502 with NO log line — the
+             one silent leg the Basil fix missed, and the reason a
+             real buyer's recovery tap left no trace anywhere.
+             Log the reason (message only, no secrets), then run
+             the PI -> invoice -> subscription fallback before
+             giving up; only a payment that resolves NOWHERE
+             answers the 502. */
+          if (listErr) console.error('sfStripeVerify payment intent session lookup failed', pi, listErr && listErr.message);
+          else console.error('sfStripeVerify payment intent session lookup empty', pi);
+          const fb = await sfVerifyAndBindViaPaymentIntent(u, pi);
+          if (fb) return res.status(fb.http).json(fb.body);
+          return res.status(502).json({ ok: false, error: 'could not verify the payment with Stripe' });
+        }
         sessionId = String(resolved.id);
       }
       const core = await sfVerifyAndBindSession(u, sessionId);

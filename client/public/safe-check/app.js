@@ -2567,6 +2567,16 @@ if (typeof document !== "undefined") {
      plan lapses, so the stale-status suppression below must
      not discard it. */
   var STRIPE_DEFER_KEY = "sfStripeDeferredV1";
+  /* Hardening (Dec 13, 2026): the return stash now carries the
+     moment it was written. suppressStalePayStatus (below) uses
+     the age to tell a FRESH return — one tryStripeVerify has
+     not consumed yet, e.g. a paid user who just bought an
+     upgrade and reloaded before the verify landed — from a
+     genuinely stale leftover of a payment that already
+     granted. Stashes written before this key existed carry no
+     timestamp and count as stale, exactly as before. */
+  var STRIPE_STASH_AT_KEY = "sfStripeStashAtV1";
+  var STRIPE_STASH_FRESH_MS = 2 * 60 * 60 * 1000;
   function sfHasActivePaidPlan(){
     if (!sfAcct) return false;
     if (sfAcct.plan !== "standard" && sfAcct.plan !== "premium") return false;
@@ -2577,6 +2587,22 @@ if (typeof document !== "undefined") {
     try { storeSet(STRIPE_PENDING_KEY, ""); } catch (e) {}
     try { storeSet(STRIPE_PI_KEY, ""); } catch (e) {}
     try { storeSet(STRIPE_DEFER_KEY, ""); } catch (e) {}
+    try { storeSet(STRIPE_STASH_AT_KEY, ""); } catch (e) {}
+  }
+  /* True when a return stash exists AND was written within
+     the fresh window — i.e. a verify attempt is still owed
+     for it. No stash, no timestamp (a legacy leftover) or an
+     aged-out timestamp all answer false. */
+  function sfStripeStashFresh(){
+    var sid = "", pi = "";
+    try { sid = storeGet(STRIPE_PENDING_KEY) || ""; } catch (e) { sid = ""; }
+    try { pi = storeGet(STRIPE_PI_KEY) || ""; } catch (e) { pi = ""; }
+    if (!sid && !pi) return false;
+    var at = 0;
+    try { at = parseInt(storeGet(STRIPE_STASH_AT_KEY) || "0", 10) || 0; } catch (e) { at = 0; }
+    if (!at) return false;
+    var age = Date.now() - at;
+    return age >= 0 && age < STRIPE_STASH_FRESH_MS;
   }
   /* An account already showing an ACTIVE paid plan can never have
      a payment "we couldn't confirm": a stashed Stripe return id at
@@ -2599,6 +2625,17 @@ if (typeof document !== "undefined") {
          one. tryStripeVerify picks it up again on a later load
          once the account no longer shows an active paid plan. */
       try { storeSet(deferred === STRIPE_PENDING_KEY ? STRIPE_PI_KEY : STRIPE_PENDING_KEY, ""); } catch (e) {}
+    } else if (sfStripeStashFresh()) {
+      /* Hardening (Dec 13, 2026): a FRESH stash is a return
+         tryStripeVerify has not consumed yet — the wipe below
+         used to destroy it on any signed-in render, so a paid
+         user returning from a NEW purchase (a Premium upgrade)
+         and reloading before the verify landed lost the
+         payment's only receipt and the upgrade never bound.
+         The stale message is still blanked; the stash survives
+         until a verify consumes it or it ages out of the fresh
+         window, after which this suppression treats it as the
+         stale leftover it was built for. */
     } else {
       clearStripeReturnStash();
     }
@@ -2660,9 +2697,11 @@ if (typeof document !== "undefined") {
       }
       if (paid && sid) {
         storeSet(STRIPE_PENDING_KEY, sid);
+        try { storeSet(STRIPE_STASH_AT_KEY, String(Date.now())); } catch (e) {}
         try { if (typeof history !== "undefined" && history.replaceState) history.replaceState(null, "", location.pathname); } catch (e) {}
       } else if (paid && pi) {
         storeSet(STRIPE_PI_KEY, pi);
+        try { storeSet(STRIPE_STASH_AT_KEY, String(Date.now())); } catch (e) {}
         try { if (typeof history !== "undefined" && history.replaceState) history.replaceState(null, "", location.pathname); } catch (e) {}
       }
     } catch (e) {}
