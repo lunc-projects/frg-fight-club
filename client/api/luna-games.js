@@ -12325,6 +12325,7 @@ const TG_KING_GOAL = 10;      /* M2: King wins today needed (Terra parity) */
 const TG_REF_MISSION_GOAL = 5;   /* M4 (GG-DCE957): first-time referred joins today needed */
 const TG_REF_MISSION_LIVES = 10; /* M4 reward: +10 lives, standalone — NOT part of the all-three bonus */
 const TG_MISS_BOOST_LIVES = 3;   /* M3 equip reward on THIS surface (GG-64367B): +3 lives — Terra keeps its own FFL_MISS_BOOST_LIVES (20); the two surfaces do NOT share this figure */
+const TG_MINT_LIVES = 20;        /* GG-AAD503 (Goliath): minting a frog pays the BUYER +20 lives, credited by tgMintMarkDelivered at the paid -> delivered transition. This REPLACES the all-four-missions +20 bonus on THIS surface — tgMissionClaim no longer knows a 'bonus' mission and tgView advertises missBonusLives 0. Terra keeps its own FFL_MISS_BONUS_LIVES bonus, untouched. */
 const TG_STATE_TTL_SEC = 3 * 24 * 3600;
 const TG_FIGHT_TTL_SEC = 30 * 24 * 3600;
 
@@ -12575,7 +12576,7 @@ function tgView(s, eqDone) {
     missionClaimed: String(s.missionDay || '') === s.day, missionLives: FFL_MISSION_LIVES,
     missKingClaimed: String(s.missKingDay || '') === s.day, missKingLives: FFL_MISS_KING_LIVES,
     missBoostClaimed: String(s.missBoostDay || '') === s.day, missBoostLives: TG_MISS_BOOST_LIVES,
-    missBonusClaimed: String(s.missBonusDay || '') === s.day, missBonusLives: FFL_MISS_BONUS_LIVES,
+    missBonusClaimed: String(s.missBonusDay || '') === s.day, missBonusLives: 0, /* GG-AAD503: no all-four bonus on this surface anymore (replaced by the mint +20, TG_MINT_LIVES); the claimed flag stays for shape compatibility */
     boostEquippedToday: !!eqDone,
     dailyFree: FFL_DAILY_FREE, day: s.day,
     kingWinsToday: Number(s.kingWins || 0), winsToday: Number(s.wins || 0),
@@ -14282,7 +14283,9 @@ export async function tgHandler(req, res) {
        address on this surface; an already-delivered order is
        an idempotent no-op that answers with the standing
        record. Test mode refuses: no order can exist there,
-       and no delivery bookkeeping belongs to a test world. */
+       and no delivery bookkeeping belongs to a test world.
+       GG-AAD503: the paid -> delivered transition also credits
+       the buyer TG_MINT_LIVES (+20) on his day state. */
     if (action === 'tgMintMarkDelivered') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_orders' });
@@ -14300,8 +14303,23 @@ export async function tgHandler(req, res) {
       o.nftAddress = String(body.nftAddress || '').trim();
       o.deliveredAt = Date.now();
       o.deliveredBy = uid;
+      o.mintLives = TG_MINT_LIVES;
       await packPipeline([['SET', tgKey('mintorder:' + orderId), JSON.stringify(o)]]);
-      return res.status(200).json({ ok: true, tg: true, order: o });
+      /* GG-AAD503: the buyer earns +20 lives the moment his frog
+         is delivered — credited on his day state (s.bonus),
+         exactly like a mission claim, whatever he paid with
+         (both order sources converge on this one order book).
+         This runs ONLY on the paid -> delivered transition: the
+         already-delivered no-op above returns first, so a
+         re-mark can never credit twice, and orders delivered
+         before this change never pass through here again. */
+      const buyerId = String(o.buyerId || '');
+      if (buyerId) {
+        const bs = await tgGetState(buyerId);
+        bs.bonus = Number(bs.bonus || 0) + TG_MINT_LIVES;
+        await tgSaveState(buyerId, bs);
+      }
+      return res.status(200).json({ ok: true, tg: true, order: o, mintLives: TG_MINT_LIVES });
     }
 
     /* P2P refund queue (GG-D65F63): OWNER ONLY. The sales
@@ -14712,11 +14730,14 @@ export async function tgHandler(req, res) {
         x: { field: 'missionDay', lives: FFL_MISSION_LIVES },
         king: { field: 'missKingDay', lives: FFL_MISS_KING_LIVES },
         equip: { field: 'missBoostDay', lives: TG_MISS_BOOST_LIVES },
-        bonus: { field: 'missBonusDay', lives: FFL_MISS_BONUS_LIVES },
+        /* GG-AAD503: there is NO 'bonus' mission on this surface
+           anymore — the all-four +20 (GG-819B10) is REMOVED at
+           Goliath's word, replaced by the +20 for minting a frog
+           (TG_MINT_LIVES). A 'bonus' claim falls into the
+           bad-mission refusal below. Terra's own bonus claim is
+           a different handler and stays exactly as it was. */
         /* GG-DCE957: M4 — invite 5 friends with your referral
-           link and have them join: +10 lives. GG-819B10: M4 now
-           COUNTS toward the daily bonus — the 'bonus' claim below
-           requires ALL FOUR day stamps, this one included. */
+           link and have them join: +10 lives, standalone. */
         refs: { field: 'missRefDay', lives: TG_REF_MISSION_LIVES },
       }[mission];
       if (!spec) return res.status(400).json({ ok: false, error: 'bad mission' });
@@ -14746,14 +14767,6 @@ export async function tgHandler(req, res) {
          stamps on this player's record, never a page figure. */
       if (mission === 'refs' && tgRefsToday(p, Date.now()) < TG_REF_MISSION_GOAL) {
         return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
-      }
-      if (mission === 'bonus') {
-        /* GG-819B10: the bonus requires ALL FOUR missions claimed
-           today — the original three (x / king / equip) PLUS the
-           referral mission (missRefDay). Three alone no longer
-           unlock it. */
-        const allDone = String(s.missionDay || '') === s.day && String(s.missKingDay || '') === s.day && String(s.missBoostDay || '') === s.day && String(s.missRefDay || '') === s.day;
-        if (!allDone) return res.status(409).json({ ...pub, ok: false, error: 'not-all-done' });
       }
       s[spec.field] = s.day;
       s.bonus = Number(s.bonus || 0) + spec.lives;
