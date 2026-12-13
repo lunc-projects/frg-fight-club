@@ -7977,7 +7977,11 @@ const NFROG_RARITY_PATTERN = ['Common', 'Common', 'Common', 'Common', 'Common', 
 const NFROG_ABILITIES = ['Tongue Lash', 'Swamp Dash', 'Iron Skin', 'Venom Spit', 'Leap Slam', 'Mud Guard'];
 const NFROG_POWER_BASE = { Common: 15, Rare: 30, Epic: 48, Legendary: 70 };
 function ffmetaHandler(req, res) {
-  const n = Math.floor(Number((req.query && req.query.id) || 0));
+  /* GG-A0B446: TON indexers fetch this URL with the item cell's 0x01
+     off-chain tag byte folded into the id (id=\x011 for token 1), so
+     strip every non-digit before parsing — clean ids are unchanged. */
+  const rawId = String((req.query && req.query.id) || '');
+  const n = Math.floor(Number(rawId.replace(/[^0-9]/g, '') || 0));
   if (!(n >= 1 && n <= 10000)) { res.status(404).json({ error: 'no such token' }); return; }
   const cls = NFROG_CLASS_PATTERN[(n - 1) % 20];
   const rarity = NFROG_RARITY_PATTERN[((n - 1) * 7) % 20];
