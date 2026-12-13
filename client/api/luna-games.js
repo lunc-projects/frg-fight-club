@@ -25442,12 +25442,21 @@ export async function sfHandler(req, res) {
         console.log('sfOwnerBind refused: subscription bound to another account ' + subId);
         return res.status(409).json({ ok: false, error: 'subscription is bound to another account' });
       }
-      const from = (await sfAccountViewAsync(u)).plan;
+      const beforeView = await sfAccountViewAsync(u);
+      const from = beforeView.plan;
       const storedActivePlan = (u.plan && SF_PLANS[u.plan] && (u.planExpires || 0) > Date.now()) ? u.plan : null;
       const prevSubId = (u.stripe && typeof u.stripe === 'object' && u.stripe.subscription)
         ? String(u.stripe.subscription) : '';
-      if (prevSubId === subId && storedActivePlan) {
-        return res.status(200).json({ ok: true, already: true, account: await sfAccountViewAsync(u) });
+      /* The already-bound answer requires the PROOF-GOVERNED
+         view to already show this plan live: a legacy record
+         can carry the subscription id and a live-looking
+         stored plan while its evidence stamp fails the proof
+         (a pre-customer-stamp binding, a stale period end) —
+         every entitlement surface reads that account as free,
+         so it is not bound in any sense that matters and
+         falls through to the re-stamp below instead. */
+      if (prevSubId === subId && beforeView.plan === bindMapped.plan && beforeView.planExpires > Date.now()) {
+        return res.status(200).json({ ok: true, already: true, account: beforeView });
       }
       /* M11 mirror: a Standard bind never lands on an active
          Premium (stored or proof-governed), exactly as claim
