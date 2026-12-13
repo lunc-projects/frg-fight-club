@@ -225,6 +225,18 @@ select#langSel{appearance:none;-webkit-appearance:none;width:100%;min-height:46p
 #ffSetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 .ffSetLbl{margin:14px 0 6px;font-weight:800;font-size:13px;letter-spacing:.06em;color:#e8c15a;text-transform:uppercase}
 #ffSetSheet #sndBtn{width:100%;margin-left:0}
+/* GG-41ED51 (Goliath): the 📖 guide row inside the settings
+   sheet and the full guide panel it opens — same bottom-sheet
+   chrome as #ffSetSheet, one z-step above it so closing the
+   guide lands back on the settings sheet. */
+#ffSetSheet #ffGuideBtn{width:100%;margin-left:0}
+#ffGuideSheet{position:fixed;inset:0;z-index:440;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#ffGuideSheet.open{display:flex}
+.ffGuideCard{background:linear-gradient(180deg,#10281b,#08170f);border:1px solid rgba(232,193,90,.55);border-bottom:none;border-radius:18px 18px 0 0;width:min(100%,560px);max-height:92vh;overflow-y:auto;padding:16px 14px 22px;box-shadow:0 -12px 34px rgba(0,0,0,.65);animation:tgpsUp .22s ease-out}
+#ffGuideClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+.ffGuideSec{margin:16px 0 6px;font-weight:900;font-size:15px;color:#e8c15a;letter-spacing:.03em}
+.ffGuideCard ul{margin:0 0 4px;padding-left:18px}
+.ffGuideCard li{margin:3px 0;font-size:14px;line-height:1.45;color:#e9f5ee}
 /* ===== Daily lives (Goliath, Nov 24, 2026) ===== */
 .livesPill{flex:none;display:flex;align-items:center;gap:5px;border:1px solid rgba(255,110,140,.55);background:linear-gradient(180deg,#33101c,#1f0a12);color:#ffd7de;border-radius:12px;padding:9px 11px;font-weight:900;font-size:16px;min-height:44px;font-variant-numeric:tabular-nums;}
 .livesPill small{font-size:10px;font-weight:800;letter-spacing:.08em;color:#ff9db0;text-transform:uppercase;}
@@ -880,6 +892,25 @@ body.playing #tgStrip{display:none!important}
       <div class="ffSetLbl">🔊 Volumen · Volume</div>
       <button id="sndBtn" class="menuBtn" type="button" aria-label="Sound on — tap to mute">🔊</button>
       <p class="note" style="margin-top:8px">El botón activa o silencia todos los sonidos del juego. / The button turns all game sounds on or off.</p>
+      <!-- GG-41ED51 (Goliath): the user guide lives in the
+           settings sheet, beside language and sound — his 📖
+           emoji on the row. The button opens #ffGuideSheet;
+           its label is painted by the guide module per the
+           player's language (ES/EN). -->
+      <div class="ffSetLbl">📖 Guía · Guide</div>
+      <button id="ffGuideBtn" class="menuBtn" type="button">📖 <span id="ffGuideBtnTxt">User guide</span></button>
+    </div>
+  </div>
+
+  <!-- GG-41ED51: the in-game user guide panel. Content is
+       authored in the guide module script at the end of this
+       file (ES/EN) and rendered into #ffGuideBody on open and
+       on language change. No external file: a player inside
+       Telegram reads it without leaving the game. -->
+  <div id="ffGuideSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="ffGuideTitle">📖 User guide</b><button type="button" id="ffGuideClose" aria-label="Close">✖</button></div>
+      <div id="ffGuideBody"></div>
     </div>
   </div>
 
@@ -10790,6 +10821,196 @@ ffmsRender();
   var cl = document.getElementById('ffSetClose');
   if (cl) cl.addEventListener('click', function(){ sheet.classList.remove('open'); });
   sheet.addEventListener('click', function(ev){ if (ev.target === sheet) sheet.classList.remove('open'); });
+})();
+</script>
+<script>
+/* ===== USER GUIDE (GG-41ED51, Goliath) =====
+   The complete, current user guide INSIDE the game: the 📖
+   row in the settings sheet (beside language and sound, as
+   he asked) opens #ffGuideSheet over it. Content is authored
+   here in the game's two authored languages (ES/EN) and
+   follows the player's language — 'es' renders ES, every
+   other selector value renders EN, the same fallback the
+   rest of the game's long copy uses. Figures were verified
+   against luna-games.js / tgPrices when written (missions
+   3/5/3/10 with NO all-four bonus — GG-AAD503; mint +20 at
+   delivery; King bounty 0.00103 / 0.00155 evolved; bg rates
+   .25/.50 heal, .50/.70 drain; withdraw 5% fee, 0.4 min;
+   boost life 45 days; cycle closes Jan 28, 2027). */
+(function(){
+  var GUIDE = {
+    es: { title: '📖 Guía de usuario', btn: 'Guía de usuario', secs: [
+      ['⚔️ Peleas — el Coliseo', [
+        'En el Coliseo peleas contra la IA: gana a cada rival y avanza hasta llegar al Rey.',
+        'Usa los botones en pantalla para moverte, golpear, patear y lanzar tu golpe especial.',
+        'Cada pelea gasta 1 vida.']],
+      ['❤️ Vidas y misiones', [
+        'Cada día recibes 20 vidas gratis.',
+        'Caja de vidas: +10 vidas por ⭐ 1 (o su equivalente en GRAM).',
+        'Misiones diarias, una vez al día cada una:',
+        'Dar like y RT en X: +3 ❤️',
+        'Matar al Rey: +5 ❤️',
+        'Equipar un potenciador: +3 ❤️',
+        'Invitar 5 referidos en el día: +10 ❤️',
+        'Acuñar una rana te da +20 ❤️ cuando el NFT se entrega.']],
+      ['🥚 Huevas', [
+        'Solo ganas huevas si NO tienes un NFT de la colección.',
+        'Matar al Rey: +10 huevas.',
+        'Sirven solo como descuento al acuñar tu primera rana: hasta el 25% del precio (máximo 0.65 GRAM de descuento).',
+        'El precio al acuñar nunca baja de 1.95 GRAM.',
+        'Las huevas NUNCA se cambian ni se pagan en GRAM.',
+        'Al cerrar el ciclo, el día 28, las huevas vuelven a cero. El ciclo actual cierra el 28 de enero de 2027.']],
+      ['👑 Recompensa del Rey', [
+        'Matar al Rey paga 0.00103 GRAM, tengas NFT o no.',
+        'Si peleas con una rana evolucionada, paga 0.00155 GRAM.',
+        'La recompensa se suma a tu saldo interno de GRAM.']],
+      ['💰 Saldos y retiros', [
+        'El juego lleva dos saldos internos: Stars ⭐ y GRAM 💎.',
+        'Puedes pedir el retiro de tu saldo: se convierte a GRAM a la tasa vigente, con 5% de comisión y un mínimo de 0.4 GRAM.',
+        'El dueño paga los retiros desde su propia billetera.']],
+      ['💪 Potenciadores', [
+        'Se compran en el Mercado, con Stars o con tu saldo interno.',
+        'Cada potenciador dura 45 días; al pasar ese tiempo caduca.']],
+      ['🖼️ Fondos', [
+        'Acuña un fondo al azar por 50 ⭐ (o su equivalente en GRAM): la rareza se descubre al acuñar.',
+        'Efectos en pelea, también en PvP:',
+        'Común: te cura +0.25 ♥ por segundo.',
+        'Raro: te cura +0.50 ♥ por segundo.',
+        'Épico: drena al rival −0.50 ♥ por segundo.',
+        'Legendario: drena al rival −0.70 ♥ por segundo.']],
+      ['🧬 Evoluciones', [
+        'Evolucionar una rana cuesta 2.6 GRAM (o su equivalente en Stars).',
+        'El color nuevo sale al azar y la foto de la rana cambia sola al pagar.',
+        'La rana no puede pelear durante 24 horas; puedes saltar la espera por 50 ⭐.',
+        'Cada rana se puede evolucionar una sola vez.']],
+      ['🐸 Acuña tu NFT', [
+        'Precio: 2.6 GRAM, pagado en Stars o con tu saldo interno.',
+        'Si no tienes NFT, tus huevas descuentan hasta el 25% (nunca pagas menos de 1.95 GRAM en su equivalente).',
+        'La entrega la hace el dueño a mano; cuando se entrega, recibes +20 ❤️.',
+        'La colección es de máximo 10.000 ranas.']],
+      ['🛒 Mercado P2P', [
+        'Vende tus NFT en Stars, al precio que tú pongas.',
+        'Cuando una venta se cierra, transfieres el NFT con tu propia billetera y el importe llega a tu saldo interno.',
+        'Las ventas canceladas no aparecen en tu lista.']],
+      ['🥊 PvP por desafío', [
+        'Desafía a cualquier jugador por su @: la apuesta es de 10 ⭐, pagada en Stars o desde tu saldo GRAM.',
+        'Antes de cobrarte, el sistema verifica que el retado pueda cubrir la apuesta.',
+        'El retado recibe el aviso por el bot y dentro del juego, y tiene 5 minutos para aceptar.',
+        'La pelea es real, jugador contra jugador, al mejor de 3 rondas.',
+        'El ganador recibe +8 ⭐ de saldo interno; el perdedor paga 10 ⭐ (de su saldo o en GRAM a la tasa vigente).',
+        'Si el retado rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.']],
+      ['👥 Referidos', [
+        'Tu enlace de referido está en la parte superior del juego: cópialo y compártelo.',
+        'Cada invitado nuevo que entra por tu enlace te da +50 huevas (si no tienes NFT) y cuenta para la misión diaria de referidos.']],
+      ['🤖 El bot', [
+        'El juego vive en el bot @FrogFigthbot: /start para entrar.',
+        '/balance — las Stars del bot (solo el dueño).',
+        '/paysupport — ayuda con un pago.',
+        '/terms — los términos de las compras con Stars.']],
+      ['⚙️ Ajustes', [
+        'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
+        'Y aquí mismo puedes volver a leer esta guía cuando quieras. 📖']]
+    ]},
+    en: { title: '📖 User guide', btn: 'User guide', secs: [
+      ['⚔️ Fights — the Coliseum', [
+        'In the Coliseum you fight the AI: beat every rival and work your way up to the King.',
+        'Use the on-screen buttons to move, punch, kick and throw your special move.',
+        'Each fight costs 1 life.']],
+      ['❤️ Lives and missions', [
+        'You get 20 free lives every day.',
+        'Life box: +10 lives for ⭐ 1 (or its GRAM equivalent).',
+        'Daily missions, once a day each:',
+        'Like and RT on X: +3 ❤️',
+        'Kill the King: +5 ❤️',
+        'Equip a boost: +3 ❤️',
+        'Invite 5 referrals in the day: +10 ❤️',
+        'Minting a frog gives you +20 ❤️ when the NFT is delivered.']],
+      ['🥚 Spawn', [
+        'You only earn spawn if you do NOT own an NFT from the collection.',
+        'Killing the King: +10 spawn.',
+        'Spawn only works as a discount when you mint your first frog: up to 25% of the price (max 0.65 GRAM off).',
+        'The mint price never goes below 1.95 GRAM.',
+        'Spawn is NEVER exchanged or paid out in GRAM.',
+        'When the cycle closes on the 28th, spawn resets to zero. The current cycle closes on January 28, 2027.']],
+      ['👑 King bounty', [
+        'Killing the King pays 0.00103 GRAM, whether you own an NFT or not.',
+        'Fighting with an evolved frog pays 0.00155 GRAM.',
+        'The bounty lands in your internal GRAM balance.']],
+      ['💰 Balances and withdrawals', [
+        'The game keeps two internal balances: Stars ⭐ and GRAM 💎.',
+        'You can request a withdrawal of your balance: it converts to GRAM at the current rate, with a 5% fee and a 0.4 GRAM minimum.',
+        'The owner pays withdrawals from his own wallet.']],
+      ['💪 Boosts', [
+        'Buy them in the Market, with Stars or with your internal balance.',
+        'Each boost lasts 45 days; after that it expires.']],
+      ['🖼️ Backgrounds', [
+        'Mint a random background for 50 ⭐ (or its GRAM equivalent): the rarity is revealed when you mint.',
+        'Fight effects, in PvP too:',
+        'Common: heals you +0.25 ♥ per second.',
+        'Rare: heals you +0.50 ♥ per second.',
+        'Epic: drains the rival −0.50 ♥ per second.',
+        'Legendary: drains the rival −0.70 ♥ per second.']],
+      ['🧬 Evolutions', [
+        'Evolving a frog costs 2.6 GRAM (or its Stars equivalent).',
+        'The new color is drawn at random and the frog photo changes on its own when you pay.',
+        'The frog cannot fight for 24 hours; you can skip the wait for 50 ⭐.',
+        'Each frog can only evolve once.']],
+      ['🐸 Mint your NFT', [
+        'Price: 2.6 GRAM, paid in Stars or from your internal balance.',
+        'With no NFT, your spawn takes up to 25% off (you never pay less than the 1.95 GRAM equivalent).',
+        'The owner delivers the NFT by hand; on delivery you get +20 ❤️.',
+        'The collection is capped at 10,000 frogs.']],
+      ['🛒 P2P Market', [
+        'Sell your NFTs in Stars, at the price you set.',
+        'When a sale closes, you transfer the NFT with your own wallet and the amount lands in your internal balance.',
+        'Cancelled sales never show in your list.']],
+      ['🥊 PvP challenges', [
+        'Challenge any player by their @: the stake is 10 ⭐, paid in Stars or from your GRAM balance.',
+        'Before charging you, the system checks that the challenged player can cover the stake.',
+        'The challenged player gets the notice from the bot and inside the game, and has 5 minutes to accept.',
+        'The fight is real, player vs player, best of 3 rounds.',
+        'The winner gets +8 ⭐ of internal balance; the loser pays 10 ⭐ (from their balance or in GRAM at the current rate).',
+        'If the challenged player declines or time runs out, your stake comes back in the same form you paid it.']],
+      ['👥 Referrals', [
+        'Your referral link sits at the top of the game: copy it and share it.',
+        'Each new guest who joins through your link gives you +50 spawn (if you own no NFT) and counts toward the daily referral mission.']],
+      ['🤖 The bot', [
+        'The game lives in the bot @FrogFigthbot: /start to enter.',
+        '/balance — the bot Stars balance (owner only).',
+        '/paysupport — help with a payment.',
+        '/terms — the terms for Stars purchases.']],
+      ['⚙️ Settings', [
+        'In Settings (⚙️) you change the game language and sound.',
+        'And right here you can read this guide again any time. 📖']]
+    ]}
+  };
+  function gl(){ try { return localStorage.getItem('frogFightLang') || 'en'; } catch (e) { return 'en'; } }
+  function cur(){ return gl() === 'es' ? GUIDE.es : GUIDE.en; }
+  var sheet = document.getElementById('ffGuideSheet'); if (!sheet) return;
+  var body = document.getElementById('ffGuideBody');
+  var title = document.getElementById('ffGuideTitle');
+  var btnTxt = document.getElementById('ffGuideBtnTxt');
+  function render(){
+    var g = cur();
+    if (title) title.textContent = g.title;
+    if (btnTxt) btnTxt.textContent = g.btn;
+    if (!body) return;
+    body.innerHTML = '';
+    g.secs.forEach(function(sec){
+      var h = document.createElement('div'); h.className = 'ffGuideSec'; h.textContent = sec[0]; body.appendChild(h);
+      var ul = document.createElement('ul');
+      sec[1].forEach(function(it){ var li = document.createElement('li'); li.textContent = it; ul.appendChild(li); });
+      body.appendChild(ul);
+    });
+  }
+  render();
+  var btn = document.getElementById('ffGuideBtn');
+  if (btn) btn.addEventListener('click', function(){ render(); sheet.classList.add('open'); var c = sheet.querySelector('.ffGuideCard'); if (c) c.scrollTop = 0; });
+  var cl = document.getElementById('ffGuideClose');
+  if (cl) cl.addEventListener('click', function(){ sheet.classList.remove('open'); });
+  sheet.addEventListener('click', function(ev){ if (ev.target === sheet) sheet.classList.remove('open'); });
+  var lastLang = gl();
+  setInterval(function(){ if (gl() !== lastLang) { lastLang = gl(); render(); } }, 1500);
 })();
 </script>
 </body>
