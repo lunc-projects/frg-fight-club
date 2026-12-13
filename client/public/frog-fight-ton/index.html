@@ -1417,17 +1417,29 @@ body.playing #tgStrip{display:none!important}
          with the backend phase. No network writes, no money. -->
     <div class="card hidden" id="pvpCard">
       <div class="subTitle" style="margin-bottom:4px">⚔️ <span data-i="pvpTitle">PvP — PLAYER VS PLAYER</span></div>
-      <p class="note" data-i="pvpNote">Preview: requests stay on this page for now — real player-to-player fights arrive with the backend phase.</p>
-      <div class="subTitle" style="margin:12px 0 4px">🔎 <span data-i="pvpSearchTitle">FIND A PLAYER</span></div>
-      <input type="text" id="pvpNameInput" maxlength="24" autocomplete="off" placeholder="Player name">
+      <p class="note" data-i="pvpNote">Real player-vs-player fights, best of 3 rounds (first to win 2). The winner earns 8 ⭐ of in-game balance.</p>
+      <div class="subTitle" style="margin:12px 0 4px">🥊 <span data-i="pvpChTitle">CHALLENGE A PLAYER</span></div>
+      <p class="note" data-i="pvpChNote">Write your rival's Telegram @username. The bet is 10 ⭐, paid to the bot. Your rival has 5 minutes to accept. If he declines or time runs out, your 10 ⭐ come back as in-game balance.</p>
+      <input type="text" id="pvpNameInput" maxlength="33" autocomplete="off" placeholder="@username">
       <div style="height:8px"></div>
-      <button type="button" class="btn" id="pvpSearchBtn" style="width:100%">🔎 <span data-i="pvpSearchBtn">SEARCH</span></button>
-      <div id="pvpFound" style="margin-top:8px"></div>
+      <button type="button" class="btn gold" id="pvpSendBtn" style="width:100%">🥊 <span data-i="pvpSendBtn">CHALLENGE — 10 ⭐</span></button>
+      <div id="pvpOut" style="margin-top:10px"></div>
       <div id="pvpMsg" class="note" style="margin-top:6px;font-weight:700"></div>
-      <div class="subTitle" style="margin:14px 0 4px">🥊 <span data-i="pvpJoinTitle">JOIN A FIGHT</span></div>
-      <div id="pvpReqList"></div>
     </div>
     <p class="footNote">FROGZTRIK · Built by LUNC DEV STUDIO</p>
+  </div>
+
+  <!-- GG-7EB666: the incoming PvP challenge sheet — covers the
+       whole screen while a paid challenge waits on this player. -->
+  <div id="tgPvpSheet" style="display:none;position:fixed;inset:0;z-index:600;background:rgba(4,8,18,.92);align-items:center;justify-content:center;padding:18px">
+    <div style="background:#101a30;border:1px solid #2b3f66;border-radius:16px;padding:22px 18px;max-width:420px;width:100%;text-align:center">
+      <div style="font-size:44px">🥊</div>
+      <div id="tgPvpSheetTxt" style="font-size:19px;font-weight:800;margin:10px 0 4px"></div>
+      <div id="tgPvpSheetSub" class="note" style="margin:4px 0"></div>
+      <div id="tgPvpSheetCount" style="font-size:30px;font-weight:900;color:#ffd75e;margin:8px 0 14px"></div>
+      <button type="button" class="btn gold" id="tgPvpAcceptBtn" style="width:100%;margin-bottom:10px">✅ <span data-i="pvpAccept">ACCEPT</span></button>
+      <button type="button" class="btn" id="tgPvpDeclineBtn" style="width:100%">❌ <span data-i="pvpDecline">DECLINE</span></button>
+    </div>
   </div>
 
   <!-- ================= GAME ================= -->
@@ -3133,6 +3145,10 @@ function endRound(winner){ /* winner: 'p' | 'r' | 'draw' */
   updateHud();
 }
 function endMatch(playerWon){
+  /* GG-7EB666: a synced PvP match reports its outcome to the
+     server and lets the server's settlement drive the finish
+     screen — none of the run bookkeeping below applies. */
+  if (G.pvp){ tgPvpEndMatch(playerWon); return; }
   G.phase = 'matchEnd'; G.phaseT = 0;
   if (!G.practice) ffbRecordMatch(playerWon); /* practice pays nothing and records nothing (GG-4F8354) */
   /* RIVAL SCALING feed (Goliath, Dec 7, 2026): a real King win
@@ -3256,6 +3272,16 @@ function spawnBurst(x, y, n, colors, power){
 function spawnText(x, y, str, color, size){
   G.texts.push({ x, y, str, color, size: size || 21, life: 0 });
 }
+/* GG-7EB666: the boost set a fighter fights with. Outside PvP
+   this is the standing rule — the local player's equipped
+   ffbBoost for G.p, nothing for the rival. In a synced PvP
+   match each fighter carries the boost set from his own match
+   descriptor (his own equipped boosts, his own side). */
+const FF_ZERO_BOOST = { atk: 0, def: 0, agi: 0, spc: 0, kb: 0 };
+function ffBoostFor(f){
+  if (G && G.pvp) return (f && f.boost) || FF_ZERO_BOOST;
+  return (G && f === G.p) ? ffbBoost : FF_ZERO_BOOST;
+}
 function resolveHit(att, def, kind){
   const A = ATK[kind];
   const dist = Math.abs(def.x - att.x);
@@ -3266,19 +3292,22 @@ function resolveHit(att, def, kind){
   if (dist > A.reach){ FFSnd.miss(); spawnText(att.x + att.face * 60, FLOOR - 120 * EK, '💨', '#ffffff', 17); return; }
   const blocked = def.state === 'block';
   let dmg = blocked ? (kind === 'special' ? 6 : kind === 'kick' ? 2 : 1) : Math.round(A.dmg * att.dmgMul);
-  /* FFB boosts: ATK scales the player's damage, DEF softens unblocked hits taken */
-  if (!blocked && att === G.p) dmg = Math.round(dmg * (1 + ffbBoost.atk / 50));
+  /* FFB boosts: ATK scales the player's damage, DEF softens unblocked hits taken.
+     GG-7EB666: in a synced PvP match each fighter carries his
+     OWN boost set (ffBoostFor) — outside PvP this is exactly
+     the old rule (the local player's ffbBoost, the rival none). */
+  if (!blocked) { const ab = ffBoostFor(att); if (ab.atk) dmg = Math.round(dmg * (1 + ab.atk / 50)); }
   /* SPC (Lengua Afilada, Goliath Nov 24, 2026): flat +SPC damage on
      the player's SPECIAL technique (the tongue lash). */
-  if (!blocked && att === G.p && kind === 'special') dmg += (ffbBoost.spc || 0);
-  if (!blocked && def === G.p) dmg = Math.max(1, Math.round(dmg * (1 - Math.min(ffbBoost.def, 25) / 50)));
+  if (!blocked && kind === 'special') dmg += (ffBoostFor(att).spc || 0);
+  if (!blocked) { const db = ffBoostFor(def); if (db.def) dmg = Math.max(1, Math.round(dmg * (1 - Math.min(db.def, 25) / 50))); }
   def.hp = Math.max(0, def.hp - dmg);
-  att.meter = Math.min(100, att.meter + (A.meter + (blocked ? 5 : 0)) * (att === G.p ? (1 + ffbBoost.agi / 100) : 1));
+  att.meter = Math.min(100, att.meter + (A.meter + (blocked ? 5 : 0)) * (1 + ffBoostFor(att).agi / 100));
   def.meter = Math.min(100, def.meter + (blocked ? 10 : dmg * 0.6));
   /* KB boosts (Doble Fuerza, Goliath Dec 7, 2026): the player's
      hits push +(kb)% harder — the equipped KB total scales the
      knockback velocity of every player attack. */
-  def.vx = att.face * A.kb * (blocked ? 0.35 : 1) * (att === G.p ? (1 + (ffbBoost.kb || 0) / 100) : 1);
+  def.vx = att.face * A.kb * (blocked ? 0.35 : 1) * (1 + (ffBoostFor(att).kb || 0) / 100);
   crowdExcite = 1;
   if (blocked){
     FFSnd.block();
@@ -3410,7 +3439,7 @@ function clampStage(){
     p.x = Math.max(52, Math.min(W - 52, p.x)); r.x = Math.max(52, Math.min(W - 52, r.x)); }
   p.face = p.x <= r.x ? 1 : -1; r.face = -p.face;
 }
-function freeMove(f, dir, dt){ f.x += dir * 245 * ((G && f === G.p) ? (1 + ffbBoost.agi / 100) : 1) * dt; }
+function freeMove(f, dir, dt){ f.x += dir * 245 * (1 + ffBoostFor(f).agi / 100) * dt; }
 function aiControl(dt){
   const r = G.r, p = G.p, ai = r.ai, rv = RIVALS[ladderChar(G.rivalIdx)];
   const dist = Math.abs(p.x - r.x);
@@ -3497,7 +3526,10 @@ function loop(ts){
   drawScene(time);
   if (G){
     crowdExcite = Math.max(0, crowdExcite - dt * 1.4);
-    if (!G.paused && !G.artHold){
+    if (!G.paused && !G.artHold && !(G.pvp && !G.pvpHost)){
+      /* GG-7EB666: a PvP GUEST never simulates — its phases,
+         fighters and clock are the host's snapshots, applied by
+         tgPvpApplySnap; the mirror step below animates it. */
       if (G.hitstop > 0){ G.hitstop -= dt; }
       else if (G.phase === 'intro'){
         G.phaseT += dt;
@@ -3505,10 +3537,10 @@ function loop(ts){
         if (G.phaseT > 1.5){ G.phase = 'fight'; banner('', '', false); }
       } else if (G.phase === 'fight'){
         G.time += dt; G.runTime += dt; G.timer -= dt;
-        playerControl(dt); aiControl(dt);
+        playerControl(dt); if (G.pvp) tgPvpRemoteControl(dt); else aiControl(dt);
         fighterUpdate(G.p, G.r, dt); fighterUpdate(G.r, G.p, dt);
         clampStage();
-        bgDrainStep(dt); /* GG-B84279: the equipped background drains the enemy (no-op unless Epic/Legendary) */
+        if (!G.pvp) bgDrainStep(dt); /* GG-B84279: the equipped background drains the enemy (no-op unless Epic/Legendary; never in PvP) */
         if (G.timer <= 0 && G.phase === 'fight'){
           G.timer = 0; banner(t('timeUp'), '', true);
           const pf = G.p.hp / G.p.maxHp, rf = G.r.hp / G.r.maxHp;
@@ -3537,6 +3569,7 @@ function loop(ts){
         }
       }
     }
+    if (G.pvp && !G.pvpHost && !G.paused) tgPvpMirrorStep(dt); /* GG-7EB666: guest cosmetic mirror of the host's snapshots */
     /* particles + texts */
     G.parts = G.parts.filter(pt => (pt.life += dt) < pt.max);
     G.parts.forEach(pt => { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 260 * dt;
@@ -3624,9 +3657,9 @@ window.addEventListener('keydown', e => {
   else if (e.code === 'KeyP' && G) togglePause();
 });
 window.addEventListener('keyup', e => { if (KEYMAP[e.code]) input[KEYMAP[e.code]] = false; });
-function togglePause(){ if (!G || G.phase === 'over') return; G.paused = !G.paused; if (!G.paused) banner('', '', false); }
+function togglePause(){ if (G && G.pvp) return; /* GG-7EB666: a synced match never pauses — leaving resolves it */ if (!G || G.phase === 'over') return; G.paused = !G.paused; if (!G.paused) banner('', '', false); }
 $('pauseBtn').onclick = togglePause;
-$('quitBtn').onclick = () => { G = null; banner('', '', false); showScreen('menu'); };
+$('quitBtn').onclick = () => { if (G && G.pvp){ tgPvpQuitMatch(); return; } /* GG-7EB666: leaving a synced match forfeits it */ G = null; banner('', '', false); showScreen('menu'); };
 /* GG-F72AE6: the hero FIGHT! button is removed — startRun() is
    called directly by the bottom-nav fight choice sheet (Coliseo)
    and by the over screen's FIGHT AGAIN button below. */
@@ -5118,93 +5151,360 @@ $('lbWeekBtn').onclick = () => { boardWhich = 'week'; renderBoard(); };
 $('lbAllBtn2').onclick = () => { boardWhich = 'all'; renderBoard(); };
 $('lbWeekBtn2').onclick = () => { boardWhich = 'week'; renderBoard(); };
 
-/* ================= PvP panel (Goliath GG-A611CB, TON preview) =================
-   Front-end only: fight requests live in page memory for this
-   session (pvpReqs) — nothing is written to the network (the
-   preview fetch guard would block a state POST anyway) and no
-   money is involved anywhere near this panel. Real player-to-player
-   requests arrive with the backend phase. Search names come from
-   the score board the page already loads read-only (boardData —
-   the same data behind the ranking ladder). */
-Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Preview: requests stay on this page for now — real player-to-player fights arrive with the backend phase.",pvpSearchTitle:"FIND A PLAYER",pvpSearchPh:"Player name",pvpSearchBtn:"SEARCH",pvpSendBtn:"SEND FIGHT REQUEST",pvpNotFound:"Player not found.",pvpSentTo:"✅ Fight request sent to {n}.",pvpJoinTitle:"JOIN A FIGHT",pvpNoReq:"No active requests right now.",pvpJoinBtn:"JOIN FIGHT",pvpWaiting:"Waiting for a reply…",pvpAccepted:"✅ You joined the fight with {n} — see you in the arena!",pvpChallengedYou:"challenged you to a fight",pvpYouChallenged:"you challenged",pvpBoardLoading:"Loading the ladder…",pvpScore:"Score"});
-Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Vista previa: las solicitudes se quedan en esta página por ahora — las peleas reales entre jugadores llegan con la fase del servidor.",pvpSearchTitle:"BUSCAR JUGADOR",pvpSearchPh:"Nombre del jugador",pvpSearchBtn:"BUSCAR",pvpSendBtn:"MANDAR SOLICITUD DE PELEA",pvpNotFound:"Jugador no encontrado.",pvpSentTo:"✅ Solicitud de pelea enviada a {n}.",pvpJoinTitle:"UNIRSE A PELEA",pvpNoReq:"No hay solicitudes activas ahora mismo.",pvpJoinBtn:"UNIRSE A LA PELEA",pvpWaiting:"Esperando respuesta…",pvpAccepted:"✅ Te uniste a la pelea con {n} — ¡nos vemos en la arena!",pvpChallengedYou:"te retó a pelear",pvpYouChallenged:"retaste a",pvpBoardLoading:"Cargando la clasificación…",pvpScore:"Puntos"});
-let pvpReqs = [];          /* session-local requests: {name, dir:'out'|'in', state:'open'|'joined'} */
-let pvpFoundName = null;   /* canonical ladder name matched by the current search */
-let pvpSeeded = false;
-function pvpSelfName(){ return String(($('nameInput').value || '')).trim().toLowerCase(); }
-function pvpCleanName(raw){ return String(raw || '').replace(/\s*·\s*(2D|3D)\s*$/, '').trim(); }
-function pvpLadderRows(){
-  const seen = {}, out = [];
-  [].concat((boardData && boardData.all) || [], (boardData && boardData.week) || []).forEach(r => {
-    const n = pvpCleanName(r && r.name); const k = n.toLowerCase();
-    if (n && !seen[k]){ seen[k] = 1; out.push({ name: n, score: Number(r.score || 0) }); }
-    else if (n && seen[k]){ const ex = out.find(o => o.name.toLowerCase() === k); if (ex && Number(r.score || 0) > ex.score) ex.score = Number(r.score || 0); }
-  });
-  return out;
+/* ================= PvP challenges (GG-7EB666, Goliath) =================
+   REAL player-vs-player by challenge, his design end to end:
+   write a rival's @username → DESAFIAR → the server verifies
+   the challenged player can cover the 10-Star bet BEFORE any
+   invoice exists (no cover = an error sign, nothing charged)
+   → the challenger pays 10 real Telegram Stars to the bot →
+   the payment activates a 5-minute answer window and the bot
+   DMs the challenged player → his game shows a full-screen
+   ACCEPT / DECLINE sheet → ACCEPT starts a SYNCED match (the
+   challenger hosts the simulation, ~150ms snapshot/input relay
+   through the tg API; best of 3 rounds, first to 2) → the
+   server settles exactly once: winner +8 ⭐ of in-game balance,
+   the challenged loser charged 10 ⭐ worth (in-game Stars
+   first, then GRAM). Decline or expiry refunds the stake as
+   in-game balance. This module replaces the old front-end-only
+   preview (GG-A611CB) wholesale. */
+Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Real player-vs-player fights, best of 3 rounds (first to win 2). The winner earns 8 ⭐ of in-game balance.",pvpChTitle:"CHALLENGE A PLAYER",pvpChNote:"Write your rival's Telegram @username. The bet is 10 ⭐, paid to the bot. Your rival has 5 minutes to accept. If he declines or time runs out, your 10 ⭐ come back as in-game balance.",pvpUserPh:"@username",pvpSendBtn:"CHALLENGE — 10 ⭐",pvpErrNotFound:"❌ That player is not in the game.",pvpErrInsuff:"❌ {n} does not have enough funds to cover the bet.",pvpErrSelf:"❌ You cannot challenge yourself.",pvpErrAmbig:"❌ That @ is ambiguous — try again later.",pvpErrBusySelf:"❌ You already have an open challenge.",pvpErrBusyTarget:"❌ That player already has a challenge in progress.",pvpErrGeneric:"❌ Something went wrong — try again.",pvpPayHint:"Complete the 10 ⭐ payment in Telegram…",pvpWaiting:"⏳ Waiting for {n} to answer… {s}",pvpRejected:"❌ {n} rejected the battle — your 10 ⭐ are back as in-game balance.",pvpExpired:"⌛ Time ran out — your 10 ⭐ are back as in-game balance.",pvpChallengedTxt:"User {n} is challenging you to a battle",pvpStakeLine:"Bet: 10 ⭐ · Best of 3 rounds (first to win 2)",pvpAccept:"ACCEPT",pvpDecline:"DECLINE",pvpConnecting:"Connecting the fight…",pvpWaitFoe:"Waiting for your rival to enter…",pvpYouWon:"🏆 YOU WIN! +8 ⭐ of in-game balance",pvpYouLost:"You lost this time — good fight!",pvpAborted:"The fight could not start — the 10 ⭐ are back as in-game balance.",pvpChargedNote:"The loser was charged 10 ⭐ worth.",pvpFoe:"Rival"});
+Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Peleas reales jugador contra jugador, al mejor de 3 rondas (gana quien gane 2). El ganador se lleva 8 ⭐ de saldo interno.",pvpChTitle:"RETAR A UN JUGADOR",pvpChNote:"Escribe el @usuario de Telegram de tu rival. La apuesta es 10 ⭐, pagadas al bot. Tu rival tiene 5 minutos para aceptar. Si rechaza o se acaba el tiempo, tus 10 ⭐ vuelven como saldo interno.",pvpUserPh:"@usuario",pvpSendBtn:"DESAFIAR — 10 ⭐",pvpErrNotFound:"❌ Ese jugador no está en el juego.",pvpErrInsuff:"❌ {n} no tiene fondos suficientes para cubrir la apuesta.",pvpErrSelf:"❌ No puedes retarte a ti mismo.",pvpErrAmbig:"❌ Ese @ es ambiguo — inténtalo más tarde.",pvpErrBusySelf:"❌ Ya tienes un reto abierto.",pvpErrBusyTarget:"❌ Ese jugador ya tiene un reto en curso.",pvpErrGeneric:"❌ Algo salió mal — inténtalo de nuevo.",pvpPayHint:"Completa el pago de 10 ⭐ en Telegram…",pvpWaiting:"⏳ Esperando la respuesta de {n}… {s}",pvpRejected:"❌ {n} rechazó la batalla — tus 10 ⭐ están de vuelta como saldo interno.",pvpExpired:"⌛ Se acabó el tiempo — tus 10 ⭐ están de vuelta como saldo interno.",pvpChallengedTxt:"Usuario {n} te está retando a una batalla",pvpStakeLine:"Apuesta: 10 ⭐ · Al mejor de 3 rondas (gana quien gane 2)",pvpAccept:"ACEPTAR",pvpDecline:"RECHAZAR",pvpConnecting:"Conectando la pelea…",pvpWaitFoe:"Esperando a que entre tu rival…",pvpYouWon:"🏆 ¡GANASTE! +8 ⭐ de saldo interno",pvpYouLost:"Perdiste esta vez — ¡buena pelea!",pvpAborted:"La pelea no pudo empezar — las 10 ⭐ están de vuelta como saldo interno.",pvpChargedNote:"Al perdedor se le cobraron 10 ⭐ en valor.",pvpFoe:"Rival"});
+
+function tgpInitData(){ try { return String((window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || ''); } catch (e) { return ''; } }
+function tgpCall(action, extra){
+  const body = Object.assign({ action: action }, extra || {});
+  const id = tgpInitData(); if (id) body.initData = id;
+  return fetch('/api/luna-games?tg=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json().catch(() => ({ ok: false }))).catch(() => ({ ok: false }));
 }
-function pvpSeed(){
-  if (pvpSeeded) return; pvpSeeded = true;
-  const self = pvpSelfName();
-  pvpLadderRows().filter(r => r.name.toLowerCase() !== self).slice(0, 2)
-    .forEach(r => pvpReqs.push({ name: r.name, dir: 'in', state: 'open' }));
-}
-function pvpRender(){
-  $('pvpNameInput').placeholder = t('pvpSearchPh');
-  const box = $('pvpReqList');
-  if (!pvpReqs.length){ box.innerHTML = '<p class="note">' + t('pvpNoReq') + '</p>'; return; }
-  box.innerHTML = pvpReqs.map((r, i) => {
-    const sub = r.dir === 'in' ? t('pvpChallengedYou') : t('pvpYouChallenged');
-    const right = r.state === 'joined' ? '<span class="st">✅</span>'
-      : (r.dir === 'in' ? '<button type="button" class="btn" data-pvpjoin="' + i + '">' + esc(t('pvpJoinBtn')) + '</button>'
-                        : '<span class="st">' + esc(t('pvpWaiting')) + '</span>');
-    return '<div class="pvpReq"><span class="who">🥊 ' + esc(r.name) + '<span class="st">' + esc(sub) + '</span></span>' + right + '</div>';
-  }).join('');
-  box.querySelectorAll('[data-pvpjoin]').forEach(b => { b.onclick = () => pvpJoin(Number(b.dataset.pvpjoin)); });
-}
-function pvpRenderFound(){
-  const box = $('pvpFound');
-  if (!pvpFoundName){ box.innerHTML = ''; return; }
-  const row = pvpLadderRows().find(r => r.name === pvpFoundName);
-  box.innerHTML = '<div class="pvpFound"><span><b>' + esc(pvpFoundName) + '</b><br><small>' +
-    esc(t('pvpScore')) + ': ' + (row ? row.score.toLocaleString() : '0') + '</small></span>' +
-    '<button type="button" class="btn gold" id="pvpSendBtn">' + esc(t('pvpSendBtn')) + '</button></div>';
-  $('pvpSendBtn').onclick = pvpSend;
-}
+function tgpMmSs(ms){ const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function tgpAt(ch){ return ch && ch.fromUser ? '@' + ch.fromUser : (ch && ch.fromName) || t('pvpFoe'); }
+
+/* ---------- outgoing challenge ---------- */
+const TGP = { outId: null, outTick: 0, inId: null, inTick: 0, sheetCh: null, entering: false };
+function pvpMsg(txt){ const m = $('pvpMsg'); if (m) m.textContent = txt || ''; }
+function tgpOutRender(html){ const b = $('pvpOut'); if (b) b.innerHTML = html || ''; }
+function tgpStopOutPoll(){ if (TGP.outTick){ clearInterval(TGP.outTick); TGP.outTick = 0; } }
 function pvpOpen(){
-  pvpRender();
-  if (!boardData){ $('pvpMsg').textContent = t('pvpBoardLoading'); loadBoard().then(() => { pvpSeed(); pvpRender(); }); }
-  else { pvpSeed(); pvpRender(); }
+  $('pvpNameInput').placeholder = t('pvpUserPh');
+  tgpCheckIncoming();
 }
-function pvpSearch(){
-  const q = String($('pvpNameInput').value || '').trim().toLowerCase();
-  pvpFoundName = null; $('pvpMsg').textContent = '';
-  if (!q){ pvpRenderFound(); return; }
-  if (!boardData){ $('pvpMsg').textContent = t('pvpBoardLoading'); loadBoard().then(pvpSearch); return; }
-  const rows = pvpLadderRows().filter(r => r.name.toLowerCase() !== pvpSelfName());
-  const hit = rows.find(r => r.name.toLowerCase() === q)
-    || rows.find(r => r.name.toLowerCase().startsWith(q))
-    || rows.find(r => r.name.toLowerCase().includes(q));
-  if (hit){ pvpFoundName = hit.name; }
-  else { $('pvpMsg').textContent = t('pvpNotFound'); }
-  pvpRenderFound();
+function tgpChallengeError(d){
+  const code = d && d.code;
+  if (code === 'not_found') return t('pvpErrNotFound');
+  if (code === 'insufficient') return t('pvpErrInsuff').replace('{n}', (d && d.toUser) ? '@' + d.toUser : t('pvpFoe'));
+  if (code === 'self') return t('pvpErrSelf');
+  if (code === 'ambiguous') return t('pvpErrAmbig');
+  if (code === 'busy_self') return t('pvpErrBusySelf');
+  if (code === 'busy_target') return t('pvpErrBusyTarget');
+  return t('pvpErrGeneric');
 }
-function pvpSend(){
-  if (!pvpFoundName) return;
-  const name = pvpFoundName;
-  if (!pvpReqs.some(r => r.dir === 'out' && r.state === 'open' && r.name.toLowerCase() === name.toLowerCase()))
-    pvpReqs.unshift({ name, dir: 'out', state: 'open' });
-  $('pvpMsg').textContent = t('pvpSentTo').replace('{n}', name);
-  pvpFoundName = null; $('pvpNameInput').value = ''; pvpRenderFound(); pvpRender();
+function tgpChallenge(){
+  const raw = String($('pvpNameInput').value || '').trim();
+  if (!raw) return;
+  pvpMsg(''); tgpOutRender('');
+  const btn = $('pvpSendBtn'); btn.disabled = true;
+  tgpCall('tgPvpChallenge', { username: raw }).then(d => {
+    btn.disabled = false;
+    if (!d || !d.ok){ pvpMsg(tgpChallengeError(d)); return; }
+    TGP.outId = d.challenge.id;
+    pvpMsg(t('pvpPayHint'));
+    /* The stake is REAL Telegram Stars — the existing invoice
+       route only; the balance-pay path cannot pay a challenge. */
+    return tgpCall('tgStarsInvoice', { product: d.product }).then(inv => {
+      if (!inv || !inv.ok || !inv.invoiceLink){ pvpMsg(t('pvpErrGeneric')); tgpCall('tgPvpCancel', { challengeId: TGP.outId }); TGP.outId = null; return; }
+      const WA2 = window.Telegram && window.Telegram.WebApp;
+      if (WA2 && WA2.openInvoice) WA2.openInvoice(inv.invoiceLink, function(){ tgpOutPollStart(d.challenge); });
+      else tgpOutPollStart(d.challenge);
+    });
+  });
 }
-function pvpJoin(i){
-  const r = pvpReqs[i]; if (!r || r.dir !== 'in' || r.state !== 'open') return;
-  r.state = 'joined';
-  $('pvpMsg').textContent = t('pvpAccepted').replace('{n}', r.name);
-  pvpRender();
+function tgpOutPollStart(ch){
+  tgpStopOutPoll();
+  let lastStatus = 'pending_payment';
+  const render = (c) => {
+    if (c.status === 'active') tgpOutRender('<p class="note" style="font-weight:800">' + esc(t('pvpWaiting').replace('{n}', tgpAt({ fromUser: c.toUser, fromName: c.toName })).replace('{s}', tgpMmSs(c.msLeft))) + '</p>');
+  };
+  render(ch);
+  TGP.outTick = setInterval(() => {
+    if (!TGP.outId){ tgpStopOutPoll(); return; }
+    tgpCall('tgPvpStatus', { challengeId: TGP.outId }).then(d => {
+      if (!d || !d.ok || !d.challenge) return;
+      const c = d.challenge; lastStatus = c.status;
+      if (c.status === 'active') render(c);
+      else if (c.status === 'fighting' && d.match){
+        tgpStopOutPoll(); tgpOutRender('');
+        tgpJoinAndEnter(d.match);
+      } else if (c.status === 'declined'){
+        tgpStopOutPoll(); TGP.outId = null; tgpOutRender('');
+        pvpMsg(t('pvpRejected').replace('{n}', c.toUser ? '@' + c.toUser : (c.toName || t('pvpFoe'))));
+        if (window.__tgStateRefresh) window.__tgStateRefresh();
+      } else if (c.status === 'expired'){
+        tgpStopOutPoll(); TGP.outId = null; tgpOutRender('');
+        pvpMsg(t('pvpExpired'));
+        if (window.__tgStateRefresh) window.__tgStateRefresh();
+      } else if (c.status === 'settled' || c.status === 'cancelled'){
+        tgpStopOutPoll(); TGP.outId = null; tgpOutRender('');
+      }
+    });
+  }, 2000);
 }
-$('pvpSearchBtn').onclick = pvpSearch;
-$('pvpNameInput').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); pvpSearch(); } });
-$('pvpNameInput').addEventListener('input', () => { if (pvpFoundName){ pvpFoundName = null; pvpRenderFound(); } });
+
+/* ---------- incoming challenge sheet ---------- */
+function tgpCheckIncoming(){
+  if (TG_PVP || TGP.entering) return;
+  if (G) return; /* mid-fight: never cover the arena */
+  tgpCall('tgPvpIncoming', {}).then(d => {
+    if (d && d.ok && d.challenge) tgpShowSheet(d.challenge);
+    else if (d && d.ok && !d.challenge && TGP.sheetCh) tgpHideSheet();
+  });
+}
+function tgpShowSheet(ch){
+  TGP.sheetCh = ch; TGP.inId = ch.id;
+  const sh = $('tgPvpSheet'); if (!sh) return;
+  $('tgPvpSheetTxt').textContent = t('pvpChallengedTxt').replace('{n}', tgpAt(ch));
+  $('tgPvpSheetSub').textContent = t('pvpStakeLine');
+  sh.style.display = 'flex';
+  const tick = () => {
+    if (!TGP.sheetCh) return;
+    const left = Number(TGP.sheetCh.expiresAt || 0) - Date.now();
+    $('tgPvpSheetCount').textContent = tgpMmSs(left);
+    if (left <= 0){ tgpCheckIncoming(); }
+  };
+  tick();
+  if (TGP.inTick) clearInterval(TGP.inTick);
+  TGP.inTick = setInterval(() => { tick(); if (TGP.sheetCh && (Math.floor(Date.now() / 1000) % 4 === 0)) tgpCheckIncoming(); }, 1000);
+}
+function tgpHideSheet(){
+  TGP.sheetCh = null; TGP.inId = null;
+  if (TGP.inTick){ clearInterval(TGP.inTick); TGP.inTick = 0; }
+  const sh = $('tgPvpSheet'); if (sh) sh.style.display = 'none';
+}
+function tgpDecline(){
+  const id = TGP.inId; if (!id) return;
+  tgpHideSheet();
+  tgpCall('tgPvpRespond', { challengeId: id, accept: false }).then(() => {
+    if (window.__tgStateRefresh) window.__tgStateRefresh();
+  });
+}
+function tgpAccept(){
+  const id = TGP.inId; if (!id || TGP.entering) return;
+  TGP.entering = true;
+  tgpCall('tgPvpRespond', { challengeId: id, accept: true, fighter: tgPvpMyFighter() }).then(d => {
+    TGP.entering = false;
+    if (!d || !d.ok || !d.match){ tgpHideSheet(); tgpCheckIncoming(); return; }
+    tgpHideSheet();
+    tgpWaitLive(d.match);
+  });
+}
+/* The challenged side waits for the challenger to join with his
+   fighter; then both enter the match (he hosts, I mirror). */
+function tgpWaitLive(m){
+  pvpMsg(t('pvpConnecting'));
+  const iv = setInterval(() => {
+    tgpCall('tgPvpMatch', { matchId: m.id }).then(d => {
+      if (!d || !d.ok){ clearInterval(iv); return; }
+      if (d.match.status === 'live'){ clearInterval(iv); tgPvpEnterMatch(d.match); }
+      else if (d.match.status === 'settled' || d.match.status === 'aborted'){
+        clearInterval(iv);
+        if (window.__tgStateRefresh) window.__tgStateRefresh();
+      }
+    });
+  }, 1200);
+}
+/* The challenger joins with his fighter, then waits for live. */
+function tgpJoinAndEnter(m){
+  pvpMsg(t('pvpConnecting'));
+  tgpCall('tgPvpJoin', { matchId: m.id, fighter: tgPvpMyFighter() }).then(d => {
+    if (d && d.ok && d.match && d.match.status === 'live'){ tgPvpEnterMatch(d.match); return; }
+    tgpWaitLive(m);
+  });
+}
+
+/* ---------- the synced match (the Terra ffpvp client, ported) ---------- */
+let TG_PVP = null;
+function tgPvpMyFighter(){
+  return { name: myName(), label: playerFrogLabel(), skin: playerSkinId(), maxHp: playerMaxHp(),
+    boost: { atk: ffbBoost.atk || 0, def: ffbBoost.def || 0, agi: ffbBoost.agi || 0, spc: ffbBoost.spc || 0, kb: ffbBoost.kb || 0 },
+    cutUrl: playerCutUrl() || '', artUrl: playerFightArtUrl() || '' };
+}
+function tgPvpEnterMatch(m){
+  if (!m || !m.myFighter || !m.foeFighter) return;
+  const host = m.role === 'a';
+  const mine = m.myFighter, foe = m.foeFighter;
+  const mkSide = (d, x, face) => {
+    const fg = mkFighter(x, face, d.skin, d.name, d.maxHp, d.skin === 'gold' ? 'gold' : 'red');
+    fg.label = d.label || ''; fg.boost = d.boost || null; fg.cut = d.cutUrl || ''; fg.art = d.artUrl || '';
+    return fg;
+  };
+  /* Both screens share the HOST's coordinate frame: G.p is the
+     challenger's fighter (left), G.r the challenged's (right),
+     whoever is looking — snapshots carry absolute positions. */
+  const aF = mkSide(host ? mine : foe, W * 0.30, 1);
+  const bF = mkSide(host ? foe : mine, W * 0.70, -1);
+  G = { p: aF, r: bF, time: 0, runTime: 0, timer: 99, round: 1, pWins: 0, rWins: 0,
+    phase: 'intro', phaseT: 0, introStage: 0, hitstop: 0, parts: [], texts: [], shake: 0, flash: 0, slowmo: 0,
+    score: 0, rivalIdx: 0, posted: true, practice: false, king: false, pvp: true, pvpHost: host, artHold: false };
+  TG_PVP = { id: m.id, role: m.role, me: m.me, foe: m.foe, host: host, reported: false, lastSeq: 0,
+    input: { seq: 0, atkSeq: 0, atkKind: '', jumpSeq: 0, block: false, walk: 0 }, foeInput: null, tick: 0,
+    foeName: m.foeName || '', foeUser: m.foeUser || '' };
+  showScreen('game');
+  updateHud();
+  banner('VS', (host ? mine.name : foe.name) + '  ⚔️  ' + (host ? foe.name : mine.name), true);
+  if (host){
+    G.artHold = true;
+    ffWaitFightArt(G.p.cut, G.r.cut, () => { if (!G || !G.pvp) return; G.artHold = false; startRound(); TG_PVP.tick = setInterval(tgPvpHostTick, 150); });
+  } else {
+    banner(t('pvpWaitFoe'), '', true);
+    TG_PVP.tick = setInterval(tgPvpGuestTick, 150);
+    tgPvpGuestTick();
+  }
+}
+function tgPvpFsnap(f){ return { x: Math.round(f.x), hp: Math.max(0, Math.round(f.hp)), maxHp: f.maxHp, meter: Math.round(f.meter), state: f.state, kind: f.kind, face: f.face, jump: f.jumpHeld ? 1 : 0 }; }
+function tgPvpHostTick(){
+  if (!G || !G.pvp || !TG_PVP){ return; }
+  const snap = { seq: (TG_PVP.lastSeq || 0) + 1, phase: G.phase, phaseT: +G.phaseT.toFixed(2), round: G.round, pWins: G.pWins, rWins: G.rWins, timer: Math.ceil(G.timer), a: tgPvpFsnap(G.p), b: tgPvpFsnap(G.r) };
+  TG_PVP.lastSeq = snap.seq;
+  tgpCall('tgPvpSnap', { matchId: TG_PVP.id, snap: snap }).then(d => {
+    if (!TG_PVP) return;
+    if (d && d.input) TG_PVP.foeInput = d.input;
+    if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')) tgPvpFinishFromServer(d.match);
+  });
+}
+function tgPvpRemoteControl(dt){
+  const inp = TG_PVP && TG_PVP.foeInput, f = G.r, foe = G.p;
+  if (!inp) return;
+  if (Date.now() - Number(inp.ts || 0) > 1500) return; /* stale input = stand still */
+  if (inp.atkSeq && inp.atkSeq !== TG_PVP._rAtkSeq){ TG_PVP._rAtkSeq = inp.atkSeq; if (f.state === 'idle' || f.state === 'walk') startAttack(f, foe, inp.atkKind || 'punch'); }
+  if (inp.jumpSeq && inp.jumpSeq !== TG_PVP._rJumpSeq){ TG_PVP._rJumpSeq = inp.jumpSeq; if (f.onGround && (f.state === 'idle' || f.state === 'walk')){ f.vy = -760; f.onGround = false; f.jumpHeld = true; } }
+  if (f.state === 'idle' || f.state === 'walk'){
+    if (inp.block){ f.state = 'block'; }
+    else if (inp.walk){ freeMove(f, inp.walk, dt); f.state = 'walk'; }
+    else if (f.state === 'walk') f.state = 'idle';
+  } else if (f.state === 'block' && !inp.block) f.state = 'idle';
+}
+function tgPvpSampleInput(){
+  const inp = TG_PVP.input;
+  if (input.punch){ inp.atkSeq++; inp.atkKind = 'punch'; input.punch = false; }
+  if (input.kick){ inp.atkSeq++; inp.atkKind = 'kick'; input.kick = false; }
+  if (input.special){ inp.atkSeq++; inp.atkKind = 'special'; input.special = false; }
+  if (input.jump){ inp.jumpSeq++; input.jump = false; }
+  inp.block = !!input.block;
+  inp.walk = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  inp.seq++;
+  return inp;
+}
+function tgPvpGuestTick(){
+  if (!G || !G.pvp || !TG_PVP) return;
+  const inp = (G.phase === 'fight') ? tgPvpSampleInput() : null;
+  tgpCall('tgPvpPoll', { matchId: TG_PVP.id, input: inp || undefined }).then(d => {
+    if (!d || !TG_PVP) return;
+    if (d.snap) tgPvpApplySnap(d.snap);
+    if (d.match && (d.match.status === 'settled' || d.match.status === 'aborted')) tgPvpFinishFromServer(d.match);
+  });
+}
+function tgPvpApplyFighter(f, s){
+  if (!s) return;
+  const tx = Number(s.x || 0);
+  if (Math.abs(tx - f.x) > 140) f.x = tx; else f.tx = tx;
+  f.hp = Number(s.hp || 0); f.maxHp = Number(s.maxHp || f.maxHp);
+  f.meter = Number(s.meter || 0); f.face = s.face || f.face;
+  if (s.state && s.state !== f.state){ f.state = s.state; f.tState = 0; }
+  if (s.kind) f.kind = s.kind;
+  f.jumpHeld = !!s.jump;
+  updateHud();
+}
+function tgPvpApplySnap(s){
+  if (!G || !TG_PVP || !s || (s.seq || 0) <= (TG_PVP.lastSeq || 0)) return;
+  TG_PVP.lastSeq = s.seq || 0;
+  G.round = s.round || G.round;
+  G.pWins = TG_PVP.host ? (s.pWins || 0) : (s.rWins || 0);
+  G.rWins = TG_PVP.host ? (s.rWins || 0) : (s.pWins || 0);
+  G.timer = (typeof s.timer === 'number') ? s.timer : G.timer;
+  tgPvpApplyFighter(G.p, TG_PVP.host ? s.a : s.b);
+  tgPvpApplyFighter(G.r, TG_PVP.host ? s.b : s.a);
+  if (s.phase && s.phase !== G.phase){
+    if (s.phase === 'intro'){
+      G.phase = 'intro'; G.phaseT = s.phaseT || 0; G.introStage = 0;
+      banner(t('round') + ' ' + G.round, '', true);
+    } else if (s.phase === 'fight'){
+      G.phase = 'fight'; FFSnd.bell(); banner(t('fightWord'), '', true);
+      setTimeout(() => { if (G && G.phase === 'fight') banner('', '', false); }, 650);
+    } else if (s.phase === 'roundEnd' || s.phase === 'ko'){
+      G.phase = s.phase; G.phaseT = s.phaseT || 0;
+      const roundMine = TG_PVP.host ? (G.pWins > (TG_PVP._lw || 0)) : (G.rWins > (TG_PVP._lw || 0));
+      if (s.phase === 'roundEnd') banner('', roundMine ? t('youWinRound') : t('rivalWinRound'), true);
+    } else if (s.phase === 'over' || s.phase === 'matchEnd'){
+      G.phase = 'over';
+      tgPvpEndMatch(G.pWins >= 2);
+    }
+  }
+  TG_PVP._lw = TG_PVP.host ? G.pWins : G.rWins;
+}
+function tgPvpMirrorStep(dt){
+  if (!G) return;
+  [G.p, G.r].forEach(f => {
+    if (typeof f.tx === 'number'){ const d = f.tx - f.x; f.x += Math.abs(d) < 1.5 ? d : d * Math.min(1, dt * 14); }
+    f.tState += dt;
+    if (f.flash > 0) f.flash -= dt * 6;
+    if (f.state === 'attack'){ const sp = f.kind === 'kick' ? 0.30 : (f.kind === 'special' ? 0.52 : 0.22); const pr = Math.min(1, f.tState / sp); f.armExt = f.kind !== 'kick' ? Math.sin(pr * Math.PI) : 0; f.legExt = f.kind === 'kick' ? Math.sin(pr * Math.PI) : 0; }
+    else { f.armExt = 0; f.legExt = 0; }
+  });
+}
+function tgPvpEndMatch(playerWon){
+  if (!TG_PVP || TG_PVP.reported) return;
+  TG_PVP.reported = true;
+  if (G) G.phase = 'over';
+  const winnerUid = playerWon ? TG_PVP.me : TG_PVP.foe;
+  tgpCall('tgPvpReport', { matchId: TG_PVP.id, winnerUid: winnerUid, reason: 'ko' }).then(d => {
+    if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')) tgPvpFinishFromServer(d.match);
+  });
+  /* Keep polling until the server's settlement lands (the other
+     side's report / the snapshot check can finish it too). */
+  const iv = setInterval(() => {
+    if (!TG_PVP){ clearInterval(iv); return; }
+    tgpCall('tgPvpMatch', { matchId: TG_PVP.id }).then(d => {
+      if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')){ clearInterval(iv); tgPvpFinishFromServer(d.match); }
+    });
+  }, 1500);
+  setTimeout(() => clearInterval(iv), 30000);
+}
+function tgPvpFinishFromServer(m){
+  if (!TG_PVP) return;
+  const mine = TG_PVP;
+  if (mine.tick){ clearInterval(mine.tick); mine.tick = 0; }
+  TG_PVP = null;
+  const aborted = m.status === 'aborted';
+  const iWon = !aborted && m.winnerRole === 'me';
+  if (G){ G.pvp = false; }
+  showScreen('over');
+  $('overArt').style.display = 'none';
+  $('overTitle').textContent = aborted ? '⌛' : (iWon ? t('youWin') : t('youLose'));
+  $('overSub').textContent = aborted ? t('pvpAborted') : (iWon ? t('pvpYouWon') : t('pvpYouLost'));
+  $('overEarn').textContent = (!aborted && m.settle && m.settle.loserCharge) ? t('pvpChargedNote') : '';
+  $('finalScore').textContent = '';
+  $('overBoardNote').textContent = '';
+  if (window.__tgStateRefresh) window.__tgStateRefresh();
+}
+function tgPvpQuitMatch(){
+  if (!TG_PVP){ G = null; showScreen('menu'); return; }
+  const id = TG_PVP.id;
+  if (TG_PVP.tick){ clearInterval(TG_PVP.tick); TG_PVP.tick = 0; }
+  TG_PVP = null;
+  G = null; banner('', '', false); showScreen('menu');
+  tgpCall('tgPvpLeave', { matchId: id }).then(() => { if (window.__tgStateRefresh) window.__tgStateRefresh(); });
+}
+$('pvpSendBtn').onclick = tgpChallenge;
+$('pvpNameInput').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); tgpChallenge(); } });
+$('pvpNameInput').addEventListener('input', () => pvpMsg(''));
+$('tgPvpAcceptBtn').onclick = tgpAccept;
+$('tgPvpDeclineBtn').onclick = tgpDecline;
+/* Incoming challenges are checked on load and on a modest
+   interval — the sheet is the challenged player's notice
+   inside the game (the bot DM is the other half). */
+setInterval(tgpCheckIncoming, 5000);
+setTimeout(tgpCheckIncoming, 2500);
+window.addEventListener('pagehide', () => { if (TG_PVP) tgpCall('tgPvpLeave', { matchId: TG_PVP.id }); });
 
 /* ================= boot ================= */
 (function boot(){

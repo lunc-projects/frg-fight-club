@@ -11010,6 +11010,11 @@ function tgStarsParseProduct(raw) {
      time (tgP2pQuote), never from the config. */
   const pm = /^p2p:([a-z0-9]{6,40})$/.exec(s);
   if (pm) return 'p2p:' + pm[1];
+  /* GG-7EB666: 'pvp:<challengeId>' — a PvP challenge stake;
+     priced from the challenge record itself at invoice time
+     (tgPvpQuote), never from the config. */
+  const vm = /^pvp:([a-z0-9]{6,40})$/.exec(s);
+  if (vm) return 'pvp:' + vm[1];
   const m = /^boost:([a-z0-9]{2,24})$/.exec(s);
   if (m) return 'boost:' + m[1].toUpperCase();
   /* GG-9888D4: 'evo:<itemAddress>' — NO color segment. A
@@ -11362,6 +11367,28 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     };
     await packPipeline([['SET', tgKey('mintorder:' + order.id), JSON.stringify(order)]]);
     return { kind: 'mint', orderId: order.id, wallet: order.wallet, huevasUsed: used };
+  }
+  /* GG-7EB666: a PvP challenge stake. The challenger's 10
+     real Stars are IN (claimed upstream); the credit ACTIVATES
+     the challenge: the 5-minute answer window starts NOW, the
+     challenged player is pointed at the challenge and the bot
+     DMs him. The challenge must still be the buyer's own and
+     still payable — anything else throws, so the payment lands
+     as credit_failed for the owner's manual review (the Stars
+     were real; a human sorts it, never a silent retry). */
+  if (product.startsWith('pvp:')) {
+    const ch = await tgPvpGet(product.slice(4));
+    if (!ch || String(ch.from) !== String(uid) || ch.status !== 'pending_payment') {
+      throw new Error('pvp: challenge not payable: ' + product);
+    }
+    ch.status = 'active';
+    ch.paidAt = now;
+    ch.expiresAt = now + TG_PVP_WINDOW_MS;
+    ch.chargeId = String(chargeId || '');
+    await tgPvpSave(ch, TG_PVP_TTL_SEC);
+    await packPipeline([['SET', tgKey('pvpin:' + ch.to), ch.id, 'EX', String(TG_PVP_TTL_SEC)]]);
+    try { await tgPvpDm(ch); } catch (e) { console.error('pvp dm failed:', e && e.message); }
+    return { kind: 'pvp', challengeId: ch.id, expiresAt: ch.expiresAt };
   }
   /* GG-D65F63: a P2P purchase. The buyer's Stars are IN (the
      payment upstream is claimed), but NOTHING is credited to
@@ -12410,7 +12437,7 @@ function tgEvoReadySet(p, now) {
 }
 
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -12473,7 +12500,7 @@ async function tgMissionXUrl() {
 async function tgPublic(p, s, xUrl) {
   const cyc = tgCycle(Date.now());
   return {
-    ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '',
+    ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '', username: p.username || '',
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter — since GG-D65F63 a real balance (see tgStarsBalanceCredit) */
     starsWd: (p.starsWd && typeof p.starsWd === 'object')
@@ -12541,6 +12568,338 @@ async function tgLadderRows() {
     ((b.fights ? b.wins / b.fights : 0) - (a.fights ? a.wins / a.fights : 0)) ||
     (b.fights - a.fights) || (a.wallet < b.wallet ? -1 : 1));
   return rows.slice(0, 100);
+}
+
+/* ================= PvP CHALLENGES (GG-7EB666, Goliath) =================
+   Real player-vs-player by challenge, his full design:
+   a player writes a rival's @username in the PvP section and
+   presses DESAFIAR; the server FIRST verifies the challenged
+   player can cover the 10-Star bet from his internal balances
+   (in-game Stars + his GRAM bounty at the live starValueTon
+   rate) — no cover, an error sign and NO invoice. The
+   challenger then pays 10 REAL Telegram Stars to the bot
+   through the existing Stars route (product 'pvp:<id>', the
+   single crediting point in tgStarsApplyCredit activates the
+   challenge); a 5-minute answer window starts at payment.
+   The bot DMs the challenged player; when he opens the game a
+   full-screen sheet offers ACCEPT / DECLINE. Accept creates a
+   SYNCED match — the Terra ffpvp model ported to this surface
+   (challenger hosts the sim, ~150ms snapshot/input relay,
+   server-side finish evaluation, exactly-once settlement),
+   best of 3 rounds (first to 2 — the engine's own round rule).
+   DECLINE (or the window expiring): the challenger's 10 Stars
+   come back as INTERNAL Stars balance (retirable en GRAM via
+   the existing tgStarsWithdraw — no second payout path).
+   A fought match: the winner is credited 8 internal Stars;
+   the loser is charged 10 Stars' worth ONLY when the loser is
+   the challenged player (the challenger's stake was his real
+   10 Stars, already paid — he is never charged twice), taken
+   Stars-first and the remainder in GRAM at the live rate,
+   floored at what he actually holds; any uncollectable rest
+   is recorded on the match as a shortfall, never invented.
+   An aborted match (a side never showed / both went silent
+   before any state streamed) refunds the challenger's stake
+   as internal Stars and charges nobody. */
+const TG_PVP_STAKE = 10;            /* Stars — Goliath's figure */
+const TG_PVP_WIN = 8;               /* internal Stars to the winner */
+const TG_PVP_WINDOW_MS = 5 * 60 * 1000;
+const TG_PVP_PAY_TTL_SEC = 1800;    /* an unpaid challenge record */
+const TG_PVP_TTL_SEC = 3600;        /* an active challenge record */
+const TG_PVP_DONE_TTL_SEC = 86400;  /* a settled challenge, for status reads */
+const TG_PVP_MATCH_TTL_SEC = 1800;
+const TG_PVP_HB_STALE_MS = 8000;
+const TG_PVP_START_GRACE_MS = 20000;
+
+function tgPvpId(prefix) { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+async function tgPvpGet(id) {
+  if (!/^[a-z0-9]{6,40}$/.test(String(id || ''))) return null;
+  const out = await packPipeline([['GET', tgKey('pvp:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { /* fall through */ } }
+  return null;
+}
+async function tgPvpSave(ch, ttlSec) {
+  await packPipeline([['SET', tgKey('pvp:' + ch.id), JSON.stringify(ch), 'EX', String(ttlSec || TG_PVP_TTL_SEC)]]);
+  return ch;
+}
+async function tgPvpMatchGet(id) {
+  if (!/^[a-z0-9]{6,40}$/.test(String(id || ''))) return null;
+  const out = await packPipeline([['GET', tgKey('pvpmatch:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { /* fall through */ } }
+  return null;
+}
+async function tgPvpMatchSave(m) {
+  await packPipeline([['SET', tgKey('pvpmatch:' + m.id), JSON.stringify(m), 'EX', String(TG_PVP_MATCH_TTL_SEC)]]);
+  return m;
+}
+async function tgPvpSnapGet(id) {
+  const out = await packPipeline([['GET', tgKey('pvpsnap:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { /* fall through */ } }
+  return null;
+}
+async function tgPvpHbTouch(id, uid) {
+  await packPipeline([['SET', tgKey('pvphb:' + id + ':' + uid), String(Date.now()), 'EX', '60']]);
+}
+async function tgPvpHbAge(id, uid) {
+  const out = await packPipeline([['GET', tgKey('pvphb:' + id + ':' + uid)]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return Infinity;
+  const t = Number(raw);
+  return isFinite(t) && t > 0 ? Date.now() - t : Infinity;
+}
+/* The challenged player's cover for the bet, in nanograms of
+   GRAM value: his internal Stars at the LIVE starValueTon rate
+   plus his GRAM bounty balance. Cover >= the stake's value is
+   what DESAFIAR verifies before any invoice exists. */
+function tgPvpCoverNano(p, prices) {
+  const rateNano = Math.round(Number(prices && prices.starValueTon) * 1e9);
+  if (!(rateNano > 0)) return 0n;
+  const stars = Math.max(0, Math.floor(Number(p && p.stars) || 0));
+  const gram = Math.max(0, Math.floor(Number(p && p.gram) || 0));
+  return BigInt(stars) * BigInt(rateNano) + BigInt(gram);
+}
+function tgPvpStakeNano(prices) {
+  const rateNano = Math.round(Number(prices && prices.starValueTon) * 1e9);
+  return BigInt(TG_PVP_STAKE) * BigInt(rateNano || 0);
+}
+/* Resolve an @username to a tg player record. Usernames are
+   stored on the record at hello time from the VALIDATED
+   initData (GG-7EB666) — a player who has not opened the game
+   since that shipped has no username on file and cannot be
+   challenged yet; that is the honest 'not_found'. Two records
+   carrying the same username (a player who changed Telegram
+   accounts mid-history) refuse as ambiguous rather than guess. */
+async function tgPvpResolve(username) {
+  const want = String(username || '').toLowerCase();
+  const players = await tgAllPlayers();
+  const hits = players.filter(({ rec }) => String(rec.username || '').toLowerCase() === want);
+  if (!hits.length) return { error: 'not_found' };
+  if (hits.length > 1) return { error: 'ambiguous' };
+  return { id: hits[0].id, rec: hits[0].rec };
+}
+/* The buyer-aware price of a 'pvp:<id>' product at invoice
+   time — flat TG_PVP_STAKE Stars, and only for the challenge's
+   own challenger while it stands payable. Mirrors tgP2pQuote's
+   shape ({ stars } or { error, code, status }). */
+async function tgPvpQuote(uid, product) {
+  const ch = await tgPvpGet(product.slice(4));
+  if (!ch || String(ch.from) !== String(uid)) return { error: 'challenge not found / reto no encontrado', code: 'not_found', status: 404 };
+  if (ch.status !== 'pending_payment') return { error: 'challenge no longer payable / el reto ya no se puede pagar', code: 'not_payable', status: 409 };
+  if (Date.now() > Number(ch.payExpiresAt || 0)) {
+    ch.status = 'expired_unpaid';
+    await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
+    await packPipeline([['DEL', tgKey('pvpout:' + ch.from)]]);
+    return { error: 'challenge expired before payment / el reto venció antes del pago', code: 'expired', status: 409 };
+  }
+  return { stars: TG_PVP_STAKE };
+}
+/* The bot token, resolved exactly as the handler resolves it —
+   for server-side Telegram calls (the challenge DM). */
+function tgPvpBotToken() {
+  return TG_TEST_MODE
+    ? (String(process.env.TG_BOT_TOKEN_PREVIEW || '') || String(process.env.TG_BOT_TOKEN || ''))
+    : String(process.env.TG_BOT_TOKEN || '');
+}
+/* The challenge notification DM, sent by the API with the bot
+   token at activation (the bot process needs no change: this
+   surface already speaks to the Telegram API for invoices).
+   Best-effort — a failed DM never un-activates a paid
+   challenge; the in-game sheet is the authoritative notice. */
+async function tgPvpDm(ch) {
+  const token = tgPvpBotToken();
+  if (!token) return false;
+  const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+  const who = ch.fromUser ? '@' + ch.fromUser : (ch.fromName || 'Un jugador');
+  const text = '🥊 ' + who + ' te está desafiando por ' + TG_PVP_STAKE + ' ⭐ en Frog Fight.\n'
+    + 'Abre el juego para aceptar o rechazar — tienes 5 minutos.\n\n'
+    + '🥊 ' + who + ' is challenging you for ' + TG_PVP_STAKE + ' ⭐ in Frog Fight.\n'
+    + 'Open the game to accept or decline — you have 5 minutes.';
+  try {
+    const r = await fetch(base + '/bot' + token + '/sendMessage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: String(ch.to), text }),
+    });
+    const j = await r.json().catch(() => null);
+    if (!(j && j.ok)) console.error('pvp dm not delivered:', j && j.description);
+    return !!(j && j.ok);
+  } catch (e) { console.error('pvp dm error:', e && e.message); return false; }
+}
+function tgPvpPublicCh(ch, uid) {
+  if (!ch) return null;
+  return {
+    id: ch.id, status: ch.status, stake: TG_PVP_STAKE,
+    fromName: ch.fromName || '', fromUser: ch.fromUser || '',
+    toName: ch.toName || '', toUser: ch.toUser || '',
+    role: String(uid) === String(ch.from) ? 'challenger' : (String(uid) === String(ch.to) ? 'challenged' : ''),
+    expiresAt: Number(ch.expiresAt || 0),
+    msLeft: ch.status === 'active' ? Math.max(0, Number(ch.expiresAt || 0) - Date.now()) : 0,
+    matchId: ch.matchId || '', winner: ch.winner || '', settle: ch.settle || null,
+  };
+}
+function tgPvpPublicMatch(m, uid) {
+  if (!m) return null;
+  const role = String(uid) === String(m.a) ? 'a' : 'b';
+  return {
+    id: m.id, status: m.status, role, stake: TG_PVP_STAKE,
+    me: String(uid), foe: role === 'a' ? String(m.b) : String(m.a),
+    foeName: role === 'a' ? (m.bName || '') : (m.aName || ''),
+    foeUser: role === 'a' ? (m.bUser || '') : (m.aUser || ''),
+    myFighter: role === 'a' ? (m.aFighter || null) : (m.bFighter || null),
+    foeFighter: role === 'a' ? (m.bFighter || null) : (m.aFighter || null),
+    winner: m.winner || '',
+    winnerRole: m.winner ? (String(m.winner) === String(uid) ? 'me' : 'foe') : '',
+    reason: m.reason || '', settle: m.settle || null,
+  };
+}
+async function tgPvpClearPointers(ch) {
+  const cmds = [['DEL', tgKey('pvpout:' + ch.from)]];
+  const out = await packPipeline([['GET', tgKey('pvpin:' + ch.to)]]);
+  if (out && out[0] && out[0].result === ch.id) cmds.push(['DEL', tgKey('pvpin:' + ch.to)]);
+  await packPipeline(cmds);
+}
+/* The stake comes back to the challenger as INTERNAL Stars —
+   decline and expiry share this exactly-once path (the claim
+   key elects a single refunder; a replay changes nothing). */
+async function tgPvpRefundStake(ch, endStatus) {
+  const claim = await packPipeline([['SET', tgKey('pvpsettle:' + ch.id), '1', 'NX', 'EX', String(TG_PVP_DONE_TTL_SEC)]]);
+  ch.status = endStatus;
+  if (claim && claim[0] && claim[0].result) {
+    await tgStarsBalanceCredit(ch.from, TG_PVP_STAKE);
+    ch.settle = { refundedStars: TG_PVP_STAKE, at: Date.now() };
+  }
+  await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
+  await tgPvpClearPointers(ch);
+  return ch;
+}
+/* Lazy expiry: an ACTIVE challenge whose window has run out
+   ends exactly like a decline. Called from every challenge
+   read/respond path so no cron is needed. */
+async function tgPvpExpire(ch) {
+  if (ch && ch.status === 'active' && Date.now() > Number(ch.expiresAt || 0)) {
+    return tgPvpRefundStake(ch, 'expired');
+  }
+  return ch;
+}
+/* Charge the challenged loser his 10 Stars' worth: Stars
+   first, the remainder in GRAM at the live rate, floored at
+   what he holds. Returns the exact figures; a shortfall is
+   reported, never invented. */
+function tgPvpChargeLoser(p, prices) {
+  const rateNano = Math.round(Number(prices && prices.starValueTon) * 1e9);
+  const starsHave = Math.max(0, Math.floor(Number(p.stars) || 0));
+  const fromStars = Math.min(starsHave, TG_PVP_STAKE);
+  p.stars = starsHave - fromStars;
+  let gramCharged = 0, shortfallNano = 0;
+  const rest = TG_PVP_STAKE - fromStars;
+  if (rest > 0 && rateNano > 0) {
+    const needNano = rest * rateNano;
+    const gramHave = Math.max(0, Math.floor(Number(p.gram) || 0));
+    gramCharged = Math.min(gramHave, needNano);
+    p.gram = gramHave - gramCharged;
+    shortfallNano = needNano - gramCharged;
+  }
+  return { starsCharged: fromStars, gramChargedNano: gramCharged, shortfallNano };
+}
+/* Exactly-once match settlement (the ffpvpSettle discipline):
+   the NX claim elects the settler; money moves only inside it.
+   Winner +8 internal Stars. The 10-Star charge lands ONLY on
+   a challenged loser — the challenger's stake was real Stars
+   already paid to the bot. Fight/win counters follow the
+   tgFight bookkeeping shape. */
+async function tgPvpSettleMatch(m) {
+  if (m.status === 'settled') return m;
+  const claim = await packPipeline([['SET', tgKey('pvpmtsettle:' + m.id), '1', 'NX', 'EX', '300']]);
+  if (!(claim && claim[0] && claim[0].result)) {
+    const fresh = await tgPvpMatchGet(m.id);
+    return fresh || m;
+  }
+  const fresh = await tgPvpMatchGet(m.id);
+  if (fresh) m = fresh;
+  if (m.status === 'settled') return m;
+  const prices = await tgGetPrices();
+  const winnerId = String(m.winner || '');
+  const loserId = winnerId === String(m.a) ? String(m.b) : String(m.a);
+  await tgStarsBalanceCredit(winnerId, TG_PVP_WIN);
+  let charge = null;
+  const wp = await tgGetPlayer(winnerId);
+  if (wp) { wp.fights = Number(wp.fights || 0) + 1; wp.wins = Number(wp.wins || 0) + 1; await tgSavePlayer(wp); }
+  const lp = await tgGetPlayer(loserId);
+  if (lp) {
+    lp.fights = Number(lp.fights || 0) + 1;
+    if (loserId === String(m.b)) charge = tgPvpChargeLoser(lp, prices);
+    await tgSavePlayer(lp);
+  }
+  m.status = 'settled';
+  m.endedAt = Date.now();
+  m.settle = { winnerGainStars: TG_PVP_WIN, loserCharge: charge, at: m.endedAt };
+  await tgPvpMatchSave(m);
+  const ch = await tgPvpGet(m.chId);
+  if (ch && ch.status === 'fighting') {
+    ch.status = 'settled'; ch.winner = winnerId; ch.settle = m.settle;
+    await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
+    await tgPvpClearPointers(ch);
+  }
+  return m;
+}
+/* Lazy finish evaluation (the ffpvpTryFinish port): agreed
+   reports settle; conflicting reports defer to the tracked
+   snapshot; a single KO report settles when the snapshot
+   confirms it; a stale heartbeat ends the match by remaining
+   life — or ABORTS it when no state ever streamed (stake back
+   to the challenger as internal Stars, nobody charged). */
+async function tgPvpTryFinish(m) {
+  if (!m || m.status !== 'live') return m;
+  const snap = await tgPvpSnapGet(m.id);
+  const now = Date.now();
+  let winner = '', reason = '';
+  const repA = m.repA, repB = m.repB;
+  if (repA && repB && repA.winner && repA.winner === repB.winner) {
+    winner = repA.winner;
+    reason = (repA.reason === 'ko' || repB.reason === 'ko') ? 'ko' : (repA.reason || 'ko');
+  } else if (repA && repB && repA.winner && repB.winner) {
+    winner = ffpvpSnapWinner(m, snap); reason = 'ko';
+  }
+  if (!winner) {
+    const rep = (repA && repA.reason === 'ko' && repA.winner) ? repA
+      : ((repB && repB.reason === 'ko' && repB.winner) ? repB : null);
+    if (rep && snap) {
+      const loserHp = rep.winner === m.a ? Number(snap.b.hp || 0) : Number(snap.a.hp || 0);
+      const winnerHp = rep.winner === m.a ? Number(snap.a.hp || 0) : Number(snap.b.hp || 0);
+      if (loserHp <= 0 && winnerHp > 0) { winner = rep.winner; reason = 'ko'; }
+    }
+  }
+  if (!winner && (snap || now - Number(m.startedAt || 0) > TG_PVP_START_GRACE_MS)) {
+    const ageA = await tgPvpHbAge(m.id, m.a);
+    const ageB = await tgPvpHbAge(m.id, m.b);
+    if (ageA > TG_PVP_HB_STALE_MS || ageB > TG_PVP_HB_STALE_MS) {
+      if (!snap) {
+        const claim = await packPipeline([['SET', tgKey('pvpmtsettle:' + m.id), '1', 'NX', 'EX', '300']]);
+        m.status = 'aborted'; m.endedAt = now;
+        await tgPvpMatchSave(m);
+        if (claim && claim[0] && claim[0].result) {
+          await tgStarsBalanceCredit(m.a, TG_PVP_STAKE);
+          m.settle = { refundedStars: TG_PVP_STAKE, aborted: true, at: now };
+          await tgPvpMatchSave(m);
+        }
+        const ch = await tgPvpGet(m.chId);
+        if (ch && ch.status === 'fighting') {
+          ch.status = 'settled'; ch.settle = m.settle || null;
+          await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
+          await tgPvpClearPointers(ch);
+        }
+        return m;
+      }
+      winner = ffpvpSnapWinner(m, snap);
+      reason = 'disconnect';
+    }
+  }
+  if (!winner) return m;
+  m.winner = winner;
+  m.reason = reason;
+  await tgPvpMatchSave(m);
+  return tgPvpSettleMatch(m);
 }
 
 export async function tgHandler(req, res) {
@@ -12738,6 +13097,196 @@ export async function tgHandler(req, res) {
     const uid = String(user.id);
     const tgName = ffrCleanName([user.first_name, user.last_name].filter(Boolean).join(' '));
     const bodyName = ffrCleanName(body.name);
+    /* GG-7EB666: the Telegram @username rides the SAME
+       validated initData user object — it is how PvP challenges
+       address a player, so it is stored on the record at hello
+       time (below). A client-supplied username is never read. */
+    const tgUsername = String(user.username || '').toLowerCase().replace(/^@+/, '').slice(0, 32);
+
+    /* ================= PvP CHALLENGES (GG-7EB666) =================
+       The challenge lifecycle + the synced match relay. Every
+       action is initData-gated (the caller's id comes from the
+       validated signature only) and every transition is
+       idempotent — see the helper block above tgHandler. */
+    if (action === 'tgPvpChallenge') {
+      const uname = String(body.username || '').trim().replace(/^@+/, '').toLowerCase();
+      if (!/^[a-z0-9_]{3,32}$/.test(uname)) return res.status(400).json({ ok: false, error: 'bad username / usuario inválido', code: 'bad_username' });
+      let me = await tgGetPlayer(uid);
+      if (!me) { me = tgBlankPlayer(uid, Date.now()); me.name = bodyName || tgName; if (tgUsername) me.username = tgUsername; await tgSavePlayer(me); }
+      const hit = await tgPvpResolve(uname);
+      if (hit.error === 'not_found') return res.status(404).json({ ok: false, error: 'ese jugador no está en el juego / that player is not in the game', code: 'not_found' });
+      if (hit.error === 'ambiguous') return res.status(409).json({ ok: false, error: 'ese @ es ambiguo / that @ is ambiguous', code: 'ambiguous' });
+      if (String(hit.id) === String(uid)) return res.status(400).json({ ok: false, error: 'no puedes retarte a ti mismo / you cannot challenge yourself', code: 'self' });
+      const prices = await tgGetPrices();
+      if (tgPvpCoverNano(hit.rec, prices) < tgPvpStakeNano(prices)) {
+        return res.status(409).json({ ok: false, error: 'ese jugador no tiene fondos suficientes para cubrir la apuesta / that player does not have enough funds to cover the bet', code: 'insufficient', toName: hit.rec.name || '', toUser: uname });
+      }
+      /* One open outgoing challenge per challenger. */
+      const outRaw = await packPipeline([['GET', tgKey('pvpout:' + uid)]]);
+      const outId = outRaw && outRaw[0] && outRaw[0].result;
+      if (outId) {
+        let och = await tgPvpGet(String(outId));
+        if (och) och = await tgPvpExpire(och);
+        if (och && (och.status === 'active' || och.status === 'fighting' || (och.status === 'pending_payment' && Date.now() <= Number(och.payExpiresAt || 0)))) {
+          return res.status(409).json({ ok: false, error: 'ya tienes un reto abierto / you already have an open challenge', code: 'busy_self', challenge: tgPvpPublicCh(och, uid) });
+        }
+        await packPipeline([['DEL', tgKey('pvpout:' + uid)]]);
+      }
+      /* And the challenged player can hold only one live incoming challenge. */
+      const inRaw = await packPipeline([['GET', tgKey('pvpin:' + hit.id)]]);
+      const inId = inRaw && inRaw[0] && inRaw[0].result;
+      if (inId) {
+        let ich = await tgPvpGet(String(inId));
+        if (ich) ich = await tgPvpExpire(ich);
+        if (ich && ich.status === 'active') {
+          return res.status(409).json({ ok: false, error: 'ese jugador ya tiene un reto en curso / that player already has a challenge in progress', code: 'busy_target' });
+        }
+      }
+      const ch = {
+        id: tgPvpId('pvp'), from: String(uid), fromName: String(me.name || tgName || ''), fromUser: String(me.username || tgUsername || ''),
+        to: String(hit.id), toName: String(hit.rec.name || ''), toUser: uname,
+        status: 'pending_payment', createdAt: Date.now(), payExpiresAt: Date.now() + 10 * 60 * 1000,
+        paidAt: 0, expiresAt: 0, chargeId: '', matchId: '', winner: '', settle: null,
+      };
+      await tgPvpSave(ch, TG_PVP_PAY_TTL_SEC);
+      await packPipeline([['SET', tgKey('pvpout:' + uid), ch.id, 'EX', String(TG_PVP_PAY_TTL_SEC)]]);
+      return res.status(200).json({ ok: true, tg: true, challenge: tgPvpPublicCh(ch, uid), product: 'pvp:' + ch.id, stars: TG_PVP_STAKE });
+    }
+    if (action === 'tgPvpCancel') {
+      const ch = await tgPvpGet(String(body.challengeId || ''));
+      if (!ch) return res.status(404).json({ ok: false, error: 'not found' });
+      if (String(ch.from) !== String(uid)) return res.status(403).json({ ok: false, error: 'not your challenge' });
+      if (ch.status === 'pending_payment') {
+        ch.status = 'cancelled';
+        await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
+        await tgPvpClearPointers(ch);
+      }
+      return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid) });
+    }
+    if (action === 'tgPvpStatus') {
+      let ch = await tgPvpGet(String(body.challengeId || ''));
+      if (!ch) return res.status(404).json({ ok: false, error: 'not found' });
+      if (String(ch.from) !== String(uid) && String(ch.to) !== String(uid)) return res.status(403).json({ ok: false, error: 'not your challenge' });
+      ch = await tgPvpExpire(ch);
+      let match = null;
+      if (ch.matchId) {
+        const m = await tgPvpMatchGet(ch.matchId);
+        if (m) match = tgPvpPublicMatch(await tgPvpTryFinish(m), uid);
+      }
+      return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid), match });
+    }
+    if (action === 'tgPvpIncoming') {
+      const out = await packPipeline([['GET', tgKey('pvpin:' + uid)]]);
+      const id = out && out[0] && out[0].result;
+      if (!id) return res.status(200).json({ ok: true, challenge: null });
+      let ch = await tgPvpGet(String(id));
+      if (!ch) { await packPipeline([['DEL', tgKey('pvpin:' + uid)]]); return res.status(200).json({ ok: true, challenge: null }); }
+      const before = ch.status;
+      ch = await tgPvpExpire(ch);
+      if (ch.status !== 'active') return res.status(200).json({ ok: true, challenge: null, ended: before === 'active' ? tgPvpPublicCh(ch, uid) : null });
+      return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid) });
+    }
+    if (action === 'tgPvpRespond') {
+      let ch = await tgPvpGet(String(body.challengeId || ''));
+      if (!ch) return res.status(404).json({ ok: false, error: 'not found' });
+      if (String(ch.to) !== String(uid)) return res.status(403).json({ ok: false, error: 'not your challenge' });
+      ch = await tgPvpExpire(ch);
+      if (ch.status !== 'active') return res.status(409).json({ ok: false, error: 'challenge not active', challenge: tgPvpPublicCh(ch, uid) });
+      if (body.accept !== true) {
+        ch = await tgPvpRefundStake(ch, 'declined');
+        return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid) });
+      }
+      const m = {
+        id: tgPvpId('mtc'), chId: ch.id,
+        a: String(ch.from), b: String(ch.to),
+        aName: ch.fromName || '', bName: ch.toName || '', aUser: ch.fromUser || '', bUser: ch.toUser || '',
+        status: 'forming', aFighter: null, bFighter: ffpvpCleanFighter(body.fighter),
+        repA: null, repB: null, winner: '', reason: '', settle: null,
+        createdAt: Date.now(), startedAt: 0, endedAt: 0,
+      };
+      await tgPvpMatchSave(m);
+      await tgPvpHbTouch(m.id, uid);
+      ch.status = 'fighting'; ch.matchId = m.id;
+      await tgPvpSave(ch, TG_PVP_TTL_SEC);
+      await packPipeline([['DEL', tgKey('pvpin:' + uid)]]);
+      return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid), match: tgPvpPublicMatch(m, uid) });
+    }
+    if (action === 'tgPvpJoin') {
+      const m = await tgPvpMatchGet(String(body.matchId || ''));
+      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
+      if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
+      if (m.status === 'forming') {
+        const f = ffpvpCleanFighter(body.fighter);
+        if (f) { if (String(uid) === String(m.a)) m.aFighter = f; else m.bFighter = f; }
+        if (m.aFighter && m.bFighter) { m.status = 'live'; m.startedAt = Date.now(); }
+        await tgPvpMatchSave(m);
+      }
+      await tgPvpHbTouch(m.id, uid);
+      return res.status(200).json({ ok: true, match: tgPvpPublicMatch(m, uid) });
+    }
+    if (action === 'tgPvpMatch') {
+      const m = await tgPvpMatchGet(String(body.matchId || ''));
+      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
+      if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
+      await tgPvpHbTouch(m.id, uid);
+      const done = await tgPvpTryFinish(m);
+      return res.status(200).json({ ok: true, match: tgPvpPublicMatch(done, uid) });
+    }
+    if (action === 'tgPvpSnap') {
+      const m = await tgPvpMatchGet(String(body.matchId || ''));
+      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
+      if (String(uid) !== String(m.a)) return res.status(403).json({ ok: false, error: 'only the host streams state' });
+      if (m.status !== 'live') return res.status(200).json({ ok: true, match: tgPvpPublicMatch(m, uid) });
+      const snap = ffpvpCleanSnap(body.snap, m);
+      /* The shared cleaner speaks the Terra phase set; the TON
+         engine also passes through 'ko' on its way to roundEnd —
+         carry it through so the guest sees the knockdown. */
+      if (snap && body.snap && (body.snap.phase === 'ko' || body.snap.phase === 'matchEnd')) snap.phase = body.snap.phase;
+      if (snap) await packPipeline([['SET', tgKey('pvpsnap:' + m.id), JSON.stringify(snap), 'EX', '120']]);
+      await tgPvpHbTouch(m.id, uid);
+      const inOut = await packPipeline([['GET', tgKey('pvpinp:' + m.id)]]);
+      let input = null;
+      if (inOut && inOut[0] && inOut[0].result) { try { input = JSON.parse(inOut[0].result); } catch (e) { /* ignore */ } }
+      const done = await tgPvpTryFinish(m);
+      return res.status(200).json({ ok: true, input, match: tgPvpPublicMatch(done, uid) });
+    }
+    if (action === 'tgPvpPoll') {
+      const m = await tgPvpMatchGet(String(body.matchId || ''));
+      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
+      if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
+      if (body.input && String(uid) === String(m.b)) {
+        const input = ffpvpCleanInput(body.input);
+        if (input) await packPipeline([['SET', tgKey('pvpinp:' + m.id), JSON.stringify(input), 'EX', '120']]);
+      }
+      await tgPvpHbTouch(m.id, uid);
+      const done = await tgPvpTryFinish(m);
+      const snap = await tgPvpSnapGet(m.id);
+      return res.status(200).json({ ok: true, snap: snap || null, match: tgPvpPublicMatch(done, uid) });
+    }
+    if (action === 'tgPvpReport') {
+      const m = await tgPvpMatchGet(String(body.matchId || ''));
+      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
+      if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
+      const winner = String(body.winnerUid || '').trim();
+      if (winner !== String(m.a) && winner !== String(m.b)) return res.status(400).json({ ok: false, error: 'bad winner' });
+      const rep = { winner, reason: body.reason === 'disconnect' ? 'disconnect' : 'ko', at: Date.now() };
+      if (String(uid) === String(m.a)) m.repA = rep; else m.repB = rep;
+      if (m.status === 'live') await tgPvpMatchSave(m);
+      await tgPvpHbTouch(m.id, uid);
+      const done = await tgPvpTryFinish(m);
+      return res.status(200).json({ ok: true, match: tgPvpPublicMatch(done, uid) });
+    }
+    if (action === 'tgPvpLeave') {
+      const m = await tgPvpMatchGet(String(body.matchId || ''));
+      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
+      if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
+      /* Leaving = going silent: backdate my own heartbeat so the
+         disconnect rule resolves the match by remaining life (or
+         aborts it if no state ever streamed). */
+      await packPipeline([['SET', tgKey('pvphb:' + m.id + ':' + uid), '1', 'EX', '60']]);
+      const done = await tgPvpTryFinish(m);
+      return res.status(200).json({ ok: true, match: tgPvpPublicMatch(done, uid) });
+    }
 
     /* Stars invoice (GG-EC94CD): the future purchase entry —
        the game will ask here for an invoice link when the
@@ -12777,6 +13326,15 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         priced = { stars: q.stars, title: 'Frog Fight P2P NFT', desc: 'A Frog Fight fighter NFT from another player — delivered when the seller transfers it to your wallet. / Un NFT luchador de Frog Fight de otro jugador — se entrega cuando el vendedor lo transfiera a tu billetera.' };
         invExtra.p2p = { listingId: product.slice(4), wallet: q.wallet };
+      } else if (product.startsWith('pvp:')) {
+        /* GG-7EB666: the PvP challenge stake — priced from the
+           challenge record (flat 10 Stars, Goliath's figure),
+           payable only by its own challenger while it stands
+           in pending_payment inside its pay window. */
+        const q = await tgPvpQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        priced = { stars: q.stars, title: 'Frog Fight PvP Challenge', desc: 'A 10-Star PvP challenge in Frog Fight — your rival has 5 minutes to accept. / Un reto PvP de 10 Stars en Frog Fight — tu rival tiene 5 minutos para aceptar.' };
+        invExtra.pvp = { challengeId: product.slice(4) };
       } else {
         priced = await tgStarsPriceFor(product, prices);
       }
@@ -13748,6 +14306,7 @@ export async function tgHandler(req, res) {
         p = tgBlankPlayer(uid, Date.now());
         tgCycleTouch(p, Date.now()); /* stamp the current cycle */
         p.name = bodyName || tgName;
+        if (tgUsername) p.username = tgUsername;
         if (action === 'tgHello') {
           /* Referral: recorded at FIRST registration only. The
              code is the bot's startapp ref code, kept opaque; a
@@ -13765,8 +14324,9 @@ export async function tgHandler(req, res) {
         const eqChanged = tgEqBoostsClean(p);
         const bgChanged = tgBgsClean(p);
         const evoChanged = tgEvosClean(p, Date.now());
-        if (cycChanged || bstChanged || eqChanged || bgChanged || evoChanged || (bodyName && bodyName !== p.name)) {
+        if (cycChanged || bstChanged || eqChanged || bgChanged || evoChanged || (bodyName && bodyName !== p.name) || (tgUsername && tgUsername !== p.username)) {
           if (bodyName && bodyName !== p.name) p.name = bodyName;
+          if (tgUsername && tgUsername !== p.username) p.username = tgUsername;
           await tgSavePlayer(p);
         }
       }
