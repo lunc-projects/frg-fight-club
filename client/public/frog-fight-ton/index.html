@@ -329,6 +329,10 @@ input[type=text]:focus{outline:none;border-color:var(--emer);box-shadow:0 0 0 3p
 /* GG-7BF358: background-regen chip under the player HUD (mirror of the drain chip, green healing palette) */
 #bgRegenChip{margin-top:4px;font-size:10.5px;font-weight:900;letter-spacing:.4px;text-align:left;color:#bbf7d0;background:rgba(20,83,45,.55);border:1px solid rgba(74,222,128,.65);border-radius:999px;padding:2px 8px;text-shadow:0 1px 2px #000;}
 #bgRegenChip.tick{animation:bgDrainPulse .45s ease;}
+/* GG-1404B3: incoming background-drain chip under the player HUD (PvP — the rival's Epic/Legendary background draining ME; palette mirrors #bgDrainChip, aligned to the player's side) */
+#bgDrainMeChip{margin-top:4px;font-size:10.5px;font-weight:900;letter-spacing:.4px;text-align:left;color:#e9d5ff;background:rgba(88,28,135,.55);border:1px solid rgba(199,125,255,.65);border-radius:999px;padding:2px 8px;text-shadow:0 1px 2px #000;}
+#bgDrainMeChip.leg{color:#fff3c4;background:rgba(120,72,0,.55);border-color:rgba(255,215,110,.75);}
+#bgDrainMeChip.tick{animation:bgDrainPulse .45s ease;}
 .hudMid{width:74px;text-align:center;flex:none;}
 #hudTimer{font-size:27px;font-weight:800;color:var(--gold);text-shadow:0 0 12px rgba(232,193,90,.4);background:linear-gradient(180deg, rgba(20,32,24,.95), rgba(8,12,10,.95));border:1px solid var(--hair);border-radius:12px;line-height:1.15;}
 #hudRound{font-size:11px;font-weight:800;letter-spacing:1.4px;margin-top:3px;color:var(--gold);text-transform:uppercase;}
@@ -1481,6 +1485,7 @@ body.playing #tgStrip{display:none!important}
         <div class="spWrap"><div class="spBar" id="spP"></div></div>
         <div class="pips" id="pipsP"></div>
         <div id="bgRegenChip" style="display:none"></div>
+        <div id="bgDrainMeChip" style="display:none"></div>
       </div>
       <div class="hudMid">
         <div id="hudTimer">60</div>
@@ -3169,6 +3174,9 @@ function startRound(){
   G.bgRegenRate = (typeof window.__tgBgRegenRate === 'function') ? window.__tgBgRegenRate() : 0;
   G.bgRegenAcc = 0; G.bgRegenTicks = 0;
   bgRegenChipSync();
+  /* GG-1404B3: the incoming-drain chip belongs to PvP only —
+     a fresh AI run never inherits it from a finished match */
+  if (!G.pvp){ const mc = $('bgDrainMeChip'); if (mc) mc.style.display = 'none'; }
   banner((G.pWins === 1 && G.rWins === 1) || G.round === 3 ? t('finalRound') : t('round') + ' ' + G.round,
          t('ladderOf').replace('{a}', G.rivalIdx + 1).replace('{b}', RIVALS.length) + ' · ' + r.name, true);
   updateHud();
@@ -3393,10 +3401,10 @@ function resolveHit(att, def, kind){
    window.__tgBgDrainRate), so the total drained is exactly
    rate × elapsed fight time — a pure function of (tier,
    elapsed), which any synced mode reusing this loop reproduces
-   identically. (The TON copy's PvP today is a front-end-only
-   preview — requests live in page memory and no synced fight
-   exists yet; when real PvP lands on this loop, the drain
-   comes with it.) The drain runs only in the 'fight' phase,
+   identically. (PvP: since GG-1404B3 both fighters' effects
+   run in synced matches too, via bgPvpFxStep below — the AI
+   steps here stay the single-player path.) The drain runs
+   only in the 'fight' phase,
    freezes with the sim during hitstop, never takes hp below
    0, and a drain kill enters the SAME ko → endRound path as a
    punch kill, so it scores as the player's win normally. */
@@ -3426,8 +3434,11 @@ function bgDrainStep(dt){
   }
   if (foe.hp <= 0) bgDrainKo();
 }
-function bgDrainKo(){
-  const def = G.r, att = G.p;
+function bgDrainKo(def, att){
+  /* GG-1404B3: def/att are parameters so the PvP step can score
+     a drain kill for EITHER side; the AI path calls bgDrainKo()
+     and gets exactly the old G.r/G.p behavior. */
+  def = def || G.r; att = att || G.p;
   const EK = G.mode === '2d' ? 210 / 152 : 1;
   def.state = 'ko'; def.tState = 0; def.vx = att.face * 300;
   spawnBurst(def.x, FLOOR - 60 * EK, 54, ['#ffd76e', '#ffffff', '#ff9d2e', '#17d67c', '#b26bff'], 2.1);
@@ -3455,9 +3466,10 @@ function bgDrainChipSync(){
    with a Common background selected, +0.50 ♥/s with a Rare,
    for the whole fight. Same unit mapping as the drain
    (1 ♥ = 1 HP of this engine's pool) and the same loop
-   conditions: runs only in the 'fight' phase, freezes with
-   the sim during hitstop, and is skipped entirely in PvP
-   (the loop guards both steps with !G.pvp). The heal never
+   conditions: runs only in the 'fight' phase and freezes with
+   the sim during hitstop. (In PvP the loop instead calls
+   bgPvpFxStep — GG-1404B3 — which runs both fighters' regen
+   and drain; this step remains the AI-fight path.) The heal never
    raises the player above that fighter's own maxHp (100, or
    120 with the HP perk). The rate is snapshotted at round
    start from the selected background's tier (startRound, via
@@ -3499,6 +3511,84 @@ function bgRegenChipSync(){
   chip.style.display = 'block';
 }
 /* GG-7BF358 REGEN END */
+/* GG-1404B3 PVP BG FX BEGIN */
+/* GG-1404B3 — BACKGROUND EFFECTS IN PvP (Goliath, reversing the
+   GG-B84279 / GG-7BF358 PvP exclusion: "en PvP debería correr
+   también los efectos de fondo"). In a synced match BOTH
+   fighters' selected backgrounds are live, with the same rates
+   and semantics as the AI fights: Common heals its owner
+   +0.25 ♥/s, Rare +0.50 ♥/s (never above that fighter's own
+   maxHp); Epic drains the opponent 0.50 ♥/s, Legendary
+   0.70 ♥/s (never below 0 — a drain kill enters the same
+   ko -> endRound path and scores for the draining fighter).
+   Each player's background id rides his fighter descriptor
+   (tgPvpMyFighter -> the server's ffpvpCleanFighter ->
+   tgPvpPublicMatch), tgPvpEnterMatch resolves both ids to
+   rates via the bg module's window.__tgBgFxFor, and the HOST's
+   sim — the only simulation; guests render snapshots — applies
+   both sides, so the HP the snapshots carry already includes
+   every effect. Same loop conditions as the AI steps: 'fight'
+   phase only, frozen during hitstop (the loop's hitstop branch
+   pre-empts the fight branch that calls this step). The AI
+   steps above are untouched: the !G.pvp path is byte-identical
+   in effect. */
+function bgPvpBarSync(f){
+  const P = (f === G.p);
+  if (!$(P ? 'hpP' : 'hpR')) return;
+  $(P ? 'hpP' : 'hpR').style.width = (f.hp / f.maxHp * 100) + '%';
+  $(P ? 'hpPGhost' : 'hpRGhost').style.width = (f.hp / f.maxHp * 100) + '%';
+  $(P ? 'hpPTxt' : 'hpRTxt').textContent = Math.ceil(f.hp) + ' / ' + f.maxHp;
+}
+function bgPvpPulse(chipId){
+  const chip = $(chipId); if (!chip) return;
+  chip.classList.remove('tick'); void chip.offsetWidth; chip.classList.add('tick');
+}
+function bgPvpFxStep(dt){
+  if (!G || G.phase !== 'fight' || !TG_PVP) return;
+  const aFx = TG_PVP.aBgFx, bFx = TG_PVP.bBgFx;
+  if (!aFx || !bFx) return;
+  if (!G.pvpBgAcc){ G.pvpBgAcc = { aDrain: 0, aRegen: 0, bDrain: 0, bRegen: 0 }; G.pvpBgTicks = { aDrain: 0, aRegen: 0, bDrain: 0, bRegen: 0 }; }
+  bgPvpApplyFx(dt, G.p, G.r, aFx, 'a');
+  if (G.phase !== 'fight') return; /* side a's drain just ended the round */
+  bgPvpApplyFx(dt, G.r, G.p, bFx, 'b');
+}
+/* ONE fighter's background effect for this step: fx.regen heals
+   `me`, fx.drain wounds `foe` (a single background carries only
+   one of the two). Chip pulses are the HOST's local view — the
+   only screen that simulates: side a is the host himself
+   (#bgDrainChip for his drain on the enemy, #bgRegenChip for
+   his heal), side b's drain lands on the host (#bgDrainMeChip);
+   side b's heal shows on the enemy bar + floater, as the AI
+   foe's state always has. */
+function bgPvpApplyFx(dt, me, foe, fx, side){
+  const EK = G.mode === '2d' ? 210 / 152 : 1;
+  if (fx.regen && me.hp > 0 && me.hp < me.maxHp){
+    const key = side + 'Regen';
+    G.pvpBgAcc[key] += fx.regen * dt;
+    me.hp = Math.min(me.maxHp, me.hp + fx.regen * dt);
+    bgPvpBarSync(me);
+    const ticks = Math.floor(G.pvpBgAcc[key] / fx.regen);
+    if (ticks > G.pvpBgTicks[key]){
+      G.pvpBgTicks[key] = ticks;
+      if (side === 'a') bgPvpPulse('bgRegenChip');
+      spawnText(me.x, FLOOR - 150 * EK, '+' + (fx.regen === 0.5 ? '0.5' : '0.25') + '♥', '#7dff9a', 16);
+    }
+  }
+  if (fx.drain && foe.hp > 0){
+    const key = side + 'Drain';
+    G.pvpBgAcc[key] += fx.drain * dt;
+    foe.hp = Math.max(0, foe.hp - fx.drain * dt);
+    bgPvpBarSync(foe);
+    const ticks = Math.floor(G.pvpBgAcc[key] / fx.drain);
+    if (ticks > G.pvpBgTicks[key]){
+      G.pvpBgTicks[key] = ticks;
+      bgPvpPulse(side === 'a' ? 'bgDrainChip' : 'bgDrainMeChip');
+      spawnText(foe.x, FLOOR - 150 * EK, '-' + (fx.drain === 0.7 ? '0.7' : '0.5') + '♥', fx.drain === 0.7 ? '#ffd76e' : '#e3b3ff', 16);
+    }
+    if (foe.hp <= 0) bgDrainKo(foe, me);
+  }
+}
+/* GG-1404B3 PVP BG FX END */
 function fighterUpdate(f, foe, dt){
   f.tState += dt; f.flash = Math.max(0, f.flash - dt);
   /* jump physics — the renderers already lift the sprite by f.jump and
@@ -3630,8 +3720,9 @@ function loop(ts){
         playerControl(dt); if (G.pvp) tgPvpRemoteControl(dt); else aiControl(dt);
         fighterUpdate(G.p, G.r, dt); fighterUpdate(G.r, G.p, dt);
         clampStage();
-        if (!G.pvp) bgDrainStep(dt); /* GG-B84279: the equipped background drains the enemy (no-op unless Epic/Legendary; never in PvP) */
-        if (!G.pvp) bgRegenStep(dt); /* GG-7BF358: a Common/Rare background heals the player (no-op otherwise; never in PvP, same as the drain) */
+        if (!G.pvp) bgDrainStep(dt); /* GG-B84279: the equipped background drains the enemy (AI fights; PvP runs bgPvpFxStep instead) */
+        if (!G.pvp) bgRegenStep(dt); /* GG-7BF358: a Common/Rare background heals the player (AI fights; PvP below) */
+        if (G.pvp) bgPvpFxStep(dt); /* GG-1404B3: in PvP BOTH fighters' background effects run on the host's sim (drain + regen, symmetric) */
         if (G.timer <= 0 && G.phase === 'fight'){
           G.timer = 0; banner(t('timeUp'), '', true);
           const pf = G.p.hp / G.p.maxHp, rf = G.r.hp / G.r.maxHp;
@@ -5497,10 +5588,50 @@ function tgpJoinAndEnter(m){
 
 /* ---------- the synced match (the Terra ffpvp client, ported) ---------- */
 let TG_PVP = null;
+/* GG-1404B3: myName() was never defined in this copy — the
+   GG-7EB666 port called it (the Terra helper it assumed), so
+   tgPvpMyFighter() threw a ReferenceError and no real client
+   could ever submit its fighter descriptor on accept/join.
+   Defined here with the page's own canonical name expression
+   (the one startRun/startPractice use). */
+function myName(){ return ($('nameInput').value || '').trim().slice(0, 16) || t('guest'); }
 function tgPvpMyFighter(){
   return { name: myName(), label: playerFrogLabel(), skin: playerSkinId(), maxHp: playerMaxHp(),
     boost: { atk: ffbBoost.atk || 0, def: ffbBoost.def || 0, agi: ffbBoost.agi || 0, spc: ffbBoost.spc || 0, kb: ffbBoost.kb || 0 },
-    cutUrl: playerCutUrl() || '', artUrl: playerFightArtUrl() || '' };
+    cutUrl: playerCutUrl() || '', artUrl: playerFightArtUrl() || '',
+    /* GG-1404B3: my selected background id rides the descriptor
+       so the host's sim can run my background's effect (and my
+       rival's, from his descriptor) — background effects are
+       live in PvP too. */
+    bg: (typeof window.__tgBgSelId === 'function') ? window.__tgBgSelId() : 0 };
+}
+/* GG-1404B3: the PvP background chips, resolved from the two
+   descriptors (TG_PVP.myBgFx / foeBgFx): my drain rides the
+   enemy HUD's #bgDrainChip and my heal the player HUD's
+   #bgRegenChip — the same elements and strings as the AI
+   fights — and the rival's drain on ME gets the player HUD's
+   #bgDrainMeChip. Synced once at match entry: backgrounds
+   cannot change mid-match. (The host's startRound re-syncs the
+   first two from his own selection — the same background.) */
+function tgPvpBgChipSync(){
+  if (!TG_PVP) return;
+  const my = TG_PVP.myBgFx || { drain: 0, regen: 0, tier: null };
+  const foe = TG_PVP.foeBgFx || { drain: 0, regen: 0, tier: null };
+  const dc = $('bgDrainChip');
+  if (dc){
+    if (my.drain){ dc.textContent = t(my.tier === 'legendary' ? 'bgDrainLeg' : 'bgDrainEpic'); dc.className = my.tier === 'legendary' ? 'leg' : ''; dc.style.display = 'block'; }
+    else dc.style.display = 'none';
+  }
+  const rc = $('bgRegenChip');
+  if (rc){
+    if (my.regen){ rc.textContent = t(my.tier === 'rare' ? 'bgRegenRare' : 'bgRegenCommon'); rc.style.display = 'block'; }
+    else rc.style.display = 'none';
+  }
+  const mc = $('bgDrainMeChip');
+  if (mc){
+    if (foe.drain){ mc.textContent = t(foe.tier === 'legendary' ? 'bgDrainLeg' : 'bgDrainEpic'); mc.className = foe.tier === 'legendary' ? 'leg' : ''; mc.style.display = 'block'; }
+    else mc.style.display = 'none';
+  }
 }
 function tgPvpEnterMatch(m){
   if (!m || !m.myFighter || !m.foeFighter) return;
@@ -5509,8 +5640,17 @@ function tgPvpEnterMatch(m){
   const mkSide = (d, x, face) => {
     const fg = mkFighter(x, face, d.skin, d.name, d.maxHp, d.skin === 'gold' ? 'gold' : 'red');
     fg.label = d.label || ''; fg.boost = d.boost || null; fg.cut = d.cutUrl || ''; fg.art = d.artUrl || '';
+    fg.bgId = Math.max(0, Math.floor(Number(d.bg) || 0)); /* GG-1404B3: the descriptor's background id */
     return fg;
   };
+  /* GG-1404B3: resolve BOTH descriptors' backgrounds to their
+     combat effects. Side a is the challenger (the host), side
+     b the challenged: the host's sim applies aBgFx to side a
+     and bBgFx to side b; myBgFx/foeBgFx drive this screen's
+     chips. A descriptor with no bg (older client) resolves to
+     the default arena — no effect, the match plays as before. */
+  const fxFor = (d) => (typeof window.__tgBgFxFor === 'function') ? window.__tgBgFxFor(Math.max(0, Math.floor(Number(d && d.bg) || 0))) : { drain: 0, regen: 0, tier: null };
+  const myBgFx = fxFor(mine), foeBgFx = fxFor(foe);
   /* Both screens share the HOST's coordinate frame: G.p is the
      challenger's fighter (left), G.r the challenged's (right),
      whoever is looking — snapshots carry absolute positions. */
@@ -5521,9 +5661,11 @@ function tgPvpEnterMatch(m){
     score: 0, rivalIdx: 0, posted: true, practice: false, king: false, pvp: true, pvpHost: host, artHold: false };
   TG_PVP = { id: m.id, role: m.role, me: m.me, foe: m.foe, host: host, reported: false, lastSeq: 0,
     input: { seq: 0, atkSeq: 0, atkKind: '', jumpSeq: 0, block: false, walk: 0 }, foeInput: null, tick: 0,
-    foeName: m.foeName || '', foeUser: m.foeUser || '' };
+    foeName: m.foeName || '', foeUser: m.foeUser || '',
+    myBgFx: myBgFx, foeBgFx: foeBgFx, aBgFx: host ? myBgFx : foeBgFx, bBgFx: host ? foeBgFx : myBgFx };
   showScreen('game');
   updateHud();
+  tgPvpBgChipSync(); /* GG-1404B3: both fighters' background chips for this match */
   banner('VS', (host ? mine.name : foe.name) + '  ⚔️  ' + (host ? foe.name : mine.name), true);
   if (host){
     G.artHold = true;
@@ -9146,6 +9288,13 @@ ffmsRender();
   function regenRateOf(rarity){ return rarity === 'common' ? 0.25 : (rarity === 'rare' ? 0.5 : 0); }
   window.__tgBgRegenRate = function(){ var e = entry(sel); return e ? regenRateOf(e.rarity) : 0; };
   window.__tgBgTier = function(){ var e = entry(sel); return e ? e.rarity : null; };
+  /* GG-1404B3: PvP reads the SELECTED background's id (for the
+     fighter descriptor) and resolves ANY background id to its
+     combat effect, so the host's sim can run both fighters'
+     backgrounds from the two descriptors. An unknown/default
+     id resolves to no effect. */
+  window.__tgBgSelId = function(){ return sel; };
+  window.__tgBgFxFor = function(id){ var e = entry(id); if (!e) return { drain: 0, regen: 0, tier: null }; return { drain: drainRateOf(e.rarity), regen: regenRateOf(e.rarity), tier: e.rarity }; };
   function nameOf(id){ var e = entry(id); if (!e) return '#' + id; return lg() === 'es' ? e.nameEs : e.nameEn; }
   function line(msg){ var el = document.getElementById('tgBgLine'); if (el) el.textContent = msg || ''; }
   /* GG-B4B7D2: the Background Skin price — ⭐ bgPriceStars from

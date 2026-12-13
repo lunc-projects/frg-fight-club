@@ -9263,6 +9263,13 @@ function ffpvpCleanFighter(v) {
       kb: ffpvpNum(b.kb, 0, 200, 0),
     },
     cutUrl: url(o.cutUrl), artUrl: url(o.artUrl),
+    /* GG-1404B3: the player's selected background id rides the
+       descriptor so the PvP host's sim runs BOTH fighters'
+       background effects (the GG-B84279 drain / GG-7BF358 regen
+       apply in PvP too, per Goliath's reversal). Clamped to a
+       plain non-negative integer; absent/invalid -> 0 (the
+       default arena, which carries no effect). */
+    bg: Math.round(ffpvpNum(o.bg, 0, 100000, 0)),
   };
 }
 function ffpvpCleanSnapFighter(v) {
