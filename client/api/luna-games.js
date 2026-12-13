@@ -19275,6 +19275,12 @@ function sfAccountView(u) {
     trialEnds: u.trialEnds || 0,
     planExpires: paid ? proofExpires : (diagPlan ? (u.planExpires || 0) : (refReward ? u.refRewardExpires : 0)),
     referralReward: refReward,
+    /* FOUNDING100 grant state (fix, Dec 13, 2026): the per-account
+       launch-promo stamp rides the view so the page can show and
+       sync the entitlement the account actually holds, instead of
+       relying on the device-local promo record alone. Scan-only:
+       it never changes plan and never feeds the Premium tier. */
+    founding100Expires: (u.founding100At || 0) > 0 ? u.founding100At + SF_YEAR_MS : 0,
     testMode: u.subSource === 'test-stub',
   };
 }
@@ -25551,6 +25557,19 @@ async function scanGateResolveContext(p, req) {
     if (u) {
       ctx.account = u;
       await sfReconcileStripeUser(u);
+      /* FOUNDING100 account rail (fix, Dec 13, 2026): the grant is
+         stamped ON the account at redemption (u.founding100At) —
+         honour it from the account itself, not only when this
+         device happens to present the code from its local store.
+         A redeemer on a new device (or with cleared storage) was
+         locked to the free tier because sfFounding100State answers
+         only a PRESENTED code and the account stamp was never
+         consulted. The stamp is written solely by sfRedeemCode /
+         presented-code gate use on this same account, so this adds
+         no new trust; the anonymous visitor path is untouched. */
+      if (!ctx.entitled && (u.founding100At || 0) > 0 && Date.now() < u.founding100At + SF_YEAR_MS) {
+        ctx.entitled = true;
+      }
       /* THE one proof decision for this scan request (M1
          round 10: the gift rail's record proof is computed
          inside the same decision). */

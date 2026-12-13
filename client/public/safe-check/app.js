@@ -1752,6 +1752,11 @@ if (typeof document !== "undefined") {
   }
   function hasUnlimitedScans(){
     if (promoState()) return true;
+    /* Server-synced FOUNDING100 (fix, Dec 13, 2026): the adopted
+       account view carries the account's own grant expiry, so a
+       signed-in redeemer is unlimited on any device — not only
+       where the local promo record survives. */
+    if (sfAcct && (sfAcct.founding100Expires || 0) > Date.now()) return true;
     return !!(sfAcct && (sfAcct.plan === "standard" || sfAcct.plan === "premium" || sfAcct.plan === "trial"));
   }
   function scanLimitReached(){
@@ -1770,6 +1775,10 @@ if (typeof document !== "undefined") {
     var st = document.getElementById("promoStatus");
     if (!st) return;
     var s = promoState();
+    /* Account-carried grant (fix, Dec 13, 2026): with no local
+       record on this device, show the account's own FOUNDING100
+       expiry so the promo is visible where it is honoured. */
+    if (!s && sfAcct && (sfAcct.founding100Expires || 0) > Date.now()) s = { expires: sfAcct.founding100Expires };
     st.textContent = s ? t("promoActive").replace("{d}", new Date(s.expires).toLocaleDateString()) : "";
   }
   function redeemPromo(){
