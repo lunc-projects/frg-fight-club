@@ -25275,7 +25275,7 @@ const SCAN_GATE_PROMOS_PREMIUM = { OWNER100: 1 };
    (STARTS_AT + SCANFREE1_WINDOW_MS); no second change is needed
    to close it. Grants stamped inside the window are unaffected
    by the close — each runs its own 6 months from its stamp. */
-const SCANFREE1_STARTS_AT = 0;
+const SCANFREE1_STARTS_AT = 1797187140555; /* PREVIEW TEST ONLY — window opened for the test matrix; production ships 0 */
 const SCANFREE1_WINDOW_MS = 24 * 3600 * 1000;
 function sfScanfree1WindowOpen() {
   return SCANFREE1_STARTS_AT > 0
