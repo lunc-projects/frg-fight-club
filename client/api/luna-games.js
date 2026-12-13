@@ -2287,7 +2287,7 @@ function frogCtlDefaults() {
          FFM_X_URL); the owner rewrites it from his panel — an
          empty stored value clears the link and the mission then
          shows with no open button instead of a dead link. */
-      missionXUrl: 'https://x.com/Frogztrik_/status/2125617626894258236',
+      missionXUrl: 'https://x.com/Frogztrik_/status/2131913679188664725?a=pCh18NeWkWwM5wpDNrk&s=19',
       fx: {
         LILY: { atk: 0, def: 5, agi: 0 }, GPILL: { atk: 0, def: 0, agi: 5 },
         PADS: { atk: 6, def: 0, agi: 0 }, LEGS: { atk: 3, def: 3, agi: 0 },
