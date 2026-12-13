@@ -874,45 +874,6 @@ body.playing #tgStrip{display:none!important}
          to the strip row's far right (see #tgStrip). -->
   </div>
 
-  <!-- GG-D1123E (Goliath): the settings sheet — the topbar's 🌐
-       language select and 🔊 sound button moved in here behind
-       ONE ⚙️ gear (his photo struck both buttons; the gear alone
-       stays top-right and the sheet holds idioma + volumen). The
-       elements are the SAME #langSel / #sndBtn nodes with their
-       original wiring — the i18n script populates #langSel by id
-       and FFSnd's paint/wire look #sndBtn up by id — only their
-       home (and the select's styling) moved. The sheet markup
-       sits before every script on purpose: the i18n script
-       populates #langSel at parse time. -->
-  <div id="ffSetSheet" role="dialog" aria-modal="true">
-    <div class="ffSetCard">
-      <div class="ffSetHead"><b>⚙️ Ajustes · Settings</b><button type="button" id="ffSetClose" aria-label="Close">✖</button></div>
-      <div class="ffSetLbl">🌐 Idioma · Language</div>
-      <select id="langSel" aria-label="Language"></select>
-      <div class="ffSetLbl">🔊 Volumen · Volume</div>
-      <button id="sndBtn" class="menuBtn" type="button" aria-label="Sound on — tap to mute">🔊</button>
-      <p class="note" style="margin-top:8px">El botón activa o silencia todos los sonidos del juego. / The button turns all game sounds on or off.</p>
-      <!-- GG-41ED51 (Goliath): the user guide lives in the
-           settings sheet, beside language and sound — his 📖
-           emoji on the row. The button opens #ffGuideSheet;
-           its label is painted by the guide module per the
-           player's language (ES/EN). -->
-      <div class="ffSetLbl">📖 Guía · Guide</div>
-      <button id="ffGuideBtn" class="menuBtn" type="button">📖 <span id="ffGuideBtnTxt">User guide</span></button>
-    </div>
-  </div>
-
-  <!-- GG-41ED51: the in-game user guide panel. Content is
-       authored in the guide module script at the end of this
-       file (ES/EN) and rendered into #ffGuideBody on open and
-       on language change. No external file: a player inside
-       Telegram reads it without leaving the game. -->
-  <div id="ffGuideSheet" role="dialog" aria-modal="true">
-    <div class="ffGuideCard">
-      <div class="ffSetHead"><b id="ffGuideTitle">📖 User guide</b><button type="button" id="ffGuideClose" aria-label="Close">✖</button></div>
-      <div id="ffGuideBody"></div>
-    </div>
-  </div>
 
   <!-- ================= MENU ================= -->
   <div id="scrMenu">
@@ -1576,6 +1537,52 @@ body.playing #tgStrip{display:none!important}
     <button class="ghostBtn" id="overMenuBtn" data-i="backMenu">Back to menu</button>
   </div>
 </div>
+
+  <!-- GG-D1123E (Goliath): the settings sheet — the topbar's 🌐
+       language select and 🔊 sound button moved in here behind
+       ONE ⚙️ gear (his photo struck both buttons; the gear alone
+       stays top-right and the sheet holds idioma + volumen). The
+       elements are the SAME #langSel / #sndBtn nodes with their
+       original wiring — the i18n script populates #langSel by id
+       and FFSnd's paint/wire look #sndBtn up by id — only their
+       home (and the select's styling) moved. The sheet markup
+       sits before every script on purpose: the i18n script
+       populates #langSel at parse time. GG-79BFF5: both sheets
+       live OUTSIDE #app now (direct children of <body>, right
+       after it, still before every script) — #app is a stacking
+       context (position:relative; z-index:1), which capped the
+       sheets’ z-index under #bnavBar (290, a body child): the
+       bottom nav painted over the sheet and ate the taps on
+       the 📖 guide row. -->
+  <div id="ffSetSheet" role="dialog" aria-modal="true">
+    <div class="ffSetCard">
+      <div class="ffSetHead"><b>⚙️ Ajustes · Settings</b><button type="button" id="ffSetClose" aria-label="Close">✖</button></div>
+      <div class="ffSetLbl">🌐 Idioma · Language</div>
+      <select id="langSel" aria-label="Language"></select>
+      <div class="ffSetLbl">🔊 Volumen · Volume</div>
+      <button id="sndBtn" class="menuBtn" type="button" aria-label="Sound on — tap to mute">🔊</button>
+      <p class="note" style="margin-top:8px">El botón activa o silencia todos los sonidos del juego. / The button turns all game sounds on or off.</p>
+      <!-- GG-41ED51 (Goliath): the user guide lives in the
+           settings sheet, beside language and sound — his 📖
+           emoji on the row. The button opens #ffGuideSheet;
+           its label is painted by the guide module per the
+           player's language (ES/EN). -->
+      <div class="ffSetLbl">📖 Guía · Guide</div>
+      <button id="ffGuideBtn" class="menuBtn" type="button">📖 <span id="ffGuideBtnTxt">User guide</span></button>
+    </div>
+  </div>
+
+  <!-- GG-41ED51: the in-game user guide panel. Content is
+       authored in the guide module script at the end of this
+       file (ES/EN) and rendered into #ffGuideBody on open and
+       on language change. No external file: a player inside
+       Telegram reads it without leaving the game. -->
+  <div id="ffGuideSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="ffGuideTitle">📖 User guide</b><button type="button" id="ffGuideClose" aria-label="Close">✖</button></div>
+      <div id="ffGuideBody"></div>
+    </div>
+  </div>
 
 <!-- FIRST-ENTRY GUIDE overlay (Goliath GG-4F8354, Nov 25, 2026):
      driven by the onboarding add-on at the end of this file. The
