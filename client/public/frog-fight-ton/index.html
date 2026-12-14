@@ -318,8 +318,16 @@ input[type=text]:focus{outline:none;border-color:var(--emer);box-shadow:0 0 0 3p
 .segBtns button{flex:1;border:1px solid rgba(255,255,255,.2);border-radius:11px;padding:9px;font-weight:800;background:rgba(0,0,0,.4);color:var(--ink);min-height:44px;}
 .segBtns button.on{background:linear-gradient(180deg,#1fe08a,#0a8a4e);color:#03130a;border-color:rgba(23,214,124,.6);}
 .segBtns button.locked{opacity:.45;filter:grayscale(.7);}
-/* GG-78082B: the mint sign that stands where the MODE art picker was */
-.mintSign{border:1px solid rgba(255,209,102,.65);border-radius:12px;padding:13px 12px;text-align:center;font-size:17px;font-weight:900;letter-spacing:.04em;color:#ffe9a8;background:linear-gradient(180deg,rgba(255,209,102,.14),rgba(255,209,102,.05));box-shadow:0 8px 20px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18);margin:2px 0 4px;text-shadow:0 2px 0 rgba(0,0,0,.45),0 0 14px rgba(255,209,102,.25);}
+/* GG-78082B: the mint sign that stands where the MODE art picker was.
+   GG-80DA21 (Goliath): the sign is a discreet BUTTON now — same
+   words, same spot, roughly the same footprint, but toned down
+   (thin border, faint fill, no glow) so it reads as a quiet
+   tappable row, not a banner. The tap runs the bottom-bar
+   navigation to the Mercado mint card (binding at the end of
+   this file, beside the bnav module it rides on). */
+.mintSign{display:block;width:100%;font-family:inherit;border:1px solid rgba(255,209,102,.32);border-radius:10px;padding:9px 10px;text-align:center;font-size:13.5px;font-weight:700;letter-spacing:.01em;color:#e8d9a0;background:rgba(255,209,102,.05);margin:2px 0 4px;cursor:pointer;-webkit-appearance:none;appearance:none;}
+.mintSign::after{content:" ›";opacity:.6;}
+.mintSign:active{background:rgba(255,209,102,.14);}
 /* GG-DF5020 (Goliath): game-display lettering for the mint card
    title (heavy weight + glow on the fonts the page already loads —
    no external font downloads) and the left-to-mint counter line
@@ -1049,8 +1057,11 @@ body.playing #tgStrip{display:none!important}
            AUTOMATIC: the NFT they have selected in MIS RANAS, or
            the 3D toon frog when they hold none (the derivation
            lives in the mode block below). Only this sign remains
-           where the picker and its notes stood. -->
-      <div class="mintSign">Mint a frog fight to earn GRAM rewards.</div>
+           where the picker and its notes stood.
+           GG-80DA21 (Goliath): the sign is a discreet button now —
+           same words (data-i="mintSign"), tapping it goes to the
+           mint in Mercado (binding beside the bnav module). -->
+      <button type="button" class="mintSign" id="mintSignBtn" data-i="mintSign">Mint a frog fight to earn GRAM rewards.</button>
       <!-- GG-F72AE6 (Goliath): the hero card's three launcher
            buttons (FIGHT! / PvP / PRACTICE) are GONE at his order —
            "abajo en el centro está el botón de pelear": fighting
@@ -1857,6 +1868,11 @@ Object.assign(I.th,{mode2dLocked:"โหมด 2D สำหรับผู้ถ
 Object.assign(I.ko,{mode2dLocked:"2D 모드는 NFT 보유자 전용입니다 — 개구리 NFT가 없으면 3D 개구리로 싸웁니다. 개구리를 민트해 2D를 여세요:"});
 Object.assign(I.ja,{mode2dLocked:"2DモードはNFTホルダー専用です — カエルNFTがない場合は3Dカエルで戦います。カエルをミントして2Dを解放:"});
 Object.assign(I.zh,{mode2dLocked:"2D 模式仅限 NFT 持有者 — 没有青蛙 NFT 时将使用 3D 青蛙战斗。铸造一只青蛙即可解锁 2D:"});
+/* GG-80DA21: the mint sign button's label — EN is Goliath's
+   dictated line verbatim (GG-78082B); ES is the same line. Other
+   languages fall back to EN via t(), the codebase pattern. */
+Object.assign(I.en,{mintSign:"Mint a frog fight to earn GRAM rewards."});
+Object.assign(I.es,{mintSign:"Acuña un Frog Fight y gana recompensas GRAM."});
 /* FFB boost strings (en + es full; other languages fall back to en) */
 Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect your GRAM wallet with the 💎 button at the top of the page — your boosts live in that wallet. Boosts are real NFTs; buying and equipping opens with the GRAM wallet phase.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay GRAM to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"1ST PLACE PRIZE — PREMIUM CHEST", ffbPrizeTxt:"Inside: 1 frog NFT (incl. an Amphibian) + 💎 5.2 GRAM · ⭐ 520. Funded and awarded by Goliath at events — not for sale.", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
 Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta tu billetera GRAM con el botón 💎 en la parte superior de la página — tus potenciadores viven en esa billetera. Los potenciadores son NFT reales; comprar y equipar se abre con la fase de billetera GRAM.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga GRAM a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"PREMIO 1ER LUGAR — COFRE PREMIUM", ffbPrizeTxt:"Dentro: 1 NFT de rana (incl. un Amphibian) + 💎 5.2 GRAM · ⭐ 520. Financiado y entregado por Goliath en los eventos — no está a la venta.", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
@@ -10836,6 +10852,27 @@ ffmsRender();
   apply();
   var lastLang = lg();
   setInterval(function(){ if (lg() !== lastLang) { lastLang = lg(); labels(); } }, 1500);
+})();
+</script>
+<script>
+/* ===== MINT SIGN BUTTON (GG-80DA21, Goliath) =====
+   The hero card's mint sign (GG-78082B) is a discreet button
+   now: tapping it runs THE bottom-bar navigation to Mercado —
+   window.__bnavGo('market'), the exact function the 🛒 bar
+   button uses, no parallel router — and lands the player on
+   the Frog Fighter mint card (#nfrogCard, which the bnav
+   module above moved into that view), scrolling it into view
+   the way the bar's PvP flow scrolls its panel (plus one
+   delayed re-scroll, the onboarding guide's pattern, so the
+   landing survives the view's entry animation). */
+(function(){
+  var b = document.getElementById('mintSignBtn'); if (!b) return;
+  b.addEventListener('click', function(){
+    if (window.__bnavGo) window.__bnavGo('market');
+    var card = document.getElementById('nfrogCard'); if (!card) return;
+    try { card.scrollIntoView({ behavior:'smooth', block:'start' }); } catch (e) { card.scrollIntoView(); }
+    setTimeout(function(){ try { card.scrollIntoView({ behavior:'smooth', block:'start' }); } catch (e) {} }, 450);
+  });
 })();
 </script>
 <script>
