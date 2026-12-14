@@ -3285,24 +3285,23 @@ function endMatch(playerWon){
   if (playerWon){ FFSnd.win(); G.score += 1000 + G.rivalIdx * 500 + Math.ceil(G.p.hp) * 5; G.p.state = 'win'; G.p.tState = 0;
     if (G.practice) banner(t('matchWon'), t('ffpracGoReal'), true);
     else if (G.rivalIdx === RIVALS.length - 1){
-      /* WIN SIGN (Goliath, Nov 23, 2026; GG-B2E06A fix): the
-         sign hangs only here — beating the King — because that
-         is the only moment a real credit lands in a run. It
-         names the REAL King bounty: the owner's live tg rate
-         for the fighter used (evolved rate with a ready
-         evolution), read from window.__tgKingBounty — the
-         same figure the King card shows before the fight and
-         the amount the server credits with the fight report
-         (tgFight bountyNano; its toast confirms the exact
-         credited amount). The old sign priced the Terra LUNC
-         formula (14 x perRound + kingBonus) through a frozen
-         Dec-9 exchange rate and flashed a fictional "💎 0.1"
-         — no such prize exists. Any stale exact figure is
-         cleared here: this run's credit refills it. */
+      /* WIN SIGN (Goliath, Nov 23, 2026; GG-B2E06A fix; GG-CB48A0
+         split): the sign hangs only here — beating the King —
+         because that is the only moment a real credit lands in
+         a run. GG-CB48A0: it no longer names a figure up front.
+         The tgFight response carries the server's verdict
+         (ownership + what it actually credited) and repaints
+         this sign the moment it lands (__tgKingPaint): an
+         owner sees the GRAM bounty actually credited; a player
+         WITHOUT an NFT sees ONLY his huevas won plus how many
+         more he needs for the full 25% mint discount — never
+         a GRAM figure. Until the verdict lands the sign is the
+         plain victory line. Any stale verdict is cleared here:
+         this run's report refills it. */
       window.__tgKingBountyNano = 0;
-      const kb = (window.__tgKingBounty && window.__tgKingBounty()) || null;
-      if (kb) { let blg = 'en'; try { blg = String(lang || 'en').slice(0, 2); } catch (e) {} banner('🏆 +' + kb.rate + ' GRAM' + (kb.evo ? ' 🧬' : '') + ' · ' + (blg === 'es' ? 'Botín del Rey' : "King's bounty"), t('matchWon'), true); }
-      else banner(t('matchWon'), t('championSub'), true);
+      window.__tgKingVerdict = null;
+      window.__tgKingBannerUp = true;
+      banner('🏆 ' + t('matchWon'), t('championSub'), true);
     } else banner(t('matchWon'), t('nextRival') + ': ' + RIVALS[ladderChar(G.rivalIdx + 1)].name, true); }
   else banner('', t('defeated'), true);
   updateHud();
@@ -3316,33 +3315,29 @@ function endRun(champion){
   $('overTitle').textContent = champion ? t('champion') : t('defeated');
   $('overSub').textContent = champion ? t('championSub') : t('defeatedSub');
   $('finalScore').textContent = G.score.toLocaleString();
-  /* KING BOUNTY LINE (GG-B2E06A; replaces the Nov 23, 2026
-     Terra KING RULE display): the over screen names the REAL
-     King bounty in GRAM. Champion: the exact amount the
-     server credited for the King kill when its fight-report
-     response already landed (window.__tgKingBountyNano, set
-     by the tg module); until then the owner's live rate for
-     the fighter used, with a pending marker so the report
-     upgrades the line to the exact figure the moment it
-     lands. Knockout: nothing accrued and nothing is lost —
-     in the Telegram game rounds pay nothing; only the King
-     pays — so the line is the plain no-bounty text. (The old
-     screen priced the Terra formula 14 x perRound + kingBonus
-     through a frozen exchange rate and showed a fictional
-     "💎 0.1", plus a fictional "lost" amount on knockouts.) */
+  /* KING BOUNTY LINE (GG-B2E06A; GG-CB48A0 split): the over
+     screen renders the SERVER's verdict from the tgFight
+     response (__tgKingEarnRender): an owner sees the exact
+     GRAM the server credited for the King kill; a player
+     WITHOUT an NFT sees ONLY his huevas won plus how many
+     more he needs for the full 25% mint discount — never a
+     GRAM figure. If the report has not landed yet the line
+     stays blank under the pending marker and __tgKingPaint
+     fills it the moment the verdict arrives (the old live-rate
+     placeholder is gone: the page shows no figure the server
+     has not confirmed). Knockout: nothing accrued and nothing
+     is lost — in the Telegram game rounds pay nothing; only
+     the King pays — so the line is the plain no-bounty text. */
   const earnEl = $('overEarn');
   if (earnEl) {
     earnEl.removeAttribute('data-king-pending');
+    earnEl.style.whiteSpace = '';
     if (champion) {
-      const nano = Number(window.__tgKingBountyNano || 0);
-      if (nano > 0 && window.__tgKingEarnedTxt) {
-        earnEl.textContent = window.__tgKingEarnedTxt(nano);
-      } else {
-        const kb = (window.__tgKingBounty && window.__tgKingBounty()) || null;
-        if (kb) {
-          earnEl.textContent = String(t('ffrKingEarned')).replace('{a}', kb.rate).replace(/ LUNC/g, ' GRAM').replace(/LUNC/g, 'GRAM');
-          earnEl.setAttribute('data-king-pending', '1');
-        } else earnEl.textContent = t('ffrNoEarn');
+      if (!window.__tgKingEarnRender) {
+        earnEl.textContent = t('ffrNoEarn'); /* guest preview: no tg module, no verdict ever comes */
+      } else if (!(window.__tgKingVerdict && window.__tgKingEarnRender(earnEl))) {
+        earnEl.textContent = '';
+        earnEl.setAttribute('data-king-pending', '1');
       }
     } else {
       earnEl.textContent = t('ffrNoEarn');
@@ -8065,6 +8060,73 @@ ffmsRender();
     }
     return s.replace('{a}', fmtNanoExact(nano)).replace(/ LUNC/g, ' GRAM').replace(/LUNC/g, 'GRAM');
   };
+  /* GG-CB48A0 (Goliath): the King-kill victory cartel is split
+     by the SERVER's verdict in the tgFight response — a player
+     WITHOUT a collection NFT sees ONLY the huevas he won plus
+     how many more he needs for the full 25% mint discount
+     (huevasFaltan / huevasFull, computed server-side with the
+     mint's own formula), and a player WITH an NFT sees the
+     GRAM bounty actually credited. The page never recomputes
+     ownership or the remainder itself: sendFight stores the
+     response's verdict here, and the win sign + the over
+     screen render from it (painted the moment it lands, via
+     the same pending-upgrade pattern the exact GRAM figure
+     already used). ES/EN — every other language falls back
+     to EN, the page's pattern. */
+  window.__tgKingVerdict = null;
+  window.__tgKingBannerUp = false;
+  window.__tgKingHuevasLines = function(vd){
+    var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+    var unit = lg === 'es' ? 'huevas' : (lg === 'en' ? 'spawn' : 'pts');
+    var main = lg === 'es' ? ('🏆 Victoria +' + vd.earned + ' huevas') : ('🏆 Victory +' + vd.earned + ' ' + unit);
+    var sub = '';
+    if (vd.huevasFull) sub = lg === 'es' ? '¡Ya tienes tu 25% de descuento!' : 'You already have your 25% discount!';
+    else if (vd.huevasFaltan != null) sub = lg === 'es' ? ('Te faltan ' + vd.huevasFaltan + ' huevas para tu 25% de descuento') : ('You need ' + vd.huevasFaltan + ' more ' + unit + ' for your 25% discount');
+    return { main: main, sub: sub };
+  };
+  /* Render the stored verdict into the over screen's earn
+     line: owner → the exact GRAM text; non-owner → the two
+     huevas lines. Returns false when there is no verdict. */
+  window.__tgKingEarnRender = function(el){
+    var vd = window.__tgKingVerdict;
+    if (!vd || !el) return false;
+    if (vd.ownsNft) {
+      el.style.whiteSpace = '';
+      if (Number(vd.bountyNano || 0) > 0) el.textContent = window.__tgKingEarnedTxt(vd.bountyNano);
+      else el.textContent = t('ffrNoEarn');
+    } else {
+      var L = window.__tgKingHuevasLines(vd);
+      el.style.whiteSpace = 'pre-line';
+      el.textContent = L.sub ? (L.main + '\n' + L.sub) : L.main;
+    }
+    return true;
+  };
+  /* The verdict landed (sendFight): repaint the two King-kill
+     surfaces that may already be on screen awaiting it — the
+     win sign (only when it is this run's King sign, one-shot)
+     and the over screen's earn line (only when it carries the
+     pending marker). */
+  window.__tgKingPaint = function(){
+    var vd = window.__tgKingVerdict;
+    if (!vd) return;
+    try {
+      var oe = document.getElementById('overEarn');
+      if (oe && oe.getAttribute('data-king-pending') === '1' && window.__tgKingEarnRender(oe)) oe.removeAttribute('data-king-pending');
+    } catch (e) {}
+    if (window.__tgKingBannerUp) {
+      window.__tgKingBannerUp = false;
+      try {
+        var bt = document.getElementById('bannerTxt');
+        if (bt && bt.style.display !== 'none') {
+          var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+          if (vd.ownsNft) {
+            if (Number(vd.bountyNano || 0) > 0) banner('🏆 +' + fmtNanoExact(vd.bountyNano) + ' GRAM' + (vd.bountyEvolved ? ' 🧬' : '') + ' · ' + (lg === 'es' ? 'Botín del Rey' : "King's bounty"), t('matchWon'), true);
+          }
+          else { var L = window.__tgKingHuevasLines(vd); banner(L.main, L.sub, true); }
+        }
+      } catch (e) {}
+    }
+  };
   window.__tgKingCard = function(isKing){
     var el = document.getElementById('vsBounty');
     if (!el) return;
@@ -8105,21 +8167,26 @@ ffmsRender();
     }
     if (res.d && res.d.tg && res.d.ok) {
       applyState(res.d);
-      if (Number(res.d.earned || 0) > 0 && !res.d.dup) { try { var tlg = 'en'; try { tlg = String(lang || 'en').slice(0, 2); } catch (e) {} var tunit = tlg === 'es' ? 'huevas' : (tlg === 'en' ? 'spawn' : 'pts'); ffrToast('⭐ +' + res.d.earned + ' ' + tunit + ' · ' + (res.d.points || 0) + ' ' + tunit); } catch (e) {} }
-      /* GG-114EA6: the King-kill GRAM bounty lands server-side
-         with this same report — the victory toast shows the
-         credited amount (the server's own figure, never a
-         page computation). A dup report shows nothing. */
-      if (Number(res.d.bountyNano || 0) > 0 && !res.d.dup) {
-        /* GG-B2E06A: keep the server's exact credited figure
-           for the over screen — if that screen is already up
-           showing the live rate with the pending marker, it
-           upgrades to the exact amount right now; if it is
-           not up yet, endRun reads the figure from here. */
-        window.__tgKingBountyNano = Number(res.d.bountyNano);
-        try { var oe = document.getElementById('overEarn'); if (oe && oe.getAttribute('data-king-pending') === '1' && window.__tgKingEarnedTxt) { oe.textContent = window.__tgKingEarnedTxt(window.__tgKingBountyNano); oe.removeAttribute('data-king-pending'); } } catch (e) {}
-        try { var blg = 'en'; try { blg = String(lang || 'en').slice(0, 2); } catch (e) {} ffrToast('👑 +' + fmtNanoExact(res.d.bountyNano) + ' GRAM · ' + (blg === 'es' ? 'Botín del Rey' : "King's bounty")); } catch (e) {}
-      }
+      /* GG-CB48A0: a King kill carries the server's verdict —
+         store it and repaint the win sign / over screen from
+         it (__tgKingPaint). The confirmations split by that
+         verdict: an owner gets the GRAM toast with the exact
+         credited bounty (GG-114EA6/GG-B2E06A, unchanged); a
+         non-owner gets ONLY the huevas toast — what he won
+         plus how many more he needs for the full 25% mint
+         discount — and never a GRAM figure, even though the
+         bounty credit itself is unchanged server-side. A dup
+         report paints and toasts nothing. */
+      if (res.d.kingDown && !res.d.dup) {
+        window.__tgKingVerdict = { ownsNft: !!res.d.ownsNft, earned: Number(res.d.earned || 0), bountyNano: Number(res.d.bountyNano || 0), bountyEvolved: !!res.d.bountyEvolved, huevasFaltan: (res.d.huevasFaltan == null ? null : Number(res.d.huevasFaltan)), huevasFull: !!res.d.huevasFull };
+        window.__tgKingBountyNano = Number(res.d.bountyNano || 0);
+        try { if (window.__tgKingPaint) window.__tgKingPaint(); } catch (e) {}
+        if (res.d.ownsNft) {
+          if (Number(res.d.bountyNano || 0) > 0) { try { var blg = 'en'; try { blg = String(lang || 'en').slice(0, 2); } catch (e) {} ffrToast('👑 +' + fmtNanoExact(res.d.bountyNano) + ' GRAM · ' + (blg === 'es' ? 'Botín del Rey' : "King's bounty")); } catch (e) {} }
+        } else if (Number(res.d.earned || 0) > 0) {
+          try { var hlg = 'en'; try { hlg = String(lang || 'en').slice(0, 2); } catch (e) {} var hunit = hlg === 'es' ? 'huevas' : (hlg === 'en' ? 'spawn' : 'pts'); var hL = window.__tgKingHuevasLines(window.__tgKingVerdict); ffrToast('⭐ +' + res.d.earned + ' ' + hunit + (hL.sub ? ' · ' + hL.sub : '')); } catch (e) {}
+        }
+      } else if (Number(res.d.earned || 0) > 0 && !res.d.dup) { try { var tlg = 'en'; try { tlg = String(lang || 'en').slice(0, 2); } catch (e) {} var tunit = tlg === 'es' ? 'huevas' : (tlg === 'en' ? 'spawn' : 'pts'); ffrToast('⭐ +' + res.d.earned + ' ' + tunit + ' · ' + (res.d.points || 0) + ' ' + tunit); } catch (e) {} }
       return true;
     }
     return false;

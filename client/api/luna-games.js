@@ -14703,6 +14703,22 @@ export async function tgHandler(req, res) {
          never credit twice, exactly like the huevas award. */
       let bountyNano = 0;
       let bountyEvolved = false;
+      /* GG-CB48A0 (Goliath): the King-kill victory banner's
+         huevas remainder — how many MORE huevas a NON-OWNER
+         still needs to reach the full mint discount. Computed
+         HERE, with the mint's own math (tgMintPriceFor): each
+         hueva is worth perPointNano = redeemTonPer100 x 1e6 x
+         10 nanotons of discount, and the discount caps at
+         tgDiscountCapNano (discountMaxPct of the 2.6 GRAM
+         base). faltan is the whole-huevas distance from the
+         player's POST-KILL balance to that cap — the smallest
+         balance whose discount value reaches the cap — so the
+         banner's figure and the mint's price can never
+         disagree. Owners get null/false: their banner shows
+         the GRAM bounty, never a huevas line. Display only —
+         no credit, price or balance changes. */
+      let huevasFaltan = null;
+      let huevasFull = false;
       if (kingDown) {
         const prices = await tgGetPrices();
         const fighterRaw = tgTonRaw(String(body.fighter || ''));
@@ -14710,6 +14726,15 @@ export async function tgHandler(req, res) {
         const rateGram = Number(bountyEvolved ? prices.kingBountyEvoGram : prices.kingBountyGram);
         bountyNano = Number.isFinite(rateGram) && rateGram > 0 ? Math.round(rateGram * 1e9) : 0;
         if (bountyNano > 0) p.gram = Math.max(0, Math.floor(Number(p.gram) || 0)) + bountyNano;
+        if (!ownsNft) {
+          const perPointNano = Math.round(Number(prices.redeemTonPer100) * 1e6) * 10;
+          if (perPointNano > 0) {
+            const capNano = tgDiscountCapNano(prices);
+            const balAfter = Math.max(0, Math.floor(Number(p.points) || 0)) + earned;
+            huevasFull = balAfter * perPointNano >= capNano;
+            huevasFaltan = Math.max(0, Math.ceil(capNano / perPointNano) - balAfter);
+          }
+        }
       }
       p.points = Number(p.points || 0) + earned;
       p.totalPoints = Number(p.totalPoints || 0) + earned;
@@ -14721,7 +14746,7 @@ export async function tgHandler(req, res) {
       }
       await tgSavePlayer(p);
       await tgSaveState(uid, s);
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown, ownsNft, bountyNano, bountyEvolved });
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown, ownsNft, bountyNano, bountyEvolved, huevasFaltan, huevasFull });
     }
 
     if (action === 'tgMissionClaim') {
