@@ -9894,7 +9894,6 @@ ffmsRender();
       evolve: 'EVOLUCIONAR',
       ready: '✅ EVOLUCIONADO',
       evolving: '⏳ EVOLUCIONANDO',
-      locked: '🔒 Bloqueado mientras evoluciona — no puede pelear ni venderse',
       matures: 'Maduro en',
       yourEvos: 'TUS EVOLUCIONES',
       none: 'Conecta tu billetera GRAM — tus ranas de la colección aparecen en MIS RANAS y aquí puedes evolucionarlas.',
@@ -9911,7 +9910,6 @@ ffmsRender();
       evolve: 'EVOLVE',
       ready: '✅ EVOLVED',
       evolving: '⏳ EVOLVING',
-      locked: '🔒 Locked while evolving — it cannot fight or be listed',
       matures: 'Matures in',
       yourEvos: 'YOUR EVOLUTIONS',
       none: 'Connect your GRAM wallet — your collection frogs appear in MY GRAM FROGS and can be evolved here.',
@@ -10028,6 +10026,21 @@ ffmsRender();
   function cdSpan(e){
     return '<span data-evo-cd="' + Number(e.readyAt || 0) + '" style="color:#ffe9a8;font-weight:900">' + fmtClock(Number(e.readyAt || 0) - Date.now()) + '</span>';
   }
+  /* GG-9F2B17: the pending lock renders as a compact chip —
+     🔒 + the live countdown ONLY. The old full sentence
+     ('🔒 Bloqueado mientras evoluciona — no puede pelear ni
+     venderse') sat in the rows' flex:none right column as one
+     long line: it ran off the right edge, overlapped the name
+     and shoved the page sideways (Goliath's photo). The chip is
+     nowrap and sized to its field; its countdown reuses the
+     data-evo-cd span, so the existing 1s ticker drives it. */
+  function lockChip(e){
+    /* the block wrapper matters: the chip must STACK above the
+       ⚡ speed-up button — as a bare inline-block it flows onto
+       the button's line and the column balloons to chip+button
+       width, crushing the name column again. */
+    return '<div><span style="display:inline-block;font-size:12px;font-weight:900;color:#ffb3ab;background:rgba(255,120,110,.13);border:1px solid rgba(255,179,171,.4);border-radius:999px;padding:3px 9px;white-space:nowrap">🔒 ' + cdSpan(e) + '</span></div>';
+  }
 
   function render(){
     var s = S();
@@ -10072,8 +10085,7 @@ ffmsRender();
         if (e && e.state === 'ready') {
           right.innerHTML = '<span style="font-size:12px;font-weight:900;color:#c9a7ff">' + s.ready + '</span>';
         } else if (e) {
-          right.innerHTML = '<div style="font-size:12px">' + s.matures + ' ' + cdSpan(e) + '</div>' +
-            '<div style="font-size:10.5px;color:#ffb3ab;font-weight:800;margin-top:3px">' + s.locked + '</div>';
+          right.innerHTML = lockChip(e);
           var sb = document.createElement('button');
           sb.type = 'button'; sb.className = 'btn gold';
           sb.style.cssText = 'margin-top:6px;padding:7px 12px;font-size:12.5px';
@@ -10120,8 +10132,7 @@ ffmsRender();
           if (e.state === 'ready') {
             right.innerHTML = '<span style="font-size:12px;font-weight:900;color:#c9a7ff">' + s.ready + '</span>';
           } else {
-            right.innerHTML = '<div style="font-size:12px">' + s.matures + ' ' + cdSpan(e) + '</div>' +
-              '<div style="font-size:10.5px;color:#ffb3ab;font-weight:800;margin-top:3px">' + s.locked + '</div>';
+            right.innerHTML = lockChip(e);
             var sb2 = document.createElement('button');
             sb2.type = 'button'; sb2.className = 'btn gold';
             sb2.style.cssText = 'margin-top:6px;padding:7px 12px;font-size:12.5px';
