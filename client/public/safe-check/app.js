@@ -3558,7 +3558,7 @@ if (typeof document !== "undefined") {
   /* Beer / Wine is not a scan category — it opens the Find My Beer /
      Find My Wine page in a new tab and never touches scanCat, the
      gated lookups or entitlements. */
-  function openBeerWine(){ window.open("https://muse.ai/s/special-brew-wxj6xpxbixv3xoqxw/zU2edr60vyzV-qFRFdGCnFYO8VtQ-9JqMpre7wEYlL8", "_blank", "noopener"); }
+  function openBeerWine(){ window.open("/beer/", "_blank", "noopener"); }
   document.getElementById("catBeer").addEventListener("click", openBeerWine);
   document.getElementById("catBeerMain").addEventListener("click", openBeerWine);
   document.getElementById("barcodeInput").addEventListener("keydown", function(ev){ if (ev.key === "Enter") routeScan(ev.target.value); });
