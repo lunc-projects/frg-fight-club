@@ -15367,6 +15367,54 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ok: true, tg: true, id });
     }
 
+    /* GG-F8EF2C: one-time migration, owner-only — convert the
+       legacy GRAM-priced P2P listings to Stars so the market is
+       buyable again. When purchases went Stars-only (GG-80DFD6),
+       the listings created before Stars pricing kept currency
+       'ton' (or no currency field at all): the board renders
+       them with buying disabled and the sale itself is refused
+       by tgP2pQuote. Each LIVE legacy listing is converted in
+       place at the game's own twin rule (tgStarsTwin of its
+       GRAM price at the live starValueTon — the same Stars
+       figure the board already showed beside the GRAM price),
+       its GRAM price is cleared, and the record is stamped
+       (convertedFromGram + convertedAt) for audit. A converted
+       record is indistinguishable from a native Stars listing
+       in every read path. Listings in any other state (a paid
+       sale awaiting its transfer, a completed or cancelled
+       sale) are NEVER touched — they are reported as skipped.
+       Idempotent: a converted listing reads as Stars, so a
+       second run converts nothing. body.dryRun reports the
+       classification without writing. */
+    if (action === 'tgAdminConvertGramListings') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const dryRun = !!(body && body.dryRun);
+      const prices = await tgGetPrices();
+      const all = await tgMarketAll();
+      const converted = [], skipped = [], alreadyStars = [];
+      for (const l of all) {
+        if (!l || !l.id) continue;
+        const brief = { id: l.id, name: l.name || '', index: (l.index === undefined ? null : l.index), sellerTgId: l.sellerTgId || '', sellerWallet: l.sellerWallet || '', status: l.status || '' };
+        if (l.currency === 'stars') {
+          if (l.status === 'live') alreadyStars.push({ ...brief, priceStars: Math.floor(Number(l.priceStars) || 0) });
+          continue;
+        }
+        if (l.status !== 'live') { skipped.push({ ...brief, priceTon: (l.priceTon === undefined ? null : l.priceTon), reason: 'not_live' }); continue; }
+        const stars = tgStarsTwin(l.priceTon, prices);
+        if (!(stars > 0)) { skipped.push({ ...brief, priceTon: (l.priceTon === undefined ? null : l.priceTon), reason: 'bad_gram_price' }); continue; }
+        if (!dryRun) {
+          l.convertedFromGram = Number(l.priceTon);
+          l.convertedAt = Date.now();
+          l.priceStars = stars;
+          l.currency = 'stars';
+          l.priceTon = null;
+          await tgMarketSave(l);
+        }
+        converted.push({ ...brief, priceTon: Number(l.priceTon), priceStars: stars });
+      }
+      return res.status(200).json({ ok: true, tg: true, dryRun, starValueTon: Number(prices.starValueTon), total: all.length, converted, alreadyStars, skipped });
+    }
+
     /* Wallet link (GG-CF311C): the player records the TON
        wallet they connected as their payout address. The
        identity is the validated initData (a player can only
