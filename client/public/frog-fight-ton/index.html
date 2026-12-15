@@ -838,6 +838,14 @@ window.__tgEnvApply = function(env){
 #tgDepSheet .depSend{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
 #tgDepSheet .depSend:disabled{opacity:.5;cursor:default}
 #tgDepSheet p{font-size:14px;line-height:1.45;color:#e9f5ee;margin:8px 0 0}
+#tgObSheet{position:fixed;inset:0;z-index:460;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
+#tgObSheet.open{display:flex}
+#tgObSheet .obInput{width:100%;box-sizing:border-box;padding:11px;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.4);color:#fff;font-size:16px;font-weight:800;margin-top:10px}
+#tgObSheet .obBtn{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
+#tgObSheet .obBtn:disabled{opacity:.5;cursor:default}
+#tgObSheet .obGhost{width:100%;margin-top:8px;padding:11px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:14px;font-weight:800;cursor:pointer}
+#tgObSheet .obGhost:disabled{opacity:.5;cursor:default}
+#tgObSheet p{font-size:14px;line-height:1.45;color:#e9f5ee;margin:8px 0 0}
 body.playing #tgStrip{display:none!important}
 </style>
 <div id="tgStrip" aria-label="Balances">
@@ -1631,6 +1639,22 @@ body.playing #tgStrip{display:none!important}
       <div class="ffSetHead"><b id="tgDepTitle">⭐</b><button type="button" id="tgDepClose" aria-label="Close">✖</button></div>
       <div id="tgDepBody"></div>
       <div class="note" id="tgDepNote" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+<!-- NEW-USER ONBOARDING SHEET (GG-E14F1B + GG-183521, Goliath):
+     shown ONLY to a genuinely new user (server record field
+     obStep > 0 — the tg surface stamps it at first registration
+     and the module at the end of this file drives the steps):
+     1) player name — MANDATORY, no close button on purpose;
+     2) community invite — optional, join / already-in / skip all
+     advance; 3) the game jumps straight into a practice battle.
+     Existing players never see it (their obStep is 0). -->
+  <div id="tgObSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="tgObTitle">🐸</b></div>
+      <div id="tgObBody"></div>
+      <div class="note" id="tgObNote" style="margin-top:10px"></div>
     </div>
   </div>
 
@@ -7796,6 +7820,10 @@ discountMaxPct of the price);
     /* GG-94398A: the player's evolutions ride the same push into
        the evolutions module (card, countdowns, fighter look). */
     try { if (window.__tgEvoApply) window.__tgEvoApply(d); } catch (e) {}
+    /* GG-E14F1B: the new-user onboarding flow rides the same
+       push (obStep off the record; 0 for every existing player,
+       so this is a no-op for them). */
+    try { if (window.__tgObApply) window.__tgObApply(d); } catch (e) {}
     /* GG-F60154: the splash's state gate — an applied tg state
        means the game's data channel is live. */
     try { if (window.__splashGate) window.__splashGate('state'); } catch (e) {}
@@ -11491,6 +11519,183 @@ discountMaxPct of the price);
   sheet.addEventListener('click', function(ev){ if (ev.target === sheet) sheet.classList.remove('open'); });
   var lastLang = gl();
   setInterval(function(){ if (gl() !== lastLang) { lastLang = gl(); render(); } }, 1500);
+})();
+</script>
+<script>
+/* ===== 🐸 NEW-USER ONBOARDING (GG-E14F1B + GG-183521, Goliath) =====
+   The first-entry flow for a GENUINELY NEW user, approved by
+   Goliath with one ruling: the NAME is mandatory, everything
+   else optional. The server record carries the step (obStep,
+   served by tgPublic on every state push; the tg module's
+   applyState forwards each push to window.__tgObApply):
+     1 — name pending: the sheet asks for a player name,
+         prefilled with the Telegram name off the record. No
+         close button and no skip — the step only advances when
+         the server accepts a name (tgOnboardName). The saved
+         name is the record's name field — the one the ranking
+         and PvP read — and the page's own name box/store are
+         synced to it so a later hello cannot revert it.
+     2 — community pending: an OPTIONAL invitation to
+         https://t.me/frogfightchat (join button opens it via
+         the Telegram link API). "Ya estoy dentro" and "Saltar"
+         both advance (tgOnboardStep 'community'); membership
+         is never checked — the game cannot verify it.
+     3 — practice pending: the sheet closes and the game jumps
+         straight into a practice battle (startPractice — the
+         same free practice the engine already runs: no life,
+         no rewards), then reports 'practiced' so the flow
+         closes on the server too.
+   The step lives server-side, so closing mid-flow resumes at
+   the pending step on the next open. Existing players have
+   obStep 0 and never see any of this. ES + EN like the other
+   tg sheets; every other language falls back to EN. */
+(function(){
+  var sheet = document.getElementById('tgObSheet'); if (!sheet) return;
+  var titleEl = document.getElementById('tgObTitle');
+  var bodyEl = document.getElementById('tgObBody');
+  var noteEl = document.getElementById('tgObNote');
+  var curStep = 0;          /* step on screen now (0 = sheet closed) */
+  var busy = false;
+  var practiceLaunched = false;  /* once per page session; a NEW session with step 3 still pending relaunches — that IS the resume */
+  var lastLang = '';
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function S(){
+    return lg() === 'es' ? {
+      nameTitle: '🐸 ¡Bienvenido a Frog Fight!',
+      nameCopy: 'Elige tu nombre de jugador: es el que todos verán en el ranking y en los duelos. Este paso es obligatorio — el nombre no puede quedar vacío.',
+      namePh: 'Tu nombre de jugador',
+      nameBtn: 'Guardar y seguir',
+      nameErr: 'Escribe un nombre válido: de 3 a 16 caracteres y sin enlaces.',
+      commTitle: '💬 Únete a la comunidad',
+      commCopy: 'En la comunidad de Telegram hay noticias, torneos y ayuda de otros jugadores. Unirte es opcional — puedes saltar este paso.',
+      joinBtn: '💬 Unirme a la comunidad',
+      inBtn: 'Ya estoy dentro',
+      skipBtn: 'Saltar',
+      saving: 'Guardando…'
+    } : {
+      nameTitle: '🐸 Welcome to Frog Fight!',
+      nameCopy: 'Choose your player name: it is the one everyone will see in the ranking and in duels. This step is mandatory — the name cannot be left empty.',
+      namePh: 'Your player name',
+      nameBtn: 'Save and continue',
+      nameErr: 'Enter a valid name: 3 to 16 characters and no links.',
+      commTitle: '💬 Join the community',
+      commCopy: 'The Telegram community has news, tournaments and help from other players. Joining is optional — you can skip this step.',
+      joinBtn: '💬 Join the community',
+      inBtn: "I'm already in",
+      skipBtn: 'Skip',
+      saving: 'Saving…'
+    };
+  }
+  function mk(tag, cls, txt){
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (txt != null) el.textContent = txt;
+    return el;
+  }
+  function renderName(d){
+    var L = S();
+    titleEl.textContent = L.nameTitle;
+    bodyEl.innerHTML = '';
+    bodyEl.appendChild(mk('p', '', L.nameCopy));
+    var inp = mk('input', 'obInput');
+    inp.type = 'text'; inp.id = 'tgObName'; inp.maxLength = 16; inp.autocomplete = 'off';
+    inp.placeholder = L.namePh;
+    inp.value = (d && d.name) || '';
+    bodyEl.appendChild(inp);
+    var b = mk('button', 'obBtn', L.nameBtn);
+    b.type = 'button'; b.disabled = busy;
+    b.addEventListener('click', saveName);
+    bodyEl.appendChild(b);
+    if (noteEl) noteEl.textContent = '';
+  }
+  function saveName(){
+    if (busy) return;
+    var L = S();
+    var inp = document.getElementById('tgObName');
+    var v = inp ? inp.value.trim().replace(/\s+/g, ' ') : '';
+    if (v.length < 3 || /https?:|www\.|t\.me\//i.test(v)) { if (noteEl) noteEl.textContent = L.nameErr; return; }
+    busy = true;
+    var btn = bodyEl.querySelector('.obBtn'); if (btn) { btn.disabled = true; btn.textContent = L.saving; }
+    tgpCall('tgOnboardName', { name: v }).then(function(d){
+      busy = false;
+      if (d && d.ok) {
+        /* Keep the page's own name source in step (the #nameInput
+           box + ffNameSave store that every hello reads), so the
+           chosen name is also what later hellos send. */
+        try {
+          var ni = document.getElementById('nameInput');
+          if (ni) ni.value = v;
+          if (typeof ffNameSave === 'function') ffNameSave(v);
+        } catch (e) {}
+        apply(d);
+        try { if (window.__tgStateRefresh) window.__tgStateRefresh(); } catch (e) {}
+      } else {
+        if (noteEl) noteEl.textContent = L.nameErr;
+        var b2 = bodyEl.querySelector('.obBtn'); if (b2) { b2.disabled = false; b2.textContent = L.nameBtn; }
+      }
+    });
+  }
+  function renderCommunity(){
+    var L = S();
+    titleEl.textContent = L.commTitle;
+    bodyEl.innerHTML = '';
+    bodyEl.appendChild(mk('p', '', L.commCopy));
+    var j = mk('button', 'obBtn', L.joinBtn);
+    j.type = 'button';
+    j.addEventListener('click', function(){
+      try {
+        var wa = window.Telegram && window.Telegram.WebApp;
+        if (wa && wa.openTelegramLink) wa.openTelegramLink('https://t.me/frogfightchat');
+        else window.open('https://t.me/frogfightchat', '_blank');
+      } catch (e) {}
+    });
+    bodyEl.appendChild(j);
+    var inB = mk('button', 'obBtn', L.inBtn);
+    inB.type = 'button'; inB.disabled = busy;
+    inB.addEventListener('click', advanceCommunity);
+    bodyEl.appendChild(inB);
+    var sk = mk('button', 'obGhost', L.skipBtn);
+    sk.type = 'button'; sk.disabled = busy;
+    sk.addEventListener('click', advanceCommunity);
+    bodyEl.appendChild(sk);
+    if (noteEl) noteEl.textContent = '';
+  }
+  function advanceCommunity(){
+    if (busy) return;
+    busy = true;
+    bodyEl.querySelectorAll('button').forEach(function(b){ b.disabled = true; });
+    tgpCall('tgOnboardStep', { step: 'community' }).then(function(d){
+      busy = false;
+      if (d && d.ok) apply(d);
+      else { curStep = 0; apply({ tg: true, obStep: 2 }); } /* re-render the step so the player can retry */
+    });
+  }
+  function closeSheet(){ sheet.classList.remove('open'); curStep = 0; }
+  function apply(d){
+    if (!d || !d.tg) return;
+    var step = Math.max(0, Math.floor(Number(d.obStep) || 0));
+    if (step === 0) { if (curStep !== 0) closeSheet(); return; }
+    if (step === 3) {
+      closeSheet();
+      if (!practiceLaunched) {
+        practiceLaunched = true;
+        try { if (typeof startPractice === 'function') startPractice(); } catch (e) {}
+        tgpCall('tgOnboardStep', { step: 'practiced' }).then(function(d2){
+          if (d2 && d2.ok) apply(d2);
+          try { if (window.__tgStateRefresh) window.__tgStateRefresh(); } catch (e) {}
+        });
+      }
+      return;
+    }
+    var langNow = lg();
+    var typing = document.activeElement && document.activeElement.id === 'tgObName';
+    if (curStep === step && lastLang === langNow && sheet.classList.contains('open')) return;
+    if (typing && curStep === step) return; /* never wipe a name being typed on a state push */
+    curStep = step; lastLang = langNow;
+    if (step === 1) renderName(d); else renderCommunity();
+    sheet.classList.add('open');
+  }
+  window.__tgObApply = apply;
 })();
 </script>
 </body>

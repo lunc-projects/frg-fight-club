@@ -12767,7 +12767,14 @@ function tgEvoReadySet(p, now) {
 }
 
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  /* GG-E14F1B: obStep is the new-user onboarding step (0/absent =
+     done — every pre-existing record merges to 0 here and never
+     sees the flow; ONLY the tgHello/tgState registration branch
+     stamps 1 on a genuinely new record). Steps: 1 = name pending
+     (mandatory), 2 = community pending (optional), 3 = practice
+     pending (the page launches the practice fight, then reports
+     'practiced' to close the flow). */
+  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -12855,6 +12862,7 @@ async function tgPublic(p, s, xUrl) {
   const cyc = tgCycle(Date.now());
   return {
     ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '', username: p.username || '',
+    obStep: Math.max(0, Math.floor(Number(p.obStep) || 0)), /* GG-E14F1B: onboarding step for the page's first-entry flow (0 = done / not a new user) */
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter — since GG-D65F63 a real balance (see tgStarsBalanceCredit) */
     starsWd: (p.starsWd && typeof p.starsWd === 'object')
@@ -14918,6 +14926,7 @@ export async function tgHandler(req, res) {
       let p = await tgGetPlayer(uid);
       if (!p) {
         p = tgBlankPlayer(uid, Date.now());
+        p.obStep = 1; /* GG-E14F1B: a record born HERE is a genuinely new user — onboarding starts at the mandatory name step. Records that already exist never pass through this branch, so no current player is ever onboarded retroactively. */
         tgCycleTouch(p, Date.now()); /* stamp the current cycle */
         p.name = bodyName || tgName;
         if (tgUsername) p.username = tgUsername;
@@ -14953,6 +14962,56 @@ export async function tgHandler(req, res) {
       await tgMarketSettleFor(uid);
       const pFresh = await tgGetPlayer(uid);
       if (pFresh) p = pFresh;
+      const s = await tgGetState(uid);
+      return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
+    }
+
+    /* ================= NEW-USER ONBOARDING (GG-E14F1B + GG-183521) =================
+       Goliath's approved flow for a GENUINELY NEW user (a record
+       first created by the tgHello/tgState branch above, which
+       stamps obStep = 1): (1) set a player name — MANDATORY, the
+       flow cannot advance without one (GG-183521: "que el nombre
+       sea obligatorio, el resto déjalo opcional"); (2) an OPTIONAL
+       invitation to the Telegram community; (3) the game jumps
+       straight into a practice battle (the page launches it and
+       reports back). The step lives on the player record, so a
+       player who closes mid-flow resumes at the pending step on
+       the next open, on any device. Existing records carry
+       obStep 0/absent and neither action ever moves them. Both
+       actions are idempotent: a call that does not match the
+       current step changes nothing and just returns the state. */
+    if (action === 'tgOnboardName') {
+      const p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      if (Number(p.obStep || 0) === 1) {
+        const rawName = String(body.name || '');
+        const nm = ffrCleanName(rawName);
+        /* Same sanitizer as every other name on this surface
+           (which also caps at 16 chars, the game's name length
+           everywhere); the step additionally demands a real
+           name: at least 3 characters and no links. */
+        if (nm.length < 3 || /https?:|www\.|t\.me\//i.test(rawName)) {
+          return res.status(400).json({ ok: false, error: 'bad name', code: 'bad_name' });
+        }
+        p.name = nm; /* the record field the ladder and PvP read */
+        p.obStep = 2;
+        await tgSavePlayer(p);
+      }
+      const s = await tgGetState(uid);
+      return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
+    }
+
+    if (action === 'tgOnboardStep') {
+      const p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      const step = String(body.step || '');
+      const cur = Number(p.obStep || 0);
+      /* 'community' resolves step 2 either way (joined or
+         skipped — membership is never verified, the game
+         cannot check it); 'practiced' closes the flow once
+         the page has launched the practice fight. */
+      if (step === 'community' && cur === 2) { p.obStep = 3; await tgSavePlayer(p); }
+      else if (step === 'practiced' && cur === 3) { p.obStep = 0; await tgSavePlayer(p); }
       const s = await tgGetState(uid);
       return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
     }
