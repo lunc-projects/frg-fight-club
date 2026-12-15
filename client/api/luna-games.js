@@ -12206,6 +12206,12 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     l.paidStars = Math.floor(Number((inv && inv.stars) || l.priceStars || 0));
     l.chargeId = String(chargeId || '');
     await tgMarketSave(l);
+    /* GG-290458: the seller hears about the paid sale at
+       once — a bot DM with the NFT's full name and a button
+       into the market, where his card carries the guided
+       sign-the-transfer action. Exactly once per sale (the
+       DM claims its own key); best-effort, never un-pays. */
+    try { await tgMarketSaleDm(l); } catch (e) { console.error('market sale dm failed:', e && e.message); }
     return { kind: 'p2p', listingId: id, priceStars: l.priceStars };
   }
   if (product === 'lives') {
@@ -14344,6 +14350,51 @@ async function tgPvpDm(ch) {
     if (!(j && j.ok)) console.error('pvp dm not delivered:', j && j.description);
     return !!(j && j.ok);
   } catch (e) { console.error('pvp dm error:', e && e.message); return false; }
+}
+/* GG-290458: the P2P seller notification DM, sent by the API
+   with the bot token when a sale flips to
+   'paid_pending_transfer' — the same channel as tgPvpDm (the
+   bot process needs no change). The send is claimed under an
+   NX key on the listing id BEFORE it fires, so the seller is
+   told exactly once per sale even if a credit is replayed.
+   The button opens the Mini App with startapp=market, which
+   the page routes to the market view where the sale card
+   waits with its sign-the-transfer button. A listing with
+   no seller Telegram id gets no DM. Best-effort throughout:
+   a failed DM never un-pays a sale — the in-game MIS VENTAS
+   card is the authoritative notice. */
+const TG_GAME_URL = 'https://frg-fight-club.vercel.app/frog-fight-ton/';
+async function tgMarketSaleDm(l) {
+  try {
+    if (!l || !l.sellerTgId) return false;
+    const claim = await packPipeline([['SET', tgKey('marketdm:' + l.id), '1', 'NX']]);
+    if (!(claim && claim[0] && claim[0].result)) return false;
+    const token = tgPvpBotToken();
+    if (!token) return false;
+    const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+    const bw = String(l.buyerWallet || '');
+    const bwShort = bw.length > 14 ? bw.slice(0, 10) + '…' + bw.slice(-4) : bw;
+    const label = String(l.name || 'Frog Fighter') + ' #' + (l.index != null ? l.index : '');
+    const price = Math.floor(Number(l.paidStars || l.priceStars || 0));
+    const text = '💸 ¡Vendiste un NFT en Frog Fight!\n'
+      + '🐸 ' + label + ' — ' + price + ' ⭐\n'
+      + 'Comprador: ' + bwShort + '\n'
+      + 'El comprador ya pagó. Firma la transferencia del NFT desde el juego: tu venta está en Mercado → Mis ventas.\n\n'
+      + '💸 You sold an NFT in Frog Fight!\n'
+      + '🐸 ' + label + ' — ' + price + ' ⭐\n'
+      + 'Buyer: ' + bwShort + '\n'
+      + 'The buyer has paid. Sign the NFT transfer from the game: your sale is under Market → My sales.';
+    const r = await fetch(base + '/bot' + token + '/sendMessage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: String(l.sellerTgId), text,
+        reply_markup: { inline_keyboard: [[{ text: '✍️ Firmar la transferencia / Sign the transfer', web_app: { url: TG_GAME_URL + '?startapp=market' } }]] },
+      }),
+    });
+    const j = await r.json().catch(() => null);
+    if (!(j && j.ok)) console.error('market sale dm not delivered:', j && j.description);
+    return !!(j && j.ok);
+  } catch (e) { console.error('market sale dm error:', e && e.message); return false; }
 }
 function tgPvpPublicCh(ch, uid) {
   if (!ch) return null;
