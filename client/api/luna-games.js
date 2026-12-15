@@ -11097,6 +11097,13 @@ function tgStarsParseProduct(raw) {
      priced buyer-aware at invoice time (tgMintPriceFor), never
      by the flat tgStarsPriceFor table. */
   if (s === 'mint') return 'mint';
+  /* GG-55E6B5: 'topup:<pack>' — a Stars balance TOP-UP (the
+     (+) beside the strip's Stars pill): the player buys
+     IN-GAME Stars balance with real Telegram Stars, credited
+     1:1 by tgStarsApplyCredit. Only the four preset packs
+     exist — any other amount is not a product. */
+  const tm = /^topup:(50|100|250|500)$/.exec(s);
+  if (tm) return 'topup:' + tm[1];
   /* GG-D65F63: 'p2p:<listingId>' — a Stars-priced P2P market
      listing; priced from the listing record itself at invoice
      time (tgP2pQuote), never from the config. */
@@ -11147,12 +11154,22 @@ function tgEvoProductParts(product) {
   if (sp) return { kind: 'evospeed', addr: sp[1] };
   return null;
 }
+/* GG-55E6B5: the preset Stars top-up packs (the (+) beside
+   the strip's Stars pill). The pack size IS the price AND the
+   credited amount — 1 real Star buys 1 in-game Star of
+   balance, so no config rate is involved anywhere. */
+const TG_TOPUP_PACKS = [50, 100, 250, 500];
 /* The Stars price of a product from the LIVE config — the same
    figures the GG-8E3204 sheet displays. Returns { stars,
    title, desc } (+ coll/code for a boost), { paused: true }
    for a boost while the shop is paused, or null. Titles stay
    inside Telegram's 32-char createInvoiceLink limit. */
 async function tgStarsPriceFor(product, prices) {
+  if (product.startsWith('topup:')) {
+    const n = Math.floor(Number(product.slice(6)) || 0);
+    if (!TG_TOPUP_PACKS.includes(n)) return null;
+    return { stars: n, title: 'Frog Fight Stars Top-Up', desc: n + ' Stars of in-game balance, credited to your game account. / ' + n + ' Stars de saldo interno, acreditados a tu cuenta del juego.' };
+  }
   if (product === 'bg') {
     const stars = Math.round(Number(prices.bgPriceStars));
     if (!(stars > 0)) return null;
@@ -11277,9 +11294,14 @@ async function tgP2pQuote(uid, product) {
    settlement transition (a verified transfer completing a
    sale, and the balance-refund of an expired balance-paid
    sale) — both one-way state flips, so a credit can never
-   land twice for the same sale. Debits happen only in
-   tgStarsPayBalance / tgStarsWithdraw, each against its own
-   persisted record. No other code path moves this field. */
+   land twice for the same sale — and, since GG-55E6B5, from
+   the top-up branch of tgStarsApplyCredit (a paid 'topup:<n>'
+   Stars invoice credits n of balance 1:1; the charge-id
+   claim upstream of that single crediting point is what
+   keeps a replayed payment from crediting twice). Debits
+   happen only in tgStarsPayBalance / tgStarsWithdraw, each
+   against its own persisted record. No other code path moves
+   this field. */
 async function tgStarsBalanceCredit(uid, stars) {
   const n = Math.floor(Number(stars) || 0);
   if (!(n > 0)) return 0;
@@ -11303,6 +11325,133 @@ async function tgGramBalanceCredit(uid, nano) {
   p.gram = Math.max(0, Math.floor(Number(p.gram) || 0)) + n;
   await tgSavePlayer(p);
   return p.gram;
+}
+/* GG-55E6B5 (Goliath): GRAM DEPOSITS — the (+) beside the
+   strip's GRAM pill. A player sends GRAM from their LINKED
+   wallet to the OWNER's wallet (Goliath's own linked wallet
+   on his player record — the same wallet he pays withdrawals
+   from; this surface holds no keys and receives nothing
+   itself). The flow mirrors the P2P settlement discipline:
+   tgGramDepositStart records a PENDING deposit bound to the
+   player's linked wallet + the exact amount, carrying a
+   unique reference the transfer's text comment must carry;
+   settlement (tgGramDepositSettle, driven by the player's
+   tgGramDepositCheck) credits ONLY when tonapi's event feed
+   for the owner's account shows a completed TonTransfer
+   that matches on ALL of: the reference in its comment, the
+   sender == the player's linked wallet, the recipient ==
+   the owner's wallet, the amount >= the declared amount,
+   and a timestamp at/after the deposit was opened (a small
+   skew allowance). The credit is the amount that ACTUALLY
+   arrived. Exactly-once is two locks deep: the deposit
+   record's own pending→credited flip, and a claim key per
+   transaction hash (tg:gramdeptx:<hash>) taken with SET NX
+   BEFORE the credit moves, so neither a replayed check nor
+   a second deposit can ever spend the same transfer twice.
+   A deposit is NOT earnings: the credit runs through
+   tgGramBalanceCredit (which never touches the GG-66049A
+   gramEarned counter), and the settle pre-stamps an unstarted
+   counter from the PRE-credit balance, so a deposit can
+   never inflate the ranking's earned column — not even as a
+   player's first-ever save. No fee is taken on a deposit. */
+const TG_DEP_MIN_NANO = 100000000; /* 0.1 GRAM — dust/spam floor */
+const TG_DEP_MAX_NANO = 10000000000000; /* 10,000 GRAM sanity cap */
+const TG_DEP_TTL_MS = 24 * 3600 * 1000;
+const TG_DEP_SKEW_MS = 5 * 60 * 1000;
+async function tgGramDepositGet(id) {
+  if (!/^d[a-z0-9]{6,24}$/.test(String(id || ''))) return null;
+  const out = await packPipeline([['GET', tgKey('gramdep:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { /* fall through */ } }
+  return null;
+}
+async function tgGramDepositSave(dep) {
+  await packPipeline([['SET', tgKey('gramdep:' + dep.id), JSON.stringify(dep)]]);
+  return dep;
+}
+/* The owner's deposit destination: his own linked wallet off
+   his player record (raw + the friendly form he linked).
+   Null when he has none linked — deposits fail closed. */
+async function tgDepOwnerWallet() {
+  const op = await tgGetPlayer(TG_ADMIN_ID);
+  const friendly = String((op && op.wallet) || '');
+  const raw = tgTonRaw(friendly);
+  return raw ? { raw, friendly } : null;
+}
+/* Recent completed GRAM transfers INTO an account, read from
+   tonapi's account-events feed (the same public-chain read
+   family as tgNftsFor). Defensive parsing: only actions of
+   type TonTransfer with a success status count, and any
+   malformed entry is skipped, never guessed at. Returns
+   [{ hash, at (ms), fromRaw, toRaw, amountNano (string),
+   comment }] — newest first, as tonapi serves them. */
+async function tgTonTransfersTo(rawAddr) {
+  const url = 'https://tonapi.io/v2/accounts/' + encodeURIComponent(rawAddr) + '/events?limit=100';
+  const j = await tgFetchJson(url, 15000);
+  const events = (j && Array.isArray(j.events)) ? j.events : [];
+  const out = [];
+  for (const ev of events) {
+    const hash = String((ev && ev.event_id) || '');
+    if (!hash) continue;
+    const at = Math.floor(Number(ev && ev.timestamp) || 0) * 1000;
+    const actions = Array.isArray(ev && ev.actions) ? ev.actions : [];
+    for (const a of actions) {
+      if (!a || a.type !== 'TonTransfer') continue;
+      if (a.status && a.status !== 'ok') continue;
+      const t = a.TonTransfer || {};
+      const fromRaw = tgTonRaw(String((t.sender && t.sender.address) || ''));
+      const toRaw = tgTonRaw(String((t.recipient && t.recipient.address) || ''));
+      const amount = Number(t.amount);
+      if (!fromRaw || !toRaw || !Number.isFinite(amount) || !(amount > 0)) continue;
+      out.push({ hash, at, fromRaw, toRaw, amountNano: String(Math.floor(amount)), comment: String(t.comment || '') });
+    }
+  }
+  return out;
+}
+/* Settle one deposit record: verify → claim → credit, or
+   leave it pending (an unverifiable transfer is simply not
+   settled yet — the player re-checks). An expired pending
+   record flips to 'expired' and can never credit after. */
+async function tgGramDepositSettle(dep) {
+  if (!dep || dep.status === 'credited') return dep;
+  const now = Date.now();
+  if (dep.status === 'pending' && now > Number(dep.expiresAt || 0)) {
+    dep.status = 'expired';
+    await tgGramDepositSave(dep);
+    return dep;
+  }
+  if (dep.status !== 'pending') return dep;
+  let transfers = null;
+  try { transfers = await tgTonTransfersTo(dep.toRaw); } catch (e) { transfers = null; }
+  if (!transfers) return dep; /* tonapi unreachable — stays pending, never guessed */
+  const wantNano = BigInt(String(dep.amountNano || '0'));
+  const hit = transfers.find((t) =>
+    t.comment.includes(dep.ref)
+    && t.fromRaw === dep.walletRaw
+    && t.toRaw === dep.toRaw
+    && BigInt(t.amountNano) >= wantNano
+    && t.at >= Number(dep.at || 0) - TG_DEP_SKEW_MS);
+  if (!hit) return dep;
+  /* Claim the transaction BEFORE any credit moves: SET NX on
+     the hash key — a lost claim means this transfer already
+     funded a deposit, so this one stays pending for review
+     and nothing is credited. */
+  const nx = await packPipeline([['SET', tgKey('gramdeptx:' + hit.hash), dep.id, 'NX']]);
+  if (!(nx && nx[0] && nx[0].result)) return dep;
+  /* Pre-stamp an unstarted gramEarned counter from the
+     PRE-credit balance (tgGetPlayer already seeds it in
+     memory at load): the deposit that follows must not grow
+     the earned counter, not even as a first save. */
+  const pl = await tgGetPlayer(dep.uid);
+  if (pl) await tgSavePlayer(pl);
+  const credited = Math.floor(Number(hit.amountNano) || 0);
+  await tgGramBalanceCredit(dep.uid, credited);
+  dep.status = 'credited';
+  dep.txHash = hit.hash;
+  dep.creditedNano = String(credited);
+  dep.creditedAt = now;
+  await tgGramDepositSave(dep);
+  return dep;
 }
 /* GG-66049A (Goliath): the lifetime GRAM-earned counter behind
    the public ranking's GRAM column ("lo ganado en GRAM por cada
@@ -11486,6 +11635,19 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
   const now = Date.now();
   const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
   tgCycleTouch(p, now);
+  /* GG-55E6B5: a Stars TOP-UP — the pack's Stars land as
+     in-game balance, 1:1, through the balance's one credit
+     writer (tgStarsBalanceCredit). This function runs ONLY
+     behind the charge-id claim in tgStarsProcessPayment (or
+     the balance path — which refuses top-ups outright: paying
+     a top-up WITH the balance would be a meaningless loop),
+     so a replayed payment can never credit twice. */
+  if (product.startsWith('topup:')) {
+    const n = Math.floor(Number(product.slice(6)) || 0);
+    if (!TG_TOPUP_PACKS.includes(n)) throw new Error('bad topup pack: ' + product);
+    const bal = await tgStarsBalanceCredit(uid, n);
+    return { kind: 'topup', stars: n, balance: bal };
+  }
   /* GG-9E5C50: the PRIMARY MINT. The huevas that funded the
      discount are CONSUMED (they were earned toward exactly
      this purchase — the invoice priced them in, and the
@@ -13686,6 +13848,11 @@ export async function tgHandler(req, res) {
       if (!tgStarsLive()) return res.status(503).json({ ok: false, error: 'stars_not_live' });
       const product = tgStarsParseProduct(body.product);
       if (!product) return res.status(400).json({ ok: false, error: 'bad product' });
+      /* GG-55E6B5: a top-up can never be bought WITH the
+         balance — debiting n to credit n is a meaningless
+         loop, so the product is refused here even though it
+         prices fine on the invoice path. */
+      if (product.startsWith('topup:')) return res.status(400).json({ ok: false, error: 'bad product' });
       const payNonce = String(body.payNonce || '');
       if (!/^[a-z0-9]{8,32}$/.test(payNonce)) return res.status(400).json({ ok: false, error: 'bad pay nonce' });
       const nx = await packPipeline([['SET', tgKey('balpay:' + uid + ':' + payNonce), '1', 'NX', 'EX', '86400']]);
@@ -13856,6 +14023,76 @@ export async function tgHandler(req, res) {
       return res.status(200).json({
         ...(await tgPublic(p, s, '')),
         withdrawal: { id: wd.id, gramNano: wd.gramNano, gramTon: want / 1e9, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon },
+      });
+    }
+
+    /* GRAM deposit start (GG-55E6B5): open a pending deposit
+       for the caller's LINKED wallet at an exact amount. The
+       destination is the owner's own linked wallet (read off
+       his record at settle time too — the record is the
+       truth, never a client claim); the reference returned
+       here is what the transfer's comment must carry for the
+       check to settle it. Nothing is credited here — the
+       credit exists only in tgGramDepositSettle. Test mode
+       refuses outright: the transfer it would ask for moves
+       REAL chain money even from a preview deployment. */
+    if (action === 'tgGramDepositStart') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_deposits' });
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      const wRaw = tgTonRaw(String(p.wallet || ''));
+      if (!wRaw) {
+        return res.status(400).json({ ok: false, error: 'no linked wallet — connect your GRAM wallet first / sin billetera vinculada — conecta primero tu billetera GRAM', code: 'no_wallet' });
+      }
+      const want = Math.floor(Number(body.gramNano));
+      if (!Number.isInteger(want) || want < 1) {
+        return res.status(400).json({ ok: false, error: 'bad amount' });
+      }
+      if (want < TG_DEP_MIN_NANO) {
+        return res.status(400).json({ ok: false, error: 'below-min', minTon: TG_DEP_MIN_NANO / 1e9 });
+      }
+      if (want > TG_DEP_MAX_NANO) {
+        return res.status(400).json({ ok: false, error: 'bad amount' });
+      }
+      const owner = await tgDepOwnerWallet();
+      if (!owner) return res.status(503).json({ ok: false, error: 'deposits_unavailable' });
+      const now = Date.now();
+      const dep = {
+        id: 'd' + now.toString(36) + Math.random().toString(36).slice(2, 8),
+        uid: String(uid), name: String(p.name || ''),
+        walletRaw: wRaw, toRaw: owner.raw,
+        amountNano: String(want),
+        ref: 'FFDEP-' + crypto.randomBytes(5).toString('hex').toUpperCase(),
+        status: 'pending', at: now, expiresAt: now + TG_DEP_TTL_MS,
+      };
+      await tgGramDepositSave(dep);
+      return res.status(200).json({
+        ok: true, tg: true, depositId: dep.id, ref: dep.ref,
+        to: owner.friendly, toRaw: owner.raw,
+        gramNano: dep.amountNano, gramTon: want / 1e9, expiresAt: dep.expiresAt,
+      });
+    }
+
+    /* GRAM deposit check (GG-55E6B5): the player's own poll
+       after sending — runs the settle for THEIR deposit only
+       (another player's id is a 404, never a peek) and
+       answers with the deposit's status plus the fresh public
+       state, so the strip re-renders from the same push every
+       other balance change uses. */
+    if (action === 'tgGramDepositCheck') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_deposits' });
+      let dep = await tgGramDepositGet(String(body.depositId || ''));
+      if (!dep || String(dep.uid) !== String(uid)) return res.status(404).json({ ok: false, error: 'no such deposit' });
+      dep = await tgGramDepositSettle(dep);
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      const s = await tgGetState(uid);
+      return res.status(200).json({
+        ...(await tgPublic(p, s, '')),
+        deposit: {
+          id: dep.id, status: dep.status,
+          gramNano: dep.amountNano, gramTon: Number(dep.amountNano || 0) / 1e9,
+          creditedNano: dep.creditedNano || null,
+          creditedTon: dep.creditedNano ? Number(dep.creditedNano) / 1e9 : null,
+        },
       });
     }
 

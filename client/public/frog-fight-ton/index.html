@@ -826,13 +826,25 @@ window.__tgEnvApply = function(env){
 #tgStrip #ffGearBtn{margin-left:auto;width:36px;height:36px;font-size:17px}
 #tgStrip .tgPill{display:flex;align-items:center;gap:5px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:4px 9px;font-size:13px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.2;box-shadow:0 3px 8px rgba(0,0,0,.35);white-space:nowrap}
 #tgStrip .tgLbl{font-size:9px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
+#tgStrip .tgPlus{flex:none;width:20px;height:20px;border-radius:50%;border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.14);color:#fff;font-size:14px;font-weight:900;line-height:1;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
+#tgStrip .tgPlus:active{background:rgba(255,255,255,.3)}
+#tgDepSheet{position:fixed;inset:0;z-index:445;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#tgDepSheet.open{display:flex}
+#tgDepClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+#tgDepSheet .depPackRow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#tgDepSheet .depPack{flex:1 1 40%;padding:12px 8px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:rgba(232,193,90,.12);color:#ffe9a8;font-size:16px;font-weight:900;cursor:pointer}
+#tgDepSheet .depPack:disabled{opacity:.5;cursor:default}
+#tgDepSheet .depAmt{width:100%;box-sizing:border-box;padding:11px;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.4);color:#fff;font-size:16px;font-weight:800;margin-top:10px}
+#tgDepSheet .depSend{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
+#tgDepSheet .depSend:disabled{opacity:.5;cursor:default}
+#tgDepSheet p{font-size:14px;line-height:1.45;color:#e9f5ee;margin:8px 0 0}
 body.playing #tgStrip{display:none!important}
 </style>
 <div id="tgStrip" aria-label="Balances">
   <div class="tgPill"><span>❤️</span><span id="tgStripLivesVal" style="color:#ff8fa3">—</span></div>
-  <div class="tgPill"><span>⭐</span><span class="tgLbl" id="tgStripStarsLbl" style="display:none"></span><span id="tgStripStarsVal" style="color:#ffa726">—</span></div>
+  <div class="tgPill"><span>⭐</span><span class="tgLbl" id="tgStripStarsLbl" style="display:none"></span><span id="tgStripStarsVal" style="color:#ffa726">—</span><button type="button" class="tgPlus" id="tgPlusStars" aria-label="Add Stars">+</button></div>
   <div class="tgPill" id="tgStripBot" style="display:none"><span>⭐</span><span class="tgLbl">BOT</span><span id="tgStripBotVal" style="color:#ffe066">—</span></div>
-  <div class="tgPill"><span>💰</span><span class="tgLbl" id="tgStripGramLbl" style="display:none"></span><span id="tgStripGramVal" style="color:#d9b3ff">—</span></div>
+  <div class="tgPill"><span>💰</span><span class="tgLbl" id="tgStripGramLbl" style="display:none"></span><span id="tgStripGramVal" style="color:#d9b3ff">—</span><button type="button" class="tgPlus" id="tgPlusGram" aria-label="Add GRAM">+</button></div>
   <div class="tgPill" id="tgStripWal" style="display:none"><span>💎</span><span class="tgLbl" id="tgStripWalLbl"></span><span id="tgStripWalVal" style="color:#8ad8ff">—</span></div>
   <div class="tgPill"><span>🥚</span><span id="tgStripPtsVal" style="color:#8affc1">—</span></div>
   <!-- GG-49EE31: the ⚙️ gear lives at the strip row's far right
@@ -1603,6 +1615,22 @@ body.playing #tgStrip{display:none!important}
     <div class="ffGuideCard">
       <div class="ffSetHead"><b id="ffGuideTitle">📖 User guide</b><button type="button" id="ffGuideClose" aria-label="Close">✖</button></div>
       <div id="ffGuideBody"></div>
+    </div>
+  </div>
+
+<!-- TOP-UP SHEET (GG-55E6B5, Goliath): opened by the (+) buttons
+     in the top strip — beside the ⭐ Stars pill (buy in-game
+     Stars balance in preset packs, paid with real Telegram
+     Stars through the normal invoice route) and beside the 💰
+     GRAM pill (send GRAM from the linked wallet; the server
+     credits it once the transfer verifies on-chain). One sheet,
+     two modes; the balances module at the end of the strip
+     section renders its body per mode and language. -->
+  <div id="tgDepSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="tgDepTitle">⭐</b><button type="button" id="tgDepClose" aria-label="Close">✖</button></div>
+      <div id="tgDepBody"></div>
+      <div class="note" id="tgDepNote" style="margin-top:10px"></div>
     </div>
   </div>
 
@@ -9470,6 +9498,243 @@ discountMaxPct of the price);
   } catch (e) {}
   setInterval(watchTon, 1500);
   watchTon();
+
+  /* GG-55E6B5: the (+) TOP-UP sheet (markup #tgDepSheet sits
+     with the other sheets). Two modes off the one sheet:
+     - 'stars': preset packs (50/100/250/500) bought with real
+       Telegram Stars through the SAME tgStarsInvoice route
+       every other product uses (product 'topup:<n>'); the
+       server credits the in-game balance 1:1 from
+       successful_payment — a 'paid' status here only
+       refreshes the view, it never credits anything itself.
+     - 'gram': the player names an amount (min 0.1 GRAM), the
+       server opens a pending deposit (tgGramDepositStart)
+       and returns the owner's wallet + a reference; the
+       transfer leaves through the page's TON Connect bridge
+       with the reference as its text comment, and the sheet
+       polls tgGramDepositCheck — the server credits ONLY
+       when the transfer verifies on-chain. No wallet linked
+       → the connect-first state, nothing is offered. */
+  var depSheet = document.getElementById('tgDepSheet');
+  var depTitle = document.getElementById('tgDepTitle');
+  var depBody = document.getElementById('tgDepBody');
+  var depNote = document.getElementById('tgDepNote');
+  var depMode = '', depBusy = false, depPoll = null, depTries = 0, depCurrentId = '', depLastLang = lg();
+  function depS(){
+    return lg() === 'es' ? {
+      starsTitle: '⭐ Añadir Stars',
+      starsCopy: 'Compra saldo interno de Stars para gastar en el juego. Lo que no gastes puedes retirarlo cuando abran los retiros el 28: se convierte a GRAM con 5% de comisión y un mínimo de 0.4 GRAM.',
+      pack: '⭐ {n}',
+      gramTitle: '💰 Añadir GRAM',
+      gramCopy: 'Envía GRAM desde tu billetera vinculada: se suma a tu saldo interno cuando el pago se verifica en la cadena, sin comisión de depósito. Puedes gastarlo en el juego o retirarlo cuando abran los retiros el 28 (5% de comisión, mínimo 0.4 GRAM).',
+      amountPh: 'Cantidad en GRAM (mín. 0.1)',
+      send: '💎 Enviar desde mi billetera',
+      needWallet: 'Conecta primero tu billetera GRAM — el envío sale de ella y el depósito se reconoce por esa billetera.',
+      connect: '💎 Conectar billetera GRAM',
+      badAmount: 'Escribe una cantidad válida: mínimo 0.1 GRAM.',
+      noSender: 'La billetera no está lista — conéctala en la barra GRAM e inténtalo de nuevo.',
+      openTg: 'Abre el juego desde Telegram para pagar.',
+      invoiceFail: 'No se pudo completar el pago. Inténtalo de nuevo.',
+      paidOk: '✅ ¡Listo! Tu saldo ya se actualizó.',
+      sending: 'Aprueba el envío en tu billetera…',
+      verifying: '⏳ Verificando tu pago en la cadena…',
+      checkBtn: 'Ya lo envié — verificar',
+      stillPending: 'Todavía no se ve el pago. Si ya enviaste, espera un poco y toca «Ya lo envié — verificar».',
+      expired: 'Ese depósito venció sin un pago verificado. Abre uno nuevo con el botón (+).',
+      cancelled: 'Envío cancelado — no se movió nada.',
+      testMode: '🧪 MODO DE PRUEBA — los pagos están apagados aquí.'
+    } : {
+      starsTitle: '⭐ Add Stars',
+      starsCopy: 'Buy in-game Stars balance to spend in the game. Whatever you do not spend can be withdrawn when withdrawals open on the 28th: it converts to GRAM with a 5% fee and a 0.4 GRAM minimum.',
+      pack: '⭐ {n}',
+      gramTitle: '💰 Add GRAM',
+      gramCopy: 'Send GRAM from your linked wallet: it joins your internal balance once the payment verifies on-chain, with no deposit fee. You can spend it in the game or withdraw it when withdrawals open on the 28th (5% fee, 0.4 GRAM minimum).',
+      amountPh: 'Amount in GRAM (min. 0.1)',
+      send: '💎 Send from my wallet',
+      needWallet: 'Connect your GRAM wallet first — the send leaves from it and the deposit is recognized by that wallet.',
+      connect: '💎 Connect GRAM wallet',
+      badAmount: 'Enter a valid amount: 0.1 GRAM minimum.',
+      noSender: 'The wallet is not ready — connect it in the GRAM bar and try again.',
+      openTg: 'Open the game from Telegram to pay.',
+      invoiceFail: 'The payment could not be completed. Try again.',
+      paidOk: '✅ Done! Your balance has been updated.',
+      sending: 'Approve the send in your wallet…',
+      verifying: '⏳ Verifying your payment on-chain…',
+      checkBtn: "I've sent it — verify",
+      stillPending: "The payment is not visible yet. If you already sent it, wait a bit and tap “I've sent it — verify”.",
+      expired: 'That deposit expired without a verified payment. Open a new one with the (+) button.',
+      cancelled: 'Send cancelled — nothing moved.',
+      testMode: '🧪 TEST MODE — payments are off here.'
+    };
+  }
+  function depStopPoll(){ if (depPoll) { clearInterval(depPoll); depPoll = null; } }
+  function depCloseSheet(){ depStopPoll(); if (depSheet) depSheet.classList.remove('open'); }
+  function depSyncBusy(){
+    if (!depBody) return;
+    depBody.querySelectorAll('.depPack, .depSend').forEach(function(b){ b.disabled = depBusy; });
+  }
+  function depRenderSheet(){
+    if (!depBody || !depTitle) return;
+    var L = depS();
+    depBody.innerHTML = '';
+    if (depMode === 'stars') {
+      depTitle.textContent = L.starsTitle;
+      var p1 = document.createElement('p'); p1.textContent = L.starsCopy; depBody.appendChild(p1);
+      var row = document.createElement('div'); row.className = 'depPackRow';
+      [50, 100, 250, 500].forEach(function(n){
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'depPack'; b.disabled = depBusy;
+        b.textContent = L.pack.replace('{n}', String(n));
+        b.addEventListener('click', function(){ depPayStars(n); });
+        row.appendChild(b);
+      });
+      depBody.appendChild(row);
+      return;
+    }
+    depTitle.textContent = L.gramTitle;
+    var p2 = document.createElement('p'); p2.textContent = L.gramCopy; depBody.appendChild(p2);
+    if (!tonAddr) {
+      var nw = document.createElement('p'); nw.textContent = L.needWallet; depBody.appendChild(nw);
+      var cb = document.createElement('button');
+      cb.type = 'button'; cb.className = 'depSend'; cb.textContent = L.connect;
+      cb.addEventListener('click', function(){
+        var t = document.getElementById('tonConnectBtn');
+        depCloseSheet();
+        if (t) t.click();
+      });
+      depBody.appendChild(cb);
+      return;
+    }
+    var inp = document.createElement('input');
+    inp.type = 'text'; inp.inputMode = 'decimal'; inp.className = 'depAmt'; inp.id = 'tgDepAmt';
+    inp.placeholder = L.amountPh;
+    depBody.appendChild(inp);
+    var sb = document.createElement('button');
+    sb.type = 'button'; sb.className = 'depSend'; sb.disabled = depBusy; sb.textContent = L.send;
+    sb.addEventListener('click', depGramSend);
+    depBody.appendChild(sb);
+    var vb = document.createElement('button');
+    vb.type = 'button'; vb.className = 'depSend'; vb.id = 'tgDepCheckBtn'; vb.textContent = L.checkBtn;
+    vb.style.display = depCurrentId ? '' : 'none';
+    vb.addEventListener('click', function(){ if (depCurrentId) depCheck(depCurrentId, false); });
+    depBody.appendChild(vb);
+  }
+  function depOpenSheet(mode){
+    depMode = mode; depLastLang = lg();
+    if (depNote) depNote.textContent = '';
+    depRenderSheet();
+    if (depSheet) depSheet.classList.add('open');
+  }
+  function depPayStars(n){
+    if (depBusy) return;
+    var L = depS();
+    if (window.__TG_TEST_MODE) { depNote.textContent = L.testMode; return; }
+    var WA2 = window.Telegram && window.Telegram.WebApp;
+    if (!WA2 || !WA2.openInvoice) { depNote.textContent = L.openTg; return; }
+    depBusy = true; depSyncBusy();
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgStarsInvoice', initData: INIT, product: 'topup:' + n }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(r){
+        depBusy = false; depSyncBusy();
+        if (!r || !r.ok || !r.invoiceLink) { depNote.textContent = L.invoiceFail; return; }
+        WA2.openInvoice(r.invoiceLink, function(status){
+          if (status === 'paid') {
+            depNote.textContent = L.paidOk;
+            if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+            setTimeout(depCloseSheet, 1200);
+          } else if (status === 'failed') depNote.textContent = L.invoiceFail;
+        });
+      })
+      .catch(function(){ depBusy = false; depSyncBusy(); depNote.textContent = L.invoiceFail; });
+  }
+  var depCorePromise = null;
+  function depLoadCore(){
+    if (typeof tgmktLoadCore === 'function') return tgmktLoadCore();
+    if (!depCorePromise) {
+      depCorePromise = import('https://esm.sh/@ton/core@0.59.0?bundle')
+        .catch(function(e){ depCorePromise = null; throw e; });
+    }
+    return depCorePromise;
+  }
+  function depParseNano(txt){
+    var m = /^(\d+)(?:[.,](\d{1,9}))?$/.exec(String(txt || '').trim());
+    if (!m) return null;
+    var frac = (m[2] || '') + '000000000';
+    var nano = BigInt(m[1]) * 1000000000n + BigInt(frac.slice(0, 9));
+    return nano > 0n ? nano.toString() : null;
+  }
+  function depGramSend(){
+    if (depBusy) return;
+    var L = depS();
+    if (window.__TG_TEST_MODE) { depNote.textContent = L.testMode; return; }
+    var inp = document.getElementById('tgDepAmt');
+    var nano = depParseNano(inp ? inp.value : '');
+    if (!nano || BigInt(nano) < 100000000n) { depNote.textContent = L.badAmount; return; }
+    if (typeof window.__tonSendTx !== 'function') { depNote.textContent = L.noSender; return; }
+    depBusy = true; depSyncBusy();
+    depNote.textContent = L.sending;
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgGramDepositStart', initData: INIT, gramNano: nano }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(d){
+        if (!d || !d.ok) {
+          depBusy = false; depSyncBusy();
+          depNote.textContent = (d && d.code === 'no_wallet') ? L.needWallet
+            : (d && d.error === 'below-min') ? L.badAmount : L.invoiceFail;
+          return undefined;
+        }
+        depCurrentId = d.depositId;
+        return depLoadCore().then(function(core){
+          var payload = core.beginCell().storeUint(0, 32).storeStringTail(d.ref).endCell().toBoc().toString('base64');
+          return window.__tonSendTx({ validUntil: Math.floor(Date.now() / 1000) + 600, messages: [{ address: d.to, amount: String(d.gramNano), payload: payload }] });
+        }).then(function(){
+          depBusy = false;
+          depRenderSheet();
+          depNote.textContent = L.verifying;
+          depStartPoll(d.depositId);
+        });
+      })
+      .catch(function(){ depBusy = false; depSyncBusy(); depNote.textContent = L.cancelled; });
+  }
+  function depCheck(id, quiet){
+    var L = depS();
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgGramDepositCheck', initData: INIT, depositId: id }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(d){
+        if (!d || !d.ok || !d.deposit) { if (!quiet) depNote.textContent = L.invoiceFail; return 'error'; }
+        try { window.__tgBalApply(d); } catch (e) {}
+        if (d.deposit.status === 'credited') {
+          depStopPoll();
+          depNote.textContent = L.paidOk;
+          if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+          setTimeout(depCloseSheet, 1400);
+          return 'credited';
+        }
+        if (d.deposit.status === 'expired') { depStopPoll(); depNote.textContent = L.expired; return 'expired'; }
+        if (!quiet) depNote.textContent = L.stillPending;
+        return 'pending';
+      })
+      .catch(function(){ if (!quiet) depNote.textContent = L.invoiceFail; return 'error'; });
+  }
+  function depStartPoll(id){
+    depStopPoll();
+    depTries = 0;
+    depPoll = setInterval(function(){
+      depTries++;
+      if (depTries > 20) { depStopPoll(); depNote.textContent = depS().stillPending; return; }
+      depCheck(id, true);
+    }, 8000);
+    setTimeout(function(){ depCheck(id, true); }, 6000);
+  }
+  var psBtn = document.getElementById('tgPlusStars');
+  if (psBtn) psBtn.addEventListener('click', function(){ depOpenSheet('stars'); });
+  var pgBtn = document.getElementById('tgPlusGram');
+  if (pgBtn) pgBtn.addEventListener('click', function(){ depOpenSheet('gram'); });
+  var depCloseBtn = document.getElementById('tgDepClose');
+  if (depCloseBtn) depCloseBtn.addEventListener('click', depCloseSheet);
+  if (depSheet) depSheet.addEventListener('click', function(e){ if (e.target === depSheet) depCloseSheet(); });
+  setInterval(function(){
+    if (depSheet && depSheet.classList.contains('open') && lg() !== depLastLang) { depLastLang = lg(); depRenderSheet(); }
+  }, 1500);
 })();
 </script>
 <script>
@@ -11068,6 +11333,8 @@ discountMaxPct of the price);
         'La recompensa se suma a tu saldo interno de GRAM.']],
       ['💰 Saldos y retiros', [
         'El juego lleva dos saldos internos: Stars ⭐ y GRAM 💎.',
+        'Con el botón (+) junto a cada saldo puedes añadir fondos: compra saldo de Stars en paquetes de 50, 100, 250 o 500 ⭐, o envía GRAM desde tu billetera vinculada (mínimo 0.1 GRAM, sin comisión) — el GRAM se acredita cuando el pago se verifica en la cadena.',
+        'Lo que añades se suma a tu saldo interno: puedes gastarlo en el juego o retirarlo cuando los retiros estén abiertos, el día 28.',
         'Puedes pedir el retiro de tu saldo: se convierte a GRAM a la tasa vigente, con 5% de comisión y un mínimo de 0.4 GRAM.',
         'El dueño paga los retiros desde su propia billetera.']],
       ['💪 Potenciadores', [
@@ -11140,6 +11407,8 @@ discountMaxPct of the price);
         'The bounty lands in your internal GRAM balance.']],
       ['💰 Balances and withdrawals', [
         'The game keeps two internal balances: Stars ⭐ and GRAM 💎.',
+        'With the (+) button beside each balance you can add funds: buy Stars balance in packs of 50, 100, 250 or 500 ⭐, or send GRAM from your linked wallet (0.1 GRAM minimum, no fee) — the GRAM is credited once the payment verifies on-chain.',
+        'What you add joins your internal balance: you can spend it in the game or withdraw it when withdrawals are open, on the 28th.',
         'You can request a withdrawal of your balance: it converts to GRAM at the current rate, with a 5% fee and a 0.4 GRAM minimum.',
         'The owner pays withdrawals from his own wallet.']],
       ['💪 Boosts', [
