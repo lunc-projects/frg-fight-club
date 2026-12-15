@@ -239,7 +239,7 @@
 
       <div class="tester-note">
         <strong>Test copy for review.</strong>
-        Entries are kept only while this page is open — closing or refreshing clears them, so load the test sample below to see the tracker filled in.
+        Your entries are saved on this device and kept for up to a year — close the page and they'll still be here when you come back. Load the test sample below to see the tracker filled in.
       </div>
 
       <!-- ===== Today ===== -->
@@ -453,7 +453,7 @@
       (function(){
         "use strict";
 
-        /* ---------- State (this session only) ---------- */
+        /* ---------- State (saved on this device) ---------- */
         var state = {
           target: 2000,
           entries: [],   // {id, date:'YYYY-MM-DD', name, amount, kcal, carb, fat, source, sample}
@@ -479,6 +479,35 @@
           return String(s==null?"":s).replace(/[&<>"']/g, function(c){
             return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
           });
+        }
+
+        /* ---------- Persistence (localStorage, this device only) ---------- */
+        var STORE_KEY = "calorieWatcherTest.v1";
+        function save(){
+          try {
+            localStorage.setItem(STORE_KEY, JSON.stringify({
+              target: state.target, entries: state.entries,
+              weights: state.weights, seq: state.seq
+            }));
+          } catch(e){}
+        }
+        function pruneOld(){
+          var cutoff = addDays(todayStr(), -365);
+          state.entries = state.entries.filter(function(e){ return e.date>=cutoff; });
+          state.weights = state.weights.filter(function(w){ return w.date>=cutoff; });
+        }
+        function load(){
+          try {
+            var raw = localStorage.getItem(STORE_KEY);
+            if (!raw) return;
+            var d = JSON.parse(raw);
+            if (!d) return;
+            if (typeof d.target==="number" && d.target>=500 && d.target<=6000) state.target = d.target;
+            if (Object.prototype.toString.call(d.entries)==="[object Array]") state.entries = d.entries;
+            if (Object.prototype.toString.call(d.weights)==="[object Array]") state.weights = d.weights;
+            if (typeof d.seq==="number" && d.seq>0) state.seq = d.seq;
+            pruneOld();
+          } catch(e){}
         }
 
         /* ---------- Day totals ---------- */
@@ -690,7 +719,7 @@
             '<text x="'+W+'" y="'+(H-6)+'" font-size="11" text-anchor="end" fill="var(--ink-soft)">'+lastLbl+'</text></svg>';
         }
 
-        function renderAll(){ renderDay(); renderWeight(); renderHistory(); }
+        function renderAll(){ renderDay(); renderWeight(); renderHistory(); save(); }
 
         /* ---------- Day nav ---------- */
         $("prevDay").addEventListener("click", function(){ state.viewDate = addDays(state.viewDate,-1); renderDay(); });
@@ -1013,6 +1042,8 @@
           renderAll();
         });
 
+        load();
+        $("targetInput").value = state.target;
         renderAll();
       })();
     </script>
