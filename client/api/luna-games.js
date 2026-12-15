@@ -10611,7 +10611,7 @@ export async function ffrHandler(req, res) {
 
    PRIMARY MINT + P2P IN STARS (GG-9E5C50 + GG-D65F63): the
    Stars route now also sells 'mint' (the primary fighter
-   mint — buyer-aware price: the 2.6 GRAM base in Stars LESS
+   mint — buyer-aware price: the mint base in Stars LESS
    the buyer's huevas discount under the standing rules,
    tgMintPriceFor; the payment consumes the huevas and
    records an owner-delivered mint ORDER, tg:mintorder:*) and
@@ -10828,7 +10828,19 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    charging exists, and the page merely prints the price on the
    unowned FONDOS tiles with its TON twin (Stars × the live
    starValueTon rate). Selling stays locked (GG-11DCF8). */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.027, discountMaxPct: 25, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155 };
+/* GG-1B6B28 (Goliath, OPCIÓN B — decided on GG-53DDC2's
+   analysis): the MINT gets its OWN price, mintTon = 5 GRAM,
+   split from the evolution's evoTon (2.6 GRAM, unchanged —
+   "5 GRAM SOLO EL MINT, 2.6 EVOLUCIONES"). The huevas
+   discount cap doubles to 50% (discountMaxPct) and the
+   reference rate rises to 0.103821 per 100 so the FULL
+   discount is reached at exactly 2,408 huevas — the same
+   effort as the old 25%-of-2.6 cap (per-hueva 1,038,210
+   nanotons: ceil(2.5 GRAM / perPoint) = 2408, and
+   2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
+   Goliath's decision; the stored config is saved to the
+   same figures, so a dark store changes nothing either. */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155 };
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -10858,6 +10870,10 @@ const TG_PRICE_SPEC = {
      derived through starValueTon like every TON-priced good),
      and the evolution speed-up price in WHOLE Stars. */
   evoTon: { min: 0, max: 100, minEx: true },
+  /* GG-1B6B28: the MINT price in GRAM — its own field since
+     the mint/evolution split (before, the mint silently rode
+     the shared 2.6 figure). Same shape as evoTon. */
+  mintTon: { min: 0, max: 100, minEx: true },
   evoSpeedStars: { min: 1, max: 100000, minEx: false, int: true },
   /* GG-114EA6: the King-kill GRAM bounty rates (in GRAM) —
      the plain rate and the evolved-fighter rate (+50%). Small
@@ -11173,15 +11189,18 @@ async function tgStarsPriceFor(product, prices) {
   return null;
 }
 /* GG-9E5C50: the buyer-aware price of the PRIMARY MINT in
-   Stars. The base is the config mint price (TG_NFT_PRICE_TON,
-   2.6 GRAM) converted at the LIVE starValueTon rate, rounded
-   UP to whole Stars. The buyer's huevas discount follows the
+   Stars. The base is the config mint price (mintTon —
+   GG-1B6B28: 5 GRAM, split from the evolution's 2.6) converted
+   at the LIVE starValueTon rate by the tgStarsTwin rule
+   (nearest whole Star — the figure the payment sheet
+   displays). The buyer's huevas discount follows the
    EXISTING rules exactly (the same figures tgDiscountTotals
    enforces): discount only for a player who does NOT own a
    collection NFT yet, valued at the live redeem reference
    rate, capped at discountMaxPct of the base
    (tgDiscountCapNano), and the final Stars price never drops
-   below 75% of the full Stars price (the floor). All math is
+   below the cap's complement of the full Stars price (the
+   floor — 50% at the settled discountMaxPct). All math is
    integer nanotons until the final whole-Star figures.
    huevasUsed is the exact number of huevas whose reference
    value covers the discount ACTUALLY granted in Stars (the
@@ -11198,8 +11217,14 @@ async function tgMintPriceFor(uid, prices) {
   }
   const rateNano = Math.round(Number(prices.starValueTon) * 1e9);
   if (!(rateNano > 0)) return { error: 'bad rate', code: 'bad_rate' };
-  const baseNano = Math.round(TG_NFT_PRICE_TON * 1e9);
-  const fullStars = Math.max(1, Math.ceil(baseNano / rateNano));
+  const baseNano = tgMintBaseNano(prices);
+  /* GG-1B6B28: the full Stars price resolves by the SAME twin
+     rule the payment sheet displays (tgStarsTwin — nearest
+     whole Star, 1-Star minimum): at the old 2.6 GRAM base it
+     still yields 186, at the new 5 GRAM base it yields the
+     357 Goliath was quoted in GG-53DDC2 — the charged figure
+     and the displayed figure can never disagree by a Star. */
+  const fullStars = Math.max(1, Math.round(baseNano / rateNano));
   const cyc = tgCycle(Date.now());
   const points = String(p.cycle || '') === cyc.id ? Math.max(0, Math.floor(Number(p.points) || 0)) : 0;
   const owns = await tgOwnsCollectionNft(p);
@@ -11211,7 +11236,13 @@ async function tgMintPriceFor(uid, prices) {
     const discNano = Math.min(points * perPointNano, capNano);
     discountStars = Math.floor(discNano / rateNano);
   }
-  const floorStars = Math.ceil(fullStars * 3 / 4);
+  /* GG-1B6B28: the floor is the complement of the LIVE
+     discount cap (it was the hard-coded 3/4 of the 25% era):
+     at discountMaxPct 50 the Stars price never drops below
+     half the full price — the whole-Star image of the
+     2.5 GRAM floor tgDiscountCapNano enforces in nanotons. */
+  const pctClean = Number(prices.discountMaxPct);
+  const floorStars = Math.ceil(fullStars * (100 - (Number.isFinite(pctClean) && pctClean >= 0 && pctClean <= 100 ? pctClean : 25)) / 100);
   const stars = Math.max(fullStars - discountStars, floorStars, 1);
   const appliedDisc = fullStars - stars;
   const huevasUsed = (appliedDisc > 0 && perPointNano > 0)
@@ -12229,18 +12260,29 @@ async function tgOwnsCollectionNft(p) {
     return Array.isArray(items) && items.length > 0;
   } catch (e) { return false; }
 }
-/* GG-BC1264: the Frog Fight NFT mint base price (the page's
-   mint button prints it: 💎 2.6 TON) and the per-player cap on
-   huevas discount credit — discountMaxPct of that base, in
-   integer nanotons with tgPayoutAmount's floor math. At the
-   settled figures: 25% of 2.6 TON = a max credit of 0.65 TON,
-   so the discounted mint floor price is 1.95 TON. One player's
-   huevas can never be worth more than the cap as discount, no
-   matter how many they bank. */
-const TG_NFT_PRICE_TON = 2.6;
+/* GG-BC1264: the Frog Fight NFT mint base price and the
+   per-player cap on huevas discount credit — discountMaxPct
+   of that base, in integer nanotons with tgPayoutAmount's
+   floor math. One player's huevas can never be worth more
+   than the cap as discount, no matter how many they bank.
+   GG-1B6B28 (Goliath, OPCIÓN B): the mint base is its OWN
+   config price now — mintTon in tg:config:prices (5 GRAM),
+   SPLIT from the evolution's evoTon (2.6 GRAM, unchanged).
+   TG_NFT_PRICE_TON survives only as the fallback when a
+   prices object carries no usable mintTon. At the settled
+   figures: 50% of 5 GRAM = a max credit of 2.5 GRAM, so the
+   discounted mint floor price is 2.5 GRAM, and at the
+   0.103821-per-100 reference rate the full discount is
+   reached at exactly 2,408 huevas — the same effort as the
+   old 25%-of-2.6 cap demanded. */
+const TG_NFT_PRICE_TON = 5;
+function tgMintBaseNano(prices) {
+  const t = Number(prices && prices.mintTon);
+  return Math.round((Number.isFinite(t) && t > 0 ? t : TG_NFT_PRICE_TON) * 1e9);
+}
 function tgDiscountCapNano(prices) {
   const pctMicro = Math.round(Number(prices.discountMaxPct) * 1e6);
-  return Number((BigInt(Math.round(TG_NFT_PRICE_TON * 1e9)) * BigInt(pctMicro)) / 100000000n);
+  return Number((BigInt(tgMintBaseNano(prices)) * BigInt(pctMicro)) / 100000000n);
 }
 async function tgAllPlayers() {
   const keys = [];
@@ -13146,10 +13188,11 @@ export async function tgHandler(req, res) {
        per player, tgOwnsCollectionNft — those points belong to
        the owner's holder-payout design, not to this figure).
        And each counted player's credit is CAPPED at
-       discountMaxPct of the 2.6 TON mint base
-       (tgDiscountCapNano — 0.65 TON at the settled 25%), so
-       the aggregate can never show discount value past the
-       1.95 TON floor price, however many huevas are banked.
+       discountMaxPct of the mint base (the config mintTon —
+       tgDiscountCapNano: 2.5 GRAM at the settled 50% of 5),
+       so the aggregate can never show discount value past
+       the 2.5 GRAM floor price, however many huevas are
+       banked.
        GG-95BC33 (OPCIÓN A): totalTon in this response is that
        capped DISCOUNT-CREDIT aggregate and nothing else.
        Since the decision there is no huevas payout anywhere
@@ -13183,8 +13226,8 @@ export async function tgHandler(req, res) {
         players: count, totalPoints: totalPts,
         totalNano: totalNano.toString(), totalTon: Number(totalNano) / 1e9,
         redeemTonPer100: prices.redeemTonPer100, discountMaxPct: prices.discountMaxPct,
-        nftPriceTon: TG_NFT_PRICE_TON, discountCapTon: Number(capNano) / 1e9,
-        discountFloorTon: (Math.round(TG_NFT_PRICE_TON * 1e9) - Number(capNano)) / 1e9,
+        nftPriceTon: tgMintBaseNano(prices) / 1e9, discountCapTon: Number(capNano) / 1e9,
+        discountFloorTon: (tgMintBaseNano(prices) - Number(capNano)) / 1e9,
       });
     }
     /* Public read (no initData): the Frog Fight TON collection
@@ -14767,8 +14810,9 @@ export async function tgHandler(req, res) {
          HERE, with the mint's own math (tgMintPriceFor): each
          hueva is worth perPointNano = redeemTonPer100 x 1e6 x
          10 nanotons of discount, and the discount caps at
-         tgDiscountCapNano (discountMaxPct of the 2.6 GRAM
-         base). faltan is the whole-huevas distance from the
+         tgDiscountCapNano (discountMaxPct of the mint
+         base, the config mintTon). faltan is the
+         whole-huevas distance from the
          player's POST-KILL balance to that cap — the smallest
          balance whose discount value reaches the cap — so the
          banner's figure and the mint's price can never
