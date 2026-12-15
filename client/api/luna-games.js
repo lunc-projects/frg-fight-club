@@ -11333,11 +11333,17 @@ async function tgGramBalanceCredit(uid, nano) {
    5% commission on every completed sale of goods in the app,
    credited ON TOP — never deducted from the buyer or the
    seller — to the player whose Telegram username is
-   TG_COMMISSION_USERNAME, in the sale's own currency: a Stars
-   sale pays into his in-game Stars balance, a GRAM sale into
-   his in-game GRAM balance. Beneficiary + rate are CONSTANTS
-   here, as he asked ("en el código") — a later change is a
-   one-line edit, never a panel field.
+   TG_COMMISSION_USERNAME — ALWAYS in Stars, into his
+   in-game Stars balance. GG-68E9F3 (Goliath's correction,
+   clarifying this request): Gangalee94 is the YouTuber of
+   GG-27A989, and the commission is "5% de ganancia en Stars
+   a él en el saldo interno de su cuenta de cada venta
+   excepto cajas de vida" — a GRAM-denominated sale's 5% is
+   computed on the GRAM price and CONVERTED to Stars at the
+   live starValueTon rate into the same accrual; he never
+   receives GRAM commission. Beneficiary + rate are
+   CONSTANTS here, as he asked ("en el código") — a later
+   change is a one-line edit, never a panel field.
 
    WHAT COUNTS (the sale-completion points, enumerated):
    - a Telegram Stars invoice payment that reaches 'credited'
@@ -11362,28 +11368,31 @@ async function tgGramBalanceCredit(uid, nano) {
    today (the payment sheet's GRAM row answers tonPaused, and
    the internal GRAM balance is debited only by PvP stakes
    and withdrawals), so no live hook fires the GRAM leg yet —
-   tgCommissionAccrue already speaks nanograms, and the first
-   GRAM sale path that ever completes through it pays its 5%
-   exactly (the harness proves the leg at the helper).
+   but tgCommissionAccrue already handles it under the
+   GG-68E9F3 rule: 5% of the GRAM price, converted to Stars
+   at the LIVE starValueTon rate (the harness proves the leg
+   at the helper: 5% of a 2.6 GRAM evolution = 0.13 GRAM =
+   9,285 milli-Stars at the 0.014 rate). The first GRAM sale
+   path that ever completes through it pays him in Stars.
 
-   ROUNDING: Stars are whole, so Stars commissions accrue in
+   ROUNDING: Stars are whole, so commissions accrue in
    MILLI-Stars (5% of an integer Star price is an exact
    integer count of milli-Stars: price x TG_COMMISSION_PCT x
-   10) in the ledger below; whole Stars move into his balance
+   10; a converted GRAM commission floors at the milli-Star)
+   in the ledger below; whole Stars move into his balance
    as they accumulate and the sub-Star remainder carries
-   forward. GRAM commissions are exact integer nanograms
-   (floored at the nanogram).
+   forward.
 
    THE LEDGER (tg:commission:gangalee94) is keyed by USERNAME,
    not by player id: if he has no player record yet, accruals
    WAIT here, and the first state load (or accrual-time
    resolution) that finds a record carrying his username
    lands everything accumulated (tgCommissionLand). Landing
-   moves money ONLY through the two balance writers
-   (tgStarsBalanceCredit / tgGramBalanceCredit): a commission
-   is not a King bounty, so gramEarned is never touched, and
-   no payment record is ever written for the landing — it
-   appears as no purchase anywhere.
+   moves money ONLY through tgStarsBalanceCredit (GG-68E9F3:
+   the commission is always Stars — his GRAM balance and
+   gramEarned are never touched by it), and no payment
+   record is ever written for the landing — it appears as
+   no purchase anywhere.
 
    IDEMPOTENCY: every accrual first claims
    tg:commission:claim:<saleId> with SET NX, the sale id being
@@ -11457,38 +11466,51 @@ async function tgCommissionResolveUid(led) {
   }
   return '';
 }
-/* Land everything accumulated into his balances — whole
-   Stars (the milli remainder carries) and every accrued
-   nanogram — through the two balance writers only. Returns
-   true when money moved. */
+/* Land everything accumulated into his in-game STARS
+   balance — whole Stars (the milli remainder carries) —
+   through tgStarsBalanceCredit only (GG-68E9F3: the
+   commission is always Stars). Returns true when money
+   moved. A residual gramNano on the ledger (only writable
+   by the brief pre-correction build, and in practice always
+   zero — no GRAM sale path ever fired it) is converted to
+   milli-Stars at the live rate here rather than ever
+   landing as GRAM. */
 async function tgCommissionLand(uid) {
   const led = await tgCommissionLedger();
   tgCommissionNet(led);
+  const residualNano = Math.max(0, Math.floor(Number(led.gramNano) || 0));
+  if (residualNano > 0) {
+    const prices = await tgGetPrices();
+    const rateNano = Math.round(Number(prices.starValueTon) * 1e9);
+    if (rateNano > 0) {
+      led.starsMilli = Math.max(0, Math.floor(Number(led.starsMilli) || 0)) + Math.floor(residualNano * 1000 / rateNano);
+      led.gramNano = 0;
+    }
+  }
   const whole = Math.floor(Math.max(0, Math.floor(Number(led.starsMilli) || 0)) / 1000);
-  const nano = Math.max(0, Math.floor(Number(led.gramNano) || 0));
-  if (!(whole > 0) && !(nano > 0)) {
-    if (String(led.uid) !== String(uid)) { led.uid = String(uid); await tgCommissionSaveLedger(led); }
+  if (!(whole > 0)) {
+    if (String(led.uid) !== String(uid) || residualNano > 0) { led.uid = String(uid); await tgCommissionSaveLedger(led); }
     return false;
   }
-  if (whole > 0) await tgStarsBalanceCredit(uid, whole);
-  if (nano > 0) await tgGramBalanceCredit(uid, nano);
+  await tgStarsBalanceCredit(uid, whole);
   led.starsMilli = Math.max(0, Math.floor(Number(led.starsMilli) || 0)) - whole * 1000;
-  led.gramNano = 0;
   led.landedStars = Math.max(0, Math.floor(Number(led.landedStars) || 0)) + whole;
-  led.landedGramNano = Math.max(0, Math.floor(Number(led.landedGramNano) || 0)) + nano;
   led.uid = String(uid);
   await tgCommissionSaveLedger(led);
   return true;
 }
 /* Accrue ONE sale's commission. sale = { id, currency:
-   'stars'|'gram', stars, nano, product, buyerId }. Returns
-   { starsMilli, gramNano } actually accrued (the caller
-   records it on the sale's own record so a later refund can
-   reverse exactly this much), or null when the sale was
-   already claimed, the commission computes to zero, or
-   anything failed — a commission must NEVER break the sale
-   it rides on, so every failure is swallowed to a console
-   line. */
+   'stars'|'gram', stars, nano, product, buyerId }. The
+   accrual is ALWAYS milli-Stars (GG-68E9F3): a Stars sale
+   contributes 5% of its Star price; a GRAM sale contributes
+   5% of its GRAM price converted at the live starValueTon
+   rate. Returns { starsMilli, gramNano: 0 } actually accrued
+   (the caller records it on the sale's own record so a later
+   refund can reverse exactly this much), or null when the
+   sale was already claimed, the commission computes to
+   zero, or anything failed — a commission must NEVER break
+   the sale it rides on, so every failure is swallowed to a
+   console line. */
 async function tgCommissionAccrue(sale) {
   try {
     if (!sale || !sale.id) return null;
@@ -11496,7 +11518,15 @@ async function tgCommissionAccrue(sale) {
     if (sale.currency === 'stars') {
       starsMilli = Math.floor(Number(sale.stars) || 0) * TG_COMMISSION_PCT * 10;
     } else if (sale.currency === 'gram') {
-      gramNano = Math.floor((Math.floor(Number(sale.nano) || 0) * TG_COMMISSION_PCT) / 100);
+      /* GG-68E9F3: 5% of the GRAM price, converted to Stars
+         at the LIVE starValueTon rate (nanograms per Star) —
+         he is paid in Stars, never in GRAM. Floored at the
+         milli-Star. */
+      const prices = await tgGetPrices();
+      const rateNano = Math.round(Number(prices.starValueTon) * 1e9);
+      if (!(rateNano > 0)) return null;
+      const commNano = Math.floor((Math.floor(Number(sale.nano) || 0) * TG_COMMISSION_PCT) / 100);
+      starsMilli = Math.floor(commNano * 1000 / rateNano);
     } else return null;
     if (!(starsMilli > 0) && !(gramNano > 0)) return null;
     const claim = await packPipeline([['SET', tgKey('commission:claim:' + sale.id), '1', 'NX']]);
@@ -15246,8 +15276,9 @@ export async function tgHandler(req, res) {
       if (pFresh) p = pFresh;
       /* GG-F4675E: if THIS player is the sales-commission
          beneficiary, everything accrued to his username lands
-         on this state load (whole Stars + GRAM nanograms,
-         through the balance writers — see tgCommissionLand).
+         on this state load (whole Stars, through the Stars
+         balance writer — see tgCommissionLand; GG-68E9F3:
+         the commission is always Stars).
          A no-op for every other player. This is also how
          accruals that waited in the ledger while he had no
          record (or had never opened the game) first reach
