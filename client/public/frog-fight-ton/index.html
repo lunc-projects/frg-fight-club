@@ -9526,6 +9526,7 @@ discountMaxPct of the price);
       starsCopy: 'Compra saldo interno de Stars para gastar en el juego. Lo que no gastes puedes retirarlo cuando abran los retiros el 28: se convierte a GRAM con 5% de comisión y un mínimo de 0.4 GRAM.',
       pack: '⭐ {n}',
       gramTitle: '💰 Añadir GRAM',
+      gramSoon: '🚧 Próximamente — los depósitos en GRAM estarán disponibles muy pronto.',
       gramCopy: 'Envía GRAM desde tu billetera vinculada: se suma a tu saldo interno cuando el pago se verifica en la cadena, sin comisión de depósito. Puedes gastarlo en el juego o retirarlo cuando abran los retiros el 28 (5% de comisión, mínimo 0.4 GRAM).',
       amountPh: 'Cantidad en GRAM (mín. 0.1)',
       send: '💎 Enviar desde mi billetera',
@@ -9548,6 +9549,7 @@ discountMaxPct of the price);
       starsCopy: 'Buy in-game Stars balance to spend in the game. Whatever you do not spend can be withdrawn when withdrawals open on the 28th: it converts to GRAM with a 5% fee and a 0.4 GRAM minimum.',
       pack: '⭐ {n}',
       gramTitle: '💰 Add GRAM',
+      gramSoon: '🚧 Coming soon — GRAM deposits will be available very soon.',
       gramCopy: 'Send GRAM from your linked wallet: it joins your internal balance once the payment verifies on-chain, with no deposit fee. You can spend it in the game or withdraw it when withdrawals open on the 28th (5% fee, 0.4 GRAM minimum).',
       amountPh: 'Amount in GRAM (min. 0.1)',
       send: '💎 Send from my wallet',
@@ -9592,6 +9594,13 @@ discountMaxPct of the price);
       return;
     }
     depTitle.textContent = L.gramTitle;
+    /* GG-A0DF28 (Goliath): GRAM deposits show "coming soon"
+       until Telegram answers the clarification letter — the
+       deposit form below stays fully built but unrendered
+       while gated (the server refuses the deposit actions
+       too, behind TG_GRAM_DEPOSITS_LIVE in luna-games.js). */
+    var ps = document.createElement('p'); ps.textContent = L.gramSoon; depBody.appendChild(ps);
+    return;
     var p2 = document.createElement('p'); p2.textContent = L.gramCopy; depBody.appendChild(p2);
     if (!tonAddr) {
       var nw = document.createElement('p'); nw.textContent = L.needWallet; depBody.appendChild(nw);

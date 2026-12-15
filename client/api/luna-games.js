@@ -11358,6 +11358,16 @@ const TG_DEP_MIN_NANO = 100000000; /* 0.1 GRAM — dust/spam floor */
 const TG_DEP_MAX_NANO = 10000000000000; /* 10,000 GRAM sanity cap */
 const TG_DEP_TTL_MS = 24 * 3600 * 1000;
 const TG_DEP_SKEW_MS = 5 * 60 * 1000;
+/* GG-A0DF28 (Goliath): GRAM deposits are GATED OFF for now —
+   Telegram's team still hasn't answered the clarification
+   letter, so the GRAM (+) shows "Próximamente / Coming soon"
+   and both deposit actions refuse. The whole GG-55E6B5
+   deposit build stays in place; flipping this ONE constant
+   to true reopens deposits exactly as built. Pending
+   deposit records are left untouched while gated — the
+   check refuses before any settle runs, so nothing credits
+   and nothing is cancelled. */
+const TG_GRAM_DEPOSITS_LIVE = false;
 async function tgGramDepositGet(id) {
   if (!/^d[a-z0-9]{6,24}$/.test(String(id || ''))) return null;
   const out = await packPipeline([['GET', tgKey('gramdep:' + id)]]);
@@ -11413,6 +11423,7 @@ async function tgTonTransfersTo(rawAddr) {
    settled yet — the player re-checks). An expired pending
    record flips to 'expired' and can never credit after. */
 async function tgGramDepositSettle(dep) {
+  if (!TG_GRAM_DEPOSITS_LIVE) return dep; /* GG-A0DF28 gate — records untouched while closed */
   if (!dep || dep.status === 'credited') return dep;
   const now = Date.now();
   if (dep.status === 'pending' && now > Number(dep.expiresAt || 0)) {
@@ -14037,6 +14048,7 @@ export async function tgHandler(req, res) {
        refuses outright: the transfer it would ask for moves
        REAL chain money even from a preview deployment. */
     if (action === 'tgGramDepositStart') {
+      if (!TG_GRAM_DEPOSITS_LIVE) return res.status(503).json({ ok: false, error: 'gram_deposits_coming_soon', code: 'coming_soon' });
       if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_deposits' });
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
       const wRaw = tgTonRaw(String(p.wallet || ''));
@@ -14079,6 +14091,7 @@ export async function tgHandler(req, res) {
        state, so the strip re-renders from the same push every
        other balance change uses. */
     if (action === 'tgGramDepositCheck') {
+      if (!TG_GRAM_DEPOSITS_LIVE) return res.status(503).json({ ok: false, error: 'gram_deposits_coming_soon', code: 'coming_soon' });
       if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_deposits' });
       let dep = await tgGramDepositGet(String(body.depositId || ''));
       if (!dep || String(dep.uid) !== String(uid)) return res.status(404).json({ ok: false, error: 'no such deposit' });
