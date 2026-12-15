@@ -499,6 +499,15 @@ body.playing .topbar{display:none;}
 #ffSwampCard{border:2px solid #4ade80;background:linear-gradient(120deg,#04150a,#14532d,#1a2e05);animation:ffScreenIn .35s ease both;}
 #ffSwampCard .subTitle{color:#bbf7d0;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 #ffSwampCard .note{color:#dcfce7;text-shadow:0 1px 3px rgba(0,0,0,.65);}
+/* GG-089A58: the Pond card — deep pond blues, same card
+   family; it lives on the home view (its module moves it
+   there, right after the referral poster). */
+#ffPondCard{border:2px solid #38bdf8;background:linear-gradient(120deg,#082f49,#0c4a6e,#134e4a);animation:ffScreenIn .35s ease both;}
+#ffPondCard .subTitle{color:#bae6fd;text-shadow:0 1px 3px rgba(0,0,0,.65);}
+#ffPondCard .note{color:#e0f2fe;text-shadow:0 1px 3px rgba(0,0,0,.65);}
+#ffPondClaim{margin-top:10px;width:100%;padding:11px;border-radius:12px;border:1px solid rgba(125,211,252,.65);background:#075985;color:#e0f2fe;font-size:15px;font-weight:900;cursor:pointer;letter-spacing:.02em}
+#ffPondClaim:disabled{opacity:.45;cursor:default}
+#ffPondClaim:active:not(:disabled){background:#0369a1}
 #ffRefPosterCard .note{color:#f0fdf4;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 #ffRefPosterCard .subTitle{color:#ffe9a8;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 #tgRefBox.ffRefFlash{animation:ffRefFlashA 1.6s ease;}
@@ -1380,6 +1389,21 @@ body.playing #tgStrip{display:none!important}
     <div class="card" id="ffSwampCard">
       <div class="subTitle" style="margin-bottom:4px">🌿 <span id="ffSwampTitle">SWAMP FUND</span></div>
       <p class="note" id="ffSwampLine" style="margin:4px 0 0">…</p>
+    </div>
+
+    <!-- GG-089A58 (Goliath): 🌊 EL ESTANQUE — the Pond card.
+         Authored here with the cards; its module (near the end
+         of this file) moves it into the home view right after
+         the referral poster and paints it from the server state
+         push (tgPublic.pond on hello/state + the tgPond /
+         tgPondClaim actions). Display + claim button only: all
+         the accrual math is server-side. Non-owners see a locked
+         teaser line pointing at the mint. -->
+    <div class="card" id="ffPondCard">
+      <div class="subTitle" style="margin-bottom:4px">🌊 <span id="ffPondTitle">EL ESTANQUE</span></div>
+      <p class="note" id="ffPondLine" style="margin:4px 0 0">…</p>
+      <p class="note" id="ffPondNext" style="margin:4px 0 0"></p>
+      <button type="button" id="ffPondClaim" disabled>❤️ RECOGER</button>
     </div>
 
     <div class="card" id="ffbEventsCard">
@@ -7906,6 +7930,9 @@ discountMaxPct of the price);
     /* GG-B505E8: the Swamp Fund card rides the same push
        (tgPublic.swamp — the public fund balance). */
     try { if (window.__tgSwampApply) window.__tgSwampApply(d); } catch (e) {}
+    /* GG-089A58: the Pond card rides the same push
+       (tgPublic.pond on hello/state responses). */
+    try { if (window.__tgPondApply) window.__tgPondApply(d); } catch (e) {}
     /* GG-A1E178: the in-game boost inventory rides it too — the
        server list is already expiry-filtered, so what lands here
        is exactly what the wallet, the slots and the fight engine
@@ -11519,7 +11546,10 @@ discountMaxPct of the price);
    GG-B505E8: the Balances section also states the evolved
    owner's 25% withdrawal fee, and a Swamp Fund section
    explains the fund the fees feed (5% / 25% / PvP surplus,
-   paid Mondays to NFT holders by ranking, 1 ⭐ per frog). */
+   paid Mondays to NFT holders by ranking, 1 ⭐ per frog).
+   GG-089A58: a Pond section explains the passive farm
+   (1 life per frog every 8 hours, 10 stored max, owners
+   only, lives are spent fighting — never sold/withdrawn). */
 (function(){
   var GUIDE = {
     es: { title: '📖 Guía de usuario', btn: 'Guía de usuario', secs: [
@@ -11559,6 +11589,11 @@ discountMaxPct of the price);
         'Cada lunes se reparte entre los jugadores que tienen rana (NFT), en el orden del ranking de victorias contra el Rey.',
         'Se paga 1 ⭐ por cada rana que tengas, bajando por el ranking y repitiendo vueltas mientras alcance el fondo. Nadie recibe menos de 1 ⭐.',
         'Su saldo se ve en la tarjeta del fondo, junto al ranking. Lo que recibas cae en tu saldo interno de Stars.']],
+      ['🌊 El Estanque', [
+        'Cada rana que tengas descansa en el estanque y genera 1 vida ❤️ cada 8 horas.',
+        'Las vidas se guardan en el estanque hasta un máximo de 10; al llegar a 10, la generación se pausa hasta que recojas.',
+        'Con el botón RECOGER pasan a tus vidas, listas para pelear.',
+        'Solo para dueños de NFT. Las vidas del estanque no se venden ni se retiran: solo se gastan peleando.']],
       ['💪 Potenciadores', [
         'Se compran en el Mercado, con Stars o con tu saldo interno.',
         'Cada potenciador dura 45 días; al pasar ese tiempo caduca.']],
@@ -11640,6 +11675,11 @@ discountMaxPct of the price);
         'Every Monday it is paid out to players who own a frog (NFT), in King-wins ranking order.',
         'It pays 1 ⭐ for each frog you own, walking down the ranking and repeating rounds while the fund lasts. Nobody receives less than 1 ⭐.',
         'Its balance shows on the fund card, beside the ranking. What you receive lands in your internal Stars balance.']],
+      ['🌊 The Pond', [
+        'Each frog you own rests in the pond and generates 1 life ❤️ every 8 hours.',
+        'Lives are stored in the pond up to a maximum of 10; at 10, generation pauses until you collect.',
+        'The COLLECT button moves them into your lives, ready to fight.',
+        'NFT owners only. Pond lives are never sold or withdrawn: they are only spent fighting.']],
       ['💪 Boosts', [
         'Buy them in the Market, with Stars or with your internal balance.',
         'Each boost lasts 45 days; after that it expires.']],
@@ -11887,6 +11927,125 @@ discountMaxPct of the price);
   /* If the owner gate already passed before this module
      loaded, adopt it — the balances module's catch-up. */
   if (document.getElementById('tgAdminPanel')) window.__tgSwampAdminGate(true);
+})();
+</script>
+<script>
+/* ===== 🌊 EL ESTANQUE — THE POND (GG-089A58, Goliath) =====
+   The passive farm for NFT owners: each owned frog generates
+   1 life ❤️ every 8 hours, stored in the pond up to 10, and
+   the RECOGER button moves them into the player's lives. ALL
+   the math is server-side (luna-games.js, tgPond*): this
+   module only DISPLAYS and claims.
+   The card (#ffPondCard, authored with the cards) moves into
+   the home view right after the referral poster (the poster
+   module has already placed it there — this script runs after
+   it) and paints from the state push (tgPublic.pond rides
+   hello/state responses; the tg module's applyState forwards
+   it to window.__tgPondApply). The "next life" line counts
+   down locally from the server's nextInMs and re-reads
+   tgPond when it lands. Non-owners see a locked teaser that
+   points at the mint — the pond itself is owners-only.
+   ES + EN in-module; every other language falls back to EN. */
+(function(){
+  'use strict';
+  var WA = (window.Telegram && window.Telegram.WebApp) || null;
+  var INIT = WA ? String(WA.initData || '') : '';
+  var API = '/api/luna-games?tg=1';
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function es(){ return lg() === 'es'; }
+  var card = document.getElementById('ffPondCard'); if (!card) return;
+  var home = document.getElementById('viewHome');
+  var poster = document.getElementById('ffRefPosterCard');
+  var hero = document.getElementById('heroCard');
+  if (home && poster && poster.parentNode === home) home.insertBefore(card, poster.nextSibling);
+  else if (home && hero && hero.parentNode === home) home.insertBefore(card, hero.nextSibling);
+  else if (home) home.appendChild(card);
+  var pond = null;    /* last tgPublic.pond seen */
+  var nextAt = 0;     /* client instant the next life lands (0 = none ticking) */
+  var busy = false;
+  var refreshing = false;
+  function L(){
+    return es() ? {
+      title: 'EL ESTANQUE', resting: 'descansando', lives: 'vidas guardadas',
+      next: 'Siguiente vida en', full: '🌊 Estanque lleno — recoge tus vidas ❤️',
+      teaser: '🌊 Los dueños de una rana ganan ❤️ vidas mientras su rana descansa aquí. Acuña la tuya en el Mercado y empieza a generar.',
+      claim: '❤️ RECOGER'
+    } : {
+      title: 'THE POND', resting: 'resting', lives: 'lives stored',
+      next: 'Next life in', full: '🌊 Pond full — collect your lives ❤️',
+      teaser: '🌊 Frog owners earn ❤️ lives while their frog rests here. Mint yours in the Market and start generating.',
+      claim: '❤️ COLLECT'
+    };
+  }
+  function fmtLeft(ms){
+    var min = Math.max(0, Math.ceil(Number(ms || 0) / 60000));
+    var h = Math.floor(min / 60), m = min % 60;
+    return h > 0 ? (h + ':' + String(m).padStart(2, '0')) : (m + ' min');
+  }
+  function render(){
+    var t = L();
+    var title = document.getElementById('ffPondTitle');
+    var line = document.getElementById('ffPondLine');
+    var next = document.getElementById('ffPondNext');
+    var btn = document.getElementById('ffPondClaim');
+    if (title) title.textContent = t.title;
+    if (btn) btn.textContent = t.claim;
+    if (!pond) { if (line) line.textContent = '…'; if (next) next.textContent = ''; if (btn) btn.disabled = true; return; }
+    if (!pond.owner) {
+      if (line) line.textContent = t.teaser;
+      if (next) next.textContent = '';
+      if (btn) btn.disabled = true;
+      return;
+    }
+    var stored = Math.max(0, Math.floor(Number(pond.stored) || 0));
+    var cap = Math.max(1, Math.floor(Number(pond.cap) || 10));
+    var frogs = Math.max(0, Math.floor(Number(pond.frogs) || 0));
+    if (line) line.textContent = '🐸 ' + frogs + ' ' + t.resting + ' · ❤️ ' + stored + ' / ' + cap + ' ' + t.lives;
+    if (next) {
+      if (stored >= cap) next.textContent = t.full;
+      else if (nextAt) next.textContent = '⏳ ' + t.next + ' ' + fmtLeft(nextAt - Date.now());
+      else next.textContent = '';
+    }
+    if (btn) btn.disabled = busy || !(stored > 0);
+  }
+  window.__tgPondApply = function(d){
+    if (d && d.pond) {
+      pond = d.pond;
+      nextAt = (pond.nextInMs != null && pond.stored < pond.cap) ? Date.now() + Number(pond.nextInMs) : 0;
+    }
+    render();
+  };
+  function refreshPond(){
+    if (refreshing || !INIT) return;
+    refreshing = true;
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgPond', initData: INIT }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(d){ refreshing = false; if (d && d.pond) window.__tgPondApply(d); })
+      .catch(function(){ refreshing = false; });
+  }
+  var btn = document.getElementById('ffPondClaim');
+  if (btn) btn.addEventListener('click', function(){
+    if (busy || !INIT) return;
+    busy = true; render();
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgPondClaim', initData: INIT }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(d){
+        busy = false;
+        if (d && d.pond) window.__tgPondApply(d); else render();
+        /* The claimed lives land in the lives pool — a full
+           state refresh repaints the strip and the board. */
+        if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+      })
+      .catch(function(){ busy = false; render(); });
+  });
+  /* The countdown ticks locally; when the next life lands,
+     one tgPond read re-syncs the card with the server bank. */
+  setInterval(function(){
+    if (!pond || !pond.owner) return;
+    if (nextAt && Date.now() >= nextAt) { nextAt = 0; refreshPond(); render(); return; }
+    render();
+  }, 30000);
+  render();
 })();
 </script>
 <script>

@@ -13312,7 +13312,7 @@ function tgBlankPlayer(id, now) {
      (mandatory), 2 = community pending (optional), 3 = practice
      pending (the page launches the practice fight, then reports
      'practiced' to close the flow). */
-  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -13760,6 +13760,113 @@ async function tgSwampPublic() {
     stars: Math.floor(Math.max(0, Math.floor(Number(led.milli) || 0)) / 1000),
     nextAt: cur.next,
   };
+}
+
+/* ================= THE POND — EL ESTANQUE (GG-089A58, Goliath) =================
+   "Construye el fondo del estanke" — the passive farm from the
+   GG-57000B ideas, for NFT OWNERS only: each collection frog a
+   player owns "rests" in the pond and generates 1 life ❤️
+   every 8 hours, stored in the pond up to a cap of 10. The
+   RECOGER claim moves the stored lives into the player's
+   spendable lives — on this surface that pool is the daily
+   state's `bonus` (the same pool Life Boxes and mission lives
+   credit: spendable today, gone at the ET day rollover, no cap
+   of its own). Lives are NOT money: nothing here touches Stars,
+   GRAM, the Swamp Fund, commissions or withdrawals, and pond
+   lives can never be sold or withdrawn — they are only spent
+   fighting.
+   ACCRUAL IS LAZY — no cron. The record carries a pond anchor:
+     pond = { anchor, frogs, stored, work }
+   anchor = the instant accrual is settled up to; frogs = the
+   owned-frog count IN FORCE for the segment since the anchor;
+   stored = whole lives banked (0..TG_POND_CAP); work = the
+   remainder progress toward the next life, in frog·ms (one
+   life costs TG_POND_TICK_MS frog·ms). A settle charges the
+   elapsed segment at the count that was in force for it, then
+   adopts the LIVE count (tgNftsFor — the game's ownership
+   truth) for the next segment, so a frog bought or sold
+   mid-period accrues each segment at its own rate. Whole ticks
+   beyond the cap are discarded and, while the pond sits full,
+   no partial progress banks either — generation PAUSES at the
+   cap until the player claims. The first settle a player ever
+   gets only stamps the anchor: nothing accrues retroactively
+   from before the pond existed for him.
+   The claim is elected by an NX key (the PvP-settle
+   discipline): one claimer moves the bank; a replay settles to
+   stored = 0 and claims nothing. Claiming requires CURRENT
+   ownership — a player holding no frog cannot claim (lives
+   banked earlier stay on the record, claimable again if he
+   holds a frog again) — and the claim path re-verifies that
+   ownership FRESH, bypassing the 60s cache (the GG-6C6B65
+   pay-time discipline); display reads keep the cached read. */
+const TG_POND_TICK_MS = 8 * 3600 * 1000; /* 1 life per frog per 8 hours */
+const TG_POND_CAP = 10;
+function tgPondNorm(v) {
+  const o = (v && typeof v === 'object') ? v : {};
+  return {
+    anchor: Math.max(0, Math.floor(Number(o.anchor) || 0)),
+    frogs: Math.max(0, Math.floor(Number(o.frogs) || 0)),
+    stored: Math.min(TG_POND_CAP, Math.max(0, Math.floor(Number(o.stored) || 0))),
+    work: Math.min(TG_POND_TICK_MS - 1, Math.max(0, Math.floor(Number(o.work) || 0))),
+  };
+}
+/* The live owned-frog count off the game's ownership truth.
+   -1 = the read failed (the caller settles nothing and reports
+   the last known segment rather than inventing a count).
+   `fresh` bypasses the 60s ownership cache — the claim path
+   passes it, the GG-6C6B65 discipline: a pay-out moment
+   re-verifies ownership rather than trusting a cached read. */
+async function tgPondFrogsLive(p, fresh) {
+  const wRaw = tgTonRaw(String((p && p.wallet) || ''));
+  if (!wRaw) return 0;
+  try {
+    const items = await tgNftsFor(wRaw, String(p.wallet), !!fresh);
+    return Array.isArray(items) ? items.length : 0;
+  } catch (e) { return -1; }
+}
+/* Bank everything accrued up to `now` into p.pond (mutates the
+   record in memory; the caller saves when this returns true). */
+function tgPondSettle(p, now, liveFrogs) {
+  const pond = tgPondNorm(p && p.pond);
+  if (!(liveFrogs >= 0)) { p.pond = pond; return false; }
+  if (!pond.anchor) {
+    p.pond = { anchor: now, frogs: liveFrogs, stored: pond.stored, work: 0 };
+    return true;
+  }
+  const elapsed = Math.max(0, now - pond.anchor);
+  let work = pond.work + elapsed * pond.frogs;
+  let stored = pond.stored;
+  const whole = Math.floor(work / TG_POND_TICK_MS);
+  if (whole > 0) {
+    stored = Math.min(TG_POND_CAP, stored + whole);
+    work -= whole * TG_POND_TICK_MS; /* ticks past the cap are discarded, never banked */
+  }
+  if (stored >= TG_POND_CAP) work = 0; /* full: generation pauses, no partial progress banks */
+  const next = { anchor: now, frogs: liveFrogs, stored, work };
+  const changed = JSON.stringify(next) !== JSON.stringify(pond);
+  p.pond = next;
+  return changed;
+}
+function tgPondView(p, frogs) {
+  const pond = tgPondNorm(p && p.pond);
+  const owner = frogs > 0;
+  let nextInMs = null;
+  if (owner && pond.stored < TG_POND_CAP) {
+    nextInMs = Math.ceil((TG_POND_TICK_MS - pond.work) / frogs);
+  }
+  return { owner, frogs: Math.max(0, frogs), stored: pond.stored, cap: TG_POND_CAP, tickH: 8, nextInMs };
+}
+/* Settle + view in one step (the hello/state load and the pond
+   actions share it). On an ownership-read failure nothing is
+   settled and the view reports the segment's last known count. */
+async function tgPondTouch(p, now, fresh) {
+  const live = await tgPondFrogsLive(p, fresh);
+  if (live < 0) {
+    const pond = tgPondNorm(p && p.pond);
+    return { view: tgPondView(p, pond.frogs), changed: false };
+  }
+  const changed = tgPondSettle(p, now, live);
+  return { view: tgPondView(p, live), changed };
 }
 
 /* ================= PvP CHALLENGES (GG-7EB666, Goliath) =================
@@ -15938,8 +16045,75 @@ export async function tgHandler(req, res) {
         const pSw = await tgGetPlayer(uid);
         if (pSw) p = pSw;
       }
+      /* GG-089A58: the Pond settles on this same load — the
+         lazy accrual banks whatever the player's frogs have
+         generated since the anchor, and the pond view rides
+         THIS response (the page's pond card renders from it). */
+      const pondT = await tgPondTouch(p, Date.now());
+      if (pondT.changed) await tgSavePlayer(p);
       const s = await tgGetState(uid);
-      return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
+      const pub = await tgPublic(p, s, await tgMissionXUrl());
+      pub.pond = pondT.view;
+      return res.status(200).json(pub);
+    }
+
+    /* ================= THE POND — EL ESTANQUE (GG-089A58) =================
+       tgPond: the caller's pond status (settling the lazy
+       accrual on the way) — the page's countdown refresh.
+       tgPondClaim (RECOGER): the banked lives move into the
+       daily state's bonus pool — the same pool Life Boxes
+       credit — under an NX election, so a claim pays exactly
+       once and a replay claims 0. Owners only: a caller who
+       currently holds no collection frog is refused and his
+       bank (if any) stays on the record untouched. */
+    if (action === 'tgPond') {
+      const p = await tgGetPlayer(uid);
+      if (!p) return res.status(200).json({ ok: true, tg: true, pond: { owner: false, frogs: 0, stored: 0, cap: TG_POND_CAP, tickH: 8, nextInMs: null } });
+      const t = await tgPondTouch(p, Date.now());
+      if (t.changed) await tgSavePlayer(p);
+      return res.status(200).json({ ok: true, tg: true, pond: t.view });
+    }
+
+    if (action === 'tgPondClaim') {
+      let p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      /* The claim is a pay-out moment: ownership is re-verified
+         FRESH (cache bypassed) at both touches. */
+      const t = await tgPondTouch(p, Date.now(), true);
+      if (t.changed) await tgSavePlayer(p);
+      if (!t.view.owner) return res.status(403).json({ ok: false, error: 'pond_not_owner', pond: t.view });
+      let claimed = 0;
+      if (t.view.stored > 0) {
+        const nx = await packPipeline([['SET', tgKey('pondclaim:' + uid), '1', 'NX', 'EX', '30']]);
+        if (nx && nx[0] && nx[0].result) {
+          /* Re-read under the election: the bank this claim
+             moves is the settled record's, and it zeroes in the
+             same write that pays — a concurrent or replayed
+             claim settles to stored = 0 and moves nothing. */
+          const fresh = await tgGetPlayer(uid);
+          if (fresh) {
+            const t2 = await tgPondTouch(fresh, Date.now(), true);
+            if (t2.view.owner && t2.view.stored > 0) {
+              claimed = t2.view.stored;
+              fresh.pond = { ...tgPondNorm(fresh.pond), stored: 0 };
+              await tgSavePlayer(fresh);
+              const sc = await tgGetState(uid);
+              sc.bonus = Number(sc.bonus || 0) + claimed;
+              await tgSaveState(uid, sc);
+              p = fresh;
+            } else {
+              if (t2.changed) await tgSavePlayer(fresh);
+              p = fresh;
+            }
+          }
+        }
+      }
+      const s = await tgGetState(uid);
+      const pub = await tgPublic(p, s, '');
+      const t3 = await tgPondTouch(p, Date.now());
+      if (t3.changed) await tgSavePlayer(p);
+      pub.pond = t3.view;
+      return res.status(200).json({ ...pub, claimed });
     }
 
     /* ================= NEW-USER ONBOARDING (GG-E14F1B + GG-183521) =================
