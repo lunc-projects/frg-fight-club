@@ -2892,7 +2892,27 @@ const RIVAL_COLL = ['A', 'A', 'A', 'A', 'A', 'A', 'K'];
    now fights as THE FROG KING. His stats/rewards role are the old
    King's, unchanged; only the fighter himself changed. */
 function rivalArtUrl(ci){ return RIVAL_COLL[ci] === 'K' ? KAIJU_IMG(RIVAL_ART[ci]) : AMPH_IMG(RIVAL_ART[ci]); }
-function rivalCutUrl(ci){ return cutUrl(RIVAL_COLL[ci], RIVAL_ART[ci]); }
+/* GG-540271 (Goliath): the first 6 ladder rivals fight under NEW
+   faces — scary skinny frogs with bones and bone masks, painted
+   for this game and cut out with the same rembg pipeline as the
+   evolution cutouts (RGBA WebP, 640 tall, local to this page).
+   The override lives ONLY in rivalCutUrl — the single resolver
+   every rival surface reads (fight scene, VS portrait, menu
+   preload) — so the Amphibians tokens behind RIVAL_ART keep
+   their own art everywhere else: a player who OWNS one of those
+   tokens still sees his own frog, untouched. The KING (ci 6,
+   Kaiju #88) is not in the map and keeps his art. Practice
+   fights ladder [0] -> rival 0, so the practice frog wears
+   bone face #1, as Goliath asked. */
+const RIVAL_BONE_CUT = {
+  0: 'newfrog-fight/rival-bone-1.webp',
+  1: 'newfrog-fight/rival-bone-2.webp',
+  2: 'newfrog-fight/rival-bone-3.webp',
+  3: 'newfrog-fight/rival-bone-4.webp',
+  4: 'newfrog-fight/rival-bone-5.webp',
+  5: 'newfrog-fight/rival-bone-6.webp'
+};
+function rivalCutUrl(ci){ return RIVAL_BONE_CUT[ci] || cutUrl(RIVAL_COLL[ci], RIVAL_ART[ci]); }
 /* The run's ladder maps a fight POSITION (0..6) to a rival character
    index — the first six are shuffled every run (see buildLadder). */
 function ladderChar(pos){ return (G && G.ladder) ? G.ladder[pos] : pos; }
@@ -3227,9 +3247,21 @@ function ffDayCount(key, w){
 function ffDayBump(key, w){
   try { localStorage.setItem(key + w, JSON.stringify({ day: fflTodayStr(), n: ffDayCount(key, w) + 1 })); } catch (e) {}
 }
+/* GG-540271: the scaling counters key off fflWallet() — the
+   surface's own identity resolver. The inherited engine read
+   ownedAddr directly, but on the Telegram surface ownedAddr is
+   only ever set by the Terra ownership lookup (terra1…), which
+   Telegram players never run — so the tiers always read 0 here
+   and neither the King nor the rivals ever grew. fflWallet()
+   falls back to ownedAddr on the legacy surface and is
+   overridden by the tg module to 'tg:<id>', so both surfaces
+   now key the same counters the same way. */
+function ffScaleWallet(){
+  try { return (typeof fflWallet === 'function') ? (fflWallet() || '') : ''; } catch (e) { return ''; }
+}
 function ffKingTiers(){
   try {
-    const w = (typeof ownedAddr !== 'undefined' && ownedAddr) ? ownedAddr : '';
+    const w = ffScaleWallet();
     if (!w) return 0;
     return Math.floor(ffDayCount('ff_lives_spent_day_', w) / 5);
   } catch (e) { return 0; }
@@ -3241,7 +3273,7 @@ function ffKingTiers(){
    of the next day they are back to their standard stats. */
 function ffRivalTiers(){
   try {
-    const w = (typeof ownedAddr !== 'undefined' && ownedAddr) ? ownedAddr : '';
+    const w = ffScaleWallet();
     if (!w) return 0;
     return Math.floor(ffDayCount('ff_king_wins_day_', w) / 5);
   } catch (e) { return 0; }
@@ -3353,7 +3385,7 @@ function endMatch(playerWon){
      bumps today's King-win counter — every 5 raises the first
      6 rivals (+20 HP, +5% dmg) for the rest of the ET day. */
   if (playerWon && !G.practice && ladderChar(G.rivalIdx) === RIVALS.length - 1) {
-    const w = (typeof ownedAddr !== 'undefined' && ownedAddr) ? ownedAddr : '';
+    const w = ffScaleWallet(); /* GG-540271: was ownedAddr — always '' on the tg surface, so King wins never fed the rival scaling here */
     if (w) ffDayBump('ff_king_wins_day_', w);
   }
   /* Rounds won across the whole run (kept from the Nov 23, 2026
@@ -8109,6 +8141,28 @@ discountMaxPct of the price);
       if (res.d && res.d.tg) {
         applyState(res.d);
         if (res.d.refused) { try { fflNoLives(); } catch (e) {} return; }
+        /* GG-540271: KING SCALING feed. This wrapper IS the life
+           deduction on the tg surface (the server charges the
+           life in tgLifeStart), so today's lives-spent counter —
+           the ffKingTiers feed — is bumped here, exactly once
+           per successful charge (a refused or duplicate start
+           never reaches this line). In the inherited engine the
+           bump rode inside fflStartDeduct, which this wrapper
+           replaced and the tg surface never calls — the counter
+           never moved, so the King never grew. The lifetime
+           counter is written too, for parity with fflStartDeduct.
+           Keyed by fflWallet() ('tg:<id>' here), the same
+           identity ffKingTiers reads. */
+        if (!res.d.dup) {
+          try {
+            var sw = fflWallet();
+            if (sw) {
+              var lk = 'ff_lives_spent_' + sw;
+              localStorage.setItem(lk, String((parseInt(localStorage.getItem(lk) || '0', 10) || 0) + 1));
+              ffDayBump('ff_lives_spent_day_', sw);
+            }
+          } catch (e) {}
+        }
       }
       origStartMatch(idx, fresh, false);
     }).catch(function(){ origStartMatch(idx, fresh, false); });
