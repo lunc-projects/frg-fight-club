@@ -247,6 +247,15 @@ footer{margin-top:28px;border-top:1px solid var(--line);padding-top:16px;color:v
 .rel-card{background:var(--surface)}
 .empty{border-color:#4a3a1c;background:var(--surface)}
 .spot{border:1px solid var(--line)}
+
+/* Premium gate (Dec 14, 2026): Beer & Wine search is a Premium-plan
+   perk. Locked visitors keep the hero, intro, stats and sample cards;
+   search controls are disabled behind the panel below. */
+.gatepanel{border:1.5px solid #f6b73e;background:linear-gradient(180deg,rgba(246,183,62,.16),rgba(246,183,62,.05));border-radius:16px;padding:20px 18px;margin-top:14px;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+.gatepanel h2{font-size:24px;margin:0 0 6px}
+.gatepanel p{margin:0 auto 14px;max-width:480px;line-height:1.55}
+.gatepanel .btn{display:inline-block;text-decoration:none;font-size:17px;padding:12px 22px}
+body.gate-locked .searchrow input{opacity:.55}
 </style>
 </head>
 <body>
@@ -268,10 +277,10 @@ footer{margin-top:28px;border-top:1px solid var(--line);padding-top:16px;color:v
   <!-- SEARCH -->
   <section class="card" aria-labelledby="search-h">
     <h2 id="search-h">Search for a beer</h2>
-    <p class="sub">Beer, brewery, town, or style — hundreds of real beers, from Bud Light to Heady Topper to Pliny the Elder.</p>
+    <p class="sub">Beer, brewery, town, or style — hundreds of real beers.</p>
     <div class="searchrow">
       <label class="sr" for="q">Search beers and breweries</label>
-      <input type="search" id="q" placeholder="Try: Bud Light · Corona · stout · Salem · Heady Topper…" autocomplete="off" />
+      <input type="search" id="q" placeholder="Search" autocomplete="off" />
     </div>
     <div class="chips" id="styleChips" role="group" aria-label="Filter by style">
       <button class="chip" type="button" data-style="" aria-pressed="true">All styles</button>
@@ -288,6 +297,13 @@ footer{margin-top:28px;border-top:1px solid var(--line);padding-top:16px;color:v
       <button class="toggle" id="beersToggle" type="button" aria-pressed="false">Beers only</button>
     </div>
   </section>
+
+  <!-- PREMIUM GATE — shown to signed-out / free / Standard visitors -->
+  <div class="gatepanel" id="gatePanelBeer" hidden>
+    <h2>Find My Beer &amp; Wine is part of Premium</h2>
+    <p>You're looking at a sample of the catalog. Premium — $20/year — unlocks full beer &amp; wine search, barcode lookup, and the whole 100,646-bottle wine catalog.</p>
+    <a class="btn primary" href="/safe-check/">See Premium — $20/year</a>
+  </div>
 
   <div class="stats" role="group" aria-label="Catalog counts">
     <div class="stat"><div class="num" id="statBeers">–</div><div class="lbl">Beers in the catalog</div></div>
@@ -346,7 +362,7 @@ footer{margin-top:28px;border-top:1px solid var(--line);padding-top:16px;color:v
       <input id="huntInput" type="text" autocomplete="off" placeholder="Beer name (and brewery, if you know it)…" />
       <button class="btn primary" type="submit">Add to my hunt list</button>
     </form>
-    <div style="margin-top:10px;font-size:13.5px">Or try a shorter word — “IPA”, “Salem”, “stout” — or clear the filters above.</div>
+    <div style="margin-top:10px;font-size:13.5px">Or try a shorter word — or clear the filters above.</div>
   </div>
 
   <!-- RELEASE DROPS -->
@@ -426,10 +442,10 @@ footer{margin-top:28px;border-top:1px solid var(--line);padding-top:16px;color:v
   <!-- WINE SEARCH -->
   <section class="card" aria-labelledby="wsearch-h">
     <h2 id="wsearch-h">Search for a wine</h2>
-    <p class="sub">Wine, winery, grape, region, or country — try “pinot noir”, “Napa”, “port”, or a winery you know.</p>
+    <p class="sub">Wine, winery, grape, region, or country — search the full catalog.</p>
     <div class="searchrow">
       <label class="sr" for="wq">Search wines, wineries, grapes and regions</label>
-      <input type="search" id="wq" placeholder="Try: pinot noir · zinfandel · Bordeaux · Sandeman · riesling…" autocomplete="off" />
+      <input type="search" id="wq" placeholder="Search" autocomplete="off" />
     </div>
     <div class="chips" id="wineChips" role="group" aria-label="Filter by wine type">
       <button class="chip" type="button" data-wtype="" aria-pressed="true">All types</button>
@@ -442,6 +458,13 @@ footer{margin-top:28px;border-top:1px solid var(--line);padding-top:16px;color:v
     <p class="note" style="text-align:left" id="wineLoadNote">Loading the full 100,646-bottle catalog… a 100-wine starter set is searchable right now.</p>
     <p class="note" style="text-align:left">No barcode scanning for wine — X-Wines lists no barcodes, so a bottle scan can't be matched honestly yet. Search is the way in.</p>
   </section>
+
+  <!-- PREMIUM GATE — wine side, same lock -->
+  <div class="gatepanel" id="gatePanelWine" hidden>
+    <h2>Find My Beer &amp; Wine is part of Premium</h2>
+    <p>You're looking at a sample of the catalog. Premium — $20/year — unlocks full beer &amp; wine search, barcode lookup, and the whole 100,646-bottle wine catalog.</p>
+    <a class="btn primary" href="/safe-check/">See Premium — $20/year</a>
+  </div>
 
   <div class="stats" role="group" aria-label="Wine catalog counts">
     <div class="stat"><div class="num" id="statWines">–</div><div class="lbl">Bottles loaded</div></div>
@@ -462,7 +485,7 @@ footer{margin-top:28px;border-top:1px solid var(--line);padding-top:16px;color:v
       <button class="btn primary" type="submit">Add to my hunt list</button>
     </form>
     <div class="status" id="wineHuntStatus" role="status" aria-live="polite"></div>
-    <div style="margin-top:10px;font-size:13.5px">Or try a grape or a place — “merlot”, “Tuscany”, “Porto”.</div>
+    <div style="margin-top:10px;font-size:13.5px">Or try a shorter word.</div>
   </div>
 
   <section class="panel" style="margin-top:16px"><h3>About the wine data</h3><ul><li><strong>Real wines, real wineries</strong> — every card is a row from the X-Wines database: wine name, winery, grapes, region, country, ABV and body, plus the winery's own website where the dataset provides one.</li><li><strong>100,646 of 100,646 — that's the line</strong> — the whole X-Wines file fits. It loads as one compact catalog file when you open this tab (the beer side never waits on it), search covers every bottle, and results show 60 at a time so the page stays fast on a phone. US wines browse first.</li><li><strong>Collected in 2022</strong> — X-Wines gathered its data from the open web in 2022 and says so itself; a listing here describes the wine, not today's shelf or price.</li><li><strong>Nothing marked buyable</strong> — a wine shows as gettable only when a live winery or store listing stands behind it, the same rule the beer side uses. Until then, the winery website on the card — where the dataset has one — is the place to check.</li><li><strong>Search only, no scanning</strong> — the dataset has no barcodes. Bottle scanning for wine waits on a barcode source; the beer scanner above is unaffected.</li></ul></section>
@@ -1211,7 +1234,7 @@ var state={q:"",style:"",indOnly:false,beersOnly:false};
 var grid=document.getElementById("grid"),countEl=document.getElementById("count"),emptyEl=document.getElementById("empty");
 function beerMatches(beer){ var b=BREWERIES[beer.brewery]; if(state.style&&beer.styleKey!==state.style) return false; if(state.indOnly&&!b.ind) return false; if(!state.q) return true; var hay=(beer.name+" "+beer.style+" "+b.name+" "+b.town+" "+b.addr+" "+beer.code).toLowerCase(); return state.q.toLowerCase().split(/\s+/).every(function(w){return hay.indexOf(w)>-1;}); }
 function breweryMatches(key){ var b=BREWERIES[key]; if(state.beersOnly) return false; if(state.style) return false; if(state.indOnly&&!b.ind) return false; if(!state.q) return false; var hay=(b.name+" "+b.town+" "+b.addr+" "+b.type).toLowerCase(); return state.q.toLowerCase().split(/\s+/).every(function(w){return hay.indexOf(w)>-1;}); }
-function render(){ var html="",n=0; BEERS.forEach(function(beer){ if(beerMatches(beer)){html+=beerCard(beer);n++;}}); Object.keys(BREWERIES).forEach(function(k){ if(breweryMatches(k)){html+=breweryCard(k);n++;}}); grid.innerHTML=html; emptyEl.hidden=n>0; if(n===0){ var hi=document.getElementById("huntInput"); if(hi&&document.activeElement!==hi) hi.value=state.q||""; } countEl.textContent=n+(n===1?" result":" results"); document.getElementById("resultsTitle").textContent=(state.q||state.style||state.indOnly||state.beersOnly)?"Your hunt":"Beers to hunt"; }
+function render(){ var cap=(typeof BW_LOCKED!=="undefined"&&BW_LOCKED)?6:Infinity; var html="",n=0; BEERS.forEach(function(beer){ if(n<cap&&beerMatches(beer)){html+=beerCard(beer);n++;}}); Object.keys(BREWERIES).forEach(function(k){ if(n<cap&&breweryMatches(k)){html+=breweryCard(k);n++;}}); grid.innerHTML=html; emptyEl.hidden=n>0; if(n===0){ var hi=document.getElementById("huntInput"); if(hi&&document.activeElement!==hi) hi.value=state.q||""; } if(typeof BW_LOCKED!=="undefined"&&BW_LOCKED){ countEl.textContent=n+" sample"+(n===1?"":"s")+" — Premium unlocks the full catalog"; document.getElementById("resultsTitle").textContent="Sample pours"; } else { countEl.textContent=n+(n===1?" result":" results"); document.getElementById("resultsTitle").textContent=(state.q||state.style||state.indOnly||state.beersOnly)?"Your hunt":"Beers to hunt"; } }
 document.getElementById("q").addEventListener("input",function(e){state.q=e.target.value.trim();render();});
 document.getElementById("styleChips").addEventListener("click",function(e){var btn=e.target.closest("[data-style]"); if(!btn) return; state.style=btn.getAttribute("data-style"); this.querySelectorAll(".chip").forEach(function(c){c.setAttribute("aria-pressed",c===btn?"true":"false");}); render();});
 document.getElementById("indToggle").addEventListener("click",function(){state.indOnly=!state.indOnly; this.setAttribute("aria-pressed",state.indOnly?"true":"false"); render();});
@@ -1256,6 +1279,7 @@ var WINE_PAGE=60;
 var wstate={q:"",type:"",limit:WINE_PAGE};
 var WINES_ACTIVE=WINES, wineFullLoaded=false, wineFullLoading=false;
 function loadFullWines(){
+  if(typeof BW_LOCKED!=="undefined"&&BW_LOCKED) return; /* Premium gate: the full catalog file is never fetched for locked visitors */
   if(wineFullLoaded||wineFullLoading) return;
   wineFullLoading=true;
   var note=document.getElementById("wineLoadNote");
@@ -1279,7 +1303,7 @@ function loadFullWines(){
 var wgrid=document.getElementById("wgrid"),wcountEl=document.getElementById("wcount"),wemptyEl=document.getElementById("wempty");
 function wineCard(w){ var color=WTYPE_COLORS[w.t]||"#6b6560"; var meta=w.g.map(function(g){return '<span>'+esc(g)+'</span>';}).join("")+(w.abv?'<span>'+esc(w.abv)+'% ABV</span>':"")+(w.b?'<span>'+esc(w.b)+'</span>':""); var pairs=w.h.length?'<p class="pairs"><b>Pairs with:</b> '+esc(w.h.slice(0,4).join(" · "))+'</p>':""; var webBtn=w.web?'<div class="where-actions"><a class="btn small primary" href="'+esc(w.web)+'" target="_blank" rel="noopener">Winery website</a></div>':""; return '<article class="beer-card"><div><div class="kind">Wine · '+esc(w.rg)+', '+esc(w.c)+'</div><h3>'+esc(w.n)+'</h3><div class="maker">by '+esc(w.w)+'</div></div><span class="badge wtype"><span class="dot" style="background:'+color+'"></span>'+esc(w.t)+'</span><div class="meta">'+meta+'</div>'+pairs+'<div class="wine-note"><div class="avail-label" style="color:var(--wine)">From the winery</div><p>'+esc(w.w)+' · '+esc(w.rg)+', '+esc(w.c)+'. Listing from the X-Wines database (collected 2022) — check the winery site for current bottles; nothing here is marked buyable until a live listing stands behind it.</p>'+webBtn+'</div><div class="sampletag">X-Wines database · find by name search — no barcode in this dataset</div></article>'; }
 function wineMatches(w){ if(wstate.type){ if(wstate.type==="Dessert"){ if(w.t.indexOf("Dessert")!==0) return false; } else if(w.t!==wstate.type) return false; } if(!wstate.q) return true; if(!w._hay) w._hay=(w.n+" "+w.w+" "+w.g.join(" ")+" "+w.rg+" "+w.c+" "+w.t).toLowerCase(); return wstate.q.toLowerCase().split(/\s+/).every(function(x){return w._hay.indexOf(x)>-1;}); }
-function renderWines(){ var html="",n=0,shown=0; for(var i=0;i<WINES_ACTIVE.length;i++){ var w=WINES_ACTIVE[i]; if(wineMatches(w)){ n++; if(shown<wstate.limit){ html+=wineCard(w); shown++; } } } wgrid.innerHTML=html; wemptyEl.hidden=n>0; if(n===0){ var wi=document.getElementById("wineHuntInput"); if(wi&&document.activeElement!==wi) wi.value=wstate.q||""; } wcountEl.textContent=n>shown?("Showing "+shown.toLocaleString()+" of "+n.toLocaleString()+" results"):(n.toLocaleString()+(n===1?" result":" results")); var more=document.getElementById("wineMore"); more.hidden=n<=shown; more.textContent="Show more bottles ("+(n-shown).toLocaleString()+" more)"; document.getElementById("wineResultsTitle").textContent=(wstate.q||wstate.type)?"Your hunt":"Wines to hunt"; }
+function renderWines(){ var lim=(typeof BW_LOCKED!=="undefined"&&BW_LOCKED)?Math.min(wstate.limit,6):wstate.limit; var html="",n=0,shown=0; for(var i=0;i<WINES_ACTIVE.length;i++){ var w=WINES_ACTIVE[i]; if(wineMatches(w)){ n++; if(shown<lim){ html+=wineCard(w); shown++; } } } wgrid.innerHTML=html; wemptyEl.hidden=n>0; if(n===0){ var wi=document.getElementById("wineHuntInput"); if(wi&&document.activeElement!==wi) wi.value=wstate.q||""; } wcountEl.textContent=n>shown?("Showing "+shown.toLocaleString()+" of "+n.toLocaleString()+" results"):(n.toLocaleString()+(n===1?" result":" results")); var more=document.getElementById("wineMore"); more.hidden=n<=shown; more.textContent="Show more bottles ("+(n-shown).toLocaleString()+" more)"; document.getElementById("wineResultsTitle").textContent=(wstate.q||wstate.type)?"Your hunt":"Wines to hunt"; if(typeof BW_LOCKED!=="undefined"&&BW_LOCKED){ wcountEl.textContent="Samples — Premium unlocks all 100,646 bottles"; document.getElementById("wineResultsTitle").textContent="Sample bottles"; more.hidden=true; } }
 var wqTimer=null;
 document.getElementById("wq").addEventListener("input",function(e){ var v=e.target.value.trim(); clearTimeout(wqTimer); wqTimer=setTimeout(function(){ wstate.q=v; wstate.limit=WINE_PAGE; renderWines(); },120); });
 document.getElementById("wineMore").addEventListener("click",function(){ wstate.limit+=WINE_PAGE; renderWines(); });
@@ -1289,17 +1313,112 @@ function wineCounts(){ var wineries={},countries={},us=0; WINES_ACTIVE.forEach(f
 function renderWineCounts(){ var c=wineCounts(); document.getElementById("statWines").textContent=c.total.toLocaleString(); document.getElementById("statWineries").textContent=c.wineries.toLocaleString(); document.getElementById("statCountries").textContent=c.countries.toLocaleString(); document.getElementById("statUSWines").textContent=c.us.toLocaleString(); }
 
 /* Beer / Wine view switching */
-function showView(which){ var beer=which==="beer"; document.getElementById("beerView").hidden=!beer; document.getElementById("wineView").hidden=beer; document.getElementById("segBeer").setAttribute("aria-pressed",beer?"true":"false"); document.getElementById("segWine").setAttribute("aria-pressed",beer?"false":"true"); if(!beer) loadFullWines(); window.scrollTo({top:0,behavior:"smooth"}); }
+function showView(which){ var beer=which==="beer"; document.getElementById("beerView").hidden=!beer; document.getElementById("wineView").hidden=beer; document.getElementById("segBeer").setAttribute("aria-pressed",beer?"true":"false"); document.getElementById("segWine").setAttribute("aria-pressed",beer?"false":"true"); if(!beer&&!(typeof BW_LOCKED!=="undefined"&&BW_LOCKED)) loadFullWines(); window.scrollTo({top:0,behavior:"smooth"}); }
 document.getElementById("segBeer").addEventListener("click",function(){showView("beer");});
 document.getElementById("segWine").addEventListener("click",function(){showView("wine");});
 
 /* Catalog counts — computed from the live data, never hardcoded */
 function catalogCounts(){ var ind=0; BEERS.forEach(function(beer){ if(BREWERIES[beer.brewery]&&BREWERIES[beer.brewery].ind) ind++; }); return {total:BEERS.length, ind:ind, big:BEERS.length-ind, breweries:Object.keys(BREWERIES).length}; }
 function renderCounts(){ var c=catalogCounts(); document.getElementById("statBeers").textContent=c.total; document.getElementById("statInd").textContent=c.ind; document.getElementById("statBig").textContent=c.big; document.getElementById("statBreweries").textContent=c.breweries; }
+/* ===== PREMIUM GATE (Dec 14, 2026) =====
+   Find My Beer & Wine SEARCH is a Premium-plan perk (Tom's call:
+   the $20/year plan includes it; Standard and free do not). The
+   gate reuses the scanner's own session machinery READ-ONLY: the
+   __Host-sf_session cookie, the shared sfAcctV1 account-view
+   cache, and the sfCsrf -> sfMe re-verify over /api/luna-games?sf=1.
+   Entitlement/payment logic is never touched — plan state is only
+   read. Unlock predicate mirrors the server's Premium tier
+   (scanGate scanEntitled): the server-adopted view must show the
+   PREMIUM plan itself (plan === "premium" — the view only reports
+   that for an unexpired, proof-validated Premium subscription),
+   or an active trial (plan === "trial" with trialEnds ahead).
+   NOTE: the view's broader `premium` flag is trial-or-ANY-paid
+   (Standard included — the scanner uses it for Standard-tier
+   perks like the 300-scan history), so it must NOT unlock here. */
+var BW_LOCKED=true; /* locked until a server-adopted Premium view says otherwise */
+var bwCsrf="";
+var BW_WINE_NOTE_DEFAULT="Loading the full 100,646-bottle catalog… a 100-wine starter set is searchable right now.";
+function bwStoreGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function bwStoreSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+function bwCachedAcct(){ try{ return JSON.parse(bwStoreGet("sfAcctV1")||"null"); }catch(e){ return null; } }
+function bwPremiumFromView(a){
+  if(!a) return false;
+  var now=Date.now();
+  if(a.plan==="premium"){ var exp=Number(a.planExpires||0); return !(exp&&exp<=now); }
+  if(a.plan==="trial"){ var te=Number(a.trialEnds||0); return !!(te&&te>now); }
+  return false;
+}
+function bwSetDisabled(on){
+  ["q","wq","codeInput","huntInput","wineHuntInput","scanBtn","indToggle","beersToggle","wineMore"].forEach(function(id){ var el=document.getElementById(id); if(el) el.disabled=on; });
+  document.querySelectorAll("#styleChips .chip, #wineChips .chip, [data-code], [data-alert], #manualForm button, #huntForm button, #wineHuntForm button").forEach(function(b){ b.disabled=on; });
+}
+function bwApplyGate(){
+  document.body.classList.toggle("gate-locked",BW_LOCKED);
+  var pb=document.getElementById("gatePanelBeer"); if(pb) pb.hidden=!BW_LOCKED;
+  var pw=document.getElementById("gatePanelWine"); if(pw) pw.hidden=!BW_LOCKED;
+  bwSetDisabled(BW_LOCKED);
+  var note=document.getElementById("wineLoadNote");
+  if(note) note.textContent=BW_LOCKED?"The full 100,646-bottle catalog is part of Premium — the bottles below are a sample from the starter set.":BW_WINE_NOTE_DEFAULT;
+  if(BW_LOCKED){
+    /* Preview shows the catalog's published size (the same figures
+       the hero and About copy state); nothing has been loaded. */
+    document.getElementById("statWines").textContent="100,646";
+    document.getElementById("statWineries").textContent="30,190";
+    document.getElementById("statCountries").textContent="62";
+    document.getElementById("statUSWines").textContent="13,139";
+  } else {
+    renderWineCounts();
+  }
+}
+function bwPost(payload){
+  var headers={"Content-Type":"application/json","X-SF-Requested-With":"1"};
+  if(bwCsrf) headers["X-SF-CSRF"]=bwCsrf;
+  return fetch("/api/luna-games?sf=1",{method:"POST",credentials:"same-origin",headers:headers,body:JSON.stringify(payload)}).then(function(r){ return r.json(); });
+}
+function bwAdopt(view){
+  if(!view) return;
+  /* Same write-through the scanner performs on any successful
+     account response: refresh the shared view + freshness stamp. */
+  bwStoreSet("sfAcctV1",JSON.stringify(view));
+  bwStoreSet("sfAcctAtV1",String(Date.now()));
+  var p=bwPremiumFromView(view);
+  if(p===BW_LOCKED){ /* premium-ness flipped vs current lock state */
+    BW_LOCKED=!p;
+    bwApplyGate(); render(); renderWines();
+    if(!BW_LOCKED&&!document.getElementById("wineView").hidden) loadFullWines();
+  }
+}
+function bwLockDefinitive(){
+  /* The server definitively said "not signed in": drop the cached
+     view (the same full local revoke the scanner performs at its
+     own bootstrap) and lock. */
+  bwStoreSet("sfAcctV1",""); bwStoreSet("sfAcctAtV1","");
+  if(!BW_LOCKED){ BW_LOCKED=true; bwApplyGate(); render(); renderWines(); }
+}
+function bwVerify(){
+  bwPost({action:"sfCsrf"}).then(function(d){
+    if(d&&d.ok&&d.account){
+      bwCsrf=d.csrf||"";
+      bwAdopt(d.account);
+      bwPost({action:"sfMe"}).then(function(m){
+        if(m&&m.ok&&m.account) bwAdopt(m.account);
+        else if(m&&m.error==="not signed in") bwLockDefinitive();
+      }).catch(function(){ /* transient: the sfCsrf-adopted view stands */ });
+    } else if(d&&d.error==="not signed in"){
+      bwLockDefinitive();
+    }
+  }).catch(function(){ /* offline / 5xx: the cached instant state stands, nothing is cleared */ });
+}
+/* Instant state from the shared cached view (display-level; the
+   sfCsrf/sfMe re-verify below is the authority and corrects it). */
+BW_LOCKED=!bwPremiumFromView(bwCachedAcct());
+
 renderCounts();
 render();
 renderWineCounts();
 renderWines();
+bwApplyGate();
+bwVerify();
 </script>
 </body>
 </html>
