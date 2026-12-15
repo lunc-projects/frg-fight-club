@@ -11326,6 +11326,239 @@ async function tgGramBalanceCredit(uid, nano) {
   await tgSavePlayer(p);
   return p.gram;
 }
+/* ================= SALES COMMISSION (GG-F4675E, Goliath) =================
+   "@Gangalee94 — este es el usuario que vas a incluir para que
+   gane el 5% de las ventas en la app excepto de las ventas por
+   las cajas de vida. Inclúyelo en el código." A HOUSE-FUNDED
+   5% commission on every completed sale of goods in the app,
+   credited ON TOP — never deducted from the buyer or the
+   seller — to the player whose Telegram username is
+   TG_COMMISSION_USERNAME, in the sale's own currency: a Stars
+   sale pays into his in-game Stars balance, a GRAM sale into
+   his in-game GRAM balance. Beneficiary + rate are CONSTANTS
+   here, as he asked ("en el código") — a later change is a
+   one-line edit, never a panel field.
+
+   WHAT COUNTS (the sale-completion points, enumerated):
+   - a Telegram Stars invoice payment that reaches 'credited'
+     in tgStarsProcessPayment, and an internal-balance purchase
+     that completes in tgStarsPayBalance — for the goods
+     products 'mint', 'bg', 'boost:*', 'evo:*', 'evospeed:*'
+     (tgCommissionQualifies). NOT 'lives' (the life box —
+     Goliath's explicit exception), NOT 'topup:*' (buying
+     balance is not a sale of goods), NOT 'pvp:*' (a challenge
+     stake is not a sale), and NOT 'p2p:*' at those points (a
+     P2P payment only PARKS the listing — the sale completes
+     at settlement, below).
+   - a P2P market sale COMPLETING in tgMarketSettle (the
+     seller's verified transfer lands): 5% of the Stars price
+     the buyer paid, once per listing, claim-guarded like the
+     seller's own credit — the recovery branch re-attempts
+     under the same claim, so a crash between the seller
+     credit and the accrual still pays it, and never twice.
+   NOT sales, ever: PvP stakes and their in-kind refunds,
+   withdrawals, GRAM deposits, refunds themselves.
+   GRAM-denominated goods sales are PAUSED on this surface
+   today (the payment sheet's GRAM row answers tonPaused, and
+   the internal GRAM balance is debited only by PvP stakes
+   and withdrawals), so no live hook fires the GRAM leg yet —
+   tgCommissionAccrue already speaks nanograms, and the first
+   GRAM sale path that ever completes through it pays its 5%
+   exactly (the harness proves the leg at the helper).
+
+   ROUNDING: Stars are whole, so Stars commissions accrue in
+   MILLI-Stars (5% of an integer Star price is an exact
+   integer count of milli-Stars: price x TG_COMMISSION_PCT x
+   10) in the ledger below; whole Stars move into his balance
+   as they accumulate and the sub-Star remainder carries
+   forward. GRAM commissions are exact integer nanograms
+   (floored at the nanogram).
+
+   THE LEDGER (tg:commission:gangalee94) is keyed by USERNAME,
+   not by player id: if he has no player record yet, accruals
+   WAIT here, and the first state load (or accrual-time
+   resolution) that finds a record carrying his username
+   lands everything accumulated (tgCommissionLand). Landing
+   moves money ONLY through the two balance writers
+   (tgStarsBalanceCredit / tgGramBalanceCredit): a commission
+   is not a King bounty, so gramEarned is never touched, and
+   no payment record is ever written for the landing — it
+   appears as no purchase anywhere.
+
+   IDEMPOTENCY: every accrual first claims
+   tg:commission:claim:<saleId> with SET NX, the sale id being
+   the sale's own claim id (the Telegram charge id, the
+   balance record's bal_ id, or 'p2p:' + the listing id). A
+   replayed payment event, a re-run settlement, or a
+   double-tap that somehow reached a crediting point twice
+   can never pay the commission twice.
+
+   REFUNDS: a Telegram payment the owner refunds (the bot's
+   /refund → refund_mark here) reverses ITS commission: the
+   payment record carries what it accrued, and refund_mark
+   calls tgCommissionReverse — unlanded accrual comes back
+   out of the ledger first; anything already landed is
+   debited back from his balances (never below zero); any
+   unrecoverable remainder (already spent, or a sub-Star
+   fraction) becomes a ledger DEBT that future accruals pay
+   down before accumulating again. The delivered GOODS stay
+   the buyer's — the standing refund rule is untouched; only
+   the house's commission is clawed back. */
+const TG_COMMISSION_USERNAME = 'gangalee94';
+const TG_COMMISSION_PCT = 5;
+function tgCommissionQualifies(product) {
+  const s = String(product || '');
+  return s === 'mint' || s === 'bg'
+    || s.startsWith('boost:') || s.startsWith('evo:') || s.startsWith('evospeed:');
+}
+async function tgCommissionLedger() {
+  const blank = { username: TG_COMMISSION_USERNAME, uid: '', starsMilli: 0, gramNano: 0, starsDebtMilli: 0, gramDebtNano: 0, landedStars: 0, landedGramNano: 0, accruedStarsMilli: 0, accruedGramNano: 0, updated: 0 };
+  try {
+    const out = await packPipeline([['GET', tgKey('commission:' + TG_COMMISSION_USERNAME)]]);
+    const raw = out && out[0] && out[0].result;
+    if (raw) return { ...blank, ...JSON.parse(raw) };
+  } catch (e) { /* a broken read starts fresh rather than breaking a sale */ }
+  return blank;
+}
+async function tgCommissionSaveLedger(led) {
+  led.updated = Date.now();
+  await packPipeline([['SET', tgKey('commission:' + TG_COMMISSION_USERNAME), JSON.stringify(led)]]);
+  return led;
+}
+/* Accruals first pay down any refund debt (see the header):
+   the two pools net against their debts whenever either
+   side moves. */
+function tgCommissionNet(led) {
+  if (led.starsDebtMilli > 0 && led.starsMilli > 0) {
+    const d = Math.min(led.starsDebtMilli, led.starsMilli);
+    led.starsDebtMilli -= d; led.starsMilli -= d;
+  }
+  if (led.gramDebtNano > 0 && led.gramNano > 0) {
+    const d = Math.min(led.gramDebtNano, led.gramNano);
+    led.gramDebtNano -= d; led.gramNano -= d;
+  }
+}
+/* Who is the beneficiary TODAY? His uid is cached on the
+   ledger once found and re-verified against the record's
+   CURRENT username — a player can change his @, and the
+   commission follows the @, never a stale id. Resolution
+   scans the player records the same way the ladder does. */
+async function tgCommissionResolveUid(led) {
+  if (led && led.uid) {
+    const p = await tgGetPlayer(led.uid);
+    if (p && String(p.username || '').toLowerCase() === TG_COMMISSION_USERNAME) return String(led.uid);
+  }
+  const rows = await tgAllPlayers();
+  for (const r of rows) {
+    if (String((r.rec && r.rec.username) || '').toLowerCase() === TG_COMMISSION_USERNAME) {
+      if (led && String(led.uid) !== String(r.id)) { led.uid = String(r.id); await tgCommissionSaveLedger(led); }
+      return String(r.id);
+    }
+  }
+  return '';
+}
+/* Land everything accumulated into his balances — whole
+   Stars (the milli remainder carries) and every accrued
+   nanogram — through the two balance writers only. Returns
+   true when money moved. */
+async function tgCommissionLand(uid) {
+  const led = await tgCommissionLedger();
+  tgCommissionNet(led);
+  const whole = Math.floor(Math.max(0, Math.floor(Number(led.starsMilli) || 0)) / 1000);
+  const nano = Math.max(0, Math.floor(Number(led.gramNano) || 0));
+  if (!(whole > 0) && !(nano > 0)) {
+    if (String(led.uid) !== String(uid)) { led.uid = String(uid); await tgCommissionSaveLedger(led); }
+    return false;
+  }
+  if (whole > 0) await tgStarsBalanceCredit(uid, whole);
+  if (nano > 0) await tgGramBalanceCredit(uid, nano);
+  led.starsMilli = Math.max(0, Math.floor(Number(led.starsMilli) || 0)) - whole * 1000;
+  led.gramNano = 0;
+  led.landedStars = Math.max(0, Math.floor(Number(led.landedStars) || 0)) + whole;
+  led.landedGramNano = Math.max(0, Math.floor(Number(led.landedGramNano) || 0)) + nano;
+  led.uid = String(uid);
+  await tgCommissionSaveLedger(led);
+  return true;
+}
+/* Accrue ONE sale's commission. sale = { id, currency:
+   'stars'|'gram', stars, nano, product, buyerId }. Returns
+   { starsMilli, gramNano } actually accrued (the caller
+   records it on the sale's own record so a later refund can
+   reverse exactly this much), or null when the sale was
+   already claimed, the commission computes to zero, or
+   anything failed — a commission must NEVER break the sale
+   it rides on, so every failure is swallowed to a console
+   line. */
+async function tgCommissionAccrue(sale) {
+  try {
+    if (!sale || !sale.id) return null;
+    let starsMilli = 0, gramNano = 0;
+    if (sale.currency === 'stars') {
+      starsMilli = Math.floor(Number(sale.stars) || 0) * TG_COMMISSION_PCT * 10;
+    } else if (sale.currency === 'gram') {
+      gramNano = Math.floor((Math.floor(Number(sale.nano) || 0) * TG_COMMISSION_PCT) / 100);
+    } else return null;
+    if (!(starsMilli > 0) && !(gramNano > 0)) return null;
+    const claim = await packPipeline([['SET', tgKey('commission:claim:' + sale.id), '1', 'NX']]);
+    if (!(claim && claim[0] && claim[0].result)) return null;
+    const led = await tgCommissionLedger();
+    led.starsMilli = Math.max(0, Math.floor(Number(led.starsMilli) || 0)) + starsMilli;
+    led.gramNano = Math.max(0, Math.floor(Number(led.gramNano) || 0)) + gramNano;
+    led.accruedStarsMilli = Math.max(0, Math.floor(Number(led.accruedStarsMilli) || 0)) + starsMilli;
+    led.accruedGramNano = Math.max(0, Math.floor(Number(led.accruedGramNano) || 0)) + gramNano;
+    tgCommissionNet(led);
+    await tgCommissionSaveLedger(led);
+    const uid = await tgCommissionResolveUid(led);
+    if (uid) await tgCommissionLand(uid);
+    return { starsMilli, gramNano };
+  } catch (e) {
+    console.error('commission accrue failed:', e && e.message);
+    return null;
+  }
+}
+/* Reverse ONE sale's commission (refund_mark's clawback —
+   see the header). Unlanded accrual returns first; the
+   landed part is debited back from his balances, never
+   below zero; whatever cannot be recovered (already spent,
+   or a sub-Star fraction) becomes ledger debt that future
+   accruals pay down first. Never throws. */
+async function tgCommissionReverse(comm) {
+  try {
+    let milli = Math.max(0, Math.floor(Number(comm && comm.starsMilli) || 0));
+    let nano = Math.max(0, Math.floor(Number(comm && comm.gramNano) || 0));
+    if (!milli && !nano) return;
+    const led = await tgCommissionLedger();
+    const backMilli = Math.min(Math.max(0, Math.floor(Number(led.starsMilli) || 0)), milli);
+    led.starsMilli = Math.max(0, Math.floor(Number(led.starsMilli) || 0)) - backMilli; milli -= backMilli;
+    const backNano = Math.min(Math.max(0, Math.floor(Number(led.gramNano) || 0)), nano);
+    led.gramNano = Math.max(0, Math.floor(Number(led.gramNano) || 0)) - backNano; nano -= backNano;
+    await tgCommissionSaveLedger(led);
+    if (milli > 0 || nano > 0) {
+      const uid = await tgCommissionResolveUid(led);
+      if (uid) {
+        const p = await tgGetPlayer(uid);
+        if (p) {
+          let dirty = false;
+          if (milli > 0) {
+            const whole = Math.min(Math.max(0, Math.floor(Number(p.stars) || 0)), Math.floor(milli / 1000));
+            if (whole > 0) { p.stars = Math.max(0, Math.floor(Number(p.stars) || 0)) - whole; milli -= whole * 1000; dirty = true; }
+          }
+          if (nano > 0) {
+            const back = Math.min(Math.max(0, Math.floor(Number(p.gram) || 0)), nano);
+            if (back > 0) { p.gram = Math.max(0, Math.floor(Number(p.gram) || 0)) - back; nano -= back; dirty = true; }
+          }
+          if (dirty) await tgSavePlayer(p);
+        }
+      }
+    }
+    if (milli > 0 || nano > 0) {
+      const led2 = await tgCommissionLedger();
+      led2.starsDebtMilli = Math.max(0, Math.floor(Number(led2.starsDebtMilli) || 0)) + milli;
+      led2.gramDebtNano = Math.max(0, Math.floor(Number(led2.gramDebtNano) || 0)) + nano;
+      await tgCommissionSaveLedger(led2);
+    }
+  } catch (e) { console.error('commission reverse failed:', e && e.message); }
+}
 /* GG-55E6B5 (Goliath): GRAM DEPOSITS — the (+) beside the
    strip's GRAM pill. A player sends GRAM from their LINKED
    wallet to the OWNER's wallet (Goliath's own linked wallet
@@ -11888,6 +12121,18 @@ async function tgStarsProcessPayment(ev) {
   rec.status = 'credited';
   rec.creditedAt = Date.now();
   await tgStarsSavePayment(rec);
+  /* GG-F4675E: this sale's 5% commission (house-funded — see
+     the commission block). Only goods products qualify; the
+     accrual is claim-guarded on THIS charge id, and what it
+     accrued is recorded on the payment so a later owner
+     refund (refund_mark) reverses exactly this much. */
+  if (tgCommissionQualifies(rec.product)) {
+    const comm = await tgCommissionAccrue({ id: 'pay:' + chargeId, currency: 'stars', stars: rec.stars, product: rec.product, buyerId: rec.uid });
+    if (comm) {
+      rec.commission = { starsMilli: comm.starsMilli, gramNano: comm.gramNano, reversed: false };
+      await tgStarsSavePayment(rec);
+    }
+  }
   inv.status = 'paid';
   inv.chargeId = chargeId;
   await packPipeline([['SET', tgKey('starsinv:' + nonce), JSON.stringify(inv), 'EX', String(TG_STARS_INV_TTL_SEC)]]);
@@ -12287,6 +12532,11 @@ async function tgMarketSettle(l, fresh) {
     await tgStarsBalanceCredit(l.sellerTgId, l.priceStars);
     l.sellerCredited = Math.floor(Number(l.priceStars) || 0);
     await tgMarketSave(l);
+    /* GG-F4675E: the sale's 5% commission is re-attempted
+       here under its claim — if the crash that stranded the
+       seller credit also stranded the accrual, it lands now;
+       if it already landed, the claim refuses a second one. */
+    await tgCommissionAccrue({ id: 'p2p:' + l.id, currency: 'stars', stars: Math.floor(Number(l.priceStars) || 0), product: 'p2p:' + l.id, buyerId: String(l.buyerId || '') });
     return l;
   }
   if (l.status !== 'paid_pending_transfer') return l;
@@ -12306,6 +12556,15 @@ async function tgMarketSettle(l, fresh) {
     await tgStarsBalanceCredit(l.sellerTgId, l.priceStars);
     l.sellerCredited = Math.floor(Number(l.priceStars) || 0);
     await tgMarketSave(l);
+    /* GG-F4675E: the COMPLETED P2P sale accrues its 5%
+       commission — 5% of the Stars price the buyer paid,
+       house-funded, claim-guarded on the listing id so it
+       lands exactly once (see the commission block). A P2P
+       payment that never completes (expired, refunded) never
+       reaches this line and accrues nothing. */
+    if (l.currency === 'stars') {
+      await tgCommissionAccrue({ id: 'p2p:' + l.id, currency: 'stars', stars: Math.floor(Number(l.priceStars) || 0), product: 'p2p:' + l.id, buyerId: String(l.buyerId || '') });
+    }
     return l;
   }
   if (Date.now() - Number(l.paidAt || 0) > TG_P2P_TRANSFER_MS) {
@@ -13474,7 +13733,15 @@ export async function tgHandler(req, res) {
           rec.status = 'refunded';
           rec.refundedAt = Date.now();
           rec.refundedBy = String(body.by || '');
+          /* GG-F4675E: refunding a sale reverses ITS 5%
+             commission — the delivered goods stay the buyer's
+             (the standing refund rule above is untouched);
+             only the house's commission is clawed back, via
+             tgCommissionReverse (see the commission block). */
+          const comm = (rec.commission && !rec.commission.reversed) ? rec.commission : null;
+          if (comm) rec.commission = { ...comm, reversed: true, reversedAt: Date.now() };
           await tgStarsSavePayment(rec);
+          if (comm) await tgCommissionReverse(comm);
         }
         return res.status(200).json({ ok: true, status: rec.status });
       }
@@ -13922,6 +14189,21 @@ export async function tgHandler(req, res) {
         chargeId: recId, uid: String(uid), product, stars, currency: 'XTR',
         status: 'balance_paid', at: Date.now(), detail,
       })]]);
+      /* GG-F4675E: a balance-paid sale of goods accrues the
+         same 5% commission, claim-guarded on the balance
+         record's own id; what it accrued is recorded on the
+         payment record like a Telegram payment's (see the
+         commission block). */
+      if (tgCommissionQualifies(product)) {
+        const comm = await tgCommissionAccrue({ id: 'pay:' + recId, currency: 'stars', stars, product, buyerId: String(uid) });
+        if (comm) {
+          const prec = await tgStarsGetPayment(recId);
+          if (prec) {
+            prec.commission = { starsMilli: comm.starsMilli, gramNano: comm.gramNano, reversed: false };
+            await tgStarsSavePayment(prec);
+          }
+        }
+      }
       const pAfter = (await tgGetPlayer(uid)) || p;
       const sAfter = await tgGetState(uid);
       return res.status(200).json({
@@ -14962,6 +15244,20 @@ export async function tgHandler(req, res) {
       await tgMarketSettleFor(uid);
       const pFresh = await tgGetPlayer(uid);
       if (pFresh) p = pFresh;
+      /* GG-F4675E: if THIS player is the sales-commission
+         beneficiary, everything accrued to his username lands
+         on this state load (whole Stars + GRAM nanograms,
+         through the balance writers — see tgCommissionLand).
+         A no-op for every other player. This is also how
+         accruals that waited in the ledger while he had no
+         record (or had never opened the game) first reach
+         him: the load that carries his username lands them. */
+      if (String(p.username || '').toLowerCase() === TG_COMMISSION_USERNAME) {
+        if (await tgCommissionLand(uid)) {
+          const pComm = await tgGetPlayer(uid);
+          if (pComm) p = pComm;
+        }
+      }
       const s = await tgGetState(uid);
       return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
     }
