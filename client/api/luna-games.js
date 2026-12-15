@@ -11959,11 +11959,15 @@ function tgGramEarnedOf(p) {
    discipline as tgPayoutAmount: the rate is cleaned to 6
    decimals (micro-GRAM per Star), gross nanotons are exact,
    and the fee is a BigInt FLOOR — it never rounds up. */
-function tgStarsWithdrawAmount(stars, prices) {
+function tgStarsWithdrawAmount(stars, prices, feePctOverride) {
   const n = Math.max(0, Math.floor(Number(stars) || 0));
   const rateMicro = Math.round(Number(prices.starValueTon) * 1e6);
   const grossNano = n * rateMicro * 1000;
-  const feeMicro = Math.round(Number(prices.withdrawFeePct) * 1e6);
+  /* GG-B505E8: a per-player fee override (the evolved owner's
+     25%, resolved by tgWithdrawFeeFor) runs through the SAME
+     integer floor math — only the percentage input changes. */
+  const feePct = Number.isFinite(Number(feePctOverride)) ? Number(feePctOverride) : Number(prices.withdrawFeePct);
+  const feeMicro = Math.round(feePct * 1e6);
   const feeNano = Number((BigInt(grossNano) * BigInt(feeMicro)) / 100000000n);
   const netNano = grossNano - feeNano;
   const minNano = Math.round(Number(prices.withdrawMinTon) * 1e9);
@@ -11981,9 +11985,12 @@ function tgStarsWithdrawAmount(stars, prices) {
    tgStarsWithdrawAmount / tgPayoutAmount: the fee percentage
    is cleaned to 6 decimals and the fee is a BigInt FLOOR in
    nanograms — it never rounds up. */
-function tgGramWithdrawAmount(gramNano, prices) {
+function tgGramWithdrawAmount(gramNano, prices, feePctOverride) {
   const grossNano = Math.max(0, Math.floor(Number(gramNano) || 0));
-  const feeMicro = Math.round(Number(prices.withdrawFeePct) * 1e6);
+  /* GG-B505E8: the evolved owner's 25% override, same rule as
+     tgStarsWithdrawAmount above. */
+  const feePct = Number.isFinite(Number(feePctOverride)) ? Number(feePctOverride) : Number(prices.withdrawFeePct);
+  const feeMicro = Math.round(feePct * 1e6);
   const feeNano = Number((BigInt(grossNano) * BigInt(feeMicro)) / 100000000n);
   const netNano = grossNano - feeNano;
   const minNano = Math.round(Number(prices.withdrawMinTon) * 1e9);
@@ -13418,6 +13425,10 @@ async function tgPublic(p, s, xUrl) {
     missRefClaimed: String(s.missRefDay || '') === s.day, missRefLives: TG_REF_MISSION_LIVES,
     missRefGoal: TG_REF_MISSION_GOAL, missRefToday: tgRefsToday(p, Date.now()),
     ptsWin: TG_PTS_WIN, ptsKingWin: TG_PTS_KING_WIN,
+    /* GG-B505E8: the Swamp Fund's public balance (whole Stars)
+       + the next distribution instant — the fund's balance is
+       public in the game by Goliath's formulation. */
+    swamp: await tgSwampPublic(),
     ...tgView(s, tgEqDone(p, s, Date.now())),
   };
 }
@@ -13471,6 +13482,284 @@ async function tgLadderRows() {
     ((b.fights ? b.wins / b.fights : 0) - (a.fights ? a.wins / a.fights : 0)) ||
     (b.fights - a.fights) || (a.wallet < b.wallet ? -1 : 1));
   return rows.slice(0, 100);
+}
+
+/* ================= SWAMP FUND — FONDO DEL PANTANO (GG-B505E8, Goliath) =================
+   "Las comisiones del 5% de los retiros, más la del 25% de los
+   retiros de los evolucionados más el excedente del pvp se
+   reparte cada semana entre los jugadores con NFT. Solo stars
+   entero nunca menos de 1 ⭐ siempre priorizando los primeros
+   jugadores del ranking del 1 hasta q alcancen según la
+   cantidad de ranas que tengan ganan por cada rana."
+   The fund is a HOUSE ledger in milli-Stars (the commission /
+   referral fractional discipline): every inflow is an
+   exactly-once accrual under the source event's own claim key,
+   and GRAM-denominated inflows convert at the LIVE
+   starValueTon rate at entry.
+   INFLOWS:
+   - every withdrawal's fee (tgStarsWithdraw / tgGramWithdraw
+     call tgSwampAccrue with the fee they actually charged):
+     the config withdrawFeePct (5%) normally, TG_EVO_FEE_PCT
+     (25%) for a player who owns an evolved NFT (ready OR
+     pending — tgWithdrawFeeFor below; before this build the
+     withdrawals charged 5% to everyone: the 25% constant
+     existed only inside the abolished GG-95BC33 month-end
+     huevas payout table, which nothing calls anymore);
+   - the PvP surplus: TG_PVP_STAKE − TG_PVP_WIN = 2 Stars per
+     fought-and-settled match, accrued inside tgPvpSettleMatch's
+     own exactly-once claim (a GRAM-paid stake's surplus is the
+     same 2 Stars' worth of nanograms, which converts back to
+     exactly 2,000 milli-Stars at the same live rate).
+   OUTFLOW — THE WEEKLY DISTRIBUTION: weeks run Monday 00:00
+   America/New_York. There is no cron: the first authenticated
+   tgHello/tgState after a boundary settles the week that just
+   ended (the lazy pattern the market sweep and the commission
+   landing already use on that same load). Eligible = holders
+   of at least one collection NFT (the tgNftsFor read, the
+   game's ownership truth). Order = the King-wins ladder order
+   (tgLadderRows' comparator); holders with no King win follow,
+   by frog count desc then Telegram id asc. Payment walks the
+   order FROG BY FROG (1 Star per frog, pass after pass) until
+   the pot's whole Stars run out — nobody receives less than
+   1 Star, the sub-Star remainder (milli) rolls to next week,
+   and a pot under 1 Star distributes nothing at all. The
+   owner counts as a normal holder at his ranking position.
+   A distribution is recorded per week (tg:swamp:dist:<week>)
+   with per-player paid flags, so an interrupted settle resumes
+   exactly where it stopped and never pays a row twice; the
+   settle claim (tg:swamp:settle:<week>) elects one settler. */
+function tgSwampWeek(now) {
+  const p = ffrEtParts(now);
+  const sinceMon = (p.wd + 6) % 7; /* Mon=0 … Sun=6 */
+  const mon = new Date(Date.UTC(p.y, p.mo - 1, p.d - sinceMon));
+  const id = mon.getUTCFullYear() + '-' + String(mon.getUTCMonth() + 1).padStart(2, '0') + '-' + String(mon.getUTCDate()).padStart(2, '0');
+  const start = ffrEtInstant(mon.getUTCFullYear(), mon.getUTCMonth() + 1, mon.getUTCDate(), 0, 0);
+  const nxt = new Date(Date.UTC(p.y, p.mo - 1, p.d - sinceMon + 7));
+  const next = ffrEtInstant(nxt.getUTCFullYear(), nxt.getUTCMonth() + 1, nxt.getUTCDate(), 0, 0);
+  return { id, start, next };
+}
+function tgSwampBlankLedger(weekId, settledWeek) {
+  return {
+    milli: 0, weekId: weekId || '', settled: settledWeek || '',
+    weekWdMilli: 0, weekEvoWdMilli: 0, weekPvpMilli: 0,
+    inWdMilli: 0, inEvoWdMilli: 0, inPvpMilli: 0,
+    paidMilli: 0, lastDist: null, updated: 0,
+  };
+}
+async function tgSwampLedger() {
+  const cur = tgSwampWeek(Date.now());
+  const prev = tgSwampWeek(cur.start - 1);
+  try {
+    const out = await packPipeline([['GET', tgKey('swamp')]]);
+    const raw = out && out[0] && out[0].result;
+    if (raw) {
+      const led = { ...tgSwampBlankLedger(cur.id, prev.id), ...JSON.parse(raw) };
+      /* A ledger born before this code (or with a stale week
+         stamp) rolls its per-week source counters over here:
+         the pot itself is continuous, only the "this week"
+         display buckets reset. */
+      if (led.weekId !== cur.id) {
+        led.weekId = cur.id; led.weekWdMilli = 0; led.weekEvoWdMilli = 0; led.weekPvpMilli = 0;
+      }
+      return led;
+    }
+  } catch (e) { /* a broken read starts fresh rather than breaking a money flow */ }
+  return tgSwampBlankLedger(cur.id, prev.id);
+}
+async function tgSwampSaveLedger(led) {
+  led.updated = Date.now();
+  await packPipeline([['SET', tgKey('swamp'), JSON.stringify(led)]]);
+  return led;
+}
+/* GRAM nanograms -> milli-Stars at the live starValueTon rate
+   (the commission's conversion, floored at the milli-Star). */
+function tgSwampMilliFromNano(nano, prices) {
+  const rateNano = Math.round(Number(prices && prices.starValueTon) * 1e9);
+  if (!(rateNano > 0)) return 0;
+  return Math.floor(Math.max(0, Math.floor(Number(nano) || 0)) * 1000 / rateNano);
+}
+/* Accrue ONE inflow, exactly once per source event (the NX
+   claim on the source's own id — a withdrawal id, a match id).
+   kind: 'wd' | 'evoWd' | 'pvp'. Returns the milli-Stars
+   accrued, or 0 when the event was already claimed or the
+   amount computes to nothing. NEVER throws — a fund accrual
+   must not break the withdrawal or settlement it rides on. */
+async function tgSwampAccrue(sourceId, milli, kind) {
+  try {
+    const m = Math.max(0, Math.floor(Number(milli) || 0));
+    if (!sourceId || !(m > 0)) return 0;
+    const claim = await packPipeline([['SET', tgKey('swamp:claim:' + sourceId), '1', 'NX']]);
+    if (!(claim && claim[0] && claim[0].result)) return 0;
+    const led = await tgSwampLedger();
+    led.milli = Math.max(0, Math.floor(Number(led.milli) || 0)) + m;
+    if (kind === 'evoWd') { led.weekEvoWdMilli += m; led.inEvoWdMilli += m; }
+    else if (kind === 'pvp') { led.weekPvpMilli += m; led.inPvpMilli += m; }
+    else { led.weekWdMilli += m; led.inWdMilli += m; }
+    await tgSwampSaveLedger(led);
+    return m;
+  } catch (e) {
+    console.error('swamp accrue failed:', e && e.message);
+    return 0;
+  }
+}
+/* The withdrawal fee a player actually pays (GG-B505E8): the
+   config withdrawFeePct — UNLESS he owns an evolved NFT
+   (an evolution record, ready OR pending, for an address he
+   CURRENTLY holds), in which case TG_EVO_FEE_PCT (25%). The
+   ownership read is the game's own (tgNftsFor, 60s cache);
+   any failure reads as NOT evolved — the base fee applies,
+   the same fail-toward-the-base discipline tgOwnsCollectionNft
+   uses (a tonapi outage never raises anyone's fee). */
+async function tgWithdrawFeeFor(p, prices) {
+  const base = Number(prices && prices.withdrawFeePct);
+  const out = { pct: Number.isFinite(base) ? base : 5, evo: false };
+  try {
+    const evos = tgEvosNorm(p && p.evos, Date.now());
+    if (!evos.length) return out;
+    const wRaw = tgTonRaw(String((p && p.wallet) || ''));
+    if (!wRaw) return out;
+    const items = await tgNftsFor(wRaw, String(p.wallet));
+    if (!Array.isArray(items) || !items.length) return out;
+    const owned = new Set(items.map((it) => tgTonRaw(it.address)).filter(Boolean));
+    if (evos.some((e) => owned.has(e.addr))) { out.pct = TG_EVO_FEE_PCT; out.evo = true; }
+  } catch (e) { /* not proven evolved -> base fee */ }
+  return out;
+}
+async function tgSwampDistGet(weekId) {
+  try {
+    const out = await packPipeline([['GET', tgKey('swamp:dist:' + weekId)]]);
+    const raw = out && out[0] && out[0].result;
+    if (raw) { const d = JSON.parse(raw); if (d && typeof d === 'object') return d; }
+  } catch (e) { /* fall through */ }
+  return null;
+}
+async function tgSwampDistSave(d) {
+  await packPipeline([['SET', tgKey('swamp:dist:' + d.week), JSON.stringify(d)]]);
+  return d;
+}
+/* The distribution plan for a pot of `whole` Stars over the
+   ordered holders [{ id, frogs }]: frog-by-frog passes down
+   the order, 1 Star per frog per pass, until the Stars run
+   out. Pure function — the harness proves it directly. */
+function tgSwampPlan(whole, holders) {
+  const pay = new Map();
+  let remaining = Math.max(0, Math.floor(Number(whole) || 0));
+  const list = (holders || []).filter((h) => h && Math.floor(Number(h.frogs) || 0) > 0);
+  while (remaining > 0 && list.length) {
+    let progressed = false;
+    for (const h of list) {
+      const frogs = Math.floor(Number(h.frogs) || 0);
+      for (let f = 0; f < frogs && remaining > 0; f++) {
+        pay.set(h.id, (pay.get(h.id) || 0) + 1);
+        remaining--; progressed = true;
+      }
+      if (remaining <= 0) break;
+    }
+    if (!progressed) break;
+  }
+  return pay;
+}
+/* Settle the week that just ended, if it has not been settled
+   yet. Returns true when a distribution actually ran (the
+   caller reloads its player — a recipient's fresh balance
+   belongs in the same response). NEVER throws. */
+async function tgSwampMaybeSettle(now) {
+  try {
+    const cur = tgSwampWeek(now);
+    const prev = tgSwampWeek(cur.start - 1);
+    let led = await tgSwampLedger();
+    if (led.settled === prev.id) return false;
+    let dist = await tgSwampDistGet(prev.id);
+    if (dist && dist.done) {
+      led.settled = prev.id;
+      if (led.weekId !== cur.id) { led.weekId = cur.id; led.weekWdMilli = 0; led.weekEvoWdMilli = 0; led.weekPvpMilli = 0; }
+      await tgSwampSaveLedger(led);
+      return false;
+    }
+    const claim = await packPipeline([['SET', tgKey('swamp:settle:' + prev.id), '1', 'NX', 'EX', '3600']]);
+    if (!(claim && claim[0] && claim[0].result)) return false; /* another request is settling it */
+    if (!dist) {
+      /* Build the plan: every holder, in distribution order. */
+      const players = await tgAllPlayers();
+      const holders = [];
+      for (const { id, rec } of players) {
+        const wRaw = tgTonRaw(String(rec.wallet || ''));
+        if (!wRaw) continue;
+        let items = null;
+        try { items = await tgNftsFor(wRaw, String(rec.wallet)); } catch (e) { items = null; }
+        const frogs = Array.isArray(items) ? items.length : 0;
+        if (!(frogs > 0)) continue;
+        holders.push({
+          id, name: ffrCleanName(rec.name), frogs,
+          kingWins: Number(rec.kingWins || 0), wins: Number(rec.wins || 0), fights: Number(rec.fights || 0),
+        });
+      }
+      const idAsc = (a, b) => {
+        const na = Number(a.id), nb = Number(b.id);
+        if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+        return a.id < b.id ? -1 : 1;
+      };
+      const ranked = holders.filter((h) => h.kingWins > 0).sort((a, b) =>
+        (b.kingWins - a.kingWins) || (b.wins - a.wins) ||
+        ((b.fights ? b.wins / b.fights : 0) - (a.fights ? a.wins / a.fights : 0)) ||
+        (b.fights - a.fights) || idAsc(a, b));
+      const unranked = holders.filter((h) => !(h.kingWins > 0)).sort((a, b) =>
+        (b.frogs - a.frogs) || idAsc(a, b));
+      const ordered = ranked.concat(unranked);
+      const whole = Math.floor(Math.max(0, Math.floor(Number(led.milli) || 0)) / 1000);
+      const pay = tgSwampPlan(whole, ordered);
+      let totalStars = 0;
+      const rows = [];
+      for (const h of ordered) {
+        const stars = pay.get(h.id) || 0;
+        if (!(stars > 0)) continue;
+        totalStars += stars;
+        rows.push({ id: h.id, name: h.name, frogs: h.frogs, kingWins: h.kingWins, stars, paid: false });
+      }
+      dist = {
+        week: prev.id, at: now, potMilli: Math.max(0, Math.floor(Number(led.milli) || 0)),
+        totalStars, rows, done: false,
+        note: whole < 1 ? 'below_one_star' : (ordered.length ? '' : 'no_holders'),
+      };
+      await tgSwampDistSave(dist);
+    }
+    /* Pay the plan — each row exactly once (its paid flag is
+       persisted before moving on, so a resumed settle skips
+       it), through the one Stars-balance writer. */
+    for (const row of dist.rows) {
+      if (row.paid) continue;
+      await tgStarsBalanceCredit(row.id, row.stars);
+      row.paid = true;
+      await tgSwampDistSave(dist);
+    }
+    led = await tgSwampLedger();
+    const paidMilli = Math.max(0, Math.floor(Number(dist.totalStars) || 0)) * 1000;
+    if (paidMilli > 0) {
+      led.milli = Math.max(0, Math.floor(Number(led.milli) || 0) - paidMilli);
+      led.paidMilli = Math.max(0, Math.floor(Number(led.paidMilli) || 0)) + paidMilli;
+    }
+    led.lastDist = { week: dist.week, at: dist.at, totalStars: dist.totalStars, players: dist.rows.length };
+    led.settled = prev.id;
+    if (led.weekId !== cur.id) { led.weekId = cur.id; led.weekWdMilli = 0; led.weekEvoWdMilli = 0; led.weekPvpMilli = 0; }
+    await tgSwampSaveLedger(led);
+    dist.done = true;
+    await tgSwampDistSave(dist);
+    return dist.totalStars > 0;
+  } catch (e) {
+    console.error('swamp settle failed:', e && e.message);
+    return false;
+  }
+}
+/* The fund's public face for tgPublic: whole Stars only —
+   the balance is public by Goliath's formulation ("el saldo
+   del fondo se ve en el juego, público"). */
+async function tgSwampPublic() {
+  const led = await tgSwampLedger();
+  const cur = tgSwampWeek(Date.now());
+  return {
+    stars: Math.floor(Math.max(0, Math.floor(Number(led.milli) || 0)) / 1000),
+    nextAt: cur.next,
+  };
 }
 
 /* ================= PvP CHALLENGES (GG-7EB666, Goliath) =================
@@ -13751,6 +14040,13 @@ async function tgPvpSettleMatch(m) {
   const winnerId = String(m.winner || '');
   const loserId = winnerId === String(m.a) ? String(m.b) : String(m.a);
   await tgStarsBalanceCredit(winnerId, TG_PVP_WIN);
+  /* GG-B505E8: the PvP surplus — the stake's 10 Stars less
+     the winner's 8 — accrues to the Swamp Fund, inside this
+     same exactly-once claim (and under its own claim key, so
+     a replay can never accrue twice). A GRAM-paid stake's
+     surplus is the same 2 Stars' worth in nanograms, which
+     converts back to exactly this figure at the live rate. */
+  await tgSwampAccrue('pvp:' + m.id, (TG_PVP_STAKE - TG_PVP_WIN) * 1000, 'pvp');
   let charge = null;
   const wp = await tgGetPlayer(winnerId);
   if (wp) { wp.fights = Number(wp.fights || 0) + 1; wp.wins = Number(wp.wins || 0) + 1; await tgSavePlayer(wp); }
@@ -14548,7 +14844,12 @@ export async function tgHandler(req, res) {
         return res.status(400).json({ ok: false, error: 'bad amount', balance: bal });
       }
       const prices = await tgGetPrices();
-      const amt = tgStarsWithdrawAmount(want, prices);
+      /* GG-B505E8: the fee this player actually pays — 25% for
+         an evolved-NFT owner (tgWithdrawFeeFor), the config
+         fee otherwise — and the fee itself no longer vanishes:
+         it accrues to the Swamp Fund below. */
+      const feeFor = await tgWithdrawFeeFor(p, prices);
+      const amt = tgStarsWithdrawAmount(want, prices, feeFor.pct);
       if (!amt.payable) {
         return res.status(409).json({
           ok: false, error: 'below-min', balance: bal,
@@ -14559,6 +14860,7 @@ export async function tgHandler(req, res) {
         id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
         tgId: String(uid), name: String(p.name || ''), stars: want,
         grossNano: amt.grossNano, feeNano: amt.feeNano, netNano: amt.netNano,
+        feePct: feeFor.pct, evoFee: feeFor.evo,
         wallet: String(p.wallet), status: 'pending', at: Date.now(),
       };
       p.stars = bal - want;
@@ -14566,10 +14868,14 @@ export async function tgHandler(req, res) {
       tgCycleTouch(p, Date.now());
       await tgSavePlayer(p);
       await packPipeline([['SET', tgKey('starswd:' + wd.id), JSON.stringify(wd)]]);
+      /* GG-B505E8: the fee, in the currency withdrawn (Stars):
+         want x pct, in milli-Stars with the same micro-percent
+         floor discipline (want x feeMicro / 100000). */
+      await tgSwampAccrue('wd:' + wd.id, Math.floor(want * Math.round(feeFor.pct * 1e6) / 100000), feeFor.evo ? 'evoWd' : 'wd');
       const s = await tgGetState(uid);
       return res.status(200).json({
         ...(await tgPublic(p, s, '')),
-        withdrawal: { id: wd.id, stars: wd.stars, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon },
+        withdrawal: { id: wd.id, stars: wd.stars, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon, feePct: feeFor.pct, evoFee: feeFor.evo },
       });
     }
 
@@ -14606,7 +14912,11 @@ export async function tgHandler(req, res) {
         return res.status(400).json({ ok: false, error: 'bad amount', balance: bal });
       }
       const prices = await tgGetPrices();
-      const amt = tgGramWithdrawAmount(want, prices);
+      /* GG-B505E8: the evolved owner's 25% (tgWithdrawFeeFor),
+         the config fee otherwise — and the fee accrues to the
+         Swamp Fund below instead of vanishing. */
+      const feeFor = await tgWithdrawFeeFor(p, prices);
+      const amt = tgGramWithdrawAmount(want, prices, feeFor.pct);
       if (!amt.payable) {
         return res.status(409).json({
           ok: false, error: 'below-min', balance: bal,
@@ -14617,6 +14927,7 @@ export async function tgHandler(req, res) {
         id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
         tgId: String(uid), name: String(p.name || ''), gramNano: String(want),
         grossNano: amt.grossNano, feeNano: amt.feeNano, netNano: amt.netNano,
+        feePct: feeFor.pct, evoFee: feeFor.evo,
         wallet: String(p.wallet), status: 'pending', at: Date.now(),
       };
       p.gram = bal - want;
@@ -14624,10 +14935,13 @@ export async function tgHandler(req, res) {
       tgCycleTouch(p, Date.now());
       await tgSavePlayer(p);
       await packPipeline([['SET', tgKey('gramwd:' + wd.id), JSON.stringify(wd)]]);
+      /* GG-B505E8: the fee (GRAM nanograms) converts to
+         milli-Stars at the live rate as it enters the fund. */
+      await tgSwampAccrue('wd:' + wd.id, tgSwampMilliFromNano(Number(amt.feeNano), prices), feeFor.evo ? 'evoWd' : 'wd');
       const s = await tgGetState(uid);
       return res.status(200).json({
         ...(await tgPublic(p, s, '')),
-        withdrawal: { id: wd.id, gramNano: wd.gramNano, gramTon: want / 1e9, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon },
+        withdrawal: { id: wd.id, gramNano: wd.gramNano, gramTon: want / 1e9, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon, feePct: feeFor.pct, evoFee: feeFor.evo },
       });
     }
 
@@ -14762,6 +15076,41 @@ export async function tgHandler(req, res) {
       }
       await packPipeline([['SET', tgKey('config:prices'), JSON.stringify(next)]]);
       return res.status(200).json({ ok: true, tg: true, prices: next });
+    }
+
+    /* Swamp Fund owner view (GG-B505E8): the fund's books for
+       the owner's panel — balance, this week's inflows by
+       source, lifetime totals, the last distribution's detail
+       and the next distribution instant. OWNER-ONLY, the same
+       validated-id gate as every owner action here. */
+    if (action === 'tgSwampInfo') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const led = await tgSwampLedger();
+      const cur = tgSwampWeek(Date.now());
+      const lastDist = led.lastDist ? await tgSwampDistGet(String(led.lastDist.week || '')) : null;
+      return res.status(200).json({
+        ok: true, tg: true,
+        fund: {
+          milli: Math.max(0, Math.floor(Number(led.milli) || 0)),
+          stars: Math.floor(Math.max(0, Math.floor(Number(led.milli) || 0)) / 1000),
+          weekId: cur.id, nextAt: cur.next,
+          weekMilli: {
+            wd: Math.max(0, Math.floor(Number(led.weekWdMilli) || 0)),
+            evoWd: Math.max(0, Math.floor(Number(led.weekEvoWdMilli) || 0)),
+            pvp: Math.max(0, Math.floor(Number(led.weekPvpMilli) || 0)),
+          },
+          inMilli: {
+            wd: Math.max(0, Math.floor(Number(led.inWdMilli) || 0)),
+            evoWd: Math.max(0, Math.floor(Number(led.inEvoWdMilli) || 0)),
+            pvp: Math.max(0, Math.floor(Number(led.inPvpMilli) || 0)),
+          },
+          paidMilli: Math.max(0, Math.floor(Number(led.paidMilli) || 0)),
+          lastDist: led.lastDist || null,
+          lastDistRows: lastDist && Array.isArray(lastDist.rows)
+            ? lastDist.rows.map((r) => ({ name: String(r.name || ''), frogs: Math.floor(Number(r.frogs) || 0), stars: Math.floor(Number(r.stars) || 0) }))
+            : [],
+        },
+      });
     }
 
     /* Bot Stars balance (GG-C085A2): the BOT's own Stars
@@ -15466,14 +15815,20 @@ export async function tgHandler(req, res) {
           ? Math.max(0, Math.floor(Number(prow.rec.points) || 0)) : 0;
         const ownsNft = await tgOwnsCollectionNft(prow.rec);
         if (!(gramNano > 0) && !(stars > 0) && !(!ownsNft && pts > 0)) continue;
-        const starsAmt = tgStarsWithdrawAmount(stars, prices);
-        const combined = tgGramWithdrawAmount(gramNano + Number(starsAmt.grossNano), prices);
+        /* GG-B505E8: this estimate uses the fee the player
+           would ACTUALLY pay on a withdrawal today — the
+           evolved owner's 25% included (tgWithdrawFeeFor) —
+           so the owner's table never quotes a 5% net the real
+           withdrawal would not pay. */
+        const feeFor = await tgWithdrawFeeFor(prow.rec, prices);
+        const starsAmt = tgStarsWithdrawAmount(stars, prices, feeFor.pct);
+        const combined = tgGramWithdrawAmount(gramNano + Number(starsAmt.grossNano), prices, feeFor.pct);
         balances.push({
           tgId: String(prow.id), name: String(prow.rec.name || ''), wallet: String(prow.rec.wallet || ''),
           gramNano: String(gramNano), gramTon: gramNano / 1e9,
           stars, starsNano: starsAmt.grossNano, starsTon: starsAmt.grossTon,
           totalNano: combined.grossNano, totalTon: combined.grossTon,
-          feeNano: combined.feeNano, feeTon: combined.feeTon,
+          feeNano: combined.feeNano, feeTon: combined.feeTon, feePct: feeFor.pct, evoFee: feeFor.evo,
           netNano: combined.netNano, netTon: combined.netTon,
           payable: combined.payable,
           points: pts, ownsNft,
@@ -15572,6 +15927,16 @@ export async function tgHandler(req, res) {
       if (await tgRefEarnLand(uid)) {
         const pRefE = await tgGetPlayer(uid);
         if (pRefE) p = pRefE;
+      }
+      /* GG-B505E8: the Swamp Fund's weekly distribution is
+         LAZY — the first state load after the Monday 00:00 ET
+         boundary settles the week that just ended (see
+         tgSwampMaybeSettle). If THIS player received Stars,
+         the record is reloaded so the same response carries
+         the fresh balance. A no-op in any ordinary week. */
+      if (await tgSwampMaybeSettle(Date.now())) {
+        const pSw = await tgGetPlayer(uid);
+        if (pSw) p = pSw;
       }
       const s = await tgGetState(uid);
       return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));

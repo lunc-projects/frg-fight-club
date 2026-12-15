@@ -493,6 +493,12 @@ body.playing .topbar{display:none;}
    inviter's internal balance); its button scrolls up to the
    referral box (#tgRefBox) and flashes it. */
 #ffRefPosterCard{border:2px solid #e8c15a;background:linear-gradient(120deg,#052e16,#15803d,#65a30d,#b45309,#15803d,#052e16);background-size:300% 300%;animation:ffScreenIn .35s ease both,ffbEvGlow 9s ease infinite;}
+/* GG-B505E8: the Swamp Fund card — discreet swamp green, no
+   pulse; it lives under the ranking card (its module moves it
+   there), because the Monday payout walks that ranking. */
+#ffSwampCard{border:2px solid #4ade80;background:linear-gradient(120deg,#04150a,#14532d,#1a2e05);animation:ffScreenIn .35s ease both;}
+#ffSwampCard .subTitle{color:#bbf7d0;text-shadow:0 1px 3px rgba(0,0,0,.65);}
+#ffSwampCard .note{color:#dcfce7;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 #ffRefPosterCard .note{color:#f0fdf4;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 #ffRefPosterCard .subTitle{color:#ffe9a8;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 #tgRefBox.ffRefFlash{animation:ffRefFlashA 1.6s ease;}
@@ -1363,6 +1369,17 @@ body.playing #tgStrip{display:none!important}
       <div class="subTitle" style="margin-bottom:4px">🏆 <span data-i="ffbRankTitle">RANKING — BY KING VICTORIES</span></div>
       <div id="ffbRankBody"></div>
       <p class="note" data-i="ffbRankNote">Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.</p>
+    </div>
+
+    <!-- GG-B505E8 (Goliath): 🌿 FONDO DEL PANTANO — the Swamp
+         Fund card. Authored here with the cards; its module
+         (near the end of this file) moves it into the Ranking
+         view right under the ranking card and paints it from
+         the server state push (tgPublic.swamp — the balance is
+         public). Display only: no fund math lives here. -->
+    <div class="card" id="ffSwampCard">
+      <div class="subTitle" style="margin-bottom:4px">🌿 <span id="ffSwampTitle">SWAMP FUND</span></div>
+      <p class="note" id="ffSwampLine" style="margin:4px 0 0">…</p>
     </div>
 
     <div class="card" id="ffbEventsCard">
@@ -7886,6 +7903,9 @@ discountMaxPct of the price);
        state push (points + the in-game stars counter off the
        record). */
     try { if (window.__tgBalApply) window.__tgBalApply(d); } catch (e) {}
+    /* GG-B505E8: the Swamp Fund card rides the same push
+       (tgPublic.swamp — the public fund balance). */
+    try { if (window.__tgSwampApply) window.__tgSwampApply(d); } catch (e) {}
     /* GG-A1E178: the in-game boost inventory rides it too — the
        server list is already expiry-filtered, so what lands here
        is exactly what the wallet, the slots and the fight engine
@@ -8504,6 +8524,9 @@ discountMaxPct of the price);
        module (window.__tgBalAdminGate) whether the gate
        passes; the pill exists for nobody else. */
     try { if (window.__tgBalAdminGate) window.__tgBalAdminGate(ok); } catch (e) {}
+    /* GG-B505E8: the Swamp Fund's owner panel box rides THIS
+       same gate (its module registers __tgSwampAdminGate). */
+    try { if (window.__tgSwampAdminGate) window.__tgSwampAdminGate(ok); } catch (e) {}
     /* GG-94398A, corrected GG-9888D4: the evolutions card's
        owner block (the PASSIVE RECORD of all evolutions —
        nothing is owed or delivered by anyone) rides THIS
@@ -11492,7 +11515,11 @@ discountMaxPct of the price);
    GG-05F83E: the Referrals section also states the
    GG-6F8F0F earning — 1% of a guest's purchases, in Stars
    to the inviter's internal balance (life box counts;
-   top-ups and PvP do not). */
+   top-ups and PvP do not).
+   GG-B505E8: the Balances section also states the evolved
+   owner's 25% withdrawal fee, and a Swamp Fund section
+   explains the fund the fees feed (5% / 25% / PvP surplus,
+   paid Mondays to NFT holders by ranking, 1 ⭐ per frog). */
 (function(){
   var GUIDE = {
     es: { title: '📖 Guía de usuario', btn: 'Guía de usuario', secs: [
@@ -11525,7 +11552,13 @@ discountMaxPct of the price);
         'Con el botón (+) junto a cada saldo puedes añadir fondos: compra saldo de Stars en paquetes de 50, 100, 250 o 500 ⭐, o envía GRAM desde tu billetera vinculada (mínimo 0.1 GRAM, sin comisión) — el GRAM se acredita cuando el pago se verifica en la cadena.',
         'Lo que añades se suma a tu saldo interno: puedes gastarlo en el juego o retirarlo cuando los retiros estén abiertos, el día 28.',
         'Puedes pedir el retiro de tu saldo: se convierte a GRAM a la tasa vigente, con 5% de comisión y un mínimo de 0.4 GRAM.',
+        'Si tienes una rana evolucionada, tu comisión de retiro es del 25%.',
         'El dueño paga los retiros desde su propia billetera.']],
+      ['🌿 Fondo del Pantano', [
+        'El fondo se llena con las comisiones del juego: el 5% de los retiros, el 25% de los retiros de jugadores con rana evolucionada y los 2 ⭐ que sobran de cada duelo PvP.',
+        'Cada lunes se reparte entre los jugadores que tienen rana (NFT), en el orden del ranking de victorias contra el Rey.',
+        'Se paga 1 ⭐ por cada rana que tengas, bajando por el ranking y repitiendo vueltas mientras alcance el fondo. Nadie recibe menos de 1 ⭐.',
+        'Su saldo se ve en la tarjeta del fondo, junto al ranking. Lo que recibas cae en tu saldo interno de Stars.']],
       ['💪 Potenciadores', [
         'Se compran en el Mercado, con Stars o con tu saldo interno.',
         'Cada potenciador dura 45 días; al pasar ese tiempo caduca.']],
@@ -11600,7 +11633,13 @@ discountMaxPct of the price);
         'With the (+) button beside each balance you can add funds: buy Stars balance in packs of 50, 100, 250 or 500 ⭐, or send GRAM from your linked wallet (0.1 GRAM minimum, no fee) — the GRAM is credited once the payment verifies on-chain.',
         'What you add joins your internal balance: you can spend it in the game or withdraw it when withdrawals are open, on the 28th.',
         'You can request a withdrawal of your balance: it converts to GRAM at the current rate, with a 5% fee and a 0.4 GRAM minimum.',
+        'If you own an evolved frog, your withdrawal fee is 25%.',
         'The owner pays withdrawals from his own wallet.']],
+      ['🌿 Swamp Fund', [
+        'The fund collects the game\u2019s own fees: the 5% withdrawal fee, the 25% withdrawal fee of evolved-frog owners, and the 2 ⭐ left over from every PvP duel.',
+        'Every Monday it is paid out to players who own a frog (NFT), in King-wins ranking order.',
+        'It pays 1 ⭐ for each frog you own, walking down the ranking and repeating rounds while the fund lasts. Nobody receives less than 1 ⭐.',
+        'Its balance shows on the fund card, beside the ranking. What you receive lands in your internal Stars balance.']],
       ['💪 Boosts', [
         'Buy them in the Market, with Stars or with your internal balance.',
         'Each boost lasts 45 days; after that it expires.']],
@@ -11704,6 +11743,150 @@ discountMaxPct of the price);
     box.classList.add('ffRefFlash');
     setTimeout(function(){ box.classList.remove('ffRefFlash'); }, 1800);
   });
+})();
+</script>
+<script>
+/* ===== 🌿 SWAMP FUND — FONDO DEL PANTANO (GG-B505E8, Goliath) =====
+   The fund that collects the game's own commissions — the 5%
+   withdrawal fee, the 25% withdrawal fee of evolved-frog
+   owners and the 2 ⭐ PvP surplus — and pays them out every
+   Monday to NFT holders in King-ranking order, 1 ⭐ per frog.
+   ALL the math is server-side (luna-games.js, tgSwamp*): this
+   module only DISPLAYS.
+   (1) The public card (#ffSwampCard, authored with the cards)
+   moves into the Ranking view right under the ranking card —
+   the payout walks that ranking — and paints from the state
+   push (tgPublic.swamp rides every push; the tg module's
+   applyState forwards it to window.__tgSwampApply). The
+   balance is public by Goliath's formulation.
+   (2) The owner box (#tgSwampPanel) rides the owner gate like
+   every owner surface (evalAdmin calls __tgSwampAdminGate):
+   balance, this week's inflows by source, lifetime totals,
+   the last distribution's rows and the next payout date, all
+   read from the owner-only tgSwampInfo action.
+   ES + EN in-module; every other language falls back to EN. */
+(function(){
+  'use strict';
+  var WA = (window.Telegram && window.Telegram.WebApp) || null;
+  var INIT = WA ? String(WA.initData || '') : '';
+  var API = '/api/luna-games?tg=1';
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function es(){ return lg() === 'es'; }
+  function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function fmtMilli(m){
+    m = Math.max(0, Math.floor(Number(m) || 0));
+    var whole = Math.floor(m / 1000), rem = m % 1000;
+    if (!rem) return String(whole);
+    return whole + '.' + String(rem).padStart(3, '0').replace(/0+$/, '');
+  }
+  /* ---------- (1) the public card ---------- */
+  var card = document.getElementById('ffSwampCard');
+  var swamp = null; /* last tgPublic.swamp seen */
+  if (card) {
+    var rank = document.getElementById('ffbRankCard');
+    if (rank && rank.parentNode) rank.parentNode.insertBefore(card, rank.nextSibling);
+    else { var rv = document.getElementById('viewRank'); if (rv) rv.appendChild(card); }
+  }
+  function renderCard(){
+    if (!card) return;
+    var t = document.getElementById('ffSwampTitle');
+    var line = document.getElementById('ffSwampLine');
+    if (t) t.textContent = es() ? 'FONDO DEL PANTANO' : 'SWAMP FUND';
+    if (line) {
+      var stars = swamp ? Math.max(0, Math.floor(Number(swamp.stars) || 0)) : null;
+      line.textContent = es()
+        ? ('🌿 Fondo del Pantano: ' + (stars === null ? '…' : stars + ' ⭐') + ' · Se reparte cada lunes entre los dueños de ranas, por ranking')
+        : ('🌿 Swamp Fund: ' + (stars === null ? '…' : stars + ' ⭐') + ' · Paid out every Monday to frog owners, by ranking');
+    }
+  }
+  window.__tgSwampApply = function(d){
+    if (d && d.swamp) swamp = d.swamp;
+    renderCard();
+  };
+  renderCard();
+  /* ---------- (2) the owner box ---------- */
+  var box = null, busy = false;
+  function strings(){
+    return es() ? {
+      title: '🌿 FONDO DEL PANTANO — SOLO TÚ', bal: 'Saldo del fondo', week: 'Entró esta semana',
+      wd: 'Retiros (5%)', evoWd: 'Retiros de evolucionados (25%)', pvp: 'Excedente PvP (2 ⭐ por duelo)',
+      totalIn: 'Total entrado', totalOut: 'Total repartido', last: 'Último reparto', none: 'Todavía ninguno.',
+      next: 'Próximo reparto', frogs: 'ranas', refresh: '↻ Actualizar', fail: 'No se pudo cargar.'
+    } : {
+      title: '🌿 SWAMP FUND — OWNER ONLY', bal: 'Fund balance', week: 'In this week',
+      wd: 'Withdrawals (5%)', evoWd: 'Evolved withdrawals (25%)', pvp: 'PvP surplus (2 ⭐ per match)',
+      totalIn: 'Total in', totalOut: 'Total paid out', last: 'Last payout', none: 'None yet.',
+      next: 'Next payout', frogs: 'frogs', refresh: '↻ Refresh', fail: 'Could not load.'
+    };
+  }
+  function fmtDate(ms){
+    try { return new Date(Number(ms) || 0).toLocaleDateString(es() ? 'es' : 'en', { weekday: 'long', day: 'numeric', month: 'long' }); }
+    catch (e) { return ''; }
+  }
+  function renderBox(d){
+    if (!box) return;
+    var L = strings();
+    var body = document.getElementById('tgSwampBody');
+    if (!body) return;
+    if (!d || !d.ok || !d.fund) { body.textContent = L.fail; return; }
+    var f = d.fund;
+    var rows = (f.lastDistRows || []).map(function(r){
+      return '<div style="border-top:1px solid rgba(126,226,160,.15);padding:3px 0">🐸 ' + escH(r.name || '') + ' · ' + Number(r.frogs || 0) + ' ' + L.frogs + ' → ⭐ ' + Number(r.stars || 0) + '</div>';
+    }).join('');
+    body.innerHTML =
+      '<div>💰 ' + L.bal + ': <b>⭐ ' + fmtMilli(f.milli) + '</b></div>' +
+      '<div style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:800">' + L.week + '</div>' +
+      '<div>' + L.wd + ': ⭐ ' + fmtMilli(f.weekMilli.wd) + '</div>' +
+      '<div>' + L.evoWd + ': ⭐ ' + fmtMilli(f.weekMilli.evoWd) + '</div>' +
+      '<div>' + L.pvp + ': ⭐ ' + fmtMilli(f.weekMilli.pvp) + '</div>' +
+      '<div style="margin-top:6px">' + L.totalIn + ': ⭐ ' + fmtMilli(f.inMilli.wd + f.inMilli.evoWd + f.inMilli.pvp) + ' · ' + L.totalOut + ': ⭐ ' + fmtMilli(f.paidMilli) + '</div>' +
+      '<div style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:800">' + L.last + (f.lastDist ? (' — ' + escH(f.lastDist.week || '') + ' · ⭐ ' + Number(f.lastDist.totalStars || 0)) : '') + '</div>' +
+      (rows || ('<div>' + L.none + '</div>')) +
+      '<div style="margin-top:6px">' + L.next + ': ' + escH(fmtDate(f.nextAt)) + '</div>';
+  }
+  function loadBox(){
+    if (!box || busy) return;
+    busy = true;
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgSwampInfo', initData: INIT }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(d){ busy = false; renderBox(d); })
+      .catch(function(){ busy = false; renderBox(null); });
+  }
+  function buildBox(anchor){
+    var L = strings();
+    box = document.createElement('div');
+    box.id = 'tgSwampPanel';
+    box.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(126,226,160,.55);border-radius:12px;background:rgba(6,24,12,.65);text-align:left';
+    box.innerHTML =
+      '<div style="color:#bbf7d0;font-size:14px;font-weight:800;margin-bottom:6px">' + L.title + '</div>' +
+      '<div id="tgSwampBody" style="color:#e9f5ee;font-size:13px;font-weight:600">…</div>' +
+      '<button id="tgSwampRefresh" type="button" style="margin-top:10px;width:100%;padding:9px;border-radius:10px;border:1px solid rgba(126,226,160,.55);background:#12351c;color:#bbf7d0;font-size:13.5px;font-weight:800;cursor:pointer">' + L.refresh + '</button>';
+    anchor.parentNode.insertBefore(box, anchor.nextSibling);
+    var rb = document.getElementById('tgSwampRefresh');
+    if (rb) rb.addEventListener('click', loadBox);
+  }
+  /* evalAdmin fires the gate BEFORE it builds the owner
+     panels in the same call — so on the first pass the anchor
+     does not exist yet. Like the backgrounds module's mount,
+     ensureBox retries on the next tick, when the panel stands;
+     every later state push re-fires the gate anyway. */
+  function ensureBox(){
+    var anchor = document.getElementById('tgOrdersPanel') || document.getElementById('tgPayoutPanel') || document.getElementById('tgAdminPanel');
+    if (!anchor || !anchor.parentNode) return false;
+    if (!box) buildBox(anchor);
+    else if (!box.parentNode) anchor.parentNode.insertBefore(box, anchor.nextSibling);
+    return true;
+  }
+  window.__tgSwampAdminGate = function(ok){
+    if (ok) {
+      if (ensureBox()) loadBox();
+      else setTimeout(function(){ if (ensureBox()) loadBox(); }, 0);
+    }
+    else if (box) { try { box.remove(); } catch (e) {} box = null; }
+  };
+  /* If the owner gate already passed before this module
+     loaded, adopt it — the balances module's catch-up. */
+  if (document.getElementById('tgAdminPanel')) window.__tgSwampAdminGate(true);
 })();
 </script>
 <script>
