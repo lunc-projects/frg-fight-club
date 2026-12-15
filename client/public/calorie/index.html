@@ -1,0 +1,1020 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Calorie Watcher — Test Copy</title>
+    <!-- Barcode decoder fallback for browsers without the built-in BarcodeDetector (e.g. iPhone Safari) -->
+    <script src="https://unpkg.com/@zxing/browser@0.1.5/dist/index.umd.min.js"></script>
+    <style>
+      :root{
+        --bg:#eef3ee;
+        --surface:#ffffff;
+        --surface-2:#e3ece3;
+        --ink:#16241c;
+        --ink-soft:#4c5f53;
+        --line:#cfdccf;
+        --accent:#0e7a5f;
+        --accent-ink:#ffffff;
+        --accent-soft:#d7ece2;
+        --carb:#c07a12;
+        --carb-soft:#f6e7c8;
+        --fat:#b0483e;
+        --fat-soft:#f6dcd8;
+        --warn-bg:#fdf3d7;
+        --warn-ink:#6d5510;
+        --danger:#b0483e;
+        --radius:16px;
+        --shadow:0 1px 3px rgba(18,40,28,.10),0 6px 18px rgba(18,40,28,.06);
+      }
+      @media (prefers-color-scheme: dark){
+        :root{
+          --bg:#101713;
+          --surface:#1a241e;
+          --surface-2:#232f28;
+          --ink:#e8f0ea;
+          --ink-soft:#a3b5a9;
+          --line:#33443a;
+          --accent:#2fae87;
+          --accent-ink:#0c1a13;
+          --accent-soft:#1e3a2f;
+          --carb:#e0a83e;
+          --carb-soft:#3d3016;
+          --fat:#e07a6d;
+          --fat-soft:#3d211d;
+          --warn-bg:#3a3115;
+          --warn-ink:#ecd28a;
+          --danger:#e07a6d;
+          --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 18px rgba(0,0,0,.3);
+        }
+      }
+      *{box-sizing:border-box}
+      html{-webkit-text-size-adjust:100%}
+      body{
+        margin:0;
+        background:var(--bg);
+        color:var(--ink);
+        font-family:"Avenir Next","Segoe UI",system-ui,-apple-system,sans-serif;
+        line-height:1.45;
+        padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+      }
+      button,[role="button"],select,summary,input:not([type="checkbox"],[type="radio"]){min-height:2.25rem}
+      button{font:inherit;cursor:pointer}
+      input,select,textarea{font:inherit;color:var(--ink)}
+      .wrap{max-width:880px;margin:0 auto;padding:20px 16px 48px}
+      h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:600;margin:0}
+      .tester-note{
+        background:var(--warn-bg);color:var(--warn-ink);
+        border-radius:12px;padding:10px 14px;font-size:.9rem;margin-bottom:18px;
+      }
+      .tester-note strong{font-weight:700}
+
+      /* ---------- Today header ---------- */
+      .day-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+      .day-head h1{font-size:1.9rem;line-height:1.1}
+      .day-head .sub{color:var(--ink-soft);font-size:.95rem;margin-top:2px}
+      .day-nav{display:flex;gap:8px;align-items:center}
+      .day-nav button{
+        border:1px solid var(--line);background:var(--surface);color:var(--ink);
+        border-radius:999px;padding:6px 14px;font-size:.9rem;
+      }
+      .day-nav button:disabled{opacity:.4;cursor:default}
+
+      .card{
+        background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+        box-shadow:var(--shadow);padding:18px;margin-bottom:16px;
+      }
+
+      /* ---------- Ring + macros ---------- */
+      .today-grid{display:grid;grid-template-columns:190px 1fr;gap:20px;align-items:center}
+      @media (max-width:560px){.today-grid{grid-template-columns:1fr;justify-items:center}}
+      .ring-box{position:relative;width:180px;height:180px}
+      .ring-box svg{transform:rotate(-90deg)}
+      .ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+      .ring-center .big{font-family:Georgia,serif;font-size:2rem;line-height:1;font-variant-numeric:tabular-nums}
+      .ring-center .lbl{font-size:.78rem;color:var(--ink-soft);margin-top:3px}
+      .ring-center .left{font-size:.85rem;font-weight:600;color:var(--accent)}
+      .ring-center .left.over{color:var(--danger)}
+      .macros{display:flex;flex-direction:column;gap:14px;width:100%}
+      .macro-row .top{display:flex;justify-content:space-between;font-size:.92rem;margin-bottom:5px}
+      .macro-row .top b{font-variant-numeric:tabular-nums}
+      .bar{height:10px;border-radius:99px;background:var(--surface-2);overflow:hidden}
+      .bar i{display:block;height:100%;border-radius:99px;transition:width .35s ease}
+      .bar .fill-cal{background:var(--accent)}
+      .bar .fill-carb{background:var(--carb)}
+      .bar .fill-fat{background:var(--fat)}
+      .target-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.9rem;color:var(--ink-soft)}
+      .target-line input{width:90px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+      .target-line button{border:1px solid var(--line);background:var(--surface-2);color:var(--ink);border-radius:8px;padding:4px 12px;font-size:.88rem}
+
+      /* ---------- Tabs / add food ---------- */
+      .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+      .tabs button{
+        border:1px solid var(--line);background:var(--surface-2);color:var(--ink-soft);
+        border-radius:999px;padding:6px 16px;font-size:.92rem;font-weight:600;
+      }
+      .tabs button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+      .pane{display:none}
+      .pane.active{display:block}
+      .field-row{display:flex;gap:8px;flex-wrap:wrap}
+      .field-row input[type="text"],.field-row input[type="number"],.field-row input[type="search"]{
+        flex:1 1 160px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);
+      }
+      .btn{
+        border:none;border-radius:10px;padding:8px 18px;font-weight:600;
+        background:var(--accent);color:var(--accent-ink);
+      }
+      .btn.secondary{background:var(--surface-2);color:var(--ink);border:1px solid var(--line)}
+      .btn.small{padding:4px 12px;font-size:.88rem}
+      .hint{font-size:.86rem;color:var(--ink-soft);margin-top:8px}
+      .status{font-size:.9rem;margin-top:10px;min-height:1.2em}
+      .status.err{color:var(--danger)}
+      .lookup-result{
+        margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--surface-2);
+      }
+      .lookup-result h3{font-size:1.05rem;margin-bottom:2px}
+      .lookup-result .src{font-size:.82rem;color:var(--ink-soft)}
+      .per100{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:.92rem}
+      .per100 b{font-variant-numeric:tabular-nums}
+      .amount-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+      .amount-row input{width:100px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+      .scaled{font-weight:600;font-variant-numeric:tabular-nums}
+      .search-results{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+      .search-results li{
+        display:flex;justify-content:space-between;gap:10px;align-items:center;
+        border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);
+      }
+      .search-results .nm{font-weight:600;font-size:.95rem}
+      .search-results .dt{font-size:.83rem;color:var(--ink-soft)}
+      .grid-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+      @media (max-width:560px){.grid-fields{grid-template-columns:1fr}}
+      .grid-fields label{display:flex;flex-direction:column;gap:4px;font-size:.88rem;color:var(--ink-soft)}
+      .grid-fields input{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
+      .photo-preview{max-width:100%;border-radius:12px;margin-top:12px;display:none}
+      .estimate-tag{
+        display:inline-block;background:var(--warn-bg);color:var(--warn-ink);
+        font-size:.78rem;font-weight:700;border-radius:999px;padding:2px 10px;margin-bottom:8px;
+      }
+      video.scan-video{width:100%;border-radius:12px;margin-top:12px;display:none;background:#000}
+      .scan-primary{
+        display:flex;align-items:center;justify-content:center;gap:10px;width:100%;
+        border:none;border-radius:14px;padding:16px 20px;font-size:1.1rem;font-weight:700;
+        background:var(--accent);color:var(--accent-ink);min-height:3.5rem;
+      }
+      .scan-primary svg{flex:0 0 auto}
+      .scan-frame{position:relative;margin-top:12px}
+      .scan-frame .corner{
+        position:absolute;inset:12% 10%;border:3px solid rgba(255,255,255,.85);border-radius:14px;
+        pointer-events:none;display:none;
+      }
+      .scan-frame.live .corner{display:block}
+      .fallback-divider{
+        display:flex;align-items:center;gap:12px;margin:20px 0 10px;
+        font-size:.85rem;color:var(--ink-soft);
+      }
+      .fallback-divider::before,.fallback-divider::after{content:"";flex:1;border-top:1px solid var(--line)}
+
+      /* ---------- Recent ---------- */
+      .recent-chips{display:flex;gap:8px;flex-wrap:wrap}
+      .recent-chips button{
+        border:1px solid var(--line);background:var(--surface);color:var(--ink);
+        border-radius:999px;padding:6px 14px;font-size:.88rem;text-align:left;
+      }
+      .recent-chips button span{color:var(--ink-soft);font-size:.8rem}
+
+      /* ---------- Entries ---------- */
+      .entry-list{list-style:none;margin:0;padding:0}
+      .entry-list li{
+        display:flex;justify-content:space-between;gap:12px;align-items:flex-start;
+        padding:12px 0;border-bottom:1px solid var(--line);
+      }
+      .entry-list li:last-child{border-bottom:none}
+      .entry-list .nm{font-weight:600}
+      .entry-list .dt{font-size:.84rem;color:var(--ink-soft)}
+      .entry-list .vals{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+      .entry-list .vals .kcal{font-weight:700}
+      .entry-list .vals .mf{font-size:.83rem;color:var(--ink-soft)}
+      .del{
+        border:none;background:none;color:var(--danger);font-size:.85rem;padding:4px 6px;min-height:2rem;
+      }
+      .badge{
+        display:inline-block;font-size:.7rem;font-weight:700;letter-spacing:.04em;
+        background:var(--warn-bg);color:var(--warn-ink);border-radius:6px;padding:1px 6px;vertical-align:2px;margin-left:6px;
+      }
+      .empty{color:var(--ink-soft);padding:14px 0 4px}
+
+      /* ---------- Weight ---------- */
+      .weight-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+      @media (max-width:560px){.weight-grid{grid-template-columns:1fr}}
+      .weight-now{font-family:Georgia,serif;font-size:1.7rem;font-variant-numeric:tabular-nums}
+      .weight-delta{font-size:.9rem;color:var(--ink-soft)}
+      .weight-delta b{color:var(--accent)}
+      .weight-form{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+      .weight-form input{width:110px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+
+      /* ---------- History ---------- */
+      .hist-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+      .seg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+      .seg button{border:none;background:var(--surface);color:var(--ink-soft);padding:6px 16px;font-weight:600;font-size:.9rem}
+      .seg button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink)}
+      .hist-stats{display:flex;gap:22px;flex-wrap:wrap;font-size:.92rem;color:var(--ink-soft);margin:8px 0 4px}
+      .hist-stats b{color:var(--ink);font-variant-numeric:tabular-nums}
+      .chart-box{width:100%;overflow:hidden}
+      .chart-box svg{width:100%;height:auto;display:block}
+      .legend{display:flex;gap:18px;font-size:.82rem;color:var(--ink-soft);margin-top:6px;flex-wrap:wrap}
+      .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+
+      /* ---------- Sample ---------- */
+      .sample-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+      .sample-row p{margin:0;font-size:.9rem;color:var(--ink-soft);flex:1 1 240px}
+      @media (prefers-reduced-motion: reduce){
+        .bar i{transition:none}
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+
+      <div class="tester-note">
+        <strong>Test copy for review.</strong>
+        Entries are kept only while this page is open — closing or refreshing clears them, so load the test sample below to see the tracker filled in.
+      </div>
+
+      <!-- ===== Today ===== -->
+      <div class="day-head">
+        <div>
+          <h1 id="dayTitle">Today</h1>
+          <div class="sub" id="dayDate"></div>
+        </div>
+        <div class="day-nav">
+          <button id="prevDay" type="button">← Prev</button>
+          <button id="todayBtn" type="button">Today</button>
+          <button id="nextDay" type="button">Next →</button>
+        </div>
+      </div>
+
+      <section class="card" aria-label="Daily totals">
+        <div class="today-grid">
+          <div class="ring-box">
+            <svg width="180" height="180" viewBox="0 0 180 180" aria-hidden="true">
+              <circle cx="90" cy="90" r="76" fill="none" stroke="var(--surface-2)" stroke-width="16"/>
+              <circle id="ringArc" cx="90" cy="90" r="76" fill="none" stroke="var(--accent)" stroke-width="16"
+                      stroke-linecap="round" stroke-dasharray="477.5" stroke-dashoffset="477.5"/>
+            </svg>
+            <div class="ring-center">
+              <div class="big" id="ringKcal">0</div>
+              <div class="lbl">calories eaten</div>
+              <div class="left" id="ringLeft"></div>
+            </div>
+          </div>
+          <div class="macros">
+            <div class="macro-row">
+              <div class="top"><span>Calories</span><b><span id="calVal">0</span> / <span id="calGoal">2,000</span> kcal</b></div>
+              <div class="bar"><i class="fill-cal" id="calBar" style="width:0%"></i></div>
+            </div>
+            <div class="macro-row">
+              <div class="top"><span>Carbs</span><b><span id="carbVal">0</span> g</b></div>
+              <div class="bar"><i class="fill-carb" id="carbBar" style="width:0%"></i></div>
+            </div>
+            <div class="macro-row">
+              <div class="top"><span>Fat</span><b><span id="fatVal">0</span> g</b></div>
+              <div class="bar"><i class="fill-fat" id="fatBar" style="width:0%"></i></div>
+            </div>
+            <div class="target-line">
+              <label for="targetInput">Daily calorie target</label>
+              <input id="targetInput" type="number" min="500" max="6000" step="50" value="2000" />
+              <button id="targetSave" type="button">Set target</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Add food ===== -->
+      <section class="card" aria-label="Add food">
+        <h2 style="font-size:1.25rem;margin-bottom:12px">Add food</h2>
+        <div class="tabs" role="tablist" aria-label="Ways to add food">
+          <button type="button" role="tab" data-tab="barcode" aria-selected="true">Barcode</button>
+          <button type="button" role="tab" data-tab="search" aria-selected="false">Search</button>
+          <button type="button" role="tab" data-tab="manual" aria-selected="false">By hand</button>
+          <button type="button" role="tab" data-tab="photo" aria-selected="false">Meal photo</button>
+        </div>
+
+        <!-- Barcode -->
+        <div class="pane active" id="pane-barcode" role="tabpanel">
+          <button class="scan-primary" id="barcodeScan" type="button">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 8v8M11 8v8M14.5 8v8M18 8v8"/></svg>
+            Scan barcode
+          </button>
+          <p class="hint" style="text-align:center">Point your camera at the barcode on the package — no typing needed.</p>
+          <div class="scan-frame" id="scanFrame">
+            <video class="scan-video" id="scanVideo" playsinline muted></video>
+            <div class="corner" aria-hidden="true"></div>
+          </div>
+          <div class="status" id="barcodeStatus" role="status"></div>
+          <div id="barcodeResult"></div>
+          <div class="fallback-divider">No camera? Type the number instead</div>
+          <div class="field-row">
+            <input id="barcodeInput" type="text" inputmode="numeric" placeholder="Barcode number, e.g. 3017620422003" aria-label="Barcode number" />
+            <button class="btn secondary" id="barcodeLookup" type="button">Look up</button>
+          </div>
+          <p class="hint">Nutrition comes from Open Food Facts — the same public database behind Scan This Item.</p>
+        </div>
+
+        <!-- Search -->
+        <div class="pane" id="pane-search" role="tabpanel">
+          <div class="field-row">
+            <input id="searchInput" type="search" placeholder="Search foods by name" aria-label="Search foods by name" />
+            <button class="btn" id="searchBtn" type="button">Search</button>
+          </div>
+          <div class="status" id="searchStatus" role="status"></div>
+          <ul class="search-results" id="searchResults"></ul>
+          <div id="searchResult"></div>
+        </div>
+
+        <!-- Manual -->
+        <div class="pane" id="pane-manual" role="tabpanel">
+          <form id="manualForm">
+            <div class="grid-fields">
+              <label>Food name
+                <input id="mName" type="text" required placeholder="e.g. Grilled chicken sandwich" />
+              </label>
+              <label>Amount eaten
+                <input id="mAmount" type="text" placeholder="e.g. 1 sandwich, 150 g" />
+              </label>
+              <label>Calories (kcal)
+                <input id="mKcal" type="number" min="0" step="1" required />
+              </label>
+              <label>Carbs (g)
+                <input id="mCarb" type="number" min="0" step="0.1" value="0" />
+              </label>
+              <label>Fat (g)
+                <input id="mFat" type="number" min="0" step="0.1" value="0" />
+              </label>
+            </div>
+            <div style="margin-top:12px"><button class="btn" type="submit">Add to day</button></div>
+          </form>
+        </div>
+
+        <!-- Photo -->
+        <div class="pane" id="pane-photo" role="tabpanel">
+          <span class="estimate-tag">PHOTO ESTIMATE — CHECK BEFORE SAVING</span>
+          <p class="hint" style="margin-top:0">Pick a meal photo, then fill in what’s on the plate. The numbers start blank on purpose: type your best estimate for each item, adjust the amounts, and only what you confirm gets logged.</p>
+          <div class="field-row">
+            <input id="photoInput" type="file" accept="image/*" aria-label="Meal photo" />
+          </div>
+          <img class="photo-preview" id="photoPreview" alt="Your meal photo" />
+          <form id="photoForm" style="margin-top:14px">
+            <div class="grid-fields">
+              <label>What’s in the photo
+                <input id="pName" type="text" required placeholder="e.g. Grilled chicken, rice, broccoli" />
+              </label>
+              <label>Portion
+                <input id="pAmount" type="text" placeholder="e.g. 1 plate" />
+              </label>
+              <label>Estimated calories (kcal)
+                <input id="pKcal" type="number" min="0" step="1" required />
+              </label>
+              <label>Estimated carbs (g)
+                <input id="pCarb" type="number" min="0" step="0.1" value="0" />
+              </label>
+              <label>Estimated fat (g)
+                <input id="pFat" type="number" min="0" step="0.1" value="0" />
+              </label>
+            </div>
+            <div style="margin-top:12px"><button class="btn" type="submit">Save estimate to day</button></div>
+          </form>
+        </div>
+      </section>
+
+      <!-- ===== Recent ===== -->
+      <section class="card" id="recentCard" aria-label="Recent foods" style="display:none">
+        <h2 style="font-size:1.15rem;margin-bottom:10px">Recent foods — tap to add again</h2>
+        <div class="recent-chips" id="recentChips"></div>
+      </section>
+
+      <!-- ===== Entries ===== -->
+      <section class="card" aria-label="Food logged">
+        <h2 style="font-size:1.25rem;margin-bottom:6px" id="entriesTitle">Logged today</h2>
+        <ul class="entry-list" id="entryList"></ul>
+        <p class="empty" id="entriesEmpty">Nothing logged yet for this day.</p>
+      </section>
+
+      <!-- ===== Weight ===== -->
+      <section class="card" aria-label="Weight">
+        <h2 style="font-size:1.25rem;margin-bottom:12px">Weight</h2>
+        <div class="weight-grid">
+          <div>
+            <div class="weight-now" id="weightNow">—</div>
+            <div class="weight-delta" id="weightDelta">No weigh-ins yet.</div>
+            <form class="weight-form" id="weightForm">
+              <input id="weightInput" type="number" min="50" max="900" step="0.1" placeholder="lb" aria-label="Weight in pounds" required />
+              <button class="btn small" type="submit">Log weight</button>
+            </form>
+          </div>
+          <div class="chart-box" id="weightChart" aria-label="Weight trend chart"></div>
+        </div>
+      </section>
+
+      <!-- ===== History ===== -->
+      <section class="card" aria-label="History">
+        <div class="hist-head">
+          <h2 style="font-size:1.25rem">History</h2>
+          <div class="seg" role="tablist" aria-label="History range">
+            <button type="button" data-range="week" aria-selected="true">Week</button>
+            <button type="button" data-range="month" aria-selected="false">Month</button>
+            <button type="button" data-range="year" aria-selected="false">Year</button>
+          </div>
+        </div>
+        <div class="hist-stats" id="histStats"></div>
+        <div class="chart-box" id="histChart"></div>
+        <div class="legend">
+          <span><i style="background:var(--accent)"></i>Calories per day</span>
+          <span><i style="background:var(--carb)"></i>Daily target</span>
+          <span><i style="background:var(--fat)"></i>Weight (lb)</span>
+        </div>
+      </section>
+
+      <!-- ===== Test sample ===== -->
+      <section class="card" aria-label="Test sample data">
+        <h2 style="font-size:1.25rem;margin-bottom:10px">Test sample</h2>
+        <div class="sample-row">
+          <p>A few days of made-up meals and weigh-ins so you can see the ring, charts, and weight trend filled in. Clearing the sample removes only the sample rows — anything you logged yourself stays.</p>
+          <button class="btn" id="loadSample" type="button">Load test sample</button>
+          <button class="btn secondary" id="clearSample" type="button">Clear sample</button>
+        </div>
+        <div class="status" id="sampleStatus" role="status"></div>
+      </section>
+
+    </div>
+
+    <script>
+      (function(){
+        "use strict";
+
+        /* ---------- State (this session only) ---------- */
+        var state = {
+          target: 2000,
+          entries: [],   // {id, date:'YYYY-MM-DD', name, amount, kcal, carb, fat, source, sample}
+          weights: [],   // {id, date:'YYYY-MM-DD', lb, sample}
+          viewDate: todayStr(),
+          range: "week",
+          seq: 1
+        };
+
+        function pad(n){ return (n<10?"0":"")+n; }
+        function fmtDate(d){ return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
+        function todayStr(){ return fmtDate(new Date()); }
+        function parseDate(s){ var p=s.split("-"); return new Date(+p[0], +p[1]-1, +p[2]); }
+        function addDays(s, n){ var d=parseDate(s); d.setDate(d.getDate()+n); return fmtDate(d); }
+        function niceDate(s){
+          var d=parseDate(s);
+          return d.toLocaleDateString(undefined,{weekday:"short", month:"short", day:"numeric"});
+        }
+        function num(x){ return Math.round(x*10)/10; }
+        function fmtInt(x){ return Math.round(x).toLocaleString(); }
+        function $(id){ return document.getElementById(id); }
+        function esc(s){
+          return String(s==null?"":s).replace(/[&<>"']/g, function(c){
+            return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+          });
+        }
+
+        /* ---------- Day totals ---------- */
+        function dayEntries(date){ return state.entries.filter(function(e){ return e.date===date; }); }
+        function dayTotals(date){
+          var t={kcal:0,carb:0,fat:0};
+          dayEntries(date).forEach(function(e){ t.kcal+=e.kcal; t.carb+=e.carb; t.fat+=e.fat; });
+          return t;
+        }
+
+        function renderDay(){
+          var isToday = state.viewDate===todayStr();
+          $("dayTitle").textContent = isToday ? "Today" : niceDate(state.viewDate);
+          $("dayDate").textContent = niceDate(state.viewDate) + (isToday ? "" : " · viewing a past day");
+          $("nextDay").disabled = isToday;
+          $("entriesTitle").textContent = isToday ? "Logged today" : "Logged " + niceDate(state.viewDate);
+
+          var t = dayTotals(state.viewDate);
+          var goal = state.target;
+          var pct = goal>0 ? Math.min(100, t.kcal/goal*100) : 0;
+          var C = 477.5;
+          $("ringArc").style.strokeDashoffset = String(C - C*pct/100);
+          $("ringArc").style.stroke = t.kcal>goal ? "var(--danger)" : "var(--accent)";
+          $("ringKcal").textContent = fmtInt(t.kcal);
+          var left = goal - t.kcal;
+          var leftEl = $("ringLeft");
+          if (t.kcal===0){ leftEl.textContent = fmtInt(goal)+" kcal budget"; leftEl.className="left"; }
+          else if (left>=0){ leftEl.textContent = fmtInt(left)+" left"; leftEl.className="left"; }
+          else { leftEl.textContent = fmtInt(-left)+" over"; leftEl.className="left over"; }
+
+          $("calVal").textContent = fmtInt(t.kcal);
+          $("calGoal").textContent = fmtInt(goal);
+          $("calBar").style.width = pct+"%";
+          /* Carbs/fat bars scale against a simple visual reference: the share of
+             calories they represent vs. the day's target (9 kcal/g fat, 4 kcal/g carbs). */
+          $("carbVal").textContent = num(t.carb);
+          $("fatVal").textContent = num(t.fat);
+          $("carbBar").style.width = Math.min(100, goal>0 ? (t.carb*4)/goal*100 : 0)+"%";
+          $("fatBar").style.width = Math.min(100, goal>0 ? (t.fat*9)/goal*100 : 0)+"%";
+
+          /* Entries */
+          var list = $("entryList");
+          list.innerHTML = "";
+          var rows = dayEntries(state.viewDate);
+          $("entriesEmpty").style.display = rows.length ? "none" : "block";
+          rows.forEach(function(e){
+            var li = document.createElement("li");
+            li.innerHTML =
+              '<div><div class="nm">'+esc(e.name)+(e.sample?'<span class="badge">TEST SAMPLE</span>':"")+'</div>'+
+              '<div class="dt">'+esc(e.amount||"")+(e.source ? " · "+esc(e.source) : "")+'</div></div>'+
+              '<div style="display:flex;gap:4px;align-items:flex-start"><div class="vals">'+
+              '<div class="kcal">'+fmtInt(e.kcal)+' kcal</div>'+
+              '<div class="mf">'+num(e.carb)+' g carbs · '+num(e.fat)+' g fat</div></div>'+
+              '<button class="del" type="button" aria-label="Remove '+esc(e.name)+'">✕</button></div>';
+            li.querySelector(".del").addEventListener("click", function(){
+              state.entries = state.entries.filter(function(x){ return x.id!==e.id; });
+              renderAll();
+            });
+            list.appendChild(li);
+          });
+          renderRecent();
+        }
+
+        /* ---------- Recent foods ---------- */
+        function renderRecent(){
+          var seen = {}, recents = [];
+          var sorted = state.entries.slice().sort(function(a,b){ return b.id-a.id; });
+          sorted.forEach(function(e){
+            var key = e.name.toLowerCase();
+            if (!seen[key]){ seen[key]=1; recents.push(e); }
+          });
+          recents = recents.slice(0,8);
+          var card = $("recentCard");
+          if (!recents.length){ card.style.display="none"; return; }
+          card.style.display="block";
+          var box = $("recentChips");
+          box.innerHTML = "";
+          recents.forEach(function(e){
+            var b = document.createElement("button");
+            b.type = "button";
+            b.innerHTML = esc(e.name)+" <span>"+fmtInt(e.kcal)+" kcal</span>";
+            b.addEventListener("click", function(){
+              addEntry({ name:e.name, amount:e.amount, kcal:e.kcal, carb:e.carb, fat:e.fat, source:e.source });
+            });
+            box.appendChild(b);
+          });
+        }
+
+        function addEntry(e){
+          e.id = state.seq++;
+          e.date = state.viewDate;
+          e.sample = !!e.sample;
+          state.entries.push(e);
+          renderAll();
+        }
+
+        /* ---------- Weight ---------- */
+        function sortedWeights(){ return state.weights.slice().sort(function(a,b){ return a.date<b.date?-1:1; }); }
+        function renderWeight(){
+          var ws = sortedWeights();
+          if (!ws.length){
+            $("weightNow").textContent = "—";
+            $("weightDelta").textContent = "No weigh-ins yet.";
+            $("weightChart").innerHTML = "";
+            return;
+          }
+          var latest = ws[ws.length-1];
+          $("weightNow").textContent = num(latest.lb)+" lb";
+          if (ws.length>1){
+            var first = ws[0];
+            var d = num(latest.lb - first.lb);
+            $("weightDelta").innerHTML = "Latest " + niceDate(latest.date) + " · <b>" +
+              (d>0?"+":"") + d + " lb</b> since " + niceDate(first.date) +
+              (latest.sample ? ' · <span class="badge">TEST SAMPLE</span>' : "");
+          } else {
+            $("weightDelta").textContent = "Logged " + niceDate(latest.date) + ". Add another day to see the trend.";
+          }
+          $("weightChart").innerHTML = lineChartSVG(ws.map(function(w){ return {x:w.date, y:w.lb}; }), "var(--fat)", " lb");
+        }
+
+        /* Small line chart as inline SVG */
+        function lineChartSVG(points, color, unit){
+          if (points.length<2) return "";
+          var W=320,H=110,P=10;
+          var ys = points.map(function(p){ return p.y; });
+          var min = Math.min.apply(null,ys), max = Math.max.apply(null,ys);
+          if (max-min < 2){ var mid=(max+min)/2; min=mid-1; max=mid+1; }
+          var stepX = (W-2*P)/(points.length-1);
+          var pts = points.map(function(p,i){
+            var x = P + i*stepX;
+            var y = H-P - (p.y-min)/(max-min)*(H-2*P);
+            return x.toFixed(1)+","+y.toFixed(1);
+          }).join(" ");
+          var dots = points.map(function(p,i){
+            var x = P + i*stepX;
+            var y = H-P - (p.y-min)/(max-min)*(H-2*P);
+            return '<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="3" fill="'+color+'"/>';
+          }).join("");
+          return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Weight trend from '+
+            num(min)+unit+" to "+num(max)+unit+'">'+
+            '<polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="2.5" stroke-linejoin="round"/>'+
+            dots+
+            '<text x="'+P+'" y="'+(H-1)+'" font-size="9" fill="var(--ink-soft)">'+num(max)+unit+'</text>'+
+            '<text x="'+(W-P)+'" y="'+(H-1)+'" font-size="9" text-anchor="end" fill="var(--ink-soft)">'+num(min)+unit+'</text></svg>';
+        }
+
+        /* ---------- History ---------- */
+        function rangeDays(){
+          if (state.range==="week") return 7;
+          if (state.range==="month") return 30;
+          return 365;
+        }
+        function renderHistory(){
+          var n = rangeDays();
+          var days = [];
+          for (var i=n-1;i>=0;i--) days.push(addDays(todayStr(), -i));
+          var totals = days.map(function(d){ return dayTotals(d).kcal; });
+          var logged = totals.filter(function(v){ return v>0; });
+          var avg = logged.length ? logged.reduce(function(a,b){return a+b;},0)/logged.length : 0;
+
+          var ws = sortedWeights().filter(function(w){ return days.indexOf(w.date)>=0; });
+          var wTxt = "no weigh-ins in range";
+          if (ws.length>1){
+            var dd = num(ws[ws.length-1].lb - ws[0].lb);
+            wTxt = (dd>0?"+":"")+dd+" lb across the range";
+          } else if (ws.length===1){ wTxt = num(ws[0].lb)+" lb latest"; }
+
+          $("histStats").innerHTML =
+            "<span>Daily average <b>"+fmtInt(avg)+" kcal</b></span>"+
+            "<span>Days logged <b>"+logged.length+" of "+n+"</b></span>"+
+            "<span>Weight <b>"+wTxt+"</b></span>";
+
+          /* Bar chart */
+          var W=720, H=190, base=160, topPad=14;
+          var maxV = Math.max(state.target*1.15, Math.max.apply(null, totals.concat([1])));
+          var bw = W/n;
+          var bars = "";
+          totals.forEach(function(v,i){
+            var h = v>0 ? Math.max(2, v/maxV*(base-topPad)) : 0;
+            var x = i*bw + bw*0.18, w = bw*0.64;
+            bars += '<rect x="'+x.toFixed(1)+'" y="'+(base-h).toFixed(1)+'" width="'+w.toFixed(1)+
+              '" height="'+h.toFixed(1)+'" rx="2" fill="var(--accent)" opacity="'+(v>state.target?".55":"1")+'"><title>'+
+              niceDate(days[i])+": "+fmtInt(v)+" kcal</title></rect>";
+          });
+          var ty = base - state.target/maxV*(base-topPad);
+          var targetLine = '<line x1="0" y1="'+ty.toFixed(1)+'" x2="'+W+'" y2="'+ty.toFixed(1)+
+            '" stroke="var(--carb)" stroke-width="2" stroke-dasharray="6 4"/>';
+
+          /* Weight overlay line (own scale, right side) */
+          var wLine = "";
+          if (ws.length>1){
+            var wys = ws.map(function(w){ return w.lb; });
+            var wmin = Math.min.apply(null,wys), wmax = Math.max.apply(null,wys);
+            if (wmax-wmin<2){ var wm=(wmax+wmin)/2; wmin=wm-1; wmax=wm+1; }
+            var pts = ws.map(function(w){
+              var idx = days.indexOf(w.date);
+              var x = idx*bw + bw/2;
+              var y = base - (w.lb-wmin)/(wmax-wmin)*(base-topPad);
+              return x.toFixed(1)+","+y.toFixed(1);
+            }).join(" ");
+            wLine = '<polyline points="'+pts+'" fill="none" stroke="var(--fat)" stroke-width="2.5" stroke-linejoin="round"/>';
+          }
+          var firstLbl = niceDate(days[0]), lastLbl = niceDate(days[days.length-1]);
+          $("histChart").innerHTML =
+            '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Daily calories, last '+n+' days">'+
+            bars + targetLine + wLine +
+            '<line x1="0" y1="'+base+'" x2="'+W+'" y2="'+base+'" stroke="var(--line)" stroke-width="1"/>'+
+            '<text x="0" y="'+(H-6)+'" font-size="11" fill="var(--ink-soft)">'+firstLbl+'</text>'+
+            '<text x="'+W+'" y="'+(H-6)+'" font-size="11" text-anchor="end" fill="var(--ink-soft)">'+lastLbl+'</text></svg>';
+        }
+
+        function renderAll(){ renderDay(); renderWeight(); renderHistory(); }
+
+        /* ---------- Day nav ---------- */
+        $("prevDay").addEventListener("click", function(){ state.viewDate = addDays(state.viewDate,-1); renderDay(); });
+        $("nextDay").addEventListener("click", function(){
+          if (state.viewDate<todayStr()){ state.viewDate = addDays(state.viewDate,1); renderDay(); }
+        });
+        $("todayBtn").addEventListener("click", function(){ state.viewDate = todayStr(); renderDay(); });
+
+        /* ---------- Target ---------- */
+        $("targetSave").addEventListener("click", function(){
+          var v = parseInt($("targetInput").value,10);
+          if (v>=500 && v<=6000){ state.target = v; renderAll(); }
+        });
+
+        /* ---------- Tabs ---------- */
+        var tabBtns = document.querySelectorAll(".tabs [data-tab]");
+        tabBtns.forEach(function(b){
+          b.addEventListener("click", function(){
+            tabBtns.forEach(function(x){ x.setAttribute("aria-selected","false"); });
+            b.setAttribute("aria-selected","true");
+            document.querySelectorAll(".pane").forEach(function(p){ p.classList.remove("active"); });
+            $("pane-"+b.getAttribute("data-tab")).classList.add("active");
+          });
+        });
+
+        /* ---------- Product scaling form (shared by barcode + search) ---------- */
+        function productFormHTML(p){
+          return '<div class="lookup-result"><h3>'+esc(p.name)+'</h3>'+
+            '<div class="src">'+esc(p.source)+'</div>'+
+            '<div class="per100"><span>Per 100 g: <b>'+fmtInt(p.kcal)+' kcal</b></span>'+
+            '<span>Carbs <b>'+num(p.carb)+' g</b></span><span>Fat <b>'+num(p.fat)+' g</b></span></div>'+
+            '<div class="amount-row"><label>Amount eaten (g) '+
+            '<input type="number" class="amt" min="1" step="1" value="100"></label>'+
+            '<span class="scaled"></span>'+
+            '<button class="btn small addBtn" type="button">Add to day</button></div></div>';
+        }
+        function wireProductForm(container, p){
+          var amt = container.querySelector(".amt");
+          var scaled = container.querySelector(".scaled");
+          function upd(){
+            var g = parseFloat(amt.value)||0;
+            scaled.textContent = "= " + fmtInt(p.kcal*g/100) + " kcal · " + num(p.carb*g/100) + " g carbs · " + num(p.fat*g/100) + " g fat";
+          }
+          amt.addEventListener("input", upd); upd();
+          container.querySelector(".addBtn").addEventListener("click", function(){
+            var g = parseFloat(amt.value)||0;
+            if (g<=0) return;
+            addEntry({
+              name: p.name,
+              amount: g+" g",
+              kcal: p.kcal*g/100, carb: p.carb*g/100, fat: p.fat*g/100,
+              source: p.source
+            });
+            container.innerHTML = "";
+          });
+        }
+        function offProduct(prod, barcode){
+          var n = prod.nutriments||{};
+          var kcal = n["energy-kcal_100g"];
+          if (kcal==null && n.energy_100g!=null) kcal = n.energy_100g/4.184;
+          if (kcal==null) return null;
+          return {
+            name: prod.product_name || "Unnamed product",
+            kcal: +kcal, carb: +(n.carbohydrates_100g||0), fat: +(n.fat_100g||0),
+            source: "Open Food Facts · per 100 g" + (barcode ? " · barcode "+barcode : "")
+          };
+        }
+
+        /* ---------- Barcode lookup ---------- */
+        $("barcodeLookup").addEventListener("click", function(){
+          var code = $("barcodeInput").value.replace(/\D/g,"");
+          var st = $("barcodeStatus"), box = $("barcodeResult");
+          box.innerHTML = "";
+          if (!code){ st.textContent = "Type a barcode number first."; st.className="status err"; return; }
+          st.textContent = "Looking up…"; st.className="status";
+          fetch("https://world.openfoodfacts.org/api/v2/product/"+encodeURIComponent(code)+".json")
+            .then(function(r){ return r.json(); })
+            .then(function(data){
+              if (!data || data.status!==1 || !data.product) throw new Error("notfound");
+              var p = offProduct(data.product, code);
+              if (!p) throw new Error("nonutri");
+              st.textContent = "";
+              box.innerHTML = productFormHTML(p);
+              wireProductForm(box, p);
+            })
+            .catch(function(err){
+              st.textContent = err.message==="nonutri"
+                ? "Found the product, but Open Food Facts has no calorie data for it. Try adding it by hand."
+                : "No product found for that barcode in Open Food Facts. Check the number, or add it by hand.";
+              st.className = "status err";
+            });
+        });
+
+        /* Camera scan — the primary way in.
+           Uses the built-in BarcodeDetector where the browser offers it
+           (Chrome/Android); everywhere else (iPhone Safari included) it
+           falls back to the ZXing decoder library loaded with this page. */
+        var scanStream = null, zxingReader = null, scanning = false;
+        function stopScan(){
+          scanning = false;
+          if (zxingReader){ try{ zxingReader.reset(); }catch(e){} zxingReader = null; }
+          if (scanStream){ scanStream.getTracks().forEach(function(t){ t.stop(); }); scanStream = null; }
+          var video = $("scanVideo");
+          video.style.display = "none";
+          $("scanFrame").classList.remove("live");
+          $("barcodeScan").lastChild.textContent = " Scan barcode";
+        }
+        function scanSuccess(code){
+          stopScan();
+          $("barcodeInput").value = code;
+          var st = $("barcodeStatus");
+          st.textContent = "Scanned: " + code + " — looking it up…";
+          st.className = "status";
+          $("barcodeLookup").click();
+        }
+        $("barcodeScan").addEventListener("click", function(){
+          var st = $("barcodeStatus"), video = $("scanVideo");
+          if (scanning){ stopScan(); st.textContent = "Camera stopped."; st.className = "status"; return; }
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+            st.textContent = "This browser can’t open the camera — type the barcode number below instead.";
+            st.className = "status err"; return;
+          }
+          scanning = true;
+          $("barcodeScan").lastChild.textContent = " Stop camera";
+          st.textContent = "Opening camera… hold the barcode inside the frame.";
+          st.className = "status";
+
+          if ("BarcodeDetector" in window){
+            navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}})
+              .then(function(stream){
+                if (!scanning) { stream.getTracks().forEach(function(t){ t.stop(); }); return; }
+                scanStream = stream;
+                video.srcObject = stream; video.style.display = "block";
+                $("scanFrame").classList.add("live");
+                video.play();
+                var det = new BarcodeDetector({formats:["ean_13","ean_8","upc_a","upc_e","code_128"]});
+                var tick = function(){
+                  if (!scanning) return;
+                  det.detect(video).then(function(codes){
+                    if (codes && codes.length){ scanSuccess(codes[0].rawValue); return; }
+                    requestAnimationFrame(tick);
+                  }).catch(function(){ if (scanning) requestAnimationFrame(tick); });
+                };
+                tick();
+              })
+              .catch(function(){
+                stopScan();
+                st.textContent = "Camera didn’t open — check the camera permission, or type the barcode number below.";
+                st.className = "status err";
+              });
+          } else if (window.ZXingBrowser && ZXingBrowser.BrowserMultiFormatReader){
+            try {
+              zxingReader = new ZXingBrowser.BrowserMultiFormatReader();
+              video.style.display = "block";
+              $("scanFrame").classList.add("live");
+              zxingReader.decodeFromVideoDevice(undefined, video, function(result){
+                if (result && scanning){ scanSuccess(result.getText()); }
+              });
+            } catch(e) {
+              stopScan();
+              st.textContent = "Camera didn’t open — check the camera permission, or type the barcode number below.";
+              st.className = "status err";
+            }
+          } else {
+            stopScan();
+            st.textContent = "Scanning isn’t available in this browser — type the barcode number below instead.";
+            st.className = "status err";
+          }
+        });
+
+        /* ---------- Name search ---------- */
+        $("searchBtn").addEventListener("click", function(){
+          var q = $("searchInput").value.trim();
+          var st = $("searchStatus"), ul = $("searchResults");
+          $("searchResult").innerHTML = "";
+          ul.innerHTML = "";
+          if (!q){ st.textContent="Type a food name first."; st.className="status err"; return; }
+          st.textContent = "Searching Open Food Facts…"; st.className="status";
+          fetch("https://world.openfoodfacts.org/cgi/search.pl?search_terms="+encodeURIComponent(q)+
+                "&search_simple=1&action=process&json=1&page_size=10&fields=product_name,nutriments,code")
+            .then(function(r){ return r.json(); })
+            .then(function(data){
+              var items = (data.products||[]).map(function(pr){ return offProduct(pr, pr.code); })
+                                             .filter(function(p){ return p; });
+              if (!items.length){ st.textContent="No matches with calorie data. Try another name, or add it by hand."; st.className="status err"; return; }
+              st.textContent = items.length + " result" + (items.length>1?"s":"") + " — pick one, then set the amount eaten.";
+              items.forEach(function(p){
+                var li = document.createElement("li");
+                li.innerHTML = '<div><div class="nm">'+esc(p.name)+'</div>'+
+                  '<div class="dt">'+fmtInt(p.kcal)+' kcal · '+num(p.carb)+' g carbs · '+num(p.fat)+' g fat per 100 g</div></div>';
+                var b = document.createElement("button");
+                b.type="button"; b.className="btn small"; b.textContent="Use";
+                b.addEventListener("click", function(){
+                  var box = $("searchResult");
+                  box.innerHTML = productFormHTML(p);
+                  wireProductForm(box, p);
+                  box.scrollIntoView({behavior:"smooth", block:"nearest"});
+                });
+                li.appendChild(b);
+                ul.appendChild(li);
+              });
+            })
+            .catch(function(){
+              st.textContent = "Search didn’t go through — check your connection and try again.";
+              st.className = "status err";
+            });
+        });
+        $("searchInput").addEventListener("keydown", function(e){ if (e.key==="Enter"){ e.preventDefault(); $("searchBtn").click(); } });
+        $("barcodeInput").addEventListener("keydown", function(e){ if (e.key==="Enter"){ e.preventDefault(); $("barcodeLookup").click(); } });
+
+        /* ---------- Manual add ---------- */
+        $("manualForm").addEventListener("submit", function(e){
+          e.preventDefault();
+          addEntry({
+            name: $("mName").value.trim(),
+            amount: $("mAmount").value.trim() || "1 serving",
+            kcal: parseFloat($("mKcal").value)||0,
+            carb: parseFloat($("mCarb").value)||0,
+            fat: parseFloat($("mFat").value)||0,
+            source: "Added by hand"
+          });
+          e.target.reset(); $("mCarb").value=0; $("mFat").value=0;
+        });
+
+        /* ---------- Photo estimate ---------- */
+        $("photoInput").addEventListener("change", function(){
+          var f = this.files && this.files[0];
+          var img = $("photoPreview");
+          if (!f){ img.style.display="none"; return; }
+          var url = URL.createObjectURL(f);
+          img.src = url; img.style.display="block";
+        });
+        $("photoForm").addEventListener("submit", function(e){
+          e.preventDefault();
+          addEntry({
+            name: $("pName").value.trim(),
+            amount: $("pAmount").value.trim() || "1 plate",
+            kcal: parseFloat($("pKcal").value)||0,
+            carb: parseFloat($("pCarb").value)||0,
+            fat: parseFloat($("pFat").value)||0,
+            source: "Photo estimate — your numbers"
+          });
+          e.target.reset(); $("pCarb").value=0; $("pFat").value=0;
+          $("photoPreview").style.display="none"; $("photoInput").value="";
+        });
+
+        /* ---------- Weight form ---------- */
+        $("weightForm").addEventListener("submit", function(e){
+          e.preventDefault();
+          var v = parseFloat($("weightInput").value);
+          if (!v) return;
+          state.weights = state.weights.filter(function(w){ return !(w.date===state.viewDate && !w.sample); });
+          state.weights.push({ id: state.seq++, date: state.viewDate, lb: v, sample:false });
+          $("weightInput").value = "";
+          renderAll();
+        });
+
+        /* ---------- History range ---------- */
+        document.querySelectorAll(".seg [data-range]").forEach(function(b){
+          b.addEventListener("click", function(){
+            document.querySelectorAll(".seg [data-range]").forEach(function(x){ x.setAttribute("aria-selected","false"); });
+            b.setAttribute("aria-selected","true");
+            state.range = b.getAttribute("data-range");
+            renderHistory();
+          });
+        });
+
+        /* ---------- Test sample ---------- */
+        function sampleData(){
+          var T = todayStr();
+          var meals = [
+            // [daysAgo, name, amount, kcal, carb, fat, source]
+            [0,"Salmon & rice bowl","1 bowl",640,58,24,"Test sample"],
+            [0,"Grilled chicken sandwich","1 sandwich",420,38,13,"Test sample"],
+            [0,"Banana","1 medium",105,27,0.4,"Test sample"],
+            [0,"Greek yogurt","170 g",100,6,0.7,"Test sample"],
+            [1,"Oatmeal with berries","1 bowl",310,54,6,"Test sample"],
+            [1,"Turkey wrap","1 wrap",480,41,18,"Test sample"],
+            [1,"Apple","1 large",95,25,0.3,"Test sample"],
+            [1,"Pasta with tomato sauce","1 plate",560,88,12,"Test sample"],
+            [2,"Scrambled eggs & toast","2 eggs, 1 slice",340,19,19,"Test sample"],
+            [2,"Chicken Caesar salad","1 salad",520,14,32,"Test sample"],
+            [2,"Protein bar","1 bar",210,22,8,"Test sample"],
+            [3,"Pancakes with syrup","2 cakes",430,72,11,"Test sample"],
+            [3,"Beef burrito","1 burrito",690,64,28,"Test sample"],
+            [4,"Avocado toast","1 slice",290,24,18,"Test sample"],
+            [4,"Grilled salmon & greens","1 plate",480,9,26,"Test sample"],
+            [5,"Bagel with cream cheese","1 bagel",360,52,10,"Test sample"],
+            [5,"Chicken soup","1 bowl",240,22,7,"Test sample"],
+            [6,"Nutella on toast","40 g",216,23,12.4,"Open Food Facts · per 100 g · barcode 3017620422003"]
+          ];
+          var entries = meals.map(function(m){
+            return { id: state.seq++, date: addDays(T,-m[0]), name:m[1], amount:m[2],
+                     kcal:m[3], carb:m[4], fat:m[5], source:m[6], sample:true };
+          });
+          var weights = [
+            [20,212.4],[13,211.2],[6,210.3],[0,209.7]
+          ].map(function(w){
+            return { id: state.seq++, date: addDays(T,-w[0]), lb:w[1], sample:true };
+          });
+          return { entries: entries, weights: weights };
+        }
+        $("loadSample").addEventListener("click", function(){
+          state.entries = state.entries.filter(function(e){ return !e.sample; });
+          state.weights = state.weights.filter(function(w){ return !w.sample; });
+          var s = sampleData();
+          state.entries = state.entries.concat(s.entries);
+          state.weights = state.weights.concat(s.weights);
+          $("sampleStatus").textContent = "Test sample loaded — "+s.entries.length+" meals and "+s.weights.length+" weigh-ins, dated to today and the days before it.";
+          $("sampleStatus").className = "status";
+          renderAll();
+        });
+        $("clearSample").addEventListener("click", function(){
+          var before = state.entries.length + state.weights.length;
+          state.entries = state.entries.filter(function(e){ return !e.sample; });
+          state.weights = state.weights.filter(function(w){ return !w.sample; });
+          var removed = before - (state.entries.length + state.weights.length);
+          $("sampleStatus").textContent = removed ? "Sample cleared — "+removed+" sample rows removed. Your own entries were kept." : "No sample rows to clear.";
+          $("sampleStatus").className = "status";
+          renderAll();
+        });
+
+        renderAll();
+      })();
+    </script>
+  </body>
+</html>
