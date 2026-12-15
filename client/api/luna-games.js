@@ -10840,7 +10840,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155 };
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1 };
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -10883,6 +10883,16 @@ const TG_PRICE_SPEC = {
      nanograms (1,030,000 / 1,550,000). */
   kingBountyGram: { min: 0, max: 100, minEx: true },
   kingBountyEvoGram: { min: 0, max: 100, minEx: true },
+  /* GG-80DFD6: purchases are Stars-native now — mintStars /
+     evoStars / lifeBoxStars are the prices players actually
+     pay (converted once from the GRAM prices at the live
+     0.014 rate: 5 GRAM -> 357, 2.6 -> 186, life box -> 1).
+     Whole Stars, same shape as bgPriceStars. mintTon /
+     evoTon / lifeBoxTon survive only as legacy fallbacks
+     for a config that predates these keys. */
+  mintStars: { min: 1, max: 100000, minEx: false, int: true },
+  evoStars: { min: 1, max: 100000, minEx: false, int: true },
+  lifeBoxStars: { min: 1, max: 100000, minEx: false, int: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -11176,7 +11186,10 @@ async function tgStarsPriceFor(product, prices) {
     return { stars, title: 'Frog Fight Background Skin', desc: 'One random Background Skin for your fight arena, drawn by rarity. / Un fondo de arena aleatorio, sorteado por rareza.' };
   }
   if (product === 'lives') {
-    const stars = tgStarsTwin(prices.lifeBoxTon, prices);
+    /* GG-80DFD6: the life box is Stars-native (lifeBoxStars,
+       default 1); the GRAM twin is only the legacy fallback. */
+    const lb = Math.round(Number(prices.lifeBoxStars));
+    const stars = (Number.isFinite(lb) && lb > 0) ? lb : tgStarsTwin(prices.lifeBoxTon, prices);
     return stars ? { stars, title: 'Frog Fight Life Box', desc: FFL_BOX_LIVES + ' extra lives, credited in-game. / ' + FFL_BOX_LIVES + ' vidas extra, acreditadas en el juego.' } : null;
   }
   if (product.startsWith('boost:')) {
@@ -11195,7 +11208,10 @@ async function tgStarsPriceFor(product, prices) {
      evoTon, the same rule the payment sheet displays),
      'evospeed' at its flat whole-Star price (evoSpeedStars). */
   if (product.startsWith('evo:')) {
-    const stars = tgStarsTwin(prices.evoTon, prices);
+    /* GG-80DFD6: the evolution is Stars-native (evoStars,
+       default 186); the GRAM twin is only the legacy fallback. */
+    const es = Math.round(Number(prices.evoStars));
+    const stars = (Number.isFinite(es) && es > 0) ? es : tgStarsTwin(prices.evoTon, prices);
     return stars ? { stars, title: 'Frog Fight Evolution', desc: 'Evolution for one of your Frog Fight NFTs — the colorway is drawn at random and it is ready in 24 hours. / Evolución para uno de tus NFT de Frog Fight — el color sale al azar y está lista en 24 horas.' } : null;
   }
   if (product.startsWith('evospeed:')) {
@@ -12951,6 +12967,20 @@ async function tgOwnsCollectionNft(p) {
    old 25%-of-2.6 cap demanded. */
 const TG_NFT_PRICE_TON = 5;
 function tgMintBaseNano(prices) {
+  /* GG-80DFD6: the mint base is Stars-native — when the config
+     carries mintStars (the live config does: 357), the base in
+     nanotons is mintStars x the live starValueTon rate, so the
+     mint's Stars price IS mintStars exactly and the huevas
+     discount cap (50% of this base) lands on the same nanotons
+     the 5 GRAM base produced at rate 0.014 — full discount
+     still at exactly 2,408 huevas, floor still 179 Stars.
+     mintTon remains only as the legacy fallback for a config
+     that predates mintStars. */
+  const ms = Number(prices && prices.mintStars);
+  if (Number.isFinite(ms) && ms > 0) {
+    const rateNano = Math.round(Number(prices.starValueTon) * 1e9);
+    if (rateNano > 0) return Math.round(ms) * rateNano;
+  }
   const t = Number(prices && prices.mintTon);
   return Math.round((Number.isFinite(t) && t > 0 ? t : TG_NFT_PRICE_TON) * 1e9);
 }
@@ -14115,6 +14145,16 @@ export async function tgHandler(req, res) {
         await packPipeline([['DEL', tgKey('pvpout:' + ch.from)]]);
         return res.status(409).json({ ok: false, error: 'challenge expired before payment / el reto venció antes del pago', code: 'expired', challenge: tgPvpPublicCh(ch, uid) });
       }
+      /* GG-80DFD6: NEW GRAM stakes are closed — the PvP stake
+         is Stars-only now (Stars invoice or internal Stars
+         balance). This refusal sits AFTER the idempotent
+         replay branch above (an already GRAM-paid active
+         challenge still reads back fine) and BEFORE the NX
+         claim, so no new GRAM debit can start. Challenges
+         already paid in GRAM are untouched: they settle and
+         refund in kind through tgPvpRefundStake exactly as
+         before. */
+      return res.status(409).json({ ok: false, error: 'PvP stakes are Stars-only now — pay with Stars / la apuesta de PvP ahora es solo en Estrellas — paga con Stars', code: 'gram_stakes_closed', challenge: tgPvpPublicCh(ch, uid) });
       const claim = await packPipeline([['SET', tgKey('pvppay:' + ch.id), 'gram', 'NX', 'EX', String(TG_PVP_TTL_SEC)]]);
       if (!(claim && claim[0] && claim[0].result)) {
         const fresh = await tgPvpGet(ch.id);
