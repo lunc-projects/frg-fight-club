@@ -11589,6 +11589,194 @@ async function tgCommissionReverse(comm) {
     }
   } catch (e) { console.error('commission reverse failed:', e && e.message); }
 }
+/* ================= REFERRAL EARNINGS (GG-6F8F0F, Goliath) =================
+   "Para atraer más personas: el jugador que tenga otro por
+   debajo gana el 1% de las compras de cada referido." On
+   every qualifying purchase by a player who HAS a referrer
+   (p.refBy — the inviter's Telegram id, recorded once at
+   first registration from the bot's ref_<id> start code),
+   the REFERRER earns TG_REFERRAL_PCT (1%) of the price,
+   house-funded ON TOP — never deducted from the buyer or
+   the seller — credited as in-game STARS through the same
+   fractional milli-Star accrual discipline as the sales
+   commission above (a GRAM-denominated price converts at
+   the live starValueTon rate; the earning is always
+   Stars). DIRECT referrals only (one level: the buyer's
+   own refBy), and never to the buyer himself.
+
+   WHAT COUNTS mirrors the commission's qualifying sales —
+   goods purchases at the same completion points: Telegram
+   Stars invoice payments reaching 'credited' in
+   tgStarsProcessPayment, internal-balance purchases
+   completing in tgStarsPayBalance, and P2P sales
+   COMPLETING in tgMarketSettle — with ONE deliberate
+   difference: the life box ('lives') COUNTS here.
+   Goliath's life-box exception was stated for the YouTuber
+   commission only; this request named no exception ("las
+   compras de cada referido"), and the reply on GG-6F8F0F
+   says the scope plainly so he can strike it if he meant
+   otherwise. Still NOT purchases: balance top-ups
+   ('topup:*' — buying balance is not a purchase) and PvP
+   stakes ('pvp:*' — a stake is not a purchase).
+
+   STACKING: the 1% is independent of and in addition to
+   Gangalee94's 5% — both accrue on the same sale, each
+   under its OWN claim key (tg:refearn:claim:<saleId> here
+   vs tg:commission:claim:<saleId> there), so neither
+   blocks or doubles the other. A refund reverses the
+   referral earning exactly like the commission
+   (refund_mark → tgRefEarnReverse, off the amount recorded
+   on the payment record), each from its own ledger entry.
+
+   THE LEDGER (tg:refearn:<referrerId>) is keyed by the
+   referrer's Telegram id (refBy IS that id — no username
+   resolution needed): if the referrer somehow has no
+   player record yet, accruals WAIT in the ledger and land
+   on his first state load; landing is also attempted at
+   accrual time whenever his record exists. Landing moves
+   whole Stars through tgStarsBalanceCredit ONLY — his
+   GRAM balance and gramEarned are never touched, and no
+   payment record is ever written for the landing. The
+   referred player's own balances and purchase history are
+   untouched — the 1% is new money on top, exactly like
+   the commission. The +50 huevas JOINING credit
+   (tgBotReferralCredit) is a different reward and is
+   untouched by this block. */
+const TG_REFERRAL_PCT = 1;
+function tgRefEarnQualifies(product) {
+  const s = String(product || '');
+  return s === 'lives' || tgCommissionQualifies(s);
+}
+function tgRefEarnBlank(referrerId) {
+  return { uid: String(referrerId || ''), starsMilli: 0, starsDebtMilli: 0, landedStars: 0, accruedStarsMilli: 0, updated: 0 };
+}
+async function tgRefEarnLedger(referrerId) {
+  try {
+    const out = await packPipeline([['GET', tgKey('refearn:' + referrerId)]]);
+    const raw = out && out[0] && out[0].result;
+    if (raw) return { ...tgRefEarnBlank(referrerId), ...JSON.parse(raw) };
+  } catch (e) { /* a broken read starts fresh rather than breaking a sale */ }
+  return null;
+}
+async function tgRefEarnSaveLedger(led) {
+  led.updated = Date.now();
+  await packPipeline([['SET', tgKey('refearn:' + led.uid), JSON.stringify(led)]]);
+  return led;
+}
+/* Accruals first pay down any refund debt (mirrors
+   tgCommissionNet): a reversed earning is recovered from
+   what accumulates next before anything new can land. */
+function tgRefEarnNet(led) {
+  if (led.starsDebtMilli > 0 && led.starsMilli > 0) {
+    const d = Math.min(led.starsDebtMilli, led.starsMilli);
+    led.starsDebtMilli -= d; led.starsMilli -= d;
+  }
+}
+/* Land everything accumulated into the referrer's in-game
+   STARS balance — whole Stars only (the milli remainder
+   carries) — through tgStarsBalanceCredit. The referrer's
+   record must exist: landing NEVER creates a record for
+   someone who has not played (the accrual waits instead).
+   Returns true when money moved. */
+async function tgRefEarnLand(referrerId) {
+  const rid = String(referrerId || '');
+  if (!rid) return false;
+  const led = await tgRefEarnLedger(rid);
+  if (!led) return false;
+  const beforeNet = String(led.starsMilli) + ':' + String(led.starsDebtMilli);
+  tgRefEarnNet(led);
+  const whole = Math.floor(Math.max(0, Math.floor(Number(led.starsMilli) || 0)) / 1000);
+  if (!(whole > 0)) {
+    if (beforeNet !== String(led.starsMilli) + ':' + String(led.starsDebtMilli)) await tgRefEarnSaveLedger(led);
+    return false;
+  }
+  const p = await tgGetPlayer(rid);
+  if (!p) return false; /* no record yet — the accrual waits in the ledger */
+  await tgStarsBalanceCredit(rid, whole);
+  led.starsMilli = Math.max(0, Math.floor(Number(led.starsMilli) || 0)) - whole * 1000;
+  led.landedStars = Math.max(0, Math.floor(Number(led.landedStars) || 0)) + whole;
+  await tgRefEarnSaveLedger(led);
+  return true;
+}
+/* Accrue ONE purchase's referral earning. sale = { id,
+   currency: 'stars'|'gram', stars, nano, product,
+   buyerId } — the referrer is resolved HERE from the
+   buyer's own record (p.refBy), so every call site behaves
+   identically: no referrer, a self-reference, or a
+   zero-value earning accrues nothing. The earning is
+   ALWAYS milli-Stars (a GRAM price converts at the live
+   starValueTon rate, like the commission's GRAM leg).
+   Returns { starsMilli, referrerId } actually accrued (the
+   caller records it on the sale's own record so a later
+   refund can reverse exactly this much), or null when
+   nothing accrued — an earning must NEVER break the
+   purchase it rides on, so every failure is swallowed to
+   a console line. */
+async function tgRefEarnAccrue(sale) {
+  try {
+    if (!sale || !sale.id || !sale.buyerId) return null;
+    const buyer = await tgGetPlayer(sale.buyerId);
+    const referrerId = String((buyer && buyer.refBy) || '').trim();
+    if (!referrerId || referrerId === String(sale.buyerId)) return null;
+    let starsMilli = 0;
+    if (sale.currency === 'stars') {
+      starsMilli = Math.floor(Number(sale.stars) || 0) * TG_REFERRAL_PCT * 10;
+    } else if (sale.currency === 'gram') {
+      const prices = await tgGetPrices();
+      const rateNano = Math.round(Number(prices.starValueTon) * 1e9);
+      if (!(rateNano > 0)) return null;
+      const commNano = Math.floor((Math.floor(Number(sale.nano) || 0) * TG_REFERRAL_PCT) / 100);
+      starsMilli = Math.floor(commNano * 1000 / rateNano);
+    } else return null;
+    if (!(starsMilli > 0)) return null;
+    const claim = await packPipeline([['SET', tgKey('refearn:claim:' + sale.id), '1', 'NX']]);
+    if (!(claim && claim[0] && claim[0].result)) return null;
+    const led = (await tgRefEarnLedger(referrerId)) || tgRefEarnBlank(referrerId);
+    led.starsMilli = Math.max(0, Math.floor(Number(led.starsMilli) || 0)) + starsMilli;
+    led.accruedStarsMilli = Math.max(0, Math.floor(Number(led.accruedStarsMilli) || 0)) + starsMilli;
+    tgRefEarnNet(led);
+    await tgRefEarnSaveLedger(led);
+    await tgRefEarnLand(referrerId);
+    return { starsMilli, referrerId };
+  } catch (e) {
+    console.error('referral earning accrue failed:', e && e.message);
+    return null;
+  }
+}
+/* Reverse ONE purchase's referral earning (refund_mark's
+   clawback — mirrors tgCommissionReverse, Stars only).
+   Unlanded accrual returns first; the landed part is
+   debited back from the referrer's Stars balance, never
+   below zero; whatever cannot be recovered (already spent,
+   or a sub-Star fraction) becomes ledger debt that future
+   accruals pay down first. Never throws. */
+async function tgRefEarnReverse(refE) {
+  try {
+    let milli = Math.max(0, Math.floor(Number(refE && refE.starsMilli) || 0));
+    const referrerId = String((refE && refE.referrerId) || '');
+    if (!milli || !referrerId) return;
+    const led = (await tgRefEarnLedger(referrerId)) || tgRefEarnBlank(referrerId);
+    const backMilli = Math.min(Math.max(0, Math.floor(Number(led.starsMilli) || 0)), milli);
+    led.starsMilli = Math.max(0, Math.floor(Number(led.starsMilli) || 0)) - backMilli; milli -= backMilli;
+    await tgRefEarnSaveLedger(led);
+    if (milli > 0) {
+      const p = await tgGetPlayer(referrerId);
+      if (p) {
+        const whole = Math.min(Math.max(0, Math.floor(Number(p.stars) || 0)), Math.floor(milli / 1000));
+        if (whole > 0) {
+          p.stars = Math.max(0, Math.floor(Number(p.stars) || 0)) - whole;
+          milli -= whole * 1000;
+          await tgSavePlayer(p);
+        }
+      }
+    }
+    if (milli > 0) {
+      const led2 = (await tgRefEarnLedger(referrerId)) || tgRefEarnBlank(referrerId);
+      led2.starsDebtMilli = Math.max(0, Math.floor(Number(led2.starsDebtMilli) || 0)) + milli;
+      await tgRefEarnSaveLedger(led2);
+    }
+  } catch (e) { console.error('referral earning reverse failed:', e && e.message); }
+}
 /* GG-55E6B5 (Goliath): GRAM DEPOSITS — the (+) beside the
    strip's GRAM pill. A player sends GRAM from their LINKED
    wallet to the OWNER's wallet (Goliath's own linked wallet
@@ -12163,6 +12351,20 @@ async function tgStarsProcessPayment(ev) {
       await tgStarsSavePayment(rec);
     }
   }
+  /* GG-6F8F0F: the buyer's REFERRER earns 1% of this
+     purchase (house-funded — see the referral-earnings
+     block). Life boxes COUNT here (unlike the commission);
+     the accrual is claim-guarded on THIS charge id under
+     its own refearn claim key, and what it accrued is
+     recorded on the payment so a later owner refund
+     (refund_mark) reverses exactly this much. */
+  if (tgRefEarnQualifies(rec.product)) {
+    const refEarn = await tgRefEarnAccrue({ id: 'pay:' + chargeId, currency: 'stars', stars: rec.stars, product: rec.product, buyerId: rec.uid });
+    if (refEarn) {
+      rec.refEarn = { starsMilli: refEarn.starsMilli, referrerId: refEarn.referrerId, reversed: false };
+      await tgStarsSavePayment(rec);
+    }
+  }
   inv.status = 'paid';
   inv.chargeId = chargeId;
   await packPipeline([['SET', tgKey('starsinv:' + nonce), JSON.stringify(inv), 'EX', String(TG_STARS_INV_TTL_SEC)]]);
@@ -12567,6 +12769,10 @@ async function tgMarketSettle(l, fresh) {
        seller credit also stranded the accrual, it lands now;
        if it already landed, the claim refuses a second one. */
     await tgCommissionAccrue({ id: 'p2p:' + l.id, currency: 'stars', stars: Math.floor(Number(l.priceStars) || 0), product: 'p2p:' + l.id, buyerId: String(l.buyerId || '') });
+    /* GG-6F8F0F: the buyer's referrer's 1% is re-attempted
+       here under its own refearn claim — same recovery
+       discipline as the commission's. */
+    await tgRefEarnAccrue({ id: 'p2p:' + l.id, currency: 'stars', stars: Math.floor(Number(l.priceStars) || 0), product: 'p2p:' + l.id, buyerId: String(l.buyerId || '') });
     return l;
   }
   if (l.status !== 'paid_pending_transfer') return l;
@@ -12594,6 +12800,12 @@ async function tgMarketSettle(l, fresh) {
        reaches this line and accrues nothing. */
     if (l.currency === 'stars') {
       await tgCommissionAccrue({ id: 'p2p:' + l.id, currency: 'stars', stars: Math.floor(Number(l.priceStars) || 0), product: 'p2p:' + l.id, buyerId: String(l.buyerId || '') });
+      /* GG-6F8F0F: the COMPLETED P2P purchase also earns
+         the buyer's referrer 1% of the Stars price,
+         house-funded, claim-guarded on the listing id under
+         the refearn claim key so it lands exactly once,
+         independently of the commission's claim. */
+      await tgRefEarnAccrue({ id: 'p2p:' + l.id, currency: 'stars', stars: Math.floor(Number(l.priceStars) || 0), product: 'p2p:' + l.id, buyerId: String(l.buyerId || '') });
     }
     return l;
   }
@@ -13770,8 +13982,16 @@ export async function tgHandler(req, res) {
              tgCommissionReverse (see the commission block). */
           const comm = (rec.commission && !rec.commission.reversed) ? rec.commission : null;
           if (comm) rec.commission = { ...comm, reversed: true, reversedAt: Date.now() };
+          /* GG-6F8F0F: the same refund reverses the buyer's
+             referrer's 1% earning on this sale, from its own
+             refearn ledger entry — independent of the
+             commission reversal above (see the
+             referral-earnings block). */
+          const refE = (rec.refEarn && !rec.refEarn.reversed) ? rec.refEarn : null;
+          if (refE) rec.refEarn = { ...refE, reversed: true, reversedAt: Date.now() };
           await tgStarsSavePayment(rec);
           if (comm) await tgCommissionReverse(comm);
+          if (refE) await tgRefEarnReverse(refE);
         }
         return res.status(200).json({ ok: true, status: rec.status });
       }
@@ -14230,6 +14450,20 @@ export async function tgHandler(req, res) {
           const prec = await tgStarsGetPayment(recId);
           if (prec) {
             prec.commission = { starsMilli: comm.starsMilli, gramNano: comm.gramNano, reversed: false };
+            await tgStarsSavePayment(prec);
+          }
+        }
+      }
+      /* GG-6F8F0F: a balance-paid purchase earns the buyer's
+         referrer the same 1%, claim-guarded on the balance
+         record's own id under the refearn claim key, and
+         recorded on the payment record the same way. */
+      if (tgRefEarnQualifies(product)) {
+        const refEarn = await tgRefEarnAccrue({ id: 'pay:' + recId, currency: 'stars', stars, product, buyerId: String(uid) });
+        if (refEarn) {
+          const prec = await tgStarsGetPayment(recId);
+          if (prec) {
+            prec.refEarn = { starsMilli: refEarn.starsMilli, referrerId: refEarn.referrerId, reversed: false };
             await tgStarsSavePayment(prec);
           }
         }
@@ -15288,6 +15522,16 @@ export async function tgHandler(req, res) {
           const pComm = await tgGetPlayer(uid);
           if (pComm) p = pComm;
         }
+      }
+      /* GG-6F8F0F: referral earnings waiting in THIS
+         player's refearn ledger (accrued while he had no
+         record, or a sub-Star remainder that has since
+         crossed a whole Star) land on this state load,
+         through the Stars balance writer only. A no-op
+         when he has no ledger. */
+      if (await tgRefEarnLand(uid)) {
+        const pRefE = await tgGetPlayer(uid);
+        if (pRefE) p = pRefE;
       }
       const s = await tgGetState(uid);
       return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
