@@ -10430,10 +10430,12 @@ export async function ffrHandler(req, res) {
         at least one equipped instance is still alive.)
      ALL THREE ................ +20 ❤ bonus (the server checks its
         own three day stamps, like Terra)
-   LADDER: tg:player:* records with fights > 0, sorted by King
-   wins, then wins, then win rate, then fights (the Terra ladder's
-   current rule from GG-DD2157), served read-only (tgLadder needs
-   no initData, like ffrLadder).
+   LADDER: tg:player:* records with King wins > 0 (GG-66049A —
+   the board shows ONLY King victories, plus each player's
+   lifetime GRAM earned, gramEarned), sorted by King wins, then
+   wins, then win rate, then fights (the Terra ladder's current
+   rule from GG-DD2157), served read-only (tgLadder needs no
+   initData, like ffrLadder).
 
    MONTHLY CYCLE (GG-3C54A7): the accumulated (spendable) points
    run on a monthly cycle that ENDS at 00:00 ET on the 28th: a
@@ -11270,6 +11272,27 @@ async function tgGramBalanceCredit(uid, nano) {
   p.gram = Math.max(0, Math.floor(Number(p.gram) || 0)) + n;
   await tgSavePlayer(p);
   return p.gram;
+}
+/* GG-66049A (Goliath): the lifetime GRAM-earned counter behind
+   the public ranking's GRAM column ("lo ganado en GRAM por cada
+   jugador"). The record's `gramEarned` starts null (unstarted);
+   tgSavePlayer materializes it from the balance on the first
+   save, and from then on the ONLY writer that grows it is the
+   King bounty credit in tgFight — the one true GRAM earning on
+   this surface (PvP winnings and P2P sale proceeds are paid in
+   internal Stars, never GRAM, so no other flow can add to it).
+   Reversals never count: tgGramBalanceCredit's callers (the PvP
+   stake refunds, in kind) hand a debit back and leave this
+   counter alone, and withdrawals debit the balance only. This
+   read returns the counter — or, while it is still unstarted,
+   the current balance, which is exactly the seed the next save
+   will stamp. */
+function tgGramEarnedOf(p) {
+  const g = p ? p.gramEarned : null;
+  if (g === null || g === undefined || !Number.isFinite(Number(g))) {
+    return Math.max(0, Math.floor(Number((p && p.gram) || 0)));
+  }
+  return Math.max(0, Math.floor(Number(g) || 0));
 }
 /* GG-D65F63 (Part C): a Stars-balance withdrawal's GRAM
    figures — Stars × the live starValueTon rate = gross GRAM,
@@ -12529,15 +12552,39 @@ function tgEvoReadySet(p, now) {
 }
 
 function tgBlankPlayer(id, now) {
-  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
   const raw = out && out[0] && out[0].result;
-  if (raw) { try { return { ...tgBlankPlayer(id), ...JSON.parse(raw) }; } catch (e) { /* fall through */ } }
+  if (raw) {
+    try {
+      const p = { ...tgBlankPlayer(id), ...JSON.parse(raw) };
+      /* GG-66049A: an unstarted gramEarned seeds from the balance
+         AT LOAD — the in-memory record carries the seed from here
+         on, so a flow that debits before saving (a withdrawal)
+         still stamps the pre-debit balance as the starting
+         point when it saves. tgSavePlayer is the backstop for
+         records that reach a save without this load. */
+      if (p.gramEarned === null || p.gramEarned === undefined || !Number.isFinite(Number(p.gramEarned))) {
+        p.gramEarned = Math.max(0, Math.floor(Number(p.gram) || 0));
+      }
+      return p;
+    } catch (e) { /* fall through */ }
+  }
   return null;
 }
 async function tgSavePlayer(p) {
+  /* GG-66049A: materialize the lifetime GRAM-earned counter on
+     the first save that finds it unstarted (null): its seed is
+     the balance carried by THIS write, so the ranking's GRAM
+     column counts lifetime earnings from today, starting at
+     today's balance — no history is invented. Once a number,
+     only the King bounty credit in tgFight grows it (see
+     tgGramEarnedOf). */
+  if (p.gramEarned === null || p.gramEarned === undefined || !Number.isFinite(Number(p.gramEarned))) {
+    p.gramEarned = Math.max(0, Math.floor(Number(p.gram) || 0));
+  }
   p.updated = Date.now();
   await packPipeline([['SET', tgKey('player:' + p.id), JSON.stringify(p)]]);
   return p;
@@ -12641,7 +12688,12 @@ async function tgLadderRows() {
       if (!raw) continue;
       let p; try { p = JSON.parse(raw); } catch (e) { continue; }
       const fights = Number(p.fights || 0);
-      if (!(fights > 0)) continue;
+      const kingWins = Number(p.kingWins || 0);
+      /* GG-66049A (Goliath): this ladder is the KING board —
+         only players with at least one King victory appear
+         ("solo las victorias contra el rey"); a record with
+         fights but no King win is not a row here anymore. */
+      if (!(kingWins > 0)) continue;
       rows.push({
         /* The 'tg:' here is the ladder's DISPLAY identity for a
            Telegram player, not a store key — it stays 'tg:' in
@@ -12649,7 +12701,12 @@ async function tgLadderRows() {
            store prefix (GG-9D4349). */
         wallet: 'tg:' + batch[j].slice(tgKey('player:').length),
         name: ffrCleanName(p.name), fights,
-        wins: Number(p.wins || 0), kingWins: Number(p.kingWins || 0),
+        wins: Number(p.wins || 0), kingWins,
+        /* GG-66049A: lifetime GRAM earned, integer nanograms —
+           the tgGramEarnedOf read (the materialized counter, or
+           the current balance while the counter is unstarted:
+           the seed the first save stamps). */
+        gramEarned: tgGramEarnedOf(p),
         /* A stale-cycle record shows 0 spendable points (the
            monthly zeroing) even before its owner acts again. */
         points: String(p.cycle || '') === cycId ? Number(p.points || 0) : 0,
@@ -14155,6 +14212,7 @@ export async function tgHandler(req, res) {
       const before = fig(tp);
       tp.points = 0; tp.totalPoints = 0; tp.gram = 0;
       tp.fights = 0; tp.wins = 0; tp.kingWins = 0;
+      tp.gramEarned = 0; /* GG-66049A: the wipe clears the lifetime GRAM-earned counter with the rest of the record's stats */
       await tgSavePlayer(tp);
       return res.status(200).json({
         ok: true, tg: true, targetId, name: String(tp.name || ''),
@@ -14725,7 +14783,17 @@ export async function tgHandler(req, res) {
         bountyEvolved = !!(fighterRaw && tgEvoReadySet(p, Date.now()).has(fighterRaw));
         const rateGram = Number(bountyEvolved ? prices.kingBountyEvoGram : prices.kingBountyGram);
         bountyNano = Number.isFinite(rateGram) && rateGram > 0 ? Math.round(rateGram * 1e9) : 0;
-        if (bountyNano > 0) p.gram = Math.max(0, Math.floor(Number(p.gram) || 0)) + bountyNano;
+        if (bountyNano > 0) {
+          /* GG-66049A: the lifetime GRAM-earned counter grows by
+             the same bounty, in the same write — while unstarted
+             it seeds from the PRE-credit balance (tgGramEarnedOf
+             reads p.gram before the credit lands on it), so the
+             bounty is counted exactly once. Pure arithmetic on
+             the record already in hand: it cannot fail the
+             credit it rides with. */
+          p.gramEarned = tgGramEarnedOf(p) + bountyNano;
+          p.gram = Math.max(0, Math.floor(Number(p.gram) || 0)) + bountyNano;
+        }
         if (!ownsNft) {
           const perPointNano = Math.round(Number(prices.redeemTonPer100) * 1e6) * 10;
           if (perPointNano > 0) {

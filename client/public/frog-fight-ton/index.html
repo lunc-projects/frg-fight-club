@@ -5345,6 +5345,15 @@ let ffbRankRows = null;      /* null = never loaded */
 let ffbRankBusy = false;
 let ffbRankHeal = null;      /* 10s self-heal timer while unloaded */
 function ffbShortW(w){ return w ? String(w).slice(0, 10) + '…' + String(w).slice(-6) : ''; }
+/* GG-66049A: nanograms → GRAM text for the ranking's GRAM column —
+   exact digits, trailing zeros trimmed, at most 6 decimals
+   (440000000 → "0.44", 1030000 → "0.00103"). */
+function ffbGramTxt(nano){
+  var n = Math.max(0, Math.floor(Number(nano) || 0));
+  var whole = Math.floor(n / 1e9);
+  var frac = String(Math.floor((n % 1e9) / 1000)).padStart(6, '0').replace(/0+$/, '');
+  return String(whole) + (frac ? '.' + frac : '');
+}
 function ffbRankNoteHtml(){
   return '<p class="note" style="text-align:center;margin:6px 0 2px">' + esc(t('ffbRankNftOnly')) + '</p>' +
     '<p class="note" style="text-align:center;margin:0 0 6px">' +
@@ -5361,6 +5370,16 @@ function ffbRenderRank(){
   const me = (typeof ownedAddr !== 'undefined' && ownedAddr) ? String(ownedAddr).toLowerCase() : '';
   box.innerHTML = ffbRankRows.map((r, i) => {
     const nm = r.name ? esc(r.name) : esc(ffbShortW(r.wallet));
+    /* GG-66049A (Goliath): Telegram ladder rows carry gramEarned —
+       those rows render HIS board and nothing else: name, 👑 King
+       victories and the GRAM earned ("Pedro 👑 17 victorias ·
+       0.44 GRAM"). Rows without the field are the Terra season
+       ladder (the guest-preview fallback on this page) and keep
+       the classic fights/wins line. */
+    if (r.gramEarned !== undefined && r.gramEarned !== null) {
+      return '<div class="rankRow' + (me && r.wallet === me ? ' you' : '') + '"><span>' + (i + 1) + '. ' + nm + '</span><span class="sc">' +
+        '👑 ' + (r.kingWins || 0) + ' ' + t('ffbWins') + ' · ' + ffbGramTxt(r.gramEarned) + ' GRAM</span></div>';
+    }
     return '<div class="rankRow' + (me && r.wallet === me ? ' you' : '') + '"><span>' + (i + 1) + '. ' + nm + '</span><span class="sc">' +
       r.fights + ' ' + t('ffbFights') + ' · ' + r.wins + ' ' + t('ffbWins') + ' · 👑 ' + (r.kingWins || 0) + (r.fights ? ' · ' + Math.round(r.wins / r.fights * 100) + '%' : '') + '</span></div>';
   }).join('');
