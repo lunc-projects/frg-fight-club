@@ -872,6 +872,23 @@ window.__tgEnvApply = function(env){
 #tgObSheet .obGhost{width:100%;margin-top:8px;padding:11px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:14px;font-weight:800;cursor:pointer}
 #tgObSheet .obGhost:disabled{opacity:.5;cursor:default}
 #tgObSheet p{font-size:14px;line-height:1.45;color:#e9f5ee;margin:8px 0 0}
+/* GG-B4C7B2: LA CUEVA — the cave desk in the wallet card and
+   its entry / report sheet (same sheet family as #tgDepSheet). */
+#tgCaveSheet{position:fixed;inset:0;z-index:460;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
+#tgCaveSheet.open{display:flex}
+#tgCaveSheet p{font-size:14px;line-height:1.45;color:#e9f5ee;margin:8px 0 0}
+#tgCaveSheet .caveWarn{color:#ffb3a0;font-weight:800}
+#tgCaveSheet .caveBoostRow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#tgCaveSheet .caveBoost{flex:1 1 28%;padding:10px 6px;border-radius:12px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:13px;font-weight:800;cursor:pointer}
+#tgCaveSheet .caveBoost.on{border-color:rgba(232,193,90,.9);background:rgba(232,193,90,.18);color:#ffe9a8}
+#tgCaveSheet .caveBoost:disabled{opacity:.45;cursor:default}
+#tgCaveSheet .caveGo{width:100%;margin-top:12px;padding:12px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
+#tgCaveSheet .caveGo:disabled{opacity:.5;cursor:default}
+#tgCaveBox .caveRow{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid rgba(255,255,255,.14);border-radius:12px;margin-top:8px;background:rgba(255,255,255,.04)}
+#tgCaveBox .caveRow img{width:44px;height:44px;border-radius:10px;object-fit:cover}
+#tgCaveBox .caveBtn{margin-left:auto;padding:9px 10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:12.5px;font-weight:900;cursor:pointer;white-space:nowrap}
+#tgCaveBox .caveBtn.rescue{background:#7a4d12}
+#tgCaveBox .caveMeta{font-size:12.5px;color:#cfe8d8;line-height:1.4}
 body.playing #tgStrip{display:none!important}
 </style>
 <div id="tgStrip" aria-label="Balances">
@@ -1247,6 +1264,15 @@ body.playing #tgStrip{display:none!important}
         <div id="tgEvoList" style="margin-top:10px"></div>
         <div id="tgEvoMine"></div>
         <div id="tgEvoAdmin" style="display:none;margin-top:10px"></div>
+      </div>
+      <!-- GG-B4C7B2: LA CUEVA (the Cave) desk — every owned NFT
+           can be sent to the cave to auto-fight for 6 hours;
+           the module at the end of this file renders the rows
+           (send button, or the in-cave state + rescue button). -->
+      <div id="tgCaveBox" style="margin-top:12px">
+        <div class="subTitle" style="margin-bottom:4px">🏔️ <span id="tgCaveTitle">LA CUEVA</span></div>
+        <p class="note" id="tgCaveNote" style="margin:2px 0 8px"></p>
+        <div id="tgCaveList"></div>
       </div>
       <!-- GG-18CA4C: the balance FIGURES that used to live here
            (GG-5F350B three figures, GG-114EA6 GRAM row, GG-C085A2
@@ -1719,6 +1745,19 @@ body.playing #tgStrip{display:none!important}
       <div class="ffSetHead"><b id="tgObTitle">🐸</b></div>
       <div id="tgObBody"></div>
       <div class="note" id="tgObNote" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+<!-- LA CUEVA ENTRY + REPORT SHEET (GG-B4C7B2): one sheet, two
+     bodies — the entry body (boost picker, lives math, win
+     band, the unused-lives warning, confirm) and the rescue
+     report body (battles won/lost, King kills, GRAM collected).
+     Driven by the cave module at the end of this file. -->
+  <div id="tgCaveSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="tgCaveSheetTitle">🏔️</b><button type="button" id="tgCaveClose" aria-label="Close">✖</button></div>
+      <div id="tgCaveBody"></div>
+      <div class="note" id="tgCaveSheetNote" style="margin-top:10px"></div>
     </div>
   </div>
 
@@ -3330,6 +3369,16 @@ function startMatch(idx, fresh, runStart){
     if (!(typeof G !== 'undefined' && G && G.practice) && window.__tgEvoLockMsg && window.__tgSelFighterAddr) {
       const lockMsg = window.__tgEvoLockMsg(window.__tgSelFighterAddr());
       if (lockMsg) { ffrToast(lockMsg); return; }
+    }
+  } catch (e) {}
+  /* GG-B4C7B2: the CAVE LOCK gets the same pre-flight courtesy
+     — a fighter inside the cave cannot start a manual fight
+     (the server refuses its report too: tgFight 'cave_locked').
+     Practice stays exempt, exactly like the evolution lock. */
+  try {
+    if (!(typeof G !== 'undefined' && G && G.practice) && window.__tgCaveLockMsg && window.__tgSelFighterAddr) {
+      const caveMsg = window.__tgCaveLockMsg(window.__tgSelFighterAddr());
+      if (caveMsg) { ffrToast(caveMsg); return; }
     }
   } catch (e) {}
   if (!runStart) { startMatchGo(idx, fresh); return; }
@@ -5829,7 +5878,7 @@ function tgpWaitLive(m){
 /* The challenger joins with his fighter, then waits for live. */
 function tgpJoinAndEnter(m){
   pvpMsg(t('pvpConnecting'));
-  tgpCall('tgPvpJoin', { matchId: m.id, fighter: tgPvpMyFighter() }).then(d => {
+  tgpCall('tgPvpJoin', { matchId: m.id, fighter: tgPvpMyFighter(), fighterAddr: (window.__tgSelFighterAddr ? window.__tgSelFighterAddr() : '') }).then(d => {
     if (d && d.ok && d.match && d.match.status === 'live'){ tgPvpEnterMatch(d.match); return; }
     tgpWaitLive(m);
   });
@@ -7944,6 +7993,10 @@ discountMaxPct of the price);
     /* GG-94398A: the player's evolutions ride the same push into
        the evolutions module (card, countdowns, fighter look). */
     try { if (window.__tgEvoApply) window.__tgEvoApply(d); } catch (e) {}
+    /* GG-B4C7B2: LA CUEVA rides the same push (tgPublic.cave —
+       the caller's stays with live progress, plus the boost
+       keys already committed to a stay). */
+    try { if (window.__tgCaveApply) window.__tgCaveApply(d); } catch (e) {}
     /* GG-E14F1B: the new-user onboarding flow rides the same
        push (obStep off the record; 0 for every existing player,
        so this is a no-op for them). */
@@ -11549,7 +11602,10 @@ discountMaxPct of the price);
    paid Mondays to NFT holders by ranking, 1 ⭐ per frog).
    GG-089A58: a Pond section explains the passive farm
    (1 life per frog every 8 hours, 10 stored max, owners
-   only, lives are spent fighting — never sold/withdrawn). */
+   only, lives are spent fighting — never sold/withdrawn).
+   GG-B4C7B2: a Cave section explains LA CUEVA (send an NFT
+   to auto-fight for 6 hours, win bands by equipped boosts,
+   lives charged at entry, the rescue report). */
 (function(){
   var GUIDE = {
     es: { title: '📖 Guía de usuario', btn: 'Guía de usuario', secs: [
@@ -11634,6 +11690,13 @@ discountMaxPct of the price);
         '/balance — las Stars del bot (solo el dueño).',
         '/paysupport — ayuda con un pago.',
         '/terms — los términos de las compras con Stars.']],
+      ['🏔️ La Cueva', [
+        'En tu billetera, cada NFT tiene el botón 🏔️ ENVIAR A LA CUEVA: la rana pelea sola durante 6 horas, una pelea cada 18 minutos, hasta 20 peleas.',
+        'Al entrar eliges hasta 3 potenciadores para la estancia. Tu probabilidad de ganar cada pelea contra los rivales depende de cuántos lleves: sin potenciadores 65–75% · 1 → 75–85% · 2 → 85–92% · 3 → 100%. Una rana evolucionada sortea su probabilidad en el 30% superior de su banda.',
+        'Las vidas se descuentan al entrar: primero las 20 vidas gratis del día y después las vidas extra (cajas de vidas, misiones, el estanque). Con menos de 20 vidas, la rana pelea menos veces.',
+        'Si llega al Rey y lo vence, ganas la recompensa normal del Rey (0,00103 GRAM, o 0,00155 GRAM si tu rana está evolucionada) y se suma al total acumulado de la estancia.',
+        'Mientras está en la cueva, esa rana no puede pelear a mano, ni venderse en el mercado, ni evolucionar, ni entrar a PvP.',
+        'Los potenciadores elegidos se consumen cuando la estancia termina. Puedes rescatar a tu luchador cuando quieras con ⛏️ RESCATAR LUCHADOR: recibes el informe (batallas ganadas y perdidas, Reyes derrotados y el total acumulado en GRAM, que se acredita en ese momento). Si rescatas antes de tiempo, cuentan solo las peleas ya jugadas y las vidas no usadas se pierden.']],
       ['⚙️ Ajustes', [
         'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
         'Y aquí mismo puedes volver a leer esta guía cuando quieras. 📖']]
@@ -11720,6 +11783,13 @@ discountMaxPct of the price);
         '/balance — the bot Stars balance (owner only).',
         '/paysupport — help with a payment.',
         '/terms — the terms for Stars purchases.']],
+      ['🏔️ The Cave', [
+        'In your wallet, every NFT has a 🏔️ SEND TO THE CAVE button: the frog fights on its own for 6 hours, one run every 18 minutes, up to 20 runs.',
+        'On entry you pick up to 3 boosts for the stay. Your chance of winning each rival battle depends on how many you bring: no boosts 65–75% · 1 → 75–85% · 2 → 85–92% · 3 → 100%. An evolved frog draws its rate from the top 30% of its band.',
+        'The lives are charged on entry: first the 20 free daily lives, then your extra lives (life boxes, missions, the Pond). With fewer than 20 lives, the frog fights fewer runs.',
+        'If it reaches the King and wins, you earn the normal King bounty (0.00103 GRAM, or 0.00155 GRAM if your frog is evolved), added to the stay\u2019s accumulated total.',
+        'While it is in the cave, that frog cannot fight manually, be listed on the market, evolve, or enter PvP.',
+        'The chosen boosts are consumed when the stay ends. You can rescue your fighter any time with ⛏️ RESCUE FIGHTER: you get the report (battles won and lost, Kings defeated and the accumulated GRAM total, credited at that moment). If you rescue early, only the runs already fought count and the unused lives are lost.']],
       ['⚙️ Settings', [
         'In Settings (⚙️) you change the game language and sound.',
         'And right here you can read this guide again any time. 📖']]
@@ -12043,6 +12113,314 @@ discountMaxPct of the price);
   setInterval(function(){
     if (!pond || !pond.owner) return;
     if (nextAt && Date.now() >= nextAt) { nextAt = 0; refreshPond(); render(); return; }
+    render();
+  }, 30000);
+  render();
+})();
+</script>
+<script>
+/* ===== 🏔️ LA CUEVA — THE CAVE (GG-B4C7B2, Goliath) =====
+   The auto-fight desk in the wallet card (#tgCaveBox, authored
+   with the card). Every owned NFT gets an "🏔️ ENVIAR A LA
+   CUEVA" button; the entry sheet (#tgCaveSheet) lets the
+   player equip up to 3 of his own boosts for the stay (the
+   count sets his win band), shows the lives the stay will
+   consume, the 6-hour duration, his band, and the warning
+   that unused lives are lost on an early rescue. While the
+   fighter is inside, its row shows the stay's progress (runs
+   fought, GRAM accumulated, time left) and the button becomes
+   "⛏️ RESCATAR LUCHADOR"; the rescue answer carries the
+   report, which this module paints into the same sheet.
+   ALL the math is server-side (luna-games.js, tgCave*): this
+   module only displays, sends and rescues. State rides the
+   tgPublic push (d.cave) through window.__tgCaveApply.
+   ES + EN in-module; every other language falls back to EN. */
+(function(){
+  'use strict';
+  var WA = (window.Telegram && window.Telegram.WebApp) || null;
+  var INIT = WA ? String(WA.initData || '') : '';
+  var API = '/api/luna-games?tg=1';
+  var box = document.getElementById('tgCaveBox'); if (!box) return;
+  var listEl = document.getElementById('tgCaveList');
+  var noteEl = document.getElementById('tgCaveNote');
+  var titleEl = document.getElementById('tgCaveTitle');
+  var sheet = document.getElementById('tgCaveSheet');
+  var sheetTitle = document.getElementById('tgCaveSheetTitle');
+  var sheetBody = document.getElementById('tgCaveBody');
+  var sheetNote = document.getElementById('tgCaveSheetNote');
+  var closeBtn = document.getElementById('tgCaveClose');
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function es(){ return lg() === 'es'; }
+  function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function rawOf(a){ try { return window.__tgRawOf ? String(window.__tgRawOf(a) || '') : ''; } catch (e) { return ''; } }
+  function tokens(){
+    try {
+      if (typeof ownedTokens === 'undefined' || !Array.isArray(ownedTokens)) return [];
+      return ownedTokens.filter(function(tk){ return tk && tk.coll === 'N' && tk.addr; });
+    } catch (e) { return []; }
+  }
+  function S(){
+    return es() ? {
+      title: 'LA CUEVA', note: 'Envía una rana a la cueva: pelea sola durante 6 horas y acumula GRAM por cada victoria contra el Rey. Mientras esté dentro no puede pelear, venderse, evolucionar ni ir a PvP.',
+      send: '🏔️ ENVIAR A LA CUEVA', rescue: '⛏️ RESCATAR LUCHADOR',
+      inCave: 'En la cueva', runs: 'peleas', accumulated: 'acumulado', left: 'quedan',
+      done: '✅ Estancia completa — rescata para cobrar',
+      evoPending: '🧬 Evolucionando — no puede entrar',
+      entryTitle: '🏔️ LA CUEVA', pickBoosts: 'Elige hasta 3 potenciadores para la estancia (definen tu banda de victoria):',
+      noBoosts: 'No tienes potenciadores — entrarás con la banda base.',
+      livesLine: 'Vidas que consumirá', duration: 'Duración', band: 'Tu banda de victoria',
+      warn: '⚠️ Si rescatas antes de las 6 horas, las vidas no usadas se pierden.',
+      confirm: '🏔️ ENVIAR A LA CUEVA', cancel: 'Cancelar',
+      noLives: 'No te quedan vidas hoy — la cueva necesita al menos 1.',
+      reportTitle: '⛏️ INFORME DE LA CUEVA', won: 'Batallas ganadas', lost: 'Batallas perdidas',
+      kings: 'Reyes derrotados', total: 'Total acumulado', collected: 'Cobrado',
+      early: 'Rescate anticipado: cuentan solo las peleas ya jugadas.',
+      close: 'Cerrar', lockMsg: '🏔️ Este luchador está en LA CUEVA — rescátalo para volver a usarlo.',
+      errGeneric: 'Algo salió mal — inténtalo de nuevo.', errNoLives: 'Sin vidas disponibles hoy.',
+      errBusy: 'Ese luchador ya está en la cueva.', errEvo: 'Ese luchador está evolucionando.',
+      bandNames: ['65–75%', '75–85%', '85–92%', '100%']
+    } : {
+      title: 'THE CAVE', note: 'Send a frog to the cave: it fights on its own for 6 hours and piles up GRAM for every King kill. While inside it cannot fight, be sold, evolve or enter PvP.',
+      send: '🏔️ SEND TO THE CAVE', rescue: '⛏️ RESCUE FIGHTER',
+      inCave: 'In the cave', runs: 'runs', accumulated: 'accumulated', left: 'left',
+      done: '✅ Stay complete — rescue to collect',
+      evoPending: '🧬 Evolving — cannot enter',
+      entryTitle: '🏔️ THE CAVE', pickBoosts: 'Pick up to 3 boosts for the stay (they set your win band):',
+      noBoosts: 'You own no boosts — you will enter with the base band.',
+      livesLine: 'Lives it will consume', duration: 'Duration', band: 'Your win band',
+      warn: '⚠️ If you rescue before the 6 hours are up, the unused lives are lost.',
+      confirm: '🏔️ SEND TO THE CAVE', cancel: 'Cancel',
+      noLives: 'No lives left today — the cave needs at least 1.',
+      reportTitle: '⛏️ CAVE REPORT', won: 'Battles won', lost: 'Battles lost',
+      kings: 'Kings defeated', total: 'Total accumulated', collected: 'Collected',
+      early: 'Early rescue: only the runs already fought count.',
+      close: 'Close', lockMsg: '🏔️ This fighter is in THE CAVE — rescue it to use it again.',
+      errGeneric: 'Something went wrong — try again.', errNoLives: 'No lives available today.',
+      errBusy: 'That fighter is already in the cave.', errEvo: 'That fighter is evolving.',
+      bandNames: ['65–75%', '75–85%', '85–92%', '100%']
+    };
+  }
+  var cave = null;        /* last tgPublic.cave seen */
+  var myBoosts = [];      /* last tgPublic.boosts seen */
+  var livesNow = 0;       /* last tgPublic.lives seen */
+  var busy = false;
+  var entry = null;       /* open entry sheet state {tk, sel:Set} */
+  function stayOf(tk){
+    if (!cave || !Array.isArray(cave.stays)) return null;
+    var r = rawOf(tk.addr); if (!r) return null;
+    for (var i = 0; i < cave.stays.length; i++) if (cave.stays[i].addr === r) return cave.stays[i];
+    return null;
+  }
+  function evoPendingOf(tk){
+    try {
+      var m = window.__tgEvoByAddr || {};
+      var e = m[rawOf(tk.addr)];
+      return !!(e && e.state !== 'ready');
+    } catch (err) { return false; }
+  }
+  function fmtLeft(ms){
+    var min = Math.max(0, Math.ceil(Number(ms || 0) / 60000));
+    var h = Math.floor(min / 60), m = min % 60;
+    return h > 0 ? (h + 'h ' + String(m).padStart(2, '0') + 'm') : (m + ' min');
+  }
+  function fmtGram(nano){
+    var g = Number(nano || 0) / 1e9;
+    return (Math.round(g * 100000) / 100000).toString() + ' GRAM';
+  }
+  function render(){
+    var s = S();
+    if (titleEl) titleEl.textContent = s.title;
+    if (noteEl) noteEl.textContent = s.note;
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    var tks = tokens();
+    if (!tks.length) return;
+    tks.forEach(function(tk){
+      var st = stayOf(tk);
+      var row = document.createElement('div');
+      row.className = 'caveRow';
+      var im = document.createElement('img');
+      im.src = tk.img || ''; im.alt = ''; im.loading = 'lazy';
+      im.onerror = function(){ im.style.display = 'none'; };
+      row.appendChild(im);
+      var mid = document.createElement('div');
+      mid.style.cssText = 'flex:1;min-width:0;text-align:left';
+      var nameHtml = '<div style="font-size:13px;font-weight:800;line-height:1.3">' + escH(tk.name || '') + '</div>';
+      if (st) {
+        var line = st.complete ? s.done
+          : '🏔️ ' + s.inCave + ' · ' + st.runsFought + '/' + st.runs + ' ' + s.runs + ' · ' + fmtGram(st.gramNano) + ' ' + s.accumulated + ' · ⏳ ' + fmtLeft(st.endsInMs) + ' ' + s.left;
+        mid.innerHTML = nameHtml + '<div class="caveMeta">' + escH(line) + '</div>';
+      } else if (evoPendingOf(tk)) {
+        mid.innerHTML = nameHtml + '<div class="caveMeta">' + escH(s.evoPending) + '</div>';
+      } else {
+        mid.innerHTML = nameHtml;
+      }
+      row.appendChild(mid);
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'caveBtn' + (st ? ' rescue' : '');
+      btn.textContent = st ? s.rescue : s.send;
+      btn.disabled = busy || (!st && evoPendingOf(tk));
+      btn.addEventListener('click', function(){
+        if (st) doRescue(st); else openEntry(tk);
+      });
+      row.appendChild(btn);
+      listEl.appendChild(row);
+    });
+  }
+  /* The pre-flight lock the fight engine consults (startMatch):
+     the selected fighter's cave message, or ''. */
+  window.__tgCaveLockMsg = function(addr){
+    if (!cave || !Array.isArray(cave.stays)) return '';
+    var r = rawOf(addr); if (!r) return '';
+    for (var i = 0; i < cave.stays.length; i++) if (cave.stays[i].addr === r) return S().lockMsg;
+    return '';
+  };
+  window.__tgCaveApply = function(d){
+    if (d && d.cave) cave = d.cave;
+    if (d && Array.isArray(d.boosts)) myBoosts = d.boosts;
+    if (d && d.lives != null) livesNow = Math.max(0, Math.floor(Number(d.lives) || 0));
+    render();
+  };
+  function post(action, extra){
+    var body = { action: action, initData: INIT };
+    for (var k in extra) body[k] = extra[k];
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json().catch(function(){ return null; }).then(function(j){ return { status: r.status, json: j }; }); });
+  }
+  function sheetOpen(){ if (sheet) sheet.classList.add('open'); }
+  function sheetClose(){ if (sheet) sheet.classList.remove('open'); entry = null; }
+  if (closeBtn) closeBtn.addEventListener('click', sheetClose);
+  function openEntry(tk){
+    var s = S();
+    entry = { tk: tk, sel: {} };
+    renderEntry();
+    sheetOpen();
+  }
+  function selCount(){ var n = 0; for (var k in entry.sel) if (entry.sel[k]) n++; return n; }
+  function renderEntry(){
+    if (!entry) return;
+    var s = S();
+    var tk = entry.tk;
+    if (sheetTitle) sheetTitle.textContent = s.entryTitle;
+    var committed = {};
+    if (cave && Array.isArray(cave.committed)) cave.committed.forEach(function(k){ committed[k] = true; });
+    var battles = Math.min(20, livesNow);
+    var h = '<p><b>' + escH(tk.name || '') + '</b></p>';
+    h += '<p>' + escH(s.pickBoosts) + '</p>';
+    var avail = myBoosts.filter(function(b){ return !committed[b.coll + ':' + b.code + ':' + b.at]; });
+    if (avail.length) {
+      h += '<div class="caveBoostRow">';
+      avail.forEach(function(b){
+        var key = b.coll + ':' + b.code + ':' + b.at;
+        h += '<button type="button" class="caveBoost' + (entry.sel[key] ? ' on' : '') + '" data-cave-boost="' + escH(key) + '">' + escH(b.code) + '</button>';
+      });
+      h += '</div>';
+    } else {
+      h += '<p>' + escH(s.noBoosts) + '</p>';
+    }
+    h += '<p>❤️ ' + escH(s.livesLine) + ': <b>' + battles + '</b> · ⏳ ' + escH(s.duration) + ': <b>6h</b></p>';
+    h += '<p>🎯 ' + escH(s.band) + ': <b>' + escH(s.bandNames[Math.min(3, selCount())]) + '</b></p>';
+    h += '<p class="caveWarn">' + escH(s.warn) + '</p>';
+    if (!(battles >= 1)) h += '<p class="caveWarn">' + escH(s.noLives) + '</p>';
+    h += '<button type="button" class="caveGo" id="tgCaveGo"' + ((battles >= 1 && !busy) ? '' : ' disabled') + '>' + escH(s.confirm) + '</button>';
+    if (sheetBody) sheetBody.innerHTML = h;
+    if (sheetNote) sheetNote.textContent = '';
+    var chips = sheetBody ? sheetBody.querySelectorAll('[data-cave-boost]') : [];
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].addEventListener('click', function(){
+        var key = this.getAttribute('data-cave-boost');
+        if (entry.sel[key]) delete entry.sel[key];
+        else { if (selCount() >= 3) return; entry.sel[key] = true; }
+        renderEntry();
+      });
+    }
+    var go = document.getElementById('tgCaveGo');
+    if (go) go.addEventListener('click', doSend);
+  }
+  function doSend(){
+    if (!entry || busy || !INIT) return;
+    var s = S();
+    var refs = [];
+    for (var key in entry.sel) {
+      if (!entry.sel[key]) continue;
+      var parts = key.split(':');
+      refs.push({ coll: parts[0], code: parts[1], at: Number(parts[2]) || 0 });
+    }
+    busy = true; renderEntry();
+    post('tgCaveSend', { addr: entry.tk.addr, boosts: refs }).then(function(r){
+      busy = false;
+      var d = r.json;
+      if (r.status === 200 && d) {
+        if (d.cave) cave = d.cave;
+        /* GG-540271 parity: the stay's lives count as lives
+           spent today in the page-side scaling counters. */
+        try {
+          var w = (typeof fflWallet === 'function') ? fflWallet() : '';
+          var n = Math.max(0, Math.floor(Number(d.battles) || 0));
+          for (var i = 0; i < n; i++) ffDayBump('ff_lives_spent_day_', w);
+        } catch (e) {}
+        sheetClose();
+        render();
+        if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+      } else {
+        var msg = s.errGeneric;
+        var code = d && (d.code || d.error);
+        if (code === 'no_lives') msg = s.errNoLives;
+        else if (code === 'cave_busy') msg = s.errBusy;
+        else if (code === 'evo_locked') msg = s.errEvo;
+        if (sheetNote) sheetNote.textContent = msg;
+        renderEntry();
+      }
+    }).catch(function(){ busy = false; if (sheetNote) sheetNote.textContent = S().errGeneric; renderEntry(); });
+  }
+  function doRescue(st){
+    if (busy || !INIT) return;
+    busy = true; render();
+    post('tgCaveRescue', { stayId: st.id }).then(function(r){
+      busy = false;
+      var d = r.json;
+      if (r.status === 200 && d && d.report) {
+        if (d.cave) cave = d.cave;
+        /* GG-540271 parity: cave King kills count in the
+           page-side King-win scaling counter. */
+        try {
+          var w = (typeof fflWallet === 'function') ? fflWallet() : '';
+          var n = Math.max(0, Math.floor(Number(d.report.kingKills) || 0));
+          for (var i = 0; i < n; i++) ffDayBump('ff_king_wins_day_', w);
+        } catch (e) {}
+        renderReport(d.report, Number(d.credited) || 0);
+        render();
+        if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+      } else {
+        render();
+        if (window.ffrToast) { try { ffrToast(S().errGeneric); } catch (e) {} }
+      }
+    }).catch(function(){ busy = false; render(); });
+  }
+  function renderReport(rep, credited){
+    var s = S();
+    if (sheetTitle) sheetTitle.textContent = s.reportTitle;
+    var h = '<p><b>' + escH(rep.name || '') + '</b> · ' + rep.runsFought + '/' + rep.runs + ' ' + escH(s.runs) + '</p>';
+    h += '<p>🏆 ' + escH(s.won) + ': <b>' + rep.wins + '</b><br>💔 ' + escH(s.lost) + ': <b>' + rep.losses + '</b><br>👑 ' + escH(s.kings) + ': <b>' + rep.kingKills + '</b></p>';
+    h += '<p>💰 ' + escH(s.total) + ': <b>' + fmtGram(rep.gramNano) + '</b></p>';
+    if (credited > 0) h += '<p>✅ ' + escH(s.collected) + ': <b>' + fmtGram(credited) + '</b></p>';
+    if (rep.early) h += '<p class="caveWarn">' + escH(s.early) + '</p>';
+    if (sheetBody) sheetBody.innerHTML = h;
+    if (sheetNote) sheetNote.textContent = '';
+    sheetOpen();
+  }
+  /* The in-cave countdowns tick locally; a stay that completes
+     while the wallet is open re-reads the state once. */
+  var wasIncomplete = {};
+  setInterval(function(){
+    if (!cave || !Array.isArray(cave.stays)) return;
+    var dirty = false;
+    cave.stays.forEach(function(st){
+      st.endsInMs = Math.max(0, st.endsAt - Date.now());
+      if (!st.complete && st.endsInMs <= 0) { st.complete = true; dirty = true; }
+    });
+    if (dirty && window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
     render();
   }, 30000);
   render();

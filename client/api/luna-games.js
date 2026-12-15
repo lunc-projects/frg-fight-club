@@ -12254,6 +12254,11 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     if (!part || part.kind !== 'evo') throw new Error('bad evo product: ' + product);
     tgEvosClean(p, now);
     if (p.evos.some((e) => e.addr === part.addr)) throw new Error('evo: already evolved: ' + part.addr);
+    /* GG-B4C7B2: a fighter inside the CAVE cannot start an
+       evolution — it is locked until rescued (the purchase
+       entry points refuse first; this is the backstop every
+       payment route settles through). */
+    if (tgCaveLockFor(p, part.addr)) throw new Error('evo: cave_locked: ' + part.addr);
     const wRaw = tgTonRaw(String(p.wallet || ''));
     if (!wRaw) throw new Error('evo: no linked wallet');
     let items = null;
@@ -13312,7 +13317,7 @@ function tgBlankPlayer(id, now) {
      (mandatory), 2 = community pending (optional), 3 = practice
      pending (the page launches the practice fight, then reports
      'practiced' to close the flow). */
-  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], created: Number(now || Date.now()), updated: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -13429,6 +13434,10 @@ async function tgPublic(p, s, xUrl) {
        + the next distribution instant — the fund's balance is
        public in the game by Goliath's formulation. */
     swamp: await tgSwampPublic(),
+    /* GG-B4C7B2: LA CUEVA — the caller's cave stays (progress
+       resolved purely from each stay's seed; the record side
+       effects land in tgCaveSettle on state loads). */
+    cave: tgCaveView(p, Date.now()),
     ...tgView(s, tgEqDone(p, s, Date.now())),
   };
 }
@@ -13867,6 +13876,303 @@ async function tgPondTouch(p, now, fresh) {
   }
   const changed = tgPondSettle(p, now, live);
   return { view: tgPondView(p, live), changed };
+}
+
+/* ================= LA CUEVA — THE CAVE (GG-B4C7B2, Goliath) =================
+   The auto-fight system Goliath designed in GG-918E34 and
+   approved as formulated: a player sends one of his collection
+   NFTs to the Cave from the wallet; the fighter stays LOCKED
+   there (no manual fights, no P2P listing, no evolution, no
+   PvP pick) until he rescues it. The stay lasts 6 HOURS and
+   fights up to 20 RUNS — one run every 18 minutes — spending
+   the lives debited AT ENTRY from the daily lives state: the
+   free daily lives first, then the bonus pool (GG-1BF1B9:
+   purchased / extra lives count too — Life Box lives, mission
+   lives and pond claims all live in `bonus`). Entry needs at
+   least 1 life; with fewer than 20 the fighter simply fights
+   fewer runs. Unused lives are NEVER returned on an early
+   rescue (the entry sheet warns exactly that).
+
+   A RUN mirrors the manual run: climb the ladder of 6 rivals
+   and, if all six fall, face THE FROG KING. Each rival battle
+   is won with the stay's FIXED WIN RATE instead of the manual
+   combat odds. The rate is drawn ONCE at entry from the band
+   set by the number of boosts (0-3) the player equips for the
+   stay — Goliath's bands:
+       0 boosts  65-75% · 1 boost  75-85% · 2 boosts  85-92%
+       3 boosts  100% flat.
+   An EVOLVED fighter (a ready evolution on that NFT) draws
+   from the TOP 30% of its band; a normal fighter from the
+   whole band. The drawn rate is stored on the stay.
+
+   The KING fight resolves with the game's OWN combat math,
+   ported server-side (tgCaveKingWin): the page engine's ATK
+   table and the King's own RIVALS line (hp 200, dmg x1.35,
+   block .44, aggro .88, decide 240ms), with the DAILY SCALING
+   applied exactly as the manual King applies it (+100 hp and
+   +15% damage per lives-spent tier — the tier is snapshotted
+   at entry from the lives spent today INCLUDING this stay's
+   debit). Best of 3 rounds, HP reset per round, 60-second
+   rounds, like the engine. A King kill pays the NORMAL bounty
+   (the live kingBountyGram / kingBountyEvoGram rates,
+   snapshotted at entry so a stay's report can never drift
+   with a mid-stay config change) into the stay's accumulated
+   GRAM — credited to the player's `gram` balance, with
+   `gramEarned` grown in the same write, EXACTLY ONCE at
+   rescue (the tgFight credit discipline, moved to the claim).
+
+   Resolution is LAZY and DETERMINISTIC: the stay carries a
+   per-stay seed and every run's outcome is a pure function of
+   (seed, run index) — a status read and the rescue always
+   compute the same runs from the elapsed time, with no
+   re-rolling. The side effects a manual run produces are
+   applied by tgCaveSettle under a per-stay watermark
+   (`counted`): each run's matches land in the lifetime
+   fights/wins and the daily state's wins/King-wins exactly
+   once, so cave King kills feed the GG-540271 scaling
+   counters (and the M2 mission count) exactly like manual
+   ones. The chosen boost instances are consumed when the stay
+   ENDS — at completion (first settle that sees all runs due)
+   or at rescue — never at entry, and never if the stay ends
+   before a single run resolved. */
+const TG_CAVE_MS = 6 * 3600 * 1000;          /* the stay: 6 hours */
+const TG_CAVE_MAX_RUNS = 20;                 /* up to 20 runs (lives) per stay */
+const TG_CAVE_RUN_MS = TG_CAVE_MS / TG_CAVE_MAX_RUNS; /* one run every 18 minutes */
+const TG_CAVE_BANDS = [[0.65, 0.75], [0.75, 0.85], [0.85, 0.92], [1, 1]]; /* Goliath's win-rate bands by equipped boost count */
+/* The King's own line from the page engine's RIVALS table —
+   the cave's King fight uses these exact figures. */
+const TG_CAVE_KING = { hp: 200, dmg: 1.35, block: 0.44, aggro: 0.88, decideMs: 240 };
+/* The base fighter the engine fields (playerMaxHp 100, dmgMul
+   1, the ATK table) played by a competent auto-pilot: decide
+   300ms, block .38, aggro .85. A King swing CONNECTS only 45%
+   of the time — the engine's real King whiffs a moving target
+   the same way (his reach is ~120 against a fighter who never
+   stands still); without the movement term a stat exchange
+   would make the King unbeatable, which manual play disproves
+   every day. */
+const TG_CAVE_PLAYER = { hp: 100, decideMs: 300, block: 0.38, aggro: 0.85, kingConnect: 0.45 };
+const TG_CAVE_ATK = [6, 11, 20];             /* punch / kick / special, the engine's ATK damages */
+const TG_CAVE_ATK_W = [0.45, 0.35, 0.20];    /* their cadence weights (special rides the meter) */
+
+function tgCaveHash(str) {
+  let h = 0x811c9dc5;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return h >>> 0;
+}
+/* A mulberry32 stream keyed by (seed, parts...) — the same
+   inputs always deal the same stream, which is what makes a
+   stay's runs a pure function of the stay. */
+function tgCaveRng(seed, parts) {
+  let a = tgCaveHash(String(seed || '') + '|' + (parts || []).join('|'));
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function tgCaveNormStay(v) {
+  const o = (v && typeof v === 'object') ? v : {};
+  const boosts = [];
+  if (Array.isArray(o.boosts)) {
+    for (const b of o.boosts) {
+      if (!b || typeof b !== 'object') continue;
+      const e = { coll: b.coll === 'ffbp' ? 'ffbp' : 'ffb', code: String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24), at: Math.floor(Number(b.at) || 0) };
+      if (e.code && e.at) boosts.push(e);
+    }
+  }
+  return {
+    id: String(o.id || ''),
+    addr: tgTonRaw(String(o.addr || '')) || '',
+    name: String(o.name || '').slice(0, 80),
+    index: Math.floor(Number(o.index) || 0),
+    startedAt: Math.floor(Number(o.startedAt) || 0),
+    endsAt: Math.floor(Number(o.endsAt) || 0),
+    runs: Math.max(0, Math.min(TG_CAVE_MAX_RUNS, Math.floor(Number(o.runs) || 0))),
+    boosts: boosts.slice(0, 3),
+    boostsConsumed: !!o.boostsConsumed,
+    winRate: Math.max(0, Math.min(1, Number(o.winRate) || 0)),
+    evolved: !!o.evolved,
+    kingTier: Math.max(0, Math.floor(Number(o.kingTier) || 0)),
+    bountyNano: Math.max(0, Math.floor(Number(o.bountyNano) || 0)),
+    bountyEvoNano: Math.max(0, Math.floor(Number(o.bountyEvoNano) || 0)),
+    counted: Math.max(0, Math.floor(Number(o.counted) || 0)),
+    seed: String(o.seed || ''),
+    claimed: !!o.claimed,
+    claimedAt: Math.floor(Number(o.claimedAt) || 0),
+  };
+}
+/* The record's stay list, normalized. Claimed stays are pruned
+   to the most recent 3 (their reports were already delivered
+   at rescue); unclaimed stays are never pruned — an unclaimed
+   report waits with no expiry. */
+function tgCaveNorm(p) {
+  const raw = (p && Array.isArray(p.caves)) ? p.caves : [];
+  const out = raw.map(tgCaveNormStay).filter((st) => st.id && st.addr && st.startedAt > 0);
+  const claimed = out.filter((st) => st.claimed);
+  const keepClaimed = new Set(claimed.slice(-3).map((st) => st.id));
+  const kept = out.filter((st) => !st.claimed || keepClaimed.has(st.id));
+  const changed = JSON.stringify((p && p.caves) || null) !== JSON.stringify(kept);
+  if (p) p.caves = kept;
+  return changed;
+}
+/* The unclaimed stay holding an address, or null — the cave
+   LOCK every other surface consults (fight, market, evo, PvP).
+   A completed stay still locks until rescued: the report is
+   waiting and the fighter is still in the cave. */
+function tgCaveLockFor(p, addrRaw) {
+  if (!p || !addrRaw) return null;
+  const raw = Array.isArray(p.caves) ? p.caves : [];
+  for (const v of raw) {
+    const st = tgCaveNormStay(v);
+    if (st.addr === addrRaw && !st.claimed) return st;
+  }
+  return null;
+}
+/* How many of the stay's runs have come due by `now` — one
+   every TG_CAVE_RUN_MS from the start, all of them at endsAt. */
+function tgCaveDueRuns(stay, now) {
+  if (!(stay.runs > 0) || !(stay.startedAt > 0)) return 0;
+  const due = Math.floor((Number(now) - stay.startedAt) / TG_CAVE_RUN_MS);
+  return Math.max(0, Math.min(stay.runs, due));
+}
+/* One King fight, simulated with the game's own combat math
+   (see the block comment): best of 3 rounds, HP reset per
+   round, 60-second rounds decided on HP fraction at the bell.
+   Pure in (stay, runIdx) — the seeded stream is dealt fresh
+   for this run's King fight alone. */
+function tgCaveKingWin(stay, runIdx) {
+  const rng = tgCaveRng(stay.seed, ['king', runIdx]);
+  const K = TG_CAVE_KING, P = TG_CAVE_PLAYER;
+  const kingHpMax = K.hp + 100 * stay.kingTier;
+  const kingDmgMul = K.dmg * (1 + 0.15 * stay.kingTier);
+  const pickAtk = () => {
+    const r = rng();
+    let acc = 0;
+    for (let i = 0; i < TG_CAVE_ATK.length; i++) { acc += TG_CAVE_ATK_W[i]; if (r < acc) return TG_CAVE_ATK[i]; }
+    return TG_CAVE_ATK[0];
+  };
+  let pRounds = 0, kRounds = 0, guard = 0;
+  while (pRounds < 2 && kRounds < 2 && guard++ < 12) {
+    let pHp = P.hp, kHp = kingHpMax, t = 0;
+    let pNext = P.decideMs / 1000, kNext = K.decideMs / 1000;
+    let steps = 0;
+    while (t < 60 && pHp > 0 && kHp > 0 && steps++ < 100000) {
+      if (pNext <= kNext) {
+        t = pNext; pNext += P.decideMs / 1000;
+        if (rng() < P.aggro && rng() >= K.block) kHp -= pickAtk();
+      } else {
+        t = kNext; kNext += K.decideMs / 1000;
+        if (rng() < K.aggro && rng() < P.kingConnect && rng() >= P.block) pHp -= pickAtk() * kingDmgMul;
+      }
+    }
+    if (kHp <= 0 && pHp > 0) pRounds++;
+    else if (pHp <= 0 && kHp > 0) kRounds++;
+    else if ((pHp / P.hp) >= (kHp / kingHpMax)) pRounds++; else kRounds++;
+  }
+  return pRounds >= 2;
+}
+/* One run, resolved purely: climb rivals 0..5 at the stay's
+   fixed win rate; a loss ends the run; six wins reach the King.
+   Returns the run's match ledger. */
+function tgCaveRunResult(stay, runIdx) {
+  const rng = tgCaveRng(stay.seed, ['run', runIdx]);
+  let wins = 0, losses = 0, kingKills = 0, reachedKing = false;
+  for (let r = 0; r < FFR_LAST_RIVAL_IDX; r++) {
+    if (rng() < stay.winRate) wins++;
+    else { losses++; return { battles: wins + losses, wins, losses, kingKills, reachedKing }; }
+  }
+  reachedKing = true;
+  if (tgCaveKingWin(stay, runIdx)) { wins++; kingKills = 1; }
+  else losses++;
+  return { battles: wins + losses, wins, losses, kingKills, reachedKing };
+}
+/* The stay's ledger over runs [from, to): match wins/losses,
+   King kills, and the accumulated GRAM (integer nanograms at
+   the stay's snapshotted rate — the evolved rate when the
+   fighter carries a ready evolution, exactly as tgFight). */
+function tgCaveStayTotals(stay, from, to) {
+  const out = { battles: 0, wins: 0, losses: 0, kingKills: 0, gramNano: 0, runsFought: 0 };
+  const lo = Math.max(0, Math.floor(Number(from) || 0));
+  const hi = Math.max(lo, Math.min(stay.runs, Math.floor(Number(to) || 0)));
+  for (let i = lo; i < hi; i++) {
+    const r = tgCaveRunResult(stay, i);
+    out.battles += r.battles; out.wins += r.wins; out.losses += r.losses; out.kingKills += r.kingKills;
+    out.runsFought++;
+  }
+  out.gramNano = out.kingKills * (stay.evolved ? stay.bountyEvoNano : stay.bountyNano);
+  return out;
+}
+/* Consume a stay's chosen boost instances from the record —
+   each instance at most once, and only instances still held
+   (an instance that expired mid-stay is simply absent). */
+function tgCaveConsumeBoosts(p, stay) {
+  if (!stay || stay.boostsConsumed) return false;
+  stay.boostsConsumed = true;
+  if (!stay.boosts.length) return true;
+  const keys = new Set(stay.boosts.map(tgEqKey));
+  p.boosts = (Array.isArray(p.boosts) ? p.boosts : []).filter((b) => !keys.has(tgEqKey(b)));
+  tgEqBoostsClean(p);
+  return true;
+}
+/* Apply the record side effects of every run that has come
+   due across the player's unclaimed stays (the tgCaveSettle
+   watermark discipline — see the block comment). Mutates p
+   and s; returns true when anything changed. A stay whose
+   runs are ALL due has ENDED: its boosts are consumed here
+   if at least one run resolved (an early rescue consumes
+   them in tgCaveRescue under the same rule). */
+function tgCaveSettle(p, s, now) {
+  if (!p || !Array.isArray(p.caves)) return false;
+  let changed = tgCaveNorm(p);
+  for (const stay of p.caves) {
+    if (stay.claimed) continue;
+    const due = tgCaveDueRuns(stay, now);
+    if (due > stay.counted) {
+      const t = tgCaveStayTotals(stay, stay.counted, due);
+      p.fights = Number(p.fights || 0) + t.battles;
+      p.wins = Number(p.wins || 0) + t.wins;
+      if (t.kingKills > 0) p.kingWins = Number(p.kingWins || 0) + t.kingKills;
+      if (s) {
+        s.wins = Number(s.wins || 0) + t.wins;
+        if (t.kingKills > 0) s.kingWins = Number(s.kingWins || 0) + t.kingKills;
+      }
+      stay.counted = due;
+      changed = true;
+    }
+    if (stay.counted >= stay.runs && !stay.boostsConsumed && stay.counted >= 1) {
+      tgCaveConsumeBoosts(p, stay);
+      changed = true;
+    }
+  }
+  return changed;
+}
+/* The public cave view riding tgPublic: every unclaimed stay
+   with its live progress (runs fought so far and the GRAM
+   accumulated SO FAR — pure resolution, no side effects) plus
+   the boost keys already committed to a stay, so the entry
+   sheet never offers an instance twice. */
+function tgCaveView(p, now) {
+  const stays = [];
+  const committed = [];
+  const raw = (p && Array.isArray(p.caves)) ? p.caves : [];
+  for (const v of raw) {
+    const st = tgCaveNormStay(v);
+    for (const b of st.boosts) committed.push(tgEqKey(b));
+    if (st.claimed) continue;
+    const due = tgCaveDueRuns(st, now);
+    const t = tgCaveStayTotals(st, 0, due);
+    stays.push({
+      id: st.id, addr: st.addr, name: st.name, index: st.index,
+      startedAt: st.startedAt, endsAt: st.endsAt, endsInMs: Math.max(0, st.endsAt - now),
+      runs: st.runs, runsFought: due, complete: due >= st.runs,
+      battles: t.battles, wins: t.wins, losses: t.losses, kingKills: t.kingKills,
+      gramNano: t.gramNano, gramTon: t.gramNano / 1e9,
+      winRate: st.winRate, boosts: st.boosts.length, evolved: st.evolved,
+    });
+  }
+  return { stays, committed };
 }
 
 /* ================= PvP CHALLENGES (GG-7EB666, Goliath) =================
@@ -14657,6 +14963,18 @@ export async function tgHandler(req, res) {
       if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
       if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
       if (m.status === 'forming') {
+        /* GG-B4C7B2: the CAVE LOCK reaches PvP — a fighter
+           inside the cave cannot be picked for a duel. The
+           page's fighter descriptor carries no address, so the
+           check runs on the OPTIONAL fighterAddr the page now
+           sends with the join; a locked pick refuses the join
+           before any fighter is stored. */
+        const pickRaw = tgTonRaw(String(body.fighterAddr || ''));
+        if (pickRaw) {
+          const meRec = await tgGetPlayer(uid);
+          const pickLock = meRec ? tgCaveLockFor(meRec, pickRaw) : null;
+          if (pickLock) return res.status(409).json({ ok: false, error: 'cave_locked', code: 'cave_locked', stayId: pickLock.id, endsAt: pickLock.endsAt });
+        }
         const f = ffpvpCleanFighter(body.fighter);
         if (f) { if (String(uid) === String(m.a)) m.aFighter = f; else m.bFighter = f; }
         if (m.aFighter && m.bFighter) { m.status = 'live'; m.startedAt = Date.now(); }
@@ -14747,6 +15065,16 @@ export async function tgHandler(req, res) {
       if (!tgStarsLive()) return res.status(503).json({ ok: false, error: 'stars_not_live' });
       const product = tgStarsParseProduct(body.product);
       if (!product) return res.status(400).json({ ok: false, error: 'bad product' });
+      /* GG-B4C7B2: an evolution for a fighter inside the CAVE
+         is refused BEFORE any invoice exists (the credit
+         backstop in tgStarsApplyCredit covers every route). */
+      if (product.startsWith('evo:')) {
+        const evoPart = tgEvoProductParts(product);
+        const buyerRec = evoPart ? await tgGetPlayer(uid) : null;
+        if (buyerRec && tgCaveLockFor(buyerRec, evoPart.addr)) {
+          return res.status(409).json({ ok: false, error: 'cave_locked', code: 'cave_locked' });
+        }
+      }
       const prices = await tgGetPrices();
       /* GG-9E5C50 + GG-D65F63: 'mint' and 'p2p:<id>' price
          BUYER-AWARE (the mint's huevas discount + linked-wallet
@@ -14832,6 +15160,16 @@ export async function tgHandler(req, res) {
          loop, so the product is refused here even though it
          prices fine on the invoice path. */
       if (product.startsWith('topup:')) return res.status(400).json({ ok: false, error: 'bad product' });
+      /* GG-B4C7B2: same CAVE lock as the invoice path — an
+         evolution for a fighter inside the cave is refused
+         before the balance is touched. */
+      if (product.startsWith('evo:')) {
+        const evoPart = tgEvoProductParts(product);
+        const buyerRec = evoPart ? await tgGetPlayer(uid) : null;
+        if (buyerRec && tgCaveLockFor(buyerRec, evoPart.addr)) {
+          return res.status(409).json({ ok: false, error: 'cave_locked', code: 'cave_locked' });
+        }
+      }
       const payNonce = String(body.payNonce || '');
       if (!/^[a-z0-9]{8,32}$/.test(payNonce)) return res.status(400).json({ ok: false, error: 'bad pay nonce' });
       const nx = await packPipeline([['SET', tgKey('balpay:' + uid + ':' + payNonce), '1', 'NX', 'EX', '86400']]);
@@ -15289,6 +15627,13 @@ export async function tgHandler(req, res) {
       const mktPend = tgEvoPendingFor(sellerRec, itemRaw, Date.now());
       if (mktPend) {
         return res.status(409).json({ ok: false, error: 'evo_locked', readyAt: mktPend.readyAt, retryAfterMs: Math.max(0, mktPend.readyAt - Date.now()) });
+      }
+      /* GG-B4C7B2: a fighter inside the CAVE cannot be listed
+         either — it is locked until rescued (same discipline
+         as the pending-evolution guard above). */
+      const mktCave = tgCaveLockFor(sellerRec, itemRaw);
+      if (mktCave) {
+        return res.status(409).json({ ok: false, error: 'cave_locked', code: 'cave_locked', stayId: mktCave.id, endsAt: mktCave.endsAt });
       }
       const all = await tgMarketAll();
       /* One open listing per item, ever: 'live' AND a paid
@@ -16100,6 +16445,15 @@ export async function tgHandler(req, res) {
       const pondT = await tgPondTouch(p, Date.now());
       if (pondT.changed) await tgSavePlayer(p);
       const s = await tgGetState(uid);
+      /* GG-B4C7B2: LA CUEVA settles on this same load — runs
+         that came due since the last load land their record
+         side effects (fights / wins / King wins, and a finished
+         stay's boost consumption) under each stay's watermark,
+         exactly once. A no-op for players with no stays. */
+      if (tgCaveSettle(p, s, Date.now())) {
+        await tgSavePlayer(p);
+        await tgSaveState(uid, s);
+      }
       const pub = await tgPublic(p, s, await tgMissionXUrl());
       pub.pond = pondT.view;
       return res.status(200).json(pub);
@@ -16162,6 +16516,199 @@ export async function tgHandler(req, res) {
       if (t3.changed) await tgSavePlayer(p);
       pub.pond = t3.view;
       return res.status(200).json({ ...pub, claimed });
+    }
+
+    /* ================= LA CUEVA — THE CAVE (GG-B4C7B2) =================
+       tgCaveSend: send one owned NFT to the cave. Ownership is
+       re-verified FRESH (the GG-6C6B65 pay-time discipline);
+       a pending evolution refuses (the fighter is locked
+       already), an NFT already in the cave refuses, and the
+       chosen boosts (up to 3, owned instances, none committed
+       to another stay) set the win-rate band. The lives are
+       debited HERE, at entry — free daily lives first, then
+       the bonus pool — so they can never be double-spent by a
+       second stay or by manual play.
+       tgCaveRescue: collect the fighter. The stay settles
+       first (due runs land their record effects), then the
+       accumulated GRAM is credited under an NX claim election
+       keyed by the stay — exactly once, however often the
+       rescue is replayed. An early rescue counts only the
+       runs already due; the unused lives stay spent. */
+    if (action === 'tgCaveSend') {
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      const addrRaw = tgTonRaw(String(body.addr || ''));
+      if (!addrRaw) return res.status(400).json({ ok: false, error: 'bad addr', code: 'bad_addr' });
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      tgEvosClean(p, now);
+      tgCaveNorm(p);
+      const wRaw = tgTonRaw(String(p.wallet || ''));
+      if (!wRaw) return res.status(403).json({ ok: false, error: 'no linked wallet', code: 'no_wallet' });
+      let items = null;
+      try { items = await tgNftsFor(wRaw, String(p.wallet), true); } catch (e) { items = null; }
+      if (!Array.isArray(items)) return res.status(502).json({ ok: false, error: 'tonapi unavailable' });
+      const item = items.find((it) => tgTonRaw(it.address) === addrRaw);
+      if (!item) return res.status(403).json({ ok: false, error: 'not owner', code: 'not_owner' });
+      const pend = tgEvoPendingFor(p, addrRaw, now);
+      if (pend) return res.status(409).json({ ok: false, error: 'evo_locked', code: 'evo_locked', readyAt: pend.readyAt, retryAfterMs: Math.max(0, pend.readyAt - now) });
+      if (tgCaveLockFor(p, addrRaw)) return res.status(409).json({ ok: false, error: 'cave_busy', code: 'cave_busy' });
+      /* The boost pick: up to 3 OWNED live instances, each at
+         most once, none already committed to an unclaimed stay
+         (two stays never share a boost). */
+      const committed = new Set();
+      for (const st of p.caves) if (!st.claimed) for (const b of st.boosts) committed.add(tgEqKey(b));
+      const refs = [];
+      const seenK = new Set();
+      const wantList = Array.isArray(body.boosts) ? body.boosts.slice(0, 6) : [];
+      for (const w of wantList) {
+        if (refs.length >= 3) break;
+        if (!w || typeof w !== 'object') return res.status(400).json({ ok: false, error: 'bad boost', code: 'bad_boost' });
+        const e = { coll: w.coll === 'ffbp' ? 'ffbp' : 'ffb', code: String(w.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24), at: Math.floor(Number(w.at) || 0) };
+        if (!e.code || !e.at) return res.status(400).json({ ok: false, error: 'bad boost', code: 'bad_boost' });
+        const k = tgEqKey(e);
+        if (seenK.has(k)) continue;
+        seenK.add(k);
+        if (committed.has(k)) return res.status(409).json({ ok: false, error: 'boost committed to another stay', code: 'boost_committed' });
+        if (!(Array.isArray(p.boosts) ? p.boosts : []).some((b) => tgEqKey(b) === k)) {
+          return res.status(400).json({ ok: false, error: 'boost not owned', code: 'bad_boost' });
+        }
+        refs.push(e);
+      }
+      /* The lives debit — free daily lives first, then the
+         bonus pool (GG-1BF1B9). battles = min(20, lives). */
+      const s = await tgGetState(uid);
+      const view0 = tgView(s);
+      if (!(view0.lives >= 1)) return res.status(409).json({ ok: false, error: 'no_lives', code: 'no_lives' });
+      const battles = Math.min(TG_CAVE_MAX_RUNS, view0.lives);
+      const freeLeft = Math.max(0, FFL_DAILY_FREE - Number(s.used || 0));
+      const takeFree = Math.min(battles, freeLeft);
+      const takeBonus = battles - takeFree;
+      s.used = Number(s.used || 0) + takeFree;
+      s.bonus = Number(s.bonus || 0) - takeBonus;
+      /* The win-rate draw (Goliath's bands): an evolved
+         fighter draws from the TOP 30% of its band. */
+      const evolved = tgEvoReadySet(p, now).has(addrRaw);
+      const band = TG_CAVE_BANDS[refs.length];
+      const r = crypto.randomInt(0, 1000000) / 1000000;
+      const frac = evolved ? 0.7 + 0.3 * r : r;
+      const winRate = refs.length >= 3 ? 1 : Math.round((band[0] + (band[1] - band[0]) * frac) * 10000) / 10000;
+      const prices = await tgGetPrices();
+      const stay = {
+        id: 'cave' + now.toString(36) + crypto.randomBytes(4).toString('hex'),
+        addr: addrRaw,
+        name: String(item.name || ''),
+        index: Math.floor(Number(item.index) || 0),
+        startedAt: now,
+        endsAt: now + TG_CAVE_MS,
+        runs: battles,
+        boosts: refs,
+        boostsConsumed: false,
+        winRate,
+        evolved,
+        /* The King scaling tier from the lives spent today
+           INCLUDING this stay's full debit (the manual King
+           reads the same counter after its life is charged). */
+        kingTier: Math.floor((Number(s.used || 0) + takeBonus) / 5),
+        bountyNano: Math.max(0, Math.round(Number(prices.kingBountyGram) * 1e9) || 0),
+        bountyEvoNano: Math.max(0, Math.round(Number(prices.kingBountyEvoGram) * 1e9) || 0),
+        counted: 0,
+        seed: crypto.randomBytes(8).toString('hex'),
+        claimed: false,
+        claimedAt: 0,
+      };
+      p.caves.push(stay);
+      await tgSavePlayer(p);
+      await tgSaveState(uid, s);
+      const pub = await tgPublic(p, s, '');
+      const mine = (pub.cave.stays || []).find((v) => v.id === stay.id) || null;
+      return res.status(200).json({ ...pub, stay: mine, battles, takeFree, takeBonus });
+    }
+
+    if (action === 'tgCaveRescue') {
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      tgCaveNorm(p);
+      const stayId = String(body.stayId || '');
+      const addrRaw = tgTonRaw(String(body.addr || ''));
+      let stay = p.caves.find((st) => st.id === stayId) || (addrRaw ? p.caves.find((st) => st.addr === addrRaw && !st.claimed) : null);
+      if (!stay) return res.status(404).json({ ok: false, error: 'no stay', code: 'no_stay' });
+      /* Rescue is the pay-out moment: ownership is re-verified
+         FRESH. A player who no longer holds the fighter cannot
+         collect yet — the stay (and its report) waits untouched,
+         exactly like the pond's bank (GG-089A58). */
+      const wRaw = tgTonRaw(String(p.wallet || ''));
+      let ownsNow = false;
+      if (wRaw) {
+        try {
+          const items = await tgNftsFor(wRaw, String(p.wallet), true);
+          ownsNow = Array.isArray(items) && items.some((it) => tgTonRaw(it.address) === stay.addr);
+        } catch (e) { ownsNow = false; }
+      }
+      if (!ownsNow) return res.status(403).json({ ok: false, error: 'cave_not_owner', code: 'cave_not_owner' });
+      const s = await tgGetState(uid);
+      /* Settle first: every due run lands its record effects
+         (and a completed stay consumes its boosts) before the
+         report is read. */
+      if (tgCaveSettle(p, s, now)) {
+        await tgSavePlayer(p);
+        await tgSaveState(uid, s);
+      }
+      stay = p.caves.find((st) => st.id === stay.id);
+      if (!stay) return res.status(404).json({ ok: false, error: 'no stay', code: 'no_stay' });
+      const due = tgCaveDueRuns(stay, now);
+      const totals = tgCaveStayTotals(stay, 0, due);
+      const report = {
+        stayId: stay.id, addr: stay.addr, name: stay.name,
+        runs: stay.runs, runsFought: due, complete: due >= stay.runs, early: due < stay.runs,
+        battles: totals.battles, wins: totals.wins, losses: totals.losses, kingKills: totals.kingKills,
+        gramNano: totals.gramNano, gramTon: totals.gramNano / 1e9,
+        winRate: stay.winRate, boosts: stay.boosts.length, evolved: stay.evolved,
+      };
+      if (stay.claimed) {
+        const pub = await tgPublic(p, s, '');
+        return res.status(200).json({ ...pub, report, credited: 0, alreadyClaimed: true });
+      }
+      /* The claim election (the pond discipline): one claimer
+         credits; a replay finds the stay claimed and credits 0. */
+      const nx = await packPipeline([['SET', tgKey('caveclaim:' + stay.id), '1', 'NX', 'EX', '30']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        const again = await tgGetPlayer(uid);
+        if (again && again.caves.some((st) => st.id === stay.id && st.claimed)) {
+          const pub = await tgPublic(again, s, '');
+          return res.status(200).json({ ...pub, report, credited: 0, alreadyClaimed: true });
+        }
+        return res.status(409).json({ ok: false, error: 'claim in progress', code: 'busy' });
+      }
+      const fresh = (await tgGetPlayer(uid)) || p;
+      tgCaveNorm(fresh);
+      const fstay = fresh.caves.find((st) => st.id === stay.id);
+      if (!fstay) return res.status(404).json({ ok: false, error: 'no stay', code: 'no_stay' });
+      if (fstay.claimed) {
+        const pub = await tgPublic(fresh, s, '');
+        return res.status(200).json({ ...pub, report, credited: 0, alreadyClaimed: true });
+      }
+      /* An early exit consumes the boosts when at least one
+         run resolved (a completed stay already consumed them
+         in the settle above); a zero-run exit consumes none. */
+      if (!fstay.boostsConsumed && due >= 1) tgCaveConsumeBoosts(fresh, fstay);
+      let credited = 0;
+      if (totals.gramNano > 0) {
+        /* The tgFight credit discipline: gramEarned grows by
+           the same amount in the same write, seeded from the
+           PRE-credit balance while unstarted. */
+        fresh.gramEarned = tgGramEarnedOf(fresh) + totals.gramNano;
+        fresh.gram = Math.max(0, Math.floor(Number(fresh.gram) || 0)) + totals.gramNano;
+        credited = totals.gramNano;
+      }
+      fstay.claimed = true;
+      fstay.claimedAt = now;
+      tgCaveNorm(fresh); /* prune older claimed stays */
+      await tgSavePlayer(fresh);
+      const pub = await tgPublic(fresh, s, '');
+      return res.status(200).json({ ...pub, report, credited });
     }
 
     /* ================= NEW-USER ONBOARDING (GG-E14F1B + GG-183521) =================
@@ -16271,6 +16818,14 @@ export async function tgHandler(req, res) {
       const lockPend = tgEvoPendingFor(p, tgTonRaw(String(body.fighter || '')), Date.now());
       if (lockPend) {
         return res.status(409).json({ ok: false, tg: true, error: 'evo_locked', addr: lockPend.addr, readyAt: lockPend.readyAt, retryAfterMs: Math.max(0, lockPend.readyAt - Date.now()) });
+      }
+      /* GG-B4C7B2: the CAVE LOCK — a fighter inside the cave
+         cannot fight manually until rescued. Same placement as
+         the evolution lock (after the NX claim, so the spent
+         fight id can never be replayed into a credit). */
+      const caveLock = tgCaveLockFor(p, tgTonRaw(String(body.fighter || '')));
+      if (caveLock) {
+        return res.status(409).json({ ok: false, tg: true, error: 'cave_locked', code: 'cave_locked', addr: caveLock.addr, stayId: caveLock.id, endsAt: caveLock.endsAt });
       }
       const kingDown = matchWon && rivalIdx === FFR_LAST_RIVAL_IDX;
       /* GG-BC1264 (Goliath): the huevas award is for NON-OWNERS
