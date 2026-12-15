@@ -2994,9 +2994,14 @@ function playerCutUrl(){
   if (selectedToken){ const tk = ownedTokens.find(o => o.uid === selectedToken);
     if (tk){
       /* GG-94398A: an evolved fighter has no class cutout of its
-         evolved form — returning null makes the fight fall back
-         to the framed evolved painting (playerFightArtUrl). */
-      if (window.__tgEvoArtFor && window.__tgEvoArtFor(tk)) return null;
+         evolved form — returning null made the fight fall back
+         to the framed evolved painting (playerFightArtUrl).
+         GG-631927: evolved forms now HAVE their own fight
+         cutouts (the evolutions module's __tgEvoCutFor) — the
+         fighter enters the arena cut out and full-size like
+         every other NFT fighter; the framed painting remains
+         only on the display surfaces. */
+      if (window.__tgEvoArtFor && window.__tgEvoArtFor(tk)) return (window.__tgEvoCutFor && window.__tgEvoCutFor(tk)) || null;
       return tk.coll === 'N' ? cutUrl('N', tk.cls) : cutUrl(tk.coll, tk.id);
     } }
   return cutUrl('A', SKIN_ART[curSkin] || '23');
@@ -10466,6 +10471,33 @@ discountMaxPct of the price);
     if (!tk || tk.coll !== 'N' || !tk.addr) return null;
     var e = evoOf(tk);
     return (e && e.state === 'ready') ? evoArtPath(e) : null;
+  };
+  /* GG-631927: the FIGHT cutout of an evolved form — the frog
+     alone, transparent background, like every other fighter's
+     cutout. Convention: the cutout of a painting
+     newfrog-art/<name>.webp lives at
+     newfrog-fight/<name>-cut.webp; an override painting gets
+     its cutout from TG_EVO_CUT_OVERRIDE below (same raw-address
+     key as TG_EVO_ART_OVERRIDE). A NEW evolution painting MUST
+     ship its -cut.webp twin with it — without one the fight
+     falls back to the placeholder toon frog while the cutout
+     loads/fails, never to the framed painting (the cutout
+     discipline every other token follows). Display surfaces
+     keep the full painting via evoArtPath above. */
+  var TG_EVO_CUT_OVERRIDE = {
+    '0:2f7f22109f92afe9fc5e1f19fe35f1512c5f9c507b808724654243f9110c013f': 'newfrog-fight/evo-cosmo-orange-cut.webp'
+  };
+  function evoCutPath(e){
+    var o = e ? TG_EVO_CUT_OVERRIDE[String(e.addr || '').toLowerCase()] : null;
+    if (o) return o;
+    var p = evoArtPath(e);
+    return p ? p.replace('newfrog-art/', 'newfrog-fight/').replace(/\.webp$/, '-cut.webp') : null;
+  }
+  window.__tgEvoCutPath = evoCutPath;
+  window.__tgEvoCutFor = function(tk){
+    if (!tk || tk.coll !== 'N' || !tk.addr) return null;
+    var e = evoOf(tk);
+    return (e && e.state === 'ready') ? evoCutPath(e) : null;
   };
   window.__tgEvoNameFor = nameFor;
 
