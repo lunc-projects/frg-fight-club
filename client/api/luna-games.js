@@ -11428,9 +11428,20 @@ async function tgGramBalanceCredit(uid, nano) {
    fraction) becomes a ledger DEBT that future accruals pay
    down before accumulating again. The delivered GOODS stay
    the buyer's — the standing refund rule is untouched; only
-   the house's commission is clawed back. */
+   the house's commission is clawed back.
+
+   GG-C122A1 (Goliath): the rate is TG_COMMISSION_PCT = 2.5%
+   for sales completing from this change on — the accrual
+   math is unchanged and stays exact (a Stars price x 2.5 x
+   10 is an exact integer count of milli-Stars; the GRAM leg
+   keeps its floor-at-the-milli-Star discipline). Accruals
+   from before the change keep the amounts recorded on
+   their sale records, and refunds reverse the RECORDED
+   amount (tgCommissionReverse never recomputes from the
+   constant), so a pre-change sale still reverses its 5%.
+   The rate no longer appears in any player-facing text. */
 const TG_COMMISSION_USERNAME = 'gangalee94';
-const TG_COMMISSION_PCT = 5;
+const TG_COMMISSION_PCT = 2.5;
 function tgCommissionQualifies(product) {
   const s = String(product || '');
   return s === 'mint' || s === 'bg'
@@ -11518,9 +11529,9 @@ async function tgCommissionLand(uid) {
 /* Accrue ONE sale's commission. sale = { id, currency:
    'stars'|'gram', stars, nano, product, buyerId }. The
    accrual is ALWAYS milli-Stars (GG-68E9F3): a Stars sale
-   contributes 5% of its Star price; a GRAM sale contributes
-   5% of its GRAM price converted at the live starValueTon
-   rate. Returns { starsMilli, gramNano: 0 } actually accrued
+   contributes TG_COMMISSION_PCT of its Star price; a GRAM
+   sale contributes TG_COMMISSION_PCT of its GRAM price
+   converted at the live starValueTon rate. Returns { starsMilli, gramNano: 0 } actually accrued
    (the caller records it on the sale's own record so a later
    refund can reverse exactly this much), or null when the
    sale was already claimed, the commission computes to
@@ -11534,7 +11545,7 @@ async function tgCommissionAccrue(sale) {
     if (sale.currency === 'stars') {
       starsMilli = Math.floor(Number(sale.stars) || 0) * TG_COMMISSION_PCT * 10;
     } else if (sale.currency === 'gram') {
-      /* GG-68E9F3: 5% of the GRAM price, converted to Stars
+      /* GG-68E9F3: the commission share of the GRAM price, converted to Stars
          at the LIVE starValueTon rate (nanograms per Star) —
          he is paid in Stars, never in GRAM. Floored at the
          milli-Star. */
@@ -11636,7 +11647,7 @@ async function tgCommissionReverse(comm) {
    stakes ('pvp:*' — a stake is not a purchase).
 
    STACKING: the 1% is independent of and in addition to
-   Gangalee94's 5% — both accrue on the same sale, each
+   Gangalee94's commission — both accrue on the same sale, each
    under its OWN claim key (tg:refearn:claim:<saleId> here
    vs tg:commission:claim:<saleId> there), so neither
    blocks or doubles the other. A refund reverses the
@@ -12373,7 +12384,7 @@ async function tgStarsProcessPayment(ev) {
   rec.status = 'credited';
   rec.creditedAt = Date.now();
   await tgStarsSavePayment(rec);
-  /* GG-F4675E: this sale's 5% commission (house-funded — see
+  /* GG-F4675E: this sale's commission (house-funded — see
      the commission block). Only goods products qualify; the
      accrual is claim-guarded on THIS charge id, and what it
      accrued is recorded on the payment so a later owner
@@ -12798,7 +12809,7 @@ async function tgMarketSettle(l, fresh) {
     await tgStarsBalanceCredit(l.sellerTgId, l.priceStars);
     l.sellerCredited = Math.floor(Number(l.priceStars) || 0);
     await tgMarketSave(l);
-    /* GG-F4675E: the sale's 5% commission is re-attempted
+    /* GG-F4675E: the sale's commission is re-attempted
        here under its claim — if the crash that stranded the
        seller credit also stranded the accrual, it lands now;
        if it already landed, the claim refuses a second one. */
@@ -14800,7 +14811,7 @@ export async function tgHandler(req, res) {
           rec.status = 'refunded';
           rec.refundedAt = Date.now();
           rec.refundedBy = String(body.by || '');
-          /* GG-F4675E: refunding a sale reverses ITS 5%
+          /* GG-F4675E: refunding a sale reverses ITS
              commission — the delivered goods stay the buyer's
              (the standing refund rule above is untouched);
              only the house's commission is clawed back, via
