@@ -14841,6 +14841,128 @@ async function tgPvpExpire(ch) {
   }
   return ch;
 }
+/* GG-5B6D50: the unplayed-fight limits Goliath ordered after
+   Berserk was left holding a pending fight that blocked him
+   from starting another. Until this build an ACCEPTED
+   challenge had NO expiry at all: the challenge sat 'fighting'
+   and its match sat 'forming' until their store TTLs quietly
+   deleted them — the challenger stayed busy_self-blocked the
+   whole time (tgPvpCancel only cancels an unpaid challenge)
+   and, when the records finally vanished, his paid stake
+   vanished with them, never refunded. */
+const TG_PVP_FORMING_TTL_MS = 10 * 60 * 1000;  /* accepted -> both fighters in */
+const TG_PVP_LIVE_STALE_MS = 5 * 60 * 1000;    /* live, but BOTH sides silent */
+/* Which unplayed expiry a fighting match is due for, if any:
+   'forming' — accepted, but the fight never started within
+   TG_PVP_FORMING_TTL_MS of the acceptance; 'abandoned' — the
+   match went live but BOTH players' heartbeats have been
+   silent past TG_PVP_LIVE_STALE_MS, so nobody is there to
+   claim anything. A live match with one side still present is
+   NEVER swept: the disconnect rule inside tgPvpTryFinish
+   (8-second heartbeat, remaining-life verdict) owns that case
+   and fires on that player's own polls. */
+async function tgPvpUnplayedKind(m) {
+  if (!m) return '';
+  const now = Date.now();
+  if (m.status === 'forming') {
+    return now - Number(m.createdAt || 0) > TG_PVP_FORMING_TTL_MS ? 'forming' : '';
+  }
+  if (m.status === 'live') {
+    const ageA = await tgPvpHbAge(m.id, m.a);
+    const ageB = await tgPvpHbAge(m.id, m.b);
+    return (ageA > TG_PVP_LIVE_STALE_MS && ageB > TG_PVP_LIVE_STALE_MS) ? 'abandoned' : '';
+  }
+  return '';
+}
+/* GG-5B6D50: close a fight that was accepted but never played
+   (or abandoned by both sides). The match aborts and the
+   challenger's stake comes back IN FULL, IN KIND, through the
+   decline path's exactly-once refund (tgPvpRefundStake claims
+   pvpsettle:<challengeId>); the match side additionally
+   claims pvpmtsettle:<matchId> first, so no late settle can
+   ever move money for this match afterwards. No winner, no
+   loser charge, no fight/win counters, no Swamp movement.
+   The challenge closes as 'expired_unplayed'. */
+async function tgPvpExpireUnplayed(ch, kind) {
+  if (!ch || ch.status !== 'fighting') return ch;
+  const m = ch.matchId ? await tgPvpMatchGet(ch.matchId) : null;
+  if (!m) {
+    /* The match record is already gone (its own TTL ran out
+       while the challenge's longer one had not) — the fight
+       can never be played now; close the challenge with the
+       same refund. */
+    return tgPvpRefundStake(ch, 'expired_unplayed');
+  }
+  if (m.status === 'settled' || m.status === 'aborted') {
+    /* The match already ended through a finish path but the
+       challenge was left 'fighting' — align it, moving no
+       money (the finish path already moved whatever it owed). */
+    ch.status = 'settled';
+    ch.winner = m.winner || ch.winner || '';
+    ch.settle = m.settle || ch.settle || null;
+    await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
+    await tgPvpClearPointers(ch);
+    return ch;
+  }
+  const k = kind || (await tgPvpUnplayedKind(m));
+  if (!k) return ch;
+  const claim = await packPipeline([['SET', tgKey('pvpmtsettle:' + m.id), '1', 'NX', 'EX', '300']]);
+  if (!(claim && claim[0] && claim[0].result)) {
+    /* A finish is in flight on another call — leave the money
+       exactly where that path puts it. */
+    return ch;
+  }
+  m.status = 'aborted';
+  m.reason = k === 'forming' ? 'unplayed' : 'abandoned';
+  m.endedAt = Date.now();
+  await tgPvpMatchSave(m);
+  ch = await tgPvpRefundStake(ch, 'expired_unplayed');
+  m.settle = ch && ch.settle ? { ...ch.settle, aborted: true } : null;
+  await tgPvpMatchSave(m);
+  return ch;
+}
+/* GG-5B6D50: evaluate ONE fighting challenge — expire it if
+   its match is due (or already ended without the challenge
+   noticing). Returns the (possibly updated) challenge. */
+async function tgPvpEvalFighting(ch) {
+  if (!ch || ch.status !== 'fighting') return ch;
+  return tgPvpExpireUnplayed(ch);
+}
+/* GG-5B6D50: the lazy sweep — the cave/pond pattern applied
+   to PvP. Runs on the caller's state loads (tgHello/tgState)
+   and on the PvP read paths: every non-terminal challenge
+   involving the caller is evaluated — an ACTIVE one past its
+   answer window ends by the existing tgPvpExpire; a FIGHTING
+   one whose match was never played (or was abandoned by both
+   sides) ends by tgPvpExpireUnplayed. Challenges are found
+   with the same SCAN walk tgAllPlayers uses; in practice only
+   a handful of pvp:* records exist at any moment. Returns the
+   challenges this sweep closed (the owner's manual instrument
+   tgAdminPvpSweep reports them). */
+async function tgPvpSweepPlayer(uid) {
+  const closed = [];
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 20; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('pvp:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  for (const k of keys) {
+    let ch = await tgPvpGet(k.slice(tgKey('pvp:').length));
+    if (!ch) continue;
+    if (String(ch.from) !== String(uid) && String(ch.to) !== String(uid)) continue;
+    const before = ch.status;
+    if (ch.status === 'active') ch = await tgPvpExpire(ch);
+    else if (ch.status === 'fighting') ch = await tgPvpEvalFighting(ch);
+    else continue;
+    if (ch && ch.status !== before) closed.push({ id: ch.id, status: ch.status, from: ch.from, to: ch.to, settle: ch.settle || null });
+  }
+  return closed;
+}
 /* Charge the challenged loser his 10 Stars' worth: Stars
    first, the remainder in GRAM at the live rate, floored at
    what he holds. Returns the exact figures; a shortfall is
@@ -15273,6 +15395,10 @@ export async function tgHandler(req, res) {
       if (tgPvpCoverNano(hit.rec, prices) < tgPvpStakeNano(prices)) {
         return res.status(409).json({ ok: false, error: 'ese jugador no tiene fondos suficientes para cubrir la apuesta / that player does not have enough funds to cover the bet', code: 'insufficient', toName: hit.rec.name || '', toUser: uname });
       }
+      /* GG-5B6D50: sweep the caller's unplayed fights BEFORE
+         the busy checks below read his pointers, so a fight
+         that expired unplayed frees him in this very call. */
+      await tgPvpSweepPlayer(uid);
       /* One open outgoing challenge per challenger. */
       const outRaw = await packPipeline([['GET', tgKey('pvpout:' + uid)]]);
       const outId = outRaw && outRaw[0] && outRaw[0].result;
@@ -15400,6 +15526,10 @@ export async function tgHandler(req, res) {
       if (!ch) return res.status(404).json({ ok: false, error: 'not found' });
       if (String(ch.from) !== String(uid) && String(ch.to) !== String(uid)) return res.status(403).json({ ok: false, error: 'not your challenge' });
       ch = await tgPvpExpire(ch);
+      /* GG-5B6D50: a fighting challenge is evaluated for the
+         unplayed expiry on this read too, so the status the
+         page polls can never sit 'fighting' past its limit. */
+      if (ch.status === 'fighting') ch = await tgPvpEvalFighting(ch);
       let match = null;
       if (ch.matchId) {
         const m = await tgPvpMatchGet(ch.matchId);
@@ -15423,6 +15553,7 @@ export async function tgHandler(req, res) {
       if (!ch) return res.status(404).json({ ok: false, error: 'not found' });
       if (String(ch.to) !== String(uid)) return res.status(403).json({ ok: false, error: 'not your challenge' });
       ch = await tgPvpExpire(ch);
+      if (ch.status === 'fighting') ch = await tgPvpEvalFighting(ch);
       if (ch.status !== 'active') return res.status(409).json({ ok: false, error: 'challenge not active', challenge: tgPvpPublicCh(ch, uid) });
       if (body.accept !== true) {
         ch = await tgPvpRefundStake(ch, 'declined');
@@ -15447,6 +15578,16 @@ export async function tgHandler(req, res) {
       const m = await tgPvpMatchGet(String(body.matchId || ''));
       if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
       if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
+      /* GG-5B6D50: a join that arrives after the forming
+         window (10 minutes from the acceptance) finds the
+         fight already expired — stake back, match aborted —
+         instead of entering a dead match. */
+      if (m.status === 'forming' && (await tgPvpUnplayedKind(m)) === 'forming') {
+        const chJ = await tgPvpGet(m.chId);
+        if (chJ) await tgPvpExpireUnplayed(chJ, 'forming');
+        const freshM = await tgPvpMatchGet(m.id);
+        return res.status(200).json({ ok: true, match: tgPvpPublicMatch(freshM || m, uid) });
+      }
       if (m.status === 'forming') {
         /* GG-B4C7B2: the CAVE LOCK reaches PvP — a fighter
            inside the cave cannot be picked for a duel. The
@@ -15469,9 +15610,21 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ok: true, match: tgPvpPublicMatch(m, uid) });
     }
     if (action === 'tgPvpMatch') {
-      const m = await tgPvpMatchGet(String(body.matchId || ''));
+      let m = await tgPvpMatchGet(String(body.matchId || ''));
       if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
       if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
+      /* GG-5B6D50: the unplayed evaluation runs BEFORE this
+         caller's heartbeat touch — a player returning to a
+         match both sides abandoned must find it expired, not
+         revived by his own poll. */
+      if (m.status === 'forming' || m.status === 'live') {
+        const chM = await tgPvpGet(m.chId);
+        if (chM && chM.status === 'fighting') {
+          await tgPvpEvalFighting(chM);
+          const freshM = await tgPvpMatchGet(m.id);
+          if (freshM) m = freshM;
+        }
+      }
       await tgPvpHbTouch(m.id, uid);
       const done = await tgPvpTryFinish(m);
       return res.status(200).json({ ok: true, match: tgPvpPublicMatch(done, uid) });
@@ -16110,6 +16263,45 @@ export async function tgHandler(req, res) {
       };
       await packPipeline([['SET', tgKey('pvptestfix:ggbebcac:record'), JSON.stringify(record)]]);
       return res.status(200).json({ ok: true, tg: true, applied: true, record });
+    }
+
+    /* GG-5B6D50: the owner's manual PvP sweep — runs the same
+       lazy expiry (tgPvpSweepPlayer) that state loads perform,
+       for one player (body.uid) or, without one, for every
+       participant of a non-terminal challenge. Reports what it
+       closed. Owner-only; every money movement rides the
+       sweep's own exactly-once refund paths, so a replay
+       closes nothing twice. First used to free Berserk
+       (Israidel) from the accepted-but-never-played fight that
+       had him blocked. */
+    if (action === 'tgAdminPvpSweep') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const target = String(body.uid || '').trim();
+      if (target) {
+        const closed = await tgPvpSweepPlayer(target);
+        const pT = await tgGetPlayer(target);
+        return res.status(200).json({ ok: true, tg: true, uid: target, closed, stars: pT ? Math.floor(Number(pT.stars) || 0) : null, gram: pT ? Math.floor(Number(pT.gram) || 0) : null });
+      }
+      const ids = new Set();
+      {
+        const keys = [];
+        const seenK = new Set();
+        let cursor = '0';
+        for (let page = 0; page < 20; page++) {
+          const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('pvp:*'), 'COUNT', '500']]);
+          const r = (out && out[0] && out[0].result) || [];
+          cursor = String(r[0] || '0');
+          if (Array.isArray(r[1])) for (const k of r[1]) { if (!seenK.has(k)) { seenK.add(k); keys.push(k); } }
+          if (cursor === '0') break;
+        }
+        for (const k of keys) {
+          const chP = await tgPvpGet(k.slice(tgKey('pvp:').length));
+          if (chP && (chP.status === 'active' || chP.status === 'fighting')) { ids.add(String(chP.from)); ids.add(String(chP.to)); }
+        }
+      }
+      const closed = [];
+      for (const id of ids) closed.push(...(await tgPvpSweepPlayer(id)));
+      return res.status(200).json({ ok: true, tg: true, uid: null, players: ids.size, closed });
     }
 
     /* Swamp Fund owner view (GG-B505E8): the fund's books for
@@ -17048,6 +17240,16 @@ export async function tgHandler(req, res) {
       await tgMarketSettleFor(uid);
       const pFresh = await tgGetPlayer(uid);
       if (pFresh) p = pFresh;
+      /* GG-5B6D50: the PvP lazy sweep rides this same load —
+         the caller's unplayed fights expire here (an accepted
+         fight nobody entered within 10 minutes; a live match
+         both sides abandoned for 5) and a refunded stake lands
+         before the response is built, so the record is
+         reloaded when the sweep closed anything. */
+      if ((await tgPvpSweepPlayer(uid)).length) {
+        const pPv = await tgGetPlayer(uid);
+        if (pPv) p = pPv;
+      }
       /* GG-F4675E: if THIS player is the sales-commission
          beneficiary, everything accrued to his username lands
          on this state load (whole Stars, through the Stars

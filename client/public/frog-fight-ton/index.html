@@ -5967,6 +5967,14 @@ function tgpOutPollStart(ch){
         tgpStopOutPoll(); TGP.outId = null; tgpOutRender('');
         pvpMsg(t(c.payMethod === 'gram' ? 'pvpExpiredGram' : 'pvpExpired'));
         if (window.__tgStateRefresh) window.__tgStateRefresh();
+      } else if (c.status === 'expired_unplayed'){
+        tgpStopOutPoll(); TGP.outId = null; tgpOutRender('');
+        /* GG-5B6D50: the fight was accepted but never played —
+           the unplayed limit closed it and the stake came back
+           in kind (the fight-could-not-start lines say exactly
+           that). */
+        pvpMsg(t(c.payMethod === 'gram' ? 'pvpAbortedGram' : 'pvpAborted'));
+        if (window.__tgStateRefresh) window.__tgStateRefresh();
       } else if (c.status === 'settled' || c.status === 'cancelled'){
         tgpStopOutPoll(); TGP.outId = null; tgpOutRender('');
       }
@@ -12200,6 +12208,18 @@ discountMaxPct of the price);
           ? 'Modo de prueba: al terminar la partida se devuelven todas las Stars.'
           : 'Test mode: all Stars are returned after the match.';
         ul.appendChild(liT);
+      }
+      /* GG-5B6D50: the unplayed-fight limits ride the same
+         section, always — an accepted fight nobody enters
+         within 10 minutes expires, and a match both players
+         abandon for 5 minutes closes; in both cases the
+         challenger's stake comes back in full. */
+      if (String(sec[0]).indexOf('🥊') === 0) {
+        var liX = document.createElement('li');
+        liX.textContent = gl() === 'es'
+          ? 'Si la pelea no se juega, vence: hay 10 minutos para entrar tras aceptar, y una partida abandonada por los dos se cierra a los 5 minutos sin actividad — la apuesta vuelve completa al retador.'
+          : 'An unplayed fight expires: there are 10 minutes to enter after accepting, and a match abandoned by both players closes after 5 minutes without activity — the challenger\u2019s stake comes back in full.';
+        ul.appendChild(liX);
       }
       body.appendChild(ul);
     });
