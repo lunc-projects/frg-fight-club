@@ -649,9 +649,8 @@ body.playing #bnavBar{display:none}
 #ffGuideText{font-size:16px;font-weight:700;color:#e8ecff;line-height:1.35;margin:0 0 10px;}
 #ffTip{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;z-index:6;background:rgba(10,6,32,.88);border:1px solid rgba(255,213,74,.65);color:#ffe9a8;border-radius:999px;padding:7px 16px;font-size:15px;font-weight:800;white-space:nowrap;pointer-events:none;text-align:center;}
 .ffsRow{display:flex;align-items:center;gap:10px;padding:7px 2px;font-size:15px;font-weight:700;color:#aab;}
-.ffsRow.done{color:#e8ecff;}
-.ffsBox{flex:none;width:24px;height:24px;border-radius:7px;border:2px solid rgba(255,255,255,.35);display:flex;align-items:center;justify-content:center;font-size:15px;color:#7be495;}
-.ffsRow.done .ffsBox{border-color:#7be495;background:rgba(123,228,149,.12);}
+/* GG-C28A16: the FIRST STEPS card's .done/.ffsBox rules went with
+   the card; the base .ffsRow stays — the splash progress row uses it. */
 /* ===== GG-0B0F09 (Goliath): BOLD LETTERING EVERYWHERE in this TON
    copy — every UI text renders bold ("sustituye toda la letra del
    juego por letra negrita"). Method: the base weight goes to 700
@@ -1190,14 +1189,11 @@ body.playing #tgStrip{display:none!important}
            pvpCard toggle + pvpOpen() (PvP) directly. -->
     </div>
 
-    <!-- FIRST STEPS checklist (Goliath GG-4F8354, Nov 25, 2026):
-         new-player card, filled by the onboarding add-on at the end
-         of this file. Hidden until it renders; disappears forever
-         once all 4 steps are done. No rewards attached. -->
-    <div class="card" id="ffsCard" style="display:none">
-      <div class="subTitle" style="margin-bottom:4px">⭐ <span id="ffsTitle">FIRST STEPS</span></div>
-      <div id="ffsList"></div>
-    </div>
+    <!-- GG-C28A16 (Goliath): the FIRST STEPS checklist card
+         (GG-4F8354) is REMOVED at his order — markup, renderer and
+         its i18n keys are gone. It was display-only (no rewards,
+         no entry point); the onboarding flow (GG-E14F1B sheets)
+         and the first-entry guide are untouched. -->
 
     <!-- ACCUMULATED DISCOUNT card (Goliath, Nov 22, 2026;
          rebuilt GG-508B52 + GG-5F21F8, Dec 11, 2026): the
@@ -7225,8 +7221,8 @@ discountMaxPct of the price);
    The plan answered on GG-90941C, approved by Goliath: (1) a short
    first-entry guide pointing at the REAL controls, (2) a FREE
    practice fight (startPractice in the main script — no life, no
-   rewards, tips below), (3) a FIRST STEPS checklist card that
-   fills from real events and disappears when all 4 are done.
+   rewards, tips below). (The FIRST STEPS checklist card that
+   also came from GG-4F8354 was REMOVED by GG-C28A16.)
    Nothing here grants anything: no lives, no LUNC, no rewards. */
 (function(){
   'use strict';
@@ -7242,10 +7238,7 @@ discountMaxPct of the price);
       ffgStep1:"First, connect your GRAM wallet — tap 💎 Connect GRAM wallet and pick Tonkeeper, MyTonWallet, OpenMask or any TON Connect wallet.",
       ffgStep2:"Get your first frog — mint a fighter here. (The free green frog works too!)",
       ffgStep3:"Tap FIGHT! to start your first real fight. Good luck!",
-      ffgNext:"Next", ffgSkip:"Skip", ffgDone:"Let's go!", ffgOf:"STEP {a} OF {b}",
-      ffsTitle:"FIRST STEPS",
-      ffsWallet:"Connect your wallet", ffsFrog:"Own a frog",
-      ffsPractice:"Win a practice fight", ffsFight:"Play a real fight"
+      ffgNext:"Next", ffgSkip:"Skip", ffgDone:"Let's go!", ffgOf:"STEP {a} OF {b}"
     });
     Object.assign(I.es, {
       ffpracBtn:"PRÁCTICA — GRATIS",
@@ -7257,10 +7250,7 @@ discountMaxPct of the price);
       ffgStep1:"Primero conecta tu billetera GRAM — toca 💎 Conectar billetera GRAM y elige Tonkeeper, MyTonWallet, OpenMask o cualquier billetera TON Connect.",
       ffgStep2:"Consigue tu primera rana — acuña un luchador aquí. (¡La rana verde gratis también sirve!)",
       ffgStep3:"Toca ¡PELEA! para tu primera pelea real. ¡Buena suerte!",
-      ffgNext:"Siguiente", ffgSkip:"Saltar", ffgDone:"¡Vamos!", ffgOf:"PASO {a} DE {b}",
-      ffsTitle:"PRIMEROS PASOS",
-      ffsWallet:"Conecta tu billetera", ffsFrog:"Ten una rana",
-      ffsPractice:"Gana una pelea de práctica", ffsFight:"Juega una pelea real"
+      ffgNext:"Siguiente", ffgSkip:"Saltar", ffgDone:"¡Vamos!", ffgOf:"PASO {a} DE {b}"
     });
   } catch (e) {}
   var $id = function(id){ return document.getElementById(id); };
@@ -7285,58 +7275,6 @@ discountMaxPct of the price);
     } else if (tipEl.style.display !== 'none') tipEl.style.display = 'none';
   }
 
-  /* ---------- FIRST STEPS checklist ---------- */
-  var STEP_DEFS = [
-    { id:'wallet',   key:'ffsWallet' },
-    { id:'frog',     key:'ffsFrog' },
-    { id:'practice', key:'ffsPractice' },
-    { id:'fight',    key:'ffsFight' }
-  ];
-  function stepsState(){
-    var s = {};
-    try { s = JSON.parse(lsGet('ff_steps_done') || '{}') || {}; } catch (e) { s = {}; }
-    var w = '';
-    /* TON copy (Goliath GG-7EE6A5): the wallet here is TON Connect —
-       the top-bar module publishes window.__tonWallet, the same
-       source the MIS RANAS grid and the admin-gate poller read.
-       The inherited reads below could never fire in this copy:
-       __ffwallet is the inert stub (state().addr is always '') and
-       ownedAddr is only set by the Terra chain loader, which the
-       TON NFT module never calls — so this step never completed
-       even with his TON wallet connected. TON source first; the
-       old reads stay as harmless fallbacks. Like every step here,
-       once earned it is persisted (never un-earned by a later
-       disconnect) — see how s.frog / ff_practice_won behave. */
-    try { if (window.__tonWallet) w = String(window.__tonWallet); } catch (e) {}
-    if (!w) { try { if (window.__ffwallet && __ffwallet.state) w = __ffwallet.state().addr || ''; } catch (e) {} }
-    if (!w) { try { w = ownedAddr || ''; } catch (e) {} }
-    if (w) s.wallet = true;                                   /* real event: a wallet is connected / looked up */
-    try { if (typeof ownedTokens !== 'undefined' && ownedTokens.length > 0) s.frog = true; } catch (e) {} /* real event: holds a frog */
-    if (lsGet('ff_practice_won')) s.practice = true;          /* set by endPractice on a win */
-    if (lsGet('ff_real_fight')) s.fight = true;               /* set by startRun */
-    lsSet('ff_steps_done', JSON.stringify(s));
-    return s;
-  }
-  var lastStepsJson = '';
-  function renderSteps(){
-    var card = $id('ffsCard'), list = $id('ffsList');
-    if (!card || !list) return;
-    var s = stepsState();
-    var doneCount = STEP_DEFS.filter(function(d){ return s[d.id]; }).length;
-    if (doneCount >= STEP_DEFS.length) {           /* all 4 done — gone for good */
-      if (card.style.display !== 'none') card.style.display = 'none';
-      return;
-    }
-    var sig = JSON.stringify(s) + '|' + (typeof lang !== 'undefined' ? lang : '');
-    if (sig === lastStepsJson && card.style.display !== 'none') return;
-    lastStepsJson = sig;
-    var title = $id('ffsTitle'); if (title) title.textContent = t('ffsTitle');
-    list.innerHTML = STEP_DEFS.map(function(d){
-      var done = !!s[d.id];
-      return '<div class="ffsRow' + (done ? ' done' : '') + '"><span class="ffsBox">' + (done ? '✓' : '') + '</span><span>' + t(d.key) + '</span></div>';
-    }).join('');
-    card.style.display = 'block';
-  }
 
   /* ---------- FIRST-ENTRY GUIDE ---------- */
   var GUIDE = [
@@ -7397,13 +7335,12 @@ discountMaxPct of the price);
   /* ---------- language + boot ---------- */
   function localize(){
     var pb = $id('practiceBtnTxt'); if (pb) pb.textContent = t('ffpracBtn');
-    lastStepsJson = ''; renderSteps();
     if (guideIdx >= 0) guideShow(guideIdx);
   }
   var langSel = $id('langSel');
   if (langSel) langSel.addEventListener('change', function(){ setTimeout(localize, 60); });
   localize();
-  setInterval(function(){ renderSteps(); tickTips(); }, 2000);
+  setInterval(function(){ tickTips(); }, 2000);
   setInterval(tickTips, 450);
   setTimeout(guideStart, 800);
 })();
@@ -11874,7 +11811,7 @@ discountMaxPct of the price);
   'use strict';
   var byId = function(id){ return document.getElementById(id); };
   function move(id, dest){ var el = byId(id), d = byId(dest); if (el && d) d.appendChild(el); }
-  move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('ffsCard', 'viewHome'); move('potCard', 'viewHome'); move('fighterCard', 'viewHome');
+  move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('potCard', 'viewHome'); move('fighterCard', 'viewHome'); /* GG-C28A16: ffsCard gone with the FIRST STEPS card */
   move('ffmktCard', 'viewMarket'); move('ffbShopCard', 'viewMarket'); move('fflBoxCard', 'viewMarket'); move('nfrogCard', 'viewMarket'); move('tgBgShopCard', 'viewMarket');
   move('walletCard', 'viewWallet'); /* GG-065148: #discCard + #ffrefCard removed at Goliath's request — no longer relocated into the wallet view. */
   move('boardCard', 'viewRank'); move('ffbRankCard', 'viewRank');
