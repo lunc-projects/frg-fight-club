@@ -475,6 +475,13 @@ body.playing .topbar{display:none;}
 .ffbItem .fx{display:block;font-size:11.5px;color:var(--emer);font-weight:800;margin-top:2px;}
 .ffbItem .pr{display:block;font-size:13px;color:var(--gold);font-weight:800;margin-top:3px;}
 .ffbItem .left{display:block;font-size:11px;color:var(--mut);font-weight:700;margin-top:2px;}
+/* GG-EFA81A (Goliath): the nine base boosts are CONSUMED in the
+   Cave — their shop cards carry an orange frame, a short cave
+   tag and an info subtext. The four premium scales are never
+   consumed in the cave and carry none of this. */
+.ffbItem.caveUse{border:2px solid #ff8c1a;box-shadow:0 0 0 1px rgba(255,140,26,.35),0 0 10px rgba(255,140,26,.22);}
+.ffbItem .caveTag{display:block;font-size:11px;font-weight:900;color:#ffa63d;letter-spacing:.05em;margin-top:3px;}
+.ffbItem .caveSub{display:block;font-size:10.5px;font-weight:700;color:#ffb066;margin-top:1px;}
 .ffbItem button{margin-top:6px;width:100%;border:1px solid rgba(23,214,124,.55);border-radius:10px;padding:9px 4px;font-weight:800;font-size:13px;background:linear-gradient(180deg,#1fe08a,#0da35e 55%,#078048);color:#04160c;min-height:42px;}
 .ffbItem button:disabled{opacity:.45;filter:grayscale(.6);}
 .propTag{font-size:9.5px;background:#5b21b6;color:#e9d5ff;border-radius:6px;padding:2px 6px;letter-spacing:.08em;vertical-align:middle;}
@@ -907,6 +914,10 @@ window.__tgEnvApply = function(env){
 #tgCaveSheet .caveWarn{color:#ffb3a0;font-weight:800}
 #tgCaveSheet .caveBoostRow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 #tgCaveSheet .caveBoost{flex:1 1 28%;padding:10px 6px;border-radius:12px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:13px;font-weight:800;cursor:pointer}
+/* GG-EFA81A: a cave-consumable boost carries the orange frame in
+   the picker too (the scales never do); the .on gold below still
+   wins once the boost is picked. */
+#tgCaveSheet .caveBoost.caveUse{border:2px solid #ff8c1a}
 #tgCaveSheet .caveBoost.on{border-color:rgba(232,193,90,.9);background:rgba(232,193,90,.18);color:#ffe9a8}
 #tgCaveSheet .caveBoost:disabled{opacity:.45;cursor:default}
 #tgCaveSheet .caveGo{width:100%;margin-top:12px;padding:12px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
@@ -2082,8 +2093,8 @@ Object.assign(I.zh,{mode2dLocked:"2D 模式仅限 NFT 持有者 — 没有青蛙
 Object.assign(I.en,{mintSign:"Mint a frog fight to earn GRAM rewards."});
 Object.assign(I.es,{mintSign:"Acuña un Frog Fight y gana recompensas GRAM."});
 /* FFB boost strings (en + es full; other languages fall back to en) */
-Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect your GRAM wallet with the 💎 button at the top of the page — your boosts live in that wallet. Boosts are real NFTs; buying and equipping opens with the GRAM wallet phase.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay GRAM to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"🏆 1ST PLACE PRIZE", ffbPrizeTxt:"1 Frog Fighter + 💎 5 GRAM", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
-Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta tu billetera GRAM con el botón 💎 en la parte superior de la página — tus potenciadores viven en esa billetera. Los potenciadores son NFT reales; comprar y equipar se abre con la fase de billetera GRAM.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga GRAM a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"🏆 PREMIO 1ER LUGAR", ffbPrizeTxt:"1 Frog Fighter + 💎 5 GRAM", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
+Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect your GRAM wallet with the 💎 button at the top of the page — your boosts live in that wallet. Boosts are real NFTs; buying and equipping opens with the GRAM wallet phase.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay GRAM to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"🏆 1ST PLACE PRIZE", ffbPrizeTxt:"1 Frog Fighter + 💎 5 GRAM", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbCaveTag:"🕳️ CAVE", ffbCaveSub:"Consumed in the Cave", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
+Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta tu billetera GRAM con el botón 💎 en la parte superior de la página — tus potenciadores viven en esa billetera. Los potenciadores son NFT reales; comprar y equipar se abre con la fase de billetera GRAM.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga GRAM a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"🏆 PREMIO 1ER LUGAR", ffbPrizeTxt:"1 Frog Fighter + 💎 5 GRAM", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbCaveTag:"🕳️ CUEVA", ffbCaveSub:"Se consume en la cueva", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
 /* GG-05F83E (Goliath): the 🎁 INVITE & EARN poster strings — ES/EN authored; every other language falls back to EN through t(), like the rest of the long copy. */
 Object.assign(I.en, { ffRefPosterTitle:"INVITE & EARN!", ffRefPosterTxt:"Earn 1% of your guests' purchases, in Stars to your balance.", ffRefPosterBtn:"Invite" });
 Object.assign(I.es, { ffRefPosterTitle:"¡INVITA Y GANA!", ffRefPosterTxt:"Gana el 1% de las compras de tus invitados, en Estrellas a tu saldo.", ffRefPosterBtn:"Invitar" });
@@ -4443,6 +4454,13 @@ function ffbShopCard(item, type, issued){
   /* GG-5038D6: scale-family boost art renders at full size, the
      same box as the chests — the shrink class is no longer applied. */
   const scaleCls = '';
+  /* GG-EFA81A (Goliath): the nine base boosts are CONSUMED in the
+     Cave — their cards get the orange frame, a short cave tag and
+     an info subtext saying so. The four premium scales are never
+     consumed in the cave (and the chests are not boosts), so they
+     carry none of it. The shop cards carried NO per-item sign
+     before this — the tag + subtext are a new element. */
+  const caveUse = ['LILY', 'GPILL', 'PADS', 'LEGS', 'RPILL', 'TONGUE', 'FORCE', 'WINGS', 'X2'].includes(item.code);
   /* GG-54DC92: a panel-set Stars price for this code is THE
      price (the server charges it, sale or not) — print it with
      its GRAM twin at the live rate, the sheet's Stars-priced
@@ -4460,8 +4478,9 @@ function ffbShopCard(item, type, issued){
   const priceHtml = fixedStars != null
     ? '⭐ ' + fixedStars
     : (pct ? '<s>' + window.tgStarsFmt(tonRefTon(item.price)) + '</s> ' : '') + window.tgStarsFmt(tonRefTon(ffbPriceNow(item))) + (pct ? ' 🏷️' : '');
-  return '<div class="ffbItem' + scaleCls + '"><img src="' + item.art + '" alt="" loading="lazy"><b>' + (featured ? '⭐ ' : '') + esc(item.name) + '</b>' +
+  return '<div class="ffbItem' + scaleCls + (caveUse ? ' caveUse' : '') + '"><img src="' + item.art + '" alt="" loading="lazy"><b>' + (featured ? '⭐ ' : '') + esc(item.name) + '</b>' +
     '<span class="fx">' + fxLine + '</span>' +
+    (caveUse ? '<span class="caveTag">' + t('ffbCaveTag') + '</span><span class="caveSub">' + t('ffbCaveSub') + '</span>' : '') +
     '<span class="pr">' + priceHtml + '</span>' +
     (left != null ? '<span class="left">' + left + ' / ' + cap + ' ' + t('ffbLeft') + '</span>' : '') +
     '<button type="button" data-buy="' + type + ':' + item.code + '"' + (soldOut ? ' disabled' : '') + '>' + (soldOut ? t('ffbSoldOut') : t('ffbBuy')) + '</button></div>';
@@ -11996,7 +12015,7 @@ discountMaxPct of the price);
         'Las vidas se descuentan al entrar: primero las 20 vidas gratis del día y después las vidas extra (cajas de vidas, misiones, el estanque). Con menos de 20 vidas, la rana pelea menos veces.',
         'Cada vez que vence al Rey, ganas la recompensa normal del Rey (0,00103 GRAM, o 0,00155 GRAM si tu rana está evolucionada) y se suma al total acumulado de la estancia.',
         'Mientras está en la cueva, esa rana no puede pelear en el Coliseo, ni venderse en el mercado, ni evolucionar, ni entrar a PvP.',
-        'Los potenciadores elegidos se consumen cuando la estancia termina. Puedes rescatar a tu luchador cuando quieras con ⛏️ RESCATAR LUCHADOR: recibes el informe (batallas ganadas y perdidas, Reyes derrotados y el total acumulado en GRAM, que se acredita en ese momento). Si rescatas antes de tiempo, cuentan solo las peleas ya jugadas y las vidas no usadas se pierden.']],
+        'Los potenciadores elegidos se consumen cuando la estancia termina, excepto las escamas premium (Silver, Gold, Diamond y Crimson), que nunca se consumen en la cueva y vuelven a tu billetera. Puedes rescatar a tu luchador cuando quieras con ⛏️ RESCATAR LUCHADOR: recibes el informe (batallas ganadas y perdidas, Reyes derrotados y el total acumulado en GRAM, que se acredita en ese momento). Si rescatas antes de tiempo, cuentan solo las peleas ya jugadas y las vidas no usadas se pierden.']],
       ['⚙️ Ajustes', [
         'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
         'Y aquí mismo puedes volver a leer esta guía cuando quieras. 📖']]
@@ -12101,7 +12120,7 @@ discountMaxPct of the price);
         'The lives are charged on entry: first the 20 free daily lives, then your extra lives (life boxes, missions, the Pond). With fewer than 20 lives, the frog fights fewer runs.',
         'Every time it beats the King, you earn the normal King bounty (0.00103 GRAM, or 0.00155 GRAM if your frog is evolved), added to the stay\u2019s accumulated total.',
         'While it is in the cave, that frog cannot fight in the Coliseum, be listed on the market, evolve, or enter PvP.',
-        'The chosen boosts are consumed when the stay ends. You can rescue your fighter any time with ⛏️ RESCUE FIGHTER: you get the report (battles won and lost, Kings defeated and the accumulated GRAM total, credited at that moment). If you rescue early, only the runs already fought count and the unused lives are lost.']],
+        'The chosen boosts are consumed when the stay ends, except the premium scales (Silver, Gold, Diamond and Crimson), which are never consumed in the Cave and return to your wallet. You can rescue your fighter any time with ⛏️ RESCUE FIGHTER: you get the report (battles won and lost, Kings defeated and the accumulated GRAM total, credited at that moment). If you rescue early, only the runs already fought count and the unused lives are lost.']],
       ['⚙️ Settings', [
         'In Settings (⚙️) you change the game language and sound.',
         'And right here you can read this guide again any time. 📖']]
@@ -12612,6 +12631,10 @@ discountMaxPct of the price);
       bandNames: ['65–75%', '75–85%', '85–92%', '100%']
     };
   }
+  /* GG-EFA81A: the nine boosts the cave CONSUMES at stay end —
+     their picker buttons carry the orange frame; the four
+     premium scales are never consumed and stay unmarked. */
+  var CAVE_USE = { LILY: 1, GPILL: 1, PADS: 1, LEGS: 1, RPILL: 1, TONGUE: 1, FORCE: 1, WINGS: 1, X2: 1 };
   var cave = null;        /* last tgPublic.cave seen */
   var myBoosts = [];      /* last tgPublic.boosts seen */
   var livesNow = 0;       /* last tgPublic.lives seen */
@@ -12848,7 +12871,7 @@ discountMaxPct of the price);
       h += '<div class="caveBoostRow">';
       avail.forEach(function(b){
         var key = b.coll + ':' + b.code + ':' + b.at;
-        h += '<button type="button" class="caveBoost' + (entry.sel[key] ? ' on' : '') + '" data-cave-boost="' + escH(key) + '">' + escH(b.code) + '</button>';
+        h += '<button type="button" class="caveBoost' + (CAVE_USE[b.code] ? ' caveUse' : '') + (entry.sel[key] ? ' on' : '') + '" data-cave-boost="' + escH(key) + '">' + escH(b.code) + '</button>';
       });
       h += '</div>';
     } else {
@@ -12962,7 +12985,7 @@ discountMaxPct of the price);
         h += '<div class="caveBoostRow">';
         avail.forEach(function(b){
           var key = b.coll + ':' + b.code + ':' + b.at;
-          h += '<button type="button" class="caveBoost' + (mine[key] ? ' on' : '') + '" data-batch-boost="' + escH(r) + '|' + escH(key) + '">' + escH(b.code) + '</button>';
+          h += '<button type="button" class="caveBoost' + (CAVE_USE[b.code] ? ' caveUse' : '') + (mine[key] ? ' on' : '') + '" data-batch-boost="' + escH(r) + '|' + escH(key) + '">' + escH(b.code) + '</button>';
         });
         h += '</div>';
       } else {

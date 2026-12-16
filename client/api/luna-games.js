@@ -14089,7 +14089,9 @@ async function tgPondTouch(p, now, fresh) {
    boost instances are consumed when the stay ENDS — at
    completion (first settle that sees all runs due) or at
    rescue — never at entry, and never if the stay ends before
-   a single run resolved.
+   a single run resolved. GG-EFA81A: the four premium scales
+   are the exception — they are never consumed by the cave
+   (see tgCaveConsumeBoosts).
 
    IN-FLIGHT STAYS (the GG-E1EC89 transition): stays created
    before this change resolved their runs under the LEGACY
@@ -14309,14 +14311,30 @@ function tgCaveStayTotals(stay, from, to) {
   out.gramNano = out.kingKills * (stay.evolved ? stay.bountyEvoNano : stay.bountyNano);
   return out;
 }
+/* GG-EFA81A (Goliath): the four premium SCALES — SILVER, GOLD,
+   DIAMOND, CRIMSON, the FROG_CTL_FFBP_CODES family — are NEVER
+   consumed by the cave. A scale committed to a stay still counts
+   for the stay (boost count / band, effects) exactly as before,
+   but when the stay ends the instance STAYS in the player's
+   wallet, un-committed and reusable in a later stay. Every other
+   boost (the FROG_CTL_FFB_CODES nine) is consumed at stay end
+   exactly as before. The 45-day expiry (tgBoostsClean) is NOT
+   touched: it still applies to scales like everything else. */
+const TG_CAVE_SCALE_CODES = new Set(FROG_CTL_FFBP_CODES);
 /* Consume a stay's chosen boost instances from the record —
    each instance at most once, and only instances still held
-   (an instance that expired mid-stay is simply absent). */
+   (an instance that expired mid-stay is simply absent).
+   GG-EFA81A: scale instances are exempt — they are never
+   removed here; the stay's boostsConsumed flag still flips so
+   no exit path ever revisits the stay. */
 function tgCaveConsumeBoosts(p, stay) {
   if (!stay || stay.boostsConsumed) return false;
   stay.boostsConsumed = true;
   if (!stay.boosts.length) return true;
-  const keys = new Set(stay.boosts.map(tgEqKey));
+  const keys = new Set(stay.boosts
+    .filter((b) => !TG_CAVE_SCALE_CODES.has(String(b.code || '').toUpperCase()))
+    .map(tgEqKey));
+  if (!keys.size) return true;
   p.boosts = (Array.isArray(p.boosts) ? p.boosts : []).filter((b) => !keys.has(tgEqKey(b)));
   tgEqBoostsClean(p);
   return true;
@@ -14374,8 +14392,14 @@ function tgCaveView(p, now) {
   const raw = (p && Array.isArray(p.caves)) ? p.caves : [];
   for (const v of raw) {
     const st = tgCaveNormStay(v);
-    for (const b of st.boosts) committed.push(tgEqKey(b));
+    /* GG-EFA81A: only UNCLAIMED stays commit their boosts — the
+       same rule the send validations apply. A claimed stay has
+       released its boosts (the consumables were removed at
+       consumption; the scales stayed in the wallet), so listing
+       a surviving scale as committed here would grey it out in
+       the entry picker while the API accepts it. */
     if (st.claimed) continue;
+    for (const b of st.boosts) committed.push(tgEqKey(b));
     const due = tgCaveDueRuns(st, now);
     const t = tgCaveStayTotals(st, 0, due);
     stays.push({
