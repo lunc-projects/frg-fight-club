@@ -11631,20 +11631,26 @@ async function tgCommissionReverse(comm) {
    Stars). DIRECT referrals only (one level: the buyer's
    own refBy), and never to the buyer himself.
 
-   WHAT COUNTS mirrors the commission's qualifying sales —
-   goods purchases at the same completion points: Telegram
-   Stars invoice payments reaching 'credited' in
-   tgStarsProcessPayment, internal-balance purchases
-   completing in tgStarsPayBalance, and P2P sales
-   COMPLETING in tgMarketSettle — with ONE deliberate
-   difference: the life box ('lives') COUNTS here.
-   Goliath's life-box exception was stated for the YouTuber
-   commission only; this request named no exception ("las
-   compras de cada referido"), and the reply on GG-6F8F0F
-   says the scope plainly so he can strike it if he meant
-   otherwise. Still NOT purchases: balance top-ups
-   ('topup:*' — buying balance is not a purchase) and PvP
-   stakes ('pvp:*' — a stake is not a purchase).
+   WHAT COUNTS is the commission's qualifying sales, with
+   the SAME scope — goods purchases at the same completion
+   points: Telegram Stars invoice payments reaching
+   'credited' in tgStarsProcessPayment, internal-balance
+   purchases completing in tgStarsPayBalance, and P2P sales
+   COMPLETING in tgMarketSettle. The life box ('lives')
+   counted here at first (GG-6F8F0F — Goliath's exception
+   was then stated for the YouTuber commission only), until
+   GG-73541F, where he extended the exception to the
+   referral earning too ("Los referidos ganan 1% de todo
+   excepto de venta de las cajas de vida"): since then
+   tgRefEarnQualifies IS tgCommissionQualifies and 'lives'
+   qualifies for NEITHER earning. The change is NOT
+   retroactive: life-box sales credited before it keep the
+   refEarn recorded on their payment record, and a refund
+   still reverses that recorded amount exactly (the
+   reversal reads the record, never the scope). Still NOT
+   purchases: balance top-ups ('topup:*' — buying balance
+   is not a purchase) and PvP stakes ('pvp:*' — a stake is
+   not a purchase).
 
    STACKING: the 1% is independent of and in addition to
    Gangalee94's commission — both accrue on the same sale, each
@@ -11671,8 +11677,13 @@ async function tgCommissionReverse(comm) {
    untouched by this block. */
 const TG_REFERRAL_PCT = 1;
 function tgRefEarnQualifies(product) {
-  const s = String(product || '');
-  return s === 'lives' || tgCommissionQualifies(s);
+  /* GG-73541F: the scope is now EXACTLY the commission's —
+     Goliath extended his life-box exception to the referral
+     earning ("Los referidos ganan 1% de todo excepto de
+     venta de las cajas de vida — arregla eso"), so this
+     reuses tgCommissionQualifies outright: 'lives' no longer
+     qualifies here either. */
+  return tgCommissionQualifies(product);
 }
 function tgRefEarnBlank(referrerId) {
   return { uid: String(referrerId || ''), starsMilli: 0, starsDebtMilli: 0, landedStars: 0, accruedStarsMilli: 0, updated: 0 };
@@ -12408,11 +12419,12 @@ async function tgStarsProcessPayment(ev) {
   }
   /* GG-6F8F0F: the buyer's REFERRER earns 1% of this
      purchase (house-funded — see the referral-earnings
-     block). Life boxes COUNT here (unlike the commission);
-     the accrual is claim-guarded on THIS charge id under
-     its own refearn claim key, and what it accrued is
-     recorded on the payment so a later owner refund
-     (refund_mark) reverses exactly this much. */
+     block). Life boxes do NOT count (GG-73541F — the same
+     exception as the commission); the accrual is
+     claim-guarded on THIS charge id under its own refearn
+     claim key, and what it accrued is recorded on the
+     payment so a later owner refund (refund_mark) reverses
+     exactly this much. */
   if (tgRefEarnQualifies(rec.product)) {
     const refEarn = await tgRefEarnAccrue({ id: 'pay:' + chargeId, currency: 'stars', stars: rec.stars, product: rec.product, buyerId: rec.uid });
     if (refEarn) {
