@@ -14027,54 +14027,64 @@ async function tgPondTouch(p, now, fresh) {
    fewer runs. Unused lives are NEVER returned on an early
    rescue (the entry sheet warns exactly that).
 
-   A RUN mirrors the manual run: climb the ladder of 6 rivals
-   and, if all six fall, face THE FROG KING. Each rival battle
-   is won with the stay's FIXED WIN RATE instead of the manual
-   combat odds. The rate is drawn ONCE at entry from the band
-   set by the number of boosts (0-3) the player equips for the
-   stay — Goliath's bands:
+   The rate is drawn ONCE at entry from the band set by the
+   number of boosts (0-3) the player equips for the stay —
+   Goliath's bands:
        0 boosts  65-75% · 1 boost  75-85% · 2 boosts  85-92%
        3 boosts  100% flat.
    An EVOLVED fighter (a ready evolution on that NFT) draws
    from the TOP 30% of its band; a normal fighter from the
    whole band. The drawn rate is stored on the stay.
 
-   The KING fight resolves with the game's OWN combat math,
-   ported server-side (tgCaveKingWin): the page engine's ATK
-   table and the King's own RIVALS line (hp 200, dmg x1.35,
-   block .44, aggro .88, decide 240ms), with the DAILY SCALING
-   applied exactly as the manual King applies it (+100 hp and
-   +15% damage per lives-spent tier — the tier is snapshotted
-   at entry from the lives spent today INCLUDING this stay's
-   debit). Best of 3 rounds, HP reset per round, 60-second
-   rounds, like the engine. A King kill pays the NORMAL bounty
-   (the live kingBountyGram / kingBountyEvoGram rates,
-   snapshotted at entry so a stay's report can never drift
-   with a mid-stay config change) into the stay's accumulated
-   GRAM — credited to the player's `gram` balance, with
-   `gramEarned` grown in the same write, EXACTLY ONCE at
-   rescue (the tgFight credit discipline, moved to the claim).
+   GG-E1EC89 (Goliath, GG-C95A23 — "la tasa debería ser
+   contra el rey"): a RUN no longer climbs the rival ladder.
+   Every run goes DIRECTLY to THE FROG KING and the stay's
+   drawn rate IS the King-win probability for that run: one
+   seeded draw per run, kill or no kill. Each run counts as
+   exactly ONE fight — a win on a kill, a loss otherwise.
+   A King kill pays the NORMAL bounty (the live
+   kingBountyGram / kingBountyEvoGram rates, snapshotted at
+   entry so a stay's report can never drift with a mid-stay
+   config change) into the stay's accumulated GRAM — credited
+   to the player's `gram` balance, with `gramEarned` grown in
+   the same write, EXACTLY ONCE at rescue (the tgFight credit
+   discipline, moved to the claim). Manual (non-cave) play is
+   completely untouched by this section.
 
    Resolution is LAZY and DETERMINISTIC: the stay carries a
    per-stay seed and every run's outcome is a pure function of
    (seed, run index) — a status read and the rescue always
    compute the same runs from the elapsed time, with no
-   re-rolling. The side effects a manual run produces are
-   applied by tgCaveSettle under a per-stay watermark
-   (`counted`): each run's matches land in the lifetime
-   fights/wins and the daily state's wins/King-wins exactly
-   once, so cave King kills feed the GG-540271 scaling
-   counters (and the M2 mission count) exactly like manual
-   ones. The chosen boost instances are consumed when the stay
-   ENDS — at completion (first settle that sees all runs due)
-   or at rescue — never at entry, and never if the stay ends
-   before a single run resolved. */
+   re-rolling. The side effects are applied by tgCaveSettle
+   under a per-stay watermark (`counted`): each run lands in
+   the LIFETIME fights/wins/King-wins exactly once. Cave
+   results do NOT touch the daily state's wins/King-wins
+   (GG-E1EC89): the M2 mission count and the manual-play
+   scaling counters are fed by manual play only. The chosen
+   boost instances are consumed when the stay ENDS — at
+   completion (first settle that sees all runs due) or at
+   rescue — never at entry, and never if the stay ends before
+   a single run resolved.
+
+   IN-FLIGHT STAYS (the GG-E1EC89 transition): stays created
+   before this change resolved their runs under the LEGACY
+   ladder + combat-sim rules (tgCaveRunResultLegacy /
+   tgCaveKingWin, kept verbatim below — the sim also reads
+   the stay's snapshotted kingTier). A stay's `directFrom`
+   field is the first run index under the DIRECT rules: the
+   first settle under this code stamps it at the stay's
+   `counted` watermark, so runs whose side effects already
+   landed keep their legacy outcomes and every later run
+   resolves direct at the stay's drawn rate — the % the
+   entry sheet showed the player. New stays are created
+   with directFrom 0. */
 const TG_CAVE_MS = 6 * 3600 * 1000;          /* the stay: 6 hours */
 const TG_CAVE_MAX_RUNS = 20;                 /* up to 20 runs (lives) per stay */
 const TG_CAVE_RUN_MS = TG_CAVE_MS / TG_CAVE_MAX_RUNS; /* one run every 18 minutes */
 const TG_CAVE_BANDS = [[0.65, 0.75], [0.75, 0.85], [0.85, 0.92], [1, 1]]; /* Goliath's win-rate bands by equipped boost count */
 /* The King's own line from the page engine's RIVALS table —
-   the cave's King fight uses these exact figures. */
+   the LEGACY cave King fight (pre-GG-E1EC89 runs only) uses
+   these exact figures. */
 const TG_CAVE_KING = { hp: 200, dmg: 1.35, block: 0.44, aggro: 0.88, decideMs: 240 };
 /* The base fighter the engine fields (playerMaxHp 100, dmgMul
    1, the ATK table) played by a competent auto-pilot: decide
@@ -14108,6 +14118,15 @@ function tgCaveRng(seed, parts) {
 }
 function tgCaveNormStay(v) {
   const o = (v && typeof v === 'object') ? v : {};
+  /* GG-E1EC89: the first run index resolved under the DIRECT
+     rules. Absent on pre-change records (-1 = unstamped; the
+     first settle stamps it at `counted`, and every reader
+     falls back to `counted` until then — see tgCaveDirectFrom). */
+  const directFrom = (function () {
+    if (o.directFrom == null || o.directFrom === '') return -1;
+    const d = Math.floor(Number(o.directFrom));
+    return (Number.isFinite(d) && d >= 0) ? d : -1;
+  })();
   const boosts = [];
   if (Array.isArray(o.boosts)) {
     for (const b of o.boosts) {
@@ -14132,6 +14151,7 @@ function tgCaveNormStay(v) {
     bountyNano: Math.max(0, Math.floor(Number(o.bountyNano) || 0)),
     bountyEvoNano: Math.max(0, Math.floor(Number(o.bountyEvoNano) || 0)),
     counted: Math.max(0, Math.floor(Number(o.counted) || 0)),
+    directFrom,
     seed: String(o.seed || ''),
     claimed: !!o.claimed,
     claimedAt: Math.floor(Number(o.claimedAt) || 0),
@@ -14207,10 +14227,22 @@ function tgCaveKingWin(stay, runIdx) {
   }
   return pRounds >= 2;
 }
-/* One run, resolved purely: climb rivals 0..5 at the stay's
-   fixed win rate; a loss ends the run; six wins reach the King.
+/* The first run index of a stay that resolves under the
+   GG-E1EC89 DIRECT rules. A stamped directFrom wins; an
+   unstamped (pre-change) stay falls back to its `counted`
+   watermark — the runs whose side effects already landed
+   under the legacy rules. */
+function tgCaveDirectFrom(stay) {
+  const d = Math.floor(Number(stay && stay.directFrom));
+  if (Number.isFinite(d) && d >= 0) return Math.min(d, Math.max(0, Math.floor(Number(stay.runs) || 0)));
+  return Math.max(0, Math.floor(Number((stay && stay.counted) || 0)));
+}
+/* LEGACY (pre-GG-E1EC89) run resolution, kept verbatim for
+   the already-counted runs of in-flight stays: climb rivals
+   0..5 at the stay's fixed win rate; a loss ends the run;
+   six wins reach the King, decided by the combat sim.
    Returns the run's match ledger. */
-function tgCaveRunResult(stay, runIdx) {
+function tgCaveRunResultLegacy(stay, runIdx) {
   const rng = tgCaveRng(stay.seed, ['run', runIdx]);
   let wins = 0, losses = 0, kingKills = 0, reachedKing = false;
   for (let r = 0; r < FFR_LAST_RIVAL_IDX; r++) {
@@ -14221,6 +14253,20 @@ function tgCaveRunResult(stay, runIdx) {
   if (tgCaveKingWin(stay, runIdx)) { wins++; kingKills = 1; }
   else losses++;
   return { battles: wins + losses, wins, losses, kingKills, reachedKing };
+}
+/* GG-E1EC89 run resolution: the run goes DIRECTLY to the
+   King — one seeded draw against the stay's drawn rate.
+   Exactly one fight: a win (and the kill) on a kill, a loss
+   otherwise. */
+function tgCaveRunResultDirect(stay, runIdx) {
+  const rng = tgCaveRng(stay.seed, ['run', runIdx]);
+  const kill = rng() < stay.winRate;
+  return { battles: 1, wins: kill ? 1 : 0, losses: kill ? 0 : 1, kingKills: kill ? 1 : 0, reachedKing: true };
+}
+/* One run, resolved purely — legacy below the stay's
+   directFrom boundary, direct from there on. */
+function tgCaveRunResult(stay, runIdx) {
+  return runIdx < tgCaveDirectFrom(stay) ? tgCaveRunResultLegacy(stay, runIdx) : tgCaveRunResultDirect(stay, runIdx);
 }
 /* The stay's ledger over runs [from, to): match wins/losses,
    King kills, and the accumulated GRAM (integer nanograms at
@@ -14253,7 +14299,9 @@ function tgCaveConsumeBoosts(p, stay) {
 /* Apply the record side effects of every run that has come
    due across the player's unclaimed stays (the tgCaveSettle
    watermark discipline — see the block comment). Mutates p
-   and s; returns true when anything changed. A stay whose
+   only (GG-E1EC89: the daily state `s` is accepted for
+   signature compatibility with the callers and is NOT
+   written); returns true when anything changed. A stay whose
    runs are ALL due has ENDED: its boosts are consumed here
    if at least one run resolved (an early rescue consumes
    them in tgCaveRescue under the same rule). */
@@ -14264,14 +14312,22 @@ function tgCaveSettle(p, s, now) {
     if (stay.claimed) continue;
     const due = tgCaveDueRuns(stay, now);
     if (due > stay.counted) {
+      /* GG-E1EC89 transition: the first settle under the
+         direct rules stamps the stay's boundary at the runs
+         already counted — those keep their legacy outcomes;
+         every run in this window is at or past the boundary
+         and resolves direct. */
+      if (!(stay.directFrom >= 0)) { stay.directFrom = stay.counted; changed = true; }
       const t = tgCaveStayTotals(stay, stay.counted, due);
       p.fights = Number(p.fights || 0) + t.battles;
       p.wins = Number(p.wins || 0) + t.wins;
       if (t.kingKills > 0) p.kingWins = Number(p.kingWins || 0) + t.kingKills;
-      if (s) {
-        s.wins = Number(s.wins || 0) + t.wins;
-        if (t.kingKills > 0) s.kingWins = Number(s.kingWins || 0) + t.kingKills;
-      }
+      /* GG-E1EC89: the DAILY state (s.wins / s.kingWins) is
+         NOT touched — cave results no longer feed the M2
+         mission count or the manual-play scaling counters.
+         Only the lifetime record above moves (fights / wins /
+         kingWins, the ranking inputs), plus gramEarned at
+         rescue with the bounty credit. */
       stay.counted = due;
       changed = true;
     }
@@ -16892,6 +16948,7 @@ export async function tgHandler(req, res) {
         bountyNano: Math.max(0, Math.round(Number(prices.kingBountyGram) * 1e9) || 0),
         bountyEvoNano: Math.max(0, Math.round(Number(prices.kingBountyEvoGram) * 1e9) || 0),
         counted: 0,
+        directFrom: 0, /* GG-E1EC89: born under the direct rules */
         seed: crypto.randomBytes(8).toString('hex'),
         claimed: false,
         claimedAt: 0,
@@ -17058,6 +17115,7 @@ export async function tgHandler(req, res) {
           bountyNano: Math.max(0, Math.round(Number(prices.kingBountyGram) * 1e9) || 0),
           bountyEvoNano: Math.max(0, Math.round(Number(prices.kingBountyEvoGram) * 1e9) || 0),
           counted: 0,
+          directFrom: 0, /* GG-E1EC89: born under the direct rules */
           seed: crypto.randomBytes(8).toString('hex'),
           claimed: false,
           claimedAt: 0,
