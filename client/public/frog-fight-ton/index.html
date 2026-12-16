@@ -12293,10 +12293,27 @@ discountMaxPct of the price);
       return !!(e && e.state !== 'ready');
     } catch (err) { return false; }
   }
-  function fmtLeft(ms){
-    var min = Math.max(0, Math.ceil(Number(ms || 0) / 60000));
-    var h = Math.floor(min / 60), m = min % 60;
-    return h > 0 ? (h + 'h ' + String(m).padStart(2, '0') + 'm') : (m + ' min');
+  /* GG-AA73E6: the countdown runs off the stay's ABSOLUTE end
+     (endsAt, ms epoch — the server sends it on every push);
+     a stay that arrives with only endsInMs is anchored once,
+     at adoption, to Date.now() + endsInMs. */
+  function stayLeftMs(st){
+    if (!st) return 0;
+    var end = Number(st.endsAt) || 0;
+    if (end > 0) return Math.max(0, end - Date.now());
+    return Math.max(0, Number(st.endsInMs) || 0);
+  }
+  function adoptCave(c){
+    if (c && Array.isArray(c.stays)) c.stays.forEach(function(st){
+      if (st && !(Number(st.endsAt) > 0) && st.endsInMs != null) st.endsAt = Date.now() + Math.max(0, Number(st.endsInMs) || 0);
+    });
+    return c;
+  }
+  function fmtClock(ms){
+    var sec = Math.max(0, Math.floor(Number(ms || 0) / 1000));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
+    return h > 0 ? (h + ':' + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0'))
+                 : (m + ':' + String(ss).padStart(2, '0'));
   }
   function fmtGram(nano){
     var g = Number(nano || 0) / 1e9;
@@ -12322,9 +12339,12 @@ discountMaxPct of the price);
       mid.style.cssText = 'flex:1;min-width:0;text-align:left';
       var nameHtml = '<div style="font-size:13px;font-weight:800;line-height:1.3">' + escH(tk.name || '') + '</div>';
       if (st) {
-        var line = st.complete ? s.done
-          : '🏔️ ' + s.inCave + ' · ' + st.runsFought + '/' + st.runs + ' ' + s.runs + ' · ' + fmtGram(st.gramNano) + ' ' + s.accumulated + ' · ⏳ ' + fmtLeft(st.endsInMs) + ' ' + s.left;
-        mid.innerHTML = nameHtml + '<div class="caveMeta">' + escH(line) + '</div>';
+        if (st.complete) {
+          mid.innerHTML = nameHtml + '<div class="caveMeta">' + escH(s.done) + '</div>';
+        } else {
+          var line = '🏔️ ' + s.inCave + ' · ' + st.runsFought + '/' + st.runs + ' ' + s.runs + ' · ' + fmtGram(st.gramNano) + ' ' + s.accumulated + ' · ';
+          mid.innerHTML = nameHtml + '<div class="caveMeta">' + escH(line) + '<span data-cave-tick="' + escH(st.id) + '">⏳ ' + escH(fmtClock(stayLeftMs(st))) + '</span> ' + escH(s.left) + '</div>';
+        }
       } else if (evoPendingOf(tk)) {
         mid.innerHTML = nameHtml + '<div class="caveMeta">' + escH(s.evoPending) + '</div>';
       } else {
@@ -12352,7 +12372,7 @@ discountMaxPct of the price);
     return '';
   };
   window.__tgCaveApply = function(d){
-    if (d && d.cave) cave = d.cave;
+    if (d && d.cave) cave = adoptCave(d.cave);
     if (d && Array.isArray(d.boosts)) myBoosts = d.boosts;
     if (d && d.lives != null) livesNow = Math.max(0, Math.floor(Number(d.lives) || 0));
     render();
@@ -12427,7 +12447,7 @@ discountMaxPct of the price);
       busy = false;
       var d = r.json;
       if (r.status === 200 && d) {
-        if (d.cave) cave = d.cave;
+        if (d.cave) cave = adoptCave(d.cave);
         /* GG-540271 parity: the stay's lives count as lives
            spent today in the page-side scaling counters. */
         try {
@@ -12456,7 +12476,7 @@ discountMaxPct of the price);
       busy = false;
       var d = r.json;
       if (r.status === 200 && d && d.report) {
-        if (d.cave) cave = d.cave;
+        if (d.cave) cave = adoptCave(d.cave);
         /* GG-540271 parity: cave King kills count in the
            page-side King-win scaling counter. */
         try {
@@ -12485,19 +12505,27 @@ discountMaxPct of the price);
     if (sheetNote) sheetNote.textContent = '';
     sheetOpen();
   }
-  /* The in-cave countdowns tick locally; a stay that completes
-     while the wallet is open re-reads the state once. */
-  var wasIncomplete = {};
+  /* GG-AA73E6: the in-cave countdown ticks LOCALLY every
+     second off each stay's absolute endsAt (re-synced by
+     every state push through __tgCaveApply / adoptCave) —
+     only the clock text is repainted per tick, never the
+     whole row. A stay that reaches zero flips to the
+     completed line and re-reads the state once. */
   setInterval(function(){
-    if (!cave || !Array.isArray(cave.stays)) return;
-    var dirty = false;
+    if (!cave || !Array.isArray(cave.stays) || !listEl) return;
+    var flipped = false;
     cave.stays.forEach(function(st){
-      st.endsInMs = Math.max(0, st.endsAt - Date.now());
-      if (!st.complete && st.endsInMs <= 0) { st.complete = true; dirty = true; }
+      if (!st || st.complete) return;
+      var left = stayLeftMs(st);
+      if (left <= 0) { st.complete = true; flipped = true; return; }
+      var el = listEl.querySelector('[data-cave-tick="' + st.id + '"]');
+      if (el) el.textContent = '⏳ ' + fmtClock(left);
     });
-    if (dirty && window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
-    render();
-  }, 30000);
+    if (flipped) {
+      render();
+      if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+    }
+  }, 1000);
   render();
 })();
 </script>
