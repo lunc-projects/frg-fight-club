@@ -14564,6 +14564,16 @@ const TG_PVP_PAY_TTL_SEC = 1800;    /* an unpaid challenge record */
 const TG_PVP_TTL_SEC = 3600;        /* an active challenge record */
 const TG_PVP_DONE_TTL_SEC = 86400;  /* a settled challenge, for status reads */
 const TG_PVP_MATCH_TTL_SEC = 1800;
+/* GG-C6C750: the PvP client build this server expects. The page
+   carries the same tag as PVP_BUILD (frog-fight-ton/index.html),
+   sends it on tgPvpRespond / tgPvpJoin, and it is stored on the
+   match record (aBuild / bBuild) and echoed on tgHello / tgState
+   as pvpBuild — so a Telegram webview still running a stale page
+   reloads itself once at boot, and every match record shows
+   which build each side ran. Bump BOTH constants together
+   whenever the PvP client or relay changes. */
+const TG_PVP_BUILD = 'c6c750-1';
+function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 const TG_PVP_HB_STALE_MS = 8000;
 const TG_PVP_START_GRACE_MS = 20000;
 
@@ -14746,7 +14756,7 @@ async function tgMarketSaleDm(l) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         chat_id: String(l.sellerTgId), text,
-        reply_markup: { inline_keyboard: [[{ text: '✍️ Firmar la transferencia / Sign the transfer', web_app: { url: TG_GAME_URL + '?startapp=market' } }]] },
+        reply_markup: { inline_keyboard: [[{ text: '✍️ Firmar la transferencia / Sign the transfer', web_app: { url: TG_GAME_URL + '?startapp=market&v=' + TG_PVP_BUILD } }]] },
       }),
     });
     const j = await r.json().catch(() => null);
@@ -14783,7 +14793,7 @@ async function tgMintPaidDm(order) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         chat_id: String(TG_ADMIN_ID), text,
-        reply_markup: { inline_keyboard: [[{ text: '📦 Entregas / Deliveries', web_app: { url: TG_GAME_URL + '?startapp=panel' } }]] },
+        reply_markup: { inline_keyboard: [[{ text: '📦 Entregas / Deliveries', web_app: { url: TG_GAME_URL + '?startapp=panel&v=' + TG_PVP_BUILD } }]] },
       }),
     });
     const j = await r.json().catch(() => null);
@@ -14814,6 +14824,12 @@ function tgPvpPublicMatch(m, uid) {
     foeUser: role === 'a' ? (m.bUser || '') : (m.aUser || ''),
     myFighter: role === 'a' ? (m.aFighter || null) : (m.bFighter || null),
     foeFighter: role === 'a' ? (m.bFighter || null) : (m.aFighter || null),
+    /* GG-C6C750: each side's client build tag, as posted at
+       respond / join — a future frozen match can be read
+       straight off the record. */
+    aBuild: m.aBuild || '', bBuild: m.bBuild || '',
+    myBuild: role === 'a' ? (m.aBuild || '') : (m.bBuild || ''),
+    foeBuild: role === 'a' ? (m.bBuild || '') : (m.aBuild || ''),
     winner: m.winner || '',
     winnerRole: m.winner ? (String(m.winner) === String(uid) ? 'me' : 'foe') : '',
     payMethod: m.payMethod || '',
@@ -15608,6 +15624,9 @@ export async function tgHandler(req, res) {
         a: String(ch.from), b: String(ch.to),
         aName: ch.fromName || '', bName: ch.toName || '', aUser: ch.fromUser || '', bUser: ch.toUser || '',
         status: 'forming', aFighter: null, bFighter: ffpvpCleanFighter(body.fighter),
+        /* GG-C6C750: the challenged's client build tag rides
+           the match record from creation. */
+        aBuild: '', bBuild: tgPvpBuildTag(body.build),
         repA: null, repB: null, winner: '', reason: '', settle: null,
         createdAt: Date.now(), startedAt: 0, endedAt: 0,
       };
@@ -15647,6 +15666,11 @@ export async function tgHandler(req, res) {
         }
         const f = ffpvpCleanFighter(body.fighter);
         if (f) { if (String(uid) === String(m.a)) m.aFighter = f; else m.bFighter = f; }
+        /* GG-C6C750: the joiner's client build tag, stored on
+           the match next to the challenged's (posted at
+           tgPvpRespond). */
+        const joinBuild = tgPvpBuildTag(body.build);
+        if (joinBuild) { if (String(uid) === String(m.a)) m.aBuild = joinBuild; else m.bBuild = joinBuild; }
         if (m.aFighter && m.bFighter) { m.status = 'live'; m.startedAt = Date.now(); }
         await tgPvpMatchSave(m);
       }
@@ -17371,6 +17395,10 @@ export async function tgHandler(req, res) {
       const pub = await tgPublic(p, s, await tgMissionXUrl());
       pub.pond = pondT.view;
       pub.mintPending = mintPending;
+      /* GG-C6C750: the build tag the page checks at boot — a
+         stale webview page reloads itself once when this
+         differs from its own PVP_BUILD. */
+      pub.pvpBuild = TG_PVP_BUILD;
       return res.status(200).json(pub);
     }
 
