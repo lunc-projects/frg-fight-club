@@ -16677,6 +16677,174 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ...pub, stay: mine, battles, takeFree, takeBonus });
     }
 
+    /* ================= LA CUEVA — BATCH SEND (GG-D4E42A) =================
+       tgCaveSendBatch: send SEVERAL owned NFTs to the cave in
+       ONE all-or-nothing move (Goliath: "es necesario que el
+       jugador pueda mandar todos los NFT que quiera a la
+       cueva a la vez"). Unlike the single send (which takes
+       min(20, lives)), a batch stay always runs the full
+       TG_CAVE_MAX_RUNS — the batch needs 20 lives PER frog,
+       the total is shown to the player up front, and if the
+       pools cannot cover the whole batch the server refuses
+       it ENTIRE: no stay is created and nothing is debited.
+       Validation runs over the WHOLE batch first (ownership
+       re-verified fresh, evo pending, cave lock, live market
+       listing, and the per-frog boost picks aggregated across
+       the batch — no instance twice anywhere, none committed
+       to another stay, all owned); only then does the commit
+       loop create the stays one by one with the exact
+       single-send math (free daily lives first, then the
+       bonus pool; band draw per stay; the King tier off the
+       running lives-spent counter). The batchId is NX-claimed
+       after validation and before the commit, so a
+       double-tap or a retried request can never create the
+       stays twice or debit twice — a replay answers dup. */
+    if (action === 'tgCaveSendBatch') {
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      const batchId = String(body.batchId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(batchId)) return res.status(400).json({ ok: false, error: 'bad batch id', code: 'bad_batch' });
+      const entriesIn = Array.isArray(body.entries) ? body.entries : null;
+      if (!entriesIn || entriesIn.length < 1 || entriesIn.length > 50) return res.status(400).json({ ok: false, error: 'bad entries', code: 'bad_batch' });
+      /* A batchId that already claimed is a REPLAY of a batch
+         that already landed (its frogs are in the cave now, so
+         validation below would only refuse them cave_busy):
+         answer dup from the current state, before any check.
+         The claim itself is only SET after validation passes,
+         so a REFUSED batch never burns its id — fix the pick
+         and the same id can go again. */
+      const prior = await packPipeline([['GET', tgKey('cavebatch:' + uid + ':' + batchId)]]);
+      if (prior && prior[0] && prior[0].result) {
+        const s0 = await tgGetState(uid);
+        const pub = await tgPublic(p, s0, '');
+        return res.status(200).json({ ...pub, dup: true, count: 0 });
+      }
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      tgEvosClean(p, now);
+      tgCaveNorm(p);
+      const wRaw = tgTonRaw(String(p.wallet || ''));
+      if (!wRaw) return res.status(403).json({ ok: false, error: 'no linked wallet', code: 'no_wallet' });
+      let items = null;
+      try { items = await tgNftsFor(wRaw, String(p.wallet), true); } catch (e) { items = null; }
+      if (!Array.isArray(items)) return res.status(502).json({ ok: false, error: 'tonapi unavailable' });
+      const byAddr = new Map();
+      for (const it of items) { const r = tgTonRaw(it.address); if (r && !byAddr.has(r)) byAddr.set(r, it); }
+      /* Live listings by this seller (the market board's own
+         scan, the same read tgMarketMine makes): a listed
+         fighter stays out of the cave until the listing is
+         cancelled. A scan failure never blocks the cave —
+         the single send carries no listing check either. */
+      const listed = new Set();
+      try {
+        const allListings = await tgMarketAll();
+        for (const l of allListings) {
+          if (l && String(l.sellerTgId) === uid && l.status === 'live') { const r = tgTonRaw(l.itemAddress); if (r) listed.add(r); }
+        }
+      } catch (e) { /* see above */ }
+      /* ---- validate the WHOLE batch before touching anything ---- */
+      const committed = new Set();
+      for (const st of p.caves) if (!st.claimed) for (const b of st.boosts) committed.add(tgEqKey(b));
+      const ownedKeys = new Set((Array.isArray(p.boosts) ? p.boosts : []).map(tgEqKey));
+      const batchKeys = new Set();
+      const seenAddr = new Set();
+      const plan = [];
+      for (const en of entriesIn) {
+        if (!en || typeof en !== 'object') return res.status(400).json({ ok: false, error: 'bad entry', code: 'bad_batch' });
+        const addrRaw = tgTonRaw(String(en.addr || ''));
+        if (!addrRaw) return res.status(400).json({ ok: false, error: 'bad addr', code: 'bad_addr' });
+        if (seenAddr.has(addrRaw)) return res.status(400).json({ ok: false, error: 'frog twice in batch', code: 'dup_frog', addr: addrRaw });
+        seenAddr.add(addrRaw);
+        const item = byAddr.get(addrRaw);
+        if (!item) return res.status(403).json({ ok: false, error: 'not owner', code: 'not_owner', addr: addrRaw });
+        const pend = tgEvoPendingFor(p, addrRaw, now);
+        if (pend) return res.status(409).json({ ok: false, error: 'evo_locked', code: 'evo_locked', addr: addrRaw, readyAt: pend.readyAt, retryAfterMs: Math.max(0, pend.readyAt - now) });
+        if (tgCaveLockFor(p, addrRaw)) return res.status(409).json({ ok: false, error: 'cave_busy', code: 'cave_busy', addr: addrRaw });
+        if (listed.has(addrRaw)) return res.status(409).json({ ok: false, error: 'listed', code: 'listed', addr: addrRaw });
+        const refs = [];
+        const seenK = new Set();
+        const wantList = Array.isArray(en.boosts) ? en.boosts.slice(0, 6) : [];
+        for (const w of wantList) {
+          if (refs.length >= 3) break;
+          if (!w || typeof w !== 'object') return res.status(400).json({ ok: false, error: 'bad boost', code: 'bad_boost' });
+          const e = { coll: w.coll === 'ffbp' ? 'ffbp' : 'ffb', code: String(w.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24), at: Math.floor(Number(w.at) || 0) };
+          if (!e.code || !e.at) return res.status(400).json({ ok: false, error: 'bad boost', code: 'bad_boost' });
+          const k = tgEqKey(e);
+          if (seenK.has(k)) continue;
+          seenK.add(k);
+          if (batchKeys.has(k)) return res.status(409).json({ ok: false, error: 'boost picked twice in batch', code: 'boost_conflict', addr: addrRaw });
+          if (committed.has(k)) return res.status(409).json({ ok: false, error: 'boost committed to another stay', code: 'boost_committed', addr: addrRaw });
+          if (!ownedKeys.has(k)) return res.status(400).json({ ok: false, error: 'boost not owned', code: 'bad_boost' });
+          batchKeys.add(k);
+          refs.push(e);
+        }
+        plan.push({ item, addrRaw, refs });
+      }
+      /* The lives gate: a batch stay always runs the full 20,
+         so the batch needs 20 lives per frog across the pools.
+         Short = the whole batch is refused, nothing debited. */
+      const s = await tgGetState(uid);
+      const view0 = tgView(s);
+      const need = TG_CAVE_MAX_RUNS * plan.length;
+      if (view0.lives < need) return res.status(409).json({ ok: false, error: 'not_enough_lives', code: 'not_enough_lives', need, have: view0.lives });
+      /* The batch claim: one batchId creates its stays once. */
+      const nx = await packPipeline([['SET', tgKey('cavebatch:' + uid + ':' + batchId), '1', 'NX', 'EX', '3600']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        const pub = await tgPublic(p, s, '');
+        return res.status(200).json({ ...pub, dup: true, count: 0 });
+      }
+      /* ---- commit: every stay with the single-send math ---- */
+      const prices = await tgGetPrices();
+      const evoSet = tgEvoReadySet(p, now);
+      let totFree = 0, totBonus = 0;
+      const made = [];
+      for (const pl of plan) {
+        const battles = TG_CAVE_MAX_RUNS;
+        const freeLeft = Math.max(0, FFL_DAILY_FREE - Number(s.used || 0));
+        const takeFree = Math.min(battles, freeLeft);
+        const takeBonus = battles - takeFree;
+        s.used = Number(s.used || 0) + takeFree;
+        s.bonus = Number(s.bonus || 0) - takeBonus;
+        totFree += takeFree; totBonus += takeBonus;
+        const evolved = evoSet.has(pl.addrRaw);
+        const band = TG_CAVE_BANDS[pl.refs.length];
+        const r = crypto.randomInt(0, 1000000) / 1000000;
+        const frac = evolved ? 0.7 + 0.3 * r : r;
+        const winRate = pl.refs.length >= 3 ? 1 : Math.round((band[0] + (band[1] - band[0]) * frac) * 10000) / 10000;
+        const stay = {
+          id: 'cave' + now.toString(36) + crypto.randomBytes(4).toString('hex'),
+          addr: pl.addrRaw,
+          name: String(pl.item.name || ''),
+          index: Math.floor(Number(pl.item.index) || 0),
+          startedAt: now,
+          endsAt: now + TG_CAVE_MS,
+          runs: battles,
+          boosts: pl.refs,
+          boostsConsumed: false,
+          winRate,
+          evolved,
+          /* The King scaling tier from the lives spent today
+             INCLUDING this stay's full debit — the same
+             running counter the sequential single sends read. */
+          kingTier: Math.floor((Number(s.used || 0) + takeBonus) / 5),
+          bountyNano: Math.max(0, Math.round(Number(prices.kingBountyGram) * 1e9) || 0),
+          bountyEvoNano: Math.max(0, Math.round(Number(prices.kingBountyEvoGram) * 1e9) || 0),
+          counted: 0,
+          seed: crypto.randomBytes(8).toString('hex'),
+          claimed: false,
+          claimedAt: 0,
+        };
+        p.caves.push(stay);
+        made.push(stay.id);
+      }
+      await tgSavePlayer(p);
+      await tgSaveState(uid, s);
+      const pub = await tgPublic(p, s, '');
+      const stays = (pub.cave.stays || []).filter((v) => made.includes(v.id));
+      return res.status(200).json({ ...pub, stays, count: stays.length, battles: need, takeFree: totFree, takeBonus: totBonus });
+    }
+
     if (action === 'tgCaveRescue') {
       const now = Date.now();
       let p = await tgGetPlayer(uid);

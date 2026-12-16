@@ -903,6 +903,14 @@ window.__tgEnvApply = function(env){
 #tgCaveBox .caveBtn{margin-left:auto;padding:9px 10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:12.5px;font-weight:900;cursor:pointer;white-space:nowrap}
 #tgCaveBox .caveBtn.rescue{background:#7a4d12}
 #tgCaveBox .caveMeta{font-size:12.5px;color:#cfe8d8;line-height:1.4}
+#tgCaveBox .caveBatchBar{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#tgCaveBox .caveBatchBtn{flex:1 1 30%;padding:10px 8px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:rgba(232,193,90,.14);color:#ffe9a8;font-size:13px;font-weight:900;cursor:pointer;white-space:nowrap}
+#tgCaveBox .caveBatchBtn:disabled{opacity:.5;cursor:default}
+#tgCaveBox .cavePick{font-size:20px;background:none;border:none;cursor:pointer;padding:2px 4px;line-height:1;flex:none}
+#tgCaveBox .caveRow.picked{border-color:rgba(232,193,90,.85);background:rgba(232,193,90,.08)}
+#tgCaveSheet .caveBatchRow{border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px;margin-top:10px;background:rgba(255,255,255,.04)}
+#tgCaveSheet .caveBatchRow .caveBoostRow{margin-top:8px}
+#tgCaveSheet .caveShort{color:#ffb3a0;font-weight:800}
 body.playing #tgStrip{display:none!important}
 </style>
 <div id="tgStrip" aria-label="Balances">
@@ -11796,6 +11804,7 @@ discountMaxPct of the price);
         '/terms — los términos de las compras con Stars.']],
       ['🏔️ La Cueva', [
         'En tu billetera, cada NFT tiene el botón 🏔️ ENVIAR A LA CUEVA: la rana pelea sola durante 6 horas, una pelea cada 18 minutos, hasta 20 peleas.',
+        'También puedes enviar varias ranas a la vez: toca 🗂️ ENVIAR VARIAS, márcalas, elige los potenciadores de cada una y confirma — cada una consume 20 vidas y el total se muestra antes de enviar; si las vidas no alcanzan para todo el grupo, no entra ninguna.',
         'Al entrar eliges hasta 3 potenciadores para la estancia. Tu probabilidad de ganar cada pelea contra los rivales depende de cuántos lleves: sin potenciadores 65–75% · 1 → 75–85% · 2 → 85–92% · 3 → 100%. Una rana evolucionada sortea su probabilidad en el 30% superior de su banda.',
         'Las vidas se descuentan al entrar: primero las 20 vidas gratis del día y después las vidas extra (cajas de vidas, misiones, el estanque). Con menos de 20 vidas, la rana pelea menos veces.',
         'Si llega al Rey y lo vence, ganas la recompensa normal del Rey (0,00103 GRAM, o 0,00155 GRAM si tu rana está evolucionada) y se suma al total acumulado de la estancia.',
@@ -11901,6 +11910,7 @@ discountMaxPct of the price);
         '/terms — the terms for Stars purchases.']],
       ['🏔️ The Cave', [
         'In your wallet, every NFT has a 🏔️ SEND TO THE CAVE button: the frog fights on its own for 6 hours, one run every 18 minutes, up to 20 runs.',
+        'You can also send several frogs at once: tap 🗂️ SEND SEVERAL, mark them, pick each one\u2019s boosts and confirm — each one takes 20 lives and the total is shown before you send; if your lives cannot cover the whole group, none of them enters.',
         'On entry you pick up to 3 boosts for the stay. Your chance of winning each rival battle depends on how many you bring: no boosts 65–75% · 1 → 75–85% · 2 → 85–92% · 3 → 100%. An evolved frog draws its rate from the top 30% of its band.',
         'The lives are charged on entry: first the 20 free daily lives, then your extra lives (life boxes, missions, the Pond). With fewer than 20 lives, the frog fights fewer runs.',
         'If it reaches the King and wins, you earn the normal King bounty (0.00103 GRAM, or 0.00155 GRAM if your frog is evolved), added to the stay\u2019s accumulated total.',
@@ -12250,6 +12260,12 @@ discountMaxPct of the price);
    ALL the math is server-side (luna-games.js, tgCave*): this
    module only displays, sends and rescues. State rides the
    tgPublic push (d.cave) through window.__tgCaveApply.
+   GG-D4E42A adds the GROUP send: a selection mode on the desk
+   (checkboxes + select-all) and a batch sheet in the same
+   #tgCaveSheet — one row per frog with its own boost picker,
+   the batch's total lives up front, and one confirm that
+   posts tgCaveSendBatch (the server validates the whole
+   batch and creates every stay, or none).
    ES + EN in-module; every other language falls back to EN. */
 (function(){
   'use strict';
@@ -12294,6 +12310,14 @@ discountMaxPct of the price);
       close: 'Cerrar', lockMsg: '🏔️ Este luchador está en LA CUEVA — rescátalo para volver a usarlo.',
       errGeneric: 'Algo salió mal — inténtalo de nuevo.', errNoLives: 'Sin vidas disponibles hoy.',
       errBusy: 'Ese luchador ya está en la cueva.', errEvo: 'Ese luchador está evolucionando.',
+      batchBtn: '🗂️ ENVIAR VARIAS', selectAll: 'Seleccionar todas', sendBatchN: '🕳️ ENVIAR A LA CUEVA',
+      listed: '🏷️ En venta en el mercado — no puede entrar',
+      batchTitle: '🏔️ ENVIAR EN GRUPO', batchIntro: 'Cada rana pelea 20 veces en 6 horas. Elige los potenciadores de cada una:',
+      totalLives: 'Total de vidas', freePart: 'gratis del día', bonusPart: 'extra',
+      needMore: 'Te faltan {x} vidas para enviar el grupo completo — no entrará ninguna.',
+      confirmBatch: '🏔️ ENVIAR {n} A LA CUEVA',
+      errListed: 'Una de las ranas está en venta en el mercado.', errConflict: 'Un potenciador está elegido dos veces.',
+      errShort: 'Vidas insuficientes para el grupo completo — no entró ninguna.', errCommitted: 'Un potenciador ya está en otra estancia.',
       bandNames: ['65–75%', '75–85%', '85–92%', '100%']
     } : {
       title: 'THE CAVE', note: 'Send a frog to the cave: it fights on its own for 6 hours and piles up GRAM for every King kill. While inside it cannot fight, be sold, evolve or enter PvP.',
@@ -12313,14 +12337,30 @@ discountMaxPct of the price);
       close: 'Close', lockMsg: '🏔️ This fighter is in THE CAVE — rescue it to use it again.',
       errGeneric: 'Something went wrong — try again.', errNoLives: 'No lives available today.',
       errBusy: 'That fighter is already in the cave.', errEvo: 'That fighter is evolving.',
+      batchBtn: '🗂️ SEND SEVERAL', selectAll: 'Select all', sendBatchN: '🕳️ SEND TO THE CAVE',
+      listed: '🏷️ Listed on the market — cannot enter',
+      batchTitle: '🏔️ SEND IN A GROUP', batchIntro: 'Each frog fights 20 runs in 6 hours. Pick the boosts for each one:',
+      totalLives: 'Total lives', freePart: 'free today', bonusPart: 'extra',
+      needMore: 'You are {x} lives short to send the whole group — none will enter.',
+      confirmBatch: '🏔️ SEND {n} TO THE CAVE',
+      errListed: 'One of the frogs is listed on the market.', errConflict: 'A boost is picked twice.',
+      errShort: 'Not enough lives for the whole group — none entered.', errCommitted: 'A boost is already in another stay.',
       bandNames: ['65–75%', '75–85%', '85–92%', '100%']
     };
   }
   var cave = null;        /* last tgPublic.cave seen */
   var myBoosts = [];      /* last tgPublic.boosts seen */
   var livesNow = 0;       /* last tgPublic.lives seen */
+  var freeNow = 0;        /* last tgPublic.freeLeft seen (GG-D4E42A) */
+  var bonusNow = 0;       /* last tgPublic.bonus seen (GG-D4E42A) */
   var busy = false;
   var entry = null;       /* open entry sheet state {tk, sel:Set} */
+  /* GG-D4E42A: batch (group) send state — selection mode on
+     the desk plus the open batch sheet's per-frog boost picks. */
+  var selMode = false;
+  var pickSel = {};       /* rawAddr -> true, the desk selection */
+  var batch = null;       /* open batch sheet {id, picks:{rawAddr:{key:true}}} */
+  var mineAsked = false;  /* ffmktLoadMine requested once for the listed set */
   function stayOf(tk){
     if (!cave || !Array.isArray(cave.stays)) return null;
     var r = rawOf(tk.addr); if (!r) return null;
@@ -12333,6 +12373,25 @@ discountMaxPct of the price);
       var e = m[rawOf(tk.addr)];
       return !!(e && e.state !== 'ready');
     } catch (err) { return false; }
+  }
+  /* GG-D4E42A: this seller's LIVE market listings, read off
+     the market module's own mine list (window.__tgMineSales,
+     populated by ffmktLoadMine). A listed frog cannot enter
+     a batch — the server refuses it too ('listed'). Unknown
+     (market never opened) reads as not listed; the server is
+     the authority either way. */
+  function listedSet(){
+    var out = {};
+    try {
+      var sales = window.__tgMineSales || [];
+      for (var i = 0; i < sales.length; i++) {
+        if (sales[i] && sales[i].status === 'live') { var r = rawOf(sales[i].itemAddress); if (r) out[r] = true; }
+      }
+    } catch (e) {}
+    return out;
+  }
+  function eligibleForBatch(tk, listed){
+    return !stayOf(tk) && !evoPendingOf(tk) && !listed[rawOf(tk.addr)];
   }
   /* GG-AA73E6: the countdown runs off the stay's ABSOLUTE end
      (endsAt, ms epoch — the server sends it on every push);
@@ -12360,6 +12419,9 @@ discountMaxPct of the price);
     var g = Number(nano || 0) / 1e9;
     return (Math.round(g * 100000) / 100000).toString() + ' GRAM';
   }
+  function pickCount(){
+    var n = 0; for (var k in pickSel) if (pickSel[k]) n++; return n;
+  }
   function render(){
     var s = S();
     if (titleEl) titleEl.textContent = s.title;
@@ -12367,11 +12429,29 @@ discountMaxPct of the price);
     if (!listEl) return;
     listEl.innerHTML = '';
     var tks = tokens();
-    if (!tks.length) return;
+    if (!tks.length) { selMode = false; pickSel = {}; return; }
+    var listed = listedSet();
+    var eligCount = 0;
     tks.forEach(function(tk){
       var st = stayOf(tk);
+      var r = rawOf(tk.addr);
+      var elig = eligibleForBatch(tk, listed);
+      if (elig) eligCount++;
+      if (selMode && !elig && r && pickSel[r]) delete pickSel[r]; /* a picked frog that became ineligible drops out */
       var row = document.createElement('div');
-      row.className = 'caveRow';
+      row.className = 'caveRow' + (selMode && r && pickSel[r] ? ' picked' : '');
+      if (selMode && elig) {
+        var pick = document.createElement('button');
+        pick.type = 'button';
+        pick.className = 'cavePick';
+        pick.textContent = pickSel[r] ? '☑️' : '⬜';
+        pick.setAttribute('aria-label', 'select');
+        pick.addEventListener('click', function(){
+          if (pickSel[r]) delete pickSel[r]; else pickSel[r] = true;
+          render();
+        });
+        row.appendChild(pick);
+      }
       var im = document.createElement('img');
       im.src = tk.img || ''; im.alt = ''; im.loading = 'lazy';
       im.onerror = function(){ im.style.display = 'none'; };
@@ -12388,21 +12468,74 @@ discountMaxPct of the price);
         }
       } else if (evoPendingOf(tk)) {
         mid.innerHTML = nameHtml + '<div class="caveMeta">' + escH(s.evoPending) + '</div>';
+      } else if (selMode && listed[r]) {
+        mid.innerHTML = nameHtml + '<div class="caveMeta">' + escH(s.listed) + '</div>';
       } else {
         mid.innerHTML = nameHtml;
       }
       row.appendChild(mid);
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'caveBtn' + (st ? ' rescue' : '');
-      btn.textContent = st ? s.rescue : s.send;
-      btn.disabled = busy || (!st && evoPendingOf(tk));
-      btn.addEventListener('click', function(){
-        if (st) doRescue(st); else openEntry(tk);
-      });
-      row.appendChild(btn);
+      if (!(selMode && elig) && !(selMode && !st)) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'caveBtn' + (st ? ' rescue' : '');
+        btn.textContent = st ? s.rescue : s.send;
+        btn.disabled = busy || (!st && evoPendingOf(tk));
+        btn.addEventListener('click', function(){
+          if (st) doRescue(st); else openEntry(tk);
+        });
+        row.appendChild(btn);
+      }
       listEl.appendChild(row);
     });
+    /* GG-D4E42A: the batch bar under the rows. */
+    if (eligCount >= 1 || selMode) {
+      var bar = document.createElement('div');
+      bar.className = 'caveBatchBar';
+      if (!selMode) {
+        var bb = document.createElement('button');
+        bb.type = 'button';
+        bb.className = 'caveBatchBtn';
+        bb.textContent = s.batchBtn;
+        bb.disabled = busy;
+        bb.addEventListener('click', function(){
+          selMode = true;
+          if (!mineAsked && !window.__tgMineSales && typeof ffmktLoadMine === 'function') {
+            mineAsked = true;
+            try { var pr = ffmktLoadMine(); if (pr && pr.then) pr.then(function(){ render(); }); } catch (e) {}
+          }
+          render();
+        });
+        bar.appendChild(bb);
+      } else {
+        var n = pickCount();
+        var all = document.createElement('button');
+        all.type = 'button';
+        all.className = 'caveBatchBtn';
+        all.textContent = s.selectAll;
+        all.disabled = busy;
+        all.addEventListener('click', function(){
+          var l2 = listedSet();
+          tokens().forEach(function(tk){ if (eligibleForBatch(tk, l2)) pickSel[rawOf(tk.addr)] = true; });
+          render();
+        });
+        bar.appendChild(all);
+        var go = document.createElement('button');
+        go.type = 'button';
+        go.className = 'caveBatchBtn';
+        go.textContent = s.sendBatchN + ' (' + n + ')';
+        go.disabled = busy || n < 1;
+        go.addEventListener('click', openBatch);
+        bar.appendChild(go);
+        var cx = document.createElement('button');
+        cx.type = 'button';
+        cx.className = 'caveBatchBtn';
+        cx.textContent = s.cancel;
+        cx.disabled = busy;
+        cx.addEventListener('click', function(){ selMode = false; pickSel = {}; render(); });
+        bar.appendChild(cx);
+      }
+      listEl.appendChild(bar);
+    }
   }
   /* The pre-flight lock the fight engine consults (startMatch):
      the selected fighter's cave message, or ''. */
@@ -12416,6 +12549,8 @@ discountMaxPct of the price);
     if (d && d.cave) cave = adoptCave(d.cave);
     if (d && Array.isArray(d.boosts)) myBoosts = d.boosts;
     if (d && d.lives != null) livesNow = Math.max(0, Math.floor(Number(d.lives) || 0));
+    if (d && d.freeLeft != null) freeNow = Math.max(0, Math.floor(Number(d.freeLeft) || 0));
+    if (d && d.bonus != null) bonusNow = Math.max(0, Math.floor(Number(d.bonus) || 0));
     render();
   };
   function post(action, extra){
@@ -12425,7 +12560,7 @@ discountMaxPct of the price);
       .then(function(r){ return r.json().catch(function(){ return null; }).then(function(j){ return { status: r.status, json: j }; }); });
   }
   function sheetOpen(){ if (sheet) sheet.classList.add('open'); }
-  function sheetClose(){ if (sheet) sheet.classList.remove('open'); entry = null; }
+  function sheetClose(){ if (sheet) sheet.classList.remove('open'); entry = null; batch = null; }
   if (closeBtn) closeBtn.addEventListener('click', sheetClose);
   function openEntry(tk){
     var s = S();
@@ -12509,6 +12644,141 @@ discountMaxPct of the price);
         renderEntry();
       }
     }).catch(function(){ busy = false; if (sheetNote) sheetNote.textContent = S().errGeneric; renderEntry(); });
+  }
+  /* GG-D4E42A: the batch sheet — one row per selected frog,
+     each with its own boost picker (a boost instance picked
+     for one frog disappears from the others' rows: the batch
+     can never promise the same instance twice), the batch's
+     total lives up front (20 per frog, free daily lives
+     first, then the bonus pool), and ONE confirm. If the
+     pools cannot cover the whole batch, the confirm is
+     disabled and the shortfall is spelled out — the server
+     refuses a short batch whole anyway, so nothing can ever
+     enter halfway. */
+  function batchTks(){
+    var l = listedSet();
+    return tokens().filter(function(tk){ return pickSel[rawOf(tk.addr)] && eligibleForBatch(tk, l); });
+  }
+  function openBatch(){
+    if (busy || !INIT) return;
+    var tks = batchTks();
+    if (!tks.length) return;
+    batch = { id: 'cb' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10), picks: {} };
+    tks.forEach(function(tk){ batch.picks[rawOf(tk.addr)] = {}; });
+    renderBatch();
+    sheetOpen();
+  }
+  function batchPickCount(raw){
+    var n = 0; var p = batch && batch.picks[raw];
+    if (p) for (var k in p) if (p[k]) n++;
+    return n;
+  }
+  function renderBatch(){
+    if (!batch) return;
+    var s = S();
+    if (sheetTitle) sheetTitle.textContent = s.batchTitle;
+    var committed = {};
+    if (cave && Array.isArray(cave.committed)) cave.committed.forEach(function(k){ committed[k] = true; });
+    var tks = batchTks();
+    var h = '<p>' + escH(s.batchIntro) + '</p>';
+    tks.forEach(function(tk){
+      var r = rawOf(tk.addr);
+      var takenElsewhere = {};
+      for (var ra in batch.picks) {
+        if (ra === r) continue;
+        for (var kk in batch.picks[ra]) if (batch.picks[ra][kk]) takenElsewhere[kk] = true;
+      }
+      var mine = batch.picks[r] || {};
+      var avail = myBoosts.filter(function(b){
+        var key = b.coll + ':' + b.code + ':' + b.at;
+        return mine[key] || (!committed[key] && !takenElsewhere[key]);
+      });
+      h += '<div class="caveBatchRow"><div style="font-size:13px;font-weight:800">' + escH(tk.name || '') + '</div>';
+      if (avail.length) {
+        h += '<div class="caveBoostRow">';
+        avail.forEach(function(b){
+          var key = b.coll + ':' + b.code + ':' + b.at;
+          h += '<button type="button" class="caveBoost' + (mine[key] ? ' on' : '') + '" data-batch-boost="' + escH(r) + '|' + escH(key) + '">' + escH(b.code) + '</button>';
+        });
+        h += '</div>';
+      } else {
+        h += '<p>' + escH(s.noBoosts) + '</p>';
+      }
+      h += '<p style="margin-top:6px">🎯 ' + escH(s.band) + ': <b>' + escH(s.bandNames[Math.min(3, batchPickCount(r))]) + '</b></p></div>';
+    });
+    var n = tks.length;
+    var need = 20 * n;
+    var fromFree = Math.min(need, freeNow);
+    var fromBonus = need - fromFree;
+    h += '<p>❤️ ' + escH(s.totalLives) + ': <b>' + need + '</b> (' + fromFree + ' ' + escH(s.freePart) + ' · ' + fromBonus + ' ' + escH(s.bonusPart) + ') · ⏳ ' + escH(s.duration) + ': <b>6h</b></p>';
+    if (livesNow < need) h += '<p class="caveShort">' + escH(s.needMore.replace('{x}', String(need - livesNow))) + '</p>';
+    h += '<p class="caveWarn">' + escH(s.warn) + '</p>';
+    h += '<button type="button" class="caveGo" id="tgCaveBatchGo"' + ((n >= 1 && livesNow >= need && !busy) ? '' : ' disabled') + '>' + escH(s.confirmBatch.replace('{n}', String(n))) + '</button>';
+    if (sheetBody) sheetBody.innerHTML = h;
+    if (sheetNote) sheetNote.textContent = '';
+    var chips = sheetBody ? sheetBody.querySelectorAll('[data-batch-boost]') : [];
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].addEventListener('click', function(){
+        var v = this.getAttribute('data-batch-boost');
+        var ix = v.indexOf('|');
+        var ra = v.slice(0, ix), key = v.slice(ix + 1);
+        var p = batch && batch.picks[ra]; if (!p) return;
+        if (p[key]) delete p[key];
+        else { if (batchPickCount(ra) >= 3) return; p[key] = true; }
+        renderBatch();
+      });
+    }
+    var go = document.getElementById('tgCaveBatchGo');
+    if (go) go.addEventListener('click', doBatchSend);
+  }
+  function doBatchSend(){
+    if (!batch || busy || !INIT) return;
+    var s = S();
+    var tks = batchTks();
+    if (!tks.length) { sheetClose(); return; }
+    var entries = tks.map(function(tk){
+      var r = rawOf(tk.addr);
+      var refs = [];
+      var p = batch.picks[r] || {};
+      for (var key in p) {
+        if (!p[key]) continue;
+        var parts = key.split(':');
+        refs.push({ coll: parts[0], code: parts[1], at: Number(parts[2]) || 0 });
+      }
+      return { addr: tk.addr, boosts: refs };
+    });
+    var bid = batch.id;
+    busy = true; renderBatch();
+    post('tgCaveSendBatch', { batchId: bid, entries: entries }).then(function(r){
+      busy = false;
+      var d = r.json;
+      if (r.status === 200 && d) {
+        if (d.cave) cave = adoptCave(d.cave);
+        /* GG-540271 parity, as in doSend: the batch's lives
+           count as lives spent today in the page counters. */
+        try {
+          var w = (typeof fflWallet === 'function') ? fflWallet() : '';
+          var n = Math.max(0, Math.floor(Number(d.battles) || 0));
+          for (var i = 0; i < n; i++) ffDayBump('ff_lives_spent_day_', w);
+        } catch (e) {}
+        pickSel = {}; selMode = false;
+        sheetClose();
+        render();
+        if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+      } else {
+        var msg = s.errGeneric;
+        var code = d && (d.code || d.error);
+        if (code === 'not_enough_lives') msg = s.errShort;
+        else if (code === 'listed') msg = s.errListed;
+        else if (code === 'boost_conflict') msg = s.errConflict;
+        else if (code === 'boost_committed') msg = s.errCommitted;
+        else if (code === 'cave_busy') msg = s.errBusy;
+        else if (code === 'evo_locked') msg = s.errEvo;
+        else if (code === 'no_lives') msg = s.errNoLives;
+        renderBatch();
+        if (sheetNote) sheetNote.textContent = msg;
+      }
+    }).catch(function(){ busy = false; renderBatch(); if (sheetNote) sheetNote.textContent = S().errGeneric; });
   }
   function doRescue(st){
     if (busy || !INIT) return;
