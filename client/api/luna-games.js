@@ -14606,6 +14606,32 @@ async function tgPvpHbAge(id, uid) {
   const t = Number(raw);
   return isFinite(t) && t > 0 ? Date.now() - t : Infinity;
 }
+/* GG-B3DCA5: both heartbeat ages in ONE pipeline — the finish
+   check used to pay two separate round trips for them on every
+   snap/poll — plus a per-match throttle on that check: the
+   disconnect rule fires at TG_PVP_HB_STALE_MS (8s) stale, so
+   evaluating it once a second per match loses nothing and
+   takes the hot path from ~7 store round trips per call to ~3.
+   The map lives on the warm instance; a cold instance simply
+   checks on its first call, which is always safe. */
+const TG_PVP_HB_CHECK_AT = new Map();
+function tgPvpHbCheckDue(id, now) {
+  const last = TG_PVP_HB_CHECK_AT.get(id) || 0;
+  if (now - last < 1000) return false;
+  TG_PVP_HB_CHECK_AT.set(id, now);
+  if (TG_PVP_HB_CHECK_AT.size > 1000) TG_PVP_HB_CHECK_AT.clear();
+  return true;
+}
+async function tgPvpHbAges(id, a, b) {
+  const out = await packPipeline([['GET', tgKey('pvphb:' + id + ':' + a)], ['GET', tgKey('pvphb:' + id + ':' + b)]]);
+  const age = (i) => {
+    const raw = out && out[i] && out[i].result;
+    if (!raw) return Infinity;
+    const t = Number(raw);
+    return isFinite(t) && t > 0 ? Date.now() - t : Infinity;
+  };
+  return [age(0), age(1)];
+}
 /* The challenged player's cover for the bet, in nanograms of
    GRAM value: his internal Stars at the LIVE starValueTon rate
    plus his GRAM bounty balance. Cover >= the stake's value is
@@ -14793,6 +14819,18 @@ function tgPvpPublicMatch(m, uid) {
     payMethod: m.payMethod || '',
     reason: m.reason || '', settle: m.settle || null,
   };
+}
+/* GG-B3DCA5: the hot-path projection for the 100ms snap/poll
+   calls. While a match is forming or live, both clients already
+   hold the two fighter descriptors from match entry, so the
+   per-tick responses omit them; the FULL record (settle,
+   winnerRole, payMethod and the descriptors) still goes out at
+   terminal states and on every tgPvpMatch read, which is where
+   entry and the finish screens read it. */
+function tgPvpPublicMatchHot(m, uid) {
+  const pub = tgPvpPublicMatch(m, uid);
+  if (pub && (pub.status === 'live' || pub.status === 'forming')) { pub.myFighter = null; pub.foeFighter = null; }
+  return pub;
 }
 async function tgPvpClearPointers(ch) {
   const cmds = [['DEL', tgKey('pvpout:' + ch.from)]];
@@ -15076,9 +15114,12 @@ async function tgPvpSettleMatch(m) {
    confirms it; a stale heartbeat ends the match by remaining
    life — or ABORTS it when no state ever streamed (stake back
    to the challenger as internal Stars, nobody charged). */
-async function tgPvpTryFinish(m) {
+async function tgPvpTryFinish(m, knownSnap) {
   if (!m || m.status !== 'live') return m;
-  const snap = await tgPvpSnapGet(m.id);
+  /* GG-B3DCA5: the snap/poll hot path hands in the snapshot it
+     already read (poll) or just wrote (snap) instead of paying
+     a second GET for the same record. */
+  const snap = knownSnap !== undefined ? knownSnap : await tgPvpSnapGet(m.id);
   const now = Date.now();
   let winner = '', reason = '';
   const repA = m.repA, repB = m.repB;
@@ -15098,8 +15139,11 @@ async function tgPvpTryFinish(m) {
     }
   }
   if (!winner && (snap || now - Number(m.startedAt || 0) > TG_PVP_START_GRACE_MS)) {
-    const ageA = await tgPvpHbAge(m.id, m.a);
-    const ageB = await tgPvpHbAge(m.id, m.b);
+    /* GG-B3DCA5: batched ages, throttled to 1 check/sec/match —
+       a skipped check reports [0,0] (nobody stale) and the next
+       due call re-evaluates; the 8s stale window dwarfs the
+       cadence, so no disconnect verdict can be missed. */
+    const [ageA, ageB] = tgPvpHbCheckDue(m.id, now) ? await tgPvpHbAges(m.id, m.a, m.b) : [0, 0];
     if (ageA > TG_PVP_HB_STALE_MS || ageB > TG_PVP_HB_STALE_MS) {
       if (!snap) {
         const claim = await packPipeline([['SET', tgKey('pvpmtsettle:' + m.id), '1', 'NX', 'EX', '300']]);
@@ -15639,26 +15683,44 @@ export async function tgHandler(req, res) {
          engine also passes through 'ko' on its way to roundEnd —
          carry it through so the guest sees the knockdown. */
       if (snap && body.snap && (body.snap.phase === 'ko' || body.snap.phase === 'matchEnd')) snap.phase = body.snap.phase;
-      if (snap) await packPipeline([['SET', tgKey('pvpsnap:' + m.id), JSON.stringify(snap), 'EX', '120']]);
-      await tgPvpHbTouch(m.id, uid);
-      const inOut = await packPipeline([['GET', tgKey('pvpinp:' + m.id)]]);
+      /* GG-B3DCA5: the snapshot write, the heartbeat touch and
+         the rival-input read are independent — ONE pipeline
+         instead of three sequential round trips (this handler
+         runs every 100ms per match; the round trips WERE the
+         movement lag). The input read rides last in the batch. */
+      const snapCmds = [];
+      if (snap) snapCmds.push(['SET', tgKey('pvpsnap:' + m.id), JSON.stringify(snap), 'EX', '120']);
+      snapCmds.push(['SET', tgKey('pvphb:' + m.id + ':' + uid), String(Date.now()), 'EX', '60']);
+      snapCmds.push(['GET', tgKey('pvpinp:' + m.id)]);
+      const inOut = await packPipeline(snapCmds);
+      const inRes = inOut && inOut[inOut.length - 1];
       let input = null;
-      if (inOut && inOut[0] && inOut[0].result) { try { input = JSON.parse(inOut[0].result); } catch (e) { /* ignore */ } }
-      const done = await tgPvpTryFinish(m);
-      return res.status(200).json({ ok: true, input, match: tgPvpPublicMatch(done, uid) });
+      if (inRes && inRes.result) { try { input = JSON.parse(inRes.result); } catch (e) { /* ignore */ } }
+      const done = await tgPvpTryFinish(m, snap || undefined);
+      return res.status(200).json({ ok: true, input, match: tgPvpPublicMatchHot(done, uid) });
     }
     if (action === 'tgPvpPoll') {
       const m = await tgPvpMatchGet(String(body.matchId || ''));
       if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
       if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
+      /* GG-B3DCA5: the guest's input write, heartbeat touch AND
+         the snapshot read ride ONE pipeline (the read does not
+         depend on the writes), and the snapshot is shared with
+         the finish check instead of being read twice. This
+         handler used to pay ~7 sequential round trips. */
+      const pollCmds = [];
       if (body.input && String(uid) === String(m.b)) {
         const input = ffpvpCleanInput(body.input);
-        if (input) await packPipeline([['SET', tgKey('pvpinp:' + m.id), JSON.stringify(input), 'EX', '120']]);
+        if (input) pollCmds.push(['SET', tgKey('pvpinp:' + m.id), JSON.stringify(input), 'EX', '120']);
       }
-      await tgPvpHbTouch(m.id, uid);
-      const done = await tgPvpTryFinish(m);
-      const snap = await tgPvpSnapGet(m.id);
-      return res.status(200).json({ ok: true, snap: snap || null, match: tgPvpPublicMatch(done, uid) });
+      pollCmds.push(['SET', tgKey('pvphb:' + m.id + ':' + uid), String(Date.now()), 'EX', '60']);
+      pollCmds.push(['GET', tgKey('pvpsnap:' + m.id)]);
+      const pollOut = await packPipeline(pollCmds);
+      const snapRes = pollOut && pollOut[pollOut.length - 1];
+      let snap = null;
+      if (snapRes && snapRes.result) { try { snap = JSON.parse(snapRes.result); } catch (e) { /* ignore */ } }
+      const done = await tgPvpTryFinish(m, snap);
+      return res.status(200).json({ ok: true, snap: snap || null, match: tgPvpPublicMatchHot(done, uid) });
     }
     if (action === 'tgPvpReport') {
       const m = await tgPvpMatchGet(String(body.matchId || ''));
