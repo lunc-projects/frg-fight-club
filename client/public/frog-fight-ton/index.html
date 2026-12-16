@@ -10131,11 +10131,13 @@ discountMaxPct of the price);
 
   /* GG-55E6B5: the (+) TOP-UP sheet (markup #tgDepSheet sits
      with the other sheets). Two modes off the one sheet:
-     - 'stars': preset packs (50/100/250/500) bought with real
-       Telegram Stars through the SAME tgStarsInvoice route
-       every other product uses (product 'topup:<n>'); the
-       server credits the in-game balance 1:1 from
-       successful_payment — a 'paid' status here only
+     - 'stars': bought with real Telegram Stars through the
+       SAME tgStarsInvoice route every other product uses
+       (product 'topup:<n>') — GG-B82E66 made the amount
+       flexible (any whole number from 1, typed by the
+       player), the preset packs (50/100/250/500) remain as
+       quick picks; the server credits the in-game balance
+       1:1 from successful_payment — a 'paid' status here only
        refreshes the view, it never credits anything itself.
      - 'gram': the player names an amount (min 0.1 GRAM), the
        server opens a pending deposit (tgGramDepositStart)
@@ -10155,6 +10157,9 @@ discountMaxPct of the price);
       starsTitle: '⭐ Añadir Stars',
       starsCopy: 'Compra saldo interno de Stars para gastar en el juego. Lo que no gastes puedes retirarlo cuando abran los retiros el 28: se convierte a GRAM con 5% de comisión y un mínimo de 0.4 GRAM.',
       pack: '⭐ {n}',
+      starsAmtPh: 'Cantidad de Stars (desde 1)',
+      starsPay: '⭐ Depositar',
+      badStars: 'Escribe una cantidad válida: un número entero de Stars, desde 1.',
       gramTitle: '💰 Añadir GRAM',
       gramSoon: '🚧 Próximamente — los depósitos en GRAM estarán disponibles muy pronto.',
       gramCopy: 'Envía GRAM desde tu billetera vinculada: se suma a tu saldo interno cuando el pago se verifica en la cadena, sin comisión de depósito. Puedes gastarlo en el juego o retirarlo cuando abran los retiros el 28 (5% de comisión, mínimo 0.4 GRAM).',
@@ -10178,6 +10183,9 @@ discountMaxPct of the price);
       starsTitle: '⭐ Add Stars',
       starsCopy: 'Buy in-game Stars balance to spend in the game. Whatever you do not spend can be withdrawn when withdrawals open on the 28th: it converts to GRAM with a 5% fee and a 0.4 GRAM minimum.',
       pack: '⭐ {n}',
+      starsAmtPh: 'Amount in Stars (from 1)',
+      starsPay: '⭐ Deposit',
+      badStars: 'Enter a valid amount: a whole number of Stars, from 1.',
       gramTitle: '💰 Add GRAM',
       gramSoon: '🚧 Coming soon — GRAM deposits will be available very soon.',
       gramCopy: 'Send GRAM from your linked wallet: it joins your internal balance once the payment verifies on-chain, with no deposit fee. You can spend it in the game or withdraw it when withdrawals open on the 28th (5% fee, 0.4 GRAM minimum).',
@@ -10212,6 +10220,26 @@ discountMaxPct of the price);
     if (depMode === 'stars') {
       depTitle.textContent = L.starsTitle;
       var p1 = document.createElement('p'); p1.textContent = L.starsCopy; depBody.appendChild(p1);
+      /* GG-B82E66 (Goliath): a FREE amount — the player types
+         any whole number of Stars from 1 up and pays exactly
+         that from his Telegram balance; the packs below stay
+         as quick picks. Validation mirrors the server's
+         (integer, 1..100000) and refuses BEFORE any invoice
+         exists. */
+      var amt = document.createElement('input');
+      amt.type = 'text'; amt.inputMode = 'numeric'; amt.className = 'depAmt'; amt.id = 'tgDepStarsAmt';
+      amt.placeholder = L.starsAmtPh;
+      depBody.appendChild(amt);
+      var payB = document.createElement('button');
+      payB.type = 'button'; payB.className = 'depSend'; payB.disabled = depBusy; payB.textContent = L.starsPay;
+      payB.addEventListener('click', function(){
+        var v = String(amt.value || '').trim();
+        if (!/^\d+$/.test(v)) { depNote.textContent = L.badStars; return; }
+        var n = parseInt(v, 10);
+        if (!(n >= 1 && n <= 100000)) { depNote.textContent = L.badStars; return; }
+        depPayStars(n);
+      });
+      depBody.appendChild(payB);
       var row = document.createElement('div'); row.className = 'depPackRow';
       [50, 100, 250, 500].forEach(function(n){
         var b = document.createElement('button');

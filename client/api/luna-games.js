@@ -11148,10 +11148,16 @@ function tgStarsParseProduct(raw) {
   /* GG-55E6B5: 'topup:<pack>' — a Stars balance TOP-UP (the
      (+) beside the strip's Stars pill): the player buys
      IN-GAME Stars balance with real Telegram Stars, credited
-     1:1 by tgStarsApplyCredit. Only the four preset packs
-     exist — any other amount is not a product. */
-  const tm = /^topup:(50|100|250|500)$/.exec(s);
-  if (tm) return 'topup:' + tm[1];
+     1:1 by tgStarsApplyCredit. GG-B82E66 (Goliath): the
+     amount is now FLEXIBLE — any whole-Star amount from 1 up
+     is a product ('topup:<n>'); the four preset packs
+     (50/100/250/500) remain valid as quick picks of the same
+     grammar. tgTopupAmount is the one validator. */
+  const tm = /^topup:(\d{1,7})$/.exec(s);
+  if (tm) {
+    const n = tgTopupAmount('topup:' + tm[1]);
+    return n ? 'topup:' + n : null;
+  }
   /* GG-D65F63: 'p2p:<listingId>' — a Stars-priced P2P market
      listing; priced from the listing record itself at invoice
      time (tgP2pQuote), never from the config. */
@@ -11203,10 +11209,27 @@ function tgEvoProductParts(product) {
   return null;
 }
 /* GG-55E6B5: the preset Stars top-up packs (the (+) beside
-   the strip's Stars pill). The pack size IS the price AND the
-   credited amount — 1 real Star buys 1 in-game Star of
-   balance, so no config rate is involved anywhere. */
+   the strip's Stars pill) — since GG-B82E66 these are only
+   the page's quick picks; any whole amount from 1 Star up is
+   a valid top-up. The amount IS the price AND the credited
+   amount — 1 real Star buys 1 in-game Star of balance, so no
+   config rate is involved anywhere. */
 const TG_TOPUP_PACKS = [50, 100, 250, 500];
+/* GG-B82E66: the flexible top-up ceiling — a generous
+   fat-finger guard far above any sane deposit; Telegram's
+   own invoice limits sit below it. */
+const TG_TOPUP_MAX = 100000;
+/* GG-B82E66: the ONE validator of a top-up product's amount:
+   a whole-Star integer from 1 to TG_TOPUP_MAX, else null.
+   Used by the product grammar, the pricer and the credit, so
+   the three can never disagree about what a top-up is. */
+function tgTopupAmount(product) {
+  const m = /^topup:(\d{1,7})$/.exec(String(product || ''));
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (!Number.isInteger(n) || n < 1 || n > TG_TOPUP_MAX) return null;
+  return n;
+}
 /* The Stars price of a product from the LIVE config — the same
    figures the GG-8E3204 sheet displays. Returns { stars,
    title, desc } (+ coll/code for a boost), { paused: true }
@@ -11214,8 +11237,9 @@ const TG_TOPUP_PACKS = [50, 100, 250, 500];
    inside Telegram's 32-char createInvoiceLink limit. */
 async function tgStarsPriceFor(product, prices) {
   if (product.startsWith('topup:')) {
-    const n = Math.floor(Number(product.slice(6)) || 0);
-    if (!TG_TOPUP_PACKS.includes(n)) return null;
+    /* GG-B82E66: any valid flexible amount prices at itself. */
+    const n = tgTopupAmount(product);
+    if (!n) return null;
     return { stars: n, title: 'Frog Fight Stars Top-Up', desc: n + ' Stars of in-game balance, credited to your game account. / ' + n + ' Stars de saldo interno, acreditados a tu cuenta del juego.' };
   }
   if (product === 'bg') {
@@ -12188,8 +12212,13 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
      a top-up WITH the balance would be a meaningless loop),
      so a replayed payment can never credit twice. */
   if (product.startsWith('topup:')) {
-    const n = Math.floor(Number(product.slice(6)) || 0);
-    if (!TG_TOPUP_PACKS.includes(n)) throw new Error('bad topup pack: ' + product);
+    /* GG-B82E66: the credited amount is the invoice record's
+       own amount — tgStarsProcessPayment only reaches here
+       after the paid total matched inv.stars exactly, and the
+       product carries that same figure; tgTopupAmount
+       re-validates it before any credit moves. */
+    const n = tgTopupAmount(product);
+    if (!n) throw new Error('bad topup amount: ' + product);
     const bal = await tgStarsBalanceCredit(uid, n);
     return { kind: 'topup', stars: n, balance: bal };
   }
