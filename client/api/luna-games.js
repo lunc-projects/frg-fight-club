@@ -9251,7 +9251,23 @@ function ffpvpNum(v, min, max, dflt) { const n = Number(v); return isFinite(n) ?
 function ffpvpCleanFighter(v) {
   const o = (v && typeof v === 'object') ? v : {};
   const b = (o.boost && typeof o.boost === 'object') ? o.boost : {};
-  const url = (u) => { const s = String(u || '').slice(0, 400); return /^https:\/\/[^\s"']+$/.test(s) ? s : ''; };
+  /* GG-1F821B: the game's own fighter art is RELATIVE — the
+     cutout manifest serves root-relative paths (/frog-art/...)
+     and the class / evolution art is page-relative
+     (newfrog-fight/..., newfrog-art/...). The old https-only
+     rule stripped every real fighter's cutUrl/artUrl to '', so
+     PvP descriptors arrived at both clients with no art at all.
+     The relative forms are accepted strictly: no whitespace,
+     quotes or backslashes, no protocol-relative '//', no '..',
+     and no ':' anywhere (no scheme can hide in them). */
+  const url = (u) => {
+    const s = String(u || '').slice(0, 400);
+    if (/^https:\/\/[^\s"']+$/.test(s)) return s;
+    if (s.includes('..') || s.includes(':')) return '';
+    if (/^\/(?!\/)[^\s"'\\]+$/.test(s)) return s;
+    if (/^(?:newfrog-fight|newfrog-art)\/[^\s"'\\]+$/.test(s)) return s;
+    return '';
+  };
   return {
     name: ffrCleanName(o.name) || 'PLAYER',
     label: String(o.label || '').replace(/[<>"']/g, '').slice(0, 40),
@@ -14748,7 +14764,14 @@ async function tgPvpSettleMatch(m) {
     return fresh || m;
   }
   const fresh = await tgPvpMatchGet(m.id);
-  if (fresh) m = fresh;
+  if (fresh) {
+    /* GG-1F821B: the winner/reason were decided by the caller on
+       its own copy — carry them onto the stored record, which is
+       the one that gets settled and saved below. */
+    if (!fresh.winner && m.winner) fresh.winner = m.winner;
+    if (!fresh.reason && m.reason) fresh.reason = m.reason;
+    m = fresh;
+  }
   if (m.status === 'settled') return m;
   const prices = await tgGetPrices();
   const winnerId = String(m.winner || '');
@@ -14815,6 +14838,13 @@ async function tgPvpTryFinish(m) {
     if (ageA > TG_PVP_HB_STALE_MS || ageB > TG_PVP_HB_STALE_MS) {
       if (!snap) {
         const claim = await packPipeline([['SET', tgKey('pvpmtsettle:' + m.id), '1', 'NX', 'EX', '300']]);
+        if (!(claim && claim[0] && claim[0].result)) {
+          /* GG-1F821B: another call already settled/finished this
+             match — never overwrite its terminal state with this
+             stale copy's 'aborted'. */
+          const fresh = await tgPvpMatchGet(m.id);
+          return fresh || m;
+        }
         m.status = 'aborted'; m.endedAt = now;
         await tgPvpMatchSave(m);
         if (claim && claim[0] && claim[0].result) {
@@ -14849,7 +14879,15 @@ async function tgPvpTryFinish(m) {
   if (!winner) return m;
   m.winner = winner;
   m.reason = reason;
-  await tgPvpMatchSave(m);
+  /* GG-1F821B: do NOT save this copy here — tgPvpSettleMatch
+     re-reads the record inside its exactly-once claim and saves
+     the terminal state itself. Saving first let a concurrent
+     finish call (the other client's report, or a snapshot/poll
+     that had read the match before the settler saved) land its
+     stale 'live' copy AFTER the settler's 'settled' save: the
+     match sat 'live' with a winner forever, the clients never
+     received their finish screens, and once the settle claim
+     expired a later call could have settled a second time. */
   return tgPvpSettleMatch(m);
 }
 

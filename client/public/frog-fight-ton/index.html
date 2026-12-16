@@ -6094,7 +6094,16 @@ function tgPvpEnterMatch(m){
   const mine = m.myFighter, foe = m.foeFighter;
   const mkSide = (d, x, face) => {
     const fg = mkFighter(x, face, d.skin, d.name, d.maxHp, d.skin === 'gold' ? 'gold' : 'red');
-    fg.label = d.label || ''; fg.boost = d.boost || null; fg.cut = d.cutUrl || ''; fg.art = d.artUrl || '';
+    fg.label = d.label || ''; fg.boost = d.boost || null;
+    /* GG-1F821B: the fighters carry ART RECORDS built by artImg(),
+       exactly like single-player's startMatchGo — a fighter WITH a
+       cutout never fetches its framed art. The old code stored the
+       descriptors' raw URL strings in fg.cut/fg.art, but
+       drawArtFrog reads record fields (rec.ok / rec.img): a truthy
+       string looked like a cutout that never finishes loading, so
+       both fighters stood as placeholder toon frogs forever. */
+    fg.cut = artImg(d.cutUrl || null, true);
+    fg.art = d.cutUrl ? null : artImg(d.artUrl || null);
     fg.bgId = Math.max(0, Math.floor(Number(d.bg) || 0)); /* GG-1404B3: the descriptor's background id */
     return fg;
   };
@@ -6113,18 +6122,52 @@ function tgPvpEnterMatch(m){
   const bF = mkSide(host ? foe : mine, W * 0.70, -1);
   G = { p: aF, r: bF, time: 0, runTime: 0, timer: 99, round: 1, pWins: 0, rWins: 0,
     phase: 'intro', phaseT: 0, introStage: 0, hitstop: 0, parts: [], texts: [], shake: 0, flash: 0, slowmo: 0,
-    score: 0, rivalIdx: 0, posted: true, practice: false, king: false, pvp: true, pvpHost: host, artHold: false };
+    score: 0, rivalIdx: 0, posted: true, practice: false, king: false, pvp: true, pvpHost: host, artHold: false,
+    /* GG-1F821B: the art renderer was never switched on for PvP
+       (G.mode stayed undefined, so the loop always took the toon
+       branch). Derived from the descriptors — identical on both
+       clients, since both receive both descriptors: '2d' when
+       either fighter carries art; drawArtFrog falls back to the
+       toon frog per fighter, so a fighter with no usable art
+       keeps the legitimate toon fallback. */
+    mode: (aF.cut || aF.art || bF.cut || bF.art) ? '2d' : '3d' };
   TG_PVP = { id: m.id, role: m.role, me: m.me, foe: m.foe, host: host, reported: false, lastSeq: 0,
     input: { seq: 0, atkSeq: 0, atkKind: '', jumpSeq: 0, block: false, walk: 0 }, foeInput: null, tick: 0,
     foeName: m.foeName || '', foeUser: m.foeUser || '',
     myBgFx: myBgFx, foeBgFx: foeBgFx, aBgFx: host ? myBgFx : foeBgFx, bBgFx: host ? foeBgFx : myBgFx };
   showScreen('game');
+  /* GG-1F821B: the strip under the arena is the SINGLE-PLAYER
+     boost-equip hint ("no boosts equipped — connect your wallet
+     and equip up to 3"); inside a PvP match it is wrong context —
+     boosts are locked into the descriptors at entry and cannot
+     change mid-match. Hidden for the match, restored at the end
+     (tgPvpFinishFromServer / tgPvpQuitMatch). */
+  const strip = $('ffbStrip'); if (strip) strip.style.display = 'none';
   updateHud();
   tgPvpBgChipSync(); /* GG-1404B3: both fighters' background chips for this match */
   banner('VS', (host ? mine.name : foe.name) + '  ⚔️  ' + (host ? foe.name : mine.name), true);
   if (host){
     G.artHold = true;
-    ffWaitFightArt(G.p.cut, G.r.cut, () => { if (!G || !G.pvp) return; G.artHold = false; startRound(); TG_PVP.tick = setInterval(tgPvpHostTick, 150); });
+    /* GG-1F821B — THE FREEZE: ffWaitFightArt(recs, done) takes an
+       ARRAY of art records. The old call passed the two fighters'
+       cut fields as separate arguments, so inside the gate `recs`
+       was a string and its poll died on recs.every (strings have
+       no .every) before the first tick: the callback never fired,
+       startRound() never ran, the host tick never started, no
+       snapshot was ever posted — and BOTH screens froze on the VS
+       frame (the guest polls forever for a snapshot that cannot
+       exist). Now the array form, with startMatchGo's identity
+       guard, and a try/catch that falls straight through to
+       begin(): art can never hold a match hostage (the gate also
+       caps at 4s and treats failed art as settled). */
+    const pF = G.p, rF = G.r;
+    const begin = () => {
+      if (!G || G.p !== pF || G.r !== rF || !G.pvp) return;
+      G.artHold = false; startRound();
+      TG_PVP.tick = setInterval(tgPvpHostTick, 150);
+    };
+    try { ffWaitFightArt([G.p.cut || G.p.art, G.r.cut || G.r.art], begin); }
+    catch (e) { begin(); }
   } else {
     banner(t('pvpWaitFoe'), '', true);
     TG_PVP.tick = setInterval(tgPvpGuestTick, 150);
@@ -6247,7 +6290,16 @@ function tgPvpFinishFromServer(m){
   TG_PVP = null;
   const aborted = m.status === 'aborted';
   const iWon = !aborted && m.winnerRole === 'me';
-  if (G){ G.pvp = false; }
+  /* GG-1F821B: pause the leftover match state as it is retired.
+     Flipping G.pvp off alone let the main loop's single-player
+     machinery adopt the corpse mid-'ko'/'roundEnd'/'fight' and
+     run aiControl on a PvP fighter whose ai is null (mkFighter
+     leaves it null; only single-player startMatchGo sets it) —
+     "Cannot read properties of null (reading 'blockUntil')" on
+     the finishing client. Paused, the loop never simulates it;
+     the next real match builds a fresh G. */
+  if (G){ G.pvp = false; G.paused = true; }
+  const strip = $('ffbStrip'); if (strip) strip.style.display = ''; /* GG-1F821B: boost strip back for single-player */
   showScreen('over');
   $('overArt').style.display = 'none';
   $('overTitle').textContent = aborted ? '⌛' : (iWon ? t('youWin') : t('youLose'));
@@ -6260,6 +6312,7 @@ function tgPvpFinishFromServer(m){
   if (window.__tgStateRefresh) window.__tgStateRefresh();
 }
 function tgPvpQuitMatch(){
+  const strip = $('ffbStrip'); if (strip) strip.style.display = ''; /* GG-1F821B: boost strip back for single-player */
   if (!TG_PVP){ G = null; showScreen('menu'); return; }
   const id = TG_PVP.id;
   if (TG_PVP.tick){ clearInterval(TG_PVP.tick); TG_PVP.tick = 0; }
