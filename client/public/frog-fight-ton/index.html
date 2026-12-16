@@ -465,6 +465,12 @@ body.playing .topbar{display:none;}
 /* Scale-family boost art renders smaller (Goliath, Nov 24, 2026:
    "reduce the size of the scale images"). */
 .ffbItem.scaleItem img{width:58%;margin:0 auto;display:block;}
+/* GG-EA429E (Goliath): the four shop chests render at ONE size —
+   the scale-family shrink above is for boost art only; chest
+   codes SILVER/GOLD collide with it, so the chest grid pins its
+   images to the full uniform box no matter what class a card
+   carries. */
+#ffbChestGrid .ffbItem img{width:100%;aspect-ratio:1;object-fit:cover;display:block;}
 .ffbItem b{display:block;font-size:13.5px;margin-top:5px;}
 .ffbItem .fx{display:block;font-size:11.5px;color:var(--emer);font-weight:800;margin-top:2px;}
 .ffbItem .pr{display:block;font-size:13px;color:var(--gold);font-weight:800;margin-top:3px;}
@@ -4417,10 +4423,12 @@ function ffbShopCard(item, type, issued){
   const cap = item.count != null ? ffbCapOf(item) : null;
   const left = cap != null && isFinite(cap) ? cap - (issued || 0) : null;
   const soldOut = left != null && left <= 0;
-  const fxLine = type === 'chest' ? ('🎲 × ' + item.inside) : ffbFxLine(item.fx);
+  const fxLine = type === 'chest' ? ('Boost × ' + item.inside) : ffbFxLine(item.fx);
   const pct = ffbSalePctNow();
   const featured = ffbCtl && ffbCtl.global && ffbCtl.global.featuredFfb === item.code;
-  const scaleCls = ['SILVER', 'GOLD', 'DIAMOND', 'CRIMSON'].includes(item.code) ? ' scaleItem' : '';
+  /* GG-EA429E: the scale-family shrink is for BOOST art — chest
+     codes SILVER/GOLD share the names and must never shrink. */
+  const scaleCls = type !== 'chest' && ['SILVER', 'GOLD', 'DIAMOND', 'CRIMSON'].includes(item.code) ? ' scaleItem' : '';
   /* GG-54DC92: a panel-set Stars price for this code is THE
      price (the server charges it, sale or not) — print it with
      its GRAM twin at the live rate, the sheet's Stars-priced
@@ -11189,12 +11197,12 @@ discountMaxPct of the price);
           /* GG-80DFD6: recipes are Stars-native — `stars` is the
              price, `starsWas` the pre-sale Stars price. */
           return { name: item.name, art: item.art, glyph: '',
-            desc: cur.type === 'chest' ? ('🎲 × ' + item.inside) : ffbFxLine(item.fx),
+            desc: cur.type === 'chest' ? ('Boost × ' + item.inside) : ffbFxLine(item.fx),
             stars: Math.round(fxStars), starsWas: null };
         }
         var pct = ffbSalePctNow();
         return { name: item.name, art: item.art, glyph: '',
-          desc: cur.type === 'chest' ? ('🎲 × ' + item.inside) : ffbFxLine(item.fx),
+          desc: cur.type === 'chest' ? ('Boost × ' + item.inside) : ffbFxLine(item.fx),
           stars: starsOf(tonRefTon(ffbPriceNow(item))), starsWas: pct ? starsOf(tonRefTon(item.price)) : null };
       }
       if (cur.kind === 'life') {
