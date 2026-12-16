@@ -13628,7 +13628,8 @@ async function tgLadderRows() {
     if (cursor === '0') break;
   }
   const rows = [];
-  const cycId = tgCycle(Date.now()).id;
+  const now = Date.now();
+  const cycId = tgCycle(now).id;
   for (let i = 0; i < keys.length; i += 100) {
     const batch = keys.slice(i, i + 100);
     const out = await packPipeline(batch.map((k) => ['GET', k]));
@@ -13659,8 +13660,43 @@ async function tgLadderRows() {
         /* A stale-cycle record shows 0 spendable points (the
            monthly zeroing) even before its owner acts again. */
         points: String(p.cycle || '') === cycId ? Number(p.points || 0) : 0,
+        /* GG-05ADA6: candidate READY-evolution addresses on the
+           record + the record's wallet string — the evo flag is
+           resolved against CURRENT ownership after the scan
+           (both temp fields are deleted before the rows ship). */
+        _evoReady: tgEvosNorm(p.evos, now).filter((e) => e.state === 'ready').map((e) => e.addr),
+        _w: String(p.wallet || ''),
       });
     }
+  }
+  /* GG-05ADA6 (Goliath): "incorpora un brillo a la fila del
+     jugador que tenga un NFT evolucionado" — a row's evo flag is
+     true when the player owns an EVOLVED NFT: a READY evolution
+     (a completed one; a still-maturing evolution does NOT count)
+     for an address he CURRENTLY holds, the ownership read being
+     the game's own tgNftsFor exactly as tgWithdrawFeeFor runs it.
+     Any failure reads as NOT evolved (no glow), the same
+     fail-toward-the-base discipline. Only rows whose record
+     carries a ready evolution pay the ownership read — today
+     that is a handful of players. The flag never touches the
+     sort: the GG-66049A comparator below is unchanged. */
+  for (const r of rows) {
+    const cand = r._evoReady || [];
+    let evo = false;
+    if (cand.length) {
+      try {
+        const wRaw = tgTonRaw(r._w);
+        if (wRaw) {
+          const items = await tgNftsFor(wRaw, r._w);
+          if (Array.isArray(items) && items.length) {
+            const owned = new Set(items.map((it) => tgTonRaw(it.address)).filter(Boolean));
+            evo = cand.some((a) => owned.has(a));
+          }
+        }
+      } catch (e) { evo = false; }
+    }
+    r.evo = evo;
+    delete r._evoReady; delete r._w;
   }
   rows.sort((a, b) => (b.kingWins - a.kingWins) || (b.wins - a.wins) ||
     ((b.fights ? b.wins / b.fights : 0) - (a.fights ? a.wins / a.fights : 0)) ||
