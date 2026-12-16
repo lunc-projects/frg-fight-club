@@ -10870,7 +10870,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1 };
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1 };
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -10923,6 +10923,14 @@ const TG_PRICE_SPEC = {
   mintStars: { min: 1, max: 100000, minEx: false, int: true },
   evoStars: { min: 1, max: 100000, minEx: false, int: true },
   lifeBoxStars: { min: 1, max: 100000, minEx: false, int: true },
+  /* GG-BBEF86: the PvP TEST-MODE switch — not a price but a
+     0/1 flag riding the same record so the owner flips it
+     from his panel: 1 = PvP is in test mode and every settled
+     match returns all its Stars (tgPvpSettleMatch); 0 = the
+     winnings stay permanent again. It defaults to 1, so the
+     mode is ON the moment this ships, and a stored config
+     that predates the key reads as ON too. */
+  pvpTestRefund: { min: 0, max: 1, minEx: false, int: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -14814,26 +14822,58 @@ async function tgPvpSettleMatch(m) {
   const prices = await tgGetPrices();
   const winnerId = String(m.winner || '');
   const loserId = winnerId === String(m.a) ? String(m.b) : String(m.a);
-  await tgStarsBalanceCredit(winnerId, TG_PVP_WIN);
-  /* GG-B505E8: the PvP surplus — the stake's 10 Stars less
-     the winner's 8 — accrues to the Swamp Fund, inside this
-     same exactly-once claim (and under its own claim key, so
-     a replay can never accrue twice). A GRAM-paid stake's
-     surplus is the same 2 Stars' worth in nanograms, which
-     converts back to exactly this figure at the live rate. */
-  await tgSwampAccrue('pvp:' + m.id, (TG_PVP_STAKE - TG_PVP_WIN) * 1000, 'pvp');
+  /* GG-BBEF86: PvP TEST MODE (config pvpTestRefund, default
+     ON — Goliath's ruling after the GG-BEBCAC test match:
+     "hasta que el juego no deje el pvsp al 100% sin ningún
+     fallo deberían devolver los stars gastados y repartidos").
+     While the flag is ON a settled match moves NO Stars at
+     all: no winner credit, no loser charge, no Swamp accrual —
+     and the challenger's stake comes back IN FULL, IN KIND,
+     by the exact rule the abort path already uses (a GRAM
+     stake returns its exact nanograms; a balance or invoice
+     stake returns as internal Stars). The fight itself is
+     untouched: winner, counters and finish screens record
+     exactly as in a paid match, and the settle record carries
+     testRefund so the page can say the Stars came back. The
+     day Goliath declares PvP fault-free he flips the flag to
+     0 in his panel and this whole branch goes dark — the
+     money flow below is then exactly what it always was. */
+  const testMode = Number(prices.pvpTestRefund) === 1;
   let charge = null;
+  let testRefund = null;
+  if (testMode) {
+    const ach = await tgPvpGet(m.chId);
+    const aGram = ach ? Math.max(0, Math.floor(Number(ach.paidGramNano) || 0)) : 0;
+    if (ach && ach.payMethod === 'gram' && aGram > 0) {
+      await tgGramBalanceCredit(m.a, aGram);
+      testRefund = { refundedGramNano: aGram, refundedVia: 'gram' };
+    } else {
+      await tgStarsBalanceCredit(m.a, TG_PVP_STAKE);
+      testRefund = { refundedStars: TG_PVP_STAKE, refundedVia: (ach && ach.payMethod === 'balance') ? 'balance' : 'stars' };
+    }
+  } else {
+    await tgStarsBalanceCredit(winnerId, TG_PVP_WIN);
+    /* GG-B505E8: the PvP surplus — the stake's 10 Stars less
+       the winner's 8 — accrues to the Swamp Fund, inside this
+       same exactly-once claim (and under its own claim key, so
+       a replay can never accrue twice). A GRAM-paid stake's
+       surplus is the same 2 Stars' worth in nanograms, which
+       converts back to exactly this figure at the live rate. */
+    await tgSwampAccrue('pvp:' + m.id, (TG_PVP_STAKE - TG_PVP_WIN) * 1000, 'pvp');
+  }
   const wp = await tgGetPlayer(winnerId);
   if (wp) { wp.fights = Number(wp.fights || 0) + 1; wp.wins = Number(wp.wins || 0) + 1; await tgSavePlayer(wp); }
   const lp = await tgGetPlayer(loserId);
   if (lp) {
     lp.fights = Number(lp.fights || 0) + 1;
-    if (loserId === String(m.b)) charge = tgPvpChargeLoser(lp, prices);
+    if (!testMode && loserId === String(m.b)) charge = tgPvpChargeLoser(lp, prices);
     await tgSavePlayer(lp);
   }
   m.status = 'settled';
   m.endedAt = Date.now();
-  m.settle = { winnerGainStars: TG_PVP_WIN, loserCharge: charge, at: m.endedAt };
+  m.settle = testMode
+    ? { testRefund: true, ...testRefund, winnerGainStars: 0, loserCharge: null, at: m.endedAt }
+    : { winnerGainStars: TG_PVP_WIN, loserCharge: charge, at: m.endedAt };
   await tgPvpMatchSave(m);
   const ch = await tgPvpGet(m.chId);
   if (ch && ch.status === 'fighting') {
@@ -15476,6 +15516,17 @@ export async function tgHandler(req, res) {
         priced = { stars: q.stars, title: 'Frog Fight P2P NFT', desc: 'A Frog Fight fighter NFT from another player — delivered when the seller transfers it to your wallet. / Un NFT luchador de Frog Fight de otro jugador — se entrega cuando el vendedor lo transfiera a tu billetera.' };
         invExtra.p2p = { listingId: product.slice(4), wallet: q.wallet };
       } else if (product.startsWith('pvp:')) {
+        /* GG-BBEF86: while PvP TEST MODE is on, the stake is
+           payable ONLY from the internal Stars balance — a
+           real Telegram Stars charge cannot be returned by
+           the game, and in test mode every Star a match moves
+           must come back. The refusal sits before the quote,
+           so no invoice record is ever created for a PvP stake
+           while the flag stands. The balance route
+           (tgStarsPayBalance) is untouched and stays open. */
+        if (Number(prices.pvpTestRefund) === 1) {
+          return res.status(409).json({ ok: false, error: 'PvP test mode — the stake is paid from your internal Stars balance / modo de prueba PvP — la apuesta se paga desde tu saldo interno de Stars', code: 'pvp_test_mode' });
+        }
         /* GG-7EB666: the PvP challenge stake — priced from the
            challenge record (flat 10 Stars, Goliath's figure),
            payable only by its own challenger while it stands
@@ -15920,6 +15971,80 @@ export async function tgHandler(req, res) {
       }
       await packPipeline([['SET', tgKey('config:prices'), JSON.stringify(next)]]);
       return res.status(200).json({ ok: true, tg: true, prices: next });
+    }
+
+    /* GG-BBEF86 Part A: the ONE-TIME correction of the settled
+       GG-BEBCAC test match (Goliath vs Gangalee, ~16:59 UTC
+       Dec 16, 2026). Goliath's ruling (GG-BBEF86): no revert
+       option — "solo devuelve lo que se pagó a cada lado". The
+       game's owner tools deliberately cannot move Stars
+       balances (tgAdminSetPlayer keeps `stars`), so this
+       owner-only action exists for exactly this one correction
+       and can never run twice (an NX claim plus a permanent
+       record). It VERIFIES the proven accounting before any
+       write — Goliath 741 Stars (743 pre-match − 10 balance
+       stake + 8 winner credit) with GRAM 1,030,000 untouched;
+       Gangalee 34 Stars (44 − the full 10 loser charge, no
+       shortfall); the Swamp Fund holding exactly the match's
+       2,000-milli PvP accrual with nothing ever distributed —
+       and any figure that does not match refuses the whole
+       correction with zero writes. The accrual is reversed
+       through tgSwampUnaccrue under the match's own claim key,
+       located by the SCAN walk (the match record itself has
+       expired; exactly one pvp: claim can exist — this is the
+       only PvP match that ever settled into the fund). NOT a
+       player-facing revert: no page surface calls this. */
+    if (action === 'tgAdminPvpTestCorrection') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const GID = '5767128118', YID = '789691784';
+      const recOut = await packPipeline([['GET', tgKey('pvptestfix:ggbebcac:record')]]);
+      const recPrev = recOut && recOut[0] && recOut[0].result;
+      if (recPrev) {
+        try { return res.status(200).json({ ok: true, tg: true, already: true, record: JSON.parse(recPrev) }); }
+        catch (e) { return res.status(409).json({ ok: false, error: 'already_claimed' }); }
+      }
+      const gp = await tgGetPlayer(GID);
+      const yp = await tgGetPlayer(YID);
+      const led = await tgSwampLedger();
+      const seen = {
+        goliathStars: gp ? Math.floor(Number(gp.stars) || 0) : null,
+        goliathGram: gp ? Math.floor(Number(gp.gram) || 0) : null,
+        gangaleeStars: yp ? Math.floor(Number(yp.stars) || 0) : null,
+        swampMilli: Math.floor(Number(led.milli) || 0),
+        swampPvpMilli: Math.floor(Number(led.inPvpMilli) || 0),
+        swampPaidMilli: Math.floor(Number(led.paidMilli) || 0),
+      };
+      if (!gp || !yp || seen.goliathStars !== 741 || seen.goliathGram !== 1030000 || seen.gangaleeStars !== 34
+        || seen.swampMilli !== 2000 || seen.swampPvpMilli !== 2000 || seen.swampPaidMilli !== 0) {
+        return res.status(409).json({ ok: false, error: 'figures_changed', seen });
+      }
+      const claimKeys = [];
+      {
+        let cursor = '0';
+        for (let page = 0; page < 100; page++) {
+          const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('swamp:claim:pvp:*'), 'COUNT', '500']]);
+          const r = (out && out[0] && out[0].result) || [];
+          cursor = String(r[0] || '0');
+          if (Array.isArray(r[1])) for (const k of r[1]) { if (!claimKeys.includes(k)) claimKeys.push(k); }
+          if (cursor === '0') break;
+        }
+      }
+      if (claimKeys.length !== 1) return res.status(409).json({ ok: false, error: 'swamp_claim_count', count: claimKeys.length });
+      const sourceId = claimKeys[0].slice(tgKey('swamp:claim:').length);
+      const claim = await packPipeline([['SET', tgKey('pvptestfix:ggbebcac'), '1', 'NX', 'EX', '2592000']]);
+      if (!(claim && claim[0] && claim[0].result)) return res.status(409).json({ ok: false, error: 'already_claimed' });
+      const un = await tgSwampUnaccrue(sourceId, 2000, 'pvp');
+      const gAfter = await tgStarsBalanceCredit(GID, 2);
+      const yAfter = await tgStarsBalanceCredit(YID, 10);
+      const ledAfter = await tgSwampLedger();
+      const record = {
+        at: Date.now(), sourceId,
+        goliath: { starsBefore: 741, starsAfter: gAfter, gram: seen.goliathGram },
+        gangalee: { starsBefore: 34, starsAfter: yAfter },
+        swamp: { milliBefore: 2000, milliAfter: Math.floor(Number(ledAfter.milli) || 0), unaccrued: un },
+      };
+      await packPipeline([['SET', tgKey('pvptestfix:ggbebcac:record'), JSON.stringify(record)]]);
+      return res.status(200).json({ ok: true, tg: true, applied: true, record });
     }
 
     /* Swamp Fund owner view (GG-B505E8): the fund's books for
