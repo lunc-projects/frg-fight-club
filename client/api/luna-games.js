@@ -12204,7 +12204,16 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
       throw new Error('pvp: challenge not payable: ' + product);
     }
     ch.status = 'active';
-    ch.payMethod = 'stars';
+    /* GG-F64503: the stake's KIND is recorded on the challenge
+       — 'balance' when the internal-Stars path paid it (the
+       balance path's synthetic invoice context carries
+       status 'balance'; see tgStarsPayBalance), 'stars' for a
+       real Telegram Stars invoice. This ONE transition is the
+       shared activation both routes converge on (window, pvpin
+       pointer, DM) — there is no parallel balance activation.
+       The decline / expiry / abort refunds read payMethod and
+       return the stake IN KIND (tgPvpRefundStake). */
+    ch.payMethod = (inv && inv.status === 'balance') ? 'balance' : 'stars';
     ch.paidAt = now;
     ch.expiresAt = now + TG_PVP_WINDOW_MS;
     ch.chargeId = String(chargeId || '');
@@ -14408,7 +14417,19 @@ function tgCaveView(p, now) {
    in the exact nanograms debited (recorded on the challenge
    as paidGramNano); a Stars-paid stake keeps the rule above
    (back as internal Stars). The record's payMethod says
-   which. Settlement is unchanged either way. */
+   which. Settlement is unchanged either way.
+   GG-F64503 (Goliath): the challenger may ALSO pay the stake
+   from his INTERNAL Stars balance (tgStarsPayBalance prices
+   'pvp:<id>' through tgPvpQuote — it was in the GG-7EB666
+   design but never wired: the balance path could not price
+   the product and the page never offered it). The debit and
+   the activation are the balance path's standard discipline
+   (payNonce claim, full-price debit, tgStarsApplyCredit's
+   pvp branch, refund-in-full on a credit failure), and the
+   challenge records payMethod 'balance', so decline / expiry
+   / abort refunds return the stake to the internal balance
+   in kind. The challenged player has NO payment moment —
+   he is charged only on a loss, at settlement, as before. */
 const TG_PVP_STAKE = 10;            /* Stars — Goliath's figure */
 const TG_PVP_WIN = 8;               /* internal Stars to the winner */
 const TG_PVP_WINDOW_MS = 5 * 60 * 1000;
@@ -14666,10 +14687,18 @@ async function tgPvpRefundStake(ch, endStatus) {
     const gramNano = Math.max(0, Math.floor(Number(ch.paidGramNano) || 0));
     if (ch.payMethod === 'gram' && gramNano > 0) {
       await tgGramBalanceCredit(ch.from, gramNano);
-      ch.settle = { refundedGramNano: gramNano, at: Date.now() };
+      ch.settle = { refundedGramNano: gramNano, refundedVia: 'gram', at: Date.now() };
     } else {
+      /* GG-F64503: the refund reads the recorded KIND — a
+         'balance'-paid stake returns to the challenger's
+         internal Stars balance (where it was debited from);
+         an invoice-paid ('stars') stake returns as internal
+         Stars balance too, exactly as it always has. Both go
+         through the balance's one credit writer; the kind is
+         stamped on the settle record so the two stay
+         distinguishable in the record. */
       await tgStarsBalanceCredit(ch.from, TG_PVP_STAKE);
-      ch.settle = { refundedStars: TG_PVP_STAKE, at: Date.now() };
+      ch.settle = { refundedStars: TG_PVP_STAKE, refundedVia: ch.payMethod === 'balance' ? 'balance' : 'stars', at: Date.now() };
     }
   }
   await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
@@ -14795,10 +14824,13 @@ async function tgPvpTryFinish(m) {
           const aGram = ach ? Math.max(0, Math.floor(Number(ach.paidGramNano) || 0)) : 0;
           if (ach && ach.payMethod === 'gram' && aGram > 0) {
             await tgGramBalanceCredit(m.a, aGram);
-            m.settle = { refundedGramNano: aGram, aborted: true, at: now };
+            m.settle = { refundedGramNano: aGram, refundedVia: 'gram', aborted: true, at: now };
           } else {
+            /* GG-F64503: in kind, by the challenge's recorded
+               payMethod — 'balance' back to the internal
+               balance, 'stars' as internal balance as before. */
             await tgStarsBalanceCredit(m.a, TG_PVP_STAKE);
-            m.settle = { refundedStars: TG_PVP_STAKE, aborted: true, at: now };
+            m.settle = { refundedStars: TG_PVP_STAKE, refundedVia: (ach && ach.payMethod === 'balance') ? 'balance' : 'stars', aborted: true, at: now };
           }
           await tgPvpMatchSave(m);
         }
@@ -15094,7 +15126,7 @@ export async function tgHandler(req, res) {
          the challenger's current GRAM balance, so the page's
          payment choice can price and gate itself (the server
          re-checks both at pay time). */
-      return res.status(200).json({ ok: true, tg: true, challenge: tgPvpPublicCh(ch, uid), product: 'pvp:' + ch.id, stars: TG_PVP_STAKE, gramNano: Number(tgPvpStakeNano(prices)), gramBalance: Math.max(0, Math.floor(Number(me.gram) || 0)) });
+      return res.status(200).json({ ok: true, tg: true, challenge: tgPvpPublicCh(ch, uid), product: 'pvp:' + ch.id, stars: TG_PVP_STAKE, gramNano: Number(tgPvpStakeNano(prices)), gramBalance: Math.max(0, Math.floor(Number(me.gram) || 0)), starsBalance: Math.max(0, Math.floor(Number(me.stars) || 0)) });
     }
     /* GG-28B4E7: pay the challenge stake from the challenger's
        internal GRAM balance instead of real Stars — Goliath:
@@ -15459,6 +15491,25 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         stars = q.stars;
         invCtx.p2p = { listingId: product.slice(4), wallet: q.wallet };
+      } else if (product.startsWith('pvp:')) {
+        /* GG-F64503: a PvP challenge stake CAN be paid from
+           the internal Stars balance — priced by the SAME
+           tgPvpQuote the invoice path uses (flat TG_PVP_STAKE,
+           only the challenge's own challenger, only while it
+           stands pending_payment inside its pay window; an
+           expired window is marked and refused there). The
+           generic balance check below refuses an insufficient
+           balance with NO debit, and the debit + credit below
+           drive the challenge through tgStarsApplyCredit's
+           pvp branch — the identical activation an invoice
+           payment produces, with payMethod 'balance' recorded
+           so refunds return in kind. A PvP stake is not a
+           purchase: tgCommissionQualifies / tgRefEarnQualifies
+           both exclude 'pvp:*', so nothing accrues on it. */
+        const q = await tgPvpQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        stars = q.stars;
+        invCtx.pvp = { challengeId: product.slice(4) };
       } else {
         const priced = await tgStarsPriceFor(product, prices);
         if (!priced) return res.status(400).json({ ok: false, error: 'bad product' });
