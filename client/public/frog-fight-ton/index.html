@@ -6029,12 +6029,20 @@ function tgpDecline(){
 function tgpAccept(){
   const id = TGP.inId; if (!id || TGP.entering) return;
   TGP.entering = true;
-  tgpCall('tgPvpRespond', { challengeId: id, accept: true, fighter: tgPvpMyFighter() }).then(d => {
-    TGP.entering = false;
-    if (!d || !d.ok || !d.match){ tgpHideSheet(); tgpCheckIncoming(); return; }
-    tgpHideSheet();
-    tgpWaitLive(d.match);
-  });
+  /* GG-BEBCAC: the descriptor is built only after the TON
+     module has had its chance to (re)sync the selected fighter
+     into the globals tgPvpMyFighter reads — otherwise a roster
+     that had not landed yet silently fielded the default frog. */
+  const submit = () => {
+    tgpCall('tgPvpRespond', { challengeId: id, accept: true, fighter: tgPvpMyFighter() }).then(d => {
+      TGP.entering = false;
+      if (!d || !d.ok || !d.match){ tgpHideSheet(); tgpCheckIncoming(); return; }
+      tgpHideSheet();
+      tgpWaitLive(d.match);
+    });
+  };
+  if (window.__tgEnsureFighter) window.__tgEnsureFighter().then(submit, submit);
+  else submit();
 }
 /* The challenged side waits for the challenger to join with his
    fighter; then both enter the match (he hosts, I mirror). */
@@ -6054,10 +6062,17 @@ function tgpWaitLive(m){
 /* The challenger joins with his fighter, then waits for live. */
 function tgpJoinAndEnter(m){
   pvpMsg(t('pvpConnecting'));
-  tgpCall('tgPvpJoin', { matchId: m.id, fighter: tgPvpMyFighter(), fighterAddr: (window.__tgSelFighterAddr ? window.__tgSelFighterAddr() : '') }).then(d => {
-    if (d && d.ok && d.match && d.match.status === 'live'){ tgPvpEnterMatch(d.match); return; }
-    tgpWaitLive(m);
-  });
+  /* GG-BEBCAC: same fighter-sync gate as the accept path — the
+     descriptor AND the fighter address are read only after the
+     TON module's ensure has run. */
+  const submit = () => {
+    tgpCall('tgPvpJoin', { matchId: m.id, fighter: tgPvpMyFighter(), fighterAddr: (window.__tgSelFighterAddr ? window.__tgSelFighterAddr() : '') }).then(d => {
+      if (d && d.ok && d.match && d.match.status === 'live'){ tgPvpEnterMatch(d.match); return; }
+      tgpWaitLive(m);
+    });
+  };
+  if (window.__tgEnsureFighter) window.__tgEnsureFighter().then(submit, submit);
+  else submit();
 }
 
 /* ---------- the synced match (the Terra ffpvp client, ported) ---------- */
@@ -6134,12 +6149,23 @@ function tgPvpEnterMatch(m){
      the default arena — no effect, the match plays as before. */
   const fxFor = (d) => (typeof window.__tgBgFxFor === 'function') ? window.__tgBgFxFor(Math.max(0, Math.floor(Number(d && d.bg) || 0))) : { drain: 0, regen: 0, tier: null };
   const myBgFx = fxFor(mine), foeBgFx = fxFor(foe);
-  /* Both screens share the HOST's coordinate frame: G.p is the
-     challenger's fighter (left), G.r the challenged's (right),
-     whoever is looking — snapshots carry absolute positions. */
-  const aF = mkSide(host ? mine : foe, W * 0.30, 1);
-  const bF = mkSide(host ? foe : mine, W * 0.70, -1);
-  G = { p: aF, r: bF, time: 0, runTime: 0, timer: 99, round: 1, pWins: 0, rWins: 0,
+  /* GG-BEBCAC: G.p is the LOCAL player's fighter and G.r the
+     rival's — the convention the rest of this client (and the
+     Terra original it was ported from) is built on: updateHud
+     reads G.p as "you", tgPvpApplySnap maps the snapshot's
+     side-b state onto the guest's G.p, and tgPvpEndMatch reads
+     G.pWins as the local player's wins (ApplySnap already swaps
+     them for the guest). The GG-1F821B rewrite instead built
+     G.p from the CHALLENGER's descriptor on both screens, so on
+     the guest's screen the two fighters' identities were
+     crossed: his own frog wore the host's position/HP and the
+     host's frog wore his. Positions stay in the host's absolute
+     frame either way — the host (side a) stands left, the
+     challenged (side b) right; only the object each descriptor
+     lands in changes. */
+  const pF = host ? mkSide(mine, W * 0.30, 1) : mkSide(mine, W * 0.70, -1);
+  const rF = host ? mkSide(foe, W * 0.70, -1) : mkSide(foe, W * 0.30, 1);
+  G = { p: pF, r: rF, time: 0, runTime: 0, timer: 99, round: 1, pWins: 0, rWins: 0,
     phase: 'intro', phaseT: 0, introStage: 0, hitstop: 0, parts: [], texts: [], shake: 0, flash: 0, slowmo: 0,
     score: 0, rivalIdx: 0, posted: true, practice: false, king: false, pvp: true, pvpHost: host, artHold: false,
     /* GG-1F821B: the art renderer was never switched on for PvP
@@ -6149,7 +6175,7 @@ function tgPvpEnterMatch(m){
        either fighter carries art; drawArtFrog falls back to the
        toon frog per fighter, so a fighter with no usable art
        keeps the legitimate toon fallback. */
-    mode: (aF.cut || aF.art || bF.cut || bF.art) ? '2d' : '3d' };
+    mode: (pF.cut || pF.art || rF.cut || rF.art) ? '2d' : '3d' };
   TG_PVP = { id: m.id, role: m.role, me: m.me, foe: m.foe, host: host, reported: false, lastSeq: 0,
     input: { seq: 0, atkSeq: 0, atkKind: '', jumpSeq: 0, block: false, walk: 0 }, foeInput: null, tick: 0,
     foeName: m.foeName || '', foeUser: m.foeUser || '',
@@ -7730,6 +7756,53 @@ discountMaxPct of the price);
       for (var i = 0; i < ownedTokens.length; i++) if (ownedTokens[i].uid === uid) return String(ownedTokens[i].addr || '');
     } catch (e) {}
     return '';
+  };
+  /* GG-BEBCAC: PvP entry asks this module to make sure the
+     fighter globals (ownedTokens / selectedToken) actually
+     resolve the player's selected fighter BEFORE the PvP
+     descriptor is built. The descriptor helpers read only
+     those globals; when the roster sync had not landed (or the
+     globals were wiped while this module still holds the loaded
+     items), the descriptor silently degraded to the free
+     default frog — Goliath entered his live PvP test labelled
+     "Rana Verde" with the default frog's art while his selected
+     Frog Fighter stood in this module's roster. Re-sync from
+     the loaded items when we have them; otherwise load the
+     connected wallet's items now and resolve when they land.
+     Resolves true when a selected token resolves afterwards,
+     false when there is nothing to sync (no connected wallet /
+     read-only view of someone else's wallet) — the caller's
+     legitimate free-frog fallback then stands. */
+  window.__tgEnsureFighter = function(){
+    function resolved(){
+      try { return !!(selectedToken && ownedTokens && ownedTokens.some(function(tk){ return tk.uid === selectedToken; })); }
+      catch (e) { return false; }
+    }
+    if (resolved()) return Promise.resolve(true);
+    if (curMine && curItems) {
+      try { syncFighter(curItems); } catch (e) {}
+      if (resolved()) return Promise.resolve(true);
+    }
+    if (!walletNow || viewAddr) return Promise.resolve(false);
+    if (!loading) {
+      /* force a fresh load for the connected wallet even when
+         loadedFor already names it — a failed/stale load is
+         exactly the state this repair exists for */
+      loadedFor = '';
+      try { load(walletNow); } catch (e) {}
+    }
+    return new Promise(function(done){
+      var t0 = Date.now();
+      (function poll(){
+        if (resolved()) return done(true);
+        if (curMine && curItems) {
+          try { syncFighter(curItems); } catch (e) {}
+          if (resolved()) return done(true);
+        }
+        if (Date.now() - t0 > 3500) return done(resolved());
+        setTimeout(poll, 120);
+      })();
+    });
   };
   function selectFighter(uid){
     if (!curMine) return; /* the paste-view never selects */

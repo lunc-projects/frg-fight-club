@@ -9319,8 +9319,22 @@ function ffpvpCleanSnap(v, m) {
 function ffpvpCleanInput(v) {
   if (!v || typeof v !== 'object') return null;
   const kinds = ['punch', 'kick', 'special'];
+  /* GG-BEBCAC: the two PvP clients speak different movement
+     dialects — the Terra client sends left/right booleans, the
+     TON client sends a single walk direction (-1/0/1) and its
+     host-side consumer reads ONLY walk. The old cleaner kept
+     just left/right, so every TON guest's walk was silently
+     dropped here and the rival fighter could never walk on the
+     host's sim (it stood wherever the sim left it — Goliath's
+     photo: parked at the arena's right edge while its HP fell).
+     Carry both dialects through, each derived from the other,
+     so either host consumer can drive the fighter. */
+  const hasWalk = v.walk !== undefined && v.walk !== null && v.walk !== '';
+  const walk = hasWalk
+    ? Math.round(ffpvpNum(v.walk, -1, 1, 0))
+    : ((!!v.right ? 1 : 0) - (!!v.left ? 1 : 0));
   return {
-    left: !!v.left, right: !!v.right, block: !!v.block,
+    left: !!v.left || walk < 0, right: !!v.right || walk > 0, walk, block: !!v.block,
     atkSeq: Math.round(ffpvpNum(v.atkSeq, 0, 1e9, 0)),
     atkKind: kinds.includes(v.atkKind) ? v.atkKind : null,
     jumpSeq: Math.round(ffpvpNum(v.jumpSeq, 0, 1e9, 0)),
