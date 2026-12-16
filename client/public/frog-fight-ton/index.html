@@ -481,6 +481,32 @@ body.playing .topbar{display:none;}
 .ffbItem.caveUse{border:2px solid #ff8c1a;box-shadow:0 0 0 1px rgba(255,140,26,.35),0 0 10px rgba(255,140,26,.22);}
 .ffbItem .caveTag{display:block;font-size:11px;font-weight:900;color:#ffa63d;letter-spacing:.05em;margin-top:3px;}
 .ffbItem .caveSub{display:block;font-size:10.5px;font-weight:700;color:#ffb066;margin-top:1px;}
+/* GG-372765 (Goliath): the boost shop is a FOLDER — three
+   category folders in the market card; each opens #ffbListSheet
+   (same bottom-sheet family as #tgDepSheet, one z-step BELOW
+   #tgPaySheet's 420 so the purchase sheet opens ON TOP of the
+   list and closing it returns the player to the rows). Rows
+   read: thumbnail · name / price / effect · BUY. Row thumbnails
+   are a uniform 56x56 for every item — boosts, scales AND
+   chests (no shrink class anywhere in the list). */
+#ffbListSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#ffbListSheet.open{display:flex}
+#ffbListClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+.ffbFolder{display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;padding:14px 12px;border-radius:14px;border:1px solid rgba(232,193,90,.5);background:rgba(0,0,0,.35);color:var(--ink);font-size:15px;font-weight:900;letter-spacing:.04em;text-align:left;cursor:pointer;min-height:52px;}
+.ffbFolder .cnt{margin-left:auto;font-size:12px;color:var(--mut);font-weight:800;white-space:nowrap}
+.ffbRowItem{display:flex;gap:10px;align-items:center;border:1px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(0,0,0,.35);padding:8px;margin-top:8px}
+.ffbRowItem img{width:56px;height:56px;flex:none;object-fit:cover;border-radius:10px;display:block}
+.ffbRowMain{flex:1;min-width:0}
+.ffbRowTop{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.ffbRowTop b{font-size:14px}
+.ffbRowTop .pr{font-size:13px;color:var(--gold);font-weight:800;white-space:nowrap}
+.ffbRowItem .fx{display:block;font-size:11.5px;color:var(--emer);font-weight:800;margin-top:2px}
+.ffbRowItem .left{display:block;font-size:11px;color:var(--mut);font-weight:700;margin-top:2px}
+.ffbRowItem .caveTag{font-size:11px;font-weight:900;color:#ffa63d;letter-spacing:.05em}
+.ffbRowItem .caveSub{display:block;font-size:10.5px;font-weight:700;color:#ffb066;margin-top:1px}
+.ffbRowItem.caveUse{border:2px solid #ff8c1a;box-shadow:0 0 0 1px rgba(255,140,26,.35),0 0 10px rgba(255,140,26,.22)}
+.ffbRowItem button{flex:none;border:1px solid rgba(23,214,124,.55);border-radius:10px;padding:9px 12px;font-weight:800;font-size:13px;background:linear-gradient(180deg,#1fe08a,#0da35e 55%,#078048);color:#04160c;min-height:42px}
+.ffbRowItem button:disabled{opacity:.45;filter:grayscale(.6)}
 .ffbItem button{margin-top:6px;width:100%;border:1px solid rgba(23,214,124,.55);border-radius:10px;padding:9px 4px;font-weight:800;font-size:13px;background:linear-gradient(180deg,#1fe08a,#0da35e 55%,#078048);color:#04160c;min-height:42px;}
 .ffbItem button:disabled{opacity:.45;filter:grayscale(.6);}
 .propTag{font-size:9.5px;background:#5b21b6;color:#e9d5ff;border-radius:6px;padding:2px 6px;letter-spacing:.08em;vertical-align:middle;}
@@ -1384,11 +1410,16 @@ body.playing #tgStrip{display:none!important}
       <p class="note" data-i="ffbShopNote">Pay GRAM to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.</p>
       <p class="note hidden" id="ffbShopPausedNote" style="color:#ff9d9d;font-weight:800">⏸ SHOP PAUSED — the owner has the boost shop switched off right now. / TIENDA EN PAUSA — el dueño tiene la tienda apagada por ahora.</p>
       <p class="note hidden" id="ffbSaleNote" style="color:#8dff9e;font-weight:800"></p>
-      <div class="ffbGrid" id="ffbShopGrid"></div>
-      <div class="subTitle" style="margin:14px 0 4px">👑 <span data-i="ffbPremTitle">PREMIUM SCALES</span> <span class="propTag" data-i="ffbProposed">PROPOSED PRICE</span></div>
-      <div class="ffbGrid" id="ffbPremGrid"></div>
-      <div class="subTitle" style="margin:14px 0 4px">🎁 <span data-i="ffbChestTitle">CHESTS — RANDOM BOOSTS</span> <span class="propTag" data-i="ffbProposed">PROPOSED PRICE</span></div>
-      <div class="ffbGrid" id="ffbChestGrid"></div>
+      <!-- GG-372765 (Goliath): the shop is a FOLDER — three
+           category folders replace the item grids on this card.
+           Each folder opens #ffbListSheet with its items in rows
+           (name · price · effect · BUY). The .ffbGrid/.ffbItem
+           styles stay in the CSS: the P2P market reuses them. -->
+      <div id="ffbFolders">
+        <button type="button" class="ffbFolder" data-folder="boosts"><span>⚡</span><span data-i="ffbFolderBoosts">FROG BOOSTS</span><span class="cnt" id="ffbCntBoosts"></span></button>
+        <button type="button" class="ffbFolder" data-folder="scales"><span>👑</span><span data-i="ffbFolderScales">SCALES</span><span class="cnt" id="ffbCntScales"></span></button>
+        <button type="button" class="ffbFolder" data-folder="chests"><span>🎁</span><span data-i="ffbFolderChests">CHESTS</span><span class="propTag" data-i="ffbProposed">PROPOSED PRICE</span><span class="cnt" id="ffbCntChests"></span></button>
+      </div>
       <div id="ffbOrderLine" class="note" style="margin-top:8px"></div>
     </div>
 
@@ -1816,6 +1847,23 @@ body.playing #tgStrip{display:none!important}
     </div>
   </div>
 
+<!-- BOOST SHOP LIST SHEET (GG-372765, Goliath): the market
+     folder's overlay — one category's items in rows (thumbnail,
+     name, price, effect, BUY), one under another. Same
+     bottom-sheet family as #tgDepSheet; its z-index (415) sits
+     one step BELOW #tgPaySheet (420) so the purchase sheet
+     opens on top of the list and closing it returns the player
+     to the rows. The FFB module renders the three lists in
+     ffbRenderShop and drives the open/close. -->
+  <div id="ffbListSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="ffbListTitle">⚡</b><button type="button" id="ffbListClose" aria-label="Close">✖</button></div>
+      <div id="ffbListBoosts"></div>
+      <div id="ffbListScales" style="display:none"></div>
+      <div id="ffbListChests" style="display:none"></div>
+    </div>
+  </div>
+
 <!-- FIRST-ENTRY GUIDE overlay (Goliath GG-4F8354, Nov 25, 2026):
      driven by the onboarding add-on at the end of this file. The
      shade never blocks the page (pointer-events:none); only the
@@ -2095,8 +2143,8 @@ Object.assign(I.zh,{mode2dLocked:"2D 模式仅限 NFT 持有者 — 没有青蛙
 Object.assign(I.en,{mintSign:"Mint a frog fight to earn GRAM rewards."});
 Object.assign(I.es,{mintSign:"Acuña un Frog Fight y gana recompensas GRAM."});
 /* FFB boost strings (en + es full; other languages fall back to en) */
-Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect your GRAM wallet with the 💎 button at the top of the page — your boosts live in that wallet. Boosts are real NFTs; buying and equipping opens with the GRAM wallet phase.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay GRAM to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"🏆 1ST PLACE PRIZE", ffbPrizeTxt:"1 Frog Fighter + 💎 5 GRAM", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbCaveTag:"🕳️ CAVE", ffbCaveSub:"Consumed in the Cave", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
-Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta tu billetera GRAM con el botón 💎 en la parte superior de la página — tus potenciadores viven en esa billetera. Los potenciadores son NFT reales; comprar y equipar se abre con la fase de billetera GRAM.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga GRAM a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"🏆 PREMIO 1ER LUGAR", ffbPrizeTxt:"1 Frog Fighter + 💎 5 GRAM", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbCaveTag:"🕳️ CUEVA", ffbCaveSub:"Se consume en la cueva", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
+Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect your GRAM wallet with the 💎 button at the top of the page — your boosts live in that wallet. Boosts are real NFTs; buying and equipping opens with the GRAM wallet phase.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay GRAM to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"🏆 1ST PLACE PRIZE", ffbPrizeTxt:"1 Frog Fighter + 💎 5 GRAM", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbCaveTag:"🕳️ CAVE", ffbCaveSub:"Consumed in the Cave", ffbFolderBoosts:"FROG BOOSTS", ffbFolderScales:"SCALES", ffbFolderChests:"CHESTS", ffbX2Fx:"X2 — duplicates your strongest boost", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
+Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta tu billetera GRAM con el botón 💎 en la parte superior de la página — tus potenciadores viven en esa billetera. Los potenciadores son NFT reales; comprar y equipar se abre con la fase de billetera GRAM.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga GRAM a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"🏆 PREMIO 1ER LUGAR", ffbPrizeTxt:"1 Frog Fighter + 💎 5 GRAM", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbCaveTag:"🕳️ CUEVA", ffbCaveSub:"Se consume en la cueva", ffbFolderBoosts:"FROG BOOSTS", ffbFolderScales:"ESCAMAS", ffbFolderChests:"COFRES", ffbX2Fx:"X2 — duplica tu potenciador más fuerte", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
 /* GG-05F83E (Goliath): the 🎁 INVITE & EARN poster strings — ES/EN authored; every other language falls back to EN through t(), like the rest of the long copy. */
 Object.assign(I.en, { ffRefPosterTitle:"INVITE & EARN!", ffRefPosterTxt:"Earn 1% of your guests' purchases, in Stars to your balance.", ffRefPosterBtn:"Invite" });
 Object.assign(I.es, { ffRefPosterTitle:"¡INVITA Y GANA!", ffRefPosterTxt:"Gana el 1% de las compras de tus invitados, en Estrellas a tu saldo.", ffRefPosterBtn:"Invitar" });
@@ -4467,16 +4515,7 @@ function ffbShopCard(item, type, issued){
      has not set. GG-1AB536: chests read their OWN map
      (tgChestFixedStars) — until now they were excluded here,
      so a chest could only ever print the derived figure. */
-  const fixedStars = type === 'chest'
-    ? (typeof window.tgChestFixedStars === 'function' ? window.tgChestFixedStars(item.code) : null)
-    : (typeof window.tgBoostFixedStars === 'function' ? window.tgBoostFixedStars(item.code) : null);
-  /* GG-80DFD6: shop cards print ONE price, in Stars — the
-     panel-set figure when one exists, else the derived Stars
-     twin of the reference price (the figure the server
-     charges). No GRAM figure on a purchase card. */
-  const priceHtml = fixedStars != null
-    ? '⭐ ' + fixedStars
-    : (pct ? '<s>' + window.tgStarsFmt(tonRefTon(item.price)) + '</s> ' : '') + window.tgStarsFmt(tonRefTon(ffbPriceNow(item))) + (pct ? ' 🏷️' : '');
+  const priceHtml = ffbPriceHtml(item, type);
   return '<div class="ffbItem' + scaleCls + (caveUse ? ' caveUse' : '') + '"><img src="' + item.art + '" alt="" loading="lazy"><b>' + (featured ? '⭐ ' : '') + esc(item.name) + '</b>' +
     '<span class="fx">' + fxLine + '</span>' +
     (caveUse ? '<span class="caveTag">' + t('ffbCaveTag') + '</span><span class="caveSub">' + t('ffbCaveSub') + '</span>' : '') +
@@ -4484,10 +4523,70 @@ function ffbShopCard(item, type, issued){
     (left != null ? '<span class="left">' + left + ' / ' + cap + ' ' + t('ffbLeft') + '</span>' : '') +
     '<button type="button" data-buy="' + type + ':' + item.code + '"' + (soldOut ? ' disabled' : '') + '>' + (soldOut ? t('ffbSoldOut') : t('ffbBuy')) + '</button></div>';
 }
+/* GG-372765: the ONE Stars price line for a shop item, shared
+   by the legacy card renderer and the folder-list rows so the
+   two can never disagree. GG-54DC92: a panel-set Stars price
+   for the code is THE price; GG-1AB536: chests read their own
+   map. GG-80DFD6: ONE price, in Stars — the panel-set figure
+   when one exists, else the derived Stars twin of the
+   reference price (the figure the server charges). No GRAM
+   figure on a purchase surface. */
+function ffbPriceHtml(item, type){
+  const fixedStars = type === 'chest'
+    ? (typeof window.tgChestFixedStars === 'function' ? window.tgChestFixedStars(item.code) : null)
+    : (typeof window.tgBoostFixedStars === 'function' ? window.tgBoostFixedStars(item.code) : null);
+  const pct = ffbSalePctNow();
+  return fixedStars != null
+    ? '⭐ ' + fixedStars
+    : (pct ? '<s>' + window.tgStarsFmt(tonRefTon(item.price)) + '</s> ' : '') + window.tgStarsFmt(tonRefTon(ffbPriceNow(item))) + (pct ? ' 🏷️' : '');
+}
+/* GG-372765: the effect line for a folder-list row — the same
+   real effect data the cards and the buy sheet print
+   (ffbFxLine over the item's fx constants; a chest's contents
+   count). X2's line is the one sentence in ffbFxLine, so the
+   row carries it as a proper ES/EN string with the same
+   meaning. */
+function ffbRowFx(item, type){
+  if (type === 'chest') return 'Boost × ' + item.inside;
+  if (item.code === 'X2') return t('ffbX2Fx');
+  return ffbFxLine(item.fx);
+}
+/* GG-372765 (Goliath): one folder-list row — thumbnail, name,
+   price, effect, BUY, in his layout ("El boost____ el
+   precio___ efecto ____ (BUY)"). The BUY button carries the
+   same data-buy the cards used, so ffbRenderShop's wiring and
+   the pause gate treat it exactly like a card button: it opens
+   the existing purchase sheet (tgSheetOpen 'boost'). The nine
+   cave-consumed boosts keep their GG-EFA81A orange frame + tag
+   + subtext; the scales carry none of it. */
+function ffbShopRow(item, type, issued){
+  const cap = item.count != null ? ffbCapOf(item) : null;
+  const left = cap != null && isFinite(cap) ? cap - (issued || 0) : null;
+  const soldOut = left != null && left <= 0;
+  const featured = ffbCtl && ffbCtl.global && ffbCtl.global.featuredFfb === item.code;
+  const caveUse = ['LILY', 'GPILL', 'PADS', 'LEGS', 'RPILL', 'TONGUE', 'FORCE', 'WINGS', 'X2'].includes(item.code);
+  return '<div class="ffbRowItem' + (caveUse ? ' caveUse' : '') + '"><img src="' + item.art + '" alt="" loading="lazy">' +
+    '<div class="ffbRowMain"><div class="ffbRowTop"><b>' + (featured ? '⭐ ' : '') + esc(item.name) + '</b>' +
+    '<span class="pr">' + ffbPriceHtml(item, type) + '</span></div>' +
+    '<span class="fx">' + ffbRowFx(item, type) + '</span>' +
+    (caveUse ? '<span class="caveTag">' + t('ffbCaveTag') + '</span><span class="caveSub">' + t('ffbCaveSub') + '</span>' : '') +
+    (left != null ? '<span class="left">' + left + ' / ' + cap + ' ' + t('ffbLeft') + '</span>' : '') +
+    '</div>' +
+    '<button type="button" data-buy="' + type + ':' + item.code + '"' + (soldOut ? ' disabled' : '') + '>' + (soldOut ? t('ffbSoldOut') : t('ffbBuy')) + '</button></div>';
+}
 function ffbRenderShop(){
-  if ($('ffbShopGrid')) $('ffbShopGrid').innerHTML = ffbFeaturedFirst(FFB_BASE).map(k => ffbShopCard(k, 'buy', ffbIssued.ffb[k.code])).join('');
-  if ($('ffbPremGrid')) $('ffbPremGrid').innerHTML = ffbFeaturedFirst(FFB_PREM).map(k => ffbShopCard(k, 'premium', ffbIssued.ffbp[k.code])).join('');
-  if ($('ffbChestGrid')) $('ffbChestGrid').innerHTML = ffbFeaturedFirst(FFB_CHESTS).map(k => ffbShopCard(k, 'chest', null)).join('');
+  /* GG-372765: the folder lists render here, on the same
+     refresh paths the grids used (boot, ctl load, supply load,
+     price moves, language change), so an open list sheet is
+     never stale — prices, sale state and the pause gate land
+     in the rows exactly as they landed in the cards. */
+  if ($('ffbListBoosts')) $('ffbListBoosts').innerHTML = ffbFeaturedFirst(FFB_BASE).map(k => ffbShopRow(k, 'buy', ffbIssued.ffb[k.code])).join('');
+  if ($('ffbListScales')) $('ffbListScales').innerHTML = ffbFeaturedFirst(FFB_PREM).map(k => ffbShopRow(k, 'premium', ffbIssued.ffbp[k.code])).join('');
+  if ($('ffbListChests')) $('ffbListChests').innerHTML = ffbFeaturedFirst(FFB_CHESTS).map(k => ffbShopRow(k, 'chest', null)).join('');
+  if ($('ffbCntBoosts')) $('ffbCntBoosts').textContent = FFB_BASE.length + ' ›';
+  if ($('ffbCntScales')) $('ffbCntScales').textContent = FFB_PREM.length + ' ›';
+  if ($('ffbCntChests')) $('ffbCntChests').textContent = FFB_CHESTS.length + ' ›';
+  if ($('ffbListSheet') && $('ffbListSheet').classList.contains('open')) ffbListTitle();
   /* GG-1AB536: the "PROPOSED PRICE" tag over the chest grid
      describes prices the owner has not set. Once HE has priced
      all four chests from his panel, the tag no longer tells
@@ -4511,6 +4610,34 @@ function ffbUpdateBuyBtns(){
      owner's shop pause still disables the grid. */
   document.querySelectorAll('[data-buy]').forEach(b => { if (!b.textContent.includes(t('ffbSoldOut'))) b.disabled = ffbShopPaused; });
 }
+/* GG-372765 (Goliath): the market folder — tapping a category
+   folder opens #ffbListSheet over the screen with that
+   category's rows; the ✖ and a tap on the shade close it back
+   to the folder view. The purchase sheet (#tgPaySheet, z 420)
+   opens ON TOP of the list (z 415): a row's BUY raises it, and
+   when it closes the player is back on the rows, which
+   ffbRenderShop keeps fresh on every state refresh. */
+let ffbListCat = 'boosts';
+function ffbListTitle(){
+  const ti = $('ffbListTitle'); if (!ti) return;
+  ti.textContent = ffbListCat === 'boosts' ? '⚡ ' + t('ffbFolderBoosts') : ffbListCat === 'scales' ? '👑 ' + t('ffbFolderScales') : '🎁 ' + t('ffbFolderChests');
+}
+function ffbOpenList(cat){
+  ffbListCat = cat;
+  const sh = $('ffbListSheet'); if (!sh) return;
+  const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
+  show('ffbListBoosts', cat === 'boosts');
+  show('ffbListScales', cat === 'scales');
+  show('ffbListChests', cat === 'chests');
+  ffbListTitle();
+  sh.classList.add('open');
+  const c = sh.querySelector('.ffGuideCard'); if (c) c.scrollTop = 0;
+}
+function ffbCloseList(){ const sh = $('ffbListSheet'); if (sh) sh.classList.remove('open'); }
+window.__ffbOpenList = ffbOpenList;
+document.querySelectorAll('[data-folder]').forEach(b => { b.onclick = () => ffbOpenList(b.dataset.folder); });
+{ const cl = $('ffbListClose'); if (cl) cl.onclick = ffbCloseList;
+  const sh = $('ffbListSheet'); if (sh) sh.addEventListener('click', ev => { if (ev.target === sh) ffbCloseList(); }); }
 function ffbOrder(msg){ if ($('ffbOrderLine')) $('ffbOrderLine').innerHTML = msg; }
 async function ffbBuy(type, code){
   if (window.__TON_PREVIEW__) { ffbOrder("🔜 Próximamente — Fase 2: en esta vista previa GRAM no hay pagos activos. / Phase 2 — no payments are active in this GRAM preview."); return; }
@@ -12142,7 +12269,7 @@ discountMaxPct of the price);
         'Con el botón RECOGER pasan a tus vidas, listas para pelear.',
         'Solo para dueños de NFT. Las vidas del estanque no se venden ni se retiran: solo se gastan peleando.']],
       ['💪 Potenciadores', [
-        'Se compran en el Mercado, con Stars o con tu saldo interno.',
+        'Se compran en el Mercado, con Stars o con tu saldo interno: abre la carpeta de Frog Boosts, Escamas o Cofres y toca COMPRAR en la fila del que quieras.',
         'Cada potenciador dura 45 días; al pasar ese tiempo caduca.']],
       ['🖼️ Fondos', [
         'Acuña un fondo al azar por 50 ⭐: la rareza se descubre al acuñar.',
@@ -12247,7 +12374,7 @@ discountMaxPct of the price);
         'The COLLECT button moves them into your lives, ready to fight.',
         'NFT owners only. Pond lives are never sold or withdrawn: they are only spent fighting.']],
       ['💪 Boosts', [
-        'Buy them in the Market, with Stars or with your internal balance.',
+        'Buy them in the Market, with Stars or with your internal balance: open the Frog Boosts, Scales or Chests folder and tap BUY on the row you want.',
         'Each boost lasts 45 days; after that it expires.']],
       ['🖼️ Backgrounds', [
         'Mint a random background for 50 ⭐: the rarity is revealed when you mint.',
