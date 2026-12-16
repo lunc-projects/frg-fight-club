@@ -514,6 +514,13 @@ body.playing .topbar{display:none;}
 #ffPondClaim{margin-top:10px;width:100%;padding:11px;border-radius:12px;border:1px solid rgba(125,211,252,.65);background:#075985;color:#e0f2fe;font-size:15px;font-weight:900;cursor:pointer;letter-spacing:.02em}
 #ffPondClaim:disabled{opacity:.45;cursor:default}
 #ffPondClaim:active:not(:disabled){background:#0369a1}
+/* GG-FA18A7: the pending-mint sign inside the mint card —
+   warm gold on deep swamp green, shown only while the buyer
+   has an undelivered mint order. */
+#ffMintSign{margin-top:10px;border:2px solid rgba(255,209,102,.65);border-radius:12px;padding:10px 12px;background:linear-gradient(120deg,rgba(60,40,4,.88),rgba(24,44,20,.88));text-align:center}
+#ffMintSign .msTitle{font-size:15px;font-weight:900;color:#ffe9a8;letter-spacing:.02em;text-shadow:0 1px 3px rgba(0,0,0,.65)}
+#ffMintSign .msLine{font-size:13px;color:#eef7e6;margin-top:4px;line-height:1.45}
+#ffMintSign .msClock{font-size:17px;font-weight:900;color:#ffe9a8}
 #ffRefPosterCard .note{color:#f0fdf4;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 #ffRefPosterCard .subTitle{color:#ffe9a8;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 #tgRefBox.ffRefFlash{animation:ffRefFlashA 1.6s ease;}
@@ -1507,6 +1514,13 @@ body.playing #tgStrip{display:none!important}
         <img src="newfrog-art/mint-trio.webp" alt="Frog Fighter trio" loading="lazy">
       </div>
       <button type="button" class="btn gold" id="nfrogBuyBtn" style="width:100%">🥚 <span data-i="nfrogBuy">MINT A FROG FIGHTER — ⭐ 357</span></button>
+      <!-- GG-FA18A7 (Goliath): the pending-mint sign — painted
+           by its module (near the end of this file) from the
+           state push (tgPublic.mintPending) while the buyer has
+           an undelivered mint order: a 24h countdown from the
+           payment, then the "almost here" fallback. Hidden for
+           everyone else; the normal mint card is untouched. -->
+      <div id="ffMintSign" style="display:none"></div>
       <div class="note center tonRefLine">⭐ Precios en Estrellas · recompensas del Rey en GRAM / Prices in Stars · King rewards in GRAM</div>
       <div id="nfrogLine" class="note" style="margin-top:8px"></div>
     </div>
@@ -8056,6 +8070,10 @@ discountMaxPct of the price);
     /* GG-089A58: the Pond card rides the same push
        (tgPublic.pond on hello/state responses). */
     try { if (window.__tgPondApply) window.__tgPondApply(d); } catch (e) {}
+    /* GG-FA18A7: the pending-mint sign rides the same push
+       (tgPublic.mintPending — the caller's oldest undelivered
+       mint order, or null). */
+    try { if (window.__tgMintSignApply) window.__tgMintSignApply(d); } catch (e) {}
     /* GG-A1E178: the in-game boost inventory rides it too — the
        server list is already expiry-filtered, so what lands here
        is exactly what the wallet, the slots and the fight engine
@@ -9461,6 +9479,19 @@ discountMaxPct of the price);
           var mine = document.getElementById('ffmktMine');
           if (mine) { try { mine.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { mine.scrollIntoView(); } }
         }, 600);
+      }
+      /* GG-FA18A7: ?startapp=panel (the mint-paid DM's button)
+         lands on the owner's 📦 Entregas panel — it is built
+         by the owner-gate flow, so the scroll is attempted
+         twice while it settles. A non-owner simply lands in
+         the game (no panel ever renders for him). */
+      if (startParam === 'panel') {
+        var goPanel = function(){
+          var p = document.getElementById('tgOrdersPanel');
+          if (p) { try { p.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { p.scrollIntoView(); } }
+        };
+        setTimeout(goPanel, 700);
+        setTimeout(goPanel, 1800);
       }
     }
     /* GG-F60154: the hello round-trip settled — if it carried no
@@ -12277,6 +12308,84 @@ discountMaxPct of the price);
     render();
   }, 30000);
   render();
+})();
+</script>
+<script>
+/* ===== 🐸✨ TU LUCHADOR ESTÁ EN CAMINO — THE PENDING-MINT
+   SIGN (GG-FA18A7, Goliath) =====
+   While the buyer has an UNDELIVERED mint order, the mint
+   card (#nfrogCard) shows this sign: the pond frogs are
+   "searching the swamp" for his fighter, with a per-second
+   countdown to paidAt + 24h (the server's mintPending on
+   every state push carries the absolute endsAt — the cave
+   countdown pattern: tick locally, re-sync on every push).
+   At zero, still undelivered, the sign flips to the fallback
+   line — the 🎁 20 extra lives stay promised, and they land
+   with the delivery itself (the server's tgMintMarkDelivered
+   grants them; this module promises nothing twice). On
+   delivery the push carries mintPending for the NEXT waiting
+   order or null, and the sign follows. A player with nothing
+   pending never sees it. ES + EN in-module (the approved
+   texts); every other language falls back to EN. */
+(function(){
+  'use strict';
+  var box = document.getElementById('ffMintSign'); if (!box) return;
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function L(){
+    return lg() === 'es' ? {
+      title: '🐸✨ ¡TU LUCHADOR ESTÁ EN CAMINO! ✨🐸',
+      search: 'Las ranas del estanque están recorriendo el pantano buscando al mejor luchador para ti…',
+      within: 'Tu Frog Fighter se te asignará dentro de este tiempo: ⏳ ',
+      gift: 'Ten paciencia — por tu espera recibirás 🎁 20 VIDAS EXTRA de regalo junto con tu rana.',
+      late: 'Tu luchador ya casi llega — la búsqueda tardó un poco más. Tus 20 vidas extra siguen garantizadas con la entrega.'
+    } : {
+      title: '🐸✨ YOUR FIGHTER IS ON ITS WAY! ✨🐸',
+      search: 'The pond frogs are searching the whole swamp for the best fighter for you…',
+      within: 'Your Frog Fighter will be assigned within: ⏳ ',
+      gift: 'Thank you for your patience — you\'ll receive 🎁 20 EXTRA LIVES as a gift, delivered with your frog.',
+      late: 'Your fighter is almost here — the search took a little longer. Your 20 extra lives are still guaranteed with delivery.'
+    };
+  }
+  function fmtClock(ms){
+    var sec = Math.max(0, Math.floor(Number(ms || 0) / 1000));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+  }
+  var pend = null;       /* last mintPending seen: { at, endsAt } */
+  var lateShown = false; /* the fallback rendering is on screen */
+  function render(){
+    if (!pend) { box.style.display = 'none'; box.innerHTML = ''; lateShown = false; return; }
+    var t = L();
+    var left = Number(pend.endsAt || 0) - Date.now();
+    box.style.display = '';
+    if (left > 0) {
+      lateShown = false;
+      box.innerHTML = '<div class="msTitle">' + t.title + '</div>'
+        + '<div class="msLine">' + t.search + '</div>'
+        + '<div class="msLine">' + t.within + '<span class="msClock" data-mint-cd="' + Number(pend.endsAt || 0) + '">' + fmtClock(left) + '</span></div>'
+        + '<div class="msLine">' + t.gift + '</div>';
+    } else {
+      lateShown = true;
+      box.innerHTML = '<div class="msTitle">' + t.title + '</div>'
+        + '<div class="msLine">' + t.late + '</div>';
+    }
+  }
+  window.__tgMintSignApply = function(d){
+    if (d && 'mintPending' in d) pend = d.mintPending || null;
+    render();
+  };
+  /* One tick per second rewrites the countdown from its
+     absolute end; at zero the sign flips to the fallback
+     line; a language flip re-renders. */
+  var lastLang = lg();
+  setInterval(function(){
+    if (!pend) return;
+    if (lg() !== lastLang) { lastLang = lg(); render(); return; }
+    var left = Number(pend.endsAt || 0) - Date.now();
+    if (left <= 0) { if (!lateShown) render(); return; }
+    var span = box.querySelector('[data-mint-cd]');
+    if (span) span.textContent = fmtClock(left); else render();
+  }, 1000);
 })();
 </script>
 <script>

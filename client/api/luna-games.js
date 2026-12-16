@@ -12167,6 +12167,16 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
       huevasUsed: used, state: 'paid', at: now,
     };
     await packPipeline([['SET', tgKey('mintorder:' + order.id), JSON.stringify(order)]]);
+    /* GG-FA18A7: at this same exactly-once credit point (both
+       payment routes converge here — Telegram invoice and the
+       internal-balance path), two notifications hang off the
+       new order: the buyer's id joins his pending-delivery
+       list (the page's "your fighter is on its way" sign reads
+       its head), and the OWNER gets the mint-paid bot DM so he
+       knows a delivery is waiting in his 📦 panel. Both are
+       best-effort: neither can un-pay a mint. */
+    try { await tgMintPendingAppend(uid, order.id); } catch (e) { console.error('mint pending append failed:', e && e.message); }
+    try { await tgMintPaidDm(order); } catch (e) { console.error('mint paid dm failed:', e && e.message); }
     return { kind: 'mint', orderId: order.id, wallet: order.wallet, huevasUsed: used };
   }
   /* GG-7EB666: a PvP challenge stake. The challenger's 10
@@ -12691,6 +12701,66 @@ async function tgMintOrderGet(id) {
   const out = await packPipeline([['GET', tgKey('mintorder:' + id)]]);
   const raw = out && out[0] && out[0].result;
   if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+/* GG-FA18A7: the buyer's pending-mint pointer — a small
+   per-buyer list (tg:mintpend:<uid>) of his UNDELIVERED mint
+   order ids, oldest first: appended at the credit point in
+   tgStarsApplyCredit, pruned at delivery in
+   tgMintMarkDelivered. The state push reads the head of the
+   list, so the page's pending-mint sign counts down the
+   OLDEST waiting order — the same order the owner's delivery
+   queue (tgMintDeliveries) serves first. A buyer whose list
+   was never written (orders from before this feature) gets
+   it rebuilt once from the order book. */
+const TG_MINT_SIGN_MS = 24 * 3600 * 1000; /* the sign's promised window: paidAt + 24h */
+async function tgMintPendingIds(uid) {
+  const out = await packPipeline([['GET', tgKey('mintpend:' + uid)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw == null) return null;
+  try { const a = JSON.parse(raw); return Array.isArray(a) ? a.map(String) : []; } catch (e) { return []; }
+}
+async function tgMintPendingSave(uid, ids) {
+  await packPipeline([['SET', tgKey('mintpend:' + uid), JSON.stringify(ids)]]);
+}
+async function tgMintPendingRebuild(uid) {
+  const all = await tgMintOrdersAll();
+  const ids = all
+    .filter((o) => o && String(o.buyerId) === String(uid) && o.state === 'paid')
+    .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
+    .map((o) => String(o.id));
+  await tgMintPendingSave(uid, ids);
+  return ids;
+}
+async function tgMintPendingAppend(uid, orderId) {
+  let ids = await tgMintPendingIds(uid);
+  if (ids === null) ids = await tgMintPendingRebuild(uid);
+  if (!ids.includes(String(orderId))) { ids.push(String(orderId)); await tgMintPendingSave(uid, ids); }
+}
+async function tgMintPendingRemove(uid, orderId) {
+  const ids = await tgMintPendingIds(uid);
+  if (ids === null) return;
+  const next = ids.filter((x) => x !== String(orderId));
+  if (next.length !== ids.length) await tgMintPendingSave(uid, next);
+}
+/* The caller's oldest undelivered mint order, shaped for the
+   state push: { id, at, endsAt, starsPaid } or null. The walk
+   self-heals: head entries whose orders are gone or no longer
+   'paid' (delivered out of band, corrupt) are pruned. */
+async function tgMintPendingFor(uid) {
+  let ids = await tgMintPendingIds(uid);
+  if (ids === null) ids = await tgMintPendingRebuild(uid);
+  let dirty = false;
+  while (ids.length) {
+    const o = await tgMintOrderGet(ids[0]);
+    if (o && o.state === 'paid' && String(o.buyerId) === String(uid)) {
+      if (dirty) await tgMintPendingSave(uid, ids);
+      const at = Number(o.at) || 0;
+      return { id: String(o.id), at, endsAt: at + TG_MINT_SIGN_MS, starsPaid: Math.floor(Number(o.starsPaid) || 0) };
+    }
+    ids.shift(); dirty = true;
+  }
+  if (dirty) await tgMintPendingSave(uid, ids);
   return null;
 }
 /* GG-D65F63 (Part C): every Stars-balance withdrawal record
@@ -14441,6 +14511,43 @@ async function tgMarketSaleDm(l) {
     if (!(j && j.ok)) console.error('market sale dm not delivered:', j && j.description);
     return !!(j && j.ok);
   } catch (e) { console.error('market sale dm error:', e && e.message); return false; }
+}
+/* GG-FA18A7: the owner's MINT-PAID DM — fired from the mint
+   branch of tgStarsApplyCredit, the exactly-once credit point
+   both mint payment routes converge on (Telegram invoice and
+   internal balance), on the same API → Telegram channel as
+   the sale DM above (the bot process needs no change). The
+   amount is the order's starsPaid — what the buyer ACTUALLY
+   paid, huevas discount already netted. The send is claimed
+   under an NX key on the order id BEFORE it fires, so a
+   replayed credit never re-notifies. The button opens the
+   Mini App at ?startapp=panel, which the page routes to the
+   owner's 📦 Entregas panel. Best-effort throughout: a failed
+   DM never un-pays a mint — the panel queue is the
+   authoritative record. */
+async function tgMintPaidDm(order) {
+  try {
+    if (!order || !order.id) return false;
+    const claim = await packPipeline([['SET', tgKey('mintdm:' + order.id), '1', 'NX']]);
+    if (!(claim && claim[0] && claim[0].result)) return false;
+    const token = tgPvpBotToken();
+    if (!token) return false;
+    const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+    const name = String(order.name || 'Un jugador');
+    const stars = Math.floor(Number(order.starsPaid || 0));
+    const text = '🆕 ¡MINT PAGADO! — ' + name + ' · ' + stars + ' ⭐\n'
+      + 'Entrégalo desde el panel 📦 Entregas cuando puedas.';
+    const r = await fetch(base + '/bot' + token + '/sendMessage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: String(TG_ADMIN_ID), text,
+        reply_markup: { inline_keyboard: [[{ text: '📦 Entregas / Deliveries', web_app: { url: TG_GAME_URL + '?startapp=panel' } }]] },
+      }),
+    });
+    const j = await r.json().catch(() => null);
+    if (!(j && j.ok)) console.error('mint paid dm not delivered:', j && j.description);
+    return !!(j && j.ok);
+  } catch (e) { console.error('mint paid dm error:', e && e.message); return false; }
 }
 function tgPvpPublicCh(ch, uid) {
   if (!ch) return null;
@@ -16196,6 +16303,11 @@ export async function tgHandler(req, res) {
       o.deliveredBy = uid;
       o.mintLives = TG_MINT_LIVES;
       await packPipeline([['SET', tgKey('mintorder:' + orderId), JSON.stringify(o)]]);
+      /* GG-FA18A7: the delivered order leaves the buyer's
+         pending list in the same transition — his page's
+         pending-mint sign moves on to his next waiting order
+         (or disappears) on the next state push. */
+      try { await tgMintPendingRemove(o.buyerId, orderId); } catch (e) { console.error('mint pending remove failed:', e && e.message); }
       /* GG-AAD503: the buyer earns +20 lives the moment his frog
          is delivered — credited on his day state (s.bonus),
          exactly like a mission claim, whatever he paid with
@@ -16592,6 +16704,11 @@ export async function tgHandler(req, res) {
          THIS response (the page's pond card renders from it). */
       const pondT = await tgPondTouch(p, Date.now());
       if (pondT.changed) await tgSavePlayer(p);
+      /* GG-FA18A7: the caller's OLDEST undelivered mint order
+         rides this same push — the page's pending-mint sign
+         counts down from its paidAt + 24h and clears the
+         moment the owner delivers. Null when nothing waits. */
+      const mintPending = await tgMintPendingFor(uid);
       const s = await tgGetState(uid);
       /* GG-B4C7B2: LA CUEVA settles on this same load — runs
          that came due since the last load land their record
@@ -16604,6 +16721,7 @@ export async function tgHandler(req, res) {
       }
       const pub = await tgPublic(p, s, await tgMissionXUrl());
       pub.pond = pondT.view;
+      pub.mintPending = mintPending;
       return res.status(200).json(pub);
     }
 
