@@ -9141,6 +9141,7 @@ discountMaxPct of the price);
     return lg === 'es' ? {
       title: '🧾 RETIROS POR PAGAR — SOLO TÚ', cycle: 'Ciclo', closes: 'cierra el',
       payBatch: '💸 PAGAR LOTE', payments: 'pagos', refresh: '↻ Actualizar',
+      cancelWd: 'Anular', cancelledWd: '↩️ Retiro anulado — las Stars volvieron al saldo del jugador y la comisión salió del Fondo.',
       loading: 'Cargando…', loadFail: 'No cargó — toca Actualizar.',
       approve: '✍️ Aprueba el lote en tu billetera…',
       sent: '✅ Lote enviado y marcado como pagado.',
@@ -9156,6 +9157,7 @@ discountMaxPct of the price);
     } : {
       title: '🧾 WITHDRAWALS TO PAY — OWNER ONLY', cycle: 'Cycle', closes: 'closes',
       payBatch: '💸 PAY BATCH', payments: 'payments', refresh: '↻ Refresh',
+      cancelWd: 'Cancel', cancelledWd: '↩️ Withdrawal cancelled — the Stars are back in the player balance and the fee left the Fund.',
       loading: 'Loading…', loadFail: 'It did not load — tap Refresh.',
       approve: '✍️ Approve the batch in your wallet…',
       sent: '✅ Batch sent and marked as paid.',
@@ -9259,7 +9261,8 @@ discountMaxPct of the price);
           '<td style="padding:4px">' + escH(w.name || ('#' + w.tgId)) + '<br><span style="color:#9fc4ae;font-size:11px">' + escH(shortW(w.wallet)) + '</span></td>' +
           '<td style="padding:4px;text-align:right">⭐ ' + Number(w.stars || 0).toLocaleString('en-US') + '</td>' +
           '<td style="padding:4px;text-align:right;color:#9fc4ae">' + (es2 ? 'Bruto' : 'Gross') + ' ' + nanoToTonTxt(w.grossNano) + ' · −' + nanoToTonTxt(w.feeNano) + '</td>' +
-          '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(w.netNano) + ' GRAM</td></tr>';
+          '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(w.netNano) + ' GRAM</td>' +
+          (window.__TG_TEST_MODE ? '' : '<td style="padding:4px;text-align:right"><button type="button" data-wdcancel="' + escH(w.id) + '" style="padding:6px 10px;border-radius:8px;border:1px solid rgba(255,150,130,.65);background:#5c2317;color:#ffd9d2;font-size:12px;font-weight:800;cursor:pointer">' + L.cancelWd + '</button></td>') + '</tr>';
       });
       h += '</table>';
       if (!window.__TG_TEST_MODE) {
@@ -9309,6 +9312,9 @@ discountMaxPct of the price);
        send from a test deployment. */
     if (window.__TG_TEST_MODE) h += '<div style="margin-top:8px;color:#ffb3a8;font-weight:800">' + L.testMode + '</div>';
     body.innerHTML = h;
+    body.querySelectorAll('[data-wdcancel]').forEach(function(btn){
+      btn.addEventListener('click', function(){ cancelWd(btn.getAttribute('data-wdcancel'), btn); });
+    });
     (payData.__wdBatches || []).forEach(function(batch, i){
       var btn = body.querySelector('[data-wdbatch="' + i + '"]');
       if (btn) btn.addEventListener('click', function(){ payWdBatch(batch, btn); });
@@ -9374,6 +9380,27 @@ discountMaxPct of the price);
     }).catch(function(){
       payBusy = false;
       payLine(L.cancelled);
+    });
+  }
+  /* GG-D6DAED: cancel ONE pending Stars withdrawal — no
+     wallet send is involved (the owner has not paid it yet).
+     The server returns the Stars to the player's balance,
+     clears his pending marker and un-accrues the Swamp fee
+     (tgStarsWithdrawCancel); the table reloads either way,
+     so what the owner sees is the server's truth. */
+  function cancelWd(id, btn){
+    if (window.__TG_TEST_MODE) { payLine(payStrings().testMode); return; }
+    if (payBusy || !payData) return;
+    payBusy = true;
+    if (btn) btn.disabled = true;
+    call('tgStarsWithdrawCancel', { id: id }).then(function(res){
+      payBusy = false;
+      var ok = !!(res.d && res.d.ok);
+      loadPayTable();
+      if (ok) payLine(payStrings().cancelledWd);
+    }).catch(function(){
+      payBusy = false;
+      loadPayTable();
     });
   }
 

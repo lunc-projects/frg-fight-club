@@ -13617,6 +13617,41 @@ async function tgSwampAccrue(sourceId, milli, kind) {
     return 0;
   }
 }
+/* Reverse ONE accrual, exactly (GG-D6DAED): the mirror of
+   tgSwampAccrue for a source event that is being UNDONE (a
+   pending withdrawal the owner cancels). The claim key is
+   the guard: if it is absent the event was never accrued
+   (or was already un-accrued) and NOTHING is subtracted —
+   an un-accrue can never run twice. Subtracts from the pot
+   and from the same week/lifetime buckets the accrual fed,
+   floored at 0, saves the ledger, then DELetes the claim.
+   Returns the milli-Stars removed, or 0. NEVER throws. */
+async function tgSwampUnaccrue(sourceId, milli, kind) {
+  try {
+    const m = Math.max(0, Math.floor(Number(milli) || 0));
+    if (!sourceId || !(m > 0)) return 0;
+    const got = await packPipeline([['GET', tgKey('swamp:claim:' + sourceId)]]);
+    if (!(got && got[0] && got[0].result)) return 0;
+    const led = await tgSwampLedger();
+    led.milli = Math.max(0, Math.floor(Number(led.milli) || 0) - m);
+    if (kind === 'evoWd') {
+      led.weekEvoWdMilli = Math.max(0, Math.floor(Number(led.weekEvoWdMilli) || 0) - m);
+      led.inEvoWdMilli = Math.max(0, Math.floor(Number(led.inEvoWdMilli) || 0) - m);
+    } else if (kind === 'pvp') {
+      led.weekPvpMilli = Math.max(0, Math.floor(Number(led.weekPvpMilli) || 0) - m);
+      led.inPvpMilli = Math.max(0, Math.floor(Number(led.inPvpMilli) || 0) - m);
+    } else {
+      led.weekWdMilli = Math.max(0, Math.floor(Number(led.weekWdMilli) || 0) - m);
+      led.inWdMilli = Math.max(0, Math.floor(Number(led.inWdMilli) || 0) - m);
+    }
+    await tgSwampSaveLedger(led);
+    await packPipeline([['DEL', tgKey('swamp:claim:' + sourceId)]]);
+    return m;
+  } catch (e) {
+    console.error('swamp unaccrue failed:', e && e.message);
+    return 0;
+  }
+}
 /* The withdrawal fee a player actually pays (GG-B505E8): the
    config withdrawFeePct — UNLESS he owns an evolved NFT
    (an evolution record, ready OR pending, for an address he
@@ -16226,6 +16261,57 @@ export async function tgHandler(req, res) {
         await tgSavePlayer(tp);
       }
       return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
+    }
+
+    /* Stars-withdrawal cancel (GG-D6DAED): OWNER ONLY.
+       Reverses a PENDING Stars withdrawal the owner has NOT
+       paid: the player's Stars go back onto his balance, his
+       pending marker clears, the record is marked
+       'cancelled', and the fee that accrued to the Swamp
+       Fund at request time is un-accrued exactly
+       (tgSwampUnaccrue — the fund ends as if the withdrawal
+       never happened). Exactly once: an NX claim on the
+       cancel key elects the one canceller BEFORE any credit
+       moves, and a cancelled record answers already:true
+       forever after. A PAID record can never be cancelled
+       (409 already_paid) — GRAM that already left the
+       owner's wallet is not this action's to claw back.
+       Test mode refuses, like every payout action here. */
+    if (action === 'tgStarsWithdrawCancel') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
+      const id = String(body.id || '').trim();
+      if (!/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const out = await packPipeline([['GET', tgKey('starswd:' + id)]]);
+      const raw = out && out[0] && out[0].result;
+      let wd = null;
+      if (raw) { try { wd = JSON.parse(raw); } catch (e) { /* fall through */ } }
+      if (!wd) return res.status(404).json({ ok: false, error: 'not found' });
+      if (wd.status === 'cancelled') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
+      if (wd.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+      if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not pending' });
+      const claim = await packPipeline([['SET', tgKey('starswd:cancel:' + id), '1', 'NX']]);
+      if (!(claim && claim[0] && claim[0].result)) {
+        const again = await packPipeline([['GET', tgKey('starswd:' + id)]]);
+        const raw2 = again && again[0] && again[0].result;
+        let wd2 = null;
+        if (raw2) { try { wd2 = JSON.parse(raw2); } catch (e) { /* fall through */ } }
+        if (wd2 && wd2.status === 'cancelled') return res.status(200).json({ ok: true, tg: true, withdrawal: wd2, already: true });
+        return res.status(409).json({ ok: false, error: 'cancel in progress' });
+      }
+      const tp = (await tgGetPlayer(String(wd.tgId))) || tgBlankPlayer(String(wd.tgId), Date.now());
+      tp.stars = Math.max(0, Math.floor(Number(tp.stars) || 0)) + Math.floor(Number(wd.stars) || 0);
+      if (tp.starsWd && String(tp.starsWd.id) === id) tp.starsWd = null;
+      await tgSavePlayer(tp);
+      /* The request-time fee accrual, recomputed exactly as
+         the request computed it and reversed to the milli. */
+      const unMilli = Math.floor((Number(wd.stars) || 0) * Math.round((Number(wd.feePct) || 0) * 1e6) / 100000);
+      await tgSwampUnaccrue('wd:' + id, unMilli, wd.evoFee ? 'evoWd' : 'wd');
+      wd.status = 'cancelled';
+      wd.cancelledAt = Date.now();
+      wd.cancelledBy = uid;
+      await packPipeline([['SET', tgKey('starswd:' + id), JSON.stringify(wd)]]);
+      return res.status(200).json({ ok: true, tg: true, withdrawal: wd, unaccruedMilli: unMilli });
     }
 
     /* GRAM-withdrawal mark-paid (GG-114EA6): OWNER ONLY.
