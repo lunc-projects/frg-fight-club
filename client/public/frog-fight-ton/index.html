@@ -5981,11 +5981,24 @@ Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Re
 Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Peleas reales jugador contra jugador, al mejor de 3 rondas (gana quien gane 2). El ganador se lleva 8 ⭐ de saldo interno.",pvpChTitle:"RETAR A UN JUGADOR",pvpChNote:"Escribe el @usuario de Telegram de tu rival. La apuesta es 10 ⭐: págalas al bot con Telegram Stars. Tu rival tiene 5 minutos para aceptar. Si rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.",pvpUserPh:"@usuario",pvpSendBtn:"DESAFIAR — 10 ⭐",pvpPayChoose:"¿Cómo quieres pagar la apuesta de 10 ⭐?",pvpPayStarsBtn:"⭐ Pagar con Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pagar con GRAM — {g} GRAM",pvpPayGramBal:"tu saldo GRAM: {b}",pvpPayGramShort:"GRAM insuficiente",pvpPayBalanceBtn:"⭐ Pagar con mi saldo ⭐ — 10 ⭐",pvpPayBalanceHave:"tu saldo de Stars: {b} ⭐",pvpPayBalanceShort:"saldo insuficiente",pvpErrBalanceInsuff:"❌ Saldo de Stars insuficiente — no se cobró nada.",pvpCancelBtn:"Cancelar",pvpErrGramInsuff:"❌ Saldo GRAM insuficiente — el reto se canceló y no se cobró nada.",pvpRejectedGram:"❌ {n} rechazó la batalla — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpExpiredGram:"⌛ Se acabó el tiempo — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpAbortedGram:"La pelea no pudo empezar — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpErrNotFound:"❌ Ese jugador no está en el juego.",pvpErrInsuff:"❌ {n} no tiene fondos suficientes para cubrir la apuesta.",pvpErrSelf:"❌ No puedes retarte a ti mismo.",pvpErrAmbig:"❌ Ese @ es ambiguo — inténtalo más tarde.",pvpErrBusySelf:"❌ Ya tienes un reto abierto.",pvpErrBusyTarget:"❌ Ese jugador ya tiene un reto en curso.",pvpErrGeneric:"❌ Algo salió mal — inténtalo de nuevo.",pvpPayHint:"Completa el pago de 10 ⭐ en Telegram…",pvpWaiting:"⏳ Esperando la respuesta de {n}… {s}",pvpRejected:"❌ {n} rechazó la batalla — tus 10 ⭐ están de vuelta como saldo interno.",pvpExpired:"⌛ Se acabó el tiempo — tus 10 ⭐ están de vuelta como saldo interno.",pvpChallengedTxt:"Usuario {n} te está retando a una batalla",pvpStakeLine:"Apuesta: 10 ⭐ · Al mejor de 3 rondas (gana quien gane 2)",pvpAccept:"ACEPTAR",pvpDecline:"RECHAZAR",pvpConnecting:"Conectando la pelea…",pvpWaitFoe:"Esperando a que entre tu rival…",pvpYouWon:"🏆 ¡GANASTE! +8 ⭐ de saldo interno",pvpYouWonTest:"🏆 ¡GANASTE! (modo de prueba — todas las Stars se devolvieron)",pvpTestNote:"Modo de prueba: al terminar la partida se devuelven todas las Stars.",pvpYouLost:"Perdiste esta vez — ¡buena pelea!",pvpAborted:"La pelea no pudo empezar — las 10 ⭐ están de vuelta como saldo interno.",pvpChargedNote:"Al perdedor se le cobraron 10 ⭐ en valor.",pvpErrCaveLocked:"❌ Ese luchador está en la Cueva — rescátalo antes de pelear con él.",pvpConnLost:"❌ Se perdió la conexión — revisa tus retos e inténtalo de nuevo.",pvpFoe:"Rival",pvpVerMismatch:"Tu rival está en otra versión del juego — dile que cierre y vuelva a abrir el juego.",pvpFighterNotLoaded:"❌ Tu luchador no cargó — conecta tu billetera y reintenta.",pvpRetryBtn:"REINTENTAR"});
 
 function tgpInitData(){ try { return String((window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || ''); } catch (e) { return ''; } }
-function tgpCall(action, extra){
+/* GG-1AD4AF (audit F1): every call carries a hard timeout.
+   The old bare fetch could hang FOREVER on a stalled proxy
+   connection that neither answered nor dropped — and the PvP
+   match ticks latch their in-flight flag until the call
+   settles, so one hung snapshot request froze that client for
+   the rest of the match (it never sent, never received the
+   finish; the server settled by disconnect without it). A
+   timeout resolves the call as failed ({ok:false}), exactly
+   like a dropped one, and the tick moves on. The match ticks
+   pass a tight 2.5s; everything else gets 9s. */
+function tgpCall(action, extra, timeoutMs){
   const body = Object.assign({ action: action }, extra || {});
   const id = tgpInitData(); if (id) body.initData = id;
-  return fetch('/api/luna-games?tg=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then(r => r.json().catch(() => ({ ok: false }))).catch(() => ({ ok: false }));
+  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const to = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, timeoutMs || 9000) : 0;
+  const done = d => { if (to) clearTimeout(to); return d; };
+  return fetch('/api/luna-games?tg=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined })
+    .then(r => r.json().catch(() => ({ ok: false }))).catch(() => ({ ok: false })).then(done);
 }
 function tgpMmSs(ms){ const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 function tgpAt(ch){ return ch && ch.fromUser ? '@' + ch.fromUser : (ch && ch.fromName) || t('pvpFoe'); }
@@ -6417,8 +6430,14 @@ function tgpJoinAndEnter(m){
    GG-196E47: bumped for the fighter gate (tgpFighterGate) —
    and the boot check that reads this tag now ALSO re-runs
    when the webview returns to the foreground, so a page
-   resumed from background cannot sit on an old build. */
-const PVP_BUILD = '196e47-1';
+   resumed from background cannot sit on an old build.
+   GG-1AD4AF: bumped for the PvP polish pass — tgpCall
+   timeouts + latch watchdogs on both match ticks, buffered
+   guest presses (the "won't hit" that remained), cadence-
+   scaled rival-input aging, the guest's round banner and
+   attack animation, and the finish poll that no longer gives
+   up at 30s. */
+const PVP_BUILD = '1ad4af-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -6542,7 +6561,13 @@ function tgPvpEnterMatch(m){
        keeps the legitimate toon fallback. */
     mode: (pF.cut || pF.art || rF.cut || rF.art) ? '2d' : '3d' };
   TG_PVP = { id: m.id, role: m.role, me: m.me, foe: m.foe, host: host, reported: false, lastSeq: 0,
-    input: { seq: 0, atkSeq: 0, atkKind: '', jumpSeq: 0, block: false, walk: 0 }, foeInput: null, tick: 0,
+    input: { seq: 0, atkSeq: 0, atkKind: '', atkQ: [], jumpSeq: 0, block: false, walk: 0 }, foeInput: null, tick: 0,
+    /* GG-1AD4AF: the host-side guest-press buffer (F3) — seqs
+       seen, presses waiting for the fighter to be able to act,
+       the pending jump's arrival stamp, the round the buffer
+       belongs to (F13) — and the guest-delivery cadence the
+       input aging scales with (F6). */
+    _rAtkSeq: 0, _rAtkBuf: [], _rJumpSeq: 0, _rJumpPendAt: 0, _rRound: 0, _foeGap: 0,
     foeName: m.foeName || '', foeUser: m.foeUser || '',
     myBgFx: myBgFx, foeBgFx: foeBgFx, aBgFx: host ? myBgFx : foeBgFx, bBgFx: host ? foeBgFx : myBgFx };
   showScreen('game');
@@ -6595,30 +6620,59 @@ function tgPvpEnterMatch(m){
 function tgPvpFsnap(f){ return { x: Math.round(f.x), hp: Math.max(0, Math.round(f.hp)), maxHp: f.maxHp, meter: Math.round(f.meter), state: f.state, kind: f.kind, face: f.face, jump: f.jumpHeld ? 1 : 0 }; }
 function tgPvpHostTick(){
   if (!G || !G.pvp || !TG_PVP){ return; }
+  /* GG-1AD4AF (audit F11, second half): once this client has
+     reported the end, it stops streaming snapshots — the
+     finish poll in tgPvpEndMatch drives the settlement from
+     here, and no post-report snapshot can be rewritten into a
+     spurious 'intro' on the guest's screen. */
+  if (TG_PVP.reported) return;
   /* GG-B3DCA5: never stack a second snapshot call on top of a
      slow one — overlapping calls queue at the server and the
      guest ends up rendering old state late (a big part of the
      movement lag). One call in flight; a skipped beat costs
      100ms, a queued one cost far more. */
   const mine = TG_PVP;
-  if (mine._snapBusy) return;
+  /* GG-1AD4AF (audit F1): the latch watchdog — tgpCall's
+     timeout should always settle the call, but a latch older
+     than 3s is force-cleared here as a second line of defence,
+     so no failure shape can ever wedge this client again. */
+  if (mine._snapBusy){
+    if (Date.now() - (mine._snapBusyAt || 0) > 3000) mine._snapBusy = false;
+    else return;
+  }
   mine._snapBusy = true;
+  mine._snapBusyAt = Date.now();
   const snap = { seq: (mine.lastSeq || 0) + 1, phase: G.phase, phaseT: +G.phaseT.toFixed(2), round: G.round, pWins: G.pWins, rWins: G.rWins, timer: Math.ceil(G.timer), a: tgPvpFsnap(G.p), b: tgPvpFsnap(G.r) };
   mine.lastSeq = snap.seq;
-  tgpCall('tgPvpSnap', { matchId: mine.id, snap: snap }).then(d => {
+  tgpCall('tgPvpSnap', { matchId: mine.id, snap: snap }, 2500).then(d => {
     if (TG_PVP !== mine) return;
     mine._snapBusy = false;
     if (d && d.input){
       /* GG-100C35: the rival input's freshness is aged by
          ARRIVAL on this client — a changed seq is a fresh
          delivery (the guest samples a new seq on every poll he
-         sends). tgPvpRemoteControl treats anything older than
-         ~300ms as neutral. The old check compared the SERVER's
-         receipt stamp against this phone's clock at a lax
-         1500ms: clock skew could defeat it entirely, and even
-         honest clocks let a vanished guest's held walk run
-         ~370px across the arena. */
-      if (d.input.seq !== mine._foeSeq){ mine._foeSeq = d.input.seq; mine._foeInputAt = Date.now(); }
+         sends). The old check compared the SERVER's receipt
+         stamp against this phone's clock at a lax 1500ms:
+         clock skew could defeat it entirely, and even honest
+         clocks let a vanished guest's held walk run ~370px
+         across the arena.
+         GG-1AD4AF (audit F6): the aging window now SCALES
+         with the guest's measured delivery cadence — the gap
+         between his last two fresh deliveries — instead of a
+         flat 300ms that a healthy 300–600ms connection was
+         already "stale" inside of for much of every second
+         (his fighter stuttered neutral on exactly the slow
+         connections that needed the help). tgPvpRemoteControl
+         reads _foeGap: window = twice the gap, floored at
+         500ms, capped at 1200ms. A guest who truly stops
+         delivering still neutralizes within that window of
+         his last delivery — stopping stays controllable,
+         running on stale intent does not come back. */
+      if (d.input.seq !== mine._foeSeq){
+        const nowA = Date.now();
+        if (mine._foeInputAt) mine._foeGap = nowA - mine._foeInputAt;
+        mine._foeSeq = d.input.seq; mine._foeInputAt = nowA;
+      }
       mine.foeInput = d.input;
     }
     if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')) tgPvpFinishFromServer(d.match);
@@ -6627,34 +6681,61 @@ function tgPvpHostTick(){
 function tgPvpRemoteControl(dt){
   const inp = TG_PVP && TG_PVP.foeInput, f = G.r, foe = G.p;
   if (!inp) return;
+  /* GG-1AD4AF (audit F13): the press buffer belongs to ONE
+     round — a press buffered at a round's end must never fire
+     into the next round's opening tick. */
+  if (TG_PVP._rRound !== G.round){ TG_PVP._rRound = G.round; TG_PVP._rAtkBuf.length = 0; TG_PVP._rJumpPendAt = 0; }
+  /* GG-1AD4AF (audit F3) — THE GUEST PRESSURE SWALLOW: a fresh
+     atkSeq used to be marked consumed BEFORE the state check,
+     so a punch landing while his fighter was mid-attack,
+     mid-hurt (0.28s) or blocking was erased and never fired
+     when he recovered — while the host's own presses buffer
+     in playerControl and fire on recovery. Rapid tapping
+     (what a player does when his fighter "won't hit") made
+     most presses land inside exactly those windows. Presses
+     now land in a small buffer, keyed by seq so each is taken
+     exactly once, and fire the first tick the fighter can act
+     — expiring after 500ms so a buffered press can never
+     become a surprise from the past. The jump gets the same
+     treatment (it was consumed even mid-jump before). */
+  if (inp.atkSeq && inp.atkSeq !== TG_PVP._rAtkSeq){
+    TG_PVP._rAtkSeq = inp.atkSeq;
+    TG_PVP._rAtkBuf.push({ kind: inp.atkKind || 'punch', at: Date.now() });
+    if (TG_PVP._rAtkBuf.length > 3) TG_PVP._rAtkBuf.shift();
+  }
+  if (inp.jumpSeq && inp.jumpSeq !== TG_PVP._rJumpSeq){ TG_PVP._rJumpSeq = inp.jumpSeq; TG_PVP._rJumpPendAt = Date.now(); }
+  const buf = TG_PVP._rAtkBuf;
+  while (buf.length && Date.now() - buf[0].at > 500) buf.shift();
+  /* GG-B3DCA5's warning stands: startAttack here is the TON
+     engine's TWO-argument startAttack(f, kind) — the Terra
+     3-argument port is what froze the guest originally — and
+     the jump is jumpV against f.jump, as playerControl does. */
+  if (buf.length && (f.state === 'idle' || f.state === 'walk' || f.state === 'block')){
+    const p = buf.shift();
+    startAttack(f, p.kind);
+  }
+  if (TG_PVP._rJumpPendAt){
+    if (Date.now() - TG_PVP._rJumpPendAt > 500) TG_PVP._rJumpPendAt = 0;
+    else if (f.jump <= 0 && (f.state === 'idle' || f.state === 'walk' || f.state === 'block')){ f.jumpV = G.mode === '2d' ? 730 : 620; TG_PVP._rJumpPendAt = 0; }
+  }
   /* GG-100C35: stale input = NEUTRAL. No fresh delivery from
-     the guest for ~300ms (his polls stopped landing — page
-     hidden, connection dropped mid-hold) and his held
-     walk/block are released where the fighter stands, instead
-     of the last direction being applied until the 8s
-     disconnect rule or the round's end. A guest who is merely
-     slow keeps control: his seq advances on every poll that
-     lands, and only a genuine delivery gap pauses him —
-     stopping is controllable, running on stale intent is not. */
-  if (Date.now() - Number(TG_PVP._foeInputAt || 0) > 300){
+     the guest (his polls stopped landing — page hidden,
+     connection dropped mid-hold) and his held walk/block are
+     released where the fighter stands, instead of the last
+     direction being applied until the disconnect rule or the
+     round's end.
+     GG-1AD4AF (audit F6): the window scales with his measured
+     delivery cadence (see tgPvpHostTick): twice the gap
+     between his last two fresh deliveries, floored at 500ms,
+     capped at 1200ms. A guest delivering steadily at a
+     300–600ms round trip is never "stale" mid-delivery any
+     more; a guest who truly stopped neutralizes within the
+     window of his last delivery. */
+  const staleMs = Math.min(1200, Math.max(500, (Number(TG_PVP._foeGap) || 0) * 2));
+  if (Date.now() - Number(TG_PVP._foeInputAt || 0) > staleMs){
     if (f.state === 'walk' || f.state === 'block'){ f.state = 'idle'; f.tState = 0; }
     return;
   }
-  /* GG-B3DCA5 — THE GUEST COULD NOT HIT OR MOVE: this call kept
-     the Terra engine's 3-argument startAttack(f, foe, kind),
-     but the TON engine's startAttack(f, kind) takes TWO — so
-     `kind` received the foe OBJECT, f.state and f.kind were set
-     to that object, fighterUpdate could never resolve the
-     attack (ATK[object] is undefined), and the state never
-     equalled 'idle'/'walk' again, so walk and block died too
-     until a host hit happened to reset the state to 'hurt'.
-     The guest froze from his first attack press — Goliath's
-     live report exactly. The jump below had the same porting
-     disease: it drove Terra's onGround/vy fields this engine
-     never reads; the TON jump is jumpV against f.jump, exactly
-     as playerControl does it. */
-  if (inp.atkSeq && inp.atkSeq !== TG_PVP._rAtkSeq){ TG_PVP._rAtkSeq = inp.atkSeq; if (f.state === 'idle' || f.state === 'walk') startAttack(f, inp.atkKind || 'punch'); }
-  if (inp.jumpSeq && inp.jumpSeq !== TG_PVP._rJumpSeq){ TG_PVP._rJumpSeq = inp.jumpSeq; if (f.jump <= 0 && (f.state === 'idle' || f.state === 'walk')) f.jumpV = G.mode === '2d' ? 730 : 620; }
   f.jumpHeld = f.jump > 0;
   if (f.state === 'idle' || f.state === 'walk'){
     if (inp.block){ f.state = 'block'; }
@@ -6664,9 +6745,20 @@ function tgPvpRemoteControl(dt){
 }
 function tgPvpSampleInput(){
   const inp = TG_PVP.input;
-  if (input.punch){ inp.atkSeq++; inp.atkKind = 'punch'; input.punch = false; }
-  if (input.kick){ inp.atkSeq++; inp.atkKind = 'kick'; input.kick = false; }
-  if (input.special){ inp.atkSeq++; inp.atkKind = 'special'; input.special = false; }
+  /* GG-1AD4AF (audit F3, companion): presses QUEUE. The old
+     sampler collapsed every press inside one 100ms poll into
+     a single atkSeq carrying only the LAST kind — a
+     punch-then-kick between polls sent only the kick, while
+     the host's per-frame control fires both. Presses now line
+     up (cap 4) and ride out one per poll, in order, each with
+     its own seq — the host's buffer consumes them in order
+     and fires each as the fighter can act. */
+  if (!Array.isArray(inp.atkQ)) inp.atkQ = [];
+  if (input.punch){ inp.atkQ.push('punch'); input.punch = false; }
+  if (input.kick){ inp.atkQ.push('kick'); input.kick = false; }
+  if (input.special){ inp.atkQ.push('special'); input.special = false; }
+  if (inp.atkQ.length > 4) inp.atkQ.splice(0, inp.atkQ.length - 4);
+  if (inp.atkQ.length){ inp.atkKind = inp.atkQ.shift(); inp.atkSeq++; }
   if (input.jump){ inp.jumpSeq++; input.jump = false; }
   inp.block = !!input.block;
   /* GG-B3DCA5: the guest plays in the MIRRORED frame (on his
@@ -6685,10 +6777,17 @@ function tgPvpGuestTick(){
      input is sampled only on a tick that will actually send,
      so no press is consumed into a skipped call. */
   const mine = TG_PVP;
-  if (mine._pollBusy) return;
+  /* GG-1AD4AF (audit F1): the latch watchdog, guest side —
+     same second line of defence as the host's (see
+     tgPvpHostTick); tgpCall's own timeout is the first. */
+  if (mine._pollBusy){
+    if (Date.now() - (mine._pollBusyAt || 0) > 3000) mine._pollBusy = false;
+    else return;
+  }
   mine._pollBusy = true;
+  mine._pollBusyAt = Date.now();
   const inp = (G.phase === 'fight') ? tgPvpSampleInput() : null;
-  tgpCall('tgPvpPoll', { matchId: mine.id, input: inp || undefined }).then(d => {
+  tgpCall('tgPvpPoll', { matchId: mine.id, input: inp || undefined }, 2500).then(d => {
     if (TG_PVP !== mine) return;
     mine._pollBusy = false;
     if (!d) return;
@@ -6723,6 +6822,23 @@ function tgPvpApplySnap(s){
   tgPvpApplyFighter(G.p, TG_PVP.host ? s.a : s.b);
   tgPvpApplyFighter(G.r, TG_PVP.host ? s.b : s.a);
   if (s.phase && s.phase !== G.phase){
+    /* GG-1AD4AF (audit F13): on the guest, attack latches set
+       during the KO / round-end celebration used to survive
+       into the next round — his sampler never runs outside
+       'fight', so nothing consumed or cleared them, and the
+       first fight tick fired whatever was tapped while the
+       round was already over. (The host's own stale presses
+       are cleared by startRound; the guest runs no
+       startRound.) Entering 'intro' — the round change itself
+       — now wipes his latches and his press queue. The wipe
+       deliberately does NOT run at 'fight': a press made
+       during the intro countdown is the player opening the
+       round on purpose and must fire (GG-B3DCA5's acceptance
+       sequence is exactly that press). */
+    if (!TG_PVP.host && s.phase === 'intro'){
+      input.punch = input.kick = input.special = input.jump = false;
+      if (TG_PVP.input && Array.isArray(TG_PVP.input.atkQ)) TG_PVP.input.atkQ.length = 0;
+    }
     if (s.phase === 'intro'){
       G.phase = 'intro'; G.phaseT = s.phaseT || 0; G.introStage = 0;
       banner(t('round') + ' ' + G.round, '', true);
@@ -6731,14 +6847,24 @@ function tgPvpApplySnap(s){
       setTimeout(() => { if (G && G.phase === 'fight') banner('', '', false); }, 650);
     } else if (s.phase === 'roundEnd' || s.phase === 'ko'){
       G.phase = s.phase; G.phaseT = s.phaseT || 0;
-      const roundMine = TG_PVP.host ? (G.pWins > (TG_PVP._lw || 0)) : (G.rWins > (TG_PVP._lw || 0));
+      /* GG-1AD4AF (audit F14): the guest hears the KO sting
+         too — the host plays it inside resolveHit/bgDrainKo;
+         this transition was silent on the guest's screen. */
+      if (s.phase === 'ko') FFSnd.ko();
+      /* GG-1AD4AF (audit F9): the round banner read the
+         HOST's win counter on the guest (G.rWins), so a guest
+         who WON the round was told the rival won it. After the
+         swap above, G.pWins is the LOCAL player's wins on both
+         screens — the banner and its tracker read it for both
+         roles now. */
+      const roundMine = G.pWins > (TG_PVP._lw || 0);
       if (s.phase === 'roundEnd') banner('', roundMine ? t('youWinRound') : t('rivalWinRound'), true);
     } else if (s.phase === 'over' || s.phase === 'matchEnd'){
       G.phase = 'over';
       tgPvpEndMatch(G.pWins >= 2);
     }
   }
-  TG_PVP._lw = TG_PVP.host ? G.pWins : G.rWins;
+  TG_PVP._lw = G.pWins;
 }
 function tgPvpMirrorStep(dt){
   if (!G) return;
@@ -6746,7 +6872,21 @@ function tgPvpMirrorStep(dt){
     if (typeof f.tx === 'number'){ const d = f.tx - f.x; f.x += Math.abs(d) < 1.5 ? d : d * Math.min(1, dt * 14); }
     f.tState += dt;
     if (f.flash > 0) f.flash -= dt * 6;
-    if (f.state === 'attack'){ const sp = f.kind === 'kick' ? 0.30 : (f.kind === 'special' ? 0.52 : 0.22); const pr = Math.min(1, f.tState / sp); f.armExt = f.kind !== 'kick' ? Math.sin(pr * Math.PI) : 0; f.legExt = f.kind === 'kick' ? Math.sin(pr * Math.PI) : 0; }
+    /* GG-1AD4AF (audit F8): this branch tested state 'attack',
+       which this engine NEVER uses — attack states are
+       'punch' / 'kick' / 'special' — so on the guest's screen
+       the limbs never moved: fighters dealt and took damage
+       with their arms at their sides, the exact visual of
+       "my fighter won't hit". The curves below are
+       fighterUpdate's own (the host's animation math): the
+       limb extends to the hit moment, then recovers across
+       the swing's real ATK duration — not the invented
+       0.22/0.30/0.52 constants that matched nothing. */
+    if (f.state === 'punch' || f.state === 'kick' || f.state === 'special'){
+      const A = ATK[f.kind] || ATK[f.state] || ATK.punch;
+      if (f.state === 'kick') f.legExt = f.tState < A.hitAt ? (f.tState / A.hitAt) * 0.4 : Math.min(1, 0.4 + (f.tState - A.hitAt) / 0.07);
+      else f.armExt = f.tState < A.hitAt ? f.tState / A.hitAt : Math.max(0, 1 - (f.tState - A.hitAt) / (A.dur - A.hitAt));
+    }
     else { f.armExt = 0; f.legExt = 0; }
   });
 }
@@ -6759,14 +6899,31 @@ function tgPvpEndMatch(playerWon){
     if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')) tgPvpFinishFromServer(d.match);
   });
   /* Keep polling until the server's settlement lands (the other
-     side's report / the snapshot check can finish it too). */
-  const iv = setInterval(() => {
-    if (!TG_PVP){ clearInterval(iv); return; }
-    tgpCall('tgPvpMatch', { matchId: TG_PVP.id }).then(d => {
-      if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')){ clearInterval(iv); tgPvpFinishFromServer(d.match); }
-    });
-  }, 1500);
-  setTimeout(() => clearInterval(iv), 30000);
+     side's report / the snapshot check can finish it too).
+     GG-1AD4AF (audit F10): the poll used to be cleared
+     unconditionally at 30s — a report the snapshot never
+     confirmed (a drain/timer edge the host's state doesn't
+     match) leaves the match live past that, and the parked
+     client sat on a frozen arena forever, its only exit a
+     manual quit that discarded the outcome. The poll now
+     BACKS OFF instead of stopping (1.5s for the first ~30s,
+     then 5s) and lives exactly as long as TG_PVP stands; the
+     finish — whenever the server reaches it — always lands. */
+  const mineEnd = TG_PVP, midEnd = TG_PVP.id;
+  const pollEnd = (delay) => {
+    if (TG_PVP !== mineEnd) return;
+    mineEnd._endPollT = setTimeout(() => {
+      if (TG_PVP !== mineEnd) return;
+      tgpCall('tgPvpMatch', { matchId: midEnd }).then(d => {
+        if (TG_PVP !== mineEnd) return;
+        if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')){ tgPvpFinishFromServer(d.match); return; }
+        const waited = Date.now() - (mineEnd._endPollSince || Date.now());
+        pollEnd(waited > 30000 ? 5000 : 1500);
+      });
+    }, delay);
+  };
+  mineEnd._endPollSince = Date.now();
+  pollEnd(1500);
 }
 function tgPvpFinishFromServer(m){
   if (!TG_PVP) return;

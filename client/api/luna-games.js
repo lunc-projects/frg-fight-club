@@ -14942,8 +14942,14 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    never loaded can no longer be silently fielded as the free
    default frog — see tgPvpFighterBlocked below); the page now
    also re-runs the tag check when the webview returns to the
-   foreground, not only at boot. */
-const TG_PVP_BUILD = '196e47-1';
+   foreground, not only at boot.
+   GG-1AD4AF: bumped for the PvP polish pass — request timeouts
+   + latch watchdogs on the page ticks, cadence-scaled rival
+   input aging, buffered guest presses, the verdict rules
+   (disconnect never crowns the silent side; leave = forfeit;
+   rounds-first snapshot verdict), the respond/join transition
+   claims and the permanent settle tombstone. */
+const TG_PVP_BUILD = '1ad4af-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -15042,7 +15048,17 @@ async function tgPvpLastSummary(uid) {
     };
   } catch (e) { return null; }
 }
-const TG_PVP_HB_STALE_MS = 8000;
+/* GG-1AD4AF (audit F6): the stale window was 8s, but heartbeats
+   ride inside the snap/poll calls themselves — a single slow
+   (not hung) proxy request serializes a client's calls, so one
+   >8s stall produced a disconnect verdict against a player who
+   was still there. 15s still dwarfs any honest fight cadence
+   (100ms ticks; even a 600ms-RTT guest touches every ~600ms)
+   while absorbing a full stall-and-recover cycle. Every
+   authenticated match read (snap / poll / match / report)
+   touches the caller's heartbeat, so presence is measured on
+   all of a live player's traffic, not one lane of it. */
+const TG_PVP_HB_STALE_MS = 15000;
 const TG_PVP_START_GRACE_MS = 20000;
 
 function tgPvpId(prefix) { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -15087,11 +15103,13 @@ async function tgPvpHbAge(id, uid) {
 /* GG-B3DCA5: both heartbeat ages in ONE pipeline — the finish
    check used to pay two separate round trips for them on every
    snap/poll — plus a per-match throttle on that check: the
-   disconnect rule fires at TG_PVP_HB_STALE_MS (8s) stale, so
+   disconnect rule fires at TG_PVP_HB_STALE_MS stale, so
    evaluating it once a second per match loses nothing and
    takes the hot path from ~7 store round trips per call to ~3.
    The map lives on the warm instance; a cold instance simply
-   checks on its first call, which is always safe. */
+   checks on its first call, which is always safe.
+   GG-1AD4AF: the stale window is 15s now (see the constant) —
+   the throttle argument is unchanged and stronger. */
 const TG_PVP_HB_CHECK_AT = new Map();
 function tgPvpHbCheckDue(id, now) {
   const last = TG_PVP_HB_CHECK_AT.get(id) || 0;
@@ -15434,7 +15452,7 @@ async function tgPvpExpireUnplayed(ch, kind) {
   }
   const k = kind || (await tgPvpUnplayedKind(m));
   if (!k) return ch;
-  const claim = await packPipeline([['SET', tgKey('pvpmtsettle:' + m.id), '1', 'NX', 'EX', '300']]);
+  const claim = await packPipeline([['SET', tgKey('pvpmtsettle:' + m.id), '1', 'NX']]);
   if (!(claim && claim[0] && claim[0].result)) {
     /* A finish is in flight on another call — leave the money
        exactly where that path puts it. */
@@ -15519,7 +15537,14 @@ function tgPvpChargeLoser(p, prices) {
    tgFight bookkeeping shape. */
 async function tgPvpSettleMatch(m) {
   if (m.status === 'settled') return m;
-  const claim = await packPipeline([['SET', tgKey('pvpmtsettle:' + m.id), '1', 'NX', 'EX', '300']]);
+  /* GG-1AD4AF (audit informational): the claim is PERMANENT —
+     no EX. With a 300s TTL it was the only guard against a
+     settler dying mid-settlement (money credited, 'settled'
+     never saved): once the claim lapsed, a later call could
+     settle the same match a second time, and the credits are
+     not idempotent. A match id now settles exactly once, ever;
+     the tombstone key is one small string per match. */
+  const claim = await packPipeline([['SET', tgKey('pvpmtsettle:' + m.id), '1', 'NX']]);
   if (!(claim && claim[0] && claim[0].result)) {
     const fresh = await tgPvpMatchGet(m.id);
     return fresh || m;
@@ -15598,12 +15623,56 @@ async function tgPvpSettleMatch(m) {
   }
   return m;
 }
+/* GG-1AD4AF (audit F7): the TG snapshot verdict. The shared
+   Terra helper (ffpvpSnapWinner) judges the CURRENT round's
+   life only and breaks an exact tie to the host — on this
+   surface that crowned players who had won nothing. The TG
+   verdict weighs the match in the order a match is actually
+   won: a fighter at 0 HP loses; ROUNDS WON first; then the
+   current round's remaining-life fraction; then absolute HP;
+   an exact tie goes to the player who stayed (stayerId) when
+   one is named, and is otherwise a NO-CONTEST ('') — a tie is
+   never a host win here. Terra keeps its own helper and its
+   own behavior; this function serves only the TG surface. */
+function tgPvpVerdictWinner(m, snap, stayerId) {
+  if (!snap || !snap.a || !snap.b) return '';
+  const aHp = Number(snap.a.hp || 0), bHp = Number(snap.b.hp || 0);
+  if (aHp <= 0 && bHp > 0) return String(m.b);
+  if (bHp <= 0 && aHp > 0) return String(m.a);
+  if (aHp <= 0 && bHp <= 0) return '';
+  const aW = Math.round(Number(snap.pWins || 0)), bW = Math.round(Number(snap.rWins || 0));
+  if (aW !== bW) return aW > bW ? String(m.a) : String(m.b);
+  const aF = aHp / Math.max(1, Number(snap.a.maxHp || 100));
+  const bF = bHp / Math.max(1, Number(snap.b.maxHp || 100));
+  if (aF !== bF) return aF > bF ? String(m.a) : String(m.b);
+  if (aHp !== bHp) return aHp > bHp ? String(m.a) : String(m.b);
+  if (stayerId && (String(stayerId) === String(m.a) || String(stayerId) === String(m.b))) return String(stayerId);
+  return '';
+}
+/* GG-1AD4AF (audit F2): has this match actually been FOUGHT?
+   Damage on either fighter, a round already decided, a
+   knockdown phase reached, or the fight phase still running
+   past the start grace — any one of them means real play
+   exists and the disconnect rule may crown the player who
+   stayed. None of them means the fight is a no-contest: it
+   aborts and the stake comes back, so vanishing can never
+   manufacture a win out of a match nobody played. */
+function tgPvpRealPlay(m, snap, now) {
+  if (!snap || !snap.a || !snap.b) return false;
+  if (Number(snap.a.hp || 0) < Math.max(1, Number(snap.a.maxHp || 100))) return true;
+  if (Number(snap.b.hp || 0) < Math.max(1, Number(snap.b.maxHp || 100))) return true;
+  if ((Number(snap.pWins || 0) + Number(snap.rWins || 0)) > 0) return true;
+  if (snap.phase === 'ko' || snap.phase === 'roundEnd' || snap.phase === 'matchEnd' || snap.phase === 'over') return true;
+  if (snap.phase === 'fight' && now - Number(m.startedAt || 0) > TG_PVP_START_GRACE_MS) return true;
+  return false;
+}
 /* Lazy finish evaluation (the ffpvpTryFinish port): agreed
    reports settle; conflicting reports defer to the tracked
    snapshot; a single KO report settles when the snapshot
-   confirms it; a stale heartbeat ends the match by remaining
-   life — or ABORTS it when no state ever streamed (stake back
-   to the challenger as internal Stars, nobody charged). */
+   confirms it; a stale heartbeat ends the match for the
+   player who STAYED when real play exists — or ABORTS it
+   when nobody ever fought (stake back to the challenger in
+   kind, nobody charged, no winner recorded). */
 async function tgPvpTryFinish(m, knownSnap) {
   if (!m || m.status !== 'live') return m;
   /* GG-B3DCA5: the snap/poll hot path hands in the snapshot it
@@ -15611,13 +15680,51 @@ async function tgPvpTryFinish(m, knownSnap) {
      a second GET for the same record. */
   const snap = knownSnap !== undefined ? knownSnap : await tgPvpSnapGet(m.id);
   const now = Date.now();
+  /* GG-1AD4AF: the no-contest close, shared by "no state ever
+     streamed" and "state streamed but no real play yet": the
+     match flips to 'aborted' under the (permanent) settle
+     claim and the challenger's stake comes back IN KIND
+     (GG-28B4E7 / GG-F64503 read the challenge's payMethod);
+     nobody is charged and no winner is recorded. Returns the
+     record to hand back to the caller. */
+  const abortNoContest = async () => {
+    const claim = await packPipeline([['SET', tgKey('pvpmtsettle:' + m.id), '1', 'NX']]);
+    if (!(claim && claim[0] && claim[0].result)) {
+      /* GG-1F821B: another call already settled/finished this
+         match — never overwrite its terminal state with this
+         stale copy's 'aborted'. */
+      const fresh = await tgPvpMatchGet(m.id);
+      return fresh || m;
+    }
+    m.status = 'aborted'; m.endedAt = now;
+    await tgPvpMatchSave(m);
+    const ach = await tgPvpGet(m.chId);
+    const aGram = ach ? Math.max(0, Math.floor(Number(ach.paidGramNano) || 0)) : 0;
+    if (ach && ach.payMethod === 'gram' && aGram > 0) {
+      await tgGramBalanceCredit(m.a, aGram);
+      m.settle = { refundedGramNano: aGram, refundedVia: 'gram', aborted: true, at: now };
+    } else {
+      await tgStarsBalanceCredit(m.a, TG_PVP_STAKE);
+      m.settle = { refundedStars: TG_PVP_STAKE, refundedVia: (ach && ach.payMethod === 'balance') ? 'balance' : 'stars', aborted: true, at: now };
+    }
+    await tgPvpMatchSave(m);
+    const ch = await tgPvpGet(m.chId);
+    if (ch && ch.status === 'fighting') {
+      ch.status = 'settled'; ch.settle = m.settle || null;
+      await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
+      await tgPvpClearPointers(ch);
+    }
+    return m;
+  };
   let winner = '', reason = '';
   const repA = m.repA, repB = m.repB;
   if (repA && repB && repA.winner && repA.winner === repB.winner) {
     winner = repA.winner;
     reason = (repA.reason === 'ko' || repB.reason === 'ko') ? 'ko' : (repA.reason || 'ko');
   } else if (repA && repB && repA.winner && repB.winner) {
-    winner = ffpvpSnapWinner(m, snap); reason = 'ko';
+    /* GG-1AD4AF (audit F7): the snapshot decides through the
+       TG verdict (rounds first), not the shared Terra helper. */
+    winner = tgPvpVerdictWinner(m, snap, ''); reason = 'ko';
   }
   if (!winner) {
     const rep = (repA && repA.reason === 'ko' && repA.winner) ? repA
@@ -15628,51 +15735,53 @@ async function tgPvpTryFinish(m, knownSnap) {
       if (loserHp <= 0 && winnerHp > 0) { winner = rep.winner; reason = 'ko'; }
     }
   }
-  if (!winner && (snap || now - Number(m.startedAt || 0) > TG_PVP_START_GRACE_MS)) {
-    /* GG-B3DCA5: batched ages, throttled to 1 check/sec/match —
-       a skipped check reports [0,0] (nobody stale) and the next
-       due call re-evaluates; the 8s stale window dwarfs the
-       cadence, so no disconnect verdict can be missed. */
+  if (!winner) {
+    /* GG-1AD4AF (audit F2/F6): the disconnect rule, rebuilt.
+       The old shape let ANY snapshot bypass the start grace
+       and then crowned the current-round HP leader — ties to
+       the host — so a player who streamed one snapshot and
+       closed the app beat the rival who stayed, and the
+       present player paid the loser charge. Now:
+       - BOTH sides silent: no verdict here at all — the
+         both-silent sweep (GG-5B6D50) closes the fight later
+         as a no-contest refund; crowning anyone from two
+         empty chairs would be inventing a result.
+       - Exactly one side silent and NO REAL PLAY yet (or no
+         snapshot at all): the no-contest abort above — unless
+         the present side has a report on file, which then
+         decides as his unanswerable testimony (see below).
+       - Exactly one side silent and real play on the table:
+         the side that STAYED wins. Silence is never the
+         winning move.
+       GG-B3DCA5: batched ages, throttled to 1 check/sec/match
+       — a skipped check reports [0,0] (nobody stale) and the
+       next due call re-evaluates; the 15s stale window dwarfs
+       the cadence, so no disconnect verdict can be missed. */
     const [ageA, ageB] = tgPvpHbCheckDue(m.id, now) ? await tgPvpHbAges(m.id, m.a, m.b) : [0, 0];
-    if (ageA > TG_PVP_HB_STALE_MS || ageB > TG_PVP_HB_STALE_MS) {
-      if (!snap) {
-        const claim = await packPipeline([['SET', tgKey('pvpmtsettle:' + m.id), '1', 'NX', 'EX', '300']]);
-        if (!(claim && claim[0] && claim[0].result)) {
-          /* GG-1F821B: another call already settled/finished this
-             match — never overwrite its terminal state with this
-             stale copy's 'aborted'. */
-          const fresh = await tgPvpMatchGet(m.id);
-          return fresh || m;
+    const aStale = ageA > TG_PVP_HB_STALE_MS, bStale = ageB > TG_PVP_HB_STALE_MS;
+    if (aStale !== bStale) {
+      if (!snap || !tgPvpRealPlay(m, snap, now)) {
+        /* Nothing provable happened in the ring — UNLESS the
+           side still present has a report on file. His
+           testimony is the only evidence a silent opponent
+           cannot answer, so it decides (GG-5B6D50's S4
+           contract: a one-side-present match settles normally
+           under the present player's own report — it is not
+           swept, and it is not aborted from under him). A
+           report filed by the SILENT side alone never wins
+           him anything: self-serving and unanswerable — that
+           match aborts as a no-contest instead. */
+        const stayerRep = aStale ? repB : repA;
+        if (stayerRep && stayerRep.winner) {
+          winner = String(stayerRep.winner);
+          reason = 'disconnect';
+        } else {
+          return abortNoContest();
         }
-        m.status = 'aborted'; m.endedAt = now;
-        await tgPvpMatchSave(m);
-        if (claim && claim[0] && claim[0].result) {
-          /* GG-28B4E7: the abort refund is IN KIND too — the
-             challenge record says how the stake was paid. */
-          const ach = await tgPvpGet(m.chId);
-          const aGram = ach ? Math.max(0, Math.floor(Number(ach.paidGramNano) || 0)) : 0;
-          if (ach && ach.payMethod === 'gram' && aGram > 0) {
-            await tgGramBalanceCredit(m.a, aGram);
-            m.settle = { refundedGramNano: aGram, refundedVia: 'gram', aborted: true, at: now };
-          } else {
-            /* GG-F64503: in kind, by the challenge's recorded
-               payMethod — 'balance' back to the internal
-               balance, 'stars' as internal balance as before. */
-            await tgStarsBalanceCredit(m.a, TG_PVP_STAKE);
-            m.settle = { refundedStars: TG_PVP_STAKE, refundedVia: (ach && ach.payMethod === 'balance') ? 'balance' : 'stars', aborted: true, at: now };
-          }
-          await tgPvpMatchSave(m);
-        }
-        const ch = await tgPvpGet(m.chId);
-        if (ch && ch.status === 'fighting') {
-          ch.status = 'settled'; ch.settle = m.settle || null;
-          await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
-          await tgPvpClearPointers(ch);
-        }
-        return m;
+      } else {
+        winner = aStale ? String(m.b) : String(m.a);
+        reason = 'disconnect';
       }
-      winner = ffpvpSnapWinner(m, snap);
-      reason = 'disconnect';
     }
   }
   if (!winner) return m;
@@ -15981,7 +16090,24 @@ export async function tgHandler(req, res) {
       if (inId) {
         let ich = await tgPvpGet(String(inId));
         if (ich) ich = await tgPvpExpire(ich);
-        if (ich && ich.status === 'active') {
+        if (ich && (ich.status === 'active' || ich.status === 'fighting')) {
+          return res.status(409).json({ ok: false, error: 'ese jugador ya tiene un reto en curso / that player already has a challenge in progress', code: 'busy_target' });
+        }
+      }
+      /* GG-1AD4AF (audit F12): a target who is IN a match
+         right now (his accepted challenge is 'fighting' — its
+         pvpin pointer was already consumed at the accept, so
+         the check above cannot see it) also counts as busy:
+         the old flow let a fresh paid challenge activate
+         against him mid-fight, its 5-minute answer window
+         burning unseen while he fought, the challenger blocked
+         by his own open challenge the whole time. His last-
+         fight pointer (GG-196E47) still names the fighting
+         challenge; a settled one reads settled and lets the
+         new challenge through. */
+      {
+        const lastSum = await tgPvpLastSummary(hit.id);
+        if (lastSum && lastSum.chStatus === 'fighting') {
           return res.status(409).json({ ok: false, error: 'ese jugador ya tiene un reto en curso / that player already has a challenge in progress', code: 'busy_target' });
         }
       }
@@ -16121,6 +16247,39 @@ export async function tgHandler(req, res) {
       ch = await tgPvpExpire(ch);
       if (ch.status === 'fighting') ch = await tgPvpEvalFighting(ch);
       if (ch.status !== 'active') return res.status(409).json({ ok: false, error: 'challenge not active', challenge: tgPvpPublicCh(ch, uid) });
+      /* GG-1AD4AF (audit F4): the answer transition is CLAIMED
+         exactly once. The old flow checked 'active' once and
+         then awaited the fighter gate's chain read before
+         saving 'fighting' — two accepts in flight together
+         (double-tap, a second device, a reloaded page
+         re-answering the standing sheet) both passed and each
+         created a match, the challenge pointing at the second
+         while the guest waited in the orphaned first; an
+         accept could likewise land after a concurrent decline
+         had already refunded. Now the NX claim elects the one
+         answerer; a concurrent answer WAITS briefly for the
+         outcome and reports it as 'already' (with the match
+         attached when the winner accepted, so a second device
+         of the same player can still walk into the fight);
+         and after the gate the status is re-read and verified
+         before any match exists. A gate refusal RELEASES the
+         claim — the challenge stands 'active' and answerable,
+         exactly as GG-196E47 designed it. */
+      const ansClaim = await packPipeline([['SET', tgKey('pvpaccept:' + ch.id), String(uid), 'NX', 'EX', String(TG_PVP_DONE_TTL_SEC)]]);
+      if (!(ansClaim && ansClaim[0] && ansClaim[0].result)) {
+        for (let i = 0; i < 6; i++) {
+          await new Promise(r => setTimeout(r, 400));
+          const fresh = await tgPvpGet(ch.id);
+          if (fresh && fresh.status === 'fighting') {
+            const fm = fresh.matchId ? await tgPvpMatchGet(fresh.matchId) : null;
+            return res.status(200).json({ ok: true, already: true, challenge: tgPvpPublicCh(fresh, uid), match: fm ? tgPvpPublicMatch(fm, uid) : undefined });
+          }
+          if (fresh && fresh.status !== 'active') {
+            return res.status(200).json({ ok: true, already: true, challenge: tgPvpPublicCh(fresh, uid) });
+          }
+        }
+        return res.status(409).json({ ok: false, error: 'answer already in progress / la respuesta ya está en curso', code: 'already_answered', challenge: tgPvpPublicCh(ch, uid) });
+      }
       if (body.accept !== true) {
         ch = await tgPvpRefundStake(ch, 'declined');
         return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid) });
@@ -16134,7 +16293,24 @@ export async function tgHandler(req, res) {
          fighterAddr is judged on the descriptor alone. */
       const fighterB = ffpvpCleanFighter(body.fighter);
       if (await tgPvpFighterBlocked(uid, fighterB, tgTonRaw(String(body.fighterAddr || '')))) {
+        await packPipeline([['DEL', tgKey('pvpaccept:' + ch.id)]]);
         return res.status(409).json({ ok: false, error: 'fighter_not_loaded', code: 'fighter_not_loaded', challenge: tgPvpPublicCh(ch, uid) });
+      }
+      /* GG-1AD4AF (audit F4, second half): re-read + verify
+         after the gate's awaits — a decline / cancel / expiry
+         that landed during the chain read wins, and this
+         accept creates nothing on top of it. */
+      {
+        const fresh = await tgPvpGet(ch.id);
+        if (!fresh || fresh.status !== 'active') {
+          await packPipeline([['DEL', tgKey('pvpaccept:' + ch.id)]]);
+          if (fresh && fresh.status === 'fighting') {
+            const fm = fresh.matchId ? await tgPvpMatchGet(fresh.matchId) : null;
+            return res.status(200).json({ ok: true, already: true, challenge: tgPvpPublicCh(fresh, uid), match: fm ? tgPvpPublicMatch(fm, uid) : undefined });
+          }
+          return res.status(409).json({ ok: false, error: 'challenge not active', challenge: fresh ? tgPvpPublicCh(fresh, uid) : tgPvpPublicCh(ch, uid) });
+        }
+        ch = fresh;
       }
       const m = {
         id: tgPvpId('mtc'), chId: ch.id, payMethod: ch.payMethod || '',
@@ -16157,7 +16333,7 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid), match: tgPvpPublicMatch(m, uid) });
     }
     if (action === 'tgPvpJoin') {
-      const m = await tgPvpMatchGet(String(body.matchId || ''));
+      let m = await tgPvpMatchGet(String(body.matchId || ''));
       if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
       if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
       /* GG-5B6D50: a join that arrives after the forming
@@ -16193,6 +16369,25 @@ export async function tgHandler(req, res) {
            he never gets in), no fighter is stored. */
         if (f && (await tgPvpFighterBlocked(uid, f, pickRaw))) {
           return res.status(409).json({ ok: false, error: 'fighter_not_loaded', code: 'fighter_not_loaded' });
+        }
+        /* GG-1AD4AF (audit F5): re-read before the save. This
+           copy was read before the cave-lock and fighter-gate
+           awaits; if the unplayed-fight expiry ran inside that
+           window it aborted the match and refunded the stake —
+           and the old whole-record save then landed on top,
+           resurrecting a 'live' match whose money had already
+           gone back (only the settle claim's then-300s TTL
+           stood between that phantom and a second money
+           movement). The fighter is stored on the FRESH record
+           only, and only while it is still 'forming'; anything
+           else is reported as it stands, never overwritten. */
+        {
+          const freshM = await tgPvpMatchGet(m.id);
+          if (!freshM) return res.status(404).json({ ok: false, error: 'no such match' });
+          if (freshM.status !== 'forming') {
+            return res.status(200).json({ ok: true, match: tgPvpPublicMatch(freshM, uid) });
+          }
+          m = freshM;
         }
         if (f) { if (String(uid) === String(m.a)) m.aFighter = f; else m.bFighter = f; }
         /* GG-C6C750: the joiner's client build tag, stored on
@@ -16235,8 +16430,16 @@ export async function tgHandler(req, res) {
       const snap = ffpvpCleanSnap(body.snap, m);
       /* The shared cleaner speaks the Terra phase set; the TON
          engine also passes through 'ko' on its way to roundEnd —
-         carry it through so the guest sees the knockdown. */
-      if (snap && body.snap && (body.snap.phase === 'ko' || body.snap.phase === 'matchEnd')) snap.phase = body.snap.phase;
+         carry it through so the guest sees the knockdown.
+         GG-1AD4AF (audit F11): 'over' rides along too — the
+         host's post-report snapshots carry it (tgPvpEndMatch
+         sets G.phase='over'), and the cleaner used to rewrite
+         them to 'intro', so a guest who had not yet seen the
+         end applied a spurious intro transition (banner, intro
+         reset) after the match was already decided. The carry
+         stays in this TG handler; the shared cleaner's phase
+         set (and Terra's behavior) is unchanged. */
+      if (snap && body.snap && (body.snap.phase === 'ko' || body.snap.phase === 'matchEnd' || body.snap.phase === 'over')) snap.phase = body.snap.phase;
       /* GG-B3DCA5: the snapshot write, the heartbeat touch and
          the rival-input read are independent — ONE pipeline
          instead of three sequential round trips (this handler
@@ -16293,9 +16496,24 @@ export async function tgHandler(req, res) {
       const m = await tgPvpMatchGet(String(body.matchId || ''));
       if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
       if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
-      /* Leaving = going silent: backdate my own heartbeat so the
-         disconnect rule resolves the match by remaining life (or
-         aborts it if no state ever streamed). */
+      /* GG-1AD4AF (audit F2): leaving a LIVE match is a
+         FORFEIT — the other player wins, settled through the
+         exactly-once path (in test mode the settle still
+         refunds the stake in full, per its rules; the leaver
+         simply can never come out ahead). The old shape only
+         backdated the leaver's heartbeat, so a player ahead on
+         HP could quit and keep the win by the disconnect
+         verdict — the page's own comment always said leaving
+         forfeits; now the server agrees. A match still
+         'forming' is NOT forfeited: nobody has fought yet and
+         the unplayed-fight expiry owns that case, so the
+         heartbeat backdate below is all it gets. */
+      if (m.status === 'live') {
+        m.winner = String(uid) === String(m.a) ? String(m.b) : String(m.a);
+        m.reason = 'forfeit';
+        const doneF = await tgPvpSettleMatch(m);
+        return res.status(200).json({ ok: true, match: tgPvpPublicMatch(doneF, uid) });
+      }
       await packPipeline([['SET', tgKey('pvphb:' + m.id + ':' + uid), '1', 'EX', '60']]);
       const done = await tgPvpTryFinish(m);
       return res.status(200).json({ ok: true, match: tgPvpPublicMatch(done, uid) });
