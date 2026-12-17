@@ -509,6 +509,15 @@ body.playing .topbar{display:none;}
    chests (no shrink class anywhere in the list). */
 #ffbListSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #ffbListSheet.open{display:flex}
+/* GG-E358D9: the sales sheet — #ffbListSheet's twin (same
+   z-step, 415), driven by the 💰 VENDER card's folders. */
+#tgSellSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#tgSellSheet.open{display:flex}
+#tgSellSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+.ffbRowItem button.tgSellCancelBtn{border-color:rgba(255,120,120,.55);background:linear-gradient(180deg,#e05555,#a32e2e 55%,#7c1d1d);color:#fff}
+.tgSellSec{margin:12px 0 4px;font-size:13px;font-weight:900;letter-spacing:.04em;color:var(--gold)}
+.tgSellStepHead{display:flex;gap:10px;align-items:center;border:1px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(0,0,0,.35);padding:8px;margin-top:8px}
+.tgSellStepHead img{width:56px;height:56px;flex:none;object-fit:cover;border-radius:10px;display:block}
 #ffbListClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 .ffbFolder{display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;padding:14px 12px;border-radius:14px;border:1px solid rgba(232,193,90,.5);background:rgba(0,0,0,.35);color:var(--ink);font-size:15px;font-weight:900;letter-spacing:.04em;text-align:left;cursor:pointer;min-height:52px;}
 .ffbFolder .cnt{margin-left:auto;font-size:12px;color:var(--mut);font-weight:800;white-space:nowrap}
@@ -1634,6 +1643,29 @@ body.playing #tgStrip{display:none!important}
          economy. The only P2P market on this page is the
          fighter-NFT board below (#ffmktCard, tgMarket*). -->
 
+    <!-- GG-E358D9 (Goliath): 💰 VENDER — ONE sales card for
+         the whole game, the boost shop's folder technique
+         (GG-372765): three folders — 🐸 Ranas Luchadoras,
+         🦟 Moskitos, 🏟️ Arenas. Each folder opens
+         #tgSellSheet with the player's sellable items in
+         rows (image · description) -> a price step -> the
+         EXISTING sell action of that market, and his live
+         listings with their CANCELAR button. The standalone
+         sell forms that used to sit inside #ffmktCard are
+         removed: this card is the only way to sell. The
+         organizer moves it into the Market view right
+         above #ffmktCard. -->
+    <div class="card" id="tgSellCard">
+      <div class="subTitle" style="margin-bottom:4px">💰 <span id="tgSellTitle">VENDER</span></div>
+      <p class="note" id="tgSellNote" style="margin:2px 0 8px"></p>
+      <div id="tgSellFolders">
+        <button type="button" class="ffbFolder" data-sellfolder="fighters"><span>🐸</span><span id="tgSellFolderFighters">RANAS LUCHADORAS</span><span class="cnt" id="tgSellCntFighters"></span></button>
+        <button type="button" class="ffbFolder" data-sellfolder="moskitos"><span>🦟</span><span id="tgSellFolderMosk">MOSKITOS</span><span class="cnt" id="tgSellCntMosk"></span></button>
+        <button type="button" class="ffbFolder" data-sellfolder="arenas"><span>🏟️</span><span id="tgSellFolderArenas">ARENAS</span><span class="cnt" id="tgSellCntArenas"></span></button>
+      </div>
+      <div id="tgSellLine" class="note" style="margin-top:8px"></div>
+    </div>
+
     <div class="card" id="ffmktCard">
       <div class="subTitle" style="margin-bottom:4px">🐸 <span data-i="ffmktTitle">P2P MARKET</span></div>
       <!-- GG-D1123E (Goliath): the P2P explainer paragraph
@@ -1641,16 +1673,12 @@ body.playing #tgStrip{display:none!important}
            through in his photo. It was static text painted by
            applyI18n; the market itself is untouched. -->
       <div id="ffmktBody"><p class="note" data-i="ffmktEmpty">No Frog Fight GRAM fighters are listed yet — be the first to sell one.</p></div>
-      <div class="subTitle" style="margin:12px 0 4px">💰 <span data-i="ffmktSellTitle">SELL YOUR FIGHTER</span></div>
-      <div class="rowBtns">
-        <button type="button" class="btn" id="ffmktPickBtn" style="flex:1">🎨 <span data-i="ffmktPick">SELECT NFT TO SELL</span></button>
-      </div>
-      <div id="ffmktPickLine" class="note" style="margin-top:6px"></div>
-      <div class="rowBtns" style="margin-top:8px">
-        <input type="number" id="ffmktPrice" min="1" step="1" placeholder="⭐ Stars" style="width:110px">
-        <button type="button" class="btn gold" id="ffmktListBtn">LIST</button>
-        <span id="ffmktPriceStars" class="note" style="align-self:center"></span>
-      </div>
+      <!-- GG-E358D9 (Goliath): the standalone SELL YOUR FIGHTER
+           form (NFT picker + price row) is GONE — selling now
+           lives in ONE place, the 💰 VENDER card's folders
+           (#tgSellCard, above this card). #ffmktLine stays: it
+           is the status line of the MIS VENTAS actions below
+           (cancel / sign transfer / verify). -->
       <div id="ffmktLine" class="note" style="margin-top:8px"></div>
       <div class="subTitle" style="margin:12px 0 4px">📋 <span data-i="ffmktMineTitle">MY LISTINGS</span></div>
       <div id="ffmktMine"><p class="note" data-i="ffmktMineEmpty">No listings of yours yet.</p></div>
@@ -1666,17 +1694,10 @@ body.playing #tgStrip{display:none!important}
       <div class="subTitle" style="margin:14px 0 4px">🦟 <span id="tgMoskMktTitle">MOSKITO MARKET</span></div>
       <p class="note" id="tgMoskMktNote" style="margin:2px 0 8px"></p>
       <div id="tgMoskMktBody"></div>
-      <div class="subTitle" style="margin:12px 0 4px">💰 <span id="tgMoskSellTitle">SELL MOSKITOS</span></div>
-      <div class="rowBtns" style="margin-top:4px">
-        <select id="tgMoskSellType" style="flex:1.2;padding:9px;border-radius:10px;border:1px solid rgba(255,233,168,.35);background:rgba(0,0,0,.35);color:#fff;font-size:13px;font-weight:800">
-          <option value="palo">🪵 Palo</option>
-          <option value="plata">🥈 Plata</option>
-          <option value="brill">💎 Brillante</option>
-        </select>
-        <input type="number" id="tgMoskSellQty" min="1" step="1" placeholder="≥ 10" style="width:96px">
-        <button type="button" class="btn gold" id="tgMoskSellBtn">LIST</button>
-      </div>
-      <div id="tgMoskSellLine" class="note" style="margin-top:6px"></div>
+      <!-- GG-E358D9: the standalone SELL MOSKITOS form is
+           GONE — moskitos sell from the 💰 VENDER card's
+           🦟 folder (#tgSellCard). The board above and MY
+           MOSKITO LOTS below are untouched. -->
       <div class="subTitle" style="margin:12px 0 4px">📋 <span id="tgMoskMineTitle">MY MOSKITO LOTS</span></div>
       <div id="tgMoskMine"></div>
       <!-- GG-698B4D: the P2P ARENA market — its own section of
@@ -1694,13 +1715,10 @@ body.playing #tgStrip{display:none!important}
       <div class="subTitle" style="margin:14px 0 4px">🏟️ <span id="tgArenaMktTitle">ARENA MARKET</span></div>
       <p class="note" id="tgArenaMktNote" style="margin:2px 0 8px"></p>
       <div id="tgArenaMktBody"></div>
-      <div class="subTitle" style="margin:12px 0 4px">💰 <span id="tgArenaSellTitle">SELL AN ARENA</span></div>
-      <div class="rowBtns" style="margin-top:4px">
-        <select id="tgArenaSellSel" style="flex:1.2;padding:9px;border-radius:10px;border:1px solid rgba(255,233,168,.35);background:rgba(0,0,0,.35);color:#fff;font-size:13px;font-weight:800"></select>
-        <input type="number" id="tgArenaSellPrice" min="1" step="1" placeholder="⭐" style="width:96px">
-        <button type="button" class="btn gold" id="tgArenaSellBtn">LIST</button>
-      </div>
-      <div id="tgArenaSellLine" class="note" style="margin-top:6px"></div>
+      <!-- GG-E358D9: the standalone SELL AN ARENA form is
+           GONE — arenas sell from the 💰 VENDER card's
+           🏟️ folder (#tgSellCard). The board above and MY
+           ARENA LISTINGS below are untouched. -->
       <div class="subTitle" style="margin:12px 0 4px">📋 <span id="tgArenaMineTitle">MY ARENA LISTINGS</span></div>
       <div id="tgArenaMine"></div>
       <!-- GG-917CC4 + GG-8B4FF3: the 🔑 one-time-approval panel moved
@@ -1708,16 +1726,10 @@ body.playing #tgStrip{display:none!important}
            on this market screen. -->
     </div>
 
-    <!-- Fighter Market NFT picker (GG-B4766D): fresh on-chain window of the player's own fighters -->
-    <div id="ffmktModal" role="dialog" aria-modal="true">
-      <div class="ffmktModalCard">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-          <div class="subTitle" style="margin:0">🐸 <span data-i="ffmktPickTitle">YOUR FIGHTERS</span></div>
-          <button type="button" class="btn" id="ffmktModalClose" style="min-width:44px">✖</button>
-        </div>
-        <div id="ffmktPickGrid"></div>
-      </div>
-    </div>
+    <!-- GG-E358D9: the Fighter Market NFT picker modal
+         (GG-B4766D) is GONE with the standalone sell form —
+         the 🐸 folder of the 💰 VENDER card lists the
+         player's own fighters now. -->
 
     <!-- GG-065148: the 🎁 REFER & EARN card (#ffrefCard, the legacy
          web-link referral sign) was removed at Goliath's request
@@ -1947,6 +1959,20 @@ body.playing #tgStrip{display:none!important}
       <div id="ffbListBoosts"></div>
       <div id="ffbListScales" style="display:none"></div>
       <div id="ffbListChests" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- GG-E358D9 (Goliath): the SALES sheet — the 💰 VENDER
+     card's folders open this body-level bottom sheet (same
+     family as #ffbListSheet, same z-step: 415, one below
+     the pay sheet's 420). One body div serves all three
+     folders and both steps (the item rows, then the price
+     step); the sales module at the end of this file renders
+     it. -->
+  <div id="tgSellSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="tgSellSheetTitle">💰</b><button type="button" id="tgSellSheetClose" aria-label="Close">✖</button></div>
+      <div id="tgSellSheetBody"></div>
     </div>
   </div>
 
@@ -12548,6 +12574,7 @@ discountMaxPct of the price);
   var byId = function(id){ return document.getElementById(id); };
   function move(id, dest){ var el = byId(id), d = byId(dest); if (el && d) d.appendChild(el); }
   move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('potCard', 'viewHome'); move('fighterCard', 'viewHome'); /* GG-C28A16: ffsCard gone with the FIRST STEPS card */
+  move('tgSellCard', 'viewMarket'); /* GG-E358D9: the 💰 VENDER card first, above the P2P board */
   move('ffmktCard', 'viewMarket'); move('ffbShopCard', 'viewMarket'); move('fflBoxCard', 'viewMarket'); move('nfrogCard', 'viewMarket'); move('tgBgShopCard', 'viewMarket');
   move('walletCard', 'viewWallet'); /* GG-065148: #discCard + #ffrefCard removed at Goliath's request — no longer relocated into the wallet view. */
   move('ffbRankCard', 'viewRank');
@@ -12809,8 +12836,7 @@ discountMaxPct of the price);
       ['👥 Referidos', [
         'Tu enlace de referido está en la parte superior del juego: cópialo y compártelo.',
         'Cada invitado nuevo que entra por tu enlace te da +50 huevas (si no tienes NFT) y cuenta para la misión diaria de referidos.',
-        'Y ganas el 1% de todo lo que compren tus invitados en el juego, excepto las cajas de vida, pagado en Estrellas ⭐ a tu saldo interno. No cuentan las recargas de saldo ni el PvP.',
-        'El marketing recibe de la casa una comisión por las ventas del juego (menos las cajas de vidas), en saldo interno de Stars retirable en cada época.']],
+        'Y ganas el 1% de todo lo que compren tus invitados en el juego, excepto las cajas de vida, pagado en Estrellas ⭐ a tu saldo interno. No cuentan las recargas de saldo ni el PvP.']],
       ['🤖 El bot', [
         'El juego vive en el bot @FrogFigthbot: /start para entrar.',
         '/paysupport — ayuda con un pago.',
@@ -12930,8 +12956,7 @@ discountMaxPct of the price);
       ['👥 Referrals', [
         'Your referral link sits at the top of the game: copy it and share it.',
         'Each new guest who joins through your link gives you +50 spawn (if you own no NFT) and counts toward the daily referral mission.',
-        'And you earn 1% of everything your guests buy in the game, except life boxes, paid in Stars ⭐ to your internal balance. Balance top-ups and PvP do not count.',
-        'Marketing receives a house commission on the game\u2019s sales (life boxes excluded), in internal Stars balance, withdrawable each epoch.']],
+        'And you earn 1% of everything your guests buy in the game, except life boxes, paid in Stars ⭐ to your internal balance. Balance top-ups and PvP do not count.']],
       ['🤖 The bot', [
         'The game lives in the bot @FrogFigthbot: /start to enter.',
         '/paysupport — help with a payment.',
@@ -13521,6 +13546,11 @@ discountMaxPct of the price);
     if (!boardLoaded || now - lastBoardAt > 5000) { lastBoardAt = now; loadBoard(); }
     if (!mineLoaded) loadMine();
   };
+  /* GG-E358D9: the 💰 VENDER folder sells moskitos through
+     tgMoskSell too — after a folder sale/cancel this reloads
+     the board + MY MOSKITO LOTS so the sections never lag
+     behind the folder. */
+  window.__tgMoskReloadMine = function(){ loadBoard(); loadMine(); };
   paintStatic();
   loadBoard();
 })();
@@ -13740,9 +13770,442 @@ discountMaxPct of the price);
     if (!boardLoaded || now - lastBoardAt > 5000) { lastBoardAt = now; loadBoard(); }
     if (!mineLoaded) loadMine();
   };
+  /* GG-E358D9: the 💰 VENDER folder sells arenas through
+     tgArenaSell too — after a folder sale/cancel this
+     reloads the board + MY ARENA LISTINGS. */
+  window.__tgArenaReloadMine = function(){ loadBoard(); loadMine(); };
   paintStatic();
   renderSellSel();
   loadBoard();
+})();
+</script>
+<script>
+/* ===== 💰 VENDER — THE SALES FOLDERS (GG-E358D9, Goliath) =====
+   ONE sales card for the whole game (#tgSellCard, top of the
+   Market view), the boost shop's folder technique
+   (GG-372765): three folders — 🐸 Ranas Luchadoras,
+   🦟 Moskitos, 🏟️ Arenas. A folder opens the body-level
+   #tgSellSheet (z 415, the list-sheet step below the pay
+   sheet) with the player's SELLABLE items in rows
+   (thumbnail · name / description · VENDER) and his LIVE
+   listings (with CANCELAR); tapping VENDER swaps the sheet
+   to the price step (a Stars price for fighters/arenas, a
+   quantity at the fixed price for moskitos) whose LIST
+   button fires the EXISTING sell action of that market —
+   tgMarketCreate / tgMoskSell / tgArenaSell, unchanged.
+   There is NO settlement code here: this module is a front
+   door. The standalone sell forms that used to live inside
+   #ffmktCard are removed, so this is the only way to sell;
+   MIS VENTAS (with the ✍️ FIRMAR TRANSFERENCIA flow) stays
+   where it was, fed by tgMarketMine as always.
+   Balances and owned arenas ride the state push: this
+   module WRAPS window.__tgMoskApply / __tgArenaApply (the
+   moskito / arena modules' own hooks, chained untouched)
+   to keep its folder data fresh. After a folder sale or
+   cancel it also pokes the markets' own reload hooks
+   (__tgMoskReloadMine / __tgArenaReloadMine / ffmktLoad)
+   so their boards and MY sections repaint at once.
+   ES/EN; every other language gets EN. */
+(function(){
+  'use strict';
+  var API = '/api/luna-games?tg=1';
+  var card = document.getElementById('tgSellCard');
+  var sheet = document.getElementById('tgSellSheet');
+  var body = document.getElementById('tgSellSheetBody');
+  if (!card || !sheet || !body) return;
+  var ART = { palo: 'mosk-art/palo.webp', plata: 'mosk-art/plata.webp', brill: 'mosk-art/brill.webp' };
+  var TYPES = ['palo', 'plata', 'brill'];
+
+  var cat = 'fighters';        /* the open folder */
+  var step = 'list';           /* 'list' | 'price' */
+  var pick = null;             /* the price step's item */
+  var moskView = null;         /* { palo, plata, brill } — the state push's mosk view */
+  var moskFixed = { palo: 1, plata: 10, brill: 100 };
+  var moskMinLot = { palo: 10, plata: 5, brill: 1 };
+  var ownedBgs = [];           /* the caller's arena ids (state push) */
+  var arenaMin = 1, arenaMax = 1000000;
+  var nftItems = null;         /* tgNfts items of the connected wallet (null = never loaded) */
+  var mineNft = [], mineMosk = [], mineArena = [];
+  var busy = false;
+
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function es(){ return lg() === 'es'; }
+  function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function initData(){ try { return (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) || ''; } catch (e) { return ''; } }
+  function wallet(){ try { return String(window.__tonWallet || ''); } catch (e) { return ''; } }
+  function call(action, extra){
+    var b = { action: action };
+    if (extra) for (var k in extra) b[k] = extra[k];
+    var id = initData(); if (id) b.initData = id;
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .catch(function(){ return null; });
+  }
+  function S(){
+    return es() ? {
+      title: 'VENDER', note: 'Todo lo que vendes está aquí: abre una carpeta, elige, pon el precio y publica. Tus ventas activas se cancelan desde la misma carpeta.',
+      fFighters: 'RANAS LUCHADORAS', fMosk: 'MOSKITOS', fArenas: 'ARENAS',
+      sheetTitles: { fighters: '🐸 Ranas Luchadoras', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas' },
+      toSell: 'PARA VENDER', onSale: 'EN VENTA', sellBtn: 'VENDER', cancel: 'CANCELAR', back: '← VOLVER', listBtn: 'PUBLICAR',
+      loading: 'Cargando…', fail: 'No se pudo — intenta de nuevo.', listedOk: '✅ ¡Publicado!', cancelledOk: '✅ Venta cancelada.',
+      pricePh: '⭐ Precio en Stars', priceHint: 'Un número entero de 1 a 1.000.000 ⭐.',
+      priceBad: 'Escribe un precio en Stars — un número entero de 1 a 1.000.000.',
+      qtyPh: 'Cantidad', each: 'c/u', minLot: 'Lote mínimo: ', youHave: 'Tienes',
+      lotBad: 'El lote mínimo para este tipo es de ', shortMosk: '❌ No tienes tantos moskitos.',
+      needWallet: '🔗 Primero conecta tu billetera (el botón de arriba) — tus ranas viven ahí.',
+      needTg: 'Vender funciona dentro de Telegram — abre el juego desde @FrogFigthbot.',
+      noFighters: 'No tienes ranas para vender: ya están todas en venta, o esta billetera no tiene ninguna.',
+      noMosk: 'Todavía no tienes moskitos para un lote.',
+      noArenas: 'No tienes arenas para vender — gana una en el mint aleatorio del Mercado.',
+      noLive: 'Nada tuyo en venta ahora mismo.',
+      notOwner: '❌ Ese NFT no está en la billetera conectada — no se creó la publicación.',
+      alreadyListed: '❌ Ya está en venta.',
+      caveLocked: '🏔️ Esa rana está en la Cueva — rescátala antes de venderla.',
+      evoLocked: '🧬 Evolucionando — no se puede vender hasta que madure. Disponible en ',
+      halfPay: '🦟 −50% BOTÍN',
+      typeNames: { palo: '🪵 Palo', plata: '🥈 Plata', brill: '💎 Brillante' }
+    } : {
+      title: 'SELL', note: 'Everything you sell lives here: open a folder, pick an item, set the price and list it. Your live listings cancel from the same folder.',
+      fFighters: 'FIGHTER FROGS', fMosk: 'MOSKITOS', fArenas: 'ARENAS',
+      sheetTitles: { fighters: '🐸 Fighter Frogs', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas' },
+      toSell: 'TO SELL', onSale: 'ON SALE', sellBtn: 'SELL', cancel: 'CANCEL', back: '← BACK', listBtn: 'LIST',
+      loading: 'Loading…', fail: 'It could not be done — try again.', listedOk: '✅ Listed!', cancelledOk: '✅ Listing cancelled.',
+      pricePh: '⭐ Price in Stars', priceHint: 'A whole number from 1 to 1,000,000 ⭐.',
+      priceBad: 'Enter a price in Stars — a whole number from 1 to 1,000,000.',
+      qtyPh: 'Quantity', each: 'each', minLot: 'Minimum lot: ', youHave: 'You have',
+      lotBad: 'The minimum lot for this type is ', shortMosk: '❌ You do not have that many moskitos.',
+      needWallet: '🔗 Connect your wallet first (the button at the top) — your frogs live there.',
+      needTg: 'Selling works inside Telegram — open the game from @FrogFigthbot.',
+      noFighters: 'You have no frogs to sell: they are all listed already, or this wallet holds none.',
+      noMosk: 'You do not have enough moskitos for a lot yet.',
+      noArenas: 'You have no arenas to sell — win one in the Market random mint.',
+      noLive: 'Nothing of yours on sale right now.',
+      notOwner: '❌ That NFT is not in the connected wallet — the listing was not created.',
+      alreadyListed: '❌ Already listed.',
+      caveLocked: '🏔️ That frog is in the Cave — rescue it before selling it.',
+      evoLocked: '🧬 Evolving — it cannot be listed until it matures. Available in ',
+      halfPay: '🦟 −50% BOUNTY',
+      typeNames: { palo: '🪵 Wood', plata: '🥈 Silver', brill: '💎 Brilliant' }
+    };
+  }
+  function minLotFor(tp){ var dflt = { palo: 10, plata: 5, brill: 1 }; var n = moskMinLot && moskMinLot[tp]; return (typeof n === 'number' && n > 0) ? Math.floor(n) : (dflt[tp] || 1); }
+  function catEntry(id){
+    var c = window.TG_BG_CATALOG || [];
+    for (var i = 0; i < c.length; i++) if (c[i].id === id) return c[i];
+    return null;
+  }
+  function bgName(id){ var e = catEntry(id); if (!e) return '#' + id; return es() ? e.nameEs : e.nameEn; }
+  function bgRar(id){
+    var e = catEntry(id); if (!e) return '';
+    var r = { common: es() ? 'Común' : 'Common', rare: es() ? 'Rara' : 'Rare', epic: es() ? 'Épica' : 'Epic', legendary: es() ? 'Legendaria' : 'Legendary' };
+    return r[e.rarity] || e.rarity || '';
+  }
+  function cardLine(msg){ var el = document.getElementById('tgSellLine'); if (el) el.textContent = msg || ''; }
+
+  /* ---- data ---- */
+  function blockedAddrs(){
+    var set = {};
+    mineNft.forEach(function(l){
+      if (l && (l.status === 'live' || l.status === 'paid_pending_transfer')) set[String(l.itemAddress || '')] = true;
+    });
+    return set;
+  }
+  function sellableFighters(){
+    if (!Array.isArray(nftItems)) return [];
+    var blocked = blockedAddrs();
+    return nftItems.filter(function(it){ return it && !blocked[String(it.address || '')]; });
+  }
+  function loadNfts(){
+    var w = wallet();
+    if (!w) { nftItems = []; return Promise.resolve(); }
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgNfts', address: w }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(j){ nftItems = (j && j.ok && Array.isArray(j.items)) ? j.items : []; })
+      .catch(function(){ nftItems = []; });
+  }
+  function loadMine(){
+    return Promise.all([call('tgMarketMine', {}), call('tgMoskMine', {}), call('tgArenaMine', {})])
+      .then(function(rs){
+        if (rs[0] && rs[0].ok) mineNft = rs[0].sales || [];
+        if (rs[1] && rs[1].ok) mineMosk = rs[1].mine || [];
+        if (rs[2] && rs[2].ok) mineArena = rs[2].mine || [];
+      });
+  }
+  function loadFolderData(){
+    var jobs = [loadMine()];
+    if (cat === 'fighters') jobs.push(loadNfts());
+    if (cat === 'moskitos') jobs.push(call('tgMoskList', {}).then(function(d){
+      if (!d || !d.ok) return;
+      if (d.fixed) moskFixed = d.fixed;
+      if (d.minLot) moskMinLot = (typeof d.minLot === 'object') ? d.minLot : { palo: d.minLot, plata: d.minLot, brill: d.minLot };
+    }));
+    if (cat === 'arenas') jobs.push(call('tgArenaList', {}).then(function(d){
+      if (!d || !d.ok) return;
+      if (d.minStars) arenaMin = d.minStars;
+      if (d.maxStars) arenaMax = d.maxStars;
+    }));
+    return Promise.all(jobs);
+  }
+
+  /* ---- rendering ---- */
+  function paintStatic(){
+    var L = S();
+    var t = document.getElementById('tgSellTitle'); if (t) t.textContent = L.title;
+    var n = document.getElementById('tgSellNote'); if (n) n.textContent = L.note;
+    var ff = document.getElementById('tgSellFolderFighters'); if (ff) ff.textContent = L.fFighters;
+    var fm = document.getElementById('tgSellFolderMosk'); if (fm) fm.textContent = L.fMosk;
+    var fa = document.getElementById('tgSellFolderArenas'); if (fa) fa.textContent = L.fArenas;
+    var st = document.getElementById('tgSellSheetTitle'); if (st) st.textContent = L.sheetTitles[cat];
+    paintCounts();
+  }
+  function paintCounts(){
+    var cf = document.getElementById('tgSellCntFighters');
+    if (cf) cf.textContent = Array.isArray(nftItems) ? (sellableFighters().length + ' ›') : '';
+    var cm = document.getElementById('tgSellCntMosk');
+    if (cm) cm.textContent = moskView ? (Math.max(0, Math.floor(Number(moskView.palo) || 0)) + Math.max(0, Math.floor(Number(moskView.plata) || 0)) + Math.max(0, Math.floor(Number(moskView.brill) || 0))) + ' ›' : '';
+    var ca = document.getElementById('tgSellCntArenas');
+    if (ca) ca.textContent = ownedBgs.length + ' ›';
+  }
+  function rowHtml(img, name, desc, btnAttrs, btnText, btnCls){
+    return '<div class="ffbRowItem"><img src="' + escH(img) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+      + '<div class="ffbRowMain"><div class="ffbRowTop"><b>' + escH(name) + '</b></div>'
+      + (desc ? '<span class="fx">' + desc + '</span>' : '')
+      + '</div>'
+      + (btnAttrs ? '<button type="button" ' + btnAttrs + (btnCls ? ' class="' + btnCls + '"' : '') + '>' + escH(btnText) + '</button>' : '')
+      + '</div>';
+  }
+  function renderList(){
+    var L = S();
+    var st = document.getElementById('tgSellSheetTitle'); if (st) st.textContent = L.sheetTitles[cat];
+    var h = '<div class="tgSellSec">' + escH(L.toSell) + '</div>';
+    if (cat === 'fighters') {
+      if (!wallet()) h += '<p class="note">' + escH(L.needWallet) + '</p>';
+      var items = sellableFighters();
+      if (wallet() && !items.length) h += '<p class="note">' + escH(L.noFighters) + '</p>';
+      h += items.map(function(it){
+        var label = String(it.name || 'Frog Fighter') + ' #' + it.index;
+        var desc = escH(String(it.rarity || '')) + (it.halfPay ? ' · <span style="color:#ffb066;font-weight:900">' + escH(L.halfPay) + '</span>' : '');
+        return rowHtml(String(it.image || ''), label, desc, 'data-sell-pick="' + escH(String(it.address || '')) + '"', L.sellBtn, '');
+      }).join('');
+    } else if (cat === 'moskitos') {
+      var anyM = false;
+      h += TYPES.map(function(tp){
+        var cnt = moskView ? Math.max(0, Math.floor(Number(moskView[tp]) || 0)) : 0;
+        if (cnt > 0) anyM = true;
+        var desc = '⭐ ' + Number(moskFixed[tp] || 0) + ' ' + escH(L.each) + ' · ' + escH(L.minLot) + minLotFor(tp) + ' · ' + escH(L.youHave) + ' × ' + cnt;
+        return rowHtml(ART[tp], L.typeNames[tp], desc, 'data-sell-pick="' + tp + '"', L.sellBtn, '');
+      }).join('');
+      if (!anyM) h += '<p class="note">' + escH(L.noMosk) + '</p>';
+    } else {
+      if (!ownedBgs.length) h += '<p class="note">' + escH(L.noArenas) + '</p>';
+      h += ownedBgs.map(function(id){
+        return rowHtml('bgs/bg-' + Number(id) + '.webp', bgName(Number(id)), escH(bgRar(Number(id))), 'data-sell-pick="' + Number(id) + '"', L.sellBtn, '');
+      }).join('');
+    }
+    h += '<div class="tgSellSec">' + escH(L.onSale) + '</div>';
+    var live = [];
+    if (cat === 'fighters') live = mineNft.filter(function(l){ return l && l.status === 'live'; });
+    if (cat === 'moskitos') live = mineMosk.filter(function(l){ return l && l.status === 'live'; });
+    if (cat === 'arenas') live = mineArena.filter(function(l){ return l && l.status === 'live'; });
+    if (!live.length) h += '<p class="note">' + escH(L.noLive) + '</p>';
+    h += live.map(function(l){
+      if (cat === 'fighters') return rowHtml(String(l.image || ''), String(l.name || 'Frog Fighter') + ' #' + l.index, '⭐ ' + Number(l.priceStars || 0), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn');
+      if (cat === 'moskitos') return rowHtml(ART[l.type], L.typeNames[l.type] + ' × ' + Number(l.qty || 0), '⭐ ' + Number(l.totalStars || 0), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn');
+      return rowHtml('bgs/bg-' + Number(l.bgId) + '.webp', bgName(Number(l.bgId)), '⭐ ' + Number(l.priceStars || 0), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn');
+    }).join('');
+    body.innerHTML = h;
+    body.querySelectorAll('[data-sell-pick]').forEach(function(b){
+      b.addEventListener('click', function(){ openPrice(b.getAttribute('data-sell-pick')); });
+    });
+    body.querySelectorAll('[data-sell-cancel]').forEach(function(b){
+      b.addEventListener('click', function(){ doCancel(b.getAttribute('data-sell-cancel'), b); });
+    });
+    paintCounts();
+  }
+  function openPrice(key){
+    var L = S();
+    step = 'price';
+    if (cat === 'fighters') {
+      var it = (nftItems || []).find(function(x){ return String(x.address || '') === String(key); });
+      if (!it) { step = 'list'; renderList(); return; }
+      pick = { kind: 'fighters', item: it };
+    } else if (cat === 'moskitos') {
+      pick = { kind: 'moskitos', type: key };
+    } else {
+      pick = { kind: 'arenas', bgId: Math.floor(Number(key) || 0) };
+    }
+    renderPrice();
+  }
+  function renderPrice(){
+    var L = S();
+    var img = '', name = '', desc = '';
+    if (pick.kind === 'fighters') {
+      img = String(pick.item.image || '');
+      name = String(pick.item.name || 'Frog Fighter') + ' #' + pick.item.index;
+      desc = escH(String(pick.item.rarity || '')) + (pick.item.halfPay ? ' · <span style="color:#ffb066;font-weight:900">' + escH(L.halfPay) + '</span>' : '');
+    } else if (pick.kind === 'moskitos') {
+      img = ART[pick.type];
+      name = L.typeNames[pick.type];
+      desc = '⭐ ' + Number(moskFixed[pick.type] || 0) + ' ' + escH(L.each) + ' · ' + escH(L.minLot) + minLotFor(pick.type) + ' · ' + escH(L.youHave) + ' × ' + (moskView ? Math.max(0, Math.floor(Number(moskView[pick.type]) || 0)) : 0);
+    } else {
+      img = 'bgs/bg-' + pick.bgId + '.webp';
+      name = bgName(pick.bgId);
+      desc = escH(bgRar(pick.bgId));
+    }
+    var h = '<div class="tgSellStepHead"><img src="' + escH(img) + '" alt="" onerror="this.style.display=\'none\'">'
+      + '<div class="ffbRowMain"><div class="ffbRowTop"><b>' + escH(name) + '</b></div>'
+      + (desc ? '<span class="fx">' + desc + '</span>' : '') + '</div></div>';
+    if (pick.kind === 'moskitos') {
+      h += '<div class="rowBtns" style="margin-top:10px"><input type="number" id="tgSellQtyInput" min="' + minLotFor(pick.type) + '" step="1" placeholder="' + escH(L.qtyPh) + ' ≥ ' + minLotFor(pick.type) + '" style="flex:1">'
+        + '<span class="note" id="tgSellMoskTotal" style="align-self:center"></span></div>';
+    } else {
+      h += '<div class="rowBtns" style="margin-top:10px"><input type="number" id="tgSellPriceInput" min="1" step="1" placeholder="' + escH(L.pricePh) + '" style="flex:1"></div>'
+        + '<p class="note" style="margin-top:6px">' + escH(L.priceHint) + '</p>';
+    }
+    h += '<div id="tgSellStepLine" class="note" style="margin-top:8px"></div>'
+      + '<div class="rowBtns" style="margin-top:10px">'
+      + '<button type="button" class="ghostBtn" id="tgSellBackBtn" style="flex:1">' + escH(L.back) + '</button>'
+      + '<button type="button" class="btn gold" id="tgSellDoBtn" style="flex:1">' + escH(L.listBtn) + '</button>'
+      + '</div>';
+    body.innerHTML = h;
+    var back = document.getElementById('tgSellBackBtn');
+    if (back) back.addEventListener('click', function(){ step = 'list'; pick = null; renderList(); });
+    var go = document.getElementById('tgSellDoBtn');
+    if (go) go.addEventListener('click', function(){ doSell(go); });
+    var qi = document.getElementById('tgSellQtyInput');
+    if (qi) {
+      var upd = function(){
+        var tot = document.getElementById('tgSellMoskTotal');
+        var q = Math.floor(Number(qi.value || 0));
+        if (tot) tot.textContent = q > 0 ? ('= ⭐ ' + (q * Number(moskFixed[pick.type] || 0))) : '';
+      };
+      qi.addEventListener('input', upd); upd();
+    }
+  }
+  function stepLine(msg){ var el = document.getElementById('tgSellStepLine'); if (el) el.textContent = msg || ''; }
+
+  /* ---- actions: the markets' own sell / cancel calls ---- */
+  function afterSale(d){
+    /* repaint the markets' own sections at once */
+    if (typeof window.__tgMoskReloadMine === 'function' && cat === 'moskitos') window.__tgMoskReloadMine();
+    if (typeof window.__tgArenaReloadMine === 'function' && cat === 'arenas') window.__tgArenaReloadMine();
+    if (cat === 'fighters' && typeof ffmktLoad === 'function') ffmktLoad();
+    if (d && d.mosk && typeof window.__tgMoskApply === 'function') window.__tgMoskApply(d);
+    if (d && Array.isArray(d.bgs) && typeof window.__tgArenaApply === 'function') window.__tgArenaApply(d);
+    step = 'list'; pick = null;
+    loadFolderData().then(renderList);
+  }
+  function doSell(btn){
+    if (busy || !pick) return;
+    var L = S();
+    if (!initData()) { stepLine(L.needTg); return; }
+    if (pick.kind === 'fighters') {
+      var w = wallet();
+      if (!w) { stepLine(L.needWallet); return; }
+      var price = Math.floor(Number((document.getElementById('tgSellPriceInput') || {}).value || 0));
+      if (!(price >= 1) || price > 1000000) { stepLine(L.priceBad); return; }
+      busy = true; if (btn) btn.disabled = true;
+      call('tgMarketCreate', { wallet: w, itemAddress: pick.item.address, priceStars: price }).then(function(j){
+        busy = false;
+        if (!j || !j.ok) {
+          if (j && j.error === 'not owner') { stepLine(L.notOwner); return; }
+          if (j && j.error === 'already listed') { stepLine(L.alreadyListed); return; }
+          if (j && j.error === 'cave_locked') { stepLine(L.caveLocked); return; }
+          if (j && j.error === 'evo_locked') {
+            var left = Math.max(0, Number(j.readyAt || 0) - Date.now());
+            var s2 = Math.floor(left / 1000), p2 = function(n){ return String(n).padStart(2, '0'); };
+            stepLine(L.evoLocked + p2(Math.floor(s2 / 3600)) + ':' + p2(Math.floor((s2 % 3600) / 60)) + ':' + p2(s2 % 60));
+            return;
+          }
+          stepLine(L.fail + (j && j.error ? ' (' + j.error + ')' : ''));
+          return;
+        }
+        cardLine(L.listedOk);
+        afterSale(j);
+      });
+    } else if (pick.kind === 'moskitos') {
+      var qty = Math.floor(Number((document.getElementById('tgSellQtyInput') || {}).value || 0));
+      if (!(qty >= minLotFor(pick.type))) { stepLine(L.lotBad + minLotFor(pick.type) + '.'); return; }
+      if (!moskView || (moskView[pick.type] || 0) < qty) { stepLine(L.shortMosk); return; }
+      busy = true; if (btn) btn.disabled = true;
+      var sellId = 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+      call('tgMoskSell', { type: pick.type, qty: qty, sellId: sellId }).then(function(d){
+        busy = false;
+        if (!d || d.ok === false) {
+          stepLine(!d ? L.fail : (d.code === 'mosk_insufficient' ? L.shortMosk : (d.code === 'mosk_lot' ? L.lotBad + (d.minLot || minLotFor(pick.type)) + '.' : L.fail)));
+          return;
+        }
+        if (d.mosk) moskView = d.mosk;
+        cardLine(L.listedOk);
+        afterSale(d);
+      });
+    } else {
+      var price2 = Math.floor(Number((document.getElementById('tgSellPriceInput') || {}).value || 0));
+      if (!(price2 >= arenaMin && price2 <= arenaMax)) { stepLine(L.priceBad); return; }
+      busy = true; if (btn) btn.disabled = true;
+      var sellId2 = 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+      call('tgArenaSell', { bgId: pick.bgId, priceStars: price2, sellId: sellId2 }).then(function(d){
+        busy = false;
+        if (!d || d.ok === false) {
+          stepLine(!d ? L.fail : (d.code === 'arena_not_owned' ? (es() ? '❌ Esa arena no es tuya.' : '❌ That arena is not yours.') : (d.code === 'arena_already_listed' ? L.alreadyListed : (d.code === 'arena_price' ? L.priceBad : L.fail))));
+          return;
+        }
+        cardLine(L.listedOk);
+        afterSale(d);
+      });
+    }
+  }
+  function doCancel(id, btn){
+    if (busy) return;
+    var L = S();
+    busy = true; if (btn) btn.disabled = true;
+    var done = function(d){
+      busy = false;
+      if (d && d.ok !== false) cardLine(L.cancelledOk);
+      afterSale(d);
+    };
+    if (cat === 'fighters') call('tgMarketCancel', { id: id, wallet: wallet() }).then(done);
+    else if (cat === 'moskitos') call('tgMoskCancel', { id: id }).then(done);
+    else call('tgArenaCancel', { id: id }).then(done);
+  }
+
+  /* ---- sheet open / close ---- */
+  function openFolder(c){
+    cat = c; step = 'list'; pick = null;
+    paintStatic();
+    body.innerHTML = '<p class="note">' + escH(S().loading) + '</p>';
+    sheet.classList.add('open');
+    loadFolderData().then(function(){ if (step === 'list') renderList(); });
+  }
+  function closeSheet(){ sheet.classList.remove('open'); }
+  card.querySelectorAll('[data-sellfolder]').forEach(function(b){
+    b.addEventListener('click', function(){ openFolder(b.getAttribute('data-sellfolder')); });
+  });
+  var cx = document.getElementById('tgSellSheetClose');
+  if (cx) cx.addEventListener('click', closeSheet);
+  sheet.addEventListener('click', function(ev){ if (ev.target === sheet) closeSheet(); });
+  window.__tgSellOpen = openFolder;
+
+  /* ---- state-push hooks: chain the markets' own applies ---- */
+  var prevMoskApply = window.__tgMoskApply;
+  window.__tgMoskApply = function(d){
+    if (typeof prevMoskApply === 'function') prevMoskApply(d);
+    if (d && d.mosk) {
+      moskView = d.mosk;
+      paintStatic();
+      if (sheet.classList.contains('open') && cat === 'moskitos' && step === 'list') renderList();
+    }
+  };
+  var prevArenaApply = window.__tgArenaApply;
+  window.__tgArenaApply = function(d){
+    if (typeof prevArenaApply === 'function') prevArenaApply(d);
+    if (d && Array.isArray(d.bgs)) {
+      ownedBgs = d.bgs.slice();
+      paintCounts();
+      if (sheet.classList.contains('open') && cat === 'arenas' && step === 'list') renderList();
+    }
+  };
+  paintStatic();
 })();
 </script>
 <script>

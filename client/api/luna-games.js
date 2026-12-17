@@ -12908,6 +12908,28 @@ function tgMarketPublic(l) {
     priceStars: l.currency === 'stars' ? Math.floor(Number(l.priceStars) || 0) : null,
   };
 }
+/* GG-93D9C0 (Goliath): a seller's completed-sale HISTORY
+   ages off his own screens 24 hours after the sale
+   completed. The *Mine view functions below apply this
+   filter to the SELLER's sales rows only (a buyer's
+   purchases are not the seller's history and never age
+   out here). Only the VIEW shrinks — the stored records
+   are never deleted: accounting, refunds, the daily
+   backup and the owner's reads keep them all. Open
+   obligations are EXEMPT however old they are: a fighter
+   sale in 'paid_pending_transfer' (the seller still owes
+   the transfer) or 'expired_refundable' (a refund still
+   owed) stays visible until it resolves — only the
+   terminal 'completed' / 'sold' rows age out. The
+   completion instant is the record's own stamp
+   (completedAt on a fighter listing, soldAt on a moskito
+   / arena lot); a legacy record missing that stamp ages
+   by its closest earlier stamp (paidAt, then created). */
+const TG_SALE_HISTORY_MS = 24 * 3600 * 1000;
+function tgSaleHistoryKeep(l, doneField, now) {
+  const doneAt = Number(l[doneField] || l.paidAt || l.created || 0);
+  return !(doneAt > 0 && now - doneAt > TG_SALE_HISTORY_MS);
+}
 /* The fuller view the seller / buyer of a listing see in
    their own market sections (tgMarketMine) — the settlement
    state the public board never shows. */
@@ -17765,6 +17787,13 @@ export async function tgHandler(req, res) {
       };
       const sales = all
         .filter(l => l && String(l.sellerTgId) === uid && l.status !== 'cancelled')
+        /* GG-93D9C0: a COMPLETED sale leaves the seller's
+           screen 24h after it completed (its completedAt);
+           live listings and the exempt open obligations
+           (paid_pending_transfer, expired_refundable) are
+           untouched — tgSaleHistoryKeep only ever drops a
+           terminal row past the window. */
+        .filter(l => l.status !== 'completed' || tgSaleHistoryKeep(l, 'completedAt', Date.now()))
         .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
         .map(mineView);
       const purchases = all
@@ -17984,6 +18013,10 @@ export async function tgHandler(req, res) {
       const all = await tgMoskMktAll();
       const mine = all
         .filter(l => l && String(l.sellerId) === uid)
+        /* GG-93D9C0: a SOLD lot leaves the seller's screen
+           24h after the sale (its soldAt); live and
+           cancelled lots are untouched. */
+        .filter(l => l.status !== 'sold' || tgSaleHistoryKeep(l, 'soldAt', Date.now()))
         .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
         .map(tgMoskMktMineView);
       const bought = all
@@ -18088,6 +18121,10 @@ export async function tgHandler(req, res) {
       const all = await tgArenaAll();
       const mine = all
         .filter(l => l && String(l.sellerId) === uid)
+        /* GG-93D9C0: a SOLD arena leaves the seller's
+           screen 24h after the sale (its soldAt); live and
+           cancelled listings are untouched. */
+        .filter(l => l.status !== 'sold' || tgSaleHistoryKeep(l, 'soldAt', Date.now()))
         .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
         .map(tgArenaMineView);
       const bought = all
