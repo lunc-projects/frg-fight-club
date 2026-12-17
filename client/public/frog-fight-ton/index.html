@@ -1423,7 +1423,7 @@ body.playing #tgStrip{display:none!important}
            the owner's promo-set button sits inside his admin
            panel. -->
       <div id="tgBgBox" style="margin-top:12px">
-        <div class="subTitle" style="margin-bottom:4px">🖼️ <span id="tgBgTitle">BACKGROUNDS</span></div>
+        <div class="subTitle" style="margin-bottom:4px">🖼️ <span id="tgBgTitle">ARENAS</span></div>
         <p class="note" id="tgBgNote" style="margin:2px 0 8px"></p>
         <div id="tgBgGrid" style="display:none;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:8px"></div>
         <div id="tgBgLine" class="note" style="margin-top:6px"></div>
@@ -1609,7 +1609,7 @@ body.playing #tgStrip{display:none!important}
          'bgmint', NO specific background id); its pay button
          stays locked in Phase 2 — nothing sells yet. -->
     <div class="card" id="tgBgShopCard">
-      <div class="subTitle" style="margin-bottom:4px">🎲 <span id="tgBgShopTitle">RANDOM BACKGROUND</span></div>
+      <div class="subTitle" style="margin-bottom:4px">🎲 <span id="tgBgShopTitle">RANDOM ARENA</span></div>
       <p class="note" id="tgBgShopNote" style="margin:2px 0 8px"></p>
       <div id="tgBgMintBox"></div>
       <div id="tgBgShopLine" class="note" style="margin-top:6px"></div>
@@ -1667,6 +1667,28 @@ body.playing #tgStrip{display:none!important}
       <div id="tgMoskSellLine" class="note" style="margin-top:6px"></div>
       <div class="subTitle" style="margin:12px 0 4px">📋 <span id="tgMoskMineTitle">MY MOSKITO LOTS</span></div>
       <div id="tgMoskMine"></div>
+      <!-- GG-698B4D: the P2P ARENA market — its own section of
+           this view (Goliath): the background skins (renamed
+           ARENAS by this same build) trade player-to-player at
+           the seller's own Stars price; listing escrows the
+           arena out of the seller's owned set, buying settles
+           instantly through the SAME Stars pay sheet as every
+           good here (kind 'arena'), and the seller receives
+           the full amount — no fee. The module after the
+           moskito module drives it (tgArenaList / tgArenaSell /
+           tgArenaCancel / tgArenaMine). -->
+      <div class="subTitle" style="margin:14px 0 4px">🏟️ <span id="tgArenaMktTitle">ARENA MARKET</span></div>
+      <p class="note" id="tgArenaMktNote" style="margin:2px 0 8px"></p>
+      <div id="tgArenaMktBody"></div>
+      <div class="subTitle" style="margin:12px 0 4px">💰 <span id="tgArenaSellTitle">SELL AN ARENA</span></div>
+      <div class="rowBtns" style="margin-top:4px">
+        <select id="tgArenaSellSel" style="flex:1.2;padding:9px;border-radius:10px;border:1px solid rgba(255,233,168,.35);background:rgba(0,0,0,.35);color:#fff;font-size:13px;font-weight:800"></select>
+        <input type="number" id="tgArenaSellPrice" min="1" step="1" placeholder="⭐" style="width:96px">
+        <button type="button" class="btn gold" id="tgArenaSellBtn">LIST</button>
+      </div>
+      <div id="tgArenaSellLine" class="note" style="margin-top:6px"></div>
+      <div class="subTitle" style="margin:12px 0 4px">📋 <span id="tgArenaMineTitle">MY ARENA LISTINGS</span></div>
+      <div id="tgArenaMine"></div>
       <!-- GG-917CC4 + GG-8B4FF3: the 🔑 one-time-approval panel moved
            to Goliath's ADMIN tab at his request — it no longer sits
            on this market screen. -->
@@ -3827,8 +3849,8 @@ function resolveHit(att, def, kind){
    freezes with the sim during hitstop, never takes hp below
    0, and a drain kill enters the SAME ko → endRound path as a
    punch kill, so it scores as the player's win normally. */
-Object.assign(I.en, { bgDrainEpic: '🖼 EPIC BACKGROUND −0.50 ♥/s', bgDrainLeg: '🖼 LEGENDARY BACKGROUND −0.70 ♥/s' });
-Object.assign(I.es, { bgDrainEpic: '🖼 FONDO ÉPICO −0.50 ♥/s', bgDrainLeg: '🖼 FONDO LEGENDARIO −0.70 ♥/s' });
+Object.assign(I.en, { bgDrainEpic: '🖼 EPIC ARENA −0.50 ♥/s', bgDrainLeg: '🖼 LEGENDARY ARENA −0.70 ♥/s' });
+Object.assign(I.es, { bgDrainEpic: '🖼 ARENA ÉPICA −0.50 ♥/s', bgDrainLeg: '🖼 ARENA LEGENDARIA −0.70 ♥/s' });
 function bgDrainStep(dt){
   if (!G || G.phase !== 'fight') return;
   const rate = G.bgDrainRate || 0;
@@ -3895,8 +3917,8 @@ function bgDrainChipSync(){
    the bg module's window.__tgBgRegenRate), exactly like the
    drain rate. One selected background carries ONE effect:
    Common/Rare regen, Epic/Legendary drain, default nothing. */
-Object.assign(I.en, { bgRegenCommon: '🖼 COMMON BACKGROUND +0.25 ♥/s', bgRegenRare: '🖼 RARE BACKGROUND +0.50 ♥/s' });
-Object.assign(I.es, { bgRegenCommon: '🖼 FONDO COMÚN +0.25 ♥/s', bgRegenRare: '🖼 FONDO RARO +0.50 ♥/s' });
+Object.assign(I.en, { bgRegenCommon: '🖼 COMMON ARENA +0.25 ♥/s', bgRegenRare: '🖼 RARE ARENA +0.50 ♥/s' });
+Object.assign(I.es, { bgRegenCommon: '🖼 ARENA COMÚN +0.25 ♥/s', bgRegenRare: '🖼 ARENA RARA +0.50 ♥/s' });
 function bgRegenStep(dt){
   if (!G || G.phase !== 'fight') return;
   const rate = G.bgRegenRate || 0;
@@ -8876,6 +8898,10 @@ discountMaxPct of the price);
        the caller's three balances + award progress) into the
        wallet strip and the moskito market section. */
     try { if (window.__tgMoskApply) window.__tgMoskApply(d); } catch (e) {}
+    /* GG-698B4D: the ARENA market rides the same push (the
+       caller's owned arenas ride tgPublic.bgs) into its sell
+       form and board refresh. */
+    try { if (window.__tgArenaApply) window.__tgArenaApply(d); } catch (e) {}
     /* GG-E14F1B: the new-user onboarding flow rides the same
        push (obStep off the record; 0 for every existing player,
        so this is a no-op for them). */
@@ -9597,11 +9623,11 @@ discountMaxPct of the price);
     var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100 };
     var L = es
       ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (Stars)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', mint: 'Acuñar rana nueva — mint (Stars)', evo: 'Evolución (Stars)', evoSpeed: 'Acelerar evolución (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', moskPalo: '🦟 Moskito de palo — precio P2P fijo (Stars c/u)', moskPlata: '🦟 Moskito de plata — precio P2P fijo (Stars c/u)', moskBrill: '🦟 Moskito brillante — precio P2P fijo (Stars c/u)', pvpTest: '🥊 PvP en modo de prueba (todas las Stars se devuelven tras cada partida)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
-          shop: '🛒 TIENDA — POTENCIADORES · COFRE · FONDOS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. El fondo se cobra en Stars. Los cofres de la tienda (madera, bronce, plata, oro) también se fijan en Stars, igual que los potenciadores.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Fondo aleatorio (Stars)', chests: '🎁 COFRES DE LA TIENDA', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
+          shop: '🛒 TIENDA — POTENCIADORES · COFRE · ARENAS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. La arena se cobra en Stars. Los cofres de la tienda (madera, bronce, plata, oro) también se fijan en Stars, igual que los potenciadores.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Arena aleatoria (Stars)', chests: '🎁 COFRES DE LA TIENDA', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — al ajustar un precio en ⭐, su precio en 💎 se recalcula solo con esta tasa.', twin: 'en ⭐',
           }
       : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (Stars)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', mint: 'Mint a new frog (Stars)', evo: 'Evolution (Stars)', evoSpeed: 'Evolution speed-up (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", moskPalo: '🦟 Wood moskito — fixed P2P price (Stars each)', moskPlata: '🦟 Silver moskito — fixed P2P price (Stars each)', moskBrill: '🦟 Brilliant moskito — fixed P2P price (Stars each)', pvpTest: '🥊 PvP test mode (all Stars are returned after every match)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
-          shop: '🛒 SHOP — BOOSTS · CHEST · BACKGROUNDS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The background is charged in Stars. The shop chests (wood, bronze, silver, gold) are also set in Stars, like the boosts.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random background (Stars)', chests: '🎁 SHOP CHESTS', auto: 'auto', fixed: 'set by you', clear: '↩ auto',
+          shop: '🛒 SHOP — BOOSTS · CHEST · ARENAS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The arena is charged in Stars. The shop chests (wood, bronze, silver, gold) are also set in Stars, like the boosts.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random arena (Stars)', chests: '🎁 SHOP CHESTS', auto: 'auto', fixed: 'set by you', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — adjust a price in ⭐ and its 💎 price recalculates itself at this rate.', twin: 'in ⭐',
           };
     var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxStars', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['mintStars', L.mint], ['evoStars', L.evo], ['evoSpeedStars', L.evoSpeed], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo], ['moskPaloStars', L.moskPalo], ['moskPlataStars', L.moskPlata], ['moskBrillStars', L.moskBrill]];
@@ -11122,46 +11148,46 @@ discountMaxPct of the price);
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   function S(){
     return lg() === 'es' ? {
-      title: 'FONDOS',
-      note: 'Elige un fondo que tengas y tu arena de pelea lo usa. Los fondos nuevos se ganan en el mint aleatorio de 🛒 Mercado; la venta abre con la fase de pagos.',
+      title: 'ARENAS',
+      note: 'Elige una arena que tengas y tu pelea la usa. Las arenas nuevas se ganan en el mint aleatorio de 🛒 Mercado, y las tuyas se pueden vender en el Mercado P2P.',
       priceEach: 'Mint aleatorio: {p} por tirada.',
       defName: 'Arena Original', defChip: 'POR DEFECTO',
-      rar: { common: 'Común', rare: 'Raro', epic: 'Épico', legendary: 'Legendario' },
+      rar: { common: 'Común', rare: 'Rara', epic: 'Épica', legendary: 'Legendaria' },
       select: 'SELECCIONAR', selected: '✓ SELECCIONADO',
-      applied: '🖼️ Fondo aplicado: {name} — ¡a LUCHAR!',
-      err: 'No se pudo guardar tu fondo — inténtalo de nuevo.',
-      mintTitle: 'FONDO ALEATORIO',
-      shopNote: 'Paga y te sale UN fondo al azar de la colección; cae en tu 🎒 billetera, lo seleccionas allí y tu pantalla de pelea lo usa.',
+      applied: '🖼️ Arena aplicada: {name} — ¡a LUCHAR!',
+      err: 'No se pudo guardar tu arena — inténtalo de nuevo.',
+      mintTitle: 'ARENA ALEATORIA',
+      shopNote: 'Paga y te sale UNA arena al azar de la colección; cae en tu 🎒 billetera, la seleccionas allí y tu pantalla de pelea la usa.',
       odds: 'Probabilidades — Común 60% · Raro 25% · Épico 10% · Legendario 5%',
-      fxTable: '⚔️ Efectos en pelea — Común: te cura +0.25 ♥/s · Raro: te cura +0.50 ♥/s · Épico: el enemigo pierde −0.50 ♥/s · Legendario: −0.70 ♥/s (tu fondo equipado es un arma)',
-      drainFx: { common: 'COMÚN — te cura +0.25 ♥/s en pelea', rare: 'RARO — te cura +0.50 ♥/s en pelea', epic: 'ÉPICO — drena −0.50 ♥/s al enemigo', legendary: 'LEGENDARIO — drena −0.70 ♥/s al enemigo' },
-      noDup: 'Nunca te sale uno que ya tienes.',
+      fxTable: '⚔️ Efectos en pelea — Común: te cura +0.25 ♥/s · Raro: te cura +0.50 ♥/s · Épico: el enemigo pierde −0.50 ♥/s · Legendario: −0.70 ♥/s (tu arena equipada es un arma)',
+      drainFx: { common: 'COMÚN — te cura +0.25 ♥/s en pelea', rare: 'RARA — te cura +0.50 ♥/s en pelea', epic: 'ÉPICA — drena −0.50 ♥/s al enemigo', legendary: 'LEGENDARIA — drena −0.70 ♥/s al enemigo' },
+      noDup: 'Nunca te sale una que ya tienes.',
       galleryTitle: 'LA COLECCIÓN',
-      buy: 'COMPRAR', ownedTag: 'TUYO',
-      testTitle: '🧪 PRUEBA DEL DUEÑO — FONDOS',
+      buy: 'COMPRAR', ownedTag: 'TUYA',
+      testTitle: '🧪 PRUEBA DEL DUEÑO — ARENAS',
       promoSelf: '🎁 Dejar solo mis 5 de promoción',
-      promoDone: '✅ Listo: tu billetera queda con solo los 5 fondos de promoción.',
+      promoDone: '✅ Listo: tu billetera queda con solo las 5 arenas de promoción.',
       promoErr: 'No se pudo aplicar el set de promoción: {e}'
     } : {
-      title: 'BACKGROUNDS',
-      note: 'Pick a background you own and your fight arena wears it. New backgrounds are won in the random mint in the 🛒 Market; sales open with the payments phase.',
+      title: 'ARENAS',
+      note: 'Pick an arena you own and your fight wears it. New arenas are won in the random mint in the 🛒 Market, and you can sell yours on the P2P Market.',
       priceEach: 'Random mint: {p} per draw.',
       defName: 'Original Arena', defChip: 'DEFAULT',
       rar: { common: 'Common', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' },
       select: 'SELECT', selected: '✓ SELECTED',
-      applied: '🖼️ Background applied: {name} — time to FIGHT!',
-      err: 'Your background could not be saved — try again.',
-      mintTitle: 'RANDOM BACKGROUND',
-      shopNote: 'Pay and you get ONE random background from the collection; it lands in your 🎒 wallet, you select it there and your fight screen wears it.',
+      applied: '🖼️ Arena applied: {name} — time to FIGHT!',
+      err: 'Your arena could not be saved — try again.',
+      mintTitle: 'RANDOM ARENA',
+      shopNote: 'Pay and you get ONE random arena from the collection; it lands in your 🎒 wallet, you select it there and your fight screen wears it.',
       odds: 'Odds — Common 60% · Rare 25% · Epic 10% · Legendary 5%',
-      fxTable: '⚔️ Fight effects — Common: heals you +0.25 ♥/s · Rare: heals you +0.50 ♥/s · Epic: the enemy loses −0.50 ♥/s · Legendary: −0.70 ♥/s (your equipped background is a weapon)',
+      fxTable: '⚔️ Fight effects — Common: heals you +0.25 ♥/s · Rare: heals you +0.50 ♥/s · Epic: the enemy loses −0.50 ♥/s · Legendary: −0.70 ♥/s (your equipped arena is a weapon)',
       drainFx: { common: 'COMMON — heals you +0.25 ♥/s in a fight', rare: 'RARE — heals you +0.50 ♥/s in a fight', epic: 'EPIC — drains −0.50 ♥/s from the enemy', legendary: 'LEGENDARY — drains −0.70 ♥/s from the enemy' },
       noDup: 'You never draw one you already own.',
       galleryTitle: 'THE COLLECTION',
       buy: 'BUY', ownedTag: 'YOURS',
-      testTitle: '🧪 OWNER TEST — BACKGROUNDS',
-      promoSelf: '🎁 Keep only my 5 promo backgrounds',
-      promoDone: '✅ Done: your wallet now holds only the 5 promo backgrounds.',
+      testTitle: '🧪 OWNER TEST — ARENAS',
+      promoSelf: '🎁 Keep only my 5 promo arenas',
+      promoDone: '✅ Done: your wallet now holds only the 5 promo arenas.',
       promoErr: 'The promo set could not be applied: {e}'
     };
   }
@@ -12060,6 +12086,7 @@ discountMaxPct of the price);
     if (cur.kind === 'mint') return 'mint';
     if (cur.kind === 'p2p') return 'p2p:' + cur.id;
     if (cur.kind === 'mosk') return 'mosk:' + cur.id;
+    if (cur.kind === 'arena') return 'arena:' + cur.id;
     if (cur.kind === 'evo') return 'evo:' + cur.addr;
     if (cur.kind === 'evospeed') return 'evospeed:' + cur.addr;
     return '';
@@ -12147,6 +12174,22 @@ discountMaxPct of the price);
             : 'P2P moskito purchase: they land in your wallet the moment the payment settles. The seller receives the total minus the market tax.',
           stars: Math.round(Number(kit.totalStars) || 0), starsWas: null };
       }
+      if (cur.kind === 'arena') {
+        /* GG-698B4D: a P2P ARENA listing — the recipe comes
+           from the arena module's board snapshot (the seller's
+           own Stars price); the arena lands in the buyer's
+           wallet the moment the payment settles, server-side,
+           and the seller receives the full amount. */
+        var ait = (window.__tgArenaItem && cur.id) ? window.__tgArenaItem(cur.id) : null;
+        if (!ait) return null;
+        var anm = ait.bgId;
+        try { var cat = (window.TG_BG_CATALOG || []).filter(function(e){ return e.id === ait.bgId; })[0]; if (cat) anm = (lg() === 'es' ? cat.nameEs : cat.nameEn); } catch (e) {}
+        return { name: '🏟️ ' + anm, art: 'bgs/bg-' + ait.bgId + '.webp', glyph: '🏟️',
+          desc: lg() === 'es'
+            ? 'Compra P2P de una arena: llega a tu billetera en cuanto el pago se confirma. El vendedor recibe el importe completo, sin comisión.'
+            : 'P2P arena purchase: it lands in your wallet the moment the payment settles. The seller receives the full amount, no fee.',
+          stars: Math.round(Number(ait.priceStars) || 0), starsWas: null };
+      }
       if (cur.kind === 'p2p') {
         /* GG-D65F63: a P2P listing priced in Stars — the recipe
            comes from the market module's board snapshot; the
@@ -12176,10 +12219,10 @@ discountMaxPct of the price);
            recipe is gone with the per-tile shop.) */
         var bp = Number(window.__tgPrices && window.__tgPrices.bgPriceStars);
         if (!(Number.isFinite(bp) && bp > 0)) bp = 50;
-        return { name: lg() === 'es' ? 'Fondo aleatorio' : 'Random Background', art: '', glyph: '🎲',
+        return { name: lg() === 'es' ? 'Arena aleatoria' : 'Random Arena', art: '', glyph: '🎲',
           desc: lg() === 'es'
-            ? '🎲 Un fondo al azar de la colección (Común 60% · Raro 25% · Épico 10% · Legendario 5%). Nunca te sale uno que ya tienes.'
-            : '🎲 One random background from the collection (Common 60% · Rare 25% · Epic 10% · Legendary 5%). You never draw one you already own.',
+            ? '🎲 Una arena al azar de la colección (Común 60% · Raro 25% · Épico 10% · Legendario 5%). Nunca te sale una que ya tienes.'
+            : '🎲 One random arena from the collection (Common 60% · Rare 25% · Epic 10% · Legendary 5%). You never draw one you already own.',
           stars: Math.round(bp), starsWas: null };
       }
       if (cur.kind === 'evo') {
@@ -12294,6 +12337,7 @@ discountMaxPct of the price);
       : kind === 'bgmint' ? { kind: 'bgmint' }
       : kind === 'p2p' ? { kind: 'p2p', id: String(a || '') }
       : kind === 'mosk' ? { kind: 'mosk', id: String(a || '') }
+      : kind === 'arena' ? { kind: 'arena', id: String(a || '') }
       : kind === 'evo' ? { kind: 'evo', addr: String(a || ''), name: '' }
       : kind === 'evospeed' ? { kind: 'evospeed', addr: String(a || ''), name: '' }
       : { kind: kind };
@@ -12712,8 +12756,8 @@ discountMaxPct of the price);
       ['💪 Potenciadores', [
         'Se compran en el Mercado, con Stars o con tu saldo interno: abre la carpeta de Frog Boosts, Escamas o Cofres y toca COMPRAR en la fila del que quieras.',
         'Cada potenciador dura 45 días; al pasar ese tiempo caduca.']],
-      ['🖼️ Fondos', [
-        'Acuña un fondo al azar por 50 ⭐: la rareza se descubre al acuñar.',
+      ['🖼️ Arenas', [
+        'Acuña una arena al azar por 50 ⭐: la rareza se descubre al acuñar.',
         'Efectos en pelea, también en PvP:',
         'Común: te cura +0.25 ♥ por segundo.',
         'Raro: te cura +0.50 ♥ por segundo.',
@@ -12734,7 +12778,11 @@ discountMaxPct of the price);
         'Cuando alguien compra tu rana, el bot te avisa al momento con un mensaje.',
         'En «Mis ventas» toca ✍️ FIRMAR TRANSFERENCIA y confirma en tu billetera: esa firma es tu aprobación — sin ella el NFT no se mueve.',
         'Cuando la transferencia se confirma en la cadena, el importe llega a tu saldo interno de Stars.',
-        'Las ventas canceladas no aparecen en tu lista.']],
+        'Las ventas canceladas no aparecen en tu lista.',
+        'También puedes vender y comprar ARENAS (los escenarios de pelea, antes llamados fondos) entre jugadores, al precio que ponga el vendedor.',
+        'Al publicar una arena, sale de tu billetera y queda apartada mientras está en venta: si era tu arena equipada, vuelves a la arena por defecto y su efecto en pelea se apaga. Si cancelas la venta, la arena vuelve a tu billetera.',
+        'Al comprar, la arena llega a tu billetera en cuanto el pago se confirma, y el vendedor recibe el importe completo en su saldo interno de Stars — sin comisión.',
+        'No puedes comprar una arena que ya tienes, ni vender la arena por defecto.']],
       ['🥊 PvP por desafío', [
         'Desafía a cualquier jugador por su @: la apuesta es de 10 ⭐, pagada en Stars o desde tu saldo interno de Stars.',
         'Antes de cobrarte, el sistema verifica que el retado pueda cubrir la apuesta.',
@@ -12828,8 +12876,8 @@ discountMaxPct of the price);
       ['💪 Boosts', [
         'Buy them in the Market, with Stars or with your internal balance: open the Frog Boosts, Scales or Chests folder and tap BUY on the row you want.',
         'Each boost lasts 45 days; after that it expires.']],
-      ['🖼️ Backgrounds', [
-        'Mint a random background for 50 ⭐: the rarity is revealed when you mint.',
+      ['🖼️ Arenas', [
+        'Mint a random arena for 50 ⭐: the rarity is revealed when you mint.',
         'Fight effects, in PvP too:',
         'Common: heals you +0.25 ♥ per second.',
         'Rare: heals you +0.50 ♥ per second.',
@@ -12850,7 +12898,11 @@ discountMaxPct of the price);
         'When someone buys your frog, the bot notifies you right away with a message.',
         'In "My sales" tap ✍️ SIGN TRANSFER and confirm in your wallet: that signature is your approval — without it the NFT does not move.',
         'When the transfer confirms on-chain, the amount lands in your internal Stars balance.',
-        'Cancelled sales never show in your list.']],
+        'Cancelled sales never show in your list.',
+        'You can also sell and buy ARENAS (the fight backdrops, formerly called backgrounds) player-to-player, at the price the seller sets.',
+        'When you list an arena, it leaves your wallet into escrow while it is for sale: if it was your equipped arena, you fall back to the default arena and its fight effect turns off. Cancel the listing and the arena returns to your wallet.',
+        'When you buy, the arena lands in your wallet the moment the payment settles, and the seller receives the full amount in their internal Stars balance — no fee.',
+        'You cannot buy an arena you already own, nor sell the default arena.']],
       ['🥊 PvP challenges', [
         'Challenge any player by their @: the stake is 10 ⭐, paid in Stars or from your internal Stars balance.',
         'Before charging you, the system checks that the challenged player can cover the stake.',
@@ -13453,6 +13505,211 @@ discountMaxPct of the price);
     if (!mineLoaded) loadMine();
   };
   paintStatic();
+  loadBoard();
+})();
+</script>
+<script>
+/* ===== 🏟️ ARENA MARKET — P2P BACKGROUNDS (GG-698B4D, Goliath) =====
+   The background skins — renamed ARENAS player-side by this
+   same build — trade player-to-player inside the P2P market
+   view (#ffmktCard, below the moskito section). The server
+   (luna-games.js, tgArena*) mirrors the moskito market:
+   listing ESCROWS the arena out of the seller's owned set
+   (his selection falls back to the default arena and the
+   arena's fight effect turns off while it is listed), a buy
+   opens the shared Stars pay sheet with kind 'arena' (the
+   sheet's recipe reads window.__tgArenaItem off this module's
+   board snapshot) and settles instantly at payment — the
+   arena joins the buyer's owned set and the seller receives
+   the FULL price in internal Stars, no fee. The seller sets
+   the price (whole Stars, 1..1,000,000 — the NFT market's
+   bounds, served by tgArenaList). The default arena (id 0)
+   can never be listed, and nobody can buy an arena they
+   already own. Owned arenas for the sell form ride the state
+   push (tgPublic.bgs) through window.__tgArenaApply.
+   ES/EN; every other language gets EN. */
+(function(){
+  'use strict';
+  var API = '/api/luna-games?tg=1';
+  var mBody = document.getElementById('tgArenaMktBody');
+  if (!mBody) return;
+  var board = [];           /* tgArenaList rows */
+  var ownedBgs = [];        /* the caller's owned arena ids (state push) */
+  var boardLoaded = false, mineLoaded = false;
+  var minStars = 1, maxStars = 1000000;
+
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function es(){ return lg() === 'es'; }
+  function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function initData(){ try { return (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) || ''; } catch (e) { return ''; } }
+  function call(action, extra){
+    var body = { action: action };
+    if (extra) for (var k in extra) body[k] = extra[k];
+    var id = initData(); if (id) body.initData = id;
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .catch(function(){ return null; });
+  }
+  function S(){
+    return es() ? {
+      mktTitle: 'MERCADO DE ARENAS', mktNote: 'Compra y vende arenas (los escenarios de pelea) con otros jugadores, al precio que ponga el vendedor. Al publicar, tu arena queda apartada hasta que se venda o canceles. Sin comisión: el vendedor recibe el importe completo.',
+      empty: 'Nadie vende arenas todavía — sé el primero.', buy: 'COMPRAR', seller: 'Vendedor',
+      sellTitle: 'VENDER UNA ARENA', sellBtn: 'PUBLICAR', sellOk: '✅ ¡Arena publicada!', sellShort: '❌ Esa arena no es tuya.', sellListed: '❌ Esa arena ya está en venta.', sellNone: 'No tienes arenas para vender — gana una en el mint aleatorio del Mercado.',
+      priceBad: 'Escribe un precio en Stars — un número entero de 1 a 1.000.000.', fail: 'No se pudo — intenta de nuevo.',
+      mineTitle: 'MIS ARENAS EN VENTA', mineEmpty: 'Sin arenas tuyas en venta todavía.', cancel: 'CANCELAR', stLive: 'EN VENTA', stSold: 'VENDIDA', stCancelled: 'CANCELADA',
+      boughtTitle: 'MIS COMPRAS DE ARENAS',
+      rar: { common: 'Común', rare: 'Rara', epic: 'Épica', legendary: 'Legendaria' }
+    } : {
+      mktTitle: 'ARENA MARKET', mktNote: 'Buy and sell arenas (the fight backdrops) with other players, at the price the seller sets. Listing holds your arena in escrow until it sells or you cancel. No fee: the seller receives the full amount.',
+      empty: 'Nobody is selling arenas yet — be the first.', buy: 'BUY', seller: 'Seller',
+      sellTitle: 'SELL AN ARENA', sellBtn: 'LIST', sellOk: '✅ Arena listed!', sellShort: '❌ That arena is not yours.', sellListed: '❌ That arena is already listed.', sellNone: 'You have no arenas to sell — win one in the Market random mint.',
+      priceBad: 'Enter a price in Stars — a whole number from 1 to 1,000,000.', fail: 'It could not be done — try again.',
+      mineTitle: 'MY ARENA LISTINGS', mineEmpty: 'No arena listings of yours yet.', cancel: 'CANCEL', stLive: 'FOR SALE', stSold: 'SOLD', stCancelled: 'CANCELLED',
+      boughtTitle: 'MY ARENA PURCHASES',
+      rar: { common: 'Common', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' }
+    };
+  }
+  function myId(){ try { var u = Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user; return u ? String(u.id) : ''; } catch (e) { return ''; } }
+  function catEntry(id){
+    var cat = window.TG_BG_CATALOG || [];
+    for (var i = 0; i < cat.length; i++) if (cat[i].id === id) return cat[i];
+    return null;
+  }
+  function bgName(id){ var e = catEntry(id); if (!e) return '#' + id; return es() ? e.nameEs : e.nameEn; }
+  function bgRar(id){ var e = catEntry(id); var L = S(); return e ? (L.rar[e.rarity] || e.rarity) : ''; }
+
+  /* ---- the market board ---- */
+  window.__tgArenaItem = function(id){
+    for (var i = 0; i < board.length; i++) if (board[i].id === id) return board[i];
+    return null;
+  };
+  function renderBoard(){
+    var L = S();
+    var me = myId();
+    var live = board.filter(function(l){ return l.status === 'live'; });
+    if (!live.length) { mBody.innerHTML = '<p class="note">' + escH(L.empty) + '</p>'; return; }
+    mBody.innerHTML = '<div class="ffbGrid">' + live.map(function(l){
+      var mine = me && String(l.sellerId) === me;
+      var owned = ownedBgs.indexOf(Number(l.bgId)) >= 0;
+      return '<div class="ffbItem"><img src="bgs/bg-' + Number(l.bgId) + '.webp" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+        + '<b>' + escH(bgName(Number(l.bgId))) + '</b>'
+        + '<span class="left">' + escH(bgRar(Number(l.bgId))) + ' · ' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>'
+        + '<span class="pr">⭐ ' + Number(l.priceStars || 0) + '</span>'
+        + (mine ? '<span class="left">' + escH(L.stLive) + '</span>'
+          : owned ? '<span class="left">✓ ' + escH(es() ? 'YA LA TIENES' : 'YOU OWN IT') + '</span>'
+          : '<button type="button" data-arena-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button>')
+        + '</div>';
+    }).join('') + '</div>';
+    mBody.querySelectorAll('[data-arena-buy]').forEach(function(b){
+      b.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('arena', b.getAttribute('data-arena-buy')); });
+    });
+  }
+  function loadBoard(){
+    call('tgArenaList', {}).then(function(d){
+      if (!d || !d.ok) return;
+      board = d.listings || [];
+      if (d.minStars) minStars = d.minStars;
+      if (d.maxStars) maxStars = d.maxStars;
+      boardLoaded = true;
+      renderBoard();
+    });
+  }
+  /* ---- the sell form ---- */
+  function renderSellSel(){
+    var sel = document.getElementById('tgArenaSellSel'); if (!sel) return;
+    var L = S();
+    var cur = sel.value;
+    if (!ownedBgs.length) {
+      sel.innerHTML = '<option value="">' + escH(L.sellNone) + '</option>';
+      sel.disabled = true;
+      return;
+    }
+    sel.disabled = false;
+    sel.innerHTML = ownedBgs.map(function(id){
+      return '<option value="' + id + '"' + (String(id) === String(cur) ? ' selected' : '') + '>' + escH(bgName(id)) + ' (' + escH(bgRar(id)) + ')</option>';
+    }).join('');
+  }
+  function doSell(){
+    var L = S();
+    var lineEl = document.getElementById('tgArenaSellLine');
+    var bgId = Math.floor(Number((document.getElementById('tgArenaSellSel') || {}).value || 0));
+    var price = Math.floor(Number((document.getElementById('tgArenaSellPrice') || {}).value || 0));
+    if (!(bgId >= 1)) { if (lineEl) lineEl.textContent = L.sellNone; return; }
+    if (!(price >= minStars && price <= maxStars)) { if (lineEl) lineEl.textContent = L.priceBad; return; }
+    var sellId = 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+    call('tgArenaSell', { bgId: bgId, priceStars: price, sellId: sellId }).then(function(d){
+      if (!d) { if (lineEl) lineEl.textContent = L.fail; return; }
+      if (Array.isArray(d.bgs)) { ownedBgs = d.bgs.slice(); renderSellSel(); renderBoard(); }
+      if (d.ok === false) { if (lineEl) lineEl.textContent = d.code === 'arena_not_owned' ? L.sellShort : (d.code === 'arena_already_listed' ? L.sellListed : (d.code === 'arena_price' ? L.priceBad : L.fail)); return; }
+      if (lineEl) lineEl.textContent = L.sellOk;
+      var q = document.getElementById('tgArenaSellPrice'); if (q) q.value = '';
+      loadBoard(); loadMine();
+    });
+  }
+  /* ---- my listings ---- */
+  function loadMine(){
+    var box = document.getElementById('tgArenaMine'); if (!box) return;
+    call('tgArenaMine', {}).then(function(d){
+      if (!d || !d.ok) return;
+      mineLoaded = true;
+      var L = S();
+      var mine = d.mine || [], bought = d.bought || [];
+      var h = '';
+      if (!mine.length) h += '<p class="note">' + escH(L.mineEmpty) + '</p>';
+      h += mine.map(function(l){
+        var st = l.status === 'live' ? L.stLive : l.status === 'sold' ? L.stSold : L.stCancelled;
+        var row = '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="bgs/bg-' + Number(l.bgId) + '.webp" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+          + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(bgName(Number(l.bgId))) + '</b>'
+          + '<small class="ffmktMineAddr">⭐ ' + Number(l.priceStars || 0) + ' · ' + escH(st) + '</small></span></div>';
+        if (l.status === 'live') row += '<button type="button" class="cancel" data-arena-cancel="' + escH(l.id) + '">' + escH(L.cancel) + '</button>';
+        return row + '</div>';
+      }).join('');
+      if (bought.length) {
+        h += '<p class="note" style="margin-top:10px"><b>' + escH(L.boughtTitle) + '</b></p>' + bought.map(function(l){
+          return '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="bgs/bg-' + Number(l.bgId) + '.webp" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+            + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(bgName(Number(l.bgId))) + '</b>'
+            + '<small class="ffmktMineAddr">⭐ ' + Number(l.priceStars || 0) + '</small></span></div></div>';
+        }).join('');
+      }
+      box.innerHTML = h;
+      box.querySelectorAll('[data-arena-cancel]').forEach(function(b){
+        b.addEventListener('click', function(){
+          b.disabled = true;
+          call('tgArenaCancel', { id: b.getAttribute('data-arena-cancel') }).then(function(d){
+            if (d && Array.isArray(d.bgs)) { ownedBgs = d.bgs.slice(); renderSellSel(); renderBoard(); }
+            loadBoard(); loadMine();
+          });
+        });
+      });
+    });
+  }
+
+  /* ---- wiring ---- */
+  var titleEl = document.getElementById('tgArenaMktTitle');
+  var noteEl = document.getElementById('tgArenaMktNote');
+  var sellTitleEl = document.getElementById('tgArenaSellTitle');
+  var mineTitleEl = document.getElementById('tgArenaMineTitle');
+  function paintStatic(){
+    var L = S();
+    if (titleEl) titleEl.textContent = L.mktTitle;
+    if (noteEl) noteEl.textContent = L.mktNote;
+    if (sellTitleEl) sellTitleEl.textContent = L.sellTitle;
+    if (mineTitleEl) mineTitleEl.textContent = L.mineTitle;
+    var sb = document.getElementById('tgArenaSellBtn'); if (sb) sb.textContent = L.sellBtn;
+  }
+  var sellBtn = document.getElementById('tgArenaSellBtn');
+  if (sellBtn) sellBtn.addEventListener('click', doSell);
+
+  var lastBoardAt = 0;
+  window.__tgArenaApply = function(d){
+    if (d && Array.isArray(d.bgs)) { ownedBgs = d.bgs.slice(); renderSellSel(); renderBoard(); }
+    paintStatic();
+    var now = Date.now();
+    if (!boardLoaded || now - lastBoardAt > 5000) { lastBoardAt = now; loadBoard(); }
+    if (!mineLoaded) loadMine();
+  };
+  paintStatic();
+  renderSellSel();
   loadBoard();
 })();
 </script>

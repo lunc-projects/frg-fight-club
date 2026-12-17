@@ -11192,6 +11192,11 @@ function tgStarsParseProduct(raw) {
      (tgMoskQuote), never from the config. */
   const km = /^mosk:([a-z0-9]{6,40})$/.exec(s);
   if (km) return 'mosk:' + km[1];
+  /* GG-698B4D: 'arena:<listingId>' — a P2P ARENA (background
+     skin) listing; priced from the listing record itself at
+     invoice time (tgArenaQuote), never from the config. */
+  const am = /^arena:([a-z0-9]{6,40})$/.exec(s);
+  if (am) return 'arena:' + am[1];
   /* GG-7EB666: 'pvp:<challengeId>' — a PvP challenge stake;
      priced from the challenge record itself at invoice time
      (tgPvpQuote), never from the config. */
@@ -11274,7 +11279,7 @@ async function tgStarsPriceFor(product, prices) {
   if (product === 'bg') {
     const stars = Math.round(Number(prices.bgPriceStars));
     if (!(stars > 0)) return null;
-    return { stars, title: 'Frog Fight Background Skin', desc: 'One random Background Skin for your fight arena, drawn by rarity. / Un fondo de arena aleatorio, sorteado por rareza.' };
+    return { stars, title: 'Frog Fight Arena Skin', desc: 'One random Arena Skin for your fights, drawn by rarity. / Una arena aleatoria, sorteada por rareza.' };
   }
   if (product === 'lives') {
     /* GG-80DFD6: the life box is Stars-native (lifeBoxStars,
@@ -12411,6 +12416,51 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     await tgMoskMktSave(l);
     return { kind: 'mosk', listingId: id, type: l.type, qty, totalStars: total, taxStars: tax, sellerNet: net };
   }
+  /* GG-698B4D: a P2P ARENA purchase completes HERE, at the
+     single crediting point, exactly like a moskito lot — the
+     arena is an in-game ledger item, so there is no chain
+     transfer to wait for: the id joins the buyer's owned set
+     (it left the seller's at list time, into escrow) and the
+     seller is credited the FULL price in internal Stars —
+     no fee. The listing is re-read at credit time; if it is
+     no longer live (sold or cancelled first) this throws and
+     the payment lands as credit_failed for the owner's
+     manual review, exactly like the mosk branch. A buyer who
+     already owns the arena is refused here too (the quote
+     refuses first; this is the backstop both routes settle
+     through). NO referral / commission accrual: those
+     qualifiers are whitelists and never match 'arena:*'. */
+  if (product.startsWith('arena:')) {
+    const id = product.slice(6);
+    const l = await tgArenaGet(id);
+    if (!l || l.status !== 'live') {
+      throw new Error('arena: listing no longer live: ' + id);
+    }
+    if (String(l.sellerId) === String(uid)) throw new Error('arena: own listing: ' + id);
+    const bgId = Math.floor(Number(l.bgId) || 0);
+    if (!(bgId >= 1 && bgId <= TG_BG_MAX_ID)) throw new Error('arena: bad bg id: ' + id);
+    tgBgsClean(p);
+    if (p.bgs.includes(bgId)) throw new Error('arena: buyer already owns: ' + id);
+    p.bgs.push(bgId);
+    p.bgs.sort((a, b) => a - b);
+    tgBoostsClean(p, now);
+    await tgSavePlayer(p);
+    /* The seller's full price, in internal Stars — loaded
+       fresh AFTER the buyer save, so a sale where the seller
+       record is re-read here lands every figure once. */
+    const price = Math.floor(Number(l.priceStars) || 0);
+    const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
+    sp.stars = Math.max(0, Math.floor(Number(sp.stars) || 0)) + price;
+    await tgSavePlayer(sp);
+    l.status = 'sold';
+    l.buyerId = String(uid);
+    l.paidStars = price;
+    l.payMethod = (inv && inv.status === 'balance') ? 'balance' : 'stars';
+    l.chargeId = String(chargeId || '');
+    l.soldAt = now;
+    await tgArenaSave(l);
+    return { kind: 'arena', listingId: id, bgId, priceStars: price };
+  }
   if (product === 'lives') {
     tgBoostsClean(p, now); tgBgsClean(p);
     await tgSavePlayer(p);
@@ -13269,6 +13319,99 @@ async function tgMoskQuote(uid, product) {
   if (l.status !== 'live') return { error: 'listing not live', status: 409 };
   if (String(l.sellerId) === String(uid)) return { error: 'own listing', status: 400 };
   return { stars: Math.floor(Number(l.totalStars) || 0), listing: l };
+}
+
+/* ---- GG-698B4D: the P2P ARENA market store ----
+   Background skins (renamed ARENAS player-side by this same
+   build) trade player-to-player in Stars, mirroring the
+   moskito market's instant settlement: an arena is an
+   in-game ledger item (the seller's `bgs` list), so listing
+   ESCROWS it — the id leaves the seller's owned set at list
+   time (tgBgsClean then falls his selection back to the
+   default arena 0, and the combat-effect lookups, which read
+   the owned set through tgBgSelView, stop granting its
+   effect in the same write) — and a completed purchase moves
+   it into the buyer's `bgs` at the single crediting point.
+   The seller sets the price (whole Stars, the NFT market's
+   own 1..1,000,000 bounds) and is credited the FULL amount
+   in internal Stars — no fee, and NO referral / commission
+   accrual: tgCommissionQualifies / tgRefEarnQualifies are
+   whitelists and never match 'arena:*'. Listings live under
+   tg:bgmkt:<id>; the default arena (id 0) belongs to
+   everyone and can never be listed. */
+const TG_ARENA_MIN_STARS = 1;
+const TG_ARENA_MAX_STARS = 1000000;
+function tgArenaId() {
+  return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+async function tgArenaGet(id) {
+  const out = await packPipeline([['GET', tgKey('bgmkt:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+async function tgArenaSave(l) {
+  await packPipeline([['SET', tgKey('bgmkt:' + l.id), JSON.stringify(l)]]);
+  return l;
+}
+async function tgArenaAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('bgmkt:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the board */ }
+    }
+  }
+  return rows;
+}
+function tgArenaPublic(l) {
+  return {
+    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    bgId: Math.floor(Number(l.bgId) || 0), priceStars: Math.floor(Number(l.priceStars) || 0),
+    status: l.status, created: Number(l.created) || 0,
+  };
+}
+/* The seller-side view (tgArenaMine): the public row plus
+   the settlement figures of a completed sale. */
+function tgArenaMineView(l) {
+  return {
+    ...tgArenaPublic(l),
+    buyerId: String(l.buyerId || ''), soldAt: Number(l.soldAt || 0),
+    paidStars: Math.floor(Number(l.paidStars) || 0), payMethod: String(l.payMethod || ''),
+  };
+}
+/* The buyer-aware price of an arena listing — tgMoskQuote's
+   twin for the 'arena:<id>' product: the listing's own
+   price, its seller never its buyer, and a buyer who already
+   owns that arena is refused (a duplicate would be worthless
+   — the owned set is a set). No wallet gate: arenas are
+   in-game items, nothing is delivered on-chain. */
+async function tgArenaQuote(uid, product) {
+  const id = String(product || '').slice(6);
+  const l = await tgArenaGet(id);
+  if (!l) return { error: 'listing not found', status: 404 };
+  if (l.status !== 'live') return { error: 'listing not live', status: 409 };
+  if (String(l.sellerId) === String(uid)) return { error: 'own listing', status: 400 };
+  const bgId = Math.floor(Number(l.bgId) || 0);
+  if (!(bgId >= 1 && bgId <= TG_BG_MAX_ID)) return { error: 'bad arena', status: 400 };
+  const bp = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+  if (tgBgsView(bp).includes(bgId)) {
+    return { error: 'you already own this arena / ya tienes esta arena', status: 409, code: 'arena_owned' };
+  }
+  return { stars: Math.floor(Number(l.priceStars) || 0), listing: l };
 }
 
 /* GG-D65F63 (Part C): every Stars-balance withdrawal record
@@ -16055,6 +16198,20 @@ export async function tgHandler(req, res) {
         minLot: TG_MOSK_MIN_LOT, taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL,
       });
     }
+    /* Public read (no initData), GG-698B4D: the P2P ARENA
+       board — live listings only, newest first. Buying runs
+       through the Stars payment paths (product 'arena:<id>'). */
+    if (action === 'tgArenaList') {
+      const all = await tgArenaAll();
+      const live = all
+        .filter(l => l && l.status === 'live')
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map(tgArenaPublic);
+      return res.status(200).json({
+        ok: true, listings: live,
+        minStars: TG_ARENA_MIN_STARS, maxStars: TG_ARENA_MAX_STARS,
+      });
+    }
     /* Bot relay (GG-EC94CD): the companion bot forwards
        Telegram payment updates here. NOT initData-gated — the
        caller authenticates with the bot token itself in the
@@ -16673,6 +16830,14 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         priced = { stars: q.stars, title: 'Frog Fight Moskitos', desc: 'A lot of moskitos from another player — they land in your wallet the moment the payment settles. / Un lote de moskitos de otro jugador — llegan a tu billetera en cuanto el pago se confirma.' };
         invExtra.mosk = { listingId: product.slice(5) };
+      } else if (product.startsWith('arena:')) {
+        /* GG-698B4D: a P2P arena listing — priced from the
+           listing record (the seller's own Stars price), like
+           the moskito board's quote. */
+        const q = await tgArenaQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        priced = { stars: q.stars, title: 'Frog Fight Arena', desc: 'An arena from another player — it lands in your wallet the moment the payment settles, and the seller receives the full amount. / Una arena de otro jugador — llega a tu billetera en cuanto el pago se confirma, y el vendedor recibe el importe completo.' };
+        invExtra.arena = { listingId: product.slice(6) };
       } else if (product.startsWith('pvp:')) {
         /* GG-BBEF86: while PvP TEST MODE is on, the stake is
            payable ONLY from the internal Stars balance — a
@@ -16786,6 +16951,17 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         stars = q.stars;
         invCtx.mosk = { listingId: product.slice(5) };
+      } else if (product.startsWith('arena:')) {
+        /* GG-698B4D: a P2P arena listing paid from the
+           internal Stars balance — priced by the SAME
+           tgArenaQuote the invoice path uses; the debit +
+           credit below drive it through tgStarsApplyCredit's
+           arena branch, the identical settlement an invoice
+           payment produces. */
+        const q = await tgArenaQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        stars = q.stars;
+        invCtx.arena = { listingId: product.slice(6) };
       } else if (product.startsWith('pvp:')) {
         /* GG-F64503: a PvP challenge stake CAN be paid from
            the internal Stars balance — priced by the SAME
@@ -17734,6 +17910,109 @@ export async function tgHandler(req, res) {
         .filter(l => l && String(l.buyerId || '') === uid && l.status === 'sold')
         .sort((a, b) => (Number(b.soldAt) || 0) - (Number(a.soldAt) || 0))
         .map(tgMoskMktMineView);
+      return res.status(200).json({ ok: true, tg: true, mine, bought });
+    }
+
+    /* GG-698B4D: list an owned ARENA (background skin) on the
+       P2P market. The arena is ESCROWED at list time: its id
+       leaves the seller's owned set in this same write, so
+       tgBgsClean falls his selection back to the default
+       arena (0) when the listed one was equipped, and the
+       combat-effect lookups — which read the owned set —
+       stop granting its effect while it is listed. The
+       default arena (id 0) belongs to everyone and can never
+       be listed; one live listing per arena per seller. The
+       sellId replay discipline is tgMoskSell's: a repeated
+       sell answers dup before the ownership verdict (the
+       first call already escrowed the arena). */
+    if (action === 'tgArenaSell') {
+      const bgId = Math.floor(Number(body.bgId));
+      if (!Number.isInteger(bgId) || bgId < 1 || bgId > TG_BG_MAX_ID) {
+        return res.status(400).json({ ok: false, error: 'bad bg id', code: 'arena_bad_id' });
+      }
+      const price = Math.floor(Number(body.priceStars));
+      if (!Number.isInteger(price) || price < TG_ARENA_MIN_STARS || price > TG_ARENA_MAX_STARS) {
+        return res.status(400).json({ ok: false, error: 'bad price', code: 'arena_price', minStars: TG_ARENA_MIN_STARS, maxStars: TG_ARENA_MAX_STARS });
+      }
+      const sellId = String(body.sellId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(sellId)) return res.status(400).json({ ok: false, error: 'bad sell id' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      tgBgsClean(p);
+      const s = await tgGetState(uid);
+      const seenSell = await packPipeline([['GET', tgKey('arenasell:' + uid + ':' + sellId)]]);
+      if (seenSell && seenSell[0] && seenSell[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      if (!p.bgs.includes(bgId)) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not owned', code: 'arena_not_owned' });
+      }
+      const all = await tgArenaAll();
+      if (all.some(l => l && l.status === 'live' && String(l.sellerId) === uid && Math.floor(Number(l.bgId) || 0) === bgId)) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'already listed', code: 'arena_already_listed' });
+      }
+      const nx = await packPipeline([['SET', tgKey('arenasell:' + uid + ':' + sellId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      /* The escrow itself: the id leaves the owned set and
+         the selection falls back inside tgBgsClean. */
+      p.bgs = p.bgs.filter((x) => x !== bgId);
+      tgBgsClean(p);
+      await tgSavePlayer(p);
+      const listing = {
+        id: tgArenaId(), sellerId: uid, sellerName: p.name || '',
+        bgId, priceStars: price,
+        status: 'live', created: now,
+        buyerId: '', paidStars: 0, payMethod: '', chargeId: '', soldAt: 0,
+      };
+      await tgArenaSave(listing);
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), listing: tgArenaPublic(listing) });
+    }
+
+    /* Cancel an arena listing: the seller only, a live
+       listing only — the escrowed arena returns to his owned
+       set. */
+    if (action === 'tgArenaCancel') {
+      const id = String(body.id || '').trim();
+      if (!/^[a-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const l = await tgArenaGet(id);
+      if (!l || l.status !== 'live') return res.status(404).json({ ok: false, error: 'not found' });
+      if (String(l.sellerId) !== uid) return res.status(403).json({ ok: false, error: 'not seller' });
+      const now = Date.now();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBgsClean(p);
+      const bgId = Math.floor(Number(l.bgId) || 0);
+      if (bgId >= 1 && bgId <= TG_BG_MAX_ID && !p.bgs.includes(bgId)) {
+        p.bgs.push(bgId);
+        p.bgs.sort((a, b) => a - b);
+      }
+      await tgSavePlayer(p);
+      l.status = 'cancelled';
+      l.cancelledAt = now;
+      await tgArenaSave(l);
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), listing: tgArenaPublic(l) });
+    }
+
+    /* The caller's own arena listings (every state, newest
+       first) plus his arena purchases — his market section
+       on the page. */
+    if (action === 'tgArenaMine') {
+      const all = await tgArenaAll();
+      const mine = all
+        .filter(l => l && String(l.sellerId) === uid)
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map(tgArenaMineView);
+      const bought = all
+        .filter(l => l && String(l.buyerId || '') === uid && l.status === 'sold')
+        .sort((a, b) => (Number(b.soldAt) || 0) - (Number(a.soldAt) || 0))
+        .map(tgArenaMineView);
       return res.status(200).json({ ok: true, tg: true, mine, bought });
     }
 
