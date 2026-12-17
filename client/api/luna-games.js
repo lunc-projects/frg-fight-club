@@ -2286,8 +2286,15 @@ function frogCtlDefaults() {
          the post live today (it was hard-coded in the page as
          FFM_X_URL); the owner rewrites it from his panel — an
          empty stored value clears the link and the mission then
-         shows with no open button instead of a dead link. */
-      missionXUrl: 'https://x.com/Frogztrik_/status/2131913679188664725?a=pCh18NeWkWwM5wpDNrk&s=19',
+         shows with no open button instead of a dead link.
+         GG-FC9975 (Goliath, Dec 16, 2026): the default moved to
+         the new Frogztrik_ post (status 2133414557892710450);
+         the TG page's FFM_X_URL fallback moved with it. NOTE:
+         this default is the SHARED frogctl fight config — both
+         surfaces read the same missionXUrl (see tgMissionXUrl);
+         a stored panel value, when one exists, still wins over
+         this default on both. */
+      missionXUrl: 'https://x.com/Frogztrik_/status/2133414557892710450?a=u4Xn518t4OQ90veI8vE&s=19',
       fx: {
         LILY: { atk: 0, def: 5, agi: 0 }, GPILL: { atk: 0, def: 0, agi: 5 },
         PADS: { atk: 6, def: 0, agi: 0 }, LEGS: { atk: 3, def: 3, agi: 0 },
@@ -12946,10 +12953,18 @@ async function tgMintPendingFor(uid) {
      and never touches this counter: the cave is excluded BY
      CONSTRUCTION (the report's build note).
    - MOSKITO DE PLATA (silver): +1 per 148 manual lives.
-   - MOSKITO BRILLANTE: +1 per 1,000 LIFETIME King wins
-     (p.kingWins — every source, cave included: his manual-
-     only clause covers the two lives-based classes only, and
-     the report flagged the pace this sets).
+   - MOSKITO BRILLANTE: +1 per 1,000 MANUAL King wins
+     (GG-E3CB53, Goliath: "La cueva no debe contar para
+     ninguno de los tres tipos de moskito"). The counter is
+     p.moskKingWins — a lifetime counter incremented at
+     exactly one point, tgFight's manual King-kill credit,
+     beside the p.kingWins increment. Cave King kills grow
+     p.kingWins (the ranking input) in tgCaveSettle and NEVER
+     touch moskKingWins: the cave is excluded from all three
+     classes by construction. The counter starts at 0 for
+     every player (the GG-76ACD1 clean start; nobody was
+     anywhere near 1,000 total King wins, so no brillante
+     the old all-sources derivation had paid out exists).
 
    Awards are DERIVED from the counters against per-class
    watermarks (tgMoskSync): earned = floor(counter / rate);
@@ -12963,7 +12978,12 @@ async function tgMintPendingFor(uid) {
    - 50 palo + 2,410 huevas -> a FREE fighter mint: an order
      on the SAME owner delivery book as a paid mint (flagged
      moskito:true), and at delivery the NFT is stamped with
-     the HALF-PAY flag (below).
+     the HALF-PAY flag (below). GG-E80A9A (Goliath): the
+     free-mint exchange is for players who own NO NFT only —
+     the server verifies ownership at redemption
+     (tgOwnsCollectionNft) and refuses an owner with
+     code 'mosk_owner', debiting nothing; the page renders
+     the mint row locked for owners with that reason.
    - 10 plata + 50 palo -> WOOD chest · 30 plata + 150 palo
      -> BRONZE · 50 plata + 250 palo -> SILVER · 1 brillante
      -> GOLD. A chest on this surface IS its contents (the
@@ -12973,15 +12993,26 @@ async function tgMintPendingFor(uid) {
      credits.
 
    THE HALF-PAY FLAG (tg:halfpay:<rawAddr>): a moskito-minted
-   NFT pays HALF the GRAM King bounty forever — manual fights
+   NFT pays HALF the GRAM King bounty — manual fights
    (tgFight) and cave stays (snapshotted onto the stay at
-   entry) alike. The flag is keyed by the NFT's raw address,
-   so it travels with the NFT across P2P sales, and it is
-   VISIBLE everywhere the NFT shows: the tgNfts items, the
+   entry) alike — ONLY while it has no READY evolution
+   (GG-51ECA2, Goliath: the −50% applies "solo hasta que
+   evoluciona"; once its evolution is ready it earns the
+   normal 100% — in tgFight that is the full rate for its
+   state, the evolved rate included). A PENDING evolution
+   does not lift the penalty (and the fighter is fight-locked
+   while pending anyway). The lift is a property of the NFT:
+   tgHalfPayApplies checks the fighting player's own record
+   first, then any record's ready evolution for the address.
+   The flag itself is keyed by the NFT's raw address, so it
+   travels with the NFT across P2P sales, and the BADGE is
+   VISIBLE everywhere the NFT shows — the tgNfts items, the
    fighter cards the page builds from them, and every P2P
-   listing (tgMarketList / tgMarketMine annotate it) — the
-   report's hard build requirement (an unmarked resale would
-   be a trust problem).
+   listing (tgMarketList / tgMarketMine annotate it) — with
+   the same lift applied (tgHalfPayEffectiveSet), so the
+   badge shows only while the penalty actually applies —
+   the report's hard build requirement (an unmarked resale
+   would be a trust problem).
 
    P2P MOSKITO MARKET (tg:moskmkt:<id>): lots of one class at
    the per-class minimum (GG-44972E: palo 10 / plata 5 /
@@ -13002,7 +13033,7 @@ async function tgMintPendingFor(uid) {
    the report). A cancel returns the lot to the seller. */
 const TG_MOSK_PALO_PER = 21;        /* manual lives per palo */
 const TG_MOSK_PLATA_PER = 148;      /* manual lives per plata */
-const TG_MOSK_BRILL_PER = 1000;     /* lifetime King wins per brillante */
+const TG_MOSK_BRILL_PER = 1000;     /* MANUAL King wins per brillante (GG-E3CB53: the cave never counts) */
 const TG_MOSK_MIN_LOT = { palo: 10, plata: 5, brill: 1 }; /* GG-44972E: P2P minimum lot per class */
 const TG_MOSK_TAX_PCT = 50;         /* P2P sale tax, percent */
 const TG_MOSK_TAX_OFF_BRILL = 10;   /* tax points off per brillante the seller holds */
@@ -13032,7 +13063,13 @@ function tgMoskSync(p) {
   if (!p) return false;
   let changed = false;
   const life = Math.max(0, Math.floor(Number(p.moskLife) || 0));
-  const kw = Math.max(0, Math.floor(Number(p.kingWins) || 0));
+  /* GG-E3CB53: brillante derives from the MANUAL King-wins
+     counter (moskKingWins, fed only by tgFight) — never from
+     p.kingWins, which the cave also grows. A record whose
+     watermark still carries the retired all-sources figure
+     sees it follow the new counter down (the branch below),
+     so no cave kill can ever mint a brillante. */
+  const kw = Math.max(0, Math.floor(Number(p.moskKingWins) || 0));
   const due = [
     ['moskPalo', 'moskPaloWm', Math.floor(life / TG_MOSK_PALO_PER)],
     ['moskPlata', 'moskPlataWm', Math.floor(life / TG_MOSK_PLATA_PER)],
@@ -13058,7 +13095,9 @@ function tgMoskSync(p) {
    progress toward the next award of each class. */
 function tgMoskView(p) {
   const life = Math.max(0, Math.floor(Number(p.moskLife) || 0));
-  const kw = Math.max(0, Math.floor(Number(p.kingWins) || 0));
+  /* GG-E3CB53: the brillante progress counts MANUAL King
+     wins only (moskKingWins) — the cave never counts. */
+  const kw = Math.max(0, Math.floor(Number(p.moskKingWins) || 0));
   return {
     palo: Math.max(0, Math.floor(Number(p.moskPalo) || 0)),
     plata: Math.max(0, Math.floor(Number(p.moskPlata) || 0)),
@@ -13097,6 +13136,46 @@ async function tgHalfPaySetFlag(rawAddr, orderId) {
   if (!raw) return false;
   await packPipeline([['SET', tgHalfPayKey(raw), JSON.stringify({ at: Date.now(), orderId: String(orderId || '') })]]);
   return true;
+}
+/* GG-51ECA2: does the HALF-PAY penalty ACTUALLY apply to
+   this fighter for this player right now? The flag must be
+   set AND the NFT must have no READY evolution — its own
+   record's ready set first (the common case: the owner
+   evolved his own frog), then ANY record's, because the
+   lift is a property of the NFT once evolved ("una vez
+   evolucionado ya pasa a ganar su 100%"), whoever holds it.
+   The all-records scan runs only for flagged fighters the
+   player's own record does not already lift — a rare path
+   (moskito-minted frogs are few). A PENDING evolution never
+   lifts (tgEvoReadySet holds ready entries only). */
+async function tgHalfPayApplies(p, rawAddr, now) {
+  const raw = tgTonRaw(String(rawAddr || ''));
+  if (!raw) return false;
+  if (!(await tgHalfPayIs(raw))) return false;
+  const at = Number(now || Date.now());
+  if (p && tgEvoReadySet(p, at).has(raw)) return false;
+  const players = await tgAllPlayers();
+  for (const row of players) {
+    if (row && row.rec && tgEvoReadySet(row.rec, at).has(raw)) return false;
+  }
+  return true;
+}
+/* GG-51ECA2: the batch twin for the list surfaces (tgNfts
+   items, the market boards): the flagged set MINUS every
+   address any record holds a READY evolution for — so the
+   −50% badge shows only while the penalty actually applies.
+   The all-records scan runs only when something is flagged. */
+async function tgHalfPayEffectiveSet(addrs) {
+  const flagged = await tgHalfPaySet(addrs);
+  if (!flagged.size) return flagged;
+  const now = Date.now();
+  const players = await tgAllPlayers();
+  for (const row of players) {
+    if (!row || !row.rec) continue;
+    for (const a of tgEvoReadySet(row.rec, now)) flagged.delete(a);
+    if (!flagged.size) break;
+  }
+  return flagged;
 }
 /* A chest's contents, granted: N random base-boost instances
    into the player's inventory — the same instance shape the
@@ -13838,8 +13917,13 @@ function tgBlankPlayer(id, now) {
        (moskLife, fed ONLY by tgLifeStart — cave debits never
        touch it), the three moskito balances, and the award
        watermarks (how many palo/plata/brillante the counters
-       have already paid for; tgMoskSync derives the rest). */
-    moskLife: 0, moskPalo: 0, moskPlata: 0, moskBrill: 0, moskPaloWm: 0, moskPlataWm: 0, moskBrillWm: 0 };
+       have already paid for; tgMoskSync derives the rest).
+       GG-E3CB53: moskKingWins — the lifetime MANUAL King-wins
+       counter (fed ONLY by tgFight's King-kill credit; cave
+       King kills never touch it), the brillante source. It
+       starts at 0 on every record, old ones included (the
+       field is simply absent there and reads as 0). */
+    moskLife: 0, moskKingWins: 0, moskPalo: 0, moskPlata: 0, moskBrill: 0, moskPaloWm: 0, moskPlataWm: 0, moskBrillWm: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -14618,9 +14702,11 @@ function tgCaveNormStay(v) {
     bountyEvoNano: Math.max(0, Math.floor(Number(o.bountyEvoNano) || 0)),
     counted: Math.max(0, Math.floor(Number(o.counted) || 0)),
     directFrom,
-    /* GG-A87127: the fighter's HALF-PAY flag, snapshotted at
-       entry like the bounty rates (the flag is permanent once
-       stamped at delivery, so the snapshot can never drift). */
+    /* GG-A87127: the fighter's HALF-PAY snapshot, taken at
+       entry like the bounty rates. GG-51ECA2: the snapshot is
+       the EFFECTIVE penalty at entry (flag set, no ready
+       evolution); a fighter in the cave cannot evolve (the
+       cave lock forbids it), so the snapshot can never drift. */
     halfPay: !!o.halfPay,
     seed: String(o.seed || ''),
     claimed: !!o.claimed,
@@ -14753,8 +14839,13 @@ function tgCaveStayTotals(stay, from, to) {
   }
   out.gramNano = out.kingKills * (stay.evolved ? stay.bountyEvoNano : stay.bountyNano);
   /* GG-A87127: a moskito-minted fighter's cave bounty is
-     HALVED, exactly like its manual-fight bounty (tgFight). */
-  if (stay.halfPay) out.gramNano = Math.floor(out.gramNano / 2);
+     HALVED, exactly like its manual-fight bounty (tgFight).
+     GG-51ECA2: never when the fighter carries a READY
+     evolution — stay.evolved is that same snapshot, so a
+     stay entered before the lift was built (or before the
+     evolution matured... an in-cave fighter cannot evolve,
+     the cave lock forbids it) still pays in full. */
+  if (stay.halfPay && !stay.evolved) out.gramNano = Math.floor(out.gramNano / 2);
   return out;
 }
 /* GG-EFA81A (Goliath): the four premium SCALES — SILVER, GOLD,
@@ -14825,11 +14916,14 @@ function tgCaveSettle(p, s, now) {
       changed = true;
     }
   }
-  /* GG-A87127: cave King kills grow the LIFETIME kingWins
-     above, so a brillante threshold (1 per 1,000) can cross
-     inside this settle — the derived award syncs here, and
-     its change rides this function's return so every caller
-     saves it. */
+  /* GG-E3CB53: cave King kills grow the LIFETIME kingWins
+     above (the ranking input) and NOTHING moskito-side — the
+     cave counts for no moskito class: palo/plata derive from
+     moskLife (manual lives, untouched here) and brillante
+     from moskKingWins (manual King wins, untouched here).
+     tgMoskSync still runs so a caller's record is never
+     stale, and its change rides this function's return so
+     every caller saves it. */
   if (tgMoskSync(p)) changed = true;
   return changed;
 }
@@ -14861,7 +14955,7 @@ function tgCaveView(p, now) {
       battles: t.battles, wins: t.wins, losses: t.losses, kingKills: t.kingKills,
       gramNano: t.gramNano, gramTon: t.gramNano / 1e9,
       winRate: st.winRate, boosts: st.boosts.length, evolved: st.evolved,
-      halfPay: !!st.halfPay, /* GG-A87127: the page marks the stay's fighter as a half-pay moskito frog */
+      halfPay: !!st.halfPay && !st.evolved, /* GG-A87127 + GG-51ECA2: the page marks the stay's fighter as a half-pay moskito frog — only while the penalty applies (no ready evolution) */
     });
   }
   return { stays, committed };
@@ -15912,9 +16006,11 @@ export async function tgHandler(req, res) {
         const items = await tgNftsFor(rawAddr, given);
         /* GG-A87127: the HALF-PAY flag rides every item — the
            page marks a moskito-minted fighter's card with its
-           −50% wherever it shows (wallet grid, selectors). */
+           −50% wherever it shows (wallet grid, selectors).
+           GG-51ECA2: the EFFECTIVE set — the badge shows only
+           while the penalty applies (no ready evolution). */
         try {
-          const flags = await tgHalfPaySet(items.map((it) => it.address));
+          const flags = await tgHalfPayEffectiveSet(items.map((it) => it.address));
           for (const it of items) it.halfPay = flags.has(tgTonRaw(it.address));
         } catch (e) { /* a flag-read failure never breaks the wallet read */ }
         return res.status(200).json({ ok: true, address: given, items });
@@ -15932,8 +16028,10 @@ export async function tgHandler(req, res) {
         .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0));
       /* GG-A87127: a moskito-minted fighter's listing carries
          its HALF-PAY mark on the public board — the buyer sees
-         the −50% before he pays, never after. */
-      const flags = await tgHalfPaySet(liveRows.map((l) => l.itemAddress));
+         the −50% before he pays, never after. GG-51ECA2: the
+         EFFECTIVE set — once the frog is evolved the penalty
+         (and so the mark) is gone. */
+      const flags = await tgHalfPayEffectiveSet(liveRows.map((l) => l.itemAddress));
       const live = liveRows.map((l) => {
         const pub = tgMarketPublic(l);
         pub.halfPay = flags.has(tgTonRaw(l.itemAddress));
@@ -17187,7 +17285,10 @@ export async function tgHandler(req, res) {
         totals.plata += Math.max(0, Math.floor(Number(p.moskPlata) || 0));
         totals.brill += Math.max(0, Math.floor(Number(p.moskBrill) || 0));
         const life = Math.max(0, Math.floor(Number(p.moskLife) || 0));
-        const kw = Math.max(0, Math.floor(Number(p.kingWins) || 0));
+        /* GG-E3CB53: the brillante watermark derives from the
+           MANUAL King-wins counter (moskKingWins) — the old
+           all-sources kingWins derivation is retired. */
+        const kw = Math.max(0, Math.floor(Number(p.moskKingWins) || 0));
         p.moskPaloWm = Math.floor(life / TG_MOSK_PALO_PER);
         p.moskPlataWm = Math.floor(life / TG_MOSK_PLATA_PER);
         p.moskBrillWm = Math.floor(kw / TG_MOSK_BRILL_PER);
@@ -17398,8 +17499,9 @@ export async function tgHandler(req, res) {
       const all = await tgMarketAll();
       /* GG-A87127: the parties' own views carry the HALF-PAY
          mark too — the seller sees it on his listed fighter,
-         the buyer on the one he bought. */
-      const flags = await tgHalfPaySet(all.filter(l => l).map((l) => l.itemAddress));
+         the buyer on the one he bought. GG-51ECA2: the
+         EFFECTIVE set, as on the public board. */
+      const flags = await tgHalfPayEffectiveSet(all.filter(l => l).map((l) => l.itemAddress));
       const mineView = (l) => {
         const v = tgMarketMineView(l);
         v.halfPay = flags.has(tgTonRaw(l.itemAddress));
@@ -17488,6 +17590,18 @@ export async function tgHandler(req, res) {
         : TG_MOSK_CHEST_COSTS[chestCode];
       if (what === 'mint' && !tgTonRaw(String(p.wallet || ''))) {
         return res.status(400).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'no_wallet', code: 'no_wallet' });
+      }
+      /* GG-E80A9A (Goliath): the free-mint exchange is ONLY
+         for players who own no NFT — ownership verified
+         server-side at redemption (tgOwnsCollectionNft, the
+         same chain read the huevas award uses), BEFORE the
+         balance verdict and before any claim or debit: an
+         owner is refused with code 'mosk_owner' and NOTHING
+         is debited. (Huevas only accrue to non-owners, but a
+         player can earn them, buy a frog, and then knock —
+         this is the door he meets.) */
+      if (what === 'mint' && (await tgOwnsCollectionNft(p))) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'owner', code: 'mosk_owner' });
       }
       const short = [];
       if ((p.moskPalo || 0) < (cost.palo || 0)) short.push('palo');
@@ -18467,6 +18581,10 @@ export async function tgHandler(req, res) {
          so a live incident's record is readable on this very
          response instead of dying with the store TTLs. */
       pub.ownsNft = (await tgPvpOwnedSet(p)).owns;
+      /* GG-E80A9A: the same verdict rides INSIDE the moskito
+         view — the wallet strip locks its free-mint exchange
+         row for owners off this field. */
+      if (pub.mosk) pub.mosk.ownsNft = pub.ownsNft;
       pub.pvpLast = await tgPvpLastSummary(uid);
       return res.status(200).json(pub);
     }
@@ -18626,8 +18744,11 @@ export async function tgHandler(req, res) {
         bountyNano: Math.max(0, Math.round(Number(prices.kingBountyGram) * 1e9) || 0),
         bountyEvoNano: Math.max(0, Math.round(Number(prices.kingBountyEvoGram) * 1e9) || 0),
         /* GG-A87127: the HALF-PAY snapshot — a moskito-minted
-           fighter's cave bounty is halved in tgCaveStayTotals. */
-        halfPay: await tgHalfPayIs(addrRaw),
+           fighter's cave bounty is halved in tgCaveStayTotals.
+           GG-51ECA2: the snapshot is the EFFECTIVE penalty
+           (tgHalfPayApplies): a fighter whose evolution is
+           already READY at entry is never halved. */
+        halfPay: await tgHalfPayApplies(p, addrRaw, now),
         counted: 0,
         directFrom: 0, /* GG-E1EC89: born under the direct rules */
         seed: crypto.randomBytes(8).toString('hex'),
@@ -18762,8 +18883,10 @@ export async function tgHandler(req, res) {
       /* ---- commit: every stay with the single-send math ---- */
       const prices = await tgGetPrices();
       /* GG-A87127: the batch HALF-PAY lookup — one batched read
-         for every fighter in the plan, snapshotted per stay. */
-      const halfFlags = await tgHalfPaySet(plan.map((pl) => pl.addrRaw));
+         for every fighter in the plan, snapshotted per stay.
+         GG-51ECA2: the EFFECTIVE set — a fighter with a READY
+         evolution is never halved (tgHalfPayEffectiveSet). */
+      const halfFlags = await tgHalfPayEffectiveSet(plan.map((pl) => pl.addrRaw));
       const evoSet = tgEvoReadySet(p, now);
       let totFree = 0, totBonus = 0;
       const made = [];
@@ -19069,7 +19192,8 @@ export async function tgHandler(req, res) {
          flag, stamped at its delivery) pays HALF the bounty —
          the halving lands on the computed figure below,
          before the credit, so gramEarned grows by the halved
-         amount too. */
+         amount too. GG-51ECA2: only while the fighter has no
+         READY evolution (tgHalfPayApplies, below). */
       let bountyHalf = false;
       /* GG-CB48A0 (Goliath): the King-kill victory banner's
          huevas remainder — how many MORE huevas a NON-OWNER
@@ -19094,7 +19218,11 @@ export async function tgHandler(req, res) {
         bountyEvolved = !!(fighterRaw && tgEvoReadySet(p, Date.now()).has(fighterRaw));
         const rateGram = Number(bountyEvolved ? prices.kingBountyEvoGram : prices.kingBountyGram);
         bountyNano = Number.isFinite(rateGram) && rateGram > 0 ? Math.round(rateGram * 1e9) : 0;
-        if (bountyNano > 0 && fighterRaw && (await tgHalfPayIs(fighterRaw))) {
+        /* GG-51ECA2: the halving applies only while the
+           fighter has no READY evolution — tgHalfPayApplies
+           carries the lift (an evolved moskito frog earns the
+           full rate for its state, evolved rate included). */
+        if (bountyNano > 0 && fighterRaw && (await tgHalfPayApplies(p, fighterRaw, Date.now()))) {
           bountyNano = Math.floor(bountyNano / 2);
           bountyHalf = true;
         }
@@ -19125,11 +19253,19 @@ export async function tgHandler(req, res) {
       if (matchWon) {
         p.wins = Number(p.wins || 0) + 1;
         s.wins = Number(s.wins || 0) + 1;
-        if (kingDown) { p.kingWins = Number(p.kingWins || 0) + 1; s.kingWins = Number(s.kingWins || 0) + 1; }
+        if (kingDown) {
+          p.kingWins = Number(p.kingWins || 0) + 1; s.kingWins = Number(s.kingWins || 0) + 1;
+          /* GG-E3CB53: the MANUAL King-wins counter — this
+             handler is the only place it grows (the cave
+             credits its King kills to p.kingWins in
+             tgCaveSettle and never here), so brillante is
+             earned by hand alone. */
+          p.moskKingWins = Number(p.moskKingWins || 0) + 1;
+        }
       }
-      /* GG-A87127: a King kill may cross a brillante threshold
-         (1 per 1,000 lifetime King wins) — the derived award
-         lands in this same write. */
+      /* GG-A87127 / GG-E3CB53: a MANUAL King kill may cross a
+         brillante threshold (1 per 1,000 manual King wins) —
+         the derived award lands in this same write. */
       tgMoskSync(p);
       await tgSavePlayer(p);
       await tgSaveState(uid, s);
