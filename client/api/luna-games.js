@@ -10885,7 +10885,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100 };
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100 }; /* GG-60E880: withdrawMinTon default 0.1 (was 0.4) */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11037,8 +11037,27 @@ function tgMktgUserClean(v) {
   if (!/^[a-z0-9_]{1,32}$/.test(s)) return null;
   return s;
 }
+/* GG-892BC4: the payments channel for the paid-withdrawal
+   announcements — a STRING riding the same prices record
+   (payChannel), cleaned like tgMktgUserClean but keeping the
+   form sendMessage needs as a chat_id: a public channel's
+   handle is stored WITH its @ (a bare handle is not a valid
+   chat_id), and a numeric channel id (e.g. -1001234567890)
+   is stored as-is. '' is a legitimate value: posting OFF —
+   the announcement wiring stays inert until the owner sets
+   the channel he creates himself. Anything implausible
+   cleans to null so the panel save can refuse it. */
+function tgPayChannelClean(v) {
+  if (v === null || v === undefined) return '';
+  const s = String(v).trim();
+  if (!s) return '';
+  if (/^-?\d{5,20}$/.test(s)) return s;
+  const h = s.replace(/^@+/, '').toLowerCase();
+  if (!/^[a-z0-9_]{5,32}$/.test(h)) return null;
+  return '@' + h;
+}
 async function tgGetPrices() {
-  const out = { ...TG_PRICE_DEFAULTS, boostStars: {}, chestStars: {}, moskMktgUser: '' };
+  const out = { ...TG_PRICE_DEFAULTS, boostStars: {}, chestStars: {}, moskMktgUser: '', payChannel: '' };
   try {
     const r = await packPipeline([['GET', tgKey('config:prices')]]);
     const raw = r && r[0] && r[0].result;
@@ -11051,6 +11070,7 @@ async function tgGetPrices() {
       out.boostStars = tgBoostStarsMap(stored && stored.boostStars);
       out.chestStars = tgChestStarsMap(stored && stored.chestStars);
       out.moskMktgUser = tgMktgUserClean(stored && stored.moskMktgUser) || '';
+      out.payChannel = tgPayChannelClean(stored && stored.payChannel) || '';
     }
   } catch (e) { /* defaults stand */ }
   return out;
@@ -13640,6 +13660,50 @@ async function tgGramWdAll() {
   }
   return rows;
 }
+/* GG-892BC4 (Goliath, the GG-A5B2BD proposal approved
+   verbatim — "el resto igual"): the WEEKLY withdrawal
+   method. A player may REQUEST a withdrawal any day —
+   there is no date gate (the old "opens on the 28th" was
+   always text-only; the request actions never checked a
+   date) — but the week's requests are capped: 5 GRAM
+   total per player per week across BOTH withdrawal
+   types, measured in GRAM-equivalent GROSS (a GRAM
+   withdrawal at face value, a Stars withdrawal at its
+   gross GRAM conversion — the grossNano both record
+   types already store, before any fee). The week is the
+   Swamp Fund's own week (tgSwampWeek — Monday 00:00
+   America/New_York), and a request counts in the week it
+   was MADE (its `at` stamp). Pending AND paid requests
+   count; a CANCELLED one does not — the cancel path
+   flips the record's status, so the allowance releases
+   itself with no second ledger to keep in step. The
+   records are the truth: usage is summed from them, so
+   the figure the page shows is the figure the request
+   actions enforce. */
+const TG_WD_WEEK_CAP_NANO = 5000000000; /* 5 GRAM */
+async function tgWdWeekUsageNano(uid, now) {
+  const wk = tgSwampWeek(now);
+  let used = 0;
+  const rows = (await tgStarsWdAll()).concat(await tgGramWdAll());
+  for (const r of rows) {
+    if (!r || typeof r !== 'object') continue;
+    if (String(r.tgId) !== String(uid)) continue;
+    if (r.status !== 'pending' && r.status !== 'paid') continue;
+    const at = Number(r.at) || 0;
+    if (at < wk.start || at >= wk.next) continue;
+    used += Math.max(0, Math.floor(Number(r.grossNano) || 0));
+  }
+  return {
+    week: wk.id, capNano: TG_WD_WEEK_CAP_NANO, usedNano: used,
+    remainingNano: Math.max(0, TG_WD_WEEK_CAP_NANO - used),
+  };
+}
+function tgWdWeekViewOf(u) {
+  return {
+    week: u.week, capTon: u.capNano / 1e9, usedTon: u.usedNano / 1e9,
+    remainingTon: u.remainingNano / 1e9, remainingNano: String(u.remainingNano),
+  };
+}
 async function tgMarketAll() {
   const keys = [];
   const seen = new Set();
@@ -14357,6 +14421,12 @@ async function tgPublic(p, s, xUrl) {
        + the next distribution instant — the fund's balance is
        public in the game by Goliath's formulation. */
     swamp: await tgSwampPublic(),
+    /* GG-892BC4: the player's remaining WEEKLY withdrawal
+       allowance (5 GRAM/week across both balances) —
+       server-computed from the withdrawal records
+       (tgWdWeekUsageNano), so the withdraw views render
+       the server's figure, never client math. */
+    wdWeek: tgWdWeekViewOf(await tgWdWeekUsageNano(p.id, Date.now())),
     /* GG-B4C7B2: LA CUEVA — the caller's cave stays (progress
        resolved purely from each stay's seed; the record side
        effects land in tgCaveSettle on state loads). */
@@ -15462,7 +15532,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = '242398-1';
+const TG_PVP_BUILD = '892bc4-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -15805,6 +15875,53 @@ async function tgMintPaidDm(order) {
     if (!(j && j.ok)) console.error('mint paid dm not delivered:', j && j.description);
     return !!(j && j.ok);
   } catch (e) { console.error('mint paid dm error:', e && e.message); return false; }
+}
+/* GG-892BC4: the PAID-WITHDRAWAL channel announcement —
+   fired from the two mark-paid actions at the exact point
+   a withdrawal record flips to 'paid' (the owner has
+   already sent the GRAM from his own wallet; the record
+   is the truth). ONE message per withdrawal to the
+   configured channel (prices.payChannel — set by the
+   owner in his panel; blank = posting OFF and this is a
+   no-op). The send is claimed under an NX key on the
+   withdrawal id BEFORE it fires, so even a re-mark or a
+   raced double transition posts exactly once. The text
+   is the amount actually PAID (the record's net), the
+   player's in-game name, and the transfer's explorer
+   link — the link rides only when txRef is a real
+   64-hex transaction hash; today's page flow stores a
+   BOC prefix in txRef instead, which is carried as a
+   plain Ref line rather than dressed up as a link that
+   would not resolve. Best-effort throughout, like every
+   DM here: a failed post is logged and changes NOTHING
+   about the payout — the record already stands paid. */
+async function tgPayoutChannelPost(wd, kind) {
+  try {
+    if (!wd || !wd.id) return false;
+    const prices = await tgGetPrices();
+    const chan = tgPayChannelClean(prices && prices.payChannel) || '';
+    if (!chan) return false;
+    const claim = await packPipeline([['SET', tgKey('paypost:' + kind + ':' + wd.id), '1', 'NX']]);
+    if (!(claim && claim[0] && claim[0].result)) return false;
+    const token = tgPvpBotToken();
+    if (!token) return false;
+    const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+    const netTon = Number(wd.netNano || 0) / 1e9;
+    const amtS = String(Math.round(netTon * 1e6) / 1e6);
+    const ref = String(wd.txRef || '').trim();
+    let text = '💸 Retiro pagado — Frog Fight\n'
+      + '👤 ' + String(wd.name || 'Un jugador') + '\n'
+      + '💎 ' + amtS + ' GRAM';
+    if (/^[0-9a-fA-F]{64}$/.test(ref)) text += '\n🔗 https://tonviewer.io/transaction/' + ref;
+    else if (ref) text += '\nRef: ' + ref;
+    const r = await fetch(base + '/bot' + token + '/sendMessage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chan, text }),
+    });
+    const j = await r.json().catch(() => null);
+    if (!(j && j.ok)) console.error('payout channel post not delivered:', j && j.description);
+    return !!(j && j.ok);
+  } catch (e) { console.error('payout channel post error:', e && e.message); return false; }
 }
 function tgPvpPublicCh(ch, uid) {
   if (!ch) return null;
@@ -17376,6 +17493,20 @@ export async function tgHandler(req, res) {
           netTon: amt.netTon, withdrawMinTon: prices.withdrawMinTon,
         });
       }
+      /* GG-892BC4: the WEEKLY CAP — this request's gross
+         GRAM-equivalent joins the week's pending+paid
+         total across BOTH withdrawal types; a request
+         that would pass 5 GRAM refuses BEFORE any debit,
+         with the remaining allowance in the answer so the
+         page can show it. */
+      const wkUseS = await tgWdWeekUsageNano(uid, Date.now());
+      if (wkUseS.usedNano + Number(amt.grossNano) > TG_WD_WEEK_CAP_NANO) {
+        return res.status(409).json({
+          ok: false, error: 'weekly_cap', code: 'weekly_cap', balance: bal,
+          remainingNano: String(wkUseS.remainingNano), remainingTon: wkUseS.remainingNano / 1e9,
+          weekCapTon: TG_WD_WEEK_CAP_NANO / 1e9,
+        });
+      }
       const wd = {
         id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
         tgId: String(uid), name: String(p.name || ''), stars: want,
@@ -17441,6 +17572,19 @@ export async function tgHandler(req, res) {
         return res.status(409).json({
           ok: false, error: 'below-min', balance: bal,
           netTon: amt.netTon, withdrawMinTon: prices.withdrawMinTon,
+        });
+      }
+      /* GG-892BC4: the WEEKLY CAP — same rule as the Stars
+         leg (tgWdWeekUsageNano): gross face value joins
+         the week's pending+paid total across both types;
+         over 5 GRAM refuses BEFORE any debit, with the
+         remaining allowance in the answer. */
+      const wkUseG = await tgWdWeekUsageNano(uid, Date.now());
+      if (wkUseG.usedNano + Number(amt.grossNano) > TG_WD_WEEK_CAP_NANO) {
+        return res.status(409).json({
+          ok: false, error: 'weekly_cap', code: 'weekly_cap', balance: bal,
+          remainingNano: String(wkUseG.remainingNano), remainingTon: wkUseG.remainingNano / 1e9,
+          weekCapTon: TG_WD_WEEK_CAP_NANO / 1e9,
         });
       }
       const wd = {
@@ -17604,6 +17748,17 @@ export async function tgHandler(req, res) {
         const mu = tgMktgUserClean(inc.moskMktgUser);
         if (mu === null) return res.status(400).json({ ok: false, error: 'bad moskMktgUser' });
         next.moskMktgUser = mu;
+      }
+      /* GG-892BC4: the payments channel @ rides the same
+         save — a string, cleaned by tgPayChannelClean (a
+         public handle is stored with its @, a numeric
+         channel id as-is); an implausible value rejects the
+         WHOLE save like a bad price, an empty one simply
+         turns the paid-withdrawal announcements OFF. */
+      if (inc.payChannel !== undefined) {
+        const pc = tgPayChannelClean(inc.payChannel);
+        if (pc === null) return res.status(400).json({ ok: false, error: 'bad payChannel' });
+        next.payChannel = pc;
       }
       await packPipeline([['SET', tgKey('config:prices'), JSON.stringify(next)]]);
       return res.status(200).json({ ok: true, tg: true, prices: next });
@@ -18853,6 +19008,10 @@ export async function tgHandler(req, res) {
         tp.starsWd = null;
         await tgSavePlayer(tp);
       }
+      /* GG-892BC4: announce the payment on the configured
+         channel (inert while payChannel is blank; a failed
+         post changes nothing — the record stands paid). */
+      try { await tgPayoutChannelPost(wd, 'stars'); } catch (e) { console.error('payout channel post failed:', e && e.message); }
       return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
     }
 
@@ -18863,7 +19022,11 @@ export async function tgHandler(req, res) {
        'cancelled', and the fee that accrued to the Swamp
        Fund at request time is un-accrued exactly
        (tgSwampUnaccrue — the fund ends as if the withdrawal
-       never happened). Exactly once: an NX claim on the
+       never happened). GG-892BC4: the cancel ALSO releases
+       the request's weekly-cap allowance — usage is summed
+       from the records with status pending/paid only
+       (tgWdWeekUsageNano), so the flip to 'cancelled' is
+       the whole release; nothing else moves. Exactly once: an NX claim on the
        cancel key elects the one canceller BEFORE any credit
        moves, and a cancelled record answers already:true
        forever after. A PAID record can never be cancelled
@@ -18938,6 +19101,10 @@ export async function tgHandler(req, res) {
         tp.gramWd = null;
         await tgSavePlayer(tp);
       }
+      /* GG-892BC4: announce the payment on the configured
+         channel (inert while payChannel is blank; a failed
+         post changes nothing — the record stands paid). */
+      try { await tgPayoutChannelPost(wd, 'gram'); } catch (e) { console.error('payout channel post failed:', e && e.message); }
       return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
     }
 
