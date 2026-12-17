@@ -15234,8 +15234,16 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    input aging, buffered guest presses, the verdict rules
    (disconnect never crowns the silent side; leave = forfeit;
    rounds-first snapshot verdict), the respond/join transition
-   claims and the permanent settle tombstone. */
-const TG_PVP_BUILD = '1ad4af-1';
+   claims and the permanent settle tombstone.
+   GG-DD454D: bumped — and the rule changes with it: this tag
+   is the TG CLIENT build tag, bumped on EVERY user-visible
+   TG page/API build (not only PvP ones), because the page's
+   stale-client self-heal keys on it alone. It sat unchanged
+   across five TG builds after GG-1AD4AF, so webviews kept
+   alive across those deploys never reloaded — Goliath's own
+   phone among them (his live moskito lots reached him only
+   as board cards; the GG-E358D9 folders never arrived). */
+const TG_PVP_BUILD = 'dd454d-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no

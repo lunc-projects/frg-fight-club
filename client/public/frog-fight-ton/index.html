@@ -6498,8 +6498,19 @@ function tgpJoinAndEnter(m){
    guest presses (the "won't hit" that remained), cadence-
    scaled rival-input aging, the guest's round banner and
    attack animation, and the finish poll that no longer gives
-   up at 30s. */
-const PVP_BUILD = '1ad4af-1';
+   up at 30s.
+   GG-DD454D: the tag is now the TG CLIENT build tag, not a
+   PvP-only one — bump BOTH constants on EVERY user-visible
+   TG page/API build, PvP or not. The hole this closes: the
+   tag sat at '1ad4af-1' across five later TG builds (the
+   moskitos corrections, the arena market + tax, the test
+   grant, the GG-E358D9 sales folders), so a webview holding
+   any of those pages saw a matching tag, never reloaded,
+   and its owner kept a pre-folders game — Goliath's live
+   moskito lots showed for him only as board cards, with no
+   folder and no cancel in reach, while the server and the
+   current page agreed exactly on his listings. */
+const PVP_BUILD = 'dd454d-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -13418,11 +13429,25 @@ discountMaxPct of the price);
         + '<b>' + escH(L.typeNames[l.type]) + ' × ' + Number(l.qty || 0) + '</b>'
         + '<span class="left">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>'
         + '<span class="pr">⭐ ' + Number(l.totalStars || 0) + ' <small>(' + Number(l.unitStars || 0) + ' ' + escH(L.each) + ')</small></span>'
-        + (mine ? '<span class="left">' + escH(L.stLive) + '</span>' : '<button type="button" data-mosk-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button>')
+        + (mine ? '<span class="left">' + escH(L.stLive) + '</span><button type="button" data-mosk-cancel-board="' + escH(l.id) + '">' + escH(L.cancel) + '</button>' : '<button type="button" data-mosk-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button>')
         + '</div>';
     }).join('') + '</div>';
     mBody.querySelectorAll('[data-mosk-buy]').forEach(function(b){
       b.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('mosk', b.getAttribute('data-mosk-buy')); });
+    });
+    /* GG-DD454D: the seller's OWN live lots carry their
+       CANCELAR right on the board card — the board is where
+       he sees them (Goliath's photo), so the cancel lives
+       there too, not only in MY MOSKITO LOTS and the folder.
+       Same tgMoskCancel the mine section fires. */
+    mBody.querySelectorAll('[data-mosk-cancel-board]').forEach(function(b){
+      b.addEventListener('click', function(){
+        b.disabled = true;
+        call('tgMoskCancel', { id: b.getAttribute('data-mosk-cancel-board') }).then(function(d){
+          if (d && d.mosk) { adoptMosk(d.mosk); renderStrip(); }
+          loadBoard(); loadMine();
+        });
+      });
     });
   }
   function loadBoard(){
@@ -13649,13 +13674,25 @@ discountMaxPct of the price);
         + '<b>' + escH(bgName(Number(l.bgId))) + '</b>'
         + '<span class="left">' + escH(bgRar(Number(l.bgId))) + ' · ' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>'
         + '<span class="pr">⭐ ' + Number(l.priceStars || 0) + '</span>'
-        + (mine ? '<span class="left">' + escH(L.stLive) + '</span>'
+        + (mine ? '<span class="left">' + escH(L.stLive) + '</span><button type="button" data-arena-cancel-board="' + escH(l.id) + '">' + escH(L.cancel) + '</button>'
           : owned ? '<span class="left">✓ ' + escH(es() ? 'YA LA TIENES' : 'YOU OWN IT') + '</span>'
           : '<button type="button" data-arena-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button>')
         + '</div>';
     }).join('') + '</div>';
     mBody.querySelectorAll('[data-arena-buy]').forEach(function(b){
       b.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('arena', b.getAttribute('data-arena-buy')); });
+    });
+    /* GG-DD454D: the seller's OWN live listings carry their
+       CANCELAR right on the board card, the moskito board's
+       twin — same tgArenaCancel the mine section fires. */
+    mBody.querySelectorAll('[data-arena-cancel-board]').forEach(function(b){
+      b.addEventListener('click', function(){
+        b.disabled = true;
+        call('tgArenaCancel', { id: b.getAttribute('data-arena-cancel-board') }).then(function(d){
+          if (d && Array.isArray(d.bgs)) { ownedBgs = d.bgs.slice(); renderSellSel(); renderBoard(); }
+          loadBoard(); loadMine();
+        });
+      });
     });
   }
   function myTaxPct(){
