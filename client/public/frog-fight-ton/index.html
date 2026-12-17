@@ -1244,7 +1244,7 @@ body.playing #tgStrip{display:none!important}
       </div>
     </div>
     <div class="card" id="heroCard">
-      <div class="heroArt"><img class="heroFrog" src="amp118.webp" alt="The Amphibians #118"><span class="vsBadge" role="img" aria-label="VS"><svg width="74" height="74" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="vsGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4dd8ff"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#c44dff"/></linearGradient><linearGradient id="vsBolt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff7ae"/><stop offset=".55" stop-color="#ffd54a"/><stop offset="1" stop-color="#ff9d2e"/></linearGradient></defs><polygon points="70,4 33,66 53,66 44,116 90,48 67,48" fill="url(#vsBolt)" stroke="rgba(10,6,32,.45)" stroke-width="2" stroke-linejoin="round"/><text x="60" y="82" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="47" font-weight="900" font-style="italic" fill="url(#vsGrad)" stroke="#12082e" stroke-width="3" paint-order="stroke" letter-spacing="-2">VS</text></svg></span><img class="heroFrog" src="amp114.webp" alt="The Amphibians #114"></div>
+      <div class="heroArt"><img class="heroFrog" src="newfrog-art/warrior.webp" alt="Frog Fighter"><span class="vsBadge" role="img" aria-label="VS"><svg width="74" height="74" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="vsGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4dd8ff"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#c44dff"/></linearGradient><linearGradient id="vsBolt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff7ae"/><stop offset=".55" stop-color="#ffd54a"/><stop offset="1" stop-color="#ff9d2e"/></linearGradient></defs><polygon points="70,4 33,66 53,66 44,116 90,48 67,48" fill="url(#vsBolt)" stroke="rgba(10,6,32,.45)" stroke-width="2" stroke-linejoin="round"/><text x="60" y="82" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="47" font-weight="900" font-style="italic" fill="url(#vsGrad)" stroke="#12082e" stroke-width="3" paint-order="stroke" letter-spacing="-2">VS</text></svg></span><img class="heroFrog" src="newfrog-art/soldier.webp" alt="Frog Fighter"></div>
       <h1 class="gameTitle">FROG FIGHT</h1>
       <div class="subTitle" data-i="tagline">1 v 1 · BEST OF 3 ROUNDS</div>
       <p class="note center" data-i="intro">Your frog steps into the pond dojo. Punch, kick, block and unleash the TONGUE LASH — climb the ladder of rival frogs to face the Frog King!</p>
@@ -3286,10 +3286,21 @@ function artImg(url, isCut){
   if (isCut) artCache[url].cut = true;
   return artCache[url];
 }
+/* GG-4F56C6: the no-token FALLBACK art is THIS game's own class
+   art (the TON collection's classes), never the Terra version's
+   Amphibians paintings. When the wallet/roster path fails (or no
+   NFT is selected) the fighter used to degrade to a Terra
+   Amphibians IPFS image (AMPH_IMG of SKIN_ART) — Goliath saw the
+   Terra version's frogs inside the Telegram game. Class skins
+   map to the same-named TG class painting; the named Terra-token
+   skins (king/queen/princess/burn) and anything unknown fall
+   back to the generic green TG fighter. */
+const TG_SKIN_CLASS = { green:'green', soldier:'soldier', cosmo:'cosmo', blue:'blue', warrior:'warrior', gold:'gold', special:'special' };
+function tgSkinClass(){ return TG_SKIN_CLASS[curSkin] || 'green'; }
 function playerArtUrl(){
   if (selectedToken){ const tk = ownedTokens.find(o => o.uid === selectedToken);
     if (tk) return tk.img || (tk.coll === 'Z' ? FROGZ_IMG(tk.id) : (tk.coll === 'K' ? KAIJU_IMG(tk.id) : (tk.coll === 'N' ? ('newfrog-art/' + tk.cls + '.webp') : AMPH_IMG(tk.id)))); }
-  return AMPH_IMG(SKIN_ART[curSkin] || '23');
+  return 'newfrog-art/' + tgSkinClass() + '.webp';
 }
 /* ---- GG-7E62F9: light fight art + load gate. The framed originals
    (local 680–875 KB class paintings; remote IPFS art up to 1.3 MB /
@@ -3376,7 +3387,10 @@ function playerCutUrl(){
       if (window.__tgEvoArtFor && window.__tgEvoArtFor(tk)) return (window.__tgEvoCutFor && window.__tgEvoCutFor(tk)) || null;
       return tk.coll === 'N' ? cutUrl('N', tk.cls) : cutUrl(tk.coll, tk.id);
     } }
-  return cutUrl('A', SKIN_ART[curSkin] || '23');
+  /* GG-4F56C6: no-token fallback cutout = this game's own light
+     fight art for the class (same files ffPreloadFightArt warms),
+     never a Terra Amphibians cutout. */
+  return 'newfrog-fight/' + tgSkinClass() + '.webp';
 }
 /* ---- one living NFT-art cutout; same fighter state as drawFrog ---- */
 function drawArtFrog(f, time){
@@ -6567,7 +6581,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'cf6aa9-1';
+const PVP_BUILD = 'cc365c-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -8130,7 +8144,17 @@ discountMaxPct of the price);
   } catch (e) {}
 
   var MANIFEST_URL = 'https://frg-fight-club.vercel.app/frog-fight-ton/tonconnect-manifest.json';
+  /* GG-CC365C: the SDK ships WITH the game (vendor/, the official
+     @tonconnect/ui 2.3.1 bundle, Apache-2.0 — see
+     vendor/LICENSE-tonconnect-ui.txt; sha256
+     bbd171213cd16b0c681485232cce6d46d2dcd1fa42810244b9c6f8ef8027b5f0,
+     byte-identical to the CDN copies). Same-origin FIRST: no
+     third-party CDN can break or stall the wallet again (Goliath
+     hit the jsdelivr/unpkg route dead from his network — two 12s
+     loader timeouts, then the load-fail error). The CDNs remain
+     only as last-resort fallbacks behind the local copy. */
   var SDK_URLS = [
+    'vendor/tonconnect-ui.min.js',
     'https://cdn.jsdelivr.net/npm/@tonconnect/ui@2.3.1/dist/tonconnect-ui.min.js',
     'https://unpkg.com/@tonconnect/ui@2.3.1/dist/tonconnect-ui.min.js'
   ];
