@@ -1674,8 +1674,10 @@ body.playing #tgStrip{display:none!important}
            arena out of the seller's owned set, buying settles
            instantly through the SAME Stars pay sheet as every
            good here (kind 'arena'), and the seller receives
-           the full amount — no fee. The module after the
-           moskito module drives it (tgArenaList / tgArenaSell /
+           the price minus the sale tax (GG-08E5EF: the
+           moskito tax — 50% less 10 points per brillante he
+           holds, to the house). The module after the moskito
+           module drives it (tgArenaList / tgArenaSell /
            tgArenaCancel / tgArenaMine). -->
       <div class="subTitle" style="margin:14px 0 4px">🏟️ <span id="tgArenaMktTitle">ARENA MARKET</span></div>
       <p class="note" id="tgArenaMktNote" style="margin:2px 0 8px"></p>
@@ -12179,15 +12181,16 @@ discountMaxPct of the price);
            from the arena module's board snapshot (the seller's
            own Stars price); the arena lands in the buyer's
            wallet the moment the payment settles, server-side,
-           and the seller receives the full amount. */
+           and the seller receives the price minus the market
+           tax (GG-08E5EF — the moskito tax). */
         var ait = (window.__tgArenaItem && cur.id) ? window.__tgArenaItem(cur.id) : null;
         if (!ait) return null;
         var anm = ait.bgId;
         try { var cat = (window.TG_BG_CATALOG || []).filter(function(e){ return e.id === ait.bgId; })[0]; if (cat) anm = (lg() === 'es' ? cat.nameEs : cat.nameEn); } catch (e) {}
         return { name: '🏟️ ' + anm, art: 'bgs/bg-' + ait.bgId + '.webp', glyph: '🏟️',
           desc: lg() === 'es'
-            ? 'Compra P2P de una arena: llega a tu billetera en cuanto el pago se confirma. El vendedor recibe el importe completo, sin comisión.'
-            : 'P2P arena purchase: it lands in your wallet the moment the payment settles. The seller receives the full amount, no fee.',
+            ? 'Compra P2P de una arena: llega a tu billetera en cuanto el pago se confirma. El vendedor recibe el precio menos el impuesto del mercado.'
+            : 'P2P arena purchase: it lands in your wallet the moment the payment settles. The seller receives the price minus the market tax.',
           stars: Math.round(Number(ait.priceStars) || 0), starsWas: null };
       }
       if (cur.kind === 'p2p') {
@@ -12781,7 +12784,8 @@ discountMaxPct of the price);
         'Las ventas canceladas no aparecen en tu lista.',
         'También puedes vender y comprar ARENAS (los escenarios de pelea, antes llamados fondos) entre jugadores, al precio que ponga el vendedor.',
         'Al publicar una arena, sale de tu billetera y queda apartada mientras está en venta: si era tu arena equipada, vuelves a la arena por defecto y su efecto en pelea se apaga. Si cancelas la venta, la arena vuelve a tu billetera.',
-        'Al comprar, la arena llega a tu billetera en cuanto el pago se confirma, y el vendedor recibe el importe completo en su saldo interno de Stars — sin comisión.',
+        'Al comprar, la arena llega a tu billetera en cuanto el pago se confirma.',
+        'Al vender una arena pagas el mismo impuesto que en los moskitos: el 50% del precio, que va a la casa. Por cada brillante que TÚ tengas, el impuesto baja 10 puntos: con 5 brillantes vendes sin impuesto (0%). El vendedor recibe el resto en su saldo interno de Stars.',
         'No puedes comprar una arena que ya tienes, ni vender la arena por defecto.']],
       ['🥊 PvP por desafío', [
         'Desafía a cualquier jugador por su @: la apuesta es de 10 ⭐, pagada en Stars o desde tu saldo interno de Stars.',
@@ -12901,7 +12905,8 @@ discountMaxPct of the price);
         'Cancelled sales never show in your list.',
         'You can also sell and buy ARENAS (the fight backdrops, formerly called backgrounds) player-to-player, at the price the seller sets.',
         'When you list an arena, it leaves your wallet into escrow while it is for sale: if it was your equipped arena, you fall back to the default arena and its fight effect turns off. Cancel the listing and the arena returns to your wallet.',
-        'When you buy, the arena lands in your wallet the moment the payment settles, and the seller receives the full amount in their internal Stars balance — no fee.',
+        'When you buy, the arena lands in your wallet the moment the payment settles.',
+        'Selling an arena pays the same tax as moskitos: 50% of the price, which goes to the house. For every brilliant YOU hold, the tax drops 10 points: with 5 brillantes you sell tax-free (0%). The seller receives the rest in their internal Stars balance.',
         'You cannot buy an arena you already own, nor sell the default arena.']],
       ['🥊 PvP challenges', [
         'Challenge any player by their @: the stake is 10 ⭐, paid in Stars or from your internal Stars balance.',
@@ -13521,12 +13526,17 @@ discountMaxPct of the price);
    sheet's recipe reads window.__tgArenaItem off this module's
    board snapshot) and settles instantly at payment — the
    arena joins the buyer's owned set and the seller receives
-   the FULL price in internal Stars, no fee. The seller sets
-   the price (whole Stars, 1..1,000,000 — the NFT market's
-   bounds, served by tgArenaList). The default arena (id 0)
-   can never be listed, and nobody can buy an arena they
-   already own. Owned arenas for the sell form ride the state
-   push (tgPublic.bgs) through window.__tgArenaApply.
+   the price MINUS the sale tax in internal Stars (GG-08E5EF:
+   the SAME tax as the moskito market — 50%, dropping 10
+   points per brillante the seller holds, floored at 0; the
+   tax goes to the house). The seller sets the price (whole
+   Stars, 1..1,000,000 — the NFT market's bounds, served by
+   tgArenaList, which also serves the tax figures). The
+   default arena (id 0) can never be listed, and nobody can
+   buy an arena they already own. Owned arenas for the sell
+   form ride the state push (tgPublic.bgs) through
+   window.__tgArenaApply, which also carries the caller's
+   brillante count (tgPublic.mosk) for his current-tax line.
    ES/EN; every other language gets EN. */
 (function(){
   'use strict';
@@ -13537,6 +13547,8 @@ discountMaxPct of the price);
   var ownedBgs = [];        /* the caller's owned arena ids (state push) */
   var boardLoaded = false, mineLoaded = false;
   var minStars = 1, maxStars = 1000000;
+  var taxPct = 50, taxOff = 10;   /* GG-08E5EF: the sale tax — the moskito figures, served by tgArenaList */
+  var myBrill = 0;          /* the caller's brillantes (state push, tgPublic.mosk) */
 
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   function es(){ return lg() === 'es'; }
@@ -13552,19 +13564,19 @@ discountMaxPct of the price);
   }
   function S(){
     return es() ? {
-      mktTitle: 'MERCADO DE ARENAS', mktNote: 'Compra y vende arenas (los escenarios de pelea) con otros jugadores, al precio que ponga el vendedor. Al publicar, tu arena queda apartada hasta que se venda o canceles. Sin comisión: el vendedor recibe el importe completo.',
-      empty: 'Nadie vende arenas todavía — sé el primero.', buy: 'COMPRAR', seller: 'Vendedor',
+      mktTitle: 'MERCADO DE ARENAS', mktNote: 'Compra y vende arenas (los escenarios de pelea) con otros jugadores, al precio que ponga el vendedor. Al publicar, tu arena queda apartada hasta que se venda o canceles. Al vender pagas un impuesto del 50% que baja 10 puntos por cada brillante que tengas (con 5 brillantes vendes sin impuesto). El impuesto va a la casa.',
+      empty: 'Nadie vende arenas todavía — sé el primero.', buy: 'COMPRAR', seller: 'Vendedor', yourTax: 'Tu impuesto al vender ahora',
       sellTitle: 'VENDER UNA ARENA', sellBtn: 'PUBLICAR', sellOk: '✅ ¡Arena publicada!', sellShort: '❌ Esa arena no es tuya.', sellListed: '❌ Esa arena ya está en venta.', sellNone: 'No tienes arenas para vender — gana una en el mint aleatorio del Mercado.',
       priceBad: 'Escribe un precio en Stars — un número entero de 1 a 1.000.000.', fail: 'No se pudo — intenta de nuevo.',
-      mineTitle: 'MIS ARENAS EN VENTA', mineEmpty: 'Sin arenas tuyas en venta todavía.', cancel: 'CANCELAR', stLive: 'EN VENTA', stSold: 'VENDIDA', stCancelled: 'CANCELADA',
+      mineTitle: 'MIS ARENAS EN VENTA', mineEmpty: 'Sin arenas tuyas en venta todavía.', cancel: 'CANCELAR', stLive: 'EN VENTA', stSold: 'VENDIDA', stCancelled: 'CANCELADA', net: 'recibiste', taxWord: 'impuesto',
       boughtTitle: 'MIS COMPRAS DE ARENAS',
       rar: { common: 'Común', rare: 'Rara', epic: 'Épica', legendary: 'Legendaria' }
     } : {
-      mktTitle: 'ARENA MARKET', mktNote: 'Buy and sell arenas (the fight backdrops) with other players, at the price the seller sets. Listing holds your arena in escrow until it sells or you cancel. No fee: the seller receives the full amount.',
-      empty: 'Nobody is selling arenas yet — be the first.', buy: 'BUY', seller: 'Seller',
+      mktTitle: 'ARENA MARKET', mktNote: 'Buy and sell arenas (the fight backdrops) with other players, at the price the seller sets. Listing holds your arena in escrow until it sells or you cancel. Selling pays a 50% tax that drops 10 points per brilliant you hold (5 brillantes = tax-free). The tax goes to the house.',
+      empty: 'Nobody is selling arenas yet — be the first.', buy: 'BUY', seller: 'Seller', yourTax: 'Your selling tax right now',
       sellTitle: 'SELL AN ARENA', sellBtn: 'LIST', sellOk: '✅ Arena listed!', sellShort: '❌ That arena is not yours.', sellListed: '❌ That arena is already listed.', sellNone: 'You have no arenas to sell — win one in the Market random mint.',
       priceBad: 'Enter a price in Stars — a whole number from 1 to 1,000,000.', fail: 'It could not be done — try again.',
-      mineTitle: 'MY ARENA LISTINGS', mineEmpty: 'No arena listings of yours yet.', cancel: 'CANCEL', stLive: 'FOR SALE', stSold: 'SOLD', stCancelled: 'CANCELLED',
+      mineTitle: 'MY ARENA LISTINGS', mineEmpty: 'No arena listings of yours yet.', cancel: 'CANCEL', stLive: 'FOR SALE', stSold: 'SOLD', stCancelled: 'CANCELLED', net: 'you received', taxWord: 'tax',
       boughtTitle: 'MY ARENA PURCHASES',
       rar: { common: 'Common', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' }
     };
@@ -13604,14 +13616,20 @@ discountMaxPct of the price);
       b.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('arena', b.getAttribute('data-arena-buy')); });
     });
   }
+  function myTaxPct(){
+    return Math.max(0, taxPct - taxOff * myBrill);
+  }
   function loadBoard(){
     call('tgArenaList', {}).then(function(d){
       if (!d || !d.ok) return;
       board = d.listings || [];
       if (d.minStars) minStars = d.minStars;
       if (d.maxStars) maxStars = d.maxStars;
+      if (d.taxPct != null) taxPct = d.taxPct;
+      if (d.taxOffPerBrill != null) taxOff = d.taxOffPerBrill;
       boardLoaded = true;
       renderBoard();
+      paintStatic();
     });
   }
   /* ---- the sell form ---- */
@@ -13661,6 +13679,7 @@ discountMaxPct of the price);
         var row = '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="bgs/bg-' + Number(l.bgId) + '.webp" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
           + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(bgName(Number(l.bgId))) + '</b>'
           + '<small class="ffmktMineAddr">⭐ ' + Number(l.priceStars || 0) + ' · ' + escH(st) + '</small></span></div>';
+        if (l.status === 'sold') row += '<div class="ffmktMineMeta"><small>' + escH(L.net) + ' ⭐ ' + Number(l.sellerNet || 0) + ' · ' + escH(L.taxWord) + ' ⭐ ' + Number(l.taxStars || 0) + ' (' + Number(l.taxPct || 0) + '%)</small></div>';
         if (l.status === 'live') row += '<button type="button" class="cancel" data-arena-cancel="' + escH(l.id) + '">' + escH(L.cancel) + '</button>';
         return row + '</div>';
       }).join('');
@@ -13692,7 +13711,7 @@ discountMaxPct of the price);
   function paintStatic(){
     var L = S();
     if (titleEl) titleEl.textContent = L.mktTitle;
-    if (noteEl) noteEl.textContent = L.mktNote;
+    if (noteEl) noteEl.textContent = L.mktNote + ' · ' + L.yourTax + ': ' + myTaxPct() + '%';
     if (sellTitleEl) sellTitleEl.textContent = L.sellTitle;
     if (mineTitleEl) mineTitleEl.textContent = L.mineTitle;
     var sb = document.getElementById('tgArenaSellBtn'); if (sb) sb.textContent = L.sellBtn;
@@ -13703,6 +13722,7 @@ discountMaxPct of the price);
   var lastBoardAt = 0;
   window.__tgArenaApply = function(d){
     if (d && Array.isArray(d.bgs)) { ownedBgs = d.bgs.slice(); renderSellSel(); renderBoard(); }
+    if (d && d.mosk && d.mosk.brill != null) myBrill = Math.max(0, Math.floor(Number(d.mosk.brill) || 0));
     paintStatic();
     var now = Date.now();
     if (!boardLoaded || now - lastBoardAt > 5000) { lastBoardAt = now; loadBoard(); }

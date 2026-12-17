@@ -12420,16 +12420,23 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
      single crediting point, exactly like a moskito lot — the
      arena is an in-game ledger item, so there is no chain
      transfer to wait for: the id joins the buyer's owned set
-     (it left the seller's at list time, into escrow) and the
-     seller is credited the FULL price in internal Stars —
-     no fee. The listing is re-read at credit time; if it is
-     no longer live (sold or cancelled first) this throws and
-     the payment lands as credit_failed for the owner's
-     manual review, exactly like the mosk branch. A buyer who
+     (it left the seller's at list time, into escrow). The
+     listing is re-read at credit time; if it is no longer
+     live (sold or cancelled first) this throws and the
+     payment lands as credit_failed for the owner's manual
+     review, exactly like the mosk branch. A buyer who
      already owns the arena is refused here too (the quote
      refuses first; this is the backstop both routes settle
-     through). NO referral / commission accrual: those
-     qualifiers are whitelists and never match 'arena:*'. */
+     through). GG-08E5EF: the settlement carries the SAME
+     sale tax as a moskito lot — the seller is credited
+     (price - tax) in internal Stars, the tax computed by
+     tgMoskTaxPct off his SYNCED record at settlement time
+     (50% less 10 points per brillante he holds, floored at
+     0) and landed on the owner's (house) internal Stars
+     balance, exactly as the mosk branch above does it. NO
+     referral / commission accrual: those qualifiers are
+     whitelists and never match 'arena:*' (the tax is not a
+     commission). */
   if (product.startsWith('arena:')) {
     const id = product.slice(6);
     const l = await tgArenaGet(id);
@@ -12445,21 +12452,36 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     p.bgs.sort((a, b) => a - b);
     tgBoostsClean(p, now);
     await tgSavePlayer(p);
-    /* The seller's full price, in internal Stars — loaded
-       fresh AFTER the buyer save, so a sale where the seller
-       record is re-read here lands every figure once. */
     const price = Math.floor(Number(l.priceStars) || 0);
+    /* The seller's net, in internal Stars — his record is
+       loaded fresh AFTER the buyer save and SYNCED, so the
+       tax reads the brillantes he holds at settlement; the
+       save lands every figure exactly once. */
     const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
-    sp.stars = Math.max(0, Math.floor(Number(sp.stars) || 0)) + price;
+    tgMoskSync(sp);
+    const taxPct = tgMoskTaxPct(sp);
+    const tax = Math.floor(price * taxPct / 100);
+    const net = price - tax;
+    sp.stars = Math.max(0, Math.floor(Number(sp.stars) || 0)) + net;
     await tgSavePlayer(sp);
+    /* The house tax — the owner's own record, loaded fresh
+       AFTER the seller save, exactly as the mosk branch. */
+    if (tax > 0) {
+      const hp = (await tgGetPlayer(TG_ADMIN_ID)) || tgBlankPlayer(TG_ADMIN_ID, now);
+      hp.stars = Math.max(0, Math.floor(Number(hp.stars) || 0)) + tax;
+      await tgSavePlayer(hp);
+    }
     l.status = 'sold';
     l.buyerId = String(uid);
     l.paidStars = price;
+    l.taxStars = tax;
+    l.taxPct = taxPct;
+    l.sellerNet = net;
     l.payMethod = (inv && inv.status === 'balance') ? 'balance' : 'stars';
     l.chargeId = String(chargeId || '');
     l.soldAt = now;
     await tgArenaSave(l);
-    return { kind: 'arena', listingId: id, bgId, priceStars: price };
+    return { kind: 'arena', listingId: id, bgId, priceStars: price, taxStars: tax, sellerNet: net };
   }
   if (product === 'lives') {
     tgBoostsClean(p, now); tgBgsClean(p);
@@ -13333,8 +13355,11 @@ async function tgMoskQuote(uid, product) {
    effect in the same write) — and a completed purchase moves
    it into the buyer's `bgs` at the single crediting point.
    The seller sets the price (whole Stars, the NFT market's
-   own 1..1,000,000 bounds) and is credited the FULL amount
-   in internal Stars — no fee, and NO referral / commission
+   own 1..1,000,000 bounds) and is credited the price MINUS
+   the sale tax in internal Stars (GG-08E5EF: the SAME tax
+   as the moskito market — tgMoskTaxPct, 50% less 10 points
+   per brillante the seller holds, floored at 0; the tax
+   lands on the house record), and NO referral / commission
    accrual: tgCommissionQualifies / tgRefEarnQualifies are
    whitelists and never match 'arena:*'. Listings live under
    tg:bgmkt:<id>; the default arena (id 0) belongs to
@@ -13391,6 +13416,8 @@ function tgArenaMineView(l) {
     ...tgArenaPublic(l),
     buyerId: String(l.buyerId || ''), soldAt: Number(l.soldAt || 0),
     paidStars: Math.floor(Number(l.paidStars) || 0), payMethod: String(l.payMethod || ''),
+    taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Math.floor(Number(l.taxPct) || 0),
+    sellerNet: Math.floor(Number(l.sellerNet) || 0),
   };
 }
 /* The buyer-aware price of an arena listing — tgMoskQuote's
@@ -16210,6 +16237,11 @@ export async function tgHandler(req, res) {
       return res.status(200).json({
         ok: true, listings: live,
         minStars: TG_ARENA_MIN_STARS, maxStars: TG_ARENA_MAX_STARS,
+        /* GG-08E5EF: the arena sale tax is the moskito tax —
+           the board advertises the same base/off figures
+           tgMoskList serves, so the page can show a seller
+           his current tax exactly like the moskito board. */
+        taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL,
       });
     }
     /* Bot relay (GG-EC94CD): the companion bot forwards
@@ -16836,7 +16868,7 @@ export async function tgHandler(req, res) {
            the moskito board's quote. */
         const q = await tgArenaQuote(uid, product);
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
-        priced = { stars: q.stars, title: 'Frog Fight Arena', desc: 'An arena from another player — it lands in your wallet the moment the payment settles, and the seller receives the full amount. / Una arena de otro jugador — llega a tu billetera en cuanto el pago se confirma, y el vendedor recibe el importe completo.' };
+        priced = { stars: q.stars, title: 'Frog Fight Arena', desc: 'An arena from another player — it lands in your wallet the moment the payment settles, and the seller receives the price minus the market tax. / Una arena de otro jugador — llega a tu billetera en cuanto el pago se confirma, y el vendedor recibe el precio menos el impuesto del mercado.' };
         invExtra.arena = { listingId: product.slice(6) };
       } else if (product.startsWith('pvp:')) {
         /* GG-BBEF86: while PvP TEST MODE is on, the stake is
@@ -17967,7 +17999,8 @@ export async function tgHandler(req, res) {
         id: tgArenaId(), sellerId: uid, sellerName: p.name || '',
         bgId, priceStars: price,
         status: 'live', created: now,
-        buyerId: '', paidStars: 0, payMethod: '', chargeId: '', soldAt: 0,
+        buyerId: '', paidStars: 0, taxStars: 0, taxPct: 0, sellerNet: 0,
+        payMethod: '', chargeId: '', soldAt: 0,
       };
       await tgArenaSave(listing);
       const s2 = await tgGetState(uid);
