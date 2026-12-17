@@ -1644,7 +1644,8 @@ body.playing #tgStrip{display:none!important}
       <div id="ffmktMine"><p class="note" data-i="ffmktMineEmpty">No listings of yours yet.</p></div>
       <!-- GG-A87127: the P2P MOSKITO market — its own section of
            this view (Goliath): fixed prices set by the owner
-           (no custom prices), lots of 10+, a sale tax that
+           (no custom prices), per-class minimum lots
+           (GG-44972E: 🪵 10 · 🥈 5 · 💎 1), a sale tax that
            shrinks 10 points per brillante the seller holds.
            Buying runs through the SAME Stars pay sheet as every
            good here (kind 'mosk'). The module at the end of
@@ -1660,7 +1661,7 @@ body.playing #tgStrip{display:none!important}
           <option value="plata">🥈 Plata</option>
           <option value="brill">💎 Brillante</option>
         </select>
-        <input type="number" id="tgMoskSellQty" min="10" step="1" placeholder="≥ 10" style="width:96px">
+        <input type="number" id="tgMoskSellQty" min="1" step="1" placeholder="≥ 10" style="width:96px">
         <button type="button" class="btn gold" id="tgMoskSellBtn">LIST</button>
       </div>
       <div id="tgMoskSellLine" class="note" style="margin-top:6px"></div>
@@ -12607,7 +12608,7 @@ discountMaxPct of the price);
         'Tu ventanita de moskitos está en la billetera: toca el botón circular 🦟 y se despliega tu tira con tus cantidades, tu avance y los canjes.',
         '🎁 CANJES: 10 plata + 50 palo → cofre de MADERA · 30 plata + 150 palo → cofre de BRONCE · 50 plata + 250 palo → cofre de PLATA · 1 brillante → cofre de ORO. El cofre se abre al momento y sus potenciadores caen en tu billetera.',
         '🐸 RANA GRATIS: 50 palo + 2.410 huevas → una rana nueva, entregada por el dueño como un mint normal. Su recompensa del Rey queda a la MITAD (−50%) para siempre: la marca −50% se ve en su carta y en cualquier venta, y viaja con la rana si la vendes.',
-        '🛒 MERCADO DE MOSKITOS: en el Mercado P2P hay una sección de moskitos con precios FIJOS del juego (palo ⭐ 1 · plata ⭐ 10 · brillante ⭐ 100 cada uno) — no hay precios libres. Se venden en lotes de 10 o más.',
+        '🛒 MERCADO DE MOSKITOS: en el Mercado P2P hay una sección de moskitos con precios FIJOS del juego (palo ⭐ 1 · plata ⭐ 10 · brillante ⭐ 100 cada uno) — no hay precios libres. Lotes mínimos por tipo: 🪵 palo 10 · 🥈 plata 5 · 💎 brillante 1.',
         'Al vender pagas un impuesto del 50% del total, que va a la casa. Por cada brillante que TÚ tengas, el impuesto baja 10 puntos: con 5 brillantes vendes sin impuesto (0%).',
         'Al comprar, los moskitos llegan a tu billetera en cuanto el pago se confirma. Puedes cancelar tu lote cuando quieras y los moskitos vuelven a tu billetera.']],
       ['⚙️ Ajustes', [
@@ -12723,7 +12724,7 @@ discountMaxPct of the price);
         'Your moskito window is in your wallet: tap the round 🦟 button and your strip unfolds with your counts, your progress and the exchanges.',
         '🎁 EXCHANGES: 10 silver + 50 wood → WOOD chest · 30 silver + 150 wood → BRONZE chest · 50 silver + 250 wood → SILVER chest · 1 brilliant → GOLD chest. The chest opens on the spot and its boosts land in your wallet.',
         '🐸 FREE FROG: 50 wood + 2,410 spawn → a brand-new frog, delivered by the owner like a normal mint. Its King bounty stays HALVED (−50%) forever: the −50% mark shows on its card and on any sale, and it travels with the frog if you sell it.',
-        '🛒 MOSKITO MARKET: the P2P Market has a moskito section with FIXED game prices (wood ⭐ 1 · silver ⭐ 10 · brilliant ⭐ 100 each) — no custom prices. Sold in lots of 10 or more.',
+        '🛒 MOSKITO MARKET: the P2P Market has a moskito section with FIXED game prices (wood ⭐ 1 · silver ⭐ 10 · brilliant ⭐ 100 each) — no custom prices. Minimum lots per type: 🪵 wood 10 · 🥈 silver 5 · 💎 brilliant 1.',
         'Selling pays a 50% tax on the total, which goes to the house. For every brilliant YOU hold, the tax drops 10 points: with 5 brillantes you sell tax-free (0%).',
         'When you buy, the moskitos land in your wallet the moment the payment settles. You can cancel your lot any time and the moskitos return to your wallet.']],
       ['⚙️ Settings', [
@@ -12999,7 +13000,8 @@ discountMaxPct of the price);
   var open = false;         /* the strip unfolded */
   var board = [];           /* tgMoskList rows */
   var fixed = { palo: 1, plata: 10, brill: 100 };
-  var minLot = 10, taxPct = 50, taxOff = 10;
+  var minLot = { palo: 10, plata: 5, brill: 1 }, taxPct = 50, taxOff = 10;   /* GG-44972E: per-class minimum lot */
+  function minLotFor(tp){ var dflt = { palo: 10, plata: 5, brill: 1 }; var n = minLot && minLot[tp]; return (typeof n === 'number' && n > 0) ? Math.floor(n) : (dflt[tp] || 1); }
   var boardLoaded = false, mineLoaded = false;
 
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
@@ -13023,9 +13025,9 @@ discountMaxPct of the price);
       mintName: '🐸 RANA NUEVA GRATIS', mintSub: 'Un Frog Fighter nuevo, entregado por el dueño. Su botín del Rey queda a la mitad (−50%) para siempre, marcado en su carta.',
       costPalo: 'palo', costPlata: 'plata', costBrill: 'brillante', costHuevas: 'huevas',
       insufficient: '❌ No te alcanza todavía.', working: '⏳ Canjeando…', doneChest: '✅ ¡Cofre abierto! Recibiste: ', doneMint: '✅ ¡Pedido creado! El dueño te entregará tu rana — mira el cartel de entrega (24 h).', fail: 'No se pudo canjear — intenta de nuevo.',
-      mktTitle: 'MERCADO DE MOSKITOS', mktNote: 'Precios fijos del juego — sin precios libres. Lotes de 10 o más. Al vender pagas un impuesto del 50% que baja 10 puntos por cada brillante que tengas (con 5 brillantes vendes sin impuesto). El impuesto va a la casa.',
+      mktTitle: 'MERCADO DE MOSKITOS', mktNote: 'Precios fijos del juego — sin precios libres. Lotes mínimos: 🪵 10 · 🥈 5 · 💎 1. Al vender pagas un impuesto del 50% que baja 10 puntos por cada brillante que tengas (con 5 brillantes vendes sin impuesto). El impuesto va a la casa.',
       empty: 'Nadie vende moskitos todavía — sé el primero.', buy: 'COMPRAR', seller: 'Vendedor', each: 'c/u', yourTax: 'Tu impuesto al vender ahora',
-      sellTitle: 'VENDER MOSKITOS', sellBtn: 'PUBLICAR', sellOk: '✅ ¡Lote publicado!', sellShort: '❌ No tienes tantos moskitos.', sellLot: 'El lote mínimo es de 10.',
+      sellTitle: 'VENDER MOSKITOS', sellBtn: 'PUBLICAR', sellOk: '✅ ¡Lote publicado!', sellShort: '❌ No tienes tantos moskitos.', sellLot: 'El lote mínimo para este tipo es de ',
       mineTitle: 'MIS LOTES DE MOSKITOS', mineEmpty: 'Sin lotes tuyos todavía.', cancel: 'CANCELAR', stLive: 'EN VENTA', stSold: 'VENDIDO', stCancelled: 'CANCELADO', net: 'recibiste', taxWord: 'impuesto',
       boughtTitle: 'MIS COMPRAS DE MOSKITOS', typeNames: { palo: '🪵 Palo', plata: '🥈 Plata', brill: '💎 Brillante' }
     } : {
@@ -13036,9 +13038,9 @@ discountMaxPct of the price);
       mintName: '🐸 FREE NEW FROG', mintSub: 'A brand-new Frog Fighter, delivered by the owner. Its King bounty stays halved (−50%) forever, marked on its card.',
       costPalo: 'wood', costPlata: 'silver', costBrill: 'brilliant', costHuevas: 'spawn',
       insufficient: '❌ Not enough yet.', working: '⏳ Exchanging…', doneChest: '✅ Chest opened! You received: ', doneMint: '✅ Order created! The owner will deliver your frog — watch the delivery sign (24 h).', fail: 'The exchange failed — try again.',
-      mktTitle: 'MOSKITO MARKET', mktNote: 'Fixed game prices — no custom prices. Lots of 10 or more. Selling pays a 50% tax that drops 10 points per brilliant you hold (5 brillantes = tax-free). The tax goes to the house.',
+      mktTitle: 'MOSKITO MARKET', mktNote: 'Fixed game prices — no custom prices. Minimum lots: 🪵 10 · 🥈 5 · 💎 1. Selling pays a 50% tax that drops 10 points per brilliant you hold (5 brillantes = tax-free). The tax goes to the house.',
       empty: 'Nobody is selling moskitos yet — be the first.', buy: 'BUY', seller: 'Seller', each: 'each', yourTax: 'Your selling tax right now',
-      sellTitle: 'SELL MOSKITOS', sellBtn: 'LIST', sellOk: '✅ Lot listed!', sellShort: '❌ You do not have that many moskitos.', sellLot: 'The minimum lot is 10.',
+      sellTitle: 'SELL MOSKITOS', sellBtn: 'LIST', sellOk: '✅ Lot listed!', sellShort: '❌ You do not have that many moskitos.', sellLot: 'The minimum lot for this type is ',
       mineTitle: 'MY MOSKITO LOTS', mineEmpty: 'No lots of yours yet.', cancel: 'CANCEL', stLive: 'FOR SALE', stSold: 'SOLD', stCancelled: 'CANCELLED', net: 'you received', taxWord: 'tax',
       boughtTitle: 'MY MOSKITO PURCHASES', typeNames: { palo: '🪵 Wood', plata: '🥈 Silver', brill: '💎 Brilliant' }
     };
@@ -13153,7 +13155,7 @@ discountMaxPct of the price);
       if (!d || !d.ok) return;
       board = d.listings || [];
       if (d.fixed) fixed = d.fixed;
-      if (d.minLot) minLot = d.minLot;
+      if (d.minLot) minLot = (typeof d.minLot === 'object') ? d.minLot : { palo: d.minLot, plata: d.minLot, brill: d.minLot };
       if (d.taxPct != null) taxPct = d.taxPct;
       if (d.taxOffPerBrill != null) taxOff = d.taxOffPerBrill;
       boardLoaded = true;
@@ -13164,6 +13166,8 @@ discountMaxPct of the price);
     var el = document.getElementById('tgMoskSellLine'); if (!el || !last) return;
     var tp = (document.getElementById('tgMoskSellType') || {}).value || 'palo';
     var L = S();
+    var qEl = document.getElementById('tgMoskSellQty');
+    if (qEl) { var ml = minLotFor(tp); qEl.min = ml; qEl.placeholder = '≥ ' + ml; }
     el.textContent = escH(L.typeNames[tp]) + ': × ' + Number(last[tp] || 0) + ' · ⭐ ' + Number(fixed[tp] || 0) + ' ' + L.each;
   }
   function myTaxPct(){
@@ -13212,13 +13216,13 @@ discountMaxPct of the price);
     var tp = (document.getElementById('tgMoskSellType') || {}).value || 'palo';
     var qty = Math.floor(Number((document.getElementById('tgMoskSellQty') || {}).value || 0));
     var lineEl = document.getElementById('tgMoskSellLine');
-    if (!(qty >= minLot)) { if (lineEl) lineEl.textContent = L.sellLot; return; }
+    if (!(qty >= minLotFor(tp))) { if (lineEl) lineEl.textContent = L.sellLot + minLotFor(tp) + '.'; return; }
     if (!last || (last[tp] || 0) < qty) { if (lineEl) lineEl.textContent = L.sellShort; return; }
     var sellId = 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
     call('tgMoskSell', { type: tp, qty: qty, sellId: sellId }).then(function(d){
       if (!d) { if (lineEl) lineEl.textContent = L.fail; return; }
       if (d.mosk) { last = d.mosk; renderStrip(); }
-      if (d.ok === false) { if (lineEl) lineEl.textContent = d.code === 'mosk_insufficient' ? L.sellShort : (d.code === 'mosk_lot' ? L.sellLot : L.fail); return; }
+      if (d.ok === false) { if (lineEl) lineEl.textContent = d.code === 'mosk_insufficient' ? L.sellShort : (d.code === 'mosk_lot' ? L.sellLot + (d.minLot || minLotFor(tp)) + '.' : L.fail); return; }
       if (lineEl) lineEl.textContent = L.sellOk;
       var q = document.getElementById('tgMoskSellQty'); if (q) q.value = '';
       loadBoard(); loadMine();

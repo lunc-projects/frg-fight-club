@@ -12983,8 +12983,9 @@ async function tgMintPendingFor(uid) {
    report's hard build requirement (an unmarked resale would
    be a trust problem).
 
-   P2P MOSKITO MARKET (tg:moskmkt:<id>): lots of >= 10 of one
-   class at the FIXED config price (moskPaloStars /
+   P2P MOSKITO MARKET (tg:moskmkt:<id>): lots of one class at
+   the per-class minimum (GG-44972E: palo 10 / plata 5 /
+   brill 1) at the FIXED config price (moskPaloStars /
    moskPlataStars / moskBrillStars — the listing snapshots
    its unit price at creation). Buying runs through the
    existing Stars paths (product 'mosk:<id>' — Telegram
@@ -13002,7 +13003,7 @@ async function tgMintPendingFor(uid) {
 const TG_MOSK_PALO_PER = 21;        /* manual lives per palo */
 const TG_MOSK_PLATA_PER = 148;      /* manual lives per plata */
 const TG_MOSK_BRILL_PER = 1000;     /* lifetime King wins per brillante */
-const TG_MOSK_MIN_LOT = 10;         /* P2P minimum lot */
+const TG_MOSK_MIN_LOT = { palo: 10, plata: 5, brill: 1 }; /* GG-44972E: P2P minimum lot per class */
 const TG_MOSK_TAX_PCT = 50;         /* P2P sale tax, percent */
 const TG_MOSK_TAX_OFF_BRILL = 10;   /* tax points off per brillante the seller holds */
 const TG_MOSK_MINT_PALO = 50;       /* free-mint exchange: palo cost */
@@ -17313,8 +17314,8 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ...(await tgPublic(p, s2, '')), exchanged: { kind: 'chest', chest: chestCode, boosts: drawn } });
     }
 
-    /* List a moskito lot: >= TG_MOSK_MIN_LOT of one class at
-       the FIXED config price (no custom prices — the listing
+    /* List a moskito lot: >= TG_MOSK_MIN_LOT[type] of one class
+       at the FIXED config price (no custom prices — the listing
        snapshots its unit price, so a later config edit never
        reprices a standing lot). The moskitos leave the
        seller's balance at listing time (escrowed on the
@@ -17324,8 +17325,8 @@ export async function tgHandler(req, res) {
       const type = String(body.type || '').trim().toLowerCase();
       if (!TG_MOSK_TYPES.includes(type)) return res.status(400).json({ ok: false, error: 'bad type' });
       const qty = Math.floor(Number(body.qty));
-      if (!Number.isFinite(qty) || qty < TG_MOSK_MIN_LOT || qty > 100000) {
-        return res.status(400).json({ ok: false, error: 'lot too small', code: 'mosk_lot', minLot: TG_MOSK_MIN_LOT });
+      if (!Number.isFinite(qty) || qty < TG_MOSK_MIN_LOT[type] || qty > 100000) {
+        return res.status(400).json({ ok: false, error: 'lot too small', code: 'mosk_lot', minLot: TG_MOSK_MIN_LOT[type] });
       }
       const sellId = String(body.sellId || '').trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(sellId)) return res.status(400).json({ ok: false, error: 'bad sell id' });
