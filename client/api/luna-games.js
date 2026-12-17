@@ -14989,6 +14989,7 @@ async function tgPondTouch(p, now, fresh) {
    entry sheet showed the player. New stays are created
    with directFrom 0. */
 const TG_CAVE_MS = 6 * 3600 * 1000;          /* the stay: 6 hours */
+const TG_CAVE_REST_MS = 24 * 3600 * 1000;    /* GG-242398: after LEAVING the cave a fighter rests 24h before it can enter again */
 const TG_CAVE_MAX_RUNS = 20;                 /* up to 20 runs (lives) per stay */
 const TG_CAVE_RUN_MS = TG_CAVE_MS / TG_CAVE_MAX_RUNS; /* one run every 18 minutes */
 const TG_CAVE_BANDS = [[0.45, 0.50], [0.50, 0.60], [0.60, 0.75], [0.80, 0.95]]; /* GG-B3334A: Goliath's win-rate bands by equipped boost count (were 65-75 / 75-85 / 85-92 / 100) */
@@ -15094,8 +15095,16 @@ function tgCaveNorm(p) {
   const claimed = out.filter((st) => st.claimed);
   const keepClaimed = new Set(claimed.slice(-3).map((st) => st.id));
   const kept = out.filter((st) => !st.claimed || keepClaimed.has(st.id));
-  const changed = JSON.stringify((p && p.caves) || null) !== JSON.stringify(kept);
+  let changed = JSON.stringify((p && p.caves) || null) !== JSON.stringify(kept);
   if (p) p.caves = kept;
+  /* GG-242398: the rest map is normalized alongside the
+     stays — lapsed rests are pruned so the record never
+     grows stale entries (a rest still in force is kept). */
+  const rest = tgCaveRestMap(p);
+  const nowMs = Date.now();
+  for (const a of Object.keys(rest)) if (rest[a] <= nowMs) delete rest[a];
+  if (JSON.stringify((p && p.caveRest) || null) !== JSON.stringify(rest)) changed = true;
+  if (p) p.caveRest = rest;
   return changed;
 }
 /* The unclaimed stay holding an address, or null — the cave
@@ -15110,6 +15119,29 @@ function tgCaveLockFor(p, addrRaw) {
     if (st.addr === addrRaw && !st.claimed) return st;
   }
   return null;
+}
+/* GG-242398 (Goliath): the 24h CAVE REST. When a fighter
+   LEAVES the cave — at rescue, the game's only exit — its
+   rest clock starts: p.caveRest maps the fighter's raw
+   address to the ms epoch at which it may enter again
+   (rescue time + TG_CAVE_REST_MS). The map lives on the
+   player record so BOTH send paths (single + batch) read
+   the same truth. The rest is CAVE-ONLY: manual play and
+   PvP never consult it. */
+function tgCaveRestMap(p) {
+  const raw = (p && p.caveRest && typeof p.caveRest === 'object' && !Array.isArray(p.caveRest)) ? p.caveRest : {};
+  const out = {};
+  for (const k of Object.keys(raw)) {
+    const a = tgTonRaw(String(k || ''));
+    const u = Math.floor(Number(raw[k]) || 0);
+    if (a && u > 0) out[a] = u;
+  }
+  return out;
+}
+/* The ms epoch a fighter's cave rest ends (0 = not resting). */
+function tgCaveRestUntil(p, addrRaw) {
+  if (!p || !addrRaw) return 0;
+  return Math.floor(Number(tgCaveRestMap(p)[addrRaw]) || 0);
 }
 /* How many of the stay's runs have come due by `now` — one
    every TG_CAVE_RUN_MS from the start, all of them at endsAt. */
@@ -15331,7 +15363,13 @@ function tgCaveView(p, now) {
       halfPay: !!st.halfPay && !st.evolved, /* GG-A87127 + GG-51ECA2: the page marks the stay's fighter as a half-pay moskito frog — only while the penalty applies (no ready evolution) */
     });
   }
-  return { stays, committed };
+  /* GG-242398: the fighters still RESTING after their last
+     rescue (raw addr + the ms epoch the rest ends), so the
+     desk can show the countdown chip and grey the pickers. */
+  const rest = [];
+  const restMap = tgCaveRestMap(p);
+  for (const a of Object.keys(restMap)) if (restMap[a] > now) rest.push({ addr: a, restUntil: restMap[a] });
+  return { stays, committed, rest };
 }
 
 /* ================= PvP CHALLENGES (GG-7EB666, Goliath) =================
@@ -15424,7 +15462,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = 'b3334a-1';
+const TG_PVP_BUILD = '242398-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -19249,7 +19287,9 @@ export async function tgHandler(req, res) {
        tgCaveSend: send one owned NFT to the cave. Ownership is
        re-verified FRESH (the GG-6C6B65 pay-time discipline);
        a pending evolution refuses (the fighter is locked
-       already), an NFT already in the cave refuses, and the
+       already), an NFT already in the cave refuses, a fighter
+       still inside its 24h post-cave REST refuses
+       (GG-242398), and the
        chosen boosts (up to 3, owned instances, none committed
        to another stay) set the win-rate band. The lives are
        debited HERE, at entry — free daily lives first, then
@@ -19281,6 +19321,11 @@ export async function tgHandler(req, res) {
       const pend = tgEvoPendingFor(p, addrRaw, now);
       if (pend) return res.status(409).json({ ok: false, error: 'evo_locked', code: 'evo_locked', readyAt: pend.readyAt, retryAfterMs: Math.max(0, pend.readyAt - now) });
       if (tgCaveLockFor(p, addrRaw)) return res.status(409).json({ ok: false, error: 'cave_busy', code: 'cave_busy' });
+      /* GG-242398: a fighter that left the cave RESTS 24h
+         before it can enter again (the stamp lands at
+         rescue — see tgCaveRescue). */
+      const restUntil = tgCaveRestUntil(p, addrRaw);
+      if (restUntil > now) return res.status(409).json({ ok: false, error: 'cave_resting', code: 'cave_resting', restUntil, retryAfterMs: restUntil - now });
       /* The boost pick: up to 3 OWNED live instances, each at
          most once, none already committed to an unclaimed stay
          (two stays never share a boost). */
@@ -19444,6 +19489,11 @@ export async function tgHandler(req, res) {
         const pend = tgEvoPendingFor(p, addrRaw, now);
         if (pend) return res.status(409).json({ ok: false, error: 'evo_locked', code: 'evo_locked', addr: addrRaw, readyAt: pend.readyAt, retryAfterMs: Math.max(0, pend.readyAt - now) });
         if (tgCaveLockFor(p, addrRaw)) return res.status(409).json({ ok: false, error: 'cave_busy', code: 'cave_busy', addr: addrRaw });
+        /* GG-242398: a resting fighter anywhere in the batch
+           refuses the WHOLE batch here, in validation — zero
+           debits, and the answer names the resting fighter. */
+        const restUntilB = tgCaveRestUntil(p, addrRaw);
+        if (restUntilB > now) return res.status(409).json({ ok: false, error: 'cave_resting', code: 'cave_resting', addr: addrRaw, name: String(item.name || ''), restUntil: restUntilB, retryAfterMs: restUntilB - now });
         if (listed.has(addrRaw)) return res.status(409).json({ ok: false, error: 'listed', code: 'listed', addr: addrRaw });
         const refs = [];
         const seenK = new Set();
@@ -19620,6 +19670,15 @@ export async function tgHandler(req, res) {
       fstay.claimed = true;
       fstay.claimedAt = now;
       tgCaveNorm(fresh); /* prune older claimed stays */
+      /* GG-242398: LEAVING the cave starts the fighter's 24h
+         REST — stamped on this same claim write, so every
+         exit path (a completed stay, an early rescue, a
+         zero-run exit) starts the identical clock. A replay
+         of the rescue finds the stay claimed above and never
+         re-stamps. */
+      const restMap = tgCaveRestMap(fresh);
+      restMap[fstay.addr] = now + TG_CAVE_REST_MS;
+      fresh.caveRest = restMap;
       await tgSavePlayer(fresh);
       if (feeSplit.feeNano > 0) {
         /* GG-B3334A: the Fund's 5%, converted at the live
