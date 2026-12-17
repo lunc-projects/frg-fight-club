@@ -14380,7 +14380,7 @@ async function tgLadderRows() {
     if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
     if (cursor === '0') break;
   }
-  const rows = [];
+  let rows = [];
   const now = Date.now();
   const cycId = tgCycle(now).id;
   for (let i = 0; i < keys.length; i += 100) {
@@ -14421,6 +14421,31 @@ async function tgLadderRows() {
         _w: String(p.wallet || ''),
       });
     }
+  }
+  /* GG-AA54E6 (Goliath): "Respeta la regla que pusiste" — the
+     ranking is for NFT OWNERS only: a candidate row ships only
+     when the player's linked wallet currently holds at least
+     one collection NFT, read through the game's own tgNftsFor
+     (the same ownership truth the huevas gate and the evo glow
+     use). No linked wallet = owns none = no row. A FAILED chain
+     read proves nothing either way, so the row is KEPT — the
+     same fail-toward-the-player discipline as tgOwnsCollectionNft:
+     a tonapi outage must never empty the board; the moment the
+     read succeeds, a proven non-owner's row is gone. This
+     filter lives ONLY in tgLadderRows (the TG surface's own
+     ladder) — Terra's ffrLadder is a different function and is
+     untouched. The GG-66049A sort below is unchanged. */
+  {
+    const kept = [];
+    for (const r of rows) {
+      const wRaw = tgTonRaw(r._w);
+      if (!wRaw) continue;
+      let items = null;
+      try { items = await tgNftsFor(wRaw, r._w); } catch (e) { items = null; }
+      if (items && !items.length) continue;
+      kept.push(r);
+    }
+    rows = kept;
   }
   /* GG-05ADA6 (Goliath): "incorpora un brillo a la fila del
      jugador que tenga un NFT evolucionado" — a row's evo flag is
@@ -15374,7 +15399,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = '765c2e-1';
+const TG_PVP_BUILD = 'aa54e6-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
