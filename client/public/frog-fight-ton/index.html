@@ -209,11 +209,17 @@ body::before{
 }
 @keyframes ffFly{ from{ transform:translateY(0);} to{ transform:translateY(-14px);} }
 #app{max-width:560px;margin:0 auto;padding:10px 10px 26px;position:relative;z-index:1;}
-.topbar{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
-.logoBadge{font-size:30px;filter:drop-shadow(0 0 12px rgba(23,214,124,.4));}
-.topTitle{flex:1;line-height:1.05;}
-.topTitle b{font-size:19px;letter-spacing:.1em;color:#f2f7f3;text-transform:uppercase;}
-.topTitle small{display:block;font-size:11px;font-weight:700;color:var(--gold);letter-spacing:1.6px;text-transform:uppercase;}
+/* GG-336131 (Goliath): the brand header is CENTERED now, with a
+   strong fighter-frog mark (brand-frog.webp, the game's cartoon
+   style — no more cute emoji) and a dynamic display title: heavy
+   italic, tight tracking, gold gradient — all from the page's own
+   font stack, no external fonts in the Telegram webview. */
+.topbar{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;margin-bottom:10px;}
+.logoBadge{line-height:0;}
+.logoBadge img{width:54px;height:54px;border-radius:50%;object-fit:cover;border:2px solid rgba(232,193,90,.65);box-shadow:0 0 16px rgba(23,214,124,.35),0 4px 10px rgba(0,0,0,.45);}
+.topTitle{line-height:1.05;}
+.topTitle b{display:inline-block;font-size:clamp(21px,6.4vw,27px);font-weight:900;font-style:italic;letter-spacing:.015em;color:#ffd75e;text-transform:uppercase;transform:skewX(-6deg);background:linear-gradient(180deg,#fff3c4 0%,#ffd75e 45%,#e8a91c 80%,#c07f10 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 2px 0 rgba(64,38,0,.55)) drop-shadow(0 3px 8px rgba(0,0,0,.45));white-space:nowrap;}
+.topTitle small{display:block;font-size:11px;font-weight:800;font-style:italic;color:var(--gold);letter-spacing:3.2px;text-transform:uppercase;transform:skewX(-6deg);margin-top:2px;white-space:nowrap;}
 /* GG-D1123E: #langSel lives in the ⚙️ settings sheet now (it was
    the round 🌐 button in the topbar) — same element, same i18n
    wiring, styled as a readable full-width dropdown for the sheet. */
@@ -1052,7 +1058,7 @@ body.playing #tgStrip{display:none!important}
        it rendered below the whole #tonBar and the owner never
        saw it. The 🎒 card keeps only the withdrawal rows. -->
   <div class="topbar">
-    <div class="logoBadge">🐸</div>
+    <div class="logoBadge"><img src="brand-frog.webp" alt="Frog Fight"></div>
     <div class="topTitle"><b>FROG FIGHT 1v1</b><small>FROGZTRIK · POND DOJO</small></div>
     <!-- GG-49EE31 (Goliath's photo): the ❤️ lives pill that sat
          here (#fflPill / #fflCount) is REMOVED — crossed out in
@@ -6543,7 +6549,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '892bc4-1';
+const PVP_BUILD = '336131-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
