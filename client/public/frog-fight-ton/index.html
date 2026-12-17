@@ -513,6 +513,12 @@ body.playing .topbar{display:none;}
    z-step, 415), driven by the 💰 VENDER card's folders. */
 #tgSellSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #tgSellSheet.open{display:flex}
+/* GG-765C2E: the moskito BUYER list sheet — #ffbListSheet's
+   twin (same z-step, 415), opened by the moskito market's
+   three type folders. */
+#tgMoskListSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#tgMoskListSheet.open{display:flex}
+#tgMoskListClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 #tgSellSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 .ffbRowItem button.tgSellCancelBtn{border-color:rgba(255,120,120,.55);background:linear-gradient(180deg,#e05555,#a32e2e 55%,#7c1d1d);color:#fff}
 .tgSellSec{margin:12px 0 4px;font-size:13px;font-weight:900;letter-spacing:.04em;color:var(--gold)}
@@ -1693,13 +1699,21 @@ body.playing #tgStrip{display:none!important}
            tgMoskCancel / tgMoskMine). -->
       <div class="subTitle" style="margin:14px 0 4px">🦟 <span id="tgMoskMktTitle">MOSKITO MARKET</span></div>
       <p class="note" id="tgMoskMktNote" style="margin:2px 0 8px"></p>
+      <!-- GG-765C2E (Goliath, correcting GG-121ECA): the buyer
+           board is NOT a card grid any more — it is three
+           folders (🪵 Palo · 🥈 Plata · 💎 Brillante), like
+           the boost shop's; a folder opens #tgMoskListSheet
+           with that type's live lots in rows + COMPRAR. The
+           module at the end of this file renders the folders
+           into #tgMoskMktBody. -->
       <div id="tgMoskMktBody"></div>
-      <!-- GG-E358D9: the standalone SELL MOSKITOS form is
-           GONE — moskitos sell from the 💰 VENDER card's
-           🦟 folder (#tgSellCard). The board above and MY
-           MOSKITO LOTS below are untouched. -->
-      <div class="subTitle" style="margin:12px 0 4px">📋 <span id="tgMoskMineTitle">MY MOSKITO LOTS</span></div>
-      <div id="tgMoskMine"></div>
+      <!-- GG-A75017 (Goliath): the MY MOSKITO LOTS section
+           that sat here is REMOVED — it duplicated the 💰
+           VENDER folder, which is now the ONLY place a seller
+           sees and cancels his live lots (grouped one slot
+           per type, GG-21D864). The tgMoskMine read itself is
+           untouched: the folder and the sold history ride it
+           as before. -->
       <!-- GG-698B4D: the P2P ARENA market — its own section of
            this view (Goliath): the background skins (renamed
            ARENAS by this same build) trade player-to-player at
@@ -1717,10 +1731,15 @@ body.playing #tgStrip{display:none!important}
       <div id="tgArenaMktBody"></div>
       <!-- GG-E358D9: the standalone SELL AN ARENA form is
            GONE — arenas sell from the 💰 VENDER card's
-           🏟️ folder (#tgSellCard). The board above and MY
-           ARENA LISTINGS below are untouched. -->
-      <div class="subTitle" style="margin:12px 0 4px">📋 <span id="tgArenaMineTitle">MY ARENA LISTINGS</span></div>
-      <div id="tgArenaMine"></div>
+           🏟️ folder (#tgSellCard).
+           GG-765C2E (Goliath): the MY ARENA LISTINGS section
+           that sat here is REMOVED, same ruling as the
+           moskito lots (GG-A75017) — it duplicated the 💰
+           VENDER 🏟️ folder, which is now the ONLY place a
+           seller sees and cancels his live arena listings.
+           The buyer board above stays a card grid; the
+           tgArenaMine read itself is untouched (the folder
+           rides it as before). -->
       <!-- GG-917CC4 + GG-8B4FF3: the 🔑 one-time-approval panel moved
            to Goliath's ADMIN tab at his request — it no longer sits
            on this market screen. -->
@@ -1973,6 +1992,20 @@ body.playing #tgStrip{display:none!important}
     <div class="ffGuideCard">
       <div class="ffSetHead"><b id="tgSellSheetTitle">💰</b><button type="button" id="tgSellSheetClose" aria-label="Close">✖</button></div>
       <div id="tgSellSheetBody"></div>
+    </div>
+  </div>
+
+  <!-- GG-765C2E (Goliath): the MOSKITO BUYER list sheet —
+       #ffbListSheet's twin (same family, same z-step: 415,
+       one below the pay sheet's 420, so buying from a row
+       opens the pay sheet ON TOP and closing it returns the
+       buyer to the rows). The moskito market's three type
+       folders open it; the moskito module at the end of this
+       file renders the open type's live lots as rows. -->
+  <div id="tgMoskListSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="tgMoskListTitle">🦟</b><button type="button" id="tgMoskListClose" aria-label="Close">✖</button></div>
+      <div id="tgMoskListBody"></div>
     </div>
   </div>
 
@@ -6510,7 +6543,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '14c735-1';
+const PVP_BUILD = '765c2e-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -13265,7 +13298,12 @@ discountMaxPct of the price);
    sell through tgMoskSell / tgMoskCancel / tgMoskMine, and a
    buy opens the shared Stars pay sheet with kind 'mosk' (the
    sheet's recipe reads window.__tgMoskItem off this module's
-   board snapshot). ES/EN; every other language gets EN. */
+   board snapshot). ES/EN; every other language gets EN.
+   GG-765C2E: the buyer board renders as three TYPE FOLDERS
+   (the boost shop's pattern) opening #tgMoskListSheet with
+   that type's buyable lots in rows; GG-A75017: the MY
+   MOSKITO LOTS section is gone from the market view — the
+   seller's lots live only in the 💰 VENDER folder. */
 (function(){
   'use strict';
   var API = '/api/luna-games?tg=1';
@@ -13280,8 +13318,8 @@ discountMaxPct of the price);
   var fixed = { palo: 1, plata: 10, brill: 100 };
   var minLot = { palo: 10, plata: 5, brill: 1 }, taxPct = 50, taxOff = 10, taxFloor = 2.5;   /* GG-44972E: per-class minimum lot · GG-B1C23C: the tax floor, served by tgMoskList */
   function minLotFor(tp){ var dflt = { palo: 10, plata: 5, brill: 1 }; var n = minLot && minLot[tp]; return (typeof n === 'number' && n > 0) ? Math.floor(n) : (dflt[tp] || 1); }
-  var boardLoaded = false, mineLoaded = false;
-  var mineLiveByType = {};   /* GG-21D864: the last MY MOSKITO LOTS snapshot's live lots, grouped by type for the one group cancel */
+  var boardLoaded = false;
+  var moskListType = null;   /* GG-765C2E: the type whose buyer folder is open in #tgMoskListSheet (null = closed) */
 
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   function es(){ return lg() === 'es'; }
@@ -13306,7 +13344,7 @@ discountMaxPct of the price);
       costPalo: 'palo', costPlata: 'plata', costBrill: 'brillante', costHuevas: 'huevas',
       insufficient: '❌ No te alcanza todavía.', working: '⏳ Canjeando…', doneChest: '✅ ¡Cofre abierto! Recibiste: ', doneMint: '✅ ¡Pedido creado! El dueño te entregará tu rana — mira el cartel de entrega (24 h).', fail: 'No se pudo canjear — intenta de nuevo.',
       mktTitle: 'MERCADO DE MOSKITOS', mktNote: 'Precios fijos del juego — sin precios libres. Lotes mínimos: 🪵 10 · 🥈 5 · 💎 1. Al vender pagas un impuesto del 50% que baja 10 puntos por cada brillante que tengas, pero nunca llega a cero: mínimo siempre 2,5%. El impuesto va a la casa.',
-      empty: 'Nadie vende moskitos todavía — sé el primero.', buy: 'COMPRAR', seller: 'Vendedor', each: 'c/u', yourTax: 'Tu impuesto al vender ahora',
+      empty: 'Nadie vende moskitos todavía — sé el primero.', noLots: 'Sin lotes de este tipo en venta todavía.', buy: 'COMPRAR', seller: 'Vendedor', each: 'c/u', yourTax: 'Tu impuesto al vender ahora',
       sellTitle: 'VENDER MOSKITOS', sellBtn: 'PUBLICAR', sellOk: '✅ ¡Lote publicado!', sellShort: '❌ No tienes tantos moskitos.', sellLot: 'El lote mínimo para este tipo es de ',
       mineTitle: 'MIS LOTES DE MOSKITOS', mineEmpty: 'Sin lotes tuyos todavía.', cancel: 'CANCELAR', stLive: 'EN VENTA', stSold: 'VENDIDO', stCancelled: 'CANCELADO', net: 'recibiste', taxWord: 'impuesto',
       boughtTitle: 'MIS COMPRAS DE MOSKITOS', typeNames: { palo: '🪵 Palo', plata: '🥈 Plata', brill: '💎 Brillante' }
@@ -13320,7 +13358,7 @@ discountMaxPct of the price);
       costPalo: 'wood', costPlata: 'silver', costBrill: 'brilliant', costHuevas: 'spawn',
       insufficient: '❌ Not enough yet.', working: '⏳ Exchanging…', doneChest: '✅ Chest opened! You received: ', doneMint: '✅ Order created! The owner will deliver your frog — watch the delivery sign (24 h).', fail: 'The exchange failed — try again.',
       mktTitle: 'MOSKITO MARKET', mktNote: 'Fixed game prices — no custom prices. Minimum lots: 🪵 10 · 🥈 5 · 💎 1. Selling pays a 50% tax that drops 10 points per brilliant you hold, but never reaches zero: minimum always 2.5%. The tax goes to the house.',
-      empty: 'Nobody is selling moskitos yet — be the first.', buy: 'BUY', seller: 'Seller', each: 'each', yourTax: 'Your selling tax right now',
+      empty: 'Nobody is selling moskitos yet — be the first.', noLots: 'No lots of this type for sale yet.', buy: 'BUY', seller: 'Seller', each: 'each', yourTax: 'Your selling tax right now',
       sellTitle: 'SELL MOSKITOS', sellBtn: 'LIST', sellOk: '✅ Lot listed!', sellShort: '❌ You do not have that many moskitos.', sellLot: 'The minimum lot for this type is ',
       mineTitle: 'MY MOSKITO LOTS', mineEmpty: 'No lots of yours yet.', cancel: 'CANCEL', stLive: 'FOR SALE', stSold: 'SOLD', stCancelled: 'CANCELLED', net: 'you received', taxWord: 'tax',
       boughtTitle: 'MY MOSKITO PURCHASES', typeNames: { palo: '🪵 Wood', plata: '🥈 Silver', brill: '💎 Brilliant' }
@@ -13432,34 +13470,62 @@ discountMaxPct of the price);
     for (var i = 0; i < board.length; i++) if (board[i].id === id) return board[i];
     return null;
   };
+  /* GG-765C2E (Goliath, correcting GG-121ECA): the buyer
+     board is three TYPE FOLDERS — the boost shop's pattern
+     (GG-372765) — not a card grid. A folder opens the list
+     sheet (#tgMoskListSheet, #ffbListSheet's twin) with
+     that type's live lots as rows; the folder count is the
+     number of lots the VIEWER can buy of that type. The
+     viewer's OWN lots never appear in his buyer folders
+     (GG-121ECA): he cannot buy his own, and his lots live
+     in the 💰 VENDER folder (GG-21D864 grouped slots).
+     NO cancel anywhere here (GG-21D864): cancelling lives
+     only in the VENDER folder. */
+  function buyableOf(tp){
+    var me = myId();
+    return board.filter(function(l){ return l.status === 'live' && l.type === tp && !(me && String(l.sellerId) === me); });
+  }
   function renderBoard(){
     if (!mBody) return;
     var L = S();
-    var me = myId();
-    var live = board.filter(function(l){ return l.status === 'live'; });
-    if (!live.length) { mBody.innerHTML = '<p class="note">' + escH(L.empty) + '</p>'; return; }
-    mBody.innerHTML = '<div class="ffbGrid">' + live.map(function(l){
-      var mine = me && String(l.sellerId) === me;
-      return '<div class="ffbItem"><img src="' + ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
-        + '<b>' + escH(L.typeNames[l.type]) + ' × ' + Number(l.qty || 0) + '</b>'
-        + '<span class="left">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>'
-        + '<span class="pr">⭐ ' + Number(l.totalStars || 0) + ' <small>(' + Number(l.unitStars || 0) + ' ' + escH(L.each) + ')</small></span>'
-        + (mine ? '<span class="left">' + escH(L.stLive) + '</span>' : '<button type="button" data-mosk-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button>')
-        + '</div>';
-    }).join('') + '</div>';
-    mBody.querySelectorAll('[data-mosk-buy]').forEach(function(b){
+    mBody.innerHTML = TYPES.map(function(tp){
+      return '<button type="button" class="ffbFolder" data-moskfolder="' + tp + '"><span>' + escH(L.typeNames[tp]) + '</span><span class="cnt">' + buyableOf(tp).length + ' ›</span></button>';
+    }).join('');
+    mBody.querySelectorAll('[data-moskfolder]').forEach(function(b){
+      b.addEventListener('click', function(){ openMoskList(b.getAttribute('data-moskfolder')); });
+    });
+    if (moskListType) renderMoskList();
+  }
+  function renderMoskList(){
+    var bodyEl = document.getElementById('tgMoskListBody'); if (!bodyEl || !moskListType) return;
+    var L = S();
+    var titleEl = document.getElementById('tgMoskListTitle');
+    if (titleEl) titleEl.textContent = L.typeNames[moskListType];
+    var lots = buyableOf(moskListType);
+    if (!lots.length) { bodyEl.innerHTML = '<p class="note">' + escH(L.noLots) + '</p>'; return; }
+    bodyEl.innerHTML = lots.map(function(l){
+      return '<div class="ffbRowItem"><img src="' + ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+        + '<div class="ffbRowMain"><div class="ffbRowTop"><b>' + escH(L.typeNames[l.type]) + ' × ' + Number(l.qty || 0) + '</b>'
+        + '<span class="pr">⭐ ' + Number(l.totalStars || 0) + '</span></div>'
+        + '<span class="left">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + ' · ⭐ ' + Number(l.unitStars || 0) + ' ' + escH(L.each) + '</span></div>'
+        + '<button type="button" data-mosk-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button></div>';
+    }).join('');
+    bodyEl.querySelectorAll('[data-mosk-buy]').forEach(function(b){
       b.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('mosk', b.getAttribute('data-mosk-buy')); });
     });
-    /* GG-21D864: NO cancel on the board — not even on the
-       seller's own cards (GG-DD454D put one here; Goliath
-       then had TWO cancels for the same lot, board + folder,
-       and ruled ONE slot: image · ×total · price · ONE
-       cancel). The board is the buyers' view: individual
-       lots, each buyable as its own lot; the seller's own
-       cards carry only the EN VENTA mark. Cancelling lives
-       in the seller's own rows — MY MOSKITO LOTS and the
-       💰 VENDER folder, grouped one row per type. */
   }
+  function openMoskList(tp){
+    moskListType = tp;
+    renderMoskList();
+    var sh = document.getElementById('tgMoskListSheet'); if (sh) sh.classList.add('open');
+  }
+  function closeMoskList(){
+    moskListType = null;
+    var sh = document.getElementById('tgMoskListSheet'); if (sh) sh.classList.remove('open');
+  }
+  window.__tgMoskOpenList = openMoskList;
+  { var moskListCloseBtn = document.getElementById('tgMoskListClose'); if (moskListCloseBtn) moskListCloseBtn.addEventListener('click', closeMoskList);
+    var moskListSheetEl = document.getElementById('tgMoskListSheet'); if (moskListSheetEl) moskListSheetEl.addEventListener('click', function(ev){ if (ev.target === moskListSheetEl) closeMoskList(); }); }
   function loadBoard(){
     call('tgMoskList', {}).then(function(d){
       if (!d || !d.ok) return;
@@ -13486,78 +13552,12 @@ discountMaxPct of the price);
     return Math.max(taxFloor, taxPct - taxOff * brill);   /* GG-B1C23C: never 0 — the 2.5% floor */
   }
   function fmtPct(n){ var s = String(Number(n) || 0); return es() ? s.replace('.', ',') : s; }
-  function loadMine(){
-    var box = document.getElementById('tgMoskMine'); if (!box) return;
-    call('tgMoskMine', {}).then(function(d){
-      if (!d || !d.ok) return;
-      mineLoaded = true;
-      var L = S();
-      var mine = d.mine || [], bought = d.bought || [];
-      var h = '';
-      if (!mine.length) h += '<p class="note">' + escH(L.mineEmpty) + '</p>';
-      /* GG-21D864: the seller's LIVE lots collapse into ONE
-         slot per type, the boost rows' shape — image · ×(the
-         total across his live lots of that type) · the total
-         price · ONE CANCELAR that cancels the whole group.
-         Sold (24h history) and cancelled rows stay individual,
-         exactly as before. The group ids ride mineLiveByType
-         for the cancel handler below. */
-      var liveByType = {};
-      mine.forEach(function(l){ if (l.status === 'live') { (liveByType[l.type] = liveByType[l.type] || []).push(l); } });
-      mineLiveByType = liveByType;
-      var groupedDone = {};
-      h += mine.map(function(l){
-        if (l.status === 'live') {
-          if (groupedDone[l.type]) return '';
-          groupedDone[l.type] = true;
-          var g = liveByType[l.type] || [];
-          var gQty = 0, gStars = 0;
-          g.forEach(function(x){ gQty += Number(x.qty || 0); gStars += Number(x.totalStars || 0); });
-          return '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="' + ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
-            + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(L.typeNames[l.type]) + ' × ' + gQty + '</b>'
-            + '<small class="ffmktMineAddr">⭐ ' + gStars + ' · ' + escH(L.stLive) + '</small></span></div>'
-            + '<button type="button" class="cancel" data-mosk-cancel-group="' + escH(l.type) + '">' + escH(L.cancel) + '</button></div>';
-        }
-        var st = l.status === 'sold' ? L.stSold : L.stCancelled;
-        var row = '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="' + ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
-          + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(L.typeNames[l.type]) + ' × ' + Number(l.qty || 0) + '</b>'
-          + '<small class="ffmktMineAddr">⭐ ' + Number(l.totalStars || 0) + ' · ' + escH(st) + '</small></span></div>';
-        if (l.status === 'sold') row += '<div class="ffmktMineMeta"><small>' + escH(L.net) + ' ⭐ ' + Number(l.sellerNet || 0) + ' · ' + escH(L.taxWord) + ' ⭐ ' + Number(l.taxStars || 0) + ' (' + fmtPct(l.taxPct) + '%)</small></div>';
-        return row + '</div>';
-      }).join('');
-      if (bought.length) {
-        h += '<p class="note" style="margin-top:10px"><b>' + escH(L.boughtTitle) + '</b></p>' + bought.map(function(l){
-          return '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="' + ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
-            + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(L.typeNames[l.type]) + ' × ' + Number(l.qty || 0) + '</b>'
-            + '<small class="ffmktMineAddr">⭐ ' + Number(l.totalStars || 0) + '</small></span></div></div>';
-        }).join('');
-      }
-      box.innerHTML = h;
-      /* GG-21D864: the ONE cancel per type — it cancels every
-         live lot of that type through the same tgMoskCancel,
-         one after another, and each lot's escrow returns in
-         full. A lot that is no longer live by the time its
-         turn comes (sold in between) answers not-found: that
-         is DONE, not an error — the rest still cancel, and
-         the sections repaint from the server either way. */
-      box.querySelectorAll('[data-mosk-cancel-group]').forEach(function(b){
-        b.addEventListener('click', function(){
-          b.disabled = true;
-          var tp = b.getAttribute('data-mosk-cancel-group');
-          var lots = (mineLiveByType && mineLiveByType[tp]) || [];
-          var chain = Promise.resolve();
-          lots.forEach(function(l){
-            chain = chain.then(function(){
-              return call('tgMoskCancel', { id: l.id }).then(function(d){
-                if (d && d.mosk) { adoptMosk(d.mosk); renderStrip(); }
-              });
-            });
-          });
-          chain.then(function(){ loadBoard(); loadMine(); });
-        });
-      });
-    });
-  }
+  /* GG-A75017 (Goliath): the MY MOSKITO LOTS renderer that
+     lived here is GONE with its section — it duplicated the
+     💰 VENDER folder, which now holds the seller's live
+     lots alone (grouped one slot per type, GG-21D864). The
+     tgMoskMine read is untouched: the folder module reads
+     it for the seller's slots and the sold history. */
   function doSell(){
     var L = S();
     var tp = (document.getElementById('tgMoskSellType') || {}).value || 'palo';
@@ -13572,7 +13572,7 @@ discountMaxPct of the price);
       if (d.ok === false) { if (lineEl) lineEl.textContent = d.code === 'mosk_insufficient' ? L.sellShort : (d.code === 'mosk_lot' ? L.sellLot + (d.minLot || minLotFor(tp)) + '.' : L.fail); return; }
       if (lineEl) lineEl.textContent = L.sellOk;
       var q = document.getElementById('tgMoskSellQty'); if (q) q.value = '';
-      loadBoard(); loadMine();
+      loadBoard();
     });
   }
 
@@ -13582,7 +13582,6 @@ discountMaxPct of the price);
   var mktTitleEl = document.getElementById('tgMoskMktTitle');
   var mktNoteEl = document.getElementById('tgMoskMktNote');
   var sellTitleEl = document.getElementById('tgMoskSellTitle');
-  var mineTitleEl = document.getElementById('tgMoskMineTitle');
   function paintStatic(){
     var L = S();
     if (titleEl) titleEl.textContent = L.title;
@@ -13590,7 +13589,6 @@ discountMaxPct of the price);
     if (mktTitleEl) mktTitleEl.textContent = L.mktTitle;
     if (mktNoteEl) mktNoteEl.textContent = L.mktNote + ' · ' + L.yourTax + ': ' + fmtPct(myTaxPct()) + '%';
     if (sellTitleEl) sellTitleEl.textContent = L.sellTitle;
-    if (mineTitleEl) mineTitleEl.textContent = L.mineTitle;
     var sb = document.getElementById('tgMoskSellBtn'); if (sb) sb.textContent = L.sellBtn;
   }
   var btn = document.getElementById('tgMoskBtn');
@@ -13616,13 +13614,13 @@ discountMaxPct of the price);
        hammer the reads. */
     var now = Date.now();
     if (!boardLoaded || now - lastBoardAt > 5000) { lastBoardAt = now; loadBoard(); }
-    if (!mineLoaded) loadMine();
   };
   /* GG-E358D9: the 💰 VENDER folder sells moskitos through
      tgMoskSell too — after a folder sale/cancel this reloads
-     the board + MY MOSKITO LOTS so the sections never lag
-     behind the folder. */
-  window.__tgMoskReloadMine = function(){ loadBoard(); loadMine(); };
+     the board so the buyer folders never lag behind the
+     folder. (GG-A75017: there is no MY MOSKITO LOTS section
+     left to repaint — the folder keeps its own snapshot.) */
+  window.__tgMoskReloadMine = function(){ loadBoard(); };
   paintStatic();
   loadBoard();
 })();
@@ -13659,7 +13657,7 @@ discountMaxPct of the price);
   if (!mBody) return;
   var board = [];           /* tgArenaList rows */
   var ownedBgs = [];        /* the caller's owned arena ids (state push) */
-  var boardLoaded = false, mineLoaded = false;
+  var boardLoaded = false;
   var minStars = 1, maxStars = 1000000;
   var taxPct = 50, taxOff = 10, taxFloor = 2.5;   /* GG-08E5EF: the sale tax — the moskito figures, served by tgArenaList · GG-B1C23C: plus its floor */
   var myBrill = 0;          /* the caller's brillantes (state push, tgPublic.mosk) */
@@ -13732,9 +13730,10 @@ discountMaxPct of the price);
     /* GG-21D864: NO cancel on the board (GG-DD454D put one
        here; it duplicated the seller-row cancel, and Goliath
        ruled ONE cancel in ONE place). The seller's own cards
-       carry only the EN VENTA mark; cancelling lives in MY
-       ARENA LISTINGS and the 💰 VENDER folder — one row per
-       listing, one cancel. */
+       carry only the EN VENTA mark; cancelling lives in the
+       💰 VENDER folder alone (GG-765C2E removed the MY
+       ARENA LISTINGS section) — one row per listing, one
+       cancel. */
   }
   function myTaxPct(){
     return Math.max(taxFloor, taxPct - taxOff * myBrill);   /* GG-B1C23C: never 0 — the 2.5% floor */
@@ -13783,59 +13782,25 @@ discountMaxPct of the price);
       if (d.ok === false) { if (lineEl) lineEl.textContent = d.code === 'arena_not_owned' ? L.sellShort : (d.code === 'arena_already_listed' ? L.sellListed : (d.code === 'arena_price' ? L.priceBad : L.fail)); return; }
       if (lineEl) lineEl.textContent = L.sellOk;
       var q = document.getElementById('tgArenaSellPrice'); if (q) q.value = '';
-      loadBoard(); loadMine();
+      loadBoard();
     });
   }
-  /* ---- my listings ---- */
-  function loadMine(){
-    var box = document.getElementById('tgArenaMine'); if (!box) return;
-    call('tgArenaMine', {}).then(function(d){
-      if (!d || !d.ok) return;
-      mineLoaded = true;
-      var L = S();
-      var mine = d.mine || [], bought = d.bought || [];
-      var h = '';
-      if (!mine.length) h += '<p class="note">' + escH(L.mineEmpty) + '</p>';
-      h += mine.map(function(l){
-        var st = l.status === 'live' ? L.stLive : l.status === 'sold' ? L.stSold : L.stCancelled;
-        var row = '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="bgs/bg-' + Number(l.bgId) + '.webp" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
-          + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(bgName(Number(l.bgId))) + '</b>'
-          + '<small class="ffmktMineAddr">⭐ ' + Number(l.priceStars || 0) + ' · ' + escH(st) + '</small></span></div>';
-        if (l.status === 'sold') row += '<div class="ffmktMineMeta"><small>' + escH(L.net) + ' ⭐ ' + Number(l.sellerNet || 0) + ' · ' + escH(L.taxWord) + ' ⭐ ' + Number(l.taxStars || 0) + ' (' + fmtPct(l.taxPct) + '%)</small></div>';
-        if (l.status === 'live') row += '<button type="button" class="cancel" data-arena-cancel="' + escH(l.id) + '">' + escH(L.cancel) + '</button>';
-        return row + '</div>';
-      }).join('');
-      if (bought.length) {
-        h += '<p class="note" style="margin-top:10px"><b>' + escH(L.boughtTitle) + '</b></p>' + bought.map(function(l){
-          return '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="bgs/bg-' + Number(l.bgId) + '.webp" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
-            + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(bgName(Number(l.bgId))) + '</b>'
-            + '<small class="ffmktMineAddr">⭐ ' + Number(l.priceStars || 0) + '</small></span></div></div>';
-        }).join('');
-      }
-      box.innerHTML = h;
-      box.querySelectorAll('[data-arena-cancel]').forEach(function(b){
-        b.addEventListener('click', function(){
-          b.disabled = true;
-          call('tgArenaCancel', { id: b.getAttribute('data-arena-cancel') }).then(function(d){
-            if (d && Array.isArray(d.bgs)) { ownedBgs = d.bgs.slice(); renderSellSel(); renderBoard(); }
-            loadBoard(); loadMine();
-          });
-        });
-      });
-    });
-  }
+  /* GG-765C2E (Goliath): the MY ARENA LISTINGS renderer
+     that lived here is GONE with its section — it duplicated
+     the 💰 VENDER 🏟️ folder, which now holds the seller's
+     live arena listings alone (one row + one cancel each).
+     The tgArenaMine read is untouched: the folder module
+     reads it for the seller's rows. */
 
   /* ---- wiring ---- */
   var titleEl = document.getElementById('tgArenaMktTitle');
   var noteEl = document.getElementById('tgArenaMktNote');
   var sellTitleEl = document.getElementById('tgArenaSellTitle');
-  var mineTitleEl = document.getElementById('tgArenaMineTitle');
   function paintStatic(){
     var L = S();
     if (titleEl) titleEl.textContent = L.mktTitle;
     if (noteEl) noteEl.textContent = L.mktNote + ' · ' + L.yourTax + ': ' + fmtPct(myTaxPct()) + '%';
     if (sellTitleEl) sellTitleEl.textContent = L.sellTitle;
-    if (mineTitleEl) mineTitleEl.textContent = L.mineTitle;
     var sb = document.getElementById('tgArenaSellBtn'); if (sb) sb.textContent = L.sellBtn;
   }
   var sellBtn = document.getElementById('tgArenaSellBtn');
@@ -13848,12 +13813,13 @@ discountMaxPct of the price);
     paintStatic();
     var now = Date.now();
     if (!boardLoaded || now - lastBoardAt > 5000) { lastBoardAt = now; loadBoard(); }
-    if (!mineLoaded) loadMine();
   };
   /* GG-E358D9: the 💰 VENDER folder sells arenas through
      tgArenaSell too — after a folder sale/cancel this
-     reloads the board + MY ARENA LISTINGS. */
-  window.__tgArenaReloadMine = function(){ loadBoard(); loadMine(); };
+     reloads the board. (GG-765C2E: there is no MY ARENA
+     LISTINGS section left to repaint — the folder keeps
+     its own snapshot.) */
+  window.__tgArenaReloadMine = function(){ loadBoard(); };
   paintStatic();
   renderSellSel();
   loadBoard();
@@ -13884,7 +13850,7 @@ discountMaxPct of the price);
    to keep its folder data fresh. After a folder sale or
    cancel it also pokes the markets' own reload hooks
    (__tgMoskReloadMine / __tgArenaReloadMine / ffmktLoad)
-   so their boards and MY sections repaint at once.
+   so their boards repaint at once.
    ES/EN; every other language gets EN. */
 (function(){
   'use strict';
