@@ -11021,8 +11021,24 @@ function tgChestStarsMap(raw) {
   }
   return out;
 }
+/* GG-14C735: the marketing payee's @username for the P2P
+   sale-tax split — a STRING riding the same prices record
+   (moskMktgUser), cleaned the boostStars way rather than
+   through the numeric tgPriceClean: a leading @ is stripped,
+   the handle is lowercased (Telegram usernames are
+   case-insensitive and tgPvpResolve compares lowercase), and
+   anything that is not a plausible handle (spaces, slashes,
+   overlong) cleans to null so the panel save can refuse it.
+   '' is a legitimate value: no payee configured. */
+function tgMktgUserClean(v) {
+  if (v === null || v === undefined) return '';
+  const s = String(v).trim().replace(/^@+/, '').toLowerCase();
+  if (!s) return '';
+  if (!/^[a-z0-9_]{1,32}$/.test(s)) return null;
+  return s;
+}
 async function tgGetPrices() {
-  const out = { ...TG_PRICE_DEFAULTS, boostStars: {}, chestStars: {} };
+  const out = { ...TG_PRICE_DEFAULTS, boostStars: {}, chestStars: {}, moskMktgUser: '' };
   try {
     const r = await packPipeline([['GET', tgKey('config:prices')]]);
     const raw = r && r[0] && r[0].result;
@@ -11034,6 +11050,7 @@ async function tgGetPrices() {
       }
       out.boostStars = tgBoostStarsMap(stored && stored.boostStars);
       out.chestStars = tgChestStarsMap(stored && stored.chestStars);
+      out.moskMktgUser = tgMktgUserClean(stored && stored.moskMktgUser) || '';
     }
   } catch (e) { /* defaults stand */ }
   return out;
@@ -12366,8 +12383,10 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
      Settlement: the buyer receives the moskitos; the seller
      is credited (total - tax) in internal Stars; the tax —
      50% less 10 points per brillante the SELLER holds,
-     floored at 2.5% (GG-B1C23C) — lands on the owner's
-     (house) internal Stars balance. NO referral / commission accrual: those
+     floored at 2.5% (GG-B1C23C) — is SPLIT by tgP2pTaxSplit
+     (GG-14C735, Option B): 2.5% of the price to the
+     marketing payee, 2% of the price to the Swamp Fund, the
+     rest to the owner's (house) internal Stars balance. NO referral / commission accrual: those
      qualifiers are whitelists and never match 'mosk:*'. */
   if (product.startsWith('mosk:')) {
     const id = product.slice(5);
@@ -12395,13 +12414,19 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     /* The seller's net, in internal Stars. */
     sp.stars = Math.max(0, Math.floor(Number(sp.stars) || 0)) + net;
     await tgSavePlayer(sp);
-    /* The house tax — the owner's own record. Loaded fresh
-       AFTER the seller save, so a sale where the owner is
-       the seller (or the buyer) still lands every figure
-       exactly once on the one record. */
-    if (tax > 0) {
+    /* GG-14C735 (Option B): the tax is SPLIT on its way out —
+       tgP2pTaxSplit places the marketing share (2.5% of the
+       price) and the Swamp share (2% of the price) and
+       returns what the house keeps; the house remainder lands
+       on the owner's own record, loaded fresh AFTER the
+       seller save (and after the split's own writes), so a
+       sale where the owner is the seller, the buyer or the
+       payee still lands every figure exactly once on the one
+       record. */
+    const split = await tgP2pTaxSplit(total, tax, 'mosktax:' + l.id);
+    if (split.houseStars > 0) {
       const hp = (await tgGetPlayer(TG_ADMIN_ID)) || tgBlankPlayer(TG_ADMIN_ID, now);
-      hp.stars = Math.max(0, Math.floor(Number(hp.stars) || 0)) + tax;
+      hp.stars = Math.max(0, Math.floor(Number(hp.stars) || 0)) + split.houseStars;
       await tgSavePlayer(hp);
     }
     l.status = 'sold';
@@ -12410,6 +12435,10 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     l.taxStars = tax;
     l.taxPct = taxPct;
     l.sellerNet = net;
+    l.swampStars = split.swampStars;
+    l.mktgStars = split.mktgStars;
+    l.houseStars = split.houseStars;
+    l.mktgTo = split.mktgTo;
     l.payMethod = (inv && inv.status === 'balance') ? 'balance' : 'stars';
     l.chargeId = String(chargeId || '');
     l.soldAt = now;
@@ -12432,9 +12461,10 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
      (price - tax) in internal Stars, the tax computed by
      tgMoskTaxPct off his SYNCED record at settlement time
      (50% less 10 points per brillante he holds, floored at
-     2.5% — GG-B1C23C) and landed on the owner's (house)
-     internal Stars
-     balance, exactly as the mosk branch above does it. NO
+     2.5% — GG-B1C23C) and SPLIT by tgP2pTaxSplit (GG-14C735,
+     Option B: 2.5% of the price to marketing, 2% to the
+     Swamp Fund, the rest to the house), exactly as the mosk
+     branch above does it. NO
      referral / commission accrual: those qualifiers are
      whitelists and never match 'arena:*' (the tax is not a
      commission). */
@@ -12465,11 +12495,17 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     const net = price - tax;
     sp.stars = Math.max(0, Math.floor(Number(sp.stars) || 0)) + net;
     await tgSavePlayer(sp);
-    /* The house tax — the owner's own record, loaded fresh
-       AFTER the seller save, exactly as the mosk branch. */
-    if (tax > 0) {
+    /* GG-14C735 (Option B): the tax is SPLIT on its way out,
+       exactly as the mosk branch — tgP2pTaxSplit places the
+       marketing share (2.5% of the price) and the Swamp share
+       (2% of the price); the house remainder lands on the
+       owner's own record, loaded fresh AFTER the seller save
+       (and after the split's own writes), exactly as the mosk
+       branch. */
+    const split = await tgP2pTaxSplit(price, tax, 'arenatax:' + l.id);
+    if (split.houseStars > 0) {
       const hp = (await tgGetPlayer(TG_ADMIN_ID)) || tgBlankPlayer(TG_ADMIN_ID, now);
-      hp.stars = Math.max(0, Math.floor(Number(hp.stars) || 0)) + tax;
+      hp.stars = Math.max(0, Math.floor(Number(hp.stars) || 0)) + split.houseStars;
       await tgSavePlayer(hp);
     }
     l.status = 'sold';
@@ -12478,6 +12514,10 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     l.taxStars = tax;
     l.taxPct = taxPct;
     l.sellerNet = net;
+    l.swampStars = split.swampStars;
+    l.mktgStars = split.mktgStars;
+    l.houseStars = split.houseStars;
+    l.mktgTo = split.mktgTo;
     l.payMethod = (inv && inv.status === 'balance') ? 'balance' : 'stars';
     l.chargeId = String(chargeId || '');
     l.soldAt = now;
@@ -13133,6 +13173,8 @@ const TG_MOSK_MIN_LOT = { palo: 10, plata: 5, brill: 1 }; /* GG-44972E: P2P mini
 const TG_MOSK_TAX_PCT = 50;         /* P2P sale tax, percent */
 const TG_MOSK_TAX_OFF_BRILL = 10;   /* tax points off per brillante the seller holds */
 const TG_MOSK_TAX_FLOOR_PCT = 2.5;  /* GG-B1C23C: the tax NEVER reaches 0 — 2.5% minimum, always */
+const TG_TAX_MKTG_PCT = 2.5;        /* GG-14C735 (Option B): of the PRICE — the marketing payee's share of every P2P sale tax */
+const TG_TAX_SWAMP_PCT = 2;         /* GG-14C735 (Option B): of the PRICE — the Swamp Fund's share of every P2P sale tax */
 const TG_MOSK_MINT_PALO = 50;       /* free-mint exchange: palo cost */
 const TG_MOSK_MINT_HUEVAS = 2410;   /* free-mint exchange: huevas cost */
 const TG_MOSK_TYPES = ['palo', 'plata', 'brill'];
@@ -13337,12 +13379,27 @@ function tgMoskMktPublic(l) {
 }
 /* The seller-side view (tgMoskMine): the public row plus the
    settlement figures of a completed sale. */
+/* GG-14C735: the tax-split fields of a sold listing, as the
+   seller's views serve them. A record settled before the
+   split shipped carries none of them — its whole tax went
+   to the house, so houseStars falls back to what is left of
+   taxStars after the (zero) shares. */
+function tgTaxSplitView(l) {
+  const tax = Math.floor(Number(l.taxStars) || 0);
+  const swampStars = Math.floor(Number(l.swampStars) || 0);
+  const mktgStars = Math.floor(Number(l.mktgStars) || 0);
+  const houseStars = l.houseStars !== undefined && l.houseStars !== null
+    ? Math.floor(Number(l.houseStars) || 0)
+    : Math.max(0, tax - swampStars - mktgStars);
+  return { swampStars, mktgStars, houseStars, mktgTo: String(l.mktgTo || '') };
+}
 function tgMoskMktMineView(l) {
   return {
     ...tgMoskMktPublic(l),
     buyerId: String(l.buyerId || ''), soldAt: Number(l.soldAt || 0),
     taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Number(l.taxPct) || 0,   /* GG-B1C23C: not floored — the 2.5% floor must show as 2.5 */
     sellerNet: Math.floor(Number(l.sellerNet) || 0), payMethod: String(l.payMethod || ''),
+    ...tgTaxSplitView(l),
   };
 }
 /* The P2P sale tax for a seller, in percent: 50% less 10
@@ -13354,6 +13411,68 @@ function tgMoskMktMineView(l) {
 function tgMoskTaxPct(sellerRec) {
   const brill = Math.max(0, Math.floor(Number(sellerRec && sellerRec.moskBrill) || 0));
   return Math.max(TG_MOSK_TAX_FLOOR_PCT, TG_MOSK_TAX_PCT - TG_MOSK_TAX_OFF_BRILL * brill);
+}
+/* GG-14C735 (Goliath, OPTION B — the total tax is UNCHANGED;
+   only WHERE it lands is split): out of every moskito AND
+   arena sale's tax, computed on the PRICE with whole-Star
+   floor rounding ("nunca decimal, siempre redondea por
+   defecto"):
+     1. MARKETING — floor(price x 2.5%) Stars, capped at the
+        tax collected, credited to the internal Stars balance
+        of the payee the owner named in the panel
+        (config moskMktgUser, resolved through tgPvpResolve —
+        the PvP username lookup). Blank or unresolvable: the
+        share stays with the HOUSE.
+     2. SWAMP — floor(price x 2%) Stars, capped at what the
+        marketing share left of the tax, accrued to the Swamp
+        Fund through tgSwampAccrue under the sale's own source
+        id (exactly once; the fund's weekly distribution then
+        treats it like every other inflow).
+     3. HOUSE — the rest of the tax, never negative.
+   The waterfall order (marketing first) is the reading
+   Goliath confirmed: at the 2.5% minimum tax the whole tax
+   IS the marketing share and the Swamp gets 0 from that
+   sale. Runs INSIDE the exactly-once settlement
+   (tgStarsApplyCredit, behind the charge-id claim), so a
+   replayed payment re-runs nothing here; the Swamp accrual
+   carries its own claim as a second belt. The payee credit
+   deliberately bypasses tgCommissionAccrue / tgRefEarn —
+   it is neither a commission nor a referral earning, and the
+   whitelist isolation of 'mosk:*' / 'arena:*' is untouched.
+   Returns the amounts that actually LANDED:
+   { mktgStars, swampStars, houseStars, mktgTo } — the three
+   amounts always sum to the tax. NEVER throws: a split
+   failure must not un-pay a settled sale (the house absorbs
+   whatever could not be placed). */
+async function tgP2pTaxSplit(price, tax, sourceId) {
+  const total = Math.max(0, Math.floor(Number(price) || 0));
+  const taxN = Math.max(0, Math.floor(Number(tax) || 0));
+  const mktgWanted = Math.min(taxN, Math.floor(total * TG_TAX_MKTG_PCT / 100));
+  const swampWanted = Math.min(Math.max(0, taxN - mktgWanted), Math.floor(total * TG_TAX_SWAMP_PCT / 100));
+  let mktgStars = 0, mktgTo = '';
+  if (mktgWanted > 0) {
+    try {
+      const prices = await tgGetPrices();
+      const user = tgMktgUserClean(prices && prices.moskMktgUser) || '';
+      if (user) {
+        const hit = await tgPvpResolve(user);
+        if (hit && hit.id) {
+          const mp = (await tgGetPlayer(hit.id)) || tgBlankPlayer(hit.id, Date.now());
+          mp.stars = Math.max(0, Math.floor(Number(mp.stars) || 0)) + mktgWanted;
+          await tgSavePlayer(mp);
+          mktgStars = mktgWanted;
+          mktgTo = String(hit.id);
+        }
+      }
+    } catch (e) { console.error('p2p tax marketing credit failed:', e && e.message); }
+  }
+  let swampStars = 0;
+  if (swampWanted > 0) {
+    const got = await tgSwampAccrue(sourceId, swampWanted * 1000, 'tax');
+    if (got > 0) swampStars = Math.floor(got / 1000);
+  }
+  const houseStars = Math.max(0, taxN - mktgStars - swampStars);
+  return { mktgStars, swampStars, houseStars, mktgTo };
 }
 /* The buyer-aware price of a moskito listing — tgP2pQuote's
    twin for the 'mosk:<id>' product: the listing's own
@@ -13445,6 +13564,7 @@ function tgArenaMineView(l) {
     paidStars: Math.floor(Number(l.paidStars) || 0), payMethod: String(l.payMethod || ''),
     taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Number(l.taxPct) || 0,   /* GG-B1C23C: not floored — the 2.5% floor must show as 2.5 */
     sellerNet: Math.floor(Number(l.sellerNet) || 0),
+    ...tgTaxSplitView(l),
   };
 }
 /* The buyer-aware price of an arena listing — tgMoskQuote's
@@ -14394,8 +14514,8 @@ function tgSwampWeek(now) {
 function tgSwampBlankLedger(weekId, settledWeek) {
   return {
     milli: 0, weekId: weekId || '', settled: settledWeek || '',
-    weekWdMilli: 0, weekEvoWdMilli: 0, weekPvpMilli: 0,
-    inWdMilli: 0, inEvoWdMilli: 0, inPvpMilli: 0,
+    weekWdMilli: 0, weekEvoWdMilli: 0, weekPvpMilli: 0, weekTaxMilli: 0,
+    inWdMilli: 0, inEvoWdMilli: 0, inPvpMilli: 0, inTaxMilli: 0,
     paidMilli: 0, lastDist: null, updated: 0,
   };
 }
@@ -14412,7 +14532,7 @@ async function tgSwampLedger() {
          the pot itself is continuous, only the "this week"
          display buckets reset. */
       if (led.weekId !== cur.id) {
-        led.weekId = cur.id; led.weekWdMilli = 0; led.weekEvoWdMilli = 0; led.weekPvpMilli = 0;
+        led.weekId = cur.id; led.weekWdMilli = 0; led.weekEvoWdMilli = 0; led.weekPvpMilli = 0; led.weekTaxMilli = 0;
       }
       return led;
     }
@@ -14433,7 +14553,9 @@ function tgSwampMilliFromNano(nano, prices) {
 }
 /* Accrue ONE inflow, exactly once per source event (the NX
    claim on the source's own id — a withdrawal id, a match id).
-   kind: 'wd' | 'evoWd' | 'pvp'. Returns the milli-Stars
+   kind: 'wd' | 'evoWd' | 'pvp' | 'tax' (GG-14C735: the P2P
+   sale tax's Swamp share, keyed by the sale's listing id).
+   Returns the milli-Stars
    accrued, or 0 when the event was already claimed or the
    amount computes to nothing. NEVER throws — a fund accrual
    must not break the withdrawal or settlement it rides on. */
@@ -14447,6 +14569,7 @@ async function tgSwampAccrue(sourceId, milli, kind) {
     led.milli = Math.max(0, Math.floor(Number(led.milli) || 0)) + m;
     if (kind === 'evoWd') { led.weekEvoWdMilli += m; led.inEvoWdMilli += m; }
     else if (kind === 'pvp') { led.weekPvpMilli += m; led.inPvpMilli += m; }
+    else if (kind === 'tax') { led.weekTaxMilli = Math.max(0, Math.floor(Number(led.weekTaxMilli) || 0)) + m; led.inTaxMilli = Math.max(0, Math.floor(Number(led.inTaxMilli) || 0)) + m; }
     else { led.weekWdMilli += m; led.inWdMilli += m; }
     await tgSwampSaveLedger(led);
     return m;
@@ -14478,6 +14601,9 @@ async function tgSwampUnaccrue(sourceId, milli, kind) {
     } else if (kind === 'pvp') {
       led.weekPvpMilli = Math.max(0, Math.floor(Number(led.weekPvpMilli) || 0) - m);
       led.inPvpMilli = Math.max(0, Math.floor(Number(led.inPvpMilli) || 0) - m);
+    } else if (kind === 'tax') {
+      led.weekTaxMilli = Math.max(0, Math.floor(Number(led.weekTaxMilli) || 0) - m);
+      led.inTaxMilli = Math.max(0, Math.floor(Number(led.inTaxMilli) || 0) - m);
     } else {
       led.weekWdMilli = Math.max(0, Math.floor(Number(led.weekWdMilli) || 0) - m);
       led.inWdMilli = Math.max(0, Math.floor(Number(led.inWdMilli) || 0) - m);
@@ -15248,7 +15374,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = '21d864-1';
+const TG_PVP_BUILD = '14c735-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -17379,6 +17505,17 @@ export async function tgHandler(req, res) {
           map[code] = c;
         }
         next.chestStars = map;
+      }
+      /* GG-14C735: the marketing payee's @ rides the same
+         save — a string, cleaned by tgMktgUserClean (a
+         leading @ stripped, lowercased); an implausible
+         handle rejects the WHOLE save like a bad price, an
+         empty one simply clears the payee (future tax shares
+         then stay with the house). */
+      if (inc.moskMktgUser !== undefined) {
+        const mu = tgMktgUserClean(inc.moskMktgUser);
+        if (mu === null) return res.status(400).json({ ok: false, error: 'bad moskMktgUser' });
+        next.moskMktgUser = mu;
       }
       await packPipeline([['SET', tgKey('config:prices'), JSON.stringify(next)]]);
       return res.status(200).json({ ok: true, tg: true, prices: next });
