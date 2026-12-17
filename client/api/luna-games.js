@@ -12366,8 +12366,8 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
      Settlement: the buyer receives the moskitos; the seller
      is credited (total - tax) in internal Stars; the tax —
      50% less 10 points per brillante the SELLER holds,
-     floored at 0 — lands on the owner's (house) internal
-     Stars balance. NO referral / commission accrual: those
+     floored at 2.5% (GG-B1C23C) — lands on the owner's
+     (house) internal Stars balance. NO referral / commission accrual: those
      qualifiers are whitelists and never match 'mosk:*'. */
   if (product.startsWith('mosk:')) {
     const id = product.slice(5);
@@ -12432,7 +12432,8 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
      (price - tax) in internal Stars, the tax computed by
      tgMoskTaxPct off his SYNCED record at settlement time
      (50% less 10 points per brillante he holds, floored at
-     0) and landed on the owner's (house) internal Stars
+     2.5% — GG-B1C23C) and landed on the owner's (house)
+     internal Stars
      balance, exactly as the mosk branch above does it. NO
      referral / commission accrual: those qualifiers are
      whitelists and never match 'arena:*' (the tax is not a
@@ -13131,6 +13132,7 @@ const TG_MOSK_BRILL_PER = 1000;     /* MANUAL King wins per brillante (GG-E3CB53
 const TG_MOSK_MIN_LOT = { palo: 10, plata: 5, brill: 1 }; /* GG-44972E: P2P minimum lot per class */
 const TG_MOSK_TAX_PCT = 50;         /* P2P sale tax, percent */
 const TG_MOSK_TAX_OFF_BRILL = 10;   /* tax points off per brillante the seller holds */
+const TG_MOSK_TAX_FLOOR_PCT = 2.5;  /* GG-B1C23C: the tax NEVER reaches 0 — 2.5% minimum, always */
 const TG_MOSK_MINT_PALO = 50;       /* free-mint exchange: palo cost */
 const TG_MOSK_MINT_HUEVAS = 2410;   /* free-mint exchange: huevas cost */
 const TG_MOSK_TYPES = ['palo', 'plata', 'brill'];
@@ -13339,17 +13341,19 @@ function tgMoskMktMineView(l) {
   return {
     ...tgMoskMktPublic(l),
     buyerId: String(l.buyerId || ''), soldAt: Number(l.soldAt || 0),
-    taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Math.floor(Number(l.taxPct) || 0),
+    taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Number(l.taxPct) || 0,   /* GG-B1C23C: not floored — the 2.5% floor must show as 2.5 */
     sellerNet: Math.floor(Number(l.sellerNet) || 0), payMethod: String(l.payMethod || ''),
   };
 }
 /* The P2P sale tax for a seller, in percent: 50% less 10
-   points per brillante he holds, floored at 0 (5 brillantes
-   sell tax-free). Read off the seller's SYNCED record at
+   points per brillante he holds, floored at 2.5% (GG-B1C23C:
+   the tax never reaches zero — 5+ brillantes still pay the
+   2.5% minimum). Shared by the moskito AND arena markets
+   (GG-08E5EF). Read off the seller's SYNCED record at
    completion time. */
 function tgMoskTaxPct(sellerRec) {
   const brill = Math.max(0, Math.floor(Number(sellerRec && sellerRec.moskBrill) || 0));
-  return Math.max(0, TG_MOSK_TAX_PCT - TG_MOSK_TAX_OFF_BRILL * brill);
+  return Math.max(TG_MOSK_TAX_FLOOR_PCT, TG_MOSK_TAX_PCT - TG_MOSK_TAX_OFF_BRILL * brill);
 }
 /* The buyer-aware price of a moskito listing — tgP2pQuote's
    twin for the 'mosk:<id>' product: the listing's own
@@ -13380,8 +13384,9 @@ async function tgMoskQuote(uid, product) {
    own 1..1,000,000 bounds) and is credited the price MINUS
    the sale tax in internal Stars (GG-08E5EF: the SAME tax
    as the moskito market — tgMoskTaxPct, 50% less 10 points
-   per brillante the seller holds, floored at 0; the tax
-   lands on the house record), and NO referral / commission
+   per brillante the seller holds, floored at 2.5%
+   (GG-B1C23C); the tax lands on the house record), and NO
+   referral / commission
    accrual: tgCommissionQualifies / tgRefEarnQualifies are
    whitelists and never match 'arena:*'. Listings live under
    tg:bgmkt:<id>; the default arena (id 0) belongs to
@@ -13438,7 +13443,7 @@ function tgArenaMineView(l) {
     ...tgArenaPublic(l),
     buyerId: String(l.buyerId || ''), soldAt: Number(l.soldAt || 0),
     paidStars: Math.floor(Number(l.paidStars) || 0), payMethod: String(l.payMethod || ''),
-    taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Math.floor(Number(l.taxPct) || 0),
+    taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Number(l.taxPct) || 0,   /* GG-B1C23C: not floored — the 2.5% floor must show as 2.5 */
     sellerNet: Math.floor(Number(l.sellerNet) || 0),
   };
 }
@@ -15243,7 +15248,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = '39fc7f-1';
+const TG_PVP_BUILD = 'b1c23c-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -16252,7 +16257,7 @@ export async function tgHandler(req, res) {
       return res.status(200).json({
         ok: true, listings: live,
         fixed: { palo: tgMoskUnitPrice('palo', prices), plata: tgMoskUnitPrice('plata', prices), brill: tgMoskUnitPrice('brill', prices) },
-        minLot: TG_MOSK_MIN_LOT, taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL,
+        minLot: TG_MOSK_MIN_LOT, taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL, taxFloorPct: TG_MOSK_TAX_FLOOR_PCT,
       });
     }
     /* Public read (no initData), GG-698B4D: the P2P ARENA
@@ -16271,7 +16276,7 @@ export async function tgHandler(req, res) {
            the board advertises the same base/off figures
            tgMoskList serves, so the page can show a seller
            his current tax exactly like the moskito board. */
-        taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL,
+        taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL, taxFloorPct: TG_MOSK_TAX_FLOOR_PCT,
       });
     }
     /* Bot relay (GG-EC94CD): the companion bot forwards
