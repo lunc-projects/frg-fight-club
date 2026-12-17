@@ -16898,6 +16898,102 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ok: true, tg: true, applied: true, record });
     }
 
+    /* GG-76ACD1: the ONE-TIME moskito clean start, ordered by
+       Goliath hours after the moskitos system shipped
+       (GG-A87127). The derived awards read LIFETIME counters
+       (p.moskLife / p.kingWins), so at launch every player was
+       credited for play from BEFORE the system existed.
+       Goliath's ruling: every moskito balance in the game goes
+       to zero right now and the rules count from this moment
+       on. Exactly-once (an NX claim plus a permanent record);
+       owner-only; no page surface calls this. The pass:
+       (1) every LIVE moskito listing is cancelled and its
+       escrowed lot returns to the seller's balance — the same
+       credit tgMoskCancel performs; (2) each player's three
+       balances go to zero and his award watermarks rise to
+       what his CURRENT lifetime counters have earned — exactly
+       the state tgMoskSync would leave after paying out all
+       past play and then zeroing the balances, so nothing
+       already played can ever be credited a second time and
+       the next award lands only on new play. NOT touched:
+       Stars / GRAM balances, the Stars of completed moskito
+       sales, chests already granted, free-mint orders already
+       created, and HALF-PAY flags already stamped. */
+    if (action === 'tgAdminMoskReset') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const recOut = await packPipeline([['GET', tgKey('moskreset:gg76acd1:record')]]);
+      const recPrev = recOut && recOut[0] && recOut[0].result;
+      if (recPrev) {
+        try { return res.status(200).json({ ok: true, tg: true, already: true, record: JSON.parse(recPrev) }); }
+        catch (e) { return res.status(409).json({ ok: false, error: 'already_claimed' }); }
+      }
+      const claim = await packPipeline([['SET', tgKey('moskreset:gg76acd1'), '1', 'NX', 'EX', '2592000']]);
+      if (!(claim && claim[0] && claim[0].result)) return res.status(409).json({ ok: false, error: 'already_claimed' });
+      const now = Date.now();
+      /* (1) cancel the live listings, lots back to sellers */
+      const returned = new Map(); /* sellerId -> {palo, plata, brill} */
+      let listingsCancelled = 0;
+      for (const l of await tgMoskMktAll()) {
+        if (!l || l.status !== 'live') continue;
+        l.status = 'cancelled';
+        l.cancelledAt = now;
+        l.cancelledBy = 'mosk_reset';
+        await tgMoskMktSave(l);
+        listingsCancelled++;
+        const qty = Math.max(0, Math.floor(Number(l.qty) || 0));
+        const sid = String(l.sellerId || '');
+        if (qty > 0 && sid && TG_MOSK_TYPES.includes(l.type)) {
+          const cur = returned.get(sid) || { palo: 0, plata: 0, brill: 0 };
+          cur[l.type] += qty;
+          returned.set(sid, cur);
+        }
+      }
+      /* (2) zero every player, watermarks to current earnings */
+      const totals = { palo: 0, plata: 0, brill: 0 };
+      const seenIds = new Set();
+      let processed = 0;
+      for (const row of await tgAllPlayers()) {
+        const p = row.rec;
+        if (!p) continue;
+        const pid = String(row.id);
+        seenIds.add(pid);
+        if (String(p.id || '') !== pid) p.id = pid;
+        const ret = returned.get(pid) || returned.get(String(p.id || '')) || null;
+        if (ret) {
+          p.moskPalo = Math.max(0, Math.floor(Number(p.moskPalo) || 0)) + ret.palo;
+          p.moskPlata = Math.max(0, Math.floor(Number(p.moskPlata) || 0)) + ret.plata;
+          p.moskBrill = Math.max(0, Math.floor(Number(p.moskBrill) || 0)) + ret.brill;
+        }
+        totals.palo += Math.max(0, Math.floor(Number(p.moskPalo) || 0));
+        totals.plata += Math.max(0, Math.floor(Number(p.moskPlata) || 0));
+        totals.brill += Math.max(0, Math.floor(Number(p.moskBrill) || 0));
+        const life = Math.max(0, Math.floor(Number(p.moskLife) || 0));
+        const kw = Math.max(0, Math.floor(Number(p.kingWins) || 0));
+        p.moskPaloWm = Math.floor(life / TG_MOSK_PALO_PER);
+        p.moskPlataWm = Math.floor(life / TG_MOSK_PLATA_PER);
+        p.moskBrillWm = Math.floor(kw / TG_MOSK_BRILL_PER);
+        p.moskPalo = 0;
+        p.moskPlata = 0;
+        p.moskBrill = 0;
+        p.moskResetAt = now;
+        await tgSavePlayer(p);
+        processed++;
+      }
+      /* A live listing's seller always holds a player record
+         (tgMoskSell saves one before escrowing), so this is a
+         totals backstop only — an unseen seller's returned lot
+         is still counted in what went to zero. */
+      for (const [sid, ret] of returned) {
+        if (seenIds.has(sid)) continue;
+        totals.palo += ret.palo;
+        totals.plata += ret.plata;
+        totals.brill += ret.brill;
+      }
+      const record = { at: now, players: processed, totals, listingsCancelled };
+      await packPipeline([['SET', tgKey('moskreset:gg76acd1:record'), JSON.stringify(record)]]);
+      return res.status(200).json({ ok: true, tg: true, applied: true, record });
+    }
+
     /* GG-5B6D50: the owner's manual PvP sweep — runs the same
        lazy expiry (tgPvpSweepPlayer) that state loads perform,
        for one player (body.uid) or, without one, for every
