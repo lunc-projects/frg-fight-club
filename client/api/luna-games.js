@@ -14539,8 +14539,8 @@ function tgSwampWeek(now) {
 function tgSwampBlankLedger(weekId, settledWeek) {
   return {
     milli: 0, weekId: weekId || '', settled: settledWeek || '',
-    weekWdMilli: 0, weekEvoWdMilli: 0, weekPvpMilli: 0, weekTaxMilli: 0,
-    inWdMilli: 0, inEvoWdMilli: 0, inPvpMilli: 0, inTaxMilli: 0,
+    weekWdMilli: 0, weekEvoWdMilli: 0, weekPvpMilli: 0, weekTaxMilli: 0, weekCaveMilli: 0,
+    inWdMilli: 0, inEvoWdMilli: 0, inPvpMilli: 0, inTaxMilli: 0, inCaveMilli: 0,
     paidMilli: 0, lastDist: null, updated: 0,
   };
 }
@@ -14557,7 +14557,7 @@ async function tgSwampLedger() {
          the pot itself is continuous, only the "this week"
          display buckets reset. */
       if (led.weekId !== cur.id) {
-        led.weekId = cur.id; led.weekWdMilli = 0; led.weekEvoWdMilli = 0; led.weekPvpMilli = 0; led.weekTaxMilli = 0;
+        led.weekId = cur.id; led.weekWdMilli = 0; led.weekEvoWdMilli = 0; led.weekPvpMilli = 0; led.weekTaxMilli = 0; led.weekCaveMilli = 0;
       }
       return led;
     }
@@ -14579,7 +14579,9 @@ function tgSwampMilliFromNano(nano, prices) {
 /* Accrue ONE inflow, exactly once per source event (the NX
    claim on the source's own id — a withdrawal id, a match id).
    kind: 'wd' | 'evoWd' | 'pvp' | 'tax' (GG-14C735: the P2P
-   sale tax's Swamp share, keyed by the sale's listing id).
+   sale tax's Swamp share, keyed by the sale's listing id) |
+   'cave' (GG-B3334A: the 5% cave-bounty fee, keyed by the
+   stay id).
    Returns the milli-Stars
    accrued, or 0 when the event was already claimed or the
    amount computes to nothing. NEVER throws — a fund accrual
@@ -14595,6 +14597,7 @@ async function tgSwampAccrue(sourceId, milli, kind) {
     if (kind === 'evoWd') { led.weekEvoWdMilli += m; led.inEvoWdMilli += m; }
     else if (kind === 'pvp') { led.weekPvpMilli += m; led.inPvpMilli += m; }
     else if (kind === 'tax') { led.weekTaxMilli = Math.max(0, Math.floor(Number(led.weekTaxMilli) || 0)) + m; led.inTaxMilli = Math.max(0, Math.floor(Number(led.inTaxMilli) || 0)) + m; }
+    else if (kind === 'cave') { led.weekCaveMilli = Math.max(0, Math.floor(Number(led.weekCaveMilli) || 0)) + m; led.inCaveMilli = Math.max(0, Math.floor(Number(led.inCaveMilli) || 0)) + m; }
     else { led.weekWdMilli += m; led.inWdMilli += m; }
     await tgSwampSaveLedger(led);
     return m;
@@ -14629,6 +14632,9 @@ async function tgSwampUnaccrue(sourceId, milli, kind) {
     } else if (kind === 'tax') {
       led.weekTaxMilli = Math.max(0, Math.floor(Number(led.weekTaxMilli) || 0) - m);
       led.inTaxMilli = Math.max(0, Math.floor(Number(led.inTaxMilli) || 0) - m);
+    } else if (kind === 'cave') {
+      led.weekCaveMilli = Math.max(0, Math.floor(Number(led.weekCaveMilli) || 0) - m);
+      led.inCaveMilli = Math.max(0, Math.floor(Number(led.inCaveMilli) || 0) - m);
     } else {
       led.weekWdMilli = Math.max(0, Math.floor(Number(led.weekWdMilli) || 0) - m);
       led.inWdMilli = Math.max(0, Math.floor(Number(led.inWdMilli) || 0) - m);
@@ -14925,9 +14931,15 @@ async function tgPondTouch(p, now, fresh) {
 
    The rate is drawn ONCE at entry from the band set by the
    number of boosts (0-3) the player equips for the stay —
-   Goliath's bands:
-       0 boosts  65-75% · 1 boost  75-85% · 2 boosts  85-92%
-       3 boosts  100% flat.
+   Goliath's bands (GG-B3334A, replacing 65-75 / 75-85 /
+   85-92 / 100):
+       0 boosts  45-50% · 1 boost  50-60% · 2 boosts  60-75%
+       3 boosts  80-95%.
+   A stay already in flight keeps the rate it drew at entry;
+   only NEW stays draw from the new bands. GG-B3334A also
+   takes a permanent 5% of the cave bounty for the SWAMP
+   FUND at rescue (see TG_CAVE_FEE_PCT / tgCaveFeeSplit) —
+   the player is credited the other 95%.
    An EVOLVED fighter (a ready evolution on that NFT) draws
    from the TOP 30% of its band; a normal fighter from the
    whole band. The drawn rate is stored on the stay.
@@ -14979,7 +14991,18 @@ async function tgPondTouch(p, now, fresh) {
 const TG_CAVE_MS = 6 * 3600 * 1000;          /* the stay: 6 hours */
 const TG_CAVE_MAX_RUNS = 20;                 /* up to 20 runs (lives) per stay */
 const TG_CAVE_RUN_MS = TG_CAVE_MS / TG_CAVE_MAX_RUNS; /* one run every 18 minutes */
-const TG_CAVE_BANDS = [[0.65, 0.75], [0.75, 0.85], [0.85, 0.92], [1, 1]]; /* Goliath's win-rate bands by equipped boost count */
+const TG_CAVE_BANDS = [[0.45, 0.50], [0.50, 0.60], [0.60, 0.75], [0.80, 0.95]]; /* GG-B3334A: Goliath's win-rate bands by equipped boost count (were 65-75 / 75-85 / 85-92 / 100) */
+/* GG-B3334A: the PERMANENT cave fee — this share of every
+   cave bounty goes to the SWAMP FUND at rescue (converted to
+   milli-Stars at the live starValueTon, accrued exactly once
+   under the stay id); the player receives the rest. Manual
+   (non-cave) King bounties are NEVER charged this fee. */
+const TG_CAVE_FEE_PCT = 5;
+function tgCaveFeeSplit(gramNano) {
+  const total = Math.max(0, Math.floor(Number(gramNano) || 0));
+  const feeNano = Math.floor(total * TG_CAVE_FEE_PCT / 100);
+  return { feeNano, netNano: total - feeNano };
+}
 /* The King's own line from the page engine's RIVALS table —
    the LEGACY cave King fight (pre-GG-E1EC89 runs only) uses
    these exact figures. */
@@ -15296,12 +15319,14 @@ function tgCaveView(p, now) {
     for (const b of st.boosts) committed.push(tgEqKey(b));
     const due = tgCaveDueRuns(st, now);
     const t = tgCaveStayTotals(st, 0, due);
+    const split = tgCaveFeeSplit(t.gramNano); /* GG-B3334A: the view shows the 5% Fund fee / net split honestly */
     stays.push({
       id: st.id, addr: st.addr, name: st.name, index: st.index,
       startedAt: st.startedAt, endsAt: st.endsAt, endsInMs: Math.max(0, st.endsAt - now),
       runs: st.runs, runsFought: due, complete: due >= st.runs,
       battles: t.battles, wins: t.wins, losses: t.losses, kingKills: t.kingKills,
       gramNano: t.gramNano, gramTon: t.gramNano / 1e9,
+      gramFeeNano: split.feeNano, gramNetNano: split.netNano,
       winRate: st.winRate, boosts: st.boosts.length, evolved: st.evolved,
       halfPay: !!st.halfPay && !st.evolved, /* GG-A87127 + GG-51ECA2: the page marks the stay's fighter as a half-pay moskito frog — only while the penalty applies (no ready evolution) */
     });
@@ -15399,7 +15424,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = 'aa54e6-1';
+const TG_PVP_BUILD = 'b3334a-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -19295,7 +19320,7 @@ export async function tgHandler(req, res) {
       const band = TG_CAVE_BANDS[refs.length];
       const r = crypto.randomInt(0, 1000000) / 1000000;
       const frac = evolved ? 0.7 + 0.3 * r : r;
-      const winRate = refs.length >= 3 ? 1 : Math.round((band[0] + (band[1] - band[0]) * frac) * 10000) / 10000;
+      const winRate = Math.round((band[0] + (band[1] - band[0]) * frac) * 10000) / 10000; /* GG-B3334A: every count draws from its band (the old 3-boost flat 100% is gone) */
       const prices = await tgGetPrices();
       const stay = {
         id: 'cave' + now.toString(36) + crypto.randomBytes(4).toString('hex'),
@@ -19474,7 +19499,7 @@ export async function tgHandler(req, res) {
         const band = TG_CAVE_BANDS[pl.refs.length];
         const r = crypto.randomInt(0, 1000000) / 1000000;
         const frac = evolved ? 0.7 + 0.3 * r : r;
-        const winRate = pl.refs.length >= 3 ? 1 : Math.round((band[0] + (band[1] - band[0]) * frac) * 10000) / 10000;
+        const winRate = Math.round((band[0] + (band[1] - band[0]) * frac) * 10000) / 10000; /* GG-B3334A: as in tgCaveSend */
         const stay = {
           id: 'cave' + now.toString(36) + crypto.randomBytes(4).toString('hex'),
           addr: pl.addrRaw,
@@ -19545,11 +19570,13 @@ export async function tgHandler(req, res) {
       if (!stay) return res.status(404).json({ ok: false, error: 'no stay', code: 'no_stay' });
       const due = tgCaveDueRuns(stay, now);
       const totals = tgCaveStayTotals(stay, 0, due);
+      const feeSplit = tgCaveFeeSplit(totals.gramNano); /* GG-B3334A: the report shows the split — bounty, 5% to the Fund, net */
       const report = {
         stayId: stay.id, addr: stay.addr, name: stay.name,
         runs: stay.runs, runsFought: due, complete: due >= stay.runs, early: due < stay.runs,
         battles: totals.battles, wins: totals.wins, losses: totals.losses, kingKills: totals.kingKills,
         gramNano: totals.gramNano, gramTon: totals.gramNano / 1e9,
+        gramFeeNano: feeSplit.feeNano, gramNetNano: feeSplit.netNano,
         winRate: stay.winRate, boosts: stay.boosts.length, evolved: stay.evolved,
       };
       if (stay.claimed) {
@@ -19581,17 +19608,27 @@ export async function tgHandler(req, res) {
       if (!fstay.boostsConsumed && due >= 1) tgCaveConsumeBoosts(fresh, fstay);
       let credited = 0;
       if (totals.gramNano > 0) {
-        /* The tgFight credit discipline: gramEarned grows by
-           the same amount in the same write, seeded from the
+        /* GG-B3334A: the player is credited the NET (95%) —
+           the 5% fee goes to the Swamp Fund just below. The
+           tgFight credit discipline: gramEarned grows by the
+           credited amount in the same write, seeded from the
            PRE-credit balance while unstarted. */
-        fresh.gramEarned = tgGramEarnedOf(fresh) + totals.gramNano;
-        fresh.gram = Math.max(0, Math.floor(Number(fresh.gram) || 0)) + totals.gramNano;
-        credited = totals.gramNano;
+        fresh.gramEarned = tgGramEarnedOf(fresh) + feeSplit.netNano;
+        fresh.gram = Math.max(0, Math.floor(Number(fresh.gram) || 0)) + feeSplit.netNano;
+        credited = feeSplit.netNano;
       }
       fstay.claimed = true;
       fstay.claimedAt = now;
       tgCaveNorm(fresh); /* prune older claimed stays */
       await tgSavePlayer(fresh);
+      if (feeSplit.feeNano > 0) {
+        /* GG-B3334A: the Fund's 5%, converted at the live
+           starValueTon exactly like its other GRAM inflows and
+           accrued under the stay id — tgSwampAccrue's own NX
+           claim makes a replay accrue nothing twice. */
+        const prices = await tgGetPrices();
+        await tgSwampAccrue('cavefee:' + stay.id, tgSwampMilliFromNano(feeSplit.feeNano, prices), 'cave');
+      }
       const pub = await tgPublic(fresh, s, '');
       return res.status(200).json({ ...pub, report, credited });
     }
