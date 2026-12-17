@@ -10870,7 +10870,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1 };
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100 };
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -10931,6 +10931,15 @@ const TG_PRICE_SPEC = {
      mode is ON the moment this ships, and a stored config
      that predates the key reads as ON too. */
   pvpTestRefund: { min: 0, max: 1, minEx: false, int: true },
+  /* GG-A87127: the MOSKITOS P2P fixed prices — the whole-Star
+     price of ONE moskito of each class on the player market
+     (palo 1 / plata 10 / brillante 100, Goliath's figures,
+     confirmed GG-F492D6 + GG-4F5280). Panel-editable like
+     every price here; a listing snapshots the unit price at
+     creation, so a later edit never reprices a standing lot. */
+  moskPaloStars: { min: 1, max: 100000, minEx: false, int: true },
+  moskPlataStars: { min: 1, max: 100000, minEx: false, int: true },
+  moskBrillStars: { min: 1, max: 100000, minEx: false, int: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -11163,6 +11172,11 @@ function tgStarsParseProduct(raw) {
      time (tgP2pQuote), never from the config. */
   const pm = /^p2p:([a-z0-9]{6,40})$/.exec(s);
   if (pm) return 'p2p:' + pm[1];
+  /* GG-A87127: 'mosk:<listingId>' — a P2P moskito lot; priced
+     from the listing record itself at invoice time
+     (tgMoskQuote), never from the config. */
+  const km = /^mosk:([a-z0-9]{6,40})$/.exec(s);
+  if (km) return 'mosk:' + km[1];
   /* GG-7EB666: 'pvp:<challengeId>' — a PvP challenge stake;
      priced from the challenge record itself at invoice time
      (tgPvpQuote), never from the config. */
@@ -12322,6 +12336,66 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     try { await tgMarketSaleDm(l); } catch (e) { console.error('market sale dm failed:', e && e.message); }
     return { kind: 'p2p', listingId: id, priceStars: l.priceStars };
   }
+  /* GG-A87127: a P2P MOSKITO purchase completes HERE, at the
+     single crediting point — unlike an NFT sale there is no
+     chain transfer to wait for: the lot moves the moment the
+     payment settles. The listing is re-read at credit time;
+     if it is no longer live (sold or cancelled first) this
+     throws and the payment lands as credit_failed for the
+     owner's manual review, exactly like the p2p branch.
+     Settlement: the buyer receives the moskitos; the seller
+     is credited (total - tax) in internal Stars; the tax —
+     50% less 10 points per brillante the SELLER holds,
+     floored at 0 — lands on the owner's (house) internal
+     Stars balance. NO referral / commission accrual: those
+     qualifiers are whitelists and never match 'mosk:*'. */
+  if (product.startsWith('mosk:')) {
+    const id = product.slice(5);
+    const l = await tgMoskMktGet(id);
+    if (!l || l.status !== 'live') {
+      throw new Error('mosk: listing no longer live: ' + id);
+    }
+    if (String(l.sellerId) === String(uid)) throw new Error('mosk: own listing: ' + id);
+    if (!TG_MOSK_TYPES.includes(l.type)) throw new Error('mosk: bad type: ' + id);
+    const qty = Math.max(0, Math.floor(Number(l.qty) || 0));
+    const total = Math.max(0, Math.floor(Number(l.totalStars) || 0));
+    if (!(qty > 0) || !(total > 0)) throw new Error('mosk: bad lot: ' + id);
+    const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
+    tgMoskSync(sp);
+    const taxPct = tgMoskTaxPct(sp);
+    const tax = Math.floor(total * taxPct / 100);
+    const net = total - tax;
+    /* The buyer's lot (p is the buyer's record, loaded at the
+       head of this function). */
+    tgMoskSync(p);
+    const field = tgMoskField(l.type);
+    p[field] = Math.max(0, Math.floor(Number(p[field]) || 0)) + qty;
+    tgBoostsClean(p, now); tgBgsClean(p);
+    await tgSavePlayer(p);
+    /* The seller's net, in internal Stars. */
+    sp.stars = Math.max(0, Math.floor(Number(sp.stars) || 0)) + net;
+    await tgSavePlayer(sp);
+    /* The house tax — the owner's own record. Loaded fresh
+       AFTER the seller save, so a sale where the owner is
+       the seller (or the buyer) still lands every figure
+       exactly once on the one record. */
+    if (tax > 0) {
+      const hp = (await tgGetPlayer(TG_ADMIN_ID)) || tgBlankPlayer(TG_ADMIN_ID, now);
+      hp.stars = Math.max(0, Math.floor(Number(hp.stars) || 0)) + tax;
+      await tgSavePlayer(hp);
+    }
+    l.status = 'sold';
+    l.buyerId = String(uid);
+    l.paidStars = total;
+    l.taxStars = tax;
+    l.taxPct = taxPct;
+    l.sellerNet = net;
+    l.payMethod = (inv && inv.status === 'balance') ? 'balance' : 'stars';
+    l.chargeId = String(chargeId || '');
+    l.soldAt = now;
+    await tgMoskMktSave(l);
+    return { kind: 'mosk', listingId: id, type: l.type, qty, totalStars: total, taxStars: tax, sellerNet: net };
+  }
   if (product === 'lives') {
     tgBoostsClean(p, now); tgBgsClean(p);
     await tgSavePlayer(p);
@@ -12851,6 +12925,264 @@ async function tgMintPendingFor(uid) {
   if (dirty) await tgMintPendingSave(uid, ids);
   return null;
 }
+/* ================= MOSKITOS (GG-A87127, Goliath) =================
+   A three-class collectible earned ONLY by playing, his full
+   design (spec GG-A87127, corrections GG-F492D6, brillante
+   price GG-4F5280; economy risk report posted on GG-A87127 —
+   verdict RIESGO BAJO, its build notes bind):
+
+   - MOSKITO DE PALO (wood): +1 per 21 lives spent in MANUAL
+     play. The lifetime counter (p.moskLife) is fed at exactly
+     one point — tgLifeStart, where a manual life is spent.
+     Cave entry debits the daily state through its own path
+     and never touches this counter: the cave is excluded BY
+     CONSTRUCTION (the report's build note).
+   - MOSKITO DE PLATA (silver): +1 per 148 manual lives.
+   - MOSKITO BRILLANTE: +1 per 1,000 LIFETIME King wins
+     (p.kingWins — every source, cave included: his manual-
+     only clause covers the two lives-based classes only, and
+     the report flagged the pace this sets).
+
+   Awards are DERIVED from the counters against per-class
+   watermarks (tgMoskSync): earned = floor(counter / rate);
+   the watermark rises to earned and the balance grows by the
+   difference. Idempotent by construction — a replay, a reload
+   or a double settle can never award twice, and the balances
+   themselves are only ever spent by the exchanges / market
+   below (which debit the balance, never the watermark).
+
+   EXCHANGES (tgMoskExchange, NX-claimed per exchange id):
+   - 50 palo + 2,410 huevas -> a FREE fighter mint: an order
+     on the SAME owner delivery book as a paid mint (flagged
+     moskito:true), and at delivery the NFT is stamped with
+     the HALF-PAY flag (below).
+   - 10 plata + 50 palo -> WOOD chest · 30 plata + 150 palo
+     -> BRONZE · 50 plata + 250 palo -> SILVER · 1 brillante
+     -> GOLD. A chest on this surface IS its contents (the
+     shop's own label: "Boost x N") — the grant draws N random
+     base boosts straight into the player's inventory
+     (tgMoskChestGrant), the same instances a boost purchase
+     credits.
+
+   THE HALF-PAY FLAG (tg:halfpay:<rawAddr>): a moskito-minted
+   NFT pays HALF the GRAM King bounty forever — manual fights
+   (tgFight) and cave stays (snapshotted onto the stay at
+   entry) alike. The flag is keyed by the NFT's raw address,
+   so it travels with the NFT across P2P sales, and it is
+   VISIBLE everywhere the NFT shows: the tgNfts items, the
+   fighter cards the page builds from them, and every P2P
+   listing (tgMarketList / tgMarketMine annotate it) — the
+   report's hard build requirement (an unmarked resale would
+   be a trust problem).
+
+   P2P MOSKITO MARKET (tg:moskmkt:<id>): lots of >= 10 of one
+   class at the FIXED config price (moskPaloStars /
+   moskPlataStars / moskBrillStars — the listing snapshots
+   its unit price at creation). Buying runs through the
+   existing Stars paths (product 'mosk:<id>' — Telegram
+   invoice or internal balance, credited in
+   tgStarsApplyCredit like every good): the buyer receives
+   the moskitos, the seller is credited (total - tax) in
+   internal Stars, and the tax lands on the OWNER's internal
+   Stars balance (the house — NOT the Swamp Fund). Tax =
+   max(0, 50 - 10 x the seller's brillante balance at
+   completion) percent. NO referral 1% and NO marketing
+   commission accrue on moskito sales (tgCommissionQualifies
+   / tgRefEarnQualifies are whitelists and never match
+   'mosk:*' — the 50% tax is already the house's cut, per
+   the report). A cancel returns the lot to the seller. */
+const TG_MOSK_PALO_PER = 21;        /* manual lives per palo */
+const TG_MOSK_PLATA_PER = 148;      /* manual lives per plata */
+const TG_MOSK_BRILL_PER = 1000;     /* lifetime King wins per brillante */
+const TG_MOSK_MIN_LOT = 10;         /* P2P minimum lot */
+const TG_MOSK_TAX_PCT = 50;         /* P2P sale tax, percent */
+const TG_MOSK_TAX_OFF_BRILL = 10;   /* tax points off per brillante the seller holds */
+const TG_MOSK_MINT_PALO = 50;       /* free-mint exchange: palo cost */
+const TG_MOSK_MINT_HUEVAS = 2410;   /* free-mint exchange: huevas cost */
+const TG_MOSK_TYPES = ['palo', 'plata', 'brill'];
+const TG_MOSK_CHEST_COSTS = {
+  WOOD: { plata: 10, palo: 50 },
+  BRONZE: { plata: 30, palo: 150 },
+  SILVER: { plata: 50, palo: 250 },
+  GOLD: { brill: 1 },
+};
+const TG_MOSK_CHEST_INSIDE = { WOOD: 1, BRONZE: 3, SILVER: 4, GOLD: 5 }; /* the shop's own "Boost x N" contents */
+function tgMoskField(type) { return type === 'palo' ? 'moskPalo' : type === 'plata' ? 'moskPlata' : 'moskBrill'; }
+function tgMoskUnitPrice(type, prices) {
+  const v = type === 'palo' ? prices.moskPaloStars : type === 'plata' ? prices.moskPlataStars : prices.moskBrillStars;
+  const n = Math.floor(Number(v) || 0);
+  return n > 0 ? n : (type === 'palo' ? 1 : type === 'plata' ? 10 : 100);
+}
+/* The derived-awards sync: raises each watermark to what the
+   lifetime counters have earned and credits the difference
+   to the balance. Mutates p; returns true when it moved.
+   Called at every point a counter grows (tgLifeStart,
+   tgFight, tgCaveSettle) and at the head of every moskito
+   action, so the balances a response shows are never stale. */
+function tgMoskSync(p) {
+  if (!p) return false;
+  let changed = false;
+  const life = Math.max(0, Math.floor(Number(p.moskLife) || 0));
+  const kw = Math.max(0, Math.floor(Number(p.kingWins) || 0));
+  const due = [
+    ['moskPalo', 'moskPaloWm', Math.floor(life / TG_MOSK_PALO_PER)],
+    ['moskPlata', 'moskPlataWm', Math.floor(life / TG_MOSK_PLATA_PER)],
+    ['moskBrill', 'moskBrillWm', Math.floor(kw / TG_MOSK_BRILL_PER)],
+  ];
+  for (const [bal, wm, earned] of due) {
+    const credited = Math.max(0, Math.floor(Number(p[wm]) || 0));
+    if (earned > credited) {
+      p[bal] = Math.max(0, Math.floor(Number(p[bal]) || 0)) + (earned - credited);
+      p[wm] = earned;
+      changed = true;
+    } else if (credited > earned) {
+      /* The counter went DOWN (an owner stat correction): the
+         watermark follows it down so a re-climb re-earns —
+         balances already awarded are never clawed back. */
+      p[wm] = earned;
+      changed = true;
+    }
+  }
+  return changed;
+}
+/* The moskito view riding tgPublic: balances plus the raw
+   progress toward the next award of each class. */
+function tgMoskView(p) {
+  const life = Math.max(0, Math.floor(Number(p.moskLife) || 0));
+  const kw = Math.max(0, Math.floor(Number(p.kingWins) || 0));
+  return {
+    palo: Math.max(0, Math.floor(Number(p.moskPalo) || 0)),
+    plata: Math.max(0, Math.floor(Number(p.moskPlata) || 0)),
+    brill: Math.max(0, Math.floor(Number(p.moskBrill) || 0)),
+    lifeSpent: life, paloProg: life % TG_MOSK_PALO_PER, paloPer: TG_MOSK_PALO_PER,
+    plataProg: life % TG_MOSK_PLATA_PER, plataPer: TG_MOSK_PLATA_PER,
+    kingWins: kw, brillProg: kw % TG_MOSK_BRILL_PER, brillPer: TG_MOSK_BRILL_PER,
+  };
+}
+/* ---- the HALF-PAY flag ---- */
+function tgHalfPayKey(raw) { return tgKey('halfpay:' + raw); }
+async function tgHalfPayIs(rawAddr) {
+  const raw = tgTonRaw(String(rawAddr || ''));
+  if (!raw) return false;
+  const out = await packPipeline([['GET', tgHalfPayKey(raw)]]);
+  return !!(out && out[0] && out[0].result);
+}
+/* Batch lookup for list surfaces (tgNfts items, market
+   boards): returns a Set of the RAW addresses that carry
+   the flag. */
+async function tgHalfPaySet(addrs) {
+  const raws = [...new Set((addrs || []).map((a) => tgTonRaw(String(a || ''))).filter(Boolean))];
+  const flagged = new Set();
+  if (!raws.length) return flagged;
+  for (let i = 0; i < raws.length; i += 100) {
+    const batch = raws.slice(i, i + 100);
+    const out = await packPipeline(batch.map((r) => ['GET', tgHalfPayKey(r)]));
+    for (let j = 0; j < batch.length; j++) {
+      if (out && out[j] && out[j].result) flagged.add(batch[j]);
+    }
+  }
+  return flagged;
+}
+async function tgHalfPaySetFlag(rawAddr, orderId) {
+  const raw = tgTonRaw(String(rawAddr || ''));
+  if (!raw) return false;
+  await packPipeline([['SET', tgHalfPayKey(raw), JSON.stringify({ at: Date.now(), orderId: String(orderId || '') })]]);
+  return true;
+}
+/* A chest's contents, granted: N random base-boost instances
+   into the player's inventory — the same instance shape the
+   boost branch of tgStarsApplyCredit credits. Returns the
+   drawn codes. Mutates p (the caller saves). */
+function tgMoskChestGrant(p, chestCode) {
+  const n = TG_MOSK_CHEST_INSIDE[chestCode] || 0;
+  const drawn = [];
+  if (!(n > 0)) return drawn;
+  if (!Array.isArray(p.boosts)) p.boosts = [];
+  const now = Date.now();
+  for (let i = 0; i < n; i++) {
+    const code = FROG_CTL_FFB_CODES[crypto.randomInt(0, FROG_CTL_FFB_CODES.length)];
+    p.boosts.push({ coll: 'ffb', code, at: now });
+    drawn.push(code);
+  }
+  return drawn;
+}
+/* ---- the P2P moskito market store ---- */
+function tgMoskMktId() {
+  return 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+async function tgMoskMktGet(id) {
+  const out = await packPipeline([['GET', tgKey('moskmkt:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+async function tgMoskMktSave(l) {
+  await packPipeline([['SET', tgKey('moskmkt:' + l.id), JSON.stringify(l)]]);
+  return l;
+}
+async function tgMoskMktAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('moskmkt:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the board */ }
+    }
+  }
+  return rows;
+}
+function tgMoskMktPublic(l) {
+  return {
+    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    type: l.type, qty: Math.floor(Number(l.qty) || 0),
+    unitStars: Math.floor(Number(l.unitStars) || 0), totalStars: Math.floor(Number(l.totalStars) || 0),
+    status: l.status, created: Number(l.created) || 0,
+  };
+}
+/* The seller-side view (tgMoskMine): the public row plus the
+   settlement figures of a completed sale. */
+function tgMoskMktMineView(l) {
+  return {
+    ...tgMoskMktPublic(l),
+    buyerId: String(l.buyerId || ''), soldAt: Number(l.soldAt || 0),
+    taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Math.floor(Number(l.taxPct) || 0),
+    sellerNet: Math.floor(Number(l.sellerNet) || 0), payMethod: String(l.payMethod || ''),
+  };
+}
+/* The P2P sale tax for a seller, in percent: 50% less 10
+   points per brillante he holds, floored at 0 (5 brillantes
+   sell tax-free). Read off the seller's SYNCED record at
+   completion time. */
+function tgMoskTaxPct(sellerRec) {
+  const brill = Math.max(0, Math.floor(Number(sellerRec && sellerRec.moskBrill) || 0));
+  return Math.max(0, TG_MOSK_TAX_PCT - TG_MOSK_TAX_OFF_BRILL * brill);
+}
+/* The buyer-aware price of a moskito listing — tgP2pQuote's
+   twin for the 'mosk:<id>' product: the listing's own
+   snapshotted total, its seller never its buyer. No wallet
+   gate: moskitos are in-game items, nothing is delivered
+   on-chain. */
+async function tgMoskQuote(uid, product) {
+  const id = String(product || '').slice(5);
+  const l = await tgMoskMktGet(id);
+  if (!l) return { error: 'listing not found', status: 404 };
+  if (l.status !== 'live') return { error: 'listing not live', status: 409 };
+  if (String(l.sellerId) === String(uid)) return { error: 'own listing', status: 400 };
+  return { stars: Math.floor(Number(l.totalStars) || 0), listing: l };
+}
+
 /* GG-D65F63 (Part C): every Stars-balance withdrawal record
    (tg:starswd:<id>) — the owner's payout surface reads the
    pending ones. Same SCAN walk. */
@@ -13492,7 +13824,13 @@ function tgBlankPlayer(id, now) {
      (mandatory), 2 = community pending (optional), 3 = practice
      pending (the page launches the practice fight, then reports
      'practiced' to close the flow). */
-  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], created: Number(now || Date.now()), updated: 0 };
+  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], created: Number(now || Date.now()), updated: 0,
+    /* GG-A87127: MOSKITOS — the lifetime MANUAL-lives counter
+       (moskLife, fed ONLY by tgLifeStart — cave debits never
+       touch it), the three moskito balances, and the award
+       watermarks (how many palo/plata/brillante the counters
+       have already paid for; tgMoskSync derives the rest). */
+    moskLife: 0, moskPalo: 0, moskPlata: 0, moskBrill: 0, moskPaloWm: 0, moskPlataWm: 0, moskBrillWm: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -13613,6 +13951,11 @@ async function tgPublic(p, s, xUrl) {
        resolved purely from each stay's seed; the record side
        effects land in tgCaveSettle on state loads). */
     cave: tgCaveView(p, Date.now()),
+    /* GG-A87127: MOSKITOS — the caller's three balances plus
+       the raw progress toward the next award of each class
+       (tgMoskView). Awards themselves land in tgMoskSync at
+       the points the counters grow, never here. */
+    mosk: tgMoskView(p),
     ...tgView(s, tgEqDone(p, s, Date.now())),
   };
 }
@@ -14266,6 +14609,10 @@ function tgCaveNormStay(v) {
     bountyEvoNano: Math.max(0, Math.floor(Number(o.bountyEvoNano) || 0)),
     counted: Math.max(0, Math.floor(Number(o.counted) || 0)),
     directFrom,
+    /* GG-A87127: the fighter's HALF-PAY flag, snapshotted at
+       entry like the bounty rates (the flag is permanent once
+       stamped at delivery, so the snapshot can never drift). */
+    halfPay: !!o.halfPay,
     seed: String(o.seed || ''),
     claimed: !!o.claimed,
     claimedAt: Math.floor(Number(o.claimedAt) || 0),
@@ -14396,6 +14743,9 @@ function tgCaveStayTotals(stay, from, to) {
     out.runsFought++;
   }
   out.gramNano = out.kingKills * (stay.evolved ? stay.bountyEvoNano : stay.bountyNano);
+  /* GG-A87127: a moskito-minted fighter's cave bounty is
+     HALVED, exactly like its manual-fight bounty (tgFight). */
+  if (stay.halfPay) out.gramNano = Math.floor(out.gramNano / 2);
   return out;
 }
 /* GG-EFA81A (Goliath): the four premium SCALES — SILVER, GOLD,
@@ -14466,6 +14816,12 @@ function tgCaveSettle(p, s, now) {
       changed = true;
     }
   }
+  /* GG-A87127: cave King kills grow the LIFETIME kingWins
+     above, so a brillante threshold (1 per 1,000) can cross
+     inside this settle — the derived award syncs here, and
+     its change rides this function's return so every caller
+     saves it. */
+  if (tgMoskSync(p)) changed = true;
   return changed;
 }
 /* The public cave view riding tgPublic: every unclaimed stay
@@ -14496,6 +14852,7 @@ function tgCaveView(p, now) {
       battles: t.battles, wins: t.wins, losses: t.losses, kingKills: t.kingKills,
       gramNano: t.gramNano, gramTon: t.gramNano / 1e9,
       winRate: st.winRate, boosts: st.boosts.length, evolved: st.evolved,
+      halfPay: !!st.halfPay, /* GG-A87127: the page marks the stay's fighter as a half-pay moskito frog */
     });
   }
   return { stays, committed };
@@ -14787,8 +15144,14 @@ async function tgMintPaidDm(order) {
     const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
     const name = String(order.name || 'Un jugador');
     const stars = Math.floor(Number(order.starsPaid || 0));
-    const text = '🆕 ¡MINT PAGADO! — ' + name + ' · ' + stars + ' ⭐\n'
-      + 'Entrégalo desde el panel 📦 Entregas cuando puedas.';
+    /* GG-A87127: a moskito free-mint order paid no Stars — the
+       DM says what it actually cost, and warns that delivery
+       stamps the fighter's −50% half-pay mark. */
+    const text = order.moskito
+      ? '🆕 ¡MINT DE MOSKITOS! — ' + name + ' · 🦟 ' + TG_MOSK_MINT_PALO + ' palo + ' + TG_MOSK_MINT_HUEVAS + ' huevas\n'
+        + 'Entrégalo desde el panel 📦 Entregas cuando puedas. Al entregarlo, la rana queda marcada −50% (bounty a la mitad).'
+      : '🆕 ¡MINT PAGADO! — ' + name + ' · ' + stars + ' ⭐\n'
+        + 'Entrégalo desde el panel 📦 Entregas cuando puedas.';
     const r = await fetch(base + '/bot' + token + '/sendMessage', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -15327,6 +15690,13 @@ export async function tgHandler(req, res) {
       if (!rawAddr) return res.status(400).json({ ok: false, error: 'bad address' });
       try {
         const items = await tgNftsFor(rawAddr, given);
+        /* GG-A87127: the HALF-PAY flag rides every item — the
+           page marks a moskito-minted fighter's card with its
+           −50% wherever it shows (wallet grid, selectors). */
+        try {
+          const flags = await tgHalfPaySet(items.map((it) => it.address));
+          for (const it of items) it.halfPay = flags.has(tgTonRaw(it.address));
+        } catch (e) { /* a flag-read failure never breaks the wallet read */ }
         return res.status(200).json({ ok: true, address: given, items });
       } catch (e) {
         return res.status(502).json({ ok: false, error: 'tonapi unavailable' });
@@ -15337,11 +15707,35 @@ export async function tgHandler(req, res) {
        market is a different surface and is never read here. */
     if (action === 'tgMarketList') {
       const all = await tgMarketAll();
+      const liveRows = all
+        .filter(l => l && l.status === 'live')
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0));
+      /* GG-A87127: a moskito-minted fighter's listing carries
+         its HALF-PAY mark on the public board — the buyer sees
+         the −50% before he pays, never after. */
+      const flags = await tgHalfPaySet(liveRows.map((l) => l.itemAddress));
+      const live = liveRows.map((l) => {
+        const pub = tgMarketPublic(l);
+        pub.halfPay = flags.has(tgTonRaw(l.itemAddress));
+        return pub;
+      });
+      return res.status(200).json({ ok: true, listings: live });
+    }
+    /* Public read (no initData), GG-A87127: the P2P MOSKITO
+       board — live lots only, newest first. Buying runs
+       through the Stars payment paths (product 'mosk:<id>'). */
+    if (action === 'tgMoskList') {
+      const all = await tgMoskMktAll();
       const live = all
         .filter(l => l && l.status === 'live')
         .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
-        .map(tgMarketPublic);
-      return res.status(200).json({ ok: true, listings: live });
+        .map(tgMoskMktPublic);
+      const prices = await tgGetPrices();
+      return res.status(200).json({
+        ok: true, listings: live,
+        fixed: { palo: tgMoskUnitPrice('palo', prices), plata: tgMoskUnitPrice('plata', prices), brill: tgMoskUnitPrice('brill', prices) },
+        minLot: TG_MOSK_MIN_LOT, taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL,
+      });
     }
     /* Bot relay (GG-EC94CD): the companion bot forwards
        Telegram payment updates here. NOT initData-gated — the
@@ -15819,6 +16213,14 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         priced = { stars: q.stars, title: 'Frog Fight P2P NFT', desc: 'A Frog Fight fighter NFT from another player — delivered when the seller transfers it to your wallet. / Un NFT luchador de Frog Fight de otro jugador — se entrega cuando el vendedor lo transfiera a tu billetera.' };
         invExtra.p2p = { listingId: product.slice(4), wallet: q.wallet };
+      } else if (product.startsWith('mosk:')) {
+        /* GG-A87127: a P2P moskito lot — priced from the
+           listing record (its snapshotted fixed-price total),
+           like the NFT board's quote. */
+        const q = await tgMoskQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        priced = { stars: q.stars, title: 'Frog Fight Moskitos', desc: 'A lot of moskitos from another player — they land in your wallet the moment the payment settles. / Un lote de moskitos de otro jugador — llegan a tu billetera en cuanto el pago se confirma.' };
+        invExtra.mosk = { listingId: product.slice(5) };
       } else if (product.startsWith('pvp:')) {
         /* GG-BBEF86: while PvP TEST MODE is on, the stake is
            payable ONLY from the internal Stars balance — a
@@ -15922,6 +16324,16 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         stars = q.stars;
         invCtx.p2p = { listingId: product.slice(4), wallet: q.wallet };
+      } else if (product.startsWith('mosk:')) {
+        /* GG-A87127: a P2P moskito lot paid from the internal
+           Stars balance — priced by the SAME tgMoskQuote the
+           invoice path uses; the debit + credit below drive
+           it through tgStarsApplyCredit's mosk branch, the
+           identical settlement an invoice payment produces. */
+        const q = await tgMoskQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        stars = q.stars;
+        invCtx.mosk = { listingId: product.slice(5) };
       } else if (product.startsWith('pvp:')) {
         /* GG-F64503: a PvP challenge stake CAN be paid from
            the internal Stars balance — priced by the SAME
@@ -16534,14 +16946,23 @@ export async function tgHandler(req, res) {
     if (action === 'tgMarketMine') {
       await tgMarketSettleFor(uid);
       const all = await tgMarketAll();
+      /* GG-A87127: the parties' own views carry the HALF-PAY
+         mark too — the seller sees it on his listed fighter,
+         the buyer on the one he bought. */
+      const flags = await tgHalfPaySet(all.filter(l => l).map((l) => l.itemAddress));
+      const mineView = (l) => {
+        const v = tgMarketMineView(l);
+        v.halfPay = flags.has(tgTonRaw(l.itemAddress));
+        return v;
+      };
       const sales = all
         .filter(l => l && String(l.sellerTgId) === uid && l.status !== 'cancelled')
         .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
-        .map(tgMarketMineView);
+        .map(mineView);
       const purchases = all
         .filter(l => l && String(l.buyerId || '') === uid && l.status !== 'cancelled')
         .sort((a, b) => (Number(b.paidAt || b.created) || 0) - (Number(a.paidAt || a.created) || 0))
-        .map(tgMarketMineView);
+        .map(mineView);
       return res.status(200).json({ ok: true, tg: true, sales, purchases });
     }
 
@@ -16577,6 +16998,179 @@ export async function tgHandler(req, res) {
       l.status = 'cancelled';
       await packPipeline([['SET', tgKey('market:listing:' + id), JSON.stringify(l)]]);
       return res.status(200).json({ ok: true, tg: true, id });
+    }
+
+    /* ================= MOSKITOS ACTIONS (GG-A87127) ================= */
+
+    /* The exchanges: what is a chest code or 'mint' plus an
+       idempotency id the page mints per tap. One NX claim per
+       (player, exchId) governs EVERY outcome — the debits, the
+       grant and (for the free mint) the order creation happen
+       under it, so a replayed tap returns the standing state
+       with dup:true and never charges or grants twice.
+       Balances are verified server-side BEFORE the claim;
+       insufficient funds are a clean 409 (mosk_insufficient),
+       never a partial debit. */
+    if (action === 'tgMoskExchange') {
+      const what = String(body.what || '').trim().toLowerCase();
+      const exchId = String(body.exchId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(exchId)) return res.status(400).json({ ok: false, error: 'bad exch id' });
+      const chestCode = /^chest_(wood|bronze|silver|gold)$/.test(what) ? what.slice(6).toUpperCase() : '';
+      if (what !== 'mint' && !chestCode) return res.status(400).json({ ok: false, error: 'bad exchange' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      tgMoskSync(p);
+      const s = await tgGetState(uid);
+      /* A replayed tap answers dup BEFORE any balance verdict:
+         the exchange it repeats already charged and granted,
+         and the balances it left behind may no longer cover
+         the cost — that must never read as a fresh refusal. */
+      const seenEx = await packPipeline([['GET', tgKey('moskexch:' + uid + ':' + exchId)]]);
+      if (seenEx && seenEx[0] && seenEx[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      /* The cost table (the spec, GG-A87127 + GG-F492D6). */
+      const cost = what === 'mint'
+        ? { palo: TG_MOSK_MINT_PALO, huevas: TG_MOSK_MINT_HUEVAS }
+        : TG_MOSK_CHEST_COSTS[chestCode];
+      if (what === 'mint' && !tgTonRaw(String(p.wallet || ''))) {
+        return res.status(400).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'no_wallet', code: 'no_wallet' });
+      }
+      const short = [];
+      if ((p.moskPalo || 0) < (cost.palo || 0)) short.push('palo');
+      if ((p.moskPlata || 0) < (cost.plata || 0)) short.push('plata');
+      if ((p.moskBrill || 0) < (cost.brill || 0)) short.push('brill');
+      if ((p.points || 0) < (cost.huevas || 0)) short.push('huevas');
+      if (short.length) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'mosk_insufficient', short });
+      }
+      const nx = await packPipeline([['SET', tgKey('moskexch:' + uid + ':' + exchId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      /* Debit exactly the cost — moskitos from their balances,
+         huevas from the points pool, exactly as the paid mint
+         consumes them (tgStarsApplyCredit's mint branch). */
+      p.moskPalo = Math.max(0, Math.floor(Number(p.moskPalo) || 0)) - (cost.palo || 0);
+      p.moskPlata = Math.max(0, Math.floor(Number(p.moskPlata) || 0)) - (cost.plata || 0);
+      p.moskBrill = Math.max(0, Math.floor(Number(p.moskBrill) || 0)) - (cost.brill || 0);
+      if (cost.huevas) p.points = Math.max(0, Math.floor(Number(p.points) || 0)) - cost.huevas;
+      if (what === 'mint') {
+        /* The free fighter: an order on the SAME delivery book
+           as a paid mint (tgMintDeliveries / the mint-paid DM /
+           the buyer's 24h pending sign), flagged moskito so
+           the delivery stamps its HALF-PAY flag. */
+        const order = {
+          id: 'mosk' + now.toString(36) + crypto.randomBytes(4).toString('hex'),
+          buyerId: uid, name: p.name || '', wallet: p.wallet || '',
+          starsPaid: 0, huevasUsed: TG_MOSK_MINT_HUEVAS, moskito: true,
+          state: 'paid', at: now,
+        };
+        await tgSavePlayer(p);
+        await packPipeline([['SET', tgKey('mintorder:' + order.id), JSON.stringify(order)]]);
+        try { await tgMintPendingAppend(uid, order.id); } catch (e) { console.error('mosk mint pending append failed:', e && e.message); }
+        try { await tgMintPaidDm(order); } catch (e) { console.error('mosk mint paid dm failed:', e && e.message); }
+        const s2 = await tgGetState(uid);
+        return res.status(200).json({ ...(await tgPublic(p, s2, '')), exchanged: { kind: 'mint', orderId: order.id } });
+      }
+      const drawn = tgMoskChestGrant(p, chestCode);
+      await tgSavePlayer(p);
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), exchanged: { kind: 'chest', chest: chestCode, boosts: drawn } });
+    }
+
+    /* List a moskito lot: >= TG_MOSK_MIN_LOT of one class at
+       the FIXED config price (no custom prices — the listing
+       snapshots its unit price, so a later config edit never
+       reprices a standing lot). The moskitos leave the
+       seller's balance at listing time (escrowed on the
+       listing, like every market here); a cancel returns
+       them. NX-claimed per sellId. */
+    if (action === 'tgMoskSell') {
+      const type = String(body.type || '').trim().toLowerCase();
+      if (!TG_MOSK_TYPES.includes(type)) return res.status(400).json({ ok: false, error: 'bad type' });
+      const qty = Math.floor(Number(body.qty));
+      if (!Number.isFinite(qty) || qty < TG_MOSK_MIN_LOT || qty > 100000) {
+        return res.status(400).json({ ok: false, error: 'lot too small', code: 'mosk_lot', minLot: TG_MOSK_MIN_LOT });
+      }
+      const sellId = String(body.sellId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(sellId)) return res.status(400).json({ ok: false, error: 'bad sell id' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      tgMoskSync(p);
+      const s = await tgGetState(uid);
+      const field = tgMoskField(type);
+      /* Same replay discipline as the exchanges: a repeated
+         sell answers dup before the balance verdict (the
+         first call already escrowed the lot). */
+      const seenSell = await packPipeline([['GET', tgKey('mosksell:' + uid + ':' + sellId)]]);
+      if (seenSell && seenSell[0] && seenSell[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      if ((p[field] || 0) < qty) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'mosk_insufficient' });
+      }
+      const nx = await packPipeline([['SET', tgKey('mosksell:' + uid + ':' + sellId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      const prices = await tgGetPrices();
+      const unit = tgMoskUnitPrice(type, prices);
+      p[field] = Math.max(0, Math.floor(Number(p[field]) || 0)) - qty;
+      await tgSavePlayer(p);
+      const listing = {
+        id: tgMoskMktId(), sellerId: uid, sellerName: p.name || '',
+        type, qty, unitStars: unit, totalStars: unit * qty,
+        status: 'live', created: now,
+        buyerId: '', paidStars: 0, taxStars: 0, taxPct: 0, sellerNet: 0,
+        payMethod: '', chargeId: '', soldAt: 0,
+      };
+      await tgMoskMktSave(listing);
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), listing: tgMoskMktPublic(listing) });
+    }
+
+    /* Cancel a moskito lot: the seller only, a live lot only —
+       the escrowed moskitos return to his balance. */
+    if (action === 'tgMoskCancel') {
+      const id = String(body.id || '').trim();
+      if (!/^[a-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const l = await tgMoskMktGet(id);
+      if (!l || l.status !== 'live') return res.status(404).json({ ok: false, error: 'not found' });
+      if (String(l.sellerId) !== uid) return res.status(403).json({ ok: false, error: 'not seller' });
+      const now = Date.now();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgMoskSync(p);
+      const field = tgMoskField(l.type);
+      p[field] = Math.max(0, Math.floor(Number(p[field]) || 0)) + Math.max(0, Math.floor(Number(l.qty) || 0));
+      await tgSavePlayer(p);
+      l.status = 'cancelled';
+      l.cancelledAt = now;
+      await tgMoskMktSave(l);
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), listing: tgMoskMktPublic(l) });
+    }
+
+    /* The caller's own moskito lots (every state, newest
+       first) — his market section on the page. */
+    if (action === 'tgMoskMine') {
+      const all = await tgMoskMktAll();
+      const mine = all
+        .filter(l => l && String(l.sellerId) === uid)
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map(tgMoskMktMineView);
+      const bought = all
+        .filter(l => l && String(l.buyerId || '') === uid && l.status === 'sold')
+        .sort((a, b) => (Number(b.soldAt) || 0) - (Number(a.soldAt) || 0))
+        .map(tgMoskMktMineView);
+      return res.status(200).json({ ok: true, tg: true, mine, bought });
     }
 
     /* GG-F8EF2C: one-time migration, owner-only — convert the
@@ -16934,6 +17528,7 @@ export async function tgHandler(req, res) {
           id: String(o.id || ''), buyerId: String(o.buyerId || ''), name: String(o.name || ''),
           wallet: String(o.wallet || ''), starsPaid: Math.floor(Number(o.starsPaid) || 0),
           huevasUsed: Math.floor(Number(o.huevasUsed) || 0), at: Number(o.at || 0),
+          moskito: !!o.moskito, /* GG-A87127: the panel tags free moskito mints */
         }));
       return res.status(200).json({ ok: true, tg: true, orders });
     }
@@ -16966,6 +17561,19 @@ export async function tgHandler(req, res) {
       o.deliveredBy = uid;
       o.mintLives = TG_MINT_LIVES;
       await packPipeline([['SET', tgKey('mintorder:' + orderId), JSON.stringify(o)]]);
+      /* GG-A87127: a MOSKITO mint stamps the HALF-PAY flag on
+         the delivered NFT's address, here at the one delivery
+         transition — from this moment the fighter's King
+         bounty is halved everywhere (manual fights in tgFight,
+         cave stays snapshotted at entry), the flag shows on
+         its card and on any P2P listing of it, and it travels
+         with the NFT across sales because it is keyed by the
+         address, never the owner. A failed flag write is
+         logged loudly (the delivery itself stands). */
+      if (o.moskito) {
+        try { await tgHalfPaySetFlag(nftRaw, orderId); }
+        catch (e) { console.error('halfpay flag write failed for order ' + orderId + ':', e && e.message); }
+      }
       /* GG-FA18A7: the delivered order leaves the buyer's
          pending list in the same transition — his page's
          pending-mint sign moves on to his next waiting order
@@ -17556,6 +18164,9 @@ export async function tgHandler(req, res) {
         kingTier: Math.floor((Number(s.used || 0) + takeBonus) / 5),
         bountyNano: Math.max(0, Math.round(Number(prices.kingBountyGram) * 1e9) || 0),
         bountyEvoNano: Math.max(0, Math.round(Number(prices.kingBountyEvoGram) * 1e9) || 0),
+        /* GG-A87127: the HALF-PAY snapshot — a moskito-minted
+           fighter's cave bounty is halved in tgCaveStayTotals. */
+        halfPay: await tgHalfPayIs(addrRaw),
         counted: 0,
         directFrom: 0, /* GG-E1EC89: born under the direct rules */
         seed: crypto.randomBytes(8).toString('hex'),
@@ -17689,6 +18300,9 @@ export async function tgHandler(req, res) {
       }
       /* ---- commit: every stay with the single-send math ---- */
       const prices = await tgGetPrices();
+      /* GG-A87127: the batch HALF-PAY lookup — one batched read
+         for every fighter in the plan, snapshotted per stay. */
+      const halfFlags = await tgHalfPaySet(plan.map((pl) => pl.addrRaw));
       const evoSet = tgEvoReadySet(p, now);
       let totFree = 0, totBonus = 0;
       const made = [];
@@ -17723,6 +18337,8 @@ export async function tgHandler(req, res) {
           kingTier: Math.floor((Number(s.used || 0) + takeBonus) / 5),
           bountyNano: Math.max(0, Math.round(Number(prices.kingBountyGram) * 1e9) || 0),
           bountyEvoNano: Math.max(0, Math.round(Number(prices.kingBountyEvoGram) * 1e9) || 0),
+          /* GG-A87127: the HALF-PAY snapshot, as in tgCaveSend. */
+          halfPay: halfFlags.has(pl.addrRaw),
           counted: 0,
           directFrom: 0, /* GG-E1EC89: born under the direct rules */
           seed: crypto.randomBytes(8).toString('hex'),
@@ -17890,6 +18506,15 @@ export async function tgHandler(req, res) {
       }
       s.used = Number(s.used || 0) + 1;
       await tgSaveState(uid, s);
+      /* GG-A87127: THIS is the one point a MANUAL life is
+         spent — the moskito lifetime counter grows here and
+         nowhere else (cave entry debits the daily state
+         through tgCaveSend's own path and never reaches this
+         line, so the cave is excluded by construction). The
+         derived awards land in the same write. */
+      p.moskLife = Math.max(0, Math.floor(Number(p.moskLife) || 0)) + 1;
+      tgMoskSync(p);
+      await tgSavePlayer(p);
       return res.status(200).json(await tgPublic(p, s, ''));
     }
 
@@ -17979,6 +18604,12 @@ export async function tgHandler(req, res) {
          never credit twice, exactly like the huevas award. */
       let bountyNano = 0;
       let bountyEvolved = false;
+      /* GG-A87127: a moskito-minted fighter (the HALF-PAY
+         flag, stamped at its delivery) pays HALF the bounty —
+         the halving lands on the computed figure below,
+         before the credit, so gramEarned grows by the halved
+         amount too. */
+      let bountyHalf = false;
       /* GG-CB48A0 (Goliath): the King-kill victory banner's
          huevas remainder — how many MORE huevas a NON-OWNER
          still needs to reach the full mint discount. Computed
@@ -18002,6 +18633,10 @@ export async function tgHandler(req, res) {
         bountyEvolved = !!(fighterRaw && tgEvoReadySet(p, Date.now()).has(fighterRaw));
         const rateGram = Number(bountyEvolved ? prices.kingBountyEvoGram : prices.kingBountyGram);
         bountyNano = Number.isFinite(rateGram) && rateGram > 0 ? Math.round(rateGram * 1e9) : 0;
+        if (bountyNano > 0 && fighterRaw && (await tgHalfPayIs(fighterRaw))) {
+          bountyNano = Math.floor(bountyNano / 2);
+          bountyHalf = true;
+        }
         if (bountyNano > 0) {
           /* GG-66049A: the lifetime GRAM-earned counter grows by
              the same bounty, in the same write — while unstarted
@@ -18031,9 +18666,13 @@ export async function tgHandler(req, res) {
         s.wins = Number(s.wins || 0) + 1;
         if (kingDown) { p.kingWins = Number(p.kingWins || 0) + 1; s.kingWins = Number(s.kingWins || 0) + 1; }
       }
+      /* GG-A87127: a King kill may cross a brillante threshold
+         (1 per 1,000 lifetime King wins) — the derived award
+         lands in this same write. */
+      tgMoskSync(p);
       await tgSavePlayer(p);
       await tgSaveState(uid, s);
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown, ownsNft, bountyNano, bountyEvolved, huevasFaltan, huevasFull });
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull });
     }
 
     if (action === 'tgMissionClaim') {
