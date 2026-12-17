@@ -1352,6 +1352,25 @@ body.playing #tgStrip{display:none!important}
         <p class="note" id="tgCaveNote" style="margin:2px 0 8px"></p>
         <div id="tgCaveList"></div>
       </div>
+      <!-- GG-A87127: MOSKITOS — Goliath's design: "una ventanita
+           flotante circular" on the wallet page. The round
+           floating button (his words) sits at the top-right of
+           this box; tapping it unfolds the strip DOWNWARD: the
+           three moskitos with their counts, the progress toward
+           the next of each, and the exchange rows (every canje
+           with its cost and its exchange button). The module at
+           the end of this file renders it from the state push
+           (tgPublic.mosk) through window.__tgMoskApply. -->
+      <div id="tgMoskBox" style="margin-top:12px;position:relative">
+        <div class="subTitle" style="margin-bottom:4px">🦟 <span id="tgMoskTitle">MOSKITOS</span></div>
+        <p class="note" id="tgMoskNote" style="margin:2px 0 8px"></p>
+        <button type="button" id="tgMoskBtn" aria-label="Moskitos" style="position:absolute;top:0;right:0;width:56px;height:56px;border-radius:50%;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#2c4a33,#122a1a);cursor:pointer;padding:0;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.5)">
+          <img id="tgMoskBtnImg" src="mosk-art/palo.webp" alt="" style="width:100%;height:100%;object-fit:cover;display:block">
+          <span id="tgMoskBtnBadge" style="position:absolute;right:-2px;bottom:-2px;min-width:20px;height:20px;border-radius:10px;background:#e8c15a;color:#20160a;font-size:11px;font-weight:900;line-height:20px;text-align:center;padding:0 4px"></span>
+        </button>
+        <div id="tgMoskStrip" style="display:none;margin-top:10px"></div>
+        <div id="tgMoskLine" class="note" style="margin-top:6px"></div>
+      </div>
       <!-- GG-18CA4C: the balance FIGURES that used to live here
            (GG-5F350B three figures, GG-114EA6 GRAM row, GG-C085A2
            owner-only BOT Stars row) MOVED to the slim pill strip
@@ -1623,6 +1642,30 @@ body.playing #tgStrip{display:none!important}
       <div id="ffmktLine" class="note" style="margin-top:8px"></div>
       <div class="subTitle" style="margin:12px 0 4px">📋 <span data-i="ffmktMineTitle">MY LISTINGS</span></div>
       <div id="ffmktMine"><p class="note" data-i="ffmktMineEmpty">No listings of yours yet.</p></div>
+      <!-- GG-A87127: the P2P MOSKITO market — its own section of
+           this view (Goliath): fixed prices set by the owner
+           (no custom prices), lots of 10+, a sale tax that
+           shrinks 10 points per brillante the seller holds.
+           Buying runs through the SAME Stars pay sheet as every
+           good here (kind 'mosk'). The module at the end of
+           this file drives it (tgMoskList / tgMoskSell /
+           tgMoskCancel / tgMoskMine). -->
+      <div class="subTitle" style="margin:14px 0 4px">🦟 <span id="tgMoskMktTitle">MOSKITO MARKET</span></div>
+      <p class="note" id="tgMoskMktNote" style="margin:2px 0 8px"></p>
+      <div id="tgMoskMktBody"></div>
+      <div class="subTitle" style="margin:12px 0 4px">💰 <span id="tgMoskSellTitle">SELL MOSKITOS</span></div>
+      <div class="rowBtns" style="margin-top:4px">
+        <select id="tgMoskSellType" style="flex:1.2;padding:9px;border-radius:10px;border:1px solid rgba(255,233,168,.35);background:rgba(0,0,0,.35);color:#fff;font-size:13px;font-weight:800">
+          <option value="palo">🪵 Palo</option>
+          <option value="plata">🥈 Plata</option>
+          <option value="brill">💎 Brillante</option>
+        </select>
+        <input type="number" id="tgMoskSellQty" min="10" step="1" placeholder="≥ 10" style="width:96px">
+        <button type="button" class="btn gold" id="tgMoskSellBtn">LIST</button>
+      </div>
+      <div id="tgMoskSellLine" class="note" style="margin-top:6px"></div>
+      <div class="subTitle" style="margin:12px 0 4px">📋 <span id="tgMoskMineTitle">MY MOSKITO LOTS</span></div>
+      <div id="tgMoskMine"></div>
       <!-- GG-917CC4 + GG-8B4FF3: the 🔑 one-time-approval panel moved
            to Goliath's ADMIN tab at his request — it no longer sits
            on this market screen. -->
@@ -4819,6 +4862,10 @@ async function ffmktLoad(){
     else body.innerHTML = '<div class="ffbGrid">' + live.map(l => {
       const head = '<div class="ffbItem"><img src="' + esc(ffmktListingImg(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
         '<b>' + esc(ffmktListingLabel(l)) + '</b>' +
+        /* GG-A87127: a moskito-minted fighter's listing shows
+           its −50% half-pay mark BEFORE the buyer pays — the
+           flag rides tgMarketList (l.halfPay). */
+        (l.halfPay ? '<span style="display:inline-block;padding:1px 7px;border-radius:8px;background:#7a2d12;color:#ffd9a8;font-size:10.5px;font-weight:900">🦟 −50% ' + (String(lang || 'en').slice(0, 2) === 'es' ? 'BOTÍN' : 'BOUNTY') + '</span>' : '') +
         '<span class="left">' + esc(t('tgmktSeller')) + ' ' + esc(String(l.sellerWallet || '').slice(0, 10)) + '…</span>';
       if (l.currency === 'stars') {
         /* GG-80DFD6: Stars listings show the Stars price only —
@@ -5385,6 +5432,9 @@ function ffmktMineCard(l, kind){
   const addrShort = addr.length > 12 ? addr.slice(0, 6) + '…' + addr.slice(-4) : addr;
   let h = '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="' + esc(ffmktListingImg(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
     '<span class="ffmktMineCol"><b class="ffmktMineName">' + esc(label) + '</b>' +
+    /* GG-A87127: the −50% half-pay mark on the parties' own
+       listing cards too (tgMarketMine annotates l.halfPay). */
+    (l.halfPay ? '<small style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:8px;background:#7a2d12;color:#ffd9a8;font-size:10.5px;font-weight:900">🦟 −50% ' + (String(lang || 'en').slice(0, 2) === 'es' ? 'BOTÍN' : 'BOUNTY') + '</small>' : '') +
     (addrShort ? '<small class="ffmktMineAddr">' + esc(addrShort) + '</small>' : '') + '</span></div>' +
     '<div class="ffmktMineMeta"><small>' + ffmktPriceLine(l) + '</small><span class="st">' + ffmktStatusLine(l) + '</span></div>';
   if (kind === 'sale') {
@@ -5530,7 +5580,11 @@ async function ffmktOpenPicker(){
     const label = String(it.name || 'Frog Fighter') + ' #' + it.index;
     const d = document.createElement('button');
     d.type = 'button'; d.className = 'ffmktPickItem';
-    d.innerHTML = '<img src="' + esc(String(it.image || '')) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'"><b>' + esc(label) + '</b><br><small>FROG FIGHT GRAM · ' + esc(it.rarity || '') + '</small>';
+    d.innerHTML = '<img src="' + esc(String(it.image || '')) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'"><b>' + esc(label) + '</b><br><small>FROG FIGHT GRAM · ' + esc(it.rarity || '') + '</small>'
+      /* GG-A87127: a moskito-minted fighter carries its −50%
+         half-pay mark in the picker too — it is visible
+         wherever the NFT shows. */
+      + (it.halfPay ? '<br><span style="display:inline-block;margin-top:3px;padding:1px 7px;border-radius:8px;background:#7a2d12;color:#ffd9a8;font-size:10.5px;font-weight:900">−50% BOUNTY</span>' : '');
     d.onclick = () => ffmktPickToken(it, label);
     grid.appendChild(d);
   });
@@ -8054,6 +8108,16 @@ discountMaxPct of the price);
         etag.textContent = evoReady ? ('🧬 ' + (lg() === 'es' ? 'EVOLUCIONADO' : 'EVOLVED')) : '🧬 ⏳';
         card.appendChild(etag);
       }
+      /* GG-A87127: a moskito-minted fighter wears its HALF-PAY
+         mark on its card — the −50% King bounty is visible
+         wherever the NFT shows (the server stamps it.halfPay
+         on the tgNfts items). */
+      if (it.halfPay) {
+        var htag = document.createElement('div');
+        htag.style.cssText = 'font-size:10px;font-weight:900;color:#ffd9a8;background:#7a2d12;border-radius:6px;margin-top:4px;padding:2px 4px;letter-spacing:.04em';
+        htag.textContent = lg() === 'es' ? '🦟 −50% BOTÍN' : '🦟 −50% BOUNTY';
+        card.appendChild(htag);
+      }
       var nm = document.createElement('div');
       nm.style.cssText = 'font-size:12px;font-weight:800;margin-top:5px;line-height:1.25';
       nm.textContent = it.name || ('Frog Fighter #' + (Number(it.index || 0) + 1));
@@ -8180,8 +8244,8 @@ discountMaxPct of the price);
    gated server-side on his validated Telegram id. */
 (function(){
   'use strict';
-  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1 };
-  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, mintTon: DEFAULTS.mintTon, evoSpeedStars: DEFAULTS.evoSpeedStars, kingBountyGram: DEFAULTS.kingBountyGram, kingBountyEvoGram: DEFAULTS.kingBountyEvoGram, mintStars: DEFAULTS.mintStars, evoStars: DEFAULTS.evoStars, lifeBoxStars: DEFAULTS.lifeBoxStars, pvpTestRefund: DEFAULTS.pvpTestRefund };
+  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100 };
+  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, mintTon: DEFAULTS.mintTon, evoSpeedStars: DEFAULTS.evoSpeedStars, kingBountyGram: DEFAULTS.kingBountyGram, kingBountyEvoGram: DEFAULTS.kingBountyEvoGram, mintStars: DEFAULTS.mintStars, evoStars: DEFAULTS.evoStars, lifeBoxStars: DEFAULTS.lifeBoxStars, pvpTestRefund: DEFAULTS.pvpTestRefund, moskPaloStars: DEFAULTS.moskPaloStars, moskPlataStars: DEFAULTS.moskPlataStars, moskBrillStars: DEFAULTS.moskBrillStars };
   /* GG-64F886: the owner's per-boost Stars prices (panel-set
      overrides) and the server's live derived price for every
      boost code — stashed off the same tgPrices read for the
@@ -8482,6 +8546,10 @@ discountMaxPct of the price);
        the caller's stays with live progress, plus the boost
        keys already committed to a stay). */
     try { if (window.__tgCaveApply) window.__tgCaveApply(d); } catch (e) {}
+    /* GG-A87127: MOSKITOS ride the same push (tgPublic.mosk —
+       the caller's three balances + award progress) into the
+       wallet strip and the moskito market section. */
+    try { if (window.__tgMoskApply) window.__tgMoskApply(d); } catch (e) {}
     /* GG-E14F1B: the new-user onboarding flow rides the same
        push (obStep off the record; 0 for every existing player,
        so this is a no-op for them). */
@@ -9165,7 +9233,7 @@ discountMaxPct of the price);
       if (!orders.length) { body.innerHTML = '<div>' + L.empty + '</div>'; return; }
       body.innerHTML = orders.map(function(o){
         return '<div style="border-top:1px solid rgba(140,200,255,.18);padding:6px 0">' +
-          '<div>🐸 ' + escH(o.name || ('#' + o.buyerId)) + ' · ' + L.paid + ' ⭐ ' + Number(o.starsPaid || 0) + (o.huevasUsed ? ' · ' + Number(o.huevasUsed) + ' ' + L.huevas : '') + '</div>' +
+          '<div>🐸 ' + escH(o.name || ('#' + o.buyerId)) + ' · ' + (o.moskito ? '🦟 MOSKITOS (−50%)' : L.paid + ' ⭐ ' + Number(o.starsPaid || 0)) + (o.huevasUsed ? ' · ' + Number(o.huevasUsed) + ' ' + L.huevas : '') + '</div>' +
           '<div style="color:#c5dbce;font-size:11.5px">' + L.buyer + ': ' + escH(shortW(o.wallet)) + ' · ' + escH(String(o.id || '').slice(0, 18)) + '…</div>' +
           '<div style="display:flex;gap:6px;margin-top:5px"><input type="text" data-mint-addr="' + escH(o.id) + '" placeholder="' + L.addrPh + '" style="flex:1;min-width:0;padding:7px;border-radius:8px;border:1px solid rgba(140,200,255,.4);background:rgba(0,0,0,.35);color:#fff;font-size:12px">' +
           '<button type="button" data-mint-mark="' + escH(o.id) + '" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(126,226,160,.6);background:#175c2c;color:#fff;font-size:12px;font-weight:800;cursor:pointer">' + L.mark + '</button></div></div>';
@@ -9200,17 +9268,17 @@ discountMaxPct of the price);
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var es = lg === 'es';
-    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1 };
+    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.4, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100 };
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (Stars)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', mint: 'Acuñar rana nueva — mint (Stars)', evo: 'Evolución (Stars)', evoSpeed: 'Acelerar evolución (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', pvpTest: '🥊 PvP en modo de prueba (todas las Stars se devuelven tras cada partida)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (Stars)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', mint: 'Acuñar rana nueva — mint (Stars)', evo: 'Evolución (Stars)', evoSpeed: 'Acelerar evolución (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', moskPalo: '🦟 Moskito de palo — precio P2P fijo (Stars c/u)', moskPlata: '🦟 Moskito de plata — precio P2P fijo (Stars c/u)', moskBrill: '🦟 Moskito brillante — precio P2P fijo (Stars c/u)', pvpTest: '🥊 PvP en modo de prueba (todas las Stars se devuelven tras cada partida)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
           shop: '🛒 TIENDA — POTENCIADORES · COFRE · FONDOS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. El fondo se cobra en Stars. Los cofres de la tienda (madera, bronce, plata, oro) también se fijan en Stars, igual que los potenciadores.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Fondo aleatorio (Stars)', chests: '🎁 COFRES DE LA TIENDA', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — al ajustar un precio en ⭐, su precio en 💎 se recalcula solo con esta tasa.', twin: 'en ⭐',
           }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (Stars)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', mint: 'Mint a new frog (Stars)', evo: 'Evolution (Stars)', evoSpeed: 'Evolution speed-up (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", pvpTest: '🥊 PvP test mode (all Stars are returned after every match)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
+      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (Stars)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', mint: 'Mint a new frog (Stars)', evo: 'Evolution (Stars)', evoSpeed: 'Evolution speed-up (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", moskPalo: '🦟 Wood moskito — fixed P2P price (Stars each)', moskPlata: '🦟 Silver moskito — fixed P2P price (Stars each)', moskBrill: '🦟 Brilliant moskito — fixed P2P price (Stars each)', pvpTest: '🥊 PvP test mode (all Stars are returned after every match)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
           shop: '🛒 SHOP — BOOSTS · CHEST · BACKGROUNDS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The background is charged in Stars. The shop chests (wood, bronze, silver, gold) are also set in Stars, like the boosts.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random background (Stars)', chests: '🎁 SHOP CHESTS', auto: 'auto', fixed: 'set by you', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — adjust a price in ⭐ and its 💎 price recalculates itself at this rate.', twin: 'in ⭐',
           };
-    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxStars', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['mintStars', L.mint], ['evoStars', L.evo], ['evoSpeedStars', L.evoSpeed], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo]];
+    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxStars', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['mintStars', L.mint], ['evoStars', L.evo], ['evoSpeedStars', L.evoSpeed], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo], ['moskPaloStars', L.moskPalo], ['moskPlataStars', L.moskPlata], ['moskBrillStars', L.moskBrill]];
     /* GG-64F886: the TIENDA section — the premium chest and the
        random background moved out of the general list into their
        own clearly separated block, together with the NEW
@@ -9422,7 +9490,7 @@ discountMaxPct of the price);
        along for the owner's reference only). chestTon keeps
        its dual field: it is a display value, not a price. */
     ['chestTon'].forEach(wireDualGram);
-    ['bgPriceStars', 'evoSpeedStars', 'lifeBoxStars', 'mintStars', 'evoStars'].forEach(wireStarFlat);
+    ['bgPriceStars', 'evoSpeedStars', 'lifeBoxStars', 'mintStars', 'evoStars', 'moskPaloStars', 'moskPlataStars', 'moskBrillStars'].forEach(wireStarFlat);
     wireRowTwins();
     syncRateNote();
     var rateInp = document.getElementById('tgAdm_starValueTon');
@@ -11640,6 +11708,7 @@ discountMaxPct of the price);
     if (cur.kind === 'boost') return cur.type === 'chest' ? '' : ('boost:' + cur.code);
     if (cur.kind === 'mint') return 'mint';
     if (cur.kind === 'p2p') return 'p2p:' + cur.id;
+    if (cur.kind === 'mosk') return 'mosk:' + cur.id;
     if (cur.kind === 'evo') return 'evo:' + cur.addr;
     if (cur.kind === 'evospeed') return 'evospeed:' + cur.addr;
     return '';
@@ -11712,6 +11781,20 @@ discountMaxPct of the price);
         var mstars = Number(window.__tgPrices && window.__tgPrices.mintStars);
         if (!(Number.isFinite(mstars) && mstars > 0)) mstars = 357;
         return { name: t('nfrogTitle'), art: 'newfrog-art/green.webp', glyph: '', desc: note, stars: Math.round(mstars), starsWas: null };
+      }
+      if (cur.kind === 'mosk') {
+        /* GG-A87127: a P2P MOSKITO lot — the recipe comes from
+           the moskito module's board snapshot (its fixed-price
+           total); the moskitos land in the buyer's wallet the
+           moment the payment settles, server-side. */
+        var kit = (window.__tgMoskItem && cur.id) ? window.__tgMoskItem(cur.id) : null;
+        if (!kit) return null;
+        var kname = kit.type === 'palo' ? '🪵 Moskito de palo' : kit.type === 'plata' ? '🥈 Moskito de plata' : '💎 Moskito brillante';
+        return { name: kname + ' × ' + Number(kit.qty || 0), art: 'mosk-art/' + kit.type + '.webp', glyph: '🦟',
+          desc: lg() === 'es'
+            ? 'Compra P2P de moskitos: llegan a tu billetera en cuanto el pago se confirma. El vendedor recibe el total menos el impuesto del mercado.'
+            : 'P2P moskito purchase: they land in your wallet the moment the payment settles. The seller receives the total minus the market tax.',
+          stars: Math.round(Number(kit.totalStars) || 0), starsWas: null };
       }
       if (cur.kind === 'p2p') {
         /* GG-D65F63: a P2P listing priced in Stars — the recipe
@@ -11859,6 +11942,7 @@ discountMaxPct of the price);
     var recipe = kind === 'boost' ? { kind: 'boost', type: a, code: b }
       : kind === 'bgmint' ? { kind: 'bgmint' }
       : kind === 'p2p' ? { kind: 'p2p', id: String(a || '') }
+      : kind === 'mosk' ? { kind: 'mosk', id: String(a || '') }
       : kind === 'evo' ? { kind: 'evo', addr: String(a || ''), name: '' }
       : kind === 'evospeed' ? { kind: 'evospeed', addr: String(a || ''), name: '' }
       : { kind: kind };
@@ -12324,6 +12408,17 @@ discountMaxPct of the price);
         'Cada vez que vence al Rey, ganas la recompensa normal del Rey (0,00103 GRAM, o 0,00155 GRAM si tu rana está evolucionada) y se suma al total acumulado de la estancia.',
         'Mientras está en la cueva, esa rana no puede pelear en el Coliseo, ni venderse en el mercado, ni evolucionar, ni entrar a PvP.',
         'Los potenciadores elegidos se consumen cuando la estancia termina, excepto las escamas premium (Silver, Gold, Diamond y Crimson), que nunca se consumen en la cueva y vuelven a tu billetera. Puedes rescatar a tu luchador cuando quieras con ⛏️ RESCATAR LUCHADOR: recibes el informe (batallas ganadas y perdidas, Reyes derrotados y el total acumulado en GRAM, que se acredita en ese momento). Si rescatas antes de tiempo, cuentan solo las peleas ya jugadas y las vidas no usadas se pierden.']],
+      ['🦟 Moskitos', [
+        'Los moskitos se ganan JUGANDO, nunca se compran al juego: son tu premio por pelear.',
+        '🪵 Moskito de palo: +1 por cada 21 vidas que gastes peleando A MANO en el Coliseo. Las vidas de la Cueva no cuentan.',
+        '🥈 Moskito de plata: +1 por cada 148 vidas jugadas a mano.',
+        '💎 Moskito brillante: +1 por cada 1.000 victorias contra el Rey Rana en toda tu historia (cuentan también las de la Cueva).',
+        'Tu ventanita de moskitos está en la billetera: toca el botón circular 🦟 y se despliega tu tira con tus cantidades, tu avance y los canjes.',
+        '🎁 CANJES: 10 plata + 50 palo → cofre de MADERA · 30 plata + 150 palo → cofre de BRONCE · 50 plata + 250 palo → cofre de PLATA · 1 brillante → cofre de ORO. El cofre se abre al momento y sus potenciadores caen en tu billetera.',
+        '🐸 RANA GRATIS: 50 palo + 2.410 huevas → una rana nueva, entregada por el dueño como un mint normal. Su recompensa del Rey queda a la MITAD (−50%) para siempre: la marca −50% se ve en su carta y en cualquier venta, y viaja con la rana si la vendes.',
+        '🛒 MERCADO DE MOSKITOS: en el Mercado P2P hay una sección de moskitos con precios FIJOS del juego (palo ⭐ 1 · plata ⭐ 10 · brillante ⭐ 100 cada uno) — no hay precios libres. Se venden en lotes de 10 o más.',
+        'Al vender pagas un impuesto del 50% del total, que va a la casa. Por cada brillante que TÚ tengas, el impuesto baja 10 puntos: con 5 brillantes vendes sin impuesto (0%).',
+        'Al comprar, los moskitos llegan a tu billetera en cuanto el pago se confirma. Puedes cancelar tu lote cuando quieras y los moskitos vuelven a tu billetera.']],
       ['⚙️ Ajustes', [
         'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
         'Y aquí mismo puedes volver a leer esta guía cuando quieras. 📖']]
@@ -12429,6 +12524,17 @@ discountMaxPct of the price);
         'Every time it beats the King, you earn the normal King bounty (0.00103 GRAM, or 0.00155 GRAM if your frog is evolved), added to the stay\u2019s accumulated total.',
         'While it is in the cave, that frog cannot fight in the Coliseum, be listed on the market, evolve, or enter PvP.',
         'The chosen boosts are consumed when the stay ends, except the premium scales (Silver, Gold, Diamond and Crimson), which are never consumed in the Cave and return to your wallet. You can rescue your fighter any time with ⛏️ RESCUE FIGHTER: you get the report (battles won and lost, Kings defeated and the accumulated GRAM total, credited at that moment). If you rescue early, only the runs already fought count and the unused lives are lost.']],
+      ['🦟 Moskitos', [
+        'Moskitos are earned by PLAYING, never bought from the game: they are your reward for fighting.',
+        '🪵 Wood moskito: +1 per 21 lives you spend fighting BY HAND in the Coliseum. Cave lives do not count.',
+        '🥈 Silver moskito: +1 per 148 lives played by hand.',
+        '💎 Brilliant moskito: +1 per 1,000 lifetime King wins (Cave wins count too).',
+        'Your moskito window is in your wallet: tap the round 🦟 button and your strip unfolds with your counts, your progress and the exchanges.',
+        '🎁 EXCHANGES: 10 silver + 50 wood → WOOD chest · 30 silver + 150 wood → BRONZE chest · 50 silver + 250 wood → SILVER chest · 1 brilliant → GOLD chest. The chest opens on the spot and its boosts land in your wallet.',
+        '🐸 FREE FROG: 50 wood + 2,410 spawn → a brand-new frog, delivered by the owner like a normal mint. Its King bounty stays HALVED (−50%) forever: the −50% mark shows on its card and on any sale, and it travels with the frog if you sell it.',
+        '🛒 MOSKITO MARKET: the P2P Market has a moskito section with FIXED game prices (wood ⭐ 1 · silver ⭐ 10 · brilliant ⭐ 100 each) — no custom prices. Sold in lots of 10 or more.',
+        'Selling pays a 50% tax on the total, which goes to the house. For every brilliant YOU hold, the tax drops 10 points: with 5 brillantes you sell tax-free (0%).',
+        'When you buy, the moskitos land in your wallet the moment the payment settles. You can cancel your lot any time and the moskitos return to your wallet.']],
       ['⚙️ Settings', [
         'In Settings (⚙️) you change the game language and sound.',
         'And right here you can read this guide again any time. 📖']]
@@ -12674,6 +12780,304 @@ discountMaxPct of the price);
   /* If the owner gate already passed before this module
      loaded, adopt it — the balances module's catch-up. */
   if (document.getElementById('tgAdminPanel')) window.__tgSwampAdminGate(true);
+})();
+</script>
+<script>
+/* ===== 🦟 MOSKITOS (GG-A87127, Goliath) =====
+   The wallet strip + the P2P moskito market. The strip is
+   Goliath's "ventanita flotante circular": the round button in
+   #tgMoskBox (wallet view) unfolds a strip DOWNWARD with the
+   three moskitos, their counts, the progress toward the next
+   of each, and the exchange rows. Balances ride the state
+   push (tgPublic.mosk) through window.__tgMoskApply; the
+   exchanges run tgMoskExchange (server-verified, idempotent
+   per tap id); the market board reads tgMoskList, the lots
+   sell through tgMoskSell / tgMoskCancel / tgMoskMine, and a
+   buy opens the shared Stars pay sheet with kind 'mosk' (the
+   sheet's recipe reads window.__tgMoskItem off this module's
+   board snapshot). ES/EN; every other language gets EN. */
+(function(){
+  'use strict';
+  var API = '/api/luna-games?tg=1';
+  var wBox = document.getElementById('tgMoskBox');
+  var mBody = document.getElementById('tgMoskMktBody');
+  if (!wBox && !mBody) return;
+  var ART = { palo: 'mosk-art/palo.webp', plata: 'mosk-art/plata.webp', brill: 'mosk-art/brill.webp' };
+  var TYPES = ['palo', 'plata', 'brill'];
+  var last = null;          /* last mosk view seen: { palo, plata, brill, ... } */
+  var open = false;         /* the strip unfolded */
+  var board = [];           /* tgMoskList rows */
+  var fixed = { palo: 1, plata: 10, brill: 100 };
+  var minLot = 10, taxPct = 50, taxOff = 10;
+  var boardLoaded = false, mineLoaded = false;
+
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function es(){ return lg() === 'es'; }
+  function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function initData(){ try { return (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) || ''; } catch (e) { return ''; } }
+  function call(action, extra){
+    var body = { action: action };
+    if (extra) for (var k in extra) body[k] = extra[k];
+    var id = initData(); if (id) body.initData = id;
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .catch(function(){ return null; });
+  }
+  function S(){
+    return es() ? {
+      title: 'MOSKITOS', note: 'Gana moskitos jugando: 🪵 1 de palo por cada 21 vidas jugadas a mano · 🥈 1 de plata por cada 148 · 💎 1 brillante por cada 1.000 victorias contra el Rey. La Cueva no cuenta para palo ni plata.',
+      of: 'de', next: 'siguiente en',
+      exch: 'CANJES', exchBtn: 'CANJEAR',
+      chestWood: 'Cofre de MADERA', chestBronze: 'Cofre de BRONCE', chestSilver: 'Cofre de PLATA', chestGold: 'Cofre de ORO',
+      mintName: '🐸 RANA NUEVA GRATIS', mintSub: 'Un Frog Fighter nuevo, entregado por el dueño. Su botín del Rey queda a la mitad (−50%) para siempre, marcado en su carta.',
+      costPalo: 'palo', costPlata: 'plata', costBrill: 'brillante', costHuevas: 'huevas',
+      insufficient: '❌ No te alcanza todavía.', working: '⏳ Canjeando…', doneChest: '✅ ¡Cofre abierto! Recibiste: ', doneMint: '✅ ¡Pedido creado! El dueño te entregará tu rana — mira el cartel de entrega (24 h).', fail: 'No se pudo canjear — intenta de nuevo.',
+      mktTitle: 'MERCADO DE MOSKITOS', mktNote: 'Precios fijos del juego — sin precios libres. Lotes de 10 o más. Al vender pagas un impuesto del 50% que baja 10 puntos por cada brillante que tengas (con 5 brillantes vendes sin impuesto). El impuesto va a la casa.',
+      empty: 'Nadie vende moskitos todavía — sé el primero.', buy: 'COMPRAR', seller: 'Vendedor', each: 'c/u', yourTax: 'Tu impuesto al vender ahora',
+      sellTitle: 'VENDER MOSKITOS', sellBtn: 'PUBLICAR', sellOk: '✅ ¡Lote publicado!', sellShort: '❌ No tienes tantos moskitos.', sellLot: 'El lote mínimo es de 10.',
+      mineTitle: 'MIS LOTES DE MOSKITOS', mineEmpty: 'Sin lotes tuyos todavía.', cancel: 'CANCELAR', stLive: 'EN VENTA', stSold: 'VENDIDO', stCancelled: 'CANCELADO', net: 'recibiste', taxWord: 'impuesto',
+      boughtTitle: 'MIS COMPRAS DE MOSKITOS', typeNames: { palo: '🪵 Palo', plata: '🥈 Plata', brill: '💎 Brillante' }
+    } : {
+      title: 'MOSKITOS', note: 'Earn moskitos by playing: 🪵 1 wood per 21 lives played by hand · 🥈 1 silver per 148 · 💎 1 brilliant per 1,000 King wins. The Cave does not count toward wood or silver.',
+      of: 'of', next: 'next in',
+      exch: 'EXCHANGES', exchBtn: 'EXCHANGE',
+      chestWood: 'WOOD chest', chestBronze: 'BRONZE chest', chestSilver: 'SILVER chest', chestGold: 'GOLD chest',
+      mintName: '🐸 FREE NEW FROG', mintSub: 'A brand-new Frog Fighter, delivered by the owner. Its King bounty stays halved (−50%) forever, marked on its card.',
+      costPalo: 'wood', costPlata: 'silver', costBrill: 'brilliant', costHuevas: 'spawn',
+      insufficient: '❌ Not enough yet.', working: '⏳ Exchanging…', doneChest: '✅ Chest opened! You received: ', doneMint: '✅ Order created! The owner will deliver your frog — watch the delivery sign (24 h).', fail: 'The exchange failed — try again.',
+      mktTitle: 'MOSKITO MARKET', mktNote: 'Fixed game prices — no custom prices. Lots of 10 or more. Selling pays a 50% tax that drops 10 points per brilliant you hold (5 brillantes = tax-free). The tax goes to the house.',
+      empty: 'Nobody is selling moskitos yet — be the first.', buy: 'BUY', seller: 'Seller', each: 'each', yourTax: 'Your selling tax right now',
+      sellTitle: 'SELL MOSKITOS', sellBtn: 'LIST', sellOk: '✅ Lot listed!', sellShort: '❌ You do not have that many moskitos.', sellLot: 'The minimum lot is 10.',
+      mineTitle: 'MY MOSKITO LOTS', mineEmpty: 'No lots of yours yet.', cancel: 'CANCEL', stLive: 'FOR SALE', stSold: 'SOLD', stCancelled: 'CANCELLED', net: 'you received', taxWord: 'tax',
+      boughtTitle: 'MY MOSKITO PURCHASES', typeNames: { palo: '🪵 Wood', plata: '🥈 Silver', brill: '💎 Brilliant' }
+    };
+  }
+  function myId(){ try { var u = Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user; return u ? String(u.id) : ''; } catch (e) { return ''; } }
+  function costText(cost, L){
+    var parts = [];
+    if (cost.palo) parts.push(cost.palo + ' ' + L.costPalo);
+    if (cost.plata) parts.push(cost.plata + ' ' + L.costPlata);
+    if (cost.brill) parts.push(cost.brill + ' ' + L.costBrill);
+    if (cost.huevas) parts.push(cost.huevas + ' ' + L.costHuevas);
+    return parts.join(' + ');
+  }
+  var EXCH = [
+    { what: 'chest_WOOD', name: 'chestWood', cost: { plata: 10, palo: 50 }, gain: 'Boost × 1' },
+    { what: 'chest_BRONZE', name: 'chestBronze', cost: { plata: 30, palo: 150 }, gain: 'Boost × 3' },
+    { what: 'chest_SILVER', name: 'chestSilver', cost: { plata: 50, palo: 250 }, gain: 'Boost × 4' },
+    { what: 'chest_GOLD', name: 'chestGold', cost: { brill: 1 }, gain: 'Boost × 5' },
+    { what: 'mint', name: 'mintName', cost: { palo: 50, huevas: 2410 }, gain: '' }
+  ];
+  var lastPoints = 0;       /* huevas, for the free-mint row's affordability */
+  function canAfford(cost){
+    if (!last) return false;
+    if ((last.palo || 0) < (cost.palo || 0)) return false;
+    if ((last.plata || 0) < (cost.plata || 0)) return false;
+    if ((last.brill || 0) < (cost.brill || 0)) return false;
+    if ((lastPoints || 0) < (cost.huevas || 0)) return false;
+    return true;
+  }
+  function line(msg){ var el = document.getElementById('tgMoskLine'); if (el) el.textContent = msg || ''; }
+
+  /* ---- the wallet strip ---- */
+  function renderStrip(){
+    var strip = document.getElementById('tgMoskStrip');
+    var badge = document.getElementById('tgMoskBtnBadge');
+    if (!last) return;
+    var total = (last.palo || 0) + (last.plata || 0) + (last.brill || 0);
+    if (badge) badge.textContent = total > 0 ? String(total) : '';
+    if (!strip || !open) return;
+    var L = S();
+    var h = '<div style="display:flex;gap:8px;justify-content:space-between">';
+    TYPES.forEach(function(tp){
+      h += '<div style="flex:1;text-align:center;background:rgba(0,0,0,.28);border:1px solid rgba(255,233,168,.22);border-radius:12px;padding:8px 4px">'
+        + '<img src="' + ART[tp] + '" alt="" style="width:52px;height:52px;object-fit:cover;border-radius:50%">'
+        + '<div style="font-size:16px;font-weight:900;color:#ffe9a8">× ' + Number(last[tp] || 0) + '</div>'
+        + '<div style="font-size:10.5px;color:#c5dbce;font-weight:700">' + escH(L.typeNames[tp]) + '</div></div>';
+    });
+    h += '</div>';
+    h += '<div style="margin-top:8px;font-size:11.5px;color:#c5dbce;font-weight:700;line-height:1.5">'
+      + '🪵 ' + Number(last.paloProg || 0) + '/' + Number(last.paloPer || 21) + ' · 🥈 ' + Number(last.plataProg || 0) + '/' + Number(last.plataPer || 148) + ' · 💎 ' + Number(last.brillProg || 0) + '/' + Number(last.brillPer || 1000) + '</div>';
+    h += '<div class="subTitle" style="margin:12px 0 4px;font-size:13px">🎁 ' + L.exch + '</div>';
+    EXCH.forEach(function(x){
+      var ok = canAfford(x.cost);
+      h += '<div style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:7px 9px;margin-top:6px">'
+        + '<div style="flex:1;min-width:0"><b style="font-size:12.5px">' + escH(L[x.name]) + '</b>'
+        + (x.gain ? ' <span style="color:#ffe9a8;font-size:11.5px;font-weight:800">' + escH(x.gain) + '</span>' : '')
+        + '<div style="font-size:11px;color:#c5dbce">' + escH(costText(x.cost, L)) + (x.what === 'mint' ? ' — ' + escH(L.mintSub) : '') + '</div></div>'
+        + '<button type="button" data-mosk-exch="' + x.what + '" style="padding:7px 10px;border-radius:9px;border:1px solid ' + (ok ? 'rgba(232,193,90,.7)' : 'rgba(255,255,255,.18)') + ';background:' + (ok ? '#8a6a14' : 'rgba(255,255,255,.06)') + ';color:#fff;font-size:11.5px;font-weight:900;cursor:pointer;flex:none">' + L.exchBtn + '</button></div>';
+    });
+    strip.innerHTML = h;
+    strip.querySelectorAll('[data-mosk-exch]').forEach(function(b){
+      b.addEventListener('click', function(){ doExchange(b.getAttribute('data-mosk-exch'), b); });
+    });
+  }
+  function doExchange(what, btn){
+    var L = S();
+    var x = null;
+    EXCH.forEach(function(e){ if (e.what === what) x = e; });
+    if (!x) return;
+    if (!canAfford(x.cost)) { line(L.insufficient); return; }
+    if (btn) btn.disabled = true;
+    line(L.working);
+    var exchId = 'x' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+    call('tgMoskExchange', { what: what, exchId: exchId }).then(function(d){
+      if (btn) btn.disabled = false;
+      if (!d) { line(L.fail); return; }
+      if (d.mosk) { last = d.mosk; renderStrip(); }
+      if (d.ok === false) { line(d.code === 'mosk_insufficient' ? L.insufficient : (d.code === 'no_wallet' ? (es() ? '❌ Conecta tu billetera primero.' : '❌ Connect your wallet first.') : L.fail)); return; }
+      if (d.exchanged && d.exchanged.kind === 'chest') line(L.doneChest + (d.exchanged.boosts || []).join(', '));
+      else if (d.exchanged && d.exchanged.kind === 'mint') line(L.doneMint);
+      else line('');
+      if (d.mosk) { last = d.mosk; renderStrip(); }
+    });
+  }
+
+  /* ---- the market board ---- */
+  window.__tgMoskItem = function(id){
+    for (var i = 0; i < board.length; i++) if (board[i].id === id) return board[i];
+    return null;
+  };
+  function renderBoard(){
+    if (!mBody) return;
+    var L = S();
+    var me = myId();
+    var live = board.filter(function(l){ return l.status === 'live'; });
+    if (!live.length) { mBody.innerHTML = '<p class="note">' + escH(L.empty) + '</p>'; return; }
+    mBody.innerHTML = '<div class="ffbGrid">' + live.map(function(l){
+      var mine = me && String(l.sellerId) === me;
+      return '<div class="ffbItem"><img src="' + ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+        + '<b>' + escH(L.typeNames[l.type]) + ' × ' + Number(l.qty || 0) + '</b>'
+        + '<span class="left">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>'
+        + '<span class="pr">⭐ ' + Number(l.totalStars || 0) + ' <small>(' + Number(l.unitStars || 0) + ' ' + escH(L.each) + ')</small></span>'
+        + (mine ? '<span class="left">' + escH(L.stLive) + '</span>' : '<button type="button" data-mosk-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button>')
+        + '</div>';
+    }).join('') + '</div>';
+    mBody.querySelectorAll('[data-mosk-buy]').forEach(function(b){
+      b.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('mosk', b.getAttribute('data-mosk-buy')); });
+    });
+  }
+  function loadBoard(){
+    call('tgMoskList', {}).then(function(d){
+      if (!d || !d.ok) return;
+      board = d.listings || [];
+      if (d.fixed) fixed = d.fixed;
+      if (d.minLot) minLot = d.minLot;
+      if (d.taxPct != null) taxPct = d.taxPct;
+      if (d.taxOffPerBrill != null) taxOff = d.taxOffPerBrill;
+      boardLoaded = true;
+      renderBoard(); renderSellLine();
+    });
+  }
+  function renderSellLine(){
+    var el = document.getElementById('tgMoskSellLine'); if (!el || !last) return;
+    var tp = (document.getElementById('tgMoskSellType') || {}).value || 'palo';
+    var L = S();
+    el.textContent = escH(L.typeNames[tp]) + ': × ' + Number(last[tp] || 0) + ' · ⭐ ' + Number(fixed[tp] || 0) + ' ' + L.each;
+  }
+  function myTaxPct(){
+    var brill = last ? (last.brill || 0) : 0;
+    return Math.max(0, taxPct - taxOff * brill);
+  }
+  function loadMine(){
+    var box = document.getElementById('tgMoskMine'); if (!box) return;
+    call('tgMoskMine', {}).then(function(d){
+      if (!d || !d.ok) return;
+      mineLoaded = true;
+      var L = S();
+      var mine = d.mine || [], bought = d.bought || [];
+      var h = '';
+      if (!mine.length) h += '<p class="note">' + escH(L.mineEmpty) + '</p>';
+      h += mine.map(function(l){
+        var st = l.status === 'live' ? L.stLive : l.status === 'sold' ? L.stSold : L.stCancelled;
+        var row = '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="' + ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+          + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(L.typeNames[l.type]) + ' × ' + Number(l.qty || 0) + '</b>'
+          + '<small class="ffmktMineAddr">⭐ ' + Number(l.totalStars || 0) + ' · ' + escH(st) + '</small></span></div>';
+        if (l.status === 'sold') row += '<div class="ffmktMineMeta"><small>' + escH(L.net) + ' ⭐ ' + Number(l.sellerNet || 0) + ' · ' + escH(L.taxWord) + ' ⭐ ' + Number(l.taxStars || 0) + ' (' + Number(l.taxPct || 0) + '%)</small></div>';
+        if (l.status === 'live') row += '<button type="button" class="cancel" data-mosk-cancel="' + escH(l.id) + '">' + escH(L.cancel) + '</button>';
+        return row + '</div>';
+      }).join('');
+      if (bought.length) {
+        h += '<p class="note" style="margin-top:10px"><b>' + escH(L.boughtTitle) + '</b></p>' + bought.map(function(l){
+          return '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="' + ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+            + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(L.typeNames[l.type]) + ' × ' + Number(l.qty || 0) + '</b>'
+            + '<small class="ffmktMineAddr">⭐ ' + Number(l.totalStars || 0) + '</small></span></div></div>';
+        }).join('');
+      }
+      box.innerHTML = h;
+      box.querySelectorAll('[data-mosk-cancel]').forEach(function(b){
+        b.addEventListener('click', function(){
+          b.disabled = true;
+          call('tgMoskCancel', { id: b.getAttribute('data-mosk-cancel') }).then(function(d){
+            if (d && d.mosk) { last = d.mosk; renderStrip(); }
+            loadBoard(); loadMine();
+          });
+        });
+      });
+    });
+  }
+  function doSell(){
+    var L = S();
+    var tp = (document.getElementById('tgMoskSellType') || {}).value || 'palo';
+    var qty = Math.floor(Number((document.getElementById('tgMoskSellQty') || {}).value || 0));
+    var lineEl = document.getElementById('tgMoskSellLine');
+    if (!(qty >= minLot)) { if (lineEl) lineEl.textContent = L.sellLot; return; }
+    if (!last || (last[tp] || 0) < qty) { if (lineEl) lineEl.textContent = L.sellShort; return; }
+    var sellId = 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+    call('tgMoskSell', { type: tp, qty: qty, sellId: sellId }).then(function(d){
+      if (!d) { if (lineEl) lineEl.textContent = L.fail; return; }
+      if (d.mosk) { last = d.mosk; renderStrip(); }
+      if (d.ok === false) { if (lineEl) lineEl.textContent = d.code === 'mosk_insufficient' ? L.sellShort : (d.code === 'mosk_lot' ? L.sellLot : L.fail); return; }
+      if (lineEl) lineEl.textContent = L.sellOk;
+      var q = document.getElementById('tgMoskSellQty'); if (q) q.value = '';
+      loadBoard(); loadMine();
+    });
+  }
+
+  /* ---- wiring ---- */
+  var titleEl = document.getElementById('tgMoskTitle');
+  var noteEl = document.getElementById('tgMoskNote');
+  var mktTitleEl = document.getElementById('tgMoskMktTitle');
+  var mktNoteEl = document.getElementById('tgMoskMktNote');
+  var sellTitleEl = document.getElementById('tgMoskSellTitle');
+  var mineTitleEl = document.getElementById('tgMoskMineTitle');
+  function paintStatic(){
+    var L = S();
+    if (titleEl) titleEl.textContent = L.title;
+    if (noteEl) noteEl.textContent = L.note;
+    if (mktTitleEl) mktTitleEl.textContent = L.mktTitle;
+    if (mktNoteEl) mktNoteEl.textContent = L.mktNote + ' · ' + L.yourTax + ': ' + myTaxPct() + '%';
+    if (sellTitleEl) sellTitleEl.textContent = L.sellTitle;
+    if (mineTitleEl) mineTitleEl.textContent = L.mineTitle;
+    var sb = document.getElementById('tgMoskSellBtn'); if (sb) sb.textContent = L.sellBtn;
+  }
+  var btn = document.getElementById('tgMoskBtn');
+  if (btn) btn.addEventListener('click', function(){
+    open = !open;
+    var strip = document.getElementById('tgMoskStrip');
+    if (strip) strip.style.display = open ? 'block' : 'none';
+    if (open) renderStrip();
+  });
+  var sellBtn = document.getElementById('tgMoskSellBtn');
+  if (sellBtn) sellBtn.addEventListener('click', doSell);
+  var sellType = document.getElementById('tgMoskSellType');
+  if (sellType) sellType.addEventListener('change', renderSellLine);
+
+  var lastBoardAt = 0;
+  window.__tgMoskApply = function(d){
+    if (d && d.mosk) { last = d.mosk; renderStrip(); renderSellLine(); }
+    if (d && d.points != null) lastPoints = Number(d.points) || 0;
+    paintStatic();
+    /* The board + my lots refresh on state pushes too (a
+       purchase settles server-side and the next push lands
+       here) — throttled so a fight-heavy session does not
+       hammer the reads. */
+    var now = Date.now();
+    if (!boardLoaded || now - lastBoardAt > 5000) { lastBoardAt = now; loadBoard(); }
+    if (!mineLoaded) loadMine();
+  };
+  paintStatic();
+  loadBoard();
 })();
 </script>
 <script>
