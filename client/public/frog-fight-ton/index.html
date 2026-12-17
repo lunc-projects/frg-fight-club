@@ -1053,14 +1053,11 @@ body.playing #tgStrip{display:none!important}
     <div id="tgRefReward" style="margin-top:5px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>
   </div>
   <div id="tgGuestNote" class="tbN">🎮 <b>Modo invitado:</b> juegas la vista previa, sin huevas. Para jugar <b>POR HUEVAS</b> (vidas, misiones y ranking de Telegram) abre el juego desde el bot <b>@FrogFigthbot</b> en Telegram. / <b>Guest mode:</b> preview only, no spawn — open the game from the <b>@FrogFigthbot</b> bot in Telegram to play for spawn.</div>
-  <!-- GG-0EDD5C: this explainer banner is OWNER-ONLY — it starts hidden
-       and the owner gate (evalAdmin, the same check that builds the
-       price panel) reveals it only for Goliath. -->
-  <div class="tbN" id="tgTonInfo" style="display:none">El mismo juego de siempre, en su nueva casa. Ya puedes conectar tu billetera GRAM:
-  es SOLO LECTURA — verás tu dirección y tu saldo, aquí no se firma ni se envía nada.
-  Compras y retiros siguen sin estar activos (llegan en un paso posterior de la Fase 2).
-  El juego es jugable como invitado.
-  Todos los precios y recompensas se muestran en GRAM (💎), al mismo valor en USD, redondeados hacia arriba.</div>
+  <!-- GG-E9E76F (Goliath): the stale owner-only explainer banner
+       that lived here (#tgTonInfo, GG-0EDD5C) is REMOVED entirely:
+       its claims went stale when purchases and withdrawals went
+       live. Markup, text and the evalAdmin reveal are all gone;
+       nothing replaces it. -->
 </div>
 <div id="app">
   <!-- GG-16588F: the 💰 balance strip (#tgStrip) lives ABOVE
@@ -6581,7 +6578,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '0112ba-1';
+const PVP_BUILD = 'e9e76f-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -9631,11 +9628,6 @@ discountMaxPct of the price);
   window.__tgGate = function(friendly){ adminWalletNow = String(friendly || ''); try { evalAdmin(); } catch (e) {} };
   function evalAdmin(){
     var ok = !!(ST && String(ST.id) === ADMIN_ID && adminWalletNow === ADMIN_WALLET);
-    /* GG-0EDD5C: the top explainer banner (#tgTonInfo) rides THIS
-       same gate — visible only while the owner gate passes, hidden
-       (display:none, no layout gap) for everyone else. */
-    var info = document.getElementById('tgTonInfo');
-    if (info) info.style.display = ok ? '' : 'none';
     /* The Background Skins owner TEST-grant block rides THIS
        same gate — the backgrounds module registers
        window.__tgAdminGate and mounts the block inside the
