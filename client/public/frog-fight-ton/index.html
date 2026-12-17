@@ -6510,7 +6510,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'b1c23c-1';
+const PVP_BUILD = '21d864-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -13259,6 +13259,7 @@ discountMaxPct of the price);
   var minLot = { palo: 10, plata: 5, brill: 1 }, taxPct = 50, taxOff = 10, taxFloor = 2.5;   /* GG-44972E: per-class minimum lot · GG-B1C23C: the tax floor, served by tgMoskList */
   function minLotFor(tp){ var dflt = { palo: 10, plata: 5, brill: 1 }; var n = minLot && minLot[tp]; return (typeof n === 'number' && n > 0) ? Math.floor(n) : (dflt[tp] || 1); }
   var boardLoaded = false, mineLoaded = false;
+  var mineLiveByType = {};   /* GG-21D864: the last MY MOSKITO LOTS snapshot's live lots, grouped by type for the one group cancel */
 
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   function es(){ return lg() === 'es'; }
@@ -13421,26 +13422,21 @@ discountMaxPct of the price);
         + '<b>' + escH(L.typeNames[l.type]) + ' × ' + Number(l.qty || 0) + '</b>'
         + '<span class="left">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>'
         + '<span class="pr">⭐ ' + Number(l.totalStars || 0) + ' <small>(' + Number(l.unitStars || 0) + ' ' + escH(L.each) + ')</small></span>'
-        + (mine ? '<span class="left">' + escH(L.stLive) + '</span><button type="button" data-mosk-cancel-board="' + escH(l.id) + '">' + escH(L.cancel) + '</button>' : '<button type="button" data-mosk-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button>')
+        + (mine ? '<span class="left">' + escH(L.stLive) + '</span>' : '<button type="button" data-mosk-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button>')
         + '</div>';
     }).join('') + '</div>';
     mBody.querySelectorAll('[data-mosk-buy]').forEach(function(b){
       b.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('mosk', b.getAttribute('data-mosk-buy')); });
     });
-    /* GG-DD454D: the seller's OWN live lots carry their
-       CANCELAR right on the board card — the board is where
-       he sees them (Goliath's photo), so the cancel lives
-       there too, not only in MY MOSKITO LOTS and the folder.
-       Same tgMoskCancel the mine section fires. */
-    mBody.querySelectorAll('[data-mosk-cancel-board]').forEach(function(b){
-      b.addEventListener('click', function(){
-        b.disabled = true;
-        call('tgMoskCancel', { id: b.getAttribute('data-mosk-cancel-board') }).then(function(d){
-          if (d && d.mosk) { adoptMosk(d.mosk); renderStrip(); }
-          loadBoard(); loadMine();
-        });
-      });
-    });
+    /* GG-21D864: NO cancel on the board — not even on the
+       seller's own cards (GG-DD454D put one here; Goliath
+       then had TWO cancels for the same lot, board + folder,
+       and ruled ONE slot: image · ×total · price · ONE
+       cancel). The board is the buyers' view: individual
+       lots, each buyable as its own lot; the seller's own
+       cards carry only the EN VENTA mark. Cancelling lives
+       in the seller's own rows — MY MOSKITO LOTS and the
+       💰 VENDER folder, grouped one row per type. */
   }
   function loadBoard(){
     call('tgMoskList', {}).then(function(d){
@@ -13477,13 +13473,34 @@ discountMaxPct of the price);
       var mine = d.mine || [], bought = d.bought || [];
       var h = '';
       if (!mine.length) h += '<p class="note">' + escH(L.mineEmpty) + '</p>';
+      /* GG-21D864: the seller's LIVE lots collapse into ONE
+         slot per type, the boost rows' shape — image · ×(the
+         total across his live lots of that type) · the total
+         price · ONE CANCELAR that cancels the whole group.
+         Sold (24h history) and cancelled rows stay individual,
+         exactly as before. The group ids ride mineLiveByType
+         for the cancel handler below. */
+      var liveByType = {};
+      mine.forEach(function(l){ if (l.status === 'live') { (liveByType[l.type] = liveByType[l.type] || []).push(l); } });
+      mineLiveByType = liveByType;
+      var groupedDone = {};
       h += mine.map(function(l){
-        var st = l.status === 'live' ? L.stLive : l.status === 'sold' ? L.stSold : L.stCancelled;
+        if (l.status === 'live') {
+          if (groupedDone[l.type]) return '';
+          groupedDone[l.type] = true;
+          var g = liveByType[l.type] || [];
+          var gQty = 0, gStars = 0;
+          g.forEach(function(x){ gQty += Number(x.qty || 0); gStars += Number(x.totalStars || 0); });
+          return '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="' + ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+            + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(L.typeNames[l.type]) + ' × ' + gQty + '</b>'
+            + '<small class="ffmktMineAddr">⭐ ' + gStars + ' · ' + escH(L.stLive) + '</small></span></div>'
+            + '<button type="button" class="cancel" data-mosk-cancel-group="' + escH(l.type) + '">' + escH(L.cancel) + '</button></div>';
+        }
+        var st = l.status === 'sold' ? L.stSold : L.stCancelled;
         var row = '<div class="ffmktMineCard"><div class="ffmktMineHead"><img src="' + ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
           + '<span class="ffmktMineCol"><b class="ffmktMineName">' + escH(L.typeNames[l.type]) + ' × ' + Number(l.qty || 0) + '</b>'
           + '<small class="ffmktMineAddr">⭐ ' + Number(l.totalStars || 0) + ' · ' + escH(st) + '</small></span></div>';
         if (l.status === 'sold') row += '<div class="ffmktMineMeta"><small>' + escH(L.net) + ' ⭐ ' + Number(l.sellerNet || 0) + ' · ' + escH(L.taxWord) + ' ⭐ ' + Number(l.taxStars || 0) + ' (' + fmtPct(l.taxPct) + '%)</small></div>';
-        if (l.status === 'live') row += '<button type="button" class="cancel" data-mosk-cancel="' + escH(l.id) + '">' + escH(L.cancel) + '</button>';
         return row + '</div>';
       }).join('');
       if (bought.length) {
@@ -13494,13 +13511,27 @@ discountMaxPct of the price);
         }).join('');
       }
       box.innerHTML = h;
-      box.querySelectorAll('[data-mosk-cancel]').forEach(function(b){
+      /* GG-21D864: the ONE cancel per type — it cancels every
+         live lot of that type through the same tgMoskCancel,
+         one after another, and each lot's escrow returns in
+         full. A lot that is no longer live by the time its
+         turn comes (sold in between) answers not-found: that
+         is DONE, not an error — the rest still cancel, and
+         the sections repaint from the server either way. */
+      box.querySelectorAll('[data-mosk-cancel-group]').forEach(function(b){
         b.addEventListener('click', function(){
           b.disabled = true;
-          call('tgMoskCancel', { id: b.getAttribute('data-mosk-cancel') }).then(function(d){
-            if (d && d.mosk) { adoptMosk(d.mosk); renderStrip(); }
-            loadBoard(); loadMine();
+          var tp = b.getAttribute('data-mosk-cancel-group');
+          var lots = (mineLiveByType && mineLiveByType[tp]) || [];
+          var chain = Promise.resolve();
+          lots.forEach(function(l){
+            chain = chain.then(function(){
+              return call('tgMoskCancel', { id: l.id }).then(function(d){
+                if (d && d.mosk) { adoptMosk(d.mosk); renderStrip(); }
+              });
+            });
           });
+          chain.then(function(){ loadBoard(); loadMine(); });
         });
       });
     });
@@ -13668,7 +13699,7 @@ discountMaxPct of the price);
         + '<b>' + escH(bgName(Number(l.bgId))) + '</b>'
         + '<span class="left">' + escH(bgRar(Number(l.bgId))) + ' · ' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>'
         + '<span class="pr">⭐ ' + Number(l.priceStars || 0) + '</span>'
-        + (mine ? '<span class="left">' + escH(L.stLive) + '</span><button type="button" data-arena-cancel-board="' + escH(l.id) + '">' + escH(L.cancel) + '</button>'
+        + (mine ? '<span class="left">' + escH(L.stLive) + '</span>'
           : owned ? '<span class="left">✓ ' + escH(es() ? 'YA LA TIENES' : 'YOU OWN IT') + '</span>'
           : '<button type="button" data-arena-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button>')
         + '</div>';
@@ -13676,18 +13707,12 @@ discountMaxPct of the price);
     mBody.querySelectorAll('[data-arena-buy]').forEach(function(b){
       b.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('arena', b.getAttribute('data-arena-buy')); });
     });
-    /* GG-DD454D: the seller's OWN live listings carry their
-       CANCELAR right on the board card, the moskito board's
-       twin — same tgArenaCancel the mine section fires. */
-    mBody.querySelectorAll('[data-arena-cancel-board]').forEach(function(b){
-      b.addEventListener('click', function(){
-        b.disabled = true;
-        call('tgArenaCancel', { id: b.getAttribute('data-arena-cancel-board') }).then(function(d){
-          if (d && Array.isArray(d.bgs)) { ownedBgs = d.bgs.slice(); renderSellSel(); renderBoard(); }
-          loadBoard(); loadMine();
-        });
-      });
-    });
+    /* GG-21D864: NO cancel on the board (GG-DD454D put one
+       here; it duplicated the seller-row cancel, and Goliath
+       ruled ONE cancel in ONE place). The seller's own cards
+       carry only the EN VENTA mark; cancelling lives in MY
+       ARENA LISTINGS and the 💰 VENDER folder — one row per
+       listing, one cancel. */
   }
   function myTaxPct(){
     return Math.max(taxFloor, taxPct - taxOff * myBrill);   /* GG-B1C23C: never 0 — the 2.5% floor */
@@ -14041,17 +14066,34 @@ discountMaxPct of the price);
     if (cat === 'moskitos') live = mineMosk.filter(function(l){ return l && l.status === 'live'; });
     if (cat === 'arenas') live = mineArena.filter(function(l){ return l && l.status === 'live'; });
     if (!live.length) h += '<p class="note">' + escH(L.noLive) + '</p>';
-    h += live.map(function(l){
-      if (cat === 'fighters') return rowHtml(String(l.image || ''), String(l.name || 'Frog Fighter') + ' #' + l.index, '⭐ ' + Number(l.priceStars || 0), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn');
-      if (cat === 'moskitos') return rowHtml(ART[l.type], L.typeNames[l.type] + ' × ' + Number(l.qty || 0), '⭐ ' + Number(l.totalStars || 0), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn');
-      return rowHtml('bgs/bg-' + Number(l.bgId) + '.webp', bgName(Number(l.bgId)), '⭐ ' + Number(l.priceStars || 0), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn');
-    }).join('');
+    if (cat === 'moskitos') {
+      /* GG-21D864: ONE slot per type, like the boost rows —
+         image · ×(the total across his live lots of that
+         type) · the total price · ONE CANCELAR for the
+         whole group (doCancelGroup). Fighters and arenas
+         are unique items: one row per listing, below. */
+      var seenType = {};
+      live.forEach(function(l){ (seenType[l.type] = seenType[l.type] || []).push(l); });
+      h += TYPES.filter(function(tp){ return seenType[tp]; }).map(function(tp){
+        var gQty = 0, gStars = 0;
+        seenType[tp].forEach(function(x){ gQty += Number(x.qty || 0); gStars += Number(x.totalStars || 0); });
+        return rowHtml(ART[tp], L.typeNames[tp] + ' × ' + gQty, '⭐ ' + gStars, 'data-sell-cancel-group="' + tp + '"', L.cancel, 'tgSellCancelBtn');
+      }).join('');
+    } else {
+      h += live.map(function(l){
+        if (cat === 'fighters') return rowHtml(String(l.image || ''), String(l.name || 'Frog Fighter') + ' #' + l.index, '⭐ ' + Number(l.priceStars || 0), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn');
+        return rowHtml('bgs/bg-' + Number(l.bgId) + '.webp', bgName(Number(l.bgId)), '⭐ ' + Number(l.priceStars || 0), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn');
+      }).join('');
+    }
     body.innerHTML = h;
     body.querySelectorAll('[data-sell-pick]').forEach(function(b){
       b.addEventListener('click', function(){ openPrice(b.getAttribute('data-sell-pick')); });
     });
     body.querySelectorAll('[data-sell-cancel]').forEach(function(b){
       b.addEventListener('click', function(){ doCancel(b.getAttribute('data-sell-cancel'), b); });
+    });
+    body.querySelectorAll('[data-sell-cancel-group]').forEach(function(b){
+      b.addEventListener('click', function(){ doCancelGroup(b.getAttribute('data-sell-cancel-group'), b); });
     });
     paintCounts();
   }
@@ -14200,6 +14242,31 @@ discountMaxPct of the price);
     if (cat === 'fighters') call('tgMarketCancel', { id: id, wallet: wallet() }).then(done);
     else if (cat === 'moskitos') call('tgMoskCancel', { id: id }).then(done);
     else call('tgArenaCancel', { id: id }).then(done);
+  }
+  /* GG-21D864: the moskito GROUP cancel behind the folder's
+     one-slot-per-type row — every live lot of the type goes
+     through the same tgMoskCancel, one after another, each
+     escrow returning in full. A lot that is no longer live
+     when its turn comes (sold in between) answers ok:false:
+     that is DONE, not an error — the rest still cancel and
+     the sheet repaints from the server either way. */
+  function doCancelGroup(type, btn){
+    if (busy) return;
+    var L = S();
+    var lots = mineMosk.filter(function(l){ return l && l.status === 'live' && l.type === type; });
+    if (!lots.length) { renderList(); return; }
+    busy = true; if (btn) btn.disabled = true;
+    var chain = Promise.resolve(), lastD = null, answered = false;
+    lots.forEach(function(l){
+      chain = chain.then(function(){
+        return call('tgMoskCancel', { id: l.id }).then(function(d){ if (d) { lastD = d; answered = true; } });
+      });
+    });
+    chain.then(function(){
+      busy = false;
+      if (answered) cardLine(L.cancelledOk);
+      afterSale(lastD);
+    });
   }
 
   /* ---- sheet open / close ---- */
