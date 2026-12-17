@@ -4257,6 +4257,26 @@ window.addEventListener('keydown', e => {
   else if (e.code === 'KeyP' && G) togglePause();
 });
 window.addEventListener('keyup', e => { if (KEYMAP[e.code]) input[KEYMAP[e.code]] = false; });
+/* GG-100C35: a hold that ends WITHOUT an event — the app is
+   backgrounded mid-hold, the screen locks, a call or
+   notification takes the webview's focus — never delivers the
+   pointerup/pointercancel the joystick and hold buttons wait
+   for, so input.left/right (or block) stayed latched true and
+   the fighter kept running on its own: "corre por toda la
+   pantalla y se pierde el control" (Goliath). Any loss of
+   focus or visibility now zeroes the WHOLE input layer and
+   puts the joystick away, so control always starts clean
+   when the player comes back. On the PvP guest this also
+   stops the sampler sending a phantom held direction; on the
+   host it stops playerControl driving his own fighter. */
+function inputReset(){
+  input.left = input.right = input.block = false;
+  input.punch = input.kick = input.special = input.jump = false;
+  if (joy.active || joy.id !== null) joyEnd();
+  ['btnBlock', 'btnPunch', 'btnKick', 'btnSpecial'].forEach(id => { const el = $(id); if (el) el.classList.remove('held'); });
+}
+window.addEventListener('blur', inputReset);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') inputReset(); });
 function togglePause(){ if (G && G.pvp) return; /* GG-7EB666: a synced match never pauses — leaving resolves it */ if (!G || G.phase === 'over') return; G.paused = !G.paused; if (!G.paused) banner('', '', false); }
 $('pauseBtn').onclick = togglePause;
 $('quitBtn').onclick = () => { if (G && G.pvp){ tgPvpQuitMatch(); return; } /* GG-7EB666: leaving a synced match forfeits it */ G = null; banner('', '', false); showScreen('menu'); };
@@ -5956,8 +5976,8 @@ setInterval(ffbLoadRank, 30000);
    first, then GRAM). Decline or expiry refunds the stake as
    in-game balance. This module replaces the old front-end-only
    preview (GG-A611CB) wholesale. */
-Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Real player-vs-player fights, best of 3 rounds (first to win 2). The winner earns 8 ⭐ of in-game balance.",pvpChTitle:"CHALLENGE A PLAYER",pvpChNote:"Write your rival's Telegram @username. The bet is 10 ⭐ — pay them to the bot with Telegram Stars. Your rival has 5 minutes to accept. If he declines or time runs out, your stake comes back in the same form you paid it.",pvpUserPh:"@username",pvpSendBtn:"CHALLENGE — 10 ⭐",pvpPayChoose:"How do you want to pay the 10 ⭐ bet?",pvpPayStarsBtn:"⭐ Pay with Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pay with GRAM — {g} GRAM",pvpPayGramBal:"your GRAM balance: {b}",pvpPayGramShort:"not enough GRAM",pvpPayBalanceBtn:"⭐ Pay with my Stars balance — 10 ⭐",pvpPayBalanceHave:"your Stars balance: {b} ⭐",pvpPayBalanceShort:"not enough balance",pvpErrBalanceInsuff:"❌ Not enough Stars balance — nothing was charged.",pvpCancelBtn:"Cancel",pvpErrGramInsuff:"❌ Not enough GRAM balance — the challenge was cancelled and nothing was charged.",pvpRejectedGram:"❌ {n} rejected the battle — your GRAM stake is back in your GRAM balance.",pvpExpiredGram:"⌛ Time ran out — your GRAM stake is back in your GRAM balance.",pvpAbortedGram:"The fight could not start — your GRAM stake is back in your GRAM balance.",pvpErrNotFound:"❌ That player is not in the game.",pvpErrInsuff:"❌ {n} does not have enough funds to cover the bet.",pvpErrSelf:"❌ You cannot challenge yourself.",pvpErrAmbig:"❌ That @ is ambiguous — try again later.",pvpErrBusySelf:"❌ You already have an open challenge.",pvpErrBusyTarget:"❌ That player already has a challenge in progress.",pvpErrGeneric:"❌ Something went wrong — try again.",pvpPayHint:"Complete the 10 ⭐ payment in Telegram…",pvpWaiting:"⏳ Waiting for {n} to answer… {s}",pvpRejected:"❌ {n} rejected the battle — your 10 ⭐ are back as in-game balance.",pvpExpired:"⌛ Time ran out — your 10 ⭐ are back as in-game balance.",pvpChallengedTxt:"User {n} is challenging you to a battle",pvpStakeLine:"Bet: 10 ⭐ · Best of 3 rounds (first to win 2)",pvpAccept:"ACCEPT",pvpDecline:"DECLINE",pvpConnecting:"Connecting the fight…",pvpWaitFoe:"Waiting for your rival to enter…",pvpYouWon:"🏆 YOU WIN! +8 ⭐ of in-game balance",pvpYouWonTest:"🏆 YOU WIN! (test mode — all Stars were returned)",pvpTestNote:"Test mode: all Stars are returned after the match.",pvpYouLost:"You lost this time — good fight!",pvpAborted:"The fight could not start — the 10 ⭐ are back as in-game balance.",pvpChargedNote:"The loser was charged 10 ⭐ worth.",pvpErrCaveLocked:"❌ That fighter is in the Cave — rescue it before dueling with it.",pvpConnLost:"❌ The connection was lost — check your challenges and try again.",pvpFoe:"Rival",pvpVerMismatch:"Your rival is on another game version — ask him to close and reopen the game."});
-Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Peleas reales jugador contra jugador, al mejor de 3 rondas (gana quien gane 2). El ganador se lleva 8 ⭐ de saldo interno.",pvpChTitle:"RETAR A UN JUGADOR",pvpChNote:"Escribe el @usuario de Telegram de tu rival. La apuesta es 10 ⭐: págalas al bot con Telegram Stars. Tu rival tiene 5 minutos para aceptar. Si rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.",pvpUserPh:"@usuario",pvpSendBtn:"DESAFIAR — 10 ⭐",pvpPayChoose:"¿Cómo quieres pagar la apuesta de 10 ⭐?",pvpPayStarsBtn:"⭐ Pagar con Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pagar con GRAM — {g} GRAM",pvpPayGramBal:"tu saldo GRAM: {b}",pvpPayGramShort:"GRAM insuficiente",pvpPayBalanceBtn:"⭐ Pagar con mi saldo ⭐ — 10 ⭐",pvpPayBalanceHave:"tu saldo de Stars: {b} ⭐",pvpPayBalanceShort:"saldo insuficiente",pvpErrBalanceInsuff:"❌ Saldo de Stars insuficiente — no se cobró nada.",pvpCancelBtn:"Cancelar",pvpErrGramInsuff:"❌ Saldo GRAM insuficiente — el reto se canceló y no se cobró nada.",pvpRejectedGram:"❌ {n} rechazó la batalla — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpExpiredGram:"⌛ Se acabó el tiempo — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpAbortedGram:"La pelea no pudo empezar — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpErrNotFound:"❌ Ese jugador no está en el juego.",pvpErrInsuff:"❌ {n} no tiene fondos suficientes para cubrir la apuesta.",pvpErrSelf:"❌ No puedes retarte a ti mismo.",pvpErrAmbig:"❌ Ese @ es ambiguo — inténtalo más tarde.",pvpErrBusySelf:"❌ Ya tienes un reto abierto.",pvpErrBusyTarget:"❌ Ese jugador ya tiene un reto en curso.",pvpErrGeneric:"❌ Algo salió mal — inténtalo de nuevo.",pvpPayHint:"Completa el pago de 10 ⭐ en Telegram…",pvpWaiting:"⏳ Esperando la respuesta de {n}… {s}",pvpRejected:"❌ {n} rechazó la batalla — tus 10 ⭐ están de vuelta como saldo interno.",pvpExpired:"⌛ Se acabó el tiempo — tus 10 ⭐ están de vuelta como saldo interno.",pvpChallengedTxt:"Usuario {n} te está retando a una batalla",pvpStakeLine:"Apuesta: 10 ⭐ · Al mejor de 3 rondas (gana quien gane 2)",pvpAccept:"ACEPTAR",pvpDecline:"RECHAZAR",pvpConnecting:"Conectando la pelea…",pvpWaitFoe:"Esperando a que entre tu rival…",pvpYouWon:"🏆 ¡GANASTE! +8 ⭐ de saldo interno",pvpYouWonTest:"🏆 ¡GANASTE! (modo de prueba — todas las Stars se devolvieron)",pvpTestNote:"Modo de prueba: al terminar la partida se devuelven todas las Stars.",pvpYouLost:"Perdiste esta vez — ¡buena pelea!",pvpAborted:"La pelea no pudo empezar — las 10 ⭐ están de vuelta como saldo interno.",pvpChargedNote:"Al perdedor se le cobraron 10 ⭐ en valor.",pvpErrCaveLocked:"❌ Ese luchador está en la Cueva — rescátalo antes de pelear con él.",pvpConnLost:"❌ Se perdió la conexión — revisa tus retos e inténtalo de nuevo.",pvpFoe:"Rival",pvpVerMismatch:"Tu rival está en otra versión del juego — dile que cierre y vuelva a abrir el juego."});
+Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Real player-vs-player fights, best of 3 rounds (first to win 2). The winner earns 8 ⭐ of in-game balance.",pvpChTitle:"CHALLENGE A PLAYER",pvpChNote:"Write your rival's Telegram @username. The bet is 10 ⭐ — pay them to the bot with Telegram Stars. Your rival has 5 minutes to accept. If he declines or time runs out, your stake comes back in the same form you paid it.",pvpUserPh:"@username",pvpSendBtn:"CHALLENGE — 10 ⭐",pvpPayChoose:"How do you want to pay the 10 ⭐ bet?",pvpPayStarsBtn:"⭐ Pay with Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pay with GRAM — {g} GRAM",pvpPayGramBal:"your GRAM balance: {b}",pvpPayGramShort:"not enough GRAM",pvpPayBalanceBtn:"⭐ Pay with my Stars balance — 10 ⭐",pvpPayBalanceHave:"your Stars balance: {b} ⭐",pvpPayBalanceShort:"not enough balance",pvpErrBalanceInsuff:"❌ Not enough Stars balance — nothing was charged.",pvpCancelBtn:"Cancel",pvpErrGramInsuff:"❌ Not enough GRAM balance — the challenge was cancelled and nothing was charged.",pvpRejectedGram:"❌ {n} rejected the battle — your GRAM stake is back in your GRAM balance.",pvpExpiredGram:"⌛ Time ran out — your GRAM stake is back in your GRAM balance.",pvpAbortedGram:"The fight could not start — your GRAM stake is back in your GRAM balance.",pvpErrNotFound:"❌ That player is not in the game.",pvpErrInsuff:"❌ {n} does not have enough funds to cover the bet.",pvpErrSelf:"❌ You cannot challenge yourself.",pvpErrAmbig:"❌ That @ is ambiguous — try again later.",pvpErrBusySelf:"❌ You already have an open challenge.",pvpErrBusyTarget:"❌ That player already has a challenge in progress.",pvpErrGeneric:"❌ Something went wrong — try again.",pvpPayHint:"Complete the 10 ⭐ payment in Telegram…",pvpWaiting:"⏳ Waiting for {n} to answer… {s}",pvpRejected:"❌ {n} rejected the battle — your 10 ⭐ are back as in-game balance.",pvpExpired:"⌛ Time ran out — your 10 ⭐ are back as in-game balance.",pvpChallengedTxt:"User {n} is challenging you to a battle",pvpStakeLine:"Bet: 10 ⭐ · Best of 3 rounds (first to win 2)",pvpAccept:"ACCEPT",pvpDecline:"DECLINE",pvpConnecting:"Connecting the fight…",pvpWaitFoe:"Waiting for your rival to enter…",pvpYouWon:"🏆 YOU WIN! +8 ⭐ of in-game balance",pvpYouWonTest:"🏆 YOU WIN! (test mode — all Stars were returned)",pvpTestNote:"Test mode: all Stars are returned after the match.",pvpYouLost:"You lost this time — good fight!",pvpAborted:"The fight could not start — the 10 ⭐ are back as in-game balance.",pvpChargedNote:"The loser was charged 10 ⭐ worth.",pvpErrCaveLocked:"❌ That fighter is in the Cave — rescue it before dueling with it.",pvpConnLost:"❌ The connection was lost — check your challenges and try again.",pvpFoe:"Rival",pvpVerMismatch:"Your rival is on another game version — ask him to close and reopen the game.",pvpFighterNotLoaded:"❌ Your fighter didn't load — connect your wallet and try again.",pvpRetryBtn:"RETRY ENTRY"});
+Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Peleas reales jugador contra jugador, al mejor de 3 rondas (gana quien gane 2). El ganador se lleva 8 ⭐ de saldo interno.",pvpChTitle:"RETAR A UN JUGADOR",pvpChNote:"Escribe el @usuario de Telegram de tu rival. La apuesta es 10 ⭐: págalas al bot con Telegram Stars. Tu rival tiene 5 minutos para aceptar. Si rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.",pvpUserPh:"@usuario",pvpSendBtn:"DESAFIAR — 10 ⭐",pvpPayChoose:"¿Cómo quieres pagar la apuesta de 10 ⭐?",pvpPayStarsBtn:"⭐ Pagar con Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pagar con GRAM — {g} GRAM",pvpPayGramBal:"tu saldo GRAM: {b}",pvpPayGramShort:"GRAM insuficiente",pvpPayBalanceBtn:"⭐ Pagar con mi saldo ⭐ — 10 ⭐",pvpPayBalanceHave:"tu saldo de Stars: {b} ⭐",pvpPayBalanceShort:"saldo insuficiente",pvpErrBalanceInsuff:"❌ Saldo de Stars insuficiente — no se cobró nada.",pvpCancelBtn:"Cancelar",pvpErrGramInsuff:"❌ Saldo GRAM insuficiente — el reto se canceló y no se cobró nada.",pvpRejectedGram:"❌ {n} rechazó la batalla — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpExpiredGram:"⌛ Se acabó el tiempo — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpAbortedGram:"La pelea no pudo empezar — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpErrNotFound:"❌ Ese jugador no está en el juego.",pvpErrInsuff:"❌ {n} no tiene fondos suficientes para cubrir la apuesta.",pvpErrSelf:"❌ No puedes retarte a ti mismo.",pvpErrAmbig:"❌ Ese @ es ambiguo — inténtalo más tarde.",pvpErrBusySelf:"❌ Ya tienes un reto abierto.",pvpErrBusyTarget:"❌ Ese jugador ya tiene un reto en curso.",pvpErrGeneric:"❌ Algo salió mal — inténtalo de nuevo.",pvpPayHint:"Completa el pago de 10 ⭐ en Telegram…",pvpWaiting:"⏳ Esperando la respuesta de {n}… {s}",pvpRejected:"❌ {n} rechazó la batalla — tus 10 ⭐ están de vuelta como saldo interno.",pvpExpired:"⌛ Se acabó el tiempo — tus 10 ⭐ están de vuelta como saldo interno.",pvpChallengedTxt:"Usuario {n} te está retando a una batalla",pvpStakeLine:"Apuesta: 10 ⭐ · Al mejor de 3 rondas (gana quien gane 2)",pvpAccept:"ACEPTAR",pvpDecline:"RECHAZAR",pvpConnecting:"Conectando la pelea…",pvpWaitFoe:"Esperando a que entre tu rival…",pvpYouWon:"🏆 ¡GANASTE! +8 ⭐ de saldo interno",pvpYouWonTest:"🏆 ¡GANASTE! (modo de prueba — todas las Stars se devolvieron)",pvpTestNote:"Modo de prueba: al terminar la partida se devuelven todas las Stars.",pvpYouLost:"Perdiste esta vez — ¡buena pelea!",pvpAborted:"La pelea no pudo empezar — las 10 ⭐ están de vuelta como saldo interno.",pvpChargedNote:"Al perdedor se le cobraron 10 ⭐ en valor.",pvpErrCaveLocked:"❌ Ese luchador está en la Cueva — rescátalo antes de pelear con él.",pvpConnLost:"❌ Se perdió la conexión — revisa tus retos e inténtalo de nuevo.",pvpFoe:"Rival",pvpVerMismatch:"Tu rival está en otra versión del juego — dile que cierre y vuelva a abrir el juego.",pvpFighterNotLoaded:"❌ Tu luchador no cargó — conecta tu billetera y reintenta.",pvpRetryBtn:"REINTENTAR"});
 
 function tgpInitData(){ try { return String((window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || ''); } catch (e) { return ''; } }
 function tgpCall(action, extra){
@@ -6206,37 +6226,90 @@ function tgpDecline(){
     if (window.__tgStateRefresh) window.__tgStateRefresh();
   });
 }
+/* GG-196E47: the fighter gate, shared by the accept and join
+   paths. GG-BEBCAC made the descriptor wait for the TON
+   module's fighter sync, but a sync that resolved FALSE (no
+   wallet in the session, roster load never landed) still
+   submitted — and two NFT owners fought a stakes match as the
+   identical free default frog. Now the resolution is read
+   against the SERVER's ownership verdict (window.__tgOwnsNft,
+   carried on every hello/state push): a genuine non-owner
+   keeps the free-frog fallback exactly as before; an OWNER
+   whose fighter did not resolve gets ONE longer retry (a load
+   genuinely in flight gets its chance), and if it still does
+   not resolve the entry ABORTS with the fighter-not-loaded
+   notice — nothing is submitted, nobody is charged for the
+   aborted entry, and the challenge simply stands (its window /
+   the unplayed-fight expiry refund the stake as before). The
+   server runs the same cross-check (409 fighter_not_loaded)
+   for clients that never got this gate. */
+function tgpFighterGate(submit, abort){
+  const owns = !!window.__tgOwnsNft;
+  const attempt = (long) => {
+    if (!window.__tgEnsureFighter){ if (owns) abort(); else submit(); return; }
+    window.__tgEnsureFighter(long ? 9000 : undefined).then(ok => {
+      if (ok) return submit();
+      if (!owns) return submit();
+      if (!long) return attempt(true);
+      abort();
+    }, () => {
+      if (!owns) return submit();
+      if (!long) return attempt(true);
+      abort();
+    });
+  };
+  attempt(false);
+}
 function tgpAccept(){
   const id = TGP.inId; if (!id || TGP.entering) return;
   TGP.entering = true;
   /* GG-BEBCAC: the descriptor is built only after the TON
      module has had its chance to (re)sync the selected fighter
      into the globals tgPvpMyFighter reads — otherwise a roster
-     that had not landed yet silently fielded the default frog. */
+     that had not landed yet silently fielded the default frog.
+     GG-196E47: the sync now goes through the fighter gate —
+     an owner whose fighter never resolves does not submit at
+     all (see tgpFighterGate). */
   const submit = () => {
-    tgpCall('tgPvpRespond', { challengeId: id, accept: true, fighter: tgPvpMyFighter(), build: PVP_BUILD }).then(d => {
+    tgpCall('tgPvpRespond', { challengeId: id, accept: true, fighter: tgPvpMyFighter(), fighterAddr: (window.__tgSelFighterAddr ? window.__tgSelFighterAddr() : ''), build: PVP_BUILD }).then(d => {
       TGP.entering = false;
       if (!d || !d.ok || !d.match){ tgpHideSheet(); if (d && d.code) pvpMsg(tgpPvpCodeMsg(d.code)); tgpCheckIncoming(); return; }
       tgpHideSheet();
       tgpWaitLive(d.match);
     });
   };
-  if (window.__tgEnsureFighter) window.__tgEnsureFighter().then(submit, submit);
-  else submit();
+  const abort = () => {
+    /* Nothing was submitted: the challenge stands active, the
+       challenger's stake untouched by this side (the answer
+       window refunds it if it runs out), and the sheet can be
+       answered again once the wallet is connected. */
+    TGP.entering = false;
+    tgpHideSheet();
+    pvpMsg(t('pvpFighterNotLoaded'));
+  };
+  tgpFighterGate(submit, abort);
 }
 /* Map a PvP refusal code to the message the player should
    actually see (GG-B3DCA5). */
 function tgpPvpCodeMsg(code){
   if (code === 'cave_locked') return t('pvpErrCaveLocked');
+  /* GG-196E47: the server's fighter gate refused the entry —
+     the player's roster never loaded and he owns fighters, so
+     the free default frog must not stand in for them. */
+  if (code === 'fighter_not_loaded') return t('pvpFighterNotLoaded');
   return t('pvpErrGeneric');
 }
 /* The challenged side waits for the challenger to join with his
    fighter; then both enter the match (he hosts, I mirror). */
 function tgpWaitLive(m){
   pvpMsg(t('pvpConnecting'));
-  let fails = 0;
+  let fails = 0, entered = false;
   const iv = setInterval(() => {
     tgpCall('tgPvpMatch', { matchId: m.id }).then(d => {
+      /* GG-100C35: polls overlap on a slow connection — the
+         first 'live' resolution latches, so in-flight
+         stragglers can never enter the match a second time. */
+      if (entered) return;
       if (!d || !d.ok || !d.match){
         /* GG-B3DCA5 (GG-C5163A trap #3): ONE failed poll used
            to clear this interval — a challenged player whose
@@ -6251,7 +6324,7 @@ function tgpWaitLive(m){
         return;
       }
       fails = 0;
-      if (d.match.status === 'live'){ clearInterval(iv); tgPvpEnterMatch(d.match); }
+      if (d.match.status === 'live'){ entered = true; clearInterval(iv); tgPvpEnterMatch(d.match); }
       else if (d.match.status === 'settled' || d.match.status === 'aborted'){
         clearInterval(iv);
         pvpMsg(t('pvpAborted'));
@@ -6260,21 +6333,57 @@ function tgpWaitLive(m){
     });
   }, 1200);
 }
+/* GG-196E47: a join blocked by the fighter gate (here, or by
+   the server's 409) leaves the match standing in 'forming' —
+   the stake is safe (the unplayed-fight expiry refunds it if
+   the entry never lands) and the player gets a RETRY button
+   in the outgoing box: connect the wallet / pick the fighter,
+   tap, and the same join runs again inside the forming
+   window. */
+function tgpJoinBlockedRender(m){
+  TGP.blockedMatch = m;
+  tgpOutRender('<p class="note" style="font-weight:800;margin-bottom:8px">' + esc(t('pvpFighterNotLoaded')) + '</p>'
+    + '<button type="button" class="btn gold" id="tgpRetryJoinBtn" style="width:100%">' + esc(t('pvpRetryBtn')) + '</button>');
+  const b = $('tgpRetryJoinBtn');
+  if (b) b.onclick = () => {
+    const mm = TGP.blockedMatch; TGP.blockedMatch = null;
+    tgpOutRender('');
+    if (mm) tgpJoinAndEnter(mm);
+  };
+}
 /* The challenger joins with his fighter, then waits for live. */
 function tgpJoinAndEnter(m){
+  /* GG-100C35: one join in flight per match. The outgoing poll
+     ticks on an interval whose promises overlap on a slow
+     connection — two resolutions could both see 'fighting' and
+     join twice (and the GG-196E47 retry button can be tapped
+     while an earlier attempt's gate is still resolving). The
+     guard latches for the whole attempt — gate + request —
+     and clears when the attempt concludes. */
+  if (TGP.joiningFor === m.id) return;
+  TGP.joiningFor = m.id;
   pvpMsg(t('pvpConnecting'));
   /* GG-BEBCAC: same fighter-sync gate as the accept path — the
      descriptor AND the fighter address are read only after the
-     TON module's ensure has run. */
+     TON module's ensure has run. GG-196E47: the sync now goes
+     through the fighter gate — an owner whose fighter never
+     resolves does not submit at all (see tgpFighterGate). */
   const submit = () => {
     tgpCall('tgPvpJoin', { matchId: m.id, fighter: tgPvpMyFighter(), fighterAddr: (window.__tgSelFighterAddr ? window.__tgSelFighterAddr() : ''), build: PVP_BUILD }).then(d => {
+      TGP.joiningFor = null;
       /* GG-B3DCA5 (GG-C5163A trap #2): a REFUSED join (409
          cave_locked — the picked fighter is inside the cave)
          used to fall through into tgpWaitLive, which polled
          "Conectando…" forever for a match that could never go
          live and never showed the refusal. A refusal now stops
-         here with its reason on screen. */
-      if (!d || !d.ok){ pvpMsg(tgpPvpCodeMsg(d && d.code)); return; }
+         here with its reason on screen. GG-196E47: a
+         fighter_not_loaded refusal additionally offers the
+         retry entry — the match is still forming and the
+         player can fix his fighter and come back. */
+      if (!d || !d.ok){
+        if (d && d.code === 'fighter_not_loaded'){ pvpMsg(t('pvpFighterNotLoaded')); tgpJoinBlockedRender(m); return; }
+        pvpMsg(tgpPvpCodeMsg(d && d.code)); return;
+      }
       if (d.match && d.match.status === 'live'){ tgPvpEnterMatch(d.match); return; }
       if (d.match && (d.match.status === 'settled' || d.match.status === 'aborted')){
         pvpMsg(t('pvpAborted'));
@@ -6284,8 +6393,12 @@ function tgpJoinAndEnter(m){
       tgpWaitLive(m);
     });
   };
-  if (window.__tgEnsureFighter) window.__tgEnsureFighter().then(submit, submit);
-  else submit();
+  const abort = () => {
+    TGP.joiningFor = null;
+    pvpMsg(t('pvpFighterNotLoaded'));
+    tgpJoinBlockedRender(m);
+  };
+  tgpFighterGate(submit, abort);
 }
 
 /* ---------- the synced match (the Terra ffpvp client, ported) ---------- */
@@ -6299,8 +6412,12 @@ function tgpJoinAndEnter(m){
    on the host's old code). The tag also rides tgPvpRespond /
    tgPvpJoin and is stored on the match record, so any future
    match shows which build each side ran. Bump BOTH constants
-   together whenever the PvP client or relay changes. */
-const PVP_BUILD = 'c6c750-1';
+   together whenever the PvP client or relay changes.
+   GG-196E47: bumped for the fighter gate (tgpFighterGate) —
+   and the boot check that reads this tag now ALSO re-runs
+   when the webview returns to the foreground, so a page
+   resumed from background cannot sit on an old build. */
+const PVP_BUILD = '196e47-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -6349,6 +6466,20 @@ function tgPvpBgChipSync(){
 }
 function tgPvpEnterMatch(m){
   if (!m || !m.myFighter || !m.foeFighter) return;
+  /* GG-100C35: entry is IDEMPOTENT per match, and a different
+     live match's loop is retired before a new one starts. The
+     entry paths poll on an interval (tgpWaitLive, the outgoing
+     poll) whose promises OVERLAP on a slow connection — two
+     in-flight resolutions could both see 'live' and enter the
+     same match twice: the second entry rebuilt G mid-fight
+     (fighters back at spawn, phase reset) while the orphaned
+     first interval kept driving ticks against the new record,
+     and the two sims' snapshots desynced the other screen —
+     the "fighter runs all over the screen, control is lost"
+     report. One match, one loop: a second entry into the
+     match already running is a no-op. */
+  if (TG_PVP && TG_PVP.id === m.id) return;
+  if (TG_PVP){ if (TG_PVP.tick){ clearInterval(TG_PVP.tick); TG_PVP.tick = 0; } TG_PVP = null; }
   const host = m.role === 'a';
   const mine = m.myFighter, foe = m.foeFighter;
   const mkSide = (d, x, face) => {
@@ -6476,14 +6607,38 @@ function tgPvpHostTick(){
   tgpCall('tgPvpSnap', { matchId: mine.id, snap: snap }).then(d => {
     if (TG_PVP !== mine) return;
     mine._snapBusy = false;
-    if (d && d.input) mine.foeInput = d.input;
+    if (d && d.input){
+      /* GG-100C35: the rival input's freshness is aged by
+         ARRIVAL on this client — a changed seq is a fresh
+         delivery (the guest samples a new seq on every poll he
+         sends). tgPvpRemoteControl treats anything older than
+         ~300ms as neutral. The old check compared the SERVER's
+         receipt stamp against this phone's clock at a lax
+         1500ms: clock skew could defeat it entirely, and even
+         honest clocks let a vanished guest's held walk run
+         ~370px across the arena. */
+      if (d.input.seq !== mine._foeSeq){ mine._foeSeq = d.input.seq; mine._foeInputAt = Date.now(); }
+      mine.foeInput = d.input;
+    }
     if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')) tgPvpFinishFromServer(d.match);
   });
 }
 function tgPvpRemoteControl(dt){
   const inp = TG_PVP && TG_PVP.foeInput, f = G.r, foe = G.p;
   if (!inp) return;
-  if (Date.now() - Number(inp.ts || 0) > 1500) return; /* stale input = stand still */
+  /* GG-100C35: stale input = NEUTRAL. No fresh delivery from
+     the guest for ~300ms (his polls stopped landing — page
+     hidden, connection dropped mid-hold) and his held
+     walk/block are released where the fighter stands, instead
+     of the last direction being applied until the 8s
+     disconnect rule or the round's end. A guest who is merely
+     slow keeps control: his seq advances on every poll that
+     lands, and only a genuine delivery gap pauses him —
+     stopping is controllable, running on stale intent is not. */
+  if (Date.now() - Number(TG_PVP._foeInputAt || 0) > 300){
+    if (f.state === 'walk' || f.state === 'block'){ f.state = 'idle'; f.tState = 0; }
+    return;
+  }
   /* GG-B3DCA5 — THE GUEST COULD NOT HIT OR MOVE: this call kept
      the Terra engine's 3-argument startAttack(f, foe, kind),
      but the TON engine's startAttack(f, kind) takes TWO — so
@@ -8001,7 +8156,12 @@ discountMaxPct of the price);
      false when there is nothing to sync (no connected wallet /
      read-only view of someone else's wallet) — the caller's
      legitimate free-frog fallback then stands. */
-  window.__tgEnsureFighter = function(){
+  /* GG-196E47: the wait window is a parameter now — the PvP
+     fighter gate's second attempt passes a longer one (a load
+     genuinely in flight over a slow connection gets its
+     chance before the entry aborts). The default keeps the
+     GG-BEBCAC 3.5 s behaviour for every other caller. */
+  window.__tgEnsureFighter = function(timeoutMs){
     function resolved(){
       try { return !!(selectedToken && ownedTokens && ownedTokens.some(function(tk){ return tk.uid === selectedToken; })); }
       catch (e) { return false; }
@@ -8019,6 +8179,7 @@ discountMaxPct of the price);
       loadedFor = '';
       try { load(walletNow); } catch (e) {}
     }
+    var cap = Math.max(600, Math.floor(Number(timeoutMs) || 3500));
     return new Promise(function(done){
       var t0 = Date.now();
       (function poll(){
@@ -8027,7 +8188,7 @@ discountMaxPct of the price);
           try { syncFighter(curItems); } catch (e) {}
           if (resolved()) return done(true);
         }
-        if (Date.now() - t0 > 3500) return done(resolved());
+        if (Date.now() - t0 > cap) return done(resolved());
         setTimeout(poll, 120);
       })();
     });
@@ -8509,6 +8670,11 @@ discountMaxPct of the price);
        push — 'test' raises the TEST MODE banner + locks (see
        the banner block at the top of <body>). */
     try { if (window.__tgEnvApply) window.__tgEnvApply(d.env); } catch (e) {}
+    /* GG-196E47: the server's ownership verdict rides the same
+       push — the PvP fighter gate (tgpFighterGate) reads it to
+       tell a genuine non-owner from an owner whose roster
+       never loaded. Only the hello/state pushes carry it. */
+    if ('ownsNft' in d) window.__tgOwnsNft = !!d.ownsNft;
     try { fflData = asFfl(d); } catch (e) {}
     var pv = document.getElementById('tgPtsVal'); if (pv) pv.textContent = String(d.points || 0);
     /* Unit rename (GG-28B083): the points are frog eggs now — ES
@@ -9925,6 +10091,26 @@ discountMaxPct of the price);
     if (!w) linkedWallet = '';
   }, 2000);
 
+  /* GG-196E47: the GG-C6C750 stale-page guard, factored out of
+     the boot hello so it can run again later (see the
+     visibilitychange hook below): when the server's PvP build
+     tag (pvpBuild, carried on hello/state) differs from this
+     page's own PVP_BUILD, this page is a copy the Telegram
+     webview kept alive across a deploy — reload ONCE so the
+     fresh page loads, guarded per server build in
+     sessionStorage so a page that still comes back old never
+     loops. Returns true when a reload was started. */
+  function pvpBuildGuard(srvBuild){
+    try {
+      if (srvBuild && srvBuild !== PVP_BUILD && sessionStorage.getItem('ffPvpBuildReload') !== srvBuild) {
+        sessionStorage.setItem('ffPvpBuildReload', srvBuild);
+        location.reload();
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
   /* --- boot: register (referral rides the first hello), then go --- */
   /* GG-290458: only a ref_<id> start_param is a referral —
      other start params (e.g. 'market', from the seller DM's
@@ -9932,23 +10118,10 @@ discountMaxPct of the price);
      are kept off the hello. */
   call('tgHello', { ref: startParam.indexOf('ref_') === 0 ? startParam : '', name: profName() }).then(function(res){
     if (res.d && res.d.tg && res.d.ok) {
-      /* GG-C6C750: stale-page self-heal. The hello carries the
-         server's PvP build tag (pvpBuild); when it differs from
-         this page's own PVP_BUILD, this page is a copy the
-         Telegram webview kept alive across a deploy — reload
-         ONCE so the fresh page loads, guarded per server build
-         in sessionStorage so a page that still comes back old
-         never loops. Runs only on this boot hello, never on
-         the 30s state pull, so a match in progress is never
-         interrupted. */
-      try {
-        var srvBuild = res.d.pvpBuild;
-        if (srvBuild && srvBuild !== PVP_BUILD && sessionStorage.getItem('ffPvpBuildReload') !== srvBuild) {
-          sessionStorage.setItem('ffPvpBuildReload', srvBuild);
-          location.reload();
-          return;
-        }
-      } catch (e) {}
+      /* GG-C6C750: stale-page self-heal (see pvpBuildGuard).
+         Runs on this boot hello, never on the 30s state pull,
+         so a match in progress is never interrupted. */
+      if (pvpBuildGuard(res.d.pvpBuild)) return;
       ready = true;
       var gn = document.getElementById('tgGuestNote'); if (gn) gn.style.display = 'none';
       var pl = document.getElementById('tgPtsLine'); if (pl) pl.style.display = '';
@@ -10000,6 +10173,24 @@ discountMaxPct of the price);
     if (!ready) return;
     call('tgState', {}).then(function(res){ if (res.d && res.d.tg && res.d.ok) applyState(res.d); }).catch(function(){});
   };
+  /* GG-196E47: the boot guard re-runs when the webview comes
+     back to the foreground. A Telegram webview RESUMED from
+     background never re-boots, so without this the GG-C6C750
+     self-heal could not reach it and it would sit on an old
+     build indefinitely (the FINDINGS' residual hole). The
+     check is one tgState read and the same once-per-build
+     sessionStorage guard; it NEVER fires mid-match — a live
+     PvP match (TG_PVP set) or any running fight (G set) skips
+     it entirely, exactly like the 30s state pull never
+     reloads. */
+  document.addEventListener('visibilitychange', function(){
+    if (document.visibilityState !== 'visible' || !ready) return;
+    try { if (typeof TG_PVP !== 'undefined' && TG_PVP) return; } catch (e) {}
+    try { if (typeof G !== 'undefined' && G) return; } catch (e) {}
+    call('tgState', {}).then(function(res){
+      if (res.d && res.d.tg && res.d.ok) pvpBuildGuard(res.d.pvpBuild);
+    }).catch(function(){});
+  });
 })();
 </script>
 <script>

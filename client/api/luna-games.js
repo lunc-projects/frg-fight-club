@@ -9338,6 +9338,14 @@ function ffpvpCleanInput(v) {
     atkSeq: Math.round(ffpvpNum(v.atkSeq, 0, 1e9, 0)),
     atkKind: kinds.includes(v.atkKind) ? v.atkKind : null,
     jumpSeq: Math.round(ffpvpNum(v.jumpSeq, 0, 1e9, 0)),
+    /* GG-100C35: the client's per-sample sequence rides
+       through — the TON host ages the rival's input by
+       ARRIVAL, and a changed seq is how it knows a delivery
+       is fresh (see tgPvpHostTick / tgPvpRemoteControl in the
+       page). Without it every delivery looked identical and
+       the freshness stamp never landed. Inert for the Terra
+       consumer, which never reads it. */
+    seq: Math.round(ffpvpNum(v.seq, 0, 1e9, 0)),
     ts: Date.now(),
   };
 }
@@ -14928,9 +14936,111 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    as pvpBuild — so a Telegram webview still running a stale page
    reloads itself once at boot, and every match record shows
    which build each side ran. Bump BOTH constants together
-   whenever the PvP client or relay changes. */
-const TG_PVP_BUILD = 'c6c750-1';
+   whenever the PvP client or relay changes.
+   GG-196E47: bumped for the fighter gate (an owner whose roster
+   never loaded can no longer be silently fielded as the free
+   default frog — see tgPvpFighterBlocked below); the page now
+   also re-runs the tag check when the webview returns to the
+   foreground, not only at boot. */
+const TG_PVP_BUILD = '196e47-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
+/* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
+   entered a stakes match with their TON rosters unsynced (no
+   wallet in the session / the roster load never landed), the
+   page's fighter-sync resolved false and both clients submitted
+   anyway — so both fought as the free default frog, identical
+   twins, while the server (which KNEW their fighters) accepted
+   the descriptors unchecked. The default frog is the fallback
+   for genuine non-owners only; for anyone the server knows owns
+   a fighter it is proof the roster never loaded, and the entry
+   is refused (409 fighter_not_loaded) before any fighter is
+   stored. A descriptor is the default frog exactly when it is
+   the green skin wearing the default cutout (or no cutout yet,
+   when the art manifest had not landed either). The submitted
+   fighterAddr naming one of the player's OWN fighters also
+   clears the gate — the address proves a real selection even
+   if the descriptor shape ever misleads. Ownership evidence is
+   the linked wallet's collection items (tgNftsFor) PLUS any
+   evolution on the record: an evolution can only exist for a
+   fighter the player owned, and the incident player's record
+   carried exactly that proof. A failed chain read fails OPEN
+   (the evo evidence still stands) — a tonapi outage must never
+   lock every owner out of PvP. */
+const TG_PVP_DEFAULT_CUT = '/frog-art/amph/23.webp';
+function tgPvpIsDefaultFighter(f) {
+  if (!f || typeof f !== 'object') return false;
+  const cut = String(f.cutUrl || '');
+  return String(f.skin || '') === 'green' && (cut === '' || cut === TG_PVP_DEFAULT_CUT);
+}
+async function tgPvpOwnedSet(p) {
+  const addrs = new Set();
+  let owns = false;
+  try {
+    for (const e of tgEvosNorm(p && p.evos, Date.now())) {
+      const r = tgTonRaw(String(e.addr || ''));
+      if (r) { addrs.add(r); owns = true; }
+    }
+  } catch (e) { /* a malformed evo list proves nothing either way */ }
+  const wRaw = tgTonRaw(String((p && p.wallet) || ''));
+  if (wRaw) {
+    try {
+      const items = await tgNftsFor(wRaw, String(p.wallet));
+      if (Array.isArray(items) && items.length) {
+        owns = true;
+        for (const it of items) { const r = tgTonRaw(String(it.address || '')); if (r) addrs.add(r); }
+      }
+    } catch (e) { /* chain read failed — fail open, see above */ }
+  }
+  return { owns, addrs };
+}
+async function tgPvpFighterBlocked(uid, fighter, fighterAddrRaw) {
+  if (!tgPvpIsDefaultFighter(fighter)) return false;
+  const p = await tgGetPlayer(uid);
+  if (!p) return false;
+  const owned = await tgPvpOwnedSet(p);
+  if (!owned.owns) return false;
+  if (fighterAddrRaw && owned.addrs.has(fighterAddrRaw)) return false;
+  return true;
+}
+/* GG-196E47 (observability, the standing gap — third incident
+   in a row where the match record was unreachable before its
+   TTL): every PvP touch stamps the player's last-challenge
+   pointer, and tgHello / tgState read it back as a compact
+   summary (challenge + match status, both build tags, both
+   descriptor labels), so the NEXT incident's record is one
+   hello away instead of structurally unguessable. The pointer
+   lives a full day (the settled challenge's own TTL); once the
+   underlying records expire the summary degrades to the ids
+   and the stamp, which still proves when the last fight was. */
+async function tgPvpLastTouch(uid, chId, matchId) {
+  if (!uid || !chId) return;
+  try {
+    await packPipeline([['SET', tgKey('pvplast:' + uid), JSON.stringify({ chId: String(chId), matchId: String(matchId || ''), at: Date.now() }), 'EX', String(TG_PVP_DONE_TTL_SEC)]]);
+  } catch (e) { /* observability never breaks a fight */ }
+}
+async function tgPvpLastSummary(uid) {
+  try {
+    const out = await packPipeline([['GET', tgKey('pvplast:' + uid)]]);
+    const raw = out && out[0] && out[0].result;
+    if (!raw) return null;
+    let rec = null;
+    try { rec = JSON.parse(raw); } catch (e) { return null; }
+    if (!rec || !rec.chId) return null;
+    const ch = await tgPvpGet(String(rec.chId));
+    const mId = String(rec.matchId || (ch && ch.matchId) || '');
+    const m = mId ? await tgPvpMatchGet(mId) : null;
+    return {
+      chId: String(rec.chId), matchId: mId, at: Number(rec.at || 0),
+      role: ch ? (String(uid) === String(ch.from) ? 'challenger' : 'challenged') : '',
+      chStatus: ch ? String(ch.status || '') : '',
+      matchStatus: m ? String(m.status || '') : '',
+      aBuild: m ? String(m.aBuild || '') : '', bBuild: m ? String(m.bBuild || '') : '',
+      aLabel: m && m.aFighter ? String(m.aFighter.label || '') : '',
+      bLabel: m && m.bFighter ? String(m.bFighter.label || '') : '',
+      winner: String((ch && ch.winner) || (m && m.winner) || ''),
+    };
+  } catch (e) { return null; }
+}
 const TG_PVP_HB_STALE_MS = 8000;
 const TG_PVP_START_GRACE_MS = 20000;
 
@@ -15882,6 +15992,7 @@ export async function tgHandler(req, res) {
       };
       await tgPvpSave(ch, TG_PVP_PAY_TTL_SEC);
       await packPipeline([['SET', tgKey('pvpout:' + uid), ch.id, 'EX', String(TG_PVP_PAY_TTL_SEC)]]);
+      await tgPvpLastTouch(uid, ch.id, '');
       /* GG-28B4E7: the GRAM alternative rides along — the
          stake's exact cost in nanograms at the live rate and
          the challenger's current GRAM balance, so the page's
@@ -16013,11 +16124,22 @@ export async function tgHandler(req, res) {
         ch = await tgPvpRefundStake(ch, 'declined');
         return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid) });
       }
+      /* GG-196E47: the fighter gate (see tgPvpFighterBlocked)
+         — an owner whose roster never loaded submits the free
+         default frog; refuse BEFORE the match exists, leaving
+         the challenge 'active' (its window still runs and the
+         stake still refunds on expiry) so he can connect his
+         wallet and accept again. An old client that sends no
+         fighterAddr is judged on the descriptor alone. */
+      const fighterB = ffpvpCleanFighter(body.fighter);
+      if (await tgPvpFighterBlocked(uid, fighterB, tgTonRaw(String(body.fighterAddr || '')))) {
+        return res.status(409).json({ ok: false, error: 'fighter_not_loaded', code: 'fighter_not_loaded', challenge: tgPvpPublicCh(ch, uid) });
+      }
       const m = {
         id: tgPvpId('mtc'), chId: ch.id, payMethod: ch.payMethod || '',
         a: String(ch.from), b: String(ch.to),
         aName: ch.fromName || '', bName: ch.toName || '', aUser: ch.fromUser || '', bUser: ch.toUser || '',
-        status: 'forming', aFighter: null, bFighter: ffpvpCleanFighter(body.fighter),
+        status: 'forming', aFighter: null, bFighter: fighterB,
         /* GG-C6C750: the challenged's client build tag rides
            the match record from creation. */
         aBuild: '', bBuild: tgPvpBuildTag(body.build),
@@ -16029,6 +16151,8 @@ export async function tgHandler(req, res) {
       ch.status = 'fighting'; ch.matchId = m.id;
       await tgPvpSave(ch, TG_PVP_TTL_SEC);
       await packPipeline([['DEL', tgKey('pvpin:' + uid)]]);
+      await tgPvpLastTouch(uid, ch.id, m.id);
+      await tgPvpLastTouch(ch.from, ch.id, m.id);
       return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid), match: tgPvpPublicMatch(m, uid) });
     }
     if (action === 'tgPvpJoin') {
@@ -16059,6 +16183,16 @@ export async function tgHandler(req, res) {
           if (pickLock) return res.status(409).json({ ok: false, error: 'cave_locked', code: 'cave_locked', stayId: pickLock.id, endsAt: pickLock.endsAt });
         }
         const f = ffpvpCleanFighter(body.fighter);
+        /* GG-196E47: the fighter gate (see tgPvpFighterBlocked)
+           — the joiner's descriptor gets the same cross-check
+           as the challenged's at respond: an owner whose roster
+           never loaded cannot store the free default frog as
+           his stakes fighter. The match stays 'forming' (the
+           GG-5B6D50 unplayed expiry still refunds the stake if
+           he never gets in), no fighter is stored. */
+        if (f && (await tgPvpFighterBlocked(uid, f, pickRaw))) {
+          return res.status(409).json({ ok: false, error: 'fighter_not_loaded', code: 'fighter_not_loaded' });
+        }
         if (f) { if (String(uid) === String(m.a)) m.aFighter = f; else m.bFighter = f; }
         /* GG-C6C750: the joiner's client build tag, stored on
            the match next to the challenged's (posted at
@@ -16067,6 +16201,7 @@ export async function tgHandler(req, res) {
         if (joinBuild) { if (String(uid) === String(m.a)) m.aBuild = joinBuild; else m.bBuild = joinBuild; }
         if (m.aFighter && m.bFighter) { m.status = 'live'; m.startedAt = Date.now(); }
         await tgPvpMatchSave(m);
+        await tgPvpLastTouch(uid, m.chId, m.id);
       }
       await tgPvpHbTouch(m.id, uid);
       return res.status(200).json({ ok: true, match: tgPvpPublicMatch(m, uid) });
@@ -18007,6 +18142,17 @@ export async function tgHandler(req, res) {
          stale webview page reloads itself once when this
          differs from its own PVP_BUILD. */
       pub.pvpBuild = TG_PVP_BUILD;
+      /* GG-196E47: the server's ownership verdict rides the
+         same push — the page's PvP fighter gate reads it to
+         tell "owns nothing" (the free frog is legitimate) from
+         "owns fighters but the roster never loaded" (the entry
+         must stop with a notice, never silently field the free
+         frog). And the caller's last-PvP summary (challenge +
+         match status, both build tags, both descriptor labels)
+         so a live incident's record is readable on this very
+         response instead of dying with the store TTLs. */
+      pub.ownsNft = (await tgPvpOwnedSet(p)).owns;
+      pub.pvpLast = await tgPvpLastSummary(uid);
       return res.status(200).json(pub);
     }
 
