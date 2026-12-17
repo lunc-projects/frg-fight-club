@@ -17522,6 +17522,54 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ok: true, tg: true, applied: true, record });
     }
 
+    /* GG-420770: the ONE-TIME owner test grant, ordered by
+       Goliath so he can exercise the moskito market himself:
+       +100 palo, +30 plata, +5 brillantes onto HIS OWN player
+       record, nothing else. Owner-only; exactly-once (an NX
+       claim plus a permanent record); no page surface calls
+       this. The amounts land on the plain balances only —
+       the award watermarks (moskPaloWm / moskPlataWm /
+       moskBrillWm) and the lifetime counters are untouched,
+       so tgMoskSync can never re-derive, double, or claw
+       them back; Stars / GRAM and every other player are
+       untouched. */
+    if (action === 'tgAdminMoskGrant') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const recOut = await packPipeline([['GET', tgKey('moskgrant:gg420770:record')]]);
+      const recPrev = recOut && recOut[0] && recOut[0].result;
+      if (recPrev) {
+        try { return res.status(200).json({ ok: true, tg: true, already: true, record: JSON.parse(recPrev) }); }
+        catch (e) { return res.status(409).json({ ok: false, error: 'already_claimed' }); }
+      }
+      const claim = await packPipeline([['SET', tgKey('moskgrant:gg420770'), '1', 'NX', 'EX', '2592000']]);
+      if (!(claim && claim[0] && claim[0].result)) return res.status(409).json({ ok: false, error: 'already_claimed' });
+      const p = await tgGetPlayer(TG_ADMIN_ID);
+      if (!p) return res.status(404).json({ ok: false, error: 'owner record missing' });
+      const before = {
+        palo: Math.max(0, Math.floor(Number(p.moskPalo) || 0)),
+        plata: Math.max(0, Math.floor(Number(p.moskPlata) || 0)),
+        brill: Math.max(0, Math.floor(Number(p.moskBrill) || 0)),
+        paloWm: Math.max(0, Math.floor(Number(p.moskPaloWm) || 0)),
+        plataWm: Math.max(0, Math.floor(Number(p.moskPlataWm) || 0)),
+        brillWm: Math.max(0, Math.floor(Number(p.moskBrillWm) || 0)),
+        stars: Math.floor(Number(p.stars) || 0),
+        gram: Math.floor(Number(p.gram) || 0),
+      };
+      p.moskPalo = before.palo + 100;
+      p.moskPlata = before.plata + 30;
+      p.moskBrill = before.brill + 5;
+      p.moskGrantAt = Date.now();
+      await tgSavePlayer(p);
+      const record = {
+        at: p.moskGrantAt,
+        grant: { palo: 100, plata: 30, brill: 5 },
+        before,
+        after: { palo: p.moskPalo, plata: p.moskPlata, brill: p.moskBrill },
+      };
+      await packPipeline([['SET', tgKey('moskgrant:gg420770:record'), JSON.stringify(record)]]);
+      return res.status(200).json({ ok: true, tg: true, applied: true, record });
+    }
+
     /* GG-5B6D50: the owner's manual PvP sweep — runs the same
        lazy expiry (tgPvpSweepPlayer) that state loads perform,
        for one player (body.uid) or, without one, for every
