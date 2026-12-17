@@ -552,6 +552,16 @@ body.playing .topbar{display:none;}
 #ffbStrip{margin:6px 0 0;font-size:12.5px;font-weight:800;color:var(--gold);text-align:center;background:rgba(0,0,0,.35);border:1px solid var(--hair);border-radius:10px;padding:6px 8px;}
 .ffbPrize{display:flex;gap:10px;align-items:center;}
 .ffbPrize img{width:92px;height:92px;border-radius:12px;object-fit:cover;border:2px solid #a855f7;flex:none;}
+/* GG-CF6AA9 (Goliath): the Dec 31 card now lists THREE prizes.
+   1st place: the Frog Fighter NFT is a small fighter-frog image
+   that bobs gently — the words "Frog Fighter" left the line.
+   2nd/3rd: the moskito prizes ride as small sticker images. */
+.ffbPrizeLines{min-width:0;}
+.ffbPrizeLine{display:flex;align-items:center;gap:6px;margin-top:5px;font-weight:800;color:#fdf4ff;text-shadow:0 1px 3px rgba(0,0,0,.65);}
+.ffbPrizeLine img.ffbPrizeFrog{width:44px;height:44px;border-radius:10px;object-fit:cover;border:2px solid #e8c15a;flex:none;animation:ffbPrizeBob 2.6s ease-in-out infinite;}
+.ffbPrizeLine img.ffbPrizeStk{width:32px;height:32px;border-radius:8px;object-fit:cover;border:1px solid rgba(232,193,90,.7);flex:none;}
+@keyframes ffbPrizeBob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-3px) rotate(2deg)}}
+@media (prefers-reduced-motion:reduce){.ffbPrizeLine img.ffbPrizeFrog{animation:none;}}
 /* GG-BC7363 (Goliath): the events card gets a vivid, eye-catching
    background — an animated purple→magenta→gold gradient, a glowing
    gold border and a soft pulse. Scoped to this card only; the copy
@@ -1571,9 +1581,17 @@ body.playing #tgStrip{display:none!important}
       <div class="subTitle" style="margin-bottom:4px">🎉 <span data-i="ffbEventsTitle">EVENTS</span></div>
       <div class="ffbPrize">
         <img src="boost-art/chest-premium.webp" alt="">
-        <div>
+        <div class="ffbPrizeLines">
           <b data-i="ffbPrizeName">🏆 1ST PLACE PRIZE</b>
-          <p class="note" data-i="ffbPrizeTxt" style="margin:4px 0 0">1 Frog Fighter + 💎 5 GRAM</p>
+          <!-- GG-CF6AA9 (Goliath): three prize lines now. The
+               1st-place Frog Fighter NFT is the small fighter-frog
+               image (generic green fighter cutout) bobbing gently —
+               the words left the line, "+ 💎 5 GRAM" stays after it.
+               2nd: 1 brillante moskito. 3rd: 10 plata moskitos.
+               Display only — Goliath awards these prizes himself. -->
+          <div class="ffbPrizeLine"><img class="ffbPrizeFrog" src="newfrog-fight/green.webp" alt="Frog Fighter NFT"><span data-i="ffbPrizeGram">+ 💎 5 GRAM</span></div>
+          <div class="ffbPrizeLine"><span data-i="ffbPrize2Name">🥈 2ND PLACE</span><img class="ffbPrizeStk" src="mosk-art/brill.webp" alt=""><span>×1</span></div>
+          <div class="ffbPrizeLine"><span data-i="ffbPrize3Name">🥉 3RD PLACE</span><img class="ffbPrizeStk" src="mosk-art/plata.webp" alt=""><span>×10</span></div>
           <p class="note hidden" id="ffbPrizeWinner" style="margin:4px 0 0;color:#ffe066;font-weight:800"></p>
         </div>
       </div>
@@ -2294,8 +2312,8 @@ Object.assign(I.zh,{mode2dLocked:"2D 模式仅限 NFT 持有者 — 没有青蛙
 Object.assign(I.en,{mintSign:"Mint a frog fight to earn GRAM rewards."});
 Object.assign(I.es,{mintSign:"Acuña un Frog Fight y gana recompensas GRAM."});
 /* FFB boost strings (en + es full; other languages fall back to en) */
-Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect your GRAM wallet with the 💎 button at the top of the page — your boosts live in that wallet. Boosts are real NFTs; buying and equipping opens with the GRAM wallet phase.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay GRAM to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"🏆 1ST PLACE PRIZE", ffbPrizeTxt:"1 Frog Fighter + 💎 5 GRAM", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbCaveTag:"🕳️ CAVE", ffbCaveSub:"Consumed in the Cave", ffbFolderBoosts:"FROG BOOSTS", ffbFolderScales:"SCALES", ffbFolderChests:"CHESTS", ffbX2Fx:"X2 — duplicates your strongest boost", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
-Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta tu billetera GRAM con el botón 💎 en la parte superior de la página — tus potenciadores viven en esa billetera. Los potenciadores son NFT reales; comprar y equipar se abre con la fase de billetera GRAM.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga GRAM a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"🏆 PREMIO 1ER LUGAR", ffbPrizeTxt:"1 Frog Fighter + 💎 5 GRAM", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbCaveTag:"🕳️ CUEVA", ffbCaveSub:"Se consume en la cueva", ffbFolderBoosts:"FROG BOOSTS", ffbFolderScales:"ESCAMAS", ffbFolderChests:"COFRES", ffbX2Fx:"X2 — duplica tu potenciador más fuerte", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
+Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect your GRAM wallet with the 💎 button at the top of the page — your boosts live in that wallet. Boosts are real NFTs; buying and equipping opens with the GRAM wallet phase.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay GRAM to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"🏆 1ST PLACE PRIZE", ffbPrizeGram:"+ 💎 5 GRAM", ffbPrize2Name:"🥈 2ND PLACE", ffbPrize3Name:"🥉 3RD PLACE", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbCaveTag:"🕳️ CAVE", ffbCaveSub:"Consumed in the Cave", ffbFolderBoosts:"FROG BOOSTS", ffbFolderScales:"SCALES", ffbFolderChests:"CHESTS", ffbX2Fx:"X2 — duplicates your strongest boost", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31" });
+Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta tu billetera GRAM con el botón 💎 en la parte superior de la página — tus potenciadores viven en esa billetera. Los potenciadores son NFT reales; comprar y equipar se abre con la fase de billetera GRAM.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga GRAM a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"🏆 PREMIO 1ER LUGAR", ffbPrizeGram:"+ 💎 5 GRAM", ffbPrize2Name:"🥈 2DO LUGAR", ffbPrize3Name:"🥉 3ER LUGAR", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbCaveTag:"🕳️ CUEVA", ffbCaveSub:"Se consume en la cueva", ffbFolderBoosts:"FROG BOOSTS", ffbFolderScales:"ESCAMAS", ffbFolderChests:"COFRES", ffbX2Fx:"X2 — duplica tu potenciador más fuerte", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre" });
 /* GG-05F83E (Goliath): the 🎁 INVITE & EARN poster strings — ES/EN authored; every other language falls back to EN through t(), like the rest of the long copy. */
 Object.assign(I.en, { ffRefPosterTitle:"INVITE & EARN!", ffRefPosterTxt:"Earn 1% of your guests' purchases, in Stars to your balance.", ffRefPosterBtn:"Invite" });
 Object.assign(I.es, { ffRefPosterTitle:"¡INVITA Y GANA!", ffRefPosterTxt:"Gana el 1% de las compras de tus invitados, en Estrellas a tu saldo.", ffRefPosterBtn:"Invitar" });
@@ -6549,7 +6567,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '336131-1';
+const PVP_BUILD = 'cf6aa9-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
