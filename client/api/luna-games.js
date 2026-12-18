@@ -10513,6 +10513,15 @@ export async function ffrHandler(req, res) {
    the referrer's per-day joins counter for the M4 daily
    mission (GG-DCE957: 5 joins today -> +10 lives, standalone
    from the all-three bonus).
+   GG-D9E251: a referral only COUNTS once the invitee connects
+   a wallet at least once — both join paths (the bot relay and
+   the tgHello startapp record) now open a PENDING referral
+   (tg:refpay reason 'pending_wallet': no points, no refBy, no
+   count), and the reward + gate + counter + stamp all land at
+   CONFIRMATION (tgRefConfirmInvitee) when the invitee's record
+   first carries a linked wallet — hooked at tgLinkWallet and
+   swept lazily by tgHello/tgState, the referral sheets and
+   the M4 claim. Pre-D9E251 outcomes stand as confirmed.
 
    NFT VIEW (GG-D1C6B2): tgNfts is a public read (no initData,
    like tgLadder) listing the FROG FIGHT TON collection NFTs a
@@ -11948,6 +11957,13 @@ async function tgRefEarnReverse(refE) {
     }
   } catch (e) { console.error('referral earning reverse failed:', e && e.message); }
 }
+/* GG-D9E251: the FINAL referral outcomes — a refpay record at
+   one of these reasons is a CONFIRMED referral (the invitee
+   connected a wallet, or the record predates the wallet rule
+   and stands as confirmed under the legacy clause). Anything
+   else on a refpay record ('pending_wallet', a transient
+   'processing') is not yet a referral at all. */
+const TG_REF_FINAL_REASONS = new Set(['credited', 'owner_no_award']);
 /* GG-941862: every join-credit outcome record
    (tg:refpay:<inviteeId>) in the store — the AUTHORITATIVE
    proof of who referred whom, because the +50 huevas credit
@@ -11980,6 +11996,7 @@ async function tgRefpayAll() {
         awarded: Math.max(0, Math.floor(Number(rec.awarded) || 0)),
         reason: String(rec.reason || ''),
         at: Math.max(0, Math.floor(Number(rec.at) || 0)),
+        confirmedAt: Math.max(0, Math.floor(Number(rec.confirmedAt) || 0)),
       });
     }
   }
@@ -12016,15 +12033,30 @@ async function tgReferralRow(rows, refId, refpays) {
   const byId = new Map();
   for (const row of rows) { if (row && row.rec) byId.set(String(row.id), row.rec); }
   const pays = Array.isArray(refpays) ? refpays : await tgRefpayAll();
+  /* GG-D9E251 (Goliath): a referral only COUNTS once the
+     invitee has connected a wallet at least once. A refpay
+     record still at 'pending_wallet' naming THIS referrer
+     excludes its invitee from the row entirely — no count, no
+     listing — whichever proof (refBy or refpay) names him.
+     Records at a FINAL outcome (credited / owner_no_award —
+     every pre-D9E251 record stands as confirmed, legacy rule)
+     count exactly as before, and a refBy-only legacy link with
+     no refpay record at all keeps counting as before. */
+  const pendingFor = new Set();
+  for (const rp of pays) {
+    if (String((rp && rp.referrerId) || '') !== rid) continue;
+    if (!TG_REF_FINAL_REASONS.has(String((rp && rp.reason) || ''))) pendingFor.add(String((rp && rp.inviteeId) || ''));
+  }
   const invIds = new Set();
   for (const row of rows) {
     const p = row && row.rec; if (!p) continue;
-    if (String(p.refBy || '').trim() === rid && String(row.id) !== rid) invIds.add(String(row.id));
+    if (String(p.refBy || '').trim() === rid && String(row.id) !== rid && !pendingFor.has(String(row.id))) invIds.add(String(row.id));
   }
   const joinedAt = new Map();
   for (const rp of pays) {
     const iid = String((rp && rp.inviteeId) || '');
     if (String((rp && rp.referrerId) || '') !== rid || !iid || iid === rid) continue;
+    if (!TG_REF_FINAL_REASONS.has(String((rp && rp.reason) || ''))) continue;
     invIds.add(iid);
     if (Number(rp.at) > 0) joinedAt.set(iid, Math.floor(Number(rp.at)));
   }
@@ -12921,7 +12953,17 @@ function tgBotTokenOk(req, token) {
    per-ET-day referred-joins counter (refsDay / refsCount on
    the player record, in the SAME save) — the count moves for
    every first-time join, paid or owner_no_award alike, and
-   feeds the M4 daily mission below. */
+   feeds the M4 daily mission below.
+   GG-D9E251 (Goliath): the reward now lands at CONFIRMATION,
+   not at the join — a join only opens a 'pending_wallet'
+   referral (tgRefOpenPending) and everything in the rules
+   above (the +50, the owner gate, the refsDay bump, the
+   refBy stamp) happens inside tgRefConfirmInvitee, the
+   moment the invitee's record first carries a linked wallet.
+   The gate is therefore evaluated at confirmation time and
+   M4 counts the day's CONFIRMATIONS. Every refpay record
+   written before this build (credited / owner_no_award)
+   stands as confirmed — no clawback, no un-counting. */
 const TG_REFERRAL_POINTS = 50;
 function tgRefsToday(p, now) {
   if (!p) return 0;
@@ -12934,54 +12976,164 @@ function tgRefsBump(p, now) {
   p.refsCount = Math.max(0, Math.floor(Number(p.refsCount) || 0)) + 1;
   return p.refsCount;
 }
-async function tgBotReferralCredit(referrerId, inviteeId) {
+async function tgRefpayGet(inviteeId) {
+  const out = await packPipeline([['GET', tgKey('refpay:' + inviteeId)]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return null;
+  try { const rec = JSON.parse(raw); return (rec && typeof rec === 'object') ? rec : null; } catch (e) { return null; }
+}
+/* GG-D9E251 (Goliath): "Los referidos solo cuentan cuando
+   conecten la billetera al menos una vez." A join now only
+   OPENS a pending referral: the refpay record is written with
+   reason 'pending_wallet' under the same SET NX claim as
+   before (one referral per invitee EVER — the first referrer
+   named is the only one, pending or confirmed, and a later
+   ref link never replaces him). NO huevas, NO refs counter,
+   NO refBy stamp, NO sheet count yet. The record itself is
+   the claim, exactly as the old credit's was. */
+async function tgRefOpenPending(referrerId, inviteeId) {
   const key = tgKey('refpay:' + inviteeId);
-  const claim = { referrerId: String(referrerId), inviteeId: String(inviteeId), awarded: 0, reason: 'processing', at: Date.now() };
-  const nx = await packPipeline([['SET', key, JSON.stringify(claim), 'NX']]);
-  if (!(nx && nx[0] && nx[0].result)) {
-    const out = await packPipeline([['GET', key]]);
-    const raw = out && out[0] && out[0].result;
-    let rec = null;
-    if (raw) { try { rec = JSON.parse(raw); } catch (e) { /* fall through */ } }
-    if (rec) return { ok: true, already: true, awarded: Number(rec.awarded || 0), reason: String(rec.reason || ''), refsToday: Number(rec.refsToday || 0) };
-    return { ok: false, error: 'in progress' };
+  const rec = { referrerId: String(referrerId), inviteeId: String(inviteeId), awarded: 0, reason: 'pending_wallet', at: Date.now() };
+  const nx = await packPipeline([['SET', key, JSON.stringify(rec), 'NX']]);
+  if (nx && nx[0] && nx[0].result) return { created: true, rec };
+  return { created: false, rec: await tgRefpayGet(inviteeId) };
+}
+/* GG-D9E251: CONFIRM a pending referral — the moment the
+   invitee's record first carries a linked wallet. The flip of
+   the refpay record is the exactly-once claim: an NX claim key
+   (tg:refconfirm:<inviteeId>, stamped with its birth time)
+   elects the one confirmer; the record is RE-READ after the
+   claim and anything no longer pending resolves as already.
+   A claim left standing by a crashed confirmer goes stale
+   after 120s and may be taken over once, so a pending referral
+   can never be stranded by a dead claim. On confirmation, in
+   the OLD credit's exact shape: the referrer's monthly cycle
+   touch lands first, the per-day joins counter bumps (so M4
+   counts CONFIRMATIONS on the day they confirm), the standing
+   non-owner gate (GG-BC1264) is evaluated AT CONFIRMATION
+   TIME — a referrer who owns a collection NFT by now earns 0
+   ('owner_no_award'), everyone else +TG_REFERRAL_POINTS
+   huevas to points AND totalPoints — and the invitee's
+   missing refBy is stamped (never overwriting a different
+   one), which is also what switches on the referrer's 1% for
+   the invitee's FUTURE purchases (tgRefEarnAccrue reads
+   buyer.refBy; pre-link purchases earn nothing and are never
+   revisited). */
+async function tgRefConfirmInvitee(inviteeId) {
+  const iid = String(inviteeId);
+  let rec = await tgRefpayGet(iid);
+  if (!rec) return { ok: true, confirmed: false, reason: 'no_record' };
+  if (String(rec.reason || '') !== 'pending_wallet') {
+    return { ok: true, confirmed: false, already: true, awarded: Number(rec.awarded || 0), reason: String(rec.reason || ''), refsToday: Number(rec.refsToday || 0) };
   }
-  const now = Date.now();
-  const p = (await tgGetPlayer(referrerId)) || tgBlankPlayer(referrerId, now);
-  tgCycleTouch(p, now); /* monthly zeroing lands BEFORE this credit, exactly like tgFight */
-  tgRefsBump(p, now);
-  const owns = await tgOwnsCollectionNft(p);
-  if (owns) {
-    claim.awarded = 0;
-    claim.reason = 'owner_no_award';
-  } else {
-    p.points = Number(p.points || 0) + TG_REFERRAL_POINTS;
-    p.totalPoints = Number(p.totalPoints || 0) + TG_REFERRAL_POINTS;
-    claim.awarded = TG_REFERRAL_POINTS;
-    claim.reason = 'credited';
-  }
-  claim.refsToday = tgRefsToday(p, now);
-  await tgSavePlayer(p);
-  await packPipeline([['SET', key, JSON.stringify(claim)]]);
-  /* GG-941862: stamp the INVITEE's own record with the link
-     this join just proved. p.refBy is what the referrals sheet
-     groups by and what a buyer's purchases read for the
-     referrer's 1% (tgRefEarn) — until now this action wrote
-     only the refpay outcome + the referrer's counters, so every
-     real invitee kept refBy '' and stayed invisible on the
-     sheet (Gangalee's 40 joins). Only a MISSING link is
-     stamped; an existing different refBy is never overwritten
-     here. A failure to stamp never breaks the credit itself —
-     the refpay record above remains the proof and the
-     GG-941862 backfill can repair the link later. */
-  try {
-    const inv = await tgGetPlayer(inviteeId);
-    if (inv && !String(inv.refBy || '').trim()) {
-      inv.refBy = String(referrerId);
-      await tgSavePlayer(inv);
+  const referrerId = String(rec.referrerId || '');
+  if (!referrerId || referrerId === iid) return { ok: true, confirmed: false, reason: 'bad_referrer' };
+  const inv0 = await tgGetPlayer(iid);
+  if (!inv0 || !tgTonRaw(String(inv0.wallet || ''))) return { ok: true, confirmed: false, reason: 'pending_wallet' };
+  const claimKey = tgKey('refconfirm:' + iid);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const nx = await packPipeline([['SET', claimKey, String(Date.now()), 'NX']]);
+    if (!(nx && nx[0] && nx[0].result)) {
+      if (attempt === 0) {
+        const cOut = await packPipeline([['GET', claimKey]]);
+        const born = Number((cOut && cOut[0] && cOut[0].result) || 0);
+        if (born > 0 && (Date.now() - born) > 120000) { await packPipeline([['DEL', claimKey]]); continue; }
+      }
+      const again = await tgRefpayGet(iid);
+      if (again && String(again.reason || '') !== 'pending_wallet') {
+        return { ok: true, confirmed: false, already: true, awarded: Number(again.awarded || 0), reason: String(again.reason || ''), refsToday: Number(again.refsToday || 0) };
+      }
+      return { ok: true, confirmed: false, reason: 'confirm_in_progress' };
     }
-  } catch (e) { console.error('referral refBy stamp failed:', e && e.message); }
-  return { ok: true, awarded: claim.awarded, reason: claim.reason, refsToday: claim.refsToday };
+    rec = await tgRefpayGet(iid);
+    if (!rec || String(rec.reason || '') !== 'pending_wallet') {
+      return { ok: true, confirmed: false, already: true, awarded: Number((rec && rec.awarded) || 0), reason: String((rec && rec.reason) || ''), refsToday: Number((rec && rec.refsToday) || 0) };
+    }
+    const now = Date.now();
+    const p = (await tgGetPlayer(referrerId)) || tgBlankPlayer(referrerId, now);
+    tgCycleTouch(p, now); /* monthly zeroing lands BEFORE this credit, exactly like tgFight */
+    tgRefsBump(p, now);
+    const owns = await tgOwnsCollectionNft(p);
+    if (owns) {
+      rec.awarded = 0;
+      rec.reason = 'owner_no_award';
+    } else {
+      p.points = Number(p.points || 0) + TG_REFERRAL_POINTS;
+      p.totalPoints = Number(p.totalPoints || 0) + TG_REFERRAL_POINTS;
+      rec.awarded = TG_REFERRAL_POINTS;
+      rec.reason = 'credited';
+    }
+    rec.confirmedAt = now;
+    rec.refsToday = tgRefsToday(p, now);
+    await tgSavePlayer(p);
+    await packPipeline([['SET', tgKey('refpay:' + iid), JSON.stringify(rec)]]);
+    /* Stamp the INVITEE's own record with the link this
+       confirmation just proved (GG-941862's stamp, moved to
+       the confirmation point by GG-D9E251): p.refBy is what
+       the referrals sheet groups by and what a buyer's
+       purchases read for the referrer's 1% (tgRefEarn). Only a
+       MISSING link is stamped; an existing different refBy is
+       never overwritten here. A failure to stamp never breaks
+       the confirmation itself — the refpay record above
+       remains the proof and the GG-941862 backfill can repair
+       the link later. */
+    try {
+      const inv = await tgGetPlayer(iid);
+      if (inv && !String(inv.refBy || '').trim()) {
+        inv.refBy = referrerId;
+        await tgSavePlayer(inv);
+      }
+    } catch (e) { console.error('referral refBy stamp failed:', e && e.message); }
+    return { ok: true, confirmed: true, awarded: rec.awarded, reason: rec.reason, refsToday: rec.refsToday };
+  }
+  return { ok: true, confirmed: false, reason: 'confirm_in_progress' };
+}
+/* GG-D9E251: lazy confirmation sweeps for the read paths — a
+   linked invitee confirms even if the tgLinkWallet hook's path
+   was somehow missed. Each pending record naming the referrer
+   (or every pending record, for the owner's overview) gets one
+   confirmation attempt; unlinked invitees simply stay
+   pending. Bounded by the refpay population, same SCAN cost
+   the sheet reads already pay. */
+async function tgRefConfirmPendingFor(referrerId) {
+  const rid = String(referrerId || '');
+  if (!rid) return 0;
+  const pays = await tgRefpayAll();
+  let n = 0;
+  for (const rp of pays) {
+    if (String(rp.referrerId || '') !== rid) continue;
+    if (String(rp.reason || '') !== 'pending_wallet') continue;
+    const c = await tgRefConfirmInvitee(String(rp.inviteeId || ''));
+    if (c && c.confirmed) n++;
+  }
+  return n;
+}
+async function tgRefConfirmPendingAll() {
+  const pays = await tgRefpayAll();
+  let n = 0;
+  for (const rp of pays) {
+    if (String(rp.reason || '') !== 'pending_wallet') continue;
+    const c = await tgRefConfirmInvitee(String(rp.inviteeId || ''));
+    if (c && c.confirmed) n++;
+  }
+  return n;
+}
+/* GG-D9E251: the bot relay's crediting point is now an
+   OPEN + maybe-confirm: the join records the pending referral
+   (tgRefOpenPending) and, when the invitee ALREADY carries a
+   linked wallet (he played before ever /starting the bot), the
+   confirmation lands in the same call. A replayed relay
+   returns the recorded state and moves nothing twice. */
+async function tgBotReferralCredit(referrerId, inviteeId) {
+  const opened = await tgRefOpenPending(referrerId, inviteeId);
+  const rec = opened && opened.rec;
+  if (!rec) return { ok: false, error: 'in progress' };
+  if (String(rec.reason || '') === 'pending_wallet') {
+    const c = await tgRefConfirmInvitee(inviteeId);
+    if (c && c.confirmed) return { ok: true, awarded: c.awarded, reason: c.reason, refsToday: c.refsToday, confirmed: true };
+    return { ok: true, awarded: 0, reason: 'pending_wallet', refsToday: 0, pending: true };
+  }
+  return { ok: true, already: true, awarded: Number(rec.awarded || 0), reason: String(rec.reason || ''), refsToday: Number(rec.refsToday || 0) };
 }
 
 /* ---- tgNfts helpers (GG-D1C6B2) ---- */
@@ -16013,7 +16165,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = '272dbb-1';
+const TG_PVP_BUILD = 'd9e251-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -18621,6 +18773,10 @@ export async function tgHandler(req, res) {
         const rid = String((rp && rp.referrerId) || '').trim();
         const iid = String((rp && rp.inviteeId) || '').trim();
         if (!rid || !iid || rid === iid) continue;
+        /* GG-D9E251: a PENDING record is not proof of a counted
+           referral anymore — its stamp lands at confirmation.
+           Only FINAL outcomes are backfilled here. */
+        if (!TG_REF_FINAL_REASONS.has(String((rp && rp.reason) || ''))) continue;
         const inv = players.get(iid);
         if (!inv) { noRecord.push(iid); continue; }
         const cur = String(inv.refBy || '').trim();
@@ -18650,9 +18806,20 @@ export async function tgHandler(req, res) {
          validated session id (uid) and NOTHING in the body is
          consulted for it — there is no id parameter to abuse,
          so one player can never read another's row through it.
-       Both are READ-ONLY. */
+       Both were READ-ONLY until GG-D9E251, which added the
+       lazy confirmation sweep (pending invitees who linked a
+       wallet confirm at the top of either read) — the sweep
+       is the only write, and it is the confirmation itself. */
     if (action === 'tgAdminReferrals') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      /* GG-D9E251: lazy confirmation sweep BEFORE the read —
+         any pending invitee who has since linked a wallet
+         confirms here, so the overview never shows a stale
+         pending state. (These two actions are no longer purely
+         read-only: the sweep is the ONLY write they can cause,
+         and it is the confirmation itself, exactly-once inside
+         tgRefConfirmInvitee.) */
+      await tgRefConfirmPendingAll();
       const rows = await tgAllPlayers();
       /* GG-941862: referrer discovery is the same UNION as the
          rows themselves — refBy values on player records PLUS
@@ -18675,12 +18842,21 @@ export async function tgHandler(req, res) {
       }
       const referrers = [];
       for (const refId of refIds) referrers.push(await tgReferralRow(rows, refId, refpays));
-      referrers.sort((a, b) => (b.count - a.count) || (b.earnedMilli - a.earnedMilli) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      /* GG-D9E251: a referrer whose referrals are ALL still
+         pending (no wallet linked yet) has NO confirmed
+         referrals — he does not appear in the overview at all,
+         exactly as the sheet's own header promises (≥1). */
+      const confirmedReferrers = referrers.filter((r) => r.count > 0);
+      confirmedReferrers.sort((a, b) => (b.count - a.count) || (b.earnedMilli - a.earnedMilli) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       let totalRefs = 0;
-      for (const r of referrers) totalRefs += r.count;
-      return res.status(200).json({ ok: true, tg: true, referrers, totals: { referrers: referrers.length, referrals: totalRefs } });
+      for (const r of confirmedReferrers) totalRefs += r.count;
+      return res.status(200).json({ ok: true, tg: true, referrers: confirmedReferrers, totals: { referrers: confirmedReferrers.length, referrals: totalRefs } });
     }
     if (action === 'tgMyReferrals') {
+      /* GG-D9E251: lazy confirmation sweep for the CALLER's own
+         pending invitees first (see tgAdminReferrals above),
+         then fresh reads so the row reflects any flip. */
+      await tgRefConfirmPendingFor(uid);
       const rows = await tgAllPlayers();
       const me = await tgReferralRow(rows, uid);
       return res.status(200).json({ ok: true, tg: true, me });
@@ -19305,8 +19481,16 @@ export async function tgHandler(req, res) {
       tgBoostsClean(p, Date.now());
       p.wallet = w;
       await tgSavePlayer(p);
+      /* GG-D9E251: THE confirmation hook — this is the point
+         where a player's record first carries a linked wallet,
+         so a pending referral naming this player confirms right
+         here (the +50 / owner gate / refBy stamp land inside
+         tgRefConfirmInvitee). Re-linking a wallet later simply
+         finds nothing pending. */
+      await tgRefConfirmInvitee(uid);
+      const pAfter = await tgGetPlayer(uid);
       const s = await tgGetState(uid);
-      return res.status(200).json(await tgPublic(p, s, ''));
+      return res.status(200).json(await tgPublic(pAfter || p, s, ''));
     }
 
     /* Background select (GG-2DFBA4): the player picks which of
@@ -20434,29 +20618,38 @@ export async function tgHandler(req, res) {
         if (action === 'tgHello') {
           /* Referral: recorded at FIRST registration only. The
              code is the bot's startapp ref code, kept opaque; a
-             player can never be their own inviter. */
+             player can never be their own inviter.
+             GG-D9E251: the startapp link no longer stamps refBy
+             at birth — it OPENS the same pending referral the
+             bot relay opens (tgRefOpenPending), so this join
+             counts only when this player first links a wallet.
+             The tg:ref:<uid> NX marker still elects the first
+             referrer ever named at registration. */
           const ref = String(body.ref || '').replace(/^ref_/, '').trim();
           if (/^[A-Za-z0-9_-]{1,32}$/.test(ref) && ref !== uid) {
             const nx = await packPipeline([['SET', tgKey('ref:' + uid), ref, 'NX']]);
-            if (nx && nx[0] && nx[0].result) p.refBy = ref;
+            if (nx && nx[0] && nx[0].result && /^\d{1,20}$/.test(ref)) {
+              await tgRefOpenPending(ref, uid);
+            }
           }
-          /* GG-941862: the bot-join proof may already exist — a
-             user who /started the bot through a referral link
-             BEFORE ever opening the game has a tg:refpay outcome
-             naming his referrer, while this birth carries no
-             startapp ref. Stamp the same link at birth so the
-             referrals sheet and the 1% read see it from day
-             one. Only when refBy is still empty — the startapp
-             path above always wins. */
+          /* GG-941862 + GG-D9E251: the bot-join proof may already
+             exist — a user who /started the bot through a
+             referral link BEFORE ever opening the game has a
+             tg:refpay record naming his referrer, while this
+             birth carries no startapp ref. A FINAL outcome
+             (credited / owner_no_award — in practice a legacy
+             record, since new joins open pending) still stamps
+             the link at birth so the referrals sheet and the 1%
+             read see it from day one. A PENDING record stamps
+             NOTHING: its stamp lands at confirmation
+             (tgRefConfirmInvitee). Only when refBy is still
+             empty — a startapp-opened pending names the same
+             referrer either way. */
           if (!String(p.refBy || '').trim()) {
-            const rpOut = await packPipeline([['GET', tgKey('refpay:' + uid)]]);
-            const rpRaw = rpOut && rpOut[0] && rpOut[0].result;
-            if (rpRaw) {
-              try {
-                const rpRec = JSON.parse(rpRaw);
-                const rid = String((rpRec && rpRec.referrerId) || '').trim();
-                if (/^\d{1,20}$/.test(rid) && rid !== uid) p.refBy = rid;
-              } catch (e) { /* no usable proof — born unreferred */ }
+            const rpRec = await tgRefpayGet(uid);
+            if (rpRec && TG_REF_FINAL_REASONS.has(String(rpRec.reason || ''))) {
+              const rid = String(rpRec.referrerId || '').trim();
+              if (/^\d{1,20}$/.test(rid) && rid !== uid) p.refBy = rid;
             }
           }
         }
@@ -20473,6 +20666,12 @@ export async function tgHandler(req, res) {
           await tgSavePlayer(p);
         }
       }
+      /* GG-D9E251: lazy referral confirmation for the CALLER as
+         invitee — when his record carries a linked wallet and a
+         pending referral names him, it confirms on this load
+         even if the tgLinkWallet hook's path was somehow
+         missed. A no-op (one record read) for everyone else. */
+      await tgRefConfirmInvitee(uid);
       /* GG-D65F63: a state load is one of the P2P settlement's
          triggers — the caller's own pending sales/purchases
          verify (or expire) here, so balances and listing
@@ -21346,11 +21545,22 @@ export async function tgHandler(req, res) {
         refs: { field: 'missRefDay', lives: TG_REF_MISSION_LIVES },
       }[mission];
       if (!spec) return res.status(400).json({ ok: false, error: 'bad mission' });
-      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
       const cycT2 = tgCycleTouch(p, Date.now());
       const bstT2 = tgBoostsClean(p, Date.now());
       const eqT2 = tgEqBoostsClean(p);
       if (cycT2 || bstT2 || eqT2) await tgSavePlayer(p);
+      /* GG-D9E251: for the M4 referral mission, run the lazy
+         confirmation sweep for THIS player's pending invitees
+         first — M4 counts CONFIRMATIONS, and a confirmation
+         bumps the counter on the referrer's record (this
+         player), so the record is reloaded before the check
+         below reads it. */
+      if (mission === 'refs') {
+        await tgRefConfirmPendingFor(uid);
+        const pFresh = await tgGetPlayer(uid);
+        if (pFresh) p = pFresh;
+      }
       const s = await tgGetState(uid);
       const pub = await tgPublic(p, s, '');
       if (String(s[spec.field] || '') === s.day) {
@@ -21368,8 +21578,11 @@ export async function tgHandler(req, res) {
         return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
       }
       /* GG-DCE957: M4 completion reads the SERVER's own counter
-         — the per-day referred-joins count tgBotReferralCredit
-         stamps on this player's record, never a page figure. */
+         — the per-day referred-joins count stamped on this
+         player's record, never a page figure. GG-D9E251: the
+         stamp now lands at wallet CONFIRMATION
+         (tgRefConfirmInvitee), so the counter is the day's
+         CONFIRMED referrals, not raw joins. */
       if (mission === 'refs' && tgRefsToday(p, Date.now()) < TG_REF_MISSION_GOAL) {
         return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
       }
