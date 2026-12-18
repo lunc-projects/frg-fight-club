@@ -15801,7 +15801,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = '31277d-1';
+const TG_PVP_BUILD = 'fb2f29-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -19411,6 +19411,15 @@ export async function tgHandler(req, res) {
       if (!wd) return res.status(404).json({ ok: false, error: 'not found' });
       if (wd.status === 'paid') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
       if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not pending' });
+      /* GG-FB2F29: a cancel claim standing on this record
+         means a cancel (the owner's or, since GG-FB2F29, the
+         player's own) is mid-flight — refuse and let it
+         finish; the owner retries in a second. A COMPLETED
+         cancel leaves the record 'cancelled', refused by the
+         status check above, so this guard only ever fires on
+         the live race. */
+      const cxS = await packPipeline([['GET', tgKey('starswd:cancel:' + id)]]);
+      if (cxS && cxS[0] && cxS[0].result) return res.status(409).json({ ok: false, error: 'cancel in progress' });
       wd.status = 'paid';
       wd.paidAt = Date.now();
       wd.txRef = String(body.txRef || '').slice(0, 128);
@@ -19483,6 +19492,105 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ok: true, tg: true, withdrawal: wd, unaccruedMilli: unMilli });
     }
 
+    /* Withdrawal cancel by the PLAYER himself (GG-FB2F29,
+       Goliath): the "Cancelar retiro" button next to his own
+       pending withdrawal. ONE action for BOTH kinds
+       (body.kind 'stars' | 'gram'), one core. The identity
+       is the validated initData uid ONLY and the record
+       must be HIS — another player's id answers 404, so the
+       record's existence is never leaked. The money
+       discipline is the owner cancel's (GG-D6DAED), the
+       claim key included, so an owner cancel and a player
+       cancel of the same record can never both land:
+       - the NX claim on <ns>cancel:<id> elects the one
+         canceller BEFORE any credit moves;
+       - the record is RE-READ after the claim: if the owner
+         marked it paid in the meantime, the claim is
+         released and the answer is already_paid — GRAM that
+         already left the owner's wallet is never credited
+         a second time here;
+       - the player is re-credited the FULL amount debited
+         at request time (the gross — Stars for a Stars
+         withdrawal, nanograms for a GRAM one; the fee was
+         never paid out, so it comes back with the rest),
+         his pending marker clears, and the fee that accrued
+         to the Swamp Fund at request time is un-accrued
+         exactly (tgSwampUnaccrue — the Stars leg recomputed
+         from the record's own stars x feePct, the GRAM leg
+         re-converted from its stored feeNano at the live
+         rate: the mirror of each request's accrual);
+       - the weekly cap releases itself: usage sums only
+         pending/paid records (tgWdWeekUsageNano), so the
+         flip to 'cancelled' is the whole release.
+       The mark-paid actions refuse while a cancel claim
+       stands (GG-FB2F29 guards there), so each side of the
+       paid/cancel race sees the other's move. Test mode
+       refuses, like every payout action on this surface. */
+    if (action === 'tgWithdrawCancelMine') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
+      const kind = body.kind === 'gram' ? 'gram' : (body.kind === 'stars' ? 'stars' : '');
+      const id = String(body.id || '').trim();
+      if (!kind || !/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad request' });
+      const ns = kind === 'gram' ? 'gramwd:' : 'starswd:';
+      const getWd = async () => {
+        const o = await packPipeline([['GET', tgKey(ns + id)]]);
+        const raw = o && o[0] && o[0].result;
+        if (!raw) return null;
+        try { return JSON.parse(raw); } catch (e) { return null; }
+      };
+      const alreadyAnswer = async (rec) => {
+        const p0 = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+        const s0 = await tgGetState(uid);
+        return res.status(200).json({ ...(await tgPublic(p0, s0, '')), withdrawal: rec, already: true });
+      };
+      let wd = await getWd();
+      if (!wd || String(wd.tgId) !== String(uid)) return res.status(404).json({ ok: false, error: 'not found' });
+      if (wd.status === 'cancelled') return alreadyAnswer(wd);
+      if (wd.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+      if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not_pending' });
+      const claim = await packPipeline([['SET', tgKey(ns + 'cancel:' + id), '1', 'NX']]);
+      if (!(claim && claim[0] && claim[0].result)) {
+        const wd2 = await getWd();
+        if (wd2 && wd2.status === 'cancelled' && String(wd2.tgId) === String(uid)) return alreadyAnswer(wd2);
+        return res.status(409).json({ ok: false, error: 'cancel in progress' });
+      }
+      /* The claim is ours — re-read before moving money:
+         the owner may have paid in the gap. */
+      wd = await getWd();
+      if (!wd || wd.status !== 'pending') {
+        await packPipeline([['DEL', tgKey(ns + 'cancel:' + id)]]);
+        if (wd && wd.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+        if (wd && wd.status === 'cancelled') return alreadyAnswer(wd);
+        return res.status(409).json({ ok: false, error: 'not_pending' });
+      }
+      const tp = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      let unMilli = 0;
+      if (kind === 'stars') {
+        tp.stars = Math.max(0, Math.floor(Number(tp.stars) || 0)) + Math.floor(Number(wd.stars) || 0);
+        if (tp.starsWd && String(tp.starsWd.id) === id) tp.starsWd = null;
+        /* The request-time fee accrual, recomputed exactly
+           as the request computed it (the owner cancel's
+           formula) and reversed to the milli. */
+        unMilli = Math.floor((Number(wd.stars) || 0) * Math.round((Number(wd.feePct) || 0) * 1e6) / 100000);
+      } else {
+        tp.gram = Math.max(0, Math.floor(Number(tp.gram) || 0)) + Math.max(0, Math.floor(Number(wd.gramNano) || 0));
+        if (tp.gramWd && String(tp.gramWd.id) === id) tp.gramWd = null;
+        /* The GRAM request accrued tgSwampMilliFromNano of
+           its feeNano; reverse the same conversion. */
+        const prices = await tgGetPrices();
+        unMilli = tgSwampMilliFromNano(Number(wd.feeNano), prices);
+      }
+      await tgSavePlayer(tp);
+      await tgSwampUnaccrue('wd:' + id, unMilli, wd.evoFee ? 'evoWd' : 'wd');
+      wd.status = 'cancelled';
+      wd.cancelledAt = Date.now();
+      wd.cancelledBy = uid;
+      wd.cancelledByKind = 'player';
+      await packPipeline([['SET', tgKey(ns + id), JSON.stringify(wd)]]);
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(tp, s, '')), withdrawal: wd, unaccruedMilli: unMilli });
+    }
+
     /* GRAM-withdrawal mark-paid (GG-114EA6): OWNER ONLY.
        Records a GRAM-balance withdrawal the owner has ALREADY
        paid in GRAM from his own wallet (the page sends from
@@ -19504,6 +19612,11 @@ export async function tgHandler(req, res) {
       if (!wd) return res.status(404).json({ ok: false, error: 'not found' });
       if (wd.status === 'paid') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
       if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not pending' });
+      /* GG-FB2F29: the mark-paid side of the cancel race —
+         a standing cancel claim (gramwd:cancel:<id>) means a
+         cancel is mid-flight; refuse and let it finish. */
+      const cxG = await packPipeline([['GET', tgKey('gramwd:cancel:' + id)]]);
+      if (cxG && cxG[0] && cxG[0].result) return res.status(409).json({ ok: false, error: 'cancel in progress' });
       wd.status = 'paid';
       wd.paidAt = Date.now();
       wd.txRef = String(body.txRef || '').slice(0, 128);
@@ -19785,7 +19898,7 @@ export async function tgHandler(req, res) {
         const stars = Math.max(0, Math.floor(Number(wd.stars) || 0));
         if (st === 'paid') wdStars += stars;
         rows.push({
-          type: 'wd', kind: 'stars', stars,
+          type: 'wd', kind: 'stars', id: String(wd.id || ''), stars,
           feeNano: String(wd.feeNano || '0'), netNano: String(wd.netNano || '0'),
           feePct: Number(wd.feePct || 0), wdNo: Math.floor(Number(wd.wdNo) || 0),
           at: Number(wd.at || 0), paidAt: Number(wd.paidAt || 0), status: st,
@@ -19800,7 +19913,7 @@ export async function tgHandler(req, res) {
         const gramNano = String(wd.gramNano || wd.grossNano || '0');
         if (st === 'paid') wdGramNano += Number(gramNano) || 0;
         rows.push({
-          type: 'wd', kind: 'gram', gramNano,
+          type: 'wd', kind: 'gram', id: String(wd.id || ''), gramNano,
           feeNano: String(wd.feeNano || '0'), netNano: String(wd.netNano || '0'),
           feePct: Number(wd.feePct || 0), wdNo: Math.floor(Number(wd.wdNo) || 0),
           at: Number(wd.at || 0), paidAt: Number(wd.paidAt || 0), status: st,

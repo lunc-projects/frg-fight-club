@@ -286,6 +286,11 @@ select#langSel{appearance:none;-webkit-appearance:none;width:100%;min-height:46p
 .ffHistChip.ok{background:#1d7a3d;color:#d8ffe2}
 .ffHistChip.pend{background:#8a6d1a;color:#ffefc2}
 .ffHistChip.off{background:rgba(255,255,255,.14);color:#cfd8d2}
+.ffHistCx{margin:-4px 0 10px 48px}
+.ffHistCxBtn{width:100%;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,120,120,.45);background:rgba(255,80,80,.10);color:#ffb3b3;font-weight:700;cursor:pointer}
+.ffHistCxRow{display:flex;gap:8px;margin-top:6px}
+.ffHistCxYes{flex:1;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,215,120,.55);background:rgba(255,190,60,.16);color:#ffd76a;font-weight:700;cursor:pointer}
+.ffHistCxNo{flex:1;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.05);color:#e9f5ee;font-weight:700;cursor:pointer}
 .ffHistTot{border:1px solid rgba(232,193,90,.4);background:rgba(232,193,90,.06);border-radius:14px;padding:11px 12px;margin-top:14px}
 .ffHistTotRow{display:flex;align-items:center;gap:10px;padding:3px 0}
 .ffHistTotRow .ffHistAmt{margin-left:auto}
@@ -6677,7 +6682,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '31277d-1';
+const PVP_BUILD = 'fb2f29-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -10717,6 +10722,11 @@ discountMaxPct of the price);
      tgPublic (null = no state yet); gramWd mirrors the
      player's pending GRAM withdrawal summary. */
   var gramNano = null, gramWd = null, gramWdBusy = false, gramWdMsg = '';
+  /* GG-FB2F29: the player's OWN cancel of a pending
+     withdrawal — wdCxArm holds the kind whose confirm step
+     is showing ('' = none); wdCxMsg/wdCxMsgKind carry a
+     transient answer line under that kind's row. */
+  var wdCxArm = '', wdCxBusy = false, wdCxMsg = '', wdCxMsgKind = '';
   /* GG-892BC4: the player's remaining WEEKLY withdrawal
      allowance, served by the server on every state push
      (d.wdWeek — the server's own sum over the withdrawal
@@ -10828,6 +10838,95 @@ discountMaxPct of the price);
       if (showBox) { renderWd(box); renderGramWd(box); }
     }
   }
+  /* GG-FB2F29: the cancel block under a pending withdrawal
+     row — review-before-press, the game's standing pattern:
+     the first tap arms the row and shows exactly what comes
+     back; the confirm tap calls tgWithdrawCancelMine. The
+     server is the judge (ownership, status, the exactly-once
+     claim); this block only asks. */
+  function wdCancelBlock(kind){
+    var es = lg() === 'es';
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'margin-top:6px';
+    var amtTxt = kind === 'stars'
+      ? ('⭐ ' + (starsWd ? starsWd.stars : 0))
+      : ('💰 ' + fmtGramNano(gramWd ? gramWd.gramNano : 0) + ' GRAM');
+    if (wdCxArm !== kind) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn';
+      b.style.cssText = 'width:100%';
+      b.disabled = wdCxBusy;
+      b.textContent = es ? '✖ Cancelar retiro' : '✖ Cancel withdrawal';
+      b.onclick = function(){ wdCxArm = kind; wdCxMsg = ''; wdCxMsgKind = ''; render(); };
+      wrap.appendChild(b);
+    } else {
+      var note = document.createElement('div');
+      note.className = 'note';
+      note.textContent = es
+        ? ('Volverán ' + amtTxt + ' a tu saldo. ¿Cancelar el retiro?')
+        : (amtTxt + ' will return to your balance. Cancel the withdrawal?');
+      wrap.appendChild(note);
+      var rowB = document.createElement('div');
+      rowB.style.cssText = 'display:flex;gap:8px;margin-top:6px';
+      var yes = document.createElement('button');
+      yes.type = 'button';
+      yes.className = 'btn gold';
+      yes.style.cssText = 'flex:1';
+      yes.disabled = wdCxBusy;
+      yes.textContent = es ? '✔ Sí, cancelar' : '✔ Yes, cancel';
+      yes.onclick = function(){ doWdCancel(kind); };
+      var no = document.createElement('button');
+      no.type = 'button';
+      no.className = 'btn';
+      no.style.cssText = 'flex:1';
+      no.disabled = wdCxBusy;
+      no.textContent = 'No';
+      no.onclick = function(){ wdCxArm = ''; render(); };
+      rowB.appendChild(yes); rowB.appendChild(no);
+      wrap.appendChild(rowB);
+    }
+    if (wdCxMsg && wdCxMsgKind === kind) {
+      var m = document.createElement('div');
+      m.className = 'note';
+      m.style.cssText = 'margin-top:4px';
+      m.textContent = wdCxMsg;
+      wrap.appendChild(m);
+    }
+    return wrap;
+  }
+  function doWdCancel(kind){
+    if (wdCxBusy) return;
+    var rec = kind === 'stars' ? starsWd : gramWd;
+    if (!rec || !rec.id) { wdCxArm = ''; render(); return; }
+    wdCxBusy = true; render();
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgWithdrawCancelMine', initData: INIT, kind: kind, id: rec.id }) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(d){
+        wdCxBusy = false;
+        var es = lg() === 'es';
+        wdCxArm = '';
+        if (d && d.ok) {
+          stars = Math.max(0, Math.floor(Number(d.stars) || 0));
+          window.__tgStarsBal = stars;
+          starsWd = d.starsWd || null;
+          gramNano = Math.max(0, Math.floor(Number(d.gram) || 0));
+          gramWd = d.gramWd || null;
+          if (d.wdWeek && typeof d.wdWeek === 'object') wdWeek = d.wdWeek;
+          wdCxMsg = ''; wdCxMsgKind = '';
+          if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+        } else if (d && (d.error === 'not_pending' || d.error === 'already_paid')) {
+          wdCxMsgKind = kind;
+          wdCxMsg = es ? 'Ese retiro ya no está pendiente.' : 'That withdrawal is no longer pending.';
+          if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+        } else {
+          wdCxMsgKind = kind;
+          wdCxMsg = es ? 'No se pudo cancelar. Inténtalo de nuevo.' : 'The cancellation failed. Try again.';
+        }
+        render();
+      })
+      .catch(function(){ wdCxBusy = false; wdCxArm = ''; wdCxMsgKind = kind; wdCxMsg = lg() === 'es' ? 'No se pudo cancelar. Inténtalo de nuevo.' : 'The cancellation failed. Try again.'; render(); });
+  }
   /* GG-114EA6: the GRAM withdrawal row — built lazily inside
      the balances box, the renderWd discipline: pending → the
      request's figures; balance > 0 → a withdraw button (the
@@ -10856,6 +10955,7 @@ discountMaxPct of the price);
         ? ('⏳ Retiro en curso' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — el dueño lo paga desde su billetera.')
         : ('⏳ Withdrawal pending' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — the owner pays it from his wallet.');
       row.appendChild(p);
+      row.appendChild(wdCancelBlock('gram'));
       return;
     }
     row.innerHTML = '';
@@ -10943,6 +11043,7 @@ discountMaxPct of the price);
         ? ('⏳ Retiro en curso' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — el dueño lo paga desde su billetera.')
         : ('⏳ Withdrawal pending' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — the owner pays it from his wallet.');
       row.appendChild(p);
+      row.appendChild(wdCancelBlock('stars'));
       return;
     }
     row.innerHTML = '';
@@ -13425,11 +13526,13 @@ discountMaxPct of the price);
     es: { title: '🧾 Historial', btn: 'Historial', loading: 'Cargando…', empty: 'Todavía no tienes movimientos.', err: 'No se pudo cargar — inténtalo de nuevo.',
       kinds: { mint: 'Nueva rana luchadora', topup: 'Recarga de Stars', lives: 'Caja de vidas', bg: 'Arena aleatoria', boost: 'Potenciador', evo: 'Evolución', evospeed: 'Aceleración de evolución', p2p: 'Compra P2P · Rana', mosk: 'Compra P2P · Moskitos', arena: 'Compra P2P · Arena', pvp: 'Apuesta PvP', other: 'Compra', wdStars: 'Retiro de Stars', wdGram: 'Retiro GRAM' },
       st: { completed: 'Completado', refunded: 'Reembolsado', paid: 'Pagado', pending: 'Pendiente', cancelled: 'Cancelado' },
-      fee: 'Comisión', net: 'Recibes', totDep: 'Total depositado', totWd: 'Total retirado' },
+      fee: 'Comisión', net: 'Recibes', totDep: 'Total depositado', totWd: 'Total retirado',
+      cxBtn: '✖ Cancelar retiro', cxYes: '✔ Sí, cancelar', cxNo: 'No', cxBack: 'volverán a tu saldo', cxAsk: '¿Cancelar el retiro?', cxGone: 'Ese retiro ya no está pendiente.' },
     en: { title: '🧾 History', btn: 'History', loading: 'Loading…', empty: 'You have no movements yet.', err: 'Could not load — try again.',
       kinds: { mint: 'New fighter frog', topup: 'Stars top-up', lives: 'Life box', bg: 'Random arena', boost: 'Boost', evo: 'Evolution', evospeed: 'Evolution speed-up', p2p: 'P2P purchase · Fighter', mosk: 'P2P purchase · Moskitos', arena: 'P2P purchase · Arena', pvp: 'PvP stake', other: 'Purchase', wdStars: 'Stars withdrawal', wdGram: 'GRAM withdrawal' },
       st: { completed: 'Completed', refunded: 'Refunded', paid: 'Paid', pending: 'Pending', cancelled: 'Cancelled' },
-      fee: 'Fee', net: 'You receive', totDep: 'Total deposited', totWd: 'Total withdrawn' }
+      fee: 'Fee', net: 'You receive', totDep: 'Total deposited', totWd: 'Total withdrawn',
+      cxBtn: '✖ Cancel withdrawal', cxYes: '✔ Yes, cancel', cxNo: 'No', cxBack: 'will return to your balance', cxAsk: 'Cancel the withdrawal?', cxGone: 'That withdrawal is no longer pending.' }
   };
   function L(){ return gl() === 'es' ? TXT.es : TXT.en; }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -13440,6 +13543,10 @@ discountMaxPct of the price);
   var title = document.getElementById('ffHistTitle');
   var btnTxt = document.getElementById('ffHistBtnTxt');
   var lastData = null;
+  /* GG-FB2F29: the player's own cancel rides the pending
+     withdrawal rows — cxArm holds the armed row's id (the
+     confirm step), cxMsg a transient answer line. */
+  var cxArm = '', cxMsg = '';
   function paintLabels(){ var t = L(); if (title) title.textContent = t.title; if (btnTxt) btnTxt.textContent = t.btn; }
   function rowHtml(r){
     var t = L();
@@ -13455,9 +13562,24 @@ discountMaxPct of the price);
        its row; a legacy unnumbered row shows nothing extra. */
     if (!dep && Number(r.wdNo || 0) > 0) sub += ' · #' + Math.floor(Number(r.wdNo));
     var chipCls = (r.status === 'completed' || r.status === 'paid') ? 'ok' : (r.status === 'pending' ? 'pend' : 'off');
-    return '<div class="ffHistRow"><div class="ffHistIco ' + (dep ? 'dep' : 'wd') + '">' + (dep ? '↓' : '↑') + '</div>'
+    var html = '<div class="ffHistRow"><div class="ffHistIco ' + (dep ? 'dep' : 'wd') + '">' + (dep ? '↓' : '↑') + '</div>'
       + '<div class="ffHistMid"><div class="ffHistConcept">' + esc(concept) + '</div><div class="ffHistSub">' + esc(sub) + '</div></div>'
       + '<div class="ffHistRight"><div class="ffHistAmt">' + esc(amt) + '</div><span class="ffHistChip ' + chipCls + '">' + esc(t.st[r.status] || r.status) + '</span></div></div>';
+    /* GG-FB2F29: a PENDING withdrawal row carries its own
+       Cancelar retiro — the same review-before-press two
+       steps as the wallet box (arm → the exact amount that
+       returns → confirm). Paid/cancelled rows carry none. */
+    if (!dep && r.status === 'pending' && r.id) {
+      var amtBack = r.kind === 'gram' ? (fmtGram(r.gramNano) + ' 💎') : ((r.stars || 0) + ' ⭐');
+      if (cxArm === r.id) {
+        html += '<div class="ffHistCx"><div class="ffHistSub">' + esc(amtBack + ' ' + t.cxBack + '. ' + t.cxAsk) + '</div>'
+          + '<div class="ffHistCxRow"><button type="button" class="ffHistCxYes" data-cx="yes" data-kind="' + esc(r.kind) + '" data-id="' + esc(r.id) + '">' + esc(t.cxYes) + '</button>'
+          + '<button type="button" class="ffHistCxNo" data-cx="no">' + esc(t.cxNo) + '</button></div></div>';
+      } else {
+        html += '<div class="ffHistCx"><button type="button" class="ffHistCxBtn" data-cx="arm" data-id="' + esc(r.id) + '">' + esc(t.cxBtn) + '</button></div>';
+      }
+    }
+    return html;
   }
   function render(d){
     var t = L(); paintLabels();
@@ -13470,7 +13592,7 @@ discountMaxPct of the price);
     var wdParts = [];
     if (Number(tot.wdStars) > 0) wdParts.push(String(Math.floor(Number(tot.wdStars))) + ' ⭐');
     if (Number(tot.wdGramNano) > 0) wdParts.push(fmtGram(tot.wdGramNano) + ' 💎');
-    body.innerHTML = rows.map(rowHtml).join('')
+    body.innerHTML = (cxMsg ? '<div class="ffHistEmpty">' + esc(cxMsg) + '</div>' : '') + rows.map(rowHtml).join('')
       + '<div class="ffHistTot">'
       + '<div class="ffHistTotRow"><div class="ffHistIco dep">↓</div><b>' + esc(t.totDep) + '</b><span class="ffHistAmt">' + esc(String(Math.floor(Number(tot.depStars) || 0))) + ' ⭐</span></div>'
       + '<div class="ffHistTotRow"><div class="ffHistIco wd">↑</div><b>' + esc(t.totWd) + '</b><span class="ffHistAmt">' + esc(wdParts.length ? wdParts.join(' · ') : '0 ⭐') + '</span></div>'
@@ -13482,6 +13604,31 @@ discountMaxPct of the price);
     if (typeof tgpCall !== 'function') { render(null); return; }
     tgpCall('tgMyHistory', {}).then(render).catch(function(){ render(null); });
   }
+  /* GG-FB2F29: the cancel buttons ride one delegated
+     listener — arm (re-render with the confirm step),
+     disarm, or confirm (the tgWithdrawCancelMine call;
+     the server judges ownership and status). */
+  if (body) body.addEventListener('click', function(ev){
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-cx]') : null;
+    if (!b) return;
+    var mode = b.getAttribute('data-cx');
+    if (mode === 'arm') { cxArm = b.getAttribute('data-id') || ''; cxMsg = ''; if (lastData) render(lastData); return; }
+    if (mode === 'no') { cxArm = ''; if (lastData) render(lastData); return; }
+    if (mode === 'yes') {
+      var kind = b.getAttribute('data-kind') || '';
+      var id = b.getAttribute('data-id') || '';
+      cxArm = '';
+      if (typeof tgpCall !== 'function' || !id) return;
+      b.disabled = true;
+      tgpCall('tgWithdrawCancelMine', { kind: kind, id: id }).then(function(d){
+        if (d && d.ok) {
+          cxMsg = '';
+          if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+          load();
+        } else { cxMsg = L().cxGone; load(); }
+      }).catch(function(){ cxMsg = L().err; if (lastData) render(lastData); });
+    }
+  });
   paintLabels();
   var btn = document.getElementById('ffHistBtn');
   if (btn) btn.addEventListener('click', function(){ sheet.classList.add('open'); load(); var c = sheet.querySelector('.ffGuideCard'); if (c) c.scrollTop = 0; });
