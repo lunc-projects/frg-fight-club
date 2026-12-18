@@ -6578,7 +6578,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'e283e5-1';
+const PVP_BUILD = '015f01-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -12671,7 +12671,8 @@ discountMaxPct of the price);
 </script>
 
 <!-- Bottom navigation bar (GG-68BF68): Mercado · Mi billetera ·
-     ⚔️ PELEAR (opens the fight choice sheet) · Ranking · Eventos.
+     ⚔️ PELEAR (GG-015F01: two-tap — home first, then the fight
+     choice sheet) · Ranking · Eventos.
      The 🛠 button is Goliath's admin entry — hidden unless his
      wallet is connected (ffadmRefresh toggles it). -->
 <nav id="bnavBar" aria-label="Main">
@@ -12684,7 +12685,8 @@ discountMaxPct of the price);
 </nav>
 
 <!-- Fight choice sheet (GG-68BF68): the center PELEAR button opens
-     it — PvP performs the pvpCard toggle + pvpOpen() flow and
+     it (GG-015F01: on its second tap — the first goes home) — PvP
+     performs the pvpCard toggle + pvpOpen() flow and
      Coliseo calls startRun(), the exact flows the hero card's
      buttons ran before GG-F72AE6 removed them. Same bottom-sheet
      pattern as #tgPaySheet. -->
@@ -12731,7 +12733,9 @@ discountMaxPct of the price);
 
    window.__bnavGo(view) is THE navigation function — the
    onboarding guide and ffadmRefresh route through it too. The
-   center button opens the fight choice sheet: PvP performs the
+   center button is two-tap (GG-015F01): from any other view it
+   goes home first; on home it opens the fight choice sheet:
+   PvP performs the
    pvpCard toggle + pvpOpen() flow and Coliseo calls startRun()
    directly (with all its lives gating untouched) — the exact
    flows the hero card's PvP / FIGHT! buttons ran before
@@ -12810,10 +12814,27 @@ discountMaxPct of the price);
   var co = byId('tgfsColi');
   if (co) co.onclick = function(){ closeSheet(); if (typeof startRun === 'function') startRun(); };
 
+  /* GG-015F01 (Goliath): PELEAR is a TWO-TAP button. The home
+     screen (hero, INVITA Y GANA poster, EL ESTANQUE) had no nav
+     destination of its own — once a player tapped any tab there
+     was no way back to it. Now: a tap while anywhere else goes
+     HOME first (the exact view the game opens on, through
+     __bnavGo); a tap while already ON home opens the fight
+     choice sheet, exactly as the button always did. Mid-fight
+     the bar is hidden and __bnavGo refuses, so a live match can
+     never be stranded by the first tap. */
+  function onHome(){
+    if (cur !== 'home') return false;
+    var g = byId('scrGame'); if (g && g.style.display === 'block') return false;
+    var m = byId('scrMenu'); if (m && m.style.display === 'none') return false;
+    return true;
+  }
+  function fightTap(){ if (onHome()) openSheet(); else window.__bnavGo('home'); }
+
   document.querySelectorAll('#bnavBar .bnavBtn').forEach(function(b){
     b.addEventListener('click', function(){
       var v = b.getAttribute('data-bnav');
-      if (v === 'fight') openSheet(); else window.__bnavGo(v);
+      if (v === 'fight') fightTap(); else window.__bnavGo(v);
     });
   });
 
