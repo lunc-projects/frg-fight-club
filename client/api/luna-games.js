@@ -11948,6 +11948,43 @@ async function tgRefEarnReverse(refE) {
     }
   } catch (e) { console.error('referral earning reverse failed:', e && e.message); }
 }
+/* GG-941862: every join-credit outcome record
+   (tg:refpay:<inviteeId>) in the store — the AUTHORITATIVE
+   proof of who referred whom, because the +50 huevas credit
+   (or the owner_no_award outcome) fired from exactly this
+   record inside tgBotReferralCredit. Same SCAN walk as
+   tgAllPlayers. Corrupt records are skipped, never guessed. */
+async function tgRefpayAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('refpay:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      let rec; try { rec = JSON.parse(raw); } catch (e) { continue; }
+      if (!rec || typeof rec !== 'object') continue;
+      rows.push({
+        referrerId: String(rec.referrerId || ''),
+        inviteeId: String(rec.inviteeId || batch[j].slice(tgKey('refpay:').length)),
+        awarded: Math.max(0, Math.floor(Number(rec.awarded) || 0)),
+        reason: String(rec.reason || ''),
+        at: Math.max(0, Math.floor(Number(rec.at) || 0)),
+      });
+    }
+  }
+  return rows;
+}
 /* GG-1B0B57 (Goliath): one referrer's row for the referrals
    sheets — built entirely from what the game already holds:
    p.refBy on each player record (the inviter's Telegram id,
@@ -11962,34 +11999,46 @@ async function tgRefEarnReverse(refE) {
    credited to the referrer's balance, pendingMilli the
    unlanded remainder, debtMilli any outstanding
    refund-reversal debt. No figure is reconstructed or
-   invented. READ-ONLY: this helper writes nothing. */
-async function tgReferralRow(rows, refId) {
+   invented. READ-ONLY: this helper writes nothing.
+   GG-941862: the invitee set is the UNION of both proofs —
+   the invitee records whose p.refBy names this referrer AND
+   every tg:refpay outcome naming this referrer. The union is
+   the fix for the sheet showing nothing for real referrers
+   (Gangalee): the bot-join path (tgBotReferralCredit) wrote
+   ONLY the refpay outcome and never stamped the invitee's
+   refBy, so a refBy-only grouping saw none of the 61 real
+   joins in the store. An invitee proven by refpay who has no
+   player record yet (he /started the bot but never opened
+   the game) is listed with an empty name and the refpay
+   stamp as his join date. */
+async function tgReferralRow(rows, refId, refpays) {
   const rid = String(refId || '');
   const byId = new Map();
   for (const row of rows) { if (row && row.rec) byId.set(String(row.id), row.rec); }
-  const list = [];
+  const pays = Array.isArray(refpays) ? refpays : await tgRefpayAll();
+  const invIds = new Set();
   for (const row of rows) {
     const p = row && row.rec; if (!p) continue;
-    if (String(p.refBy || '').trim() === rid && String(row.id) !== rid) list.push({ id: String(row.id), rec: p });
+    if (String(p.refBy || '').trim() === rid && String(row.id) !== rid) invIds.add(String(row.id));
   }
   const joinedAt = new Map();
-  for (let i = 0; i < list.length; i += 100) {
-    const batch = list.slice(i, i + 100);
-    const out = await packPipeline(batch.map((inv) => ['GET', tgKey('refpay:' + inv.id)]));
-    for (let j = 0; j < batch.length; j++) {
-      const raw = out && out[j] && out[j].result;
-      if (!raw) continue;
-      try { const rec = JSON.parse(raw); if (rec && Number(rec.at) > 0) joinedAt.set(batch[j].id, Math.floor(Number(rec.at))); } catch (e) { /* no usable stamp */ }
-    }
+  for (const rp of pays) {
+    const iid = String((rp && rp.inviteeId) || '');
+    if (String((rp && rp.referrerId) || '') !== rid || !iid || iid === rid) continue;
+    invIds.add(iid);
+    if (Number(rp.at) > 0) joinedAt.set(iid, Math.floor(Number(rp.at)));
   }
   const rp = byId.get(rid) || null;
   const led = await tgRefEarnLedger(rid);
-  const invitees = list.map((inv) => ({
-    id: inv.id,
-    name: String((inv.rec && inv.rec.name) || ''),
-    username: String((inv.rec && inv.rec.username) || ''),
-    joinedAt: joinedAt.get(inv.id) || Math.floor(Number((inv.rec && inv.rec.created) || 0)) || 0,
-  })).sort((a, b) => (a.joinedAt - b.joinedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const invitees = [...invIds].map((iid) => {
+    const rec = byId.get(iid) || null;
+    return {
+      id: iid,
+      name: String((rec && rec.name) || ''),
+      username: String((rec && rec.username) || ''),
+      joinedAt: joinedAt.get(iid) || Math.floor(Number((rec && rec.created) || 0)) || 0,
+    };
+  }).sort((a, b) => (a.joinedAt - b.joinedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return {
     id: rid,
     name: String((rp && rp.name) || ''),
@@ -12863,6 +12912,24 @@ async function tgBotReferralCredit(referrerId, inviteeId) {
   claim.refsToday = tgRefsToday(p, now);
   await tgSavePlayer(p);
   await packPipeline([['SET', key, JSON.stringify(claim)]]);
+  /* GG-941862: stamp the INVITEE's own record with the link
+     this join just proved. p.refBy is what the referrals sheet
+     groups by and what a buyer's purchases read for the
+     referrer's 1% (tgRefEarn) — until now this action wrote
+     only the refpay outcome + the referrer's counters, so every
+     real invitee kept refBy '' and stayed invisible on the
+     sheet (Gangalee's 40 joins). Only a MISSING link is
+     stamped; an existing different refBy is never overwritten
+     here. A failure to stamp never breaks the credit itself —
+     the refpay record above remains the proof and the
+     GG-941862 backfill can repair the link later. */
+  try {
+    const inv = await tgGetPlayer(inviteeId);
+    if (inv && !String(inv.refBy || '').trim()) {
+      inv.refBy = String(referrerId);
+      await tgSavePlayer(inv);
+    }
+  } catch (e) { console.error('referral refBy stamp failed:', e && e.message); }
   return { ok: true, awarded: claim.awarded, reason: claim.reason, refsToday: claim.refsToday };
 }
 
@@ -15665,7 +15732,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = '1b0b57-1';
+const TG_PVP_BUILD = '941862-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -18118,6 +18185,63 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ok: true, tg: true, applied: true, record });
     }
 
+    /* GG-941862: the ONE-TIME refBy backfill. The bot-join path
+       (tgBotReferralCredit) recorded every real referral ONLY
+       in the tg:refpay outcome records and never stamped the
+       invitee's p.refBy, so the referrals sheet (which grouped
+       by refBy) showed nothing for real referrers — Gangalee
+       had 40 proven joins and an empty sheet. This repair walks
+       every refpay record and stamps the invitee's refBy from
+       that proof. It may only ADD a missing link: an existing
+       refBy equal to the proof counts as already-ok, and an
+       existing DIFFERENT refBy is a conflict — reported in the
+       record, never overwritten. Invitees with no player record
+       yet are listed (their birth stamp in tgHello picks the
+       same proof up when they first open the game). Owner-only;
+       exactly-once (an NX claim plus a permanent record), in
+       the GG-76ACD1 pattern. No balances, no earnings figures
+       and no refpay records are touched — the tg:refearn ledger
+       stays exactly as stored; the stamped links only let
+       FUTURE purchases accrue the 1% the way the sheet already
+       promises. */
+    if (action === 'tgAdminRefByBackfill') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const recOut = await packPipeline([['GET', tgKey('refbybackfill:gg941862:record')]]);
+      const recPrev = recOut && recOut[0] && recOut[0].result;
+      if (recPrev) {
+        try { return res.status(200).json({ ok: true, tg: true, already: true, record: JSON.parse(recPrev) }); }
+        catch (e) { return res.status(409).json({ ok: false, error: 'already_claimed' }); }
+      }
+      const claim = await packPipeline([['SET', tgKey('refbybackfill:gg941862'), '1', 'NX', 'EX', '2592000']]);
+      if (!(claim && claim[0] && claim[0].result)) return res.status(409).json({ ok: false, error: 'already_claimed' });
+      const now = Date.now();
+      const refpays = await tgRefpayAll();
+      const players = new Map();
+      for (const row of await tgAllPlayers()) { if (row && row.rec) players.set(String(row.id), row.rec); }
+      let linked = 0, alreadyOk = 0;
+      const conflicts = [], noRecord = [], perReferrer = {};
+      const dirty = new Map();
+      for (const rp of refpays) {
+        const rid = String((rp && rp.referrerId) || '').trim();
+        const iid = String((rp && rp.inviteeId) || '').trim();
+        if (!rid || !iid || rid === iid) continue;
+        const inv = players.get(iid);
+        if (!inv) { noRecord.push(iid); continue; }
+        const cur = String(inv.refBy || '').trim();
+        if (cur === rid) { alreadyOk++; continue; }
+        if (cur) { conflicts.push({ inviteeId: iid, stored: cur, proven: rid }); continue; }
+        if (String(inv.id || '') !== iid) inv.id = iid;
+        inv.refBy = rid;
+        dirty.set(iid, inv);
+        linked++;
+        perReferrer[rid] = (perReferrer[rid] || 0) + 1;
+      }
+      for (const p of dirty.values()) await tgSavePlayer(p);
+      const record = { at: now, scanned: refpays.length, linked, alreadyOk, conflicts, noRecord, perReferrer };
+      await packPipeline([['SET', tgKey('refbybackfill:gg941862:record'), JSON.stringify(record)]]);
+      return res.status(200).json({ ok: true, tg: true, applied: true, record });
+    }
+
     /* GG-1B0B57 (Goliath): the referrals sheets. TWO actions
        over the same tgReferralRow builder:
        - tgAdminReferrals — OWNER-ONLY (the same validated-id
@@ -18134,6 +18258,12 @@ export async function tgHandler(req, res) {
     if (action === 'tgAdminReferrals') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       const rows = await tgAllPlayers();
+      /* GG-941862: referrer discovery is the same UNION as the
+         rows themselves — refBy values on player records PLUS
+         every referrerId proven by a tg:refpay outcome. The
+         refBy-only discovery is what hid Gangalee (40 joins,
+         every invitee refBy '') from the owner's overview. */
+      const refpays = await tgRefpayAll();
       const refIds = [];
       const seenRef = new Set();
       for (const row of rows) {
@@ -18142,8 +18272,13 @@ export async function tgHandler(req, res) {
         if (!ref || ref === String(row.id) || seenRef.has(ref)) continue;
         seenRef.add(ref); refIds.push(ref);
       }
+      for (const rp of refpays) {
+        const ref = String((rp && rp.referrerId) || '').trim();
+        if (!ref || seenRef.has(ref)) continue;
+        seenRef.add(ref); refIds.push(ref);
+      }
       const referrers = [];
-      for (const refId of refIds) referrers.push(await tgReferralRow(rows, refId));
+      for (const refId of refIds) referrers.push(await tgReferralRow(rows, refId, refpays));
       referrers.sort((a, b) => (b.count - a.count) || (b.earnedMilli - a.earnedMilli) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       let totalRefs = 0;
       for (const r of referrers) totalRefs += r.count;
@@ -19528,6 +19663,25 @@ export async function tgHandler(req, res) {
           if (/^[A-Za-z0-9_-]{1,32}$/.test(ref) && ref !== uid) {
             const nx = await packPipeline([['SET', tgKey('ref:' + uid), ref, 'NX']]);
             if (nx && nx[0] && nx[0].result) p.refBy = ref;
+          }
+          /* GG-941862: the bot-join proof may already exist — a
+             user who /started the bot through a referral link
+             BEFORE ever opening the game has a tg:refpay outcome
+             naming his referrer, while this birth carries no
+             startapp ref. Stamp the same link at birth so the
+             referrals sheet and the 1% read see it from day
+             one. Only when refBy is still empty — the startapp
+             path above always wins. */
+          if (!String(p.refBy || '').trim()) {
+            const rpOut = await packPipeline([['GET', tgKey('refpay:' + uid)]]);
+            const rpRaw = rpOut && rpOut[0] && rpOut[0].result;
+            if (rpRaw) {
+              try {
+                const rpRec = JSON.parse(rpRaw);
+                const rid = String((rpRec && rpRec.referrerId) || '').trim();
+                if (/^\d{1,20}$/.test(rid) && rid !== uid) p.refBy = rid;
+              } catch (e) { /* no usable proof — born unreferred */ }
+            }
           }
         }
         await tgSavePlayer(p);
