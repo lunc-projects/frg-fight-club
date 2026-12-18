@@ -13914,7 +13914,10 @@ async function tgWdWeekUsageNano(uid, now) {
   for (const r of rows) {
     if (!r || typeof r !== 'object') continue;
     if (String(r.tgId) !== String(uid)) continue;
-    if (r.status !== 'pending' && r.status !== 'paid') continue;
+    /* GG-272DBB: a 'paying' record (the GG-272DBB payment
+       lock) counts exactly like a pending one — the lock
+       changes who may act on the record, never its money. */
+    if (r.status !== 'pending' && r.status !== 'paid' && r.status !== 'paying') continue;
     const at = Number(r.at) || 0;
     if (at < wk.start || at >= wk.next) continue;
     used += Math.max(0, Math.floor(Number(r.grossNano) || 0));
@@ -14829,13 +14832,13 @@ async function tgPublic(p, s, xUrl) {
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter — since GG-D65F63 a real balance (see tgStarsBalanceCredit) */
     starsWd: (p.starsWd && typeof p.starsWd === 'object')
-      ? { id: String(p.starsWd.id || ''), stars: Math.floor(Number(p.starsWd.stars) || 0), netTon: Number(p.starsWd.netNano || 0) / 1e9, at: Number(p.starsWd.at || 0), wdNo: Math.floor(Number(p.starsWd.wdNo) || 0) }
-      : null, /* GG-D65F63: the player's pending Stars-balance withdrawal, if one stands (GG-31277D: + its number) */
+      ? { id: String(p.starsWd.id || ''), stars: Math.floor(Number(p.starsWd.stars) || 0), netTon: Number(p.starsWd.netNano || 0) / 1e9, at: Number(p.starsWd.at || 0), wdNo: Math.floor(Number(p.starsWd.wdNo) || 0), status: p.starsWd.status === 'paying' ? 'paying' : 'pending' }
+      : null, /* GG-D65F63: the player's pending Stars-balance withdrawal, if one stands (GG-31277D: + its number; GG-272DBB: + its lock state — 'paying' while the owner is paying it, stamped on the marker by tgPayoutBegin/tgPayoutRelease) */
     gram: Math.max(0, Math.floor(Number(p.gram) || 0)), /* GG-114EA6: the in-game GRAM balance in integer NANOGRAMS (King-kill bounty) — distinct from the wallet's live chain GRAM */
     gramTon: Math.max(0, Math.floor(Number(p.gram) || 0)) / 1e9,
     gramWd: (p.gramWd && typeof p.gramWd === 'object')
-      ? { id: String(p.gramWd.id || ''), gramNano: String(p.gramWd.gramNano || '0'), gramTon: Number(p.gramWd.gramNano || 0) / 1e9, netTon: Number(p.gramWd.netNano || 0) / 1e9, at: Number(p.gramWd.at || 0), wdNo: Math.floor(Number(p.gramWd.wdNo) || 0) }
-      : null, /* GG-114EA6: the player's pending GRAM-balance withdrawal, if one stands (GG-31277D: + its number) */
+      ? { id: String(p.gramWd.id || ''), gramNano: String(p.gramWd.gramNano || '0'), gramTon: Number(p.gramWd.gramNano || 0) / 1e9, netTon: Number(p.gramWd.netNano || 0) / 1e9, at: Number(p.gramWd.at || 0), wdNo: Math.floor(Number(p.gramWd.wdNo) || 0), status: p.gramWd.status === 'paying' ? 'paying' : 'pending' }
+      : null, /* GG-114EA6: the player's pending GRAM-balance withdrawal, if one stands (GG-31277D: + its number; GG-272DBB: + its lock state, as on starsWd) */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: evosServed, /* GG-94398A: the player's evolutions, maturation already applied by the norm view. GG-A6DDA7: tgEvosServed — own entries PLUS the token-index entries for frogs the wallet currently holds, so a bought evolved frog serves as evolved to its new owner too */
@@ -16010,7 +16013,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = 'a6dda7-1';
+const TG_PVP_BUILD = '272dbb-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -19708,7 +19711,11 @@ export async function tgHandler(req, res) {
       if (raw) { try { wd = JSON.parse(raw); } catch (e) { /* fall through */ } }
       if (!wd) return res.status(404).json({ ok: false, error: 'not found' });
       if (wd.status === 'paid') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
-      if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not pending' });
+      /* GG-272DBB: a 'paying' record (the owner began paying
+         it — tgPayoutBegin) completes here exactly like a
+         pending one; the channel post below still fires only
+         at THIS flip, never at the begin. */
+      if (wd.status !== 'pending' && wd.status !== 'paying') return res.status(409).json({ ok: false, error: 'not pending' });
       /* GG-FB2F29: a cancel claim standing on this record
          means a cancel (the owner's or, since GG-FB2F29, the
          player's own) is mid-flight — refuse and let it
@@ -19718,6 +19725,18 @@ export async function tgHandler(req, res) {
          the live race. */
       const cxS = await packPipeline([['GET', tgKey('starswd:cancel:' + id)]]);
       if (cxS && cxS[0] && cxS[0].result) return res.status(409).json({ ok: false, error: 'cancel in progress' });
+      if (wd.status === 'paying') {
+        /* GG-272DBB: completing a LOCKED record takes the
+           lock with it — the atomic DEL of the paylock claim
+           is the mutex against a tgPayoutRelease mid-flight:
+           whoever deletes the claim owns the record's next
+           state. Losing the delete means a release is
+           flipping it back to 'pending' right now — refuse
+           and let the owner retry (the record then completes
+           from 'pending' as usual). */
+        const delS = await packPipeline([['DEL', tgKey('starswd:paylock:' + id)]]);
+        if (!(delS && delS[0] && Number(delS[0].result) > 0)) return res.status(409).json({ ok: false, error: 'payment in progress' });
+      }
       wd.status = 'paid';
       wd.paidAt = Date.now();
       wd.txRef = String(body.txRef || '').slice(0, 128);
@@ -19765,6 +19784,11 @@ export async function tgHandler(req, res) {
       if (!wd) return res.status(404).json({ ok: false, error: 'not found' });
       if (wd.status === 'cancelled') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
       if (wd.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+      /* GG-272DBB: a LOCKED record ('paying' — the owner
+         began paying it) cannot be cancelled either: he
+         releases the lock first (tgPayoutRelease), then
+         cancels. A distinct answer, so the panel can say so. */
+      if (wd.status === 'paying') return res.status(409).json({ ok: false, error: 'paying_in_progress' });
       if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not pending' });
       const claim = await packPipeline([['SET', tgKey('starswd:cancel:' + id), '1', 'NX']]);
       if (!(claim && claim[0] && claim[0].result)) {
@@ -19774,6 +19798,25 @@ export async function tgHandler(req, res) {
         if (raw2) { try { wd2 = JSON.parse(raw2); } catch (e) { /* fall through */ } }
         if (wd2 && wd2.status === 'cancelled') return res.status(200).json({ ok: true, tg: true, withdrawal: wd2, already: true });
         return res.status(409).json({ ok: false, error: 'cancel in progress' });
+      }
+      /* GG-272DBB: the claim is ours — re-read before moving
+         money (the GG-FB2F29 discipline, now here too): the
+         record may have been locked ('paying') or paid in the
+         gap. Anything but 'pending' releases the claim and
+         answers for the state it actually found. */
+      {
+        const again = await packPipeline([['GET', tgKey('starswd:' + id)]]);
+        const raw3 = again && again[0] && again[0].result;
+        let wd3 = null;
+        if (raw3) { try { wd3 = JSON.parse(raw3); } catch (e) { /* fall through */ } }
+        if (!wd3 || wd3.status !== 'pending') {
+          await packPipeline([['DEL', tgKey('starswd:cancel:' + id)]]);
+          if (wd3 && wd3.status === 'paying') return res.status(409).json({ ok: false, error: 'paying_in_progress' });
+          if (wd3 && wd3.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+          if (wd3 && wd3.status === 'cancelled') return res.status(200).json({ ok: true, tg: true, withdrawal: wd3, already: true });
+          return res.status(409).json({ ok: false, error: 'not pending' });
+        }
+        wd = wd3;
       }
       const tp = (await tgGetPlayer(String(wd.tgId))) || tgBlankPlayer(String(wd.tgId), Date.now());
       tp.stars = Math.max(0, Math.floor(Number(tp.stars) || 0)) + Math.floor(Number(wd.stars) || 0);
@@ -19845,6 +19888,12 @@ export async function tgHandler(req, res) {
       if (!wd || String(wd.tgId) !== String(uid)) return res.status(404).json({ ok: false, error: 'not found' });
       if (wd.status === 'cancelled') return alreadyAnswer(wd);
       if (wd.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+      /* GG-272DBB: a LOCKED withdrawal ('paying' — the owner
+         has begun paying it) refuses distinctly: the money
+         is already on its way and a cancel now would pay the
+         player twice. He can cancel again only if the owner
+         releases the lock (tgPayoutRelease). */
+      if (wd.status === 'paying') return res.status(409).json({ ok: false, error: 'paying_in_progress' });
       if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not_pending' });
       const claim = await packPipeline([['SET', tgKey(ns + 'cancel:' + id), '1', 'NX']]);
       if (!(claim && claim[0] && claim[0].result)) {
@@ -19858,6 +19907,9 @@ export async function tgHandler(req, res) {
       if (!wd || wd.status !== 'pending') {
         await packPipeline([['DEL', tgKey(ns + 'cancel:' + id)]]);
         if (wd && wd.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+        /* GG-272DBB: locked in the gap — same distinct
+           refusal as the pre-claim check. */
+        if (wd && wd.status === 'paying') return res.status(409).json({ ok: false, error: 'paying_in_progress' });
         if (wd && wd.status === 'cancelled') return alreadyAnswer(wd);
         return res.status(409).json({ ok: false, error: 'not_pending' });
       }
@@ -19889,6 +19941,137 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ...(await tgPublic(tp, s, '')), withdrawal: wd, unaccruedMilli: unMilli });
     }
 
+    /* Payment lock + release (GG-272DBB, Goliath): the
+       owner's answer to the last double-money window in the
+       payout flow. His natural order is: send the GRAM from
+       his wallet FIRST, mark the withdrawal paid in the
+       panel AFTER — and between the send and the mark the
+       record still read 'pending', so a player cancel in
+       that window re-credited money that was also landing
+       in his wallet. The lock closes it:
+       - tgPayoutBegin flips a PENDING withdrawal of either
+         kind (body.kind 'stars' | 'gram' — the GG-FB2F29
+         one-core shape) to the distinct state 'paying',
+         stamped payingAt + payingBy, under an NX claim on
+         <ns>paylock:<id> that begin HOLDS for the lock's
+         whole life. While 'paying': the player cancel AND
+         the owner cancel refuse 409 paying_in_progress; the
+         weekly-cap usage still counts the record (the lock
+         is not a cancel — tgWdWeekUsageNano sums 'paying'
+         like 'pending'); the Swamp accrual stays; the
+         player's marker is stamped so his rows render "en
+         proceso de pago" with no cancel button.
+       - The mark-paid actions accept 'paying' alongside
+         'pending' and complete exactly as before (the
+         channel post fires at that flip only, never here);
+         completing a locked record takes the lock with it —
+         the atomic DEL of the paylock claim is the mutex
+         against a release mid-flight (see there).
+       - tgPayoutRelease returns a 'paying' record to
+         'pending' (the player may cancel again). OWNER
+         ONLY, and deliberately NO auto-timeout: the money
+         is his, the call is his — a lock he forgets simply
+         waits for his release, his confirm, or his cancel
+         after releasing.
+       Race discipline (the cancel family's, extended):
+       begin refuses while a cancel claim stands (409
+       'cancel in progress', the mark-paid guard), elects
+       itself with the paylock NX claim, then RE-READS the
+       record before flipping — a state that moved in the
+       gap releases the claim and answers for what it found.
+       Release owns its flip the same way: it must win the
+       paylock claim's DEL (a mark-paid mid-flight holds
+       that deletion and completes instead) and re-reads
+       'paying' after winning it, or it refuses and flips
+       nothing. Test mode refuses, like every payout action
+       on this surface. */
+    if (action === 'tgPayoutBegin' || action === 'tgPayoutRelease') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
+      const kind = body.kind === 'gram' ? 'gram' : (body.kind === 'stars' ? 'stars' : '');
+      const id = String(body.id || '').trim();
+      if (!kind || !/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad request' });
+      const ns = kind === 'gram' ? 'gramwd:' : 'starswd:';
+      const getWd = async () => {
+        const o = await packPipeline([['GET', tgKey(ns + id)]]);
+        const raw = o && o[0] && o[0].result;
+        if (!raw) return null;
+        try { return JSON.parse(raw); } catch (e) { return null; }
+      };
+      const stampMarker = async (rec, st) => {
+        const tp = await tgGetPlayer(String(rec.tgId));
+        if (!tp) return;
+        const mk = kind === 'stars' ? tp.starsWd : tp.gramWd;
+        if (mk && String(mk.id) === id) { mk.status = st; await tgSavePlayer(tp); }
+      };
+      let wd = await getWd();
+      if (!wd) return res.status(404).json({ ok: false, error: 'not found' });
+      if (action === 'tgPayoutRelease') {
+        if (wd.status === 'pending') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
+        if (wd.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+        if (wd.status !== 'paying') return res.status(409).json({ ok: false, error: 'not_paying' });
+        /* Win the lock's deletion before flipping anything:
+           a mark-paid completing this record right now holds
+           that same deletion (see there) — losing it means
+           the payment is landing, not releasing. */
+        const delR = await packPipeline([['DEL', tgKey(ns + 'paylock:' + id)]]);
+        wd = await getWd();
+        if (!wd || wd.status !== 'paying') {
+          if (wd && wd.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+          if (wd && wd.status === 'pending') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
+          return res.status(409).json({ ok: false, error: 'not_paying' });
+        }
+        if (!(delR && delR[0] && Number(delR[0].result) > 0)) return res.status(409).json({ ok: false, error: 'payment in progress' });
+        wd.status = 'pending';
+        wd.releasedAt = Date.now();
+        wd.releasedBy = uid;
+        await packPipeline([['SET', tgKey(ns + id), JSON.stringify(wd)]]);
+        await stampMarker(wd, 'pending');
+        return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
+      }
+      /* tgPayoutBegin */
+      if (wd.status === 'paying') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
+      if (wd.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+      if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not_pending' });
+      /* A cancel mid-flight owns the record — the same
+         guard the mark-paid actions keep. */
+      const cxB = await packPipeline([['GET', tgKey(ns + 'cancel:' + id)]]);
+      if (cxB && cxB[0] && cxB[0].result) return res.status(409).json({ ok: false, error: 'cancel in progress' });
+      const claim = await packPipeline([['SET', tgKey(ns + 'paylock:' + id), '1', 'NX']]);
+      if (!(claim && claim[0] && claim[0].result)) {
+        const wd2 = await getWd();
+        if (wd2 && wd2.status === 'paying') return res.status(200).json({ ok: true, tg: true, withdrawal: wd2, already: true });
+        return res.status(409).json({ ok: false, error: 'payment in progress' });
+      }
+      /* The claim is ours — re-read before flipping: the
+         record may have been paid or cancelled in the gap. */
+      wd = await getWd();
+      if (!wd || wd.status !== 'pending') {
+        await packPipeline([['DEL', tgKey(ns + 'paylock:' + id)]]);
+        if (wd && wd.status === 'paying') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
+        if (wd && wd.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+        return res.status(409).json({ ok: false, error: 'not_pending' });
+      }
+      /* And the cancel claim once more, immediately before
+         the flip: a cancel that claimed after the re-read
+         above is mid-flight with its own re-read pending —
+         if it finds this record 'paying' it refuses without
+         crediting, and if it already flipped, the re-read
+         above caught it. Yielding here is what makes the
+         two flips strictly serializable: never both. */
+      const cxB2 = await packPipeline([['GET', tgKey(ns + 'cancel:' + id)]]);
+      if (cxB2 && cxB2[0] && cxB2[0].result) {
+        await packPipeline([['DEL', tgKey(ns + 'paylock:' + id)]]);
+        return res.status(409).json({ ok: false, error: 'cancel in progress' });
+      }
+      wd.status = 'paying';
+      wd.payingAt = Date.now();
+      wd.payingBy = uid;
+      await packPipeline([['SET', tgKey(ns + id), JSON.stringify(wd)]]);
+      await stampMarker(wd, 'paying');
+      return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
+    }
+
     /* GRAM-withdrawal mark-paid (GG-114EA6): OWNER ONLY.
        Records a GRAM-balance withdrawal the owner has ALREADY
        paid in GRAM from his own wallet (the page sends from
@@ -19909,12 +20092,20 @@ export async function tgHandler(req, res) {
       if (raw) { try { wd = JSON.parse(raw); } catch (e) { /* fall through */ } }
       if (!wd) return res.status(404).json({ ok: false, error: 'not found' });
       if (wd.status === 'paid') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
-      if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not pending' });
+      /* GG-272DBB: 'paying' completes here too, as on the
+         Stars side — the post below fires only at this flip. */
+      if (wd.status !== 'pending' && wd.status !== 'paying') return res.status(409).json({ ok: false, error: 'not pending' });
       /* GG-FB2F29: the mark-paid side of the cancel race —
          a standing cancel claim (gramwd:cancel:<id>) means a
          cancel is mid-flight; refuse and let it finish. */
       const cxG = await packPipeline([['GET', tgKey('gramwd:cancel:' + id)]]);
       if (cxG && cxG[0] && cxG[0].result) return res.status(409).json({ ok: false, error: 'cancel in progress' });
+      if (wd.status === 'paying') {
+        /* GG-272DBB: the paylock mutex, as on the Stars
+           mark-paid — win the claim's DEL or refuse. */
+        const delG = await packPipeline([['DEL', tgKey('gramwd:paylock:' + id)]]);
+        if (!(delG && delG[0] && Number(delG[0].result) > 0)) return res.status(409).json({ ok: false, error: 'payment in progress' });
+      }
       wd.status = 'paid';
       wd.paidAt = Date.now();
       wd.txRef = String(body.txRef || '').slice(0, 128);
@@ -20024,10 +20215,13 @@ export async function tgHandler(req, res) {
          minimum were settled at request time and are never
          recomputed here). */
       const starWithdrawals = (await tgStarsWdAll())
-        .filter(w => w && w.status === 'pending')
+        /* GG-272DBB: locked rows ('paying') ride the same
+           list, carrying their status — the panel renders
+           the lock and its Confirmar/Liberar flow from it. */
+        .filter(w => w && (w.status === 'pending' || w.status === 'paying'))
         .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
         .map(w => ({
-          id: String(w.id || ''), tgId: String(w.tgId || ''), name: String(w.name || ''),
+          id: String(w.id || ''), tgId: String(w.tgId || ''), name: String(w.name || ''), status: w.status === 'paying' ? 'paying' : 'pending',
           stars: Math.floor(Number(w.stars) || 0),
           grossTon: Number(w.grossNano || 0) / 1e9, feeTon: Number(w.feeNano || 0) / 1e9,
           netTon: Number(w.netNano || 0) / 1e9, netNano: String(w.netNano || '0'),
@@ -20043,10 +20237,11 @@ export async function tgHandler(req, res) {
          settled at request time and are never recomputed
          here). */
       const gramWithdrawals = (await tgGramWdAll())
-        .filter(w => w && w.status === 'pending')
+        /* GG-272DBB: locked rows ride along, as above. */
+        .filter(w => w && (w.status === 'pending' || w.status === 'paying'))
         .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
         .map(w => ({
-          id: String(w.id || ''), tgId: String(w.tgId || ''), name: String(w.name || ''),
+          id: String(w.id || ''), tgId: String(w.tgId || ''), name: String(w.name || ''), status: w.status === 'paying' ? 'paying' : 'pending',
           gramNano: String(w.gramNano || '0'), gramTon: Number(w.gramNano || 0) / 1e9,
           grossNano: String(w.grossNano || '0'), feeNano: String(w.feeNano || '0'),
           grossTon: Number(w.grossNano || 0) / 1e9, feeTon: Number(w.feeNano || 0) / 1e9,
@@ -20192,7 +20387,10 @@ export async function tgHandler(req, res) {
       for (const wd of swd) {
         if (!wd || typeof wd !== 'object') continue;
         if (String(wd.tgId || '') !== String(uid)) continue;
-        const st = wd.status === 'paid' ? 'paid' : (wd.status === 'cancelled' ? 'cancelled' : 'pending');
+        /* GG-272DBB: a locked withdrawal reads 'paying', not
+           'pending' — the history row renders the in-progress
+           label and no cancel button from it. */
+        const st = wd.status === 'paid' ? 'paid' : (wd.status === 'cancelled' ? 'cancelled' : (wd.status === 'paying' ? 'paying' : 'pending'));
         const stars = Math.max(0, Math.floor(Number(wd.stars) || 0));
         if (st === 'paid') wdStars += stars;
         rows.push({
@@ -20207,7 +20405,7 @@ export async function tgHandler(req, res) {
       for (const wd of gwd) {
         if (!wd || typeof wd !== 'object') continue;
         if (String(wd.tgId || '') !== String(uid)) continue;
-        const st = wd.status === 'paid' ? 'paid' : (wd.status === 'cancelled' ? 'cancelled' : 'pending');
+        const st = wd.status === 'paid' ? 'paid' : (wd.status === 'cancelled' ? 'cancelled' : (wd.status === 'paying' ? 'paying' : 'pending'));
         const gramNano = String(wd.gramNano || wd.grossNano || '0');
         if (st === 'paid') wdGramNano += Number(gramNano) || 0;
         rows.push({

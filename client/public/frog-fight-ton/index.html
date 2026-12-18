@@ -6713,7 +6713,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'a6dda7-1';
+const PVP_BUILD = '272dbb-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -10290,6 +10290,9 @@ discountMaxPct of the price);
     return lg === 'es' ? {
       title: '🧾 RETIROS POR PAGAR — SOLO TÚ', cycle: 'Ciclo', closes: 'cierra el',
       payBatch: '💸 PAGAR LOTE', payments: 'pagos', refresh: '↻ Actualizar',
+      payBegin: '💸 Pagar', payingTag: '⏳ EN PROCESO', confirmPay: '✔ Confirmar pago', releaseWd: 'Liberar',
+      begun: '🔒 Retiro bloqueado — ya está en proceso de pago; el jugador no puede cancelarlo.',
+      released: '↩️ Retiro liberado — vuelve a estar pendiente.',
       cancelWd: 'Anular', cancelledWd: '↩️ Retiro anulado — las Stars volvieron al saldo del jugador y la comisión salió del Fondo.',
       loading: 'Cargando…', loadFail: 'No cargó — toca Actualizar.',
       approve: '✍️ Aprueba el lote en tu billetera…',
@@ -10306,6 +10309,9 @@ discountMaxPct of the price);
     } : {
       title: '🧾 WITHDRAWALS TO PAY — OWNER ONLY', cycle: 'Cycle', closes: 'closes',
       payBatch: '💸 PAY BATCH', payments: 'payments', refresh: '↻ Refresh',
+      payBegin: '💸 Pay', payingTag: '⏳ PAYING', confirmPay: '✔ Confirm payment', releaseWd: 'Release',
+      begun: '🔒 Withdrawal locked — payment in progress; the player cannot cancel it.',
+      released: '↩️ Withdrawal released — pending again.',
       cancelWd: 'Cancel', cancelledWd: '↩️ Withdrawal cancelled — the Stars are back in the player balance and the fee left the Fund.',
       loading: 'Loading…', loadFail: 'It did not load — tap Refresh.',
       approve: '✍️ Approve the batch in your wallet…',
@@ -10415,12 +10421,16 @@ discountMaxPct of the price);
           '<td style="padding:4px;text-align:right">⭐ ' + Number(w.stars || 0).toLocaleString('en-US') + '</td>' +
           '<td style="padding:4px;text-align:right;color:#c5dbce">' + (es2 ? 'Bruto' : 'Gross') + ' ' + nanoToTonTxt(w.grossNano) + ' · −' + nanoToTonTxt(w.feeNano) + '</td>' +
           '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(w.netNano) + ' GRAM</td>' +
-          (window.__TG_TEST_MODE ? '' : '<td style="padding:4px;text-align:right"><button type="button" data-wdcancel="' + escH(w.id) + '" style="padding:6px 10px;border-radius:8px;border:1px solid rgba(255,150,130,.65);background:#5c2317;color:#ffd9d2;font-size:12px;font-weight:800;cursor:pointer">' + L.cancelWd + '</button></td>') + '</tr>';
+          (window.__TG_TEST_MODE ? '' : '<td style="padding:4px;text-align:right">' + wdActionsHtml('stars', w, L, true) + '</td>') + '</tr>';
       });
       h += '</table>';
       if (!window.__TG_TEST_MODE) {
         var sb = [];
-        for (var si = 0; si < swds.length; si += 4) sb.push(swds.slice(si, si + 4));
+        /* GG-272DBB: batches pay the still-PENDING rows
+           exactly as before — a locked row rides its own
+           Confirmar pago, never a batch. */
+        var pendS = swds.filter(function(w){ return w.status !== 'paying'; });
+        for (var si = 0; si < pendS.length; si += 4) sb.push(pendS.slice(si, si + 4));
         sb.forEach(function(batch, i){
           var bn = 0n; batch.forEach(function(w){ bn += BigInt(String(w.netNano || '0')); });
           h += '<button type="button" data-wdbatch="' + i + '" style="margin-top:8px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' +
@@ -10447,12 +10457,15 @@ discountMaxPct of the price);
           (w.memo ? '<br><span style="color:#ffd98a;font-size:11px">🧾 ' + escH(w.memo) + '</span>' : '') + '</td>' +
           '<td style="padding:4px;text-align:right">💰 ' + nanoToTonTxt(w.gramNano) + ' GRAM</td>' +
           '<td style="padding:4px;text-align:right;color:#c5dbce">' + (es3 ? 'Bruto' : 'Gross') + ' ' + nanoToTonTxt(w.grossNano) + ' · −' + nanoToTonTxt(w.feeNano) + '</td>' +
-          '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(w.netNano) + ' GRAM</td></tr>';
+          '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(w.netNano) + ' GRAM</td>' +
+          (window.__TG_TEST_MODE ? '' : '<td style="padding:4px;text-align:right">' + wdActionsHtml('gram', w, L, false) + '</td>') + '</tr>';
       });
       h += '</table>';
       if (!window.__TG_TEST_MODE) {
         var gb = [];
-        for (var gi = 0; gi < gwds.length; gi += 4) gb.push(gwds.slice(gi, gi + 4));
+        /* GG-272DBB: pending rows only, as on the Stars side. */
+        var pendG = gwds.filter(function(w){ return w.status !== 'paying'; });
+        for (var gi = 0; gi < pendG.length; gi += 4) gb.push(pendG.slice(gi, gi + 4));
         gb.forEach(function(batch, i){
           var bn = 0n; batch.forEach(function(w){ bn += BigInt(String(w.netNano || '0')); });
           h += '<button type="button" data-gbatch="' + i + '" style="margin-top:8px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' +
@@ -10469,6 +10482,16 @@ discountMaxPct of the price);
     body.innerHTML = h;
     body.querySelectorAll('[data-wdcancel]').forEach(function(btn){
       btn.addEventListener('click', function(){ cancelWd(btn.getAttribute('data-wdcancel'), btn); });
+    });
+    /* GG-272DBB: the lock flow's three buttons. */
+    body.querySelectorAll('[data-wdbegin]').forEach(function(btn){
+      btn.addEventListener('click', function(){ beginWd(btn.getAttribute('data-wdkind'), btn.getAttribute('data-wdbegin'), btn); });
+    });
+    body.querySelectorAll('[data-wdconfirm]').forEach(function(btn){
+      btn.addEventListener('click', function(){ confirmWd(btn.getAttribute('data-wdkind'), btn.getAttribute('data-wdconfirm'), btn); });
+    });
+    body.querySelectorAll('[data-wdrelease]').forEach(function(btn){
+      btn.addEventListener('click', function(){ releaseWd(btn.getAttribute('data-wdkind'), btn.getAttribute('data-wdrelease'), btn); });
     });
     (payData.__wdBatches || []).forEach(function(batch, i){
       var btn = body.querySelector('[data-wdbatch="' + i + '"]');
@@ -10528,6 +10551,84 @@ discountMaxPct of the price);
         chain = chain.then(function(){ return call('tgStarsWithdrawMarkPaid', { id: w.id, txRef: ref }); });
       });
       return chain.then(function(){
+        payBusy = false;
+        loadPayTable();
+        payLine(L.sent);
+      });
+    }).catch(function(){
+      payBusy = false;
+      payLine(L.cancelled);
+    });
+  }
+  /* GG-272DBB: the per-row payout actions. A PENDING row
+     gets «Pagar» (tgPayoutBegin — the payment LOCK: from
+     that tap the player can no longer cancel the
+     withdrawal) plus, on Stars rows, the standing
+     «Anular». A LOCKED row ('paying') shows its EN PROCESO
+     tag with «Confirmar pago» (send this row's NET from the
+     owner's wallet, then mark it paid — the pay-batch
+     discipline for one row) and «Liberar»
+     (tgPayoutRelease — back to pending). The batch buttons
+     keep paying the still-pending rows exactly as before;
+     locked rows never ride a batch. */
+  function wdActionsHtml(kind, w, L, withCancel){
+    var btn = 'padding:6px 10px;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;';
+    if (w.status === 'paying') {
+      return '<span style="color:#ffd98a;font-size:11.5px;font-weight:800">' + L.payingTag + '</span><br>' +
+        '<button type="button" data-wdconfirm="' + escH(w.id) + '" data-wdkind="' + kind + '" style="' + btn + 'margin-top:4px;border:1px solid rgba(120,255,170,.65);background:#175c2c;color:#eafff1">' + L.confirmPay + '</button> ' +
+        '<button type="button" data-wdrelease="' + escH(w.id) + '" data-wdkind="' + kind + '" style="' + btn + 'margin-top:4px;border:1px solid rgba(255,150,130,.65);background:#5c2317;color:#ffd9d2">' + L.releaseWd + '</button>';
+    }
+    var h = '<button type="button" data-wdbegin="' + escH(w.id) + '" data-wdkind="' + kind + '" style="' + btn + 'border:1px solid rgba(120,255,170,.65);background:#175c2c;color:#eafff1">' + L.payBegin + '</button>';
+    if (withCancel) h += ' <button type="button" data-wdcancel="' + escH(w.id) + '" style="' + btn + 'border:1px solid rgba(255,150,130,.65);background:#5c2317;color:#ffd9d2">' + L.cancelWd + '</button>';
+    return h;
+  }
+  /* GG-272DBB: lock ONE pending withdrawal — the owner is
+     about to pay it; from this tap the player cannot
+     cancel it (tgPayoutBegin). No wallet send here. */
+  function beginWd(kind, id, btn){
+    if (window.__TG_TEST_MODE) { payLine(payStrings().testMode); return; }
+    if (payBusy || !payData) return;
+    payBusy = true;
+    if (btn) btn.disabled = true;
+    call('tgPayoutBegin', { kind: kind, id: id }).then(function(res){
+      payBusy = false;
+      loadPayTable();
+      if (res.d && res.d.ok) payLine(payStrings().begun);
+    }).catch(function(){ payBusy = false; loadPayTable(); });
+  }
+  /* GG-272DBB: release a locked withdrawal back to pending
+     (the player may cancel it again). No send involved. */
+  function releaseWd(kind, id, btn){
+    if (window.__TG_TEST_MODE) { payLine(payStrings().testMode); return; }
+    if (payBusy || !payData) return;
+    payBusy = true;
+    if (btn) btn.disabled = true;
+    call('tgPayoutRelease', { kind: kind, id: id }).then(function(res){
+      payBusy = false;
+      loadPayTable();
+      if (res.d && res.d.ok) payLine(payStrings().released);
+    }).catch(function(){ payBusy = false; loadPayTable(); });
+  }
+  /* GG-272DBB: confirm ONE locked withdrawal — send its
+     NET from the owner's wallet, then mark it paid (the
+     batch discipline for a single row; a cancelled send
+     marks NOTHING and the row stays locked). */
+  function confirmWd(kind, id, btn){
+    if (window.__TG_TEST_MODE) { payLine(payStrings().testMode); return; }
+    if (payBusy || !payData) return;
+    var L = payStrings();
+    var list = kind === 'gram' ? (payData.gramWithdrawals || []) : (payData.starWithdrawals || []);
+    var w = null;
+    list.forEach(function(x){ if (String(x.id) === String(id)) w = x; });
+    if (!w) { loadPayTable(); return; }
+    if (typeof window.__tonSendTx !== 'function') { payLine(L.noSender); return; }
+    payBusy = true;
+    if (btn) btn.disabled = true;
+    payLine(L.approve);
+    var tx = { validUntil: Math.floor(Date.now() / 1000) + 600, messages: [{ address: w.wallet, amount: String(w.netNano) }] };
+    window.__tonSendTx(tx).then(function(res){
+      var ref = (res && res.boc) ? String(res.boc).slice(0, 44) : 'sent';
+      return call(kind === 'gram' ? 'tgGramWithdrawMarkPaid' : 'tgStarsWithdrawMarkPaid', { id: w.id, txRef: ref }).then(function(){
         payBusy = false;
         loadPayTable();
         payLine(L.sent);
@@ -10946,6 +11047,11 @@ discountMaxPct of the price);
           if (d.wdWeek && typeof d.wdWeek === 'object') wdWeek = d.wdWeek;
           wdCxMsg = ''; wdCxMsgKind = '';
           if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+        } else if (d && d.error === 'paying_in_progress') {
+          /* GG-272DBB: the owner is paying it right now. */
+          wdCxMsgKind = kind;
+          wdCxMsg = es ? '⏳ En proceso de pago — ya no se puede cancelar.' : '⏳ Payment in progress — it can no longer be cancelled.';
+          if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
         } else if (d && (d.error === 'not_pending' || d.error === 'already_paid')) {
           wdCxMsgKind = kind;
           wdCxMsg = es ? 'Ese retiro ya no está pendiente.' : 'That withdrawal is no longer pending.';
@@ -10982,6 +11088,16 @@ discountMaxPct of the price);
       /* GG-31277D: the request's number rides the line — the
          same #N as its memo (Frog-Fight withdrawal #N). */
       var gNo = Number(gramWd.wdNo || 0) > 0 ? (' · #' + Math.floor(Number(gramWd.wdNo))) : '';
+      /* GG-272DBB: a LOCKED withdrawal (the owner is paying
+         it) renders the in-progress line and NO cancel
+         block — the money is already on its way. */
+      if (gramWd.status === 'paying') {
+        p.textContent = es
+          ? ('⏳ En proceso de pago' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — el dueño ya lo está pagando desde su billetera.')
+          : ('⏳ Payment in progress' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — the owner is already paying it from his wallet.');
+        row.appendChild(p);
+        return;
+      }
       p.textContent = es
         ? ('⏳ Retiro en curso' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — el dueño lo paga desde su billetera.')
         : ('⏳ Withdrawal pending' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — the owner pays it from his wallet.');
@@ -11070,6 +11186,14 @@ discountMaxPct of the price);
       p.className = 'note';
       /* GG-31277D: the request's number, as in the GRAM row. */
       var sNo = Number(starsWd.wdNo || 0) > 0 ? (' · #' + Math.floor(Number(starsWd.wdNo))) : '';
+      /* GG-272DBB: the locked state, as on the GRAM row. */
+      if (starsWd.status === 'paying') {
+        p.textContent = es
+          ? ('⏳ En proceso de pago' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — el dueño ya lo está pagando desde su billetera.')
+          : ('⏳ Payment in progress' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — the owner is already paying it from his wallet.');
+        row.appendChild(p);
+        return;
+      }
       p.textContent = es
         ? ('⏳ Retiro en curso' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — el dueño lo paga desde su billetera.')
         : ('⏳ Withdrawal pending' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — the owner pays it from his wallet.');
@@ -13571,12 +13695,12 @@ discountMaxPct of the price);
   var TXT = {
     es: { title: '🧾 Historial', btn: 'Historial', loading: 'Cargando…', empty: 'Todavía no tienes movimientos.', err: 'No se pudo cargar — inténtalo de nuevo.',
       kinds: { mint: 'Nueva rana luchadora', topup: 'Recarga de Stars', lives: 'Caja de vidas', bg: 'Arena aleatoria', boost: 'Potenciador', evo: 'Evolución', evospeed: 'Aceleración de evolución', p2p: 'Compra P2P · Rana', mosk: 'Compra P2P · Moskitos', arena: 'Compra P2P · Arena', pvp: 'Apuesta PvP', other: 'Compra', wdStars: 'Retiro de Stars', wdGram: 'Retiro GRAM' },
-      st: { completed: 'Completado', refunded: 'Reembolsado', paid: 'Pagado', pending: 'Pendiente', cancelled: 'Cancelado' },
+      st: { completed: 'Completado', refunded: 'Reembolsado', paid: 'Pagado', pending: 'Pendiente', paying: 'En proceso de pago', cancelled: 'Cancelado' },
       fee: 'Comisión', net: 'Recibes', totDep: 'Total depositado', totWd: 'Total retirado',
       cxBtn: '✖ Cancelar retiro', cxYes: '✔ Sí, cancelar', cxNo: 'No', cxBack: 'volverán a tu saldo', cxAsk: '¿Cancelar el retiro?', cxGone: 'Ese retiro ya no está pendiente.' },
     en: { title: '🧾 History', btn: 'History', loading: 'Loading…', empty: 'You have no movements yet.', err: 'Could not load — try again.',
       kinds: { mint: 'New fighter frog', topup: 'Stars top-up', lives: 'Life box', bg: 'Random arena', boost: 'Boost', evo: 'Evolution', evospeed: 'Evolution speed-up', p2p: 'P2P purchase · Fighter', mosk: 'P2P purchase · Moskitos', arena: 'P2P purchase · Arena', pvp: 'PvP stake', other: 'Purchase', wdStars: 'Stars withdrawal', wdGram: 'GRAM withdrawal' },
-      st: { completed: 'Completed', refunded: 'Refunded', paid: 'Paid', pending: 'Pending', cancelled: 'Cancelled' },
+      st: { completed: 'Completed', refunded: 'Refunded', paid: 'Paid', pending: 'Pending', paying: 'Payment in progress', cancelled: 'Cancelled' },
       fee: 'Fee', net: 'You receive', totDep: 'Total deposited', totWd: 'Total withdrawn',
       cxBtn: '✖ Cancel withdrawal', cxYes: '✔ Yes, cancel', cxNo: 'No', cxBack: 'will return to your balance', cxAsk: 'Cancel the withdrawal?', cxGone: 'That withdrawal is no longer pending.' }
   };
@@ -13607,7 +13731,7 @@ discountMaxPct of the price);
     /* GG-31277D: a withdrawal's number (its memo's #N) rides
        its row; a legacy unnumbered row shows nothing extra. */
     if (!dep && Number(r.wdNo || 0) > 0) sub += ' · #' + Math.floor(Number(r.wdNo));
-    var chipCls = (r.status === 'completed' || r.status === 'paid') ? 'ok' : (r.status === 'pending' ? 'pend' : 'off');
+    var chipCls = (r.status === 'completed' || r.status === 'paid') ? 'ok' : ((r.status === 'pending' || r.status === 'paying') ? 'pend' : 'off');
     var html = '<div class="ffHistRow"><div class="ffHistIco ' + (dep ? 'dep' : 'wd') + '">' + (dep ? '↓' : '↑') + '</div>'
       + '<div class="ffHistMid"><div class="ffHistConcept">' + esc(concept) + '</div><div class="ffHistSub">' + esc(sub) + '</div></div>'
       + '<div class="ffHistRight"><div class="ffHistAmt">' + esc(amt) + '</div><span class="ffHistChip ' + chipCls + '">' + esc(t.st[r.status] || r.status) + '</span></div></div>';
