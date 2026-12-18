@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Room Estimator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --accent:#3d5a73; --accent-dark:#2f465c; --warn:#e8590c;
+  --bg:#f3f4f3; --surface:#ffffff; --ink:#1c2226; --muted:#5c666d;
+  --line:#dde2e0; --warn-bg:#fff3ea; --demo-bg:#fdf6e0; --demo-line:#e3c964;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#12161a; --surface:#1d2429; --ink:#eef2f4; --muted:#9aa6ad; --line:#2e383e; --warn-bg:#33241a; --demo-bg:#2e2a18; }
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:20;background:var(--accent);color:#fff;padding:14px 16px;display:flex;align-items:flex-start;gap:12px}
+header .t{flex:1;min-width:0}
+header h1{font-family:Archivo,Inter,sans-serif;font-size:22px;margin:0;line-height:1.15}
+header .tag{opacity:.92;font-size:13.5px;margin-top:2px}
+.langwrap{display:flex;flex-direction:column;gap:2px}
+.langwrap label{font-size:11px;opacity:.85}
+.langwrap select{max-width:150px;padding:7px 8px;border-radius:9px;border:1px solid rgba(255,255,255,.45);background:#fff;color:#1c2226;font-size:14px}
+.demobar{background:var(--demo-bg);border-bottom:1px solid var(--demo-line);color:var(--ink);font-size:13px;padding:8px 16px;text-align:center}
+main{max-width:640px;margin:0 auto;padding:16px 14px 48px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.card h2{font-family:Archivo,Inter,sans-serif;font-size:17px;margin:0 0 12px}
+.hint{color:var(--muted);font-size:13.5px;margin:10px 0 0}
+.photogrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.photogrid .cell{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--bg);border:1px solid var(--line)}
+.photogrid img{width:100%;height:100%;object-fit:cover;display:block}
+.photogrid .rm{position:absolute;top:4px;inset-inline-end:4px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:15px;line-height:1;cursor:pointer}
+.addtile{aspect-ratio:1;border:2px dashed var(--line);border-radius:12px;background:transparent;color:var(--muted);font-size:13px;font-weight:600;cursor:pointer;width:100%}
+.jobs{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+@media(min-width:560px){.jobs{grid-template-columns:1fr 1fr 1fr}}
+.job{padding:13px 8px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font-size:15px;font-weight:600;cursor:pointer}
+.job.sel{background:var(--accent);border-color:var(--accent);color:#fff}
+.toggles{display:flex;gap:9px;flex-wrap:wrap}
+.tgl{flex:1;min-width:150px;padding:11px 8px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font-size:14.5px;font-weight:600;cursor:pointer}
+.tgl.sel{background:var(--accent);border-color:var(--accent);color:#fff}
+.dims{display:flex;gap:10px;margin-top:12px}
+.dims .fld{flex:1}
+label.fl{display:block;font-size:13.5px;font-weight:600;margin:0 0 6px}
+input[type=text],input[type=number],input[type=tel]{width:100%;padding:12px;border-radius:11px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font-size:16px;margin-bottom:12px}
+input:last-child{margin-bottom:0}
+.alert{display:none;background:var(--warn-bg);border:1.5px solid var(--warn);color:var(--ink);border-radius:12px;padding:12px 14px;font-size:14.5px;margin-bottom:14px}
+.alert.show{display:block}
+.working{display:none;text-align:center;color:var(--muted);font-size:14.5px;padding:10px 0 2px}
+.working.show{display:block}
+.go{width:100%;padding:17px;border:0;border-radius:14px;background:var(--accent);color:#fff;font-family:Archivo,Inter,sans-serif;font-size:19px;font-weight:800;letter-spacing:.04em;cursor:pointer}
+.go:active{background:var(--accent-dark)}
+.result-head{background:var(--accent);color:#fff;border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.result-head .rt{font-family:Archivo,Inter,sans-serif;font-size:19px;font-weight:700}
+.stamp{display:inline-block;background:var(--warn);color:#fff;font-weight:800;font-size:13px;letter-spacing:.05em;border-radius:8px;padding:5px 10px;margin-bottom:10px}
+.demonote{background:var(--demo-bg);border:1px solid var(--demo-line);border-radius:12px;padding:11px 13px;font-size:13.5px;margin-bottom:14px}
+.disc{border:2px solid var(--warn);background:var(--warn-bg);border-radius:12px;padding:13px 14px;font-size:15px;font-weight:600;margin-bottom:14px}
+.totlabel{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}
+.tot{font-family:Archivo,Inter,sans-serif;font-size:30px;font-weight:800;margin:2px 0 8px}
+.sizeline{color:var(--muted);font-size:14px;margin-bottom:6px}
+.sec{font-family:Archivo,Inter,sans-serif;font-size:16px;margin:18px 0 8px}
+.irow{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14.5px}
+.irow .amt{font-weight:600;white-space:nowrap}
+.subrow{display:flex;justify-content:space-between;padding:8px 0 0;font-weight:700;font-size:15px}
+.foot{color:var(--muted);font-size:13px;margin-top:14px}
+.savedbar{background:var(--demo-bg);border:1px solid var(--demo-line);border-radius:12px;padding:11px 13px;font-size:13.5px;margin-top:16px}
+.newbtn{width:100%;margin-top:14px;padding:14px;border-radius:13px;border:1.5px solid var(--accent);background:transparent;color:var(--accent);font-size:16px;font-weight:700;cursor:pointer}
+.swgroup{font-size:13.5px;font-weight:700;color:var(--muted);margin:14px 0 8px}
+.swatches{display:flex;flex-wrap:wrap;gap:8px}
+.sw{display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font-size:13.5px;font-weight:600;cursor:pointer}
+.sw .dot{width:16px;height:16px;border-radius:50%;border:1px solid rgba(0,0,0,.2);flex:none}
+.sw.sel{border-color:var(--accent);outline:2px solid var(--accent)}
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.ba figure{margin:0}
+.ba .imgbox{aspect-ratio:4/3;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
+.ba img{width:100%;height:100%;object-fit:cover;display:block}
+.ba .ph{display:flex;align-items:center;justify-content:center;height:100%;padding:12px;text-align:center;color:var(--muted);font-size:13px}
+.ba figcaption{font-size:13px;font-weight:600;margin-top:6px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="t">
+    <h1>Room Estimator</h1>
+    <div class="tag" data-i="tagline">See what your project might cost</div>
+  </div>
+  <div class="langwrap">
+    <label for="lang" data-i="language">Language</label>
+    <select id="lang" aria-label="Language">
+      <option value="en">English</option>
+      <option value="es">Español</option>
+      <option value="fr">Français</option>
+      <option value="de">Deutsch</option>
+      <option value="it">Italiano</option>
+      <option value="pt">Português</option>
+      <option value="nl">Nederlands</option>
+      <option value="pl">Polski</option>
+      <option value="ru">Русский</option>
+      <option value="uk">Українська</option>
+      <option value="zh">中文</option>
+      <option value="ja">日本語</option>
+      <option value="ko">한국어</option>
+      <option value="ar">العربية</option>
+      <option value="hi">हिन्दी</option>
+      <option value="vi">Tiếng Việt</option>
+      <option value="tl">Tagalog</option>
+      <option value="ht">Kreyòl Ayisyen</option>
+    </select>
+  </div>
+</header>
+<div class="demobar" data-i="demoBar">Public demo — tap through the whole flow. The estimate at the end is a clearly labeled sample.</div>
+<main>
+  <div id="formView">
+    <section class="card">
+      <h2 data-i="s1">1. Photos of the room</h2>
+      <div class="photogrid" id="photogrid"></div>
+      <input type="file" id="filein" accept="image/jpeg,image/png" multiple class="hidden" />
+      <p class="hint" data-i="s1hint">Take 1–4 photos of the room. Wide shots work best.</p>
+    </section>
+    <section class="card">
+      <h2 data-i="s2">2. What job?</h2>
+      <div class="jobs" id="jobs"></div>
+    </section>
+    <section class="card">
+      <h2 data-i="s3">3. Room size (optional)</h2>
+      <div class="toggles">
+        <button type="button" class="tgl sel" id="tglAi" data-i="estPhotos">Estimate it from the photos</button>
+        <button type="button" class="tgl" id="tglMine" data-i="useMine">Use my measurements</button>
+      </div>
+      <div class="dims hidden" id="dims">
+        <div class="fld"><label class="fl" for="lenin" data-i="len">Length (ft)</label><input type="number" id="lenin" inputmode="decimal" min="1" /></div>
+        <div class="fld"><label class="fl" for="widin" data-i="wid">Width (ft)</label><input type="number" id="widin" inputmode="decimal" min="1" /></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2 data-i="s4">4. Your info</h2>
+      <label class="fl" for="namein" data-i="nm">Your name</label>
+      <input type="text" id="namein" autocomplete="name" />
+      <label class="fl" for="contactin" data-i="ct">Phone or email</label>
+      <input type="text" id="contactin" autocomplete="email" />
+      <label class="fl" for="addrin" data-i="ad">Property address (optional)</label>
+      <input type="text" id="addrin" autocomplete="street-address" />
+      <p class="hint" data-i="infoNote">Your contractor gets your estimate with these details so they can reach you. No account, no password.</p>
+    </section>
+    <div class="alert" id="alertbox" role="alert"></div>
+    <button type="button" class="go" id="gobtn" data-i="go">GET ESTIMATE</button>
+    <div class="working" id="working" data-i="working">Preparing your sample estimate…</div>
+  </div>
+  <div id="resultView" class="hidden"></div>
+</main>
+<script>
+"use strict";
+var JOBS=["paint","flooring","kitchen","bathroom","drywall","remodel"];
+var SAMPLE={
+  paint:   {m:[[170,250],[35,60],[55,85]],     l:[[320,460],[1250,1750],[110,160]]},
+  flooring:{m:[[1400,2100],[180,260],[120,190]],l:[[450,650],[1600,2300],[150,220]]},
+  kitchen: {m:[[2200,3400],[600,900],[350,520]], l:[[700,1000],[3400,4800],[250,380]]},
+  bathroom:{m:[[1600,2500],[420,640],[280,430]], l:[[600,850],[2600,3700],[220,330]]},
+  drywall: {m:[[240,360],[60,95],[45,70]],       l:[[380,540],[950,1350],[100,150]]},
+  remodel: {m:[[3800,5600],[900,1300],[600,900]],l:[[1200,1700],[6500,9200],[400,600]]}
+};
+var SW={
+  walls:[["w1","#EDEAE2"],["w2","#C9CCCE"],["w3","#A8B79A"],["w4","#2B3A55"],["w5","#C0684A"],["w6","#3A3F44"]],
+  floors:[["f1","#C8A878"],["f2","#6E4B32"],["f3","#9AA0A2"],["f4","#E8E8E6"],["f5","#43484C"]],
+  cabs:[["c1","#F2F2F0"],["c2","#2B3A55"],["c3","#2E5339"],["c4","#B98D5E"],["c5","#26282A"]]
+};
+var GROUPS={paint:["walls"],flooring:["floors"],kitchen:["cabs","walls"],bathroom:["walls","floors"],drywall:["walls"],remodel:["walls","floors","cabs"]};
+var GHDR={walls:"wallColors",floors:"floorLooks",cabs:"cabColors"};
+
+var I18N={
+en:{language:"Language",tagline:"See what your project might cost",demoBar:"Public demo — tap through the whole flow. The estimate at the end is a clearly labeled sample.",s1:"1. Photos of the room",add:"+ Add photos",s1hint:"Take 1–4 photos of the room. Wide shots work best.",remove:"Remove photo",s2:"2. What job?",paint:"Paint",flooring:"Flooring",kitchen:"Kitchen refresh",bathroom:"Bathroom refresh",drywall:"Drywall repair",remodel:"Full remodel",s3:"3. Room size (optional)",estPhotos:"Estimate it from the photos",useMine:"Use my measurements",len:"Length (ft)",wid:"Width (ft)",s4:"4. Your info",nm:"Your name",ct:"Phone or email",ad:"Property address (optional)",infoNote:"Your contractor gets your estimate with these details so they can reach you. No account, no password.",go:"GET ESTIMATE",vPhoto:"Add at least one photo first.",vJob:"Pick the job type first.",vName:"Add your name so the contractor knows who this is for.",vContact:"Add a phone number or email so the contractor can reach you.",vType:"Please use JPEG or PNG photos.",working:"Preparing your sample estimate…",yourEst:"Your estimate",demoStamp:"DEMO — SAMPLE ESTIMATE",demoNote:"This demo shows a sample estimate so you can see the format. The full version reads your photos and prices your actual room.",disc:"This is an estimated estimate — not a quote and not a price guarantee. The contractor reviews every estimate before any real pricing.",estTotal:"Estimated total",roomSize:"Room size",ceil:"ceiling",sizePhotos:"estimated from your photos",sizeUser:"your measurements",assumed:"What we assumed",assumedTpl:"Sample figures for a typical {job} job in a mid-size room: standard prep, mid-grade materials, and New England residential labor rates.",materials:"Materials",labor:"Labor",m1:"Materials & supplies (mid-grade)",m2:"Prep materials",m3:"Finish materials",l1:"Prep work",l2:"Main work",l3:"Cleanup & haul-away",footnote:"Priced at New England residential labor rates.",demoSaved:"DEMO — nothing was sent or saved. In the full version, your contractor reviews every estimate here.",startNew:"Start a new estimate",seeDiff:"See it different",seeHint:"Tap a look to re-render your room with just that change.",wallColors:"Wall colors",floorLooks:"Floor looks",cabColors:"Cabinet colors",before:"Before",after:"After",demoRender:"Demo placeholder — in the full version, your room photo is re-rendered here with just that change.",w1:"Warm white",w2:"Soft gray",w3:"Sage green",w4:"Navy blue",w5:"Terracotta",w6:"Charcoal",f1:"Light oak",f2:"Walnut",f3:"Gray wood",f4:"White tile",f5:"Dark slate",c1:"White",c2:"Navy",c3:"Forest green",c4:"Natural oak",c5:"Matte black"},
+es:{language:"Idioma",tagline:"Vea cuánto podría costar su proyecto",demoBar:"Demostración pública — recorra todo el proceso. El presupuesto al final es una muestra claramente marcada.",s1:"1. Fotos de la habitación",add:"+ Agregar fotos",s1hint:"Tome de 1 a 4 fotos de la habitación. Las tomas amplias funcionan mejor.",remove:"Quitar foto",s2:"2. ¿Qué trabajo?",paint:"Pintura",flooring:"Pisos",kitchen:"Renovación de cocina",bathroom:"Renovación de baño",drywall:"Reparación de paneles de yeso",remodel:"Remodelación completa",s3:"3. Tamaño de la habitación (opcional)",estPhotos:"Estimar desde las fotos",useMine:"Usar mis medidas",len:"Largo (pies)",wid:"Ancho (pies)",s4:"4. Sus datos",nm:"Su nombre",ct:"Teléfono o correo electrónico",ad:"Dirección de la propiedad (opcional)",infoNote:"Su contratista recibe su presupuesto con estos datos para poder contactarlo. Sin cuenta, sin contraseña.",go:"OBTENER PRESUPUESTO",vPhoto:"Primero agregue al menos una foto.",vJob:"Primero elija el tipo de trabajo.",vName:"Agregue su nombre para que el contratista sepa para quién es.",vContact:"Agregue un teléfono o correo para que el contratista pueda contactarlo.",vType:"Use fotos JPEG o PNG, por favor.",working:"Preparando su presupuesto de muestra…",yourEst:"Su presupuesto",demoStamp:"DEMOSTRACIÓN — PRESUPUESTO DE MUESTRA",demoNote:"Esta demostración muestra un presupuesto de muestra para que vea el formato. La versión completa lee sus fotos y calcula el precio de su habitación real.",disc:"Esto es un presupuesto estimado — no es una cotización ni una garantía de precio. El contratista revisa cada presupuesto antes de dar un precio real.",estTotal:"Total estimado",roomSize:"Tamaño de la habitación",ceil:"de techo",sizePhotos:"estimado desde sus fotos",sizeUser:"sus medidas",assumed:"Lo que supusimos",assumedTpl:"Cifras de muestra para un trabajo típico de {job} en una habitación mediana: preparación estándar, materiales de gama media y tarifas de mano de obra residencial de Nueva Inglaterra.",materials:"Materiales",labor:"Mano de obra",m1:"Materiales y suministros (gama media)",m2:"Materiales de preparación",m3:"Materiales de acabado",l1:"Trabajo de preparación",l2:"Trabajo principal",l3:"Limpieza y retiro de escombros",footnote:"Precios según tarifas de mano de obra residencial de Nueva Inglaterra.",demoSaved:"DEMOSTRACIÓN — no se envió ni se guardó nada. En la versión completa, su contratista revisa cada presupuesto aquí.",startNew:"Comenzar un nuevo presupuesto",seeDiff:"Véalo diferente",seeHint:"Toque un estilo para volver a generar su habitación con solo ese cambio.",wallColors:"Colores de pared",floorLooks:"Estilos de piso",cabColors:"Colores de gabinetes",before:"Antes",after:"Después",demoRender:"Marcador de demostración — en la versión completa, la foto de su habitación se regenera aquí con solo ese cambio.",w1:"Blanco cálido",w2:"Gris suave",w3:"Verde salvia",w4:"Azul marino",w5:"Terracota",w6:"Carbón",f1:"Roble claro",f2:"Nogal",f3:"Madera gris",f4:"Azulejo blanco",f5:"Pizarra oscura",c1:"Blanco",c2:"Azul marino",c3:"Verde bosque",c4:"Roble natural",c5:"Negro mate"},
+fr:{language:"Langue",tagline:"Voyez combien votre projet pourrait coûter",demoBar:"Démo publique — parcourez tout le processus. Le devis à la fin est un exemple clairement indiqué.",s1:"1. Photos de la pièce",add:"+ Ajouter des photos",s1hint:"Prenez 1 à 4 photos de la pièce. Les plans larges fonctionnent le mieux.",remove:"Retirer la photo",s2:"2. Quel travail ?",paint:"Peinture",flooring:"Revêtement de sol",kitchen:"Rafraîchissement de cuisine",bathroom:"Rafraîchissement de salle de bain",drywall:"Réparation de cloison sèche",remodel:"Rénovation complète",s3:"3. Taille de la pièce (facultatif)",estPhotos:"Estimer à partir des photos",useMine:"Utiliser mes mesures",len:"Longueur (pi)",wid:"Largeur (pi)",s4:"4. Vos coordonnées",nm:"Votre nom",ct:"Téléphone ou e-mail",ad:"Adresse du bien (facultatif)",infoNote:"Votre entrepreneur reçoit votre devis avec ces coordonnées pour pouvoir vous joindre. Aucun compte, aucun mot de passe.",go:"OBTENIR LE DEVIS",vPhoto:"Ajoutez d'abord au moins une photo.",vJob:"Choisissez d'abord le type de travail.",vName:"Ajoutez votre nom pour que l'entrepreneur sache à qui s'adresse le devis.",vContact:"Ajoutez un téléphone ou un e-mail pour que l'entrepreneur puisse vous joindre.",vType:"Veuillez utiliser des photos JPEG ou PNG.",working:"Préparation de votre devis d'exemple…",yourEst:"Votre devis",demoStamp:"DÉMO — DEVIS D'EXEMPLE",demoNote:"Cette démo montre un devis d'exemple pour que vous voyiez le format. La version complète lit vos photos et chiffre votre pièce réelle.",disc:"Ceci est un devis estimé — ni une offre ferme ni une garantie de prix. L'entrepreneur examine chaque devis avant tout prix réel.",estTotal:"Total estimé",roomSize:"Taille de la pièce",ceil:"de plafond",sizePhotos:"estimé à partir de vos photos",sizeUser:"vos mesures",assumed:"Ce que nous avons supposé",assumedTpl:"Chiffres d'exemple pour un travail typique de {job} dans une pièce moyenne : préparation standard, matériaux de gamme moyenne et tarifs de main-d'œuvre résidentielle de la Nouvelle-Angleterre.",materials:"Matériaux",labor:"Main-d'œuvre",m1:"Matériaux et fournitures (gamme moyenne)",m2:"Matériaux de préparation",m3:"Matériaux de finition",l1:"Travaux de préparation",l2:"Travaux principaux",l3:"Nettoyage et enlèvement",footnote:"Prix basés sur les tarifs de main-d'œuvre résidentielle de la Nouvelle-Angleterre.",demoSaved:"DÉMO — rien n'a été envoyé ni enregistré. Dans la version complète, votre entrepreneur examine chaque devis ici.",startNew:"Commencer un nouveau devis",seeDiff:"Voyez-le autrement",seeHint:"Touchez un style pour régénérer votre pièce avec ce seul changement.",wallColors:"Couleurs de mur",floorLooks:"Styles de sol",cabColors:"Couleurs d'armoires",before:"Avant",after:"Après",demoRender:"Espace démo — dans la version complète, la photo de votre pièce est régénérée ici avec ce seul changement.",w1:"Blanc chaud",w2:"Gris doux",w3:"Vert sauge",w4:"Bleu marine",w5:"Terracotta",w6:"Charbon",f1:"Chêne clair",f2:"Noyer",f3:"Bois gris",f4:"Carrelage blanc",f5:"Ardoise foncée",c1:"Blanc",c2:"Bleu marine",c3:"Vert forêt",c4:"Chêne naturel",c5:"Noir mat"},
+de:{language:"Sprache",tagline:"Sehen Sie, was Ihr Projekt kosten könnte",demoBar:"Öffentliche Demo — klicken Sie sich durch den ganzen Ablauf. Die Schätzung am Ende ist ein klar gekennzeichnetes Beispiel.",s1:"1. Fotos vom Raum",add:"+ Fotos hinzufügen",s1hint:"Machen Sie 1–4 Fotos vom Raum. Weitwinkelaufnahmen funktionieren am besten.",remove:"Foto entfernen",s2:"2. Welche Arbeit?",paint:"Streichen",flooring:"Bodenbelag",kitchen:"Küchenauffrischung",bathroom:"Badauffrischung",drywall:"Trockenbau-Reparatur",remodel:"Komplettumbau",s3:"3. Raumgröße (optional)",estPhotos:"Aus den Fotos schätzen",useMine:"Meine Maße verwenden",len:"Länge (ft)",wid:"Breite (ft)",s4:"4. Ihre Daten",nm:"Ihr Name",ct:"Telefon oder E-Mail",ad:"Adresse der Immobilie (optional)",infoNote:"Ihr Handwerker erhält Ihre Schätzung mit diesen Daten, um Sie zu erreichen. Kein Konto, kein Passwort.",go:"SCHÄTZUNG HOLEN",vPhoto:"Fügen Sie zuerst mindestens ein Foto hinzu.",vJob:"Wählen Sie zuerst die Art der Arbeit.",vName:"Geben Sie Ihren Namen an, damit der Handwerker weiß, für wen die Schätzung ist.",vContact:"Geben Sie eine Telefonnummer oder E-Mail an, damit der Handwerker Sie erreichen kann.",vType:"Bitte verwenden Sie JPEG- oder PNG-Fotos.",working:"Ihre Beispielschätzung wird vorbereitet…",yourEst:"Ihre Schätzung",demoStamp:"DEMO — BEISPIELSCHÄTZUNG",demoNote:"Diese Demo zeigt eine Beispielschätzung, damit Sie das Format sehen. Die Vollversion liest Ihre Fotos und berechnet Ihren tatsächlichen Raum.",disc:"Dies ist eine geschätzte Schätzung — kein Angebot und keine Preisgarantie. Der Handwerker prüft jede Schätzung vor jeder echten Preisangabe.",estTotal:"Geschätzte Gesamtsumme",roomSize:"Raumgröße",ceil:"Deckenhöhe",sizePhotos:"aus Ihren Fotos geschätzt",sizeUser:"Ihre Maße",assumed:"Unsere Annahmen",assumedTpl:"Beispielzahlen für eine typische {job}-Arbeit in einem mittelgroßen Raum: Standardvorbereitung, Materialien der mittleren Preisklasse und Arbeitslöhne für Wohnbau in Neuengland.",materials:"Materialien",labor:"Arbeitsleistung",m1:"Materialien & Zubehör (mittlere Preisklasse)",m2:"Vorbereitungsmaterialien",m3:"Endmaterialien",l1:"Vorbereitungsarbeiten",l2:"Hauptarbeiten",l3:"Reinigung & Abtransport",footnote:"Preise auf Basis der Arbeitslöhne für Wohnbau in Neuengland.",demoSaved:"DEMO — es wurde nichts gesendet oder gespeichert. In der Vollversion prüft Ihr Handwerker jede Schätzung hier.",startNew:"Neue Schätzung starten",seeDiff:"Anders ansehen",seeHint:"Tippen Sie auf einen Stil, um Ihren Raum nur mit dieser Änderung neu zu erstellen.",wallColors:"Wandfarben",floorLooks:"Bodenstile",cabColors:"Schrankfarben",before:"Vorher",after:"Nachher",demoRender:"Demo-Platzhalter — in der Vollversion wird Ihr Raumfoto hier nur mit dieser Änderung neu erstellt.",w1:"Warmweiß",w2:"Sanftes Grau",w3:"Salbeigrün",w4:"Marineblau",w5:"Terrakotta",w6:"Anthrazit",f1:"Helle Eiche",f2:"Walnuss",f3:"Graues Holz",f4:"Weiße Fliese",f5:"Dunkler Schiefer",c1:"Weiß",c2:"Marineblau",c3:"Waldgrün",c4:"Natureiche",c5:"Mattschwarz"},
+
+it:{language:"Lingua",tagline:"Scopri quanto potrebbe costare il tuo progetto",demoBar:"Demo pubblica — segui tutto il percorso. La stima alla fine è un esempio chiaramente indicato.",s1:"1. Foto della stanza",add:"+ Aggiungi foto",s1hint:"Scatta da 1 a 4 foto della stanza. Le inquadrature ampie funzionano meglio.",remove:"Rimuovi foto",s2:"2. Che lavoro?",paint:"Pittura",flooring:"Pavimenti",kitchen:"Rinnovo cucina",bathroom:"Rinnovo bagno",drywall:"Riparazione cartongesso",remodel:"Ristrutturazione completa",s3:"3. Dimensioni della stanza (facoltativo)",estPhotos:"Stima dalle foto",useMine:"Usa le mie misure",len:"Lunghezza (piedi)",wid:"Larghezza (piedi)",s4:"4. I tuoi dati",nm:"Il tuo nome",ct:"Telefono o e-mail",ad:"Indirizzo dell'immobile (facoltativo)",infoNote:"L'impresa riceve la tua stima con questi dati per poterti contattare. Nessun account, nessuna password.",go:"OTTIENI LA STIMA",vPhoto:"Prima aggiungi almeno una foto.",vJob:"Prima scegli il tipo di lavoro.",vName:"Aggiungi il tuo nome così l'impresa sa per chi è la stima.",vContact:"Aggiungi un telefono o un'e-mail così l'impresa può contattarti.",vType:"Usa foto JPEG o PNG, per favore.",working:"Preparazione della stima di esempio…",yourEst:"La tua stima",demoStamp:"DEMO — STIMA DI ESEMPIO",demoNote:"Questa demo mostra una stima di esempio per farti vedere il formato. La versione completa legge le tue foto e calcola la tua stanza reale.",disc:"Questa è una stima indicativa — non un preventivo né una garanzia di prezzo. L'impresa esamina ogni stima prima di qualsiasi prezzo reale.",estTotal:"Totale stimato",roomSize:"Dimensioni della stanza",ceil:"di soffitto",sizePhotos:"stimate dalle tue foto",sizeUser:"le tue misure",assumed:"Cosa abbiamo supposto",assumedTpl:"Cifre di esempio per un tipico lavoro di {job} in una stanza media: preparazione standard, materiali di fascia media e tariffe di manodopera residenziale del New England.",materials:"Materiali",labor:"Manodopera",m1:"Materiali e forniture (fascia media)",m2:"Materiali di preparazione",m3:"Materiali di finitura",l1:"Lavori di preparazione",l2:"Lavori principali",l3:"Pulizia e smaltimento",footnote:"Prezzi basati sulle tariffe di manodopera residenziale del New England.",demoSaved:"DEMO — non è stato inviato né salvato nulla. Nella versione completa, l'impresa esamina ogni stima qui.",startNew:"Inizia una nuova stima",seeDiff:"Vedila diversamente",seeHint:"Tocca uno stile per rigenerare la stanza con solo quel cambiamento.",wallColors:"Colori delle pareti",floorLooks:"Stili di pavimento",cabColors:"Colori dei mobili",before:"Prima",after:"Dopo",demoRender:"Segnaposto demo — nella versione completa, la foto della tua stanza viene rigenerata qui con solo quel cambiamento.",w1:"Bianco caldo",w2:"Grigio morbido",w3:"Verde salvia",w4:"Blu navy",w5:"Terracotta",w6:"Carbone",f1:"Rovere chiaro",f2:"Noce",f3:"Legno grigio",f4:"Piastrella bianca",f5:"Ardesia scura",c1:"Bianco",c2:"Blu navy",c3:"Verde foresta",c4:"Rovere naturale",c5:"Nero opaco"},
+pt:{language:"Idioma",tagline:"Veja quanto seu projeto pode custar",demoBar:"Demonstração pública — percorra todo o fluxo. A estimativa no final é um exemplo claramente identificado.",s1:"1. Fotos do cômodo",add:"+ Adicionar fotos",s1hint:"Tire de 1 a 4 fotos do cômodo. Planos abertos funcionam melhor.",remove:"Remover foto",s2:"2. Qual serviço?",paint:"Pintura",flooring:"Piso",kitchen:"Reforma de cozinha",bathroom:"Reforma de banheiro",drywall:"Reparo de drywall",remodel:"Reforma completa",s3:"3. Tamanho do cômodo (opcional)",estPhotos:"Estimar pelas fotos",useMine:"Usar minhas medidas",len:"Comprimento (pés)",wid:"Largura (pés)",s4:"4. Suas informações",nm:"Seu nome",ct:"Telefone ou e-mail",ad:"Endereço do imóvel (opcional)",infoNote:"O profissional recebe sua estimativa com esses dados para entrar em contato. Sem conta, sem senha.",go:"OBTER ESTIMATIVA",vPhoto:"Primeiro adicione pelo menos uma foto.",vJob:"Primeiro escolha o tipo de serviço.",vName:"Adicione seu nome para o profissional saber para quem é.",vContact:"Adicione um telefone ou e-mail para o profissional entrar em contato.",vType:"Use fotos JPEG ou PNG, por favor.",working:"Preparando sua estimativa de exemplo…",yourEst:"Sua estimativa",demoStamp:"DEMO — ESTIMATIVA DE EXEMPLO",demoNote:"Esta demonstração mostra uma estimativa de exemplo para você ver o formato. A versão completa lê suas fotos e calcula o preço do seu cômodo real.",disc:"Esta é uma estimativa aproximada — não é um orçamento nem garantia de preço. O profissional revisa cada estimativa antes de qualquer preço real.",estTotal:"Total estimado",roomSize:"Tamanho do cômodo",ceil:"de pé-direito",sizePhotos:"estimado pelas suas fotos",sizeUser:"suas medidas",assumed:"O que presumimos",assumedTpl:"Valores de exemplo para um serviço típico de {job} em um cômodo médio: preparação padrão, materiais intermediários e tarifas de mão de obra residencial da Nova Inglaterra.",materials:"Materiais",labor:"Mão de obra",m1:"Materiais e suprimentos (intermediários)",m2:"Materiais de preparação",m3:"Materiais de acabamento",l1:"Trabalho de preparação",l2:"Trabalho principal",l3:"Limpeza e remoção",footnote:"Preços com base nas tarifas de mão de obra residencial da Nova Inglaterra.",demoSaved:"DEMO — nada foi enviado ou salvo. Na versão completa, o profissional revisa cada estimativa aqui.",startNew:"Começar uma nova estimativa",seeDiff:"Veja diferente",seeHint:"Toque em um estilo para regenerar seu cômodo só com essa mudança.",wallColors:"Cores de parede",floorLooks:"Estilos de piso",cabColors:"Cores de armários",before:"Antes",after:"Depois",demoRender:"Espaço de demonstração — na versão completa, a foto do seu cômodo é regenerada aqui só com essa mudança.",w1:"Branco quente",w2:"Cinza suave",w3:"Verde sálvia",w4:"Azul-marinho",w5:"Terracota",w6:"Carvão",f1:"Carvalho claro",f2:"Nogueira",f3:"Madeira cinza",f4:"Azulejo branco",f5:"Ardósia escura",c1:"Branco",c2:"Azul-marinho",c3:"Verde floresta",c4:"Carvalho natural",c5:"Preto fosco"},
+nl:{language:"Taal",tagline:"Zie wat uw project ongeveer kan kosten",demoBar:"Openbare demo — doorloop de hele stroom. De schatting aan het einde is een duidelijk gemarkeerd voorbeeld.",s1:"1. Foto's van de kamer",add:"+ Foto's toevoegen",s1hint:"Maak 1–4 foto's van de kamer. Brede opnamen werken het best.",remove:"Foto verwijderen",s2:"2. Welke klus?",paint:"Schilderen",flooring:"Vloeren",kitchen:"Keuken opfrissen",bathroom:"Badkamer opfrissen",drywall:"Gipsplaat repareren",remodel:"Volledige verbouwing",s3:"3. Kamergrootte (optioneel)",estPhotos:"Schatten uit de foto's",useMine:"Mijn maten gebruiken",len:"Lengte (ft)",wid:"Breedte (ft)",s4:"4. Uw gegevens",nm:"Uw naam",ct:"Telefoon of e-mail",ad:"Adres van de woning (optioneel)",infoNote:"Uw aannemer ontvangt uw schatting met deze gegevens om u te bereiken. Geen account, geen wachtwoord.",go:"SCHATTING OPHALEN",vPhoto:"Voeg eerst minstens één foto toe.",vJob:"Kies eerst het type klus.",vName:"Voeg uw naam toe zodat de aannemer weet voor wie het is.",vContact:"Voeg een telefoonnummer of e-mail toe zodat de aannemer u kan bereiken.",vType:"Gebruik JPEG- of PNG-foto's.",working:"Uw voorbeeldschatting wordt voorbereid…",yourEst:"Uw schatting",demoStamp:"DEMO — VOORBEELDSCHATTING",demoNote:"Deze demo toont een voorbeeldschatting zodat u het formaat ziet. De volledige versie leest uw foto's en berekent uw echte kamer.",disc:"Dit is een geschatte schatting — geen offerte en geen prijsgarantie. De aannemer beoordeelt elke schatting vóór echte prijzen.",estTotal:"Geschat totaal",roomSize:"Kamergrootte",ceil:"plafondhoogte",sizePhotos:"geschat uit uw foto's",sizeUser:"uw maten",assumed:"Wat we aannamen",assumedTpl:"Voorbeeldbedragen voor een typische {job}-klus in een middelgrote kamer: standaardvoorbereiding, middenklasse materialen en arbeidstarieven voor woningbouw in New England.",materials:"Materialen",labor:"Arbeid",m1:"Materialen & benodigdheden (middenklasse)",m2:"Voorbereidingsmaterialen",m3:"Afwerkingsmaterialen",l1:"Voorbereidingswerk",l2:"Hoofdwerk",l3:"Opruimen & afvoeren",footnote:"Geprijsd tegen arbeidstarieven voor woningbouw in New England.",demoSaved:"DEMO — er is niets verzonden of opgeslagen. In de volledige versie beoordeelt uw aannemer elke schatting hier.",startNew:"Nieuwe schatting starten",seeDiff:"Zie het anders",seeHint:"Tik op een stijl om uw kamer opnieuw te genereren met alleen die verandering.",wallColors:"Muurkleuren",floorLooks:"Vloerstijlen",cabColors:"Kastkleuren",before:"Voor",after:"Na",demoRender:"Demo-plaatshouder — in de volledige versie wordt uw kamerfoto hier opnieuw gegenereerd met alleen die verandering.",w1:"Warm wit",w2:"Zacht grijs",w3:"Saliegroen",w4:"Marineblauw",w5:"Terracotta",w6:"Houtskool",f1:"Licht eiken",f2:"Walnoot",f3:"Grijs hout",f4:"Witte tegel",f5:"Donkere leisteen",c1:"Wit",c2:"Marineblauw",c3:"Bosgroen",c4:"Naturel eiken",c5:"Matzwart"},
+pl:{language:"Język",tagline:"Zobacz, ile może kosztować Twój projekt",demoBar:"Publiczna wersja demo — przejdź przez cały proces. Wycena na końcu to wyraźnie oznaczony przykład.",s1:"1. Zdjęcia pokoju",add:"+ Dodaj zdjęcia",s1hint:"Zrób od 1 do 4 zdjęć pokoju. Najlepiej sprawdzają się szerokie ujęcia.",remove:"Usuń zdjęcie",s2:"2. Jaka praca?",paint:"Malowanie",flooring:"Podłogi",kitchen:"Odświeżenie kuchni",bathroom:"Odświeżenie łazienki",drywall:"Naprawa płyt gipsowych",remodel:"Pełny remont",s3:"3. Rozmiar pokoju (opcjonalnie)",estPhotos:"Oszacuj ze zdjęć",useMine:"Użyj moich wymiarów",len:"Długość (ft)",wid:"Szerokość (ft)",s4:"4. Twoje dane",nm:"Twoje imię i nazwisko",ct:"Telefon lub e-mail",ad:"Adres nieruchomości (opcjonalnie)",infoNote:"Wykonawca otrzyma Twoją wycenę z tymi danymi, aby mógł się z Tobą skontaktować. Bez konta, bez hasła.",go:"POBIERZ WYCENĘ",vPhoto:"Najpierw dodaj co najmniej jedno zdjęcie.",vJob:"Najpierw wybierz rodzaj pracy.",vName:"Dodaj swoje imię, aby wykonawca wiedział, dla kogo jest wycena.",vContact:"Dodaj numer telefonu lub e-mail, aby wykonawca mógł się skontaktować.",vType:"Użyj zdjęć JPEG lub PNG.",working:"Przygotowywanie przykładowej wyceny…",yourEst:"Twoja wycena",demoStamp:"DEMO — PRZYKŁADOWA WYCENA",demoNote:"To demo pokazuje przykładową wycenę, abyś zobaczył format. Pełna wersja odczytuje Twoje zdjęcia i wycenia Twój prawdziwy pokój.",disc:"To jest szacunkowa wycena — nie oferta ani gwarancja ceny. Wykonawca sprawdza każdą wycenę przed podaniem prawdziwej ceny.",estTotal:"Szacunkowa suma",roomSize:"Rozmiar pokoju",ceil:"wysokości sufitu",sizePhotos:"oszacowane z Twoich zdjęć",sizeUser:"Twoje wymiary",assumed:"Co założyliśmy",assumedTpl:"Przykładowe kwoty dla typowej pracy {job} w średnim pokoju: standardowe przygotowanie, materiały średniej klasy i stawki robocizny mieszkaniowej w Nowej Anglii.",materials:"Materiały",labor:"Robocizna",m1:"Materiały i akcesoria (średnia klasa)",m2:"Materiały przygotowawcze",m3:"Materiały wykończeniowe",l1:"Prace przygotowawcze",l2:"Prace główne",l3:"Sprzątanie i wywóz",footnote:"Ceny według stawek robocizny mieszkaniowej w Nowej Anglii.",demoSaved:"DEMO — nic nie zostało wysłane ani zapisane. W pełnej wersji wykonawca sprawdza każdą wycenę tutaj.",startNew:"Rozpocznij nową wycenę",seeDiff:"Zobacz inaczej",seeHint:"Dotknij stylu, aby wygenerować pokój tylko z tą zmianą.",wallColors:"Kolory ścian",floorLooks:"Style podłóg",cabColors:"Kolory szafek",before:"Przed",after:"Po",demoRender:"Miejsce demo — w pełnej wersji zdjęcie Twojego pokoju jest tu generowane tylko z tą zmianą.",w1:"Ciepła biel",w2:"Delikatna szarość",w3:"Szałwiowa zieleń",w4:"Granat",w5:"Terakota",w6:"Grafit",f1:"Jasny dąb",f2:"Orzech",f3:"Szare drewno",f4:"Biała płytka",f5:"Ciemny łupek",c1:"Biały",c2:"Granat",c3:"Leśna zieleń",c4:"Naturalny dąb",c5:"Matowa czerń"},
+
+ru:{language:"Язык",tagline:"Узнайте, сколько может стоить ваш проект",demoBar:"Публичная демо-версия — пройдите весь процесс. Смета в конце — чётко обозначенный образец.",s1:"1. Фотографии комнаты",add:"+ Добавить фото",s1hint:"Сделайте от 1 до 4 фотографий комнаты. Лучше всего подходят широкие планы.",remove:"Удалить фото",s2:"2. Какая работа?",paint:"Покраска",flooring:"Напольные покрытия",kitchen:"Обновление кухни",bathroom:"Обновление ванной",drywall:"Ремонт гипсокартона",remodel:"Полный ремонт",s3:"3. Размер комнаты (необязательно)",estPhotos:"Оценить по фотографиям",useMine:"Использовать мои размеры",len:"Длина (футы)",wid:"Ширина (футы)",s4:"4. Ваши данные",nm:"Ваше имя",ct:"Телефон или e-mail",ad:"Адрес объекта (необязательно)",infoNote:"Подрядчик получит вашу смету с этими данными, чтобы связаться с вами. Без аккаунта и пароля.",go:"ПОЛУЧИТЬ СМЕТУ",vPhoto:"Сначала добавьте хотя бы одно фото.",vJob:"Сначала выберите вид работы.",vName:"Укажите имя, чтобы подрядчик знал, для кого смета.",vContact:"Укажите телефон или e-mail, чтобы подрядчик мог связаться с вами.",vType:"Используйте фотографии JPEG или PNG.",working:"Подготовка образцовой сметы…",yourEst:"Ваша смета",demoStamp:"ДЕМО — ОБРАЗЦОВАЯ СМЕТА",demoNote:"Эта демо-версия показывает образцовую смету, чтобы вы видели формат. Полная версия читает ваши фотографии и рассчитывает вашу настоящую комнату.",disc:"Это приблизительная смета — не предложение и не гарантия цены. Подрядчик проверяет каждую смету перед любой реальной ценой.",estTotal:"Предварительный итог",roomSize:"Размер комнаты",ceil:"высота потолка",sizePhotos:"оценено по вашим фотографиям",sizeUser:"ваши размеры",assumed:"Что мы предположили",assumedTpl:"Образцовые цифры для типичной работы «{job}» в комнате среднего размера: стандартная подготовка, материалы среднего класса и расценки на жилищные работы в Новой Англии.",materials:"Материалы",labor:"Работа",m1:"Материалы и расходники (средний класс)",m2:"Подготовительные материалы",m3:"Отделочные материалы",l1:"Подготовительные работы",l2:"Основные работы",l3:"Уборка и вывоз",footnote:"Цены по расценкам на жилищные работы в Новой Англии.",demoSaved:"ДЕМО — ничего не было отправлено или сохранено. В полной версии подрядчик проверяет каждую смету здесь.",startNew:"Начать новую смету",seeDiff:"Посмотреть по-другому",seeHint:"Нажмите на стиль, чтобы перегенерировать комнату только с этим изменением.",wallColors:"Цвета стен",floorLooks:"Виды полов",cabColors:"Цвета шкафов",before:"До",after:"После",demoRender:"Демо-заглушка — в полной версии фотография вашей комнаты перегенерируется здесь только с этим изменением.",w1:"Тёплый белый",w2:"Мягкий серый",w3:"Шалфейно-зелёный",w4:"Тёмно-синий",w5:"Терракота",w6:"Угольный",f1:"Светлый дуб",f2:"Орех",f3:"Серое дерево",f4:"Белая плитка",f5:"Тёмный сланец",c1:"Белый",c2:"Тёмно-синий",c3:"Лесной зелёный",c4:"Натуральный дуб",c5:"Матовый чёрный"},
+uk:{language:"Мова",tagline:"Дізнайтеся, скільки може коштувати ваш проєкт",demoBar:"Публічна демо-версія — пройдіть увесь процес. Кошторис наприкінці — чітко позначений зразок.",s1:"1. Фотографії кімнати",add:"+ Додати фото",s1hint:"Зробіть від 1 до 4 фотографій кімнати. Найкраще підходять широкі плани.",remove:"Видалити фото",s2:"2. Яка робота?",paint:"Фарбування",flooring:"Підлогові покриття",kitchen:"Оновлення кухні",bathroom:"Оновлення ванної",drywall:"Ремонт гіпсокартону",remodel:"Повний ремонт",s3:"3. Розмір кімнати (необов'язково)",estPhotos:"Оцінити за фотографіями",useMine:"Використати мої розміри",len:"Довжина (фути)",wid:"Ширина (фути)",s4:"4. Ваші дані",nm:"Ваше ім'я",ct:"Телефон або e-mail",ad:"Адреса об'єкта (необов'язково)",infoNote:"Підрядник отримає ваш кошторис із цими даними, щоб зв'язатися з вами. Без облікового запису й пароля.",go:"ОТРИМАТИ КОШТОРИС",vPhoto:"Спочатку додайте хоча б одне фото.",vJob:"Спочатку виберіть вид роботи.",vName:"Вкажіть ім'я, щоб підрядник знав, для кого кошторис.",vContact:"Вкажіть телефон або e-mail, щоб підрядник міг зв'язатися з вами.",vType:"Використовуйте фотографії JPEG або PNG.",working:"Підготовка зразкового кошторису…",yourEst:"Ваш кошторис",demoStamp:"ДЕМО — ЗРАЗКОВИЙ КОШТОРИС",demoNote:"Ця демо-версія показує зразковий кошторис, щоб ви бачили формат. Повна версія читає ваші фотографії та розраховує вашу справжню кімнату.",disc:"Це приблизний кошторис — не пропозиція і не гарантія ціни. Підрядник перевіряє кожен кошторис перед будь-якою реальною ціною.",estTotal:"Попередній підсумок",roomSize:"Розмір кімнати",ceil:"висота стелі",sizePhotos:"оцінено за вашими фотографіями",sizeUser:"ваші розміри",assumed:"Що ми припустили",assumedTpl:"Зразкові цифри для типової роботи «{job}» у кімнаті середнього розміру: стандартна підготовка, матеріали середнього класу та розцінки на житлові роботи в Новій Англії.",materials:"Матеріали",labor:"Робота",m1:"Матеріали та витратні матеріали (середній клас)",m2:"Підготовчі матеріали",m3:"Оздоблювальні матеріали",l1:"Підготовчі роботи",l2:"Основні роботи",l3:"Прибирання та вивезення",footnote:"Ціни за розцінками на житлові роботи в Новій Англії.",demoSaved:"ДЕМО — нічого не було надіслано чи збережено. У повній версії підрядник перевіряє кожен кошторис тут.",startNew:"Почати новий кошторис",seeDiff:"Подивитися інакше",seeHint:"Торкніться стилю, щоб перегенерувати кімнату лише з цією зміною.",wallColors:"Кольори стін",floorLooks:"Види підлоги",cabColors:"Кольори шаф",before:"До",after:"Після",demoRender:"Демо-заглушка — у повній версії фотографія вашої кімнати перегенеровується тут лише з цією зміною.",w1:"Теплий білий",w2:"М'який сірий",w3:"Шавлієво-зелений",w4:"Темно-синій",w5:"Теракота",w6:"Вугільний",f1:"Світлий дуб",f2:"Горіх",f3:"Сіре дерево",f4:"Біла плитка",f5:"Темний сланець",c1:"Білий",c2:"Темно-синій",c3:"Лісовий зелений",c4:"Натуральний дуб",c5:"Матовий чорний"},
+zh:{language:"语言",tagline:"看看您的项目大概需要多少钱",demoBar:"公开演示 — 请走完整个流程。最后的估价是明确标注的示例。",s1:"1. 房间照片",add:"+ 添加照片",s1hint:"拍摄 1–4 张房间照片。广角照片效果最好。",remove:"删除照片",s2:"2. 做什么工程？",paint:"刷漆",flooring:"地板",kitchen:"厨房翻新",bathroom:"浴室翻新",drywall:"石膏板维修",remodel:"全面装修",s3:"3. 房间尺寸（可选）",estPhotos:"根据照片估算",useMine:"使用我的尺寸",len:"长度（英尺）",wid:"宽度（英尺）",s4:"4. 您的信息",nm:"您的姓名",ct:"电话或电子邮件",ad:"房产地址（可选）",infoNote:"承包商会收到带有这些信息的估价，以便联系您。无需账户，无需密码。",go:"获取估价",vPhoto:"请先添加至少一张照片。",vJob:"请先选择工程类型。",vName:"请填写姓名，让承包商知道这是为谁做的。",vContact:"请填写电话或电子邮件，方便承包商联系您。",vType:"请使用 JPEG 或 PNG 照片。",working:"正在准备示例估价…",yourEst:"您的估价",demoStamp:"演示 — 示例估价",demoNote:"本演示展示一份示例估价，让您了解格式。完整版会读取您的照片并为您的真实房间定价。",disc:"这是一份估算估价 — 不是报价，也不保证价格。承包商会在任何真实定价前审核每一份估价。",estTotal:"估算总价",roomSize:"房间尺寸",ceil:"天花板高度",sizePhotos:"根据您的照片估算",sizeUser:"您的尺寸",assumed:"我们的假设",assumedTpl:"中等大小房间中典型{job}工程的示例数字：标准准备、中档材料，以及新英格兰住宅人工费率。",materials:"材料",labor:"人工",m1:"材料与用品（中档）",m2:"准备材料",m3:"饰面材料",l1:"准备工作",l2:"主要工作",l3:"清理与清运",footnote:"按新英格兰住宅人工费率定价。",demoSaved:"演示 — 未发送或保存任何内容。在完整版中，承包商会在这里审核每一份估价。",startNew:"开始新的估价",seeDiff:"换个样子看看",seeHint:"点按一种风格，仅用该改动重新生成您的房间。",wallColors:"墙面颜色",floorLooks:"地板风格",cabColors:"柜子颜色",before:"之前",after:"之后",demoRender:"演示占位 — 在完整版中，您的房间照片会在这里仅按该改动重新生成。",w1:"暖白色",w2:"柔和灰",w3:"鼠尾草绿",w4:"藏青色",w5:"陶土色",w6:"炭灰色",f1:"浅橡木",f2:"胡桃木",f3:"灰木色",f4:"白色瓷砖",f5:"深石板色",c1:"白色",c2:"藏青色",c3:"森林绿",c4:"天然橡木",c5:"哑光黑"},
+ja:{language:"言語",tagline:"プロジェクトの概算費用を確認できます",demoBar:"公開デモ — 全体の流れをお試しください。最後の見積もりは明確に表示されたサンプルです。",s1:"1. 部屋の写真",add:"+ 写真を追加",s1hint:"部屋の写真を1〜4枚撮ってください。広く撮った写真が最適です。",remove:"写真を削除",s2:"2. どんな工事？",paint:"塗装",flooring:"床材",kitchen:"キッチンのリフレッシュ",bathroom:"バスルームのリフレッシュ",drywall:"石膏ボードの修理",remodel:"フルリフォーム",s3:"3. 部屋のサイズ（任意）",estPhotos:"写真から推定する",useMine:"自分の寸法を使う",len:"長さ（フィート）",wid:"幅（フィート）",s4:"4. お客様情報",nm:"お名前",ct:"電話またはメール",ad:"物件の住所（任意）",infoNote:"業者はこの情報とともに見積もりを受け取り、ご連絡します。アカウントもパスワードも不要です。",go:"見積もりを取得",vPhoto:"まず写真を少なくとも1枚追加してください。",vJob:"まず工事の種類を選んでください。",vName:"業者が誰の見積もりか分かるよう、お名前を追加してください。",vContact:"業者が連絡できるよう、電話番号またはメールを追加してください。",vType:"JPEGまたはPNGの写真をご使用ください。",working:"サンプル見積もりを準備しています…",yourEst:"あなたの見積もり",demoStamp:"デモ — サンプル見積もり",demoNote:"このデモでは形式が分かるようサンプル見積もりを表示しています。完全版では写真を読み取り、実際の部屋で価格を算出します。",disc:"これは概算の見積もりです — 正式な見積書でも価格保証でもありません。業者は実際の価格提示前にすべての見積もりを確認します。",estTotal:"概算合計",roomSize:"部屋のサイズ",ceil:"天井高",sizePhotos:"写真から推定",sizeUser:"あなたの寸法",assumed:"前提条件",assumedTpl:"中くらいの部屋での一般的な{job}工事のサンプル数値：標準的な下準備、中級の材料、ニューイングランドの住宅労務単価。",materials:"材料",labor:"労務",m1:"材料と用品（中級）",m2:"下準備の材料",m3:"仕上げの材料",l1:"下準備作業",l2:"本作業",l3:"清掃と片付け",footnote:"ニューイングランドの住宅労務単価で算出。",demoSaved:"デモ — 何も送信・保存されていません。完全版では業者がここですべての見積もりを確認します。",startNew:"新しい見積もりを始める",seeDiff:"違う雰囲気で見る",seeHint:"スタイルをタップすると、その変更だけで部屋を再生成します。",wallColors:"壁の色",floorLooks:"床のスタイル",cabColors:"キャビネットの色",before:"前",after:"後",demoRender:"デモ用プレースホルダー — 完全版では、あなたの部屋の写真がその変更だけでここに再生成されます。",w1:"ウォームホワイト",w2:"ソフトグレー",w3:"セージグリーン",w4:"ネイビーブルー",w5:"テラコッタ",w6:"チャコール",f1:"ライトオーク",f2:"ウォールナット",f3:"グレーウッド",f4:"ホワイトタイル",f5:"ダークスレート",c1:"ホワイト",c2:"ネイビー",c3:"フォレストグリーン",c4:"ナチュラルオーク",c5:"マットブラック"},
+
+ko:{language:"언어",tagline:"프로젝트 비용이 대략 얼마인지 확인하세요",demoBar:"공개 데모 — 전체 과정을 직접 눌러 보세요. 마지막 견적은 명확히 표시된 샘플입니다.",s1:"1. 방 사진",add:"+ 사진 추가",s1hint:"방 사진 1~4장을 찍으세요. 넓게 찍은 사진이 가장 좋습니다.",remove:"사진 삭제",s2:"2. 어떤 작업인가요?",paint:"페인트",flooring:"바닥재",kitchen:"주방 리프레시",bathroom:"욕실 리프레시",drywall:"석고보드 수리",remodel:"전체 리모델링",s3:"3. 방 크기 (선택)",estPhotos:"사진으로 추정하기",useMine:"내 치수 사용",len:"길이 (피트)",wid:"너비 (피트)",s4:"4. 내 정보",nm:"이름",ct:"전화 또는 이메일",ad:"부동산 주소 (선택)",infoNote:"시공업체가 연락할 수 있도록 이 정보와 함께 견적을 받습니다. 계정도 비밀번호도 필요 없습니다.",go:"견적 받기",vPhoto:"먼저 사진을 최소 1장 추가하세요.",vJob:"먼저 작업 유형을 선택하세요.",vName:"시공업체가 누구를 위한 견적인지 알 수 있도록 이름을 추가하세요.",vContact:"시공업체가 연락할 수 있도록 전화번호나 이메일을 추가하세요.",vType:"JPEG 또는 PNG 사진을 사용하세요.",working:"샘플 견적을 준비 중입니다…",yourEst:"내 견적",demoStamp:"데모 — 샘플 견적",demoNote:"이 데모는 형식을 볼 수 있도록 샘플 견적을 보여줍니다. 정식 버전은 사진을 읽고 실제 방의 가격을 산정합니다.",disc:"이것은 추정 견적입니다 — 확정 견적도, 가격 보장도 아닙니다. 시공업체는 실제 가격 제시 전에 모든 견적을 검토합니다.",estTotal:"추정 총액",roomSize:"방 크기",ceil:"천장 높이",sizePhotos:"사진으로 추정",sizeUser:"내 치수",assumed:"가정한 내용",assumedTpl:"중간 크기 방의 일반적인 {job} 작업에 대한 샘플 수치: 표준 준비, 중급 자재, 뉴잉글랜드 주거 노임 단가.",materials:"자재",labor:"노무",m1:"자재 및 소모품 (중급)",m2:"준비 자재",m3:"마감 자재",l1:"준비 작업",l2:"본 작업",l3:"청소 및 반출",footnote:"뉴잉글랜드 주거 노임 단가 기준.",demoSaved:"데모 — 아무것도 전송되거나 저장되지 않았습니다. 정식 버전에서는 시공업체가 여기서 모든 견적을 검토합니다.",startNew:"새 견적 시작",seeDiff:"다르게 보기",seeHint:"스타일을 누르면 그 변경만으로 방을 다시 생성합니다.",wallColors:"벽 색상",floorLooks:"바닥 스타일",cabColors:"캐비닛 색상",before:"전",after:"후",demoRender:"데모 자리 표시자 — 정식 버전에서는 방 사진이 그 변경만으로 여기에 다시 생성됩니다.",w1:"웜 화이트",w2:"소프트 그레이",w3:"세이지 그린",w4:"네이비 블루",w5:"테라코타",w6:"차콜",f1:"라이트 오크",f2:"월넛",f3:"그레이 우드",f4:"화이트 타일",f5:"다크 슬레이트",c1:"화이트",c2:"네이비",c3:"포레스트 그린",c4:"내추럴 오크",c5:"매트 블랙"},
+ar:{language:"اللغة",tagline:"اعرف كم قد يكلّف مشروعك",demoBar:"عرض تجريبي عام — جرّب كل الخطوات. التقدير في النهاية عيّنة موسومة بوضوح.",s1:"1. صور الغرفة",add:"+ إضافة صور",s1hint:"التقط من 1 إلى 4 صور للغرفة. الصور الواسعة تعمل بشكل أفضل.",remove:"إزالة الصورة",s2:"2. ما العمل المطلوب؟",paint:"دهان",flooring:"أرضيات",kitchen:"تجديد المطبخ",bathroom:"تجديد الحمام",drywall:"إصلاح الجبس",remodel:"تجديد كامل",s3:"3. حجم الغرفة (اختياري)",estPhotos:"التقدير من الصور",useMine:"استخدام مقاساتي",len:"الطول (قدم)",wid:"العرض (قدم)",s4:"4. بياناتك",nm:"اسمك",ct:"الهاتف أو البريد الإلكتروني",ad:"عنوان العقار (اختياري)",infoNote:"يتلقى المقاول تقديرك مع هذه البيانات ليتمكن من التواصل معك. بدون حساب وبدون كلمة مرور.",go:"احصل على التقدير",vPhoto:"أضف صورة واحدة على الأقل أولاً.",vJob:"اختر نوع العمل أولاً.",vName:"أضف اسمك حتى يعرف المقاول لمن هذا التقدير.",vContact:"أضف رقم هاتف أو بريدًا إلكترونيًا حتى يتمكن المقاول من التواصل معك.",vType:"يرجى استخدام صور JPEG أو PNG.",working:"جارٍ تجهيز التقدير التجريبي…",yourEst:"تقديرك",demoStamp:"عرض تجريبي — تقدير عيّنة",demoNote:"يُظهر هذا العرض تقديرًا تجريبيًا لترى الشكل. النسخة الكاملة تقرأ صورك وتسعّر غرفتك الحقيقية.",disc:"هذا تقدير تقريبي — ليس عرض سعر ولا ضمانًا للسعر. يراجع المقاول كل تقدير قبل أي تسعير حقيقي.",estTotal:"المجموع التقديري",roomSize:"حجم الغرفة",ceil:"ارتفاع السقف",sizePhotos:"مقدّر من صورك",sizeUser:"مقاساتك",assumed:"ما افترضناه",assumedTpl:"أرقام تجريبية لعمل {job} نموذجي في غرفة متوسطة الحجم: تجهيز قياسي ومواد متوسطة الدرجة وأسعار عمالة سكنية في نيو إنجلاند.",materials:"المواد",labor:"العمالة",m1:"مواد ومستلزمات (درجة متوسطة)",m2:"مواد التجهيز",m3:"مواد التشطيب",l1:"أعمال التجهيز",l2:"الأعمال الرئيسية",l3:"التنظيف والإزالة",footnote:"مُسعّر وفق أسعار العمالة السكنية في نيو إنجلاند.",demoSaved:"عرض تجريبي — لم يُرسل أو يُحفظ أي شيء. في النسخة الكاملة، يراجع المقاول كل تقدير هنا.",startNew:"ابدأ تقديرًا جديدًا",seeDiff:"شاهده بشكل مختلف",seeHint:"انقر على نمط لإعادة توليد غرفتك بهذا التغيير فقط.",wallColors:"ألوان الجدران",floorLooks:"أنماط الأرضيات",cabColors:"ألوان الخزائن",before:"قبل",after:"بعد",demoRender:"عنصر نائب للعرض التجريبي — في النسخة الكاملة، تُعاد توليد صورة غرفتك هنا بهذا التغيير فقط.",w1:"أبيض دافئ",w2:"رمادي ناعم",w3:"أخضر مريمي",w4:"أزرق كحلي",w5:"طيني",w6:"فحمي",f1:"بلوط فاتح",f2:"جوز",f3:"خشب رمادي",f4:"بلاط أبيض",f5:"أردواز داكن",c1:"أبيض",c2:"كحلي",c3:"أخضر غابي",c4:"بلوط طبيعي",c5:"أسود مطفي"},
+hi:{language:"भाषा",tagline:"देखें आपके प्रोजेक्ट की लागत कितनी हो सकती है",demoBar:"सार्वजनिक डेमो — पूरा प्रवाह आज़माएँ। अंत का अनुमान स्पष्ट रूप से चिह्नित नमूना है।",s1:"1. कमरे की तस्वीरें",add:"+ तस्वीरें जोड़ें",s1hint:"कमरे की 1–4 तस्वीरें लें। चौड़े शॉट सबसे अच्छे रहते हैं।",remove:"तस्वीर हटाएँ",s2:"2. कौन सा काम?",paint:"पेंट",flooring:"फ़र्श",kitchen:"रसोई का नवीनीकरण",bathroom:"बाथरूम का नवीनीकरण",drywall:"ड्राईवॉल मरम्मत",remodel:"पूरा नवीनीकरण",s3:"3. कमरे का आकार (वैकल्पिक)",estPhotos:"तस्वीरों से अनुमान लगाएँ",useMine:"मेरे माप उपयोग करें",len:"लंबाई (फ़ीट)",wid:"चौड़ाई (फ़ीट)",s4:"4. आपकी जानकारी",nm:"आपका नाम",ct:"फ़ोन या ईमेल",ad:"संपत्ति का पता (वैकल्पिक)",infoNote:"ठेकेदार को आपका अनुमान इन विवरणों के साथ मिलता है ताकि वह आपसे संपर्क कर सके। कोई खाता नहीं, कोई पासवर्ड नहीं।",go:"अनुमान प्राप्त करें",vPhoto:"पहले कम से कम एक तस्वीर जोड़ें।",vJob:"पहले काम का प्रकार चुनें।",vName:"अपना नाम जोड़ें ताकि ठेकेदार को पता चले यह किसके लिए है।",vContact:"फ़ोन नंबर या ईमेल जोड़ें ताकि ठेकेदार संपर्क कर सके।",vType:"कृपया JPEG या PNG तस्वीरें उपयोग करें।",working:"आपका नमूना अनुमान तैयार हो रहा है…",yourEst:"आपका अनुमान",demoStamp:"डेमो — नमूना अनुमान",demoNote:"यह डेमो प्रारूप दिखाने के लिए नमूना अनुमान दिखाता है। पूर्ण संस्करण आपकी तस्वीरें पढ़कर आपके असली कमरे की कीमत लगाता है।",disc:"यह एक अनुमानित अनुमान है — न कोटेशन है, न कीमत की गारंटी। ठेकेदार किसी भी वास्तविक मूल्य से पहले हर अनुमान की समीक्षा करता है।",estTotal:"अनुमानित कुल",roomSize:"कमरे का आकार",ceil:"छत की ऊँचाई",sizePhotos:"आपकी तस्वीरों से अनुमानित",sizeUser:"आपके माप",assumed:"हमने क्या माना",assumedTpl:"मध्यम आकार के कमरे में सामान्य {job} काम के नमूना आंकड़े: मानक तैयारी, मध्यम श्रेणी की सामग्री, और न्यू इंग्लैंड आवासीय श्रम दरें।",materials:"सामग्री",labor:"श्रम",m1:"सामग्री और आपूर्ति (मध्यम श्रेणी)",m2:"तैयारी सामग्री",m3:"फ़िनिश सामग्री",l1:"तैयारी का काम",l2:"मुख्य काम",l3:"सफ़ाई और हटाना",footnote:"न्यू इंग्लैंड आवासीय श्रम दरों पर मूल्यित।",demoSaved:"डेमो — कुछ भी भेजा या सहेजा नहीं गया। पूर्ण संस्करण में, ठेकेदार हर अनुमान की समीक्षा यहाँ करता है।",startNew:"नया अनुमान शुरू करें",seeDiff:"इसे अलग देखें",seeHint:"किसी लुक पर टैप करें — आपका कमरा सिर्फ़ उसी बदलाव के साथ फिर से बनेगा।",wallColors:"दीवार के रंग",floorLooks:"फ़र्श के लुक",cabColors:"अलमारी के रंग",before:"पहले",after:"बाद",demoRender:"डेमो प्लेसहोल्डर — पूर्ण संस्करण में, आपके कमरे की तस्वीर सिर्फ़ उसी बदलाव के साथ यहाँ फिर से बनती है।",w1:"गर्म सफ़ेद",w2:"हल्का स्लेटी",w3:"सेज हरा",w4:"गहरा नीला",w5:"टेराकोटा",w6:"चारकोल",f1:"हल्का ओक",f2:"अखरोट",f3:"स्लेटी लकड़ी",f4:"सफ़ेद टाइल",f5:"गहरा स्लेट",c1:"सफ़ेद",c2:"गहरा नीला",c3:"जंगली हरा",c4:"प्राकृतिक ओक",c5:"मैट काला"},
+vi:{language:"Ngôn ngữ",tagline:"Xem dự án của bạn có thể tốn bao nhiêu",demoBar:"Bản demo công khai — hãy bấm qua toàn bộ quy trình. Báo giá ở cuối là mẫu được ghi rõ.",s1:"1. Ảnh của phòng",add:"+ Thêm ảnh",s1hint:"Chụp 1–4 ảnh của phòng. Ảnh góc rộng cho kết quả tốt nhất.",remove:"Xóa ảnh",s2:"2. Công việc gì?",paint:"Sơn",flooring:"Sàn",kitchen:"Làm mới nhà bếp",bathroom:"Làm mới phòng tắm",drywall:"Sửa tường thạch cao",remodel:"Cải tạo toàn bộ",s3:"3. Kích thước phòng (không bắt buộc)",estPhotos:"Ước tính từ ảnh",useMine:"Dùng số đo của tôi",len:"Chiều dài (ft)",wid:"Chiều rộng (ft)",s4:"4. Thông tin của bạn",nm:"Tên của bạn",ct:"Điện thoại hoặc email",ad:"Địa chỉ bất động sản (không bắt buộc)",infoNote:"Nhà thầu nhận báo giá của bạn kèm thông tin này để liên hệ. Không cần tài khoản, không cần mật khẩu.",go:"NHẬN BÁO GIÁ",vPhoto:"Trước tiên hãy thêm ít nhất một ảnh.",vJob:"Trước tiên hãy chọn loại công việc.",vName:"Thêm tên của bạn để nhà thầu biết báo giá này cho ai.",vContact:"Thêm số điện thoại hoặc email để nhà thầu liên hệ được với bạn.",vType:"Vui lòng dùng ảnh JPEG hoặc PNG.",working:"Đang chuẩn bị báo giá mẫu…",yourEst:"Báo giá của bạn",demoStamp:"DEMO — BÁO GIÁ MẪU",demoNote:"Bản demo này hiển thị một báo giá mẫu để bạn xem định dạng. Phiên bản đầy đủ đọc ảnh của bạn và định giá phòng thật của bạn.",disc:"Đây là báo giá ước tính — không phải báo giá chính thức và không đảm bảo giá. Nhà thầu xem xét mọi báo giá trước khi đưa ra giá thật.",estTotal:"Tổng ước tính",roomSize:"Kích thước phòng",ceil:"chiều cao trần",sizePhotos:"ước tính từ ảnh của bạn",sizeUser:"số đo của bạn",assumed:"Chúng tôi đã giả định",assumedTpl:"Số liệu mẫu cho công việc {job} điển hình trong phòng cỡ trung: chuẩn bị tiêu chuẩn, vật liệu tầm trung và đơn giá nhân công nhà ở New England.",materials:"Vật liệu",labor:"Nhân công",m1:"Vật liệu và vật tư (tầm trung)",m2:"Vật liệu chuẩn bị",m3:"Vật liệu hoàn thiện",l1:"Công việc chuẩn bị",l2:"Công việc chính",l3:"Dọn dẹp và vận chuyển",footnote:"Định giá theo đơn giá nhân công nhà ở New England.",demoSaved:"DEMO — không có gì được gửi hay lưu. Ở phiên bản đầy đủ, nhà thầu xem xét mọi báo giá tại đây.",startNew:"Bắt đầu báo giá mới",seeDiff:"Xem khác đi",seeHint:"Chạm vào một phong cách để tạo lại phòng của bạn chỉ với thay đổi đó.",wallColors:"Màu tường",floorLooks:"Kiểu sàn",cabColors:"Màu tủ",before:"Trước",after:"Sau",demoRender:"Ô giữ chỗ demo — ở phiên bản đầy đủ, ảnh phòng của bạn được tạo lại tại đây chỉ với thay đổi đó.",w1:"Trắng ấm",w2:"Xám nhẹ",w3:"Xanh xô thơm",w4:"Xanh navy",w5:"Đất nung",w6:"Than",f1:"Sồi sáng",f2:"Óc chó",f3:"Gỗ xám",f4:"Gạch trắng",f5:"Đá phiến tối",c1:"Trắng",c2:"Xanh navy",c3:"Xanh rừng",c4:"Sồi tự nhiên",c5:"Đen mờ"},
+
+tl:{language:"Wika",tagline:"Tingnan kung magkano ang maaaring gastusin sa proyekto mo",demoBar:"Pampublikong demo — subukan ang buong proseso. Ang estimate sa dulo ay malinaw na may markang sample.",s1:"1. Mga larawan ng kuwarto",add:"+ Magdagdag ng larawan",s1hint:"Kumuha ng 1–4 na larawan ng kuwarto. Pinakamaganda ang malalawak na kuha.",remove:"Alisin ang larawan",s2:"2. Anong trabaho?",paint:"Pintura",flooring:"Sahig",kitchen:"Pag-refresh ng kusina",bathroom:"Pag-refresh ng banyo",drywall:"Pagkukumpuni ng drywall",remodel:"Buong remodel",s3:"3. Sukat ng kuwarto (opsyonal)",estPhotos:"Tantiyahin mula sa mga larawan",useMine:"Gamitin ang sukat ko",len:"Haba (ft)",wid:"Lapad (ft)",s4:"4. Impormasyon mo",nm:"Pangalan mo",ct:"Telepono o email",ad:"Address ng property (opsyonal)",infoNote:"Matatanggap ng contractor ang estimate mo kasama ang mga detalyeng ito para makontak ka. Walang account, walang password.",go:"KUNIN ANG ESTIMATE",vPhoto:"Magdagdag muna ng kahit isang larawan.",vJob:"Pumili muna ng uri ng trabaho.",vName:"Idagdag ang pangalan mo para malaman ng contractor kung para kanino ito.",vContact:"Magdagdag ng numero ng telepono o email para makontak ka ng contractor.",vType:"Mangyaring gumamit ng JPEG o PNG na larawan.",working:"Inihahanda ang sample estimate mo…",yourEst:"Estimate mo",demoStamp:"DEMO — SAMPLE ESTIMATE",demoNote:"Nagpapakita ang demo na ito ng sample estimate para makita mo ang format. Binabasa ng buong bersyon ang mga larawan mo at pinapresyuhan ang totoong kuwarto mo.",disc:"Ito ay isang tinantiyang estimate — hindi ito quote at hindi garantiya ng presyo. Sinusuri ng contractor ang bawat estimate bago ang anumang totoong presyo.",estTotal:"Tinantiyang kabuuan",roomSize:"Sukat ng kuwarto",ceil:"taas ng kisame",sizePhotos:"tinantiya mula sa mga larawan mo",sizeUser:"mga sukat mo",assumed:"Ang ipinalagay namin",assumedTpl:"Mga sample na numero para sa karaniwang {job} na trabaho sa katamtamang kuwarto: karaniwang paghahanda, mid-grade na materyales, at New England residential labor rates.",materials:"Mga materyales",labor:"Paggawa",m1:"Mga materyales at supplies (mid-grade)",m2:"Mga materyales sa paghahanda",m3:"Mga materyales sa pagtatapos",l1:"Paghahanda",l2:"Pangunahing trabaho",l3:"Paglilinis at paghahakot",footnote:"Pinresyuhan ayon sa New England residential labor rates.",demoSaved:"DEMO — walang ipinadala o na-save. Sa buong bersyon, sinusuri ng contractor mo ang bawat estimate dito.",startNew:"Magsimula ng bagong estimate",seeDiff:"Tingnan nang iba",seeHint:"Pindutin ang isang look para muling buuin ang kuwarto mo gamit lang ang pagbabagong iyon.",wallColors:"Mga kulay ng dingding",floorLooks:"Mga estilo ng sahig",cabColors:"Mga kulay ng cabinet",before:"Bago",after:"Pagkatapos",demoRender:"Demo placeholder — sa buong bersyon, muling binubuo dito ang larawan ng kuwarto mo gamit lang ang pagbabagong iyon.",w1:"Mainit na puti",w2:"Malambot na abo",w3:"Sage green",w4:"Navy blue",w5:"Terracotta",w6:"Charcoal",f1:"Light oak",f2:"Walnut",f3:"Abo na kahoy",f4:"Puting tile",f5:"Madilim na slate",c1:"Puti",c2:"Navy",c3:"Forest green",c4:"Natural na oak",c5:"Matte black"},
+ht:{language:"Lang",tagline:"Gade konbyen pwojè w la ka koute",demoBar:"Demo piblik — pase nan tout pwosesis la. Estimasyon an nan fen an se yon echantiyon ki make klè.",s1:"1. Foto chanm nan",add:"+ Ajoute foto",s1hint:"Pran 1 a 4 foto chanm nan. Foto laj yo mache pi byen.",remove:"Retire foto",s2:"2. Ki travay?",paint:"Pentire",flooring:"Planche",kitchen:"Rafrechi kwizin",bathroom:"Rafrechi sal de ben",drywall:"Reparasyon klwazon sèk",remodel:"Renovasyon konplè",s3:"3. Gwosè chanm nan (opsyonèl)",estPhotos:"Estime l nan foto yo",useMine:"Itilize mezi m yo",len:"Longè (pye)",wid:"Lajè (pye)",s4:"4. Enfòmasyon w",nm:"Non w",ct:"Telefòn oswa imèl",ad:"Adrès pwopriyete a (opsyonèl)",infoNote:"Kontraktè a resevwa estimasyon w ak detay sa yo pou l ka kontakte w. Pa gen kont, pa gen modpas.",go:"JWENN ESTIMASYON",vPhoto:"Ajoute omwen yon foto anvan.",vJob:"Chwazi kalite travay la anvan.",vName:"Ajoute non w pou kontraktè a konnen pou ki moun li ye.",vContact:"Ajoute yon nimewo telefòn oswa imèl pou kontraktè a ka kontakte w.",vType:"Tanpri itilize foto JPEG oswa PNG.",working:"N ap prepare estimasyon echantiyon w lan…",yourEst:"Estimasyon w",demoStamp:"DEMO — ESTIMASYON ECHANTIYON",demoNote:"Demo sa a montre yon estimasyon echantiyon pou w wè fòma a. Vèsyon konplè a li foto w yo epi l bay pri vrè chanm ou an.",disc:"Sa a se yon estimasyon estime — se pa yon devi ni yon garanti pri. Kontraktè a revize chak estimasyon anvan nenpòt pri reyèl.",estTotal:"Total estime",roomSize:"Gwosè chanm nan",ceil:"wotè plafon",sizePhotos:"estime nan foto w yo",sizeUser:"mezi w yo",assumed:"Sa nou te sipoze",assumedTpl:"Chif echantiyon pou yon travay {job} tipik nan yon chanm mwayen: preparasyon estanda, materyèl mwayen gam, ak tarif travay rezidansyèl New England.",materials:"Materyèl",labor:"Travay",m1:"Materyèl ak pwovizyon (gam mwayen)",m2:"Materyèl preparasyon",m3:"Materyèl finisyon",l1:"Travay preparasyon",l2:"Travay prensipal",l3:"Netwayaj ak retire",footnote:"Pri yo baze sou tarif travay rezidansyèl New England.",demoSaved:"DEMO — anyen pa t voye ni anrejistre. Nan vèsyon konplè a, kontraktè w la revize chak estimasyon isit la.",startNew:"Kòmanse yon nouvo estimasyon",seeDiff:"Wè l yon lòt jan",seeHint:"Peze yon estil pou rejenere chanm ou an ak chanjman sa a sèlman.",wallColors:"Koulè mi",floorLooks:"Estil planche",cabColors:"Koulè kabinè",before:"Anvan",after:"Apre",demoRender:"Plas demo — nan vèsyon konplè a, foto chanm ou an rejenere isit la ak chanjman sa a sèlman.",w1:"Blan cho",w2:"Gri dous",w3:"Vèt saj",w4:"Ble maren",w5:"Terakota",w6:"Chabon",f1:"Chèn klè",f2:"Nwaye",f3:"Bwa gri",f4:"Til blan",f5:"Adwaz fonse",c1:"Blan",c2:"Ble maren",c3:"Vèt forè",c4:"Chèn natirèl",c5:"Nwa mat"}
+};
+
+var lang="en", photos=[], selJob=null, sizeMode="ai", selSwatch=null;
+function T(k){ var d=I18N[lang]||I18N.en; return (k in d)?d[k]:I18N.en[k]; }
+function $(id){ return document.getElementById(id); }
+function fmt(n){ return "$"+n.toLocaleString("en-US"); }
+function range(a,b){ return fmt(a)+" – "+fmt(b); }
+function sum(rows,i){ var s=0; for(var j=0;j<rows.length;j++) s+=rows[j][i]; return s; }
+
+function applyLang(){
+  var d=I18N[lang]||I18N.en;
+  document.documentElement.lang=lang;
+  document.documentElement.dir=(lang==="ar")?"rtl":"ltr";
+  var els=document.querySelectorAll("[data-i]");
+  for(var i=0;i<els.length;i++){ var k=els[i].getAttribute("data-i"); if(d[k]) els[i].textContent=d[k]; }
+  renderJobs(); renderPhotos();
+  if(!$("resultView").classList.contains("hidden")) renderResult();
+}
+
+function renderPhotos(){
+  var g=$("photogrid"); g.innerHTML="";
+  photos.forEach(function(p,idx){
+    var cell=document.createElement("div"); cell.className="cell";
+    var img=document.createElement("img"); img.src=p; img.alt="";
+    var rm=document.createElement("button"); rm.type="button"; rm.className="rm"; rm.textContent="×"; rm.setAttribute("aria-label",T("remove"));
+    rm.onclick=function(){ photos.splice(idx,1); renderPhotos(); };
+    cell.appendChild(img); cell.appendChild(rm); g.appendChild(cell);
+  });
+  if(photos.length<4){
+    var add=document.createElement("button"); add.type="button"; add.className="addtile"; add.textContent=T("add");
+    add.onclick=function(){ $("filein").click(); };
+    g.appendChild(add);
+  }
+}
+
+$("filein").addEventListener("change",function(e){
+  var files=e.target.files, bad=false, pending=files.length;
+  if(!pending) return;
+  Array.prototype.forEach.call(files,function(f){
+    if(f.type!=="image/jpeg"&&f.type!=="image/png"){ bad=true; if(--pending===0) done(); return; }
+    var r=new FileReader();
+    r.onload=function(){
+      var im=new Image();
+      im.onload=function(){
+        var mx=1280, w=im.width, h=im.height;
+        if(w>mx||h>mx){ var s=mx/Math.max(w,h); w=Math.round(w*s); h=Math.round(h*s); }
+        var cv=document.createElement("canvas"); cv.width=w; cv.height=h;
+        cv.getContext("2d").drawImage(im,0,0,w,h);
+        if(photos.length<4) photos.push(cv.toDataURL("image/jpeg",0.82));
+        if(--pending===0) done();
+      };
+      im.onerror=function(){ if(--pending===0) done(); };
+      im.src=r.result;
+    };
+    r.onerror=function(){ if(--pending===0) done(); };
+    r.readAsDataURL(f);
+  });
+  function done(){ renderPhotos(); if(bad) showAlert(T("vType")); e.target.value=""; }
+});
+
+function renderJobs(){
+  var box=$("jobs"); box.innerHTML="";
+  JOBS.forEach(function(j){
+    var b=document.createElement("button"); b.type="button";
+    b.className="job"+(selJob===j?" sel":""); b.textContent=T(j);
+    b.onclick=function(){ selJob=j; renderJobs(); };
+    box.appendChild(b);
+  });
+}
+
+$("tglAi").onclick=function(){ sizeMode="ai"; $("tglAi").classList.add("sel"); $("tglMine").classList.remove("sel"); $("dims").classList.add("hidden"); };
+$("tglMine").onclick=function(){ sizeMode="mine"; $("tglMine").classList.add("sel"); $("tglAi").classList.remove("sel"); $("dims").classList.remove("hidden"); };
+
+function showAlert(msg){ var a=$("alertbox"); a.textContent=msg; a.classList.add("show"); a.scrollIntoView({behavior:"smooth",block:"center"}); }
+function hideAlert(){ $("alertbox").classList.remove("show"); }
+
+$("gobtn").onclick=function(){
+  hideAlert();
+  if(photos.length<1) return showAlert(T("vPhoto"));
+  if(!selJob) return showAlert(T("vJob"));
+  if(!$("namein").value.trim()) return showAlert(T("vName"));
+  if(!$("contactin").value.trim()) return showAlert(T("vContact"));
+  $("working").classList.add("show");
+  setTimeout(function(){
+    $("working").classList.remove("show");
+    renderResult();
+    $("formView").classList.add("hidden");
+    $("resultView").classList.remove("hidden");
+    window.scrollTo(0,0);
+  },900);
+};
+
+function section(title, rows, keys){
+  var h='<div class="sec">'+title+'</div>';
+  rows.forEach(function(r,i){ h+='<div class="irow"><span>'+T(keys[i])+'</span><span class="amt">'+range(r[0],r[1])+'</span></div>'; });
+  h+='<div class="subrow"><span>'+title+'</span><span>'+range(sum(rows,0),sum(rows,1))+'</span></div>';
+  return h;
+}
+
+function renderResult(){
+  var s=SAMPLE[selJob], jobLabel=T(selJob);
+  var mTot=[sum(s.m,0),sum(s.m,1)], lTot=[sum(s.l,0),sum(s.l,1)];
+  var sizeLine;
+  var L=$("lenin").value, W=$("widin").value;
+  if(sizeMode==="mine"&&L&&W){ sizeLine=T("roomSize")+": "+L+" × "+W+" "+T("ft")+" ("+T("sizeUser")+")"; }
+  else { sizeLine=T("roomSize")+": 15 × 13 "+T("ft")+" ("+T("sizePhotos")+") · 8 "+T("ft")+" "+T("ceil")+" ("+T("sizePhotos")+")"; }
+  var h="";
+  h+='<div class="result-head"><div class="rt">Room Estimator</div><div>'+T("yourEst")+" · "+jobLabel+'</div></div>';
+  h+='<span class="stamp">'+T("demoStamp")+'</span>';
+  h+='<div class="demonote">'+T("demoNote")+'</div>';
+  h+='<div class="disc">'+T("disc")+'</div>';
+  h+='<div class="totlabel">'+T("estTotal")+'</div>';
+  h+='<div class="tot">'+range(mTot[0]+lTot[0], mTot[1]+lTot[1])+'</div>';
+  h+='<div class="sizeline">'+sizeLine+'</div>';
+  h+='<div class="sec">'+T("assumed")+'</div><p style="margin:0;font-size:14.5px">'+T("assumedTpl").replace("{job}",jobLabel)+'</p>';
+  h+=section(T("materials"), s.m, ["m1","m2","m3"]);
+  h+=section(T("labor"), s.l, ["l1","l2","l3"]);
+  h+='<div class="foot">'+T("footnote")+'</div>';
+  h+='<div class="savedbar">'+T("demoSaved")+'</div>';
+  h+='<section class="card" style="margin-top:14px"><h2>'+T("seeDiff")+'</h2><p class="hint" style="margin-top:0">'+T("seeHint")+'</p><div id="swbox"></div><div id="babox"></div></section>';
+  h+='<button type="button" class="newbtn" id="newbtn">'+T("startNew")+'</button>';
+  $("resultView").innerHTML=h;
+  renderSwatches();
+  $("newbtn").onclick=function(){
+    photos=[]; selJob=null; selSwatch=null;
+    renderPhotos(); renderJobs();
+    $("resultView").classList.add("hidden");
+    $("formView").classList.remove("hidden");
+    window.scrollTo(0,0);
+  };
+}
+
+function renderSwatches(){
+  var box=$("swbox"); if(!box) return; box.innerHTML="";
+  GROUPS[selJob].forEach(function(gname){
+    var hd=document.createElement("div"); hd.className="swgroup"; hd.textContent=T(GHDR[gname]); box.appendChild(hd);
+    var row=document.createElement("div"); row.className="swatches";
+    SW[gname].forEach(function(sw){
+      var b=document.createElement("button"); b.type="button";
+      b.className="sw"+(selSwatch===sw[0]?" sel":"");
+      b.innerHTML='<span class="dot" style="background:'+sw[1]+'"></span>'+T(sw[0]);
+      b.onclick=function(){ selSwatch=sw[0]; renderSwatches(); renderBA(sw[0]); };
+      row.appendChild(b);
+    });
+    box.appendChild(row);
+  });
+}
+
+function renderBA(key){
+  var box=$("babox"); if(!box) return;
+  var beforeHtml = photos.length? '<img src="'+photos[0]+'" alt="" />' : '<div class="ph">'+T("demoRender")+'</div>';
+  var h='<div class="ba">';
+  h+='<figure><div class="imgbox">'+beforeHtml+'</div><figcaption>'+T("before")+'</figcaption></figure>';
+  h+='<figure><div class="imgbox"><div class="ph">'+T("demoRender")+'</div></div><figcaption>'+T("after")+" · "+T(key)+'</figcaption></figure>';
+  h+='</div>';
+  box.innerHTML=h;
+}
+
+$("lang").addEventListener("change",function(e){ lang=e.target.value; applyLang(); });
+applyLang();
+</script>
+</body>
+</html>
