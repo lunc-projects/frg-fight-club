@@ -249,6 +249,33 @@ select#langSel{appearance:none;-webkit-appearance:none;width:100%;min-height:46p
 .ffGuideSec{margin:16px 0 6px;font-weight:900;font-size:15px;color:#e8c15a;letter-spacing:.03em}
 .ffGuideCard ul{margin:0 0 4px;padding-left:18px}
 .ffGuideCard li{margin:3px 0;font-size:14px;line-height:1.45;color:#e9f5ee}
+/* GG-320758 (Goliath): the 🧾 Historial row in the settings
+   sheet and its sheet — same bottom-sheet chrome as the
+   guide (one z-step above settings, so closing it lands
+   back on the settings sheet). Rows follow his example:
+   a round ↓/↑ arrow, the concept, the amount, the date and
+   a status chip; the Totales block closes the sheet. */
+#ffSetSheet #ffHistBtn{width:100%;margin-left:0}
+#ffHistSheet{position:fixed;inset:0;z-index:440;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#ffHistSheet.open{display:flex}
+#ffHistClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+.ffHistRow{display:flex;align-items:center;gap:10px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);border-radius:14px;padding:9px 11px;margin:8px 0}
+.ffHistIco{flex:none;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:900}
+.ffHistIco.dep{background:radial-gradient(circle at 35% 28%,#3ddc74,#149a4c 75%);color:#04160c}
+.ffHistIco.wd{background:radial-gradient(circle at 35% 28%,#ffd968,#d99a16 75%);color:#241a02}
+.ffHistMid{flex:1;min-width:0}
+.ffHistConcept{font-weight:800;font-size:14px;color:#e9f5ee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ffHistSub{font-size:12px;color:#9fc4ae;margin-top:1px}
+.ffHistRight{flex:none;text-align:right}
+.ffHistAmt{font-weight:900;font-size:15px;color:#e9f5ee;font-variant-numeric:tabular-nums}
+.ffHistChip{display:inline-block;margin-top:3px;font-size:10px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;border-radius:999px;padding:2px 8px}
+.ffHistChip.ok{background:#1d7a3d;color:#d8ffe2}
+.ffHistChip.pend{background:#8a6d1a;color:#ffefc2}
+.ffHistChip.off{background:rgba(255,255,255,.14);color:#cfd8d2}
+.ffHistTot{border:1px solid rgba(232,193,90,.4);background:rgba(232,193,90,.06);border-radius:14px;padding:11px 12px;margin-top:14px}
+.ffHistTotRow{display:flex;align-items:center;gap:10px;padding:3px 0}
+.ffHistTotRow .ffHistAmt{margin-left:auto}
+.ffHistEmpty{font-size:14px;color:#9fc4ae;text-align:center;padding:22px 6px}
 /* ===== Daily lives (Goliath, Nov 24, 2026) ===== */
 .livesPill{flex:none;display:flex;align-items:center;gap:5px;border:1px solid rgba(255,110,140,.55);background:linear-gradient(180deg,#33101c,#1f0a12);color:#ffd7de;border-radius:12px;padding:9px 11px;font-weight:900;font-size:16px;min-height:44px;font-variant-numeric:tabular-nums;}
 .livesPill small{font-size:10px;font-weight:800;letter-spacing:.08em;color:#ff9db0;text-transform:uppercase;}
@@ -1925,6 +1952,13 @@ body.playing #tgStrip{display:none!important}
            player's language (ES/EN). -->
       <div class="ffSetLbl">📖 Guía · Guide</div>
       <button id="ffGuideBtn" class="menuBtn" type="button">📖 <span id="ffGuideBtnTxt">User guide</span></button>
+      <!-- GG-320758 (Goliath): the 🧾 Historial row — the
+           player's own deposits and withdrawals (sheet
+           #ffHistSheet below, data from the tgMyHistory
+           action). It closes the settings list; the 👥
+           Referencias row of GG-1B0B57 belongs above it. -->
+      <div class="ffSetLbl">🧾 Historial · History</div>
+      <button id="ffHistBtn" class="menuBtn" type="button">🧾 <span id="ffHistBtnTxt">Historial</span></button>
     </div>
   </div>
 
@@ -1937,6 +1971,20 @@ body.playing #tgStrip{display:none!important}
     <div class="ffGuideCard">
       <div class="ffSetHead"><b id="ffGuideTitle">📖 User guide</b><button type="button" id="ffGuideClose" aria-label="Close">✖</button></div>
       <div id="ffGuideBody"></div>
+    </div>
+  </div>
+
+  <!-- GG-320758: the HISTORIAL sheet — the player's own
+       deposits (Stars paid into the bot) and withdrawals
+       (both kinds), newest first, with the Totales block,
+       in the shape of Goliath's example. Rendered by the
+       history module at the end of this file from the
+       tgMyHistory action; the server reads ONLY the
+       caller's own records (initData identity). -->
+  <div id="ffHistSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="ffHistTitle">🧾 Historial</b><button type="button" id="ffHistClose" aria-label="Close">✖</button></div>
+      <div id="ffHistBody"></div>
     </div>
   </div>
 
@@ -6578,7 +6626,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '015f01-1';
+const PVP_BUILD = '320758-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -13241,6 +13289,91 @@ discountMaxPct of the price);
   sheet.addEventListener('click', function(ev){ if (ev.target === sheet) sheet.classList.remove('open'); });
   var lastLang = gl();
   setInterval(function(){ if (gl() !== lastLang) { lastLang = gl(); render(); } }, 1500);
+})();
+</script>
+<script>
+/* ===== 🧾 HISTORIAL (GG-320758, Goliath) =====
+   The fifth settings row: the player's OWN deposits and
+   withdrawals, in the shape of his example — movement rows
+   (round ↓ green / ↑ gold arrow, concept, amount, date and
+   a status chip) and a Totales block (total depositado /
+   total retirado). Data comes from the tgMyHistory action,
+   which reads ONLY the caller's own records (the identity
+   is the validated initData — the page sends no id, so
+   nobody can ask for another player's history). Deposits
+   are the Stars payments that entered the bot and reached
+   'credited' (a refunded one rides marked Reembolsado);
+   withdrawals are the player's own requests of BOTH kinds
+   with their real status. ES/EN like the guide; any other
+   language falls back to EN, the game's standing rule. */
+(function(){
+  function gl(){ try { return localStorage.getItem('frogFightLang') || 'en'; } catch (e) { return 'en'; } }
+  var TXT = {
+    es: { title: '🧾 Historial', btn: 'Historial', loading: 'Cargando…', empty: 'Todavía no tienes movimientos.', err: 'No se pudo cargar — inténtalo de nuevo.',
+      kinds: { mint: 'Nueva rana luchadora', topup: 'Recarga de Stars', lives: 'Caja de vidas', bg: 'Arena aleatoria', boost: 'Potenciador', evo: 'Evolución', evospeed: 'Aceleración de evolución', p2p: 'Compra P2P · Rana', mosk: 'Compra P2P · Moskitos', arena: 'Compra P2P · Arena', pvp: 'Apuesta PvP', other: 'Compra', wdStars: 'Retiro de Stars', wdGram: 'Retiro GRAM' },
+      st: { completed: 'Completado', refunded: 'Reembolsado', paid: 'Pagado', pending: 'Pendiente', cancelled: 'Cancelado' },
+      fee: 'Comisión', net: 'Recibes', totDep: 'Total depositado', totWd: 'Total retirado' },
+    en: { title: '🧾 History', btn: 'History', loading: 'Loading…', empty: 'You have no movements yet.', err: 'Could not load — try again.',
+      kinds: { mint: 'New fighter frog', topup: 'Stars top-up', lives: 'Life box', bg: 'Random arena', boost: 'Boost', evo: 'Evolution', evospeed: 'Evolution speed-up', p2p: 'P2P purchase · Fighter', mosk: 'P2P purchase · Moskitos', arena: 'P2P purchase · Arena', pvp: 'PvP stake', other: 'Purchase', wdStars: 'Stars withdrawal', wdGram: 'GRAM withdrawal' },
+      st: { completed: 'Completed', refunded: 'Refunded', paid: 'Paid', pending: 'Pending', cancelled: 'Cancelled' },
+      fee: 'Fee', net: 'You receive', totDep: 'Total deposited', totWd: 'Total withdrawn' }
+  };
+  function L(){ return gl() === 'es' ? TXT.es : TXT.en; }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmtGram(nano){ var v = (Number(nano) || 0) / 1e9; var s = v.toFixed(5).replace(/0+$/, '').replace(/\.$/, ''); return s === '' || s === '-' ? '0' : s; }
+  function fmtDate(ms){ var d = new Date(Number(ms) || 0); function p(n){ return String(n).padStart(2, '0'); } return p(d.getDate()) + '/' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+  var sheet = document.getElementById('ffHistSheet'); if (!sheet) return;
+  var body = document.getElementById('ffHistBody');
+  var title = document.getElementById('ffHistTitle');
+  var btnTxt = document.getElementById('ffHistBtnTxt');
+  var lastData = null;
+  function paintLabels(){ var t = L(); if (title) title.textContent = t.title; if (btnTxt) btnTxt.textContent = t.btn; }
+  function rowHtml(r){
+    var t = L();
+    var dep = r.type === 'dep';
+    var concept = dep ? (t.kinds[r.kind] || t.kinds.other) : (r.kind === 'gram' ? t.kinds.wdGram : t.kinds.wdStars);
+    if (dep && r.kind === 'boost' && r.code) concept += ' ' + r.code;
+    var amt, sub = fmtDate(r.at);
+    if (dep) amt = '+' + (r.stars || 0) + ' ⭐';
+    else if (r.kind === 'gram') amt = '−' + fmtGram(r.gramNano) + ' 💎';
+    else amt = '−' + (r.stars || 0) + ' ⭐';
+    if (!dep) sub += ' · ' + t.fee + ' ' + fmtGram(r.feeNano) + ' 💎 · ' + t.net + ' ' + fmtGram(r.netNano) + ' 💎';
+    var chipCls = (r.status === 'completed' || r.status === 'paid') ? 'ok' : (r.status === 'pending' ? 'pend' : 'off');
+    return '<div class="ffHistRow"><div class="ffHistIco ' + (dep ? 'dep' : 'wd') + '">' + (dep ? '↓' : '↑') + '</div>'
+      + '<div class="ffHistMid"><div class="ffHistConcept">' + esc(concept) + '</div><div class="ffHistSub">' + esc(sub) + '</div></div>'
+      + '<div class="ffHistRight"><div class="ffHistAmt">' + esc(amt) + '</div><span class="ffHistChip ' + chipCls + '">' + esc(t.st[r.status] || r.status) + '</span></div></div>';
+  }
+  function render(d){
+    var t = L(); paintLabels();
+    if (!body) return;
+    if (!d || !d.ok) { body.innerHTML = '<div class="ffHistEmpty">' + esc(t.err) + '</div>'; return; }
+    lastData = d;
+    var rows = Array.isArray(d.rows) ? d.rows : [];
+    if (!rows.length) { body.innerHTML = '<div class="ffHistEmpty">' + esc(t.empty) + '</div>'; return; }
+    var tot = d.totals || {};
+    var wdParts = [];
+    if (Number(tot.wdStars) > 0) wdParts.push(String(Math.floor(Number(tot.wdStars))) + ' ⭐');
+    if (Number(tot.wdGramNano) > 0) wdParts.push(fmtGram(tot.wdGramNano) + ' 💎');
+    body.innerHTML = rows.map(rowHtml).join('')
+      + '<div class="ffHistTot">'
+      + '<div class="ffHistTotRow"><div class="ffHistIco dep">↓</div><b>' + esc(t.totDep) + '</b><span class="ffHistAmt">' + esc(String(Math.floor(Number(tot.depStars) || 0))) + ' ⭐</span></div>'
+      + '<div class="ffHistTotRow"><div class="ffHistIco wd">↑</div><b>' + esc(t.totWd) + '</b><span class="ffHistAmt">' + esc(wdParts.length ? wdParts.join(' · ') : '0 ⭐') + '</span></div>'
+      + '</div>';
+  }
+  function load(){
+    paintLabels();
+    if (body) body.innerHTML = '<div class="ffHistEmpty">' + esc(L().loading) + '</div>';
+    if (typeof tgpCall !== 'function') { render(null); return; }
+    tgpCall('tgMyHistory', {}).then(render).catch(function(){ render(null); });
+  }
+  paintLabels();
+  var btn = document.getElementById('ffHistBtn');
+  if (btn) btn.addEventListener('click', function(){ sheet.classList.add('open'); load(); var c = sheet.querySelector('.ffGuideCard'); if (c) c.scrollTop = 0; });
+  var cl = document.getElementById('ffHistClose');
+  if (cl) cl.addEventListener('click', function(){ sheet.classList.remove('open'); });
+  sheet.addEventListener('click', function(ev){ if (ev.target === sheet) sheet.classList.remove('open'); });
+  var lastLang = gl();
+  setInterval(function(){ if (gl() !== lastLang) { lastLang = gl(); paintLabels(); if (sheet.classList.contains('open') && lastData) render(lastData); } }, 1500);
 })();
 </script>
 <script>

@@ -13660,6 +13660,51 @@ async function tgGramWdAll() {
   }
   return rows;
 }
+/* GG-320758: every Stars payment record (tg:payments:*) —
+   the player's HISTORIAL reads his own deposits from these.
+   Same SCAN walk as tgStarsWdAll. */
+async function tgPaymentsAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('payments:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the history */ }
+    }
+  }
+  return rows;
+}
+/* GG-320758: the HISTORIAL concept of a Stars product — the
+   page localizes these kinds (ES/EN); a boost carries its
+   code so the row can name it. */
+function tgHistoryKind(product) {
+  const s = String(product || '');
+  if (s === 'mint') return { kind: 'mint' };
+  if (s.startsWith('topup:')) return { kind: 'topup' };
+  if (s === 'lives') return { kind: 'lives' };
+  if (s === 'bg') return { kind: 'bg' };
+  if (s.startsWith('boost:')) return { kind: 'boost', code: s.slice(6, 30) };
+  if (s.startsWith('evospeed:')) return { kind: 'evospeed' };
+  if (s.startsWith('evo:')) return { kind: 'evo' };
+  if (s.startsWith('p2p:')) return { kind: 'p2p' };
+  if (s.startsWith('mosk:')) return { kind: 'mosk' };
+  if (s.startsWith('arena:')) return { kind: 'arena' };
+  if (s.startsWith('pvp:')) return { kind: 'pvp' };
+  return { kind: 'other' };
+}
+
 /* GG-892BC4 (Goliath, the GG-A5B2BD proposal approved
    verbatim — "el resto igual"): the WEEKLY withdrawal
    method. A player may REQUEST a withdrawal any day —
@@ -15566,7 +15611,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = '015f01-1';
+const TG_PVP_BUILD = '320758-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -19292,6 +19337,88 @@ export async function tgHandler(req, res) {
     if (action === 'tgPayoutMarkPaid') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       return res.status(410).json({ ok: false, error: 'huevas_not_payable' });
+    }
+
+    /* HISTORIAL (GG-320758, Goliath): the caller's OWN money
+       movements — deposits and withdrawals — in the shape of
+       his example (movement rows + Totales). The identity is
+       the initData-validated uid ONLY: the action takes no id
+       parameter, so one player's history can never be read by
+       another. Read-only; nothing is written.
+       DEPÓSITOS = the Stars payments this player made INTO
+       the bot that reached 'credited' (tg:payments:* records
+       written by tgStarsProcessPayment — mints, top-ups,
+       boosts, evolutions + speed-ups, arenas, life boxes,
+       P2P buys, PvP stakes paid by invoice). A payment the
+       owner later refunded (refund_mark) rides as status
+       'refunded' and is NOT counted in the deposited total —
+       the money went back. Internal-balance purchases
+       (tgStarsPayBalance — the bal_ audit records) are NOT
+       deposits: no money entered the bot, the balance just
+       moved inside the game, so they are excluded outright.
+       RETIROS = the player's own withdrawal requests, BOTH
+       kinds (tg:starswd:* and tg:gramwd:*), with their stored
+       status (pending / paid / cancelled), gross, fee and
+       net as the records carry them. TOTALES: deposited =
+       the ⭐ sum of the credited deposits; withdrawn = PAID
+       withdrawals only, summed per unit — Stars withdrawals
+       in ⭐, GRAM withdrawals in GRAM — never mixed into one
+       number. The rows are capped at the newest 50; the
+       totals always cover the full history. */
+    if (action === 'tgMyHistory') {
+      const rows = [];
+      let depStars = 0;
+      const pays = await tgPaymentsAll();
+      for (const rec of pays) {
+        if (!rec || typeof rec !== 'object') continue;
+        if (String(rec.uid || '') !== String(uid)) continue;
+        if (String(rec.chargeId || '').indexOf('bal_') === 0) continue;
+        if (rec.status !== 'credited' && rec.status !== 'refunded') continue;
+        const k = tgHistoryKind(rec.product);
+        const stars = Math.max(0, Math.floor(Number(rec.stars) || 0));
+        if (rec.status === 'credited') depStars += stars;
+        rows.push({
+          type: 'dep', kind: k.kind, code: k.code || '', product: String(rec.product || ''),
+          stars, at: Number(rec.at || rec.creditedAt || 0),
+          status: rec.status === 'refunded' ? 'refunded' : 'completed',
+        });
+      }
+      let wdStars = 0;
+      const swd = await tgStarsWdAll();
+      for (const wd of swd) {
+        if (!wd || typeof wd !== 'object') continue;
+        if (String(wd.tgId || '') !== String(uid)) continue;
+        const st = wd.status === 'paid' ? 'paid' : (wd.status === 'cancelled' ? 'cancelled' : 'pending');
+        const stars = Math.max(0, Math.floor(Number(wd.stars) || 0));
+        if (st === 'paid') wdStars += stars;
+        rows.push({
+          type: 'wd', kind: 'stars', stars,
+          feeNano: String(wd.feeNano || '0'), netNano: String(wd.netNano || '0'),
+          feePct: Number(wd.feePct || 0),
+          at: Number(wd.at || 0), paidAt: Number(wd.paidAt || 0), status: st,
+        });
+      }
+      let wdGramNano = 0;
+      const gwd = await tgGramWdAll();
+      for (const wd of gwd) {
+        if (!wd || typeof wd !== 'object') continue;
+        if (String(wd.tgId || '') !== String(uid)) continue;
+        const st = wd.status === 'paid' ? 'paid' : (wd.status === 'cancelled' ? 'cancelled' : 'pending');
+        const gramNano = String(wd.gramNano || wd.grossNano || '0');
+        if (st === 'paid') wdGramNano += Number(gramNano) || 0;
+        rows.push({
+          type: 'wd', kind: 'gram', gramNano,
+          feeNano: String(wd.feeNano || '0'), netNano: String(wd.netNano || '0'),
+          feePct: Number(wd.feePct || 0),
+          at: Number(wd.at || 0), paidAt: Number(wd.paidAt || 0), status: st,
+        });
+      }
+      rows.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+      return res.status(200).json({
+        ok: true, tg: true,
+        rows: rows.slice(0, 50), totalRows: rows.length,
+        totals: { depStars, wdStars, wdGramNano: String(Math.floor(wdGramNano)) },
+      });
     }
 
     if (action === 'tgHello' || action === 'tgState') {
