@@ -15384,6 +15384,11 @@ function tgSwampBlankLedger(weekId, settledWeek) {
     weekWdMilli: 0, weekEvoWdMilli: 0, weekPvpMilli: 0, weekTaxMilli: 0, weekCaveMilli: 0,
     inWdMilli: 0, inEvoWdMilli: 0, inPvpMilli: 0, inTaxMilli: 0, inCaveMilli: 0,
     paidMilli: 0, lastDist: null, updated: 0,
+    /* GG-D1510F: the tournament 1st-place draw's outflow
+       buckets — weekTourneyMilli (this ET week's draws) and
+       outTourneyMilli (lifetime). The pot identity stays:
+       lifetime inflows = milli + paidMilli + outTourneyMilli. */
+    weekTourneyMilli: 0, outTourneyMilli: 0,
   };
 }
 async function tgSwampLedger() {
@@ -15399,7 +15404,7 @@ async function tgSwampLedger() {
          the pot itself is continuous, only the "this week"
          display buckets reset. */
       if (led.weekId !== cur.id) {
-        led.weekId = cur.id; led.weekWdMilli = 0; led.weekEvoWdMilli = 0; led.weekPvpMilli = 0; led.weekTaxMilli = 0; led.weekCaveMilli = 0;
+        led.weekId = cur.id; led.weekWdMilli = 0; led.weekEvoWdMilli = 0; led.weekPvpMilli = 0; led.weekTaxMilli = 0; led.weekCaveMilli = 0; led.weekTourneyMilli = 0;
       }
       return led;
     }
@@ -15486,6 +15491,69 @@ async function tgSwampUnaccrue(sourceId, milli, kind) {
     return m;
   } catch (e) {
     console.error('swamp unaccrue failed:', e && e.message);
+    return 0;
+  }
+}
+/* Draw the weekend tournament's 1st-place prize OUT of the
+   fund (GG-D1510F, Goliath: "quiero que el premio del torneo
+   (15⭐) salgan del pantano también automático, primero se
+   resten los 15 ⭐ del primer lugar"). Called ONCE per
+   tournament window from inside tgTourneyMaybeSettle's own
+   exactly-once settlement, BEFORE the winner is credited:
+   the draw takes whole Stars only — drawStars = min(prize,
+   floor(pot milli / 1000)) — the sub-Star remainder is never
+   touched, and any shortfall is the house's (the caller
+   stamps fundPaidStars / housePaidStars on the podium; the
+   winner always receives the full configured prize).
+   Exactly-once per window: an NX claim on the window id
+   elects the one drawer; the deduction and the draw record
+   (tg:swamp:tourneydraw:<wid>) land in ONE pipeline, so a
+   replay reads the booked split back instead of drawing
+   again. Booking follows the ledger's conventions: the pot
+   (milli) drops by the draw, and the outflow accumulates in
+   weekTourneyMilli / outTourneyMilli — the mirror of how a
+   distribution books paidMilli. The pot is ONE continuous
+   balance across weeks (only the display buckets are
+   per-week), so a tournament that settles while the fund's
+   ET week has not closed yet still draws from the same pot,
+   booked into the ledger's current week buckets — the books
+   tie either way. Returns the Stars actually drawn (0 when
+   the fund is empty, the prize is 0, or anything fails —
+   NEVER throws: a fund failure must not break the
+   tournament settlement it rides on; the house simply
+   covers the whole prize). */
+async function tgSwampTourneyDraw(windowId, prizeStars) {
+  try {
+    const prize = Math.max(0, Math.floor(Number(prizeStars) || 0));
+    if (!windowId || !(prize > 0)) return 0;
+    const claim = await packPipeline([['SET', tgKey('swamp:tourneyclaim:' + windowId), '1', 'NX']]);
+    if (!(claim && claim[0] && claim[0].result)) {
+      /* Already drawn for this window — read the booked
+         split back; never draw twice. */
+      const rec = await packPipeline([['GET', tgKey('swamp:tourneydraw:' + windowId)]]);
+      const raw = rec && rec[0] && rec[0].result;
+      if (raw) { try { const d = JSON.parse(raw); return Math.max(0, Math.floor(Number(d && d.fundStars) || 0)); } catch (e) { /* fall through */ } }
+      return 0;
+    }
+    const led = await tgSwampLedger();
+    const whole = Math.floor(Math.max(0, Math.floor(Number(led.milli) || 0)) / 1000);
+    const fundStars = Math.min(prize, whole);
+    if (fundStars > 0) {
+      const drawMilli = fundStars * 1000;
+      led.milli = Math.max(0, Math.floor(Number(led.milli) || 0) - drawMilli);
+      led.weekTourneyMilli = Math.max(0, Math.floor(Number(led.weekTourneyMilli) || 0)) + drawMilli;
+      led.outTourneyMilli = Math.max(0, Math.floor(Number(led.outTourneyMilli) || 0)) + drawMilli;
+      led.updated = Date.now();
+      await packPipeline([
+        ['SET', tgKey('swamp'), JSON.stringify(led)],
+        ['SET', tgKey('swamp:tourneydraw:' + windowId), JSON.stringify({ fundStars, at: Date.now(), window: String(windowId) })],
+      ]);
+    } else {
+      await packPipeline([['SET', tgKey('swamp:tourneydraw:' + windowId), JSON.stringify({ fundStars: 0, at: Date.now(), window: String(windowId) })]]);
+    }
+    return fundStars;
+  } catch (e) {
+    console.error('swamp tourney draw failed:', e && e.message);
     return 0;
   }
 }
@@ -15708,7 +15776,17 @@ async function tgSwampPublic() {
    podium record is what the Events page shows until the
    next settlement replaces it. Ranking: window King wins,
    then the ladder comparator (lifetime wins, win rate,
-   fights), then Telegram id — deterministic. */
+   fights), then Telegram id — deterministic.
+   GG-D1510F (Goliath): the 1st-place Stars no longer come
+   from the house first — at settlement they are DRAWN from
+   the Swamp Fund (tgSwampTourneyDraw, whole Stars only,
+   before the winner is credited), the house covering only
+   any shortfall so the published prize never shrinks; the
+   podium stamps the fundPaidStars / housePaidStars split.
+   The 2nd/3rd prizes stay game-issued as before. And on a
+   load where both settlements are owed, the tournament
+   settles (and draws) BEFORE the Swamp week's distribution,
+   so the distribution pays out what the draw left. */
 const TG_TOURNEY_TZ = 'America/Havana';
 /* Wall-clock parts of an instant in an arbitrary zone — the
    ffrEtParts shape, parameterized (the tournament runs on
@@ -15978,6 +16056,25 @@ async function tgTourneyMaybeSettle(now) {
       const slots = tgTourneyPrizeSlots(prices);
       const rows = ranked.slice(0, 3).map((r, i) => ({ id: r.id, name: r.name, kw: r.kw, kind: slots[i].kind, amount: slots[i].amount, paid: false }));
       dist = { window: w.id, at: now, rows, done: false };
+      await tgTourneyPodiumSave(dist);
+    }
+    /* GG-D1510F: the 1st-place Stars are drawn from the
+       SWAMP FUND first — before any row is credited — and
+       the split is stamped on the podium record (fundPaid +
+       housePaid = the full configured prize; the winner is
+       credited the whole amount below regardless of source,
+       the house covering any shortfall). The draw itself is
+       exactly-once per window (tgSwampTourneyDraw's claim),
+       and the stamp persists before the payment loop, so a
+       resumed settle never draws again. A podium built
+       before this build (no stamps) is stamped here on its
+       resume path too. */
+    if (dist.fundPaidStars === undefined) {
+      const starsRow = (dist.rows || []).find((r) => r && r.kind === 'stars');
+      const prizeStars = starsRow ? Math.max(0, Math.floor(Number(starsRow.amount) || 0)) : 0;
+      const fundStars = prizeStars > 0 ? await tgSwampTourneyDraw(w.id, prizeStars) : 0;
+      dist.fundPaidStars = fundStars;
+      dist.housePaidStars = prizeStars - fundStars;
       await tgTourneyPodiumSave(dist);
     }
     let paidAny = false;
@@ -16724,7 +16821,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = 'd5a111-1';
+const TG_PVP_BUILD = 'd1510f-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -19523,6 +19620,12 @@ export async function tgHandler(req, res) {
             pvp: Math.max(0, Math.floor(Number(led.inPvpMilli) || 0)),
           },
           paidMilli: Math.max(0, Math.floor(Number(led.paidMilli) || 0)),
+          /* GG-D1510F: lifetime milli-Stars paid OUT of the
+             fund as tournament 1st-place prizes (the draw
+             bucket — distributions book paidMilli, tournament
+             draws book this; the two plus the live balance
+             account for every inflow). */
+          tourneyPaidMilli: Math.max(0, Math.floor(Number(led.outTourneyMilli) || 0)),
           lastDist: led.lastDist || null,
           lastDistRows: lastDist && Array.isArray(lastDist.rows)
             ? lastDist.rows.map((r) => ({ name: String(r.name || ''), frogs: Math.floor(Number(r.frogs) || 0), stars: Math.floor(Number(r.stars) || 0) }))
@@ -21422,28 +21525,36 @@ export async function tgHandler(req, res) {
         const pRefE = await tgGetPlayer(uid);
         if (pRefE) p = pRefE;
       }
-      /* GG-B505E8: the Swamp Fund's weekly distribution is
-         LAZY — the first state load after the Monday 00:00 ET
-         boundary settles the week that just ended (see
-         tgSwampMaybeSettle). If THIS player received Stars,
-         the record is reloaded so the same response carries
-         the fresh balance. A no-op in any ordinary week. */
-      if (await tgSwampMaybeSettle(Date.now())) {
-        const pSw = await tgGetPlayer(uid);
-        if (pSw) p = pSw;
-      }
-      /* GG-276416: the weekend TOURNAMENT settles LAZY on
-         this same load (the first one after Monday 00:00
-         Havana closes the ended window — tgTourneyMaybeSettle),
-         and the daily STREAK claims on this load too: the
-         first open of a new ET day pays its moskito by itself
-         (tgStreakTouch mutates + saves p when it claims). If
+      /* GG-276416 + GG-D1510F: the weekend TOURNAMENT settles
+         LAZY on this load (the first one after Monday 00:00
+         Havana closes the ended window — tgTourneyMaybeSettle)
+         — and it settles FIRST, before the Swamp distribution
+         below: the tournament's 1st-place prize is drawn out
+         of the Swamp Fund inside its settlement (GG-D1510F),
+         so the fund draw must land before the week's
+         distribution plans its payout from the same pot. If
          the settlement paid THIS player, his record reloads
          so the response carries the fresh balances. */
       if (await tgTourneyMaybeSettle(Date.now())) {
         const pT = await tgGetPlayer(uid);
         if (pT) p = pT;
       }
+      /* GG-B505E8: the Swamp Fund's weekly distribution is
+         LAZY — the first state load after the Monday 00:00 ET
+         boundary settles the week that just ended (see
+         tgSwampMaybeSettle), paying out of the pot the
+         tournament draw (above) has already taken its prize
+         from. If THIS player received Stars, the record is
+         reloaded so the same response carries the fresh
+         balance. A no-op in any ordinary week. */
+      if (await tgSwampMaybeSettle(Date.now())) {
+        const pSw = await tgGetPlayer(uid);
+        if (pSw) p = pSw;
+      }
+      /* GG-276416: the daily STREAK claims on this load too:
+         the first open of a new ET day pays its moskito by
+         itself (tgStreakTouch mutates + saves p when it
+         claims). */
       const streakView = await tgStreakTouch(p, Date.now());
       /* GG-089A58: the Pond settles on this same load — the
          lazy accrual banks whatever the player's frogs have

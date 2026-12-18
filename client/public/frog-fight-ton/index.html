@@ -1658,6 +1658,7 @@ body.playing #tgStrip{display:none!important}
     <div class="card" id="ffTourneyCard">
       <div class="subTitle" style="margin-bottom:4px">🏆 <span id="ffTourneyTitle">TORNEO DEL FIN DE SEMANA</span></div>
       <p class="note" id="ffTourneyPrizes" style="margin:4px 0 0">…</p>
+      <p class="note" id="ffTourneyFund" style="margin:4px 0 0"></p>
       <p class="note" id="ffTourneyRule" style="margin:4px 0 0"></p>
       <p class="note" id="ffTourneyClock" style="margin:6px 0 0;font-weight:800;color:#ffe9a8"></p>
       <div id="ffTourneyRows" style="margin-top:6px"></div>
@@ -6771,7 +6772,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'd5a111-1';
+const PVP_BUILD = 'd1510f-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -13574,7 +13575,8 @@ discountMaxPct of the price);
         'La racha cuenta días SEGUIDOS: si un día no abres el juego, la racha vuelve a empezar en el día 1.',
         'EL TORNEO: cada fin de semana — de viernes 00:00 a lunes 00:00, hora de Cuba — los jugadores compiten por victorias contra el Rey.',
         'Solo cuentan las victorias contra el Rey peleando a mano.',
-        'Premios de la casa, sin costo de entrada: 1.º 15 ⭐ · 2.º 10 moskitos de palo · 3.º 100 huevas.',
+        'Premios, sin costo de entrada: 1.º 15 ⭐ · 2.º 10 moskitos de palo · 3.º 100 huevas.',
+        'El premio del 1.º sale del Fondo del Pantano.',
         'La tabla en vivo durante el torneo y el podio del torneo anterior están en la página de Eventos.']],
       ['⚙️ Ajustes', [
         'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
@@ -13711,7 +13713,8 @@ discountMaxPct of the price);
         'The streak counts CONSECUTIVE days: miss a day and the streak starts over at day 1.',
         'THE TOURNAMENT: every weekend — Friday 00:00 to Monday 00:00, Cuba time — players compete for King victories.',
         'Only King victories won fighting by hand count.',
-        'House prizes, no entry fee: 1st 15 ⭐ · 2nd 10 wood moskitos · 3rd 100 spawn.',
+        'Prizes, no entry fee: 1st 15 ⭐ · 2nd 10 wood moskitos · 3rd 100 spawn.',
+        'The 1st-place prize comes out of the Swamp Fund.',
         'The live table during the tournament and the previous tournament\u2019s podium live on the Events page.']],
       ['⚙️ Settings', [
         'In Settings (⚙️) you change the game language and sound.',
@@ -15530,6 +15533,7 @@ discountMaxPct of the price);
   function L(){
     return es() ? {
       tTitle: 'TORNEO DEL FIN DE SEMANA', sTitle: 'RACHA DIARIA',
+      fundNote: 'El premio del 1.º sale del Fondo del Pantano.',
       rule: 'Solo cuentan las victorias contra el Rey peleando a mano.',
       closesIn: '⏳ Cierra en', startsIn: '🗓 Empieza en', cuba: '(hora de Cuba)',
       kingWins: 'victorias al Rey', noRows: 'Todavía no hay victorias en este torneo — ¡sé el primero!',
@@ -15557,6 +15561,7 @@ discountMaxPct of the price);
       }
     } : {
       tTitle: 'WEEKEND TOURNAMENT', sTitle: 'DAILY STREAK',
+      fundNote: 'The 1st-place prize comes out of the Swamp Fund.',
       rule: 'Only King victories won fighting by hand count.',
       closesIn: '⏳ Closes in', startsIn: '🗓 Starts in', cuba: '(Cuba time)',
       kingWins: 'King victories', noRows: 'No victories in this tournament yet — be the first!',
@@ -15623,6 +15628,7 @@ discountMaxPct of the price);
     var t = L();
     var title = document.getElementById('ffTourneyTitle');
     var prizes = document.getElementById('ffTourneyPrizes');
+    var fund = document.getElementById('ffTourneyFund');
     var rule = document.getElementById('ffTourneyRule');
     var clock = document.getElementById('ffTourneyClock');
     var rows = document.getElementById('ffTourneyRows');
@@ -15633,6 +15639,7 @@ discountMaxPct of the price);
     var pz = Array.isArray(tourney.prizes) ? tourney.prizes : [];
     while (pz.length < 3) pz.push({ kind: 'stars', amount: 0 });
     if (prizes) prizes.innerHTML = '🏆 ' + t.prizeLineHtml(pz);
+    if (fund) fund.textContent = t.fundNote;
     if (rule) rule.textContent = t.rule;
     if (clock) {
       var target = tourney.live ? Number(tourney.endsAt || 0) : Number(tourney.startAt || 0);
