@@ -6677,7 +6677,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'b6f830-1';
+const PVP_BUILD = '31277d-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -10371,7 +10371,11 @@ discountMaxPct of the price);
       h += '<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px">';
       swds.forEach(function(w){
         h += '<tr style="border-top:1px solid rgba(232,193,90,.18)">' +
-          '<td style="padding:4px">' + escH(w.name || ('#' + w.tgId)) + '<br><span style="color:#c5dbce;font-size:11px">' + escH(shortW(w.wallet)) + '</span></td>' +
+          '<td style="padding:4px">' + escH(w.name || ('#' + w.tgId)) + '<br><span style="color:#c5dbce;font-size:11px">' + escH(shortW(w.wallet)) + '</span>' +
+          /* GG-31277D: the withdrawal's memo, spelled out under
+             the row — the exact text the owner puts into his
+             wallet transfer when he pays this request. */
+          (w.memo ? '<br><span style="color:#ffd98a;font-size:11px">🧾 ' + escH(w.memo) + '</span>' : '') + '</td>' +
           '<td style="padding:4px;text-align:right">⭐ ' + Number(w.stars || 0).toLocaleString('en-US') + '</td>' +
           '<td style="padding:4px;text-align:right;color:#c5dbce">' + (es2 ? 'Bruto' : 'Gross') + ' ' + nanoToTonTxt(w.grossNano) + ' · −' + nanoToTonTxt(w.feeNano) + '</td>' +
           '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(w.netNano) + ' GRAM</td>' +
@@ -10402,7 +10406,9 @@ discountMaxPct of the price);
       h += '<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px">';
       gwds.forEach(function(w){
         h += '<tr style="border-top:1px solid rgba(232,193,90,.18)">' +
-          '<td style="padding:4px">' + escH(w.name || ('#' + w.tgId)) + '<br><span style="color:#c5dbce;font-size:11px">' + escH(shortW(w.wallet)) + '</span></td>' +
+          '<td style="padding:4px">' + escH(w.name || ('#' + w.tgId)) + '<br><span style="color:#c5dbce;font-size:11px">' + escH(shortW(w.wallet)) + '</span>' +
+          /* GG-31277D: the memo line, same as the Stars rows. */
+          (w.memo ? '<br><span style="color:#ffd98a;font-size:11px">🧾 ' + escH(w.memo) + '</span>' : '') + '</td>' +
           '<td style="padding:4px;text-align:right">💰 ' + nanoToTonTxt(w.gramNano) + ' GRAM</td>' +
           '<td style="padding:4px;text-align:right;color:#c5dbce">' + (es3 ? 'Bruto' : 'Gross') + ' ' + nanoToTonTxt(w.grossNano) + ' · −' + nanoToTonTxt(w.feeNano) + '</td>' +
           '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(w.netNano) + ' GRAM</td></tr>';
@@ -10843,9 +10849,12 @@ discountMaxPct of the price);
       row.innerHTML = '';
       var p = document.createElement('div');
       p.className = 'note';
+      /* GG-31277D: the request's number rides the line — the
+         same #N as its memo (Frog-Fight withdrawal #N). */
+      var gNo = Number(gramWd.wdNo || 0) > 0 ? (' · #' + Math.floor(Number(gramWd.wdNo))) : '';
       p.textContent = es
-        ? ('⏳ Retiro en curso: 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — el dueño lo paga desde su billetera.')
-        : ('⏳ Withdrawal pending: 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — the owner pays it from his wallet.');
+        ? ('⏳ Retiro en curso' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — el dueño lo paga desde su billetera.')
+        : ('⏳ Withdrawal pending' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — the owner pays it from his wallet.');
       row.appendChild(p);
       return;
     }
@@ -10928,9 +10937,11 @@ discountMaxPct of the price);
       row.innerHTML = '';
       var p = document.createElement('div');
       p.className = 'note';
+      /* GG-31277D: the request's number, as in the GRAM row. */
+      var sNo = Number(starsWd.wdNo || 0) > 0 ? (' · #' + Math.floor(Number(starsWd.wdNo))) : '';
       p.textContent = es
-        ? ('⏳ Retiro en curso: ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — el dueño lo paga desde su billetera.')
-        : ('⏳ Withdrawal pending: ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — the owner pays it from his wallet.');
+        ? ('⏳ Retiro en curso' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — el dueño lo paga desde su billetera.')
+        : ('⏳ Withdrawal pending' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — the owner pays it from his wallet.');
       row.appendChild(p);
       return;
     }
@@ -13440,6 +13451,9 @@ discountMaxPct of the price);
     else if (r.kind === 'gram') amt = '−' + fmtGram(r.gramNano) + ' 💎';
     else amt = '−' + (r.stars || 0) + ' ⭐';
     if (!dep) sub += ' · ' + t.fee + ' ' + fmtGram(r.feeNano) + ' 💎 · ' + t.net + ' ' + fmtGram(r.netNano) + ' 💎';
+    /* GG-31277D: a withdrawal's number (its memo's #N) rides
+       its row; a legacy unnumbered row shows nothing extra. */
+    if (!dep && Number(r.wdNo || 0) > 0) sub += ' · #' + Math.floor(Number(r.wdNo));
     var chipCls = (r.status === 'completed' || r.status === 'paid') ? 'ok' : (r.status === 'pending' ? 'pend' : 'off');
     return '<div class="ffHistRow"><div class="ffHistIco ' + (dep ? 'dep' : 'wd') + '">' + (dep ? '↓' : '↑') + '</div>'
       + '<div class="ffHistMid"><div class="ffHistConcept">' + esc(concept) + '</div><div class="ffHistSub">' + esc(sub) + '</div></div>'

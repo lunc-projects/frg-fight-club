@@ -14631,13 +14631,13 @@ async function tgPublic(p, s, xUrl) {
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter — since GG-D65F63 a real balance (see tgStarsBalanceCredit) */
     starsWd: (p.starsWd && typeof p.starsWd === 'object')
-      ? { id: String(p.starsWd.id || ''), stars: Math.floor(Number(p.starsWd.stars) || 0), netTon: Number(p.starsWd.netNano || 0) / 1e9, at: Number(p.starsWd.at || 0) }
-      : null, /* GG-D65F63: the player's pending Stars-balance withdrawal, if one stands */
+      ? { id: String(p.starsWd.id || ''), stars: Math.floor(Number(p.starsWd.stars) || 0), netTon: Number(p.starsWd.netNano || 0) / 1e9, at: Number(p.starsWd.at || 0), wdNo: Math.floor(Number(p.starsWd.wdNo) || 0) }
+      : null, /* GG-D65F63: the player's pending Stars-balance withdrawal, if one stands (GG-31277D: + its number) */
     gram: Math.max(0, Math.floor(Number(p.gram) || 0)), /* GG-114EA6: the in-game GRAM balance in integer NANOGRAMS (King-kill bounty) — distinct from the wallet's live chain GRAM */
     gramTon: Math.max(0, Math.floor(Number(p.gram) || 0)) / 1e9,
     gramWd: (p.gramWd && typeof p.gramWd === 'object')
-      ? { id: String(p.gramWd.id || ''), gramNano: String(p.gramWd.gramNano || '0'), gramTon: Number(p.gramWd.gramNano || 0) / 1e9, netTon: Number(p.gramWd.netNano || 0) / 1e9, at: Number(p.gramWd.at || 0) }
-      : null, /* GG-114EA6: the player's pending GRAM-balance withdrawal, if one stands */
+      ? { id: String(p.gramWd.id || ''), gramNano: String(p.gramWd.gramNano || '0'), gramTon: Number(p.gramWd.gramNano || 0) / 1e9, netTon: Number(p.gramWd.netNano || 0) / 1e9, at: Number(p.gramWd.at || 0), wdNo: Math.floor(Number(p.gramWd.wdNo) || 0) }
+      : null, /* GG-114EA6: the player's pending GRAM-balance withdrawal, if one stands (GG-31277D: + its number) */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: tgEvosView(p, Date.now()), /* GG-94398A: the player's evolutions, maturation already applied by the norm view */
@@ -15801,7 +15801,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = 'b6f830-1';
+const TG_PVP_BUILD = '31277d-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -16145,6 +16145,32 @@ async function tgMintPaidDm(order) {
     return !!(j && j.ok);
   } catch (e) { console.error('mint paid dm error:', e && e.message); return false; }
 }
+/* GG-31277D (Goliath): EVERY withdrawal carries a NUMBER
+   and a MEMO — "Frog-Fight withdrawal #N". One sequence
+   across BOTH kinds (Stars and GRAM withdrawals share the
+   counter: the owner pays both from the same panel, so a
+   memo must never repeat). The number is issued at REQUEST
+   time by an atomic INCR on tg:wdseq — two requests in the
+   same instant can never draw the same number, and a number
+   once issued is BURNED: a cancelled withdrawal's number is
+   never reused (the counter only moves forward). A refused
+   request (below-min / weekly cap / no wallet) never reaches
+   the INCR, so refusals burn nothing. The memo string is
+   built in exactly ONE place (tgWithdrawalMemo) so the
+   owner's panel, the player's views, the history and the
+   payments channel can never spell it two ways. HONEST
+   LIMIT: the game cannot write into the owner's wallet app
+   — the memo rides the panel ready for him to paste/type at
+   signing; nothing here attaches it to the transfer itself. */
+async function tgNextWdNo() {
+  const out = await packPipeline([['INCR', tgKey('wdseq')]]);
+  const v = out && out[0] ? Number(out[0].result) : NaN;
+  return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+}
+function tgWithdrawalMemo(wd) {
+  const n = Math.floor(Number(wd && wd.wdNo) || 0);
+  return n > 0 ? 'Frog-Fight withdrawal #' + n : '';
+}
 /* GG-892BC4: the PAID-WITHDRAWAL channel announcement —
    fired from the two mark-paid actions at the exact point
    a withdrawal record flips to 'paid' (the owner has
@@ -16181,6 +16207,11 @@ async function tgPayoutChannelPost(wd, kind) {
     let text = '💸 Retiro pagado — Frog Fight\n'
       + '👤 ' + String(wd.name || 'Un jugador') + '\n'
       + '💎 ' + amtS + ' GRAM';
+    /* GG-31277D: the withdrawal's memo line rides the post
+       when the record carries a number (a legacy unnumbered
+       record posts exactly as before). */
+    const memo = tgWithdrawalMemo(wd);
+    if (memo) text += '\n🧾 ' + memo;
     if (/^[0-9a-fA-F]{64}$/.test(ref)) text += '\n🔗 https://tonviewer.io/transaction/' + ref;
     else if (ref) text += '\nRef: ' + ref;
     const r = await fetch(base + '/bot' + token + '/sendMessage', {
@@ -17776,15 +17807,19 @@ export async function tgHandler(req, res) {
           weekCapTon: TG_WD_WEEK_CAP_NANO / 1e9,
         });
       }
+      /* GG-31277D: the withdrawal's number — issued HERE,
+         after every refusal check has passed, by the shared
+         atomic counter (one sequence across both kinds). */
+      const wdNoS = await tgNextWdNo();
       const wd = {
         id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
         tgId: String(uid), name: String(p.name || ''), stars: want,
         grossNano: amt.grossNano, feeNano: amt.feeNano, netNano: amt.netNano,
-        feePct: feeFor.pct, evoFee: feeFor.evo,
+        feePct: feeFor.pct, evoFee: feeFor.evo, wdNo: wdNoS,
         wallet: String(p.wallet), status: 'pending', at: Date.now(),
       };
       p.stars = bal - want;
-      p.starsWd = { id: wd.id, stars: want, netNano: amt.netNano, at: wd.at };
+      p.starsWd = { id: wd.id, stars: want, netNano: amt.netNano, at: wd.at, wdNo: wdNoS };
       tgCycleTouch(p, Date.now());
       await tgSavePlayer(p);
       await packPipeline([['SET', tgKey('starswd:' + wd.id), JSON.stringify(wd)]]);
@@ -17795,7 +17830,7 @@ export async function tgHandler(req, res) {
       const s = await tgGetState(uid);
       return res.status(200).json({
         ...(await tgPublic(p, s, '')),
-        withdrawal: { id: wd.id, stars: wd.stars, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon, feePct: feeFor.pct, evoFee: feeFor.evo },
+        withdrawal: { id: wd.id, stars: wd.stars, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon, feePct: feeFor.pct, evoFee: feeFor.evo, wdNo: wdNoS, memo: tgWithdrawalMemo(wd) },
       });
     }
 
@@ -17856,15 +17891,19 @@ export async function tgHandler(req, res) {
           weekCapTon: TG_WD_WEEK_CAP_NANO / 1e9,
         });
       }
+      /* GG-31277D: the withdrawal's number — the SAME shared
+         counter as the Stars leg (one sequence, issued only
+         after every refusal check has passed). */
+      const wdNoG = await tgNextWdNo();
       const wd = {
         id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
         tgId: String(uid), name: String(p.name || ''), gramNano: String(want),
         grossNano: amt.grossNano, feeNano: amt.feeNano, netNano: amt.netNano,
-        feePct: feeFor.pct, evoFee: feeFor.evo,
+        feePct: feeFor.pct, evoFee: feeFor.evo, wdNo: wdNoG,
         wallet: String(p.wallet), status: 'pending', at: Date.now(),
       };
       p.gram = bal - want;
-      p.gramWd = { id: wd.id, gramNano: want, netNano: amt.netNano, at: wd.at };
+      p.gramWd = { id: wd.id, gramNano: want, netNano: amt.netNano, at: wd.at, wdNo: wdNoG };
       tgCycleTouch(p, Date.now());
       await tgSavePlayer(p);
       await packPipeline([['SET', tgKey('gramwd:' + wd.id), JSON.stringify(wd)]]);
@@ -17874,7 +17913,7 @@ export async function tgHandler(req, res) {
       const s = await tgGetState(uid);
       return res.status(200).json({
         ...(await tgPublic(p, s, '')),
-        withdrawal: { id: wd.id, gramNano: wd.gramNano, gramTon: want / 1e9, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon, feePct: feeFor.pct, evoFee: feeFor.evo },
+        withdrawal: { id: wd.id, gramNano: wd.gramNano, gramTon: want / 1e9, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon, feePct: feeFor.pct, evoFee: feeFor.evo, wdNo: wdNoG, memo: tgWithdrawalMemo(wd) },
       });
     }
 
@@ -19482,6 +19521,60 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
     }
 
+    /* Withdrawal-number BACKFILL (GG-31277D): OWNER ONLY,
+       exactly-once (the GG-76ACD1 pattern — an NX claim plus a
+       permanent record; a re-call answers the stored record
+       and writes nothing). Numbers the withdrawals that are
+       STILL PENDING without a wdNo — the legacy requests made
+       before the counter existed — oldest first, continuing
+       the shared counter (tgNextWdNo), so a backfilled number
+       can never collide with a freshly issued one. Paid and
+       cancelled history is deliberately NOT numbered: those
+       are done, and stamping them now would hand them memos
+       for transfers that already happened (or never will).
+       The player's pending marker is stamped with the same
+       number so tgPublic serves it to his own views. */
+    if (action === 'tgAdminWdNoBackfill') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const recOut = await packPipeline([['GET', tgKey('wdnobackfill:gg31277d:record')]]);
+      const recPrev = recOut && recOut[0] && recOut[0].result;
+      if (recPrev) {
+        try { return res.status(200).json({ ok: true, tg: true, already: true, record: JSON.parse(recPrev) }); }
+        catch (e) { return res.status(409).json({ ok: false, error: 'already_claimed' }); }
+      }
+      const claim = await packPipeline([['SET', tgKey('wdnobackfill:gg31277d'), '1', 'NX', 'EX', '2592000']]);
+      if (!(claim && claim[0] && claim[0].result)) return res.status(409).json({ ok: false, error: 'already_claimed' });
+      const now = Date.now();
+      const pend = [];
+      for (const w of await tgStarsWdAll()) {
+        if (w && w.status === 'pending' && !(Math.floor(Number(w.wdNo) || 0) > 0)) pend.push({ kind: 'stars', rec: w });
+      }
+      for (const w of await tgGramWdAll()) {
+        if (w && w.status === 'pending' && !(Math.floor(Number(w.wdNo) || 0) > 0)) pend.push({ kind: 'gram', rec: w });
+      }
+      pend.sort((a, b) => (Number(a.rec.at) || 0) - (Number(b.rec.at) || 0) || String(a.rec.id).localeCompare(String(b.rec.id)));
+      const numbered = [];
+      for (const item of pend) {
+        const n = await tgNextWdNo();
+        if (!(n > 0)) continue;
+        item.rec.wdNo = n;
+        item.rec.wdNoAt = now;
+        await packPipeline([['SET', tgKey((item.kind === 'stars' ? 'starswd:' : 'gramwd:') + item.rec.id), JSON.stringify(item.rec)]]);
+        const tp = await tgGetPlayer(String(item.rec.tgId));
+        if (tp) {
+          const mk = item.kind === 'stars' ? tp.starsWd : tp.gramWd;
+          if (mk && String(mk.id) === String(item.rec.id) && !(Math.floor(Number(mk.wdNo) || 0) > 0)) {
+            mk.wdNo = n;
+            await tgSavePlayer(tp);
+          }
+        }
+        numbered.push({ kind: item.kind, id: String(item.rec.id), tgId: String(item.rec.tgId), wdNo: n, memo: tgWithdrawalMemo(item.rec) });
+      }
+      const record = { at: now, numbered, count: numbered.length };
+      await packPipeline([['SET', tgKey('wdnobackfill:gg31277d:record'), JSON.stringify(record)]]);
+      return res.status(200).json({ ok: true, tg: true, applied: true, record });
+    }
+
     /* Owner panel data (GG-CF311C, reshaped by GG-95BC33):
        OWNER ONLY — the validated Telegram id is the whole
        gate, exactly like tgAdminSavePrices; any other id gets
@@ -19528,6 +19621,9 @@ export async function tgHandler(req, res) {
           grossTon: Number(w.grossNano || 0) / 1e9, feeTon: Number(w.feeNano || 0) / 1e9,
           netTon: Number(w.netNano || 0) / 1e9, netNano: String(w.netNano || '0'),
           wallet: String(w.wallet || ''), at: Number(w.at || 0),
+          /* GG-31277D: the withdrawal's number + its memo, ready
+             for the owner to put into his wallet transfer. */
+          wdNo: Math.floor(Number(w.wdNo) || 0), memo: tgWithdrawalMemo(w),
         }));
       /* GG-114EA6: the pending GRAM-balance withdrawals ride
          the same response as their OWN rows — the owner pays
@@ -19545,6 +19641,8 @@ export async function tgHandler(req, res) {
           grossTon: Number(w.grossNano || 0) / 1e9, feeTon: Number(w.feeNano || 0) / 1e9,
           netTon: Number(w.netNano || 0) / 1e9, netNano: String(w.netNano || '0'),
           wallet: String(w.wallet || ''), at: Number(w.at || 0),
+          /* GG-31277D: the withdrawal's number + memo, as above. */
+          wdNo: Math.floor(Number(w.wdNo) || 0), memo: tgWithdrawalMemo(w),
         }));
       /* GG-5608EF: the real-time ACCUMULATED balances — one
          row per player who right now holds a withdrawable
@@ -19689,7 +19787,7 @@ export async function tgHandler(req, res) {
         rows.push({
           type: 'wd', kind: 'stars', stars,
           feeNano: String(wd.feeNano || '0'), netNano: String(wd.netNano || '0'),
-          feePct: Number(wd.feePct || 0),
+          feePct: Number(wd.feePct || 0), wdNo: Math.floor(Number(wd.wdNo) || 0),
           at: Number(wd.at || 0), paidAt: Number(wd.paidAt || 0), status: st,
         });
       }
@@ -19704,7 +19802,7 @@ export async function tgHandler(req, res) {
         rows.push({
           type: 'wd', kind: 'gram', gramNano,
           feeNano: String(wd.feeNano || '0'), netNano: String(wd.netNano || '0'),
-          feePct: Number(wd.feePct || 0),
+          feePct: Number(wd.feePct || 0), wdNo: Math.floor(Number(wd.wdNo) || 0),
           at: Number(wd.at || 0), paidAt: Number(wd.paidAt || 0), status: st,
         });
       }
