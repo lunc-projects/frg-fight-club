@@ -10894,7 +10894,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100 }; /* GG-60E880: withdrawMinTon default 0.1 (was 0.4) */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100 }; /* GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -10964,6 +10964,14 @@ const TG_PRICE_SPEC = {
   moskPaloStars: { min: 1, max: 100000, minEx: false, int: true },
   moskPlataStars: { min: 1, max: 100000, minEx: false, int: true },
   moskBrillStars: { min: 1, max: 100000, minEx: false, int: true },
+  /* GG-276416 + GG-D19B26: the weekend tournament's prize
+     AMOUNTS (the kind of each place is fixed in code: Stars /
+     moskito palo / huevas). Whole units; 0 is allowed (the
+     owner can zero a slot from his panel; the podium still
+     stamps the place). */
+  tourneyP1Stars: { min: 0, max: 100000, minEx: false, int: true },
+  tourneyP2Palo: { min: 0, max: 100000, minEx: false, int: true },
+  tourneyP3Huevas: { min: 0, max: 100000, minEx: false, int: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -15053,7 +15061,7 @@ function tgBlankPlayer(id, now) {
      (mandatory), 2 = community pending (optional), 3 = practice
      pending (the page launches the practice fight, then reports
      'practiced' to close the flow). */
-  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], created: Number(now || Date.now()), updated: 0,
+  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], streak: null, created: Number(now || Date.now()), updated: 0, /* GG-276416: streak = { lastDay (ET), count } — the daily-streak record (see tgStreakTouch); null on records born before the streak existed, read as never-claimed */
     /* GG-A87127: MOSKITOS — the lifetime MANUAL-lives counter
        (moskLife, fed ONLY by tgLifeStart — cave debits never
        touch it), the three moskito balances, and the award
@@ -15646,6 +15654,380 @@ async function tgSwampPublic() {
   return {
     stars: Math.floor(Math.max(0, Math.floor(Number(led.milli) || 0)) / 1000),
     nextAt: cur.next,
+  };
+}
+
+/* ================= RACHA + TORNEO (GG-276416, Goliath) =================
+   "Construye la «racha» y el «torneo»" — the two engagement
+   pieces he picked from the GG-342F84 growth answer, both
+   presented on the Events page.
+
+   LA RACHA (the daily streak): on a player's FIRST open of
+   each game day (the America/New_York day the whole game
+   runs on — fflDay), the streak advances and pays BY ITSELF:
+   cycle days 1–6 pay +1 moskito PALO, cycle day 7 pays +1
+   moskito PLATA (replacing that day's palo); after day 7 the
+   cycle restarts at day 1. Only CONSECUTIVE days count —
+   miss a day and the streak restarts at day 1. The credit
+   lands on the plain moskito balance fields (moskPalo /
+   moskPlata), the GG-420770 owner-grant way: the award
+   watermarks (moskPaloWm / moskPlataWm) and the lifetime
+   counters (moskLife / moskKingWins) are NEVER touched, so
+   tgMoskSync can neither re-derive, double, nor claw back a
+   streak moskito, and the earning progress a player sees is
+   exactly his play progress. The claim is exactly-once per
+   player per day (an NX claim on the day key elects the one
+   claimer; the mutation lands on the player record inside
+   that election).
+
+   EL TORNEO (the weekend tournament): GG-0D1654 put the
+   tournament on CUBA time — America/Havana, NOT the game's
+   New York day: the table zeroes Friday 00:00 Havana and
+   the tournament CLOSES Monday 00:00 Havana (in December
+   Havana == ET, but the zone is Havana so the boundaries
+   stay right across the divergent DST shoulder weeks).
+   GG-9B9389 set the metric: ONLY King victories won fighting
+   BY HAND count — the counter increments at exactly one
+   point, tgFight's manual King-kill credit (the moskito
+   brillante precedent: moskKingWins is manual-only too);
+   cave-rescue kills, floored or not, add NOTHING. Prizes
+   (GG-D19B26, Goliath's own figures): one KIND per place —
+   1st 15 internal Stars, 2nd 10 moskito PALO, 3rd 100
+   huevas; the AMOUNTS ride the prices record (tourneyP1Stars
+   / tourneyP2Palo / tourneyP3Huevas, owner-panel editable),
+   the kinds are fixed in code. No entry fee, every player
+   eligible. Standings live in
+   per-player per-window keys (tg:tourney:<winId>:<uid>), so
+   two players' kills can never race one shared record.
+   Settlement is LAZY and exactly-once, the Swamp pattern:
+   the first tgHello/tgState after Monday 00:00 Havana
+   settles the ended window — an NX claim elects the settler,
+   a podium record with per-row paid flags is persisted
+   BEFORE any Star moves, the top 3 scorers (King wins > 0)
+   are paid through the one Stars-balance writer, and the
+   podium record is what the Events page shows until the
+   next settlement replaces it. Ranking: window King wins,
+   then the ladder comparator (lifetime wins, win rate,
+   fights), then Telegram id — deterministic. */
+const TG_TOURNEY_TZ = 'America/Havana';
+/* Wall-clock parts of an instant in an arbitrary zone — the
+   ffrEtParts shape, parameterized (the tournament runs on
+   Havana while the rest of the game runs on New York). */
+function tgTzParts(ms, tz) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date(ms));
+  const p = {};
+  for (const x of parts) p[x.type] = x.value;
+  const wd = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[p.weekday];
+  return { y: Number(p.year), mo: Number(p.month), d: Number(p.day), hh: Number(p.hour), mi: Number(p.minute), ss: Number(p.second), wd };
+}
+/* The UTC instant of a wall-clock time in zone tz — the
+   ffrEtInstant two-pass correction, parameterized. */
+function tgTzInstant(y, mo, d, hh, mi, tz) {
+  let guess = Date.UTC(y, mo - 1, d, hh, mi, 0);
+  for (let i = 0; i < 2; i++) {
+    const p = tgTzParts(guess, tz);
+    const wallAsUtc = Date.UTC(p.y, p.mo - 1, p.d, p.hh, p.mi, p.ss);
+    guess += Date.UTC(y, mo - 1, d, hh, mi, 0) - wallAsUtc;
+  }
+  return guess;
+}
+function tgTourneyDateStr(dt) {
+  return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0') + '-' + String(dt.getUTCDate()).padStart(2, '0');
+}
+/* One tournament span from its Friday (a UTC-midnight Date
+   carrying the Havana wall date): Friday 00:00 Havana ->
+   Monday 00:00 Havana. The id is the Friday's Havana date. */
+function tgTourneySpanByFri(friDt) {
+  const y = friDt.getUTCFullYear(), mo = friDt.getUTCMonth() + 1, d = friDt.getUTCDate();
+  const monDt = new Date(Date.UTC(y, mo - 1, d + 3));
+  return {
+    id: tgTourneyDateStr(friDt),
+    start: tgTzInstant(y, mo, d, 0, 0, TG_TOURNEY_TZ),
+    end: tgTzInstant(monDt.getUTCFullYear(), monDt.getUTCMonth() + 1, monDt.getUTCDate(), 0, 0, TG_TOURNEY_TZ),
+  };
+}
+/* The tournament geometry at an instant: the LIVE span when
+   now sits inside Friday 00:00 -> Monday 00:00 Havana, the
+   most recently ENDED span (the one the lazy settlement
+   owes), and the NEXT span's start (the off-window
+   countdown target). */
+function tgTourneyAt(now) {
+  const p = tgTzParts(now, TG_TOURNEY_TZ);
+  const sinceFri = (p.wd - 5 + 7) % 7; /* Fri=0 … Thu=6 */
+  const friDt = new Date(Date.UTC(p.y, p.mo - 1, p.d - sinceFri));
+  const span = tgTourneySpanByFri(friDt);
+  if (now >= span.start && now < span.end) {
+    const prevFri = new Date(Date.UTC(p.y, p.mo - 1, p.d - sinceFri - 7));
+    const nextFri = new Date(Date.UTC(p.y, p.mo - 1, p.d - sinceFri + 7));
+    return { live: span, lastEnded: tgTourneySpanByFri(prevFri), next: tgTourneySpanByFri(nextFri) };
+  }
+  const nextFri = new Date(Date.UTC(p.y, p.mo - 1, p.d - sinceFri + 7));
+  return { live: null, lastEnded: span, next: tgTourneySpanByFri(nextFri) };
+}
+/* ---- LA RACHA ---- */
+function tgStreakNorm(v) {
+  const o = (v && typeof v === 'object') ? v : {};
+  return {
+    lastDay: /^\d{4}-\d{2}-\d{2}$/.test(String(o.lastDay || '')) ? String(o.lastDay) : '',
+    count: Math.max(0, Math.floor(Number(o.count) || 0)),
+  };
+}
+function tgStreakCycleDay(count) { return count > 0 ? ((count - 1) % 7) + 1 : 1; }
+function tgStreakReward(cycleDay) { return cycleDay === 7 ? 'plata' : 'palo'; }
+function tgEtYesterdayStr(now) {
+  const p = ffrEtParts(now);
+  return tgTourneyDateStr(new Date(Date.UTC(p.y, p.mo - 1, p.d - 1)));
+}
+/* The streak view tgPublic carries. Definitions (the page
+   renders exactly these): day = the cycle day of TODAY's
+   claim when claimedToday, otherwise the cycle day today's
+   claim WOULD land (yesterday-chained, or 1 after a miss);
+   nextReward = the reward of the NEXT claim — today's when
+   unclaimed, tomorrow's once today's has landed;
+   claimedNow/reward ride ONLY the response whose load
+   actually claimed (the page toasts off claimedNow, once). */
+function tgStreakView(p, now, claimInfo) {
+  const st = tgStreakNorm(p && p.streak);
+  const today = fflDay(now);
+  const claimedToday = st.lastDay === today;
+  const day = claimedToday ? tgStreakCycleDay(st.count)
+    : (st.lastDay === tgEtYesterdayStr(now) ? tgStreakCycleDay(st.count + 1) : 1);
+  const nextDay = claimedToday ? tgStreakCycleDay(st.count + 1) : day;
+  return {
+    day, count: st.count, claimedToday,
+    nextReward: tgStreakReward(nextDay),
+    claimedNow: !!(claimInfo && claimInfo.claimedNow),
+    reward: claimInfo && claimInfo.claimedNow ? claimInfo.reward : null,
+  };
+}
+/* The streak touch on the hello/state lazy path: pays the
+   day's moskito on the first open of a new ET day, exactly
+   once. Mutates + saves p when it claims; returns the view.
+   NEVER throws — a streak failure must not break a load. */
+async function tgStreakTouch(p, now) {
+  try {
+    if (!p) return null;
+    const today = fflDay(now);
+    const st = tgStreakNorm(p.streak);
+    if (st.lastDay === today) return tgStreakView(p, now, null);
+    const nx = await packPipeline([['SET', tgKey('streakclaim:' + p.id + ':' + today), '1', 'NX', 'EX', '259200']]);
+    if (!(nx && nx[0] && nx[0].result)) {
+      /* A concurrent load claimed it — adopt the saved
+         record's streak + balances for this response. */
+      const fresh = await tgGetPlayer(p.id);
+      if (fresh && tgStreakNorm(fresh.streak).lastDay === today) {
+        p.streak = fresh.streak; p.moskPalo = fresh.moskPalo; p.moskPlata = fresh.moskPlata;
+      }
+      return tgStreakView(p, now, null);
+    }
+    const count = st.lastDay === tgEtYesterdayStr(now) ? st.count + 1 : 1;
+    const cycleDay = tgStreakCycleDay(count);
+    const reward = tgStreakReward(cycleDay);
+    if (reward === 'plata') p.moskPlata = Math.max(0, Math.floor(Number(p.moskPlata) || 0)) + 1;
+    else p.moskPalo = Math.max(0, Math.floor(Number(p.moskPalo) || 0)) + 1;
+    p.streak = { lastDay: today, count };
+    await tgSavePlayer(p);
+    return tgStreakView(p, now, { claimedNow: true, reward });
+  } catch (e) {
+    console.error('streak touch failed:', e && e.message);
+    try { return tgStreakView(p, now, null); } catch (e2) { return null; }
+  }
+}
+/* ---- EL TORNEO ---- */
+function tgTourneyKey(wid, uid) { return tgKey('tourney:' + wid + ':' + uid); }
+/* Count ONE manual King kill for the live window (the ONLY
+   increment point — called from tgFight's manual credit;
+   the cave never calls this). The row is the player's own
+   per-window key, so no two players can race it. NEVER
+   throws — a tournament failure must not break a fight. */
+async function tgTourneyBump(p, now) {
+  try {
+    if (!p) return;
+    const t = tgTourneyAt(now);
+    if (!t.live) return;
+    const key = tgTourneyKey(t.live.id, p.id);
+    const out = await packPipeline([['GET', key]]);
+    let row = null;
+    try { row = JSON.parse((out && out[0] && out[0].result) || 'null'); } catch (e) { row = null; }
+    row = (row && typeof row === 'object') ? row : { kw: 0 };
+    row.kw = Math.max(0, Math.floor(Number(row.kw) || 0)) + 1;
+    row.name = ffrCleanName(p.name);
+    row.at = now;
+    await packPipeline([['SET', key, JSON.stringify(row)]]);
+  } catch (e) { console.error('tourney bump failed:', e && e.message); }
+}
+/* Every scorer row of a window: [{ id, name, kw }]. */
+async function tgTourneyRows(wid) {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('tourney:' + wid + ':*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  const prefix = tgKey('tourney:' + wid + ':');
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < batch.length; j++) {
+      const raw = out && out[j] && out[j].result;
+      if (!raw) continue;
+      let rec; try { rec = JSON.parse(raw); } catch (e) { continue; }
+      const kw = Math.max(0, Math.floor(Number(rec && rec.kw) || 0));
+      if (!(kw > 0)) continue;
+      rows.push({ id: batch[j].slice(prefix.length), name: ffrCleanName(rec.name), kw });
+    }
+  }
+  return rows;
+}
+/* The tournament order: window King wins, then the ladder
+   comparator over the scorers' lifetime records (wins, win
+   rate, fights), then Telegram id — deterministic, the same
+   shape tgLadderRows / the Swamp distribution use. */
+function tgTourneySort(rows, recs) {
+  const idAsc = (a, b) => {
+    const na = Number(a.id), nb = Number(b.id);
+    if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+    return String(a.id) < String(b.id) ? -1 : 1;
+  };
+  const stat = (r) => {
+    const rec = (recs && recs.get(String(r.id))) || {};
+    return { wins: Number(rec.wins || 0), fights: Number(rec.fights || 0) };
+  };
+  return rows.slice().sort((a, b) => {
+    if (b.kw !== a.kw) return b.kw - a.kw;
+    const sa = stat(a), sb = stat(b);
+    return (sb.wins - sa.wins) ||
+      ((sb.fights ? sb.wins / sb.fights : 0) - (sa.fights ? sa.wins / sa.fights : 0)) ||
+      (sb.fights - sa.fights) || idAsc(a, b);
+  });
+}
+async function tgTourneySorted(wid) {
+  const rows = await tgTourneyRows(wid);
+  if (!rows.length) return rows;
+  const recs = new Map();
+  for (const r of rows) {
+    const rec = await tgGetPlayer(r.id);
+    if (rec) recs.set(String(r.id), rec);
+  }
+  return tgTourneySort(rows, recs);
+}
+async function tgTourneyPodiumGet(wid) {
+  const out = await packPipeline([['GET', tgKey('tourney:podium:' + wid)]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+async function tgTourneyPodiumSave(dist) {
+  await packPipeline([['SET', tgKey('tourney:podium:' + dist.window), JSON.stringify(dist)]]);
+  if (dist.done) await packPipeline([['SET', tgKey('tourney:podium'), JSON.stringify(dist)]]);
+  return dist;
+}
+/* The three prize slots (GG-D19B26): kind fixed per place,
+   amount from the prices record. */
+function tgTourneyPrizeSlots(prices) {
+  const amt = (v) => Math.max(0, Math.floor(Number(v) || 0));
+  return [
+    { kind: 'stars', amount: amt(prices && prices.tourneyP1Stars) },
+    { kind: 'palo', amount: amt(prices && prices.tourneyP2Palo) },
+    { kind: 'huevas', amount: amt(prices && prices.tourneyP3Huevas) },
+  ];
+}
+/* Credit ONE podium row in its own kind: Stars through the
+   one Stars-balance writer; palo onto the plain moskito
+   balance (the streak/grant discipline — no watermark or
+   counter moves); huevas onto points + totalPoints (the
+   pair every in-game earn path credits). */
+async function tgTourneyPrizeCredit(row) {
+  const amount = Math.max(0, Math.floor(Number(row.amount) || 0));
+  if (!(amount > 0)) return;
+  if (row.kind === 'stars') { await tgStarsBalanceCredit(row.id, amount); return; }
+  const p = await tgGetPlayer(row.id);
+  if (!p) return;
+  if (row.kind === 'palo') {
+    p.moskPalo = Math.max(0, Math.floor(Number(p.moskPalo) || 0)) + amount;
+  } else if (row.kind === 'huevas') {
+    p.points = Math.max(0, Math.floor(Number(p.points) || 0)) + amount;
+    p.totalPoints = Math.max(0, Math.floor(Number(p.totalPoints) || 0)) + amount;
+  } else return;
+  await tgSavePlayer(p);
+}
+/* The lazy settlement (the Swamp discipline): the first
+   state load after a window's Monday 00:00 Havana close
+   settles it — claim, persist the podium plan with paid
+   flags, pay row by row through the one Stars writer, mark
+   done. A crashed settle resumes where it stopped and never
+   pays a row twice. Returns true when it paid anything.
+   NEVER throws. */
+async function tgTourneyMaybeSettle(now) {
+  try {
+    const t = tgTourneyAt(now);
+    const w = t.lastEnded;
+    if (!w) return false;
+    let dist = await tgTourneyPodiumGet(w.id);
+    if (dist && dist.done) return false;
+    const claim = await packPipeline([['SET', tgKey('tourney:settle:' + w.id), '1', 'NX', 'EX', '3600']]);
+    if (!(claim && claim[0] && claim[0].result)) return false; /* another load is settling it */
+    if (!dist) {
+      const ranked = await tgTourneySorted(w.id);
+      const prices = await tgGetPrices();
+      const slots = tgTourneyPrizeSlots(prices);
+      const rows = ranked.slice(0, 3).map((r, i) => ({ id: r.id, name: r.name, kw: r.kw, kind: slots[i].kind, amount: slots[i].amount, paid: false }));
+      dist = { window: w.id, at: now, rows, done: false };
+      await tgTourneyPodiumSave(dist);
+    }
+    let paidAny = false;
+    for (const row of dist.rows) {
+      if (row.paid) continue;
+      if (Math.floor(Number(row.amount) || 0) > 0) {
+        await tgTourneyPrizeCredit(row);
+        paidAny = true;
+      }
+      row.paid = true;
+      await tgTourneyPodiumSave(dist);
+    }
+    dist.done = true;
+    await tgTourneyPodiumSave(dist);
+    return paidAny;
+  } catch (e) {
+    console.error('tourney settle failed:', e && e.message);
+    return false;
+  }
+}
+/* The tournament's public face for tgPublic: the live (or
+   next) span's clock, the config prizes, the live top-10,
+   the caller's own standing, and the last settled podium. */
+async function tgTourneyPublic(p, now) {
+  const t = tgTourneyAt(now);
+  const prices = await tgGetPrices();
+  const prizes = tgTourneyPrizeSlots(prices);
+  const span = t.live || t.next;
+  let rows = [];
+  let me = null;
+  if (t.live) {
+    const sorted = await tgTourneySorted(t.live.id);
+    rows = sorted.slice(0, 10).map((r, i) => ({ rank: i + 1, name: r.name, kw: r.kw, me: String(r.id) === String(p && p.id) }));
+    const mi = sorted.findIndex((r) => String(r.id) === String(p && p.id));
+    if (mi >= 0) me = { rank: mi + 1, kw: sorted[mi].kw };
+  }
+  let podium = null;
+  const pOut = await packPipeline([['GET', tgKey('tourney:podium')]]);
+  const pRaw = pOut && pOut[0] && pOut[0].result;
+  if (pRaw) {
+    try {
+      const d = JSON.parse(pRaw);
+      if (d && d.done && Array.isArray(d.rows)) {
+        podium = { window: String(d.window || ''), rows: d.rows.map((r) => ({ name: ffrCleanName(r.name), kw: Math.max(0, Math.floor(Number(r.kw) || 0)), kind: ['stars', 'palo', 'huevas'].includes(String(r.kind || '')) ? String(r.kind) : 'stars', amount: Math.max(0, Math.floor(Number(r.amount) || 0)) })) };
+      }
+    } catch (e) { /* a broken podium reads as none */ }
+  }
+  return {
+    live: !!t.live, winId: span.id, startAt: span.start, endsAt: span.end,
+    prizes, rows, me, podium,
   };
 }
 
@@ -16342,7 +16724,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '38b258-1';
+const TG_PVP_BUILD = '276416-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -21047,6 +21429,19 @@ export async function tgHandler(req, res) {
         const pSw = await tgGetPlayer(uid);
         if (pSw) p = pSw;
       }
+      /* GG-276416: the weekend TOURNAMENT settles LAZY on
+         this same load (the first one after Monday 00:00
+         Havana closes the ended window — tgTourneyMaybeSettle),
+         and the daily STREAK claims on this load too: the
+         first open of a new ET day pays its moskito by itself
+         (tgStreakTouch mutates + saves p when it claims). If
+         the settlement paid THIS player, his record reloads
+         so the response carries the fresh balances. */
+      if (await tgTourneyMaybeSettle(Date.now())) {
+        const pT = await tgGetPlayer(uid);
+        if (pT) p = pT;
+      }
+      const streakView = await tgStreakTouch(p, Date.now());
       /* GG-089A58: the Pond settles on this same load — the
          lazy accrual banks whatever the player's frogs have
          generated since the anchor, and the pond view rides
@@ -21071,6 +21466,12 @@ export async function tgHandler(req, res) {
       const pub = await tgPublic(p, s, await tgMissionXUrl());
       pub.pond = pondT.view;
       pub.mintPending = mintPending;
+      /* GG-276416: the streak + tournament faces ride this
+         same push — the Events page cards and the claim
+         toast render from them (see tgStreakTouch /
+         tgTourneyPublic). */
+      pub.streak = streakView;
+      pub.tourney = await tgTourneyPublic(p, Date.now());
       /* GG-C6C750: the build tag the page checks at boot — a
          stale webview page reloads itself once when this
          differs from its own PVP_BUILD. */
@@ -21845,6 +22246,14 @@ export async function tgHandler(req, res) {
              tgCaveSettle and never here), so brillante is
              earned by hand alone. */
           p.moskKingWins = Number(p.moskKingWins || 0) + 1;
+          /* GG-276416 + GG-9B9389: the weekend TOURNAMENT
+             counts this same MANUAL King kill — its counter
+             increments at this one point only (the brillante
+             precedent); cave-rescue kills never reach this
+             handler and add nothing to the standings. The
+             bump writes the player's own per-window key and
+             never throws. */
+          await tgTourneyBump(p, Date.now());
         }
       }
       /* GG-A87127 / GG-E3CB53: a MANUAL King kill may cross a
