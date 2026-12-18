@@ -5086,7 +5086,28 @@ async function tgmktCall(action, extra){
 }
 function tgmktFmtTon(n){ return String(Math.round(Number(n) * 10000) / 10000); }
 function ffmktListingLabel(l){ return String(l.name || 'Frog Fighter') + ' #' + l.index; }
-function ffmktListingImg(l){ return String(l.image || ''); }
+/* GG-A6DDA7: an evolved listing paints the frog's EVOLVED form —
+   the same per-address resolution the wallet uses
+   (window.__tgEvoArtPath over the listing's server-served evo
+   state, GG-A6DDA7's tgMarketList/tgMarketMine annotation). A
+   ready evolution without a per-frog repaint falls back to the
+   listing's own image (its base form) — never a generic
+   colorway, the GG-7877F7 rule. */
+function ffmktEvoImg(l){
+  if (!l || !l.evo || l.evo.state !== 'ready') return '';
+  try {
+    const p = (window.__tgEvoArtPath) ? window.__tgEvoArtPath({ addr: String(l.itemAddress || ''), color: String(l.evo.color || ''), state: 'ready' }, null) : '';
+    return p ? String(p) : '';
+  } catch (e) { return ''; }
+}
+function ffmktListingImg(l){ return ffmktEvoImg(l) || String(l.image || ''); }
+const FFMKT_EVO_COLORS = { es: { red: 'Roja', violet: 'Violeta fluorescente', orange: 'Naranja fluorescente' }, en: { red: 'Red', violet: 'Fluorescent Violet', orange: 'Fluorescent Orange' } };
+function ffmktEvoBadge(l){
+  if (!l || !l.evo || l.evo.state !== 'ready') return '';
+  const isEs = String(lang || 'en').slice(0, 2) === 'es';
+  const cname = (FFMKT_EVO_COLORS[isEs ? 'es' : 'en'] || {})[String(l.evo.color || '')] || String(l.evo.color || '');
+  return '<span style="display:inline-block;padding:1px 7px;border-radius:8px;background:#3b1d5e;color:#e3ccff;font-size:10.5px;font-weight:900">🧬 ' + (isEs ? 'EVOLUCIONADO' : 'EVOLVED') + (cname ? ' · ' + esc(cname) : '') + '</span>';
+}
 async function ffmktLoad(){
   const body = $('ffmktBody'); if (!body) return;
   try {
@@ -5108,6 +5129,9 @@ async function ffmktLoad(){
            its −50% half-pay mark BEFORE the buyer pays — the
            flag rides tgMarketList (l.halfPay). */
         (l.halfPay ? '<span style="display:inline-block;padding:1px 7px;border-radius:8px;background:#7a2d12;color:#ffd9a8;font-size:10.5px;font-weight:900">🦟 −50% ' + (String(lang || 'en').slice(0, 2) === 'es' ? 'BOTÍN' : 'BOUNTY') + '</span>' : '') +
+        /* GG-A6DDA7: the evolved mark rides the board too —
+           the buyer sees the frog is evolved before he pays. */
+        ffmktEvoBadge(l) +
         '<span class="left">' + esc(t('tgmktSeller')) + ' ' + esc(String(l.sellerWallet || '').slice(0, 10)) + '…</span>';
       if (l.currency === 'stars') {
         /* GG-80DFD6: Stars listings show the Stars price only —
@@ -5677,6 +5701,10 @@ function ffmktMineCard(l, kind){
     /* GG-A87127: the −50% half-pay mark on the parties' own
        listing cards too (tgMarketMine annotates l.halfPay). */
     (l.halfPay ? '<small style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:8px;background:#7a2d12;color:#ffd9a8;font-size:10.5px;font-weight:900">🦟 −50% ' + (String(lang || 'en').slice(0, 2) === 'es' ? 'BOTÍN' : 'BOUNTY') + '</small>' : '') +
+    /* GG-A6DDA7: the evolved mark on the parties' own cards —
+       the head image already resolves evolved via
+       ffmktListingImg; this names it. */
+    (l.evo && l.evo.state === 'ready' ? '<small style="display:inline-block;margin-top:2px">' + ffmktEvoBadge(l) + '</small>' : '') +
     (addrShort ? '<small class="ffmktMineAddr">' + esc(addrShort) + '</small>' : '') + '</span></div>' +
     '<div class="ffmktMineMeta"><small>' + ffmktPriceLine(l) + '</small><span class="st">' + ffmktStatusLine(l) + '</span></div>';
   if (kind === 'sale') {
@@ -5835,11 +5863,14 @@ async function ffmktOpenPicker(){
     const label = String(it.name || 'Frog Fighter') + ' #' + it.index;
     const d = document.createElement('button');
     d.type = 'button'; d.className = 'ffmktPickItem';
-    d.innerHTML = '<img src="' + esc(String(it.image || '')) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'"><b>' + esc(label) + '</b><br><small>FROG FIGHT GRAM · ' + esc(it.rarity || '') + '</small>'
+    d.innerHTML = '<img src="' + esc(ffmktEvoImg({ itemAddress: String(it.address || ''), evo: it.evo || null }) || String(it.image || '')) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'"><b>' + esc(label) + '</b><br><small>FROG FIGHT GRAM · ' + esc(it.rarity || '') + '</small>'
       /* GG-A87127: a moskito-minted fighter carries its −50%
          half-pay mark in the picker too — it is visible
          wherever the NFT shows. */
-      + (it.halfPay ? '<br><span style="display:inline-block;margin-top:3px;padding:1px 7px;border-radius:8px;background:#7a2d12;color:#ffd9a8;font-size:10.5px;font-weight:900">−50% BOUNTY</span>' : '');
+      + (it.halfPay ? '<br><span style="display:inline-block;margin-top:3px;padding:1px 7px;border-radius:8px;background:#7a2d12;color:#ffd9a8;font-size:10.5px;font-weight:900">−50% BOUNTY</span>' : '')
+      /* GG-A6DDA7: and its evolved mark + form, from the
+         item's server-served evo state. */
+      + ((it.evo && it.evo.state === 'ready') ? '<br>' + ffmktEvoBadge({ itemAddress: String(it.address || ''), evo: it.evo }) : '');
     d.onclick = () => ffmktPickToken(it, label);
     grid.appendChild(d);
   });
@@ -6682,7 +6713,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'fb2f29-1';
+const PVP_BUILD = 'a6dda7-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -12666,10 +12697,25 @@ discountMaxPct of the price);
            row resolves back to exactly priceStars. */
         var pit = (window.__tgP2pItem && cur.id) ? window.__tgP2pItem(cur.id) : null;
         if (!pit || pit.currency !== 'stars') return null;
-        return { name: '🐸 ' + (pit.name || 'NFT'), art: pit.image || '', glyph: '🐸',
-          desc: lg() === 'es'
+        /* GG-A6DDA7: an evolved listing's recipe paints the
+           EVOLVED form (the board snapshot now carries the
+           token's evo state) and says so — the buyer pays for
+           the evolved frog he saw on the board. */
+        var pitArt = pit.image || '';
+        var pitEvoLine = '';
+        if (pit.evo && pit.evo.state === 'ready') {
+          try {
+            var pep = (window.__tgEvoArtPath) ? window.__tgEvoArtPath({ addr: String(pit.itemAddress || ''), color: String(pit.evo.color || ''), state: 'ready' }, null) : '';
+            if (pep) pitArt = pep;
+          } catch (e) {}
+          pitEvoLine = lg() === 'es'
+            ? '🧬 Rana EVOLUCIONADA — su forma evolucionada es para siempre y pasa a ti con la compra. '
+            : '🧬 EVOLVED frog — its evolved form is forever and passes to you with the purchase. ';
+        }
+        return { name: '🐸 ' + (pit.name || 'NFT'), art: pitArt, glyph: '🐸',
+          desc: pitEvoLine + (lg() === 'es'
             ? 'Compra P2P: pagas con Stars, el vendedor te transfiere el NFT y solo entonces recibe el saldo. Si no transfiere en 72 h, el dueño te devuelve las Stars.'
-            : 'P2P purchase: you pay in Stars, the seller transfers the NFT to you, and only then receives the balance. If they do not transfer within 72 h, the owner refunds your Stars.',
+            : 'P2P purchase: you pay in Stars, the seller transfers the NFT to you, and only then receives the balance. If they do not transfer within 72 h, the owner refunds your Stars.'),
           stars: Math.round(Number(pit.priceStars) || 0), starsWas: null };
       }
       if (cur.kind === 'bgmint') {
@@ -14438,6 +14484,7 @@ discountMaxPct of the price);
       alreadyListed: '❌ Ya está en venta.',
       caveLocked: '🏔️ Esa rana está en la Cueva — rescátala antes de venderla.',
       evoLocked: '🧬 Evolucionando — no se puede vender hasta que madure. Disponible en ',
+      evoReady: '🧬 EVOLUCIONADO',
       halfPay: '🦟 −50% BOTÍN',
       typeNames: { palo: '🪵 Palo', plata: '🥈 Plata', brill: '💎 Brillante' }
     } : {
@@ -14461,6 +14508,7 @@ discountMaxPct of the price);
       alreadyListed: '❌ Already listed.',
       caveLocked: '🏔️ That frog is in the Cave — rescue it before selling it.',
       evoLocked: '🧬 Evolving — it cannot be listed until it matures. Available in ',
+      evoReady: '🧬 EVOLVED',
       halfPay: '🦟 −50% BOUNTY',
       typeNames: { palo: '🪵 Wood', plata: '🥈 Silver', brill: '💎 Brilliant' }
     };
@@ -14491,6 +14539,21 @@ discountMaxPct of the price);
     if (!Array.isArray(nftItems)) return [];
     var blocked = blockedAddrs();
     return nftItems.filter(function(it){ return it && !blocked[String(it.address || '')]; });
+  }
+  /* GG-A6DDA7: a sellable evolved frog shows its EVOLVED form
+     in the folder too — the item's server-served evo state
+     (tgNfts annotation) resolved through the same per-address
+     art path as everywhere else; no override → its own image. */
+  function sellEvoImg(it){
+    if (!it || !it.evo || it.evo.state !== 'ready') return '';
+    try {
+      var p = (window.__tgEvoArtPath) ? window.__tgEvoArtPath({ addr: String(it.address || ''), color: String(it.evo.color || ''), state: 'ready' }, { addr: String(it.address || ''), cls: String(it.cls || ''), coll: 'N' }) : '';
+      return p ? String(p) : '';
+    } catch (e) { return ''; }
+  }
+  function sellItemImg(it){ return sellEvoImg(it) || String(it.image || ''); }
+  function sellEvoDesc(it, L){
+    return (it && it.evo && it.evo.state === 'ready') ? ' · <span style="color:#c9a7ff;font-weight:900">' + escH(L.evoReady) + '</span>' : '';
   }
   function loadNfts(){
     var w = wallet();
@@ -14564,8 +14627,8 @@ discountMaxPct of the price);
       if (wallet() && !items.length) h += '<p class="note">' + escH(L.noFighters) + '</p>';
       h += items.map(function(it){
         var label = String(it.name || 'Frog Fighter') + ' #' + it.index;
-        var desc = escH(String(it.rarity || '')) + (it.halfPay ? ' · <span style="color:#ffb066;font-weight:900">' + escH(L.halfPay) + '</span>' : '');
-        return rowHtml(String(it.image || ''), label, desc, 'data-sell-pick="' + escH(String(it.address || '')) + '"', L.sellBtn, '');
+        var desc = escH(String(it.rarity || '')) + (it.halfPay ? ' · <span style="color:#ffb066;font-weight:900">' + escH(L.halfPay) + '</span>' : '') + sellEvoDesc(it, L);
+        return rowHtml(sellItemImg(it), label, desc, 'data-sell-pick="' + escH(String(it.address || '')) + '"', L.sellBtn, '');
       }).join('');
     } else if (cat === 'moskitos') {
       var anyM = false;
@@ -14637,9 +14700,9 @@ discountMaxPct of the price);
     var L = S();
     var img = '', name = '', desc = '';
     if (pick.kind === 'fighters') {
-      img = String(pick.item.image || '');
+      img = sellItemImg(pick.item);
       name = String(pick.item.name || 'Frog Fighter') + ' #' + pick.item.index;
-      desc = escH(String(pick.item.rarity || '')) + (pick.item.halfPay ? ' · <span style="color:#ffb066;font-weight:900">' + escH(L.halfPay) + '</span>' : '');
+      desc = escH(String(pick.item.rarity || '')) + (pick.item.halfPay ? ' · <span style="color:#ffb066;font-weight:900">' + escH(L.halfPay) + '</span>' : '') + sellEvoDesc(pick.item, L);
     } else if (pick.kind === 'moskitos') {
       img = ART[pick.type];
       name = L.typeNames[pick.type];

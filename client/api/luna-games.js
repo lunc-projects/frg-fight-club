@@ -12693,6 +12693,18 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     if (!part || part.kind !== 'evo') throw new Error('bad evo product: ' + product);
     tgEvosClean(p, now);
     if (p.evos.some((e) => e.addr === part.addr)) throw new Error('evo: already evolved: ' + part.addr);
+    /* GG-A6DDA7: the one-evolution-per-NFT rule is TOKEN-scoped,
+       not record-scoped — a frog that already evolved (for
+       whoever) can never be evolved a second time, so the guard
+       also consults the by-address index, with the any-record
+       scan as the backstop for an address the index somehow
+       does not know (this is a rare money path; the scan is
+       affordable here and makes the guard airtight). */
+    if (await tgEvoIndexGet(part.addr, now)) throw new Error('evo: already evolved: ' + part.addr);
+    {
+      const gmap = await tgEvoGlobalMap([part.addr], now);
+      if (gmap.has(part.addr)) throw new Error('evo: already evolved: ' + part.addr);
+    }
     /* GG-B4C7B2: a fighter inside the CAVE cannot start an
        evolution — it is locked until rescued (the purchase
        entry points refuse first; this is the backstop every
@@ -12709,6 +12721,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     p.evos.push(evo);
     tgBoostsClean(p, now); tgBgsClean(p);
     await tgSavePlayer(p);
+    await tgEvoIndexSet(evo); /* GG-A6DDA7: the token index is born with the evolution */
     return { kind: 'evo', addr: evo.addr, color: evo.color, startedAt: evo.startedAt, readyAt: evo.readyAt };
   }
   /* GG-94398A: a speed-up credit finds the buyer's PENDING
@@ -12721,11 +12734,49 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     if (!part || part.kind !== 'evospeed') throw new Error('bad evospeed product: ' + product);
     tgEvosClean(p, now);
     const evo = p.evos.find((e) => e.addr === part.addr && e.state === 'pending');
-    if (!evo) throw new Error('evospeed: no pending evolution: ' + part.addr);
+    if (!evo) {
+      /* GG-A6DDA7: the pending entry may live on ANOTHER record
+         — a still-maturing frog that reached this player by a
+         direct wallet transfer (the market itself refuses
+         pending listings, so this is the only road). The
+         CURRENT HOLDER may speed up what he holds: the index
+         proves the pending evolution, the chain read proves he
+         holds the frog, and the canonical entry is updated on
+         the record that carries it (plus the index). Anything
+         less throws exactly as before. */
+      const idx = await tgEvoIndexGet(part.addr, now);
+      if (idx && idx.state === 'pending') {
+        const wRaw2 = tgTonRaw(String(p.wallet || ''));
+        let holds = false;
+        if (wRaw2) {
+          try {
+            const items2 = await tgNftsFor(wRaw2, String(p.wallet));
+            holds = Array.isArray(items2) && items2.some((it) => tgTonRaw(it.address) === part.addr);
+          } catch (e) { holds = false; }
+        }
+        if (holds) {
+          const players = await tgAllPlayers();
+          for (const row of players) {
+            const rec = row && row.rec;
+            if (!rec) continue;
+            tgEvosClean(rec, now);
+            const ce = (rec.evos || []).find((e) => e.addr === part.addr && e.state === 'pending');
+            if (!ce) continue;
+            ce.readyAt = now;
+            tgEvosClean(rec, now);
+            await tgSavePlayer(rec);
+            await tgEvoIndexSet(ce);
+            return { kind: 'evospeed', addr: ce.addr, color: ce.color, readyAt: ce.readyAt };
+          }
+        }
+      }
+      throw new Error('evospeed: no pending evolution: ' + part.addr);
+    }
     evo.readyAt = now;
     tgEvosClean(p, now);
     tgBoostsClean(p, now); tgBgsClean(p);
     await tgSavePlayer(p);
+    await tgEvoIndexSet(evo); /* GG-A6DDA7: the index mirrors the zeroed wait */
     return { kind: 'evospeed', addr: evo.addr, color: evo.color, readyAt: evo.readyAt };
   }
   throw new Error('unknown product: ' + product);
@@ -14285,7 +14336,14 @@ async function tgPayoutTableData(fresh) {
     if (wRaw) { try { items = await tgNftsFor(wRaw, String(rec.wallet), fresh); } catch (e) { items = null; } }
     const hs = { holder: !!(items && items.length), count: items ? items.length : 0 };
     const ownedRaw = new Set((items || []).map((it) => tgTonRaw(it.address)).filter(Boolean));
-    const evoReady = tgEvosNorm(rec.evos, Date.now()).some((e) => e.state === 'ready' && ownedRaw.has(e.addr));
+    /* GG-A6DDA7: the token index counts too — a READY index
+       entry for a currently-held address makes this an evolved
+       owner even when the evolution lives on another record. */
+    let evoReady = tgEvosNorm(rec.evos, Date.now()).some((e) => e.state === 'ready' && ownedRaw.has(e.addr));
+    if (!evoReady && ownedRaw.size) {
+      const idxMap = await tgEvoIndexMap([...ownedRaw], Date.now());
+      for (const e of idxMap.values()) if (e.state === 'ready') { evoReady = true; break; }
+    }
     const feePct = evoReady ? TG_EVO_FEE_PCT : Number(prices.withdrawFeePct);
     const amt = tgPayoutAmount(points, prices, feePct);
     const payable = amt.payable && hs.holder;
@@ -14520,6 +14578,145 @@ function tgEvoReadySet(p, now) {
   return new Set(tgEvosNorm(p && p.evos, now).filter((e) => e.state === 'ready').map((e) => e.addr));
 }
 
+/* GG-A6DDA7 (Goliath): "Una vez que una rana evoluciona debería
+   mantener esa forma evolucionada para siempre y verse así en
+   todo el juego. De forma tal que si cambia de dueño el nuevo
+   dueño la vea evolucionada también." — the evolution belongs
+   to the TOKEN, not to the player who paid for it. Until this
+   build the ONLY copy of an evolution lived in the evolver's
+   player record (`p.evos`), so every reader that keyed off the
+   ACTOR's own record (the public state's evos, the fight's
+   evolved bounty rate, the cave's evolved band draw, the
+   evolved withdrawal fee, the ladder glow) went blind the
+   moment the frog changed hands — and the market surfaces
+   never consulted evolution state at all, so even the
+   evolver's own listing of #010 showed its base art.
+   The fix is a by-address index, tg:evoByAddr:<rawAddr>,
+   holding the same norm entry ({addr, color, startedAt,
+   readyAt} — state is derived by tgEvosNorm at read, exactly
+   like the record lists). Writers: the evolution credit and
+   the speed-up credit mirror their entry here in the same
+   flow that saves the player record, and the one-time
+   tgAdminEvoIndexBackfill indexed the three evolutions that
+   predate the index. Readers consult own-record ∪ index; the
+   list surfaces (market, NFT wallet reads) use tgEvoGlobalMap,
+   which additionally falls back to the any-record scan (the
+   tgHalfPayEffectiveSet pattern) for addresses the index does
+   not know — so an evolved frog resolves even if a future
+   writer ever forgets the mirror. The player records stay the
+   evolver's own history (his "your evolutions" registry); the
+   index is the token-scoped truth every other surface reads. */
+function tgEvoIndexKey(raw) { return tgKey('evoByAddr:' + raw); }
+function tgEvoIndexShape(e) {
+  if (!e || typeof e !== 'object') return null;
+  const addr = tgTonRaw(String(e.addr || ''));
+  if (!addr) return null;
+  const readyAt = Math.floor(Number(e.readyAt) || 0);
+  /* the stored state is informational — every reader re-derives
+     it from readyAt through tgEvosNorm — but the raw record
+     stays self-describing for whoever reads the store. */
+  const state = (e.state === 'ready' || (readyAt > 0 && readyAt <= Date.now())) ? 'ready' : 'pending';
+  return { addr, color: String(e.color || ''), startedAt: Math.floor(Number(e.startedAt) || 0), readyAt, state };
+}
+async function tgEvoIndexSet(e) {
+  const shaped = tgEvoIndexShape(e);
+  if (!shaped) return;
+  await packPipeline([['SET', tgEvoIndexKey(shaped.addr), JSON.stringify(shaped)]]);
+}
+/* One entry by address from the index alone (null on any
+   miss/failure — callers fail toward the base state, the
+   discipline every evo reader already uses). */
+async function tgEvoIndexGet(rawAddr, now) {
+  const raw = tgTonRaw(String(rawAddr || ''));
+  if (!raw) return null;
+  try {
+    const out = await packPipeline([['GET', tgEvoIndexKey(raw)]]);
+    const v = out && out[0] && out[0].result;
+    if (!v) return null;
+    const list = tgEvosNorm([JSON.parse(v)], Number(now || Date.now()));
+    return list.length ? list[0] : null;
+  } catch (e) { return null; }
+}
+/* Batched index read: Map rawAddr -> norm entry (only for
+   addresses the index knows). One pipeline for the batch. */
+async function tgEvoIndexMap(rawAddrs, now) {
+  const map = new Map();
+  const raws = [...new Set((rawAddrs || []).map((a) => tgTonRaw(String(a || ''))).filter(Boolean))];
+  if (!raws.length) return map;
+  const at = Number(now || Date.now());
+  try {
+    for (let i = 0; i < raws.length; i += 100) {
+      const batch = raws.slice(i, i + 100);
+      const out = await packPipeline(batch.map((r) => ['GET', tgEvoIndexKey(r)]));
+      for (let j = 0; j < batch.length; j++) {
+        const v = out && out[j] && out[j].result;
+        if (!v) continue;
+        try {
+          const list = tgEvosNorm([JSON.parse(v)], at);
+          if (list.length) map.set(batch[j], list[0]);
+        } catch (e) { /* a corrupt index entry reads as no entry */ }
+      }
+    }
+  } catch (e) { /* an index read failure resolves as an empty map */ }
+  return map;
+}
+/* The list-surface resolver (market boards, NFT wallet reads):
+   the index first, then — for any address it does not know —
+   ONE all-records scan filling from whichever player record
+   carries the evolution (the tgHalfPayEffectiveSet pattern;
+   the scan runs only when something is missing). */
+async function tgEvoGlobalMap(rawAddrs, now) {
+  const at = Number(now || Date.now());
+  const map = await tgEvoIndexMap(rawAddrs, at);
+  const raws = [...new Set((rawAddrs || []).map((a) => tgTonRaw(String(a || ''))).filter(Boolean))];
+  const missing = raws.filter((r) => !map.has(r));
+  if (!missing.length) return map;
+  try {
+    const want = new Set(missing);
+    const players = await tgAllPlayers();
+    for (const row of players) {
+      if (!row || !row.rec) continue;
+      for (const e of tgEvosNorm(row.rec.evos, at)) {
+        if (want.has(e.addr) && !map.has(e.addr)) map.set(e.addr, e);
+      }
+      if (map.size >= raws.length) break;
+    }
+  } catch (e) { /* the scan is a backstop — its failure keeps the index truth */ }
+  return map;
+}
+/* Is this address READY-evolved per the token index? (The
+   hot-path readers union this with the actor's own ready set;
+   after the GG-A6DDA7 backfill the index covers every legacy
+   evolution, and every new evolution is mirrored at birth.) */
+async function tgEvoIndexReady(rawAddr, now) {
+  const e = await tgEvoIndexGet(rawAddr, now);
+  return !!(e && e.state === 'ready');
+}
+/* The evolution list tgPublic serves: the player's own entries
+   PLUS the index entries for the frogs his wallet CURRENTLY
+   holds that his own record does not carry — a bought evolved
+   frog shows evolved (art, badge, bounty paths) to its new
+   owner exactly as it did to the evolver. Any failure (no
+   wallet, tonapi down, index down) serves the own list alone:
+   the pre-A6DDA7 behaviour, never an error. */
+async function tgEvosServed(p, now) {
+  const at = Number(now || Date.now());
+  const own = tgEvosView(p, at);
+  try {
+    const wRaw = tgTonRaw(String((p && p.wallet) || ''));
+    if (!wRaw) return own;
+    const seen = new Set(own.map((e) => e.addr));
+    const items = await tgNftsFor(wRaw, String(p.wallet));
+    const addrs = [...new Set((items || []).map((it) => tgTonRaw(it.address)).filter((a) => a && !seen.has(a)))];
+    if (!addrs.length) return own;
+    const map = await tgEvoIndexMap(addrs, at);
+    const extra = [];
+    for (const a of addrs) { const e = map.get(a); if (e) extra.push(e); }
+    if (!extra.length) return own;
+    return own.concat(extra).sort((a, b) => a.startedAt - b.startedAt);
+  } catch (e) { return own; }
+}
+
 function tgBlankPlayer(id, now) {
   /* GG-E14F1B: obStep is the new-user onboarding step (0/absent =
      done — every pre-existing record merges to 0 here and never
@@ -14625,6 +14822,7 @@ async function tgMissionXUrl() {
 }
 async function tgPublic(p, s, xUrl) {
   const cyc = tgCycle(Date.now());
+  const evosServed = await tgEvosServed(p, Date.now()); /* GG-A6DDA7: computed once — evos + evolvedAddrs below both read it */
   return {
     ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '', username: p.username || '',
     obStep: Math.max(0, Math.floor(Number(p.obStep) || 0)), /* GG-E14F1B: onboarding step for the page's first-entry flow (0 = done / not a new user) */
@@ -14640,8 +14838,8 @@ async function tgPublic(p, s, xUrl) {
       : null, /* GG-114EA6: the player's pending GRAM-balance withdrawal, if one stands (GG-31277D: + its number) */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
-    evos: tgEvosView(p, Date.now()), /* GG-94398A: the player's evolutions, maturation already applied by the norm view */
-    evolvedAddrs: tgEvosView(p, Date.now()).filter((e) => e.state === 'ready').map((e) => e.addr), /* GG-94398A: the derived ready-evolved address set */
+    evos: evosServed, /* GG-94398A: the player's evolutions, maturation already applied by the norm view. GG-A6DDA7: tgEvosServed — own entries PLUS the token-index entries for frogs the wallet currently holds, so a bought evolved frog serves as evolved to its new owner too */
+    evolvedAddrs: evosServed.filter((e) => e.state === 'ready').map((e) => e.addr), /* GG-94398A: the derived ready-evolved address set (GG-A6DDA7: from the same served list) */
     cycle: cyc.id, cycleEnds: cyc.ends,
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
@@ -14748,6 +14946,10 @@ async function tgLadderRows() {
       let items = null;
       try { items = await tgNftsFor(wRaw, r._w); } catch (e) { items = null; }
       if (items && !items.length) continue;
+      /* GG-A6DDA7: the owned set rides along to the glow loop
+         below (its own read of the same wallet would only
+         duplicate this one) — null when the read failed. */
+      r._owned = items ? items.map((it) => tgTonRaw(it.address)).filter(Boolean) : null;
       kept.push(r);
     }
     rows = kept;
@@ -14766,20 +14968,19 @@ async function tgLadderRows() {
   for (const r of rows) {
     const cand = r._evoReady || [];
     let evo = false;
-    if (cand.length) {
+    const owned = Array.isArray(r._owned) ? new Set(r._owned) : null;
+    if (owned && cand.length) evo = cand.some((a) => owned.has(a));
+    /* GG-A6DDA7: a READY evolution carried in the token index
+       for an address this player CURRENTLY holds glows too —
+       the glow follows the frog, not the evolver's record. */
+    if (!evo && owned && owned.size) {
       try {
-        const wRaw = tgTonRaw(r._w);
-        if (wRaw) {
-          const items = await tgNftsFor(wRaw, r._w);
-          if (Array.isArray(items) && items.length) {
-            const owned = new Set(items.map((it) => tgTonRaw(it.address)).filter(Boolean));
-            evo = cand.some((a) => owned.has(a));
-          }
-        }
-      } catch (e) { evo = false; }
+        const idxMap = await tgEvoIndexMap([...owned], now);
+        for (const e of idxMap.values()) if (e.state === 'ready') { evo = true; break; }
+      } catch (e) { /* no glow on failure — fail toward the base */ }
     }
     r.evo = evo;
-    delete r._evoReady; delete r._w;
+    delete r._evoReady; delete r._w; delete r._owned;
   }
   rows.sort((a, b) => (b.kingWins - a.kingWins) || (b.wins - a.wins) ||
     ((b.fights ? b.wins / b.fights : 0) - (a.fights ? a.wins / a.fights : 0)) ||
@@ -14965,13 +15166,21 @@ async function tgWithdrawFeeFor(p, prices) {
   const out = { pct: Number.isFinite(base) ? base : 5, evo: false };
   try {
     const evos = tgEvosNorm(p && p.evos, Date.now());
-    if (!evos.length) return out;
     const wRaw = tgTonRaw(String((p && p.wallet) || ''));
     if (!wRaw) return out;
     const items = await tgNftsFor(wRaw, String(p.wallet));
     if (!Array.isArray(items) || !items.length) return out;
     const owned = new Set(items.map((it) => tgTonRaw(it.address)).filter(Boolean));
     if (evos.some((e) => owned.has(e.addr))) { out.pct = TG_EVO_FEE_PCT; out.evo = true; }
+    /* GG-A6DDA7: an evolution that lives on ANOTHER record
+       still counts — the fee follows the TOKEN: any index
+       entry (ready OR pending, the same any-state semantics
+       as the own-record check above) for a currently-held
+       address makes the holder an evolved owner. */
+    if (!out.evo && owned.size) {
+      const idxMap = await tgEvoIndexMap([...owned], Date.now());
+      if (idxMap.size) { out.pct = TG_EVO_FEE_PCT; out.evo = true; }
+    }
   } catch (e) { /* not proven evolved -> base fee */ }
   return out;
 }
@@ -15801,7 +16010,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = 'fb2f29-1';
+const TG_PVP_BUILD = 'a6dda7-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -16849,6 +17058,17 @@ export async function tgHandler(req, res) {
           const flags = await tgHalfPayEffectiveSet(items.map((it) => it.address));
           for (const it of items) it.halfPay = flags.has(tgTonRaw(it.address));
         } catch (e) { /* a flag-read failure never breaks the wallet read */ }
+        /* GG-A6DDA7: the token's EVOLUTION rides every item too
+           (the global resolver: index ∪ any-record scan) — the
+           page paints a held frog's evolved form from the token,
+           whoever evolved it. Same failure discipline. */
+        try {
+          const evoMap = await tgEvoGlobalMap(items.map((it) => it.address));
+          for (const it of items) {
+            const e = evoMap.get(tgTonRaw(it.address));
+            it.evo = e ? { color: e.color, state: e.state } : null;
+          }
+        } catch (e) { /* an evo-read failure never breaks the wallet read */ }
         return res.status(200).json({ ok: true, address: given, items });
       } catch (e) {
         return res.status(502).json({ ok: false, error: 'tonapi unavailable' });
@@ -16868,9 +17088,18 @@ export async function tgHandler(req, res) {
          EFFECTIVE set — once the frog is evolved the penalty
          (and so the mark) is gone. */
       const flags = await tgHalfPayEffectiveSet(liveRows.map((l) => l.itemAddress));
+      /* GG-A6DDA7: the listing's EVOLUTION rides the board too
+         (the global resolver) — an evolved frog shows its
+         evolved form + color on the board, whoever sells it.
+         Before this, the board served only the base image
+         snapshotted at listing time: even the evolver's own
+         listing of the evolved #010 rendered unevolved. */
+      const evoMap = await tgEvoGlobalMap(liveRows.map((l) => l.itemAddress));
       const live = liveRows.map((l) => {
         const pub = tgMarketPublic(l);
         pub.halfPay = flags.has(tgTonRaw(l.itemAddress));
+        const e = evoMap.get(tgTonRaw(l.itemAddress));
+        pub.evo = e ? { color: e.color, state: e.state } : null;
         return pub;
       });
       return res.status(200).json({ ok: true, listings: live });
@@ -18167,6 +18396,62 @@ export async function tgHandler(req, res) {
        Stars / GRAM balances, the Stars of completed moskito
        sales, chests already granted, free-mint orders already
        created, and HALF-PAY flags already stamped. */
+    /* GG-A6DDA7: the ONE-TIME backfill of the by-address
+       evolution index (tg:evoByAddr:<rawAddr>). The three
+       evolutions that predate the index (#009 orange, #004
+       red, #010 violet — each living only on its evolver's
+       player record) are indexed so every token-scoped reader
+       resolves them; evolutions born after this build mirror
+       themselves at credit time and never need it. Owner-only;
+       exactly-once (an NX claim plus a permanent record, the
+       GG-76ACD1 pattern). The scan only READS player records —
+       nothing on any record is written or moved; a duplicate
+       entry for the same address on two records (impossible
+       under the one-evolution rule, checked anyway) resolves
+       to the EARLIER startedAt, and an index entry that
+       disagrees with the records is reported as a conflict
+       and left untouched. */
+    if (action === 'tgAdminEvoIndexBackfill') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const bfRecOut = await packPipeline([['GET', tgKey('evoindex:backfill:gga6dda7:record')]]);
+      const bfRecPrev = bfRecOut && bfRecOut[0] && bfRecOut[0].result;
+      if (bfRecPrev) {
+        try { return res.status(200).json({ ok: true, tg: true, already: true, record: JSON.parse(bfRecPrev) }); }
+        catch (e) { return res.status(409).json({ ok: false, error: 'already_claimed' }); }
+      }
+      const bfClaim = await packPipeline([['SET', tgKey('evoindex:backfill:gga6dda7'), '1', 'NX', 'EX', '2592000']]);
+      if (!(bfClaim && bfClaim[0] && bfClaim[0].result)) return res.status(409).json({ ok: false, error: 'already_claimed' });
+      const bfNow = Date.now();
+      /* Collect the canonical entry per address across every
+         record (earliest startedAt wins a duplicate). */
+      const canon = new Map();
+      let bfScanned = 0;
+      for (const row of await tgAllPlayers()) {
+        if (!row || !row.rec) continue;
+        for (const e of tgEvosNorm(row.rec.evos, bfNow)) {
+          bfScanned++;
+          const cur = canon.get(e.addr);
+          if (!cur || e.startedAt < cur.startedAt) canon.set(e.addr, e);
+        }
+      }
+      let bfIndexed = 0, bfAlreadyOk = 0;
+      const bfConflicts = [];
+      for (const [addr, e] of canon) {
+        const existing = await tgEvoIndexGet(addr, bfNow);
+        if (!existing) {
+          await tgEvoIndexSet(e);
+          bfIndexed++;
+        } else if (existing.color === e.color && existing.startedAt === e.startedAt && existing.readyAt === e.readyAt) {
+          bfAlreadyOk++;
+        } else {
+          bfConflicts.push({ addr, record: { color: e.color, startedAt: e.startedAt, readyAt: e.readyAt }, index: { color: existing.color, startedAt: existing.startedAt, readyAt: existing.readyAt } });
+        }
+      }
+      const bfRecord = { at: bfNow, scanned: bfScanned, unique: canon.size, indexed: bfIndexed, alreadyOk: bfAlreadyOk, conflicts: bfConflicts };
+      await packPipeline([['SET', tgKey('evoindex:backfill:gga6dda7:record'), JSON.stringify(bfRecord)]]);
+      return res.status(200).json({ ok: true, tg: true, applied: true, record: bfRecord });
+    }
+
     if (action === 'tgAdminMoskReset') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       const recOut = await packPipeline([['GET', tgKey('moskreset:gg76acd1:record')]]);
@@ -18586,9 +18871,14 @@ export async function tgHandler(req, res) {
          the buyer on the one he bought. GG-51ECA2: the
          EFFECTIVE set, as on the public board. */
       const flags = await tgHalfPayEffectiveSet(all.filter(l => l).map((l) => l.itemAddress));
+      /* GG-A6DDA7: the parties' own rows carry the token's
+         evolution as well (same global resolver as the board). */
+      const evoMap = await tgEvoGlobalMap(all.filter(l => l).map((l) => l.itemAddress));
       const mineView = (l) => {
         const v = tgMarketMineView(l);
         v.halfPay = flags.has(tgTonRaw(l.itemAddress));
+        const e = evoMap.get(tgTonRaw(l.itemAddress));
+        v.evo = e ? { color: e.color, state: e.state } : null;
         return v;
       };
       const sales = all
@@ -18622,7 +18912,15 @@ export async function tgHandler(req, res) {
         return res.status(403).json({ ok: false, error: 'not a party' });
       }
       l = await tgMarketSettle(l, true);
-      return res.status(200).json({ ok: true, tg: true, listing: tgMarketMineView(l) });
+      const verifyView = tgMarketMineView(l);
+      /* GG-A6DDA7: the verified row carries the token's
+         evolution like every other market view. */
+      {
+        const eMap = await tgEvoGlobalMap([l.itemAddress]);
+        const e = eMap.get(tgTonRaw(l.itemAddress));
+        verifyView.evo = e ? { color: e.color, state: e.state } : null;
+      }
+      return res.status(200).json({ ok: true, tg: true, listing: verifyView });
     }
 
     /* P2P market cancel (GG-CDFA18): the listing's seller only —
@@ -20213,8 +20511,10 @@ export async function tgHandler(req, res) {
       s.used = Number(s.used || 0) + takeFree;
       s.bonus = Number(s.bonus || 0) - takeBonus;
       /* The win-rate draw (Goliath's bands): an evolved
-         fighter draws from the TOP 30% of its band. */
-      const evolved = tgEvoReadySet(p, now).has(addrRaw);
+         fighter draws from the TOP 30% of its band.
+         GG-A6DDA7: evolved is the TOKEN's state — own ready
+         set union the by-address index. */
+      const evolved = tgEvoReadySet(p, now).has(addrRaw) || (await tgEvoIndexReady(addrRaw, now));
       const band = TG_CAVE_BANDS[refs.length];
       const r = crypto.randomInt(0, 1000000) / 1000000;
       const frac = evolved ? 0.7 + 0.3 * r : r;
@@ -20388,6 +20688,12 @@ export async function tgHandler(req, res) {
          evolution is never halved (tgHalfPayEffectiveSet). */
       const halfFlags = await tgHalfPayEffectiveSet(plan.map((pl) => pl.addrRaw));
       const evoSet = tgEvoReadySet(p, now);
+      /* GG-A6DDA7: union the by-address index — a bought
+         evolved fighter draws its cave band as evolved too. */
+      {
+        const idxMap = await tgEvoIndexMap(plan.map((pl) => pl.addrRaw), now);
+        for (const [a, e] of idxMap) if (e.state === 'ready') evoSet.add(a);
+      }
       let totFree = 0, totBonus = 0;
       const made = [];
       for (const pl of plan) {
@@ -20725,8 +21031,9 @@ export async function tgHandler(req, res) {
          which stay non-owner-only above — the two awards are
          independent and both land on the same report). The
          evolved rate (+50%) applies when the fighter this
-         match was fought with carries a MATURED evolution on
-         the player's own record — tgEvoReadySet, the same
+         match was fought with carries a MATURED evolution —
+         tgEvoReadySet on the player's own record, unioned
+         (GG-A6DDA7) with the by-address token index, the same
          tgEvosNorm-based ready set the 25% evolved payout fee
          is built from (tgPayoutTableData). The rates are the
          owner's live config (kingBountyGram /
@@ -20764,7 +21071,10 @@ export async function tgHandler(req, res) {
       if (kingDown) {
         const prices = await tgGetPrices();
         const fighterRaw = tgTonRaw(String(body.fighter || ''));
-        bountyEvolved = !!(fighterRaw && tgEvoReadySet(p, Date.now()).has(fighterRaw));
+        /* GG-A6DDA7: the evolved rate is the TOKEN's — the own
+           ready set OR the by-address index (a bought evolved
+           frog pays its new owner the evolved rate too). */
+        bountyEvolved = !!(fighterRaw && (tgEvoReadySet(p, Date.now()).has(fighterRaw) || (await tgEvoIndexReady(fighterRaw, Date.now()))));
         const rateGram = Number(bountyEvolved ? prices.kingBountyEvoGram : prices.kingBountyGram);
         bountyNano = Number.isFinite(rateGram) && rateGram > 0 ? Math.round(rateGram * 1e9) : 0;
         /* GG-51ECA2: the halving applies only while the
