@@ -16724,7 +16724,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = 'edf2c3-1';
+const TG_PVP_BUILD = 'd5a111-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -21152,31 +21152,34 @@ export async function tgHandler(req, res) {
          counted twice (the pending requests render in their
          own sections above). Huevas (points) never enter any
          money figure here: per GG-95BC33 they are never
-         withdrawable. (GG-AA79E1: a row now also DISPLAYS a
-         non-owner's huevas count — display only, for the
-         owner's tracking.) Sorted biggest first, like the
+         withdrawable. (GG-AA79E1: a row now also DISPLAYS the
+         player's huevas count — display only, for the owner's
+         tracking; GG-D5A111: for EVERY player, owners
+         included.) Sorted biggest first, like the
          old month-end table. */
       const balances = [];
       for (const prow of await tgAllPlayers()) {
         const gramNano = Math.max(0, Math.floor(Number(prow.rec.gram) || 0));
         const stars = Math.max(0, Math.floor(Number(prow.rec.stars) || 0));
         /* GG-AA79E1 (Goliath): the row ALSO carries the player's
-           huevas — but ONLY as a display figure for players who
-           do NOT own a collection NFT (they are the ones earning
-           huevas toward their first NFT; owners earn none, and
-           his panel should say so by showing them nothing).
+           huevas as a display figure. GG-D5A111 (Goliath,
+           "muéstralas"): the figure is served for EVERY player,
+           owners included — since the GG-38B258 huevas market,
+           owners earn, hold and sell huevas too, and hiding
+           their count read as "lost" twice in one day. (The
+           AA79E1 non-owner-only display is superseded.)
            Cycle-aware like tgLadderRows: a stale-cycle record's
            points are already spent by the monthly zeroing.
-           A non-owner whose only accumulation is huevas (he
+           A player whose only accumulation is huevas (he
            withdrew his GRAM, or his huevas came from referrals)
-           still gets a row, so the owner can see every
-           non-owner's huevas in this one table. Huevas stay
+           still gets a row, owner or not, so the owner can see
+           everyone's huevas in this one table. Huevas stay
            OUT of every money figure here — OPCIÓN A stands:
-           they are discount-only, never withdrawable. */
+           they are never withdrawable in GRAM. */
         const pts = String(prow.rec.cycle || '') === cyc.id
           ? Math.max(0, Math.floor(Number(prow.rec.points) || 0)) : 0;
         const ownsNft = await tgOwnsCollectionNft(prow.rec);
-        if (!(gramNano > 0) && !(stars > 0) && !(!ownsNft && pts > 0)) continue;
+        if (!(gramNano > 0) && !(stars > 0) && !(pts > 0)) continue;
         /* GG-B505E8: this estimate uses the fee the player
            would ACTUALLY pay on a withdrawal today — the
            evolved owner's 25% included (tgWithdrawFeeFor) —
