@@ -608,6 +608,8 @@ body.playing .topbar{display:none;}
 .ffbPrizeLine{display:flex;align-items:center;gap:6px;margin-top:5px;font-weight:800;color:#fdf4ff;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 .ffbPrizeLine img.ffbPrizeFrog{width:44px;height:44px;border-radius:10px;object-fit:cover;border:2px solid #e8c15a;flex:none;animation:ffbPrizeBob 2.6s ease-in-out infinite;}
 .ffbPrizeLine img.ffbPrizeStk{width:32px;height:32px;border-radius:8px;object-fit:cover;border:1px solid rgba(232,193,90,.7);flex:none;}
+/* GG-AE551E: the same stickers inside the tournament card (prize line + podium) */
+#ffTourneyCard img.ffbPrizeStk{width:26px;height:26px;border-radius:7px;object-fit:cover;border:1px solid rgba(232,193,90,.7);vertical-align:middle;flex:none;}
 @keyframes ffbPrizeBob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-3px) rotate(2deg)}}
 @media (prefers-reduced-motion:reduce){.ffbPrizeLine img.ffbPrizeFrog{animation:none;}}
 /* GG-BC7363 (Goliath): the events card gets a vivid, eye-catching
@@ -6769,7 +6771,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '276416-1';
+const PVP_BUILD = 'ae551e-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -15514,6 +15516,15 @@ discountMaxPct of the price);
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   function es(){ return lg() === 'es'; }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  /* GG-AE551E (Goliath): the palo and huevas prizes render as
+     their sticker IMAGES with a ×N count — the Dec-31 card's
+     convention (GG-CF6AA9, .ffbPrizeStk) — never as words.
+     Stars keep their text form. Returns null for text kinds. */
+  function prizeSticker(kind, amount){
+    if (kind === 'palo') return '<img class="ffbPrizeStk" src="mosk-art/palo.webp" alt=""> ×' + Number(amount || 0);
+    if (kind === 'huevas') return '<img class="ffbPrizeStk" src="mosk-art/huevas.webp" alt=""> ×' + Number(amount || 0);
+    return null;
+  }
   var streak = null, tourney = null;
   function L(){
     return es() ? {
@@ -15532,6 +15543,13 @@ discountMaxPct of the price);
       },
       prizeLine: function(pz){
         return '1.º ' + L().prizeOf(pz[0].kind, pz[0].amount) + ' · 2.º ' + L().prizeOf(pz[1].kind, pz[1].amount) + ' · 3.º ' + L().prizeOf(pz[2].kind, pz[2].amount);
+      },
+      prizeOfHtml: function(kind, amount){
+        var im = prizeSticker(kind, amount);
+        return im != null ? im : esc(L().prizeOf(kind, amount));
+      },
+      prizeLineHtml: function(pz){
+        return '1.º ' + L().prizeOfHtml(pz[0].kind, pz[0].amount) + ' · 2.º ' + L().prizeOfHtml(pz[1].kind, pz[1].amount) + ' · 3.º ' + L().prizeOfHtml(pz[2].kind, pz[2].amount);
       },
       toast: function(day, reward){
         return '🎁 ¡Racha día ' + day + '! +1 🦟 moskito de ' + (reward === 'plata' ? 'plata' : 'palo');
@@ -15552,6 +15570,13 @@ discountMaxPct of the price);
       },
       prizeLine: function(pz){
         return '1st ' + L().prizeOf(pz[0].kind, pz[0].amount) + ' · 2nd ' + L().prizeOf(pz[1].kind, pz[1].amount) + ' · 3rd ' + L().prizeOf(pz[2].kind, pz[2].amount);
+      },
+      prizeOfHtml: function(kind, amount){
+        var im = prizeSticker(kind, amount);
+        return im != null ? im : esc(L().prizeOf(kind, amount));
+      },
+      prizeLineHtml: function(pz){
+        return '1st ' + L().prizeOfHtml(pz[0].kind, pz[0].amount) + ' · 2nd ' + L().prizeOfHtml(pz[1].kind, pz[1].amount) + ' · 3rd ' + L().prizeOfHtml(pz[2].kind, pz[2].amount);
       },
       toast: function(day, reward){
         return '🎁 Streak day ' + day + '! +1 🦟 ' + (reward === 'plata' ? 'silver' : 'wood') + ' moskito';
@@ -15606,7 +15631,7 @@ discountMaxPct of the price);
     if (!tourney) { if (prizes) prizes.textContent = '…'; return; }
     var pz = Array.isArray(tourney.prizes) ? tourney.prizes : [];
     while (pz.length < 3) pz.push({ kind: 'stars', amount: 0 });
-    if (prizes) prizes.textContent = '🏆 ' + t.prizeLine(pz);
+    if (prizes) prizes.innerHTML = '🏆 ' + t.prizeLineHtml(pz);
     if (rule) rule.textContent = t.rule;
     if (clock) {
       var target = tourney.live ? Number(tourney.endsAt || 0) : Number(tourney.startAt || 0);
@@ -15634,7 +15659,7 @@ discountMaxPct of the price);
           pd.rows.map(function(r, i){
             return '<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px solid rgba(140,200,255,.12)">' +
               '<span style="color:#e9f5ee;font-weight:600">' + (medals[i] || '') + ' ' + esc(r.name || '') + ' · 👑 ' + Number(r.kw || 0) + '</span>' +
-              '<span style="color:#ffe9a8;font-weight:800">' + esc(t.prizeOf(r.kind, r.amount)) + '</span></div>';
+              '<span style="color:#ffe9a8;font-weight:800">' + t.prizeOfHtml(r.kind, r.amount) + '</span></div>';
           }).join('');
       } else podium.innerHTML = '';
     }
