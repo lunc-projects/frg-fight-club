@@ -5676,6 +5676,19 @@ function ffmktMineCard(l, kind){
     '<div class="ffmktMineMeta"><small>' + ffmktPriceLine(l) + '</small><span class="st">' + ffmktStatusLine(l) + '</span></div>';
   if (kind === 'sale') {
     h += '<div class="ffmktMineMeta"><small>' + esc(t('tgmktBuyer')) + ': ' + esc(String(l.buyerWallet || '').slice(0, 14)) + '…</small></div>';
+    /* GG-B6F830: a completed sale shows what the seller
+       actually RECEIVED — the net after the market's 5%
+       commission, with the fee itself named. A legacy sale
+       (completed before the fee existed) carries feeStars 0
+       and sellerNet = the full credited amount, so its line
+       simply shows the amount received. */
+    if (l.status === 'completed') {
+      const isEs = String(lang || 'en').slice(0, 2) === 'es';
+      const net = Math.floor(Number(l.sellerNet != null ? l.sellerNet : (l.sellerCredited || 0)) || 0);
+      const fee = Math.floor(Number(l.feeStars || 0) || 0);
+      h += '<div class="ffmktMineMeta"><small>' + (isEs ? 'Recibiste' : 'You received') + ' ⭐ ' + net +
+        (fee > 0 ? ' · ' + (isEs ? 'comisión 5%: −' : '5% fee: −') + '⭐ ' + fee : '') + '</small></div>';
+    }
     if (l.status === 'paid_pending_transfer') h += '<button type="button" data-tgmkt-transfer="' + esc(l.id) + '">' + esc(t('tgmktSignTransfer')) + '</button>';
   }
   if (kind === 'live') h += '<button type="button" class="cancel" data-tgmkt-cancel="' + esc(l.id) + '">' + esc(t('ffmktCancel')) + '</button>';
@@ -6664,7 +6677,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '7877f7-1';
+const PVP_BUILD = 'b6f830-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -13145,6 +13158,7 @@ discountMaxPct of the price);
         'Cuando alguien compra tu rana, el bot te avisa al momento con un mensaje.',
         'En «Mis ventas» toca ✍️ FIRMAR TRANSFERENCIA y confirma en tu billetera: esa firma es tu aprobación — sin ella el NFT no se mueve.',
         'Cuando la transferencia se confirma en la cadena, el importe llega a tu saldo interno de Stars.',
+        'Al vender un luchador pagas una comisión del 5% del precio, que va a la casa: recibes el 95% en tu saldo interno de Stars. El comprador paga el precio completo, tal cual.',
         'Las ventas canceladas no aparecen en tu lista.',
         'También puedes vender y comprar ARENAS (los escenarios de pelea, antes llamados fondos) entre jugadores, al precio que ponga el vendedor.',
         'Al publicar una arena, sale de tu billetera y queda apartada mientras está en venta: si era tu arena equipada, vuelves a la arena por defecto y su efecto en pelea se apaga. Si cancelas la venta, la arena vuelve a tu billetera.',
@@ -13266,6 +13280,7 @@ discountMaxPct of the price);
         'When someone buys your frog, the bot notifies you right away with a message.',
         'In "My sales" tap ✍️ SIGN TRANSFER and confirm in your wallet: that signature is your approval — without it the NFT does not move.',
         'When the transfer confirms on-chain, the amount lands in your internal Stars balance.',
+        'Selling a fighter pays a 5% commission on the price, which goes to the house: you receive 95% in your internal Stars balance. The buyer pays the full price, as listed.',
         'Cancelled sales never show in your list.',
         'You can also sell and buy ARENAS (the fight backdrops, formerly called backgrounds) player-to-player, at the price the seller sets.',
         'When you list an arena, it leaves your wallet into escrow while it is for sale: if it was your equipped arena, you fall back to the default arena and its fight effect turns off. Cancel the listing and the arena returns to your wallet.',
@@ -14248,6 +14263,7 @@ discountMaxPct of the price);
       toSell: 'PARA VENDER', onSale: 'EN VENTA', sellBtn: 'VENDER', cancel: 'CANCELAR', back: '← VOLVER', listBtn: 'PUBLICAR',
       loading: 'Cargando…', fail: 'No se pudo — intenta de nuevo.', listedOk: '✅ ¡Publicado!', cancelledOk: '✅ Venta cancelada.',
       pricePh: '⭐ Precio en Stars', priceHint: 'Un número entero de 1 a 1.000.000 ⭐.',
+      feeNote: 'Comisión de venta: 5% — recibes el 95% del precio.',
       priceBad: 'Escribe un precio en Stars — un número entero de 1 a 1.000.000.',
       qtyPh: 'Cantidad', each: 'c/u', minLot: 'Lote mínimo: ', youHave: 'Tienes',
       lotBad: 'El lote mínimo para este tipo es de ', shortMosk: '❌ No tienes tantos moskitos.',
@@ -14270,6 +14286,7 @@ discountMaxPct of the price);
       toSell: 'TO SELL', onSale: 'ON SALE', sellBtn: 'SELL', cancel: 'CANCEL', back: '← BACK', listBtn: 'LIST',
       loading: 'Loading…', fail: 'It could not be done — try again.', listedOk: '✅ Listed!', cancelledOk: '✅ Listing cancelled.',
       pricePh: '⭐ Price in Stars', priceHint: 'A whole number from 1 to 1,000,000 ⭐.',
+      feeNote: 'Sales fee: 5% — you receive 95% of the price.',
       priceBad: 'Enter a price in Stars — a whole number from 1 to 1,000,000.',
       qtyPh: 'Quantity', each: 'each', minLot: 'Minimum lot: ', youHave: 'You have',
       lotBad: 'The minimum lot for this type is ', shortMosk: '❌ You do not have that many moskitos.',
@@ -14378,6 +14395,9 @@ discountMaxPct of the price);
     var st = document.getElementById('tgSellSheetTitle'); if (st) st.textContent = L.sheetTitles[cat];
     var h = '<div class="tgSellSec">' + escH(L.toSell) + '</div>';
     if (cat === 'fighters') {
+      /* GG-B6F830: the 5% commission note rides the fighters
+         folder too, so the seller sees it before picking. */
+      h += '<p class="note">💰 ' + escH(L.feeNote) + '</p>';
       if (!wallet()) h += '<p class="note">' + escH(L.needWallet) + '</p>';
       var items = sellableFighters();
       if (wallet() && !items.length) h += '<p class="note">' + escH(L.noFighters) + '</p>';
@@ -14476,7 +14496,11 @@ discountMaxPct of the price);
         + '<span class="note" id="tgSellMoskTotal" style="align-self:center"></span></div>';
     } else {
       h += '<div class="rowBtns" style="margin-top:10px"><input type="number" id="tgSellPriceInput" min="1" step="1" placeholder="' + escH(L.pricePh) + '" style="flex:1"></div>'
-        + '<p class="note" style="margin-top:6px">' + escH(L.priceHint) + '</p>';
+        + '<p class="note" style="margin-top:6px">' + escH(L.priceHint) + '</p>'
+        /* GG-B6F830: the fighter market's 5% commission is
+           stated BEFORE the seller lists (fighters only —
+           moskitos and arenas carry their own tax lines). */
+        + (pick.kind === 'fighters' ? '<p class="note" style="margin-top:4px">💰 ' + escH(L.feeNote) + '</p>' : '');
     }
     h += '<div id="tgSellStepLine" class="note" style="margin-top:8px"></div>'
       + '<div class="rowBtns" style="margin-top:10px">'

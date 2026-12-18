@@ -13122,6 +13122,15 @@ function tgMarketMineView(l) {
     paidStars: Math.floor(Number(l.paidStars || 0)), paidAt: Number(l.paidAt || 0),
     completedAt: Number(l.completedAt || 0), expiredAt: Number(l.expiredAt || 0),
     sellerCredited: Math.floor(Number(l.sellerCredited || 0)),
+    /* GG-B6F830: the fighter market's 5% commission, served
+       for the seller's own rows. A legacy completed record
+       (sold before the fee existed) carries neither field:
+       it reads fee 0 and net = what was actually credited —
+       the stored record itself is never rewritten. */
+    feeStars: Math.floor(Number(l.feeStars || 0)),
+    sellerNet: (l.sellerNet !== undefined && l.sellerNet !== null)
+      ? Math.floor(Number(l.sellerNet) || 0)
+      : Math.floor(Number(l.sellerCredited || 0)),
     chargeId: l.chargeId || '', refundedVia: l.refundedVia || '',
   };
 }
@@ -13910,13 +13919,25 @@ async function tgMarketSave(l) {
    same collection-filtered tonapi path as every ownership
    check on this surface), so a transfer to anyone else, or
    no transfer at all, can never complete a sale. On
-   verification the seller is credited the listing's full
-   Stars amount as IN-GAME BALANCE (no market fee exists —
-   tgStarsBalanceCredit is the only writer) and the credit
+   verification the seller is credited as IN-GAME BALANCE
+   (tgStarsBalanceCredit is the only writer) and the credit
    is recorded on the listing, so the transition can never
    pay twice: settle only acts on 'paid_pending_transfer',
    plus a recovery branch for a listing that flipped to
    'completed' but whose credit write was interrupted.
+   GG-B6F830 (Goliath): the credit is the listing's Stars
+   price LESS a flat 5% market commission — the fee lands on
+   the house (owner) record, the whole 5% (no marketing /
+   Swamp split here; tgP2pTaxSplit is NOT applied to fighter
+   sales). The split is stamped on the listing (feeStars /
+   sellerNet) at the completion flip, BEFORE any credit
+   moves, so the recovery branch below pays the SAME figures
+   and a replay can never re-split or double-pay. The buyer
+   always pays the listed price in full; the house-funded
+   Gangalee commission and the buyer's-referrer 1% keep
+   accruing on the FULL price, exactly as before this fee
+   existed. A sale that never completes (expired_refundable)
+   carries no fee at all — the buyer is refunded whole.
    If the transfer is still unverified 72h after payment,
    the sale expires: the listing unlocks (the seller may
    relist — 'expired_refundable' never blocks a new listing)
@@ -13927,13 +13948,49 @@ async function tgMarketSave(l) {
    to refund, so the buyer's in-game balance is re-credited
    here directly instead. */
 const TG_P2P_TRANSFER_MS = 72 * 3600 * 1000;
+/* GG-B6F830: the fighter market's flat commission, and the
+   ONE split both settle branches pay by. Rounding mirrors
+   the moskito convention (Math.floor on the fee). Only a
+   Stars-priced completion splits — anything else keeps the
+   pre-fee shape (fee 0, net = the credited amount). If the
+   listing already carries the stamped split (the main
+   branch stamps it at the flip), the stamp rules: the
+   recovery branch must pay the figures the flip recorded,
+   never a re-computation. */
+const TG_FIGHTER_FEE_PCT = 5;
+function tgFighterFeeSplit(l) {
+  const price = Math.max(0, Math.floor(Number(l.priceStars) || 0));
+  if (l && Number(l.feeStars) >= 0 && l.feeStars !== undefined && l.feeStars !== null && l.sellerNet !== undefined && l.sellerNet !== null) {
+    return { price, feeStars: Math.floor(Number(l.feeStars) || 0), sellerNet: Math.floor(Number(l.sellerNet) || 0) };
+  }
+  const fee = (l && l.currency === 'stars' && price > 0) ? Math.floor(price * TG_FIGHTER_FEE_PCT / 100) : 0;
+  return { price, feeStars: fee, sellerNet: price - fee };
+}
+/* The fee's landing: the owner's (house) internal Stars,
+   loaded fresh and saved — the same shape as the moskito /
+   arena house leg. Called only from inside the settle's
+   one-way transitions, so it can never land twice for one
+   sale. */
+async function tgFighterFeeHouse(fee) {
+  if (!(fee > 0)) return;
+  const hp = (await tgGetPlayer(TG_ADMIN_ID)) || tgBlankPlayer(TG_ADMIN_ID, Date.now());
+  hp.stars = Math.max(0, Math.floor(Number(hp.stars) || 0)) + Math.floor(fee);
+  await tgSavePlayer(hp);
+}
 async function tgMarketSettle(l, fresh) {
   if (!l || typeof l !== 'object') return l;
   if (l.status === 'completed' && !Number(l.sellerCredited || 0) && Number(l.priceStars || 0) > 0 && l.currency === 'stars') {
-    /* Recovery: the flip landed but the credit did not. */
-    await tgStarsBalanceCredit(l.sellerTgId, l.priceStars);
-    l.sellerCredited = Math.floor(Number(l.priceStars) || 0);
+    /* Recovery: the flip landed but the credit did not.
+       GG-B6F830: pay the stamped (or freshly computed) NET
+       and place the fee with the house — the same figures
+       the main branch would have paid. */
+    const rsplit = tgFighterFeeSplit(l);
+    await tgStarsBalanceCredit(l.sellerTgId, rsplit.sellerNet);
+    l.sellerCredited = rsplit.sellerNet;
+    l.feeStars = rsplit.feeStars;
+    l.sellerNet = rsplit.sellerNet;
     await tgMarketSave(l);
+    await tgFighterFeeHouse(rsplit.feeStars);
     /* GG-F4675E: the sale's commission is re-attempted
        here under its claim — if the crash that stranded the
        seller credit also stranded the accrual, it lands now;
@@ -13958,10 +14015,22 @@ async function tgMarketSettle(l, fresh) {
   if (verified) {
     l.status = 'completed';
     l.completedAt = Date.now();
+    /* GG-B6F830: stamp the 5% split on the listing in the
+       SAME write as the completion flip, before any credit
+       moves — the recovery branch above then pays these
+       exact figures if this write is the one that survives
+       a crash. The seller is credited the NET; the fee goes
+       to the house record, loaded fresh AFTER the seller
+       credit (so a sale where the owner is the seller lands
+       net + fee = the full price on his one record). */
+    const fsplit = tgFighterFeeSplit(l);
+    l.feeStars = fsplit.feeStars;
+    l.sellerNet = fsplit.sellerNet;
     await tgMarketSave(l);
-    await tgStarsBalanceCredit(l.sellerTgId, l.priceStars);
-    l.sellerCredited = Math.floor(Number(l.priceStars) || 0);
+    await tgStarsBalanceCredit(l.sellerTgId, fsplit.sellerNet);
+    l.sellerCredited = fsplit.sellerNet;
     await tgMarketSave(l);
+    await tgFighterFeeHouse(fsplit.feeStars);
     /* GG-F4675E: the COMPLETED P2P sale accrues its 5%
        commission — 5% of the Stars price the buyer paid,
        house-funded, claim-guarded on the listing id so it
@@ -15732,7 +15801,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = '7877f7-1';
+const TG_PVP_BUILD = 'b6f830-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
