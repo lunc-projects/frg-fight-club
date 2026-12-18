@@ -13213,7 +13213,7 @@ async function tgBotReferralCredit(referrerId, inviteeId) {
 }
 
 /* ---- tgNfts helpers (GG-D1C6B2) ---- */
-const TG_NFT_COLLECTION = 'EQAjowCUV0mvhTMvZoHChzHg2en0Xh1FoxCjqv9C038SZCKp';
+const TG_NFT_COLLECTION = 'EQDsw2CtOq5xg3W_nVZSaS3K2KpCXQhE7OSsfeAXaXXev5lL';
 const TG_NFT_FFMETA = 'https://frg-fight-club.vercel.app/api/luna-games?ffmeta=1&id=';
 const tgNftCache = new Map(); /* rawAddr -> { at, items } */
 const TG_NFT_CACHE_MS = 60 * 1000;
@@ -16821,7 +16821,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = 'd1510f-1';
+const TG_PVP_BUILD = '830403-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
