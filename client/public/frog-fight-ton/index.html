@@ -570,6 +570,8 @@ body.playing .topbar{display:none;}
    three type folders. */
 #tgMoskListSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #tgMoskListSheet.open{display:flex}
+#tgHuevasListSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#tgHuevasListSheet.open{display:flex}
 #tgMoskListClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 #tgSellSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 .ffbRowItem button.tgSellCancelBtn{border-color:rgba(255,120,120,.55);background:linear-gradient(180deg,#e05555,#a32e2e 55%,#7c1d1d);color:#fff}
@@ -1735,6 +1737,7 @@ body.playing #tgStrip{display:none!important}
         <button type="button" class="ffbFolder" data-sellfolder="fighters"><span>🐸</span><span id="tgSellFolderFighters">RANAS LUCHADORAS</span><span class="cnt" id="tgSellCntFighters"></span></button>
         <button type="button" class="ffbFolder" data-sellfolder="moskitos"><span>🦟</span><span id="tgSellFolderMosk">MOSKITOS</span><span class="cnt" id="tgSellCntMosk"></span></button>
         <button type="button" class="ffbFolder" data-sellfolder="arenas"><span>🏟️</span><span id="tgSellFolderArenas">ARENAS</span><span class="cnt" id="tgSellCntArenas"></span></button>
+        <button type="button" class="ffbFolder" data-sellfolder="huevas"><span>🥚</span><span id="tgSellFolderHuevas">HUEVAS</span><span class="cnt" id="tgSellCntHuevas"></span></button>
       </div>
       <div id="tgSellLine" class="note" style="margin-top:8px"></div>
     </div>
@@ -1796,6 +1799,22 @@ body.playing #tgStrip{display:none!important}
       <div class="subTitle" style="margin:14px 0 4px">🏟️ <span id="tgArenaMktTitle">ARENA MARKET</span></div>
       <p class="note" id="tgArenaMktNote" style="margin:2px 0 8px"></p>
       <div id="tgArenaMktBody"></div>
+      <!-- GG-38B258: the P2P HUEVAS market — its own section of
+           this view (Goliath, the GG-32FE30 design): huevas
+           trade player-to-player in lots of 100+ at the
+           seller's own Stars price. ONE buyer folder (huevas
+           are a single item, the moskito folders' pattern)
+           opens #tgHuevasListSheet with the buyable lots;
+           buying runs through the SAME Stars pay sheet as
+           every good here (kind 'huevas') and the seller
+           receives the price minus the moskito sale tax.
+           SELLING is owners-only and lives in the 💰 VENDER
+           card's 🥚 folder. The module after the arena module
+           drives it (tgHuevasList / tgHuevasSell /
+           tgHuevasCancel / tgHuevasMine). -->
+      <div class="subTitle" style="margin:14px 0 4px">🥚 <span id="tgHuevasMktTitle">HUEVAS MARKET</span></div>
+      <p class="note" id="tgHuevasMktNote" style="margin:2px 0 8px"></p>
+      <div id="tgHuevasMktBody"></div>
       <!-- GG-E358D9: the standalone SELL AN ARENA form is
            GONE — arenas sell from the 💰 VENDER card's
            🏟️ folder (#tgSellCard).
@@ -2118,6 +2137,17 @@ body.playing #tgStrip{display:none!important}
     <div class="ffGuideCard">
       <div class="ffSetHead"><b id="tgMoskListTitle">🦟</b><button type="button" id="tgMoskListClose" aria-label="Close">✖</button></div>
       <div id="tgMoskListBody"></div>
+    </div>
+  </div>
+
+  <!-- GG-38B258: the HUEVAS BUYER list sheet — #tgMoskListSheet's
+       twin (same family, same z-step: 415, one below the pay
+       sheet's 420). The huevas market's single folder opens it;
+       the huevas module renders the buyable lots as rows. -->
+  <div id="tgHuevasListSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="tgHuevasListTitle">🥚</b><button type="button" id="tgHuevasListClose" aria-label="Close">✖</button></div>
+      <div id="tgHuevasListBody"></div>
     </div>
   </div>
 
@@ -6713,7 +6743,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'd9d16f-1';
+const PVP_BUILD = '38b258-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -9723,13 +9753,13 @@ discountMaxPct of the price);
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var lbl = document.getElementById('tgRefLbl');
     if (lbl) lbl.textContent = (lg === 'es') ? '🔗 Tu link de referidos — compártelo para invitar a jugar:' : '🔗 Your referral link — share it to invite players:';
-    /* GG-2A965B: the reward line — phrased on the huevas path
-       (non-owners), because the server's standing gate pays no
-       huevas to a player who already owns a collection NFT. */
+    /* GG-2A965B: the reward line. GG-38B258: the huevas
+       owner gate is GONE (huevas are a sellable market good
+       now) — the +50 pays every referrer, NFT or not. */
     var rw = document.getElementById('tgRefReward');
     if (rw) rw.textContent = (lg === 'es')
-      ? '🥚 Gana 50 huevas por cada nuevo jugador que traigas — las huevas son para quienes aún no tienen un NFT.'
-      : '🥚 Earn 50 spawn for each new player you bring — spawn are for players who don\'t own an NFT yet.';
+      ? '🥚 Gana 50 huevas por cada nuevo jugador que traigas — tengas NFT o no.'
+      : '🥚 Earn 50 spawn for each new player you bring — whether you own an NFT or not.';
     var inp = document.getElementById('tgRefLink');
     if (inp) inp.value = 'https://t.me/FrogFigthbot?start=ref_' + tgId;
     var btn = document.getElementById('tgRefCopy');
@@ -12710,6 +12740,7 @@ discountMaxPct of the price);
     if (cur.kind === 'p2p') return 'p2p:' + cur.id;
     if (cur.kind === 'mosk') return 'mosk:' + cur.id;
     if (cur.kind === 'arena') return 'arena:' + cur.id;
+    if (cur.kind === 'huevas') return 'huevas:' + cur.id;
     if (cur.kind === 'evo') return 'evo:' + cur.addr;
     if (cur.kind === 'evospeed') return 'evospeed:' + cur.addr;
     return '';
@@ -12813,6 +12844,21 @@ discountMaxPct of the price);
             ? 'Compra P2P de una arena: llega a tu billetera en cuanto el pago se confirma. El vendedor recibe el precio menos el impuesto del mercado.'
             : 'P2P arena purchase: it lands in your wallet the moment the payment settles. The seller receives the price minus the market tax.',
           stars: Math.round(Number(ait.priceStars) || 0), starsWas: null };
+      }
+      if (cur.kind === 'huevas') {
+        /* GG-38B258: a P2P HUEVAS lot — the recipe comes from
+           the huevas module's board snapshot (the seller's own
+           Stars price for the whole lot); the huevas land in
+           the buyer's spendable balance the moment the payment
+           settles, server-side, and the seller receives the
+           price minus the market tax (the moskito tax). */
+        var hit = (window.__tgHuevasItem && cur.id) ? window.__tgHuevasItem(cur.id) : null;
+        if (!hit) return null;
+        return { name: '🥚 ' + (lg() === 'es' ? 'Huevas' : 'Spawn') + ' × ' + Number(hit.qty || 0), art: '', glyph: '🥚',
+          desc: lg() === 'es'
+            ? 'Compra P2P de huevas: llegan a tu saldo en cuanto el pago se confirma. El vendedor recibe el precio menos el impuesto del mercado.'
+            : 'P2P spawn purchase: they land in your balance the moment the payment settles. The seller receives the price minus the market tax.',
+          stars: Math.round(Number(hit.totalStars) || 0), starsWas: null };
       }
       if (cur.kind === 'p2p') {
         /* GG-D65F63: a P2P listing priced in Stars — the recipe
@@ -12977,6 +13023,7 @@ discountMaxPct of the price);
       : kind === 'p2p' ? { kind: 'p2p', id: String(a || '') }
       : kind === 'mosk' ? { kind: 'mosk', id: String(a || '') }
       : kind === 'arena' ? { kind: 'arena', id: String(a || '') }
+      : kind === 'huevas' ? { kind: 'huevas', id: String(a || '') }
       : kind === 'evo' ? { kind: 'evo', addr: String(a || ''), name: '' }
       : kind === 'evospeed' ? { kind: 'evospeed', addr: String(a || ''), name: '' }
       : { kind: kind };
@@ -13383,13 +13430,21 @@ discountMaxPct of the price);
         'Invitar 5 referidos en el día: +10 ❤️',
         'Acuñar una rana te da +20 ❤️ cuando el NFT se entrega.']],
       ['🥚 Huevas', [
-        'Solo ganas huevas si NO tienes un NFT de la colección.',
-        'Matar al Rey: +10 huevas.',
-        'Sirven solo como descuento al acuñar tu primera rana: hasta el 50% del precio.',
+        'Todos ganan huevas, tengas un NFT de la colección o no.',
+        'Matar al Rey peleando a mano: +10 huevas.',
+        'Cada referido confirmado te da +50 huevas.',
+        'Sirven como descuento al acuñar tu primera rana: hasta el 50% del precio.',
         'Con 2.408 huevas alcanzas el descuento completo del 50%.',
         'El precio al acuñar nunca baja de ⭐ 179.',
         'Las huevas NUNCA se cambian ni se pagan en GRAM.',
         'Al cerrar el ciclo, el día 28, las huevas vuelven a cero. El ciclo actual cierra el 28 de enero de 2027.']],
+      ['🥚 Mercado de Huevas', [
+        'En el Mercado puedes comprar y vender huevas entre jugadores, en lotes de 100 o más, al precio en Stars que ponga el vendedor.',
+        'Comprar está abierto a todos: las huevas llegan a tu saldo en cuanto el pago se confirma.',
+        'Solo los dueños de un NFT de la colección pueden VENDER huevas.',
+        'Al publicar un lote, las huevas quedan apartadas de tu saldo hasta que se vendan o canceles la venta; si cancelas, vuelven completas.',
+        'Al vender pagas el mismo impuesto que en los moskitos: el 50% del precio, que va a la casa. Por cada brillante que TÚ tengas, el impuesto baja 10 puntos, pero nunca llega a cero: el mínimo siempre es 2,5%. El vendedor recibe el resto en su saldo interno de Stars.',
+        'Ese impuesto se reparte: el 2,5% del precio va a marketing y el 2% al Fondo del Pantano; el resto queda en la casa.']],
       ['👑 Recompensa del Rey', [
         'Matar al Rey paga 0.00103 GRAM, tengas NFT o no.',
         'Si peleas con una rana evolucionada, paga 0.00155 GRAM.',
@@ -13457,7 +13512,7 @@ discountMaxPct of the price);
         'Si el retado rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.']],
       ['👥 Referidos', [
         'Tu enlace de referido está en la parte superior del juego: cópialo y compártelo.',
-        'Cada invitado nuevo que entra por tu enlace te da +50 huevas (si no tienes NFT) y cuenta para la misión diaria de referidos.',
+        'Cada invitado nuevo que entra por tu enlace te da +50 huevas, tengas NFT o no, y cuenta para la misión diaria de referidos.',
         'Y ganas el 1% de todo lo que compren tus invitados en el juego, excepto las cajas de vida, pagado en Estrellas ⭐ a tu saldo interno. No cuentan las recargas de saldo ni el PvP.']],
       ['🤖 El bot', [
         'El juego vive en el bot @FrogFigthbot: /start para entrar.',
@@ -13505,13 +13560,21 @@ discountMaxPct of the price);
         'Invite 5 referrals in the day: +10 ❤️',
         'Minting a frog gives you +20 ❤️ when the NFT is delivered.']],
       ['🥚 Spawn', [
-        'You only earn spawn if you do NOT own an NFT from the collection.',
-        'Killing the King: +10 spawn.',
-        'Spawn only works as a discount when you mint your first frog: up to 50% of the price.',
+        'Everyone earns spawn, whether you own an NFT from the collection or not.',
+        'Killing the King fighting by hand: +10 spawn.',
+        'Each confirmed referral gives you +50 spawn.',
+        'Spawn works as a discount when you mint your first frog: up to 50% of the price.',
         'With 2,408 spawn you reach the full 50% discount.',
         'The mint price never goes below ⭐ 179.',
         'Spawn is NEVER exchanged or paid out in GRAM.',
         'When the cycle closes on the 28th, spawn resets to zero. The current cycle closes on January 28, 2027.']],
+      ['🥚 Huevas Market', [
+        'In the Market you can buy and sell spawn player-to-player, in lots of 100 or more, at the Stars price the seller sets.',
+        'Buying is open to everyone: the spawn lands in your balance the moment the payment settles.',
+        'Only owners of a collection NFT can SELL spawn.',
+        'When you list a lot, the spawn is held apart from your balance until it sells or you cancel the listing; cancel and it all comes back.',
+        'Selling pays the same tax as moskitos: 50% of the price, which goes to the house. For every brilliant YOU hold, the tax drops 10 points, but it never reaches zero: the minimum is always 2.5%. The seller receives the rest in their internal Stars balance.',
+        'That tax is shared: 2.5% of the price goes to marketing and 2% goes to the Swamp Fund; the rest stays with the house.']],
       ['👑 King bounty', [
         'Killing the King pays 0.00103 GRAM, whether you own an NFT or not.',
         'Fighting with an evolved frog pays 0.00155 GRAM.',
@@ -13579,7 +13642,7 @@ discountMaxPct of the price);
         'If the challenged player declines or time runs out, your stake comes back in the same form you paid it.']],
       ['👥 Referrals', [
         'Your referral link sits at the top of the game: copy it and share it.',
-        'Each new guest who joins through your link gives you +50 spawn (if you own no NFT) and counts toward the daily referral mission.',
+        'Each new guest who joins through your link gives you +50 spawn, whether you own an NFT or not, and counts toward the daily referral mission.',
         'And you earn 1% of everything your guests buy in the game, except life boxes, paid in Stars ⭐ to your internal balance. Balance top-ups and PvP do not count.']],
       ['🤖 The bot', [
         'The game lives in the bot @FrogFigthbot: /start to enter.',
@@ -13694,12 +13757,12 @@ discountMaxPct of the price);
   function gl(){ try { return localStorage.getItem('frogFightLang') || 'en'; } catch (e) { return 'en'; } }
   var TXT = {
     es: { title: '🧾 Historial', btn: 'Historial', loading: 'Cargando…', empty: 'Todavía no tienes movimientos.', err: 'No se pudo cargar — inténtalo de nuevo.',
-      kinds: { mint: 'Nueva rana luchadora', topup: 'Recarga de Stars', lives: 'Caja de vidas', bg: 'Arena aleatoria', boost: 'Potenciador', evo: 'Evolución', evospeed: 'Aceleración de evolución', p2p: 'Compra P2P · Rana', mosk: 'Compra P2P · Moskitos', arena: 'Compra P2P · Arena', pvp: 'Apuesta PvP', other: 'Compra', wdStars: 'Retiro de Stars', wdGram: 'Retiro GRAM' },
+      kinds: { mint: 'Nueva rana luchadora', topup: 'Recarga de Stars', lives: 'Caja de vidas', bg: 'Arena aleatoria', boost: 'Potenciador', evo: 'Evolución', evospeed: 'Aceleración de evolución', p2p: 'Compra P2P · Rana', mosk: 'Compra P2P · Moskitos', arena: 'Compra P2P · Arena', huevas: 'Compra P2P · Huevas', pvp: 'Apuesta PvP', other: 'Compra', wdStars: 'Retiro de Stars', wdGram: 'Retiro GRAM' },
       st: { completed: 'Completado', refunded: 'Reembolsado', paid: 'Pagado', pending: 'Pendiente', paying: 'En proceso de pago', cancelled: 'Cancelado' },
       fee: 'Comisión', net: 'Recibes', totDep: 'Total depositado', totWd: 'Total retirado',
       cxBtn: '✖ Cancelar retiro', cxYes: '✔ Sí, cancelar', cxNo: 'No', cxBack: 'volverán a tu saldo', cxAsk: '¿Cancelar el retiro?', cxGone: 'Ese retiro ya no está pendiente.' },
     en: { title: '🧾 History', btn: 'History', loading: 'Loading…', empty: 'You have no movements yet.', err: 'Could not load — try again.',
-      kinds: { mint: 'New fighter frog', topup: 'Stars top-up', lives: 'Life box', bg: 'Random arena', boost: 'Boost', evo: 'Evolution', evospeed: 'Evolution speed-up', p2p: 'P2P purchase · Fighter', mosk: 'P2P purchase · Moskitos', arena: 'P2P purchase · Arena', pvp: 'PvP stake', other: 'Purchase', wdStars: 'Stars withdrawal', wdGram: 'GRAM withdrawal' },
+      kinds: { mint: 'New fighter frog', topup: 'Stars top-up', lives: 'Life box', bg: 'Random arena', boost: 'Boost', evo: 'Evolution', evospeed: 'Evolution speed-up', p2p: 'P2P purchase · Fighter', mosk: 'P2P purchase · Moskitos', arena: 'P2P purchase · Arena', huevas: 'P2P purchase · Spawn', pvp: 'PvP stake', other: 'Purchase', wdStars: 'Stars withdrawal', wdGram: 'GRAM withdrawal' },
       st: { completed: 'Completed', refunded: 'Refunded', paid: 'Paid', pending: 'Pending', paying: 'Payment in progress', cancelled: 'Cancelled' },
       fee: 'Fee', net: 'You receive', totDep: 'Total deposited', totWd: 'Total withdrawn',
       cxBtn: '✖ Cancel withdrawal', cxYes: '✔ Yes, cancel', cxNo: 'No', cxBack: 'will return to your balance', cxAsk: 'Cancel the withdrawal?', cxGone: 'That withdrawal is no longer pending.' }
@@ -14525,11 +14588,150 @@ discountMaxPct of the price);
 })();
 </script>
 <script>
+/* ===== 🥚 HUEVAS MARKET — P2P SPAWN LOTS (GG-38B258, Goliath) =====
+   Huevas (the points balance) trade player-to-player inside
+   the P2P market view (#ffmktCard, below the arena section) —
+   Goliath's GG-32FE30 design. The server (luna-games.js,
+   tgHuevas*) mirrors the moskito market: listing ESCROWS the
+   lot's huevas out of the seller's points, a buy opens the
+   shared Stars pay sheet with kind 'huevas' (the sheet's
+   recipe reads window.__tgHuevasItem off this module's board
+   snapshot) and settles at payment — the buyer is credited
+   the lot's huevas to his spendable points and the seller
+   receives the price MINUS the moskito sale tax (50%,
+   dropping 10 points per brillante the seller holds, floored
+   at 2.5%), split between marketing, the Swamp Fund and the
+   house. The buyer board is ONE FOLDER (huevas are a single
+   item — the moskito folders' pattern, GG-765C2E) opening
+   #tgHuevasListSheet with the buyable lots in rows; the
+   viewer's OWN lots never render in his buyer folder.
+   SELLING is OWNERS-ONLY and lives in the 💰 VENDER card's
+   🥚 folder — there is no sell form here. ES/EN; every other
+   language gets EN. */
+(function(){
+  'use strict';
+  var API = '/api/luna-games?tg=1';
+  var mBody = document.getElementById('tgHuevasMktBody');
+  if (!mBody) return;
+  var board = [];           /* tgHuevasList rows */
+  var boardLoaded = false;
+  var minLot = 100;
+  var taxPct = 50, taxOff = 10, taxFloor = 2.5;   /* the moskito tax figures, served by tgHuevasList */
+  var listOpen = false;     /* #tgHuevasListSheet open */
+
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  function es(){ return lg() === 'es'; }
+  function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function initData(){ try { return (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) || ''; } catch (e) { return ''; } }
+  function call(action, extra){
+    var body = { action: action };
+    if (extra) for (var k in extra) body[k] = extra[k];
+    var id = initData(); if (id) body.initData = id;
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .catch(function(){ return null; });
+  }
+  function S(){
+    return es() ? {
+      mktTitle: 'MERCADO DE HUEVAS', mktNote: 'Compra huevas a otros jugadores en lotes de 100 o más, al precio que ponga el vendedor. Solo los dueños de NFT pueden vender huevas. Al vender se paga el mismo impuesto que en los moskitos: 50% que baja 10 puntos por cada brillante del vendedor, mínimo siempre 2,5%.',
+      folder: '🥚 Huevas', empty: 'Nadie vende huevas todavía — sé el primero.', noLots: 'Sin lotes de huevas en venta todavía.', buy: 'COMPRAR', seller: 'Vendedor', per100: '⭐ por cada 100'
+    } : {
+      mktTitle: 'HUEVAS MARKET', mktNote: 'Buy spawn from other players in lots of 100 or more, at the price the seller sets. Only NFT owners can sell spawn. Selling pays the same tax as moskitos: 50% dropping 10 points per brilliant the seller holds, minimum always 2.5%.',
+      folder: '🥚 Spawn', empty: 'Nobody is selling spawn yet — be the first.', noLots: 'No spawn lots for sale yet.', buy: 'BUY', seller: 'Seller', per100: '⭐ per 100'
+    };
+  }
+  function myId(){ try { var u = Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user; return u ? String(u.id) : ''; } catch (e) { return ''; } }
+  function fmtNum(n){ var s = String(Math.round(Number(n) * 100) / 100); return es() ? s.replace('.', ',') : s; }
+
+  /* ---- the market board ---- */
+  window.__tgHuevasItem = function(id){
+    for (var i = 0; i < board.length; i++) if (board[i].id === id) return board[i];
+    return null;
+  };
+  /* The viewer's OWN lots never appear in his buyer folder
+     (he cannot buy his own — the server refuses too); his
+     lots live in the 💰 VENDER 🥚 folder. NO cancel anywhere
+     here: cancelling lives only in the VENDER folder. */
+  function buyable(){
+    var me = myId();
+    return board.filter(function(l){ return l.status === 'live' && !(me && String(l.sellerId) === me); });
+  }
+  function renderBoard(){
+    var L = S();
+    var lots = buyable();
+    mBody.innerHTML = '<button type="button" class="ffbFolder" data-huevasfolder="1"><span>' + escH(L.folder) + '</span><span class="cnt">' + lots.length + ' ›</span></button>';
+    var b = mBody.querySelector('[data-huevasfolder]');
+    if (b) b.addEventListener('click', openList);
+    if (listOpen) renderList();
+  }
+  function renderList(){
+    var bodyEl = document.getElementById('tgHuevasListBody'); if (!bodyEl) return;
+    var L = S();
+    var titleEl = document.getElementById('tgHuevasListTitle');
+    if (titleEl) titleEl.textContent = L.folder;
+    var lots = buyable();
+    if (!lots.length) { bodyEl.innerHTML = '<p class="note">' + escH(L.noLots) + '</p>'; return; }
+    bodyEl.innerHTML = lots.map(function(l){
+      var per100 = (Number(l.qty) > 0) ? (Number(l.totalStars || 0) * 100 / Number(l.qty)) : 0;
+      return '<div class="ffbRowItem"><div class="ffbRowMain"><div class="ffbRowTop"><b>🥚 × ' + Number(l.qty || 0) + '</b>'
+        + '<span class="pr">⭐ ' + Number(l.totalStars || 0) + '</span></div>'
+        + '<span class="left">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + ' · ⭐ ' + fmtNum(per100) + ' ' + escH(L.per100) + '</span></div>'
+        + '<button type="button" data-huevas-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button></div>';
+    }).join('');
+    bodyEl.querySelectorAll('[data-huevas-buy]').forEach(function(b){
+      b.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('huevas', b.getAttribute('data-huevas-buy')); });
+    });
+  }
+  function openList(){
+    listOpen = true;
+    renderList();
+    var sh = document.getElementById('tgHuevasListSheet'); if (sh) sh.classList.add('open');
+  }
+  function closeList(){
+    listOpen = false;
+    var sh = document.getElementById('tgHuevasListSheet'); if (sh) sh.classList.remove('open');
+  }
+  window.__tgHuevasOpenList = openList;
+  { var huevasListCloseBtn = document.getElementById('tgHuevasListClose'); if (huevasListCloseBtn) huevasListCloseBtn.addEventListener('click', closeList);
+    var huevasListSheetEl = document.getElementById('tgHuevasListSheet'); if (huevasListSheetEl) huevasListSheetEl.addEventListener('click', function(ev){ if (ev.target === huevasListSheetEl) closeList(); }); }
+  function loadBoard(){
+    call('tgHuevasList', {}).then(function(d){
+      if (!d || !d.ok) return;
+      board = d.listings || [];
+      if (d.minLot) minLot = d.minLot;
+      if (d.taxPct != null) taxPct = d.taxPct;
+      if (d.taxOffPerBrill != null) taxOff = d.taxOffPerBrill;
+      if (d.taxFloorPct != null) taxFloor = d.taxFloorPct;
+      boardLoaded = true;
+      renderBoard();
+      paintStatic();
+    });
+  }
+  /* ---- wiring ---- */
+  var titleEl = document.getElementById('tgHuevasMktTitle');
+  var noteEl = document.getElementById('tgHuevasMktNote');
+  function paintStatic(){
+    var L = S();
+    if (titleEl) titleEl.textContent = L.mktTitle;
+    if (noteEl) noteEl.textContent = L.mktNote;
+  }
+  /* GG-38B258: the 💰 VENDER folder sells/cancels huevas
+     through tgHuevasSell / tgHuevasCancel — after a folder
+     sale or cancel this reloads the board. */
+  window.__tgHuevasReloadMine = function(){ loadBoard(); };
+  paintStatic();
+  loadBoard();
+})();
+</script>
+<script>
 /* ===== 💰 VENDER — THE SALES FOLDERS (GG-E358D9, Goliath) =====
    ONE sales card for the whole game (#tgSellCard, top of the
    Market view), the boost shop's folder technique
    (GG-372765): three folders — 🐸 Ranas Luchadoras,
-   🦟 Moskitos, 🏟️ Arenas. A folder opens the body-level
+   🦟 Moskitos, 🏟️ Arenas. GG-38B258 adds a FOURTH folder,
+   🥚 Huevas (owners-only selling of huevas lots through
+   tgHuevasSell / tgHuevasCancel, its live lots collapsed
+   into one grouped row like the moskitos'). A folder opens the body-level
    #tgSellSheet (z 415, the list-sheet step below the pay
    sheet) with the player's SELLABLE items in rows
    (thumbnail · name / description · VENDER) and his LIVE
@@ -14571,6 +14773,8 @@ discountMaxPct of the price);
   var arenaMin = 1, arenaMax = 1000000;
   var nftItems = null;         /* tgNfts items of the connected wallet (null = never loaded) */
   var mineNft = [], mineMosk = [], mineArena = [];
+  var mineHuevas = null;       /* GG-38B258: the tgHuevasMine response { mine, bought, points, ownsNft, minLot, minStars, maxStars } (null = never loaded) */
+  var huevasMinLot = 100, huevasMinStars = 1, huevasMaxStars = 1000000;
   var busy = false;
 
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
@@ -14589,8 +14793,10 @@ discountMaxPct of the price);
   function S(){
     return es() ? {
       title: 'VENDER', note: 'Todo lo que vendes está aquí: abre una carpeta, elige, pon el precio y publica. Tus ventas activas se cancelan desde la misma carpeta.',
-      fFighters: 'RANAS LUCHADORAS', fMosk: 'MOSKITOS', fArenas: 'ARENAS',
-      sheetTitles: { fighters: '🐸 Ranas Luchadoras', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas' },
+      fFighters: 'RANAS LUCHADORAS', fMosk: 'MOSKITOS', fArenas: 'ARENAS', fHuevas: 'HUEVAS',
+      sheetTitles: { fighters: '🐸 Ranas Luchadoras', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas', huevas: '🥚 Huevas' },
+      ownerLock: 'Solo los dueños de NFT pueden vender huevas',
+      huevasQtyPh: 'Cantidad de huevas', huevasShort: '❌ No tienes tantas huevas.', huevasLotBad: 'El lote mínimo es de ',
       toSell: 'PARA VENDER', onSale: 'EN VENTA', sellBtn: 'VENDER', cancel: 'CANCELAR', back: '← VOLVER', listBtn: 'PUBLICAR',
       loading: 'Cargando…', fail: 'No se pudo — intenta de nuevo.', listedOk: '✅ ¡Publicado!', cancelledOk: '✅ Venta cancelada.',
       pricePh: '⭐ Precio en Stars', priceHint: 'Un número entero de 1 a 1.000.000 ⭐.',
@@ -14613,8 +14819,10 @@ discountMaxPct of the price);
       typeNames: { palo: '🪵 Palo', plata: '🥈 Plata', brill: '💎 Brillante' }
     } : {
       title: 'SELL', note: 'Everything you sell lives here: open a folder, pick an item, set the price and list it. Your live listings cancel from the same folder.',
-      fFighters: 'FIGHTER FROGS', fMosk: 'MOSKITOS', fArenas: 'ARENAS',
-      sheetTitles: { fighters: '🐸 Fighter Frogs', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas' },
+      fFighters: 'FIGHTER FROGS', fMosk: 'MOSKITOS', fArenas: 'ARENAS', fHuevas: 'SPAWN',
+      sheetTitles: { fighters: '🐸 Fighter Frogs', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas', huevas: '🥚 Spawn' },
+      ownerLock: 'Only NFT owners can sell spawn',
+      huevasQtyPh: 'Spawn amount', huevasShort: '❌ You do not have that many spawn.', huevasLotBad: 'The minimum lot is ',
       toSell: 'TO SELL', onSale: 'ON SALE', sellBtn: 'SELL', cancel: 'CANCEL', back: '← BACK', listBtn: 'LIST',
       loading: 'Loading…', fail: 'It could not be done — try again.', listedOk: '✅ Listed!', cancelledOk: '✅ Listing cancelled.',
       pricePh: '⭐ Price in Stars', priceHint: 'A whole number from 1 to 1,000,000 ⭐.',
@@ -14688,11 +14896,17 @@ discountMaxPct of the price);
       .catch(function(){ nftItems = []; });
   }
   function loadMine(){
-    return Promise.all([call('tgMarketMine', {}), call('tgMoskMine', {}), call('tgArenaMine', {})])
+    return Promise.all([call('tgMarketMine', {}), call('tgMoskMine', {}), call('tgArenaMine', {}), call('tgHuevasMine', {})])
       .then(function(rs){
         if (rs[0] && rs[0].ok) mineNft = rs[0].sales || [];
         if (rs[1] && rs[1].ok) mineMosk = rs[1].mine || [];
         if (rs[2] && rs[2].ok) mineArena = rs[2].mine || [];
+        if (rs[3] && rs[3].ok) {
+          mineHuevas = rs[3];
+          if (rs[3].minLot) huevasMinLot = rs[3].minLot;
+          if (rs[3].minStars) huevasMinStars = rs[3].minStars;
+          if (rs[3].maxStars) huevasMaxStars = rs[3].maxStars;
+        }
       });
   }
   function loadFolderData(){
@@ -14719,6 +14933,7 @@ discountMaxPct of the price);
     var ff = document.getElementById('tgSellFolderFighters'); if (ff) ff.textContent = L.fFighters;
     var fm = document.getElementById('tgSellFolderMosk'); if (fm) fm.textContent = L.fMosk;
     var fa = document.getElementById('tgSellFolderArenas'); if (fa) fa.textContent = L.fArenas;
+    var fh = document.getElementById('tgSellFolderHuevas'); if (fh) fh.textContent = L.fHuevas;
     var st = document.getElementById('tgSellSheetTitle'); if (st) st.textContent = L.sheetTitles[cat];
     paintCounts();
   }
@@ -14729,6 +14944,8 @@ discountMaxPct of the price);
     if (cm) cm.textContent = moskView ? (Math.max(0, Math.floor(Number(moskView.palo) || 0)) + Math.max(0, Math.floor(Number(moskView.plata) || 0)) + Math.max(0, Math.floor(Number(moskView.brill) || 0))) + ' ›' : '';
     var ca = document.getElementById('tgSellCntArenas');
     if (ca) ca.textContent = ownedBgs.length + ' ›';
+    var ch = document.getElementById('tgSellCntHuevas');
+    if (ch) ch.textContent = mineHuevas ? (Math.max(0, Math.floor(Number(mineHuevas.points) || 0)) + ' ›') : '';
   }
   function rowHtml(img, name, desc, btnAttrs, btnText, btnCls){
     return '<div class="ffbRowItem"><img src="' + escH(img) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
@@ -14763,6 +14980,20 @@ discountMaxPct of the price);
         return rowHtml(ART[tp], L.typeNames[tp], desc, 'data-sell-pick="' + tp + '"', L.sellBtn, '');
       }).join('');
       if (!anyM) h += '<p class="note">' + escH(L.noMosk) + '</p>';
+    } else if (cat === 'huevas') {
+      /* GG-38B258: OWNERS ONLY — a non-owner sees the lock
+         line and no form (the server refuses the create
+         regardless); an owner sees his spendable huevas and
+         the create row. His live lots collapse into ONE
+         grouped row in the ON SALE section below. */
+      if (!mineHuevas) {
+        h += '<p class="note">' + escH(L.loading) + '</p>';
+      } else if (!mineHuevas.ownsNft) {
+        h += '<p class="note">🔒 ' + escH(L.ownerLock) + '</p>';
+      } else {
+        var hPts = Math.max(0, Math.floor(Number(mineHuevas.points) || 0));
+        h += rowHtml('', '🥚 ' + (es() ? 'Huevas' : 'Spawn'), escH(L.minLot) + huevasMinLot + ' · ' + escH(L.youHave) + ' × ' + hPts, 'data-sell-pick="huevas"', L.sellBtn, '');
+      }
     } else {
       if (!ownedBgs.length) h += '<p class="note">' + escH(L.noArenas) + '</p>';
       h += ownedBgs.map(function(id){
@@ -14774,6 +15005,7 @@ discountMaxPct of the price);
     if (cat === 'fighters') live = mineNft.filter(function(l){ return l && l.status === 'live'; });
     if (cat === 'moskitos') live = mineMosk.filter(function(l){ return l && l.status === 'live'; });
     if (cat === 'arenas') live = mineArena.filter(function(l){ return l && l.status === 'live'; });
+    if (cat === 'huevas') live = (mineHuevas && Array.isArray(mineHuevas.mine)) ? mineHuevas.mine.filter(function(l){ return l && l.status === 'live'; }) : [];
     if (!live.length) h += '<p class="note">' + escH(L.noLive) + '</p>';
     if (cat === 'moskitos') {
       /* GG-21D864: ONE slot per type, like the boost rows —
@@ -14788,6 +15020,18 @@ discountMaxPct of the price);
         seenType[tp].forEach(function(x){ gQty += Number(x.qty || 0); gStars += Number(x.totalStars || 0); });
         return rowHtml(ART[tp], L.typeNames[tp] + ' × ' + gQty, '⭐ ' + gStars, 'data-sell-cancel-group="' + tp + '"', L.cancel, 'tgSellCancelBtn');
       }).join('');
+    } else if (cat === 'huevas') {
+      /* GG-38B258: ONE grouped row for ALL his live huevas
+         lots (the GG-21D864 shape) — total huevas · total
+         price · ONE CANCELAR for the whole group
+         (doCancelGroupHuevas returns every escrow in full).
+         Only while he HAS live lots (the moskito groups key
+         off present types the same way). */
+      if (live.length) {
+        var hQty = 0, hStars = 0;
+        live.forEach(function(x){ hQty += Number(x.qty || 0); hStars += Number(x.totalStars || 0); });
+        h += rowHtml('', '🥚 ' + (es() ? 'Huevas' : 'Spawn') + ' × ' + hQty, '⭐ ' + hStars, 'data-sell-cancel-group-huevas="1"', L.cancel, 'tgSellCancelBtn');
+      }
     } else {
       h += live.map(function(l){
         if (cat === 'fighters') return rowHtml(String(l.image || ''), String(l.name || 'Frog Fighter') + ' #' + l.index, '⭐ ' + Number(l.priceStars || 0), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn');
@@ -14804,6 +15048,9 @@ discountMaxPct of the price);
     body.querySelectorAll('[data-sell-cancel-group]').forEach(function(b){
       b.addEventListener('click', function(){ doCancelGroup(b.getAttribute('data-sell-cancel-group'), b); });
     });
+    body.querySelectorAll('[data-sell-cancel-group-huevas]').forEach(function(b){
+      b.addEventListener('click', function(){ doCancelGroupHuevas(b); });
+    });
     paintCounts();
   }
   function openPrice(key){
@@ -14815,6 +15062,8 @@ discountMaxPct of the price);
       pick = { kind: 'fighters', item: it };
     } else if (cat === 'moskitos') {
       pick = { kind: 'moskitos', type: key };
+    } else if (cat === 'huevas') {
+      pick = { kind: 'huevas' };
     } else {
       pick = { kind: 'arenas', bgId: Math.floor(Number(key) || 0) };
     }
@@ -14831,6 +15080,10 @@ discountMaxPct of the price);
       img = ART[pick.type];
       name = L.typeNames[pick.type];
       desc = '⭐ ' + Number(moskFixed[pick.type] || 0) + ' ' + escH(L.each) + ' · ' + escH(L.minLot) + minLotFor(pick.type) + ' · ' + escH(L.youHave) + ' × ' + (moskView ? Math.max(0, Math.floor(Number(moskView[pick.type]) || 0)) : 0);
+    } else if (pick.kind === 'huevas') {
+      img = '';
+      name = '🥚 ' + (es() ? 'Huevas' : 'Spawn');
+      desc = escH(L.minLot) + huevasMinLot + ' · ' + escH(L.youHave) + ' × ' + (mineHuevas ? Math.max(0, Math.floor(Number(mineHuevas.points) || 0)) : 0);
     } else {
       img = 'bgs/bg-' + pick.bgId + '.webp';
       name = bgName(pick.bgId);
@@ -14842,6 +15095,13 @@ discountMaxPct of the price);
     if (pick.kind === 'moskitos') {
       h += '<div class="rowBtns" style="margin-top:10px"><input type="number" id="tgSellQtyInput" min="' + minLotFor(pick.type) + '" step="1" placeholder="' + escH(L.qtyPh) + ' ≥ ' + minLotFor(pick.type) + '" style="flex:1">'
         + '<span class="note" id="tgSellMoskTotal" style="align-self:center"></span></div>';
+    } else if (pick.kind === 'huevas') {
+      /* GG-38B258: the huevas price step carries BOTH inputs —
+         the lot amount and the TOTAL Stars price for the lot
+         (the seller prices the lot, not the unit). */
+      h += '<div class="rowBtns" style="margin-top:10px"><input type="number" id="tgSellQtyInput" min="' + huevasMinLot + '" step="1" placeholder="' + escH(L.huevasQtyPh) + ' ≥ ' + huevasMinLot + '" style="flex:1"></div>'
+        + '<div class="rowBtns" style="margin-top:8px"><input type="number" id="tgSellPriceInput" min="' + huevasMinStars + '" step="1" placeholder="' + escH(L.pricePh) + '" style="flex:1"></div>'
+        + '<p class="note" style="margin-top:6px">' + escH(L.priceHint) + '</p>';
     } else {
       h += '<div class="rowBtns" style="margin-top:10px"><input type="number" id="tgSellPriceInput" min="1" step="1" placeholder="' + escH(L.pricePh) + '" style="flex:1"></div>'
         + '<p class="note" style="margin-top:6px">' + escH(L.priceHint) + '</p>'
@@ -14877,6 +15137,7 @@ discountMaxPct of the price);
     /* repaint the markets' own sections at once */
     if (typeof window.__tgMoskReloadMine === 'function' && cat === 'moskitos') window.__tgMoskReloadMine();
     if (typeof window.__tgArenaReloadMine === 'function' && cat === 'arenas') window.__tgArenaReloadMine();
+    if (typeof window.__tgHuevasReloadMine === 'function' && cat === 'huevas') window.__tgHuevasReloadMine();
     if (cat === 'fighters' && typeof ffmktLoad === 'function') ffmktLoad();
     if (d && d.mosk && typeof window.__tgMoskApply === 'function') window.__tgMoskApply(d);
     if (d && Array.isArray(d.bgs) && typeof window.__tgArenaApply === 'function') window.__tgArenaApply(d);
@@ -14927,6 +15188,27 @@ discountMaxPct of the price);
         cardLine(L.listedOk);
         afterSale(d);
       });
+    } else if (pick.kind === 'huevas') {
+      /* GG-38B258: owners only (the folder shows non-owners
+         the lock line and never reaches here; the server
+         refuses regardless). The lot escrows at create. */
+      if (!mineHuevas || !mineHuevas.ownsNft) { stepLine('🔒 ' + L.ownerLock); return; }
+      var hQty2 = Math.floor(Number((document.getElementById('tgSellQtyInput') || {}).value || 0));
+      if (!(hQty2 >= huevasMinLot)) { stepLine(L.huevasLotBad + huevasMinLot + '.'); return; }
+      if (Math.floor(Number(mineHuevas.points) || 0) < hQty2) { stepLine(L.huevasShort); return; }
+      var hPrice = Math.floor(Number((document.getElementById('tgSellPriceInput') || {}).value || 0));
+      if (!(hPrice >= huevasMinStars && hPrice <= huevasMaxStars)) { stepLine(L.priceBad); return; }
+      busy = true; if (btn) btn.disabled = true;
+      var sellId3 = 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+      call('tgHuevasSell', { qty: hQty2, priceStars: hPrice, sellId: sellId3 }).then(function(d){
+        busy = false;
+        if (!d || d.ok === false) {
+          stepLine(!d ? L.fail : (d.code === 'huevas_owner_only' ? ('🔒 ' + L.ownerLock) : (d.code === 'huevas_insufficient' ? L.huevasShort : (d.code === 'huevas_lot' ? L.huevasLotBad + (d.minLot || huevasMinLot) + '.' : (d.code === 'huevas_price' ? L.priceBad : L.fail)))));
+          return;
+        }
+        cardLine(L.listedOk);
+        afterSale(d);
+      });
     } else {
       var price2 = Math.floor(Number((document.getElementById('tgSellPriceInput') || {}).value || 0));
       if (!(price2 >= arenaMin && price2 <= arenaMax)) { stepLine(L.priceBad); return; }
@@ -14973,6 +15255,30 @@ discountMaxPct of the price);
     lots.forEach(function(l){
       chain = chain.then(function(){
         return call('tgMoskCancel', { id: l.id }).then(function(d){ if (d) { lastD = d; answered = true; } });
+      });
+    });
+    chain.then(function(){
+      busy = false;
+      if (answered) cardLine(L.cancelledOk);
+      afterSale(lastD);
+    });
+  }
+  /* GG-38B258: the huevas GROUP cancel behind the folder's
+     one grouped row — every live huevas lot goes through
+     tgHuevasCancel one after another, each escrow returning
+     to the seller's points in full (the doCancelGroup
+     discipline: a lot no longer live when its turn comes is
+     DONE, not an error). */
+  function doCancelGroupHuevas(btn){
+    if (busy) return;
+    var L = S();
+    var lots = (mineHuevas && Array.isArray(mineHuevas.mine)) ? mineHuevas.mine.filter(function(l){ return l && l.status === 'live'; }) : [];
+    if (!lots.length) { renderList(); return; }
+    busy = true; if (btn) btn.disabled = true;
+    var chain = Promise.resolve(), lastD = null, answered = false;
+    lots.forEach(function(l){
+      chain = chain.then(function(){
+        return call('tgHuevasCancel', { listingId: l.id }).then(function(d){ if (d) { lastD = d; answered = true; } });
       });
     });
     chain.then(function(){

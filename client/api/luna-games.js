@@ -11243,6 +11243,11 @@ function tgStarsParseProduct(raw) {
      invoice time (tgArenaQuote), never from the config. */
   const am = /^arena:([a-z0-9]{6,40})$/.exec(s);
   if (am) return 'arena:' + am[1];
+  /* GG-38B258: 'huevas:<listingId>' — a P2P HUEVAS lot;
+     priced from the listing record itself at invoice time
+     (tgHuevasQuote), never from the config. */
+  const hm = /^huevas:([a-z0-9]{6,40})$/.exec(s);
+  if (hm) return 'huevas:' + hm[1];
   /* GG-7EB666: 'pvp:<challengeId>' — a PvP challenge stake;
      priced from the challenge record itself at invoice time
      (tgPvpQuote), never from the config. */
@@ -12679,6 +12684,61 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     await tgArenaSave(l);
     return { kind: 'arena', listingId: id, bgId, priceStars: price, taxStars: tax, sellerNet: net };
   }
+  /* GG-38B258: a P2P HUEVAS lot settles — the moskito branch's
+     discipline on a points lot. The listing is re-read at
+     credit time and must still be LIVE and not the buyer's
+     own (anything else throws → credit_failed, the owner's
+     manual review — the Stars were real). The BUYER is
+     credited the lot's huevas to his spendable points ONLY:
+     totalPoints is the lifetime-earned counter and a purchase
+     earns nothing. The SELLER is credited total − tax; the tax
+     is tgMoskTaxPct (GG-44972E) off his SYNCED record at
+     settlement — brillantes he earned between listing and
+     sale count — split by tgP2pTaxSplit (GG-14C735 Option B)
+     into marketing / Swamp / house inside this same
+     exactly-once settlement. The escrowed huevas never move
+     again: they were debited from the seller at listing and
+     are simply delivered to the buyer here. */
+  if (product.startsWith('huevas:')) {
+    const id = product.slice(7);
+    const l = await tgHuevasGet(id);
+    if (!l || l.status !== 'live') throw new Error('huevas: listing no longer live: ' + id);
+    if (String(l.sellerId) === String(uid)) throw new Error('huevas: own listing: ' + id);
+    const qty = Math.max(0, Math.floor(Number(l.qty) || 0));
+    const total = Math.max(0, Math.floor(Number(l.totalStars) || 0));
+    if (!(qty > 0) || !(total > 0)) throw new Error('huevas: bad lot: ' + id);
+    const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
+    tgMoskSync(sp);
+    const taxPct = tgMoskTaxPct(sp);
+    const tax = Math.floor(total * taxPct / 100);
+    const net = total - tax;
+    p.points = Math.max(0, Math.floor(Number(p.points) || 0)) + qty;
+    tgBoostsClean(p, now); tgBgsClean(p);
+    await tgSavePlayer(p);
+    sp.stars = Math.max(0, Math.floor(Number(sp.stars) || 0)) + net;
+    await tgSavePlayer(sp);
+    const split = await tgP2pTaxSplit(total, tax, 'huevatax:' + l.id);
+    if (split.houseStars > 0) {
+      const hp = (await tgGetPlayer(TG_ADMIN_ID)) || tgBlankPlayer(TG_ADMIN_ID, now);
+      hp.stars = Math.max(0, Math.floor(Number(hp.stars) || 0)) + split.houseStars;
+      await tgSavePlayer(hp);
+    }
+    l.status = 'sold';
+    l.buyerId = String(uid);
+    l.paidStars = total;
+    l.taxStars = tax;
+    l.taxPct = taxPct;
+    l.sellerNet = net;
+    l.swampStars = split.swampStars;
+    l.mktgStars = split.mktgStars;
+    l.houseStars = split.houseStars;
+    l.mktgTo = split.mktgTo;
+    l.payMethod = (inv && inv.status === 'balance') ? 'balance' : 'stars';
+    l.chargeId = String(chargeId || '');
+    l.soldAt = now;
+    await tgHuevasSave(l);
+    return { kind: 'huevas', listingId: id, qty, totalStars: total, taxStars: tax, sellerNet: net };
+  }
   if (product === 'lives') {
     tgBoostsClean(p, now); tgBgsClean(p);
     await tgSavePlayer(p);
@@ -12944,9 +13004,15 @@ function tgBotTokenOk(req, token) {
      SET NX BEFORE any credit, so a replayed relay returns the
      recorded outcome and credits nothing;
    - self-referral is rejected by the action's validation;
-   - the STANDING huevas gate (GG-BC1264) applies unchanged:
-     a referrer who owns a collection NFT earns 0 (outcome
-     'owner_no_award') — huevas are the path TO the first NFT;
+   - the STANDING huevas gate (GG-BC1264) applied here until
+     GG-38B258 (Goliath, the GG-32FE30 design): a referrer
+     who owned a collection NFT earned 0 (outcome
+     'owner_no_award'). GG-38B258 REMOVES that gate for NEW
+     credits — huevas are a sellable market good now, so an
+     owner referrer credits the +50 exactly like everyone
+     else. Records already written keep their stored outcome
+     (the replay branch above reads them as-is; nothing is
+     re-paid or rewritten);
    - the credit mirrors tgFight's award exactly: the monthly
      cycle touch lands first, then points AND totalPoints rise.
    GG-DCE957: the same credit also bumps the referrer's
@@ -13009,16 +13075,16 @@ async function tgRefOpenPending(referrerId, inviteeId) {
    can never be stranded by a dead claim. On confirmation, in
    the OLD credit's exact shape: the referrer's monthly cycle
    touch lands first, the per-day joins counter bumps (so M4
-   counts CONFIRMATIONS on the day they confirm), the standing
-   non-owner gate (GG-BC1264) is evaluated AT CONFIRMATION
-   TIME — a referrer who owns a collection NFT by now earns 0
-   ('owner_no_award'), everyone else +TG_REFERRAL_POINTS
-   huevas to points AND totalPoints — and the invitee's
-   missing refBy is stamped (never overwriting a different
-   one), which is also what switches on the referrer's 1% for
-   the invitee's FUTURE purchases (tgRefEarnAccrue reads
-   buyer.refBy; pre-link purchases earn nothing and are never
-   revisited). */
+   counts CONFIRMATIONS on the day they confirm), the huevas
+   outcome is decided AT CONFIRMATION TIME — and since
+   GG-38B258 there is NO owner gate on it (GG-BC1264's gate
+   is gone: huevas are a sellable market good), so EVERY
+   referrer earns +TG_REFERRAL_POINTS huevas to points AND
+   totalPoints here — and the invitee's missing refBy is
+   stamped (never overwriting a different one), which is
+   also what switches on the referrer's 1% for the invitee's
+   FUTURE purchases (tgRefEarnAccrue reads buyer.refBy;
+   pre-link purchases earn nothing and are never revisited). */
 async function tgRefConfirmInvitee(inviteeId) {
   const iid = String(inviteeId);
   let rec = await tgRefpayGet(iid);
@@ -13053,16 +13119,18 @@ async function tgRefConfirmInvitee(inviteeId) {
     const p = (await tgGetPlayer(referrerId)) || tgBlankPlayer(referrerId, now);
     tgCycleTouch(p, now); /* monthly zeroing lands BEFORE this credit, exactly like tgFight */
     tgRefsBump(p, now);
-    const owns = await tgOwnsCollectionNft(p);
-    if (owns) {
-      rec.awarded = 0;
-      rec.reason = 'owner_no_award';
-    } else {
-      p.points = Number(p.points || 0) + TG_REFERRAL_POINTS;
-      p.totalPoints = Number(p.totalPoints || 0) + TG_REFERRAL_POINTS;
-      rec.awarded = TG_REFERRAL_POINTS;
-      rec.reason = 'credited';
-    }
+    /* GG-38B258 (the GG-32FE30 design, applied to GG-D9E251's
+       confirmation-time evaluation as the two builds merge):
+       NO owner gate here — huevas are a sellable market good
+       now, so an owner referrer credits the +50 exactly like
+       everyone. 'owner_no_award' no longer occurs for NEW
+       confirmations; records already written keep their
+       stored outcome (the already-branch above reads them
+       as-is; nothing is re-paid or rewritten). */
+    p.points = Number(p.points || 0) + TG_REFERRAL_POINTS;
+    p.totalPoints = Number(p.totalPoints || 0) + TG_REFERRAL_POINTS;
+    rec.awarded = TG_REFERRAL_POINTS;
+    rec.reason = 'credited';
     rec.confirmedAt = now;
     rec.refsToday = tgRefsToday(p, now);
     await tgSavePlayer(p);
@@ -13941,6 +14009,110 @@ async function tgArenaQuote(uid, product) {
   return { stars: Math.floor(Number(l.priceStars) || 0), listing: l };
 }
 
+/* ---- GG-38B258: the P2P HUEVAS market (tg:huevmkt:<id>) ----
+   Goliath's GG-32FE30 design, approved verbatim ("Construyelo"):
+   huevas (the points balance) become a sellable good. The
+   market mirrors the moskito market's machinery — listings
+   under tg:huevmkt:*, ESCROW at list time, both Stars payment
+   paths (product 'huevas:<id>'), settlement inside
+   tgStarsApplyCredit — with these rules of its own:
+   - SELLING IS OWNERS-ONLY: creating a listing verifies the
+     seller owns a collection NFT server-side
+     (tgOwnsCollectionNft); a non-owner is refused
+     'huevas_owner_only' and nothing is escrowed. (Owners are
+     the ones who accumulate huevas they cannot spend on the
+     mint discount — GG-38B258 also opened huevas EARNING to
+     everyone, see tgFight / tgBotReferralCredit.)
+   - Lots of >= TG_HUEVAS_MIN_LOT huevas at a seller-set total
+     price in whole Stars (the arena bounds pattern,
+     1..1,000,000). The lot's huevas are DEBITED from the
+     seller's points at listing (escrow — points can never go
+     negative; insufficient is a refusal) and returned in full
+     on cancel.
+   - BUYING IS OPEN TO ALL: on settlement the buyer is
+     credited the lot's huevas to his SPENDABLE points —
+     totalPoints (the lifetime-earned counter) is NOT raised
+     by a purchase: bought huevas were not earned.
+   - The sale TAX is the moskito model — tgMoskTaxPct off the
+     seller's synced record at settlement (50% less 10 points
+     per brillante he holds, floored at 2.5%), SPLIT by
+     tgP2pTaxSplit (GG-14C735 Option B: 2.5% of the price to
+     marketing, 2% to the Swamp Fund, the rest to the house).
+   - NO referral 1% and NO Gangalee commission accrue:
+     tgCommissionQualifies / tgRefEarnQualifies are whitelists
+     and never match 'huevas:*'. */
+const TG_HUEVAS_MIN_LOT = 100;      /* GG-38B258: minimum lot, in huevas */
+const TG_HUEVAS_MIN_STARS = 1;      /* seller price bounds — the arena pattern */
+const TG_HUEVAS_MAX_STARS = 1000000;
+function tgHuevasId() {
+  return 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+async function tgHuevasGet(id) {
+  const out = await packPipeline([['GET', tgKey('huevmkt:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+async function tgHuevasSave(l) {
+  await packPipeline([['SET', tgKey('huevmkt:' + l.id), JSON.stringify(l)]]);
+  return l;
+}
+async function tgHuevasAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('huevmkt:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the board */ }
+    }
+  }
+  return rows;
+}
+function tgHuevasPublic(l) {
+  return {
+    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    qty: Math.floor(Number(l.qty) || 0), totalStars: Math.floor(Number(l.totalStars) || 0),
+    status: l.status, created: Number(l.created) || 0,
+  };
+}
+/* The seller-side view (tgHuevasMine): the public row plus
+   the settlement figures of a completed sale — the moskito
+   mine view's shape, split fields included. */
+function tgHuevasMineView(l) {
+  return {
+    ...tgHuevasPublic(l),
+    buyerId: String(l.buyerId || ''), soldAt: Number(l.soldAt || 0),
+    taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Number(l.taxPct) || 0,   /* not floored — the 2.5% floor must show as 2.5 */
+    sellerNet: Math.floor(Number(l.sellerNet) || 0), payMethod: String(l.payMethod || ''),
+    ...tgTaxSplitView(l),
+  };
+}
+/* The buyer-aware price of a huevas lot — tgMoskQuote's twin
+   for the 'huevas:<id>' product: the listing's own total, its
+   seller never its buyer. No wallet gate and no ownership
+   gate: buying is open to everyone (selling is the gated
+   side, at tgHuevasSell). */
+async function tgHuevasQuote(uid, product) {
+  const id = String(product || '').slice(7);
+  const l = await tgHuevasGet(id);
+  if (!l) return { error: 'listing not found', status: 404 };
+  if (l.status !== 'live') return { error: 'listing not live', status: 409 };
+  if (String(l.sellerId) === String(uid)) return { error: 'own listing', status: 400 };
+  return { stars: Math.floor(Number(l.totalStars) || 0), listing: l };
+}
+
 /* GG-D65F63 (Part C): every Stars-balance withdrawal record
    (tg:starswd:<id>) — the owner's payout surface reads the
    pending ones. Same SCAN walk. */
@@ -14034,6 +14206,7 @@ function tgHistoryKind(product) {
   if (s.startsWith('p2p:')) return { kind: 'p2p' };
   if (s.startsWith('mosk:')) return { kind: 'mosk' };
   if (s.startsWith('arena:')) return { kind: 'arena' };
+  if (s.startsWith('huevas:')) return { kind: 'huevas' };
   if (s.startsWith('pvp:')) return { kind: 'pvp' };
   return { kind: 'other' };
 }
@@ -16167,8 +16340,9 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    as board cards; the GG-E358D9 folders never arrived).
    GG-D9D16F: bumped for the cave evolved-art fix (page-only —
    the desk, both entry pickers and the rescue report now
-   paint a ready-evolved frog's own evolved form). */
-const TG_PVP_BUILD = 'd9d16f-1';
+   paint a ready-evolved frog's own evolved form).
+   GG-38B258: bumped for the sellable huevas market. */
+const TG_PVP_BUILD = '38b258-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -17297,6 +17471,23 @@ export async function tgHandler(req, res) {
         taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL, taxFloorPct: TG_MOSK_TAX_FLOOR_PCT,
       });
     }
+    /* Public read (no initData), GG-38B258: the P2P HUEVAS
+       board — live lots only, newest first, the moskito
+       board's shape plus the lot bounds and the same tax
+       figures tgMoskList advertises. Buying runs through the
+       Stars payment paths (product 'huevas:<id>'). */
+    if (action === 'tgHuevasList') {
+      const all = await tgHuevasAll();
+      const live = all
+        .filter(l => l && l.status === 'live')
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map(tgHuevasPublic);
+      return res.status(200).json({
+        ok: true, listings: live,
+        minLot: TG_HUEVAS_MIN_LOT, minStars: TG_HUEVAS_MIN_STARS, maxStars: TG_HUEVAS_MAX_STARS,
+        taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL, taxFloorPct: TG_MOSK_TAX_FLOOR_PCT,
+      });
+    }
     /* Bot relay (GG-EC94CD): the companion bot forwards
        Telegram payment updates here. NOT initData-gated — the
        caller authenticates with the bot token itself in the
@@ -17923,6 +18114,14 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         priced = { stars: q.stars, title: 'Frog Fight Arena', desc: 'An arena from another player — it lands in your wallet the moment the payment settles, and the seller receives the price minus the market tax. / Una arena de otro jugador — llega a tu billetera en cuanto el pago se confirma, y el vendedor recibe el precio menos el impuesto del mercado.' };
         invExtra.arena = { listingId: product.slice(6) };
+      } else if (product.startsWith('huevas:')) {
+        /* GG-38B258: a P2P huevas lot — priced from the
+           listing record (the seller's own Stars price), like
+           the moskito board's quote. */
+        const q = await tgHuevasQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        priced = { stars: q.stars, title: 'Frog Fight Huevas', desc: 'A lot of huevas (spawn) from another player — they land in your balance the moment the payment settles, and the seller receives the price minus the market tax. / Un lote de huevas de otro jugador — llegan a tu saldo en cuanto el pago se confirma, y el vendedor recibe el precio menos el impuesto del mercado.' };
+        invExtra.huevas = { listingId: product.slice(7) };
       } else if (product.startsWith('pvp:')) {
         /* GG-BBEF86: while PvP TEST MODE is on, the stake is
            payable ONLY from the internal Stars balance — a
@@ -18047,6 +18246,17 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         stars = q.stars;
         invCtx.arena = { listingId: product.slice(6) };
+      } else if (product.startsWith('huevas:')) {
+        /* GG-38B258: a P2P huevas lot paid from the internal
+           Stars balance — priced by the SAME tgHuevasQuote
+           the invoice path uses; the debit + credit below
+           drive it through tgStarsApplyCredit's huevas
+           branch, the identical settlement an invoice
+           payment produces. */
+        const q = await tgHuevasQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        stars = q.stars;
+        invCtx.huevas = { listingId: product.slice(7) };
       } else if (product.startsWith('pvp:')) {
         /* GG-F64503: a PvP challenge stake CAN be paid from
            the internal Stars balance — priced by the SAME
@@ -19310,6 +19520,114 @@ export async function tgHandler(req, res) {
         .sort((a, b) => (Number(b.soldAt) || 0) - (Number(a.soldAt) || 0))
         .map(tgMoskMktMineView);
       return res.status(200).json({ ok: true, tg: true, mine, bought });
+    }
+    /* P2P huevas market — sell side (GG-38B258). OWNERS ONLY:
+       the seller must hold a collection NFT, verified
+       server-side from his linked wallet at create
+       (tgOwnsCollectionNft) — a non-owner is refused
+       'huevas_owner_only' before anything is escrowed. The
+       lot is >= TG_HUEVAS_MIN_LOT huevas at a seller-set
+       total Stars price; the huevas are DEBITED from the
+       seller's points here (escrow — the balance can never
+       go negative; an insufficient balance is a clean
+       refusal) and return in full on tgHuevasCancel. The
+       sellId claim is the moskito discipline: a retried
+       create answers 'dup' with the CURRENT listing and
+       never escrows twice. */
+    if (action === 'tgHuevasSell') {
+      const qty = Math.floor(Number(body.qty));
+      if (!Number.isFinite(qty) || qty < TG_HUEVAS_MIN_LOT || qty > 10000000) {
+        return res.status(400).json({ ok: false, error: 'lot too small', code: 'huevas_lot', minLot: TG_HUEVAS_MIN_LOT });
+      }
+      const price = Math.floor(Number(body.priceStars));
+      if (!Number.isInteger(price) || price < TG_HUEVAS_MIN_STARS || price > TG_HUEVAS_MAX_STARS) {
+        return res.status(400).json({ ok: false, error: 'bad price', code: 'huevas_price', minStars: TG_HUEVAS_MIN_STARS, maxStars: TG_HUEVAS_MAX_STARS });
+      }
+      const sellId = String(body.sellId || '');
+      if (!/^[a-zA-Z0-9_-]{6,64}$/.test(sellId)) {
+        return res.status(400).json({ ok: false, error: 'bad sellId', code: 'sell_id' });
+      }
+      const now = Date.now();
+      const prices = await tgGetPrices();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now); tgBoostsClean(p, now); tgMoskSync(p);
+      const s = await tgGetState(uid);
+      const pub = () => tgPublic(p, s, prices);
+      const seenSell = await packPipeline([['GET', tgKey('huevasell:' + uid + ':' + sellId)]]);
+      const seenId = seenSell && seenSell[0] && seenSell[0].result;
+      if (seenId) {
+        const l0 = await tgHuevasGet(String(seenId));
+        if (l0) return res.status(200).json({ ...pub(), ok: true, dup: true, listing: tgHuevasPublic(l0) });
+      }
+      if (!(await tgOwnsCollectionNft(p))) {
+        return res.status(409).json({ ...pub(), ok: false, error: 'owners only', code: 'huevas_owner_only' });
+      }
+      if (Math.floor(Number(p.points) || 0) < qty) {
+        return res.status(409).json({ ...pub(), ok: false, error: 'not enough huevas', code: 'huevas_insufficient' });
+      }
+      const claim = await packPipeline([['SET', tgKey('huevasell:' + uid + ':' + sellId), 'pending', 'NX', 'EX', '86400']]);
+      if (!(claim && claim[0] && claim[0].result === 'OK')) {
+        const seen2 = await packPipeline([['GET', tgKey('huevasell:' + uid + ':' + sellId)]]);
+        const id2 = seen2 && seen2[0] && seen2[0].result;
+        const l2 = id2 ? await tgHuevasGet(String(id2)) : null;
+        if (l2) return res.status(200).json({ ...pub(), ok: true, dup: true, listing: tgHuevasPublic(l2) });
+        return res.status(409).json({ ...pub(), ok: false, error: 'sell in flight', code: 'sell_in_flight' });
+      }
+      p.points = Math.floor(Number(p.points) || 0) - qty;
+      await tgSavePlayer(p);
+      const listing = {
+        id: tgHuevasId(), sellerId: String(uid), sellerName: String(p.name || ''),
+        qty, totalStars: price, status: 'live', created: now,
+        buyerId: '', paidStars: 0, taxStars: 0, taxPct: 0, sellerNet: 0, payMethod: '', chargeId: '', soldAt: 0,
+      };
+      await tgHuevasSave(listing);
+      await packPipeline([['SET', tgKey('huevasell:' + uid + ':' + sellId), listing.id, 'EX', '86400']]);
+      return res.status(200).json({ ...pub(), ok: true, listing: tgHuevasPublic(listing) });
+    }
+    /* P2P huevas market — cancel (GG-38B258): the seller
+       takes his lot down and the escrowed huevas return to
+       his points IN FULL (the cycle touch lands first, so a
+       lot listed in a closed cycle returns into the current
+       one). Only the seller, only a LIVE lot. */
+    if (action === 'tgHuevasCancel') {
+      const id = String(body.listingId || body.id || '');
+      const l = await tgHuevasGet(id);
+      if (!l || l.status !== 'live') return res.status(404).json({ ok: false, error: 'listing not found' });
+      if (String(l.sellerId) !== String(uid)) return res.status(403).json({ ok: false, error: 'not your listing' });
+      const now = Date.now();
+      const prices = await tgGetPrices();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now); tgBoostsClean(p, now); tgMoskSync(p);
+      p.points = Math.max(0, Math.floor(Number(p.points) || 0)) + Math.max(0, Math.floor(Number(l.qty) || 0));
+      await tgSavePlayer(p);
+      l.status = 'cancelled';
+      l.cancelledAt = now;
+      await tgHuevasSave(l);
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ...tgPublic(p, s, prices), ok: true, listing: tgHuevasPublic(l) });
+    }
+    /* P2P huevas market — the caller's own rows (GG-38B258):
+       his live lots + his sold rows inside the GG-93D9C0 24h
+       window (the moskito mine filter's shape), the rows he
+       BOUGHT, his current points and his ownership flag —
+       the VENDER huevas folder renders from this one read.
+       Identity is the validated initData's uid only, exactly
+       like tgMoskMine. */
+    if (action === 'tgHuevasMine') {
+      const all = await tgHuevasAll();
+      const mine = all
+        .filter(l => l && String(l.sellerId) === uid)
+        .filter(l => l.status !== 'sold' || tgSaleHistoryKeep(l, 'soldAt', Date.now()))
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map(tgHuevasMineView);
+      const bought = all
+        .filter(l => l && String(l.buyerId || '') === uid && l.status === 'sold')
+        .sort((a, b) => (Number(b.soldAt) || 0) - (Number(a.soldAt) || 0))
+        .map(tgHuevasMineView);
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      tgCycleTouch(p, Date.now());
+      const ownsNft = await tgOwnsCollectionNft(p);
+      return res.status(200).json({ ok: true, tg: true, mine, bought, points: Math.max(0, Math.floor(Number(p.points) || 0)), ownsNft, minLot: TG_HUEVAS_MIN_LOT, minStars: TG_HUEVAS_MIN_STARS, maxStars: TG_HUEVAS_MAX_STARS });
     }
 
     /* GG-698B4D: list an owned ARENA (background skin) on the
@@ -21405,12 +21723,19 @@ export async function tgHandler(req, res) {
         return res.status(409).json({ ok: false, tg: true, error: 'cave_locked', code: 'cave_locked', addr: caveLock.addr, stayId: caveLock.id, endsAt: caveLock.endsAt });
       }
       const kingDown = matchWon && rivalIdx === FFR_LAST_RIVAL_IDX;
-      /* GG-BC1264 (Goliath): the huevas award is for NON-OWNERS
-         only. A King kill pays TG_PTS_KING_WIN to a player who
-         owns no collection NFT and 0 to an owner — ownership is
-         resolved server-side from the linked wallet
-         (tgOwnsCollectionNft), never from anything the page
-         claims. GG-A067FA: the evolved fighter's +50% King
+      /* GG-BC1264 (Goliath): the huevas award was for
+         NON-OWNERS only — a King kill paid TG_PTS_KING_WIN to
+         a player who owned no collection NFT and 0 to an
+         owner. GG-38B258 (Goliath, the GG-32FE30 design):
+         THE GATE IS GONE — huevas became a sellable market
+         good, so a MANUAL King kill now pays TG_PTS_KING_WIN
+         to owner and non-owner alike (the GRAM bounty below
+         was always for everyone; the Cave still pays NO
+         huevas to anyone — its settle never lands here).
+         ownsNft is still resolved server-side from the
+         linked wallet (tgOwnsCollectionNft) for the banner
+         math below and the response, never from anything the
+         page claims. GG-A067FA: the evolved fighter's +50% King
          bonus is a COINS rule, NOT huevas, and this handler
          credits no coin balance (no coins field exists on the
          tg record), so evolution moves NO figure here — the
@@ -21423,7 +21748,7 @@ export async function tgHandler(req, res) {
          0, so a normal win records the fight but earns nothing).
          Fights/wins/kingWins below still count every match —
          only the points award is gated. */
-      const earned = matchWon ? (kingDown ? (ownsNft ? 0 : TG_PTS_KING_WIN) : TG_PTS_WIN) : 0;
+      const earned = matchWon ? (kingDown ? TG_PTS_KING_WIN : TG_PTS_WIN) : 0;
       /* GG-114EA6 (Goliath): the King-kill GRAM bounty — a
          REAL in-game GRAM credit (integer nanograms on the
          record's `gram` field), paid on a King kill to EVERY
