@@ -247,6 +247,20 @@ select#langSel{appearance:none;-webkit-appearance:none;width:100%;min-height:46p
 .ffGuideCard{background:linear-gradient(180deg,#10281b,#08170f);border:1px solid rgba(232,193,90,.55);border-bottom:none;border-radius:18px 18px 0 0;width:min(100%,560px);max-height:92vh;overflow-y:auto;padding:16px 14px 22px;box-shadow:0 -12px 34px rgba(0,0,0,.65);animation:tgpsUp .22s ease-out}
 #ffGuideClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 .ffGuideSec{margin:16px 0 6px;font-weight:900;font-size:15px;color:#e8c15a;letter-spacing:.03em}
+/* GG-1B0B57 (Goliath) + GG-B168E5: the 👥 referrals row inside
+   the settings sheet and the referrals sheet it opens — same
+   bottom-sheet chrome as the guide, one z-step above settings.
+   The sheet is for EVERY player: a player sees only his own
+   referrals (tgMyReferrals); the owner sees the per-user
+   overview (tgAdminReferrals). */
+#ffSetSheet #ffRefsBtn{width:100%;margin-left:0}
+#ffRefsSheet{position:fixed;inset:0;z-index:440;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#ffRefsSheet.open{display:flex}
+#ffRefsClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+.ffRefHead{margin:16px 0 4px;font-weight:900;font-size:15px;color:#e8c15a;letter-spacing:.03em}
+.ffRefInv{margin:2px 0 2px 14px;font-size:14px;line-height:1.45;color:#e9f5ee}
+.ffRefInv span{color:#9fc4ae}
+.ffRefMsg{margin:16px 0 4px;font-size:14px;line-height:1.5;color:#e9f5ee}
 .ffGuideCard ul{margin:0 0 4px;padding-left:18px}
 .ffGuideCard li{margin:3px 0;font-size:14px;line-height:1.45;color:#e9f5ee}
 /* GG-320758 (Goliath): the 🧾 Historial row in the settings
@@ -1952,6 +1966,18 @@ body.playing #tgStrip{display:none!important}
            player's language (ES/EN). -->
       <div class="ffSetLbl">📖 Guía · Guide</div>
       <button id="ffGuideBtn" class="menuBtn" type="button">📖 <span id="ffGuideBtnTxt">User guide</span></button>
+      <!-- GG-1B0B57 (Goliath) + GG-B168E5: the referrals row —
+           for EVERY player, not only the owner ("abre la página
+           de referencia para todos no solo para mi"). What the
+           sheet shows is decided server-side: the owner gets
+           the per-user overview (tgAdminReferrals), every other
+           player only his own referrals (tgMyReferrals). The
+           module at the end of this file drives it. Goliath's
+           settings order: Volumen · Idioma · Manual ·
+           Referencias · Historial — this row sits ABOVE the
+           🧾 Historial row (GG-320758). -->
+      <div class="ffSetLbl">👥 Referidos · Referrals</div>
+      <button id="ffRefsBtn" class="menuBtn" type="button">👥 <span id="ffRefsBtnTxt">Referrals</span></button>
       <!-- GG-320758 (Goliath): the 🧾 Historial row — the
            player's own deposits and withdrawals (sheet
            #ffHistSheet below, data from the tgMyHistory
@@ -1971,6 +1997,18 @@ body.playing #tgStrip{display:none!important}
     <div class="ffGuideCard">
       <div class="ffSetHead"><b id="ffGuideTitle">📖 User guide</b><button type="button" id="ffGuideClose" aria-label="Close">✖</button></div>
       <div id="ffGuideBody"></div>
+    </div>
+  </div>
+
+  <!-- GG-1B0B57 + GG-B168E5: the referrals sheet — same
+       bottom-sheet chrome as the guide, one z-step above the
+       settings sheet. Rendered by the referrals module at the
+       end of this file: the owner gets the per-user overview,
+       every other player only his own referrals. -->
+  <div id="ffRefsSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="ffRefsTitle">👥</b><button type="button" id="ffRefsClose" aria-label="Close">✖</button></div>
+      <div id="ffRefsBody"></div>
     </div>
   </div>
 
@@ -6626,7 +6664,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '320758-1';
+const PVP_BUILD = '1b0b57-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -15576,6 +15614,101 @@ discountMaxPct of the price);
     sheet.classList.add('open');
   }
   window.__tgObApply = apply;
+})();
+</script>
+<script>
+/* ===== REFERRALS SHEET (GG-1B0B57, Goliath + GG-B168E5) =====
+   The 👥 row in the ⚙️ settings sheet opens #ffRefsSheet for
+   EVERY player — Goliath's correction: "abre la página de
+   referencia para todos no solo para mi". What a player sees
+   is decided by the SERVER, not the page: the module first
+   asks tgAdminReferrals; the owner (the only id that action
+   serves) gets the per-user overview, and any other answer
+   falls back to tgMyReferrals, which returns the caller's OWN
+   row only — that action takes its identity from the validated
+   session and has no id parameter, so no page state can make
+   it show another player's referrals. The role verdict is
+   cached for the session. Copy is authored ES/EN like the
+   guide: 'es' renders ES, everything else EN. */
+(function(){
+  var API = '/api/luna-games?tg=1';
+  var sheet = document.getElementById('ffRefsSheet'); if (!sheet) return;
+  var body = document.getElementById('ffRefsBody');
+  var title = document.getElementById('ffRefsTitle');
+  var btnTxt = document.getElementById('ffRefsBtnTxt');
+  var role = null; /* 'owner' | 'player' once probed */
+  function gl(){ try { return localStorage.getItem('frogFightLang') || 'en'; } catch (e) { return 'en'; } }
+  function es(){ return gl() === 'es'; }
+  function S(){ return es()
+    ? { btn: 'Referidos', ownerTitle: '👥 Referidos de cada usuario', myTitle: '👥 Mis referidos', refs: 'referidos', ref1: 'referido', loading: '⏳ Cargando…', fail: 'No se pudo cargar — intenta de nuevo.', emptyOwner: 'Todavía no hay referidos.', emptyMine: 'Todavía no has invitado a nadie — comparte tu enlace de referido.' }
+    : { btn: 'Referrals', ownerTitle: '👥 Referrals by user', myTitle: '👥 My referrals', refs: 'referrals', ref1: 'referral', loading: '⏳ Loading…', fail: 'Could not load — try again.', emptyOwner: 'No referrals yet.', emptyMine: 'You haven\'t invited anyone yet — share your referral link.' }; }
+  function initData(){ try { return (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) || ''; } catch (e) { return ''; } }
+  function call(action){
+    var b = { action: action };
+    var id = initData(); if (id) b.initData = id;
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .catch(function(){ return null; });
+  }
+  function fmtStars(milli){
+    var v = Math.max(0, Math.floor(Number(milli) || 0)) / 1000;
+    return String(Math.round(v * 1000) / 1000);
+  }
+  function fmtDate(ms){
+    if (!(Number(ms) > 0)) return '';
+    try { return new Date(Number(ms)).toLocaleDateString(es() ? 'es' : 'en', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return ''; }
+  }
+  function el(tag, cls, txt){ var d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; }
+  function paintRow(parent, r, s){
+    var n = Math.max(0, Math.floor(Number(r.count) || 0));
+    var head = (r.name || r.id || '') + ' · ' + n + ' ' + (n === 1 ? s.ref1 : s.refs) + ' · +' + fmtStars(r.earnedMilli) + ' ⭐';
+    parent.appendChild(el('div', 'ffRefHead', head));
+    (r.invitees || []).forEach(function(inv){
+      var line = el('div', 'ffRefInv', '— ' + (inv.name || inv.id || ''));
+      var d = fmtDate(inv.joinedAt);
+      if (d) line.appendChild(el('span', null, ' · ' + d));
+      parent.appendChild(line);
+    });
+  }
+  function render(){
+    var s = S();
+    if (btnTxt) btnTxt.textContent = s.btn;
+    if (!body) return;
+    body.innerHTML = '';
+    body.appendChild(el('p', 'ffRefMsg', s.loading));
+    function done(mode, data){
+      body.innerHTML = '';
+      if (mode === 'owner') {
+        if (title) title.textContent = s.ownerTitle;
+        var list = (data && data.referrers) || [];
+        if (!list.length) { body.appendChild(el('p', 'ffRefMsg', s.emptyOwner)); return; }
+        list.forEach(function(r){ paintRow(body, r, s); });
+      } else if (mode === 'mine') {
+        if (title) title.textContent = s.myTitle;
+        var me = (data && data.me) || null;
+        if (!me || !(Number(me.count) > 0)) { body.appendChild(el('p', 'ffRefMsg', s.emptyMine)); return; }
+        paintRow(body, me, s);
+      } else {
+        body.appendChild(el('p', 'ffRefMsg', s.fail));
+      }
+    }
+    if (role === 'owner') { call('tgAdminReferrals').then(function(d){ if (d && d.ok) done('owner', d); else { role = null; done('fail'); } }); return; }
+    if (role === 'player') { call('tgMyReferrals').then(function(d){ if (d && d.ok) done('mine', d); else done('fail'); }); return; }
+    call('tgAdminReferrals').then(function(d){
+      if (d && d.ok) { role = 'owner'; done('owner', d); return; }
+      call('tgMyReferrals').then(function(d2){
+        if (d2 && d2.ok) { role = 'player'; done('mine', d2); } else done('fail');
+      });
+    });
+  }
+  var btn = document.getElementById('ffRefsBtn');
+  if (btn) btn.addEventListener('click', function(){ render(); sheet.classList.add('open'); var c = sheet.querySelector('.ffGuideCard'); if (c) c.scrollTop = 0; });
+  var cl = document.getElementById('ffRefsClose');
+  if (cl) cl.addEventListener('click', function(){ sheet.classList.remove('open'); });
+  sheet.addEventListener('click', function(ev){ if (ev.target === sheet) sheet.classList.remove('open'); });
+  if (btnTxt) btnTxt.textContent = S().btn;
+  var lastLang = gl();
+  setInterval(function(){ if (gl() !== lastLang) { lastLang = gl(); if (btnTxt) btnTxt.textContent = S().btn; if (sheet.classList.contains('open')) render(); } }, 1500);
 })();
 </script>
 </body>

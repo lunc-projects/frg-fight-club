@@ -11948,6 +11948,60 @@ async function tgRefEarnReverse(refE) {
     }
   } catch (e) { console.error('referral earning reverse failed:', e && e.message); }
 }
+/* GG-1B0B57 (Goliath): one referrer's row for the referrals
+   sheets — built entirely from what the game already holds:
+   p.refBy on each player record (the inviter's Telegram id,
+   stamped once at first registration), the join-credit outcome
+   records (tg:refpay:<inviteeId> — its `at` is the join date
+   where one was recorded; otherwise the invitee's own
+   registration stamp p.created stands in) and the referral
+   earnings ledger (tg:refearn:<referrerId>). Earnings are
+   reported EXACTLY as the ledger stores them — earnedMilli is
+   the lifetime gross accrual in milli-Stars
+   (accruedStarsMilli), landedStars the whole Stars already
+   credited to the referrer's balance, pendingMilli the
+   unlanded remainder, debtMilli any outstanding
+   refund-reversal debt. No figure is reconstructed or
+   invented. READ-ONLY: this helper writes nothing. */
+async function tgReferralRow(rows, refId) {
+  const rid = String(refId || '');
+  const byId = new Map();
+  for (const row of rows) { if (row && row.rec) byId.set(String(row.id), row.rec); }
+  const list = [];
+  for (const row of rows) {
+    const p = row && row.rec; if (!p) continue;
+    if (String(p.refBy || '').trim() === rid && String(row.id) !== rid) list.push({ id: String(row.id), rec: p });
+  }
+  const joinedAt = new Map();
+  for (let i = 0; i < list.length; i += 100) {
+    const batch = list.slice(i, i + 100);
+    const out = await packPipeline(batch.map((inv) => ['GET', tgKey('refpay:' + inv.id)]));
+    for (let j = 0; j < batch.length; j++) {
+      const raw = out && out[j] && out[j].result;
+      if (!raw) continue;
+      try { const rec = JSON.parse(raw); if (rec && Number(rec.at) > 0) joinedAt.set(batch[j].id, Math.floor(Number(rec.at))); } catch (e) { /* no usable stamp */ }
+    }
+  }
+  const rp = byId.get(rid) || null;
+  const led = await tgRefEarnLedger(rid);
+  const invitees = list.map((inv) => ({
+    id: inv.id,
+    name: String((inv.rec && inv.rec.name) || ''),
+    username: String((inv.rec && inv.rec.username) || ''),
+    joinedAt: joinedAt.get(inv.id) || Math.floor(Number((inv.rec && inv.rec.created) || 0)) || 0,
+  })).sort((a, b) => (a.joinedAt - b.joinedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return {
+    id: rid,
+    name: String((rp && rp.name) || ''),
+    username: String((rp && rp.username) || ''),
+    count: invitees.length,
+    earnedMilli: led ? Math.max(0, Math.floor(Number(led.accruedStarsMilli) || 0)) : 0,
+    landedStars: led ? Math.max(0, Math.floor(Number(led.landedStars) || 0)) : 0,
+    pendingMilli: led ? Math.max(0, Math.floor(Number(led.starsMilli) || 0)) : 0,
+    debtMilli: led ? Math.max(0, Math.floor(Number(led.starsDebtMilli) || 0)) : 0,
+    invitees,
+  };
+}
 /* GG-55E6B5 (Goliath): GRAM DEPOSITS — the (+) beside the
    strip's GRAM pill. A player sends GRAM from their LINKED
    wallet to the OWNER's wallet (Goliath's own linked wallet
@@ -15611,7 +15665,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = '320758-1';
+const TG_PVP_BUILD = '1b0b57-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -18062,6 +18116,43 @@ export async function tgHandler(req, res) {
       };
       await packPipeline([['SET', tgKey('moskgrant:gg420770:record'), JSON.stringify(record)]]);
       return res.status(200).json({ ok: true, tg: true, applied: true, record });
+    }
+
+    /* GG-1B0B57 (Goliath): the referrals sheets. TWO actions
+       over the same tgReferralRow builder:
+       - tgAdminReferrals — OWNER-ONLY (the same validated-id
+         gate as every tgAdmin* action): one row per referrer
+         who has ≥1 referral, sorted most referrals first, then
+         earnings. This is the owner's per-user overview.
+       - tgMyReferrals — ANY player, GG-B168E5 ("abre la página
+         de referencia para todos no solo para mi"): returns
+         ONLY the caller's own row. The identity is the
+         validated session id (uid) and NOTHING in the body is
+         consulted for it — there is no id parameter to abuse,
+         so one player can never read another's row through it.
+       Both are READ-ONLY. */
+    if (action === 'tgAdminReferrals') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const rows = await tgAllPlayers();
+      const refIds = [];
+      const seenRef = new Set();
+      for (const row of rows) {
+        const p = row && row.rec; if (!p) continue;
+        const ref = String(p.refBy || '').trim();
+        if (!ref || ref === String(row.id) || seenRef.has(ref)) continue;
+        seenRef.add(ref); refIds.push(ref);
+      }
+      const referrers = [];
+      for (const refId of refIds) referrers.push(await tgReferralRow(rows, refId));
+      referrers.sort((a, b) => (b.count - a.count) || (b.earnedMilli - a.earnedMilli) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      let totalRefs = 0;
+      for (const r of referrers) totalRefs += r.count;
+      return res.status(200).json({ ok: true, tg: true, referrers, totals: { referrers: referrers.length, referrals: totalRefs } });
+    }
+    if (action === 'tgMyReferrals') {
+      const rows = await tgAllPlayers();
+      const me = await tgReferralRow(rows, uid);
+      return res.status(200).json({ ok: true, tg: true, me });
     }
 
     /* GG-5B6D50: the owner's manual PvP sweep — runs the same
