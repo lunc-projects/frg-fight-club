@@ -6664,7 +6664,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '941862-1';
+const PVP_BUILD = '7877f7-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -8650,7 +8650,11 @@ discountMaxPct of the price);
       var card = document.createElement('div');
       card.style.cssText = 'background:#0b1712;border:' + (sel ? '2px solid #e8c15a' : '1px solid rgba(255,255,255,.14)') + ';border-radius:12px;padding:6px;text-align:center' +
         (sel ? ';box-shadow:0 0 14px rgba(232,193,90,.45)' : '') + (curMine ? ';cursor:pointer' : '');
-      var tileImg = (evoReady && evoEnt) ? ((window.__tgEvoArtPath && window.__tgEvoArtPath(evoEnt)) || ('newfrog-art/evo-' + evoEnt.color + '.webp')) : it.image;
+      /* GG-7877F7: NO generic colorway fallback here either —
+         a ready evolution paints its own override repaint or
+         its own base form (the resolver knows the class from
+         this tile's item), else the token's own image. */
+      var tileImg = (evoReady && evoEnt) ? ((window.__tgEvoArtPath && window.__tgEvoArtPath(evoEnt, { addr: it.address, cls: it.cls })) || it.image) : it.image;
       if (tileImg) {
         var im = document.createElement('img');
         im.src = tileImg; im.alt = ''; im.loading = 'lazy';
@@ -11974,22 +11978,54 @@ discountMaxPct of the price);
      the generic colorway painting — so this one raw address
      resolves to a personalized repaint of its original art
      (same astronaut, fluorescent orange skin). Keyed by raw
-     NFT address; every other address keeps the generic
-     colorway. Display only — the evo record, its color and
+     NFT address. Display only — the evo record, its color and
      its readyAt are untouched. Every surface that paints
-     evolved art resolves through evoArtPath. */
+     evolved art resolves through evoArtPath.
+     GG-7877F7 (Goliath's rule): an evolved frog keeps ITS OWN
+     form — the evolved art is that frog's OWN base painting
+     recolored to the drawn color, WITH GLOWING EYES, never
+     another frog's painting. The old generic per-color
+     paintings (evo-orange/red/violet — one armored sword frog
+     recolored three ways) are RETIRED from the ready-art
+     path: #010 matured into the #003-shaped generic violet
+     and Goliath caught it. Frogs #010 (violet) and #004
+     (Gangalee's, red) now carry their own repaints below;
+     #009's repaint gained its glowing eyes in the same pass.
+     A ready evolution WITHOUT a per-frog override resolves
+     to the frog's OWN BASE painting (form correct; its own
+     repaint is made during the 24h maturation — the standing
+     arrangement) and NEVER to a generic colorway. */
   var TG_EVO_ART_OVERRIDE = {
-    '0:2f7f22109f92afe9fc5e1f19fe35f1512c5f9c507b808724654243f9110c013f': 'newfrog-art/evo-cosmo-orange.webp'
+    '0:2f7f22109f92afe9fc5e1f19fe35f1512c5f9c507b808724654243f9110c013f': 'newfrog-art/evo-cosmo-orange.webp',
+    '0:75bdd48e18d596b32ebbad0ad9f01fe8934000c9c19b82e2702b1c10ab190b7c': 'newfrog-art/evo-010-violet.webp',
+    '0:c7ad74be299f0bee19c72442d963760f5a496263bb7118d0c826acee72b398e3': 'newfrog-art/evo-004-red.webp'
   };
-  function evoArtPath(e){
+  /* The frog's own class, for the no-override fallback: from
+     the token at hand, else from the roster token carrying
+     the same raw address, else a class stamped on the evo
+     record itself. '' when unknowable — the resolvers then
+     answer '' and callers fall back to the token's own image,
+     never to a stranger frog. */
+  function evoClsFor(e, tk){
+    if (tk && tk.cls) return String(tk.cls);
+    if (e && e.cls) return String(e.cls);
+    if (e && e.addr) {
+      var want = String(e.addr).toLowerCase(), tks = tokens();
+      for (var i = 0; i < tks.length; i++) if (rawOf(tks[i].addr) === want && tks[i].cls) return String(tks[i].cls);
+    }
+    return '';
+  }
+  function evoArtPath(e, tk){
     var o = e ? TG_EVO_ART_OVERRIDE[String(e.addr || '').toLowerCase()] : null;
-    return o || ('newfrog-art/evo-' + (e && e.color) + '.webp');
+    if (o) return o;
+    var cls = evoClsFor(e, tk);
+    return cls ? ('newfrog-art/' + cls + '.webp') : '';
   }
   window.__tgEvoArtPath = evoArtPath;
   window.__tgEvoArtFor = function(tk){
     if (!tk || tk.coll !== 'N' || !tk.addr) return null;
     var e = evoOf(tk);
-    return (e && e.state === 'ready') ? evoArtPath(e) : null;
+    return (e && e.state === 'ready') ? (evoArtPath(e, tk) || null) : null;
   };
   /* GG-631927: the FIGHT cutout of an evolved form — the frog
      alone, transparent background, like every other fighter's
@@ -12004,19 +12040,32 @@ discountMaxPct of the price);
      discipline every other token follows). Display surfaces
      keep the full painting via evoArtPath above. */
   var TG_EVO_CUT_OVERRIDE = {
-    '0:2f7f22109f92afe9fc5e1f19fe35f1512c5f9c507b808724654243f9110c013f': 'newfrog-fight/evo-cosmo-orange-cut.webp'
+    '0:2f7f22109f92afe9fc5e1f19fe35f1512c5f9c507b808724654243f9110c013f': 'newfrog-fight/evo-cosmo-orange-cut.webp',
+    '0:75bdd48e18d596b32ebbad0ad9f01fe8934000c9c19b82e2702b1c10ab190b7c': 'newfrog-fight/evo-010-violet-cut.webp',
+    '0:c7ad74be299f0bee19c72442d963760f5a496263bb7118d0c826acee72b398e3': 'newfrog-fight/evo-004-red-cut.webp'
   };
-  function evoCutPath(e){
+  function evoCutPath(e, tk){
     var o = e ? TG_EVO_CUT_OVERRIDE[String(e.addr || '').toLowerCase()] : null;
     if (o) return o;
-    var p = evoArtPath(e);
-    return p ? p.replace('newfrog-art/', 'newfrog-fight/').replace(/\.webp$/, '-cut.webp') : null;
+    /* GG-7877F7: an override PAINTING derives its -cut twin by
+       the convention above; a no-override ready evolution
+       fights with the frog's OWN base class cutout — the
+       CUTMAN manifest entry (cutUrl('N', cls)) its unevolved
+       form fights with, the light set as backstop — never a
+       generic evo cut. */
+    var a = e ? TG_EVO_ART_OVERRIDE[String(e.addr || '').toLowerCase()] : null;
+    if (a) return a.replace('newfrog-art/', 'newfrog-fight/').replace(/\.webp$/, '-cut.webp');
+    var cls = evoClsFor(e, tk);
+    if (!cls) return '';
+    var cu = null;
+    try { cu = (typeof cutUrl === 'function') ? cutUrl('N', cls) : null; } catch (err) { cu = null; }
+    return cu || ('newfrog-fight/' + cls + '.webp');
   }
   window.__tgEvoCutPath = evoCutPath;
   window.__tgEvoCutFor = function(tk){
     if (!tk || tk.coll !== 'N' || !tk.addr) return null;
     var e = evoOf(tk);
-    return (e && e.state === 'ready') ? evoCutPath(e) : null;
+    return (e && e.state === 'ready') ? (evoCutPath(e, tk) || null) : null;
   };
   window.__tgEvoNameFor = nameFor;
 
@@ -12093,7 +12142,7 @@ discountMaxPct of the price);
         var row = document.createElement('div');
         row.style.cssText = 'display:flex;align-items:center;gap:10px;background:#0b1712;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:8px;margin-top:8px';
         var im = document.createElement('img');
-        im.src = (e && e.state === 'ready') ? evoArtPath(e) : (tk.img || '');
+        im.src = (e && e.state === 'ready') ? (evoArtPath(e, tk) || tk.img || '') : (tk.img || '');
         im.alt = ''; im.loading = 'lazy';
         im.style.cssText = 'width:52px;height:52px;object-fit:cover;border-radius:8px;background:#0d2417;flex:none';
         im.onerror = function(){ im.style.display = 'none'; };
