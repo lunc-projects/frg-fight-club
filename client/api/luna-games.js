@@ -15074,6 +15074,28 @@ function tgCaveFeeSplit(gramNano) {
   const feeNano = Math.floor(total * TG_CAVE_FEE_PCT / 100);
   return { feeNano, netNano: total - feeNano };
 }
+/* GG-E283E5 (Goliath): the cave MINIMUM — every stay is
+   guaranteed a floor of King kills, applied at RESCUE before
+   the bounty math: a full 20-run stay pays at least
+   TG_CAVE_MIN_KILLS kills; a shorter stay (fewer lives at
+   entry, or an early rescue) gets the proportional floor,
+   round(12 x runsCompleted / 20). The per-run draws are NOT
+   re-rolled: tgCaveSettle keeps counting the RAW resolved
+   runs into the lifetime record exactly as before, and the
+   top-up (floored kills minus raw kills) lands ONCE inside
+   the rescue's exactly-once claim write — the extra kills
+   join the report, the bounty (at the stay's snapshotted
+   rate, half-pay halving and the 5% Fund fee exactly as
+   today) and the lifetime wins / King-wins. A stay whose
+   draws already beat the floor is untouched (the floor never
+   lowers a count), and a zero-run exit floors at 0. The
+   floor is a KILL COUNT, never a probability: no % is shown
+   anywhere for it (the GG-4F9DE5 no-% rule stands). */
+const TG_CAVE_MIN_KILLS = 12;
+function tgCaveMinKills(runsCompleted) {
+  const n = Math.max(0, Math.min(TG_CAVE_MAX_RUNS, Math.floor(Number(runsCompleted) || 0)));
+  return Math.round(TG_CAVE_MIN_KILLS * n / TG_CAVE_MAX_RUNS);
+}
 /* The King's own line from the page engine's RIVALS table —
    the LEGACY cave King fight (pre-GG-E1EC89 runs only) uses
    these exact figures. */
@@ -15297,10 +15319,30 @@ function tgCaveRunResultDirect(stay, runIdx) {
 function tgCaveRunResult(stay, runIdx) {
   return runIdx < tgCaveDirectFrom(stay) ? tgCaveRunResultLegacy(stay, runIdx) : tgCaveRunResultDirect(stay, runIdx);
 }
+/* The stay's bounty for a given King-kill count: integer
+   nanograms at the stay's snapshotted rate — the evolved
+   rate when the fighter carries a ready evolution, exactly
+   as tgFight.
+   GG-A87127: a moskito-minted fighter's cave bounty is
+   HALVED, exactly like its manual-fight bounty (tgFight).
+   GG-51ECA2: never when the fighter carries a READY
+   evolution — stay.evolved is that same snapshot, so a
+   stay entered before the lift was built (or before the
+   evolution matured... an in-cave fighter cannot evolve,
+   the cave lock forbids it) still pays in full. */
+function tgCaveBountyNano(stay, kingKills) {
+  let g = Math.max(0, Math.floor(Number(kingKills) || 0)) * (stay.evolved ? stay.bountyEvoNano : stay.bountyNano);
+  if (stay.halfPay && !stay.evolved) g = Math.floor(g / 2);
+  return g;
+}
 /* The stay's ledger over runs [from, to): match wins/losses,
    King kills, and the accumulated GRAM (integer nanograms at
    the stay's snapshotted rate — the evolved rate when the
-   fighter carries a ready evolution, exactly as tgFight). */
+   fighter carries a ready evolution, exactly as tgFight).
+   These are the RAW resolved draws — the GG-E283E5 minimum
+   is applied by the rescue on top of the [0, due) totals,
+   never inside this ledger (the settle's incremental
+   windows and the live view read the raw runs). */
 function tgCaveStayTotals(stay, from, to) {
   const out = { battles: 0, wins: 0, losses: 0, kingKills: 0, gramNano: 0, runsFought: 0 };
   const lo = Math.max(0, Math.floor(Number(from) || 0));
@@ -15310,15 +15352,7 @@ function tgCaveStayTotals(stay, from, to) {
     out.battles += r.battles; out.wins += r.wins; out.losses += r.losses; out.kingKills += r.kingKills;
     out.runsFought++;
   }
-  out.gramNano = out.kingKills * (stay.evolved ? stay.bountyEvoNano : stay.bountyNano);
-  /* GG-A87127: a moskito-minted fighter's cave bounty is
-     HALVED, exactly like its manual-fight bounty (tgFight).
-     GG-51ECA2: never when the fighter carries a READY
-     evolution — stay.evolved is that same snapshot, so a
-     stay entered before the lift was built (or before the
-     evolution matured... an in-cave fighter cannot evolve,
-     the cave lock forbids it) still pays in full. */
-  if (stay.halfPay && !stay.evolved) out.gramNano = Math.floor(out.gramNano / 2);
+  out.gramNano = tgCaveBountyNano(stay, out.kingKills);
   return out;
 }
 /* GG-EFA81A (Goliath): the four premium SCALES — SILVER, GOLD,
@@ -15532,7 +15566,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    alive across those deploys never reloaded — Goliath's own
    phone among them (his live moskito lots reached him only
    as board cards; the GG-E358D9 folders never arrived). */
-const TG_PVP_BUILD = 'e9e76f-1';
+const TG_PVP_BUILD = 'e283e5-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -19787,6 +19821,23 @@ export async function tgHandler(req, res) {
       if (!stay) return res.status(404).json({ ok: false, error: 'no stay', code: 'no_stay' });
       const due = tgCaveDueRuns(stay, now);
       const totals = tgCaveStayTotals(stay, 0, due);
+      /* GG-E283E5: the MINIMUM lands here, before any bounty
+         math — the stay's King-kill count is raised to the
+         floor for the runs actually fought (a full stay: 12;
+         proportional below that). The topped-up kills are
+         wins (a direct run's kill IS its win), the bounty is
+         recomputed on the final count through the same
+         helper (snapshotted rate, half-pay halving), and the
+         delta joins the lifetime record inside the claim
+         write below — tgCaveSettle counted only the raw
+         draws. A stay already past the floor is untouched. */
+      const killTopUp = Math.max(0, tgCaveMinKills(totals.runsFought) - totals.kingKills);
+      if (killTopUp > 0) {
+        totals.kingKills += killTopUp;
+        totals.wins += killTopUp;
+        totals.losses = Math.max(0, totals.losses - killTopUp);
+        totals.gramNano = tgCaveBountyNano(stay, totals.kingKills);
+      }
       const feeSplit = tgCaveFeeSplit(totals.gramNano); /* GG-B3334A: the report shows the split — bounty, 5% to the Fund, net */
       const report = {
         stayId: stay.id, addr: stay.addr, name: stay.name,
@@ -19823,6 +19874,17 @@ export async function tgHandler(req, res) {
          run resolved (a completed stay already consumed them
          in the settle above); a zero-run exit consumes none. */
       if (!fstay.boostsConsumed && due >= 1) tgCaveConsumeBoosts(fresh, fstay);
+      /* GG-E283E5: the minimum's top-up joins the LIFETIME
+         record in this same claim write (the settle counted
+         the raw draws only) — inside the exactly-once claim,
+         so a replay never lands it twice. The daily state is
+         NOT touched, exactly like the raw cave counters
+         (GG-E1EC89): no mission or moskito counter reads
+         these fields. */
+      if (killTopUp > 0) {
+        fresh.kingWins = Math.max(0, Math.floor(Number(fresh.kingWins) || 0)) + killTopUp;
+        fresh.wins = Math.max(0, Math.floor(Number(fresh.wins) || 0)) + killTopUp;
+      }
       let credited = 0;
       if (totals.gramNano > 0) {
         /* GG-B3334A: the player is credited the NET (95%) —
