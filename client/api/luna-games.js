@@ -10959,7 +10959,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHuevas: 25, specialTourneyHuevas: 100 }; /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100 }; /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11048,7 +11048,7 @@ const TG_PRICE_SPEC = {
      Cave rest skip, and the monthly special tournament's
      entry. 0 is allowed (the owner can make a use free). */
   evoSpeedHuevas: { min: 0, max: 1000000, minEx: false, int: true },
-  caveRestSkipHuevas: { min: 0, max: 1000000, minEx: false, int: true },
+  caveRestSkipHourHuevas: { min: 0, max: 1000000, minEx: false, int: true }, /* GG-635728: huevas per HOUR of rest skipped (was the flat caveRestSkipHuevas) */
   specialTourneyHuevas: { min: 0, max: 1000000, minEx: false, int: true },
 };
 function tgPriceClean(v, key) {
@@ -17308,9 +17308,12 @@ function tgCaveView(p, now, prices) {
   for (const a of Object.keys(restMap)) if (restMap[a] > now) rest.push({ addr: a, restUntil: restMap[a] });
   /* GG-4D8BB3: the rest-skip price (burned huevas) rides the
      view — the desk paints the button from the server's
-     figure, never from client math. */
-  const restSkipHuevas = Math.max(0, Math.floor(Number((prices && prices.caveRestSkipHuevas) != null ? prices.caveRestSkipHuevas : TG_PRICE_DEFAULTS.caveRestSkipHuevas) || 0));
-  return { stays, committed, rest, restSkipHuevas };
+     figure, never from client math. GG-635728: the price is
+     PER HOUR now (restSkipHourHuevas); each rest entry's
+     restUntil already rides above, so the desk prices the
+     −1h and skip-all buttons locally off the two figures. */
+  const restSkipHourHuevas = Math.max(0, Math.floor(Number((prices && prices.caveRestSkipHourHuevas) != null ? prices.caveRestSkipHourHuevas : TG_PRICE_DEFAULTS.caveRestSkipHourHuevas) || 0));
+  return { stays, committed, rest, restSkipHourHuevas };
 }
 
 /* ================= PvP CHALLENGES (GG-7EB666, Goliath) =================
@@ -17407,7 +17410,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '42dc47-1';
+const TG_PVP_BUILD = '635728-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -22629,21 +22632,33 @@ export async function tgHandler(req, res) {
        keyed by the stay — exactly once, however often the
        rescue is replayed. An early rescue counts only the
        runs already due; the unused lives stay spent. */
-    /* GG-4D8BB3: QUITAR DESCANSO — skip one fighter's 24h
-       cave REST by burning huevas (caveRestSkipHuevas from
-       the prices record, default 25). The rest entry is the
-       only thing touched: it is deleted from p.caveRest in
-       the same write that debits the points, so the fighter
-       is sendable the moment the answer lands. A rest entry
-       only ever exists on its owner's own record (stamped at
-       his rescue), so its presence here proves the fighter is
-       the caller's. Points are checked BEFORE anything moves;
-       a fighter that is not resting refuses with nothing
-       debited. Exactly-once is the record write itself — a
-       replayed tap meets a fighter no longer resting and
-       refuses 'not_resting' instead of burning twice. The
-       rest stays CAVE-ONLY: manual fights and PvP never
-       consulted it and still don't. */
+    /* GG-4D8BB3 → GG-635728 (Goliath): QUITAR DESCANSO —
+       skip cave REST by burning huevas, priced PER HOUR:
+       caveRestSkipHourHuevas from the prices record (default
+       10) per hour removed, so the full 24h costs 240. The
+       caller asks for a whole-hours amount (body.hours, 1..24)
+       or everything left (body.hours 'all' / body.all true);
+       a caller that names no amount (the pre-635728 page)
+       still clears the whole rest, the old one-tap meaning.
+       Hours are charged against the CURRENT rest: the bill is
+       perHour × the hours actually removed, capped at the
+       CEIL of the hours remaining — buying the final partial
+       hour clears the rest, and a fresh 24h rest clears for
+       exactly 24 × perHour. A partial buy moves the entry's
+       endsAt back by the bought hours in the SAME write that
+       debits the points; a full buy deletes the entry in that
+       write. That single-write discipline is the exactly-once
+       guard: the debit and the reduction land together, so a
+       double-fired request re-reads the already-reduced rest
+       and can only ever price hours that are still there —
+       the same hour is never charged twice. Points are
+       checked BEFORE anything moves; insufficient points or
+       a fighter that is not resting refuse with nothing
+       debited. A rest entry only ever exists on its owner's
+       own record (stamped at his rescue), so its presence
+       here proves the fighter is the caller's. The rest stays
+       CAVE-ONLY: manual fights and PvP never consulted it
+       and still don't. */
     if (action === 'tgCaveSkipRest') {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
@@ -22658,17 +22673,28 @@ export async function tgHandler(req, res) {
         return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not_resting', code: 'not_resting' });
       }
       const prices = await tgGetPrices();
-      const cost = Math.max(0, Math.floor(Number(prices.caveRestSkipHuevas) || 0));
+      const perHour = Math.max(0, Math.floor(Number(prices.caveRestSkipHourHuevas) || 0));
+      const HOUR_MS = 3600000;
+      const hoursLeft = Math.max(1, Math.ceil((restUntil - now) / HOUR_MS));
+      let want;
+      if (body.all === true || String(body.hours || '') === 'all') want = hoursLeft;
+      else if (body.hours != null && Number.isFinite(Math.floor(Number(body.hours))) && Math.floor(Number(body.hours)) >= 1) want = Math.floor(Number(body.hours));
+      else want = hoursLeft; /* no amount named — the legacy full clear */
+      const hours = Math.max(1, Math.min(24, want, hoursLeft));
+      const cost = perHour * hours;
       const pts = Math.max(0, Math.floor(Number(p.points) || 0));
       if (pts < cost) {
-        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'insufficient_huevas', points: pts, huevas: cost });
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'insufficient_huevas', points: pts, huevas: cost, hours, perHour });
       }
       if (cost > 0) p.points = pts - cost; /* burned — never totalPoints */
       const restMap = tgCaveRestMap(p);
-      delete restMap[addrRaw];
+      const cleared = hours >= hoursLeft;
+      let newUntil = 0;
+      if (cleared) delete restMap[addrRaw];
+      else { newUntil = restUntil - hours * HOUR_MS; restMap[addrRaw] = newUntil; }
       p.caveRest = restMap;
       await tgSavePlayer(p);
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), restSkipped: { addr: addrRaw, huevasBurned: cost } });
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), restSkipped: { addr: addrRaw, hours, huevasBurned: cost, perHour, cleared, restUntil: newUntil } });
     }
 
     /* GG-4D8BB3: ENTRAR AL TORNEO ESPECIAL — the monthly
