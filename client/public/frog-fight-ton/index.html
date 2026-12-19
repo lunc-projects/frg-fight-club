@@ -3620,7 +3620,7 @@ const ATK = {
   special: { dur:0.75, hitAt:0.30, reach:640, dmg:20, meter:0,  kb:330, shake:8, stop:0.09 }
 };
 let G = null;
-const input = { left:false, right:false, block:false, punch:false, kick:false, special:false, jump:false };
+const input = { left:false, right:false, block:false, punch:false, kick:false, special:false, jump:false, qPunch:0, qKick:0, qSpecial:0 }; /* GG-88E944: q* = queued taps per attack kind (see ffFireTap) */
 function mkFighter(x, face, skinId, name, maxHp, glove){
   return { x, face, skin: skinById(skinId), name, maxHp, hp: maxHp, meter: 0, dmgMul: 1,
     state:'idle', tState:0, phase: Math.random() * 6, jump:0, jumpV:0, flash:0, armExt:0, legExt:0,
@@ -3870,6 +3870,7 @@ function startRound(){
   p.x = 215; r.x = 565; p.face = 1; r.face = -1;
   [p, r].forEach(f => { f.state = 'idle'; f.tState = 0; f.vx = 0; f.flash = 0; f.armExt = 0; f.legExt = 0; f.hitDone = true; });
   input.punch = input.kick = input.special = false;
+  input.qPunch = input.qKick = input.qSpecial = 0; /* GG-88E944: no queued tap survives a round change */
   G.timer = roundTime(); G.phase = 'intro'; G.phaseT = 0; G.introStage = 0;
   /* GG-B84279: snapshot the background-drain rate for this round
      from the selected background's tier (0 unless Epic/Legendary) */
@@ -4363,14 +4364,57 @@ function aiControl(dt){
   else if (ai.moveDir){ r.state = 'walk'; freeMove(r, ai.moveDir, dt); }
   else if (r.state === 'block' || r.state === 'walk') r.state = 'idle';
 }
-function playerControl(dt){
+/* GG-88E944: the attack/jump consumption playerControl used
+   to run once per frame now lives in ffAttackStep, so the
+   button handlers can run THE SAME step inside the press
+   event itself (see ffPressNow) — a tap no longer waits for
+   the next frame of a busy webview before the fighter
+   starts moving. ffFireTap consumes ONE pending tap of a
+   kind: taps queue in the q-counters (cap 8 — deep enough
+   that a fast masher on a slow phone never out-taps it:
+   10 taps at 120ms against a 0.26s punch peaks at 7)
+   instead of collapsing into one boolean,
+   so a second tap landed mid-attack is no longer silently
+   eaten — it re-arms the flag and fires the moment the
+   fighter can act again. A refused attack (special without
+   meter) drops its queue, exactly like the old flag clear
+   did. What a tap MEANS never changes: same startAttack,
+   same order (punch, kick, special, jump), same busy gate. */
+function ffFireTap(kind){
+  input[kind] = false;
+  const qk = kind === 'punch' ? 'qPunch' : kind === 'kick' ? 'qKick' : 'qSpecial';
+  const fired = startAttack(G.p, kind);
+  if (fired){
+    if (input[qk] > 0){ input[qk]--; if (input[qk] > 0) input[kind] = true; }
+  } else input[qk] = 0;
+  return fired;
+}
+function ffAttackStep(){
   const p = G.p;
   const busy = p.state === 'punch' || p.state === 'kick' || p.state === 'special' || p.state === 'hurt' || p.state === 'ko';
-  if (busy) return;
-  if (input.punch){ input.punch = false; if (startAttack(p, 'punch')) return; }
-  if (input.kick){ input.kick = false; if (startAttack(p, 'kick')) return; }
-  if (input.special){ input.special = false; if (startAttack(p, 'special')) return; }
+  if (busy) return true;
+  if (input.punch && ffFireTap('punch')) return true;
+  if (input.kick && ffFireTap('kick')) return true;
+  if (input.special && ffFireTap('special')) return true;
   if (input.jump){ input.jump = false; if (p.jump <= 0) p.jumpV = G.mode === '2d' ? 730 : 620; } /* 2D hop apex scales to the taller art fighter */
+  return false;
+}
+/* GG-88E944: fire a press in its own event when the local
+   sim owns the fighter under exactly the conditions the
+   loop would run playerControl this frame (fight phase,
+   not paused, no art gate, no hitstop, local or PvP HOST).
+   Every other state — PvP guest (his sampler owns the
+   flags), menus, intro, hitstop — leaves the flags for the
+   existing paths untouched, so the worst case is the old
+   behavior and the common case is zero-frame latency. */
+function ffPressNow(){
+  if (!G || G.phase !== 'fight' || G.paused || G.artHold || G.hitstop > 0) return;
+  if (G.pvp && !G.pvpHost) return;
+  ffAttackStep();
+}
+function playerControl(dt){
+  const p = G.p;
+  if (ffAttackStep()) return;
   if (input.block){ p.state = 'block'; return; }
   const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   if (dir){ p.state = 'walk'; freeMove(p, dir, dt); }
@@ -4485,38 +4529,76 @@ function loop(ts){
 requestAnimationFrame(loop);
 
 /* ================= input ================= */
+/* GG-88E944: the hold buttons now CAPTURE their pointer.
+   Before, BLOCK ended on pointerleave — press it, drift a
+   few px off the 66px circle and the block silently dropped
+   mid-hold while the finger was still down, and a release
+   outside the button never reached it at all. With capture
+   the button keeps its pointer wherever it slides and the
+   release always lands here. One active pointer per button:
+   a second finger on the same button neither re-fires the
+   press nor steals the first finger's release. The latch
+   registry lets inputReset (GG-100C35) free a captured
+   pointer whose up/cancel never arrived, so no button can
+   stay dead after a backgrounding. */
+const holdLatches = [];
 function bindHold(el, on, off){
-  const start = e => { e.preventDefault(); el.classList.add('held'); on(); };
-  const end = e => { el.classList.remove('held'); if (off) off(); };
+  let pid = null;
+  const start = e => {
+    if (pid !== null) return;
+    pid = e.pointerId;
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch(err){}
+    el.classList.add('held'); on();
+  };
+  const end = e => {
+    if (e.pointerId !== pid) return;
+    pid = null;
+    el.classList.remove('held'); if (off) off();
+  };
   el.addEventListener('pointerdown', start);
-  el.addEventListener('pointerup', end); el.addEventListener('pointerleave', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   el.addEventListener('contextmenu', e => e.preventDefault());
+  holdLatches.push(() => { pid = null; el.classList.remove('held'); });
 }
 bindHold($('btnBlock'), () => input.block = true, () => input.block = false);
-bindHold($('btnPunch'), () => input.punch = true);
-bindHold($('btnKick'), () => input.kick = true);
-bindHold($('btnSpecial'), () => input.special = true);
+bindHold($('btnPunch'), () => { input.punch = true; input.qPunch = Math.min(8, input.qPunch + 1); ffPressNow(); });
+bindHold($('btnKick'), () => { input.kick = true; input.qKick = Math.min(8, input.qKick + 1); ffPressNow(); });
+bindHold($('btnSpecial'), () => { input.special = true; input.qSpecial = Math.min(8, input.qSpecial + 1); ffPressNow(); });
 /* ---- floating joystick (Battle Force layout) — one input layer for both
    modes: the base appears where the thumb lands in the left zone, the knob
    drives left/right, and an up-flick / up-sector hops the frog ---- */
 const joy = { id:null, ox:0, oy:0, dx:0, dy:0, active:false };
 const joyZone = $('joyZone'), joyBase = $('joyBase'), joyKnob = $('joyKnob'), joyHint = $('joyHint');
+/* GG-88E944: the zone's rect is read ONCE per press, not on
+   every pointermove — getBoundingClientRect forces a layout
+   pass, and this page's DOM is dirtied many times a second
+   by its background renderers, so each move event could
+   stall on a reflow mid-drag. The zone cannot move while a
+   fight is on screen; a resize simply drops the cache. */
+let joyRect = null;
+window.addEventListener('resize', () => { joyRect = null; });
 function joyShow(x, y){
-  const r = joyZone.getBoundingClientRect();
+  const r = joyRect = joyZone.getBoundingClientRect();
   joy.ox = x - r.left; joy.oy = y - r.top;
   joyBase.style.display = 'block'; joyKnob.style.display = 'block'; joyHint.style.display = 'none';
   joyBase.style.left = (joy.ox - 44) + 'px'; joyBase.style.top = (joy.oy - 44) + 'px';
   joyKnob.style.left = (joy.ox - 20) + 'px'; joyKnob.style.top = (joy.oy - 20) + 'px';
 }
 function joyMove(x, y){
-  const r = joyZone.getBoundingClientRect();
+  const r = joyRect || (joyRect = joyZone.getBoundingClientRect());
   let dx = (x - r.left) - joy.ox, dy = (y - r.top) - joy.oy;
   const len = Math.hypot(dx, dy), max = 36;
   if (len > max){ dx = dx / len * max; dy = dy / len * max; }
   joy.dx = dx / max; joy.dy = dy / max;
   joyKnob.style.left = (joy.ox + dx - 20) + 'px'; joyKnob.style.top = (joy.oy + dy - 20) + 'px';
-  input.left = joy.dx < -0.32; input.right = joy.dx > 0.32;
-  if (joy.dy < -0.55) input.jump = true; /* up-sector / up-flick = jump */
+  /* GG-88E944: dead zone 0.32 -> 0.20 of the throw (~7px
+     instead of ~12px) — the frog starts moving almost as
+     soon as the thumb does; the jump sector widens a touch
+     with it, and the jump fires in the event like the
+     buttons do. */
+  input.left = joy.dx < -0.20; input.right = joy.dx > 0.20;
+  if (joy.dy < -0.50){ input.jump = true; ffPressNow(); } /* up-sector / up-flick = jump */
 }
 function joyEnd(){
   joy.id = null; joy.active = false; joy.dx = joy.dy = 0;
@@ -4553,7 +4635,9 @@ window.addEventListener('keyup', e => { if (KEYMAP[e.code]) input[KEYMAP[e.code]
 function inputReset(){
   input.left = input.right = input.block = false;
   input.punch = input.kick = input.special = input.jump = false;
+  input.qPunch = input.qKick = input.qSpecial = 0; /* GG-88E944: queued taps die with the flags */
   if (joy.active || joy.id !== null) joyEnd();
+  holdLatches.forEach(fn => fn()); /* GG-88E944: free any captured button pointer whose release never arrived */
   ['btnBlock', 'btnPunch', 'btnKick', 'btnSpecial'].forEach(id => { const el = $(id); if (el) el.classList.remove('held'); });
 }
 window.addEventListener('blur', inputReset);
@@ -6772,7 +6856,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'd45c20-1';
+const PVP_BUILD = '88e944-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -7172,6 +7256,7 @@ function tgPvpApplySnap(s){
        sequence is exactly that press). */
     if (!TG_PVP.host && s.phase === 'intro'){
       input.punch = input.kick = input.special = input.jump = false;
+      input.qPunch = input.qKick = input.qSpecial = 0; /* GG-88E944: queued taps wipe with the latches */
       if (TG_PVP.input && Array.isArray(TG_PVP.input.atkQ)) TG_PVP.input.atkQ.length = 0;
     }
     if (s.phase === 'intro'){
