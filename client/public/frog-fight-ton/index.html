@@ -1133,7 +1133,7 @@ window.__tgEnvApply = function(env){
      while a fight runs (body.playing), like the topbar, so it
      never touches the arena. -->
 <style>
-#tgStrip{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-start;max-width:560px;margin:10px auto 0;padding:0 10px;box-sizing:border-box}
+#tgStrip{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-start;max-width:560px;margin:10px auto 0;padding:0 92px 0 10px;box-sizing:border-box}
 /* GG-49EE31: the ⚙️ gear moved here from the topbar — the far
    right end of the strip row (margin-left:auto), same button,
    same settings sheet. It hides with the strip during fights. */
@@ -7094,7 +7094,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '94c83b-1';
+const PVP_BUILD = '261160-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -18191,6 +18191,109 @@ discountMaxPct of the price);
   if (btnTxt) btnTxt.textContent = S().btn;
   var lastLang = gl();
   setInterval(function(){ if (gl() !== lastLang) { lastLang = gl(); if (btnTxt) btnTxt.textContent = S().btn; if (sheet.classList.contains('open')) render(); } }, 1500);
+})();
+</script>
+<!-- ===== GG-261160 (Goliath): CONNECTION STATUS DOT + SPEED LABEL =====
+     A small pill fixed at the TOP-RIGHT corner of the screen:
+     a round dot + the live round-trip in ms. GREEN = the game
+     server just answered at ≤1,500 ms; RED = the last answer
+     failed, timed out (>3 s), took longer than that, or the
+     device reports itself offline. Exactly his two states.
+     The signal is REAL, never simulated: this module wraps
+     window.fetch and times every call the game itself makes
+     to its own API (?tg=1) — during play that is a constant
+     stream — and a light probe fills the gaps: every 5 s, if
+     no API call has completed in the last 5 s, it fires the
+     game's lightest real read (tgPrices, the same public
+     read the game makes at boot) and times that instead.
+     The pill updates ONLY when a measurement completes, so
+     it never flickers mid-flight. The label shows the ms of
+     the last completed answer; when no answer arrived at all
+     it shows "—" (a number is never invented). Probing
+     pauses while the tab is hidden. Presentation +
+     measurement only: no server change, nothing stored.
+     Placement: top-right corner, reserved by #tgStrip's new
+     right padding (92px) so the strip's pills and the ⚙️
+     gear never slide under it; it sits ABOVE the moskito
+     float's band (top 54px) and carries z-index 285 — below
+     the bottom nav (290) and every sheet (415+), so sheets
+     cover it. pointer-events:none — it can never eat a tap.
+     It stays up during fights (body.playing hides the strip
+     and the nav, not this pill): a match is exactly when the
+     player wants to see his connection. -->
+<style>
+#tgConnPill{position:fixed;top:calc(6px + env(safe-area-inset-top,0px));right:10px;z-index:285;display:flex;align-items:center;gap:5px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:3px 8px 3px 7px;box-shadow:0 3px 8px rgba(0,0,0,.35);pointer-events:none;font-size:11px;font-weight:800;line-height:1.2;color:#e9f5ee;font-variant-numeric:tabular-nums}
+#tgConnDot{flex:none;width:10px;height:10px;border-radius:50%;background:#8a9a90}
+#tgConnDot.ok{background:#2ee06f;box-shadow:0 0 6px rgba(46,224,111,.9)}
+#tgConnDot.bad{background:#ff4545;box-shadow:0 0 6px rgba(255,69,69,.9)}
+</style>
+<div id="tgConnPill" aria-hidden="true"><span id="tgConnDot"></span><span id="tgConnMs">—</span></div>
+<script>
+(function(){
+  var dot = document.getElementById('tgConnDot');
+  var msEl = document.getElementById('tgConnMs');
+  if (!dot || !msEl) return;
+  var API = '/api/luna-games?tg=1';
+  var lastDone = 0;      /* epoch ms of the last completed measurement */
+  var probeBusy = false;
+  function nowMs(){ return (window.performance && performance.now) ? performance.now() : Date.now(); }
+  /* One completed measurement: ok = an answer actually arrived;
+     ms = its round-trip. Green only when the answer arrived at
+     ≤1,500 ms and the device is not reporting itself offline. */
+  function note(ok, ms){
+    lastDone = Date.now();
+    var offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+    var good = !!ok && !offline && ms <= 1500;
+    dot.className = good ? 'ok' : 'bad';
+    msEl.textContent = ok ? String(Math.max(1, Math.round(ms))) + ' ms' : '—';
+  }
+  /* Observe the game's OWN API traffic: wrap window.fetch and
+     time every ?tg=1 call, passing each call through untouched
+     (same arguments, same returned promise). */
+  var of = window.fetch;
+  if (typeof of === 'function') {
+    window.fetch = function(url, opts){
+      var u = '';
+      try { u = String((url && url.url) || url || ''); } catch (e) {}
+      if (u.indexOf('/api/luna-games') === -1 || u.indexOf('tg=1') === -1) return of.apply(this, arguments);
+      var t0 = nowMs();
+      var p;
+      try { p = of.apply(this, arguments); }
+      catch (e) { note(false, 0); throw e; }
+      if (p && typeof p.then === 'function') {
+        p.then(function(){ note(true, nowMs() - t0); }, function(){ note(false, 0); });
+      }
+      return p;
+    };
+  }
+  /* Gap-filling probe: the game's lightest real read (tgPrices),
+     fired only when no API call has completed in the last 5 s.
+     Its own round-trip is measured by the wrapper above; the
+     payload is discarded. A 3 s abort makes a hung connection
+     read as a failure instead of hanging the dot. */
+  function probe(){
+    if (probeBusy) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { note(false, 0); return; }
+    probeBusy = true;
+    window.__tgConnProbes = (window.__tgConnProbes || 0) + 1; /* diagnostic: probes actually fired */
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var to = ctl ? setTimeout(function(){ try { ctl.abort(); } catch (e) {} }, 3000) : 0;
+    try {
+      fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgPrices' }), signal: ctl ? ctl.signal : undefined })
+        .then(function(r){ if (r && r.json) r.json().catch(function(){}); })
+        .catch(function(){})
+        .then(function(){ if (to) clearTimeout(to); probeBusy = false; });
+    } catch (e) { if (to) clearTimeout(to); probeBusy = false; }
+  }
+  function tick(){
+    if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') return;
+    if (Date.now() - lastDone >= 5000) probe();
+  }
+  setInterval(tick, 5000);
+  probe(); /* the first reading lands at once, not after 5 s */
+  document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible') tick(); });
+  window.addEventListener('offline', function(){ note(false, 0); });
+  window.addEventListener('online', function(){ lastDone = 0; probe(); });
 })();
 </script>
 </body>
