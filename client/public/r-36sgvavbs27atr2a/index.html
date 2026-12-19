@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>NFT Return Tool</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background:#0d1117; color:#e8edf2; }
+  .wrap { max-width: 480px; margin: 0 auto; padding: 40px 16px 48px; }
+  h1 { font-size: 1.55rem; margin: 6px 0 14px; text-align:center; }
+  .card { background:#161b22; border:1px solid #2b3440; border-radius:14px; padding:20px 16px; }
+  .note { color:#9fb0c1; line-height:1.5; margin:0 0 14px; }
+  label.lbl { display:block; font-weight:700; margin:10px 0 6px; }
+  input[type=password] { width:100%; padding:12px; font-size:1.05rem; border-radius:10px; border:1px solid #3a4656; background:#0d1117; color:#e8edf2; margin-bottom:12px; letter-spacing:.06em; }
+  button { width:100%; font-size:1rem; font-weight:600; padding:12px 18px; border-radius:10px; border:0; cursor:pointer; background:#2ea043; color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .err { color:#ff9d8a; min-height:1.5em; line-height:1.5; margin-top:12px; word-break:break-word; }
+  .langrow { text-align:center; margin-bottom:16px; }
+  #gateLang { font-size:1rem; padding:8px 10px; border-radius:10px; border:2px solid #2ea043; background:#161b22; color:#e8edf2; }
+  .lock { text-align:center; font-size:2rem; margin-bottom:6px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="gateWrap">
+  <div class="langrow"><select id="gateLang"></select></div>
+  <div class="lock">🔒</div>
+  <h1>NFT Return Tool</h1>
+  <div class="card">
+    <p class="note" id="gNote"></p>
+    <label class="lbl" for="code" id="gLabel"></label>
+    <input type="password" id="code" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <button id="go"></button>
+    <div class="err" id="gErr"></div>
+  </div>
+</div>
+<script>
+"use strict";
+window.__ENC = [];
+const GATE_I18N = {"en":["This page is private. Enter the access code to continue.","Access code","Unlock","Wrong code — nothing was unlocked. Check the code and try again.","Unlocking…"],"es":["Esta página es privada. Ingresa el código de acceso para continuar.","Código de acceso","Desbloquear","Código incorrecto: no se desbloqueó nada. Revisa el código e inténtalo de nuevo.","Desbloqueando…"],"de":["Diese Seite ist privat. Gib den Zugangscode ein, um fortzufahren.","Zugangscode","Entsperren","Falscher Code — es wurde nichts entsperrt. Prüfe den Code und versuche es erneut.","Entsperren läuft…"],"fr":["Cette page est privée. Saisis le code d'accès pour continuer.","Code d'accès","Déverrouiller","Code incorrect — rien n'a été déverrouillé. Vérifie le code et réessaie.","Déverrouillage…"],"it":["Questa pagina è privata. Inserisci il codice di accesso per continuare.","Codice di accesso","Sblocca","Codice errato — non è stato sbloccato nulla. Controlla il codice e riprova.","Sblocco in corso…"],"pt":["Esta página é privada. Insira o código de acesso para continuar.","Código de acesso","Desbloquear","Código incorreto — nada foi desbloqueado. Verifique o código e tente novamente.","Desbloqueando…"],"nl":["Deze pagina is privé. Voer de toegangscode in om door te gaan.","Toegangscode","Ontgrendelen","Verkeerde code — er is niets ontgrendeld. Controleer de code en probeer het opnieuw.","Ontgrendelen…"],"pl":["Ta strona jest prywatna. Wpisz kod dostępu, aby kontynuować.","Kod dostępu","Odblokuj","Błędny kod — nic nie zostało odblokowane. Sprawdź kod i spróbuj ponownie.","Odblokowywanie…"],"ru":["Эта страница закрытая. Введите код доступа, чтобы продолжить.","Код доступа","Открыть","Неверный код — ничего не открыто. Проверьте код и попробуйте снова.","Открываю…"],"uk":["Ця сторінка приватна. Введіть код доступу, щоб продовжити.","Код доступу","Відкрити","Невірний код — нічого не відкрито. Перевірте код і спробуйте ще раз.","Відкриваю…"],"tr":["Bu sayfa özeldir. Devam etmek için erişim kodunu girin.","Erişim kodu","Kilidi aç","Yanlış kod — hiçbir şeyin kilidi açılmadı. Kodu kontrol edip tekrar deneyin.","Kilit açılıyor…"],"ar":["هذه الصفحة خاصة. أدخل رمز الوصول للمتابعة.","رمز الوصول","فتح","رمز خاطئ — لم يتم فتح أي شيء. تحقق من الرمز وحاول مرة أخرى.","جارٍ الفتح…"],"hi":["यह पेज निजी है। जारी रखने के लिए एक्सेस कोड डालें।","एक्सेस कोड","खोलें","गलत कोड — कुछ भी नहीं खुला। कोड जांचकर फिर से कोशिश करें।","खोल रहे हैं…"],"id":["Halaman ini bersifat pribadi. Masukkan kode akses untuk melanjutkan.","Kode akses","Buka","Kode salah — tidak ada yang terbuka. Periksa kode dan coba lagi.","Membuka…"],"vi":["Trang này là riêng tư. Nhập mã truy cập để tiếp tục.","Mã truy cập","Mở khóa","Mã sai — chưa mở khóa được gì. Kiểm tra mã và thử lại.","Đang mở khóa…"],"zh":["此页面为私密页面。输入访问代码以继续。","访问代码","解锁","代码错误 — 未解锁任何内容。请检查代码后重试。","正在解锁…"],"ja":["このページは非公開です。アクセスコードを入力して続行してください。","アクセスコード","ロック解除","コードが違います — 何もロック解除されませんでした。コードを確認してもう一度お試しください。","ロック解除中…"],"ko":["이 페이지는 비공개입니다. 계속하려면 액세스 코드를 입력하세요.","액세스 코드","잠금 해제","코드가 틀렸습니다 — 아무것도 열리지 않았습니다. 코드를 확인하고 다시 시도하세요.","잠금 해제 중…"]};
+const LANGNAMES = [["en","English"],["es","Español"],["de","Deutsch"],["fr","Français"],["it","Italiano"],["pt","Português"],["nl","Nederlands"],["pl","Polski"],["ru","Русский"],["uk","Українська"],["tr","Türkçe"],["ar","العربية"],["hi","हिन्दी"],["id","Bahasa Indonesia"],["vi","Tiếng Việt"],["zh","中文"],["ja","日本語"],["ko","한국어"]];
+const sel = document.getElementById("gateLang");
+for (const [c, n] of LANGNAMES) { const o = document.createElement("option"); o.value = c; o.textContent = n; sel.appendChild(o); }
+let glang = "en";
+try { glang = localStorage.getItem("nftReturnLang") || (navigator.language || "en").slice(0, 2); } catch (e) {}
+if (!GATE_I18N[glang]) glang = "en";
+sel.value = glang;
+function applyGateLang() {
+  const t = GATE_I18N[glang] || GATE_I18N.en;
+  document.getElementById("gNote").textContent = t[0];
+  document.getElementById("gLabel").textContent = t[1];
+  document.getElementById("go").textContent = t[2];
+  document.getElementById("gateWrap").dir = glang === "ar" ? "rtl" : "ltr";
+  document.documentElement.lang = glang;
+}
+sel.addEventListener("change", () => { glang = sel.value; applyGateLang(); });
+applyGateLang();
+function b64ToBytes(s) { const bin = atob(s); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+let busy = false;
+async function unlock() {
+  if (busy) return;
+  const t = GATE_I18N[glang] || GATE_I18N.en;
+  const err = document.getElementById("gErr");
+  const btn = document.getElementById("go");
+  const code = document.getElementById("code").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  err.textContent = "";
+  busy = true; btn.disabled = true; btn.textContent = t[4];
+  try {
+    const blob = b64ToBytes(window.__ENC.join(""));
+    const salt = blob.slice(0, 16), iv = blob.slice(16, 28), ct = blob.slice(28);
+    const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"]);
+    const k = await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 250000, hash: "SHA-256" }, km, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, k, ct);
+    const appHtml = new TextDecoder().decode(pt);
+    try { localStorage.setItem("nftReturnLang", glang); } catch (e) {}
+    document.open(); document.write(appHtml); document.close();
+  } catch (e) {
+    err.textContent = t[3];
+    busy = false; btn.disabled = false; btn.textContent = t[2];
+  }
+}
+document.getElementById("go").addEventListener("click", unlock);
+document.getElementById("code").addEventListener("keydown", (e) => { if (e.key === "Enter") unlock(); });
+document.getElementById("code").focus();
+</script>
+<script src="enc-01.js"></script>
+<script src="enc-02.js"></script>
+<script src="enc-03.js"></script>
+<script src="enc-04.js"></script>
+<script src="enc-05.js"></script>
+<script src="enc-06.js"></script>
+<script src="enc-07.js"></script>
+<script src="enc-08.js"></script>
+<script src="enc-09.js"></script>
+<script src="enc-10.js"></script>
+<script src="enc-11.js"></script>
+<script src="enc-12.js"></script>
+<script src="enc-13.js"></script>
+<script src="enc-14.js"></script>
+<script src="enc-15.js"></script>
+</body>
+</html>
