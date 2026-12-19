@@ -34600,7 +34600,8 @@ export async function sfHandler(req, res) {
      answered and the barcode is not there.
    - {ok:true, found:true, via:'obf', data} — a COSMETICS hit
      (Open Beauty Facts), returned only to a paid Premium plan;
-     reached via cat:'beauty' or as the fallback when the food
+     reached via cat:'beauty', the v3 universal product_type
+     probe (Dec 19, 2026), or as the fallback when the food
      databases answered not-found.
    - {ok:true, found:true, via:'obf', premiumRequired:true} — a
      cosmetics hit for a caller without a paid Premium plan: NO
@@ -35066,6 +35067,34 @@ async function scanGateObfProduct(code) {
   });
   return r.json();
 }
+/* ---- Universal product-type probe (Dec 19, 2026) ----
+   Open Food Facts' v3 product endpoint with product_type=all
+   searches the whole Open * Facts family (food, beauty, pet
+   food, other) and stamps the hit with its product_type; a
+   beauty hit 302-redirects to world.openbeautyfacts.org and
+   fetch follows it, so the parsed answer carries
+   product_type 'beauty' (verified live Dec 19, 2026: Nutella
+   => 'food', Nivea Soft 4005900008985 => 'beauty'). The probe
+   is ROUTING ONLY: it never serves product data and never
+   decides entitlement — it tells the food-mode chain in the
+   handler whether this barcode is a known cosmetics product,
+   so a shampoo scanned in the default mode reaches the
+   cosmetics lookup (with its Premium gate) instead of being
+   rendered as a food or missed, and the shopper never has to
+   switch modes. Any failure — miss, unparsed answer, network
+   error — returns null and the chains run exactly as before. */
+async function scanGateUniversalType(code) {
+  try {
+    const r = await fetch('https://world.openfoodfacts.org/api/v3/product/' + encodeURIComponent(code) + '?product_type=all', {
+      headers: { 'User-Agent': 'ScanThisItem/1.0 (server scan gate)' },
+    });
+    const d = await r.json();
+    if (d && d.status === 'success' && d.product && typeof d.product.product_type === 'string' && d.product.product_type) {
+      return d.product.product_type;
+    }
+  } catch (e) { /* probe failure: routing falls back to the chains */ }
+  return null;
+}
 /* Paid-Premium-plan check for the cosmetics gate — deliberately
    narrower than scanGateEntitled (which also honours promo codes
    and Standard/trial for the scan allowance). The one promo
@@ -35453,6 +35482,7 @@ export async function scanLookupHandler(req, res) {
     let completed = false;
     let payload = null;
     let unavailable = false;
+    let beautyTried = false;
     /* Cosmetics outcome, shared by the explicit cosmetics mode and
        the food-mode fallback below: Premium gets the data (and a
        find with ingredients completes, like food); everyone else
@@ -35488,8 +35518,29 @@ export async function scanLookupHandler(req, res) {
       completed = true;
       payload = { ok: true, found: true, via: 'library', product: lib };
     } else {
-      const r = await scanGateOffChain(region, code);
-      if (r.found) {
+      /* Universal routing (Dec 19, 2026): probe the v3
+         product_type before the food chain. A known BEAUTY
+         product short-circuits the chain (beautyRouted) into
+         the cosmetics lookup — the same beautyOutcome
+         (Premium gate; a withheld hit spends no scan) as the
+         explicit cosmetics mode and the fallback below. Food,
+         any other type, and probe failure run the chain
+         exactly as before. Our own library still answers
+         first (above): it is the barcode cache, so repeat
+         scans stay instant and cost no upstream call. */
+      const probeType = await scanGateUniversalType(code);
+      const r = probeType === 'beauty'
+        ? { found: false, answered: false, beautyRouted: true }
+        : await scanGateOffChain(region, code);
+      if (r.beautyRouted) {
+        beautyTried = true;
+        const b = await scanGateBeautyLookup(code);
+        payload = beautyOutcome(b);
+        if (!payload) {
+          if (b.answered) payload = { ok: true, found: false, answered: true };
+          else unavailable = true;
+        }
+      } else if (r.found) {
         const prod = r.data.product || {};
         const ing = prod.ingredients_text_en || prod.ingredients_text || '';
         /* A product with no ingredient list renders the page's
@@ -35522,8 +35573,10 @@ export async function scanLookupHandler(req, res) {
     /* Food databases answered "not there": before reporting the
        miss, try cosmetics — a shampoo barcode is not a food, and
        the honest answer may live in Open Beauty Facts. If OBF is
-       unreachable the food answer stands as-is. */
-    if (payload && payload.found === false && payload.answered) {
+       unreachable the food answer stands as-is. Skipped when the
+       universal probe already routed this barcode through the
+       cosmetics lookup above (beautyTried). */
+    if (!beautyTried && payload && payload.found === false && payload.answered) {
       const b = await scanGateBeautyLookup(code);
       const bp = beautyOutcome(b);
       if (bp) payload = bp;
