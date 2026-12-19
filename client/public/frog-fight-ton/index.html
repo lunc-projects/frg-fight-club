@@ -7238,7 +7238,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'b95bd6-1';
+const PVP_BUILD = 'f78ea4-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -14166,7 +14166,25 @@ discountMaxPct of the price);
    figures re-verified against luna-games.js this pass
    (TG_PRICE_DEFAULTS, TG_REFERRAL_POINTS 50, TG_PTS_KING_WIN
    10, FFL_BOX_LIVES 10, missions 3/5/3/10, TG_MINT_LIVES 20,
-   boost life 45 days, evo once per frog). */
+   boost life 45 days, evo once per frog).
+   GG-F78EA4 (full re-audit at Goliath's word): every figure
+   re-verified against luna-games.js AND a signed live
+   tgPrices read. Goliath had moved the panel prices —
+   mintStars 357→350, evoStars 186→200 — so the DERIVED
+   mint floor is now 175 and the full discount lands at
+   2,360 huevas (tgMintPriceFor derives both from the live
+   config). Also corrected: M4 counts wallet CONFIRMATIONS
+   (GG-D9E251); flexible top-ups 1–100,000 (GG-B82E66);
+   withdrawals are paid per request from the owner panel
+   (no weekly batch); the Swamp Fund sources now include
+   the market tax share and the Cave 5% fee; chest prices
+   + the opening reveal (GG-B68DE2 / GG-C4A40D); the PvP
+   online row and challenge priority (GG-BDB9F2 /
+   GG-B7766C); the connection-dot line (GG-261160); the
+   referral 1% scope stated exactly (tgRefEarnQualifies +
+   fighter P2P). Two older notes above are superseded:
+   the withdraw minimum is 0.1 (GG-60E880), and life
+   boxes do NOT earn the referral 1% (GG-73541F). */
 (function(){
   var GUIDE = {
     es: { title: '📖 Guía de usuario', btn: 'Guía de usuario', secs: [
@@ -14186,15 +14204,15 @@ discountMaxPct of the price);
         'Dar like y RT en X: +3 ❤️',
         'Matar al Rey: +5 ❤️',
         'Equipar un potenciador: +3 ❤️',
-        'Invitar 5 referidos en el día: +10 ❤️',
+        'Que 5 referidos confirmen su billetera en el día: +10 ❤️',
         'Acuñar una rana te da +20 ❤️ cuando el NFT se entrega.']],
       ['🥚 Huevas', [
         'Todos ganan huevas, tengas un NFT de la colección o no.',
         'Matar al Rey peleando a mano: +10 huevas.',
         'Cada referido confirmado te da +50 huevas.',
         'Sirven como descuento al acuñar tu primera rana: hasta el 50% del precio.',
-        'Con 2.408 huevas alcanzas el descuento completo del 50%.',
-        'El precio al acuñar nunca baja de ⭐ 179.',
+        'Con 2.360 huevas alcanzas el descuento completo del 50%.',
+        'El precio al acuñar nunca baja de ⭐ 175.',
         '⚡ Acelerón mixto: al acelerar una evolución puedes pagar la mitad en huevas — 500 huevas + 25 ⭐ en vez de las 50 ⭐ completas.',
         '⏳ Quitar descanso: un luchador que salió de la cueva puede saltarse su descanso de 24 horas por 25 huevas.',
         '🏆 Torneo especial: entrar al torneo del mes cuesta 100 huevas (ver 🎁 Racha y Torneo).',
@@ -14216,13 +14234,13 @@ discountMaxPct of the price);
         'El orden es por victorias contra el Rey, y la columna de GRAM es todo el GRAM que has ganado con la recompensa del Rey.']],
       ['💰 Saldos y retiros', [
         'El juego lleva dos saldos internos: Stars ⭐ y GRAM 💎.',
-        'Con el botón (+) junto a tus saldos añades fondos: compra saldo de Stars en paquetes de 50, 100, 250 o 500 ⭐. Los depósitos en GRAM llegan pronto: por ahora aparecen como 🚧 Próximamente.',
+        'Con el botón (+) junto a tus saldos añades fondos: compra saldo de Stars en paquetes de 50, 100, 250 o 500 ⭐, o escribe la cantidad que quieras (de 1 a 100.000 ⭐). Los depósitos en GRAM llegan pronto: por ahora aparecen como 🚧 Próximamente.',
         'Lo que añades se suma a tu saldo interno: puedes gastarlo en el juego o retirarlo cualquier día.',
         'Puedes pedir el retiro de tu saldo: se convierte a GRAM a la tasa vigente, con 5% de comisión y un mínimo de 0.1 GRAM.',
-        'Los retiros tienen un tope de 5 GRAM por semana entre ambos saldos; el dueño los paga en lote semanal.',
+        'Los retiros tienen un tope de 5 GRAM por semana entre ambos saldos; el dueño revisa y paga cada retiro desde su panel.',
         'El retiro llega a tu billetera vinculada.']],
       ['🌿 Fondo del Pantano', [
-        'El fondo se llena con las comisiones del juego: el 5% de los retiros y los 2 ⭐ que sobran de cada duelo PvP.',
+        'El fondo se llena con las comisiones del juego: el 5% de los retiros, los 2 ⭐ que sobran de cada duelo PvP, el 2% del precio de las ventas de moskitos, arenas y huevas, y el 5% de las recompensas de la Cueva.',
         'Cada lunes se reparte entre los jugadores que tienen rana (NFT), en el orden del ranking de victorias contra el Rey.',
         'Se paga 1 ⭐ por cada rana que tengas, bajando por el ranking y repitiendo vueltas mientras alcance el fondo. Nadie recibe menos de 1 ⭐.',
         'Su saldo se ve en la tarjeta del fondo, junto al ranking. Lo que recibas cae en tu saldo interno de Stars.']],
@@ -14233,6 +14251,7 @@ discountMaxPct of the price);
         'Solo para dueños de NFT. Las vidas del estanque no se venden ni se retiran: solo se gastan peleando.']],
       ['💪 Potenciadores', [
         'Se compran en el Mercado, con Stars o con tu saldo interno: abre la carpeta de Frog Boosts, Escamas o Cofres y toca COMPRAR en la fila del que quieras.',
+        'Los cofres cuestan: Madera ⭐ 100 · Bronce ⭐ 150 · Plata ⭐ 200 · Oro ⭐ 300. Al comprar uno, se abre al momento y ves en pantalla lo que ganaste.',
         'Cada potenciador dura 45 días; al pasar ese tiempo caduca.']],
       ['🖼️ Arenas', [
         'Acuña una arena al azar por 50 ⭐: la rareza se descubre al acuñar.',
@@ -14242,13 +14261,13 @@ discountMaxPct of the price);
         'Épico: drena al rival −0.50 ♥ por segundo.',
         'Legendario: drena al rival −0.70 ♥ por segundo.']],
       ['🧬 Evoluciones', [
-        'Evolucionar una rana cuesta ⭐ 186.',
+        'Evolucionar una rana cuesta ⭐ 200.',
         'El color nuevo sale al azar y la foto de la rana cambia sola al pagar.',
         'La rana no puede pelear durante 24 horas; puedes saltar la espera por 50 ⭐.',
         'Cada rana se puede evolucionar una sola vez.']],
       ['🐸 Acuña tu NFT', [
-        'Precio: ⭐ 357, pagado en Stars o con tu saldo interno.',
-        'Si no tienes NFT, tus huevas descuentan hasta el 50% (nunca pagas menos de ⭐ 179).',
+        'Precio: ⭐ 350, pagado en Stars o con tu saldo interno.',
+        'Si no tienes NFT, tus huevas descuentan hasta el 50% (nunca pagas menos de ⭐ 175).',
         'Tu rana llega a tu billetera vinculada; cuando se entrega, recibes +20 ❤️.',
         'La colección es de máximo 10.000 ranas.']],
       ['🛒 Mercado P2P', [
@@ -14267,15 +14286,17 @@ discountMaxPct of the price);
       ['🥊 PvP por desafío', [
         'Desafía a cualquier jugador por su @: la apuesta es de 10 ⭐, pagada en Stars o desde tu saldo interno de Stars.',
         'También puedes pelear GRATIS: al retar eliges «Con apuesta 10 ⭐» o «Gratis» — en la pelea gratis no se mueve ninguna Star, ni premio ni cobro.',
-        'Antes de cobrarte, el sistema verifica que el retado pueda cubrir la apuesta.',
+        'En la fila «En línea ahora» ves quién está conectado y lo retas con un solo toque, sin escribir su @.',
+        'En un reto con apuesta, antes de cobrarte el sistema verifica que el retado pueda cubrirla.',
         'El retado recibe el aviso por el bot y dentro del juego, y tiene 5 minutos para aceptar.',
+        'Si te llega un reto mientras peleas contra la IA, tu pelea se pausa y el reto te sale al momento: si lo rechazas, la pelea sigue donde iba.',
         'La pelea es real, jugador contra jugador, al mejor de 3 rondas.',
         'El ganador recibe +8 ⭐ de saldo interno; el perdedor paga sus 10 ⭐ en Stars (con la factura de Stars o desde su saldo interno).',
         'Si el retado rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.']],
       ['👥 Referidos', [
         'Tu enlace de referido está en la parte superior del juego: cópialo y compártelo.',
-        'Cada invitado nuevo que entra por tu enlace te da +50 huevas, tengas NFT o no, y cuenta para la misión diaria de referidos.',
-        'Y ganas el 1% de todo lo que compren tus invitados en el juego, excepto las cajas de vida, pagado en Estrellas ⭐ a tu saldo interno. No cuentan las recargas de saldo ni el PvP.']],
+        'Un invitado cuenta como tu referido cuando vincula su billetera: en ese momento recibes +50 huevas, tengas NFT o no, y cuenta para la misión diaria de referidos.',
+        'Y ganas el 1% de lo que compren tus invitados en la tienda y en el mercado de luchadores, pagado en Stars ⭐ a tu saldo interno. No cuentan las cajas de vida, las recargas de saldo, el PvP ni los mercados de moskitos, arenas y huevas.']],
       ['🤖 El bot', [
         'El juego vive en el bot @FrogFigthbot: /start para entrar.',
         '/paysupport — ayuda con un pago.',
@@ -14311,6 +14332,7 @@ discountMaxPct of the price);
         'Premios en objetos: 1.º un cofre de bronce · 2.º 1 moskito brillante · 3.º 10 moskitos de plata. Su tabla y el podio del mes anterior están en la página de Eventos.']],
       ['⚙️ Ajustes', [
         'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
+        'El punto de arriba a la derecha muestra tu conexión en vivo: verde es buena y rojo es mala o muy lenta, con los milisegundos (ms) al lado.',
         'Y aquí mismo puedes volver a leer esta guía cuando quieras. 📖']]
     ]},
     en: { title: '📖 User guide', btn: 'User guide', secs: [
@@ -14330,15 +14352,15 @@ discountMaxPct of the price);
         'Like and RT on X: +3 ❤️',
         'Kill the King: +5 ❤️',
         'Equip a boost: +3 ❤️',
-        'Invite 5 referrals in the day: +10 ❤️',
+        'Have 5 referrals confirm their wallet in the day: +10 ❤️',
         'Minting a frog gives you +20 ❤️ when the NFT is delivered.']],
       ['🥚 Spawn', [
         'Everyone earns spawn, whether you own an NFT from the collection or not.',
         'Killing the King fighting by hand: +10 spawn.',
         'Each confirmed referral gives you +50 spawn.',
         'Spawn works as a discount when you mint your first frog: up to 50% of the price.',
-        'With 2,408 spawn you reach the full 50% discount.',
-        'The mint price never goes below ⭐ 179.',
+        'With 2,360 spawn you reach the full 50% discount.',
+        'The mint price never goes below ⭐ 175.',
         '⚡ Mixed speed-up: when you speed up an evolution you can pay half in spawn — 500 spawn + 25 ⭐ instead of the full 50 ⭐.',
         '⏳ Skip rest: a fighter that left the Cave can skip its 24-hour rest for 25 spawn.',
         '🏆 Special tournament: entering the month\u2019s tournament costs 100 spawn (see 🎁 Streak & Tournament).',
@@ -14360,13 +14382,13 @@ discountMaxPct of the price);
         'Rows are ordered by King wins, and the GRAM column is all the GRAM you have earned from the King bounty.']],
       ['💰 Balances and withdrawals', [
         'The game keeps two internal balances: Stars ⭐ and GRAM 💎.',
-        'With the (+) button beside your balances you add funds: buy Stars balance in packs of 50, 100, 250 or 500 ⭐. GRAM deposits are coming soon — for now they show as 🚧 Coming soon.',
+        'With the (+) button beside your balances you add funds: buy Stars balance in packs of 50, 100, 250 or 500 ⭐, or type any amount you want (from 1 to 100,000 ⭐). GRAM deposits are coming soon — for now they show as 🚧 Coming soon.',
         'What you add joins your internal balance: you can spend it in the game or withdraw it any day.',
         'You can request a withdrawal of your balance: it converts to GRAM at the current rate, with a 5% fee and a 0.1 GRAM minimum.',
-        'Withdrawals are capped at 5 GRAM per week across both balances; the owner pays them in a weekly batch.',
+        'Withdrawals are capped at 5 GRAM per week across both balances; the owner reviews and pays each withdrawal from his panel.',
         'Withdrawals land in your linked wallet.']],
       ['🌿 Swamp Fund', [
-        'The fund collects the game\u2019s own fees: the 5% withdrawal fee and the 2 ⭐ left over from every PvP duel.',
+        'The fund collects the game\u2019s own fees: the 5% withdrawal fee, the 2 ⭐ left over from every PvP duel, 2% of the price of moskito, arena and spawn sales, and 5% of Cave bounties.',
         'Every Monday it is paid out to players who own a frog (NFT), in King-wins ranking order.',
         'It pays 1 ⭐ for each frog you own, walking down the ranking and repeating rounds while the fund lasts. Nobody receives less than 1 ⭐.',
         'Its balance shows on the fund card, beside the ranking. What you receive lands in your internal Stars balance.']],
@@ -14377,6 +14399,7 @@ discountMaxPct of the price);
         'NFT owners only. Pond lives are never sold or withdrawn: they are only spent fighting.']],
       ['💪 Boosts', [
         'Buy them in the Market, with Stars or with your internal balance: open the Frog Boosts, Scales or Chests folder and tap BUY on the row you want.',
+        'Chests cost: Wood ⭐ 100 · Bronze ⭐ 150 · Silver ⭐ 200 · Gold ⭐ 300. When you buy one, it opens on the spot and shows you on screen what you won.',
         'Each boost lasts 45 days; after that it expires.']],
       ['🖼️ Arenas', [
         'Mint a random arena for 50 ⭐: the rarity is revealed when you mint.',
@@ -14386,13 +14409,13 @@ discountMaxPct of the price);
         'Epic: drains the rival −0.50 ♥ per second.',
         'Legendary: drains the rival −0.70 ♥ per second.']],
       ['🧬 Evolutions', [
-        'Evolving a frog costs ⭐ 186.',
+        'Evolving a frog costs ⭐ 200.',
         'The new color is drawn at random and the frog photo changes on its own when you pay.',
         'The frog cannot fight for 24 hours; you can skip the wait for 50 ⭐.',
         'Each frog can only evolve once.']],
       ['🐸 Mint your NFT', [
-        'Price: ⭐ 357, paid in Stars or from your internal balance.',
-        'With no NFT, your spawn takes up to 50% off (you never pay less than ⭐ 179).',
+        'Price: ⭐ 350, paid in Stars or from your internal balance.',
+        'With no NFT, your spawn takes up to 50% off (you never pay less than ⭐ 175).',
         'Your frog arrives in your linked wallet; on delivery you get +20 ❤️.',
         'The collection is capped at 10,000 frogs.']],
       ['🛒 P2P Market', [
@@ -14411,15 +14434,17 @@ discountMaxPct of the price);
       ['🥊 PvP challenges', [
         'Challenge any player by their @: the stake is 10 ⭐, paid in Stars or from your internal Stars balance.',
         'You can also fight for FREE: when you challenge, choose «Staked — 10 ⭐» or «Free» — a free fight moves no Stars at all, no prize and no charge.',
-        'Before charging you, the system checks that the challenged player can cover the stake.',
+        'In the «Online now» row you can see who is connected and challenge them with a single tap, no @ typing needed.',
+        'In a staked challenge, before charging you the system checks that the challenged player can cover it.',
         'The challenged player gets the notice from the bot and inside the game, and has 5 minutes to accept.',
+        'If a challenge reaches you while you are fighting the AI, your fight pauses and the challenge pops up at once: decline it and the fight picks up right where it left off.',
         'The fight is real, player vs player, best of 3 rounds.',
         'The winner gets +8 ⭐ of internal balance; the loser pays their 10 ⭐ in Stars (by Stars invoice or from their internal balance).',
         'If the challenged player declines or time runs out, your stake comes back in the same form you paid it.']],
       ['👥 Referrals', [
         'Your referral link sits at the top of the game: copy it and share it.',
-        'Each new guest who joins through your link gives you +50 spawn, whether you own an NFT or not, and counts toward the daily referral mission.',
-        'And you earn 1% of everything your guests buy in the game, except life boxes, paid in Stars ⭐ to your internal balance. Balance top-ups and PvP do not count.']],
+        'A guest counts as your referral when they link their wallet: at that moment you get +50 spawn, whether you own an NFT or not, and it counts toward the daily referral mission.',
+        'And you earn 1% of what your guests buy in the shop and in the fighter market, paid in Stars ⭐ to your internal balance. Life boxes, balance top-ups, PvP and the moskito, arena and spawn markets do not count.']],
       ['🤖 The bot', [
         'The game lives in the bot @FrogFigthbot: /start to enter.',
         '/paysupport — help with a payment.',
@@ -14455,6 +14480,7 @@ discountMaxPct of the price);
         'Item prizes: 1st a bronze chest · 2nd 1 brilliant moskito · 3rd 10 silver moskitos. Its table and last month\u2019s podium live on the Events page.']],
       ['⚙️ Settings', [
         'In Settings (⚙️) you change the game language and sound.',
+        'The dot at the top right shows your connection live: green is good and red is bad or very slow, with the milliseconds (ms) beside it.',
         'And right here you can read this guide again any time. 📖']]
     ]}
   };
