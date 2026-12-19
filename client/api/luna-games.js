@@ -17407,7 +17407,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = 'bdb9f2-1';
+const TG_PVP_BUILD = 'b7766c-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -17688,15 +17688,16 @@ async function tgPvpResolve(username) {
    own challenger while it stands payable. Mirrors tgP2pQuote's
    shape ({ stars } or { error, code, status }). */
 async function tgPvpQuote(uid, product) {
-  const ch = await tgPvpGet(product.slice(4));
+  let ch = await tgPvpGet(product.slice(4));
   if (!ch || String(ch.from) !== String(uid)) return { error: 'challenge not found / reto no encontrado', code: 'not_found', status: 404 };
+  /* GG-B7766C: the lapsed-pay-window close lives in the one
+     expiry helper now (it used to be inlined here, which made
+     this quote the ONLY surface that ever closed an unpaid
+     challenge). The 'expired' code is preserved for a
+     challenge the window just closed. */
+  if (ch.status === 'pending_payment') ch = await tgPvpExpire(ch);
+  if (ch.status === 'expired_unpaid') return { error: 'challenge expired before payment / el reto venció antes del pago', code: 'expired', status: 409 };
   if (ch.status !== 'pending_payment') return { error: 'challenge no longer payable / el reto ya no se puede pagar', code: 'not_payable', status: 409 };
-  if (Date.now() > Number(ch.payExpiresAt || 0)) {
-    ch.status = 'expired_unpaid';
-    await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
-    await packPipeline([['DEL', tgKey('pvpout:' + ch.from)]]);
-    return { error: 'challenge expired before payment / el reto venció antes del pago', code: 'expired', status: 409 };
-  }
   return { stars: tgPvpStakeOf(ch) };
 }
 /* The bot token, resolved exactly as the handler resolves it —
@@ -18000,10 +18001,33 @@ async function tgPvpRefundStake(ch, endStatus) {
 }
 /* Lazy expiry: an ACTIVE challenge whose window has run out
    ends exactly like a decline. Called from every challenge
-   read/respond path so no cron is needed. */
+   read/respond path so no cron is needed.
+   GG-B7766C: an UNPAID challenge is an open challenge too —
+   while it stands 'pending_payment' the challenger is locked
+   ("ya tienes un reto abierto"), and before this build that
+   lock outlived the 5 minutes Goliath allows a challenge:
+   the pay window ran 10 minutes and NO read surface ever
+   flipped the record (tgPvpStatus reported 'pending_payment'
+   indefinitely; only a fresh invoice quote closed it). The
+   pay window is TG_PVP_WINDOW_MS now (see tgPvpChallenge),
+   and this helper closes a lapsed unpaid challenge exactly
+   as tgPvpQuote always did — status 'expired_unpaid', done
+   TTL, pointers cleared. Nothing was ever paid on it, so
+   nothing is refunded; no money path is added. Every surface
+   that consults the open-challenge state (creation, status,
+   incoming, respond, the state-load sweep) runs this first,
+   so at window_end + ε the player can immediately create or
+   receive a new challenge. */
 async function tgPvpExpire(ch) {
-  if (ch && ch.status === 'active' && Date.now() > Number(ch.expiresAt || 0)) {
+  if (!ch) return ch;
+  if (ch.status === 'active' && Date.now() > Number(ch.expiresAt || 0)) {
     return tgPvpRefundStake(ch, 'expired');
+  }
+  if (ch.status === 'pending_payment' && Date.now() > Number(ch.payExpiresAt || 0)) {
+    ch.status = 'expired_unpaid';
+    await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
+    await tgPvpClearPointers(ch);
+    return ch;
   }
   return ch;
 }
@@ -18122,7 +18146,11 @@ async function tgPvpSweepPlayer(uid) {
     if (!ch) continue;
     if (String(ch.from) !== String(uid) && String(ch.to) !== String(uid)) continue;
     const before = ch.status;
-    if (ch.status === 'active') ch = await tgPvpExpire(ch);
+    /* GG-B7766C: 'pending_payment' rides the same expiry — a
+       state load is one of the surfaces that must close an
+       unpaid challenge the moment its 5 minutes lapse, so
+       the panel never shows a lock the window already ended. */
+    if (ch.status === 'active' || ch.status === 'pending_payment') ch = await tgPvpExpire(ch);
     else if (ch.status === 'fighting') ch = await tgPvpEvalFighting(ch);
     else continue;
     if (ch && ch.status !== before) closed.push({ id: ch.id, status: ch.status, from: ch.from, to: ch.to, settle: ch.settle || null });
@@ -18892,7 +18920,12 @@ export async function tgHandler(req, res) {
            branch), minus the payment. payMethod 'free' is
            what every refund path reads to return nothing. */
         stake: stakeIn,
-        status: free ? 'active' : 'pending_payment', createdAt: Date.now(), payExpiresAt: free ? 0 : Date.now() + 10 * 60 * 1000,
+        /* GG-B7766C: the pay window is the SAME 5 minutes as
+           the answer window — an unpaid challenge is still an
+           open challenge locking its creator, and Goliath's
+           rule is that the lock lasts exactly those 5 minutes,
+           never the 10 this used to allow. */
+        status: free ? 'active' : 'pending_payment', createdAt: Date.now(), payExpiresAt: free ? 0 : Date.now() + TG_PVP_WINDOW_MS,
         paidAt: free ? Date.now() : 0, expiresAt: free ? Date.now() + TG_PVP_WINDOW_MS : 0, chargeId: '', payMethod: free ? 'free' : '', paidGramNano: 0, matchId: '', winner: '', settle: null,
       };
       await tgPvpSave(ch, free ? TG_PVP_TTL_SEC : TG_PVP_PAY_TTL_SEC);
