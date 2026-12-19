@@ -2048,10 +2048,24 @@ body.playing #tgStrip{display:none!important}
       <div class="subTitle" style="margin:12px 0 4px">🥊 <span data-i="pvpChTitle">CHALLENGE A PLAYER</span></div>
       <p class="note" data-i="pvpChNote">Write your rival's Telegram @username. The bet is 10 ⭐, paid to the bot. Your rival has 5 minutes to accept. If he declines or time runs out, your 10 ⭐ come back as in-game balance.</p>
       <input type="text" id="pvpNameInput" maxlength="33" autocomplete="off" placeholder="@username">
+      <!-- GG-1D15D5: the stake choice — staked 10 ⭐ (default)
+           or a FREE fight. The pick rides every challenge this
+           panel sends, by @ or from the lobby row below. -->
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button type="button" class="btn gold" id="pvpStakeBtn" style="flex:1">💰 <span data-i="pvpOptStake">Con apuesta 10 ⭐</span></button>
+        <button type="button" class="btn" id="pvpFreeBtn" style="flex:1">🆓 <span data-i="pvpOptFree">Gratis</span></button>
+      </div>
       <div style="height:8px"></div>
       <button type="button" class="btn gold" id="pvpSendBtn" style="width:100%">🥊 <span data-i="pvpSendBtn">CHALLENGE — 10 ⭐</span></button>
       <div id="pvpOut" style="margin-top:10px"></div>
       <div id="pvpMsg" class="note" style="margin-top:6px;font-weight:700"></div>
+      <!-- GG-BDB9F2: the lobby row — up to 5 players online
+           right now (photo, name, green dot). Tapping one
+           challenges him directly, no @ typing; the stake
+           choice above applies. Filled by tgpOnlineRender. -->
+      <div class="subTitle" style="margin:14px 0 4px">🟢 <span data-i="pvpOnlineTitle">EN LÍNEA AHORA</span></div>
+      <div id="pvpOnlineRow" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px"></div>
+      <div id="pvpOnlineNone" class="note" style="display:none;margin-top:4px"></div>
     </div>
     <p class="footNote">FROGZTRIK · Built by LUNC DEV STUDIO</p>
   </div>
@@ -6623,8 +6637,8 @@ setInterval(ffbLoadRank, 30000);
    first, then GRAM). Decline or expiry refunds the stake as
    in-game balance. This module replaces the old front-end-only
    preview (GG-A611CB) wholesale. */
-Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Real player-vs-player fights, best of 3 rounds (first to win 2). The winner earns 8 ⭐ of in-game balance.",pvpChTitle:"CHALLENGE A PLAYER",pvpChNote:"Write your rival's Telegram @username. The bet is 10 ⭐ — pay them to the bot with Telegram Stars. Your rival has 5 minutes to accept. If he declines or time runs out, your stake comes back in the same form you paid it.",pvpUserPh:"@username",pvpSendBtn:"CHALLENGE — 10 ⭐",pvpPayChoose:"How do you want to pay the 10 ⭐ bet?",pvpPayStarsBtn:"⭐ Pay with Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pay with GRAM — {g} GRAM",pvpPayGramBal:"your GRAM balance: {b}",pvpPayGramShort:"not enough GRAM",pvpPayBalanceBtn:"⭐ Pay with my Stars balance — 10 ⭐",pvpPayBalanceHave:"your Stars balance: {b} ⭐",pvpPayBalanceShort:"not enough balance",pvpErrBalanceInsuff:"❌ Not enough Stars balance — nothing was charged.",pvpCancelBtn:"Cancel",pvpErrGramInsuff:"❌ Not enough GRAM balance — the challenge was cancelled and nothing was charged.",pvpRejectedGram:"❌ {n} rejected the battle — your GRAM stake is back in your GRAM balance.",pvpExpiredGram:"⌛ Time ran out — your GRAM stake is back in your GRAM balance.",pvpAbortedGram:"The fight could not start — your GRAM stake is back in your GRAM balance.",pvpErrNotFound:"❌ That player is not in the game.",pvpErrInsuff:"❌ {n} does not have enough funds to cover the bet.",pvpErrSelf:"❌ You cannot challenge yourself.",pvpErrAmbig:"❌ That @ is ambiguous — try again later.",pvpErrBusySelf:"❌ You already have an open challenge.",pvpErrBusyTarget:"❌ That player already has a challenge in progress.",pvpErrGeneric:"❌ Something went wrong — try again.",pvpPayHint:"Complete the 10 ⭐ payment in Telegram…",pvpWaiting:"⏳ Waiting for {n} to answer… {s}",pvpRejected:"❌ {n} rejected the battle — your 10 ⭐ are back as in-game balance.",pvpExpired:"⌛ Time ran out — your 10 ⭐ are back as in-game balance.",pvpChallengedTxt:"User {n} is challenging you to a battle",pvpStakeLine:"Bet: 10 ⭐ · Best of 3 rounds (first to win 2)",pvpAccept:"ACCEPT",pvpDecline:"DECLINE",pvpConnecting:"Connecting the fight…",pvpWaitFoe:"Waiting for your rival to enter…",pvpYouWon:"🏆 YOU WIN! +8 ⭐ of in-game balance",pvpYouWonTest:"🏆 YOU WIN! (test mode — all Stars were returned)",pvpTestNote:"Test mode: all Stars are returned after the match.",pvpYouLost:"You lost this time — good fight!",pvpAborted:"The fight could not start — the 10 ⭐ are back as in-game balance.",pvpChargedNote:"The loser was charged 10 ⭐ worth.",pvpErrCaveLocked:"❌ That fighter is in the Cave — rescue it before dueling with it.",pvpConnLost:"❌ The connection was lost — check your challenges and try again.",pvpFoe:"Rival",pvpVerMismatch:"Your rival is on another game version — ask him to close and reopen the game.",pvpFighterNotLoaded:"❌ Your fighter didn't load — connect your wallet and try again.",pvpRetryBtn:"RETRY ENTRY"});
-Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Peleas reales jugador contra jugador, al mejor de 3 rondas (gana quien gane 2). El ganador se lleva 8 ⭐ de saldo interno.",pvpChTitle:"RETAR A UN JUGADOR",pvpChNote:"Escribe el @usuario de Telegram de tu rival. La apuesta es 10 ⭐: págalas al bot con Telegram Stars. Tu rival tiene 5 minutos para aceptar. Si rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.",pvpUserPh:"@usuario",pvpSendBtn:"DESAFIAR — 10 ⭐",pvpPayChoose:"¿Cómo quieres pagar la apuesta de 10 ⭐?",pvpPayStarsBtn:"⭐ Pagar con Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pagar con GRAM — {g} GRAM",pvpPayGramBal:"tu saldo GRAM: {b}",pvpPayGramShort:"GRAM insuficiente",pvpPayBalanceBtn:"⭐ Pagar con mi saldo ⭐ — 10 ⭐",pvpPayBalanceHave:"tu saldo de Stars: {b} ⭐",pvpPayBalanceShort:"saldo insuficiente",pvpErrBalanceInsuff:"❌ Saldo de Stars insuficiente — no se cobró nada.",pvpCancelBtn:"Cancelar",pvpErrGramInsuff:"❌ Saldo GRAM insuficiente — el reto se canceló y no se cobró nada.",pvpRejectedGram:"❌ {n} rechazó la batalla — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpExpiredGram:"⌛ Se acabó el tiempo — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpAbortedGram:"La pelea no pudo empezar — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpErrNotFound:"❌ Ese jugador no está en el juego.",pvpErrInsuff:"❌ {n} no tiene fondos suficientes para cubrir la apuesta.",pvpErrSelf:"❌ No puedes retarte a ti mismo.",pvpErrAmbig:"❌ Ese @ es ambiguo — inténtalo más tarde.",pvpErrBusySelf:"❌ Ya tienes un reto abierto.",pvpErrBusyTarget:"❌ Ese jugador ya tiene un reto en curso.",pvpErrGeneric:"❌ Algo salió mal — inténtalo de nuevo.",pvpPayHint:"Completa el pago de 10 ⭐ en Telegram…",pvpWaiting:"⏳ Esperando la respuesta de {n}… {s}",pvpRejected:"❌ {n} rechazó la batalla — tus 10 ⭐ están de vuelta como saldo interno.",pvpExpired:"⌛ Se acabó el tiempo — tus 10 ⭐ están de vuelta como saldo interno.",pvpChallengedTxt:"Usuario {n} te está retando a una batalla",pvpStakeLine:"Apuesta: 10 ⭐ · Al mejor de 3 rondas (gana quien gane 2)",pvpAccept:"ACEPTAR",pvpDecline:"RECHAZAR",pvpConnecting:"Conectando la pelea…",pvpWaitFoe:"Esperando a que entre tu rival…",pvpYouWon:"🏆 ¡GANASTE! +8 ⭐ de saldo interno",pvpYouWonTest:"🏆 ¡GANASTE! (modo de prueba — todas las Stars se devolvieron)",pvpTestNote:"Modo de prueba: al terminar la partida se devuelven todas las Stars.",pvpYouLost:"Perdiste esta vez — ¡buena pelea!",pvpAborted:"La pelea no pudo empezar — las 10 ⭐ están de vuelta como saldo interno.",pvpChargedNote:"Al perdedor se le cobraron 10 ⭐ en valor.",pvpErrCaveLocked:"❌ Ese luchador está en la Cueva — rescátalo antes de pelear con él.",pvpConnLost:"❌ Se perdió la conexión — revisa tus retos e inténtalo de nuevo.",pvpFoe:"Rival",pvpVerMismatch:"Tu rival está en otra versión del juego — dile que cierre y vuelva a abrir el juego.",pvpFighterNotLoaded:"❌ Tu luchador no cargó — conecta tu billetera y reintenta.",pvpRetryBtn:"REINTENTAR"});
+Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Real player-vs-player fights, best of 3 rounds (first to win 2). The winner earns 8 ⭐ of in-game balance.",pvpChTitle:"CHALLENGE A PLAYER",pvpChNote:"Write your rival's Telegram @username. The bet is 10 ⭐ — pay them to the bot with Telegram Stars. Your rival has 5 minutes to accept. If he declines or time runs out, your stake comes back in the same form you paid it.",pvpUserPh:"@username",pvpSendBtn:"CHALLENGE — 10 ⭐",pvpPayChoose:"How do you want to pay the 10 ⭐ bet?",pvpPayStarsBtn:"⭐ Pay with Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pay with GRAM — {g} GRAM",pvpPayGramBal:"your GRAM balance: {b}",pvpPayGramShort:"not enough GRAM",pvpPayBalanceBtn:"⭐ Pay with my Stars balance — 10 ⭐",pvpPayBalanceHave:"your Stars balance: {b} ⭐",pvpPayBalanceShort:"not enough balance",pvpErrBalanceInsuff:"❌ Not enough Stars balance — nothing was charged.",pvpCancelBtn:"Cancel",pvpErrGramInsuff:"❌ Not enough GRAM balance — the challenge was cancelled and nothing was charged.",pvpRejectedGram:"❌ {n} rejected the battle — your GRAM stake is back in your GRAM balance.",pvpExpiredGram:"⌛ Time ran out — your GRAM stake is back in your GRAM balance.",pvpAbortedGram:"The fight could not start — your GRAM stake is back in your GRAM balance.",pvpErrNotFound:"❌ That player is not in the game.",pvpErrInsuff:"❌ {n} does not have enough funds to cover the bet.",pvpErrSelf:"❌ You cannot challenge yourself.",pvpErrAmbig:"❌ That @ is ambiguous — try again later.",pvpErrBusySelf:"❌ You already have an open challenge.",pvpErrBusyTarget:"❌ That player already has a challenge in progress.",pvpErrGeneric:"❌ Something went wrong — try again.",pvpPayHint:"Complete the 10 ⭐ payment in Telegram…",pvpWaiting:"⏳ Waiting for {n} to answer… {s}",pvpRejected:"❌ {n} rejected the battle — your 10 ⭐ are back as in-game balance.",pvpExpired:"⌛ Time ran out — your 10 ⭐ are back as in-game balance.",pvpChallengedTxt:"User {n} is challenging you to a battle",pvpStakeLine:"Bet: 10 ⭐ · Best of 3 rounds (first to win 2)",pvpAccept:"ACCEPT",pvpDecline:"DECLINE",pvpConnecting:"Connecting the fight…",pvpWaitFoe:"Waiting for your rival to enter…",pvpYouWon:"🏆 YOU WIN! +8 ⭐ of in-game balance",pvpYouWonTest:"🏆 YOU WIN! (test mode — all Stars were returned)",pvpTestNote:"Test mode: all Stars are returned after the match.",pvpYouLost:"You lost this time — good fight!",pvpAborted:"The fight could not start — the 10 ⭐ are back as in-game balance.",pvpChargedNote:"The loser was charged 10 ⭐ worth.",pvpErrCaveLocked:"❌ That fighter is in the Cave — rescue it before dueling with it.",pvpConnLost:"❌ The connection was lost — check your challenges and try again.",pvpFoe:"Rival",pvpVerMismatch:"Your rival is on another game version — ask him to close and reopen the game.",pvpFighterNotLoaded:"❌ Your fighter didn't load — connect your wallet and try again.",pvpRetryBtn:"RETRY ENTRY",pvpOptStake:"Staked — 10 ⭐",pvpOptFree:"Free",pvpFreeLine:"FREE fight · Best of 3 rounds (first to win 2)",pvpYouWonFree:"🏆 YOU WIN! (free fight — no Stars at stake)",pvpAbortedFree:"The fight could not start — it was a free fight, so there is nothing to return.",pvpRejectedFree:"❌ {n} rejected the battle — it was a free fight, nothing was charged.",pvpExpiredFree:"⌛ Time ran out — it was a free fight, nothing was charged.",pvpOnlineTitle:"ONLINE NOW",pvpOnlineNone:"No one online right now"});
+Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Peleas reales jugador contra jugador, al mejor de 3 rondas (gana quien gane 2). El ganador se lleva 8 ⭐ de saldo interno.",pvpChTitle:"RETAR A UN JUGADOR",pvpChNote:"Escribe el @usuario de Telegram de tu rival. La apuesta es 10 ⭐: págalas al bot con Telegram Stars. Tu rival tiene 5 minutos para aceptar. Si rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.",pvpUserPh:"@usuario",pvpSendBtn:"DESAFIAR — 10 ⭐",pvpPayChoose:"¿Cómo quieres pagar la apuesta de 10 ⭐?",pvpPayStarsBtn:"⭐ Pagar con Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pagar con GRAM — {g} GRAM",pvpPayGramBal:"tu saldo GRAM: {b}",pvpPayGramShort:"GRAM insuficiente",pvpPayBalanceBtn:"⭐ Pagar con mi saldo ⭐ — 10 ⭐",pvpPayBalanceHave:"tu saldo de Stars: {b} ⭐",pvpPayBalanceShort:"saldo insuficiente",pvpErrBalanceInsuff:"❌ Saldo de Stars insuficiente — no se cobró nada.",pvpCancelBtn:"Cancelar",pvpErrGramInsuff:"❌ Saldo GRAM insuficiente — el reto se canceló y no se cobró nada.",pvpRejectedGram:"❌ {n} rechazó la batalla — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpExpiredGram:"⌛ Se acabó el tiempo — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpAbortedGram:"La pelea no pudo empezar — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpErrNotFound:"❌ Ese jugador no está en el juego.",pvpErrInsuff:"❌ {n} no tiene fondos suficientes para cubrir la apuesta.",pvpErrSelf:"❌ No puedes retarte a ti mismo.",pvpErrAmbig:"❌ Ese @ es ambiguo — inténtalo más tarde.",pvpErrBusySelf:"❌ Ya tienes un reto abierto.",pvpErrBusyTarget:"❌ Ese jugador ya tiene un reto en curso.",pvpErrGeneric:"❌ Algo salió mal — inténtalo de nuevo.",pvpPayHint:"Completa el pago de 10 ⭐ en Telegram…",pvpWaiting:"⏳ Esperando la respuesta de {n}… {s}",pvpRejected:"❌ {n} rechazó la batalla — tus 10 ⭐ están de vuelta como saldo interno.",pvpExpired:"⌛ Se acabó el tiempo — tus 10 ⭐ están de vuelta como saldo interno.",pvpChallengedTxt:"Usuario {n} te está retando a una batalla",pvpStakeLine:"Apuesta: 10 ⭐ · Al mejor de 3 rondas (gana quien gane 2)",pvpAccept:"ACEPTAR",pvpDecline:"RECHAZAR",pvpConnecting:"Conectando la pelea…",pvpWaitFoe:"Esperando a que entre tu rival…",pvpYouWon:"🏆 ¡GANASTE! +8 ⭐ de saldo interno",pvpYouWonTest:"🏆 ¡GANASTE! (modo de prueba — todas las Stars se devolvieron)",pvpTestNote:"Modo de prueba: al terminar la partida se devuelven todas las Stars.",pvpYouLost:"Perdiste esta vez — ¡buena pelea!",pvpAborted:"La pelea no pudo empezar — las 10 ⭐ están de vuelta como saldo interno.",pvpChargedNote:"Al perdedor se le cobraron 10 ⭐ en valor.",pvpErrCaveLocked:"❌ Ese luchador está en la Cueva — rescátalo antes de pelear con él.",pvpConnLost:"❌ Se perdió la conexión — revisa tus retos e inténtalo de nuevo.",pvpFoe:"Rival",pvpVerMismatch:"Tu rival está en otra versión del juego — dile que cierre y vuelva a abrir el juego.",pvpFighterNotLoaded:"❌ Tu luchador no cargó — conecta tu billetera y reintenta.",pvpRetryBtn:"REINTENTAR",pvpOptStake:"Con apuesta 10 ⭐",pvpOptFree:"Gratis",pvpFreeLine:"Pelea GRATIS · Al mejor de 3 rondas (gana quien gane 2)",pvpYouWonFree:"🏆 ¡GANASTE! (pelea gratis — sin Stars en juego)",pvpAbortedFree:"La pelea no pudo empezar — era una pelea gratis, no hay nada que devolver.",pvpRejectedFree:"❌ {n} rechazó la batalla — era una pelea gratis, no se cobró nada.",pvpExpiredFree:"⌛ Se acabó el tiempo — era una pelea gratis, no se cobró nada.",pvpOnlineTitle:"EN LÍNEA AHORA",pvpOnlineNone:"Nadie en línea ahora"});
 
 function tgpInitData(){ try { return String((window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || ''); } catch (e) { return ''; } }
 /* GG-1AD4AF (audit F1): every call carries a hard timeout.
@@ -6650,13 +6664,76 @@ function tgpMmSs(ms){ const s = Math.max(0, Math.ceil(ms / 1000)); return Math.f
 function tgpAt(ch){ return ch && ch.fromUser ? '@' + ch.fromUser : (ch && ch.fromName) || t('pvpFoe'); }
 
 /* ---------- outgoing challenge ---------- */
-const TGP = { outId: null, outTick: 0, inId: null, inTick: 0, sheetCh: null, entering: false };
+const TGP = { outId: null, outTick: 0, inId: null, inTick: 0, sheetCh: null, entering: false, stake: 10, onlineTick: 0 };
 function pvpMsg(txt){ const m = $('pvpMsg'); if (m) m.textContent = txt || ''; }
 function tgpOutRender(html){ const b = $('pvpOut'); if (b) b.innerHTML = html || ''; }
 function tgpStopOutPoll(){ if (TGP.outTick){ clearInterval(TGP.outTick); TGP.outTick = 0; } }
 function pvpOpen(){
   $('pvpNameInput').placeholder = t('pvpUserPh');
   tgpCheckIncoming();
+  tgpStakeRender();
+  tgpOnlineStart();
+}
+/* GG-1D15D5: the stake toggle — 10 ⭐ (default) or FREE.
+   The pick is panel state: it rides the by-@ challenge and
+   the lobby-row taps alike, and the server re-validates it
+   (only 0 or 10 are ever accepted). */
+function tgpStakeRender(){
+  const s = $('pvpStakeBtn'), f = $('pvpFreeBtn');
+  if (s) s.className = 'btn' + (TGP.stake === 0 ? '' : ' gold');
+  if (f) f.className = 'btn' + (TGP.stake === 0 ? ' gold' : '');
+}
+function tgpStakePick(v){
+  TGP.stake = v === 0 ? 0 : 10;
+  tgpStakeRender();
+}
+/* GG-BDB9F2: the lobby row — players online right now, from
+   tgPvpOnline (server presence, ~2 minutes). A slot paints
+   the player's Telegram photo when his record carries one
+   (an <img> over an initials disc, so a dead URL can never
+   show a broken image — the disc stays underneath), his
+   name, and the green dot. Tapping a slot fires the SAME
+   challenge flow as DESAFIAR, addressed by Telegram id,
+   with the stake pick above. The row refreshes on open and
+   every 20s while the panel stands open; the tick retires
+   itself when the panel closes. */
+function tgpOnlineRender(players){
+  const row = $('pvpOnlineRow'), none = $('pvpOnlineNone');
+  if (!row) return;
+  const list = Array.isArray(players) ? players.slice(0, 5) : [];
+  if (!list.length){
+    row.innerHTML = '';
+    if (none){ none.textContent = t('pvpOnlineNone'); none.style.display = ''; }
+    return;
+  }
+  if (none) none.style.display = 'none';
+  row.innerHTML = list.map(p => {
+    const nm = String(p.name || p.username || '?');
+    const ini = esc(nm.trim().charAt(0).toUpperCase() || '?');
+    const img = p.photo ? '<img src="' + esc(p.photo) + '" alt="" onerror="this.style.display=\'none\'" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%">' : '';
+    return '<button type="button" class="tgpSlot" data-tgid="' + esc(p.id) + '" style="background:none;border:none;padding:0;width:64px;cursor:pointer;text-align:center">'
+      + '<span style="position:relative;display:block;width:52px;height:52px;margin:0 auto;border-radius:50%;background:#1d3b2a;border:2px solid rgba(94,234,212,.5);overflow:visible">'
+      + '<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;color:#b9f5d8;border-radius:50%;overflow:hidden">' + ini + img + '</span>'
+      + '<span style="position:absolute;right:0;bottom:0;width:13px;height:13px;border-radius:50%;background:#37e08b;border:2px solid #06251a;z-index:2"></span>'
+      + '</span>'
+      + '<span style="display:block;margin-top:4px;font-size:11px;font-weight:700;color:#e9f5ee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:64px">' + esc(nm) + '</span>'
+      + '</button>';
+  }).join('');
+  row.querySelectorAll('.tgpSlot').forEach(b => {
+    b.onclick = () => { tgpChallengeStart({ toId: b.getAttribute('data-tgid') }); };
+  });
+}
+function tgpOnlineFetch(){
+  tgpCall('tgPvpOnline', {}).then(d => { if (d && d.ok) tgpOnlineRender(d.players || []); });
+}
+function tgpOnlineStart(){
+  tgpOnlineFetch();
+  if (TGP.onlineTick) clearInterval(TGP.onlineTick);
+  TGP.onlineTick = setInterval(() => {
+    const card = $('pvpCard');
+    if (!card || card.classList.contains('hidden')){ clearInterval(TGP.onlineTick); TGP.onlineTick = 0; return; }
+    tgpOnlineFetch();
+  }, 20000);
 }
 function tgpChallengeError(d){
   const code = d && d.code;
@@ -6671,12 +6748,23 @@ function tgpChallengeError(d){
 function tgpChallenge(){
   const raw = String($('pvpNameInput').value || '').trim();
   if (!raw) return;
+  tgpChallengeStart({ username: raw });
+}
+/* GG-1D15D5 + GG-BDB9F2: the ONE challenge starter — by @
+   (DESAFIAR) or by Telegram id (a lobby-row tap) — carrying
+   the panel's stake pick. A FREE challenge comes back
+   already ACTIVE (the server activates it at creation: no
+   payment exists), so it skips the pay choice entirely and
+   goes straight to the waiting poll; a staked one continues
+   into the pay choice exactly as before. */
+function tgpChallengeStart(params){
   pvpMsg(''); tgpOutRender('');
   const btn = $('pvpSendBtn'); btn.disabled = true;
-  tgpCall('tgPvpChallenge', { username: raw }).then(d => {
+  tgpCall('tgPvpChallenge', Object.assign({ stake: TGP.stake === 0 ? 0 : 10 }, params || {})).then(d => {
     btn.disabled = false;
     if (!d || !d.ok){ pvpMsg(tgpChallengeError(d)); return; }
     TGP.outId = d.challenge.id;
+    if (Number(d.challenge.stake) === 0){ tgpOutPollStart(d.challenge); return; }
     /* GG-28B4E7: the stake can be paid TWO ways — real
        Telegram Stars (the existing invoice route) or the
        equivalent from the challenger's internal GRAM balance
@@ -6827,12 +6915,14 @@ function tgpOutPollStart(ch){
       } else if (c.status === 'declined'){
         tgpStopOutPoll(); TGP.outId = null; tgpOutRender('');
         /* GG-28B4E7: the refund text follows the payment form
-           — a GRAM-paid stake came back as GRAM, in kind. */
-        pvpMsg(t(c.payMethod === 'gram' ? 'pvpRejectedGram' : 'pvpRejected').replace('{n}', c.toUser ? '@' + c.toUser : (c.toName || t('pvpFoe'))));
+           — a GRAM-paid stake came back as GRAM, in kind.
+           GG-1D15D5: a free fight's line says nothing was
+           ever charged. */
+        pvpMsg(t(Number(c.stake) === 0 ? 'pvpRejectedFree' : (c.payMethod === 'gram' ? 'pvpRejectedGram' : 'pvpRejected')).replace('{n}', c.toUser ? '@' + c.toUser : (c.toName || t('pvpFoe'))));
         if (window.__tgStateRefresh) window.__tgStateRefresh();
       } else if (c.status === 'expired'){
         tgpStopOutPoll(); TGP.outId = null; tgpOutRender('');
-        pvpMsg(t(c.payMethod === 'gram' ? 'pvpExpiredGram' : 'pvpExpired'));
+        pvpMsg(t(Number(c.stake) === 0 ? 'pvpExpiredFree' : (c.payMethod === 'gram' ? 'pvpExpiredGram' : 'pvpExpired')));
         if (window.__tgStateRefresh) window.__tgStateRefresh();
       } else if (c.status === 'expired_unplayed'){
         tgpStopOutPoll(); TGP.outId = null; tgpOutRender('');
@@ -6840,7 +6930,7 @@ function tgpOutPollStart(ch){
            the unplayed limit closed it and the stake came back
            in kind (the fight-could-not-start lines say exactly
            that). */
-        pvpMsg(t(c.payMethod === 'gram' ? 'pvpAbortedGram' : 'pvpAborted'));
+        pvpMsg(t(Number(c.stake) === 0 ? 'pvpAbortedFree' : (c.payMethod === 'gram' ? 'pvpAbortedGram' : 'pvpAborted')));
         if (window.__tgStateRefresh) window.__tgStateRefresh();
       } else if (c.status === 'settled' || c.status === 'cancelled'){
         tgpStopOutPoll(); TGP.outId = null; tgpOutRender('');
@@ -6862,7 +6952,10 @@ function tgpShowSheet(ch){
   TGP.sheetCh = ch; TGP.inId = ch.id;
   const sh = $('tgPvpSheet'); if (!sh) return;
   $('tgPvpSheetTxt').textContent = t('pvpChallengedTxt').replace('{n}', tgpAt(ch));
-  $('tgPvpSheetSub').textContent = t('pvpStakeLine');
+  /* GG-1D15D5: the challenged sees the kind BEFORE he
+     answers — a free fight says so, in place of the stake
+     line. */
+  $('tgPvpSheetSub').textContent = Number(ch.stake) === 0 ? t('pvpFreeLine') : t('pvpStakeLine');
   sh.style.display = 'flex';
   const tick = () => {
     if (!TGP.sheetCh) return;
@@ -7094,7 +7187,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '261160-1';
+const PVP_BUILD = 'bdb9f2-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -7603,12 +7696,16 @@ function tgPvpFinishFromServer(m){
   showScreen('over');
   $('overArt').style.display = 'none';
   $('overTitle').textContent = aborted ? '⌛' : (iWon ? t('youWin') : t('youLose'));
+  /* GG-1D15D5: a FREE match's lines never promise or return
+     Stars — the settle record carries free:true and the
+     match itself carries stake 0. */
+  const freeMatch = Number(m.stake) === 0 || !!(m.settle && m.settle.free);
   $('overSub').textContent = aborted
-    ? t(m.payMethod === 'gram' && m.role === 'a' ? 'pvpAbortedGram' : 'pvpAborted')
+    ? t(freeMatch ? 'pvpAbortedFree' : (m.payMethod === 'gram' && m.role === 'a' ? 'pvpAbortedGram' : 'pvpAborted'))
     /* GG-BBEF86: a test-mode settle carries settle.testRefund —
        the winner's line says the Stars came back instead of
        promising a +8 that never landed. */
-    : (iWon ? t((m.settle && m.settle.testRefund) ? 'pvpYouWonTest' : 'pvpYouWon') : t('pvpYouLost'));
+    : (iWon ? t(freeMatch ? 'pvpYouWonFree' : ((m.settle && m.settle.testRefund) ? 'pvpYouWonTest' : 'pvpYouWon')) : t('pvpYouLost'));
   $('overEarn').textContent = (!aborted && m.settle && m.settle.loserCharge) ? t('pvpChargedNote') : '';
   $('finalScore').textContent = '';
   $('overBoardNote').textContent = '';
@@ -7624,6 +7721,8 @@ function tgPvpQuitMatch(){
   tgpCall('tgPvpLeave', { matchId: id }).then(() => { if (window.__tgStateRefresh) window.__tgStateRefresh(); });
 }
 $('pvpSendBtn').onclick = tgpChallenge;
+$('pvpStakeBtn').onclick = () => tgpStakePick(10);
+$('pvpFreeBtn').onclick = () => tgpStakePick(0);
 $('pvpNameInput').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); tgpChallenge(); } });
 $('pvpNameInput').addEventListener('input', () => pvpMsg(''));
 $('tgPvpAcceptBtn').onclick = tgpAccept;
@@ -14033,6 +14132,7 @@ discountMaxPct of the price);
         'No puedes comprar una arena que ya tienes, ni vender la arena por defecto.']],
       ['🥊 PvP por desafío', [
         'Desafía a cualquier jugador por su @: la apuesta es de 10 ⭐, pagada en Stars o desde tu saldo interno de Stars.',
+        'También puedes pelear GRATIS: al retar eliges «Con apuesta 10 ⭐» o «Gratis» — en la pelea gratis no se mueve ninguna Star, ni premio ni cobro.',
         'Antes de cobrarte, el sistema verifica que el retado pueda cubrir la apuesta.',
         'El retado recibe el aviso por el bot y dentro del juego, y tiene 5 minutos para aceptar.',
         'La pelea es real, jugador contra jugador, al mejor de 3 rondas.',
@@ -14074,7 +14174,7 @@ discountMaxPct of the price);
         'La tabla en vivo durante el torneo y el podio del torneo anterior están en la página de Eventos.',
         'EL TORNEO ESPECIAL: dura todo el mes (hora de Cuba) y entrar cuesta 100 huevas, que se queman al entrar.',
         'Solo compiten los jugadores que entraron, pero cuentan las victorias contra el Rey peleando a mano de TODO el mes — también las de antes de entrar.',
-        'Premios en objetos: 1.º un cofre de oro · 2.º 1 moskito brillante · 3.º 10 moskitos de plata. Su tabla y el podio del mes anterior están en la página de Eventos.']],
+        'Premios en objetos: 1.º un cofre de bronce · 2.º 1 moskito brillante · 3.º 10 moskitos de plata. Su tabla y el podio del mes anterior están en la página de Eventos.']],
       ['⚙️ Ajustes', [
         'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
         'Y aquí mismo puedes volver a leer esta guía cuando quieras. 📖']]
@@ -14176,6 +14276,7 @@ discountMaxPct of the price);
         'You cannot buy an arena you already own, nor sell the default arena.']],
       ['🥊 PvP challenges', [
         'Challenge any player by their @: the stake is 10 ⭐, paid in Stars or from your internal Stars balance.',
+        'You can also fight for FREE: when you challenge, choose «Staked — 10 ⭐» or «Free» — a free fight moves no Stars at all, no prize and no charge.',
         'Before charging you, the system checks that the challenged player can cover the stake.',
         'The challenged player gets the notice from the bot and inside the game, and has 5 minutes to accept.',
         'The fight is real, player vs player, best of 3 rounds.',
@@ -14217,7 +14318,7 @@ discountMaxPct of the price);
         'The live table during the tournament and the previous tournament\u2019s podium live on the Events page.',
         'THE SPECIAL TOURNAMENT: it runs the whole month (Cuba time) and entering costs 100 spawn, burned on entry.',
         'Only entered players compete, but King victories won fighting by hand count from the WHOLE month — including the ones from before you entered.',
-        'Item prizes: 1st a gold chest · 2nd 1 brilliant moskito · 3rd 10 silver moskitos. Its table and last month\u2019s podium live on the Events page.']],
+        'Item prizes: 1st a bronze chest · 2nd 1 brilliant moskito · 3rd 10 silver moskitos. Its table and last month\u2019s podium live on the Events page.']],
       ['⚙️ Settings', [
         'In Settings (⚙️) you change the game language and sound.',
         'And right here you can read this guide again any time. 📖']]
@@ -16806,8 +16907,9 @@ discountMaxPct of the price);
     if (kind === 'palo') return '<img class="ffbPrizeStk" src="mosk-art/palo.webp" alt=""> ×' + Number(amount || 0);
     if (kind === 'huevas') return '<img class="ffbPrizeStk" src="mosk-art/huevas.webp" alt=""> ×' + Number(amount || 0);
     /* GG-4D8BB3: the special tournament's ITEM prizes paint
-       their art too — the gold chest and the moskito kinds. */
-    if (kind === 'chest') return '<img class="ffbPrizeStk" src="boost-art/chest-premium.webp" alt=""> ×' + Number(amount || 0);
+       their art too — the chest and the moskito kinds.
+       GG-D6765B: the chest is the BRONZE one now. */
+    if (kind === 'chest') return '<img class="ffbPrizeStk" src="boost-art/chest-bronze.webp" alt=""> ×' + Number(amount || 0);
     if (kind === 'brill') return '<img class="ffbPrizeStk" src="mosk-art/brill.webp" alt=""> ×' + Number(amount || 0);
     if (kind === 'plata') return '<img class="ffbPrizeStk" src="mosk-art/plata.webp" alt=""> ×' + Number(amount || 0);
     return null;
@@ -16836,7 +16938,7 @@ discountMaxPct of the price);
       prizeOf: function(kind, amount){
         if (kind === 'stars') return amount + ' ⭐';
         if (kind === 'palo') return amount + ' moskitos de madera';
-        if (kind === 'chest') return amount + ' cofre de oro';
+        if (kind === 'chest') return amount + ' cofre de bronce';
         if (kind === 'brill') return amount + ' brillante';
         if (kind === 'plata') return amount + ' moskitos de plata';
         return amount + ' huevas';
@@ -16873,7 +16975,7 @@ discountMaxPct of the price);
       prizeOf: function(kind, amount){
         if (kind === 'stars') return amount + ' ⭐';
         if (kind === 'palo') return amount + ' wood moskitos';
-        if (kind === 'chest') return amount + ' gold chest';
+        if (kind === 'chest') return amount + ' bronze chest';
         if (kind === 'brill') return amount + ' brilliant';
         if (kind === 'plata') return amount + ' silver moskitos';
         return amount + ' spawn';

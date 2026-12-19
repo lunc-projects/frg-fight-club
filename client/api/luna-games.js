@@ -15419,7 +15419,7 @@ function tgBlankPlayer(id, now) {
      (mandatory), 2 = community pending (optional), 3 = practice
      pending (the page launches the practice fight, then reports
      'practiced' to close the flow). */
-  return { id: String(id), name: '', username: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], streak: null, created: Number(now || Date.now()), updated: 0, /* GG-276416: streak = { lastDay (ET), count } — the daily-streak record (see tgStreakTouch); null on records born before the streak existed, read as never-claimed */
+  return { id: String(id), name: '', username: '', photo: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], streak: null, created: Number(now || Date.now()), updated: 0, /* GG-BDB9F2: photo = the player's Telegram photo_url, refreshed from the validated initData at hello/state; the PvP lobby row paints it (initials when empty). GG-276416: streak = { lastDay (ET), count } — the daily-streak record (see tgStreakTouch); null on records born before the streak existed, read as never-claimed */
     /* GG-A87127: MOSKITOS — the lifetime MANUAL-lives counter
        (moskLife, fed ONLY by tgLifeStart — cave debits never
        touch it), the three moskito balances, and the award
@@ -16503,8 +16503,10 @@ async function tgTourneyPublic(p, now) {
      per-month, the weekend rows' shape); entry gates
      ELIGIBILITY, not counting — kills fought before entering
      count once the player is in.
-   - PRIZES ARE ITEMS ONLY, fixed in code: 1st a GOLD chest
-     (tgMoskChestGrant — the shop's chest grant machinery),
+   - PRIZES ARE ITEMS ONLY, fixed in code: 1st a BRONZE chest
+     (tgMoskChestGrant — the shop's chest grant machinery;
+     GG-D6765B lowered it from GOLD before the first
+     settlement ever paid, Jan 1 2027),
      2nd 1 brillante, 3rd 10 plata (the plain moskito
      balances, the streak-grant discipline: no watermark or
      lifetime counter moves). No Stars, no GRAM — nothing
@@ -16516,7 +16518,7 @@ async function tgTourneyPublic(p, now) {
    a crashed settle resumes where it stopped and never pays
    a row twice. */
 const TG_SPECIAL_PRIZES = [
-  { kind: 'chest', amount: 1 },  /* 1st: one GOLD chest */
+  { kind: 'chest', amount: 1 },  /* 1st: one BRONZE chest (GG-D6765B — was GOLD) */
   { kind: 'brill', amount: 1 },  /* 2nd: 1 brillante */
   { kind: 'plata', amount: 10 }, /* 3rd: 10 plata */
 ];
@@ -16614,16 +16616,17 @@ async function tgSpecialPodiumSave(dist) {
   if (dist.done) await packPipeline([['SET', tgKey('stourney:podium'), JSON.stringify(dist)]]);
   return dist;
 }
-/* Credit ONE special podium row — ITEMS only: the GOLD chest
-   through the shop's chest grant machinery, brillante /
-   plata onto the plain moskito balances (the streak-grant
-   discipline — watermarks and lifetime counters never move). */
+/* Credit ONE special podium row — ITEMS only: the BRONZE
+   chest (GG-D6765B) through the shop's chest grant
+   machinery, brillante / plata onto the plain moskito
+   balances (the streak-grant discipline — watermarks and
+   lifetime counters never move). */
 async function tgSpecialPrizeCredit(row) {
   const amount = Math.max(0, Math.floor(Number(row.amount) || 0));
   const p = await tgGetPlayer(row.id);
   if (!p) return;
   if (row.kind === 'chest') {
-    tgMoskChestGrant(p, 'GOLD');
+    tgMoskChestGrant(p, 'BRONZE');
   } else if (row.kind === 'brill') {
     p.moskBrill = Math.max(0, Math.floor(Number(p.moskBrill) || 0)) + amount;
   } else if (row.kind === 'plata') {
@@ -17404,7 +17407,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '261160-1';
+const TG_PVP_BUILD = 'bdb9f2-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -17598,6 +17601,73 @@ function tgPvpStakeNano(prices) {
   const rateNano = Math.round(Number(prices && prices.starValueTon) * 1e9);
   return BigInt(TG_PVP_STAKE) * BigInt(rateNano || 0);
 }
+/* GG-1D15D5: a challenge's OWN stake — 0 for a FREE fight,
+   TG_PVP_STAKE for a staked one. Records born before the
+   choice existed carry no stake field and read as staked,
+   exactly the only kind there was. Every money path in PvP
+   reads the stake through this one helper, so a free fight
+   (stake 0, payMethod 'free') moves no Stars anywhere: no
+   cover check, no debit, no refund, no winner credit, no
+   loser charge, no Swamp surplus — in either test-mode
+   state. */
+function tgPvpStakeOf(rec) {
+  return rec && Number(rec.stake) === 0 ? 0 : TG_PVP_STAKE;
+}
+/* GG-BDB9F2: PRESENCE for the PvP lobby row. A player is
+   ONLINE when his game has loaded state within the last
+   TG_PRESENCE_MS — stamped as its own tiny key on every
+   tgHello/tgState (the loads the open game already makes),
+   never on the player record itself, so presence writes
+   can never race a balance write. The key carries a 300s
+   TTL as a backstop; the freshness test below is the real
+   gate. */
+const TG_PRESENCE_MS = 2 * 60 * 1000;
+async function tgPresenceTouch(uid) {
+  await packPipeline([['SET', tgKey('presence:' + uid), String(Date.now()), 'EX', '300']]);
+}
+/* The lobby list: fresh presence keys (SCAN, the tgAllPlayers
+   pattern), the viewer excluded, most recent first, capped
+   at 5, each row resolved to its player record in ONE
+   batched pass (name / @ / stored Telegram photo). */
+async function tgPvpOnlineList(uid) {
+  const now = Date.now();
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 20; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('presence:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  if (!keys.length) return [];
+  const prefix = tgKey('presence:');
+  const seenOut = await packPipeline(keys.map((k) => ['GET', k]));
+  const fresh = [];
+  for (let i = 0; i < keys.length; i++) {
+    const id = keys[i].slice(prefix.length);
+    if (String(id) === String(uid)) continue;
+    const t = Number(seenOut && seenOut[i] && seenOut[i].result);
+    if (isFinite(t) && t > 0 && now - t <= TG_PRESENCE_MS) fresh.push({ id, at: t });
+  }
+  fresh.sort((a, b) => b.at - a.at);
+  const top = fresh.slice(0, 5);
+  if (!top.length) return [];
+  const recOut = await packPipeline(top.map((f) => ['GET', tgKey('player:' + f.id)]));
+  const rows = [];
+  for (let i = 0; i < top.length; i++) {
+    let rec = null;
+    try { rec = JSON.parse((recOut && recOut[i] && recOut[i].result) || 'null'); } catch (e) { rec = null; }
+    if (!rec) continue;
+    const photo = String(rec.photo || '');
+    rows.push({
+      id: top[i].id, name: ffrCleanName(rec.name) || '', username: String(rec.username || '').toLowerCase(),
+      photo: /^https:\/\//.test(photo) ? photo : '', at: top[i].at,
+    });
+  }
+  return rows;
+}
 /* Resolve an @username to a tg player record. Usernames are
    stored on the record at hello time from the VALIDATED
    initData (GG-7EB666) — a player who has not opened the game
@@ -17627,7 +17697,7 @@ async function tgPvpQuote(uid, product) {
     await packPipeline([['DEL', tgKey('pvpout:' + ch.from)]]);
     return { error: 'challenge expired before payment / el reto venció antes del pago', code: 'expired', status: 409 };
   }
-  return { stars: TG_PVP_STAKE };
+  return { stars: tgPvpStakeOf(ch) };
 }
 /* The bot token, resolved exactly as the handler resolves it —
    for server-side Telegram calls (the challenge DM). */
@@ -17646,10 +17716,18 @@ async function tgPvpDm(ch) {
   if (!token) return false;
   const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
   const who = ch.fromUser ? '@' + ch.fromUser : (ch.fromName || 'Un jugador');
-  const text = '🥊 ' + who + ' te está desafiando por ' + TG_PVP_STAKE + ' ⭐ en Frog Fight.\n'
-    + 'Abre el juego para aceptar o rechazar — tienes 5 minutos.\n\n'
-    + '🥊 ' + who + ' is challenging you for ' + TG_PVP_STAKE + ' ⭐ in Frog Fight.\n'
-    + 'Open the game to accept or decline — you have 5 minutes.';
+  /* GG-1D15D5: the DM names the kind BEFORE the challenged
+     decides — a free fight says GRATIS / FREE, a staked one
+     names the 10 ⭐ stake. */
+  const text = tgPvpStakeOf(ch) === 0
+    ? '🥊 ' + who + ' te está desafiando a una pelea GRATIS en Frog Fight.\n'
+      + 'Abre el juego para aceptar o rechazar — tienes 5 minutos.\n\n'
+      + '🥊 ' + who + ' is challenging you to a FREE fight in Frog Fight.\n'
+      + 'Open the game to accept or decline — you have 5 minutes.'
+    : '🥊 ' + who + ' te está desafiando por ' + TG_PVP_STAKE + ' ⭐ en Frog Fight.\n'
+      + 'Abre el juego para aceptar o rechazar — tienes 5 minutos.\n\n'
+      + '🥊 ' + who + ' is challenging you for ' + TG_PVP_STAKE + ' ⭐ in Frog Fight.\n'
+      + 'Open the game to accept or decline — you have 5 minutes.';
   try {
     const r = await fetch(base + '/bot' + token + '/sendMessage', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -17829,7 +17907,7 @@ async function tgPayoutChannelPost(wd, kind) {
 function tgPvpPublicCh(ch, uid) {
   if (!ch) return null;
   return {
-    id: ch.id, status: ch.status, stake: TG_PVP_STAKE,
+    id: ch.id, status: ch.status, stake: tgPvpStakeOf(ch),
     fromName: ch.fromName || '', fromUser: ch.fromUser || '',
     toName: ch.toName || '', toUser: ch.toUser || '',
     role: String(uid) === String(ch.from) ? 'challenger' : (String(uid) === String(ch.to) ? 'challenged' : ''),
@@ -17843,7 +17921,7 @@ function tgPvpPublicMatch(m, uid) {
   if (!m) return null;
   const role = String(uid) === String(m.a) ? 'a' : 'b';
   return {
-    id: m.id, status: m.status, role, stake: TG_PVP_STAKE,
+    id: m.id, status: m.status, role, stake: tgPvpStakeOf(m),
     me: String(uid), foe: role === 'a' ? String(m.b) : String(m.a),
     foeName: role === 'a' ? (m.bName || '') : (m.aName || ''),
     foeUser: role === 'a' ? (m.bUser || '') : (m.aUser || ''),
@@ -17890,6 +17968,15 @@ async function tgPvpRefundStake(ch, endStatus) {
   const claim = await packPipeline([['SET', tgKey('pvpsettle:' + ch.id), '1', 'NX', 'EX', String(TG_PVP_DONE_TTL_SEC)]]);
   ch.status = endStatus;
   if (claim && claim[0] && claim[0].result) {
+    if (tgPvpStakeOf(ch) === 0) {
+      /* GG-1D15D5: a FREE challenge was never paid — its
+         "refund" is a no-op by construction; the settle
+         record just says so. */
+      ch.settle = { free: true, refundedStars: 0, at: Date.now() };
+      await tgPvpSave(ch, TG_PVP_DONE_TTL_SEC);
+      await tgPvpClearPointers(ch);
+      return ch;
+    }
     const gramNano = Math.max(0, Math.floor(Number(ch.paidGramNano) || 0));
     if (ch.payMethod === 'gram' && gramNano > 0) {
       await tgGramBalanceCredit(ch.from, gramNano);
@@ -18112,9 +18199,18 @@ async function tgPvpSettleMatch(m) {
      0 in his panel and this whole branch goes dark — the
      money flow below is then exactly what it always was. */
   const testMode = Number(prices.pvpTestRefund) === 1;
+  /* GG-1D15D5: a FREE match (stake 0) moves NO money in
+     EITHER test-mode state — nothing was paid in, so there
+     is no refund; the winner earns no Stars, the loser is
+     charged nothing, and the Swamp Fund takes no surplus.
+     The fight itself (winner, counters, finish screens)
+     records exactly as in a staked match. */
+  const freeMatch = tgPvpStakeOf(m) === 0;
   let charge = null;
   let testRefund = null;
-  if (testMode) {
+  if (freeMatch) {
+    /* no money branch at all */
+  } else if (testMode) {
     const ach = await tgPvpGet(m.chId);
     const aGram = ach ? Math.max(0, Math.floor(Number(ach.paidGramNano) || 0)) : 0;
     if (ach && ach.payMethod === 'gram' && aGram > 0) {
@@ -18139,12 +18235,14 @@ async function tgPvpSettleMatch(m) {
   const lp = await tgGetPlayer(loserId);
   if (lp) {
     lp.fights = Number(lp.fights || 0) + 1;
-    if (!testMode && loserId === String(m.b)) charge = tgPvpChargeLoser(lp, prices);
+    if (!testMode && !freeMatch && loserId === String(m.b)) charge = tgPvpChargeLoser(lp, prices);
     await tgSavePlayer(lp);
   }
   m.status = 'settled';
   m.endedAt = Date.now();
-  m.settle = testMode
+  m.settle = freeMatch
+    ? { free: true, winnerGainStars: 0, loserCharge: null, at: m.endedAt }
+    : testMode
     ? { testRefund: true, ...testRefund, winnerGainStars: 0, loserCharge: null, at: m.endedAt }
     : { winnerGainStars: TG_PVP_WIN, loserCharge: charge, at: m.endedAt };
   await tgPvpMatchSave(m);
@@ -18233,7 +18331,11 @@ async function tgPvpTryFinish(m, knownSnap) {
     await tgPvpMatchSave(m);
     const ach = await tgPvpGet(m.chId);
     const aGram = ach ? Math.max(0, Math.floor(Number(ach.paidGramNano) || 0)) : 0;
-    if (ach && ach.payMethod === 'gram' && aGram > 0) {
+    if (ach && tgPvpStakeOf(ach) === 0) {
+      /* GG-1D15D5: a free fight's abort returns nothing —
+         nothing was ever paid. */
+      m.settle = { free: true, aborted: true, at: now };
+    } else if (ach && ach.payMethod === 'gram' && aGram > 0) {
       await tgGramBalanceCredit(m.a, aGram);
       m.settle = { refundedGramNano: aGram, refundedVia: 'gram', aborted: true, at: now };
     } else {
@@ -18696,16 +18798,43 @@ export async function tgHandler(req, res) {
        validated signature only) and every transition is
        idempotent — see the helper block above tgHandler. */
     if (action === 'tgPvpChallenge') {
-      const uname = String(body.username || '').trim().replace(/^@+/, '').toLowerCase();
-      if (!/^[a-z0-9_]{3,32}$/.test(uname)) return res.status(400).json({ ok: false, error: 'bad username / usuario inválido', code: 'bad_username' });
+      /* GG-1D15D5: the stake is the CHALLENGER's choice —
+         TG_PVP_STAKE (10 ⭐, the default, exactly as before)
+         or 0, a FREE fight. Any other figure refuses: the
+         stake set is closed, never a free-form amount.
+         GG-BDB9F2: the target may arrive BY TELEGRAM ID
+         (body.toId — the PvP lobby row's tap) instead of by
+         @username; the id names a player record directly and
+         every guard below (self, busy, cover) is shared by
+         both addressings. */
+      const stakeIn = body.stake == null ? TG_PVP_STAKE : Math.floor(Number(body.stake));
+      if (stakeIn !== 0 && stakeIn !== TG_PVP_STAKE) return res.status(400).json({ ok: false, error: 'bad stake / apuesta inválida', code: 'bad_stake' });
+      const toIdIn = String(body.toId || '').trim();
+      let uname = '';
+      let hit = null;
+      if (toIdIn) {
+        if (!/^\d{1,20}$/.test(toIdIn)) return res.status(400).json({ ok: false, error: 'bad player id / jugador inválido', code: 'bad_target' });
+        const rec = await tgGetPlayer(toIdIn);
+        if (!rec) return res.status(404).json({ ok: false, error: 'ese jugador no está en el juego / that player is not in the game', code: 'not_found' });
+        hit = { id: toIdIn, rec };
+        uname = String(rec.username || '').toLowerCase();
+      } else {
+        uname = String(body.username || '').trim().replace(/^@+/, '').toLowerCase();
+        if (!/^[a-z0-9_]{3,32}$/.test(uname)) return res.status(400).json({ ok: false, error: 'bad username / usuario inválido', code: 'bad_username' });
+      }
       let me = await tgGetPlayer(uid);
       if (!me) { me = tgBlankPlayer(uid, Date.now()); me.name = bodyName || tgName; if (tgUsername) me.username = tgUsername; await tgSavePlayer(me); }
-      const hit = await tgPvpResolve(uname);
-      if (hit.error === 'not_found') return res.status(404).json({ ok: false, error: 'ese jugador no está en el juego / that player is not in the game', code: 'not_found' });
-      if (hit.error === 'ambiguous') return res.status(409).json({ ok: false, error: 'ese @ es ambiguo / that @ is ambiguous', code: 'ambiguous' });
+      if (!hit) {
+        hit = await tgPvpResolve(uname);
+        if (hit.error === 'not_found') return res.status(404).json({ ok: false, error: 'ese jugador no está en el juego / that player is not in the game', code: 'not_found' });
+        if (hit.error === 'ambiguous') return res.status(409).json({ ok: false, error: 'ese @ es ambiguo / that @ is ambiguous', code: 'ambiguous' });
+      }
       if (String(hit.id) === String(uid)) return res.status(400).json({ ok: false, error: 'no puedes retarte a ti mismo / you cannot challenge yourself', code: 'self' });
       const prices = await tgGetPrices();
-      if (tgPvpCoverNano(hit.rec, prices) < tgPvpStakeNano(prices)) {
+      /* GG-1D15D5: the cover check exists to protect a STAKED
+         fight's loser charge — a free fight charges nobody,
+         so it is skipped for stake 0 only. */
+      if (stakeIn > 0 && tgPvpCoverNano(hit.rec, prices) < tgPvpStakeNano(prices)) {
         return res.status(409).json({ ok: false, error: 'ese jugador no tiene fondos suficientes para cubrir la apuesta / that player does not have enough funds to cover the bet', code: 'insufficient', toName: hit.rec.name || '', toUser: uname });
       }
       /* GG-5B6D50: sweep the caller's unplayed fights BEFORE
@@ -18750,15 +18879,30 @@ export async function tgHandler(req, res) {
           return res.status(409).json({ ok: false, error: 'ese jugador ya tiene un reto en curso / that player already has a challenge in progress', code: 'busy_target' });
         }
       }
+      const free = stakeIn === 0;
       const ch = {
         id: tgPvpId('pvp'), from: String(uid), fromName: String(me.name || tgName || ''), fromUser: String(me.username || tgUsername || ''),
         to: String(hit.id), toName: String(hit.rec.name || ''), toUser: uname,
-        status: 'pending_payment', createdAt: Date.now(), payExpiresAt: Date.now() + 10 * 60 * 1000,
-        paidAt: 0, expiresAt: 0, chargeId: '', payMethod: '', paidGramNano: 0, matchId: '', winner: '', settle: null,
+        /* GG-1D15D5: the stake rides the record from birth.
+           A FREE challenge skips the payment state entirely:
+           it is born ACTIVE — the 5-minute answer window
+           starts at creation, the challenged is pointed at
+           it and DM'd below, exactly the state a paid stake's
+           activation produces (tgStarsApplyCredit's pvp
+           branch), minus the payment. payMethod 'free' is
+           what every refund path reads to return nothing. */
+        stake: stakeIn,
+        status: free ? 'active' : 'pending_payment', createdAt: Date.now(), payExpiresAt: free ? 0 : Date.now() + 10 * 60 * 1000,
+        paidAt: free ? Date.now() : 0, expiresAt: free ? Date.now() + TG_PVP_WINDOW_MS : 0, chargeId: '', payMethod: free ? 'free' : '', paidGramNano: 0, matchId: '', winner: '', settle: null,
       };
-      await tgPvpSave(ch, TG_PVP_PAY_TTL_SEC);
-      await packPipeline([['SET', tgKey('pvpout:' + uid), ch.id, 'EX', String(TG_PVP_PAY_TTL_SEC)]]);
+      await tgPvpSave(ch, free ? TG_PVP_TTL_SEC : TG_PVP_PAY_TTL_SEC);
+      await packPipeline([['SET', tgKey('pvpout:' + uid), ch.id, 'EX', String(free ? TG_PVP_TTL_SEC : TG_PVP_PAY_TTL_SEC)]]);
       await tgPvpLastTouch(uid, ch.id, '');
+      if (free) {
+        await packPipeline([['SET', tgKey('pvpin:' + ch.to), ch.id, 'EX', String(TG_PVP_TTL_SEC)]]);
+        try { await tgPvpDm(ch); } catch (e) { console.error('pvp dm failed:', e && e.message); }
+        return res.status(200).json({ ok: true, tg: true, challenge: tgPvpPublicCh(ch, uid), free: true });
+      }
       /* GG-28B4E7: the GRAM alternative rides along — the
          stake's exact cost in nanograms at the live rate and
          the challenger's current GRAM balance, so the page's
@@ -18879,6 +19023,13 @@ export async function tgHandler(req, res) {
       if (ch.status !== 'active') return res.status(200).json({ ok: true, challenge: null, ended: before === 'active' ? tgPvpPublicCh(ch, uid) : null });
       return res.status(200).json({ ok: true, challenge: tgPvpPublicCh(ch, uid) });
     }
+    /* GG-BDB9F2: the PvP lobby row's read — players online
+       right now (presence within ~2 minutes), the caller
+       excluded, at most 5, most recent first. Read-only. */
+    if (action === 'tgPvpOnline') {
+      const players = await tgPvpOnlineList(uid);
+      return res.status(200).json({ ok: true, tg: true, players });
+    }
     if (action === 'tgPvpRespond') {
       let ch = await tgPvpGet(String(body.challengeId || ''));
       if (!ch) return res.status(404).json({ ok: false, error: 'not found' });
@@ -18952,7 +19103,7 @@ export async function tgHandler(req, res) {
         ch = fresh;
       }
       const m = {
-        id: tgPvpId('mtc'), chId: ch.id, payMethod: ch.payMethod || '',
+        id: tgPvpId('mtc'), chId: ch.id, payMethod: ch.payMethod || '', stake: tgPvpStakeOf(ch),
         a: String(ch.from), b: String(ch.to),
         aName: ch.fromName || '', bName: ch.toName || '', aUser: ch.fromUser || '', bUser: ch.toUser || '',
         status: 'forming', aFighter: null, bFighter: fighterB,
@@ -22176,6 +22327,16 @@ export async function tgHandler(req, res) {
           await tgSavePlayer(p);
         }
       }
+      /* GG-BDB9F2: PRESENCE + profile photo for the PvP lobby
+         row — every hello/state load stamps the caller's
+         presence key (his "online now" proof) and refreshes
+         his stored Telegram photo from the VALIDATED initData
+         user object when it changed. The photo save rides its
+         own condition so an unchanged photo never rewrites
+         the record. */
+      const tgPhoto = String(user.photo_url || '').slice(0, 500);
+      if (tgPhoto && /^https:\/\//.test(tgPhoto) && tgPhoto !== p.photo) { p.photo = tgPhoto; await tgSavePlayer(p); }
+      await tgPresenceTouch(uid);
       /* GG-D9E251: lazy referral confirmation for the CALLER as
          invitee — when his record carries a linked wallet and a
          pending referral names him, it confirms on this load
