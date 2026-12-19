@@ -10956,7 +10956,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100 }; /* GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHuevas: 25, specialTourneyHuevas: 100 }; /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11034,6 +11034,15 @@ const TG_PRICE_SPEC = {
   tourneyP1Stars: { min: 0, max: 100000, minEx: false, int: true },
   tourneyP2Palo: { min: 0, max: 100000, minEx: false, int: true },
   tourneyP3Huevas: { min: 0, max: 100000, minEx: false, int: true },
+  /* GG-4D8BB3: the HUEVAS amounts of the three new huevas
+     uses — whole points, burned at use (never Stars, never
+     totalPoints): the evolution speed-up's mixed-payment leg
+     (its Stars leg is ceil(evoSpeedStars/2), derived), the
+     Cave rest skip, and the monthly special tournament's
+     entry. 0 is allowed (the owner can make a use free). */
+  evoSpeedHuevas: { min: 0, max: 1000000, minEx: false, int: true },
+  caveRestSkipHuevas: { min: 0, max: 1000000, minEx: false, int: true },
+  specialTourneyHuevas: { min: 0, max: 1000000, minEx: false, int: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -11343,6 +11352,14 @@ function tgStarsParseProduct(raw) {
     const r = tgTonRaw(sm[1]);
     return r ? 'evospeed:' + r : null;
   }
+  /* GG-4D8BB3: 'evospeedmix:<itemAddress>' — the MIXED
+     speed-up: half the Stars price (ceil(evoSpeedStars/2))
+     plus evoSpeedHuevas huevas burned at settlement. */
+  const xm = /^evospeedmix:(.+)$/i.exec(orig);
+  if (xm) {
+    const r = tgTonRaw(xm[1]);
+    return r ? 'evospeedmix:' + r : null;
+  }
   return null;
 }
 /* Split a canonical evo product (the address inside is raw
@@ -11361,6 +11378,8 @@ function tgEvoProductParts(product) {
   if (lm) return { kind: 'evo', addr: lm[1], color: lm[2], legacy: true };
   const sp = /^evospeed:(-?\d+:[0-9a-f]{64})$/.exec(s);
   if (sp) return { kind: 'evospeed', addr: sp[1] };
+  const xm = /^evospeedmix:(-?\d+:[0-9a-f]{64})$/.exec(s);
+  if (xm) return { kind: 'evospeedmix', addr: xm[1] };
   return null;
 }
 /* GG-55E6B5: the preset Stars top-up packs (the (+) beside
@@ -11435,6 +11454,17 @@ async function tgStarsPriceFor(product, prices) {
     const stars = Math.round(Number(prices.evoSpeedStars));
     if (!(stars > 0)) return null;
     return { stars, title: 'Frog Fight Evo Speed-Up', desc: 'Your pending evolution matures right away. / Tu evolución en curso madura al instante.' };
+  }
+  /* GG-4D8BB3: the MIXED speed-up prices its Stars leg at
+     HALF the flat speed-up price (ceil, so an odd price
+     rounds the Stars leg up and the split never undercharges
+     the whole); the huevas leg (evoSpeedHuevas) is burned at
+     credit, never priced here. */
+  if (product.startsWith('evospeedmix:')) {
+    const full = Math.round(Number(prices.evoSpeedStars));
+    const stars = Math.ceil(full / 2);
+    if (!(stars > 0)) return null;
+    return { stars, title: 'Frog Fight Evo Speed-Up Mix', desc: 'Your pending evolution matures right away — half in Stars, half in huevas (spawn). / Tu evolución en curso madura al instante — mitad en Stars, mitad en huevas.' };
   }
   return null;
 }
@@ -11661,8 +11691,12 @@ const TG_COMMISSION_USERNAME = 'gangalee94';
 const TG_COMMISSION_PCT = 2.5;
 function tgCommissionQualifies(product) {
   const s = String(product || '');
+  /* GG-4D8BB3: 'evospeedmix:*' qualifies EXACTLY like
+     'evospeed:*' (Goliath's rule for the mixed speed-up) —
+     and since GG-73541F tgRefEarnQualifies IS this function,
+     the referral 1% mirrors it too, on the Stars leg paid. */
   return s === 'mint' || s === 'bg'
-    || s.startsWith('boost:') || s.startsWith('evo:') || s.startsWith('evospeed:');
+    || s.startsWith('boost:') || s.startsWith('evo:') || s.startsWith('evospeed:') || s.startsWith('evospeedmix:');
 }
 async function tgCommissionLedger() {
   const blank = { username: TG_COMMISSION_USERNAME, uid: '', starsMilli: 0, gramNano: 0, starsDebtMilli: 0, gramDebtNano: 0, landedStars: 0, landedGramNano: 0, accruedStarsMilli: 0, accruedGramNano: 0, updated: 0 };
@@ -12890,10 +12924,31 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
      evolution for the address and zeroes its wait — readyAt
      becomes now and the cleaner run right after flips it to
      'ready' in the same save. No pending entry (never bought,
-     or already matured) throws: credit_failed, nothing moves. */
-  if (product.startsWith('evospeed:')) {
+     or already matured) throws: credit_failed, nothing moves.
+     GG-4D8BB3: the MIXED speed-up ('evospeedmix:*') settles
+     through this same branch — its huevas leg is BURNED here,
+     at the exactly-once credit point (the charge-id /
+     payNonce claim upstream means a replay never re-enters,
+     so the burn can never land twice). The amount rides the
+     invoice context, snapshotted at invoice creation like the
+     mint's huevasUsed; a context without it falls back to the
+     LIVE config. Insufficient points THROW — the payment
+     lands credit_failed for the owner's review and the
+     evolution does NOT mature: never a free speed-up. The
+     burn debits the BUYER's points (p here), whichever record
+     carries the pending evolution below. */
+  if (product.startsWith('evospeed:') || product.startsWith('evospeedmix:')) {
     const part = tgEvoProductParts(product);
-    if (!part || part.kind !== 'evospeed') throw new Error('bad evospeed product: ' + product);
+    if (!part || (part.kind !== 'evospeed' && part.kind !== 'evospeedmix')) throw new Error('bad evospeed product: ' + product);
+    let mixBurn = 0;
+    if (part.kind === 'evospeedmix') {
+      const snap = Math.floor(Number((inv && inv.evospeedmix && inv.evospeedmix.huevas)) || 0);
+      if (snap > 0) mixBurn = snap;
+      else { const pr = await tgGetPrices(); mixBurn = Math.max(0, Math.floor(Number(pr.evoSpeedHuevas) || 0)); }
+      const pts = Math.max(0, Math.floor(Number(p.points) || 0));
+      if (pts < mixBurn) throw new Error('evospeedmix: insufficient huevas: ' + part.addr);
+      if (mixBurn > 0) p.points = pts - mixBurn; /* burned — persisted by the maturation saves below */
+    }
     tgEvosClean(p, now);
     const evo = p.evos.find((e) => e.addr === part.addr && e.state === 'pending');
     if (!evo) {
@@ -12927,8 +12982,9 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
             ce.readyAt = now;
             tgEvosClean(rec, now);
             await tgSavePlayer(rec);
+            if (mixBurn > 0) await tgSavePlayer(p); /* GG-4D8BB3: the buyer's burn persists even when the entry lives on another record */
             await tgEvoIndexSet(ce);
-            return { kind: 'evospeed', addr: ce.addr, color: ce.color, readyAt: ce.readyAt };
+            return { kind: 'evospeed', addr: ce.addr, color: ce.color, readyAt: ce.readyAt, ...(mixBurn > 0 ? { huevasBurned: mixBurn } : {}) };
           }
         }
       }
@@ -12939,7 +12995,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     tgBoostsClean(p, now); tgBgsClean(p);
     await tgSavePlayer(p);
     await tgEvoIndexSet(evo); /* GG-A6DDA7: the index mirrors the zeroed wait */
-    return { kind: 'evospeed', addr: evo.addr, color: evo.color, readyAt: evo.readyAt };
+    return { kind: 'evospeed', addr: evo.addr, color: evo.color, readyAt: evo.readyAt, ...(mixBurn > 0 ? { huevasBurned: mixBurn } : {}) };
   }
   throw new Error('unknown product: ' + product);
 }
@@ -14368,6 +14424,7 @@ function tgHistoryKind(product) {
   if (s === 'bg') return { kind: 'bg' };
   if (s.startsWith('boost:')) return { kind: 'boost', code: s.slice(6, 30) };
   if (s.startsWith('evospeed:')) return { kind: 'evospeed' };
+  if (s.startsWith('evospeedmix:')) return { kind: 'evospeed' }; /* GG-4D8BB3: the mixed speed-up reads as a speed-up in the history */
   if (s.startsWith('evo:')) return { kind: 'evo' };
   if (s.startsWith('p2p:')) return { kind: 'p2p' };
   if (s.startsWith('mosk:')) return { kind: 'mosk' };
@@ -15356,8 +15413,10 @@ async function tgPublic(p, s, xUrl) {
     wdWeek: tgWdWeekViewOf(await tgWdWeekUsageNano(p.id, Date.now())),
     /* GG-B4C7B2: LA CUEVA — the caller's cave stays (progress
        resolved purely from each stay's seed; the record side
-       effects land in tgCaveSettle on state loads). */
-    cave: tgCaveView(p, Date.now()),
+       effects land in tgCaveSettle on state loads). GG-4D8BB3:
+       the prices record rides in so the view serves the
+       rest-skip huevas price. */
+    cave: tgCaveView(p, Date.now(), await tgGetPrices()),
     /* GG-A87127: MOSKITOS — the caller's three balances plus
        the raw progress toward the next award of each class
        (tgMoskView). Awards themselves land in tgMoskSync at
@@ -16286,6 +16345,227 @@ async function tgTourneyPublic(p, now) {
   };
 }
 
+/* ================= TORNEO ESPECIAL DEL MES (GG-4D8BB3, Goliath) =================
+   The monthly sibling of the weekend tournament (GG-276416) —
+   the third of the new huevas uses he approved in GG-3D2977.
+   A CALENDAR-MONTH table in America/Havana (the weekend
+   tournament's zone) over the SAME metric: manual King kills
+   only, counted at the same single point in tgFight
+   (tgSpecialTourneyBump rides beside tgTourneyBump). Two
+   differences define it:
+   - ENTRY: only players who ENTERED are ranked or paid.
+     Entering burns specialTourneyHuevas points (default 100,
+     the prices record) exactly once per player per month —
+     an NX claim on the entry key elects the one enterer and
+     the burn lands inside that election. Kills are counted
+     for EVERYONE all month (the counter is per-player
+     per-month, the weekend rows' shape); entry gates
+     ELIGIBILITY, not counting — kills fought before entering
+     count once the player is in.
+   - PRIZES ARE ITEMS ONLY, fixed in code: 1st a GOLD chest
+     (tgMoskChestGrant — the shop's chest grant machinery),
+     2nd 1 brillante, 3rd 10 plata (the plain moskito
+     balances, the streak-grant discipline: no watermark or
+     lifetime counter moves). No Stars, no GRAM — nothing
+     withdrawable is ever created here.
+   Settlement is the weekend tournament's lazy discipline:
+   the first state load after the month closes settles the
+   ended month — claim, podium persisted with per-row paid
+   flags BEFORE any prize moves, pay row by row, mark done;
+   a crashed settle resumes where it stopped and never pays
+   a row twice. */
+const TG_SPECIAL_PRIZES = [
+  { kind: 'chest', amount: 1 },  /* 1st: one GOLD chest */
+  { kind: 'brill', amount: 1 },  /* 2nd: 1 brillante */
+  { kind: 'plata', amount: 10 }, /* 3rd: 10 plata */
+];
+/* The month geometry at an instant (Havana wall clock): the
+   CURRENT month span and the most recently ENDED one. The id
+   is the month's 'YYYY-MM' in Havana. */
+function tgSpecialAt(now) {
+  const p = tgTzParts(now, TG_TOURNEY_TZ);
+  const start = tgTzInstant(p.y, p.mo, 1, 0, 0, TG_TOURNEY_TZ);
+  const nm = p.mo === 12 ? { y: p.y + 1, mo: 1 } : { y: p.y, mo: p.mo + 1 };
+  const end = tgTzInstant(nm.y, nm.mo, 1, 0, 0, TG_TOURNEY_TZ);
+  const pm = p.mo === 1 ? { y: p.y - 1, mo: 12 } : { y: p.y, mo: p.mo - 1 };
+  const prevStart = tgTzInstant(pm.y, pm.mo, 1, 0, 0, TG_TOURNEY_TZ);
+  return {
+    current: { id: p.y + '-' + String(p.mo).padStart(2, '0'), start, end },
+    lastEnded: { id: pm.y + '-' + String(pm.mo).padStart(2, '0'), start: prevStart, end: start },
+  };
+}
+function tgSpecialKey(mid, uid) { return tgKey('stourney:' + mid + ':' + uid); }
+function tgSpecialEntryKey(mid, uid) { return tgKey('stourneyent:' + mid + ':' + uid); }
+/* Count ONE manual King kill for the current month (called
+   from the same single point as tgTourneyBump in tgFight;
+   the cave never calls this). The row is the player's own
+   per-month key, so no two players can race it. NEVER
+   throws — a tournament failure must not break a fight. */
+async function tgSpecialTourneyBump(p, now) {
+  try {
+    if (!p) return;
+    const key = tgSpecialKey(tgSpecialAt(now).current.id, p.id);
+    const out = await packPipeline([['GET', key]]);
+    let row = null;
+    try { row = JSON.parse((out && out[0] && out[0].result) || 'null'); } catch (e) { row = null; }
+    row = (row && typeof row === 'object') ? row : { kw: 0 };
+    row.kw = Math.max(0, Math.floor(Number(row.kw) || 0)) + 1;
+    row.name = ffrCleanName(p.name);
+    row.at = now;
+    await packPipeline([['SET', key, JSON.stringify(row)]]);
+  } catch (e) { console.error('special tourney bump failed:', e && e.message); }
+}
+async function tgSpecialEntered(mid, uid) {
+  const out = await packPipeline([['GET', tgSpecialEntryKey(mid, uid)]]);
+  return !!(out && out[0] && out[0].result);
+}
+/* The month's entrant ids (a SCAN over the entry keys). */
+async function tgSpecialEntrants(mid) {
+  const ids = [];
+  const seen = new Set();
+  let cursor = '0';
+  const prefix = tgKey('stourneyent:' + mid + ':');
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', prefix + '*', 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { const id = k.slice(prefix.length); if (id && !seen.has(id)) { seen.add(id); ids.push(id); } }
+    if (cursor === '0') break;
+  }
+  return ids;
+}
+/* The ranked rows of a month: ENTRANTS ONLY, with their
+   counted kills (an entrant with no kills yet is not a row —
+   the podium pays scorers, like the weekend board). Order is
+   the weekend tournament's (tgTourneySort: window kills,
+   then the ladder comparator, then id). */
+async function tgSpecialSorted(mid, entrantIds) {
+  const ids = Array.isArray(entrantIds) ? entrantIds : await tgSpecialEntrants(mid);
+  const rows = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const batch = ids.slice(i, i + 100);
+    const out = await packPipeline(batch.map((id) => ['GET', tgSpecialKey(mid, id)]));
+    for (let j = 0; j < batch.length; j++) {
+      const raw = out && out[j] && out[j].result;
+      if (!raw) continue;
+      let rec; try { rec = JSON.parse(raw); } catch (e) { continue; }
+      const kw = Math.max(0, Math.floor(Number(rec && rec.kw) || 0));
+      if (!(kw > 0)) continue;
+      rows.push({ id: batch[j], name: ffrCleanName(rec.name), kw });
+    }
+  }
+  if (!rows.length) return rows;
+  const recs = new Map();
+  for (const r of rows) {
+    const rec = await tgGetPlayer(r.id);
+    if (rec) recs.set(String(r.id), rec);
+  }
+  return tgTourneySort(rows, recs);
+}
+async function tgSpecialPodiumGet(mid) {
+  const out = await packPipeline([['GET', tgKey('stourney:podium:' + mid)]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+async function tgSpecialPodiumSave(dist) {
+  await packPipeline([['SET', tgKey('stourney:podium:' + dist.window), JSON.stringify(dist)]]);
+  if (dist.done) await packPipeline([['SET', tgKey('stourney:podium'), JSON.stringify(dist)]]);
+  return dist;
+}
+/* Credit ONE special podium row — ITEMS only: the GOLD chest
+   through the shop's chest grant machinery, brillante /
+   plata onto the plain moskito balances (the streak-grant
+   discipline — watermarks and lifetime counters never move). */
+async function tgSpecialPrizeCredit(row) {
+  const amount = Math.max(0, Math.floor(Number(row.amount) || 0));
+  const p = await tgGetPlayer(row.id);
+  if (!p) return;
+  if (row.kind === 'chest') {
+    tgMoskChestGrant(p, 'GOLD');
+  } else if (row.kind === 'brill') {
+    p.moskBrill = Math.max(0, Math.floor(Number(p.moskBrill) || 0)) + amount;
+  } else if (row.kind === 'plata') {
+    p.moskPlata = Math.max(0, Math.floor(Number(p.moskPlata) || 0)) + amount;
+  } else return;
+  await tgSavePlayer(p);
+}
+/* The lazy settlement of the ENDED month — the weekend
+   tournament's discipline, in the same shape: claim, persist
+   the podium plan with paid flags, pay row by row, mark
+   done. A crashed settle resumes and never pays twice; a
+   month with no entrants (or no scoring entrants) settles
+   to an empty podium and pays nothing. NEVER throws.
+   Returns true when it paid anything. */
+async function tgSpecialTourneyMaybeSettle(now) {
+  try {
+    const w = tgSpecialAt(now).lastEnded;
+    let dist = await tgSpecialPodiumGet(w.id);
+    if (dist && dist.done) return false;
+    const claim = await packPipeline([['SET', tgKey('stourney:settle:' + w.id), '1', 'NX', 'EX', '3600']]);
+    if (!(claim && claim[0] && claim[0].result)) return false; /* another load is settling it */
+    if (!dist) {
+      const ranked = await tgSpecialSorted(w.id);
+      const rows = ranked.slice(0, 3).map((r, i) => ({ id: r.id, name: r.name, kw: r.kw, kind: TG_SPECIAL_PRIZES[i].kind, amount: TG_SPECIAL_PRIZES[i].amount, paid: false }));
+      dist = { window: w.id, at: now, rows, done: false };
+      await tgSpecialPodiumSave(dist);
+    }
+    let paidAny = false;
+    for (const row of dist.rows) {
+      if (row.paid) continue;
+      await tgSpecialPrizeCredit(row);
+      paidAny = true;
+      row.paid = true;
+      await tgSpecialPodiumSave(dist);
+    }
+    dist.done = true;
+    await tgSpecialPodiumSave(dist);
+    return paidAny;
+  } catch (e) {
+    console.error('special tourney settle failed:', e && e.message);
+    return false;
+  }
+}
+/* The special tournament's public face for the state push:
+   the current month's clock + entry state, the entrant
+   standings (top 10) + the caller's own standing and counted
+   kills, the entrant count, the item prizes, and the last
+   settled podium. */
+async function tgSpecialTourneyPublic(p, now) {
+  const cur = tgSpecialAt(now).current;
+  const prices = await tgGetPrices();
+  const entryHuevas = Math.max(0, Math.floor(Number(prices.specialTourneyHuevas) || 0));
+  const entrants = await tgSpecialEntrants(cur.id);
+  const entered = entrants.includes(String(p && p.id));
+  const sorted = await tgSpecialSorted(cur.id, entrants);
+  const rows = sorted.slice(0, 10).map((r, i) => ({ rank: i + 1, name: r.name, kw: r.kw, me: String(r.id) === String(p && p.id) }));
+  let me = null;
+  const mi = sorted.findIndex((r) => String(r.id) === String(p && p.id));
+  if (mi >= 0) me = { rank: mi + 1, kw: sorted[mi].kw };
+  let myKw = 0;
+  if (p && p.id) {
+    const out = await packPipeline([['GET', tgSpecialKey(cur.id, p.id)]]);
+    try { const rec = JSON.parse((out && out[0] && out[0].result) || 'null'); myKw = Math.max(0, Math.floor(Number(rec && rec.kw) || 0)); } catch (e) { myKw = 0; }
+  }
+  let podium = null;
+  const pOut = await packPipeline([['GET', tgKey('stourney:podium')]]);
+  const pRaw = pOut && pOut[0] && pOut[0].result;
+  if (pRaw) {
+    try {
+      const d = JSON.parse(pRaw);
+      if (d && d.done && Array.isArray(d.rows)) {
+        podium = { window: String(d.window || ''), rows: d.rows.map((r) => ({ name: ffrCleanName(r.name), kw: Math.max(0, Math.floor(Number(r.kw) || 0)), kind: ['chest', 'brill', 'plata'].includes(String(r.kind || '')) ? String(r.kind) : 'chest', amount: Math.max(0, Math.floor(Number(r.amount) || 0)) })) };
+      }
+    } catch (e) { /* a broken podium reads as none */ }
+  }
+  return {
+    winId: cur.id, startAt: cur.start, endsAt: cur.end,
+    entryHuevas, entered, entrants: entrants.length,
+    prizes: TG_SPECIAL_PRIZES.map((s) => ({ kind: s.kind, amount: s.amount })),
+    rows, me, myKw, podium,
+  };
+}
+
 /* ================= THE POND — EL ESTANQUE (GG-089A58, Goliath) =================
    "Construye el fondo del estanke" — the passive farm from the
    GG-57000B ideas, for NFT OWNERS only: each collection frog a
@@ -16848,7 +17128,7 @@ function tgCaveSettle(p, s, now) {
    accumulated SO FAR — pure resolution, no side effects) plus
    the boost keys already committed to a stay, so the entry
    sheet never offers an instance twice. */
-function tgCaveView(p, now) {
+function tgCaveView(p, now, prices) {
   const stays = [];
   const committed = [];
   const raw = (p && Array.isArray(p.caves)) ? p.caves : [];
@@ -16882,7 +17162,11 @@ function tgCaveView(p, now) {
   const rest = [];
   const restMap = tgCaveRestMap(p);
   for (const a of Object.keys(restMap)) if (restMap[a] > now) rest.push({ addr: a, restUntil: restMap[a] });
-  return { stays, committed, rest };
+  /* GG-4D8BB3: the rest-skip price (burned huevas) rides the
+     view — the desk paints the button from the server's
+     figure, never from client math. */
+  const restSkipHuevas = Math.max(0, Math.floor(Number((prices && prices.caveRestSkipHuevas) != null ? prices.caveRestSkipHuevas : TG_PRICE_DEFAULTS.caveRestSkipHuevas) || 0));
+  return { stays, committed, rest, restSkipHuevas };
 }
 
 /* ================= PvP CHALLENGES (GG-7EB666, Goliath) =================
@@ -16979,7 +17263,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '88e944-1';
+const TG_PVP_BUILD = '4d8bb3-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -18779,6 +19063,24 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         priced = { stars: q.stars, title: 'Frog Fight PvP Challenge', desc: 'A 10-Star PvP challenge in Frog Fight — your rival has 5 minutes to accept. / Un reto PvP de 10 Stars en Frog Fight — tu rival tiene 5 minutos para aceptar.' };
         invExtra.pvp = { challengeId: product.slice(4) };
+      } else if (product.startsWith('evospeedmix:')) {
+        /* GG-4D8BB3: the MIXED speed-up refuses EARLY when the
+           buyer cannot cover the huevas leg — no invoice is
+           created for a burn that cannot land. The check is
+           repeated authoritatively at credit (points can move
+           in between); the huevas amount is snapshotted onto
+           the invoice record (the mint's huevasUsed precedent),
+           so a config edit between invoice and payment never
+           reprices a paid order. */
+        const mixHuevas = Math.max(0, Math.floor(Number(prices.evoSpeedHuevas) || 0));
+        const buyerRec = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+        tgCycleTouch(buyerRec, Date.now());
+        const pts = Math.max(0, Math.floor(Number(buyerRec.points) || 0));
+        if (pts < mixHuevas) {
+          return res.status(409).json({ ok: false, error: 'insufficient huevas', code: 'insufficient_huevas', points: pts, huevas: mixHuevas });
+        }
+        priced = await tgStarsPriceFor(product, prices);
+        invExtra.evospeedmix = { huevas: mixHuevas };
       } else {
         priced = await tgStarsPriceFor(product, prices);
       }
@@ -18913,6 +19215,16 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         stars = q.stars;
         invCtx.pvp = { challengeId: product.slice(4) };
+      } else if (product.startsWith('evospeedmix:')) {
+        /* GG-4D8BB3: the MIXED speed-up from the internal
+           balance — priced by the SAME tgStarsPriceFor the
+           invoice path uses (ceil(evoSpeedStars/2)); the
+           huevas leg rides the credit context and is checked
+           against the record below BEFORE any debit. */
+        const pricedM = await tgStarsPriceFor(product, prices);
+        if (!pricedM) return res.status(400).json({ ok: false, error: 'bad product' });
+        stars = pricedM.stars;
+        invCtx.evospeedmix = { huevas: Math.max(0, Math.floor(Number(prices.evoSpeedHuevas) || 0)) };
       } else {
         const priced = await tgStarsPriceFor(product, prices);
         if (!priced) return res.status(400).json({ ok: false, error: 'bad product' });
@@ -18921,6 +19233,17 @@ export async function tgHandler(req, res) {
       }
       invCtx.stars = stars;
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      /* GG-4D8BB3: a mixed speed-up checks the HUEVAS leg
+         before the balance is touched — insufficient points
+         refuse with NOTHING debited (the credit re-checks
+         authoritatively, but the balance path never debits
+         Stars for a burn that cannot land). */
+      if (product.startsWith('evospeedmix:')) {
+        tgCycleTouch(p, Date.now());
+        const needH = Math.max(0, Math.floor(Number((invCtx.evospeedmix && invCtx.evospeedmix.huevas)) || 0));
+        const pts = Math.max(0, Math.floor(Number(p.points) || 0));
+        if (pts < needH) return res.status(409).json({ ok: false, error: 'insufficient huevas', code: 'insufficient_huevas', points: pts, huevas: needH });
+      }
       const bal = Math.max(0, Math.floor(Number(p.stars) || 0));
       if (bal < stars) return res.status(409).json({ ok: false, error: 'insufficient balance', balance: bal, stars });
       const recId = 'bal_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -21728,6 +22051,15 @@ export async function tgHandler(req, res) {
         const pT = await tgGetPlayer(uid);
         if (pT) p = pT;
       }
+      /* GG-4D8BB3: the MONTHLY SPECIAL tournament settles on
+         this same lazy discipline (the first load after the
+         Havana month closes). Its prizes are items only, so
+         it touches no money path and its order against the
+         settlements around it is free. */
+      if (await tgSpecialTourneyMaybeSettle(Date.now())) {
+        const pSp = await tgGetPlayer(uid);
+        if (pSp) p = pSp;
+      }
       /* GG-B505E8: the Swamp Fund's weekly distribution is
          LAZY — the first state load after the Monday 00:00 ET
          boundary settles the week that just ended (see
@@ -21775,6 +22107,10 @@ export async function tgHandler(req, res) {
          tgTourneyPublic). */
       pub.streak = streakView;
       pub.tourney = await tgTourneyPublic(p, Date.now());
+      /* GG-4D8BB3: the monthly SPECIAL tournament's face rides
+         the same push (the Events-page card under the weekend
+         tournament's renders from it). */
+      pub.specialTourney = await tgSpecialTourneyPublic(p, Date.now());
       /* GG-C6C750: the build tag the page checks at boot — a
          stale webview page reloads itself once when this
          differs from its own PVP_BUILD. */
@@ -21874,6 +22210,88 @@ export async function tgHandler(req, res) {
        keyed by the stay — exactly once, however often the
        rescue is replayed. An early rescue counts only the
        runs already due; the unused lives stay spent. */
+    /* GG-4D8BB3: QUITAR DESCANSO — skip one fighter's 24h
+       cave REST by burning huevas (caveRestSkipHuevas from
+       the prices record, default 25). The rest entry is the
+       only thing touched: it is deleted from p.caveRest in
+       the same write that debits the points, so the fighter
+       is sendable the moment the answer lands. A rest entry
+       only ever exists on its owner's own record (stamped at
+       his rescue), so its presence here proves the fighter is
+       the caller's. Points are checked BEFORE anything moves;
+       a fighter that is not resting refuses with nothing
+       debited. Exactly-once is the record write itself — a
+       replayed tap meets a fighter no longer resting and
+       refuses 'not_resting' instead of burning twice. The
+       rest stays CAVE-ONLY: manual fights and PvP never
+       consulted it and still don't. */
+    if (action === 'tgCaveSkipRest') {
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      const addrRaw = tgTonRaw(String(body.addr || ''));
+      if (!addrRaw) return res.status(400).json({ ok: false, error: 'bad addr', code: 'bad_addr' });
+      tgCycleTouch(p, now);
+      tgCaveNorm(p);
+      const s = await tgGetState(uid);
+      const restUntil = tgCaveRestUntil(p, addrRaw);
+      if (!(restUntil > now)) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not_resting', code: 'not_resting' });
+      }
+      const prices = await tgGetPrices();
+      const cost = Math.max(0, Math.floor(Number(prices.caveRestSkipHuevas) || 0));
+      const pts = Math.max(0, Math.floor(Number(p.points) || 0));
+      if (pts < cost) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'insufficient_huevas', points: pts, huevas: cost });
+      }
+      if (cost > 0) p.points = pts - cost; /* burned — never totalPoints */
+      const restMap = tgCaveRestMap(p);
+      delete restMap[addrRaw];
+      p.caveRest = restMap;
+      await tgSavePlayer(p);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), restSkipped: { addr: addrRaw, huevasBurned: cost } });
+    }
+
+    /* GG-4D8BB3: ENTRAR AL TORNEO ESPECIAL — the monthly
+       special tournament's entry. Burns specialTourneyHuevas
+       points (default 100) exactly once per player per month:
+       the entry key's NX claim elects the one enterer and the
+       burn lands inside that election (the mosk-exchange
+       discipline) — a replay answers as already entered and
+       burns nothing. Insufficient points refuse BEFORE the
+       claim, nothing debited. Entry gates ELIGIBILITY only:
+       the month's manual King kills are counted for everyone
+       from the same tgFight point, entered or not. */
+    if (action === 'tgSpecialTourneyEnter') {
+      const now = Date.now();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const mid = tgSpecialAt(now).current.id;
+      const s = await tgGetState(uid);
+      if (await tgSpecialEntered(mid, uid)) {
+        const pubD = await tgPublic(p, s, '');
+        pubD.specialTourney = await tgSpecialTourneyPublic(p, now);
+        return res.status(200).json({ ...pubD, specialEntered: true, dup: true });
+      }
+      const prices = await tgGetPrices();
+      const cost = Math.max(0, Math.floor(Number(prices.specialTourneyHuevas) || 0));
+      const pts = Math.max(0, Math.floor(Number(p.points) || 0));
+      if (pts < cost) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'insufficient_huevas', points: pts, huevas: cost });
+      }
+      const nx = await packPipeline([['SET', tgSpecialEntryKey(mid, uid), JSON.stringify({ at: now, huevas: cost }), 'NX']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        const pubD2 = await tgPublic(p, s, '');
+        pubD2.specialTourney = await tgSpecialTourneyPublic(p, now);
+        return res.status(200).json({ ...pubD2, specialEntered: true, dup: true });
+      }
+      if (cost > 0) p.points = pts - cost; /* burned — never totalPoints */
+      await tgSavePlayer(p);
+      const pub = await tgPublic(p, s, '');
+      pub.specialTourney = await tgSpecialTourneyPublic(p, now);
+      return res.status(200).json({ ...pub, specialEntered: true, huevasBurned: cost });
+    }
+
     if (action === 'tgCaveSend') {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
@@ -22557,6 +22975,12 @@ export async function tgHandler(req, res) {
              bump writes the player's own per-window key and
              never throws. */
           await tgTourneyBump(p, Date.now());
+          /* GG-4D8BB3: the MONTHLY SPECIAL tournament counts
+             this same manual kill at the same single point —
+             its per-month counter increments here and nowhere
+             else (cave kills never reach this handler). Entry
+             gates the standings, never the counting. */
+          await tgSpecialTourneyBump(p, Date.now());
         }
       }
       /* GG-A87127 / GG-E3CB53: a MANUAL King kill may cross a
