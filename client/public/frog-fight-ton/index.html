@@ -570,6 +570,22 @@ body.playing .topbar{display:none;}
    three type folders. */
 #tgMoskListSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #tgMoskListSheet.open{display:flex}
+/* GG-B01E9F (Goliath's sketch): the moskito kit button is a
+   SQUARE with rounded corners carrying the moskito image,
+   TRULY FIXED to the viewport (it used to be absolute inside
+   the wallet card — whose backdrop-filter also made it a
+   prisoner of the card — so it scrolled away with the page).
+   The wrapper is a body child pinned top-right; the strip
+   unfolds DOWNWARD from the button as an overlay (never
+   pushing page content) and scrolls internally before it
+   could reach the bottom nav. z-index 280: below #bnavBar
+   (290) and every sheet (415+). The module shows the wrapper
+   only while the wallet view is active. */
+#tgMoskFloat{position:fixed;top:calc(54px + env(safe-area-inset-top,0px));right:12px;z-index:280;display:none}
+#tgMoskBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#2c4a33,#122a1a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:block}
+#tgMoskBtnImg{width:100%;height:100%;object-fit:cover;display:block;border-radius:11px}
+#tgMoskBtnBadge{position:absolute;right:-6px;bottom:-6px;min-width:20px;height:20px;border-radius:10px;background:#e8c15a;color:#20160a;font-size:11px;font-weight:900;line-height:20px;text-align:center;padding:0 4px;box-shadow:0 2px 6px rgba(0,0,0,.5)}
+#tgMoskStrip{position:absolute;top:calc(100% + 8px);right:0;width:min(340px,calc(100vw - 24px));max-height:calc(100dvh - 236px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;background:linear-gradient(180deg, rgba(16,42,28,.97), rgba(9,24,17,.98));border:1px solid var(--hair);border-radius:16px;padding:12px;box-shadow:0 22px 46px rgba(0,0,0,.55)}
 #tgHuevasListSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #tgHuevasListSheet.open{display:flex}
 #tgMoskListClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
@@ -1442,23 +1458,21 @@ body.playing #tgStrip{display:none!important}
         <p class="note" id="tgCaveNote" style="margin:2px 0 8px"></p>
         <div id="tgCaveList"></div>
       </div>
-      <!-- GG-A87127: MOSKITOS — Goliath's design: "una ventanita
-           flotante circular" on the wallet page. The round
-           floating button (his words) sits at the top-right of
-           this box; tapping it unfolds the strip DOWNWARD: the
-           three moskitos with their counts, the progress toward
-           the next of each, and the exchange rows (every canje
-           with its cost and its exchange button). The module at
+      <!-- GG-A87127: MOSKITOS — the section header for the
+           moskito kit. GG-B01E9F: the kit's button + strip no
+           longer live in this box — they are the body-level
+           #tgMoskFloat (below, beside the sheets): a SQUARE
+           rounded button with the moskito image, fixed to the
+           viewport, unfolding the strip DOWNWARD (the three
+           moskitos with their counts, the progress toward the
+           next of each, and the exchange rows). The module at
            the end of this file renders it from the state push
-           (tgPublic.mosk) through window.__tgMoskApply. -->
+           (tgPublic.mosk) through window.__tgMoskApply. This
+           box keeps the title, the by-hand note and the
+           exchange status line. -->
       <div id="tgMoskBox" style="margin-top:12px;position:relative">
         <div class="subTitle" style="margin-bottom:4px">🦟 <span id="tgMoskTitle">MOSKITOS</span></div>
         <p class="note" id="tgMoskNote" style="margin:2px 0 8px"></p>
-        <button type="button" id="tgMoskBtn" aria-label="Moskitos" style="position:absolute;top:0;right:0;width:56px;height:56px;border-radius:50%;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#2c4a33,#122a1a);cursor:pointer;padding:0;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.5)">
-          <img id="tgMoskBtnImg" src="mosk-art/palo.webp" alt="" style="width:100%;height:100%;object-fit:cover;display:block">
-          <span id="tgMoskBtnBadge" style="position:absolute;right:-2px;bottom:-2px;min-width:20px;height:20px;border-radius:10px;background:#e8c15a;color:#20160a;font-size:11px;font-weight:900;line-height:20px;text-align:center;padding:0 4px"></span>
-        </button>
-        <div id="tgMoskStrip" style="display:none;margin-top:10px"></div>
         <div id="tgMoskLine" class="note" style="margin-top:6px"></div>
       </div>
       <!-- GG-18CA4C: the balance FIGURES that used to live here
@@ -6873,7 +6887,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '4d8bb3-1';
+const PVP_BUILD = 'b01e9f-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -12810,6 +12824,20 @@ discountMaxPct of the price);
 })();
 </script>
 
+<!-- GG-B01E9F: the moskito kit float — a body child (like the
+     sheets) so position:fixed is truly viewport-relative: the
+     wallet card's backdrop-filter would otherwise contain it.
+     The moskitos module shows it only while the wallet view
+     is active; tapping the square button unfolds #tgMoskStrip
+     downward, tapping it again or anywhere outside closes it. -->
+<div id="tgMoskFloat">
+  <button type="button" id="tgMoskBtn" aria-label="Moskitos">
+    <img id="tgMoskBtnImg" src="mosk-art/palo.webp" alt="">
+    <span id="tgMoskBtnBadge"></span>
+  </button>
+  <div id="tgMoskStrip" style="display:none"></div>
+</div>
+
 <!-- Payment-method choice sheet (GG-8E3204): opened by the buy
      buttons of the boost shop, the life box, the
      NEW FROG mint and (GG-A04387) the Mercado backgrounds
@@ -14344,10 +14372,12 @@ discountMaxPct of the price);
 <script>
 /* ===== 🦟 MOSKITOS (GG-A87127, Goliath) =====
    The wallet strip + the P2P moskito market. The strip is
-   Goliath's "ventanita flotante circular": the round button in
-   #tgMoskBox (wallet view) unfolds a strip DOWNWARD with the
-   three moskitos, their counts, the progress toward the next
-   of each, and the exchange rows. Balances ride the state
+   Goliath's floating kit: GG-B01E9F reshaped it to his
+   sketch — a SQUARE rounded button with the moskito image,
+   fixed to the viewport (#tgMoskFloat, a body child shown
+   only while the wallet view is active), unfolding a strip
+   DOWNWARD with the three moskitos, their counts, the
+   progress toward the next of each, and the exchange rows. Balances ride the state
    push (tgPublic.mosk) through window.__tgMoskApply; the
    exchanges run tgMoskExchange (server-verified, idempotent
    per tap id); the market board reads tgMoskList, the lots
@@ -14457,7 +14487,17 @@ discountMaxPct of the price);
     if ((lastPoints || 0) < (cost.huevas || 0)) return false;
     return true;
   }
-  function line(msg){ var el = document.getElementById('tgMoskLine'); if (el) el.textContent = msg || ''; }
+  /* GG-B01E9F: the exchange status line lives in the wallet
+     box (#tgMoskLine) AND at the foot of the floating strip
+     (#tgMoskStripLine, re-rendered with the strip) — the
+     strip is where the tap happens now, so the answer lands
+     there too. lastLine survives renderStrip's innerHTML. */
+  var lastLine = '';
+  function line(msg){
+    lastLine = msg || '';
+    var el = document.getElementById('tgMoskLine'); if (el) el.textContent = lastLine;
+    var sl = document.getElementById('tgMoskStripLine'); if (sl) sl.textContent = lastLine;
+  }
 
   /* ---- the wallet strip ---- */
   function renderStrip(){
@@ -14491,6 +14531,7 @@ discountMaxPct of the price);
         + '<div style="font-size:11px;color:#c5dbce">' + escH(costText(x.cost, L)) + (x.what === 'mint' ? ' — ' + escH(L.mintSub) : '') + (locked ? '<br>🔒 ' + escH(L.ownerOnly) : '') + '</div></div>'
         + '<button type="button" data-mosk-exch="' + x.what + '"' + (locked ? ' disabled' : '') + ' style="padding:7px 10px;border-radius:9px;border:1px solid ' + (ok ? 'rgba(232,193,90,.7)' : 'rgba(255,255,255,.18)') + ';background:' + (ok ? '#8a6a14' : 'rgba(255,255,255,.06)') + ';color:#fff;font-size:11.5px;font-weight:900;cursor:' + (locked ? 'not-allowed' : 'pointer') + ';flex:none">' + (locked ? '🔒' : L.exchBtn) + '</button></div>';
     });
+    h += '<div id="tgMoskStripLine" class="note" style="margin-top:8px">' + escH(lastLine) + '</div>';
     strip.innerHTML = h;
     strip.querySelectorAll('[data-mosk-exch]').forEach(function(b){
       b.addEventListener('click', function(){ doExchange(b.getAttribute('data-mosk-exch'), b); });
@@ -14648,12 +14689,46 @@ discountMaxPct of the price);
     var sb = document.getElementById('tgMoskSellBtn'); if (sb) sb.textContent = L.sellBtn;
   }
   var btn = document.getElementById('tgMoskBtn');
-  if (btn) btn.addEventListener('click', function(){
-    open = !open;
+  function setOpen(v){
+    open = !!v;
     var strip = document.getElementById('tgMoskStrip');
     if (strip) strip.style.display = open ? 'block' : 'none';
     if (open) renderStrip();
+  }
+  if (btn) btn.addEventListener('click', function(){ setOpen(!open); });
+  /* GG-B01E9F: a tap anywhere outside the float closes the
+     strip (the button's own tap toggles through its click). */
+  document.addEventListener('pointerdown', function(ev){
+    if (!open) return;
+    var fl = document.getElementById('tgMoskFloat');
+    if (fl && !fl.contains(ev.target)) setOpen(false);
   });
+  /* GG-B01E9F: the float is a body child now, so the module
+     itself keeps it on the wallet view only — visible while
+     #viewWallet is the shown view and the menu screen is up
+     (never mid-fight: scrMenu hides and body.playing rises).
+     Observers catch every route in: __bnavGo toggles the
+     views' .hidden, showScreen flips scrMenu's display. */
+  var floatEl = document.getElementById('tgMoskFloat');
+  function syncFloatVis(){
+    if (!floatEl) return;
+    var vw = document.getElementById('viewWallet');
+    var menu = document.getElementById('scrMenu');
+    var show = !!vw && !vw.classList.contains('hidden')
+      && !(menu && menu.style.display === 'none')
+      && !document.body.classList.contains('playing');
+    floatEl.style.display = show ? 'block' : 'none';
+    if (!show && open) setOpen(false);
+  }
+  if (window.MutationObserver){
+    var mo1 = new MutationObserver(syncFloatVis);
+    var vwEl = document.getElementById('viewWallet'); if (vwEl) mo1.observe(vwEl, { attributes: true, attributeFilter: ['class'] });
+    var mo2 = new MutationObserver(syncFloatVis);
+    var menuEl = document.getElementById('scrMenu'); if (menuEl) mo2.observe(menuEl, { attributes: true, attributeFilter: ['style', 'class'] });
+    var mo3 = new MutationObserver(syncFloatVis);
+    mo3.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  }
+  syncFloatVis();
   var sellBtn = document.getElementById('tgMoskSellBtn');
   if (sellBtn) sellBtn.addEventListener('click', doSell);
   var sellType = document.getElementById('tgMoskSellType');
