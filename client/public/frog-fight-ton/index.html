@@ -682,7 +682,12 @@ body.playing .topbar{display:none;}
 .ffbPrizeLine img.ffbPrizeFrog{width:44px;height:44px;border-radius:10px;object-fit:cover;border:2px solid #e8c15a;flex:none;animation:ffbPrizeBob 2.6s ease-in-out infinite;}
 .ffbPrizeLine img.ffbPrizeStk{width:32px;height:32px;border-radius:8px;object-fit:cover;border:1px solid rgba(232,193,90,.7);flex:none;}
 /* GG-AE551E: the same stickers inside the tournament card (prize line + podium) */
-#ffTourneyCard img.ffbPrizeStk{width:26px;height:26px;border-radius:7px;object-fit:cover;border:1px solid rgba(232,193,90,.7);vertical-align:middle;flex:none;}
+/* GG-1F73F2: the MONTHLY SPECIAL card paints the same stickers
+   (prize line + podium, incl. the 900px gold chest) — without
+   this rule they rendered at NATURAL size (512–900px), blowing
+   the card up to ~4,400px tall with horizontal overflow. It now
+   shares the weekly card's 26px sticker size exactly. */
+#ffTourneyCard img.ffbPrizeStk,#ffSpecialCard img.ffbPrizeStk{width:26px;height:26px;border-radius:7px;object-fit:cover;border:1px solid rgba(232,193,90,.7);vertical-align:middle;flex:none;}
 @keyframes ffbPrizeBob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-3px) rotate(2deg)}}
 @media (prefers-reduced-motion:reduce){.ffbPrizeLine img.ffbPrizeFrog{animation:none;}}
 /* GG-BC7363 (Goliath): the events card gets a vivid, eye-catching
@@ -6989,7 +6994,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'limpieza-1';
+const PVP_BUILD = '1f73f2-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
