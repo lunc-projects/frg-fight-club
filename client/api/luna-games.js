@@ -17404,7 +17404,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = 'b68de2-1';
+const TG_PVP_BUILD = '94c83b-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -17732,7 +17732,7 @@ async function tgMintPaidDm(order) {
        DM says what it actually cost, and warns that delivery
        stamps the fighter's −50% half-pay mark. */
     const text = order.moskito
-      ? '🆕 ¡MINT DE MOSKITOS! — ' + name + ' · 🦟 ' + TG_MOSK_MINT_PALO + ' palo + ' + TG_MOSK_MINT_HUEVAS + ' huevas\n'
+      ? '🆕 ¡MINT DE MOSKITOS! — ' + name + ' · 🦟 ' + TG_MOSK_MINT_PALO + ' madera + ' + TG_MOSK_MINT_HUEVAS + ' huevas\n'
         + 'Entrégalo desde el panel 📦 Entregas cuando puedas. Al entregarlo, la rana queda marcada −50% (bounty a la mitad).'
       : '🆕 ¡MINT PAGADO! — ' + name + ' · ' + stars + ' ⭐\n'
         + 'Entrégalo desde el panel 📦 Entregas cuando puedas.';
