@@ -7983,7 +7983,67 @@ const NFROG_RARITY_PATTERN = ['Common', 'Common', 'Common', 'Common', 'Common', 
                               'Rare', 'Rare', 'Rare', 'Rare', 'Rare', 'Rare', 'Epic', 'Epic', 'Epic', 'Legendary'];
 const NFROG_ABILITIES = ['Tongue Lash', 'Swamp Dash', 'Iron Skin', 'Venom Spit', 'Leap Slam', 'Mud Guard'];
 const NFROG_POWER_BASE = { Common: 15, Rare: 30, Epic: 48, Legendary: 70 };
-function ffmetaHandler(req, res) {
+/* GG-9D6949: an EVOLVED frog shows its evolved painting in
+   wallets too. The wallet reads this document's `image`, which
+   was always the BASE painting — evolution state lives
+   game-side (the tg:evoByAddr index, GG-A6DDA7), so a ready
+   evolution never reached the metadata. Now: when the id maps
+   to a TON token (item index = id - 1 in TG_NFT_COLLECTION)
+   whose index entry is a READY evolution, `image` serves that
+   frog's EVOLVED painting, resolved through the SAME per-frog
+   override path the game page uses (TG_EVO_ART_OVERRIDE /
+   evoArtPath in frog-fight-ton/index.html — mirrored below,
+   keyed by the NEW collection's raw item addresses; a ready
+   evolution without an override resolves to the frog's OWN
+   base class painting in the TON art folder, exactly like
+   evoArtPath). PENDING evolution -> base image (matches
+   in-game); no evolution -> base image; ANY lookup failure ->
+   base image (fail toward the previous behavior, never a
+   broken payload). Name, description and attributes never
+   change — only `image`, and only for ready-evolved tokens. */
+const FFMETA_EVO_ART_OVERRIDE = {
+  '0:71e2fef0f3b47ab69274a14080704761a3efcb3b51cb42b973187c6f530883ee': 'newfrog-art/evo-004-red.webp',
+  '0:88872295e2ffe3e7c20504d16f4b20b0a196d76d2c09ed53cbbd82a73f5f3e0c': 'newfrog-art/evo-cosmo-orange.webp',
+  '0:fb6af6f01d5f51865057fa8a66c0efefc333f007562c74689231037ad656f1de': 'newfrog-art/evo-010-violet.webp',
+};
+const FFMETA_TON_ART_BASE = 'https://frg-fight-club.vercel.app/frog-fight-ton/';
+let ffmetaItemAddrCache = { at: 0, byIndex: null };
+const FFMETA_ITEM_CACHE_MS = 5 * 60 * 1000;
+/* id -> TON item raw address, via the collection's item list
+   on tonapi (the same source tgNftsFor reads), cached in
+   memory for FFMETA_ITEM_CACHE_MS. '' when the id has no TON
+   item or the read failed with a cold cache. The limit stays
+   at 100: tonapi's anonymous tier rejects a larger one. */
+async function ffmetaTonItemAddr(n) {
+  const now = Date.now();
+  if (!ffmetaItemAddrCache.byIndex || (now - ffmetaItemAddrCache.at) > FFMETA_ITEM_CACHE_MS) {
+    try {
+      const j = await tgFetchJson('https://tonapi.io/v2/nfts/collections/' + encodeURIComponent(TG_NFT_COLLECTION) + '/items?limit=100&offset=0', 8000);
+      const list = (j && Array.isArray(j.nft_items)) ? j.nft_items : [];
+      const byIndex = new Map();
+      for (const it of list) {
+        const ix = Math.floor(Number(it && it.index));
+        const raw = tgTonRaw(String((it && it.address) || ''));
+        if (ix >= 0 && raw) byIndex.set(ix, raw);
+      }
+      if (byIndex.size) ffmetaItemAddrCache = { at: now, byIndex };
+    } catch (e) { /* keep any previous cache; cold failure = no mapping */ }
+  }
+  return ffmetaItemAddrCache.byIndex ? (ffmetaItemAddrCache.byIndex.get(n - 1) || '') : '';
+}
+/* The evolved painting URL for ffmeta id n, or '' when the
+   token is not ready-evolved (or anything failed). */
+async function ffmetaEvolvedImage(n, cls) {
+  try {
+    const raw = await ffmetaTonItemAddr(n);
+    if (!raw) return '';
+    const evo = await tgEvoIndexGet(raw, Date.now());
+    if (!evo || evo.state !== 'ready') return '';
+    const rel = FFMETA_EVO_ART_OVERRIDE[raw] || ('newfrog-art/' + String(cls || '').toLowerCase() + '.webp');
+    return rel ? (FFMETA_TON_ART_BASE + rel) : '';
+  } catch (e) { return ''; }
+}
+async function ffmetaHandler(req, res) {
   /* GG-A0B446: TON indexers fetch this URL with the item cell's 0x01
      off-chain tag byte folded into the id (id=\x011 for token 1), so
      strip every non-digit before parsing — clean ids are unchanged. */
@@ -7996,10 +8056,12 @@ function ffmetaHandler(req, res) {
   const power = NFROG_POWER_BASE[rarity] + ((n * 13) % 16);
   const pad = String(n).padStart(3, '0');
   const name = 'Frog Fighter #' + pad;
+  const baseImage = 'https://frg-fight-club.vercel.app/frog-fight/newfrog-art/' + cls.toLowerCase() + '.jpg?e=' + pad;
+  const image = (await ffmetaEvolvedImage(n, cls)) || baseImage;
   res.setHeader('Cache-Control', 'public, max-age=86400');
   res.status(200).json({
     name,
-    image: 'https://frg-fight-club.vercel.app/frog-fight/newfrog-art/' + cls.toLowerCase() + '.jpg?e=' + pad,
+    image,
     description: name + ' — a Frog Fighter NFT for the Frog Fight game. ' + cls + ' class · ' + rarity + ' · Ability: ' + ability + ' · Power ' + power + '.',
     attributes: [
       { trait_type: 'Collection', value: 'Frog Fighter' },
@@ -16821,7 +16883,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '830403-1';
+const TG_PVP_BUILD = '9d6949-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
