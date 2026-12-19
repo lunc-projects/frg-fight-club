@@ -13605,6 +13605,67 @@ function tgSaleHistoryKeep(l, doneField, now) {
   const doneAt = Number(l[doneField] || l.paidAt || l.created || 0);
   return !(doneAt > 0 && now - doneAt > TG_SALE_HISTORY_MS);
 }
+/* GG-7A9C0C: SALE STATS for the Sunflower-shaped market
+   (Goliath's captures). The four public board reads gain
+   stats computed from the STORED completed records — the
+   same records GG-93D9C0 keeps forever (its 24h filter is a
+   view filter on the seller's own lists only, never a
+   deletion). READ-ONLY: nothing here writes, settles or
+   reprices anything. Per key (a fighter token, a moskito
+   type, an arena id, the huevas item): how many sales ever
+   completed, and the latest one's price + instant. For the
+   fungible boards (moskito types, huevas) the per-unit
+   price history also feeds the detail sheet's Cambio 24 h /
+   Cambio 7 d boxes — a box exists ONLY when BOTH the
+   current window and the prior window hold at least one
+   real sale (average per-unit price now vs before); with
+   less data the box is null and the page renders nothing —
+   never an invented number. */
+function tgAggSales(rows, isDone, keyOf, priceOf, atOf, unitOf) {
+  const map = new Map();
+  for (const l of rows || []) {
+    if (!l || !isDone(l)) continue;
+    const at = Number(atOf(l)) || 0;
+    if (!(at > 0)) continue;
+    const key = keyOf(l);
+    let e = map.get(key);
+    if (!e) { e = { count: 0, lastAt: 0, lastPrice: 0, lastUnit: 0, sales: [] }; map.set(key, e); }
+    e.count++;
+    const price = Math.floor(Number(priceOf(l)) || 0);
+    const unit = unitOf ? (Number(unitOf(l)) || 0) : 0;
+    if (at >= e.lastAt) { e.lastAt = at; e.lastPrice = price; e.lastUnit = unit; }
+    if (unitOf && unit > 0) e.sales.push({ unit, at });
+  }
+  return map;
+}
+function tgSaleChange(sales, now, winMs) {
+  let curSum = 0, curN = 0, priSum = 0, priN = 0;
+  for (const s of sales || []) {
+    if (s.at > now - winMs && s.at <= now) { curSum += s.unit; curN++; }
+    else if (s.at > now - 2 * winMs && s.at <= now - winMs) { priSum += s.unit; priN++; }
+  }
+  if (!curN || !priN) return null;
+  const from = priSum / priN, to = curSum / curN;
+  if (!(from > 0)) return null;
+  const r2 = (n) => Math.round(n * 100) / 100;
+  return { pct: Math.round(((to - from) / from) * 1000) / 10, from: r2(from), to: r2(to) };
+}
+function tgSaleStatView(e, withChange, now) {
+  if (!e) {
+    const v0 = { salesCount: 0, lastSale: null };
+    if (withChange) { v0.change24h = null; v0.change7d = null; }
+    return v0;
+  }
+  const v = {
+    salesCount: e.count,
+    lastSale: e.lastAt > 0 ? { priceStars: e.lastPrice, unitStars: Math.round(e.lastUnit * 100) / 100, at: e.lastAt } : null,
+  };
+  if (withChange) {
+    v.change24h = tgSaleChange(e.sales, now, 24 * 3600 * 1000);
+    v.change7d = tgSaleChange(e.sales, now, 7 * 24 * 3600 * 1000);
+  }
+  return v;
+}
 /* The fuller view the seller / buyer of a listing see in
    their own market sections (tgMarketMine) — the settlement
    state the public board never shows. */
@@ -17263,7 +17324,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = 'b01e9f-1';
+const TG_PVP_BUILD = '7a9c0c-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -18348,11 +18409,20 @@ export async function tgHandler(req, res) {
          snapshotted at listing time: even the evolver's own
          listing of the evolved #010 rendered unevolved. */
       const evoMap = await tgEvoGlobalMap(liveRows.map((l) => l.itemAddress));
+      /* GG-7A9C0C: this token's sale stats off the stored
+         completed records (see tgAggSales) — read-only. */
+      const saleStats = tgAggSales(all,
+        (l) => l.status === 'completed',
+        (l) => tgTonRaw(l.itemAddress),
+        (l) => Number(l.paidStars || l.priceStars || 0),
+        (l) => Number(l.completedAt || l.paidAt || l.created || 0),
+        null);
       const live = liveRows.map((l) => {
         const pub = tgMarketPublic(l);
         pub.halfPay = flags.has(tgTonRaw(l.itemAddress));
         const e = evoMap.get(tgTonRaw(l.itemAddress));
         pub.evo = e ? { color: e.color, state: e.state } : null;
+        pub.stats = tgSaleStatView(saleStats.get(tgTonRaw(l.itemAddress)), false, Date.now());
         return pub;
       });
       return res.status(200).json({ ok: true, listings: live });
@@ -18367,8 +18437,21 @@ export async function tgHandler(req, res) {
         .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
         .map(tgMoskMktPublic);
       const prices = await tgGetPrices();
+      /* GG-7A9C0C: per-TYPE sale stats off the stored sold
+         records (see tgAggSales) — read-only; the change
+         boxes ride along, gated on real sales in both
+         windows. */
+      const nowM = Date.now();
+      const moskAgg = tgAggSales(all,
+        (l) => l.status === 'sold',
+        (l) => String(l.type || ''),
+        (l) => Number(l.totalStars || 0),
+        (l) => Number(l.soldAt || l.paidAt || l.created || 0),
+        (l) => (Number(l.qty) > 0 ? Number(l.totalStars || 0) / Number(l.qty) : 0));
+      const moskStats = {};
+      for (const tp of ['palo', 'plata', 'brill']) moskStats[tp] = tgSaleStatView(moskAgg.get(tp), true, nowM);
       return res.status(200).json({
-        ok: true, listings: live,
+        ok: true, listings: live, stats: moskStats,
         fixed: { palo: tgMoskUnitPrice('palo', prices), plata: tgMoskUnitPrice('plata', prices), brill: tgMoskUnitPrice('brill', prices) },
         minLot: TG_MOSK_MIN_LOT, taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL, taxFloorPct: TG_MOSK_TAX_FLOOR_PCT,
       });
@@ -18378,10 +18461,23 @@ export async function tgHandler(req, res) {
        through the Stars payment paths (product 'arena:<id>'). */
     if (action === 'tgArenaList') {
       const all = await tgArenaAll();
+      /* GG-7A9C0C: per-ARENA sale stats off the stored sold
+         records (see tgAggSales) — read-only, attached to
+         each live listing of that arena. */
+      const arenaAgg = tgAggSales(all,
+        (l) => l.status === 'sold',
+        (l) => String(Math.floor(Number(l.bgId) || 0)),
+        (l) => Number(l.paidStars || l.priceStars || 0),
+        (l) => Number(l.soldAt || l.paidAt || l.created || 0),
+        null);
       const live = all
         .filter(l => l && l.status === 'live')
         .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
-        .map(tgArenaPublic);
+        .map((l) => {
+          const pub = tgArenaPublic(l);
+          pub.stats = tgSaleStatView(arenaAgg.get(String(Math.floor(Number(l.bgId) || 0))), false, Date.now());
+          return pub;
+        });
       return res.status(200).json({
         ok: true, listings: live,
         minStars: TG_ARENA_MIN_STARS, maxStars: TG_ARENA_MAX_STARS,
@@ -18403,8 +18499,19 @@ export async function tgHandler(req, res) {
         .filter(l => l && l.status === 'live')
         .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
         .map(tgHuevasPublic);
+      /* GG-7A9C0C: the huevas item's sale stats off the
+         stored sold records (see tgAggSales) — read-only;
+         huevas are one item, so one stats block, change
+         boxes included (gated on real sales). */
+      const huevAgg = tgAggSales(all,
+        (l) => l.status === 'sold',
+        () => 'all',
+        (l) => Number(l.totalStars || 0),
+        (l) => Number(l.soldAt || l.paidAt || l.created || 0),
+        (l) => (Number(l.qty) > 0 ? Number(l.totalStars || 0) / Number(l.qty) : 0));
+      const huevStats = tgSaleStatView(huevAgg.get('all'), true, Date.now());
       return res.status(200).json({
-        ok: true, listings: live,
+        ok: true, listings: live, stats: huevStats,
         minLot: TG_HUEVAS_MIN_LOT, minStars: TG_HUEVAS_MIN_STARS, maxStars: TG_HUEVAS_MAX_STARS,
         taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL, taxFloorPct: TG_MOSK_TAX_FLOOR_PCT,
       });
