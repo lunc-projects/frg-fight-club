@@ -7233,7 +7233,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'b7766c-1';
+const PVP_BUILD = '028eee-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -7778,6 +7778,15 @@ $('tgPvpDeclineBtn').onclick = tgpDecline;
    inside the game (the bot DM is the other half). */
 setInterval(tgpCheckIncoming, 5000);
 setTimeout(tgpCheckIncoming, 2500);
+/* GG-028EEE: and the moment the player comes back to the
+   game. The DM lands in the BOT CHAT — the challenged reads
+   it there and switches back to the webview, whose timers
+   were throttled while backgrounded; without this hook his
+   first seconds back ran on the stale interval tick, and on
+   a page old enough to gate the poll behind a fight he saw
+   nothing at all (Azmel, GG-028EEE). tgpCheckIncoming keeps
+   its own gates (never during a live PvP match or entry). */
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tgpCheckIncoming(); });
 window.addEventListener('pagehide', () => { if (TG_PVP) tgpCall('tgPvpLeave', { matchId: TG_PVP.id }); });
 
 /* ================= boot ================= */
@@ -11300,17 +11309,42 @@ discountMaxPct of the price);
      webview kept alive across a deploy — reload ONCE so the
      fresh page loads, guarded per server build in
      sessionStorage so a page that still comes back old never
-     loops. Returns true when a reload was started. */
+     loops. Returns true when a reload was started.
+     GG-028EEE: the reload is DEFERRED, never dropped, while a
+     fight owns the screen. The old shape returned false when
+     called at a busy moment and nothing ever retried it: a
+     player grinding AI fights (G stays set through the fight
+     AND the game-over screen) whose webview survived the
+     GG-B7766C deploy never healed inside any of the three
+     5-minute challenge windows Goliath sent Azmel — his page
+     still carried the pre-B7766C `if (G) return` incoming
+     gate, so the bot DM arrived but the in-game sheet never
+     appeared (live trace on GG-028EEE: three challenges born
+     active server-side, all expired unanswered). Now a
+     mismatch seen while busy is STASHED (ffPendingBuild) and
+     a 3s watcher fires the same once-per-build reload the
+     moment no fight, no PvP match and no PvP entry owns the
+     screen. A live match is never interrupted: while TG_PVP
+     is set the watcher simply keeps waiting. */
+  let ffPendingBuild = '';
+  function ffBuildBusy(){
+    try { if (typeof TG_PVP !== 'undefined' && TG_PVP) return true; } catch (e) {}
+    try { if (typeof TGP !== 'undefined' && TGP && TGP.entering) return true; } catch (e) {}
+    try { if (typeof G !== 'undefined' && G) return true; } catch (e) {}
+    return false;
+  }
   function pvpBuildGuard(srvBuild){
     try {
-      if (srvBuild && srvBuild !== PVP_BUILD && sessionStorage.getItem('ffPvpBuildReload') !== srvBuild) {
-        sessionStorage.setItem('ffPvpBuildReload', srvBuild);
-        location.reload();
-        return true;
-      }
+      if (!srvBuild || srvBuild === PVP_BUILD) { ffPendingBuild = ''; return false; }
+      if (sessionStorage.getItem('ffPvpBuildReload') === srvBuild) { ffPendingBuild = ''; return false; }
+      if (ffBuildBusy()) { ffPendingBuild = srvBuild; return false; }
+      sessionStorage.setItem('ffPvpBuildReload', srvBuild);
+      location.reload();
+      return true;
     } catch (e) {}
     return false;
   }
+  setInterval(function(){ if (ffPendingBuild && !ffBuildBusy()) pvpBuildGuard(ffPendingBuild); }, 3000);
 
   /* --- boot: register (referral rides the first hello), then go --- */
   /* GG-290458: only a ref_<id> start_param is a referral —
@@ -11320,8 +11354,11 @@ discountMaxPct of the price);
   call('tgHello', { ref: startParam.indexOf('ref_') === 0 ? startParam : '', name: profName() }).then(function(res){
     if (res.d && res.d.tg && res.d.ok) {
       /* GG-C6C750: stale-page self-heal (see pvpBuildGuard).
-         Runs on this boot hello, never on the 30s state pull,
-         so a match in progress is never interrupted. */
+         Runs on this boot hello; GG-028EEE also feeds it from
+         the state pulls below — safe now that the guard
+         DEFERS the reload while a fight owns the screen
+         instead of dropping the mismatch. At boot no fight
+         can exist yet, so a mismatch here reloads at once. */
       if (pvpBuildGuard(res.d.pvpBuild)) return;
       ready = true;
       var gn = document.getElementById('tgGuestNote'); if (gn) gn.style.display = 'none';
@@ -11365,14 +11402,14 @@ discountMaxPct of the price);
   }).catch(function(){ try { if (window.__splashGate) window.__splashGate('state'); } catch (e) {} });
   setInterval(function(){
     if (!ready) return;
-    call('tgState', {}).then(function(res){ if (res.d && res.d.tg && res.d.ok) applyState(res.d); }).catch(function(){});
+    call('tgState', {}).then(function(res){ if (res.d && res.d.tg && res.d.ok) { applyState(res.d); pvpBuildGuard(res.d.pvpBuild); } }).catch(function(){});
   }, 30000);
   /* GG-9E5C50: the payment sheet asks for a fresh state after
      a completed purchase (goods credited / balance debited
      server-side) — same pull the 30s loop makes, on demand. */
   window.__tgStateRefresh = function(){
     if (!ready) return;
-    call('tgState', {}).then(function(res){ if (res.d && res.d.tg && res.d.ok) applyState(res.d); }).catch(function(){});
+    call('tgState', {}).then(function(res){ if (res.d && res.d.tg && res.d.ok) { applyState(res.d); pvpBuildGuard(res.d.pvpBuild); } }).catch(function(){});
   };
   /* GG-196E47: the boot guard re-runs when the webview comes
      back to the foreground. A Telegram webview RESUMED from
@@ -11380,14 +11417,15 @@ discountMaxPct of the price);
      self-heal could not reach it and it would sit on an old
      build indefinitely (the FINDINGS' residual hole). The
      check is one tgState read and the same once-per-build
-     sessionStorage guard; it NEVER fires mid-match — a live
-     PvP match (TG_PVP set) or any running fight (G set) skips
-     it entirely, exactly like the 30s state pull never
-     reloads. */
+     sessionStorage guard. GG-028EEE: the handler no longer
+     pre-skips while a fight runs — the guard itself now
+     STASHES the mismatch in that case and its watcher
+     applies the reload when the player reaches the menu, so
+     a fight-loop player is healed instead of skipped
+     forever; a live PvP match still never reloads (the
+     guard's busy check covers TG_PVP). */
   document.addEventListener('visibilitychange', function(){
     if (document.visibilityState !== 'visible' || !ready) return;
-    try { if (typeof TG_PVP !== 'undefined' && TG_PVP) return; } catch (e) {}
-    try { if (typeof G !== 'undefined' && G) return; } catch (e) {}
     call('tgState', {}).then(function(res){
       if (res.d && res.d.tg && res.d.ok) pvpBuildGuard(res.d.pvpBuild);
     }).catch(function(){});
