@@ -3647,6 +3647,21 @@ const RIVAL_BONE_CUT = {
   5: 'newfrog-fight/rival-bone-6.webp'
 };
 function rivalCutUrl(ci){ return RIVAL_BONE_CUT[ci] || cutUrl(RIVAL_COLL[ci], RIVAL_ART[ci]); }
+/* GG-14E6C1: the ONLY URLs allowed to become a fighter's in-arena
+   sprite. Every verified cutout in this game is a LOCAL file (the
+   /frog-art/ manifest set, the newfrog-fight/ cut set, the bone
+   rivals, the evolution cuts). A painting path (newfrog-art/*), a
+   remote URL, or an empty value is NOT a cutout: the gate returns
+   null and the fighter stands in with the placeholder toon frog —
+   a framed painting never enters the arena. (Azmel's rival once
+   fought as the flat Green class painting, background and all,
+   because an empty cutout resolution fell back to framed art.) */
+function ffFightCutUrl(u){
+  if (!u || typeof u !== 'string') return null;
+  if (u.indexOf('newfrog-art/') >= 0) return null;
+  if (/^https?:\/\//i.test(u) || u.indexOf('//') === 0) return null;
+  return u;
+}
 /* The run's ladder maps a fight POSITION (0..6) to a rival character
    index — the first six are shuffled every run (see buildLadder). */
 function ladderChar(pos){ return (G && G.ladder) ? G.ladder[pos] : pos; }
@@ -3745,8 +3760,8 @@ function loadCutman(){
     /* a match already running snapshotted null cuts before the manifest
        arrived — re-snapshot its fighters so they upgrade in place */
     if (G && G.p && G.r && G.mode === '2d'){
-      G.p.cut = artImg(playerCutUrl(), true);
-      G.r.cut = artImg(rivalCutUrl(ladderChar(G.rivalIdx)), true);
+      G.p.cut = artImg(ffFightCutUrl(playerCutUrl()), true);
+      G.r.cut = artImg(ffFightCutUrl(rivalCutUrl(ladderChar(G.rivalIdx))), true);
     }
   }).catch(() => { cutmanLoading = false; });
 }
@@ -3777,12 +3792,15 @@ function playerCutUrl(){
 /* ---- one living NFT-art cutout; same fighter state as drawFrog ---- */
 function drawArtFrog(f, time){
   const cut = (f.cut && f.cut.ok && !f.cut.failed) ? f.cut : null;
-  /* this token HAS a cutout: while it loads/retries (or if it ultimately
-     fails) the placeholder frog stands in — the framed card is never
-     shown in-fight for a token that has a cutout */
-  if (f.cut && !cut){ drawFrog(f, time); return; }
-  const rec = cut || f.art;
-  if (!rec || rec.failed || !rec.ok){ drawFrog(f, time); return; }
+  /* GG-14E6C1: an arena sprite is ONLY ever a verified cutout. If
+     the cutout has not landed yet (or failed, or the fighter never
+     had one) the placeholder toon frog stands in — the framed
+     painting (f.art) is NEVER drawn in-fight; the old framed-card
+     branch below is gone. That fallback is what put the flat
+     Green class painting, background and all, in front of Azmel
+     as his rival. */
+  if (!cut){ drawFrog(f, time); return; }
+  const rec = cut;
   const S = 210 * (f.scale || 1), ph = f.phase || 0;
   ctx.save();
   ctx.translate(f.x, FLOOR);
@@ -3810,21 +3828,6 @@ function drawArtFrog(f, time){
     if (f.state === 'block'){ ctx.save(); ctx.globalAlpha = .30; try { ctx.filter = 'brightness(1.5) hue-rotate(160deg)'; } catch(e){} ctx.drawImage(rec.img, cx0, cy0, W, H); ctx.restore(); }
     if (f.flash > 0){ ctx.save(); ctx.globalAlpha = Math.min(0.7, f.flash * 2.4); try { ctx.filter = 'brightness(2.8) saturate(.3)'; } catch(e){} ctx.drawImage(rec.img, cx0, cy0, W, H); ctx.restore(); }
     ctx.restore();
-  } else {
-  const x0 = -S / 2, y0 = -S + 4;
-  ctx.save();
-  rr(x0, y0, S, S, 20); ctx.clip();
-  ctx.drawImage(rec.img, x0, y0, S, S);
-  /* glossy toon sweep */
-  const gr = ctx.createLinearGradient(0, y0, 0, y0 + S);
-  gr.addColorStop(0, 'rgba(255,255,255,.22)'); gr.addColorStop(0.45, 'rgba(255,255,255,0)');
-  ctx.fillStyle = gr; ctx.fillRect(x0, y0, S, S);
-  if (f.state === 'block'){ ctx.fillStyle = 'rgba(110,200,255,.30)'; ctx.fillRect(x0, y0, S, S); }
-  if (f.flash > 0){ ctx.globalAlpha = Math.min(0.8, f.flash * 2.8); ctx.fillStyle = '#fff'; ctx.fillRect(x0, y0, S, S); ctx.globalAlpha = 1; }
-  ctx.restore();
-  rr(x0, y0, S, S, 20); ctx.lineWidth = 5;
-  ctx.strokeStyle = (G && f === G.p) ? '#ffb52e' : '#37474f'; ctx.stroke();
-  ctx.restore();
   }
   /* block shield arc (mirrors the toon frog's) */
   if (f.state === 'block'){
@@ -4073,14 +4076,16 @@ function startMatchGo(idx, fresh){
   G.r = mkFighter(565, -1, rv.skin, rv.name, rHp, rv.glove);
   G.r.dmgMul = rDmg; G.r.ai = { nextThink:0.5, moveDir:0, blockUntil:0, lastAtk:-10 };
   G.mode = gameMode;
-  const pCutU = playerCutUrl(), rCutU = rivalCutUrl(ci);
+  const pCutU = ffFightCutUrl(playerCutUrl()), rCutU = ffFightCutUrl(rivalCutUrl(ci));
   G.p.cut = artImg(pCutU, true);
   G.r.cut = artImg(rCutU, true);
-  /* GG-7E62F9: framed art is drawn in-fight ONLY by a fighter with
-     no cutout — when a cutout exists, skip its (possibly multi-MB)
-     fetch entirely */
-  G.p.art = pCutU ? null : artImg(playerFightArtUrl());
-  G.r.art = rCutU ? null : artImg(rivalArtUrl(ci));
+  /* GG-14E6C1: fighters no longer carry framed art into the arena
+     at all — drawArtFrog never draws it (GG-7E62F9 already skipped
+     the fetch when a cutout exists; now a fighter whose cutout
+     does not resolve stands in with the placeholder toon frog
+     instead of the painting, so the framed fetch never happens). */
+  G.p.art = null;
+  G.r.art = null;
   if (ci === RIVALS.length - 1) G.r.scale = 1.3; /* the King is the biggest Kaiju in the pond — he fights BIG */
   /* GG-7E62F9: hold on the VS screen until both fighters' in-fight
      images are ready — no more background-only stage at fight
@@ -7233,7 +7238,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '028eee-1';
+const PVP_BUILD = '14e6c1-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -7308,8 +7313,15 @@ function tgPvpEnterMatch(m){
        drawArtFrog reads record fields (rec.ok / rec.img): a truthy
        string looked like a cutout that never finishes loading, so
        both fighters stood as placeholder toon frogs forever. */
-    fg.cut = artImg(d.cutUrl || null, true);
-    fg.art = d.cutUrl ? null : artImg(d.artUrl || null);
+    /* GG-14E6C1: the descriptor's cutUrl passes the same gate as
+       every other arena sprite (a painting path or a remote URL
+       is refused) and framed art is never carried into the arena:
+       a fighter whose descriptor brings no verified cutout stands
+       in with the placeholder toon frog — never the painting the
+       descriptor may carry as artUrl (that is how the Green class
+       painting once reached Azmel's arena as his rival). */
+    fg.cut = artImg(ffFightCutUrl(d.cutUrl || null), true);
+    fg.art = null;
     fg.bgId = Math.max(0, Math.floor(Number(d.bg) || 0)); /* GG-1404B3: the descriptor's background id */
     return fg;
   };
