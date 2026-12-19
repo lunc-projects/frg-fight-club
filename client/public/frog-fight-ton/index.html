@@ -1860,43 +1860,27 @@ body.playing #tgStrip{display:none!important}
       <div id="tgMktHomeBody"></div>
     </div>
 
-    <!-- GG-E358D9 (Goliath): 💰 VENDER — ONE sales card for
-         the whole game, the boost shop's folder technique
-         (GG-372765): three folders — 🐸 Ranas Luchadoras,
-         🦟 Moskitos, 🏟️ Arenas. Each folder opens
-         #tgSellSheet with the player's sellable items in
-         rows (image · description) -> a price step -> the
-         EXISTING sell action of that market, and his live
-         listings with their CANCELAR button. The standalone
-         sell forms that used to sit inside #ffmktCard are
-         removed: this card is the only way to sell. The
-         organizer moves it into the Market view right
-         above #ffmktCard. -->
-    <div class="card" id="tgSellCard">
-      <div class="subTitle" style="margin-bottom:4px">💰 <span id="tgSellTitle">VENDER</span></div>
-      <p class="note" id="tgSellNote" style="margin:2px 0 8px"></p>
-      <div id="tgSellFolders">
-        <button type="button" class="ffbFolder" data-sellfolder="fighters"><span>🐸</span><span id="tgSellFolderFighters">RANAS LUCHADORAS</span><span class="cnt" id="tgSellCntFighters"></span></button>
-        <button type="button" class="ffbFolder" data-sellfolder="moskitos"><span>🦟</span><span id="tgSellFolderMosk">MOSKITOS</span><span class="cnt" id="tgSellCntMosk"></span></button>
-        <button type="button" class="ffbFolder" data-sellfolder="arenas"><span>🏟️</span><span id="tgSellFolderArenas">ARENAS</span><span class="cnt" id="tgSellCntArenas"></span></button>
-        <button type="button" class="ffbFolder" data-sellfolder="huevas"><span>🥚</span><span id="tgSellFolderHuevas">HUEVAS</span><span class="cnt" id="tgSellCntHuevas"></span></button>
-      </div>
-      <div id="tgSellLine" class="note" style="margin-top:8px"></div>
-    </div>
+    <!-- GG-497D74 (cleanup): the 💰 VENDER card that used to
+         sit here is GONE — GG-7A9C0C's market home carries
+         the 💰 Vender row, and the folder list (🐸 Fighters ·
+         🦟 Moskitos · 🏟️ Arenas · 🥚 Huevas) now lives
+         INSIDE the ONE sales sheet (#tgSellSheet, below):
+         the row opens the sheet ON the folders, a folder
+         opens its list, the price step and the live
+         listings follow in the same sheet. Every sell
+         action (and payload) of the GG-E358D9 module is
+         unchanged — only the card's home moved. -->
 
     <div class="card" id="ffmktCard">
-      <div class="subTitle" style="margin-bottom:4px">🐸 <span data-i="ffmktTitle">P2P MARKET</span></div>
-      <!-- GG-D1123E (Goliath): the P2P explainer paragraph
-           (data-i ffmktTxt) was removed at his request — struck
-           through in his photo. It was static text painted by
-           applyI18n; the market itself is untouched. -->
-      <div id="ffmktBody"><p class="note" data-i="ffmktEmpty">No Frog Fight GRAM fighters are listed yet — be the first to sell one.</p></div>
-      <!-- GG-E358D9 (Goliath): the standalone SELL YOUR FIGHTER
-           form (NFT picker + price row) is GONE — selling now
-           lives in ONE place, the 💰 VENDER card's folders
-           (#tgSellCard, above this card). #ffmktLine stays: it
-           is the status line of the MIS VENTAS actions below
-           (cancel / sign transfer / verify). -->
+      <!-- GG-AEC61F (cleanup): the old in-view 🐸 P2P MARKET
+           fighter board (title + #ffmktBody card grid) is
+           GONE — fighter buying lives on the GG-7A9C0C
+           Luchadores grid + detail sheet. ffmktLoad() still
+           runs its data load: it keeps the pay sheet's P2P
+           snapshot (window.__tgP2pItem) fresh and drives
+           MIS VENTAS below. #ffmktLine stays: it is the
+           status line of the MIS VENTAS actions (cancel /
+           sign transfer / verify). -->
       <div id="ffmktLine" class="note" style="margin-top:8px"></div>
       <div class="subTitle" style="margin:12px 0 4px">📋 <span data-i="ffmktMineTitle">MY LISTINGS</span></div>
       <div id="ffmktMine"><p class="note" data-i="ffmktMineEmpty">No listings of yours yet.</p></div>
@@ -1926,21 +1910,15 @@ body.playing #tgStrip{display:none!important}
            per type, GG-21D864). The tgMoskMine read itself is
            untouched: the folder and the sold history ride it
            as before. -->
-      <!-- GG-698B4D: the P2P ARENA market — its own section of
-           this view (Goliath): the background skins (renamed
-           ARENAS by this same build) trade player-to-player at
-           the seller's own Stars price; listing escrows the
-           arena out of the seller's owned set, buying settles
-           instantly through the SAME Stars pay sheet as every
-           good here (kind 'arena'), and the seller receives
-           the price minus the sale tax (GG-08E5EF: the
-           moskito tax — 50% less 10 points per brillante he
-           holds, to the house). The module after the moskito
-           module drives it (tgArenaList / tgArenaSell /
-           tgArenaCancel / tgArenaMine). -->
-      <div class="subTitle" style="margin:14px 0 4px">🏟️ <span id="tgArenaMktTitle">ARENA MARKET</span></div>
-      <p class="note" id="tgArenaMktNote" style="margin:2px 0 8px"></p>
-      <div id="tgArenaMktBody"></div>
+      <!-- GG-EA82BF (cleanup): the old in-view 🏟️ ARENA
+           MARKET section (title + note + #tgArenaMktBody
+           grid, GG-698B4D) is GONE — arena buying lives on
+           the GG-7A9C0C Arenas grid + detail sheet. The
+           arena module still runs its data load: it keeps
+           the pay sheet's arena snapshot
+           (window.__tgArenaItem) fresh and answers the
+           state-push applies; only its in-view board
+           render is gone. -->
       <!-- GG-38B258: the P2P HUEVAS market — its own section of
            this view (Goliath, the GG-32FE30 design): huevas
            trade player-to-player in lots of 100+ at the
@@ -1951,23 +1929,23 @@ body.playing #tgStrip{display:none!important}
            every good here (kind 'huevas') and the seller
            receives the price minus the moskito sale tax.
            SELLING is owners-only and lives in the 💰 VENDER
-           card's 🥚 folder. The module after the arena module
+           🥚 folder (in the #tgSellSheet since GG-497D74).
+           The module after the arena module
            drives it (tgHuevasList / tgHuevasSell /
            tgHuevasCancel / tgHuevasMine). -->
       <div class="subTitle" style="margin:14px 0 4px">🥚 <span id="tgHuevasMktTitle">HUEVAS MARKET</span></div>
       <p class="note" id="tgHuevasMktNote" style="margin:2px 0 8px"></p>
       <div id="tgHuevasMktBody"></div>
       <!-- GG-E358D9: the standalone SELL AN ARENA form is
-           GONE — arenas sell from the 💰 VENDER card's
-           🏟️ folder (#tgSellCard).
+           GONE — arenas sell from the 💰 VENDER 🏟️ folder
+           (in the #tgSellSheet since GG-497D74).
            GG-765C2E (Goliath): the MY ARENA LISTINGS section
            that sat here is REMOVED, same ruling as the
            moskito lots (GG-A75017) — it duplicated the 💰
            VENDER 🏟️ folder, which is now the ONLY place a
            seller sees and cancels his live arena listings.
-           The buyer board above stays a card grid; the
-           tgArenaMine read itself is untouched (the folder
-           rides it as before). -->
+           The tgArenaMine read itself is untouched (the
+           folder rides it as before). -->
       <!-- GG-917CC4 + GG-8B4FF3: the 🔑 one-time-approval panel moved
            to Goliath's ADMIN tab at his request — it no longer sits
            on this market screen. -->
@@ -2254,17 +2232,30 @@ body.playing #tgStrip{display:none!important}
     </div>
   </div>
 
-  <!-- GG-E358D9 (Goliath): the SALES sheet — the 💰 VENDER
-     card's folders open this body-level bottom sheet (same
-     family as #ffbListSheet, same z-step: 415, one below
-     the pay sheet's 420). One body div serves all three
-     folders and both steps (the item rows, then the price
-     step); the sales module at the end of this file renders
-     it. -->
+  <!-- GG-E358D9 (Goliath): the SALES sheet — this body-level
+     bottom sheet (same family as #ffbListSheet, same z-step:
+     415, one below the pay sheet's 420) serves the whole
+     sell flow. GG-497D74: the folder list now lives HERE
+     (#tgSellFoldersHome, the sheet's first step) — the
+     market home's 💰 Vender row opens the sheet ON the
+     folders; a folder swaps the body to its item rows, then
+     the price step; the live listings ride the same body.
+     #tgSellLine (the module's feedback line) sits under the
+     body so it survives every step swap. -->
   <div id="tgSellSheet" role="dialog" aria-modal="true">
     <div class="ffGuideCard">
       <div class="ffSetHead"><b id="tgSellSheetTitle">💰</b><button type="button" id="tgSellSheetClose" aria-label="Close">✖</button></div>
+      <div id="tgSellFoldersHome">
+        <p class="note" id="tgSellNote" style="margin:2px 0 8px"></p>
+        <div id="tgSellFolders">
+          <button type="button" class="ffbFolder" data-sellfolder="fighters"><span>🐸</span><span id="tgSellFolderFighters">RANAS LUCHADORAS</span><span class="cnt" id="tgSellCntFighters"></span></button>
+          <button type="button" class="ffbFolder" data-sellfolder="moskitos"><span>🦟</span><span id="tgSellFolderMosk">MOSKITOS</span><span class="cnt" id="tgSellCntMosk"></span></button>
+          <button type="button" class="ffbFolder" data-sellfolder="arenas"><span>🏟️</span><span id="tgSellFolderArenas">ARENAS</span><span class="cnt" id="tgSellCntArenas"></span></button>
+          <button type="button" class="ffbFolder" data-sellfolder="huevas"><span>🥚</span><span id="tgSellFolderHuevas">HUEVAS</span><span class="cnt" id="tgSellCntHuevas"></span></button>
+        </div>
+      </div>
       <div id="tgSellSheetBody"></div>
+      <div id="tgSellLine" class="note" style="margin-top:8px"></div>
     </div>
   </div>
 
@@ -5388,10 +5379,16 @@ function ffmktEvoBadge(l){
   return '<span style="display:inline-block;padding:1px 7px;border-radius:8px;background:#3b1d5e;color:#e3ccff;font-size:10.5px;font-weight:900">🧬 ' + (isEs ? 'EVOLUCIONADO' : 'EVOLVED') + (cname ? ' · ' + esc(cname) : '') + '</span>';
 }
 async function ffmktLoad(){
-  const body = $('ffmktBody'); if (!body) return;
+  /* GG-AEC61F (cleanup): the in-view board (#ffmktBody) is
+     GONE — fighter buying lives on the GG-7A9C0C grid. This
+     load still runs end to end: it keeps the pay sheet's P2P
+     snapshot (window.__tgP2pItem, GG-D65F63) fresh and drives
+     MIS VENTAS (ffmktLoadMine); only the board paint below is
+     guarded on the (now absent) body element. */
+  const body = $('ffmktBody');
   try {
     const j = await tgmktCall('tgMarketList', {});
-    if (!j || !j.ok) { body.innerHTML = '<p class="note">' + esc(t('ffmktEmpty')) + '</p>'; ffmktLoadMine(); return; }
+    if (!j || !j.ok) { if (body) body.innerHTML = '<p class="note">' + esc(t('ffmktEmpty')) + '</p>'; ffmktLoadMine(); return; }
     ffmktLastListings = j.listings || [];
     /* GG-D65F63: the payment sheet reads P2P recipes from this
        board snapshot (window.__tgP2pItem). */
@@ -5400,8 +5397,8 @@ async function ffmktLoad(){
     window.__tgP2pItems = byId;
     window.__tgP2pItem = id => byId[id] || null;
     const live = ffmktLastListings.filter(l => l.status === 'live');
-    if (!live.length) body.innerHTML = '<p class="note">' + esc(t('ffmktEmpty')) + '</p>';
-    else body.innerHTML = '<div class="ffbGrid">' + live.map(l => {
+    if (body && !live.length) body.innerHTML = '<p class="note">' + esc(t('ffmktEmpty')) + '</p>';
+    else if (body) body.innerHTML = '<div class="ffbGrid">' + live.map(l => {
       const head = '<div class="ffbItem"><img src="' + esc(ffmktListingImg(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
         '<b>' + esc(ffmktListingLabel(l)) + '</b>' +
         /* GG-A87127: a moskito-minted fighter's listing shows
@@ -5424,9 +5421,9 @@ async function ffmktLoad(){
         '<button type="button" disabled aria-disabled="true" style="opacity:.55;cursor:not-allowed">' + esc(t('ffmktBuyNft')) + '</button>' +
         '<span class="left" style="font-size:11px">' + esc(t('tgmktBuySoon')) + '</span></div>';
     }).join('') + '</div>';
-    body.querySelectorAll('[data-tgmkt-buy]').forEach(b => { b.onclick = () => { if (window.tgSheetOpen) window.tgSheetOpen('p2p', b.dataset.tgmktBuy); }; });
+    if (body) body.querySelectorAll('[data-tgmkt-buy]').forEach(b => { b.onclick = () => { if (window.tgSheetOpen) window.tgSheetOpen('p2p', b.dataset.tgmktBuy); }; });
     ffmktLoadMine();
-  } catch (e) { body.innerHTML = '<p class="note">' + esc(t('ffmktEmpty')) + '</p>'; }
+  } catch (e) { if (body) body.innerHTML = '<p class="note">' + esc(t('ffmktEmpty')) + '</p>'; }
 }
 /* GG-FB35B1: the one-time-approval panel. q=true collections
    (cw721-base) answer the operator query, so their status is
@@ -6992,7 +6989,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '7a9c0c-1';
+const PVP_BUILD = 'limpieza-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -13623,7 +13620,8 @@ discountMaxPct of the price);
   function move(id, dest){ var el = byId(id), d = byId(dest); if (el && d) d.appendChild(el); }
   move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('potCard', 'viewHome'); move('fighterCard', 'viewHome'); /* GG-C28A16: ffsCard gone with the FIRST STEPS card */
   move('tgMktHomeCard', 'viewMarket'); /* GG-7A9C0C: the market HOME first of all */
-  move('tgSellCard', 'viewMarket'); /* GG-E358D9: the 💰 VENDER card first, above the P2P board */
+  /* GG-497D74: the tgSellCard move that stood here is gone with
+     the card — the sell flow lives in the body-level #tgSellSheet. */
   move('ffmktCard', 'viewMarket'); move('ffbShopCard', 'viewMarket'); move('fflBoxCard', 'viewMarket'); move('nfrogCard', 'viewMarket'); move('tgBgShopCard', 'viewMarket');
   move('walletCard', 'viewWallet'); /* GG-065148: #discCard + #ffrefCard removed at Goliath's request — no longer relocated into the wallet view. */
   move('ffbRankCard', 'viewRank');
@@ -14886,12 +14884,18 @@ discountMaxPct of the price);
    form ride the state push (tgPublic.bgs) through
    window.__tgArenaApply, which also carries the caller's
    brillante count (tgPublic.mosk) for his current-tax line.
-   ES/EN; every other language gets EN. */
+   ES/EN; every other language gets EN.
+   GG-EA82BF (cleanup): the in-view board section this module
+   used to paint (#tgArenaMktBody) is GONE — arena buying
+   lives on the GG-7A9C0C Arenas grid. The module still runs:
+   its board load keeps the pay sheet's arena snapshot
+   (window.__tgArenaItem) fresh and the state-push applies
+   (__tgArenaApply) feed the VENDER folder; only renderBoard's
+   paint is guarded away. */
 (function(){
   'use strict';
   var API = '/api/luna-games?tg=1';
   var mBody = document.getElementById('tgArenaMktBody');
-  if (!mBody) return;
   var board = [];           /* tgArenaList rows */
   var ownedBgs = [];        /* the caller's owned arena ids (state push) */
   var boardLoaded = false;
@@ -14945,6 +14949,7 @@ discountMaxPct of the price);
     return null;
   };
   function renderBoard(){
+    if (!mBody) return;   /* GG-EA82BF: the in-view board is gone; the snapshot above stays live */
     var L = S();
     var me = myId();
     var live = board.filter(function(l){ return l.status === 'live'; });
@@ -15200,15 +15205,17 @@ discountMaxPct of the price);
 </script>
 <script>
 /* ===== 💰 VENDER — THE SALES FOLDERS (GG-E358D9, Goliath) =====
-   ONE sales card for the whole game (#tgSellCard, top of the
-   Market view), the boost shop's folder technique
-   (GG-372765): three folders — 🐸 Ranas Luchadoras,
-   🦟 Moskitos, 🏟️ Arenas. GG-38B258 adds a FOURTH folder,
-   🥚 Huevas (owners-only selling of huevas lots through
+   GG-497D74 (cleanup): the ONE sales card (#tgSellCard) is
+   GONE — the folder list now lives INSIDE the body-level
+   #tgSellSheet as its first step (the boost shop's folder
+   technique, GG-372765): four folders — 🐸 Ranas
+   Luchadoras, 🦟 Moskitos, 🏟️ Arenas, 🥚 Huevas
+   (GG-38B258: owners-only selling of huevas lots through
    tgHuevasSell / tgHuevasCancel, its live lots collapsed
-   into one grouped row like the moskitos'). A folder opens the body-level
-   #tgSellSheet (z 415, the list-sheet step below the pay
-   sheet) with the player's SELLABLE items in rows
+   into one grouped row like the moskitos'). The market
+   home's 💰 Vender row opens the sheet ON the folders
+   (window.__tgSellOpen() with no folder); a folder swaps
+   the sheet body to the player's SELLABLE items in rows
    (thumbnail · name / description · VENDER) and his LIVE
    listings (with CANCELAR); tapping VENDER swaps the sheet
    to the price step (a Stars price for fighters/arenas, a
@@ -15231,15 +15238,15 @@ discountMaxPct of the price);
 (function(){
   'use strict';
   var API = '/api/luna-games?tg=1';
-  var card = document.getElementById('tgSellCard');
   var sheet = document.getElementById('tgSellSheet');
   var body = document.getElementById('tgSellSheetBody');
-  if (!card || !sheet || !body) return;
+  var foldersHome = document.getElementById('tgSellFoldersHome');
+  if (!sheet || !body || !foldersHome) return;
   var ART = { palo: 'mosk-art/palo.webp', plata: 'mosk-art/plata.webp', brill: 'mosk-art/brill.webp' };
   var TYPES = ['palo', 'plata', 'brill'];
 
   var cat = 'fighters';        /* the open folder */
-  var step = 'list';           /* 'list' | 'price' */
+  var step = 'folders';        /* 'folders' | 'list' | 'price' — GG-497D74: the sheet opens ON the folders */
   var pick = null;             /* the price step's item */
   var moskView = null;         /* { palo, plata, brill } — the state push's mosk view */
   var moskFixed = { palo: 1, plata: 10, brill: 100 };
@@ -15409,7 +15416,7 @@ discountMaxPct of the price);
     var fm = document.getElementById('tgSellFolderMosk'); if (fm) fm.textContent = L.fMosk;
     var fa = document.getElementById('tgSellFolderArenas'); if (fa) fa.textContent = L.fArenas;
     var fh = document.getElementById('tgSellFolderHuevas'); if (fh) fh.textContent = L.fHuevas;
-    var st = document.getElementById('tgSellSheetTitle'); if (st) st.textContent = L.sheetTitles[cat];
+    var st = document.getElementById('tgSellSheetTitle'); if (st) st.textContent = (step === 'folders') ? ('💰 ' + L.title) : L.sheetTitles[cat];
     paintCounts();
   }
   function paintCounts(){
@@ -15433,7 +15440,11 @@ discountMaxPct of the price);
   function renderList(){
     var L = S();
     var st = document.getElementById('tgSellSheetTitle'); if (st) st.textContent = L.sheetTitles[cat];
-    var h = '<div class="tgSellSec">' + escH(L.toSell) + '</div>';
+    if (foldersHome) foldersHome.style.display = 'none';
+    /* GG-497D74: a back row returns to the sheet's folder
+       step — the folders are the sheet's home now. */
+    var h = '<div class="rowBtns" style="margin-bottom:10px"><button type="button" class="ghostBtn" id="tgSellFoldersBtn" style="flex:1">' + escH(L.back) + '</button></div>';
+    h += '<div class="tgSellSec">' + escH(L.toSell) + '</div>';
     if (cat === 'fighters') {
       /* GG-B6F830: the 5% commission note rides the fighters
          folder too, so the seller sees it before picking. */
@@ -15514,6 +15525,8 @@ discountMaxPct of the price);
       }).join('');
     }
     body.innerHTML = h;
+    var fbBtn = document.getElementById('tgSellFoldersBtn');
+    if (fbBtn) fbBtn.addEventListener('click', function(){ showFolders(); });
     body.querySelectorAll('[data-sell-pick]').forEach(function(b){
       b.addEventListener('click', function(){ openPrice(b.getAttribute('data-sell-pick')); });
     });
@@ -15590,6 +15603,7 @@ discountMaxPct of the price);
       + '<button type="button" class="ghostBtn" id="tgSellBackBtn" style="flex:1">' + escH(L.back) + '</button>'
       + '<button type="button" class="btn gold" id="tgSellDoBtn" style="flex:1">' + escH(L.listBtn) + '</button>'
       + '</div>';
+    if (foldersHome) foldersHome.style.display = 'none';
     body.innerHTML = h;
     var back = document.getElementById('tgSellBackBtn');
     if (back) back.addEventListener('click', function(){ step = 'list'; pick = null; renderList(); });
@@ -15764,21 +15778,46 @@ discountMaxPct of the price);
   }
 
   /* ---- sheet open / close ---- */
+  /* GG-497D74: the sheet's home step — the folder list.
+     showFolders() only swaps the step (the sheet may
+     already be open, coming back from a folder); openFolders()
+     is the market home's 💰 Vender row entry: it opens the
+     sheet ON the folders and refreshes the counts they show
+     (his live listings + the connected wallet's fighters). */
+  function showFolders(){
+    step = 'folders'; pick = null;
+    var L = S();
+    var st = document.getElementById('tgSellSheetTitle'); if (st) st.textContent = '💰 ' + L.title;
+    if (foldersHome) foldersHome.style.display = '';
+    body.innerHTML = '';
+    paintCounts();
+  }
+  function openFolders(){
+    sheet.classList.add('open');
+    showFolders();
+    loadMine().then(function(){ if (step === 'folders') paintCounts(); });
+    if (wallet()) loadNfts().then(function(){ if (step === 'folders') paintCounts(); });
+  }
   function openFolder(c){
     cat = c; step = 'list'; pick = null;
+    if (foldersHome) foldersHome.style.display = 'none';
     paintStatic();
     body.innerHTML = '<p class="note">' + escH(S().loading) + '</p>';
     sheet.classList.add('open');
     loadFolderData().then(function(){ if (step === 'list') renderList(); });
   }
   function closeSheet(){ sheet.classList.remove('open'); }
-  card.querySelectorAll('[data-sellfolder]').forEach(function(b){
+  foldersHome.querySelectorAll('[data-sellfolder]').forEach(function(b){
     b.addEventListener('click', function(){ openFolder(b.getAttribute('data-sellfolder')); });
   });
   var cx = document.getElementById('tgSellSheetClose');
   if (cx) cx.addEventListener('click', closeSheet);
   sheet.addEventListener('click', function(ev){ if (ev.target === sheet) closeSheet(); });
-  window.__tgSellOpen = openFolder;
+  /* __tgSellOpen(folder) opens that folder (the item detail
+     sheets' Poner en venta); __tgSellOpen() with no folder
+     opens the sheet ON the folder list (the market home's
+     💰 Vender row, GG-497D74). */
+  window.__tgSellOpen = function(c){ if (c) openFolder(c); else openFolders(); };
 
   /* ---- state-push hooks: chain the markets' own applies ---- */
   var prevMoskApply = window.__tgMoskApply;
@@ -16101,7 +16140,7 @@ discountMaxPct of the price);
       b.addEventListener('click', function(){ if (typeof window.__ffbOpenList === 'function') window.__ffbOpenList(b.getAttribute('data-mkt-shop')); });
     });
     var sellB = homeBody.querySelector('[data-mkt-sell]');
-    if (sellB) sellB.addEventListener('click', function(){ if (typeof window.__tgSellOpen === 'function') window.__tgSellOpen('fighters'); });
+    if (sellB) sellB.addEventListener('click', function(){ if (typeof window.__tgSellOpen === 'function') window.__tgSellOpen(); });   /* GG-497D74: the Vender row opens the sell sheet ON its folder list */
     var mineB = homeBody.querySelector('[data-mkt-mine]');
     if (mineB) mineB.addEventListener('click', function(){
       var el = document.getElementById('ffmktMine');
