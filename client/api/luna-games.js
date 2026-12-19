@@ -10801,9 +10801,11 @@ export async function ffrHandler(req, res) {
    Products: 'lives' (the life box — FFL_BOX_LIVES lives into
    the day state's bonus pool),
    'boost:<CODE>' (a direct-buy boost from the frogctl FFB /
-   FFBP catalogs at its LIVE price — chests are NOT in the
-   Stars set: a chest is a Terra mint-runner draw, not a
-   direct item), and 'bg' (the GG-A04387 random Background
+   FFBP catalogs at its LIVE price), 'chest:<CODE>' (a shop
+   chest at its LIVE panel price — GG-B68DE2; chests were NOT
+   in the Stars set before: the credit draws the chest's
+   boosts with the moskito-exchange draw, tgMoskChestGrant),
+   and 'bg' (the GG-A04387 random Background
    Skin mint: tgBgDraw picks by rarity tier at the catalog's
    60/25/10/5 composition, excluding backgrounds the player
    already owns; when every tier is exhausted it returns null
@@ -10865,10 +10867,12 @@ const TG_PTS_KING_WIN = 10;
    (`evos`: {addr, color, startedAt, readyAt, state}) that
    matures after 24h (state 'ready', lazy — tgEvosClean flips it
    wherever the record is touched). One evolution per NFT
-   address, EVER. A player owning at least
-   one READY evolved NFT pays TG_EVO_FEE_PCT (25%) instead of
-   the config withdrawFeePct on the owner's month-end payout
-   table — per-player, same integer-nanoton floor math.
+   address, EVER. GG-B68DE2 (Goliath): the evolved owner's
+   25% withdrawal surcharge (the old TG_EVO_FEE_PCT) is
+   ABOLISHED — every withdrawal pays the config
+   withdrawFeePct, evolved or not; in exchange the evolved
+   King premium drops to +25% (kingBountyEvoGram 0.0012875).
+   Records stamped before the change keep their figures.
    GG-9888D4: the evolved form takes effect AUTOMATICALLY at
    maturation (the portrait swap reads this same record) — no
    owner step exists in the player's path, and the
@@ -10884,7 +10888,6 @@ const TG_PTS_KING_WIN = 10;
    no coin credit for the +50% to multiply and none is invented
    here. Huevas themselves are gated to NON-owners only — see
    tgOwnsCollectionNft and the tgFight award. */
-const TG_EVO_FEE_PCT = 25;
 const TG_EVO_MS = 24 * 3600 * 1000;
 const TG_EVO_COLORS = ['red', 'violet', 'orange'];
 /* GG-9888D4 (Goliath's corrections to the evolution flow):
@@ -10956,7 +10959,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHuevas: 25, specialTourneyHuevas: 100 }; /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHuevas: 25, specialTourneyHuevas: 100 }; /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -10992,13 +10995,17 @@ const TG_PRICE_SPEC = {
   mintTon: { min: 0, max: 100, minEx: true },
   evoSpeedStars: { min: 1, max: 100000, minEx: false, int: true },
   /* GG-114EA6: the King-kill GRAM bounty rates (in GRAM) —
-     the plain rate and the evolved-fighter rate (+50%). Small
-     positive GRAM figures; tgPriceClean's 6-decimal rounding
-     keeps both defaults exact (0.001030 / 0.001550), and the
-     credit converts with Math.round(rate x 1e9) into integer
-     nanograms (1,030,000 / 1,550,000). */
-  kingBountyGram: { min: 0, max: 100, minEx: true },
-  kingBountyEvoGram: { min: 0, max: 100, minEx: true },
+     the plain rate and the evolved-fighter rate. Small
+     positive GRAM figures; the credit converts with
+     Math.round(rate x 1e9) into integer nanograms.
+     GG-B68DE2 (Goliath): the evolved premium drops from
+     +50% to +25% — 0.00103 x 1.25 = 0.0012875 GRAM
+     (1,287,500 nanograms). That figure needs SEVEN decimals,
+     so both bounty keys clean at dp:7 — the shared 6-decimal
+     rounding would mangle it to 0.001288 (1,288,000 nano)
+     on every config read and panel save. */
+  kingBountyGram: { min: 0, max: 100, minEx: true, dp: 7 },
+  kingBountyEvoGram: { min: 0, max: 100, minEx: true, dp: 7 },
   /* GG-80DFD6: purchases are Stars-native now — mintStars /
      evoStars / lifeBoxStars are the prices players actually
      pay (converted once from the GRAM prices at the live
@@ -11050,7 +11057,11 @@ function tgPriceClean(v, key) {
   const s = TG_PRICE_SPEC[key];
   if (s.int && !Number.isInteger(n)) return null;
   if ((s.minEx ? n <= s.min : n < s.min) || n > s.max) return null;
-  return Math.round(n * 1e6) / 1e6;
+  /* GG-B68DE2: a key may declare its own decimal precision
+     (the King bounty keys carry dp:7 — see TG_PRICE_SPEC);
+     every other key keeps the historical 6. */
+  const f = Math.pow(10, (s && s.dp) || 6);
+  return Math.round(n * f) / f;
 }
 /* GG-64F886: per-boost-code STARS prices from the owner's
    panel — a boostStars map inside the same tg:config:prices
@@ -11092,7 +11103,11 @@ function tgBoostStarsMap(raw) {
    convention); a code WITHOUT one derives exactly as before.
    Chests still have NO Stars invoice product (the tgStars-
    ParseProduct grammar stands) — a panel price here rules
-   the displayed price pair, never a new charge path. Whole
+   the displayed price pair, never a new charge path.
+   GG-B68DE2 SUPERSEDES that last rule: chests are a Stars
+   product now ('chest:<CODE>' in the grammar), and this
+   same panel price (or the derived fallback) is what the
+   purchase CHARGES — see tgChestStarsPriceFor. Whole
    Stars 1..100000 (the boostStars clean); anything else is
    dropped on read and can never be written by the save.
    NOTE: the chest codes SILVER/GOLD collide with premium
@@ -11274,8 +11289,35 @@ async function tgChestStarsAuto(prices) {
   }
   return out;
 }
+/* GG-B68DE2: the CURRENT effective Stars price of one shop
+   chest for a PURCHASE — the exact mirror of the boost
+   branch of tgStarsPriceFor: the panel price (prices.
+   chestStars[CODE]) wins; a code with no panel entry falls
+   back to the DERIVED price (tgChestStarsAuto — the chest's
+   contained boost value). A shop pause in frogctl
+   (shopPaused — the same read tgStarsBoostLunc and the
+   moskito exchange honor) refuses the sale as
+   { paused: true } so BOTH purchase routes answer
+   'shop-paused'; an unknown code or a price that cleans to
+   nothing reads null (the routes answer 'bad-product').
+   Returns { stars, chest } | { paused: true } | null. */
+async function tgChestStarsPriceFor(code, prices) {
+  const c = String(code || '').toUpperCase();
+  if (!TG_CHEST_CODES.includes(c)) return null;
+  try {
+    const eff = frogCtlMerge(frogCtlDefaults(), await frogCtlStored());
+    const F = (eff && eff.fight) || {};
+    const g = (eff && eff.global) || {};
+    if (F.shopPaused || g.emergencyStop) return { paused: true };
+  } catch (e) { /* catalog read failed — the price still resolves below */ }
+  const panel = tgBoostStarsClean(((prices || {}).chestStars || {})[c]);
+  if (panel) return { stars: panel, chest: c };
+  const auto = (await tgChestStarsAuto(prices))[c];
+  return auto ? { stars: auto, chest: c } : null;
+}
 /* Parse a Stars product string into canonical form, or null.
-   Grammar: 'lives' | 'bg' | 'boost:<CODE>'. GG-42B422: 'pack'
+   Grammar: 'lives' | 'bg' | 'boost:<CODE>' | 'chest:<CODE>'
+   (GG-B68DE2). GG-42B422: 'pack'
    is deliberately NOT in the grammar — see the block comment.
    GG-94398A added 'evo:<itemAddress>:<color>' and
    'evospeed:<itemAddress>'; GG-9888D4 drops the color from
@@ -11334,6 +11376,18 @@ function tgStarsParseProduct(raw) {
   if (vm) return 'pvp:' + vm[1];
   const m = /^boost:([a-z0-9]{2,24})$/.exec(s);
   if (m) return 'boost:' + m[1].toUpperCase();
+  /* GG-B68DE2: 'chest:<CODE>' — a SHOP chest bought with
+     Stars (invoice or internal balance), priced from the
+     live config (tgChestStarsPriceFor) and credited by
+     drawing the chest's boosts with the moskito-exchange
+     draw (tgMoskChestGrant). Unlike the boost matcher above,
+     an unknown code rejects the product outright: the chest
+     set is closed (TG_CHEST_CODES). */
+  const cm = /^chest:([a-z0-9]{2,24})$/.exec(s);
+  if (cm) {
+    const code = cm[1].toUpperCase();
+    return TG_CHEST_CODES.includes(code) ? 'chest:' + code : null;
+  }
   /* GG-9888D4: 'evo:<itemAddress>' — NO color segment. A
      request that still carries one ('evo:<addr>:<color>')
      fails tgTonRaw on the whole remainder and rejects: a
@@ -11465,6 +11519,16 @@ async function tgStarsPriceFor(product, prices) {
     const stars = Math.ceil(full / 2);
     if (!(stars > 0)) return null;
     return { stars, title: 'Frog Fight Evo Speed-Up Mix', desc: 'Your pending evolution matures right away — half in Stars, half in huevas (spawn). / Tu evolución en curso madura al instante — mitad en Stars, mitad en huevas.' };
+  }
+  /* GG-B68DE2: 'chest:<CODE>' — the shop chest at its LIVE
+     panel price (or the derived fallback), resolved by
+     tgChestStarsPriceFor; a frogctl shop pause answers the
+     { paused: true } sentinel like the boost family. */
+  if (product.startsWith('chest:')) {
+    const cp = await tgChestStarsPriceFor(product.slice(6), prices);
+    if (!cp) return null;
+    if (cp.paused) return { paused: true };
+    return { stars: cp.stars, chest: cp.chest, title: 'Frog Fight Chest ' + cp.chest, desc: 'A shop chest full of boosts, drawn on opening. / Un cofre de la tienda lleno de potenciadores, sorteado al abrirlo.' };
   }
   return null;
 }
@@ -11612,8 +11676,9 @@ async function tgGramBalanceCredit(uid, nano) {
    - a Telegram Stars invoice payment that reaches 'credited'
      in tgStarsProcessPayment, and an internal-balance purchase
      that completes in tgStarsPayBalance — for the goods
-     products 'mint', 'bg', 'boost:*', 'evo:*', 'evospeed:*'
-     (tgCommissionQualifies). NOT 'lives' (the life box —
+     products 'mint', 'bg', 'boost:*', 'chest:*' (GG-B68DE2:
+     a shop chest is a shop good like a boost), 'evo:*',
+     'evospeed:*' (tgCommissionQualifies). NOT 'lives' (the life box —
      Goliath's explicit exception), NOT 'topup:*' (buying
      balance is not a sale of goods), NOT 'pvp:*' (a challenge
      stake is not a sale), and NOT 'p2p:*' at those points (a
@@ -11696,7 +11761,7 @@ function tgCommissionQualifies(product) {
      and since GG-73541F tgRefEarnQualifies IS this function,
      the referral 1% mirrors it too, on the Stars leg paid. */
   return s === 'mint' || s === 'bg'
-    || s.startsWith('boost:') || s.startsWith('evo:') || s.startsWith('evospeed:') || s.startsWith('evospeedmix:');
+    || s.startsWith('boost:') || s.startsWith('chest:') || s.startsWith('evo:') || s.startsWith('evospeed:') || s.startsWith('evospeedmix:');
 }
 async function tgCommissionLedger() {
   const blank = { username: TG_COMMISSION_USERNAME, uid: '', starsMilli: 0, gramNano: 0, starsDebtMilli: 0, gramDebtNano: 0, landedStars: 0, landedGramNano: 0, accruedStarsMilli: 0, accruedGramNano: 0, updated: 0 };
@@ -12362,9 +12427,11 @@ function tgStarsWithdrawAmount(stars, prices, feePctOverride) {
   const n = Math.max(0, Math.floor(Number(stars) || 0));
   const rateMicro = Math.round(Number(prices.starValueTon) * 1e6);
   const grossNano = n * rateMicro * 1000;
-  /* GG-B505E8: a per-player fee override (the evolved owner's
-     25%, resolved by tgWithdrawFeeFor) runs through the SAME
-     integer floor math — only the percentage input changes. */
+  /* GG-B505E8: a per-player fee override (resolved by
+     tgWithdrawFeeFor) runs through the SAME integer floor
+     math — only the percentage input changes. GG-B68DE2:
+     the override is the base fee for everyone now (the
+     evolved owner's 25% is abolished). */
   const feePct = Number.isFinite(Number(feePctOverride)) ? Number(feePctOverride) : Number(prices.withdrawFeePct);
   const feeMicro = Math.round(feePct * 1e6);
   const feeNano = Number((BigInt(grossNano) * BigInt(feeMicro)) / 100000000n);
@@ -12386,8 +12453,9 @@ function tgStarsWithdrawAmount(stars, prices, feePctOverride) {
    nanograms — it never rounds up. */
 function tgGramWithdrawAmount(gramNano, prices, feePctOverride) {
   const grossNano = Math.max(0, Math.floor(Number(gramNano) || 0));
-  /* GG-B505E8: the evolved owner's 25% override, same rule as
-     tgStarsWithdrawAmount above. */
+  /* GG-B505E8: the per-player fee override, same rule as
+     tgStarsWithdrawAmount above (GG-B68DE2: the base fee
+     for everyone — the evolved 25% is abolished). */
   const feePct = Number.isFinite(Number(feePctOverride)) ? Number(feePctOverride) : Number(prices.withdrawFeePct);
   const feeMicro = Math.round(feePct * 1e6);
   const feeNano = Number((BigInt(grossNano) * BigInt(feeMicro)) / 100000000n);
@@ -12867,6 +12935,30 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     tgBgsClean(p);
     await tgSavePlayer(p);
     return { kind: 'boost', coll: b.coll, code: b.code };
+  }
+  /* GG-B68DE2: a SHOP CHEST bought with Stars. The draw is
+     the moskito-exchange chest's own machinery —
+     tgMoskChestGrant cleans the buyer's inventory and draws
+     TG_MOSK_CHEST_INSIDE boosts from the chest's own pool
+     (the SAME odds, never forked) — so a bought chest and an
+     exchanged chest open identically. The grant lands at
+     this exactly-once credit point (the charge-id claim
+     upstream), so a replayed payment can never draw twice.
+     The granted list rides the detail back to the page,
+     which fires the GG-C4A40D opening reveal with it; the
+     same stamp is kept on the player record (p.chestFx) so
+     the invoice route — where the page learns of the credit
+     from its next state read, not from a payment response —
+     can fire the reveal exactly once per purchase. */
+  if (product.startsWith('chest:')) {
+    const code = product.slice(6).toUpperCase();
+    if (!TG_CHEST_CODES.includes(code)) throw new Error('bad chest product: ' + product);
+    tgBoostsClean(p, now);
+    const drawn = tgMoskChestGrant(p, code);
+    p.chestFx = { id: String(chargeId || ''), chest: code, boosts: drawn, at: now };
+    tgBgsClean(p);
+    await tgSavePlayer(p);
+    return { kind: 'chest', chest: code, boosts: drawn, id: chargeId };
   }
   /* GG-94398A: an evolution credit RE-VERIFIES everything at
      credit time — the buyer must CURRENTLY own the named NFT
@@ -14484,6 +14576,7 @@ function tgHistoryKind(product) {
   if (s === 'lives') return { kind: 'lives' };
   if (s === 'bg') return { kind: 'bg' };
   if (s.startsWith('boost:')) return { kind: 'boost', code: s.slice(6, 30) };
+  if (s.startsWith('chest:')) return { kind: 'chest', code: s.slice(6, 30) }; /* GG-B68DE2 */
   if (s.startsWith('evospeed:')) return { kind: 'evospeed' };
   if (s.startsWith('evospeedmix:')) return { kind: 'evospeed' }; /* GG-4D8BB3: the mixed speed-up reads as a speed-up in the history */
   if (s.startsWith('evo:')) return { kind: 'evo' };
@@ -14936,27 +15029,16 @@ async function tgPayoutTableData(fresh) {
        check reflects ownership at pay time, not at view time.
        A non-holder row stays VISIBLE with reason 'no-nft' but
        is never payable and never joins the payable total.
-       GG-94398A: the SAME items read decides the evolved fee —
-       a player whose record carries a READY evolution for an
-       address they CURRENTLY hold pays TG_EVO_FEE_PCT (25%)
-       instead of the config fee. The items list is fetched
-       once here and answers both questions (fail-closed like
-       tgHolderStatus: no wallet / bad address / tonapi failure
-       all read as not-a-holder, hence never evolved either). */
+       GG-B68DE2 (Goliath): the evolved owner's 25% fee that
+       GG-94398A read off this same items list is ABOLISHED —
+       every row pays the config withdrawFeePct (see
+       tgWithdrawFeeFor); the items read now answers only the
+       holder gate. */
     let items = null;
     const wRaw = tgTonRaw(String(rec.wallet || ''));
     if (wRaw) { try { items = await tgNftsFor(wRaw, String(rec.wallet), fresh); } catch (e) { items = null; } }
     const hs = { holder: !!(items && items.length), count: items ? items.length : 0 };
-    const ownedRaw = new Set((items || []).map((it) => tgTonRaw(it.address)).filter(Boolean));
-    /* GG-A6DDA7: the token index counts too — a READY index
-       entry for a currently-held address makes this an evolved
-       owner even when the evolution lives on another record. */
-    let evoReady = tgEvosNorm(rec.evos, Date.now()).some((e) => e.state === 'ready' && ownedRaw.has(e.addr));
-    if (!evoReady && ownedRaw.size) {
-      const idxMap = await tgEvoIndexMap([...ownedRaw], Date.now());
-      for (const e of idxMap.values()) if (e.state === 'ready') { evoReady = true; break; }
-    }
-    const feePct = evoReady ? TG_EVO_FEE_PCT : Number(prices.withdrawFeePct);
+    const feePct = Number(prices.withdrawFeePct);
     const amt = tgPayoutAmount(points, prices, feePct);
     const payable = amt.payable && hs.holder;
     const paid = paidMap[id] && typeof paidMap[id] === 'object' ? paidMap[id] : null;
@@ -14964,7 +15046,7 @@ async function tgPayoutTableData(fresh) {
     rows.push({
       tgId: id, name: ffrCleanName(rec.name), points,
       grossTon: amt.grossTon, grossNano: amt.grossNano,
-      feeTon: amt.feeTon, feeNano: amt.feeNano, feePct, evoFee: evoReady,
+      feeTon: amt.feeTon, feeNano: amt.feeNano, feePct, evoFee: false, /* GG-B68DE2: no evolved surcharge anymore */
       netTon: amt.netTon, netNano: amt.netNano,
       amountTon: amt.netTon, amountNano: amt.netNano,
       payable, reason: payable ? '' : (!hs.holder ? 'no-nft' : 'below-min'),
@@ -15483,6 +15565,15 @@ async function tgPublic(p, s, xUrl) {
        (tgMoskView). Awards themselves land in tgMoskSync at
        the points the counters grow, never here. */
     mosk: tgMoskView(p),
+    /* GG-B68DE2: the buyer's latest shop-chest grant stamp
+       (written by the chest branch of tgStarsApplyCredit) —
+       the page fires the GG-C4A40D opening reveal from it
+       exactly once per purchase id, which is how the invoice
+       route (learned from a state read) reveals like the
+       balance route (answered in the payment response). */
+    chestFx: (p.chestFx && typeof p.chestFx === 'object')
+      ? { id: String(p.chestFx.id || ''), chest: String(p.chestFx.chest || ''), boosts: Array.isArray(p.chestFx.boosts) ? p.chestFx.boosts.map((b) => String(b || '')).filter(Boolean) : [], at: Number(p.chestFx.at || 0) }
+      : null,
     ...tgView(s, tgEqDone(p, s, Date.now())),
   };
 }
@@ -15617,12 +15708,12 @@ async function tgLadderRows() {
    INFLOWS:
    - every withdrawal's fee (tgStarsWithdraw / tgGramWithdraw
      call tgSwampAccrue with the fee they actually charged):
-     the config withdrawFeePct (5%) normally, TG_EVO_FEE_PCT
-     (25%) for a player who owns an evolved NFT (ready OR
-     pending — tgWithdrawFeeFor below; before this build the
-     withdrawals charged 5% to everyone: the 25% constant
-     existed only inside the abolished GG-95BC33 month-end
-     huevas payout table, which nothing calls anymore);
+     the config withdrawFeePct (5%) for EVERYONE — between
+     GG-B505E8 and GG-B68DE2 an evolved-NFT owner (ready OR
+     pending) paid 25% instead (accrued under the 'evoWd'
+     kind, which keeps its historical total); GG-B68DE2
+     abolished the surcharge, so new fees all land under
+     'wd' (see tgWithdrawFeeFor);
    - the PvP surplus: TG_PVP_STAKE − TG_PVP_WIN = 2 Stars per
      fought-and-settled match, accrued inside tgPvpSettleMatch's
      own exactly-once claim (a GRAM-paid stake's surplus is the
@@ -15835,36 +15926,25 @@ async function tgSwampTourneyDraw(windowId, prizeStars) {
     return 0;
   }
 }
-/* The withdrawal fee a player actually pays (GG-B505E8): the
-   config withdrawFeePct — UNLESS he owns an evolved NFT
-   (an evolution record, ready OR pending, for an address he
-   CURRENTLY holds), in which case TG_EVO_FEE_PCT (25%). The
-   ownership read is the game's own (tgNftsFor, 60s cache);
-   any failure reads as NOT evolved — the base fee applies,
-   the same fail-toward-the-base discipline tgOwnsCollectionNft
-   uses (a tonapi outage never raises anyone's fee). */
+/* The withdrawal fee a player actually pays. GG-B505E8
+   charged an evolved-NFT owner 25% (the old TG_EVO_FEE_PCT,
+   resolved through his evolution records and the token
+   index); GG-B68DE2 (Goliath) ABOLISHES that surcharge —
+   "eliminamos el 25% tan duro que se aplica a los retiros":
+   EVERY player pays the config withdrawFeePct (5%), evolved
+   or not, and in exchange the evolved King premium drops
+   from +50% to +25% (kingBountyEvoGram). The { pct, evo }
+   shape is unchanged so every caller and record stamp reads
+   exactly as before — evo is simply always false now, new
+   withdrawal records stamp the base fee, and the Swamp
+   accrual lands under the 'wd' kind for everyone (the
+   historical 'evoWd' bucket keeps what it already holds;
+   records stamped before this change, paid #1 included,
+   keep their figures untouched). No ownership read happens
+   here anymore: the fee no longer depends on the chain. */
 async function tgWithdrawFeeFor(p, prices) {
   const base = Number(prices && prices.withdrawFeePct);
-  const out = { pct: Number.isFinite(base) ? base : 5, evo: false };
-  try {
-    const evos = tgEvosNorm(p && p.evos, Date.now());
-    const wRaw = tgTonRaw(String((p && p.wallet) || ''));
-    if (!wRaw) return out;
-    const items = await tgNftsFor(wRaw, String(p.wallet));
-    if (!Array.isArray(items) || !items.length) return out;
-    const owned = new Set(items.map((it) => tgTonRaw(it.address)).filter(Boolean));
-    if (evos.some((e) => owned.has(e.addr))) { out.pct = TG_EVO_FEE_PCT; out.evo = true; }
-    /* GG-A6DDA7: an evolution that lives on ANOTHER record
-       still counts — the fee follows the TOKEN: any index
-       entry (ready OR pending, the same any-state semantics
-       as the own-record check above) for a currently-held
-       address makes the holder an evolved owner. */
-    if (!out.evo && owned.size) {
-      const idxMap = await tgEvoIndexMap([...owned], Date.now());
-      if (idxMap.size) { out.pct = TG_EVO_FEE_PCT; out.evo = true; }
-    }
-  } catch (e) { /* not proven evolved -> base fee */ }
-  return out;
+  return { pct: Number.isFinite(base) ? base : 5, evo: false };
 }
 async function tgSwampDistGet(weekId) {
   try {
@@ -17324,7 +17404,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = 'c4a40d-1';
+const TG_PVP_BUILD = 'b68de2-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -19531,8 +19611,9 @@ export async function tgHandler(req, res) {
         return res.status(400).json({ ok: false, error: 'bad amount', balance: bal });
       }
       const prices = await tgGetPrices();
-      /* GG-B505E8: the evolved owner's 25% (tgWithdrawFeeFor),
-         the config fee otherwise — and the fee accrues to the
+      /* GG-B505E8: the per-player fee (tgWithdrawFeeFor —
+         GG-B68DE2: the config fee for everyone, the evolved
+         25% is abolished) — and the fee accrues to the
          Swamp Fund below instead of vanishing. */
       const feeFor = await tgWithdrawFeeFor(p, prices);
       const amt = tgGramWithdrawAmount(want, prices, feeFor.pct);
@@ -21903,9 +21984,10 @@ export async function tgHandler(req, res) {
         const ownsNft = await tgOwnsCollectionNft(prow.rec);
         if (!(gramNano > 0) && !(stars > 0) && !(pts > 0)) continue;
         /* GG-B505E8: this estimate uses the fee the player
-           would ACTUALLY pay on a withdrawal today — the
-           evolved owner's 25% included (tgWithdrawFeeFor) —
-           so the owner's table never quotes a 5% net the real
+           would ACTUALLY pay on a withdrawal today
+           (tgWithdrawFeeFor — GG-B68DE2: the base fee for
+           everyone, the evolved 25% abolished), so the
+           owner's table never quotes a net the real
            withdrawal would not pay. */
         const feeFor = await tgWithdrawFeeFor(prow.rec, prices);
         const starsAmt = tgStarsWithdrawAmount(stars, prices, feeFor.pct);
@@ -22988,8 +23070,8 @@ export async function tgHandler(req, res) {
          match was fought with carries a MATURED evolution —
          tgEvoReadySet on the player's own record, unioned
          (GG-A6DDA7) with the by-address token index, the same
-         tgEvosNorm-based ready set the 25% evolved payout fee
-         is built from (tgPayoutTableData). The rates are the
+         tgEvosNorm-based ready set the payout table's holder
+         gate reads (tgPayoutTableData). The rates are the
          owner's live config (kingBountyGram /
          kingBountyEvoGram), read at credit time and converted
          to integer nanograms. IDEMPOTENCY: this credit sits

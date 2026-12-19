@@ -7094,7 +7094,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'c4a40d-1';
+const PVP_BUILD = 'b68de2-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -9237,7 +9237,7 @@ discountMaxPct of the price);
    gated server-side on his validated Telegram id. */
 (function(){
   'use strict';
-  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHuevas: 25, specialTourneyHuevas: 100 }; /* GG-60E880: withdrawMinTon default 0.1. GG-276416 + GG-D19B26: the tournament prize amounts (1st Stars / 2nd palo / 3rd huevas). GG-4D8BB3: the three huevas amounts (mixed speed-up leg / cave rest skip / special tournament entry). */
+  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHuevas: 25, specialTourneyHuevas: 100 }; /* GG-60E880: withdrawMinTon default 0.1. GG-276416 + GG-D19B26: the tournament prize amounts (1st Stars / 2nd palo / 3rd huevas). GG-4D8BB3: the three huevas amounts (mixed speed-up leg / cave rest skip / special tournament entry). GG-B68DE2: kingBountyEvoGram 0.0012875 (the +25% evolved premium). */
   window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, mintTon: DEFAULTS.mintTon, evoSpeedStars: DEFAULTS.evoSpeedStars, kingBountyGram: DEFAULTS.kingBountyGram, kingBountyEvoGram: DEFAULTS.kingBountyEvoGram, mintStars: DEFAULTS.mintStars, evoStars: DEFAULTS.evoStars, lifeBoxStars: DEFAULTS.lifeBoxStars, pvpTestRefund: DEFAULTS.pvpTestRefund, moskPaloStars: DEFAULTS.moskPaloStars, moskPlataStars: DEFAULTS.moskPlataStars, moskBrillStars: DEFAULTS.moskBrillStars, tourneyP1Stars: DEFAULTS.tourneyP1Stars, tourneyP2Palo: DEFAULTS.tourneyP2Palo, tourneyP3Huevas: DEFAULTS.tourneyP3Huevas, evoSpeedHuevas: DEFAULTS.evoSpeedHuevas, caveRestSkipHuevas: DEFAULTS.caveRestSkipHuevas, specialTourneyHuevas: DEFAULTS.specialTourneyHuevas };
   /* GG-64F886: the owner's per-boost Stars prices (panel-set
      overrides) and the server's live derived price for every
@@ -9541,6 +9541,10 @@ discountMaxPct of the price);
        (tgPublic.mintPending — the caller's oldest undelivered
        mint order, or null). */
     try { if (window.__tgMintSignApply) window.__tgMintSignApply(d); } catch (e) {}
+    /* GG-B68DE2: a shop-chest grant stamp rides the same push
+       (tgPublic.chestFx) — the invoice route's reveal fires
+       from it, exactly once per purchase. */
+    try { if (window.__tgChestFxApply) window.__tgChestFxApply(d); } catch (e) {}
     /* GG-A1E178: the in-game boost inventory rides it too — the
        server list is already expiry-filtered, so what lands here
        is exactly what the wallet, the slots and the fight engine
@@ -10350,7 +10354,7 @@ discountMaxPct of the price);
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var es = lg === 'es';
-    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.00155, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHuevas: 25, specialTourneyHuevas: 100 }; /* GG-60E880: withdrawMinTon default 0.1 */
+    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHuevas: 25, specialTourneyHuevas: 100 }; /* GG-60E880: withdrawMinTon default 0.1. GG-B68DE2: kingBountyEvoGram 0.0012875 */
     var L = es
       ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (Stars)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', mint: 'Acuñar rana nueva — mint (Stars)', evo: 'Evolución (Stars)', evoSpeed: 'Acelerar evolución (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', moskPalo: '🦟 Moskito de palo — precio P2P fijo (Stars c/u)', moskPlata: '🦟 Moskito de plata — precio P2P fijo (Stars c/u)', moskBrill: '🦟 Moskito brillante — precio P2P fijo (Stars c/u)', tourneyP1: '🏆 Torneo — premio 1.º (Stars)', tourneyP2: '🏆 Torneo — premio 2.º (moskitos de palo)', tourneyP3: '🏆 Torneo — premio 3.º (huevas)', evoSpeedHuevas: '🧬 Acelerón mixto — huevas que quema', caveRestSkip: '🏔️ Quitar descanso de la cueva (huevas)', specialEntry: '🏆 Torneo especial — entrada (huevas)', moskMktg: '📣 @ de marketing — recibe el 2,5% del tax P2P (moskitos y arenas)', payChan: '📣 Canal de pagos — @ del canal donde se anuncia cada retiro pagado (vacío = apagado)', pvpTest: '🥊 PvP en modo de prueba (todas las Stars se devuelven tras cada partida)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
           shop: '🛒 TIENDA — POTENCIADORES · COFRE · ARENAS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. La arena se cobra en Stars. Los cofres de la tienda (madera, bronce, plata, oro) también se fijan en Stars, igual que los potenciadores.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Arena aleatoria (Stars)', chests: '🎁 COFRES DE LA TIENDA', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
@@ -12626,7 +12630,7 @@ discountMaxPct of the price);
   function S(){
     return lg() === 'es' ? {
       title: 'EVOLUCIONES',
-      note: 'Evoluciona una de tus ranas de la colección a su forma evolucionada brillante: el color (roja, violeta fluorescente o naranja fluorescente) sale AL AZAR cuando el pago se completa — no se elige. Madura en 24 horas y la imagen cambia AUTOMÁTICAMENTE: nadie tiene que aprobar ni entregar nada. Mientras evoluciona, ese luchador queda BLOQUEADO: no puede pelear ni venderse. Un luchador evolucionado gana +50% más MONEDAS por victoria contra el Rey (las huevas no cambian: son solo para jugadores que aún no tienen un NFT). Una sola evolución por NFT.',
+      note: 'Evoluciona una de tus ranas de la colección a su forma evolucionada brillante: el color (roja, violeta fluorescente o naranja fluorescente) sale AL AZAR cuando el pago se completa — no se elige. Madura en 24 horas y la imagen cambia AUTOMÁTICAMENTE: nadie tiene que aprobar ni entregar nada. Mientras evoluciona, ese luchador queda BLOQUEADO: no puede pelear ni venderse. Un luchador evolucionado gana +25% más MONEDAS por victoria contra el Rey (las huevas no cambian: son solo para jugadores que aún no tienen un NFT). Una sola evolución por NFT.',
       price: 'Precio de evolución',
       speed: 'Acelerar',
       evolve: 'EVOLUCIONAR',
@@ -12642,7 +12646,7 @@ discountMaxPct of the price);
       adminNote: 'Registro automático de TODAS las evoluciones (en curso y maduras). El cambio de imagen al madurar es automático — aquí no hay nada que aprobar, acuñar ni entregar.'
     } : {
       title: 'EVOLUTIONS',
-      note: 'Evolve one of your collection frogs into its glowing evolved form: the color (red, fluorescent violet or fluorescent orange) is drawn AT RANDOM when the payment completes — it is not chosen. It matures in 24 hours and the image changes AUTOMATICALLY: nobody has to approve or deliver anything. While it evolves, that fighter is LOCKED: it cannot fight or be listed for sale. An evolved fighter earns +50% more COINS per King win (spawn never change: they are only for players who don\'t own an NFT yet). One evolution per NFT.',
+      note: 'Evolve one of your collection frogs into its glowing evolved form: the color (red, fluorescent violet or fluorescent orange) is drawn AT RANDOM when the payment completes — it is not chosen. It matures in 24 hours and the image changes AUTOMATICALLY: nobody has to approve or deliver anything. While it evolves, that fighter is LOCKED: it cannot fight or be listed for sale. An evolved fighter earns +25% more COINS per King win (spawn never change: they are only for players who don\'t own an NFT yet). One evolution per NFT.',
       price: 'Evolution price',
       speed: 'Speed up',
       evolve: 'EVOLVE',
@@ -13193,13 +13197,14 @@ discountMaxPct of the price);
   }
   /* The SERVER product string for the open item — the server
      re-prices everything from its own config, so these are
-     identifiers, never prices. Chests have NO Stars product
-     (display/prize only) and stay locked. */
+     identifiers, never prices. GG-B68DE2: chests DO have a
+     Stars product now ('chest:<CODE>') and open the standard
+     pay sheet like any boost. */
   function productOf(){
     if (!cur) return '';
     if (cur.kind === 'life') return 'lives';
     if (cur.kind === 'bgmint') return 'bg';
-    if (cur.kind === 'boost') return cur.type === 'chest' ? '' : ('boost:' + cur.code);
+    if (cur.kind === 'boost') return cur.type === 'chest' ? ('chest:' + cur.code) : ('boost:' + cur.code);
     if (cur.kind === 'mint') return 'mint';
     if (cur.kind === 'p2p') return 'p2p:' + cur.id;
     if (cur.kind === 'mosk') return 'mosk:' + cur.id;
@@ -13602,6 +13607,15 @@ discountMaxPct of the price);
       if (typeof r.stars === 'number') window.__tgStarsBal = r.stars;
       E.note.textContent = S('paidOk');
       afterPurchase();
+      /* GG-B68DE2: a chest bought with the balance reveals
+         HERE — the response carries the credit detail with
+         the drawn boosts; the id is marked seen so the state
+         push that follows (the record's chestFx stamp) does
+         not replay the reveal. */
+      if (r.detail && r.detail.kind === 'chest') {
+        try { window.__tgChestFxMarkSeen(r.detail.id); } catch (e) {}
+        if (window.__ffChestReveal) { try { window.__ffChestReveal(r.detail.chest, r.detail.boosts || []); } catch (e) {} }
+      }
       setTimeout(closeSheet, 1200);
     }).catch(function(){ busy(false); E.note.textContent = S('invoiceFail'); });
   }
@@ -13630,8 +13644,9 @@ discountMaxPct of the price);
     /* EXECUTION (GG-9E5C50 + GG-D65F63, Goliath's orders):
        Stars and in-game-balance payments are LIVE in
        production; the GRAM row stays LOCKED (GRAM selling
-       paused pending Telegram's written answer); chests have
-       no Stars product and stay locked. GG-9D4349: in TEST
+       paused pending Telegram's written answer). GG-B68DE2:
+       chests are a Stars product too ('chest:<CODE>') and
+       run through this same button. GG-9D4349: in TEST
        MODE the notice is the test one and nothing runs. */
     E.pay.onclick = function(){
       if (window.__TG_TEST_MODE) { E.note.textContent = TESTLOCKED; return; }
@@ -13880,7 +13895,12 @@ discountMaxPct of the price);
    rest of the game's long copy uses. Figures were verified
    against luna-games.js / tgPrices when written (missions
    3/5/3/10 with NO all-four bonus — GG-AAD503; mint +20 at
-   delivery; King bounty 0.00103 / 0.00155 evolved; bg rates
+   delivery; King bounty 0.00103 / 0.0012875 evolved
+   (GG-B68DE2: the evolved premium is +25% now, and the
+   withdrawal fee is 5% for everyone — the evolved owner's
+   25% fee GG-B505E8 added below is abolished, its guide
+   line removed and the Swamp section's 25% clause dropped);
+   bg rates
    .25/.50 heal, .50/.70 drain; withdraw 5% fee, 0.4 min;
    boost life 45 days; cycle closes Jan 28, 2027).
    GG-05F83E: the Referrals section also states the
@@ -13956,7 +13976,7 @@ discountMaxPct of the price);
         'Ese impuesto se reparte: el 2,5% del precio va a marketing y el 2% al Fondo del Pantano; el resto queda en la casa.']],
       ['👑 Recompensa del Rey', [
         'Matar al Rey paga 0.00103 GRAM, tengas NFT o no.',
-        'Si peleas con una rana evolucionada, paga 0.00155 GRAM.',
+        'Si peleas con una rana evolucionada, paga 0.0012875 GRAM.',
         'La recompensa se suma a tu saldo interno de GRAM.']],
       ['🏆 Ranking', [
         'El ranking muestra solo a los jugadores que tienen un NFT de la colección y al menos 1 victoria contra el Rey.',
@@ -13967,10 +13987,9 @@ discountMaxPct of the price);
         'Lo que añades se suma a tu saldo interno: puedes gastarlo en el juego o retirarlo cualquier día.',
         'Puedes pedir el retiro de tu saldo: se convierte a GRAM a la tasa vigente, con 5% de comisión y un mínimo de 0.1 GRAM.',
         'Los retiros tienen un tope de 5 GRAM por semana entre ambos saldos; el dueño los paga en lote semanal.',
-        'Si tienes una rana evolucionada, tu comisión de retiro es del 25%.',
         'El retiro llega a tu billetera vinculada.']],
       ['🌿 Fondo del Pantano', [
-        'El fondo se llena con las comisiones del juego: el 5% de los retiros, el 25% de los retiros de jugadores con rana evolucionada y los 2 ⭐ que sobran de cada duelo PvP.',
+        'El fondo se llena con las comisiones del juego: el 5% de los retiros y los 2 ⭐ que sobran de cada duelo PvP.',
         'Cada lunes se reparte entre los jugadores que tienen rana (NFT), en el orden del ranking de victorias contra el Rey.',
         'Se paga 1 ⭐ por cada rana que tengas, bajando por el ranking y repitiendo vueltas mientras alcance el fondo. Nadie recibe menos de 1 ⭐.',
         'Su saldo se ve en la tarjeta del fondo, junto al ranking. Lo que recibas cae en tu saldo interno de Stars.']],
@@ -14032,7 +14051,7 @@ discountMaxPct of the price);
         'También puedes enviar varias ranas a la vez: toca 🗂️ ENVIAR VARIAS, márcalas, elige los potenciadores de cada una y confirma — cada una consume 20 vidas y el total se muestra antes de enviar; si las vidas no alcanzan para todo el grupo, no entra ninguna.',
         'Al entrar eliges hasta 3 potenciadores para la estancia. Cada pelea de la cueva es directa contra el Rey. Las probabilidades de derrotar al rey van aumentando según la cantidad de potenciadores y/o escamas equipadas, y una rana evolucionada tiene mejores probabilidades que una normal. La probabilidad se sortea una sola vez al entrar y vale para toda la estancia.',
         'Las vidas se descuentan al entrar: primero las 20 vidas gratis del día y después las vidas extra (cajas de vidas, misiones, el estanque). Con menos de 20 vidas, la rana pelea menos veces.',
-        'Cada vez que vence al Rey, ganas la recompensa normal del Rey (0,00103 GRAM, o 0,00155 GRAM si tu rana está evolucionada) y se suma al total acumulado de la estancia. Al rescatar, el 5% de la recompensa de la cueva va al Fondo del Pantano y tú recibes el 95% (las recompensas peleando a mano se pagan completas, sin ese 5%).',
+        'Cada vez que vence al Rey, ganas la recompensa normal del Rey (0,00103 GRAM, o 0,0012875 GRAM si tu rana está evolucionada) y se suma al total acumulado de la estancia. Al rescatar, el 5% de la recompensa de la cueva va al Fondo del Pantano y tú recibes el 95% (las recompensas peleando a mano se pagan completas, sin ese 5%).',
         'Toda estancia completa garantiza un mínimo de 12 victorias contra el Rey.',
         'Mientras está en la cueva, esa rana no puede pelear en el Coliseo, ni venderse en el mercado, ni evolucionar, ni entrar a PvP.',
         'Al salir de la cueva, el luchador descansa 24 horas antes de poder entrar de nuevo. El descanso es solo para la cueva: puede seguir peleando a mano y en PvP.',
@@ -14100,7 +14119,7 @@ discountMaxPct of the price);
         'That tax is shared: 2.5% of the price goes to marketing and 2% goes to the Swamp Fund; the rest stays with the house.']],
       ['👑 King bounty', [
         'Killing the King pays 0.00103 GRAM, whether you own an NFT or not.',
-        'Fighting with an evolved frog pays 0.00155 GRAM.',
+        'Fighting with an evolved frog pays 0.0012875 GRAM.',
         'The bounty lands in your internal GRAM balance.']],
       ['🏆 Ranking', [
         'The ranking only shows players who own an NFT from the collection and have at least 1 King win.',
@@ -14111,10 +14130,9 @@ discountMaxPct of the price);
         'What you add joins your internal balance: you can spend it in the game or withdraw it any day.',
         'You can request a withdrawal of your balance: it converts to GRAM at the current rate, with a 5% fee and a 0.1 GRAM minimum.',
         'Withdrawals are capped at 5 GRAM per week across both balances; the owner pays them in a weekly batch.',
-        'If you own an evolved frog, your withdrawal fee is 25%.',
         'Withdrawals land in your linked wallet.']],
       ['🌿 Swamp Fund', [
-        'The fund collects the game\u2019s own fees: the 5% withdrawal fee, the 25% withdrawal fee of evolved-frog owners, and the 2 ⭐ left over from every PvP duel.',
+        'The fund collects the game\u2019s own fees: the 5% withdrawal fee and the 2 ⭐ left over from every PvP duel.',
         'Every Monday it is paid out to players who own a frog (NFT), in King-wins ranking order.',
         'It pays 1 ⭐ for each frog you own, walking down the ranking and repeating rounds while the fund lasts. Nobody receives less than 1 ⭐.',
         'Its balance shows on the fund card, beside the ranking. What you receive lands in your internal Stars balance.']],
@@ -14176,7 +14194,7 @@ discountMaxPct of the price);
         'You can also send several frogs at once: tap 🗂️ SEND SEVERAL, mark them, pick each one\u2019s boosts and confirm — each one takes 20 lives and the total is shown before you send; if your lives cannot cover the whole group, none of them enters.',
         'On entry you pick up to 3 boosts for the stay. Every cave run goes straight to the King. Your chances of defeating the King increase with the number of boosters and/or scales you equip, and an evolved frog has better chances than a normal one. The rate is drawn once on entry and holds for the whole stay.',
         'The lives are charged on entry: first the 20 free daily lives, then your extra lives (life boxes, missions, the Pond). With fewer than 20 lives, the frog fights fewer runs.',
-        'Every time it beats the King, you earn the normal King bounty (0.00103 GRAM, or 0.00155 GRAM if your frog is evolved), added to the stay\u2019s accumulated total. On rescue, 5% of the cave bounty goes to the Swamp Fund and you receive the other 95% (bounties earned fighting by hand are paid in full, with no 5% taken).',
+        'Every time it beats the King, you earn the normal King bounty (0.00103 GRAM, or 0.0012875 GRAM if your frog is evolved), added to the stay\u2019s accumulated total. On rescue, 5% of the cave bounty goes to the Swamp Fund and you receive the other 95% (bounties earned fighting by hand are paid in full, with no 5% taken).',
         'Every full stay guarantees a minimum of 12 King victories.',
         'While it is in the cave, that frog cannot fight in the Coliseum, be listed on the market, evolve, or enter PvP.',
         'After leaving the Cave, the fighter rests for 24 hours before it can enter again. The rest is Cave-only: it can still fight by hand and in PvP.',
@@ -14291,12 +14309,12 @@ discountMaxPct of the price);
   function gl(){ try { return localStorage.getItem('frogFightLang') || 'en'; } catch (e) { return 'en'; } }
   var TXT = {
     es: { title: '🧾 Historial', btn: 'Historial', loading: 'Cargando…', empty: 'Todavía no tienes movimientos.', err: 'No se pudo cargar — inténtalo de nuevo.',
-      kinds: { mint: 'Nueva rana luchadora', topup: 'Recarga de Stars', lives: 'Caja de vidas', bg: 'Arena aleatoria', boost: 'Potenciador', evo: 'Evolución', evospeed: 'Aceleración de evolución', p2p: 'Compra P2P · Rana', mosk: 'Compra P2P · Moskitos', arena: 'Compra P2P · Arena', huevas: 'Compra P2P · Huevas', pvp: 'Apuesta PvP', other: 'Compra', wdStars: 'Retiro de Stars', wdGram: 'Retiro GRAM' },
+      kinds: { mint: 'Nueva rana luchadora', topup: 'Recarga de Stars', lives: 'Caja de vidas', bg: 'Arena aleatoria', boost: 'Potenciador', chest: 'Cofre de la tienda', evo: 'Evolución', evospeed: 'Aceleración de evolución', p2p: 'Compra P2P · Rana', mosk: 'Compra P2P · Moskitos', arena: 'Compra P2P · Arena', huevas: 'Compra P2P · Huevas', pvp: 'Apuesta PvP', other: 'Compra', wdStars: 'Retiro de Stars', wdGram: 'Retiro GRAM' },
       st: { completed: 'Completado', refunded: 'Reembolsado', paid: 'Pagado', pending: 'Pendiente', paying: 'En proceso de pago', cancelled: 'Cancelado' },
       fee: 'Comisión', net: 'Recibes', totDep: 'Total depositado', totWd: 'Total retirado',
       cxBtn: '✖ Cancelar retiro', cxYes: '✔ Sí, cancelar', cxNo: 'No', cxBack: 'volverán a tu saldo', cxAsk: '¿Cancelar el retiro?', cxGone: 'Ese retiro ya no está pendiente.' },
     en: { title: '🧾 History', btn: 'History', loading: 'Loading…', empty: 'You have no movements yet.', err: 'Could not load — try again.',
-      kinds: { mint: 'New fighter frog', topup: 'Stars top-up', lives: 'Life box', bg: 'Random arena', boost: 'Boost', evo: 'Evolution', evospeed: 'Evolution speed-up', p2p: 'P2P purchase · Fighter', mosk: 'P2P purchase · Moskitos', arena: 'P2P purchase · Arena', huevas: 'P2P purchase · Spawn', pvp: 'PvP stake', other: 'Purchase', wdStars: 'Stars withdrawal', wdGram: 'GRAM withdrawal' },
+      kinds: { mint: 'New fighter frog', topup: 'Stars top-up', lives: 'Life box', bg: 'Random arena', boost: 'Boost', chest: 'Shop chest', evo: 'Evolution', evospeed: 'Evolution speed-up', p2p: 'P2P purchase · Fighter', mosk: 'P2P purchase · Moskitos', arena: 'P2P purchase · Arena', huevas: 'P2P purchase · Spawn', pvp: 'PvP stake', other: 'Purchase', wdStars: 'Stars withdrawal', wdGram: 'GRAM withdrawal' },
       st: { completed: 'Completed', refunded: 'Refunded', paid: 'Paid', pending: 'Pending', paying: 'Payment in progress', cancelled: 'Cancelled' },
       fee: 'Fee', net: 'You receive', totDep: 'Total deposited', totWd: 'Total withdrawn',
       cxBtn: '✖ Cancel withdrawal', cxYes: '✔ Yes, cancel', cxNo: 'No', cxBack: 'will return to your balance', cxAsk: 'Cancel the withdrawal?', cxGone: 'That withdrawal is no longer pending.' }
@@ -14440,8 +14458,10 @@ discountMaxPct of the price);
 <script>
 /* ===== 🌿 SWAMP FUND — FONDO DEL PANTANO (GG-B505E8, Goliath) =====
    The fund that collects the game's own commissions — the 5%
-   withdrawal fee, the 25% withdrawal fee of evolved-frog
-   owners and the 2 ⭐ PvP surplus — and pays them out every
+   withdrawal fee (for everyone since GG-B68DE2; the 25%
+   evolved-owner fee it also collected is abolished, its
+   historical total stays under the 'evoWd' bucket) and the
+   2 ⭐ PvP surplus — and pays them out every
    Monday to NFT holders in King-ranking order, 1 ⭐ per frog.
    ALL the math is server-side (luna-games.js, tgSwamp*): this
    module only DISPLAYS.
@@ -14501,12 +14521,12 @@ discountMaxPct of the price);
   function strings(){
     return es() ? {
       title: '🌿 FONDO DEL PANTANO — SOLO TÚ', bal: 'Saldo del fondo', week: 'Entró esta semana',
-      wd: 'Retiros (5%)', evoWd: 'Retiros de evolucionados (25%)', pvp: 'Excedente PvP (2 ⭐ por duelo)',
+      wd: 'Retiros (5%)', evoWd: 'Retiros de evolucionados (regla anterior)', pvp: 'Excedente PvP (2 ⭐ por duelo)',
       totalIn: 'Total entrado', totalOut: 'Total repartido', last: 'Último reparto', none: 'Todavía ninguno.',
       next: 'Próximo reparto', frogs: 'ranas', refresh: '↻ Actualizar', fail: 'No se pudo cargar.'
     } : {
       title: '🌿 SWAMP FUND — OWNER ONLY', bal: 'Fund balance', week: 'In this week',
-      wd: 'Withdrawals (5%)', evoWd: 'Evolved withdrawals (25%)', pvp: 'PvP surplus (2 ⭐ per match)',
+      wd: 'Withdrawals (5%)', evoWd: 'Evolved withdrawals (former rule)', pvp: 'PvP surplus (2 ⭐ per match)',
       totalIn: 'Total in', totalOut: 'Total paid out', last: 'Last payout', none: 'None yet.',
       next: 'Next payout', frogs: 'frogs', refresh: '↻ Refresh', fail: 'Could not load.'
     };
@@ -14592,15 +14612,15 @@ discountMaxPct of the price);
    boost's image + name, duplicates counted ×N.
    WHERE IT FIRES today: the MOSKITO EXCHANGES — tgMosk-
    Exchange's answer carries the drawn boosts, and the
-   moskito module calls __ffChestReveal with them. That is
-   the only chest that opens client-side in the Telegram
-   game: the SHOP chests have no live purchase path here
-   (their pay sheet is locked — no Stars product exists for
-   a chest, the GG-1AB536 standing rule), and the special
-   tournament's GOLD chest is granted silently server-side
-   at settlement, with no open action. If a shop chest
-   product ever ships, firing __ffChestReveal(chest, boosts)
-   at its credit landing point is the whole hookup.
+   moskito module calls __ffChestReveal with them — and,
+   since GG-B68DE2, the SHOP CHESTS: they are a Stars
+   product now ('chest:<CODE>'), the balance route fires
+   the reveal from the payment response's detail, and the
+   invoice route fires it from the record's chestFx stamp
+   on the next state push (__tgChestFxApply below — once
+   per purchase id, only while the stamp is fresh). The
+   special tournament's GOLD chest is still granted
+   silently server-side at settlement, with no open action.
    Presentation only — contents, odds, prices and the
    exchange payloads are untouched. No audio assets: the
    motion is pure CSS/JS. A tap during the animation jumps
@@ -14690,6 +14710,28 @@ discountMaxPct of the price);
       if (!e.target.closest || !e.target.closest('.ffcfxSign')) closeFx();   /* a tap outside the sign dismisses */
     });
   }
+  /* GG-B68DE2: the shop-chest purchase stamp (tgPublic.
+     chestFx) → the reveal, exactly once per purchase. The
+     seen-set lives in memory AND sessionStorage (a reload
+     mid-celebration must not replay it); the balance route
+     marks its id seen before its own direct fire. A stamp
+     older than 120s is history, not news — a state push
+     hours later never reopens the chest. */
+  var chestFxSeen = {};
+  try { (JSON.parse(sessionStorage.getItem('ffChestFxSeen') || '[]') || []).forEach(function(id){ chestFxSeen[String(id)] = 1; }); } catch (e) {}
+  window.__tgChestFxMarkSeen = function(id){
+    if (!id) return;
+    chestFxSeen[String(id)] = 1;
+    try { sessionStorage.setItem('ffChestFxSeen', JSON.stringify(Object.keys(chestFxSeen).slice(-20))); } catch (e) {}
+  };
+  window.__tgChestFxApply = function(d){
+    var fx = d && d.chestFx;
+    if (!fx || !fx.id || !fx.chest) return;
+    if (chestFxSeen[String(fx.id)]) return;
+    if (!(Date.now() - Number(fx.at || 0) < 120000)) { window.__tgChestFxMarkSeen(fx.id); return; }
+    window.__tgChestFxMarkSeen(fx.id);
+    window.__ffChestReveal(fx.chest, fx.boosts || []);
+  };
 })();
 </script>
 <script>
