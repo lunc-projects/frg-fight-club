@@ -10959,7 +10959,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100 }; /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100 }; /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -10994,6 +10994,17 @@ const TG_PRICE_SPEC = {
      the shared 2.6 figure). Same shape as evoTon. */
   mintTon: { min: 0, max: 100, minEx: true },
   evoSpeedStars: { min: 1, max: 100000, minEx: false, int: true },
+  /* GG-D24C9C: the MIXED speed-up's OWN Stars price — until
+     now its Stars leg was DERIVED as ceil(evoSpeedStars/2)
+     inside tgStarsPriceFor, so it could never be priced
+     independently of the flat speed-up. Goliath's approved
+     table prices them separately (flat 35 / mixed 15), so
+     the mixed leg gets a first-class panel key like every
+     other price here. Default 25 = the old derived value at
+     evoSpeedStars 50, so a config predating the key charges
+     exactly what it charged before. Same whole-Star shape
+     as evoSpeedStars. */
+  evoSpeedMixStars: { min: 1, max: 100000, minEx: false, int: true },
   /* GG-114EA6: the King-kill GRAM bounty rates (in GRAM) —
      the plain rate and the evolved-fighter rate. Small
      positive GRAM figures; the credit converts with
@@ -11044,7 +11055,8 @@ const TG_PRICE_SPEC = {
   /* GG-4D8BB3: the HUEVAS amounts of the three new huevas
      uses — whole points, burned at use (never Stars, never
      totalPoints): the evolution speed-up's mixed-payment leg
-     (its Stars leg is ceil(evoSpeedStars/2), derived), the
+     (its Stars leg is evoSpeedMixStars, its own panel price
+     since GG-D24C9C), the
      Cave rest skip, and the monthly special tournament's
      entry. 0 is allowed (the owner can make a use free). */
   evoSpeedHuevas: { min: 0, max: 1000000, minEx: false, int: true },
@@ -11407,7 +11419,8 @@ function tgStarsParseProduct(raw) {
     return r ? 'evospeed:' + r : null;
   }
   /* GG-4D8BB3: 'evospeedmix:<itemAddress>' — the MIXED
-     speed-up: half the Stars price (ceil(evoSpeedStars/2))
+     speed-up: its own Stars price (evoSpeedMixStars since
+     GG-D24C9C; originally ceil(evoSpeedStars/2))
      plus evoSpeedHuevas huevas burned at settlement. */
   const xm = /^evospeedmix:(.+)$/i.exec(orig);
   if (xm) {
@@ -11509,14 +11522,20 @@ async function tgStarsPriceFor(product, prices) {
     if (!(stars > 0)) return null;
     return { stars, title: 'Frog Fight Evo Speed-Up', desc: 'Your pending evolution matures right away. / Tu evolución en curso madura al instante.' };
   }
-  /* GG-4D8BB3: the MIXED speed-up prices its Stars leg at
-     HALF the flat speed-up price (ceil, so an odd price
-     rounds the Stars leg up and the split never undercharges
-     the whole); the huevas leg (evoSpeedHuevas) is burned at
-     credit, never priced here. */
+  /* GG-4D8BB3: the MIXED speed-up originally priced its
+     Stars leg at HALF the flat speed-up price (ceil).
+     GG-D24C9C: the leg has its OWN panel price now
+     (evoSpeedMixStars — Goliath priced the two speed-ups
+     independently: flat 35 / mixed 15); the historical
+     derived rule survives only as a defensive fallback for
+     an unmerged prices object (tgGetPrices always merges
+     the TG_PRICE_DEFAULTS value in). The huevas leg
+     (evoSpeedHuevas) is burned at credit, never priced
+     here. */
   if (product.startsWith('evospeedmix:')) {
+    const mixFixed = tgPriceClean(prices && prices.evoSpeedMixStars, 'evoSpeedMixStars');
     const full = Math.round(Number(prices.evoSpeedStars));
-    const stars = Math.ceil(full / 2);
+    const stars = mixFixed !== null ? mixFixed : Math.ceil(full / 2);
     if (!(stars > 0)) return null;
     return { stars, title: 'Frog Fight Evo Speed-Up Mix', desc: 'Your pending evolution matures right away — half in Stars, half in huevas (spawn). / Tu evolución en curso madura al instante — mitad en Stars, mitad en huevas.' };
   }
@@ -17410,7 +17429,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '635728-1';
+const TG_PVP_BUILD = 'd24c9c-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -19628,7 +19647,8 @@ export async function tgHandler(req, res) {
       } else if (product.startsWith('evospeedmix:')) {
         /* GG-4D8BB3: the MIXED speed-up from the internal
            balance — priced by the SAME tgStarsPriceFor the
-           invoice path uses (ceil(evoSpeedStars/2)); the
+           invoice path uses (evoSpeedMixStars since
+           GG-D24C9C); the
            huevas leg rides the credit context and is checked
            against the record below BEFORE any debit. */
         const pricedM = await tgStarsPriceFor(product, prices);
