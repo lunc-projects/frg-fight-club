@@ -6772,7 +6772,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '9d6949-1';
+const PVP_BUILD = 'd45c20-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -9879,14 +9879,26 @@ discountMaxPct of the price);
       addrPh: 'Dirección del NFT acuñado (EQ…/UQ…/0:…)', mark: '✅ MARCAR ENTREGADO', marked: '✅ Entrega registrada.',
       badAddr: 'Esa dirección no parece válida — revísala.', fail: 'No se pudo — intenta de nuevo.',
       refunds: '↩️ Reembolsos P2P pendientes (72 h sin transferencia)', refundsNote: 'Devuelve cada pago desde el bot con /refund usando el ID de cargo mostrado. Al reembolsar, el comprador recupera sus Stars de Telegram.',
-      seller: 'Vendedor', charge: 'ID de cargo', refresh: '↻ Actualizar'
+      seller: 'Vendedor', charge: 'ID de cargo', refresh: '↻ Actualizar',
+      otc: '🪙 Acuñación manual (OTC) — firma con tu billetera', otcPh: 'Dirección del comprador (EQ…/UQ…/0:…)',
+      otcBtn: '✍️ Firmar acuñación', otcConfirm: '✍️ Confirmar — acuñar el #', otcTo: ' para ',
+      otcNext: 'Siguiente en la colección: Frog Fighter #', otcSent: '✅ Enviado — verifica en 1 minuto.',
+      otcStaleA: 'El índice en vivo es el #', otcStaleB: ' — revisa la dirección y pulsa de nuevo.',
+      otcBad: 'Escribe primero la dirección del comprador.', otcNoWallet: 'Conecta tu billetera primero.',
+      otcCancelled: 'Firma cancelada — no se envió nada.'
     } : {
       title: '📦 ORDERS TO DELIVER — OWNER ONLY', mints: '🐸 Paid fighter mints (Stars) — mint the NFT and mark the delivery',
       empty: 'No pending orders.', buyer: 'Buyer', paid: 'Paid', huevas: 'spawn used',
       addrPh: 'Address of the minted NFT (EQ…/UQ…/0:…)', mark: '✅ MARK DELIVERED', marked: '✅ Delivery recorded.',
       badAddr: 'That address does not look valid — check it.', fail: 'It failed — try again.',
       refunds: '↩️ P2P refunds pending (72 h without a transfer)', refundsNote: 'Refund each payment from the bot with /refund using the charge ID shown. Refunding returns the buyer their Telegram Stars.',
-      seller: 'Seller', charge: 'Charge ID', refresh: '↻ Refresh'
+      seller: 'Seller', charge: 'Charge ID', refresh: '↻ Refresh',
+      otc: '🪙 Manual mint (OTC) — sign with your wallet', otcPh: "Buyer's address (EQ…/UQ…/0:…)",
+      otcBtn: '✍️ Sign mint', otcConfirm: '✍️ Confirm — mint #', otcTo: ' to ',
+      otcNext: 'Next in the collection: Frog Fighter #', otcSent: '✅ Sent — check again in 1 minute.',
+      otcStaleA: 'The live index is #', otcStaleB: ' — check the address and tap again.',
+      otcBad: 'Enter the buyer address first.', otcNoWallet: 'Connect your wallet first.',
+      otcCancelled: 'Signing cancelled — nothing was sent.'
     };
   }
   function buildOrders(){
@@ -9898,6 +9910,10 @@ discountMaxPct of the price);
       '<div style="color:#bfe0ff;font-size:14px;font-weight:800;margin-bottom:6px">' + L.title + '</div>' +
       '<div style="color:#bfe0ff;font-size:12.5px;font-weight:800">' + L.mints + '</div>' +
       '<div id="tgMintDelivBody" style="color:#e9f5ee;font-size:13px;font-weight:600;margin-top:4px">…</div>' +
+      '<div style="color:#bfe0ff;font-size:12.5px;font-weight:800;margin-top:12px">' + L.otc + '</div>' +
+      '<div style="display:flex;gap:6px;margin-top:5px"><input type="text" id="tgOtcAddr" placeholder="' + L.otcPh + '" style="flex:1;min-width:0;padding:7px;border-radius:8px;border:1px solid rgba(140,200,255,.4);background:rgba(0,0,0,.35);color:#fff;font-size:12px">' +
+      '<button type="button" id="tgOtcSign" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(126,226,160,.6);background:#175c2c;color:#fff;font-size:12px;font-weight:800;cursor:pointer">' + L.otcBtn + '</button></div>' +
+      '<div id="tgOtcLine" style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45"></div>' +
       '<div style="color:#bfe0ff;font-size:12.5px;font-weight:800;margin-top:12px">' + L.refunds + '</div>' +
       '<div id="tgRefundBody" style="color:#e9f5ee;font-size:13px;font-weight:600;margin-top:4px">…</div>' +
       '<div style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45">' + L.refundsNote + '</div>' +
@@ -9907,7 +9923,64 @@ discountMaxPct of the price);
     else if (adminBox && adminBox.parentNode) adminBox.parentNode.insertBefore(ordBox, adminBox.nextSibling);
     var rb = document.getElementById('tgOrdRefresh');
     if (rb) rb.addEventListener('click', function(){ loadOrders(); });
+    wireOtcMint();
     loadOrders();
+  }
+  /* GG-D45C20: the manual (OTC) mint row — review-before-press
+     in two steps, exactly like the other owner actions. Step 1
+     asks the API to prepare the mint transaction for the
+     collection's LIVE next index (tgAdminMintTx): a 409 means
+     the index moved — the row shows the live one and nothing
+     is armed. On ok the button re-labels as a confirm naming
+     the frog and the buyer. Step 2 sends the prepared
+     {to, valueNano, payload} through the page's TonConnect
+     bridge (__tonSendTx) for the owner's own wallet to sign.
+     A completed send marks NOTHING anywhere — the chain is
+     the proof; a cancelled send just says so. Typing a new
+     address disarms a prepared mint. */
+  var otcTx = null, otcIndex = null;
+  function otcLine(msg){ var el = document.getElementById('tgOtcLine'); if (el) el.textContent = msg || ''; }
+  function otcDisarm(){
+    otcTx = null;
+    var b = document.getElementById('tgOtcSign');
+    if (b) { b.textContent = ordStrings().otcBtn; b.disabled = false; }
+  }
+  function wireOtcMint(){
+    var btn = document.getElementById('tgOtcSign');
+    var inp = document.getElementById('tgOtcAddr');
+    if (!btn || !inp) return;
+    inp.addEventListener('input', otcDisarm);
+    btn.addEventListener('click', function(){
+      var L = ordStrings();
+      var addr = String(inp.value || '').trim();
+      if (otcTx) {
+        if (typeof window.__tonSendTx !== 'function') { otcLine(L.otcNoWallet); return; }
+        var tx = otcTx;
+        otcDisarm();
+        btn.disabled = true;
+        window.__tonSendTx({ validUntil: Math.floor(Date.now() / 1000) + 600, messages: [{ address: tx.to, amount: tx.valueNano, payload: tx.payload }] })
+          .then(function(){ otcLine(L.otcSent); })
+          .catch(function(){ otcLine(L.otcCancelled); })
+          .then(function(){ var b2 = document.getElementById('tgOtcSign'); if (b2) b2.disabled = false; });
+        return;
+      }
+      if (!addr) { otcLine(L.otcBad); return; }
+      btn.disabled = true;
+      call('tgAdminMintTx', { index: (otcIndex == null ? 0 : otcIndex), recipient: addr }).then(function(res){
+        btn.disabled = false;
+        if (res.d && res.d.ok) {
+          otcTx = { to: res.d.to, valueNano: res.d.valueNano, payload: res.d.payload };
+          otcIndex = res.d.index;
+          btn.textContent = L.otcConfirm + (res.d.index + 1) + L.otcTo + shortW(addr);
+          otcLine(L.otcNext + (res.d.index + 1));
+        } else if (res.status === 409 && res.d && res.d.nextIndex != null) {
+          otcIndex = res.d.nextIndex;
+          otcLine(L.otcStaleA + (res.d.nextIndex + 1) + L.otcStaleB);
+        } else {
+          otcLine((res.d && res.d.error) || L.fail);
+        }
+      }).catch(function(){ btn.disabled = false; otcLine(L.fail); });
+    });
   }
   function ordLine(msg){ var el = document.getElementById('tgOrdLine'); if (el) el.textContent = msg || ''; }
   function loadOrders(){

@@ -13307,6 +13307,102 @@ function tgTonRaw(addr) {
   const wc = buf[1] > 127 ? buf[1] - 256 : buf[1];
   return wc + ':' + buf.subarray(2, 34).toString('hex');
 }
+/* GG-D45C20: a minimal TON cell writer — just enough to build
+   the NFT collection's op-1 mint body server-side for the
+   owner's TonConnect signing (tgAdminMintTx). Plain bit
+   buffer + refs, BOC serialization in @ton/core's exact
+   layout (magic, crc32c flag, topological order root-first,
+   descriptor bytes, padded bits, trailing CRC32C) — the
+   harness proves the output byte-identical to the verified
+   standalone builder (~/workspace/tonrun/build-mint11-payload.mjs).
+   Ordinary cells only; no exotics, no hashes. */
+const TG_CRC32C_TABLE = (() => {
+  const t = [];
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0x82F63B78 ^ (c >>> 1)) : (c >>> 1); t[n] = c >>> 0; }
+  return t;
+})();
+function tgCrc32c(buf) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < buf.length; i++) c = TG_CRC32C_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function tgCellBuilder() {
+  const b = { bytes: [], bitLen: 0, refs: [] };
+  const bit = (v) => {
+    const i = b.bitLen >> 3;
+    if (b.bytes.length <= i) b.bytes.push(0);
+    if (v) b.bytes[i] |= (0x80 >> (b.bitLen & 7));
+    b.bitLen++;
+  };
+  const api = {
+    uint(v, bits) { let x = BigInt(v); for (let i = bits - 1; i >= 0; i--) bit(Number((x >> BigInt(i)) & 1n)); return api; },
+    rawBytes(bs) { for (const x of bs) api.uint(x, 8); return api; },
+    coins(v) {
+      let x = BigInt(v);
+      if (x === 0n) { api.uint(0, 4); return api; }
+      let hex = x.toString(16); if (hex.length % 2) hex = '0' + hex;
+      api.uint(hex.length / 2, 4);
+      return api.rawBytes(Buffer.from(hex, 'hex'));
+    },
+    address(raw) {
+      const parts = String(raw).split(':');
+      const wc = parseInt(parts[0], 10);
+      api.uint(2, 2); bit(0); api.uint(wc & 0xFF, 8);
+      return api.rawBytes(Buffer.from(parts[1], 'hex'));
+    },
+    stringTail(s) { return api.rawBytes(Buffer.from(String(s), 'utf8')); },
+    ref(cell) { b.refs.push(cell); return api; },
+    cell() { return { bytes: b.bytes.slice(), bitLen: b.bitLen, refs: b.refs.slice() }; },
+  };
+  return api;
+}
+function tgCellBoc(root) {
+  const order = []; const seen = new Set();
+  (function walk(c) { if (seen.has(c)) return; seen.add(c); order.push(c); for (const r of c.refs) walk(r); })(root);
+  const idx = new Map(order.map((c, i) => [c, i]));
+  let total = 0;
+  for (const c of order) total += 2 + Math.ceil(c.bitLen / 8) + c.refs.length;
+  let offBytes = 1;
+  while (total >= Math.pow(256, offBytes)) offBytes++;
+  const head = [0xb5, 0xee, 0x9c, 0x72, (1 << 6) | 1, offBytes, order.length, 1, 0];
+  for (let i = offBytes - 1; i >= 0; i--) head.push(Math.floor(total / Math.pow(256, i)) % 256);
+  head.push(0);
+  const parts = [Buffer.from(head)];
+  for (const c of order) {
+    const d1 = c.refs.length;
+    const d2 = Math.ceil(c.bitLen / 8) + Math.floor(c.bitLen / 8);
+    const data = c.bytes.slice(0, Math.ceil(c.bitLen / 8));
+    if (c.bitLen % 8 !== 0) data[c.bitLen >> 3] = (data[c.bitLen >> 3] || 0) | (0x80 >> (c.bitLen & 7));
+    parts.push(Buffer.from([d1, d2]), Buffer.from(data), Buffer.from(c.refs.map(r => idx.get(r))));
+  }
+  const body = Buffer.concat(parts);
+  const tail = Buffer.alloc(4);
+  tail.writeUInt32LE(tgCrc32c(body), 0);
+  return Buffer.concat([body, tail]);
+}
+/* The collection mint body (op 1), byte-matching the verified
+   builder: query_id 0, the item index, 0.06 GRAM of in-body
+   coins (the item's forward/storage), then a ref holding the
+   recipient as the item's owner and the item content as the
+   suffix-only cell String(index + 1) — the GG-178E98 fix that
+   makes the item display in wallets. The owner signs a 0.07
+   GRAM message to the collection carrying this body. */
+function tgMintBodyBoc(index, recipientRaw) {
+  const content = tgCellBuilder().stringTail(String(index + 1)).cell();
+  const inner = tgCellBuilder().address(recipientRaw).ref(content).cell();
+  const body = tgCellBuilder().uint(1, 32).uint(0, 64).uint(index, 64).coins(60000000n).ref(inner).cell();
+  return tgCellBoc(body).toString('base64');
+}
+/* The collection's LIVE next_item_index from tonapi (the same
+   public read the rest of this surface trusts). null when the
+   read fails — callers refuse rather than guess an index. */
+async function tgCollectionNextIndex() {
+  try {
+    const j = await tgFetchJson('https://tonapi.io/v2/nfts/collections/' + encodeURIComponent(TG_NFT_COLLECTION), 8000);
+    const n = Math.floor(Number(j && j.next_item_index));
+    return (Number.isFinite(n) && n >= 0) ? n : null;
+  } catch (e) { return null; }
+}
 async function tgFetchJson(url, ms) {
   const ctl = new AbortController();
   const to = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, ms || 12000);
@@ -16883,7 +16979,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '9d6949-1';
+const TG_PVP_BUILD = 'd45c20-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -20631,6 +20727,37 @@ export async function tgHandler(req, res) {
       }
       deliveries.sort((a, b) => a.startedAt - b.startedAt);
       return res.status(200).json({ ok: true, tg: true, deliveries });
+    }
+
+    /* Manual mint transaction (GG-D45C20): OWNER ONLY — the
+       same validated-id gate as every tgAdmin* action. The
+       new collection accepts mints ONLY from its owner
+       (Goliath), so an owner-signed mint is prepared here and
+       signed in his own wallet from the 📦 panel (the
+       TonConnect bridge) — this surface holds no keys and
+       sends nothing. The requested index must EQUAL the
+       collection's live next_item_index (read from tonapi at
+       call time): a stale or repeat request gets a 409 naming
+       the live index, so a double mint is impossible. The
+       body byte-matches the verified mint builder (op 1,
+       0.06 GRAM in-body coins, recipient = item owner,
+       suffix-only content String(index + 1)); the message
+       value is 0.07 GRAM. Preparation only — no store write,
+       nothing is marked anywhere; the chain is the proof. */
+    if (action === 'tgAdminMintTx') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const recipientRaw = tgTonRaw(String(body.recipient || ''));
+      if (!recipientRaw) return res.status(400).json({ ok: false, error: 'bad recipient' });
+      const idx = Number(body.index);
+      if (!Number.isInteger(idx) || idx < 0) return res.status(400).json({ ok: false, error: 'bad index' });
+      const live = await tgCollectionNextIndex();
+      if (live === null) return res.status(502).json({ ok: false, error: 'collection read failed' });
+      if (idx !== live) return res.status(409).json({ ok: false, error: 'stale index', nextIndex: live });
+      return res.status(200).json({
+        ok: true, tg: true, index: idx,
+        to: TG_NFT_COLLECTION, valueNano: '70000000',
+        payload: tgMintBodyBoc(idx, recipientRaw),
+      });
     }
 
     /* Mint deliveries (GG-9E5C50): OWNER ONLY — the same
