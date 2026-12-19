@@ -552,7 +552,9 @@ body.playing .topbar{display:none;}
 .ffbItem .caveTag{display:block;font-size:11px;font-weight:900;color:#ffa63d;letter-spacing:.05em;margin-top:3px;}
 .ffbItem .caveSub{display:block;font-size:10.5px;font-weight:700;color:#ffb066;margin-top:1px;}
 /* GG-372765 (Goliath): the boost shop is a FOLDER — three
-   category folders in the market card; each opens #ffbListSheet
+   category lists in #ffbListSheet, opened by folder rows
+   (the card that carried them is gone since GG-275C51; the
+   market home's ⚡/🎁 rows open the sheet now)
    (same bottom-sheet family as #tgDepSheet, one z-step BELOW
    #tgPaySheet's 420 so the purchase sheet opens ON TOP of the
    list and closing it returns the player to the rows). Rows
@@ -647,6 +649,14 @@ body.playing .topbar{display:none;}
 .tgMktDetDesc{border:1px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(0,0,0,.25);padding:10px;margin-top:10px;font-size:13px;line-height:1.45;color:#dcefe2}
 #tgMoskListClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 #tgSellSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+/* GG-436BF9: the MIS VENTAS sheet — #tgSellSheet's twin
+   (same z-step, 415). It holds the tgMarketMine render that
+   used to sit in-view as 📋 MIS PUBLICACIONES: live listings
+   + cancel, paid sales + FIRMAR TRANSFERENCIA, purchases,
+   and #ffmktLine (the actions' status line) under the body. */
+#ffmktMineSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#ffmktMineSheet.open{display:flex}
+#ffmktMineClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 .ffbRowItem button.tgSellCancelBtn{border-color:rgba(255,120,120,.55);background:linear-gradient(180deg,#e05555,#a32e2e 55%,#7c1d1d);color:#fff}
 .tgSellSec{margin:12px 0 4px;font-size:13px;font-weight:900;letter-spacing:.04em;color:var(--gold)}
 .tgSellStepHead{display:flex;gap:10px;align-items:center;border:1px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(0,0,0,.35);padding:8px;margin-top:8px}
@@ -1596,23 +1606,24 @@ body.playing #tgStrip{display:none!important}
       </div>
     </div>
 
-    <div class="card" id="ffbShopCard">
-      <div class="subTitle" style="margin-bottom:4px">🛒 <span data-i="ffbShopTitle">BOOST SHOP — MINT</span></div>
-      <p class="note" data-i="ffbShopNote">Pay GRAM to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.</p>
-      <p class="note hidden" id="ffbShopPausedNote" style="color:#ff9d9d;font-weight:800">⏸ SHOP PAUSED — the owner has the boost shop switched off right now. / TIENDA EN PAUSA — el dueño tiene la tienda apagada por ahora.</p>
-      <p class="note hidden" id="ffbSaleNote" style="color:#8dff9e;font-weight:800"></p>
-      <!-- GG-372765 (Goliath): the shop is a FOLDER — three
-           category folders replace the item grids on this card.
-           Each folder opens #ffbListSheet with its items in rows
-           (name · price · effect · BUY). The .ffbGrid/.ffbItem
-           styles stay in the CSS: the P2P market reuses them. -->
-      <div id="ffbFolders">
-        <button type="button" class="ffbFolder" data-folder="boosts"><span>⚡</span><span data-i="ffbFolderBoosts">FROG BOOSTS</span><span class="cnt" id="ffbCntBoosts"></span></button>
-        <button type="button" class="ffbFolder" data-folder="scales"><span>👑</span><span data-i="ffbFolderScales">SCALES</span><span class="cnt" id="ffbCntScales"></span></button>
-        <button type="button" class="ffbFolder" data-folder="chests"><span>🎁</span><span data-i="ffbFolderChests">CHESTS</span><span class="propTag" data-i="ffbProposed">PROPOSED PRICE</span><span class="cnt" id="ffbCntChests"></span></button>
-      </div>
-      <div id="ffbOrderLine" class="note" style="margin-top:8px"></div>
-    </div>
+    <!-- GG-275C51 (cleanup): the 🛒 TIENDA — ACUÑAR shop card
+         (#ffbShopCard, the GG-372765 folder card) is GONE —
+         the GG-7A9C0C market home's ⚡ Potenciadores and 🎁
+         Cofres rows open the SAME shop list sheet
+         (#ffbListSheet, window.__ffbOpenList) the card's
+         folders opened, and the rows' BUY buttons fire the
+         same tgSheetOpen('boost', …) payloads as always.
+         ffbOpenList never depended on the card's markup, and
+         every read of the card's own elements (counts, the
+         pause/sale notes, the order line) was already
+         null-guarded. ONE gap the home had: it carried no
+         👑 Escamas row (GG-7A9C0C shipped only ⚡ and 🎁),
+         so the card's scales folder was the last way into
+         the scales list — a 👑 row now sits between ⚡ and
+         🎁 on the home, on the same data-mkt-shop wiring.
+         The NFT mint card (#nfrogCard) is a
+         different card and stays; the .ffbGrid/.ffbItem
+         styles stay in the CSS: the P2P market reuses them. -->
 
     <div class="card" id="fflBoxCard">
       <div class="subTitle" style="margin-bottom:4px">❤️ <span data-i="fflBoxTitle">LIFE BOX — +10 LIVES</span></div>
@@ -1883,38 +1894,37 @@ body.playing #tgStrip{display:none!important}
            Luchadores grid + detail sheet. ffmktLoad() still
            runs its data load: it keeps the pay sheet's P2P
            snapshot (window.__tgP2pItem) fresh and drives
-           MIS VENTAS below. #ffmktLine stays: it is the
-           status line of the MIS VENTAS actions (cancel /
-           sign transfer / verify). -->
-      <div id="ffmktLine" class="note" style="margin-top:8px"></div>
-      <div class="subTitle" style="margin:12px 0 4px">📋 <span data-i="ffmktMineTitle">MY LISTINGS</span></div>
-      <div id="ffmktMine"><p class="note" data-i="ffmktMineEmpty">No listings of yours yet.</p></div>
-      <!-- GG-A87127: the P2P MOSKITO market — its own section of
-           this view (Goliath): fixed prices set by the owner
-           (no custom prices), per-class minimum lots
-           (GG-44972E: 🪵 10 · 🥈 5 · 💎 1), a sale tax that
-           shrinks 10 points per brillante the seller holds.
-           Buying runs through the SAME Stars pay sheet as every
-           good here (kind 'mosk'). The module at the end of
-           this file drives it (tgMoskList / tgMoskSell /
-           tgMoskCancel / tgMoskMine). -->
-      <div class="subTitle" style="margin:14px 0 4px">🦟 <span id="tgMoskMktTitle">MOSKITO MARKET</span></div>
-      <p class="note" id="tgMoskMktNote" style="margin:2px 0 8px"></p>
-      <!-- GG-765C2E (Goliath, correcting GG-121ECA): the buyer
-           board is NOT a card grid any more — it is three
-           folders (🪵 Palo · 🥈 Plata · 💎 Brillante), like
-           the boost shop's; a folder opens #tgMoskListSheet
-           with that type's live lots in rows + COMPRAR. The
-           module at the end of this file renders the folders
-           into #tgMoskMktBody. -->
-      <div id="tgMoskMktBody"></div>
-      <!-- GG-A75017 (Goliath): the MY MOSKITO LOTS section
-           that sat here is REMOVED — it duplicated the 💰
-           VENDER folder, which is now the ONLY place a seller
-           sees and cancels his live lots (grouped one slot
-           per type, GG-21D864). The tgMoskMine read itself is
-           untouched: the folder and the sold history ride it
-           as before. -->
+           MIS VENTAS (ffmktLoadMine). -->
+      <!-- GG-436BF9 (cleanup): the in-view 📋 MIS
+           PUBLICACIONES block (#ffmktLine + the MY LISTINGS
+           title + #ffmktMine) is GONE from this card — it
+           moved, whole, into the body-level #ffmktMineSheet
+           (authored with the sheets, below): the market
+           home's 📋 Mis ventas row used to merely SCROLL to
+           this block; it now OPENS the sheet, which holds
+           the same tgMarketMine render (live listings +
+           CANCELAR, paid sales + the ✍️ FIRMAR
+           TRANSFERENCIA signing flow of GG-290458, MIS
+           COMPRAS) and #ffmktLine, the status line of those
+           actions (cancel / sign transfer / verify).
+           ffmktLoadMine renders into the sheet's #ffmktMine
+           exactly as it rendered here. -->
+      <!-- GG-A16A2F (cleanup): the 🦟 MOSKITO MARKET section
+           that sat here (GG-A87127: the title + tax note +
+           #tgMoskMktBody with the three type folders of
+           GG-765C2E) is GONE — moskito buying lives on the
+           GG-7A9C0C Moskitos category (grid + detail sheet
+           + the pay sheet's 'mosk' recipe). The moskito
+           module still runs its board load (tgMoskList): it
+           keeps the pay sheet's snapshot
+           (window.__tgMoskItem) fresh and feeds the 💰
+           VENDER 🦟 folder; only its in-view board render
+           is gone — its renderBoard was already null-guarded
+           on the body element, the GG-EA82BF pattern. The
+           GG-A75017 note stands: the seller's own lots live
+           only in the VENDER folder (grouped one slot per
+           type, GG-21D864); the tgMoskMine read is
+           untouched. -->
       <!-- GG-EA82BF (cleanup): the old in-view 🏟️ ARENA
            MARKET section (title + note + #tgArenaMktBody
            grid, GG-698B4D) is GONE — arena buying lives on
@@ -2309,6 +2319,25 @@ body.playing #tgStrip{display:none!important}
     <div class="ffGuideCard">
       <div class="ffSetHead"><b id="tgMktDetailTitle">🛒</b><button type="button" id="tgMktDetailClose" aria-label="Close">✖</button></div>
       <div id="tgMktDetailBody"></div>
+    </div>
+  </div>
+
+  <!-- GG-436BF9: the MIS VENTAS sheet — body-level bottom
+       sheet (same family as #tgSellSheet, same z-step: 415).
+       It holds what the in-view 📋 MIS PUBLICACIONES card
+       held: #ffmktMine (the tgMarketMine render — live
+       listings with CANCELAR, paid sales with the ✍️ FIRMAR
+       TRANSFERENCIA signing flow of GG-290458, MIS COMPRAS)
+       and #ffmktLine, the status line of those actions. The
+       market home's 📋 Mis ventas row opens it
+       (window.__ffmktOpenMine, wired in the ffmkt module);
+       ffmktLoadMine refreshes the content on open and on
+       every market reload, exactly as it did in-view. -->
+  <div id="ffmktMineSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b>📋 <span data-i="ffmktMineTitle">MY LISTINGS</span></b><button type="button" id="ffmktMineClose" aria-label="Close">✖</button></div>
+      <div id="ffmktMine"><p class="note" data-i="ffmktMineEmpty">No listings of yours yet.</p></div>
+      <div id="ffmktLine" class="note" style="margin-top:8px"></div>
     </div>
   </div>
 
@@ -6033,6 +6062,17 @@ async function ffmktLoadMine(){
   box.querySelectorAll('[data-tgmkt-transfer]').forEach(b => { b.onclick = () => tgmktTransferNft(b.dataset.tgmktTransfer); });
   box.querySelectorAll('[data-tgmkt-verify]').forEach(b => { b.onclick = () => tgmktVerifyListing(b.dataset.tgmktVerify); });
 }
+/* GG-436BF9: the MIS VENTAS sheet open/close — the market
+   home's 📋 Mis ventas row calls window.__ffmktOpenMine
+   (it used to scroll to the in-view card). Opening refreshes
+   the content (ffmktLoadMine) so the seller always lands on
+   the current state of his listings and sales; the ✖ and a
+   tap on the shade close it, the #tgSellSheet pattern. */
+function ffmktOpenMine(){ const sh = $('ffmktMineSheet'); if (sh) sh.classList.add('open'); ffmktLoadMine(); }
+function ffmktCloseMine(){ const sh = $('ffmktMineSheet'); if (sh) sh.classList.remove('open'); }
+window.__ffmktOpenMine = ffmktOpenMine;
+{ const cl = $('ffmktMineClose'); if (cl) cl.onclick = ffmktCloseMine;
+  const sh = $('ffmktMineSheet'); if (sh) sh.addEventListener('click', ev => { if (ev.target === sh) ffmktCloseMine(); }); }
 /* The guided seller transfer: builds the standard NFT
    transfer body (op 0x5fcc3d14) and sends it through the
    page's TON Connect bridge — the SELLER's own wallet signs;
@@ -6994,7 +7034,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '1f73f2-1';
+const PVP_BUILD = 'limpieza2-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -13627,7 +13667,10 @@ discountMaxPct of the price);
   move('tgMktHomeCard', 'viewMarket'); /* GG-7A9C0C: the market HOME first of all */
   /* GG-497D74: the tgSellCard move that stood here is gone with
      the card — the sell flow lives in the body-level #tgSellSheet. */
-  move('ffmktCard', 'viewMarket'); move('ffbShopCard', 'viewMarket'); move('fflBoxCard', 'viewMarket'); move('nfrogCard', 'viewMarket'); move('tgBgShopCard', 'viewMarket');
+  move('ffmktCard', 'viewMarket'); move('fflBoxCard', 'viewMarket'); move('nfrogCard', 'viewMarket'); move('tgBgShopCard', 'viewMarket');
+  /* GG-275C51: the ffbShopCard move that stood here is gone
+     with the card — the shop lives in the body-level
+     #ffbListSheet, opened from the market home's rows. */
   move('walletCard', 'viewWallet'); /* GG-065148: #discCard + #ffrefCard removed at Goliath's request — no longer relocated into the wallet view. */
   move('ffbRankCard', 'viewRank');
   /* GG-05ADA6: the boardCard move + unhide that stood here went
@@ -14498,7 +14541,12 @@ discountMaxPct of the price);
    (the boost shop's pattern) opening #tgMoskListSheet with
    that type's buyable lots in rows; GG-A75017: the MY
    MOSKITO LOTS section is gone from the market view — the
-   seller's lots live only in the 💰 VENDER folder. */
+   seller's lots live only in the 💰 VENDER folder.
+   GG-A16A2F: the in-view buyer folders are gone too —
+   buying lives on the GG-7A9C0C Moskitos category; this
+   module's board load still runs (mBody is null and
+   renderBoard no-ops) because the pay sheet's 'mosk'
+   recipe reads __tgMoskItem off the board snapshot. */
 (function(){
   'use strict';
   var API = '/api/luna-games?tg=1';
@@ -15230,8 +15278,10 @@ discountMaxPct of the price);
    There is NO settlement code here: this module is a front
    door. The standalone sell forms that used to live inside
    #ffmktCard are removed, so this is the only way to sell;
-   MIS VENTAS (with the ✍️ FIRMAR TRANSFERENCIA flow) stays
-   where it was, fed by tgMarketMine as always.
+   MIS VENTAS (with the ✍️ FIRMAR TRANSFERENCIA flow) is
+   fed by tgMarketMine as always — since GG-436BF9 it
+   renders in the body-level #ffmktMineSheet, opened from
+   the market home's 📋 Mis ventas row.
    Balances and owned arenas ride the state push: this
    module WRAPS window.__tgMoskApply / __tgArenaApply (the
    moskito / arena modules' own hooks, chained untouched)
@@ -15920,6 +15970,7 @@ discountMaxPct of the price);
       catArenas: 'Arenas', catArenasD: 'Escenarios de pelea con efectos',
       catHuevas: 'Huevas', catHuevasD: 'Lotes de huevas de dueños de NFT',
       catBoosts: 'Potenciadores', catBoostsD: 'Potencia tu rana con objetos exclusivos',
+      catScales: 'Escamas', catScalesD: 'Escamas premium para tu rana',
       catChests: 'Cofres', catChestsD: 'Cofres de potenciadores sorpresa',
       catSell: 'Vender', catSellD: 'Pon tus objetos en venta',
       nov: 'Novedades', mine: 'Mis ventas', mineD: 'Tus publicaciones y ventas',
@@ -15946,6 +15997,7 @@ discountMaxPct of the price);
       catArenas: 'Arenas', catArenasD: 'Fight backdrops with effects',
       catHuevas: 'Spawn', catHuevasD: 'Spawn lots from NFT owners',
       catBoosts: 'Boosts', catBoostsD: 'Power up your frog with exclusive items',
+      catScales: 'Scales', catScalesD: 'Premium scales for your frog',
       catChests: 'Chests', catChestsD: 'Surprise boost chests',
       catSell: 'Sell', catSellD: 'Put your items up for sale',
       nov: 'New in', mine: 'My sales', mineD: 'Your listings and sales',
@@ -16127,6 +16179,7 @@ discountMaxPct of the price);
     h += catRow('🏟️', L.catArenas, L.catArenasD, data.arenas.length + ' ›', 'data-mkt-cat="arenas"');
     h += catRow('🥚', L.catHuevas, L.catHuevasD, data.huevas.length + ' ›', 'data-mkt-cat="huevas"');
     h += catRow('⚡', L.catBoosts, L.catBoostsD, '', 'data-mkt-shop="boosts"');
+    h += catRow('👑', L.catScales, L.catScalesD, '', 'data-mkt-shop="scales"');   /* GG-275C51: the home had NO scales row — the removed shop card's 👑 folder was the only way into the scales list, so the row joins the home (same data-mkt-shop wiring) or scales could no longer be bought */
     h += catRow('🎁', L.catChests, L.catChestsD, '', 'data-mkt-shop="chests"');
     h += catRow('💰', L.catSell, L.catSellD, '', 'data-mkt-sell="1"');
     var nov = novelties();
@@ -16148,8 +16201,7 @@ discountMaxPct of the price);
     if (sellB) sellB.addEventListener('click', function(){ if (typeof window.__tgSellOpen === 'function') window.__tgSellOpen(); });   /* GG-497D74: the Vender row opens the sell sheet ON its folder list */
     var mineB = homeBody.querySelector('[data-mkt-mine]');
     if (mineB) mineB.addEventListener('click', function(){
-      var el = document.getElementById('ffmktMine');
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (typeof window.__ffmktOpenMine === 'function') window.__ffmktOpenMine();   /* GG-436BF9: the row opens the MIS VENTAS sheet (it used to scroll to the in-view card, GG-436BF9 removed it) */
     });
     wireCards(homeBody);
   }
