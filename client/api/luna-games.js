@@ -17407,7 +17407,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '14e6c1-1';
+const TG_PVP_BUILD = 'b95bd6-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -18396,6 +18396,42 @@ async function tgPvpTryFinish(m, knownSnap) {
       const loserHp = rep.winner === m.a ? Number(snap.b.hp || 0) : Number(snap.a.hp || 0);
       const winnerHp = rep.winner === m.a ? Number(snap.a.hp || 0) : Number(snap.b.hp || 0);
       if (loserHp <= 0 && winnerHp > 0) { winner = rep.winner; reason = 'ko'; }
+    }
+  }
+  if (!winner) {
+    /* GG-B95BD6: the undead-match backstop. A host who has
+       reported a KO stops streaming snapshots (pre-B95BD6
+       clients stop entirely; the terminal snapshots of
+       fixed clients can still all be lost on a bad enough
+       connection). If his report is on file but the stored
+       snapshot predates the KO (a fresh-round snapshot —
+       loser still at full HP), the confirm branch above can
+       never fire; and because his finish polls keep his
+       heartbeat fresh, the disconnect rule below can never
+       fire either — the match sat 'live' forever with both
+       clients parked on a dead arena (Goliath/Azmel,
+       GG-B95BD6). Settle on the host's report when ALL of
+       these hold: the report is old (>20s — the confirm
+       path had its chance), the snapshot lane has been
+       silent >15s (he really stopped streaming), the match
+       was really fought, the last snapshot does not
+       contradict the report (the claimed winner was alive
+       in it), and the host is still PRESENT (heartbeat
+       fresh — a host who vanished entirely stays under
+       the disconnect/no-contest rules below, per the
+       GG-1AD4AF S4 contract: a silent side's report alone
+       never wins him anything). Host-only by construction:
+       only the host's silence in the snapshot lane is
+       explained by his own report; a guest report with a
+       silent snapshot lane means the HOST vanished
+       mid-match, which the rules below already own. */
+    const repH = (repA && repA.reason === 'ko' && repA.winner) ? repA : null;
+    if (repH && snap && now - Number(repH.at || 0) > 20000 && now - Number(snap.ts || 0) > 15000 && tgPvpRealPlay(m, snap, now)) {
+      const winnerHp = repH.winner === m.a ? Number(snap.a.hp || 0) : Number(snap.b.hp || 0);
+      if (winnerHp > 0) {
+        const [ageA] = await tgPvpHbAges(m.id, m.a, m.b);
+        if (ageA <= TG_PVP_HB_STALE_MS) { winner = repH.winner; reason = 'ko'; }
+      }
     }
   }
   if (!winner) {

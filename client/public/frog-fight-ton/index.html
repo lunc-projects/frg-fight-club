@@ -7238,7 +7238,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '14e6c1-1';
+const PVP_BUILD = 'b95bd6-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -7432,8 +7432,27 @@ function tgPvpHostTick(){
      reported the end, it stops streaming snapshots — the
      finish poll in tgPvpEndMatch drives the settlement from
      here, and no post-report snapshot can be rewritten into a
-     spurious 'intro' on the guest's screen. */
-  if (TG_PVP.reported) return;
+     spurious 'intro' on the guest's screen.
+     GG-B95BD6: that stop made the whole endgame ride on
+     whichever snapshot happened to be stored when the KO
+     landed. If the 'ko'/'over' snapshots were lost to one
+     stalled call (a 2.5s abort on a slow connection), the
+     stored snapshot stayed a fresh-round one — loser at full
+     HP — the server could never confirm the lone report,
+     both heartbeats stayed fresh through the finish polls,
+     the disconnect rule could never fire either, and the
+     match could NEVER end: host parked on a dead arena,
+     guest frozen mid-fight (Goliath/Azmel's rematches).
+     The host now keeps streaming the TERMINAL snapshot —
+     phase 'over', final HPs, built from the finished G —
+     once a second until the server confirms the settlement.
+     It carries 'over', never 'intro', so the F11 concern
+     does not apply, and a repeated terminal snapshot always
+     lands eventually. */
+  if (TG_PVP.reported){
+    TG_PVP._termN = (TG_PVP._termN || 0) + 1;
+    if (TG_PVP._termN % 10 !== 0) return;
+  }
   /* GG-B3DCA5: never stack a second snapshot call on top of a
      slow one — overlapping calls queue at the server and the
      guest ends up rendering old state late (a big part of the
@@ -7704,7 +7723,16 @@ function tgPvpEndMatch(playerWon){
   TG_PVP.reported = true;
   if (G) G.phase = 'over';
   const winnerUid = playerWon ? TG_PVP.me : TG_PVP.foe;
-  tgpCall('tgPvpReport', { matchId: TG_PVP.id, winnerUid: winnerUid, reason: 'ko' }).then(d => {
+  /* GG-B95BD6: the report is stored so the finish poll below
+     can RE-SEND it. It used to be a single shot: one report
+     call lost to a stalled connection (2.5s abort) orphaned
+     the match — the server never heard the result, this
+     client never retried, and with both heartbeats kept
+     fresh by the polls the match could never end. The
+     report is idempotent server-side (same winner/reason
+     overwrites itself), so re-sending is free. */
+  TG_PVP._report = { matchId: TG_PVP.id, winnerUid: winnerUid, reason: 'ko' };
+  tgpCall('tgPvpReport', TG_PVP._report).then(d => {
     if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')) tgPvpFinishFromServer(d.match);
   });
   /* Keep polling until the server's settlement lands (the other
@@ -7727,6 +7755,16 @@ function tgPvpEndMatch(playerWon){
         if (TG_PVP !== mineEnd) return;
         if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')){ tgPvpFinishFromServer(d.match); return; }
         const waited = Date.now() - (mineEnd._endPollSince || Date.now());
+        /* GG-B95BD6: re-send the report alongside the poll
+           while the settlement is young — if the original
+           report call was the one that got lost, this is
+           what lands it (idempotent; see tgPvpEndMatch). */
+        if (mineEnd._report && waited < 45000){
+          tgpCall('tgPvpReport', mineEnd._report).then(d2 => {
+            if (TG_PVP !== mineEnd) return;
+            if (d2 && d2.match && (d2.match.status === 'settled' || d2.match.status === 'aborted')) tgPvpFinishFromServer(d2.match);
+          });
+        }
         pollEnd(waited > 30000 ? 5000 : 1500);
       });
     }, delay);
