@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#070b14">
+<title>Imperial Rising — LUNC Dev Studio</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27><text y=%27.9em%27 font-size=%2790%27 fill=%27%23e8b64c%27>☾</text></svg>">
+<style>
+  :root{
+    --gold:#e8b64c; --gold2:#ffdf8e; --cyan:#53e9ff; --ink:#070b14; --panel:rgba(10,16,28,.88);
+    --panel2:rgba(16,24,42,.92); --line:rgba(83,233,255,.35); --txt:#eaf4ff; --dim:#9db4cc;
+    --red:#ff5a4b; --green:#57e88f;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--ink);color:var(--txt);
+    font-family:"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; touch-action:none; overscroll-behavior:none;}
+  #game{position:fixed;inset:0;}
+  #game canvas{display:block;}
+  /* ---------- generic screens ---------- */
+  .screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:flex-start;
+    overflow-y:auto;padding:18px 14px 30px;background:radial-gradient(120% 90% at 50% 0%,rgba(20,40,80,.55),rgba(4,7,13,.88) 70%);z-index:30;}
+  .screen.on{display:flex;}
+  .logo{margin-top:3vh;text-align:center;}
+  .logo .crescent{font-size:44px;color:var(--gold);text-shadow:0 0 24px rgba(232,182,76,.65);line-height:1;}
+  h1.title{margin:6px 0 2px;font-size:clamp(34px,8.5vw,64px);letter-spacing:.14em;font-weight:800;color:#fff;
+    text-shadow:0 0 18px rgba(83,233,255,.45),0 2px 0 rgba(0,0,0,.4);}
+  h1.title span{color:var(--gold);}
+  .studio{letter-spacing:.42em;font-size:clamp(10px,2.6vw,14px);color:var(--gold2);text-transform:uppercase;}
+  .tagline{margin-top:8px;color:var(--dim);font-size:clamp(12px,3.2vw,16px);letter-spacing:.06em;text-align:center;}
+  .col{width:min(680px,94vw);margin:0 auto;display:flex;flex-direction:column;gap:12px;}
+  .btn{appearance:none;border:1px solid var(--line);background:linear-gradient(180deg,rgba(30,48,84,.95),rgba(14,22,40,.95));
+    color:var(--txt);padding:15px 18px;font-size:17px;font-weight:700;letter-spacing:.12em;cursor:pointer;text-align:center;
+    clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);}
+  .btn:active{transform:scale(.985);}
+  .btn.gold{border-color:rgba(232,182,76,.7);background:linear-gradient(180deg,rgba(112,80,18,.95),rgba(58,40,8,.95));color:#fff;}
+  .btn.small{padding:10px 12px;font-size:13px;}
+  .btn:disabled{opacity:.45;cursor:not-allowed;}
+  .btn.sel{outline:2px solid var(--gold);outline-offset:-2px;}
+  .card{background:var(--panel);border:1px solid rgba(120,160,220,.25);padding:14px 16px;
+    clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);}
+  .card h3{margin:0 0 4px;font-size:18px;letter-spacing:.1em;color:#fff;}
+  .card p{margin:0;color:var(--dim);font-size:14px;line-height:1.45;}
+  .card.pickable{cursor:pointer;}
+  .card.pickable.sel{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 22px rgba(232,182,76,.25);}
+  .badge{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.14em;color:#0b0f16;background:var(--gold);
+    padding:2px 8px;margin-inline-start:8px;vertical-align:middle;}
+  .badge.soon{background:#54677f;color:#dbe7f5;}
+  h2.screenTitle{margin:8px 0 2px;font-size:clamp(22px,5.5vw,32px);letter-spacing:.16em;text-align:center;}
+  .foot{margin-top:auto;padding-top:16px;color:#5f748f;font-size:12px;text-align:center;letter-spacing:.08em;}
+  #langWrap{position:fixed;top:10px;inset-inline-end:12px;z-index:60;}
+  #langSel{background:var(--panel2);color:var(--txt);border:1px solid var(--line);padding:7px 8px;font-size:13px;border-radius:4px;}
+  /* ---------- loadout ---------- */
+  .wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;}
+  .wcard{background:var(--panel);border:1px solid rgba(120,160,220,.25);padding:8px;cursor:pointer;text-align:center;}
+  .wcard.sel{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);}
+  .wcard canvas{width:100%;height:74px;display:block;background:radial-gradient(90% 100% at 50% 0%,#1b2c4d,#0a111f);}
+  .wcard .wn{font-weight:800;letter-spacing:.06em;font-size:14px;margin-top:6px;}
+  .wcard .wr{font-size:11px;letter-spacing:.18em;font-weight:800;}
+  .wcard .ws{font-size:11px;color:var(--dim);margin-top:3px;letter-spacing:.04em;}
+  .rarity-common{color:#b8c7da;} .rarity-rare{color:#53b6ff;} .rarity-epic{color:#c07dff;} .rarity-legendary{color:var(--gold);}
+  .wbtns{display:flex;gap:8px;flex-wrap:wrap;}
+  .wbtns .btn{flex:1;min-width:100px;}
+  #status1{min-height:20px;font-size:13px;margin-top:6px;}
+  #pairBox{background:#0d1524;border:1px dashed var(--line);padding:10px;margin-top:8px;}
+  #pairUri{width:100%;font-size:11px;padding:8px;background:#060b14;color:var(--cyan);border:1px solid #27405e;}
+  #pairActs{display:none;gap:8px;margin-top:8px;}
+  #pairQr{display:none;margin:10px auto 0;background:#fff;}
+  #connBar{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:14px;}
+  .nftitem{display:flex;justify-content:space-between;gap:8px;align-items:center;border:1px solid rgba(120,160,220,.25);padding:8px 10px;margin-top:6px;background:rgba(20,32,56,.6);font-size:14px;}
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;inset:0;display:none;z-index:20;pointer-events:none;}
+  #hud *{pointer-events:none;}
+  #hud .tbtn, #hud #joyBase, #hud #btnPause{pointer-events:auto;}
+  #hud.on{display:block;}
+  .hudTop{position:absolute;top:0;left:0;right:0;display:flex;justify-content:center;gap:8px;padding:8px;pointer-events:none;}
+  .hudChip{background:rgba(8,12,22,.72);border:1px solid rgba(120,160,220,.35);padding:6px 12px;font-weight:800;letter-spacing:.1em;font-size:14px;}
+  .hudChip b{color:var(--gold2);}
+  #capWrap{position:absolute;top:52px;left:50%;transform:translateX(-50%);width:min(420px,70vw);display:none;}
+  #capWrap .lbl{text-align:center;font-size:12px;font-weight:800;letter-spacing:.2em;color:var(--cyan);text-shadow:0 1px 4px #000;}
+  .barOuter{height:12px;background:rgba(10,16,28,.8);border:1px solid rgba(83,233,255,.5);margin-top:3px;}
+  .barInner{height:100%;width:0%;background:linear-gradient(90deg,#1e90c8,var(--cyan));transition:width .2s;}
+  #bossWrap{position:absolute;top:52px;left:50%;transform:translateX(-50%);width:min(460px,76vw);display:none;}
+  #bossWrap .lbl{text-align:center;font-size:13px;font-weight:800;letter-spacing:.24em;color:#ff9a8a;text-shadow:0 1px 4px #000;}
+  #bossWrap .barOuter{border-color:rgba(255,90,75,.6);}
+  #bossWrap .barInner{background:linear-gradient(90deg,#a11818,#ff5a4b);width:100%;}
+  #hpWrap{position:absolute;left:14px;bottom:16px;width:min(240px,38vw);}
+  #hpWrap .lbl{font-size:11px;font-weight:800;letter-spacing:.2em;color:#ffd9d4;text-shadow:0 1px 3px #000;}
+  #hpOuter{height:14px;background:rgba(10,16,28,.8);border:1px solid rgba(255,120,100,.55);}
+  #hpInner{height:100%;width:100%;background:linear-gradient(90deg,#1fae5c,#57e88f);transition:width .15s;}
+  #wepWrap{position:absolute;right:14px;bottom:16px;text-align:right;text-shadow:0 1px 3px #000;}
+  #wepName{font-weight:800;letter-spacing:.08em;font-size:15px;color:#fff;}
+  #ammo{font-size:22px;font-weight:800;color:var(--gold2);}
+  #ammo small{font-size:13px;color:var(--dim);}
+  #centerMsg{position:absolute;top:24%;left:0;right:0;text-align:center;font-size:clamp(20px,5.5vw,34px);font-weight:800;
+    letter-spacing:.18em;color:#fff;text-shadow:0 0 16px rgba(83,233,255,.6),0 2px 6px #000;opacity:0;transition:opacity .3s;pointer-events:none;}
+  #hitmark{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:26px;color:#fff;opacity:0;pointer-events:none;text-shadow:0 0 8px rgba(255,90,75,.9);}
+  #cross{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:22px;height:22px;pointer-events:none;opacity:.9;}
+  #cross:before,#cross:after{content:"";position:absolute;background:rgba(255,255,255,.9);box-shadow:0 0 4px #000;}
+  #cross:before{left:50%;top:0;width:2px;height:100%;transform:translateX(-50%);clip-path:polygon(0 0,100% 0,100% 32%,0 32%,0 68%,100% 68%,100% 100%,0 100%);}
+  #cross:after{top:50%;left:0;height:2px;width:100%;transform:translateY(-50%);clip-path:polygon(0 0,32% 0,32% 100%,0 100%,68% 0,100% 0,100% 100%,68% 100%);}
+  #vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(100% 100% at 50% 50%,transparent 55%,rgba(200,20,10,.55) 100%);opacity:0;transition:opacity .12s;}
+  #btnPause{position:absolute;top:8px;inset-inline-end:10px;pointer-events:auto;background:rgba(8,12,22,.72);border:1px solid rgba(120,160,220,.4);
+    color:var(--txt);width:40px;height:40px;font-size:17px;cursor:pointer;}
+  /* touch controls */
+  #touchUI{position:absolute;inset:0;display:none;}
+  body.touch #touchUI.on{display:block;}
+  #joyBase{position:absolute;left:26px;bottom:86px;width:124px;height:124px;border-radius:50%;border:2px solid rgba(160,200,255,.35);
+    background:radial-gradient(circle,rgba(30,50,90,.25),rgba(10,16,28,.45));pointer-events:auto;}
+  #joyKnob{position:absolute;left:50%;top:50%;width:54px;height:54px;border-radius:50%;transform:translate(-50%,-50%);
+    background:radial-gradient(circle at 35% 30%,rgba(140,190,255,.85),rgba(40,70,120,.9));border:2px solid rgba(200,230,255,.6);}
+  .tbtn{position:absolute;border-radius:50%;border:2px solid rgba(200,230,255,.45);color:#fff;font-weight:800;letter-spacing:.06em;
+    background:radial-gradient(circle at 35% 30%,rgba(70,100,160,.75),rgba(16,26,48,.85));pointer-events:auto;display:flex;align-items:center;justify-content:center;text-align:center;}
+  .tbtn:active,.tbtn.held{background:radial-gradient(circle at 35% 30%,rgba(232,182,76,.85),rgba(120,80,20,.9));}
+  #btnFire{right:30px;bottom:84px;width:96px;height:96px;font-size:15px;}
+  #btnAim{right:142px;bottom:52px;width:68px;height:68px;font-size:12px;}
+  #btnCover{right:44px;bottom:196px;width:68px;height:68px;font-size:11px;}
+  #lookHint{position:absolute;bottom:196px;left:0;right:0;text-align:center;color:rgba(200,220,245,.55);font-size:12px;letter-spacing:.06em;}
+  .overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(3,6,11,.72);z-index:40;padding:16px;}
+  .overlay.on{display:flex;}
+  .overlay .col{max-width:440px;}
+  .bigEnd{font-size:clamp(26px,6.5vw,42px);letter-spacing:.14em;text-align:center;font-weight:800;}
+  @media (max-height:500px){ .logo{margin-top:0;} h1.title{font-size:30px;} .screen{padding-top:8px;} }
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="langWrap"><select id="langSel" aria-label="Language"></select></div>
+
+<!-- ================= MAIN MENU ================= -->
+<div class="screen on" id="screen-menu">
+  <div class="logo">
+    <div class="crescent">☾</div>
+    <h1 class="title">IMPERIAL <span>RISING</span></h1>
+    <div class="studio">LUNC Dev Studio</div>
+    <div class="tagline" data-i18n="tagline"></div>
+  </div>
+  <div class="col" style="margin-top:26px;">
+    <button class="btn gold" id="btnPlay" data-i18n="menuPlay"></button>
+    <button class="btn" id="btnLoadout" data-i18n="menuLoadout"></button>
+    <button class="btn" id="btnHow" data-i18n="menuHow"></button>
+    <div class="card"><h3 id="menuWeaponName">PULSE CARBINE</h3><p id="menuWeaponLine"></p></div>
+  </div>
+  <div class="foot">IMPERIAL RISING · A LUNC DEV STUDIO BUILD · TERRA CLASSIC</div>
+</div>
+
+<!-- ================= MODE SELECT ================= -->
+<div class="screen" id="screen-modes">
+  <h2 class="screenTitle" data-i18n="menuPlay"></h2>
+  <div class="col" style="margin-top:14px;">
+    <div class="card pickable modeCard sel" data-mode="survival"><h3><span data-i18n="modeSurvival"></span></h3><p data-i18n="descSurvival"></p></div>
+    <div class="card pickable modeCard" data-mode="capture"><h3><span data-i18n="modeCapture"></span></h3><p data-i18n="descCapture"></p></div>
+    <div class="card pickable modeCard" data-mode="campaign"><h3><span data-i18n="modeCampaign"></span></h3><p data-i18n="descCampaign"></p></div>
+    <div class="card" style="opacity:.65"><h3><span data-i18n="modeDeathmatch"></span><span class="badge soon" data-i18n="comingSoon"></span></h3><p data-i18n="descDeathmatch"></p></div>
+    <button class="btn gold" id="btnStart" data-i18n="startBtn"></button>
+    <button class="btn small" data-nav="menu" data-i18n="backBtn"></button>
+  </div>
+</div>
+
+<!-- ================= LOADOUT ================= -->
+<div class="screen" id="screen-loadout">
+  <h2 class="screenTitle" data-i18n="loadoutTitle"></h2>
+  <div class="col" style="margin-top:14px;">
+    <div class="card">
+      <h3 data-i18n="walletTitle"></h3>
+      <p data-i18n="connectWallet" style="margin-bottom:10px;"></p>
+      <div class="wbtns">
+        <button class="btn small" id="galaxyBtn">🌌 Galaxy</button>
+        <button class="btn small" id="dashBtn">🚀 LUNC Dash</button>
+        <button class="btn small" id="keplrBtn">🔗 Keplr</button>
+      </div>
+      <div id="status1"></div>
+      <div id="connBar" style="display:none"><span id="connText"></span><button class="btn small" id="disconnectBtn" data-i18n="disconnectBtn"></button></div>
+      <input type="hidden" id="addr" value="">
+      <div id="pairBox" style="display:none">
+        <div style="font-size:13px;" data-i18n="pairLink"></div>
+        <input id="pairUri" readonly value="">
+        <div id="pairActs">
+          <button class="btn small" id="copyPairBtn" data-i18n="copyLinkBtn"></button>
+          <a class="btn small" id="pairOpen" href="#" target="_blank" rel="noopener" data-i18n="openAppBtn" style="text-decoration:none;"></a>
+        </div>
+        <canvas id="pairQr" width="180" height="180"></canvas>
+      </div>
+    </div>
+    <div class="card">
+      <h3 data-i18n="yourNft"></h3>
+      <p data-i18n="nftNote"></p>
+      <p id="nftState" style="margin-top:8px;"></p>
+      <div id="nftList"></div>
+      <button class="btn small" id="checkNftBtn" data-i18n="checkBtn" style="margin-top:10px;"></button>
+    </div>
+    <div class="card">
+      <h3 data-i18n="demoArsenal"></h3>
+      <div class="wgrid" id="weaponGrid" style="margin-top:10px;"></div>
+    </div>
+    <button class="btn small" data-nav="menu" data-i18n="backBtn"></button>
+  </div>
+</div>
+
+<!-- ================= HOW TO PLAY ================= -->
+<div class="screen" id="screen-how">
+  <h2 class="screenTitle" data-i18n="menuHow"></h2>
+  <div class="col" style="margin-top:14px;">
+    <div class="card"><p>🎯 <span data-i18n="howAim"></span></p></div>
+    <div class="card"><p>🔫 <span data-i18n="howShoot"></span></p></div>
+    <div class="card"><p>🧱 <span data-i18n="howCover"></span></p></div>
+    <div class="card"><p>🕹️ <span data-i18n="howMove"></span></p></div>
+    <div class="card"><p>⚡ <span data-i18n="howSprint"></span></p></div>
+    <div class="card"><p>💡 <span data-i18n="hudHint"></span></p></div>
+    <button class="btn small" data-nav="menu" data-i18n="backBtn"></button>
+  </div>
+</div>
+
+<!-- ================= HUD ================= -->
+<div id="hud">
+  <div class="hudTop">
+    <div class="hudChip"><span data-i18n="wave"></span> <b id="hudWave">1</b></div>
+    <div class="hudChip"><span data-i18n="enemiesLeft"></span> <b id="hudLeft">0</b></div>
+    <div class="hudChip"><span data-i18n="score"></span> <b id="hudScore">0</b></div>
+  </div>
+  <button id="btnPause">⏸</button>
+  <div id="capWrap"><div class="lbl" id="capLbl"></div><div class="barOuter"><div class="barInner" id="capBar"></div></div></div>
+  <div id="bossWrap"><div class="lbl" id="bossLbl"></div><div class="barOuter"><div class="barInner" id="bossBar"></div></div></div>
+  <div id="centerMsg"></div>
+  <div id="cross"></div><div id="hitmark">✕</div>
+  <div id="vig"></div>
+  <div id="hpWrap"><div class="lbl">INTEGRITY</div><div id="hpOuter"><div id="hpInner"></div></div></div>
+  <div id="wepWrap"><div id="wepName"></div><div id="ammo">∞</div></div>
+  <div id="touchUI">
+    <div id="lookHint" data-i18n="tapLook"></div>
+    <div id="joyBase"><div id="joyKnob"></div></div>
+    <div class="tbtn" id="btnCover">COVER</div>
+    <div class="tbtn" id="btnAim">AIM</div>
+    <div class="tbtn" id="btnFire">FIRE</div>
+  </div>
+</div>
+
+<!-- ================= PAUSE ================= -->
+<div class="overlay" id="screen-pause">
+  <div class="col">
+    <div class="bigEnd" data-i18n="pauseTitle"></div>
+    <button class="btn gold" id="btnResume" data-i18n="resume"></button>
+    <button class="btn" id="btnRestart" data-i18n="restart"></button>
+    <button class="btn" id="btnQuit" data-i18n="quit"></button>
+  </div>
+</div>
+
+<!-- ================= END ================= -->
+<div class="overlay" id="screen-end">
+  <div class="col">
+    <div class="bigEnd" id="endTitle"></div>
+    <div class="card" style="text-align:center;"><p><span data-i18n="finalScore"></span>: <b id="endScore" style="color:var(--gold2);">0</b></p><p id="endStats" style="margin-top:6px;"></p></div>
+    <button class="btn gold" id="btnAgain" data-i18n="playAgain"></button>
+    <button class="btn" id="btnEndMenu" data-i18n="quit"></button>
+  </div>
+</div>
+
+<script src="i18n-game.js"></script>
+<script src="wallet-strings.js"></script>
+<script src="i18n.js"></script>
+<script src="wallet.js"></script>
+<script type="importmap">{ "imports": { "three": "./three.module.js" } }</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
