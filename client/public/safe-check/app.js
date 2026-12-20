@@ -23,7 +23,7 @@ var I18N = {
     camOff:"Camera scanning not available here — type the barcode numbers instead.",
     lookingUp:"Looking up…", offName:"Scanned product",
     offNoIng:"No ingredient list in the database for this one yet — paste the ingredients from the label instead.",
-    offNotFound:"That barcode isn't in the free Open Food Facts database yet — try the product name or paste the ingredients.",
+    offNotFound:"That barcode isn't in the database yet — we're still adding food and cosmetics. Paste the ingredients from the label to get a score, or try the product name.", nfPaste:"Paste the ingredients", nfName:"Search by product name", srcLabel:"Source:",
     offUnreachable:"Couldn't reach the Open Food Facts database just now — check your connection and try again.",
     offNotFoundStore:"That looks like a store-printed barcode (fresh counter / deli items) — those aren't in any product database. Check the printed label, or paste the ingredients from it instead.",
     basisNote:"Based on this product's label data — ingredients and declared allergens.", sourceLbl:"Source",
@@ -103,7 +103,7 @@ var I18N = {
     camOff:"El escaneo con cámara no está disponible aquí — escribe los números del código.",
     lookingUp:"Buscando…", offName:"Producto escaneado",
     offNoIng:"Aún no hay lista de ingredientes en la base de datos para este producto — pega los ingredientes de la etiqueta.",
-    offNotFound:"Ese código aún no está en la base de datos gratuita Open Food Facts — prueba con el nombre del producto o pega los ingredientes.",
+    offNotFound:"Ese código aún no está en la base de datos — seguimos agregando alimentos y cosméticos. Pega los ingredientes de la etiqueta para obtener una puntuación, o prueba con el nombre del producto.", nfPaste:"Pegar los ingredientes", nfName:"Buscar por nombre del producto", srcLabel:"Fuente:",
     offNotFoundStore:"Ese parece un código impreso por la tienda (productos frescos / delicatessen) — esos no están en ninguna base de datos. Revisa la etiqueta impresa o pega los ingredientes de la etiqueta.",
     basisNote:"Según los datos de la etiqueta de este producto: ingredientes y alérgenos declarados.",
     nutriScore:"Puntuación nutricional", nutriScoreComputed:"Puntuación nutricional (método Nutri-Score)", catAdd:"Aditivos y químicos", catSugar:"Azúcares añadidos", catFat:"Grasas y procesamiento",
@@ -171,7 +171,7 @@ var I18N = {
     allergiesBtn:"Allergies", scanNote:"Scannez un code-barres, tapez le nom d'un produit ou collez les ingrédients. Les codes-barres scannés sont recherchés en direct dans la base gratuite Open Food Facts.",
     scanTitle:"Scanner un code-barres", scanClose:"Fermer", barcodePh:"Tapez les chiffres du code-barres…", barcodeGo:"Rechercher",
     camOff:"Le scan par caméra n'est pas disponible ici — tapez les chiffres du code-barres à la place.", lookingUp:"Recherche…", offName:"Produit scanné", offNoIng:"Pas encore de liste d'ingrédients dans la base pour ce produit — collez plutôt les ingrédients de l'étiquette.",
-    offNotFound:"Ce code-barres n'est pas encore dans la base gratuite Open Food Facts — essayez le nom du produit ou collez les ingrédients.", offNotFoundStore:"Cela ressemble à un code-barres imprimé par le magasin (comptoir frais / traiteur) — ils ne sont dans aucune base de produits. Vérifiez l'étiquette imprimée, ou collez ses ingrédients à la place.", nutriScore:"Score nutritionnel", nutriScoreComputed:"Score nutritionnel (méthode Nutri-Score)", catAdd:"Additifs et produits chimiques", catSugar:"Sucres ajoutés",
+    offNotFound:"Ce code-barres n'est pas encore dans la base — nous ajoutons encore des aliments et des cosmétiques. Collez les ingrédients de l'étiquette pour obtenir un score, ou essayez le nom du produit.", nfPaste:"Coller les ingrédients", nfName:"Rechercher par nom du produit", srcLabel:"Source :", offNotFoundStore:"Cela ressemble à un code-barres imprimé par le magasin (comptoir frais / traiteur) — ils ne sont dans aucune base de produits. Vérifiez l'étiquette imprimée, ou collez ses ingrédients à la place.", nutriScore:"Score nutritionnel", nutriScoreComputed:"Score nutritionnel (méthode Nutri-Score)", catAdd:"Additifs et produits chimiques", catSugar:"Sucres ajoutés",
     catFat:"Graisses et transformation", iron:"Fer", ironPerServing:"par portion", ironPer100g:"pour 100 g", calories:"Calories", caloriesPerServing:"par portion", caloriesPer100g:"pour 100 g", caloriesDayShare:"≈ {p}% d'une journée de 2 000 calories", caloriesWholePackage:"Paquet entier", caloriesServings:"{n} portions",
     ironDV:"{p}% de la valeur quotidienne", ironNone:"Fer : non indiqué pour ce produit", lvlLow:"FAIBLE", lvlMed:"MOYEN",
     lvlHigh:"ÉLEVÉ", styleLbl:"Style",
@@ -217,7 +217,7 @@ var I18N = {
     allergiesBtn:"Allergien", scanNote:"Scannen Sie einen Barcode, tippen Sie einen Produktnamen oder fügen Sie Zutaten ein. Gescannte Barcodes werden live in der kostenlosen Open-Food-Facts-Datenbank nachgeschlagen.",
     scanTitle:"Barcode scannen", scanClose:"Schließen", barcodePh:"Tippen Sie die Barcode-Nummern…", barcodeGo:"Nachschlagen",
     camOff:"Kamera-Scannen ist hier nicht verfügbar — tippen Sie stattdessen die Barcode-Nummern.", lookingUp:"Suche läuft…", offName:"Gescanntes Produkt", offNoIng:"Für dieses Produkt gibt es noch keine Zutatenliste in der Datenbank — fügen Sie stattdessen die Zutaten vom Etikett ein.",
-    offNotFound:"Dieser Barcode ist noch nicht in der kostenlosen Open-Food-Facts-Datenbank — versuchen Sie den Produktnamen oder fügen Sie die Zutaten ein.", offNotFoundStore:"Das sieht aus wie ein vom Geschäft gedruckter Barcode (Frischetheke / Feinkost) — die stehen in keiner Produktdatenbank. Prüfen Sie das gedruckte Etikett oder fügen Sie stattdessen seine Zutaten ein.", nutriScore:"Nährwert-Score", nutriScoreComputed:"Nährwert-Score (Nutri-Score-Methode)", catAdd:"Zusatzstoffe & Chemikalien", catSugar:"Zugesetzter Zucker",
+    offNotFound:"Dieser Barcode ist noch nicht in der Datenbank — wir fügen noch Lebensmittel und Kosmetik hinzu. Fügen Sie die Zutaten vom Etikett ein, um eine Bewertung zu erhalten, oder versuchen Sie den Produktnamen.", nfPaste:"Zutaten einfügen", nfName:"Nach Produktnamen suchen", srcLabel:"Quelle:", offNotFoundStore:"Das sieht aus wie ein vom Geschäft gedruckter Barcode (Frischetheke / Feinkost) — die stehen in keiner Produktdatenbank. Prüfen Sie das gedruckte Etikett oder fügen Sie stattdessen seine Zutaten ein.", nutriScore:"Nährwert-Score", nutriScoreComputed:"Nährwert-Score (Nutri-Score-Methode)", catAdd:"Zusatzstoffe & Chemikalien", catSugar:"Zugesetzter Zucker",
     catFat:"Fette & Verarbeitung", iron:"Eisen", ironPerServing:"pro Portion", ironPer100g:"pro 100 g", calories:"Kalorien", caloriesPerServing:"pro Portion", caloriesPer100g:"pro 100 g", caloriesDayShare:"≈ {p}% eines Tages mit 2.000 Kalorien", caloriesWholePackage:"Ganze Packung", caloriesServings:"{n} Portionen",
     ironDV:"{p}% des Tageswerts", ironNone:"Eisen: für dieses Produkt nicht angegeben", lvlLow:"NIEDRIG", lvlMed:"MITTEL",
     lvlHigh:"HOCH", styleLbl:"Stil",
@@ -263,7 +263,7 @@ var I18N = {
     allergiesBtn:"Alergias", scanNote:"Leia um código de barras, escreva o nome de um produto ou cole os ingredientes. Os códigos lidos são procurados ao vivo na base de dados gratuita Open Food Facts.",
     scanTitle:"Ler um código de barras", scanClose:"Fechar", barcodePh:"Escreva os números do código…", barcodeGo:"Procurar",
     camOff:"A leitura com a câmara não está disponível aqui — escreva os números do código.", lookingUp:"A procurar…", offName:"Produto lido", offNoIng:"Ainda não há lista de ingredientes na base de dados para este produto — cole os ingredientes do rótulo.",
-    offNotFound:"Esse código ainda não está na base de dados gratuita Open Food Facts — experimente o nome do produto ou cole os ingredientes.", offNotFoundStore:"Isso parece um código impresso pela loja (balcão de frescos / charcutaria) — esses não estão em nenhuma base de dados de produtos. Verifique o rótulo impresso ou cole os ingredientes dele.", nutriScore:"Pontuação nutricional", nutriScoreComputed:"Pontuação nutricional (método Nutri-Score)", catAdd:"Aditivos e Químicos", catSugar:"Açúcares Adicionados",
+    offNotFound:"Esse código ainda não está na base de dados — ainda estamos adicionando alimentos e cosméticos. Cole os ingredientes do rótulo para obter uma pontuação, ou experimente o nome do produto.", nfPaste:"Colar os ingredientes", nfName:"Pesquisar pelo nome do produto", srcLabel:"Fonte:", offNotFoundStore:"Isso parece um código impresso pela loja (balcão de frescos / charcutaria) — esses não estão em nenhuma base de dados de produtos. Verifique o rótulo impresso ou cole os ingredientes dele.", nutriScore:"Pontuação nutricional", nutriScoreComputed:"Pontuação nutricional (método Nutri-Score)", catAdd:"Aditivos e Químicos", catSugar:"Açúcares Adicionados",
     catFat:"Gorduras e Processamento", iron:"Ferro", ironPerServing:"por porção", ironPer100g:"por 100 g", calories:"Calorias", caloriesPerServing:"por porção", caloriesPer100g:"por 100 g", caloriesDayShare:"≈ {p}% de um dia de 2.000 calorias", caloriesWholePackage:"Embalagem inteira", caloriesServings:"{n} porções",
     ironDV:"{p}% do valor diário", ironNone:"Ferro: não indicado para este produto", lvlLow:"BAIXO", lvlMed:"MÉDIO",
     lvlHigh:"ALTO", styleLbl:"Estilo",
@@ -309,7 +309,7 @@ var I18N = {
     allergiesBtn:"Allergie", scanNote:"Scansiona un codice a barre, digita il nome di un prodotto o incolla gli ingredienti. I codici scansionati vengono cercati in tempo reale nel database gratuito Open Food Facts.",
     scanTitle:"Scansiona un codice a barre", scanClose:"Chiudi", barcodePh:"Digita i numeri del codice…", barcodeGo:"Cerca",
     camOff:"La scansione con la fotocamera non è disponibile qui — digita i numeri del codice.", lookingUp:"Ricerca in corso…", offName:"Prodotto scansionato", offNoIng:"Per questo prodotto non c'è ancora un elenco di ingredienti nel database — incolla invece gli ingredienti dell'etichetta.",
-    offNotFound:"Quel codice non è ancora nel database gratuito Open Food Facts — prova il nome del prodotto o incolla gli ingredienti.", offNotFoundStore:"Sembra un codice stampato dal negozio (banco fresco / gastronomia) — quelli non sono in nessun database di prodotti. Controlla l'etichetta stampata, o incolla i suoi ingredienti.", nutriScore:"Punteggio nutrizionale", nutriScoreComputed:"Punteggio nutrizionale (metodo Nutri-Score)", catAdd:"Additivi e Sostanze Chimiche", catSugar:"Zuccheri Aggiunti",
+    offNotFound:"Quel codice non è ancora nel database — stiamo ancora aggiungendo alimenti e cosmetici. Incolla gli ingredienti dell'etichetta per ottenere un punteggio, o prova il nome del prodotto.", nfPaste:"Incolla gli ingredienti", nfName:"Cerca per nome del prodotto", srcLabel:"Fonte:", offNotFoundStore:"Sembra un codice stampato dal negozio (banco fresco / gastronomia) — quelli non sono in nessun database di prodotti. Controlla l'etichetta stampata, o incolla i suoi ingredienti.", nutriScore:"Punteggio nutrizionale", nutriScoreComputed:"Punteggio nutrizionale (metodo Nutri-Score)", catAdd:"Additivi e Sostanze Chimiche", catSugar:"Zuccheri Aggiunti",
     catFat:"Grassi e Lavorazione", iron:"Ferro", ironPerServing:"per porzione", ironPer100g:"per 100 g", calories:"Calorie", caloriesPerServing:"per porzione", caloriesPer100g:"per 100 g", caloriesDayShare:"≈ {p}% di una giornata da 2.000 calorie", caloriesWholePackage:"Confezione intera", caloriesServings:"{n} porzioni",
     ironDV:"{p}% del valore giornaliero", ironNone:"Ferro: non indicato per questo prodotto", lvlLow:"BASSO", lvlMed:"MEDIO",
     lvlHigh:"ALTO", styleLbl:"Stile",
@@ -355,7 +355,7 @@ var I18N = {
     allergiesBtn:"Allergieën", scanNote:"Scan een barcode, typ een productnaam of plak ingrediënten. Gescande barcodes worden live opgezocht in de gratis Open Food Facts-database.",
     scanTitle:"Een barcode scannen", scanClose:"Sluiten", barcodePh:"Typ de barcodenummer…", barcodeGo:"Opzoeken",
     camOff:"Scannen met de camera is hier niet beschikbaar — typ in plaats daarvan de barcodenummer.", lookingUp:"Opzoeken…", offName:"Gescand product", offNoIng:"Voor dit product staat er nog geen ingrediëntenlijst in de database — plak in plaats daarvan de ingrediënten van het etiket.",
-    offNotFound:"Die barcode staat nog niet in de gratis Open Food Facts-database — probeer de productnaam of plak de ingrediënten.", offNotFoundStore:"Dat lijkt op een door de winkel gedrukte barcode (versbalie / delicatessen) — die staan in geen enkele productdatabase. Controleer het gedrukte etiket, of plak de ingrediënten ervan.", nutriScore:"Voedingsscore", nutriScoreComputed:"Voedingsscore (Nutri-Score-methode)", catAdd:"Toevoegingen & Chemicaliën", catSugar:"Toegevoegde Suikers",
+    offNotFound:"Die barcode staat nog niet in de database — we voegen nog steeds voeding en cosmetica toe. Plak de ingrediënten van het etiket om een score te krijgen, of probeer de productnaam.", nfPaste:"Plak de ingrediënten", nfName:"Zoek op productnaam", srcLabel:"Bron:", offNotFoundStore:"Dat lijkt op een door de winkel gedrukte barcode (versbalie / delicatessen) — die staan in geen enkele productdatabase. Controleer het gedrukte etiket, of plak de ingrediënten ervan.", nutriScore:"Voedingsscore", nutriScoreComputed:"Voedingsscore (Nutri-Score-methode)", catAdd:"Toevoegingen & Chemicaliën", catSugar:"Toegevoegde Suikers",
     catFat:"Vetten & Bewerking", iron:"IJzer", ironPerServing:"per portie", ironPer100g:"per 100 g", calories:"Calorieën", caloriesPerServing:"per portie", caloriesPer100g:"per 100 g", caloriesDayShare:"≈ {p}% van een dag van 2.000 calorieën", caloriesWholePackage:"Hele verpakking", caloriesServings:"{n} porties",
     ironDV:"{p}% van de dagelijkse waarde", ironNone:"IJzer: niet vermeld voor dit product", lvlLow:"LAAG", lvlMed:"MIDDEL",
     lvlHigh:"HOOG", styleLbl:"Stijl",
@@ -401,7 +401,7 @@ var I18N = {
     allergiesBtn:"Alergie", scanNote:"Zeskanuj kod kreskowy, wpisz nazwę produktu lub wklej składniki. Zeskanowane kody są sprawdzane na żywo w darmowej bazie Open Food Facts.",
     scanTitle:"Skanuj kod kreskowy", scanClose:"Zamknij", barcodePh:"Wpisz numery kodu kreskowego…", barcodeGo:"Szukaj",
     camOff:"Skanowanie aparatem nie jest tu dostępne — wpisz numery kodu kreskowego.", lookingUp:"Szukanie…", offName:"Zeskanowany produkt", offNoIng:"W bazie nie ma jeszcze listy składników dla tego produktu — wklej składniki z etykiety.",
-    offNotFound:"Tego kodu nie ma jeszcze w darmowej bazie Open Food Facts — spróbuj nazwy produktu lub wklej składniki.", offNotFoundStore:"To wygląda na kod drukowany przez sklep (świeży blat / delikatesy) — takich nie ma w żadnej bazie produktów. Sprawdź wydrukowaną etykietę lub wklej z niej składniki.", nutriScore:"Ocena wartości odżywczej", nutriScoreComputed:"Ocena wartości odżywczej (metoda Nutri-Score)", catAdd:"Dodatki i Chemia", catSugar:"Dodane Cukry",
+    offNotFound:"Tego kodu nie ma jeszcze w bazie — wciąż dodajemy żywność i kosmetyki. Wklej składniki z etykiety, aby uzyskać ocenę, lub spróbuj nazwy produktu.", nfPaste:"Wklej składniki", nfName:"Szukaj po nazwie produktu", srcLabel:"Źródło:", offNotFoundStore:"To wygląda na kod drukowany przez sklep (świeży blat / delikatesy) — takich nie ma w żadnej bazie produktów. Sprawdź wydrukowaną etykietę lub wklej z niej składniki.", nutriScore:"Ocena wartości odżywczej", nutriScoreComputed:"Ocena wartości odżywczej (metoda Nutri-Score)", catAdd:"Dodatki i Chemia", catSugar:"Dodane Cukry",
     catFat:"Tłuszcze i Przetworzenie", iron:"Żelazo", ironPerServing:"na porcję", ironPer100g:"na 100 g", calories:"Kalorie", caloriesPerServing:"na porcję", caloriesPer100g:"na 100 g", caloriesDayShare:"≈ {p}% dnia o wartości 2 000 kalorii", caloriesWholePackage:"Całe opakowanie", caloriesServings:"liczba porcji: {n}",
     ironDV:"{p}% dziennej wartości", ironNone:"Żelazo: nie podano dla tego produktu", lvlLow:"NISKIE", lvlMed:"ŚREDNIE",
     lvlHigh:"WYSOKIE", styleLbl:"Styl",
@@ -447,7 +447,7 @@ var I18N = {
     allergiesBtn:"Alerjiler", scanNote:"Bir barkod tarayın, bir ürün adı yazın veya içerikleri yapıştırın. Taratılan barkodlar ücretsiz Open Food Facts veritabanında canlı olarak aranır.",
     scanTitle:"Barkod tara", scanClose:"Kapat", barcodePh:"Barkod numaralarını yazın…", barcodeGo:"Ara",
     camOff:"Kamera ile tarama burada kullanılamıyor — barkod numaralarını yazın.", lookingUp:"Aranıyor…", offName:"Taranan ürün", offNoIng:"Bu ürün için veritabanında henüz içerik listesi yok — etiketteki içerikleri yapıştırın.",
-    offNotFound:"Bu barkod ücretsiz Open Food Facts veritabanında henüz yok — ürün adını deneyin veya içerikleri yapıştırın.", offNotFoundStore:"Bu, mağazanın bastığı bir barkoda benziyor (taze tezgâh / şarküteri ürünleri) — bunlar hiçbir ürün veritabanında olmaz. Basılı etiketi kontrol edin veya içeriklerini yapıştırın.", nutriScore:"Besin puanı", nutriScoreComputed:"Besin puanı (Nutri-Score yöntemi)", catAdd:"Katkı Maddeleri ve Kimyasallar", catSugar:"İlave Şekerler",
+    offNotFound:"Bu barkod henüz veritabanında yok — hâlâ yiyecek ve kozmetik ekliyoruz. Bir puan almak için etiketteki içerikleri yapıştırın veya ürün adını deneyin.", nfPaste:"İçerikleri yapıştır", nfName:"Ürün adına göre ara", srcLabel:"Kaynak:", offNotFoundStore:"Bu, mağazanın bastığı bir barkoda benziyor (taze tezgâh / şarküteri ürünleri) — bunlar hiçbir ürün veritabanında olmaz. Basılı etiketi kontrol edin veya içeriklerini yapıştırın.", nutriScore:"Besin puanı", nutriScoreComputed:"Besin puanı (Nutri-Score yöntemi)", catAdd:"Katkı Maddeleri ve Kimyasallar", catSugar:"İlave Şekerler",
     catFat:"Yağlar ve İşleme", iron:"Demir", ironPerServing:"porsiyon başına", ironPer100g:"100 g başına", calories:"Kalori", caloriesPerServing:"porsiyon başına", caloriesPer100g:"100 g başına", caloriesDayShare:"≈ %{p} (2.000 kalorilik bir gün)", caloriesWholePackage:"Tüm paket", caloriesServings:"{n} porsiyon",
     ironDV:"günlük değerin %{p}'i", ironNone:"Demir: bu ürün için belirtilmemiş", lvlLow:"DÜŞÜK", lvlMed:"ORTA",
     lvlHigh:"YÜKSEK", styleLbl:"Stil",
@@ -493,7 +493,7 @@ var I18N = {
     allergiesBtn:"Аллергии", scanNote:"Отсканируйте штрихкод, введите название продукта или вставьте ингредиенты. Отсканированные штрихкоды проверяются в реальном времени в бесплатной базе Open Food Facts.",
     scanTitle:"Сканировать штрихкод", scanClose:"Закрыть", barcodePh:"Введите цифры штрихкода…", barcodeGo:"Найти",
     camOff:"Сканирование камерой здесь недоступно — введите цифры штрихкода.", lookingUp:"Поиск…", offName:"Отсканированный продукт", offNoIng:"Для этого продукта в базе пока нет списка ингредиентов — вставьте ингредиенты с этикетки.",
-    offNotFound:"Этого штрихкода пока нет в бесплатной базе Open Food Facts — попробуйте название продукта или вставьте ингредиенты.", offNotFoundStore:"Похоже, это штрихкод, напечатанный магазином (свежий прилавок / деликатесы), — таких нет ни в одной базе продуктов. Проверьте напечатанную этикетку или вставьте её ингредиенты.", nutriScore:"Оценка питательности", nutriScoreComputed:"Оценка питательности (метод Nutri-Score)", catAdd:"Добавки и химия", catSugar:"Добавленный сахар",
+    offNotFound:"Этого штрихкода пока нет в базе — мы всё ещё добавляем продукты и косметику. Вставьте ингредиенты с этикетки, чтобы получить оценку, или попробуйте название продукта.", nfPaste:"Вставить ингредиенты", nfName:"Поиск по названию продукта", srcLabel:"Источник:", offNotFoundStore:"Похоже, это штрихкод, напечатанный магазином (свежий прилавок / деликатесы), — таких нет ни в одной базе продуктов. Проверьте напечатанную этикетку или вставьте её ингредиенты.", nutriScore:"Оценка питательности", nutriScoreComputed:"Оценка питательности (метод Nutri-Score)", catAdd:"Добавки и химия", catSugar:"Добавленный сахар",
     catFat:"Жиры и обработка", iron:"Железо", ironPerServing:"на порцию", ironPer100g:"на 100 г", calories:"Калории", caloriesPerServing:"на порцию", caloriesPer100g:"на 100 г", caloriesDayShare:"≈ {p}% от 2 000 калорий в день", caloriesWholePackage:"Вся упаковка", caloriesServings:"порций: {n}",
     ironDV:"{p}% дневной нормы", ironNone:"Железо: не указано для этого продукта", lvlLow:"НИЗКИЙ", lvlMed:"СРЕДНИЙ",
     lvlHigh:"ВЫСОКИЙ", styleLbl:"Стиль",
@@ -539,7 +539,7 @@ var I18N = {
     allergiesBtn:"Алергії", scanNote:"Відскануйте штрихкод, введіть назву продукту або вставте інгредієнти. Відскановані штрихкоди перевіряються в реальному часі у безкоштовній базі Open Food Facts.",
     scanTitle:"Сканувати штрихкод", scanClose:"Закрити", barcodePh:"Введіть цифри штрихкоду…", barcodeGo:"Знайти",
     camOff:"Сканування камерою тут недоступне — введіть цифри штрихкоду.", lookingUp:"Пошук…", offName:"Відсканований продукт", offNoIng:"Для цього продукту в базі ще немає списку інгредієнтів — вставте інгредієнти з етикетки.",
-    offNotFound:"Цього штрихкоду ще немає у безкоштовній базі Open Food Facts — спробуйте назву продукту або вставте інгредієнти.", offNotFoundStore:"Схоже, це штрихкод, надрукований магазином (свіжий прилавок / делікатеси), — таких немає в жодній базі продуктів. Перевірте надруковану етикетку або вставте її інгредієнти.", nutriScore:"Оцінка поживності", nutriScoreComputed:"Оцінка поживності (метод Nutri-Score)", catAdd:"Добавки та хімія", catSugar:"Доданий цукор",
+    offNotFound:"Цього штрихкоду ще немає в базі — ми все ще додаємо продукти та косметику. Вставте інгредієнти з етикетки, щоб отримати оцінку, або спробуйте назву продукту.", nfPaste:"Вставити інгредієнти", nfName:"Пошук за назвою продукту", srcLabel:"Джерело:", offNotFoundStore:"Схоже, це штрихкод, надрукований магазином (свіжий прилавок / делікатеси), — таких немає в жодній базі продуктів. Перевірте надруковану етикетку або вставте її інгредієнти.", nutriScore:"Оцінка поживності", nutriScoreComputed:"Оцінка поживності (метод Nutri-Score)", catAdd:"Добавки та хімія", catSugar:"Доданий цукор",
     catFat:"Жири та обробка", iron:"Залізо", ironPerServing:"на порцію", ironPer100g:"на 100 г", calories:"Калорії", caloriesPerServing:"на порцію", caloriesPer100g:"на 100 г", caloriesDayShare:"≈ {p}% від 2 000 калорій на день", caloriesWholePackage:"Вся упаковка", caloriesServings:"порцій: {n}",
     ironDV:"{p}% денної норми", ironNone:"Залізо: не вказано для цього продукту", lvlLow:"НИЗЬКИЙ", lvlMed:"СЕРЕДНІЙ",
     lvlHigh:"ВИСОКИЙ", styleLbl:"Стиль",
@@ -585,7 +585,7 @@ var I18N = {
     allergiesBtn:"الحساسية", scanNote:"امسح رمزًا شريطيًا، أو اكتب اسم منتج، أو الصق المكونات. تُبحث الرموز الممسوحة مباشرة في قاعدة Open Food Facts المجانية.",
     scanTitle:"امسح رمزًا شريطيًا", scanClose:"إغلاق", barcodePh:"اكتب أرقام الرمز الشريطي…", barcodeGo:"ابحث",
     camOff:"المسح بالكاميرا غير متاح هنا — اكتب أرقام الرمز الشريطي بدلاً من ذلك.", lookingUp:"جارٍ البحث…", offName:"المنتج الممسوح", offNoIng:"لا توجد قائمة مكونات في قاعدة البيانات لهذا المنتج بعد — الصق المكونات من الملصق بدلاً من ذلك.",
-    offNotFound:"هذا الرمز ليس في قاعدة Open Food Facts المجانية بعد — جرّب اسم المنتج أو الصق المكونات.", offNotFoundStore:"يبدو أن هذا رمز مطبوع من المتجر (قسم الأطعمة الطازجة / الأطعمة الجاهزة) — وهي ليست موجودة في أي قاعدة بيانات منتجات. تحقق من الملصق المطبوع، أو الصق مكوناته بدلاً من ذلك.", nutriScore:"درجة التغذية", nutriScoreComputed:"درجة التغذية (طريقة Nutri-Score)", catAdd:"المواد المضافة والكيماويات", catSugar:"السكريات المضافة",
+    offNotFound:"هذا الرمز ليس في قاعدة البيانات بعد — ما زلنا نضيف الأطعمة ومستحضرات التجميل. الصق المكونات من الملصق للحصول على درجة، أو جرّب اسم المنتج.", nfPaste:"الصق المكونات", nfName:"ابحث باسم المنتج", srcLabel:"المصدر:", offNotFoundStore:"يبدو أن هذا رمز مطبوع من المتجر (قسم الأطعمة الطازجة / الأطعمة الجاهزة) — وهي ليست موجودة في أي قاعدة بيانات منتجات. تحقق من الملصق المطبوع، أو الصق مكوناته بدلاً من ذلك.", nutriScore:"درجة التغذية", nutriScoreComputed:"درجة التغذية (طريقة Nutri-Score)", catAdd:"المواد المضافة والكيماويات", catSugar:"السكريات المضافة",
     catFat:"الدهون والمعالجة", iron:"الحديد", ironPerServing:"لكل حصة", ironPer100g:"لكل 100 غ", calories:"السعرات الحرارية", caloriesPerServing:"لكل حصة", caloriesPer100g:"لكل 100 غ", caloriesDayShare:"≈ {p}% من 2,000 سعرة حرارية في اليوم", caloriesWholePackage:"العبوة كاملة", caloriesServings:"عدد الحصص: {n}",
     ironDV:"{p}% من القيمة اليومية", ironNone:"الحديد: غير مذكور لهذا المنتج", lvlLow:"منخفض", lvlMed:"متوسط",
     lvlHigh:"مرتفع", styleLbl:"النمط",
@@ -631,7 +631,7 @@ var I18N = {
     allergiesBtn:"एलर्जी", scanNote:"बारकोड स्कैन करें, उत्पाद का नाम लिखें, या सामग्री चिपकाएँ। स्कैन किए गए बारकोड मुफ़्त Open Food Facts डेटाबेस में लाइव खोजे जाते हैं।",
     scanTitle:"बारकोड स्कैन करें", scanClose:"बंद करें", barcodePh:"बारकोड के नंबर लिखें…", barcodeGo:"खोजें",
     camOff:"यहाँ कैमरा स्कैन उपलब्ध नहीं है — बारकोड के नंबर लिखें।", lookingUp:"खोज रहे हैं…", offName:"स्कैन किया गया उत्पाद", offNoIng:"इस उत्पाद के लिए डेटाबेस में अभी सामग्री सूची नहीं है — लेबल की सामग्री चिपकाएँ।",
-    offNotFound:"वह बारकोड मुफ़्त Open Food Facts डेटाबेस में अभी नहीं है — उत्पाद का नाम आज़माएँ या सामग्री चिपकाएँ।", offNotFoundStore:"यह दुकान का छापा हुआ बारकोड लगता है (ताज़ा काउंटर / डेली सामान) — वे किसी उत्पाद डेटाबेस में नहीं होते। छपे हुए लेबल को जाँचें, या उसकी सामग्री चिपकाएँ।", nutriScore:"पोषण स्कोर", nutriScoreComputed:"पोषण स्कोर (Nutri-Score विधि)", catAdd:"मिलावट और रसायन", catSugar:"अतिरिक्त चीनी",
+    offNotFound:"वह बारकोड अभी डेटाबेस में नहीं है — हम अभी भी खाद्य और सौंदर्य उत्पाद जोड़ रहे हैं। स्कोर पाने के लिए लेबल से सामग्री चिपकाएँ, या उत्पाद का नाम आज़माएँ।", nfPaste:"सामग्री चिपकाएँ", nfName:"उत्पाद के नाम से खोजें", srcLabel:"स्रोत:", offNotFoundStore:"यह दुकान का छापा हुआ बारकोड लगता है (ताज़ा काउंटर / डेली सामान) — वे किसी उत्पाद डेटाबेस में नहीं होते। छपे हुए लेबल को जाँचें, या उसकी सामग्री चिपकाएँ।", nutriScore:"पोषण स्कोर", nutriScoreComputed:"पोषण स्कोर (Nutri-Score विधि)", catAdd:"मिलावट और रसायन", catSugar:"अतिरिक्त चीनी",
     catFat:"वसा और प्रसंस्करण", iron:"आयरन", ironPerServing:"प्रति सर्विंग", ironPer100g:"प्रति 100 ग्राम", calories:"कैलोरी", caloriesPerServing:"प्रति सर्विंग", caloriesPer100g:"प्रति 100 ग्राम", caloriesDayShare:"≈ 2,000 कैलोरी वाले दिन का {p}%", caloriesWholePackage:"पूरा पैकेट", caloriesServings:"{n} सर्विंग",
     ironDV:"दैनिक मान का {p}%", ironNone:"आयरन: इस उत्पाद के लिए नहीं दिया गया", lvlLow:"कम", lvlMed:"मध्यम",
     lvlHigh:"ज़्यादा", styleLbl:"शैली",
@@ -677,7 +677,7 @@ var I18N = {
     allergiesBtn:"过敏", scanNote:"扫描条形码、输入产品名称或粘贴配料。扫描的条形码会在免费的 Open Food Facts 数据库中实时查找。",
     scanTitle:"扫描条形码", scanClose:"关闭", barcodePh:"输入条形码数字…", barcodeGo:"查找",
     camOff:"这里不能用摄像头扫描 — 请输入条形码数字。", lookingUp:"查找中…", offName:"扫描的产品", offNoIng:"数据库里还没有这个产品的配料表 — 请粘贴标签上的配料。",
-    offNotFound:"这个条形码还不在免费的 Open Food Facts 数据库里 — 试试产品名称或粘贴配料。", offNotFoundStore:"这看起来像商店自己打印的条形码（生鲜柜台/熟食）— 它们不在任何产品数据库里。请查看打印的标签，或粘贴它的配料。", nutriScore:"营养评分", nutriScoreComputed:"营养评分（Nutri-Score 方法）", catAdd:"添加剂和化学物质", catSugar:"添加糖",
+    offNotFound:"这个条形码还不在数据库里 — 我们还在不断添加食品和化妆品。粘贴标签上的配料即可获得评分，或试试产品名称。", nfPaste:"粘贴配料", nfName:"按产品名称搜索", srcLabel:"来源：", offNotFoundStore:"这看起来像商店自己打印的条形码（生鲜柜台/熟食）— 它们不在任何产品数据库里。请查看打印的标签，或粘贴它的配料。", nutriScore:"营养评分", nutriScoreComputed:"营养评分（Nutri-Score 方法）", catAdd:"添加剂和化学物质", catSugar:"添加糖",
     catFat:"脂肪和加工", iron:"铁", ironPerServing:"每份", ironPer100g:"每100克", calories:"热量", caloriesPerServing:"每份", caloriesPer100g:"每100克", caloriesDayShare:"≈ 占一天 2,000 千卡的 {p}%", caloriesWholePackage:"整包", caloriesServings:"{n} 份",
     ironDV:"每日价值的{p}%", ironNone:"铁：这个产品没有标明", lvlLow:"低", lvlMed:"中",
     lvlHigh:"高", styleLbl:"样式",
@@ -723,7 +723,7 @@ var I18N = {
     allergiesBtn:"アレルギー", scanNote:"バーコードをスキャンするか、商品名を入力するか、原材料を貼り付けてください。スキャンしたバーコードは無料のOpen Food Factsデータベースでリアルタイムに検索されます。",
     scanTitle:"バーコードをスキャン", scanClose:"閉じる", barcodePh:"バーコードの数字を入力…", barcodeGo:"検索",
     camOff:"ここではカメラスキャンは使えません — バーコードの数字を入力してください。", lookingUp:"検索中…", offName:"スキャンした商品", offNoIng:"この商品の原材料リストはデータベースにまだありません — ラベルの原材料を貼り付けてください。",
-    offNotFound:"そのバーコードは無料のOpen Food Factsデータベースにまだありません — 商品名を試すか、原材料を貼り付けてください。", offNotFoundStore:"これはお店で印刷されたバーコードのようです（生鮮カウンター／デリ）— どの商品データベースにもありません。印刷されたラベルを確認するか、その原材料を貼り付けてください。", nutriScore:"栄養スコア", nutriScoreComputed:"栄養スコア（Nutri-Score方式）", catAdd:"添加物と化学物質", catSugar:"添加された糖",
+    offNotFound:"そのバーコードはまだデータベースにありません — 食品と化粧品を追加中です。ラベルの原材料を貼り付けるとスコアが得られます。または商品名をお試しください。", nfPaste:"原材料を貼り付け", nfName:"商品名で検索", srcLabel:"出典:", offNotFoundStore:"これはお店で印刷されたバーコードのようです（生鮮カウンター／デリ）— どの商品データベースにもありません。印刷されたラベルを確認するか、その原材料を貼り付けてください。", nutriScore:"栄養スコア", nutriScoreComputed:"栄養スコア（Nutri-Score方式）", catAdd:"添加物と化学物質", catSugar:"添加された糖",
     catFat:"脂質と加工", iron:"鉄分", ironPerServing:"1食分あたり", ironPer100g:"100gあたり", calories:"カロリー", caloriesPerServing:"1食分あたり", caloriesPer100g:"100gあたり", caloriesDayShare:"≈ 1日 2,000 キロカロリーの {p}%", caloriesWholePackage:"パッケージ全体", caloriesServings:"{n} 食分",
     ironDV:"1日分の値の{p}%", ironNone:"鉄分：この商品には表示がありません", lvlLow:"低", lvlMed:"中",
     lvlHigh:"高", styleLbl:"スタイル",
@@ -769,7 +769,7 @@ var I18N = {
     allergiesBtn:"알레르기", scanNote:"바코드를 스캔하거나, 제품 이름을 입력하거나, 재료를 붙여넣으세요. 스캔한 바코드는 무료 Open Food Facts 데이터베이스에서 실시간으로 조회됩니다.",
     scanTitle:"바코드 스캔", scanClose:"닫기", barcodePh:"바코드 숫자를 입력하세요…", barcodeGo:"조회",
     camOff:"여기서는 카메라 스캔을 사용할 수 없습니다 — 바코드 숫자를 입력하세요.", lookingUp:"조회 중…", offName:"스캔한 제품", offNoIng:"이 제품은 데이터베이스에 아직 재료 목록이 없습니다 — 라벨의 재료를 붙여넣으세요.",
-    offNotFound:"그 바코드는 무료 Open Food Facts 데이터베이스에 아직 없습니다 — 제품 이름을 시도하거나 재료를 붙여넣으세요.", offNotFoundStore:"이것은 매장에서 인쇄한 바코드 같습니다 (신선 코너 / 델리) — 그런 것은 어떤 제품 데이터베이스에도 없습니다. 인쇄된 라벨을 확인하거나 그 재료를 붙여넣으세요.", nutriScore:"영양 점수", nutriScoreComputed:"영양 점수 (Nutri-Score 방식)", catAdd:"첨가물과 화학물질", catSugar:"첨가당",
+    offNotFound:"그 바코드는 아직 데이터베이스에 없습니다 — 식품과 화장품을 계속 추가하고 있습니다. 라벨의 재료를 붙여넣으면 점수를 받을 수 있습니다. 또는 제품 이름을 시도해 보세요.", nfPaste:"재료 붙여넣기", nfName:"제품 이름으로 검색", srcLabel:"출처:", offNotFoundStore:"이것은 매장에서 인쇄한 바코드 같습니다 (신선 코너 / 델리) — 그런 것은 어떤 제품 데이터베이스에도 없습니다. 인쇄된 라벨을 확인하거나 그 재료를 붙여넣으세요.", nutriScore:"영양 점수", nutriScoreComputed:"영양 점수 (Nutri-Score 방식)", catAdd:"첨가물과 화학물질", catSugar:"첨가당",
     catFat:"지방과 가공", iron:"철분", ironPerServing:"1회 제공량당", ironPer100g:"100g당", calories:"칼로리", caloriesPerServing:"1회 제공량당", caloriesPer100g:"100g당", caloriesDayShare:"≈ 하루 2,000칼로리의 {p}%", caloriesWholePackage:"패키지 전체", caloriesServings:"{n}회분",
     ironDV:"하루 기준치의 {p}%", ironNone:"철분: 이 제품에는 표시되어 있지 않습니다", lvlLow:"낮음", lvlMed:"중간",
     lvlHigh:"높음", styleLbl:"스타일",
@@ -815,7 +815,7 @@ var I18N = {
     allergiesBtn:"Alergi", scanNote:"Pindai barcode, ketik nama produk, atau tempel bahan-bahannya. Barcode yang dipindai dicari langsung di database Open Food Facts yang gratis.",
     scanTitle:"Pindai barcode", scanClose:"Tutup", barcodePh:"Ketik nomor barcode…", barcodeGo:"Cari",
     camOff:"Pemindaian kamera tidak tersedia di sini — ketik nomor barcode sebagai gantinya.", lookingUp:"Mencari…", offName:"Produk yang dipindai", offNoIng:"Belum ada daftar bahan di database untuk produk ini — tempel bahan dari label sebagai gantinya.",
-    offNotFound:"Barcode itu belum ada di database Open Food Facts yang gratis — coba nama produk atau tempel bahan-bahannya.", offNotFoundStore:"Itu tampaknya barcode yang dicetak toko (konter segar / deli) — itu tidak ada di database produk mana pun. Periksa label yang dicetak, atau tempel bahan-bahannya.", nutriScore:"Skor nutrisi", nutriScoreComputed:"Skor nutrisi (metode Nutri-Score)", catAdd:"Bahan Tambahan & Kimia", catSugar:"Gula Tambahan",
+    offNotFound:"Barcode itu belum ada di database — kami masih menambahkan makanan dan kosmetik. Tempel bahan-bahan dari label untuk mendapatkan skor, atau coba nama produknya.", nfPaste:"Tempel bahan-bahan", nfName:"Cari berdasarkan nama produk", srcLabel:"Sumber:", offNotFoundStore:"Itu tampaknya barcode yang dicetak toko (konter segar / deli) — itu tidak ada di database produk mana pun. Periksa label yang dicetak, atau tempel bahan-bahannya.", nutriScore:"Skor nutrisi", nutriScoreComputed:"Skor nutrisi (metode Nutri-Score)", catAdd:"Bahan Tambahan & Kimia", catSugar:"Gula Tambahan",
     catFat:"Lemak & Pengolahan", iron:"Zat Besi", ironPerServing:"per sajian", ironPer100g:"per 100 g", calories:"Kalori", caloriesPerServing:"per sajian", caloriesPer100g:"per 100 g", caloriesDayShare:"≈ {p}% dari hari 2.000 kalori", caloriesWholePackage:"Seluruh kemasan", caloriesServings:"{n} sajian",
     ironDV:"{p}% dari nilai harian", ironNone:"Zat besi: tidak tercantum untuk produk ini", lvlLow:"RENDAH", lvlMed:"SEDANG",
     lvlHigh:"TINGGI", styleLbl:"Gaya",
@@ -861,7 +861,7 @@ var I18N = {
     allergiesBtn:"Dị ứng", scanNote:"Quét mã vạch, nhập tên sản phẩm, hoặc dán thành phần. Mã vạch đã quét được tra trực tiếp trong cơ sở dữ liệu Open Food Facts miễn phí.",
     scanTitle:"Quét mã vạch", scanClose:"Đóng", barcodePh:"Nhập các số của mã vạch…", barcodeGo:"Tra cứu",
     camOff:"Quét bằng máy ảnh không khả dụng ở đây — hãy nhập các số của mã vạch.", lookingUp:"Đang tra cứu…", offName:"Sản phẩm đã quét", offNoIng:"Sản phẩm này chưa có danh sách thành phần trong cơ sở dữ liệu — hãy dán thành phần từ nhãn.",
-    offNotFound:"Mã vạch đó chưa có trong cơ sở dữ liệu Open Food Facts miễn phí — hãy thử tên sản phẩm hoặc dán thành phần.", offNotFoundStore:"Đó có vẻ là mã vạch do cửa hàng in (quầy tươi sống / đồ nguội) — chúng không có trong bất kỳ cơ sở dữ liệu sản phẩm nào. Hãy kiểm tra nhãn đã in, hoặc dán thành phần của nó.", nutriScore:"Điểm dinh dưỡng", nutriScoreComputed:"Điểm dinh dưỡng (phương pháp Nutri-Score)", catAdd:"Phụ gia & Hóa chất", catSugar:"Đường thêm vào",
+    offNotFound:"Mã vạch đó chưa có trong cơ sở dữ liệu — chúng tôi vẫn đang thêm thực phẩm và mỹ phẩm. Dán thành phần trên nhãn để nhận điểm, hoặc thử tên sản phẩm.", nfPaste:"Dán thành phần", nfName:"Tìm theo tên sản phẩm", srcLabel:"Nguồn:", offNotFoundStore:"Đó có vẻ là mã vạch do cửa hàng in (quầy tươi sống / đồ nguội) — chúng không có trong bất kỳ cơ sở dữ liệu sản phẩm nào. Hãy kiểm tra nhãn đã in, hoặc dán thành phần của nó.", nutriScore:"Điểm dinh dưỡng", nutriScoreComputed:"Điểm dinh dưỡng (phương pháp Nutri-Score)", catAdd:"Phụ gia & Hóa chất", catSugar:"Đường thêm vào",
     catFat:"Chất béo & Chế biến", iron:"Sắt", ironPerServing:"mỗi khẩu phần", ironPer100g:"mỗi 100 g", calories:"Calo", caloriesPerServing:"mỗi khẩu phần", caloriesPer100g:"mỗi 100 g", caloriesDayShare:"≈ {p}% của một ngày 2.000 calo", caloriesWholePackage:"Toàn bộ gói", caloriesServings:"{n} khẩu phần",
     ironDV:"{p}% giá trị hằng ngày", ironNone:"Sắt: không ghi cho sản phẩm này", lvlLow:"THẤP", lvlMed:"TRUNG BÌNH",
     lvlHigh:"CAO", styleLbl:"Phong cách",
@@ -3582,6 +3582,38 @@ if (typeof document !== "undefined") {
     function notFoundMsg(){
       return (code && code.charAt(0) === "2") ? t("offNotFoundStore") : t("offNotFound");
     }
+    /* Total-miss panel (Dec 19, 2026): the miss message plus the
+       two ways forward RIGHT THERE — paste the ingredients from
+       the label, or search by product name — instead of burying
+       both under the "More ways to check" fold. The buttons open
+       that section and land the shopper on the exact field. */
+    function openMoreWays(){
+      var w = document.getElementById("moreWays");
+      if (w && w.hidden) {
+        w.hidden = false;
+        var b = document.getElementById("btnMoreWays");
+        if (b) b.setAttribute("aria-expanded", "true");
+      }
+    }
+    function showNotFoundPanel(msg){
+      scanStatus("");
+      showScanMessage('<div class="scanmsg">' + esc(msg) + "</div>" +
+        '<div class="styrow" style="margin-top:10px;justify-content:center">' +
+        '<button type="button" id="nfPasteBtn">' + esc(t("nfPaste")) + "</button>" +
+        '<button type="button" id="nfNameBtn">' + esc(t("nfName")) + "</button></div>");
+      var pb = document.getElementById("nfPasteBtn");
+      if (pb) pb.addEventListener("click", function(){
+        openMoreWays();
+        var ta = document.getElementById("foodText");
+        if (ta) { ta.scrollIntoView({ block: "nearest", behavior: "smooth" }); ta.focus(); }
+      });
+      var nb = document.getElementById("nfNameBtn");
+      if (nb) nb.addEventListener("click", function(){
+        openMoreWays();
+        var ni = document.getElementById("prodName");
+        if (ni) { ni.scrollIntoView({ block: "nearest", behavior: "smooth" }); ni.focus(); }
+      });
+    }
     function offNotFound(){
       scanStatus("");
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -3589,10 +3621,10 @@ if (typeof document !== "undefined") {
         return;
       }
       if (scanCat === "beauty") {
-        showScanMessage('<div class="scanmsg">' + esc(t("cosmeticsNotFound")) + "</div>");
+        showNotFoundPanel(t("cosmeticsNotFound"));
         return;
       }
-      showScanMessage('<div class="scanmsg">' + esc(notFoundMsg()) + "</div>");
+      showNotFoundPanel(notFoundMsg());
     }
     /* Cosmetics upsell, in the paywall's shape: the product EXISTS
        in Open Beauty Facts but cosmetics data is Premium-only, so
@@ -3631,14 +3663,19 @@ if (typeof document !== "undefined") {
         beautyFlagsHTML(bs) +
         '<h4 style="margin:10px 0 4px">' + esc(t("cosmeticsIng")) + "</h4>" +
         (String(ing).trim() ? '<p style="white-space:pre-wrap">' + esc(ing) + "</p>" : "<p>" + esc(t("offNoIng")) + "</p>") +
-        '<p class="foot">Open Beauty Facts: <a href="https://world.openbeautyfacts.org/product/' + encodeURIComponent(code) + '" rel="noopener">world.openbeautyfacts.org/product/' + esc(code) + "</a></p>" +
+        /* A seeded library record is NOT in Open Beauty Facts —
+           printing the OBF link for it would be a dead end, so
+           those records carry their own source note instead. */
+        (prod.source_note
+          ? '<p class="foot">' + esc(t("srcLabel")) + " " + esc(String(prod.source_note)) + "</p>"
+          : '<p class="foot">Open Beauty Facts: <a href="https://world.openbeautyfacts.org/product/' + encodeURIComponent(code) + '" rel="noopener">world.openbeautyfacts.org/product/' + esc(code) + "</a></p>") +
         "</div>";
       showScanMessage(html);
     }
     function offHandle(data){
       scanStatus("");
       var prod = (data && data.status === 1 && data.product) ? data.product : null;
-      if (!prod) { showScanMessage('<div class="scanmsg">' + esc(notFoundMsg()) + "</div>"); return; }
+      if (!prod) { showNotFoundPanel(notFoundMsg()); return; }
       var name = prod.product_name || prod.product_name_en || t("offName");
       var ing = prod.ingredients_text_en || prod.ingredients_text || "";
       if (!String(ing).trim()) {
