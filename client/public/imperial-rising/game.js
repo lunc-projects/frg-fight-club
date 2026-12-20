@@ -421,6 +421,16 @@ const geoCache = {
   gunBody: (() => { const g = new THREE.CapsuleGeometry(0.075, 0.48, 4, 12); g.rotateX(Math.PI / 2); return g; })(),
   gunBarrel: (() => { const g = new THREE.CylinderGeometry(0.026, 0.026, 0.42, 10); g.rotateX(Math.PI / 2); return g; })(),
   gunGrip: (() => { const g = new THREE.CylinderGeometry(0.024, 0.028, 0.12, 8); g.rotateX(0.35); return g; })(),
+  gunBodyShort: (() => { const g = new THREE.CapsuleGeometry(0.068, 0.26, 4, 12); g.rotateX(Math.PI / 2); return g; })(),
+  gunBodyFat: (() => { const g = new THREE.CapsuleGeometry(0.098, 0.38, 4, 12); g.rotateX(Math.PI / 2); return g; })(),
+  barrelShort: (() => { const g = new THREE.CylinderGeometry(0.028, 0.028, 0.22, 10); g.rotateX(Math.PI / 2); return g; })(),
+  barrelFat: (() => { const g = new THREE.CylinderGeometry(0.046, 0.046, 0.36, 12); g.rotateX(Math.PI / 2); return g; })(),
+  barrelLong: (() => { const g = new THREE.CylinderGeometry(0.023, 0.023, 0.68, 10); g.rotateX(Math.PI / 2); return g; })(),
+  railCore: (() => { const g = new THREE.CylinderGeometry(0.034, 0.034, 0.88, 10); g.rotateX(Math.PI / 2); return g; })(),
+  railSide: (() => { const g = new THREE.CylinderGeometry(0.017, 0.017, 0.8, 8); g.rotateX(Math.PI / 2); return g; })(),
+  ringC: (() => { const g = new THREE.CylinderGeometry(0.055, 0.055, 0.07, 12); g.rotateX(Math.PI / 2); return g; })(),
+  magC: (() => { const g = new THREE.CapsuleGeometry(0.034, 0.16, 4, 8); return g; })(),
+  tipCone: (() => { const g = new THREE.ConeGeometry(0.05, 0.2, 12); g.rotateX(-Math.PI / 2); return g; })(),
 };
 function stdMat(color, roughness, metalness, emissive, ei){
   const m = new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -434,6 +444,95 @@ const ENEMY_PALETTES = [
   { skin: 0x5f7355, suit: 0x37452f, suitDark: 0x28331f, leather: 0x453014, beanie: 0x35382c, iris: 0xff5030, irisGlow: 1, gem: 0xff5040, pads: false },
 ];
 const BOSS_PALETTE = { skin: 0x66713f, suit: 0x4a1f24, suitDark: 0x331419, leather: 0x2e1a10, beanie: 0x1f1b18, iris: 0xff2a1a, irisGlow: 1, gem: 0xff2a1a, pads: true };
+
+/* ---------------- weapon models ----------------
+   One distinct in-hand model per weapon card. Every model carries a
+   MUZZLE Object3D at its own barrel tip: shots, tracers and the muzzle
+   flash originate there, so swapping the card in the loadout swaps
+   the gun in his hands, the muzzle point, the tracer look and the
+   fire behaviour together. Geometries come from the shared cache. */
+const weaponAccentMats = {};
+function weaponAccentMat(w){
+  if (!weaponAccentMats[w.id]){
+    weaponAccentMats[w.id] = new THREE.MeshStandardMaterial({ color: w.color, emissive: w.color, emissiveIntensity: 1.8, roughness: 0.3 });
+  }
+  return weaponAccentMats[w.id];
+}
+function buildGunModel(w, darkMetal, accent){
+  const grp = new THREE.Group();
+  function part(geo, mat, x, y, z, shadow){
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    if (shadow) m.castShadow = true;
+    grp.add(m); return m;
+  }
+  let mz; /* muzzle local position (barrel tip) */
+  if (w.id === "scatter"){            /* NANO SHREDDER — twin fat barrels */
+    part(geoCache.gunBodyFat, darkMetal, 0, 0, 0.05, true);
+    part(geoCache.barrelFat, darkMetal, -0.05, 0.03, -0.42);
+    part(geoCache.barrelFat, darkMetal, 0.05, 0.03, -0.42);
+    part(geoCache.ringC, accent, 0, 0.03, -0.52).scale.set(1.9, 1.05, 1);
+    const pump = part(geoCache.magC, darkMetal, 0, -0.1, -0.3); pump.rotation.x = Math.PI / 2;
+    part(geoCache.gunGrip, darkMetal, 0, -0.1, 0.16);
+    mz = [0, 0.03, -0.63];
+  } else if (w.id === "sidearm"){     /* VIPER SIDEARM — compact pistol */
+    part(geoCache.gunBodyShort, darkMetal, 0, 0, -0.02, true);
+    part(geoCache.barrelShort, darkMetal, 0, 0.025, -0.24);
+    part(geoCache.ringC, accent, 0, 0.075, -0.08).scale.set(0.55, 0.55, 1.6);
+    part(geoCache.gunGrip, darkMetal, 0, -0.1, 0.08);
+    mz = [0, 0.025, -0.38];
+  } else if (w.id === "smg"){         /* TEMPEST SMG — mag + top rail */
+    part(geoCache.gunBodyShort, darkMetal, 0, 0, 0, true).scale.set(1.15, 1.15, 1.5);
+    part(geoCache.gunBarrel, darkMetal, 0, 0.025, -0.48);
+    part(geoCache.ringC, accent, 0, 0.09, -0.12).scale.set(0.6, 0.6, 2.2);
+    const mag = part(geoCache.magC, darkMetal, 0, -0.17, -0.04); mag.rotation.x = 0.25;
+    part(geoCache.gunGrip, darkMetal, 0, -0.1, 0.12);
+    mz = [0, 0.025, -0.72];
+  } else if (w.id === "rail"){        /* VOID RAILGUN — long twin rails */
+    part(geoCache.gunBodyShort, darkMetal, 0, 0, 0.08, true);
+    part(geoCache.railCore, accent, 0, 0.03, -0.55);
+    part(geoCache.railSide, darkMetal, -0.068, 0.03, -0.55);
+    part(geoCache.railSide, darkMetal, 0.068, 0.03, -0.55);
+    part(geoCache.ringC, accent, 0, 0.03, -0.28).scale.set(1.7, 1.7, 1);
+    part(geoCache.ringC, accent, 0, 0.03, -0.82).scale.set(1.7, 1.7, 1);
+    part(geoCache.gunGrip, darkMetal, 0, -0.1, 0.14);
+    mz = [0, 0.03, -1.02];
+  } else if (w.id === "lance"){       /* SOLAR LANCE — long barrel, spear tip */
+    part(geoCache.gunBody, darkMetal, 0, 0, 0, true);
+    part(geoCache.barrelLong, darkMetal, 0, 0.03, -0.62);
+    part(geoCache.ringC, accent, 0, 0.03, -0.4);
+    part(geoCache.tipCone, accent, 0, 0.03, -1.04);
+    part(geoCache.gunGrip, darkMetal, 0, -0.1, 0.1);
+    mz = [0, 0.03, -1.16];
+  } else {                            /* pulse — PULSE CARBINE */
+    part(geoCache.gunBody, darkMetal, 0, 0, 0, true);
+    part(geoCache.gunBarrel, accent, 0, 0.03, -0.55);
+    const mag = part(geoCache.magC, darkMetal, 0, -0.16, -0.02); mag.rotation.x = 0.2;
+    part(geoCache.gunGrip, darkMetal, 0, -0.1, 0.1);
+    mz = [0, 0.03, -0.79];
+  }
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(mz[0], mz[1], mz[2]);
+  muzzle.name = "MUZZLE";
+  grp.add(muzzle);
+  return { group: grp, muzzle };
+}
+/* Swap a soldier's in-hand model to a weapon card's gun. Models are
+   built once per weapon and cached on the soldier — no per-equip churn. */
+function setSoldierWeapon(s, w){
+  if (!s.weaponModels) s.weaponModels = {};
+  let rec = s.weaponModels[w.id];
+  if (!rec){
+    rec = buildGunModel(w, s.darkMetal, weaponAccentMat(w));
+    s.weaponModels[w.id] = rec;
+  }
+  if (s.gunModel !== rec.group){
+    if (s.gunModel) s.gun.remove(s.gunModel);
+    s.gun.add(rec.group);
+    s.gunModel = rec.group;
+  }
+  s.muzzle = rec.muzzle;
+}
 
 function makeSoldier(p, scale){
   const M = {
@@ -519,16 +618,17 @@ function makeSoldier(p, scale){
     mesh(geoCache.rimT, M.metal, headG, gx, gy, -0.366, false);
   }
   const mouth = mesh(geoCache.mouthC, M.pupil, headG, 0, 0.03, -0.262, false); mouth.rotation.z = Math.PI / 2;
-  /* ---- gun (children[1] is the accent barrel — equipWeapon relies on it) ---- */
+  /* ---- gun: anchor group (posed by animateSoldier) holding the
+     equipped weapon's model; the model carries the MUZZLE marker ---- */
   const gun = new THREE.Group();
-  const gunBody = new THREE.Mesh(geoCache.gunBody, M.darkMetal); gunBody.castShadow = true; gun.add(gunBody);
-  const barrel = new THREE.Mesh(geoCache.gunBarrel, M.gem); barrel.position.set(0, 0.03, -0.55); gun.add(barrel);
-  const grip = new THREE.Mesh(geoCache.gunGrip, M.darkMetal); grip.position.set(0, -0.1, 0.1); gun.add(grip);
+  const gunModel = buildGunModel(WEAPONS[0], M.darkMetal, M.gem);
+  gun.add(gunModel.group);
   gun.position.set(0.3, 0.05, -0.15); gun.rotation.x = 0.9;
   torsoG.add(gun);
   g.scale.setScalar(scale || 1);
   scene.add(g);
   return { group: g, torsoG, legLP, legRP, armLP, armRP, gun,
+    gunModel: gunModel.group, muzzle: gunModel.muzzle, darkMetal: M.darkMetal, weaponModels: null,
     mat: M.suit, glow: M.gem, mats: Object.values(M), baseScale: scale || 1, walkPhase: Math.random() * 6 };
 }
 function animateSoldier(s, speed, dt, aiming, crouch){
@@ -620,9 +720,7 @@ player.soldier.group.position.copy(player.pos);
 function equipWeapon(w){
   currentWeapon = w;
   player.ammo = w.mag;
-  const accent = player.soldier.gun.children[1];
-  if (accent) accent.material = new THREE.MeshStandardMaterial({ color: w.color, emissive: w.color, emissiveIntensity: 1.8, roughness: 0.3 });
-  player.soldier.gun.scale.set(1, 1, w.cls === "rail" ? 1.5 : w.cls === "shotgun" ? 1.15 : w.cls === "pistol" ? 0.7 : 1);
+  setSoldierWeapon(player.soldier, w);
   $("wepName").textContent = w.name;
   updateAmmoHud();
   renderWeaponGrid();
@@ -731,50 +829,65 @@ function startReload(){
 }
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
 const _tip = new THREE.Vector3(), _pdir = new THREE.Vector3(), _hitP = new THREE.Vector3(), _endP = new THREE.Vector3();
-function gunTipWorld(){
-  return player.soldier.gun.getWorldPosition(_tip);
+const _aimP = new THREE.Vector3(), _mdir = new THREE.Vector3();
+let _hitEnemy = null;
+/* nearest enemy sphere hit along (origin, d) up to maxT; -1 = none.
+   Sets _hitEnemy. Allocation-free (shared scratch only). */
+function raycastEnemies(origin, d, maxT){
+  let bestT = maxT; _hitEnemy = null;
+  for (const e of enemies){
+    if (!e.alive || e.ducked) continue;
+    for (const [hy, hr] of [[e.chestY(), 0.62], [e.headY(), 0.5]]){
+      const c = _v1.set(e.pos.x, hy, e.pos.z);
+      const to = _v2.copy(c).sub(origin);
+      const tca = to.dot(d);
+      if (tca < 0 || tca > bestT) continue;
+      const d2 = to.lengthSq() - tca * tca;
+      const r = hr * e.soldier.baseScale;
+      if (d2 < r * r){ bestT = tca; _hitEnemy = e; }
+    }
+  }
+  return _hitEnemy ? bestT : -1;
 }
 function playerShoot(){
   const w = currentWeapon;
   if (player.ammo <= 0){ startReload(); return; }
   player.ammo--;
   SFX.shot(w);
-  const tip = gunTipWorld();
+  /* the shot leaves from the equipped weapon's barrel tip — the
+     MUZZLE marker on the in-hand model — never from the body */
+  const tip = player.soldier.muzzle.getWorldPosition(_tip);
   muzzle(tip, w.tracer);
   flashLight.intensity = 12;
-  /* aim direction from camera through crosshair (allocation-free) */
-  const origin = camera.position;
+  /* pass 1: what is the crosshair actually on? (camera ray) */
+  const camPos = camera.position;
   camera.getWorldDirection(_pdir);
-  const baseDir = _v3.copy(_pdir);
+  let aimT = raycastEnemies(camPos, _pdir, w.range);
+  const camBlock = coverBlockDistance(camPos, _pdir, aimT > 0 ? aimT : w.range);
+  if (camBlock != null) aimT = camBlock;
+  if (aimT < 0) aimT = w.range;
+  _aimP.copy(camPos).addScaledVector(_pdir, aimT);
+  /* pass 2: the real shot runs muzzle -> crosshair point, so the
+     tracer the player sees is the shot that lands (no wide offset) */
+  _mdir.copy(_aimP).sub(tip);
+  if (_mdir.lengthSq() < 0.04) _mdir.copy(_pdir); else _mdir.normalize();
+  const baseDir = _v3.copy(_mdir);
   const pellets = w.pellets || 1;
+  const spreadScale = player.aiming ? 0.55 : 1;
   for (let p = 0; p < pellets; p++){
     const d = _pdir.copy(baseDir);
-    d.x += (Math.random() - 0.5) * 2 * w.spread * (player.aiming ? 0.55 : 1);
-    d.y += (Math.random() - 0.5) * 2 * w.spread * (player.aiming ? 0.55 : 1);
+    d.x += (Math.random() - 0.5) * 2 * w.spread * spreadScale;
+    d.y += (Math.random() - 0.5) * 2 * w.spread * spreadScale;
     d.z += (Math.random() - 0.5) * 2 * w.spread;
     d.normalize();
-    /* find nearest enemy hit along ray vs cover block */
-    let bestT = w.range, bestEnemy = null;
-    for (const e of enemies){
-      if (!e.alive || e.ducked) continue;
-      for (const [hy, hr] of [[e.chestY(), 0.62], [e.headY(), 0.5]]){
-        const c = _v1.set(e.pos.x, hy, e.pos.z);
-        const to = _v2.copy(c).sub(origin);
-        const tca = to.dot(d);
-        if (tca < 0 || tca > bestT) continue;
-        const d2 = to.lengthSq() - tca * tca;
-        const r = hr * e.soldier.baseScale;
-        if (d2 < r * r){ bestT = tca; bestEnemy = e; }
-      }
-    }
-    _hitP.copy(origin).addScaledVector(d, bestT);
-    /* does a cover block the shot before the target? */
-    const blockT = coverBlockDistance(origin, d, bestT);
-    if (bestEnemy && blockT == null){
-      damageEnemy(bestEnemy, w.dmg, _hitP);
+    const hitT = raycastEnemies(tip, d, w.range);
+    const blockT = coverBlockDistance(tip, d, hitT > 0 ? hitT : w.range);
+    if (hitT > 0 && blockT == null){
+      _hitP.copy(tip).addScaledVector(d, hitT);
+      damageEnemy(_hitEnemy, w.dmg, _hitP);
       fireTracer(tip, _hitP, w.tracer);
     } else {
-      _endP.copy(origin).addScaledVector(d, blockT != null ? blockT : Math.min(bestT, w.range));
+      _endP.copy(tip).addScaledVector(d, blockT != null ? blockT : w.range);
       fireTracer(tip, _endP, w.tracer);
       if (blockT != null) burst(_endP, 4, 0xffc37d, 2.2);
     }
@@ -862,7 +975,8 @@ function killEnemy(e){
 }
 const _efrom = new THREE.Vector3(), _etgt = new THREE.Vector3(), _emid = new THREE.Vector3();
 function enemyShoot(e){
-  const from = _efrom.set(e.pos.x, e.chestY() + 0.12, e.pos.z);
+  /* enemy rounds leave their barrel tip too, not their chest */
+  const from = e.soldier.muzzle.getWorldPosition(_efrom);
   const target = _etgt.set(player.pos.x, playerCrouch() ? 0.8 : 1.05, player.pos.z);
   SFX.enemyShot();
   muzzle(from, 0xff8a5a);
@@ -1312,7 +1426,7 @@ function updatePlayer(dt){
   }
   player.soldier.group.position.copy(player.pos);
   player.soldier.group.rotation.y = player.yaw;
-  animateSoldier(player.soldier, player.speedNow, dt, aiming, playerCrouch());
+  animateSoldier(player.soldier, player.speedNow, dt, aiming || firing, playerCrouch());
   /* shooting */
   player.fireCd -= dt;
   if (player.reloading > 0){
@@ -1395,5 +1509,6 @@ window.IR = { G, player, enemies, WEAPONS, camera, startMission, equipWeapon, da
   penAt(x, z, r){ return maxPenetration(_v1.set(x, 0, z), r == null ? 0.45 : r); },
   fxStats(){ let pa = 0; for (let k = 0; k < P_COUNT; k++) if (pLife[k] > 0) pa++;
     return { particlesAlive: pa, tracersActive: tracers.reduce((n, t) => n + (t.life > 0 ? 1 : 0), 0) }; },
+  muzzlePos(s){ const v = s.muzzle.getWorldPosition(new THREE.Vector3()); return [v.x, v.y, v.z]; },
   get camYaw(){ return camYaw; }, set camYaw(v){ camYaw = v; },
   get state(){ return G.state; } };
