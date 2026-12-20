@@ -315,14 +315,32 @@ function collideCircle(pos, radius){
   /* keep inside arena */
   const d = Math.hypot(pos.x, pos.z), max = ARENA_R - 0.6;
   if (d > max){ pos.x *= max / d; pos.z *= max / d; }
-  for (const c of covers){
-    const dx = pos.x - c.x, dz = pos.z - c.z;
-    const px = c.hw + radius - Math.abs(dx), pz = c.hd + radius - Math.abs(dz);
-    if (px > 0 && pz > 0){
-      if (px < pz) pos.x = c.x + (dx > 0 ? c.hw + radius : -c.hw - radius);
-      else pos.z = c.z + (dz > 0 ? c.hd + radius : -c.hd - radius);
+  /* Multi-pass push-out (round-3): a single pass can shove the circle out
+     of one box and into a neighbour in a corner and leave it there until
+     the next frame. Iterate until clean so a frame NEVER ends with the
+     actor inside a cover box. */
+  for (let pass = 0; pass < 4; pass++){
+    let moved = false;
+    for (const c of covers){
+      const dx = pos.x - c.x, dz = pos.z - c.z;
+      const px = c.hw + radius - Math.abs(dx), pz = c.hd + radius - Math.abs(dz);
+      if (px > 0 && pz > 0){
+        if (px < pz) pos.x = c.x + (dx > 0 ? 1 : -1) * (c.hw + radius + 0.002);
+        else pos.z = c.z + (dz > 0 ? 1 : -1) * (c.hd + radius + 0.002);
+        moved = true;
+      }
     }
+    if (!moved) break;
   }
+}
+/* deepest cover penetration of a circle at pos (0 = free). QA + safety. */
+function maxPenetration(pos, radius){
+  let worst = 0;
+  for (const c of covers){
+    const px = c.hw + radius - Math.abs(pos.x - c.x), pz = c.hd + radius - Math.abs(pos.z - c.z);
+    if (px > 0 && pz > 0) worst = Math.max(worst, Math.min(px, pz));
+  }
+  return worst;
 }
 const _ray = new THREE.Ray();
 const _box = new THREE.Box3(), _dirV = new THREE.Vector3(), _hitV = new THREE.Vector3();
@@ -366,37 +384,43 @@ function nearestCoverFace(pos){
    lenses). Front of the model is local -Z (matches the yaw math).
    All geometries are shared from geoCache; materials are per-soldier
    and disposed on death (see disposeEnemy). */
+/* Round-3: NO box geometry anywhere in the cast — rounded forms only
+   (spheres, capsules, cylinders, torus). A capsule/sphere reads as a
+   body; a box reads as a crate no matter what texture it wears. */
 const geoCache = {
   headS: new THREE.SphereGeometry(0.335, 24, 18),
   earS: new THREE.SphereGeometry(0.115, 12, 10),
-  torsoB: new THREE.BoxGeometry(0.54, 0.56, 0.34),
+  torsoC: new THREE.CapsuleGeometry(0.26, 0.22, 6, 18),
   hoodS: new THREE.SphereGeometry(0.30, 16, 12),
-  legB: new THREE.BoxGeometry(0.17, 0.5, 0.2),
-  bootB: new THREE.BoxGeometry(0.19, 0.13, 0.31),
-  soleB: new THREE.BoxGeometry(0.2, 0.045, 0.33),
+  legC: new THREE.CapsuleGeometry(0.095, 0.31, 4, 12),
+  bootS: new THREE.SphereGeometry(0.16, 14, 10),
+  soleS: new THREE.SphereGeometry(0.16, 14, 10),
   kneeS: new THREE.SphereGeometry(0.115, 12, 10),
   strapC: new THREE.CylinderGeometry(0.125, 0.125, 0.055, 12),
-  armB: new THREE.BoxGeometry(0.13, 0.46, 0.15),
+  armC: new THREE.CapsuleGeometry(0.072, 0.32, 4, 12),
   cuffC: new THREE.CylinderGeometry(0.088, 0.092, 0.11, 12),
   handS: new THREE.SphereGeometry(0.088, 12, 10),
   gemC: new THREE.CylinderGeometry(0.034, 0.034, 0.022, 10),
   beanieS: new THREE.SphereGeometry(0.355, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
-  brimC: new THREE.CylinderGeometry(0.348, 0.355, 0.095, 20),
-  rimT: new THREE.TorusGeometry(0.108, 0.03, 10, 24),
+  brimT: new THREE.TorusGeometry(0.332, 0.052, 10, 24),
+  rimT: new THREE.TorusGeometry(0.122, 0.03, 10, 24),
+  cupC: new THREE.CylinderGeometry(0.126, 0.116, 0.085, 20, 1, true),
+  lensC: new THREE.CylinderGeometry(0.112, 0.112, 0.012, 20),
   eyeS: new THREE.SphereGeometry(0.09, 16, 12),
   irisS: new THREE.SphereGeometry(0.047, 12, 10),
   pupilS: new THREE.SphereGeometry(0.023, 10, 8),
   gstrapT: new THREE.TorusGeometry(0.34, 0.02, 8, 24),
-  strapB: new THREE.BoxGeometry(0.1, 0.68, 0.03),
+  strapP: new THREE.CapsuleGeometry(0.055, 0.54, 4, 10),
   ringT: new THREE.TorusGeometry(0.072, 0.02, 10, 20),
   beltC: new THREE.CylinderGeometry(0.30, 0.315, 0.1, 16),
   buckleO: new THREE.OctahedronGeometry(0.082),
-  pouchB: new THREE.BoxGeometry(0.13, 0.16, 0.09),
-  zipB: new THREE.BoxGeometry(0.03, 0.5, 0.012),
-  mouthB: new THREE.BoxGeometry(0.1, 0.014, 0.012),
-  padB: new THREE.BoxGeometry(0.26, 0.11, 0.22),
-  gun: new THREE.BoxGeometry(0.09, 0.16, 0.78),
-  gunBarrel: new THREE.BoxGeometry(0.05, 0.05, 0.4),
+  pouchS: new THREE.SphereGeometry(0.085, 12, 10),
+  zipC: new THREE.CylinderGeometry(0.014, 0.014, 0.5, 8),
+  mouthC: new THREE.CylinderGeometry(0.009, 0.009, 0.1, 8),
+  padS: new THREE.SphereGeometry(0.17, 14, 10),
+  gunBody: (() => { const g = new THREE.CapsuleGeometry(0.075, 0.48, 4, 12); g.rotateX(Math.PI / 2); return g; })(),
+  gunBarrel: (() => { const g = new THREE.CylinderGeometry(0.026, 0.026, 0.42, 10); g.rotateX(Math.PI / 2); return g; })(),
+  gunGrip: (() => { const g = new THREE.CylinderGeometry(0.024, 0.028, 0.12, 8); g.rotateX(0.35); return g; })(),
 };
 function stdMat(color, roughness, metalness, emissive, ei){
   const m = new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -424,6 +448,7 @@ function makeSoldier(p, scale){
     iris: p.irisGlow ? stdMat(p.iris, 0.3, 0, p.iris, 1.4) : stdMat(p.iris, 0.3, 0),
     pupil: stdMat(0x14100e, 0.4, 0),
     gem: stdMat(p.gem, 0.2, 0.1, p.gem, 1.1),
+    glass: new THREE.MeshStandardMaterial({ color: 0xcfeaff, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.18 }),
   };
   const g = new THREE.Group();
   function mesh(geo, mat, parent, x, y, z, shadow){
@@ -435,9 +460,9 @@ function makeSoldier(p, scale){
   /* ---- legs (pivot at hip, y=0.64) ---- */
   function makeLeg(side){
     const pivot = new THREE.Group(); pivot.position.set(0.13 * side, 0.64, 0); g.add(pivot);
-    mesh(geoCache.legB, M.suit, pivot, 0, -0.27, 0);
-    mesh(geoCache.bootB, M.suit, pivot, 0, -0.565, -0.04);
-    mesh(geoCache.soleB, M.leather, pivot, 0, -0.635, -0.04);
+    mesh(geoCache.legC, M.suit, pivot, 0, -0.27, 0);
+    const boot = mesh(geoCache.bootS, M.suit, pivot, 0, -0.565, -0.045); boot.scale.set(0.62, 0.42, 1.05);
+    const sole = mesh(geoCache.soleS, M.leather, pivot, 0, -0.63, -0.045); sole.scale.set(0.65, 0.14, 1.08);
     const knee = mesh(geoCache.kneeS, M.leather, pivot, 0, -0.3, -0.105); knee.scale.set(1, 0.85, 0.55);
     mesh(geoCache.strapC, M.leather, pivot, 0, -0.13, 0);
     mesh(geoCache.strapC, M.leather, pivot, 0, -0.47, 0);
@@ -446,25 +471,28 @@ function makeSoldier(p, scale){
   const legLP = makeLeg(-1), legRP = makeLeg(1);
   /* ---- torso group (y=0.64) ---- */
   const torsoG = new THREE.Group(); torsoG.position.y = 0.64; g.add(torsoG);
-  mesh(geoCache.torsoB, M.suit, torsoG, 0, 0.27, 0);
-  const hood = mesh(geoCache.hoodS, M.suitDark, torsoG, 0, 0.5, 0.14); hood.scale.set(1.05, 0.8, 0.62);
-  mesh(geoCache.zipB, M.darkMetal, torsoG, 0, 0.27, -0.172, false);
-  /* cross harness + chest ring + belt with gem buckle */
-  const s1 = mesh(geoCache.strapB, M.leather, torsoG, 0, 0.28, -0.182); s1.rotation.z = 0.62;
-  const s2 = mesh(geoCache.strapB, M.leather, torsoG, 0, 0.28, -0.182); s2.rotation.z = -0.62;
+  const torso = mesh(geoCache.torsoC, M.suit, torsoG, 0, 0.27, 0); torso.scale.set(1, 1, 0.68);
+  const hood = mesh(geoCache.hoodS, M.suitDark, torsoG, 0, 0.52, 0.13); hood.scale.set(1.08, 0.78, 0.68);
+  mesh(geoCache.zipC, M.darkMetal, torsoG, 0, 0.27, -0.175, false);
+  /* cross harness front AND back (Tom plays from behind — the back has
+     to carry the same detail) + chest ring + belt with gem buckle */
+  for (const zs of [-0.185, 0.185]){
+    const s1 = mesh(geoCache.strapP, M.leather, torsoG, 0, 0.28, zs); s1.rotation.z = 0.62; s1.scale.set(1, 1, 0.35);
+    const s2 = mesh(geoCache.strapP, M.leather, torsoG, 0, 0.28, zs); s2.rotation.z = -0.62; s2.scale.set(1, 1, 0.35);
+  }
   const ring = mesh(geoCache.ringT, M.metal, torsoG, 0, 0.28, -0.2); ring.rotation.x = 0.15;
   mesh(geoCache.beltC, M.leather, torsoG, 0, 0.0, 0);
   const buckle = mesh(geoCache.buckleO, M.gem, torsoG, 0, 0.0, -0.3, false); buckle.rotation.x = 0.5;
-  mesh(geoCache.pouchB, M.leather, torsoG, -0.28, 0.0, -0.04).rotation.y = 0.4;
-  mesh(geoCache.pouchB, M.leather, torsoG, 0.28, 0.0, -0.04).rotation.y = -0.4;
+  const po1 = mesh(geoCache.pouchS, M.leather, torsoG, -0.28, 0.0, -0.04); po1.scale.set(0.85, 1.05, 0.62); po1.rotation.y = 0.4;
+  const po2 = mesh(geoCache.pouchS, M.leather, torsoG, 0.28, 0.0, -0.04); po2.scale.set(0.85, 1.05, 0.62); po2.rotation.y = -0.4;
   if (p.pads){
-    mesh(geoCache.padB, M.darkMetal, torsoG, -0.36, 0.52, 0);
-    mesh(geoCache.padB, M.darkMetal, torsoG, 0.36, 0.52, 0);
+    const pd1 = mesh(geoCache.padS, M.darkMetal, torsoG, -0.35, 0.53, 0); pd1.scale.set(1.05, 0.5, 0.95);
+    const pd2 = mesh(geoCache.padS, M.darkMetal, torsoG, 0.35, 0.53, 0); pd2.scale.set(1.05, 0.5, 0.95);
   }
   /* ---- arms (pivot at shoulder) ---- */
   function makeArm(side){
     const pivot = new THREE.Group(); pivot.position.set(0.335 * side, 0.47, 0); torsoG.add(pivot);
-    mesh(geoCache.armB, M.suit, pivot, 0, -0.2, 0);
+    mesh(geoCache.armC, M.suit, pivot, 0, -0.2, 0);
     mesh(geoCache.cuffC, M.leather, pivot, 0, -0.42, 0);
     const gem = mesh(geoCache.gemC, M.gem, pivot, 0, -0.42, -0.088, false); gem.rotation.x = Math.PI / 2;
     const hand = mesh(geoCache.handS, M.skin, pivot, 0, -0.54, 0); hand.scale.set(1, 1.2, 1);
@@ -476,21 +504,26 @@ function makeSoldier(p, scale){
   mesh(geoCache.headS, M.skin, headG, 0, 0.24, 0);
   const earL = mesh(geoCache.earS, M.skin, headG, -0.325, 0.22, 0); earL.scale.set(0.45, 0.75, 0.3);
   const earR = mesh(geoCache.earS, M.skin, headG, 0.325, 0.22, 0); earR.scale.set(0.45, 0.75, 0.3);
-  mesh(geoCache.beanieS, M.beanie, headG, 0, 0.27, 0);
-  mesh(geoCache.brimC, M.beanie, headG, 0, 0.345, 0);
+  const beanie = mesh(geoCache.beanieS, M.beanie, headG, 0, 0.285, 0); beanie.scale.set(1.02, 0.85, 1.02);
+  const brim = mesh(geoCache.brimT, M.beanie, headG, 0, 0.365, 0); brim.rotation.x = Math.PI / 2;
   const gstrap = mesh(geoCache.gstrapT, M.leather, headG, 0, 0.3, 0, false); gstrap.rotation.x = Math.PI / 2;
   for (const side of [-1, 1]){
-    const gx = 0.118 * side;
-    mesh(geoCache.eyeS, M.eyeW, headG, gx, 0.28, -0.262, false);
-    mesh(geoCache.irisS, M.iris, headG, gx, 0.28, -0.338, false);
-    mesh(geoCache.pupilS, M.pupil, headG, gx, 0.28, -0.378, false);
-    mesh(geoCache.rimT, M.metal, headG, gx, 0.28, -0.315, false);
+    const gx = 0.118 * side, gy = 0.295;
+    /* goggle: open metal cup + glass lens in front of the eye, big
+       silver rim — the eyes sit slightly bulged inside the cups */
+    const cup = mesh(geoCache.cupC, M.metal, headG, gx, gy, -0.325, false); cup.rotation.x = Math.PI / 2;
+    const eye = mesh(geoCache.eyeS, M.eyeW, headG, gx, gy, -0.285, false); eye.scale.set(1, 1, 0.55);
+    const iris = mesh(geoCache.irisS, M.iris, headG, gx, gy, -0.318, false); iris.scale.set(1.1, 1.1, 0.5);
+    const pupil = mesh(geoCache.pupilS, M.pupil, headG, gx, gy, -0.338, false); pupil.scale.set(1, 1, 0.5);
+    const lens = mesh(geoCache.lensC, M.glass, headG, gx, gy, -0.362, false); lens.rotation.x = Math.PI / 2;
+    mesh(geoCache.rimT, M.metal, headG, gx, gy, -0.366, false);
   }
-  mesh(geoCache.mouthB, M.pupil, headG, 0, 0.03, -0.325, false);
+  const mouth = mesh(geoCache.mouthC, M.pupil, headG, 0, 0.03, -0.262, false); mouth.rotation.z = Math.PI / 2;
   /* ---- gun (children[1] is the accent barrel — equipWeapon relies on it) ---- */
   const gun = new THREE.Group();
-  const gunBody = new THREE.Mesh(geoCache.gun, M.darkMetal); gunBody.castShadow = true; gun.add(gunBody);
+  const gunBody = new THREE.Mesh(geoCache.gunBody, M.darkMetal); gunBody.castShadow = true; gun.add(gunBody);
   const barrel = new THREE.Mesh(geoCache.gunBarrel, M.gem); barrel.position.set(0, 0.03, -0.55); gun.add(barrel);
+  const grip = new THREE.Mesh(geoCache.gunGrip, M.darkMetal); grip.position.set(0, -0.1, 0.1); gun.add(grip);
   gun.position.set(0.3, 0.05, -0.15); gun.rotation.x = 0.9;
   torsoG.add(gun);
   g.scale.setScalar(scale || 1);
@@ -683,6 +716,7 @@ function toggleCover(){
     player.inCover = f;
     player.pos.x = f.cover.x + f.nx * (f.cover.hw + 0.55) * (f.nx !== 0 ? 1 : 0) + (f.nx === 0 ? THREE.MathUtils.clamp(player.pos.x - f.cover.x, -f.cover.hw + 0.3, f.cover.hw - 0.3) : 0);
     player.pos.z = f.cover.z + f.nz * (f.cover.hd + 0.55) * (f.nz !== 0 ? 1 : 0) + (f.nz === 0 ? THREE.MathUtils.clamp(player.pos.z - f.cover.z, -f.cover.hd + 0.3, f.cover.hd - 0.3) : 0);
+    collideCircle(player.pos, 0.45);   /* a snap must never land him inside a neighbouring box */
     player.yaw = Math.atan2(-f.nx, -f.nz) + Math.PI;
     SFX.ui();
   }
@@ -1223,39 +1257,48 @@ function updatePlayer(dt){
     const fx = -sin, fz = -cos, rx = -fz, rz = fx;
     let wx = fx * mz * inv + rx * mx * inv;
     let wz = fz * mz * inv + rz * mx * inv;
-    if (player.inCover){
-      /* strafe along the cover face only */
-      const n = player.inCover;
-      const along = n.nx !== 0 ? wz : wx;
-      wx = n.nx !== 0 ? 0 : along; wz = n.nx !== 0 ? along : 0;
-      speed = 2.0;
-      const c = n.cover;
-      const off = n.nx !== 0 ? player.pos.z - c.z : player.pos.x - c.x;
-      const lim = (n.nx !== 0 ? c.hd : c.hw) - 0.25;
-      if (Math.abs(off) > lim + 0.4){ /* walked off the end */ player.inCover = null; }
-    } else {
-      speed = aiming ? 2.2 : sprint ? 6.4 : 4.3;
-    }
+    /* --- cover exits (round-3 fix): cover used to be a trap. Movement
+       was projected onto the face and clamped to it, the "walked off the
+       end" check read the pre-move offset the clamp made unreachable, and
+       pushing AWAY from the crate was projected to zero — so once snapped,
+       the hero could never walk free. Now: pushing away from the face, or
+       strafing past the end of the face, drops cover and moves freely. --- */
     if (player.inCover){
       const n = player.inCover, c = n.cover;
-      player.pos.x += wx * speed * dt; player.pos.z += wz * speed * dt;
-      /* stay glued to the face */
-      if (n.nx !== 0) player.pos.x = c.x + n.nx * (c.hw + 0.55);
-      else player.pos.z = c.z + n.nz * (c.hd + 0.55);
+      const away = wx * n.nx + wz * n.nz;   /* +normal points away from the cover */
+      const along = n.nx !== 0 ? wz : wx;
+      const off = n.nx !== 0 ? player.pos.z - c.z : player.pos.x - c.x;
       const lim = (n.nx !== 0 ? c.hd : c.hw) - 0.2;
-      if (n.nx !== 0) player.pos.z = THREE.MathUtils.clamp(player.pos.z, c.z - lim, c.z + lim);
-      else player.pos.x = THREE.MathUtils.clamp(player.pos.x, c.x - lim, c.x + lim);
-    } else {
-      player.pos.x += wx * speed * dt; player.pos.z += wz * speed * dt;
+      if (away > 0.35 || (Math.abs(off) >= lim - 0.02 && Math.abs(along) > 0.3 && Math.sign(along) === Math.sign(off)))
+        player.inCover = null;
     }
-    player.speedNow = speed;
-    if (!aiming && !player.inCover) player.yaw = Math.atan2(-wx, -wz);
-    /* walking into cover auto-snaps when pushing toward it */
-    if (!player.inCover && (keys.KeyW || (joy.active && joy.y < -0.4))){
-      const f = nearestCoverFace(player.pos);
-      if (f){
-        const toward = (f.cover.x - player.pos.x) * wx + (f.cover.z - player.pos.z) * wz;
-        if (toward > 0.25) toggleCover();
+    if (player.inCover){
+      /* strafe along the cover face only, glued to it */
+      const n = player.inCover, c = n.cover;
+      const along = n.nx !== 0 ? wz : wx;
+      speed = 2.0;
+      if (n.nx !== 0){
+        player.pos.z += along * speed * dt;
+        player.pos.x = c.x + n.nx * (c.hw + 0.55);
+        player.pos.z = THREE.MathUtils.clamp(player.pos.z, c.z - (c.hd - 0.2), c.z + (c.hd - 0.2));
+      } else {
+        player.pos.x += along * speed * dt;
+        player.pos.z = c.z + n.nz * (c.hd + 0.55);
+        player.pos.x = THREE.MathUtils.clamp(player.pos.x, c.x - (c.hw - 0.2), c.x + (c.hw - 0.2));
+      }
+      player.speedNow = Math.abs(along) > 0.05 ? speed : 0;
+    } else {
+      speed = aiming ? 2.2 : sprint ? 6.4 : 4.3;
+      player.pos.x += wx * speed * dt; player.pos.z += wz * speed * dt;
+      player.speedNow = speed;
+      if (!aiming) player.yaw = Math.atan2(-wx, -wz);
+      /* walking into cover auto-snaps when pushing toward it */
+      if (keys.KeyW || (joy.active && joy.y < -0.4)){
+        const f = nearestCoverFace(player.pos);
+        if (f){
+          const toward = (f.cover.x - player.pos.x) * wx + (f.cover.z - player.pos.z) * wz;
+          if (toward > 0.25) toggleCover();
+        }
       }
     }
   } else player.speedNow = 0;
@@ -1348,6 +1391,8 @@ loop();
 
 /* test/debug hook (read-mostly; used by our own QA harness) */
 window.IR = { G, player, enemies, WEAPONS, camera, startMission, equipWeapon, damageEnemy, scene, renderer,
+  covers, toggleCover,
+  penAt(x, z, r){ return maxPenetration(_v1.set(x, 0, z), r == null ? 0.45 : r); },
   fxStats(){ let pa = 0; for (let k = 0; k < P_COUNT; k++) if (pLife[k] > 0) pa++;
     return { particlesAlive: pa, tracersActive: tracers.reduce((n, t) => n + (t.life > 0 ? 1 : 0), 0) }; },
   get camYaw(){ return camYaw; }, set camYaw(v){ camYaw = v; },
