@@ -1848,6 +1848,18 @@ body.playing #tgStrip{display:none!important}
         <img src="newfrog-art/mint-trio.webp" alt="Frog Fighter trio" loading="lazy">
       </div>
       <button type="button" class="btn gold" id="nfrogBuyBtn" style="width:100%">🥚 <span data-i="nfrogBuy">MINT A FROG FIGHTER — ⭐ 357</span></button>
+      <!-- GG-DCB9FA (Goliath): the SECOND mint button, directly
+           under the Stars one — the moskito + huevas mint. It
+           is the moskito module's free-mint exchange
+           (tgMoskExchange 'mint': 50 madera + 2,410 huevas)
+           surfaced on the card: the module paints its label,
+           its owner lock and its status line, and the tap
+           fires the very same exchange as the wallet strip's
+           mint row — same payload, same server path, same
+           delivery sign afterwards. -->
+      <button type="button" class="btn" id="nfrogMoskMintBtn" style="width:100%;margin-top:8px">🦟 <span id="nfrogMoskMintLbl">MINT WITH MOSKITOS &amp; SPAWN — 50 wood + 2410 spawn</span></button>
+      <div id="nfrogMoskMintSub" class="note center" style="margin-top:4px"></div>
+      <div id="nfrogMoskMintLine" class="note" style="margin-top:2px"></div>
       <!-- GG-FA18A7 (Goliath): the pending-mint sign — painted
            by its module (near the end of this file) from the
            state push (tgPublic.mintPending) while the buyer has
@@ -15217,7 +15229,7 @@ discountMaxPct of the price);
       of: 'de', next: 'siguiente en',
       exch: 'CANJES', exchBtn: 'CANJEAR',
       chestWood: 'Cofre de MADERA', chestBronze: 'Cofre de BRONCE', chestSilver: 'Cofre de PLATA', chestGold: 'Cofre de ORO',
-      mintName: '🐸 RANA NUEVA GRATIS', mintSub: 'Un luchador nuevo seleccionado por el sistema especialmente para ti. Su botín del Rey queda a la mitad (−50%) hasta que evoluciona, marcado en su carta.',
+      mintBtn: 'ACUÑAR CON MOSKITOS Y HUEVAS', mintName: '🐸 RANA NUEVA GRATIS', mintSub: 'Un luchador nuevo seleccionado por el sistema especialmente para ti. Su botín del Rey queda a la mitad (−50%) hasta que evoluciona, marcado en su carta.',
       ownerOnly: 'Solo para jugadores sin NFT',
       costPalo: 'madera', costPlata: 'plata', costBrill: 'moskito brillante', costHuevas: 'huevas',
       insufficient: '❌ No te alcanza todavía.', working: '⏳ Canjeando…', doneChest: '✅ ¡Cofre abierto! Recibiste: ', doneMint: '✅ ¡Pedido creado! El dueño te entregará tu rana — mira el cartel de entrega (24 h).', fail: 'No se pudo canjear — intenta de nuevo.',
@@ -15231,7 +15243,7 @@ discountMaxPct of the price);
       of: 'of', next: 'next in',
       exch: 'EXCHANGES', exchBtn: 'EXCHANGE',
       chestWood: 'WOOD chest', chestBronze: 'BRONZE chest', chestSilver: 'SILVER chest', chestGold: 'GOLD chest',
-      mintName: '🐸 FREE NEW FROG', mintSub: 'A new fighter selected by the system especially for you. Its King bounty stays halved (−50%) until it evolves, marked on its card.',
+      mintBtn: 'MINT WITH MOSKITOS & SPAWN', mintName: '🐸 FREE NEW FROG', mintSub: 'A new fighter selected by the system especially for you. Its King bounty stays halved (−50%) until it evolves, marked on its card.',
       ownerOnly: 'Only for players without an NFT',
       costPalo: 'wood', costPlata: 'silver', costBrill: 'Brilliant moskito', costHuevas: 'spawn',
       insufficient: '❌ Not enough yet.', working: '⏳ Exchanging…', doneChest: '✅ Chest opened! You received: ', doneMint: '✅ Order created! The owner will deliver your frog — watch the delivery sign (24 h).', fail: 'The exchange failed — try again.',
@@ -15298,6 +15310,7 @@ discountMaxPct of the price);
     if (!last) return;
     var total = (last.palo || 0) + (last.plata || 0) + (last.brill || 0);
     if (badge) badge.textContent = total > 0 ? String(total) : '';
+    renderMintBtn();   /* GG-DCB9FA: the mint-card button paints on the same cadence as the strip */
     if (!strip || !open) return;
     var L = S();
     var h = '<div style="display:flex;gap:8px;justify-content:space-between">';
@@ -15342,7 +15355,7 @@ discountMaxPct of the price);
     if (btn) btn.disabled = true;
     line(L.working);
     var exchId = 'x' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
-    call('tgMoskExchange', { what: what, exchId: exchId }).then(function(d){
+    return call('tgMoskExchange', { what: what, exchId: exchId }).then(function(d){
       if (btn) btn.disabled = false;
       if (!d) { line(L.fail); return; }
       if (d.mosk) { adoptMosk(d.mosk); renderStrip(); }
@@ -15361,6 +15374,50 @@ discountMaxPct of the price);
       if (d.mosk) { adoptMosk(d.mosk); renderStrip(); }
     });
   }
+
+  /* GG-DCB9FA: the mint-card button (#nfrogMoskMintBtn, in
+     #nfrogCard under the Stars mint button). It is this
+     module's free-mint row wearing a card-sized button: the
+     label carries the EXCH mint entry's own cost (the same
+     costText the strip row prints), owners see it locked
+     with the strip's reason (GG-E80A9A — the server refuses
+     an owner regardless), and the tap fires doExchange('mint')
+     — the identical tgMoskExchange payload the strip row
+     sends, so the order, the debits (50 palo / 2,410 points)
+     and the delivery sign afterwards are the exchange's own,
+     unchanged. The exchange's answer line is mirrored onto
+     the card (#nfrogMoskMintLine) because the strip's line
+     lives on another view. Painted from renderStrip, so it
+     follows every state push the strip follows. */
+  function renderMintBtn(){
+    var btn = document.getElementById('nfrogMoskMintBtn');
+    if (!btn) return;
+    var L = S();
+    var x = null;
+    EXCH.forEach(function(e){ if (e.what === 'mint') x = e; });
+    if (!x) return;
+    var locked = isOwner();
+    var ok = !locked && canAfford(x.cost);
+    var lbl = document.getElementById('nfrogMoskMintLbl');
+    if (lbl) lbl.textContent = (locked ? '🔒 ' : '🦟 ') + L.mintBtn + ' — ' + costText(x.cost, L);
+    btn.disabled = locked;
+    btn.style.border = '1px solid ' + (ok ? 'rgba(232,193,90,.7)' : 'rgba(255,255,255,.18)');
+    btn.style.background = ok ? '#8a6a14' : 'rgba(255,255,255,.06)';
+    btn.style.color = '#fff';
+    btn.style.cursor = locked ? 'not-allowed' : 'pointer';
+    var sub = document.getElementById('nfrogMoskMintSub');
+    if (sub) sub.textContent = L.mintSub + (locked ? ' 🔒 ' + L.ownerOnly : '');
+  }
+  (function(){
+    var btn = document.getElementById('nfrogMoskMintBtn');
+    if (!btn) return;
+    btn.addEventListener('click', function(){
+      var mirror = function(){ var el = document.getElementById('nfrogMoskMintLine'); if (el) el.textContent = lastLine; };
+      var p = doExchange('mint', btn);
+      if (p && p.then) p.then(mirror); else mirror();
+    });
+    renderMintBtn();
+  })();
 
   /* ---- the market board ---- */
   window.__tgMoskItem = function(id){
