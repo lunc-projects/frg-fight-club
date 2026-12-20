@@ -614,13 +614,25 @@ body.playing .topbar{display:none;}
 #tgAlchGo{width:100%;margin-top:12px;padding:13px;border-radius:12px;border:1px solid rgba(176,127,232,.8);background:#4c1d95;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
 #tgAlchGo:disabled{opacity:.45;cursor:default}
 #tgAlchGo.arm{background:#8a1414;border-color:#ff7a6b}
+/* GG-A59700: the two combine pay buttons (huevas / madera) */
+.tgAlchPayBtn{width:100%;margin-top:8px;padding:13px;border-radius:12px;border:1px solid rgba(176,127,232,.8);background:#4c1d95;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
+.tgAlchPayBtn.arm{background:#8a1414;border-color:#ff7a6b}
+.tgAlchPayBtn:disabled{opacity:.45;cursor:default}
 /* GG-52FD98: rarity frames for consumable boost cards —
    the SAME image everywhere, only the card changes
    (Goliath): Común keeps the standing treatment (rar0 =
    no override), Rara yellow, Épica red, Legendaria purple
-   over the event card's iridescent gradient. */
-.rar1{border-color:#f5d13d !important;box-shadow:0 0 0 1px rgba(245,209,61,.55),0 0 10px rgba(245,209,61,.35)}
-.rar2{border-color:#e5484d !important;box-shadow:0 0 0 1px rgba(229,72,77,.55),0 0 10px rgba(229,72,77,.35)}
+   over the event card's iridescent gradient.
+   GG-63CF75 (Goliath): FULL-CARD rarity coloring — Rara and
+   Épica now fill the ENTIRE card with a deep, saturated
+   tint of their hue (the game is dark, so the fills are
+   rich dark-tinted solids, not pastels; text flips to
+   white with the same shadow Legendaria uses, so every
+   label stays legible). Legendaria already fills its card
+   with the iridescent gradient; Común is untouched. */
+.rar1{border-color:#f5d13d !important;background:linear-gradient(150deg,rgba(150,112,0,.96),rgba(84,62,0,.98)) !important;box-shadow:0 0 0 1px rgba(245,209,61,.55),0 0 10px rgba(245,209,61,.35)}
+.rar2{border-color:#e5484d !important;background:linear-gradient(150deg,rgba(154,24,32,.96),rgba(84,8,14,.98)) !important;box-shadow:0 0 0 1px rgba(229,72,77,.55),0 0 10px rgba(229,72,77,.35)}
+.rar1 .on,.rar1 .op,.rar1 small,.rar2 .on,.rar2 .op,.rar2 small{color:#fff !important;text-shadow:0 1px 3px rgba(0,0,0,.7)}
 .rar3{border-color:#c084fc !important;background:linear-gradient(120deg,#3b0764,#7e22ce,#c026d3,#b45309,#7e22ce,#3b0764) !important;background-size:300% 300% !important;animation:ffbEvGlow 9s ease infinite;box-shadow:0 0 0 1px rgba(192,132,252,.6),0 0 14px rgba(192,132,252,.45)}
 .rar3 .on,.rar3 .op,.rar3 small{color:#fff !important;text-shadow:0 1px 3px rgba(0,0,0,.7)}
 .tgRarChip{display:inline-block;padding:0 6px;border-radius:8px;font-size:10.5px;font-weight:900;line-height:1.5;vertical-align:1px}
@@ -1024,7 +1036,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.2';
+window.GAME_VERSION = '1.0.3';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2394,6 +2406,7 @@ body.playing #tgStrip{display:none!important}
           <button type="button" class="ffbFolder" data-sellfolder="moskitos"><span>🦟</span><span id="tgSellFolderMosk">MOSKITOS</span><span class="cnt" id="tgSellCntMosk"></span></button>
           <button type="button" class="ffbFolder" data-sellfolder="arenas"><span>🏟️</span><span id="tgSellFolderArenas">ARENAS</span><span class="cnt" id="tgSellCntArenas"></span></button>
           <button type="button" class="ffbFolder" data-sellfolder="huevas"><span>🥚</span><span id="tgSellFolderHuevas">HUEVAS</span><span class="cnt" id="tgSellCntHuevas"></span></button>
+          <button type="button" class="ffbFolder" data-sellfolder="boosts"><span>🧪</span><span id="tgSellFolderBoosts">BOOSTS (RARA+)</span><span class="cnt" id="tgSellCntBoosts"></span></button>
         </div>
       </div>
       <div id="tgSellSheetBody"></div>
@@ -6227,13 +6240,25 @@ function ffMineBgName(id){
 }
 /* One live-listing row in the VENDER folder's row shape
    (image · name / ⭐ line · red CANCELAR). */
-function ffMineRow(img, name, desc, btnAttrs){
-  return '<div class="ffbRowItem"><img src="' + esc(img) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+function ffMineRow(img, name, desc, btnAttrs, rowCls){
+  return '<div class="ffbRowItem' + (rowCls ? ' ' + rowCls : '') + '"><img src="' + esc(img) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
     + '<div class="ffbRowMain"><div class="ffbRowTop"><b>' + esc(name) + '</b></div>'
     + (desc ? '<span class="fx">' + esc(desc) + '</span>' : '')
     + '</div>'
-    + '<button type="button" ' + btnAttrs + ' class="tgSellCancelBtn">' + esc(t('ffmktCancel')) + '</button>'
+    + (btnAttrs ? '<button type="button" ' + btnAttrs + ' class="tgSellCancelBtn">' + esc(t('ffmktCancel')) + '</button>' : '')
     + '</div>';
+}
+/* GG-849679: the boost section's name/art helpers (the
+   FFB_BASE catalog + the shared rarity names). */
+function ffMineBoostArt(code){
+  try { if (typeof FFB_BASE !== 'undefined') for (let i = 0; i < FFB_BASE.length; i++) if (FFB_BASE[i].code === code) return FFB_BASE[i].art || ''; } catch (e) {}
+  return '';
+}
+function ffMineBoostName(l){
+  let nm = String(l.code || '');
+  try { if (typeof FFB_BASE !== 'undefined') for (let i = 0; i < FFB_BASE.length; i++) if (FFB_BASE[i].code === l.code) nm = FFB_BASE[i].name || nm; } catch (e) {}
+  const tier = window.__tgRarName ? window.__tgRarName(l.rarity) : '';
+  return nm + (tier ? ' · ' + tier : '');
 }
 /* The added sections' cancels — the VENDER folder's
    discipline: sequential calls off the sheet's last mine
@@ -6269,6 +6294,18 @@ async function ffMineCancelArena(id, btn){
   } catch (e) { ffmktStat('❌ ' + esc(String((e && e.message) || e))); }
   ffmktLoadMine();
 }
+/* GG-849679: cancel ONE live boost listing from MIS
+   VENTAS — the instance returns to the seller with its
+   frozen remainder (server-side). */
+async function ffMineCancelBoost(id, btn){
+  if (btn) btn.disabled = true;
+  try {
+    const d = await tgmktCall('tgBoostCancel', { id });
+    if (d && d.ok) ffmktStat(esc(t('ffmktCancelled')));
+    else ffmktStat('❌ ' + esc((d && d.error) || 'failed'));
+  } catch (e) { ffmktStat('❌ ' + esc(String((e && e.message) || e))); }
+  ffmktLoadMine();
+}
 async function ffmktLoadMine(){
   const box = $('ffmktMine'); if (!box) return;
   let sales = [], purchases = [];
@@ -6280,25 +6317,30 @@ async function ffmktLoadMine(){
   /* GG-86495C: the other three boards' own rows ride the
      same refresh (parallel, each failure-tolerant — one bad
      answer never blanks the sheet). */
-  let moskMine = [], arenaMine = [], huevasMine = [];
+  let moskMine = [], arenaMine = [], huevasMine = [], boostMine = [];
   const extra = await Promise.all([
     tgmktCall('tgMoskMine', {}).catch(() => null),
     tgmktCall('tgArenaMine', {}).catch(() => null),
-    tgmktCall('tgHuevasMine', {}).catch(() => null)
+    tgmktCall('tgHuevasMine', {}).catch(() => null),
+    tgmktCall('tgBoostMine', {}).catch(() => null)
   ]);
   if (extra[0] && extra[0].ok) moskMine = extra[0].mine || [];
   if (extra[1] && extra[1].ok) arenaMine = extra[1].mine || [];
   if (extra[2] && extra[2].ok) huevasMine = extra[2].mine || [];
+  if (extra[3] && extra[3].ok) boostMine = extra[3].mine || [];
   window.__tgMineMosk = moskMine;
   window.__tgMineArena = arenaMine;
   window.__tgMineHuevas = huevasMine;
+  window.__tgMineBoost = boostMine;
   const live = sales.filter(l => l.status === 'live');
   const sold = sales.filter(l => l.status !== 'live');
   const liveMosk = moskMine.filter(l => l && l.status === 'live');
   const liveArena = arenaMine.filter(l => l && l.status === 'live');
   const liveHuevas = huevasMine.filter(l => l && l.status === 'live');
+  const liveBoost = boostMine.filter(l => l && l.status === 'live');
+  const soldBoost = boostMine.filter(l => l && l.status === 'sold');
   let h = '';
-  if (!live.length && !liveMosk.length && !liveArena.length && !liveHuevas.length) h += '<p class="note">' + esc(t('ffmktMineEmpty')) + '</p>';
+  if (!live.length && !liveMosk.length && !liveArena.length && !liveHuevas.length && !liveBoost.length) h += '<p class="note">' + esc(t('ffmktMineEmpty')) + '</p>';
   h += live.map(l => ffmktMineCard(l, 'live')).join('');
   if (liveMosk.length) {
     h += '<p class="note" style="margin-top:10px"><b>🦟 Moskitos</b></p>';
@@ -6320,6 +6362,20 @@ async function ffmktLoadMine(){
     liveHuevas.forEach(x => { hQty += Number(x.qty || 0); hStars += Number(x.totalStars || 0); });
     h += ffMineRow('', (ffMineIsEs() ? '🥚 Huevas' : '🥚 Spawn') + ' × ' + hQty, '⭐ ' + hStars, 'data-mine-huevas-group="1"');
   }
+  /* GG-849679: the BOOST section (the GG-86495C extension
+     pattern) — live listings one row each with CANCELAR
+     (the seller's frozen remainder rides the row), then
+     the sold rows inside the server's 24h window with the
+     net + tax figures. Rows carry the rarity class
+     (GG-63CF75). */
+  if (liveBoost.length) {
+    h += '<p class="note" style="margin-top:10px"><b>🧪 Boosts</b></p>';
+    h += liveBoost.map(l => ffMineRow(ffMineBoostArt(l.code), ffMineBoostName(l), '⭐ ' + Number(l.priceStars || 0) + ' · ⏳ ' + Math.max(0, Math.round((Number(l.frozenMs) || 0) / 86400000)) + ' ' + (ffMineIsEs() ? 'días' : 'days'), 'data-mine-boost-cancel="' + esc(l.id) + '"', 'rar' + Math.max(0, Math.min(3, Math.floor(Number(l.rarity) || 0))))).join('');
+  }
+  if (soldBoost.length) {
+    h += '<p class="note" style="margin-top:10px"><b>🧪 Boosts · ' + esc(t('tgmktSales')) + '</b></p>';
+    h += soldBoost.map(l => ffMineRow(ffMineBoostArt(l.code), ffMineBoostName(l), '⭐ ' + Number(l.sellerNet || 0) + ' · ' + (ffMineIsEs() ? 'impuesto' : 'tax') + ' ⭐ ' + Number(l.taxStars || 0), '', 'rar' + Math.max(0, Math.min(3, Math.floor(Number(l.rarity) || 0))))).join('');
+  }
   if (sold.length) {
     h += '<p class="note" style="margin-top:10px"><b>' + esc(t('tgmktSales')) + '</b></p>' + sold.map(l => ffmktMineCard(l, 'sale')).join('');
   }
@@ -6333,6 +6389,7 @@ async function ffmktLoadMine(){
   box.querySelectorAll('[data-mine-mosk-group]').forEach(b => { b.onclick = () => ffMineCancelMoskGroup(b.dataset.mineMoskGroup, b); });
   box.querySelectorAll('[data-mine-arena-cancel]').forEach(b => { b.onclick = () => ffMineCancelArena(b.dataset.mineArenaCancel, b); });
   box.querySelectorAll('[data-mine-huevas-group]').forEach(b => { b.onclick = () => ffMineCancelHuevasGroup(b); });
+  box.querySelectorAll('[data-mine-boost-cancel]').forEach(b => { b.onclick = () => ffMineCancelBoost(b.dataset.mineBoostCancel, b); });
 }
 /* GG-436BF9: the MIS VENTAS sheet open/close — the market
    home's 📋 Mis ventas row calls window.__ffmktOpenMine
@@ -7514,7 +7571,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '52fd98-1';
+const PVP_BUILD = '849679-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -9784,8 +9841,8 @@ discountMaxPct of the price);
    gated server-side on his validated Telegram id. */
 (function(){
   'use strict';
-  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100 }; /* GG-60E880: withdrawMinTon default 0.1. GG-276416 + GG-D19B26: the tournament prize amounts (1st Stars / 2nd palo / 3rd huevas). GG-4D8BB3: the three huevas amounts (mixed speed-up leg / cave rest skip / special tournament entry). GG-635728: the cave rest skip is priced PER HOUR (caveRestSkipHourHuevas, default 10) — the flat caveRestSkipHuevas is retired. GG-B68DE2: kingBountyEvoGram 0.0012875 (the +25% evolved premium). */
-  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, mintTon: DEFAULTS.mintTon, evoSpeedStars: DEFAULTS.evoSpeedStars, evoSpeedMixStars: DEFAULTS.evoSpeedMixStars, kingBountyGram: DEFAULTS.kingBountyGram, kingBountyEvoGram: DEFAULTS.kingBountyEvoGram, mintStars: DEFAULTS.mintStars, evoStars: DEFAULTS.evoStars, lifeBoxStars: DEFAULTS.lifeBoxStars, pvpTestRefund: DEFAULTS.pvpTestRefund, moskPaloStars: DEFAULTS.moskPaloStars, moskPlataStars: DEFAULTS.moskPlataStars, moskBrillStars: DEFAULTS.moskBrillStars, tourneyP1Stars: DEFAULTS.tourneyP1Stars, tourneyP2Palo: DEFAULTS.tourneyP2Palo, tourneyP3Huevas: DEFAULTS.tourneyP3Huevas, evoSpeedHuevas: DEFAULTS.evoSpeedHuevas, caveRestSkipHourHuevas: DEFAULTS.caveRestSkipHourHuevas, specialTourneyHuevas: DEFAULTS.specialTourneyHuevas };
+  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10 }; /* GG-60E880: withdrawMinTon default 0.1. GG-276416 + GG-D19B26: the tournament prize amounts (1st Stars / 2nd palo / 3rd huevas). GG-4D8BB3: the three huevas amounts (mixed speed-up leg / cave rest skip / special tournament entry). GG-635728: the cave rest skip is priced PER HOUR (caveRestSkipHourHuevas, default 10) — the flat caveRestSkipHuevas is retired. GG-B68DE2: kingBountyEvoGram 0.0012875 (the +25% evolved premium). GG-A59700: the Frogwitch combine fee (alchemyHuevas 100 / alchemyMadera 10). */
+  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, mintTon: DEFAULTS.mintTon, evoSpeedStars: DEFAULTS.evoSpeedStars, evoSpeedMixStars: DEFAULTS.evoSpeedMixStars, kingBountyGram: DEFAULTS.kingBountyGram, kingBountyEvoGram: DEFAULTS.kingBountyEvoGram, mintStars: DEFAULTS.mintStars, evoStars: DEFAULTS.evoStars, lifeBoxStars: DEFAULTS.lifeBoxStars, pvpTestRefund: DEFAULTS.pvpTestRefund, moskPaloStars: DEFAULTS.moskPaloStars, moskPlataStars: DEFAULTS.moskPlataStars, moskBrillStars: DEFAULTS.moskBrillStars, tourneyP1Stars: DEFAULTS.tourneyP1Stars, tourneyP2Palo: DEFAULTS.tourneyP2Palo, tourneyP3Huevas: DEFAULTS.tourneyP3Huevas, evoSpeedHuevas: DEFAULTS.evoSpeedHuevas, caveRestSkipHourHuevas: DEFAULTS.caveRestSkipHourHuevas, specialTourneyHuevas: DEFAULTS.specialTourneyHuevas, alchemyHuevas: DEFAULTS.alchemyHuevas, alchemyMadera: DEFAULTS.alchemyMadera };
   /* GG-64F886: the owner's per-boost Stars prices (panel-set
      overrides) and the server's live derived price for every
      boost code — stashed off the same tgPrices read for the
@@ -10232,8 +10289,7 @@ discountMaxPct of the price);
       var fx = item.fx || {};
       /* GG-52FD98 (Taller de Alquimia): THE rarity read point.
          Every engine value a boost instance carries is born
-         HERE, from the served instance's rarity: Común ×1,
-         Rara ×1.5, Épica ×2, Legendaria ×2 — applied to the
+         HERE, from the served instance's rarity — applied to the
          numeric stats (atk/def/agi), the tongue's flat SPC
          and FORCE's KB %. ffbRecompute then sums the SCALED
          lines (and X2 duplicates the strongest scaled line),
@@ -10243,9 +10299,14 @@ discountMaxPct of the price);
          the strongest other boost) with no magnitude to scale:
          it stays 1 at every rarity — an alchemy X2 gains
          lifetime, never a second duplication. Scales (ffbp)
-         carry no rarity and always read ×1. */
+         carry no rarity and always read ×1.
+         GG-A09FF0 (Goliath, correcting Part 1): the ladder is
+         PER-STEP — Rara = Común ×1.5, Épica = Rara ×2,
+         Legendaria = Épica ×2 — cumulative from base:
+         ×1 / ×1.5 / ×3 / ×6 (his example: a +5 Común reads
+         +7.5 Rara, +15 Épica, +30 Legendaria). */
       var rar = (b.coll === 'ffb') ? Math.max(0, Math.min(3, Math.floor(Number(b.rarity) || 0))) : 0;
-      var mult = [1, 1.5, 2, 2][rar];
+      var mult = [1, 1.5, 3, 6][rar];
       var sc = function(v){ return v ? Math.round(v * mult * 10) / 10 : 0; };
       owned.push({
         key: 'tg:' + (b.coll === 'ffbp' ? 'ffbp' : 'ffb') + ':' + b.code + ':' + (Number(b.at) || 0),
@@ -10923,17 +10984,17 @@ discountMaxPct of the price);
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var es = lg === 'es';
-    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100 }; /* GG-60E880: withdrawMinTon default 0.1. GG-B68DE2: kingBountyEvoGram 0.0012875. GG-635728: cave rest skip per hour */
+    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10 }; /* GG-60E880: withdrawMinTon default 0.1. GG-B68DE2: kingBountyEvoGram 0.0012875. GG-635728: cave rest skip per hour. GG-A59700: Frogwitch combine fee */
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (Stars)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', mint: 'Acuñar rana nueva — mint (Stars)', evo: 'Evolución (Stars)', evoSpeed: 'Acelerar evolución (Stars)', evoSpeedMix: '🧬 Acelerón mixto — su precio (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', moskPalo: '🦟 Moskito de madera — precio P2P fijo (Stars c/u)', moskPlata: '🦟 Moskito de plata — precio P2P fijo (Stars c/u)', moskBrill: '🦟 Moskito brillante — precio P2P fijo (Stars c/u)', tourneyP1: '🏆 Torneo — premio 1.º (Stars)', tourneyP2: '🏆 Torneo — premio 2.º (moskitos de madera)', tourneyP3: '🏆 Torneo — premio 3.º (huevas)', evoSpeedHuevas: '🧬 Acelerón mixto — huevas que quema', caveRestSkip: '🏔️ Quitar descanso de la cueva — por hora (huevas)', specialEntry: '🏆 Torneo especial — entrada (huevas)', moskMktg: '📣 @ de marketing — recibe el 2,5% del tax P2P (moskitos y arenas)', payChan: '📣 Canal de pagos — @ del canal donde se anuncia cada retiro pagado (vacío = apagado)', pvpTest: '🥊 PvP en modo de prueba (todas las Stars se devuelven tras cada partida)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (Stars)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', mint: 'Acuñar rana nueva — mint (Stars)', evo: 'Evolución (Stars)', evoSpeed: 'Acelerar evolución (Stars)', evoSpeedMix: '🧬 Acelerón mixto — su precio (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', moskPalo: '🦟 Moskito de madera — precio P2P fijo (Stars c/u)', moskPlata: '🦟 Moskito de plata — precio P2P fijo (Stars c/u)', moskBrill: '🦟 Moskito brillante — precio P2P fijo (Stars c/u)', tourneyP1: '🏆 Torneo — premio 1.º (Stars)', tourneyP2: '🏆 Torneo — premio 2.º (moskitos de madera)', tourneyP3: '🏆 Torneo — premio 3.º (huevas)', evoSpeedHuevas: '🧬 Acelerón mixto — huevas que quema', caveRestSkip: '🏔️ Quitar descanso de la cueva — por hora (huevas)', specialEntry: '🏆 Torneo especial — entrada (huevas)', alchemyHuevas: '🧪 Frogwitch — combinar cuesta (huevas)', alchemyMadera: '🧪 Frogwitch — combinar cuesta (moskitos de madera)', moskMktg: '📣 @ de marketing — recibe el 2,5% del tax P2P (moskitos y arenas)', payChan: '📣 Canal de pagos — @ del canal donde se anuncia cada retiro pagado (vacío = apagado)', pvpTest: '🥊 PvP en modo de prueba (todas las Stars se devuelven tras cada partida)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
           shop: '🛒 TIENDA — POTENCIADORES · COFRE · ARENAS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. La arena se cobra en Stars. Los cofres de la tienda (madera, bronce, plata, oro) también se fijan en Stars, igual que los potenciadores.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Arena aleatoria (Stars)', chests: '🎁 COFRES DE LA TIENDA', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — al ajustar un precio en ⭐, su precio en 💎 se recalcula solo con esta tasa.', twin: 'en ⭐',
           }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (Stars)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', mint: 'Mint a new frog (Stars)', evo: 'Evolution (Stars)', evoSpeed: 'Evolution speed-up (Stars)', evoSpeedMix: '🧬 Mixed speed-up — its price (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", moskPalo: '🦟 Wood moskito — fixed P2P price (Stars each)', moskPlata: '🦟 Silver moskito — fixed P2P price (Stars each)', moskBrill: '🦟 Brilliant moskito — fixed P2P price (Stars each)', tourneyP1: '🏆 Tournament — 1st prize (Stars)', tourneyP2: '🏆 Tournament — 2nd prize (wood moskitos)', tourneyP3: '🏆 Tournament — 3rd prize (spawn)', evoSpeedHuevas: '🧬 Mixed speed-up — spawn it burns', caveRestSkip: '🏔️ Cave rest skip — per hour (spawn)', specialEntry: '🏆 Special tournament — entry (spawn)', moskMktg: '📣 Marketing @ — receives the 2.5% P2P tax share (moskitos & arenas)', payChan: '📣 Payments channel — @ of the channel announcing each paid withdrawal (blank = off)', pvpTest: '🥊 PvP test mode (all Stars are returned after every match)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
+      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (Stars)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', mint: 'Mint a new frog (Stars)', evo: 'Evolution (Stars)', evoSpeed: 'Evolution speed-up (Stars)', evoSpeedMix: '🧬 Mixed speed-up — its price (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", moskPalo: '🦟 Wood moskito — fixed P2P price (Stars each)', moskPlata: '🦟 Silver moskito — fixed P2P price (Stars each)', moskBrill: '🦟 Brilliant moskito — fixed P2P price (Stars each)', tourneyP1: '🏆 Tournament — 1st prize (Stars)', tourneyP2: '🏆 Tournament — 2nd prize (wood moskitos)', tourneyP3: '🏆 Tournament — 3rd prize (spawn)', evoSpeedHuevas: '🧬 Mixed speed-up — spawn it burns', caveRestSkip: '🏔️ Cave rest skip — per hour (spawn)', specialEntry: '🏆 Special tournament — entry (spawn)', alchemyHuevas: '🧪 Frogwitch — combining costs (spawn)', alchemyMadera: '🧪 Frogwitch — combining costs (wood moskitos)', moskMktg: '📣 Marketing @ — receives the 2.5% P2P tax share (moskitos & arenas)', payChan: '📣 Payments channel — @ of the channel announcing each paid withdrawal (blank = off)', pvpTest: '🥊 PvP test mode (all Stars are returned after every match)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
           shop: '🛒 SHOP — BOOSTS · CHEST · ARENAS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The arena is charged in Stars. The shop chests (wood, bronze, silver, gold) are also set in Stars, like the boosts.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random arena (Stars)', chests: '🎁 SHOP CHESTS', auto: 'auto', fixed: 'set by you', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — adjust a price in ⭐ and its 💎 price recalculates itself at this rate.', twin: 'in ⭐',
           };
-    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxStars', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['mintStars', L.mint], ['evoStars', L.evo], ['evoSpeedStars', L.evoSpeed], ['evoSpeedMixStars', L.evoSpeedMix], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo], ['moskPaloStars', L.moskPalo], ['moskPlataStars', L.moskPlata], ['moskBrillStars', L.moskBrill], ['tourneyP1Stars', L.tourneyP1], ['tourneyP2Palo', L.tourneyP2], ['tourneyP3Huevas', L.tourneyP3], ['evoSpeedHuevas', L.evoSpeedHuevas], ['caveRestSkipHourHuevas', L.caveRestSkip], ['specialTourneyHuevas', L.specialEntry]];
+    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxStars', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['mintStars', L.mint], ['evoStars', L.evo], ['evoSpeedStars', L.evoSpeed], ['evoSpeedMixStars', L.evoSpeedMix], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo], ['moskPaloStars', L.moskPalo], ['moskPlataStars', L.moskPlata], ['moskBrillStars', L.moskBrill], ['tourneyP1Stars', L.tourneyP1], ['tourneyP2Palo', L.tourneyP2], ['tourneyP3Huevas', L.tourneyP3], ['evoSpeedHuevas', L.evoSpeedHuevas], ['caveRestSkipHourHuevas', L.caveRestSkip], ['specialTourneyHuevas', L.specialEntry], ['alchemyHuevas', L.alchemyHuevas], ['alchemyMadera', L.alchemyMadera]];
     /* GG-64F886: the TIENDA section — the premium chest and the
        random background moved out of the general list into their
        own clearly separated block, together with the NEW
@@ -13825,6 +13886,7 @@ discountMaxPct of the price);
     if (cur.kind === 'mosk') return 'mosk:' + cur.id;
     if (cur.kind === 'arena') return 'arena:' + cur.id;
     if (cur.kind === 'huevas') return 'huevas:' + cur.id;
+    if (cur.kind === 'boostmkt') return 'boost:' + cur.id; /* GG-849679: the P2P boost-market product — byte-identical to the server grammar ('boost:<listingId>') */
     if (cur.kind === 'evo') return 'evo:' + cur.addr;
     if (cur.kind === 'evospeed') return (mixSel ? 'evospeedmix:' : 'evospeed:') + cur.addr;
     return '';
@@ -13943,6 +14005,35 @@ discountMaxPct of the price);
             ? 'Compra P2P de huevas: llegan a tu saldo en cuanto el pago se confirma. El vendedor recibe el precio menos el impuesto del mercado.'
             : 'P2P spawn purchase: they land in your balance the moment the payment settles. The seller receives the price minus the market tax.',
           stars: Math.round(Number(hit.totalStars) || 0), starsWas: null };
+      }
+      if (cur.kind === 'boostmkt') {
+        /* GG-849679 + GG-F70CA2: a P2P PLAYER-BOOST listing —
+           the recipe comes from the boost board module's
+           snapshot (the seller's own Stars price); the buyer
+           receives the instance with the tier's FULL duration
+           (the server restarts the countdown at settlement),
+           so the sheet shows the full tier days, never the
+           seller's frozen remainder. The effect line is scaled
+           by the rarity ladder exactly like the engine read
+           point (GG-A09FF0: ×1 / ×1.5 / ×3 / ×6). */
+        var bit = (window.__tgBoostItem && cur.id) ? window.__tgBoostItem(cur.id) : null;
+        if (!bit) return null;
+        var bcat = null;
+        try { if (typeof FFB_BASE !== 'undefined') for (var bi = 0; bi < FFB_BASE.length; bi++) if (FFB_BASE[bi].code === bit.code) { bcat = FFB_BASE[bi]; break; } } catch (e) {}
+        if (!bcat) return null;
+        var brar = Math.max(0, Math.min(3, Math.floor(Number(bit.rarity) || 0)));
+        var bmult = [1, 1.5, 3, 6][brar];
+        var bfx = {};
+        var bsrc = bcat.fx || {};
+        for (var bk in bsrc) { var bv = bsrc[bk]; bfx[bk] = (typeof bv === 'number') ? Math.round(bv * bmult * 10) / 10 : bv; }
+        var btier = window.__tgRarName ? window.__tgRarName(brar) : '';
+        var bfull = Math.floor(Number(bit.fullDays) || 0);
+        return { name: (bcat.name || bit.code) + (btier ? ' · ' + btier : ''), art: bcat.art, glyph: '⚡',
+          desc: ffbFxLine(bfx) + (bfull ? ' · ' + (lg() === 'es' ? ('Recibes: ' + bfull + ' días completos') : ('You receive: the full ' + bfull + ' days')) : '') +
+            (lg() === 'es'
+              ? '. Compra P2P de un potenciador: llega a tu inventario en cuanto el pago se confirma. El vendedor recibe el precio menos el impuesto del mercado.'
+              : '. P2P boost purchase: it lands in your inventory the moment the payment settles. The seller receives the price minus the market tax.'),
+          stars: Math.round(Number(bit.priceStars) || 0), starsWas: null };
       }
       if (cur.kind === 'p2p') {
         /* GG-D65F63: a P2P listing priced in Stars — the recipe
@@ -14140,6 +14231,7 @@ discountMaxPct of the price);
       : kind === 'mosk' ? { kind: 'mosk', id: String(a || '') }
       : kind === 'arena' ? { kind: 'arena', id: String(a || '') }
       : kind === 'huevas' ? { kind: 'huevas', id: String(a || '') }
+      : kind === 'boostmkt' ? { kind: 'boostmkt', id: String(a || '') }
       : kind === 'evo' ? { kind: 'evo', addr: String(a || ''), name: '' }
       : kind === 'evospeed' ? { kind: 'evospeed', addr: String(a || ''), name: '' }
       : { kind: kind };
@@ -14731,11 +14823,15 @@ discountMaxPct of the price);
         'En la burbuja de la caldera (bajo la de los moskitos, en tu billetera) combinas potenciadores para subirlos de rareza.',
         'La fórmula: 2 potenciadores IGUALES y de la MISMA rareza se convierten en 1 del nivel siguiente: Común + Común = Rara, Rara + Rara = Épica, Épica + Épica = Legendaria.',
         'Las duraciones se SUMAN: el resultado vive lo que les quedaba a los dos juntos (dos Comunes nuevos viven unos 90 días).',
-        'El efecto crece con la rareza: Rara pega un 50% más fuerte y Épica y Legendaria el doble (+100%) que la Común.',
+        'El efecto crece con la rareza: Rara pega un 50% más fuerte que la Común (+50%), Épica el triple (+200%) y Legendaria seis veces más (+500%).',
+        'Combinar cuesta 100 huevas o 10 moskitos de madera — tú eliges con qué pagas.',
         'La tarjeta cambia de color según la rareza — verde, amarilla, roja y púrpura tornasol — pero la imagen del potenciador es la misma.',
         'Una Legendaria NO se gasta en la Cueva: la llevas a una estancia y vuelve contigo, como las escamas.',
         'Las escamas (plata, oro, diamante y carmesí) no entran en la alquimia: son otra familia.',
-        'No puedes combinar un potenciador equipado ni uno que esté dentro de una estancia de la Cueva: libéralo primero.']],
+        'No puedes combinar un potenciador equipado ni uno que esté dentro de una estancia de la Cueva: libéralo primero.',
+        'Los potenciadores Rara, Épica y Legendaria se pueden vender entre jugadores en el Mercado; los Comunes no se pueden vender.',
+        'Al vender pagas el mismo impuesto que los moskitos: 50% del precio, que baja 10 puntos por cada moskito brillante que tengas, pero nunca llega a cero: el mínimo es siempre 2,5%.',
+        'Mientras un potenciador está en venta, su duración queda en PAUSA; si cancelas la venta, vuelve con el tiempo que le quedaba. Y al comprarlo, su cuenta atrás empieza COMPLETA: 90 días la Rara, 180 la Épica y 360 la Legendaria.']],
       ['⚙️ Ajustes', [
         'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
         'El punto de arriba a la derecha muestra tu conexión en vivo: verde es buena y rojo es mala o muy lenta, con los milisegundos (ms) al lado.',
@@ -14888,11 +14984,15 @@ discountMaxPct of the price);
         'In the cauldron bubble (below the moskito one, in your wallet) you combine boosts to raise their rarity.',
         'The formula: 2 boosts that are the SAME and of the SAME rarity become 1 of the next level: Common + Common = Rare, Rare + Rare = Epic, Epic + Epic = Legendary.',
         'Durations ADD UP: the result lives for the time the two had left together (two fresh Commons live about 90 days).',
-        'The effect grows with rarity: Rare hits 50% harder, and Epic and Legendary double (+100%) the Common effect.',
+        'The effect grows with rarity: Rare hits 50% harder than Common (+50%), Epic three times as hard (+200%) and Legendary six times (+500%).',
+        'Combining costs 100 spawn or 10 wood moskitos — your choice of payment.',
         'The card changes color by rarity — green, yellow, red and iridescent purple — but the boost image stays the same.',
         'A Legendary is NOT spent in the Cave: you take it into a stay and it comes back with you, like the scales.',
         'The scales (silver, gold, diamond and crimson) are not part of alchemy: they are another family.',
-        'You cannot combine an equipped boost or one that is inside a Cave stay: free it first.']],
+        'You cannot combine an equipped boost or one that is inside a Cave stay: free it first.',
+        'Rare, Epic and Legendary boosts can be sold between players in the Market; Common boosts cannot be sold.',
+        'Selling pays the same tax as moskitos: 50% of the price, which drops 10 points for every Brilliant moskito you hold, but never reaches zero: the minimum is always 2.5%.',
+        'While a boost is listed for sale, its duration is PAUSED; if you cancel the listing, it comes back with the time it had left. And when you buy one, its countdown starts FULL: 90 days for Rare, 180 for Epic and 360 for Legendary.']],
       ['⚙️ Settings', [
         'In Settings (⚙️) you change the game language and sound.',
         'The dot at the top right shows your connection live: green is good and red is bad or very slow, with the milliseconds (ms) beside it.',
@@ -15906,13 +16006,14 @@ discountMaxPct of the price);
   var sheet = document.getElementById('tgAlchSheet');
   if (!floatEl || !sheet) return;
   var API = '/api/luna-games?tg=1';
-  var MULT = [1, 1.5, 2, 2];
+  var MULT = [1, 1.5, 3, 6]; /* GG-A09FF0: per-step ladder ×1 / ×1.5 / ×3 / ×6 — mirrors the engine read point */
   var CAT = {};
   try { if (typeof FFB_BASE !== 'undefined') for (var ci = 0; ci < FFB_BASE.length; ci++) CAT[FFB_BASE[ci].code] = FFB_BASE[ci]; } catch (e) {}
   var boosts = [];            /* served consumable instances (coll 'ffb') */
   var committed = {};         /* 'ffb:CODE:at' -> true, from tgPublic.cave.committed */
   var slots = [null, null];   /* instance refs placed in the formula */
-  var armed = false, busy = false, lastLine = '';
+  var armedFor = '', busy = false, lastLine = '';   /* GG-A59700: armedFor = the pay currency whose button is armed ('' | 'huevas' | 'madera') */
+  var myPoints = 0, myPalo = 0;                     /* GG-A59700: the player's huevas + madera, from the state pushes */
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   function es(){ return lg() === 'es'; }
   function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -15930,25 +16031,27 @@ discountMaxPct of the price);
       sub: 'La rana bruja', days: 'días', slotEmpty: 'Toca un potenciador para ponerlo aquí',
       pickTwo: 'Elige 2 potenciadores iguales y de la misma rareza.',
       result: 'Resultado', effect: 'efecto', go: '🧪 COMBINAR', goSure: '⚠️ ¿Seguro? Toca de nuevo para combinar',
+      cost: 'Combinar cuesta', orWord: 'o', youHave: 'Tienes', combineFor: '🧪 Combinar · ',
       working: '⏳ Combinando…', done: '✅ ¡Listo! Tu potenciador subió de rareza.', dup: '✅ Esa combinación ya se había hecho.',
       fail: 'No se pudo combinar — intenta de nuevo.',
       mismatch: '❌ La fórmula pide 2 potenciadores IGUALES y de la MISMA rareza.',
       equipped: '🔒 Ese potenciador está equipado: desequípalo primero.',
       committed: '🔒 Ese potenciador está en una estancia de la Cueva.',
       maxed: 'nivel máximo', empty: 'No tienes potenciadores para combinar todavía. Compra o gana potenciadores y vuelve a la caldera.',
-      errs: { boost_equipped: '🔒 Uno de los dos está equipado: desequípalo primero.', boost_committed: '🔒 Uno de los dos está en una estancia de la Cueva.', alchemy_mismatch: '❌ Deben ser iguales y de la misma rareza.', alchemy_max: '❌ Ya es Legendaria: no sube más.', boost_not_owned: '❌ Uno de los dos ya no está en tu billetera.' },
+      errs: { boost_equipped: '🔒 Uno de los dos está equipado: desequípalo primero.', boost_committed: '🔒 Uno de los dos está en una estancia de la Cueva.', alchemy_mismatch: '❌ Deben ser iguales y de la misma rareza.', alchemy_max: '❌ Ya es Legendaria: no sube más.', boost_not_owned: '❌ Uno de los dos ya no está en tu billetera.', insufficient_huevas: '❌ No te alcanzan las huevas para combinar.', insufficient_madera: '❌ No te alcanzan los moskitos de madera para combinar.' },
       tiers: ['Común', 'Rara', 'Épica', 'Legendaria']
     } : {
       sub: 'The frog witch', days: 'days', slotEmpty: 'Tap a boost to place it here',
       pickTwo: 'Pick 2 boosts that are the same and of the same rarity.',
       result: 'Result', effect: 'effect', go: '🧪 COMBINE', goSure: '⚠️ Sure? Tap again to combine',
+      cost: 'Combining costs', orWord: 'or', youHave: 'You have', combineFor: '🧪 Combine · ',
       working: '⏳ Combining…', done: '✅ Done! Your boost rose in rarity.', dup: '✅ That combination was already made.',
       fail: 'The combination failed — try again.',
       mismatch: '❌ The formula needs 2 boosts that are the SAME and of the SAME rarity.',
       equipped: '🔒 That boost is equipped: unequip it first.',
       committed: '🔒 That boost is inside a Cave stay.',
       maxed: 'max level', empty: 'You have no boosts to combine yet. Buy or win boosts and come back to the cauldron.',
-      errs: { boost_equipped: '🔒 One of the two is equipped: unequip it first.', boost_committed: '🔒 One of the two is inside a Cave stay.', alchemy_mismatch: '❌ They must be the same and of the same rarity.', alchemy_max: '❌ Already Legendary: it goes no higher.', boost_not_owned: '❌ One of the two is no longer in your wallet.' },
+      errs: { boost_equipped: '🔒 One of the two is equipped: unequip it first.', boost_committed: '🔒 One of the two is inside a Cave stay.', alchemy_mismatch: '❌ They must be the same and of the same rarity.', alchemy_max: '❌ Already Legendary: it goes no higher.', boost_not_owned: '❌ One of the two is no longer in your wallet.', insufficient_huevas: '❌ Not enough spawn to combine.', insufficient_madera: '❌ Not enough wood moskitos to combine.' },
       tiers: ['Common', 'Rare', 'Epic', 'Legendary']
     };
   }
@@ -15968,6 +16071,9 @@ discountMaxPct of the price);
     return '<div class="tgAlchSlot full rar' + rarOf(b) + '" data-alch-slot="' + i + '"><img src="' + escH(it.art || '') + '" alt="">' +
       '<span>' + escH(it.name || b.code) + '</span><small>' + escH(L.tiers[rarOf(b)]) + ' · ⏳ ' + (Number(b.daysLeft) || 0) + ' ' + escH(L.days) + '</small></div>';
   }
+  function feeFor(key, dflt){
+    try { var p = window.__tgPrices || {}; var n = Math.floor(Number(p[key])); return (Number.isFinite(n) && n >= 0) ? n : dflt; } catch (e) { return dflt; }
+  }
   function render(){
     var body = document.getElementById('tgAlchBody'); if (!body) return;
     var title = document.getElementById('tgAlchTitle'); if (title) title.textContent = '🧪 Frogwitch';
@@ -15979,8 +16085,23 @@ discountMaxPct of the price);
       var days = Math.max(1, Math.ceil((msLeftOf(slots[0]) + msLeftOf(slots[1])) / 86400000));
       var pct = Math.round((MULT[nr] - 1) * 100);
       h += '<div class="note center">➡️ ' + escH(L.result) + ': <b>' + escH(L.tiers[nr]) + '</b> · ⏳ ' + days + ' ' + escH(L.days) + (pct ? ' · ' + escH(L.effect) + ' +' + pct + '%' : '') + '</div>';
+      /* GG-A59700: the combine FEE — the player's choice of
+         currency, amounts read from the live prices (never
+         hardcoded), his current balances beside the cost, and
+         TWO pay buttons, each with the house two-step arming. */
+      var fH = feeFor('alchemyHuevas', 100), fM = feeFor('alchemyMadera', 10);
+      h += '<div class="note center">💰 ' + escH(L.cost) + ': <b>' + fH + ' 🥚</b> ' + escH(L.orWord) + ' <b>' + fM + ' 🪵</b> · ' + escH(L.youHave) + ': 🥚 ' + myPoints + ' · 🪵 ' + myPalo + '</div>';
+      var lblH = (armedFor === 'huevas') ? ('⚠️ ' + (es() ? '¿Seguro?' : 'Sure?') + ' · ' + fH + ' 🥚') : (L.combineFor + fH + ' 🥚');
+      var lblM = (armedFor === 'madera') ? ('⚠️ ' + (es() ? '¿Seguro?' : 'Sure?') + ' · ' + fM + ' 🪵') : (L.combineFor + fM + ' 🪵');
+      if (busy) {
+        h += '<button type="button" id="tgAlchGo" class="tgAlchPayBtn" disabled>' + escH(L.working) + '</button>';
+      } else {
+        h += '<button type="button" id="tgAlchGo" class="tgAlchPayBtn' + (armedFor === 'huevas' ? ' arm' : '') + '" data-alch-pay="huevas">' + escH(lblH) + '</button>';
+        h += '<button type="button" id="tgAlchGoM" class="tgAlchPayBtn' + (armedFor === 'madera' ? ' arm' : '') + '" data-alch-pay="madera">' + escH(lblM) + '</button>';
+      }
+    } else {
+      h += '<button type="button" id="tgAlchGo" disabled>' + escH(L.go) + '</button>';
     }
-    h += '<button type="button" id="tgAlchGo" class="' + (armed ? 'arm' : '') + '"' + ((slots[0] && slots[1] && !busy) ? '' : ' disabled') + '>' + (busy ? escH(L.working) : (armed ? escH(L.goSure) : escH(L.go))) + '</button>';
     h += '<div id="tgAlchLine" class="note" style="margin-top:8px">' + escH(lastLine) + '</div>';
     if (!boosts.length) {
       h += '<p class="note" style="margin-top:10px">' + escH(L.empty) + '</p>';
@@ -16006,8 +16127,9 @@ discountMaxPct of the price);
       }
     }
     body.innerHTML = h;
-    var go = document.getElementById('tgAlchGo');
-    if (go) go.addEventListener('click', doCombine);
+    /* GG-A59700: the pay buttons fire through the body's
+       click delegation ([data-alch-pay]) — no per-render
+       listener, so a re-render can never double-fire. */
   }
   function pick(b){
     if (busy) return;
@@ -16015,7 +16137,7 @@ discountMaxPct of the price);
     if (isEq(b)) { line(L.equipped); return; }
     if (isCom(b)) { line(L.committed); return; }
     var si = slotIdx(b);
-    if (si >= 0) { slots[si] = null; armed = false; line(''); render(); return; }
+    if (si >= 0) { slots[si] = null; armedFor = ''; line(''); render(); return; }
     if (rarOf(b) >= 3) { line('❌ ' + L.tiers[3] + ': ' + L.maxed + '.'); return; }
     if (!slots[0]) slots[0] = b;
     else if (!slots[1]) {
@@ -16025,15 +16147,16 @@ discountMaxPct of the price);
       if (b.code !== slots[0].code || rarOf(b) !== rarOf(slots[0])) { line(L.mismatch); return; }
       slots[1] = b;
     }
-    armed = false; line(''); render();
+    armedFor = ''; line(''); render();
   }
-  function doCombine(){
+  function doCombine(payWith){
     if (busy || !slots[0] || !slots[1]) return;
-    if (!armed) { armed = true; render(); return; }
-    armed = false; busy = true; render(); line(S().working);
+    if (payWith !== 'huevas' && payWith !== 'madera') return;
+    if (armedFor !== payWith) { armedFor = payWith; render(); return; }
+    armedFor = ''; busy = true; render(); line(S().working);
     var combineId = 'a' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
     var ref = function(b){ return { coll: b.coll, code: b.code, at: Number(b.at) || 0 }; };
-    call('tgAlchemyCombine', { a: ref(slots[0]), b: ref(slots[1]), combineId: combineId }).then(function(d){
+    call('tgAlchemyCombine', { a: ref(slots[0]), b: ref(slots[1]), combineId: combineId, payWith: payWith }).then(function(d){
       busy = false;
       var L = S();
       if (!d) { line(L.fail); render(); return; }
@@ -16049,6 +16172,8 @@ discountMaxPct of the price);
   function adopt(d){
     if (d && Array.isArray(d.boosts)) boosts = d.boosts.filter(function(b){ return b && b.coll === 'ffb'; });
     if (d && d.cave && Array.isArray(d.cave.committed)) { committed = {}; for (var i = 0; i < d.cave.committed.length; i++) committed[String(d.cave.committed[i])] = true; }
+    if (d && d.points != null) myPoints = Math.max(0, Math.floor(Number(d.points) || 0));
+    if (d && d.mosk) myPalo = Math.max(0, Math.floor(Number(d.mosk.palo) || 0));
     for (var s2 = 0; s2 < 2; s2++) {
       if (slots[s2] && !boosts.some(function(b){ return sameInst(b, slots[s2]); })) slots[s2] = null;
     }
@@ -16057,10 +16182,12 @@ discountMaxPct of the price);
   window.__tgAlchemyApply = function(d){ adopt(d); };
   var bodyEl = document.getElementById('tgAlchBody');
   if (bodyEl) bodyEl.addEventListener('click', function(ev){
+    var pay = ev.target.closest ? ev.target.closest('[data-alch-pay]') : null;
+    if (pay) { doCombine(pay.getAttribute('data-alch-pay')); return; }
     var inst = ev.target.closest ? ev.target.closest('[data-alch-inst]') : null;
     if (inst) { var b = boosts[Number(inst.getAttribute('data-alch-inst'))]; if (b) pick(b); return; }
     var slot = ev.target.closest ? ev.target.closest('[data-alch-slot]') : null;
-    if (slot) { var i = Number(slot.getAttribute('data-alch-slot')); if (slots[i]) { slots[i] = null; armed = false; line(''); render(); } }
+    if (slot) { var i = Number(slot.getAttribute('data-alch-slot')); if (slots[i]) { slots[i] = null; armedFor = ''; line(''); render(); } }
   });
   var btn = document.getElementById('tgAlchBtn');
   if (btn) btn.addEventListener('click', function(){ sheet.classList.add('open'); render(); });
@@ -16084,6 +16211,56 @@ discountMaxPct of the price);
     new MutationObserver(syncFloatVis).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
   syncFloatVis();
+})();
+
+/* ===== ⚡ BOOST MARKET — P2P PLAYER BOOSTS (GG-849679, Goliath) =====
+   Frogwitch Part 2: Rara / Épica / Legendaria consumable
+   instances trade player-to-player. This module is the
+   board SNAPSHOT the pay sheet reads (window.__tgBoostItem,
+   the arena module's pattern): buying lives on the
+   GG-7A9C0C market home's ⚡ category grid, selling in the
+   💰 VENDER 'boosts' folder — this module only keeps the
+   snapshot fresh (its own tgBoostList load on market nav +
+   once at boot; the market home republishes its own load
+   through __tgBoostSetBoard). GG-F70CA2: the rows carry the
+   tier's FULL days the buyer receives (fullDays), never the
+   seller's frozen remainder. */
+(function(){
+  'use strict';
+  var API = '/api/luna-games?tg=1';
+  var board = [];           /* tgBoostList live rows */
+  function initData(){ try { return (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) || ''; } catch (e) { return ''; } }
+  function call(action, extra){
+    var body = { action: action };
+    if (extra) for (var k in extra) body[k] = extra[k];
+    var id = initData(); if (id) body.initData = id;
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .catch(function(){ return null; });
+  }
+  window.__tgBoostItem = function(id){
+    for (var i = 0; i < board.length; i++) if (board[i].id === id) return board[i];
+    return null;
+  };
+  window.__tgBoostBoard = function(){ return board.slice(); };
+  window.__tgBoostSetBoard = function(rows){
+    /* The server's tgBoostList rows are live-only by
+       construction and carry no status field — accept every
+       row with an id. */
+    if (Array.isArray(rows)) board = rows.filter(function(l){ return l && l.id; });
+  };
+  window.__tgBoostLoad = function(){
+    return call('tgBoostList', {}).then(function(d){
+      if (d && d.ok) window.__tgBoostSetBoard(d.listings || []);
+      return board.slice();
+    }).catch(function(){ return board.slice(); });
+  };
+  var prevGo = window.__bnavGo;
+  window.__bnavGo = function(v){
+    if (typeof prevGo === 'function') prevGo(v);
+    if (v === 'market') window.__tgBoostLoad();
+  };
+  setTimeout(function(){ window.__tgBoostLoad(); }, 1700);
 })();
 
 /* ===== 🏟️ ARENA MARKET — P2P BACKGROUNDS (GG-698B4D, Goliath) =====
@@ -16493,6 +16670,9 @@ discountMaxPct of the price);
   var mineNft = [], mineMosk = [], mineArena = [];
   var mineHuevas = null;       /* GG-38B258: the tgHuevasMine response { mine, bought, points, ownsNft, minLot, minStars, maxStars } (null = never loaded) */
   var huevasMinLot = 100, huevasMinStars = 1, huevasMaxStars = 1000000;
+  var mineBoost = null;        /* GG-849679: the tgBoostMine response { mine, bought } (null = never loaded) */
+  var myBoosts = [];           /* GG-849679: the caller's served boost instances (state push, via __tgAlchemyApply) */
+  var myCommitted = {};        /* GG-849679: cave-committed instance keys (state push) */
   var busy = false;
 
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
@@ -16511,8 +16691,10 @@ discountMaxPct of the price);
   function S(){
     return es() ? {
       title: 'VENDER', note: 'Todo lo que vendes está aquí: abre una carpeta, elige, pon el precio y publica. Tus ventas activas se cancelan desde la misma carpeta.',
-      fFighters: 'RANAS LUCHADORAS', fMosk: 'MOSKITOS', fArenas: 'ARENAS', fHuevas: 'HUEVAS',
-      sheetTitles: { fighters: '🐸 Ranas Luchadoras', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas', huevas: '🥚 Huevas' },
+      fFighters: 'RANAS LUCHADORAS', fMosk: 'MOSKITOS', fArenas: 'ARENAS', fHuevas: 'HUEVAS', fBoosts: 'BOOSTS (RARA+)',
+      sheetTitles: { fighters: '🐸 Ranas Luchadoras', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas', huevas: '🥚 Huevas', boosts: '🧪 Boosts (Rara+)' },
+      noBoosts: 'No tienes potenciadores Rara o mejores para vender. Sube de rareza en la Frogwitch 🧪.',
+      boostDays: 'días', boostEq: 'equipado', boostCave: 'en la Cueva', boostCommon: '❌ Los Comunes no se pueden vender.',
       ownerLock: 'Solo los dueños de NFT pueden vender huevas',
       huevasQtyPh: 'Cantidad de huevas', huevasShort: '❌ No tienes tantas huevas.', huevasLotBad: 'El lote mínimo es de ',
       toSell: 'PARA VENDER', onSale: 'EN VENTA', sellBtn: 'VENDER', cancel: 'CANCELAR', back: '← VOLVER', listBtn: 'PUBLICAR',
@@ -16537,8 +16719,10 @@ discountMaxPct of the price);
       typeNames: { palo: '🪵 Madera', plata: '🥈 Plata', brill: '💎 Moskito brillante' }
     } : {
       title: 'SELL', note: 'Everything you sell lives here: open a folder, pick an item, set the price and list it. Your live listings cancel from the same folder.',
-      fFighters: 'FIGHTER FROGS', fMosk: 'MOSKITOS', fArenas: 'ARENAS', fHuevas: 'SPAWN',
-      sheetTitles: { fighters: '🐸 Fighter Frogs', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas', huevas: '🥚 Spawn' },
+      fFighters: 'FIGHTER FROGS', fMosk: 'MOSKITOS', fArenas: 'ARENAS', fHuevas: 'SPAWN', fBoosts: 'BOOSTS (RARE+)',
+      sheetTitles: { fighters: '🐸 Fighter Frogs', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas', huevas: '🥚 Spawn', boosts: '🧪 Boosts (Rare+)' },
+      noBoosts: 'You have no Rare-or-better boosts to sell. Raise one in the Frogwitch 🧪.',
+      boostDays: 'days', boostEq: 'equipped', boostCave: 'in the Cave', boostCommon: '❌ Common boosts cannot be sold.',
       ownerLock: 'Only NFT owners can sell spawn',
       huevasQtyPh: 'Spawn amount', huevasShort: '❌ You do not have that many spawn.', huevasLotBad: 'The minimum lot is ',
       toSell: 'TO SELL', onSale: 'ON SALE', sellBtn: 'SELL', cancel: 'CANCEL', back: '← BACK', listBtn: 'LIST',
@@ -16577,6 +16761,25 @@ discountMaxPct of the price);
   }
   function cardLine(msg){ var el = document.getElementById('tgSellLine'); if (el) el.textContent = msg || ''; }
 
+  /* GG-849679: boost-folder helpers — the tradeable set is
+     the caller's rarity ≥ 1 consumables that are neither
+     equipped (page equip state, the Frogwitch test) nor
+     committed to an unclaimed cave stay (state push). */
+  function boostKeyOf(b){ return String(b.coll || 'ffb') + ':' + String(b.code || '') + ':' + (Number(b.at) || 0); }
+  function boostIsEq(b){ try { return !!(window.__ffbEquipState && window.__ffbEquipState('tg:' + boostKeyOf(b))); } catch (e) { return false; } }
+  function boostIsCom(b){ return !!myCommitted[boostKeyOf(b)]; }
+  function boostCatOf(code){
+    try { if (typeof FFB_BASE !== 'undefined') for (var i = 0; i < FFB_BASE.length; i++) if (FFB_BASE[i].code === code) return FFB_BASE[i]; } catch (e) {}
+    return null;
+  }
+  function boostTierName(r){
+    if (window.__tgRarName) { try { return window.__tgRarName(r); } catch (e) {} }
+    return ['', es() ? 'Rara' : 'Rare', es() ? 'Épica' : 'Epic', es() ? 'Legendaria' : 'Legendary'][Math.max(0, Math.min(3, Math.floor(Number(r) || 0)))] || '';
+  }
+  function tradeableBoosts(){
+    return myBoosts.filter(function(b){ return b && b.coll === 'ffb' && Math.floor(Number(b.rarity) || 0) >= 1; });
+  }
+
   /* ---- data ---- */
   function blockedAddrs(){
     var set = {};
@@ -16614,7 +16817,7 @@ discountMaxPct of the price);
       .catch(function(){ nftItems = []; });
   }
   function loadMine(){
-    return Promise.all([call('tgMarketMine', {}), call('tgMoskMine', {}), call('tgArenaMine', {}), call('tgHuevasMine', {})])
+    return Promise.all([call('tgMarketMine', {}), call('tgMoskMine', {}), call('tgArenaMine', {}), call('tgHuevasMine', {}), call('tgBoostMine', {})])
       .then(function(rs){
         if (rs[0] && rs[0].ok) mineNft = rs[0].sales || [];
         if (rs[1] && rs[1].ok) mineMosk = rs[1].mine || [];
@@ -16625,6 +16828,7 @@ discountMaxPct of the price);
           if (rs[3].minStars) huevasMinStars = rs[3].minStars;
           if (rs[3].maxStars) huevasMaxStars = rs[3].maxStars;
         }
+        if (rs[4] && rs[4].ok) mineBoost = rs[4];
       });
   }
   function loadFolderData(){
@@ -16652,6 +16856,7 @@ discountMaxPct of the price);
     var fm = document.getElementById('tgSellFolderMosk'); if (fm) fm.textContent = L.fMosk;
     var fa = document.getElementById('tgSellFolderArenas'); if (fa) fa.textContent = L.fArenas;
     var fh = document.getElementById('tgSellFolderHuevas'); if (fh) fh.textContent = L.fHuevas;
+    var fbo = document.getElementById('tgSellFolderBoosts'); if (fbo) fbo.textContent = L.fBoosts;
     var st = document.getElementById('tgSellSheetTitle'); if (st) st.textContent = (step === 'folders') ? ('💰 ' + L.title) : L.sheetTitles[cat];
     paintCounts();
   }
@@ -16664,9 +16869,15 @@ discountMaxPct of the price);
     if (ca) ca.textContent = ownedBgs.length + ' ›';
     var ch = document.getElementById('tgSellCntHuevas');
     if (ch) ch.textContent = mineHuevas ? (Math.max(0, Math.floor(Number(mineHuevas.points) || 0)) + ' ›') : '';
+    var cbo = document.getElementById('tgSellCntBoosts');
+    if (cbo) {
+      var free = tradeableBoosts().filter(function(b){ return !boostIsEq(b) && !boostIsCom(b); }).length;
+      var liveB = (mineBoost && Array.isArray(mineBoost.mine)) ? mineBoost.mine.filter(function(l){ return l && l.status === 'live'; }).length : 0;
+      cbo.textContent = (free + liveB) + ' ›';
+    }
   }
-  function rowHtml(img, name, desc, btnAttrs, btnText, btnCls){
-    return '<div class="ffbRowItem"><img src="' + escH(img) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+  function rowHtml(img, name, desc, btnAttrs, btnText, btnCls, rowCls){
+    return '<div class="ffbRowItem' + (rowCls ? ' ' + rowCls : '') + '"><img src="' + escH(img) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
       + '<div class="ffbRowMain"><div class="ffbRowTop"><b>' + escH(name) + '</b></div>'
       + (desc ? '<span class="fx">' + desc + '</span>' : '')
       + '</div>'
@@ -16716,6 +16927,24 @@ discountMaxPct of the price);
         var hPts = Math.max(0, Math.floor(Number(mineHuevas.points) || 0));
         h += rowHtml('', '🥚 ' + (es() ? 'Huevas' : 'Spawn'), escH(L.minLot) + huevasMinLot + ' · ' + escH(L.youHave) + ' × ' + hPts, 'data-sell-pick="huevas"', L.sellBtn, '');
       }
+    } else if (cat === 'boosts') {
+      /* GG-849679: the tradeable instances (rarity ≥ 1) as
+         rows — equipped / cave-committed ones render locked
+         with the reason (the server refuses them too); the
+         row carries the rarity class (GG-63CF75 full-card
+         color). The days line is the SELLER's own remaining
+         time — it freezes while listed. */
+      var tb = tradeableBoosts();
+      if (!tb.length) h += '<p class="note">' + escH(L.noBoosts) + '</p>';
+      h += tb.map(function(b){
+        var bc = boostCatOf(b.code);
+        var rar = Math.floor(Number(b.rarity) || 0);
+        var nm = (bc && bc.name ? bc.name : b.code) + ' · ' + boostTierName(rar);
+        var desc = '⏳ ' + (Number(b.daysLeft) || 0) + ' ' + escH(L.boostDays);
+        var locked = boostIsEq(b) ? L.boostEq : (boostIsCom(b) ? L.boostCave : '');
+        if (locked) return rowHtml(bc ? (bc.art || '') : '', nm, desc + ' · 🔒 ' + escH(locked), '', '', '', 'rar' + rar);
+        return rowHtml(bc ? (bc.art || '') : '', nm, desc, 'data-sell-pick="' + escH(boostKeyOf(b)) + '"', L.sellBtn, '', 'rar' + rar);
+      }).join('');
     } else {
       if (!ownedBgs.length) h += '<p class="note">' + escH(L.noArenas) + '</p>';
       h += ownedBgs.map(function(id){
@@ -16728,6 +16957,7 @@ discountMaxPct of the price);
     if (cat === 'moskitos') live = mineMosk.filter(function(l){ return l && l.status === 'live'; });
     if (cat === 'arenas') live = mineArena.filter(function(l){ return l && l.status === 'live'; });
     if (cat === 'huevas') live = (mineHuevas && Array.isArray(mineHuevas.mine)) ? mineHuevas.mine.filter(function(l){ return l && l.status === 'live'; }) : [];
+    if (cat === 'boosts') live = (mineBoost && Array.isArray(mineBoost.mine)) ? mineBoost.mine.filter(function(l){ return l && l.status === 'live'; }) : [];
     if (!live.length) h += '<p class="note">' + escH(L.noLive) + '</p>';
     if (cat === 'moskitos') {
       /* GG-21D864: ONE slot per type, like the boost rows —
@@ -16754,6 +16984,16 @@ discountMaxPct of the price);
         live.forEach(function(x){ hQty += Number(x.qty || 0); hStars += Number(x.totalStars || 0); });
         h += rowHtml('', '🥚 ' + (es() ? 'Huevas' : 'Spawn') + ' × ' + hQty, '⭐ ' + hStars, 'data-sell-cancel-group-huevas="1"', L.cancel, 'tgSellCancelBtn');
       }
+    } else if (cat === 'boosts') {
+      /* GG-849679: ONE row per live boost listing (unique
+         items, like fighters/arenas) — the seller's frozen
+         remainder rides the row; CANCELAR returns the
+         instance with exactly that remainder. */
+      h += live.map(function(l){
+        var bc2 = boostCatOf(l.code);
+        var rar2 = Math.floor(Number(l.rarity) || 0);
+        return rowHtml(bc2 ? (bc2.art || '') : '', (bc2 && bc2.name ? bc2.name : l.code) + ' · ' + boostTierName(rar2), '⭐ ' + Number(l.priceStars || 0) + ' · ⏳ ' + (Number(l.frozenDays) || 0) + ' ' + escH(L.boostDays), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn', 'rar' + rar2);
+      }).join('');
     } else {
       h += live.map(function(l){
         if (cat === 'fighters') return rowHtml(String(l.image || ''), String(l.name || 'Frog Fighter') + ' #' + l.index, '⭐ ' + Number(l.priceStars || 0), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn');
@@ -16788,6 +17028,10 @@ discountMaxPct of the price);
       pick = { kind: 'moskitos', type: key };
     } else if (cat === 'huevas') {
       pick = { kind: 'huevas' };
+    } else if (cat === 'boosts') {
+      var inst = tradeableBoosts().find(function(b){ return boostKeyOf(b) === String(key); });
+      if (!inst) { step = 'list'; renderList(); return; }
+      pick = { kind: 'boosts', inst: inst };
     } else {
       pick = { kind: 'arenas', bgId: Math.floor(Number(key) || 0) };
     }
@@ -16808,6 +17052,11 @@ discountMaxPct of the price);
       img = '';
       name = '🥚 ' + (es() ? 'Huevas' : 'Spawn');
       desc = escH(L.minLot) + huevasMinLot + ' · ' + escH(L.youHave) + ' × ' + (mineHuevas ? Math.max(0, Math.floor(Number(mineHuevas.points) || 0)) : 0);
+    } else if (pick.kind === 'boosts') {
+      var bc3 = boostCatOf(pick.inst.code);
+      img = bc3 ? (bc3.art || '') : '';
+      name = (bc3 && bc3.name ? bc3.name : pick.inst.code) + ' · ' + boostTierName(pick.inst.rarity);
+      desc = '⏳ ' + (Number(pick.inst.daysLeft) || 0) + ' ' + escH(L.boostDays);
     } else {
       img = 'bgs/bg-' + pick.bgId + '.webp';
       name = bgName(pick.bgId);
@@ -16934,6 +17183,25 @@ discountMaxPct of the price);
         cardLine(L.listedOk);
         afterSale(d);
       });
+    } else if (pick.kind === 'boosts') {
+      /* GG-849679: list the picked instance at the seller's
+         own price — the instance escrows server-side in the
+         same write; refusals map to their lines. */
+      var bPrice = Math.floor(Number((document.getElementById('tgSellPriceInput') || {}).value || 0));
+      if (!(bPrice >= 1 && bPrice <= 1000000)) { stepLine(L.priceBad); return; }
+      busy = true; if (btn) btn.disabled = true;
+      var sellIdB = 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+      call('tgBoostSell', { boost: { coll: pick.inst.coll, code: pick.inst.code, at: Number(pick.inst.at) || 0 }, priceStars: bPrice, sellId: sellIdB }).then(function(d){
+        busy = false;
+        if (!d || d.ok === false) {
+          stepLine(!d ? L.fail : (d.code === 'boost_not_tradeable' ? L.boostCommon : (d.code === 'boost_equipped' ? ('🔒 ' + L.boostEq) : (d.code === 'boost_committed' ? ('🔒 ' + L.boostCave) : (d.code === 'boost_price' ? L.priceBad : L.fail)))));
+          return;
+        }
+        if (Array.isArray(d.boosts) && typeof window.__tgAlchemyApply === 'function') window.__tgAlchemyApply(d);
+        if (typeof window.__tgBoostLoad === 'function') window.__tgBoostLoad();
+        cardLine(L.listedOk);
+        afterSale(d);
+      });
     } else {
       var price2 = Math.floor(Number((document.getElementById('tgSellPriceInput') || {}).value || 0));
       if (!(price2 >= arenaMin && price2 <= arenaMax)) { stepLine(L.priceBad); return; }
@@ -16961,6 +17229,11 @@ discountMaxPct of the price);
     };
     if (cat === 'fighters') call('tgMarketCancel', { id: id, wallet: wallet() }).then(done);
     else if (cat === 'moskitos') call('tgMoskCancel', { id: id }).then(done);
+    else if (cat === 'boosts') call('tgBoostCancel', { id: id }).then(function(d){
+      if (d && Array.isArray(d.boosts) && typeof window.__tgAlchemyApply === 'function') window.__tgAlchemyApply(d);
+      if (typeof window.__tgBoostLoad === 'function') window.__tgBoostLoad();
+      done(d);
+    });
     else call('tgArenaCancel', { id: id }).then(done);
   }
   /* GG-21D864: the moskito GROUP cancel behind the folder's
@@ -17074,6 +17347,19 @@ discountMaxPct of the price);
       if (sheet.classList.contains('open') && cat === 'arenas' && step === 'list') renderList();
     }
   };
+  /* GG-849679: the boost folder's instances + cave-committed
+     keys ride the same state pushes through the Frogwitch
+     hook (chained, untouched). */
+  var prevAlchApply = window.__tgAlchemyApply;
+  window.__tgAlchemyApply = function(d){
+    if (typeof prevAlchApply === 'function') prevAlchApply(d);
+    if (d) {
+      if (Array.isArray(d.boosts)) myBoosts = d.boosts.slice();
+      if (d.cave && Array.isArray(d.cave.committed)) { myCommitted = {}; for (var ci2 = 0; ci2 < d.cave.committed.length; ci2++) myCommitted[String(d.cave.committed[ci2])] = true; }
+      paintCounts();
+      if (sheet.classList.contains('open') && cat === 'boosts' && step === 'list') renderList();
+    }
+  };
   paintStatic();
 })();
 </script>
@@ -17125,8 +17411,8 @@ discountMaxPct of the price);
   var MOSK_ART = { palo: 'mosk-art/palo.webp', plata: 'mosk-art/plata.webp', brill: 'mosk-art/brill.webp' };
   var MOSK_TYPES = ['palo', 'plata', 'brill'];
 
-  var data = { fighters: [], mosk: [], moskStats: null, arenas: [], huevas: [], huevasStats: null, loaded: false };
-  var snap = { bgs: [], points: 0, mosk: { palo: 0, plata: 0, brill: 0 } };
+  var data = { fighters: [], mosk: [], moskStats: null, arenas: [], huevas: [], huevasStats: null, boosts: [], loaded: false };
+  var snap = { bgs: [], points: 0, mosk: { palo: 0, plata: 0, brill: 0 }, boosts: [] };
   var gridCat = null;        /* 'fighters' | 'mosk' | 'arenas' | 'huevas' */
   var searching = false;
 
@@ -17151,6 +17437,9 @@ discountMaxPct of the price);
       catArenas: 'Arenas', catArenasD: 'Escenarios de pelea con efectos',
       catHuevas: 'Huevas', catHuevasD: 'Lotes de huevas de dueños de NFT',
       catBoosts: 'Potenciadores', catBoostsD: 'Potencia tu rana con objetos exclusivos',
+      catPBoosts: 'Potenciadores de jugadores', catPBoostsD: 'Potenciadores raros de otros jugadores',
+      boostDesc: 'Un potenciador raro de otro jugador: llega a tu inventario en cuanto el pago se confirma, con la duración COMPLETA de su rareza.',
+      receiveFull: 'Recibes', fullDaysWord: 'días completos', daysWord: 'días',
       catScales: 'Escamas', catScalesD: 'Escamas premium para tu rana',
       catChests: 'Cofres', catChestsD: 'Cofres de potenciadores sorpresa',
       catSell: 'Vender', catSellD: 'Pon tus objetos en venta',
@@ -17178,6 +17467,9 @@ discountMaxPct of the price);
       catArenas: 'Arenas', catArenasD: 'Fight backdrops with effects',
       catHuevas: 'Spawn', catHuevasD: 'Spawn lots from NFT owners',
       catBoosts: 'Boosts', catBoostsD: 'Power up your frog with exclusive items',
+      catPBoosts: 'Player boosts', catPBoostsD: 'Rare boosts from other players',
+      boostDesc: 'A rare boost from another player: it lands in your inventory the moment the payment settles, with its rarity\u2019s FULL duration.',
+      receiveFull: 'You receive', fullDaysWord: 'full days', daysWord: 'days',
       catScales: 'Scales', catScalesD: 'Premium scales for your frog',
       catChests: 'Chests', catChestsD: 'Surprise boost chests',
       catSell: 'Sell', catSellD: 'Put your items up for sale',
@@ -17250,14 +17542,46 @@ discountMaxPct of the price);
   }
   function isMineFighter(l){ var me = myId(); return !!(me && String(l.sellerTgId || '') === me); }
   function isMineId(sellerId){ var me = myId(); return !!(me && String(sellerId || '') === me); }
+  /* GG-849679: player-boost helpers — the FFB_BASE catalog
+     entry for a code, its rarity-scaled effect line (the
+     GG-A09FF0 ladder, the engine read point's own math) and
+     its tier name. */
+  function boostCat(code){
+    try { if (typeof FFB_BASE !== 'undefined') for (var i = 0; i < FFB_BASE.length; i++) if (FFB_BASE[i].code === code) return FFB_BASE[i]; } catch (e) {}
+    return null;
+  }
+  function boostFxLine(code, rarity){
+    var cat = boostCat(code); if (!cat) return '';
+    var mult = [1, 1.5, 3, 6][Math.max(0, Math.min(3, Math.floor(Number(rarity) || 0)))];
+    var fx = {}, src = cat.fx || {};
+    for (var k in src) { var v = src[k]; fx[k] = (typeof v === 'number') ? Math.round(v * mult * 10) / 10 : v; }
+    try { return ffbFxLine(fx); } catch (e) { return ''; }
+  }
+  function boostTierName(rarity){
+    if (window.__tgRarName) { try { return window.__tgRarName(rarity); } catch (e) {} }
+    var L = S(); var r = Math.max(0, Math.min(3, Math.floor(Number(rarity) || 0)));
+    return [L.rar.common, L.rar.rare, L.rar.epic, L.rar.legendary][r] || '';
+  }
+  function boostName(l){ var cat = boostCat(l.code); return (cat && cat.name) || l.code; }
 
   /* ---- data ---- */
   function loadAll(){
-    return Promise.all([call('tgMarketList'), call('tgMoskList'), call('tgArenaList'), call('tgHuevasList')]).then(function(rs){
+    var boostP = (typeof window.__tgBoostLoad === 'function')
+      ? window.__tgBoostLoad()
+      : call('tgBoostList').then(function(d){ return (d && d.ok) ? (d.listings || []) : []; }).catch(function(){ return []; });
+    return Promise.all([call('tgMarketList'), call('tgMoskList'), call('tgArenaList'), call('tgHuevasList'), boostP]).then(function(rs){
       if (rs[0] && rs[0].ok) data.fighters = (rs[0].listings || []).filter(function(l){ return l.status === 'live'; });
       if (rs[1] && rs[1].ok) { data.mosk = (rs[1].listings || []).filter(function(l){ return l.status === 'live'; }); data.moskStats = rs[1].stats || null; }
       if (rs[2] && rs[2].ok) data.arenas = (rs[2].listings || []).filter(function(l){ return l.status === 'live'; });
       if (rs[3] && rs[3].ok) { data.huevas = (rs[3].listings || []).filter(function(l){ return l.status === 'live'; }); data.huevasStats = rs[3].stats || null; }
+      /* GG-849679: the buyer board EXCLUDES the viewer's own
+         listings (they live in VENDER / MIS VENTAS) — the
+         filter sits here so the grid, NOVEDADES, search and
+         detail all inherit it. */
+      if (Array.isArray(rs[4])) {
+        data.boosts = rs[4].filter(function(l){ return l && !isMineId(l.sellerId); });
+        if (typeof window.__tgBoostSetBoard === 'function') window.__tgBoostSetBoard(rs[4]);
+      }
       data.loaded = true;
       renderHome();
       if (gridCat) renderGrid();
@@ -17273,7 +17597,10 @@ discountMaxPct of the price);
   }
   function cardHtml(kind, l){
     var L = S();
-    var h = '<button type="button" class="tgMktCard" data-mkt-open="' + kind + '" data-mkt-id="' + escH(l.id) + '">';
+    /* GG-849679 + GG-63CF75: a boost card carries its rarity
+       class on the card itself — the whole card takes the
+       rarity color (Part 1's frame, filled by GG-63CF75). */
+    var h = '<button type="button" class="tgMktCard' + (kind === 'boosts' ? ' rar' + Math.max(0, Math.min(3, Math.floor(Number(l.rarity) || 0))) : '') + '" data-mkt-open="' + kind + '" data-mkt-id="' + escH(l.id) + '">';
     if (kind === 'fighter') {
       var mine = isMineFighter(l);
       h += '<span class="pr">⭐ ' + Number(l.priceStars || 0) + '<small>≈ ' + fmtGram(l.priceStars) + ' GRAM</small></span>'
@@ -17305,6 +17632,19 @@ discountMaxPct of the price);
         + '<b class="nm">🥚 ' + escH(L.huevasName) + ' × ' + Number(l.qty || 0) + '</b>'
         + '<span class="fx">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>'
         + lastSaleLine(data.huevasStats, true, 100);
+    } else if (kind === 'boosts') {
+      var bcB = boostCat(l.code);
+      var brarB = Math.max(0, Math.min(3, Math.floor(Number(l.rarity) || 0)));
+      h += '<span class="pr">⭐ ' + Number(l.priceStars || 0) + '<small>≈ ' + fmtGram(l.priceStars) + ' GRAM</small></span>'
+        + '<span class="qty">1</span>'
+        + '<img src="' + escH(bcB ? (bcB.art || '') : '') + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+        + '<b class="nm">' + escH(boostName(l)) + ' · ' + escH(boostTierName(brarB)) + '</b>'
+        + '<span class="fx">' + escH(boostFxLine(l.code, brarB)) + '</span>'
+        /* GG-F70CA2: the buyer-facing duration is what he
+           RECEIVES — the tier's full days, never the seller's
+           frozen remainder. */
+        + '<span class="fx">⏳ ' + escH(L.receiveFull) + ': ' + Number(l.fullDays || 0) + ' ' + escH(L.fullDaysWord) + '</span>'
+        + lastSaleLine(l.stats, false);
     }
     return h + '</button>';
   }
@@ -17326,6 +17666,7 @@ discountMaxPct of the price);
     data.mosk.forEach(function(l){ all.push({ kind: 'mosk', l: l, at: Number(l.created) || 0 }); });
     data.arenas.forEach(function(l){ all.push({ kind: 'arena', l: l, at: Number(l.created) || 0 }); });
     data.huevas.forEach(function(l){ all.push({ kind: 'huevas', l: l, at: Number(l.created) || 0 }); });
+    data.boosts.forEach(function(l){ all.push({ kind: 'boosts', l: l, at: Number(l.created) || 0 }); });   /* GG-849679 */
     all.sort(function(a, b){ return b.at - a.at; });
     return all.slice(0, 6);
   }
@@ -17334,16 +17675,18 @@ discountMaxPct of the price);
     if (kind === 'fighter') return fighterLabel(l);
     if (kind === 'mosk') return (L.typeNames[l.type] || l.type) + ' × ' + Number(l.qty || 0);
     if (kind === 'arena') return bgName(Number(l.bgId));
+    if (kind === 'boosts') return boostName(l) + ' · ' + boostTierName(l.rarity);
     return '🥚 × ' + Number(l.qty || 0);
   }
   function novImg(kind, l){
     if (kind === 'fighter') return fighterImg(l);
     if (kind === 'mosk') return MOSK_ART[l.type];
     if (kind === 'arena') return 'bgs/bg-' + Number(l.bgId) + '.webp';
+    if (kind === 'boosts') { var bc = boostCat(l.code); return bc ? (bc.art || '') : ''; }
     return 'mosk-art/huevas.webp';
   }
   function novPrice(kind, l){
-    if (kind === 'fighter' || kind === 'arena') return Number(l.priceStars || 0);
+    if (kind === 'fighter' || kind === 'arena' || kind === 'boosts') return Number(l.priceStars || 0);
     return Number(l.totalStars || 0);
   }
   function renderHome(){
@@ -17360,6 +17703,7 @@ discountMaxPct of the price);
     h += catRow('🏟️', L.catArenas, L.catArenasD, data.arenas.length + ' ›', 'data-mkt-cat="arenas"');
     h += catRow('🥚', L.catHuevas, L.catHuevasD, data.huevas.length + ' ›', 'data-mkt-cat="huevas"');
     h += catRow('⚡', L.catBoosts, L.catBoostsD, '', 'data-mkt-shop="boosts"');
+    h += catRow('⚡', L.catPBoosts, L.catPBoostsD, data.boosts.length + ' ›', 'data-mkt-cat="boosts"');   /* GG-849679: the PLAYER boost board, its own row right with the shop's ⚡ row */
     h += catRow('👑', L.catScales, L.catScalesD, '', 'data-mkt-shop="scales"');   /* GG-275C51: the home had NO scales row — the removed shop card's 👑 folder was the only way into the scales list, so the row joins the home (same data-mkt-shop wiring) or scales could no longer be bought */
     h += catRow('🎁', L.catChests, L.catChestsD, '', 'data-mkt-shop="chests"');
     h += catRow('💰', L.catSell, L.catSellD, '', 'data-mkt-sell="1"');
@@ -17405,6 +17749,7 @@ discountMaxPct of the price);
     data.mosk.forEach(function(l){ if (norm(L.typeNames[l.type]).indexOf(q) >= 0 || norm(l.type).indexOf(q) >= 0 || norm('moskito').indexOf(q) >= 0 && q.length >= 3) hits.push({ kind: 'mosk', l: l }); });
     data.arenas.forEach(function(l){ if (norm(bgName(Number(l.bgId))).indexOf(q) >= 0 || norm('#' + l.bgId).indexOf(q) >= 0 || norm('arena').indexOf(q) >= 0 && q.length >= 3) hits.push({ kind: 'arena', l: l }); });
     if (norm('huevas spawn huevos eggs').indexOf(q) >= 0) data.huevas.forEach(function(l){ hits.push({ kind: 'huevas', l: l }); });
+    data.boosts.forEach(function(l){ if (norm(boostName(l)).indexOf(q) >= 0 || norm(l.code).indexOf(q) >= 0 || norm(boostTierName(l.rarity)).indexOf(q) >= 0) hits.push({ kind: 'boosts', l: l }); });   /* GG-849679 */
     var h = '<p class="note" style="margin:2px 0 0">' + hits.length + ' ' + escH(L.results) + '</p>';
     if (!hits.length) h += '<p class="note">' + escH(L.noResults) + '</p>';
     else h += '<div class="tgMktGrid">' + hits.map(function(x){ return cardHtml(x.kind, x.l); }).join('') + '</div>';
@@ -17417,7 +17762,7 @@ discountMaxPct of the price);
   });
 
   /* ---- board grid ---- */
-  var GRID_TITLES = { fighters: '🐸', mosk: '🦟', arenas: '🏟️', huevas: '🥚' };
+  var GRID_TITLES = { fighters: '🐸', mosk: '🦟', arenas: '🏟️', huevas: '🥚', boosts: '⚡' };
   function openGrid(cat){
     gridCat = cat;
     renderGrid();
@@ -17428,11 +17773,11 @@ discountMaxPct of the price);
   function renderGrid(){
     if (!gridCat || !gridBody) return;
     var L = S();
-    var rows = gridCat === 'fighters' ? data.fighters : gridCat === 'mosk' ? data.mosk : gridCat === 'arenas' ? data.arenas : data.huevas;
-    var names = { fighters: L.catFighters, mosk: L.catMosk, arenas: L.catArenas, huevas: L.catHuevas };
+    var rows = gridCat === 'fighters' ? data.fighters : gridCat === 'mosk' ? data.mosk : gridCat === 'arenas' ? data.arenas : gridCat === 'boosts' ? data.boosts : data.huevas;
+    var names = { fighters: L.catFighters, mosk: L.catMosk, arenas: L.catArenas, huevas: L.catHuevas, boosts: L.catPBoosts };
     if (gridTitle) gridTitle.textContent = GRID_TITLES[gridCat] + ' ' + names[gridCat];
     if (!rows.length) { gridBody.innerHTML = '<p class="note">' + escH(L.empty) + '</p>'; return; }
-    var kindOf = { fighters: 'fighter', mosk: 'mosk', arenas: 'arena', huevas: 'huevas' };
+    var kindOf = { fighters: 'fighter', mosk: 'mosk', arenas: 'arena', huevas: 'huevas', boosts: 'boosts' };
     gridBody.innerHTML = '<div class="tgMktGrid">' + rows.map(function(l){ return cardHtml(kindOf[gridCat], l); }).join('') + '</div>';
     wireCards(gridBody);
   }
@@ -17468,7 +17813,7 @@ discountMaxPct of the price);
     detBody.querySelectorAll('[data-mkt-buy]').forEach(function(b){
       b.addEventListener('click', function(){
         var kind = b.getAttribute('data-mkt-buy'), id = b.getAttribute('data-mkt-id');
-        if (window.tgSheetOpen) window.tgSheetOpen(kind === 'fighter' ? 'p2p' : kind, id);
+        if (window.tgSheetOpen) window.tgSheetOpen(kind === 'fighter' ? 'p2p' : kind === 'boosts' ? 'boostmkt' : kind, id);
       });
     });
     detBody.querySelectorAll('[data-mkt-sell]').forEach(function(b){
@@ -17486,7 +17831,7 @@ discountMaxPct of the price);
     });
   }
   function findListing(kind, id){
-    var rows = kind === 'fighter' ? data.fighters : kind === 'mosk' ? data.mosk : kind === 'arena' ? data.arenas : data.huevas;
+    var rows = kind === 'fighter' ? data.fighters : kind === 'mosk' ? data.mosk : kind === 'arena' ? data.arenas : kind === 'boosts' ? data.boosts : data.huevas;
     for (var i = 0; i < rows.length; i++) if (String(rows[i].id) === String(id)) return rows[i];
     return null;
   }
@@ -17581,6 +17926,38 @@ discountMaxPct of the price);
         + '</div>'
         + '<div class="subTitle" style="margin:14px 0 2px">📌 ' + escH(L.pubs) + '</div>'
         + data.huevas.map(function(x){ return pubRow('huevas', x, '🥚 × ' + Number(x.qty || 0), 'mosk-art/huevas.webp', String(Number(x.totalStars || 0))); }).join('');
+    } else if (kind === 'boosts') {
+      /* GG-849679 + GG-F70CA2: a PLAYER-BOOST listing — the
+         detail groups by code + rarity like the moskito
+         by-type detail: supply = the group's live listings,
+         sales/last sale from the server stats keyed
+         code:rarity (attached to every listing of the
+         group), the description carries the rarity-scaled
+         effect + the FULL duration the buyer receives +
+         the shared tax line, and "En tu inventario" counts
+         the viewer's own instances of this code + rarity. */
+      var stb = l.stats || {};
+      var brarD = Math.max(0, Math.min(3, Math.floor(Number(l.rarity) || 0)));
+      var grpB = data.boosts.filter(function(x){ return x.code === l.code && Math.floor(Number(x.rarity) || 0) === brarD; });
+      var bcD = boostCat(l.code);
+      var invB = snap.boosts.filter(function(b){ return b && b.coll === 'ffb' && b.code === l.code && Math.floor(Number(b.rarity) || 0) === brarD; }).length;
+      if (detTitle) detTitle.textContent = '⚡ ' + boostName(l) + ' · ' + boostTierName(brarD);
+      h += '<img class="tgMktDetImg rar' + brarD + '" src="' + escH(bcD ? (bcD.art || '') : '') + '" alt="" onerror="this.style.display=\'none\'">'
+        + '<div class="tgMktStatRow">'
+        + statBox(L.supply, String(grpB.length), L.lotsLive)
+        + statBox(L.sales, String(stb.salesCount || 0))
+        + (stb.lastSale ? statBox(L.lastSale, '⭐ ' + Number(stb.lastSale.priceStars || 0), fmtDay(stb.lastSale.at)) : '')
+        + '</div>'
+        + '<div class="tgMktDetDesc"><div><b>' + escH(boostFxLine(l.code, brarD)) + '</b> · ⏳ ' + escH(L.receiveFull) + ': ' + Number(l.fullDays || 0) + ' ' + escH(L.fullDaysWord) + '</div>'
+        + '<div style="margin-top:4px">' + escH(L.boostDesc) + '</div><div style="margin-top:4px">' + escH(L.moskTax) + '</div></div>'
+        + '<p class="note" style="margin:10px 0 0">' + escH(L.inInv) + ': ' + invB + '</p>'
+        + '<div class="tgMktDetPrice">⭐ ' + Number(l.priceStars || 0) + '<small>≈ ' + fmtGram(l.priceStars) + ' GRAM</small></div>'
+        + '<div class="tgMktDetBtns">'
+        + '<button type="button" class="btn gold" data-mkt-buy="boostmkt" data-mkt-id="' + escH(l.id) + '">' + escH(L.buyNow) + '</button>'
+        + (invB > 0 ? '<button type="button" class="ghostBtn" data-mkt-sell="boosts">' + escH(L.sellNow) + '</button>' : '')
+        + '</div>'
+        + '<div class="subTitle" style="margin:14px 0 2px">📌 ' + escH(L.pubs) + '</div>'
+        + grpB.map(function(x){ return pubRow('boosts', x, boostName(x) + ' · ' + boostTierName(x.rarity), (boostCat(x.code) || {}).art || '', String(Number(x.priceStars || 0))); }).join('');
     }
     detBody.innerHTML = h;
     wireDetail();
@@ -17601,6 +17978,7 @@ discountMaxPct of the price);
     if (typeof prevArenaApply === 'function') prevArenaApply(d);
     if (d) {
       if (Array.isArray(d.bgs)) snap.bgs = d.bgs.slice();
+      if (Array.isArray(d.boosts)) snap.boosts = d.boosts.slice();   /* GG-849679: the viewer's boost instances (the detail's inventory count) */
       if (d.points != null) snap.points = Math.max(0, Math.floor(Number(d.points) || 0));
       if (d.mosk) snap.mosk = { palo: Number(d.mosk.palo || 0), plata: Number(d.mosk.plata || 0), brill: Number(d.mosk.brill || 0) };
     }

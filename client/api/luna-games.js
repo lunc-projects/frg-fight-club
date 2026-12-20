@@ -10959,7 +10959,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100 }; /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10 }; /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11062,6 +11062,11 @@ const TG_PRICE_SPEC = {
   evoSpeedHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   caveRestSkipHourHuevas: { min: 0, max: 1000000, minEx: false, int: true }, /* GG-635728: huevas per HOUR of rest skipped (was the flat caveRestSkipHuevas) */
   specialTourneyHuevas: { min: 0, max: 1000000, minEx: false, int: true },
+  /* GG-A59700: the Frogwitch combine fee in each of its two
+     currencies — whole units, 0 allowed (free combines in
+     that currency), same shape as the other huevas amounts. */
+  alchemyHuevas: { min: 0, max: 1000000, minEx: false, int: true },
+  alchemyMadera: { min: 0, max: 100000, minEx: false, int: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -11386,6 +11391,15 @@ function tgStarsParseProduct(raw) {
      (tgPvpQuote), never from the config. */
   const vm = /^pvp:([a-z0-9]{6,40})$/.exec(s);
   if (vm) return 'pvp:' + vm[1];
+  /* GG-849679: 'boost:<listingId>' — a P2P PLAYER-BOOST
+     listing (Frogwitch Part 2). The id starts with 'z' and
+     is lowercase base36; this matcher MUST sit above the
+     shop matcher below, which would otherwise swallow the
+     id and uppercase it into a phantom shop code. Priced
+     from the listing record itself at invoice time
+     (tgBoostQuote), never from the config. */
+  const bm = /^boost:(z[a-z0-9]{5,39})$/.exec(s);
+  if (bm) return 'boost:' + bm[1];
   const m = /^boost:([a-z0-9]{2,24})$/.exec(s);
   if (m) return 'boost:' + m[1].toUpperCase();
   /* GG-B68DE2: 'chest:<CODE>' — a SHOP chest bought with
@@ -11428,6 +11442,17 @@ function tgStarsParseProduct(raw) {
     return r ? 'evospeedmix:' + r : null;
   }
   return null;
+}
+/* GG-849679: the ONE discriminator between a SHOP boost
+   product ('boost:<CODE>', canonical code UPPERCASE) and a
+   P2P boost-market product ('boost:<listingId>', id starts
+   with 'z', lowercase). Every boost branch in the Stars
+   pipeline asks this helper first — a market id can never
+   be a shop code (no shop code starts with Z, and the
+   canonical shop form is uppercase while ids are not). */
+function tgBoostMktIdOf(product) {
+  const m = /^boost:(z[a-z0-9]{5,39})$/.exec(String(product || ''));
+  return m ? m[1] : '';
 }
 /* Split a canonical evo product (the address inside is raw
    form and itself contains a ':' — hence the anchored regexes,
@@ -11779,8 +11804,15 @@ function tgCommissionQualifies(product) {
      'evospeed:*' (Goliath's rule for the mixed speed-up) —
      and since GG-73541F tgRefEarnQualifies IS this function,
      the referral 1% mirrors it too, on the Stars leg paid. */
+  /* GG-849679: the boost clause matches ONLY the canonical
+     SHOP form ('boost:<CODE>' uppercase) — a P2P boost-market
+     product ('boost:z…', lowercase id) must accrue NEITHER
+     the Gangalee commission NOR the referral 1% (Goliath's
+     rule: boost-market sales carry the item-board tax only).
+     Since tgRefEarnQualifies IS this function, both ledgers
+     are excluded by this one shape check. */
   return s === 'mint' || s === 'bg'
-    || s.startsWith('boost:') || s.startsWith('chest:') || s.startsWith('evo:') || s.startsWith('evospeed:') || s.startsWith('evospeedmix:');
+    || /^boost:[A-Z0-9]{2,24}$/.test(s) || s.startsWith('chest:') || s.startsWith('evo:') || s.startsWith('evospeed:') || s.startsWith('evospeedmix:');
 }
 async function tgCommissionLedger() {
   const blank = { username: TG_COMMISSION_USERNAME, uid: '', starsMilli: 0, gramNano: 0, starsDebtMilli: 0, gramDebtNano: 0, landedStars: 0, landedGramNano: 0, accruedStarsMilli: 0, accruedGramNano: 0, updated: 0 };
@@ -12945,6 +12977,72 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     tgBoostsClean(p, now);
     await tgSavePlayer(p);
     return { kind: 'bg', bgId: drawn };
+  }
+  /* GG-849679 + GG-F70CA2: a P2P PLAYER-BOOST purchase
+     completes HERE, at the single crediting point, exactly
+     like the sibling boards — gated on tgBoostMktIdOf, the
+     ONE discriminator, so a canonical SHOP product
+     ('boost:<CODE>') can never enter this branch and a
+     market id can never reach the shop branch below. The
+     listing is re-read at credit time; no longer live or
+     the buyer's own → throw → credit_failed for the owner's
+     manual review. The buyer receives the instance with the
+     tier's FULL nominal duration starting at settlement
+     (GG-F70CA2: tgBoostTierMs — 90 / 180 / 360 days), NOT
+     the seller's frozen remainder (that remainder governs
+     only the cancel path). The seller is credited price −
+     the shared item-board tax (tgMoskTaxPct off his SYNCED
+     record, split by tgP2pTaxSplit exactly like mosk /
+     arena / huevas). NO Gangalee commission and NO referral
+     1%: tgCommissionQualifies matches only the canonical
+     shop form, so 'boost:z…' accrues neither — the tax is
+     not a commission. */
+  const boostMktId = tgBoostMktIdOf(product);
+  if (boostMktId) {
+    const l = await tgBoostMktGet(boostMktId);
+    if (!l || l.status !== 'live') {
+      throw new Error('boost: listing no longer live: ' + boostMktId);
+    }
+    if (String(l.sellerId) === String(uid)) throw new Error('boost: own listing: ' + boostMktId);
+    const code = String(l.code || '');
+    const rarity = Math.floor(Number(l.rarity) || 0);
+    const tierMs = tgBoostTierMs(rarity);
+    if (!FROG_CTL_FFB_CODES.includes(code) || !(rarity >= 1 && rarity <= 3) || !(tierMs > 0)) {
+      throw new Error('boost: bad listing: ' + boostMktId);
+    }
+    tgBoostsClean(p, now);
+    p.boosts.push({ coll: 'ffb', code, at: now, rarity, ttl: tierMs });
+    tgBgsClean(p);
+    await tgSavePlayer(p);
+    const price = Math.floor(Number(l.priceStars) || 0);
+    const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
+    tgMoskSync(sp);
+    const taxPct = tgMoskTaxPct(sp);
+    const tax = Math.floor(price * taxPct / 100);
+    const net = price - tax;
+    sp.stars = Math.max(0, Math.floor(Number(sp.stars) || 0)) + net;
+    await tgSavePlayer(sp);
+    const split = await tgP2pTaxSplit(price, tax, 'boosttax:' + l.id);
+    if (split.houseStars > 0) {
+      const hp = (await tgGetPlayer(TG_ADMIN_ID)) || tgBlankPlayer(TG_ADMIN_ID, now);
+      hp.stars = Math.max(0, Math.floor(Number(hp.stars) || 0)) + split.houseStars;
+      await tgSavePlayer(hp);
+    }
+    l.status = 'sold';
+    l.buyerId = String(uid);
+    l.paidStars = price;
+    l.taxStars = tax;
+    l.taxPct = taxPct;
+    l.sellerNet = net;
+    l.swampStars = split.swampStars;
+    l.mktgStars = split.mktgStars;
+    l.houseStars = split.houseStars;
+    l.mktgTo = split.mktgTo;
+    l.payMethod = (inv && inv.status === 'balance') ? 'balance' : 'stars';
+    l.chargeId = String(chargeId || '');
+    l.soldAt = now;
+    await tgBoostMktSave(l);
+    return { kind: 'boost', listingId: boostMktId, code, rarity, priceStars: price, taxStars: tax, sellerNet: net };
   }
   if (product.startsWith('boost:')) {
     const b = await tgStarsBoostLunc(product.slice(6));
@@ -14403,6 +14501,110 @@ async function tgArenaQuote(uid, product) {
   return { stars: Math.floor(Number(l.priceStars) || 0), listing: l };
 }
 
+/* ---- GG-849679: the P2P BOOST market store (tg:boostmkt:<id>) ----
+   Frogwitch Part 2 (Goliath): consumable boost instances of
+   rarity 1/2/3 (Rara / Épica / Legendaria) trade player-to-
+   player in Stars, mirroring the moskito / arena markets'
+   instant settlement. An instance is an in-game ledger item,
+   so listing ESCROWS it — the instance leaves the seller's
+   `boosts` in the same write — and the listing record stores
+   the instance's FROZEN remaining ms (frozenMs): while listed
+   the duration clock does NOT run. GG-F70CA2 (Goliath's
+   amendment): on SALE the buyer does NOT receive the frozen
+   remainder — the countdown restarts at the tier's FULL
+   nominal duration (tgBoostTierMs: 90 / 180 / 360 days). The
+   frozen remainder governs ONLY the cancel path: cancel
+   returns the instance to the seller with exactly that
+   remainder, so a list/cancel cycle can never refresh a
+   boost. The seller sets the price (whole Stars, the sibling
+   boards' 1..1,000,000 bounds) and is credited price MINUS
+   the shared item-board tax (tgMoskTaxPct + the GG-14C735
+   tgP2pTaxSplit) in internal Stars. NO Gangalee commission
+   and NO referral 1%: 'boost:z…' is outside both whitelists
+   (tgCommissionQualifies matches only the canonical SHOP
+   'boost:<CODE>' form — see its GG-849679 note). Común
+   (rarity 0) instances and the scales family can NEVER be
+   listed. */
+const TG_BOOSTMKT_MIN_STARS = 1;
+const TG_BOOSTMKT_MAX_STARS = 1000000;
+function tgBoostMktNewId() {
+  return 'z' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+async function tgBoostMktGet(id) {
+  const out = await packPipeline([['GET', tgKey('boostmkt:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+async function tgBoostMktSave(l) {
+  await packPipeline([['SET', tgKey('boostmkt:' + l.id), JSON.stringify(l)]]);
+  return l;
+}
+async function tgBoostMktAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('boostmkt:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the board */ }
+    }
+  }
+  return rows;
+}
+/* The buyer-facing row: what the buyer actually receives —
+   the tier's FULL nominal days (GG-F70CA2), never the
+   seller's frozen remainder (that stays seller-private in
+   the Mine view). */
+function tgBoostMktPublic(l) {
+  const rarity = Math.floor(Number(l.rarity) || 0);
+  return {
+    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    code: String(l.code || ''), rarity,
+    priceStars: Math.floor(Number(l.priceStars) || 0),
+    status: l.status, created: Number(l.created) || 0,
+    fullDays: TG_BOOST_TIER_DAYS[rarity] || 0,
+  };
+}
+/* The seller-side view (tgBoostMine): the public row plus
+   the seller's own frozen remainder and, for a completed
+   sale, the settlement figures. */
+function tgBoostMktMineView(l) {
+  const frozenMs = Math.max(0, Math.floor(Number(l.frozenMs) || 0));
+  return {
+    ...tgBoostMktPublic(l),
+    frozenMs, frozenDays: Math.max(1, Math.ceil(frozenMs / 86400000)),
+    buyerId: String(l.buyerId || ''), soldAt: Number(l.soldAt || 0),
+    paidStars: Math.floor(Number(l.paidStars) || 0), payMethod: String(l.payMethod || ''),
+    taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Number(l.taxPct) || 0,   /* GG-B1C23C: not floored — the 2.5% floor must show as 2.5 */
+    sellerNet: Math.floor(Number(l.sellerNet) || 0),
+    ...tgTaxSplitView(l),
+  };
+}
+/* The buyer-aware price of a boost listing — tgArenaQuote's
+   twin for the 'boost:<listingId>' product: the listing's
+   own price, its seller never its buyer. No wallet gate:
+   boosts are in-game items, nothing is delivered on-chain. */
+async function tgBoostQuote(uid, product) {
+  const id = tgBoostMktIdOf(product);
+  const l = id ? await tgBoostMktGet(id) : null;
+  if (!l) return { error: 'listing not found', status: 404 };
+  if (l.status !== 'live') return { error: 'listing not live', status: 409 };
+  if (String(l.sellerId) === String(uid)) return { error: 'own listing', status: 400 };
+  return { stars: Math.floor(Number(l.priceStars) || 0), listing: l };
+}
+
 /* ---- GG-38B258: the P2P HUEVAS market (tg:huevmkt:<id>) ----
    Goliath's GG-32FE30 design, approved verbatim ("Construyelo"):
    huevas (the points balance) become a sellable good. The
@@ -14594,6 +14796,10 @@ function tgHistoryKind(product) {
   if (s.startsWith('topup:')) return { kind: 'topup' };
   if (s === 'lives') return { kind: 'lives' };
   if (s === 'bg') return { kind: 'bg' };
+  /* GG-849679: a boost-MARKET product carries a listing id,
+     not a boost code — it reads as a plain boost row (the
+     shop branch below would print the raw id as a code). */
+  if (tgBoostMktIdOf(s)) return { kind: 'boost', code: '' };
   if (s.startsWith('boost:')) return { kind: 'boost', code: s.slice(6, 30) };
   if (s.startsWith('chest:')) return { kind: 'chest', code: s.slice(6, 30) }; /* GG-B68DE2 */
   if (s.startsWith('evospeed:')) return { kind: 'evospeed' };
@@ -15200,6 +15406,20 @@ function tgBoostsView(p, now) {
     out.push({ coll: b.coll, code: b.code, at: Number(b.at), daysLeft: Math.max(1, Math.ceil(left / 86400000)), rarity: tgBoostRarity(b), msLeft: Math.floor(left) });
   }
   return out;
+}
+/* GG-F70CA2 (Goliath, amending GG-849679): the NOMINAL full
+   duration of each tradeable tier — what a boost-market
+   BUYER receives at settlement, whatever remained on the
+   seller's instance. The figures are the combine ladder's
+   own sums (two fresh instances of the tier below): Rara
+   90 days, Épica 180, Legendaria 360. The seller's frozen
+   remainder is NEVER what a buyer gets; it only governs
+   the cancel path (a list/cancel cycle must never refresh
+   a boost). */
+const TG_BOOST_TIER_DAYS = { 1: 90, 2: 180, 3: 360 };
+function tgBoostTierMs(rarity) {
+  const d = TG_BOOST_TIER_DAYS[Math.floor(Number(rarity) || 0)] || 0;
+  return d * 86400000;
 }
 /* GG-9870F4: the player's EQUIPPED boost instances, persisted on
    the record by tgBoostEquip (the page's equip selection used to
@@ -17471,7 +17691,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '52fd98-1';
+const TG_PVP_BUILD = '849679-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -18798,6 +19018,39 @@ export async function tgHandler(req, res) {
         taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL, taxFloorPct: TG_MOSK_TAX_FLOOR_PCT,
       });
     }
+    /* Public read (no initData), GG-849679: the P2P BOOST
+       board — live listings only, newest first, each with
+       its code+rarity sale stats attached (GG-7A9C0C shape).
+       Buying runs through the Stars payment paths (product
+       'boost:<id>'); the public row serves the tier's FULL
+       days the buyer receives (GG-F70CA2), never the
+       seller's frozen remainder. */
+    if (action === 'tgBoostList') {
+      const all = await tgBoostMktAll();
+      const boostAgg = tgAggSales(all,
+        (l) => l.status === 'sold',
+        (l) => String(l.code || '') + ':' + Math.floor(Number(l.rarity) || 0),
+        (l) => Number(l.paidStars || l.priceStars || 0),
+        (l) => Number(l.soldAt || l.paidAt || l.created || 0),
+        null);
+      const live = all
+        .filter(l => l && l.status === 'live')
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map((l) => {
+          const pub = tgBoostMktPublic(l);
+          pub.stats = tgSaleStatView(boostAgg.get(String(l.code || '') + ':' + Math.floor(Number(l.rarity) || 0)), false, Date.now());
+          return pub;
+        });
+      return res.status(200).json({
+        ok: true, listings: live,
+        minStars: TG_BOOSTMKT_MIN_STARS, maxStars: TG_BOOSTMKT_MAX_STARS,
+        /* The boost sale tax is the shared item-board tax —
+           the board advertises the same base/off figures
+           tgMoskList serves. */
+        taxPct: TG_MOSK_TAX_PCT, taxOffPerBrill: TG_MOSK_TAX_OFF_BRILL, taxFloorPct: TG_MOSK_TAX_FLOOR_PCT,
+        tierDays: TG_BOOST_TIER_DAYS,
+      });
+    }
     /* Public read (no initData), GG-38B258: the P2P HUEVAS
        board — live lots only, newest first, the moskito
        board's shape plus the lot bounds and the same tax
@@ -19563,6 +19816,16 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         priced = { stars: q.stars, title: 'Frog Fight Huevas', desc: 'A lot of huevas (spawn) from another player — they land in your balance the moment the payment settles, and the seller receives the price minus the market tax. / Un lote de huevas de otro jugador — llegan a tu saldo en cuanto el pago se confirma, y el vendedor recibe el precio menos el impuesto del mercado.' };
         invExtra.huevas = { listingId: product.slice(7) };
+      } else if (tgBoostMktIdOf(product)) {
+        /* GG-849679: a P2P PLAYER-BOOST listing — priced from
+           the listing record (the seller's own Stars price),
+           like the sibling boards' quotes. The discriminator
+           keeps a canonical shop 'boost:<CODE>' on the
+           generic tgStarsPriceFor path below. */
+        const q = await tgBoostQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        priced = { stars: q.stars, title: 'Frog Fight Boost', desc: 'A rare boost from another player — it lands in your inventory the moment the payment settles, with its full tier duration, and the seller receives the price minus the market tax. / Un potenciador raro de otro jugador — llega a tu inventario en cuanto el pago se confirma, con la duración completa de su rareza, y el vendedor recibe el precio menos el impuesto del mercado.' };
+        invExtra.boost = { listingId: tgBoostMktIdOf(product) };
       } else if (product.startsWith('pvp:')) {
         /* GG-BBEF86: while PvP TEST MODE is on, the stake is
            payable ONLY from the internal Stars balance — a
@@ -19716,6 +19979,17 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         stars = q.stars;
         invCtx.huevas = { listingId: product.slice(7) };
+      } else if (tgBoostMktIdOf(product)) {
+        /* GG-849679: a P2P player-boost listing paid from the
+           internal Stars balance — priced by the SAME
+           tgBoostQuote the invoice path uses; the debit +
+           credit below drive it through tgStarsApplyCredit's
+           boost-market branch, the identical settlement an
+           invoice payment produces. */
+        const q = await tgBoostQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        stars = q.stars;
+        invCtx.boost = { listingId: tgBoostMktIdOf(product) };
       } else if (product.startsWith('pvp:')) {
         /* GG-F64503: a PvP challenge stake CAN be paid from
            the internal Stars balance — priced by the SAME
@@ -21017,9 +21291,56 @@ export async function tgHandler(req, res) {
       const committed = new Set();
       for (const st of (Array.isArray(p.caves) ? p.caves : [])) if (!st.claimed) for (const b of st.boosts) committed.add(tgEqKey(b));
       if (committed.has(ka) || committed.has(kb)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'boost committed to another stay', code: 'boost_committed' });
+      /* GG-A59700: the combine FEE — the player's choice of
+         currency (payWith 'huevas' | 'madera'), flat for every
+         tier step, priced from the live config (alchemyHuevas
+         / alchemyMadera, panel-editable). 'huevas' debits the
+         spendable points ONLY (BURN semantics — totalPoints,
+         the lifetime counter, never moves); 'madera' debits
+         moskPalo. The balance verdict lands HERE, after every
+         other validation and BEFORE the exactly-once claim:
+         insufficient in the CHOSEN currency → 409 and the
+         whole combine is a no-op (neither boost consumed, no
+         partial debit). A replay never reaches this block —
+         the dup GET above answers first, and a lost NX race
+         answers dup before any debit too — so the fee is
+         charged exactly once, inside the same tgSavePlayer
+         as the consume + grant below. A request with NO
+         payWith is a pre-fee client and combines without a
+         fee (the shipped page always sends payWith; the
+         tolerance keeps older builds working). */
+      const payWith = String(body.payWith || '').trim().toLowerCase();
+      let alchFee = null;
+      if (payWith === 'huevas' || payWith === 'madera') {
+        const prices = await tgGetPrices();
+        if (payWith === 'huevas') {
+          const amt = Math.max(0, Math.floor(Number(prices.alchemyHuevas) || 0));
+          if (amt > 0) {
+            if (Math.max(0, Math.floor(Number(p.points) || 0)) < amt) {
+              return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient huevas', code: 'insufficient_huevas' });
+            }
+            alchFee = { payWith: 'huevas', amount: amt };
+          }
+        } else {
+          const amt = Math.max(0, Math.floor(Number(prices.alchemyMadera) || 0));
+          if (amt > 0) {
+            tgMoskSync(p);
+            if (Math.max(0, Math.floor(Number(p.moskPalo) || 0)) < amt) {
+              return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient madera', code: 'insufficient_madera' });
+            }
+            alchFee = { payWith: 'madera', amount: amt };
+          }
+        }
+      } else if (payWith !== '') {
+        return res.status(400).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'bad payWith', code: 'bad_paywith' });
+      }
       const nx = await packPipeline([['SET', tgKey('alch:' + uid + ':' + combineId), '1', 'NX', 'EX', '86400']]);
       if (!(nx && nx[0] && nx[0].result)) {
         return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      if (alchFee) {
+        if (alchFee.payWith === 'huevas') p.points = Math.max(0, Math.floor(Number(p.points) || 0)) - alchFee.amount;
+        else p.moskPalo = Math.max(0, Math.floor(Number(p.moskPalo) || 0)) - alchFee.amount;
       }
       const remA = Number(ia.at) + tgBoostTtlMs(ia) - now;
       const remB = Number(ib.at) + tgBoostTtlMs(ib) - now;
@@ -21028,7 +21349,7 @@ export async function tgHandler(req, res) {
       p.boosts.push(result);
       await tgSavePlayer(p);
       const s2 = await tgGetState(uid);
-      return res.status(200).json({ ...(await tgPublic(p, s2, '')), alchemy: { code: result.code, rarity: result.rarity, at: result.at, ttlMs: result.ttl } });
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), alchemy: { code: result.code, rarity: result.rarity, at: result.at, ttlMs: result.ttl, fee: alchFee } });
     }
 
     /* List a moskito lot: >= TG_MOSK_MIN_LOT[type] of one class
@@ -21340,6 +21661,162 @@ export async function tgHandler(req, res) {
         .sort((a, b) => (Number(b.soldAt) || 0) - (Number(a.soldAt) || 0))
         .map(tgArenaMineView);
       return res.status(200).json({ ok: true, tg: true, mine, bought });
+    }
+
+    /* GG-849679: list ONE tradeable boost instance (rarity
+       1/2/3 consumable) at the seller's own whole-Star price.
+       ESCROW: the instance leaves the seller's boosts in the
+       same write; its remaining ms FREEZE on the listing
+       record (frozenMs — the duration clock does not run
+       while listed; GG-F70CA2: the frozen remainder governs
+       only the cancel path, a sale pays the buyer the tier's
+       full nominal duration). Refusals move NOTHING: rarity
+       0 (boost_not_tradeable — Común can never be sold), a
+       scale or non-consumable (boost_not_tradeable), equipped
+       (boost_equipped), committed to an unclaimed cave stay
+       (boost_committed), not owned (boost_not_owned), bad
+       price (boost_price). NX-claimed per sellId, the sibling
+       boards' replay discipline (dup before any verdict). */
+    if (action === 'tgBoostSell') {
+      const bw = (body.boost && typeof body.boost === 'object') ? body.boost : {};
+      const instRef = { coll: bw.coll === 'ffbp' ? 'ffbp' : 'ffb', code: String(bw.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24), at: Math.floor(Number(bw.at) || 0) };
+      if (!instRef.code || !instRef.at) return res.status(400).json({ ok: false, error: 'bad boost', code: 'bad_boost' });
+      const priceRaw = Number(body.priceStars);
+      const price = Math.floor(priceRaw);
+      if (!Number.isInteger(priceRaw) || price !== priceRaw || price < TG_BOOSTMKT_MIN_STARS || price > TG_BOOSTMKT_MAX_STARS) {
+        return res.status(400).json({ ok: false, error: 'bad price', code: 'boost_price', minStars: TG_BOOSTMKT_MIN_STARS, maxStars: TG_BOOSTMKT_MAX_STARS });
+      }
+      const sellId = String(body.sellId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(sellId)) return res.status(400).json({ ok: false, error: 'bad sell id' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      tgCaveNorm(p);
+      const s = await tgGetState(uid);
+      const seenSell = await packPipeline([['GET', tgKey('boostsell:' + uid + ':' + sellId)]]);
+      if (seenSell && seenSell[0] && seenSell[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      const key = tgEqKey(instRef);
+      const inst = (Array.isArray(p.boosts) ? p.boosts : []).find((b) => tgEqKey(b) === key);
+      if (!inst) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'boost not owned', code: 'boost_not_owned' });
+      if (inst.coll !== 'ffb' || !FROG_CTL_FFB_CODES.includes(inst.code)) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not a consumable boost', code: 'boost_not_tradeable' });
+      }
+      const rarity = tgBoostRarity(inst);
+      if (rarity < 1) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'common boosts cannot be sold', code: 'boost_not_tradeable' });
+      }
+      tgEqBoostsClean(p);
+      const eqKeys = new Set((Array.isArray(p.eqBoosts) ? p.eqBoosts : []).map(tgEqKey));
+      if (eqKeys.has(key)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'boost equipped', code: 'boost_equipped' });
+      const committed = new Set();
+      for (const st of (Array.isArray(p.caves) ? p.caves : [])) if (!st.claimed) for (const b of st.boosts) committed.add(tgEqKey(b));
+      if (committed.has(key)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'boost committed to another stay', code: 'boost_committed' });
+      const frozenMs = Number(inst.at) + tgBoostTtlMs(inst) - now;
+      if (!(frozenMs > 0)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'boost expired', code: 'boost_expired' });
+      const nx = await packPipeline([['SET', tgKey('boostsell:' + uid + ':' + sellId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      p.boosts = p.boosts.filter((b) => tgEqKey(b) !== key);
+      await tgSavePlayer(p);
+      const listing = {
+        id: tgBoostMktNewId(), sellerId: uid, sellerName: p.name || '',
+        code: inst.code, rarity, priceStars: price,
+        instAt: Number(inst.at) || 0, frozenMs: Math.floor(frozenMs),
+        status: 'live', created: now,
+        buyerId: '', paidStars: 0, taxStars: 0, taxPct: 0, sellerNet: 0,
+        payMethod: '', chargeId: '', soldAt: 0,
+      };
+      await tgBoostMktSave(listing);
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), listing: tgBoostMktPublic(listing) });
+    }
+
+    /* GG-849679: cancel a boost listing — the seller only, a
+       live listing only, exactly-once by the status flip.
+       The escrowed instance returns with its FROZEN remainder
+       (at = now, ttl = frozenMs): the time it spent listed
+       never counts, and the remainder is never refreshed
+       (GG-F70CA2 — a list/cancel cycle gains nothing). */
+    if (action === 'tgBoostCancel') {
+      const id = String(body.id || '').trim();
+      if (!/^z[a-z0-9]{5,39}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const l = await tgBoostMktGet(id);
+      if (!l || l.status !== 'live') return res.status(404).json({ ok: false, error: 'not found' });
+      if (String(l.sellerId) !== uid) return res.status(403).json({ ok: false, error: 'not seller' });
+      const now = Date.now();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      const frozenMs = Math.max(0, Math.floor(Number(l.frozenMs) || 0));
+      const rarity = Math.floor(Number(l.rarity) || 0);
+      const back = { coll: 'ffb', code: String(l.code || ''), at: now };
+      if (rarity > 0) back.rarity = rarity;
+      if (frozenMs > 0 && frozenMs !== TG_BOOST_TTL_MS) back.ttl = frozenMs;
+      p.boosts.push(back);
+      await tgSavePlayer(p);
+      l.status = 'cancelled';
+      l.cancelledAt = now;
+      await tgBoostMktSave(l);
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), listing: tgBoostMktMineView(l) });
+    }
+
+    /* GG-849679: the caller's own boost listings (every
+       state, newest first; sold rows age out of the VIEW 24h
+       after the sale — GG-93D9C0, records never deleted)
+       plus his boost purchases. */
+    if (action === 'tgBoostMine') {
+      const all = await tgBoostMktAll();
+      const mine = all
+        .filter(l => l && String(l.sellerId) === uid)
+        .filter(l => l.status !== 'sold' || tgSaleHistoryKeep(l, 'soldAt', Date.now()))
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map(tgBoostMktMineView);
+      const bought = all
+        .filter(l => l && String(l.buyerId || '') === uid && l.status === 'sold')
+        .sort((a, b) => (Number(b.soldAt) || 0) - (Number(a.soldAt) || 0))
+        .map(tgBoostMktMineView);
+      return res.status(200).json({ ok: true, tg: true, mine, bought });
+    }
+
+    /* GG-06E309: ONE-TIME owner test grant — +8 fresh Común
+       instances (standard 45-day life) of EACH of the nine
+       consumable codes to the OWNER's own record, so he can
+       fuse and trade-test the Frogwitch ladder himself.
+       Owner-only (uid must be TG_ADMIN_ID — the grant lands
+       on the caller's record, and only the owner can call
+       it). Exactly-once: the NX claim tg:boostgrant:gg06e309
+       has no expiry; a replay answers already:true and
+       grants nothing twice. Instances are stamped 1s apart
+       so every one carries a distinct identity key (the
+       combine flow pairs instances by key). Nothing else on
+       the record moves — no stars, points or gram. */
+    if (action === 'tgAdminBoostGrant06E309') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const now = Date.now();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      const s = await tgGetState(uid);
+      const seenGrant = await packPipeline([['GET', tgKey('boostgrant:gg06e309')]]);
+      if (seenGrant && seenGrant[0] && seenGrant[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), ok: true, already: true });
+      }
+      const nx = await packPipeline([['SET', tgKey('boostgrant:gg06e309'), '1', 'NX']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), ok: true, already: true });
+      }
+      for (const code of FROG_CTL_FFB_CODES) {
+        for (let i = 0; i < 8; i++) p.boosts.push({ coll: 'ffb', code, at: now - i * 1000 });
+      }
+      await tgSavePlayer(p);
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), granted: { perCode: 8, codes: FROG_CTL_FFB_CODES.length, total: 8 * FROG_CTL_FFB_CODES.length } });
     }
 
     /* GG-F8EF2C: one-time migration, owner-only — convert the
