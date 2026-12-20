@@ -6129,6 +6129,83 @@ function ffmktMineCard(l, kind){
   if (kind === 'purchase' && l.status === 'paid_pending_transfer') h += '<button type="button" class="cancel" data-tgmkt-verify="' + esc(l.id) + '">' + esc(t('tgmktVerify')) + '</button>';
   return h + '</div>';
 }
+/* GG-86495C: the MIS VENTAS sheet also carries the player's
+   live listings on the OTHER three boards (moskitos, arenas,
+   huevas). Until now ffmktLoadMine read tgMarketMine only, so
+   a player whose only listing stood on another board was told
+   "Aún no tienes publicaciones" while his lot was live and
+   visible to buyers (Berserk's 600-huevas lot, Dec 20, 2026).
+   The sections below render ONLY live rows, in the VENDER
+   folder's own shapes and cancel discipline (GG-21D864 /
+   GG-38B258): moskito lots collapse into ONE row per type
+   whose CANCELAR walks every live lot of that type through
+   tgMoskCancel {id}; arenas stay one row + one tgArenaCancel
+   {id} per listing; huevas lots collapse into ONE grouped row
+   whose CANCELAR walks every live lot through tgHuevasCancel
+   {listingId}. Sold history stays the fighter section's own —
+   the other boards' mine views keep their GG-93D9C0 24h
+   window server-side and are not re-rendered here. The empty
+   line now shows only when all FOUR boards hold nothing live
+   for the player. */
+const FF_MINE_MOSK_ART = { palo: 'mosk-art/palo.webp', plata: 'mosk-art/plata.webp', brill: 'mosk-art/brill.webp' };
+const FF_MINE_MOSK_TYPES = ['palo', 'plata', 'brill'];
+function ffMineIsEs(){ return String(lang || 'en').slice(0, 2) === 'es'; }
+function ffMineMoskName(tp){
+  return ffMineIsEs()
+    ? ({ palo: '🪵 Madera', plata: '🥈 Plata', brill: '💎 Moskito brillante' }[tp] || tp)
+    : ({ palo: '🪵 Wood', plata: '🥈 Silver', brill: '💎 Brilliant moskito' }[tp] || tp);
+}
+function ffMineBgName(id){
+  try {
+    const cat = window.TG_BG_CATALOG || [];
+    for (let i = 0; i < cat.length; i++) if (cat[i].id === id) return ffMineIsEs() ? cat[i].nameEs : cat[i].nameEn;
+  } catch (e) {}
+  return '#' + id;
+}
+/* One live-listing row in the VENDER folder's row shape
+   (image · name / ⭐ line · red CANCELAR). */
+function ffMineRow(img, name, desc, btnAttrs){
+  return '<div class="ffbRowItem"><img src="' + esc(img) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+    + '<div class="ffbRowMain"><div class="ffbRowTop"><b>' + esc(name) + '</b></div>'
+    + (desc ? '<span class="fx">' + esc(desc) + '</span>' : '')
+    + '</div>'
+    + '<button type="button" ' + btnAttrs + ' class="tgSellCancelBtn">' + esc(t('ffmktCancel')) + '</button>'
+    + '</div>';
+}
+/* The added sections' cancels — the VENDER folder's
+   discipline: sequential calls off the sheet's last mine
+   read, a lot no longer live when its turn comes answers
+   ok:false and counts as DONE (not an error), and the sheet
+   repaints from the server afterwards either way. */
+async function ffMineCancelMoskGroup(type, btn){
+  const lots = (window.__tgMineMosk || []).filter(l => l && l.status === 'live' && l.type === type);
+  if (btn) btn.disabled = true;
+  let answered = false;
+  for (const l of lots) {
+    try { const d = await tgmktCall('tgMoskCancel', { id: l.id }); if (d) answered = true; } catch (e) {}
+  }
+  if (answered) ffmktStat(esc(t('ffmktCancelled')));
+  ffmktLoadMine();
+}
+async function ffMineCancelHuevasGroup(btn){
+  const lots = (window.__tgMineHuevas || []).filter(l => l && l.status === 'live');
+  if (btn) btn.disabled = true;
+  let answered = false;
+  for (const l of lots) {
+    try { const d = await tgmktCall('tgHuevasCancel', { listingId: l.id }); if (d) answered = true; } catch (e) {}
+  }
+  if (answered) ffmktStat(esc(t('ffmktCancelled')));
+  ffmktLoadMine();
+}
+async function ffMineCancelArena(id, btn){
+  if (btn) btn.disabled = true;
+  try {
+    const d = await tgmktCall('tgArenaCancel', { id });
+    if (d && d.ok) ffmktStat(esc(t('ffmktCancelled')));
+    else ffmktStat('❌ ' + esc((d && d.error) || 'failed'));
+  } catch (e) { ffmktStat('❌ ' + esc(String((e && e.message) || e))); }
+  ffmktLoadMine();
+}
 async function ffmktLoadMine(){
   const box = $('ffmktMine'); if (!box) return;
   let sales = [], purchases = [];
@@ -6137,11 +6214,49 @@ async function ffmktLoadMine(){
     if (j && j.ok) { sales = j.sales || []; purchases = j.purchases || []; }
   } catch (e) {}
   window.__tgMineSales = sales;
+  /* GG-86495C: the other three boards' own rows ride the
+     same refresh (parallel, each failure-tolerant — one bad
+     answer never blanks the sheet). */
+  let moskMine = [], arenaMine = [], huevasMine = [];
+  const extra = await Promise.all([
+    tgmktCall('tgMoskMine', {}).catch(() => null),
+    tgmktCall('tgArenaMine', {}).catch(() => null),
+    tgmktCall('tgHuevasMine', {}).catch(() => null)
+  ]);
+  if (extra[0] && extra[0].ok) moskMine = extra[0].mine || [];
+  if (extra[1] && extra[1].ok) arenaMine = extra[1].mine || [];
+  if (extra[2] && extra[2].ok) huevasMine = extra[2].mine || [];
+  window.__tgMineMosk = moskMine;
+  window.__tgMineArena = arenaMine;
+  window.__tgMineHuevas = huevasMine;
   const live = sales.filter(l => l.status === 'live');
   const sold = sales.filter(l => l.status !== 'live');
+  const liveMosk = moskMine.filter(l => l && l.status === 'live');
+  const liveArena = arenaMine.filter(l => l && l.status === 'live');
+  const liveHuevas = huevasMine.filter(l => l && l.status === 'live');
   let h = '';
-  if (!live.length) h += '<p class="note">' + esc(t('ffmktMineEmpty')) + '</p>';
+  if (!live.length && !liveMosk.length && !liveArena.length && !liveHuevas.length) h += '<p class="note">' + esc(t('ffmktMineEmpty')) + '</p>';
   h += live.map(l => ffmktMineCard(l, 'live')).join('');
+  if (liveMosk.length) {
+    h += '<p class="note" style="margin-top:10px"><b>🦟 Moskitos</b></p>';
+    const byType = {};
+    liveMosk.forEach(l => { (byType[l.type] = byType[l.type] || []).push(l); });
+    h += FF_MINE_MOSK_TYPES.filter(tp => byType[tp]).map(tp => {
+      let gQty = 0, gStars = 0;
+      byType[tp].forEach(x => { gQty += Number(x.qty || 0); gStars += Number(x.totalStars || 0); });
+      return ffMineRow(FF_MINE_MOSK_ART[tp], ffMineMoskName(tp) + ' × ' + gQty, '⭐ ' + gStars, 'data-mine-mosk-group="' + tp + '"');
+    }).join('');
+  }
+  if (liveArena.length) {
+    h += '<p class="note" style="margin-top:10px"><b>🏟️ Arenas</b></p>';
+    h += liveArena.map(l => ffMineRow('bgs/bg-' + Number(l.bgId) + '.webp', ffMineBgName(Number(l.bgId)), '⭐ ' + Number(l.priceStars || 0), 'data-mine-arena-cancel="' + esc(l.id) + '"')).join('');
+  }
+  if (liveHuevas.length) {
+    h += '<p class="note" style="margin-top:10px"><b>🥚 Huevas</b></p>';
+    let hQty = 0, hStars = 0;
+    liveHuevas.forEach(x => { hQty += Number(x.qty || 0); hStars += Number(x.totalStars || 0); });
+    h += ffMineRow('', (ffMineIsEs() ? '🥚 Huevas' : '🥚 Spawn') + ' × ' + hQty, '⭐ ' + hStars, 'data-mine-huevas-group="1"');
+  }
   if (sold.length) {
     h += '<p class="note" style="margin-top:10px"><b>' + esc(t('tgmktSales')) + '</b></p>' + sold.map(l => ffmktMineCard(l, 'sale')).join('');
   }
@@ -6152,6 +6267,9 @@ async function ffmktLoadMine(){
   box.querySelectorAll('[data-tgmkt-cancel]').forEach(b => { b.onclick = () => ffmktCancelListing(b.dataset.tgmktCancel); });
   box.querySelectorAll('[data-tgmkt-transfer]').forEach(b => { b.onclick = () => tgmktTransferNft(b.dataset.tgmktTransfer); });
   box.querySelectorAll('[data-tgmkt-verify]').forEach(b => { b.onclick = () => tgmktVerifyListing(b.dataset.tgmktVerify); });
+  box.querySelectorAll('[data-mine-mosk-group]').forEach(b => { b.onclick = () => ffMineCancelMoskGroup(b.dataset.mineMoskGroup, b); });
+  box.querySelectorAll('[data-mine-arena-cancel]').forEach(b => { b.onclick = () => ffMineCancelArena(b.dataset.mineArenaCancel, b); });
+  box.querySelectorAll('[data-mine-huevas-group]').forEach(b => { b.onclick = () => ffMineCancelHuevasGroup(b); });
 }
 /* GG-436BF9: the MIS VENTAS sheet open/close — the market
    home's 📋 Mis ventas row calls window.__ffmktOpenMine
@@ -7329,7 +7447,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'b92c9a-1';
+const PVP_BUILD = '86495c-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
