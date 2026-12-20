@@ -987,7 +987,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.0';
+window.GAME_VERSION = '1.0.1';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2010,23 +2010,23 @@ body.playing #tgStrip{display:none!important}
            (window.__tgArenaItem) fresh and answers the
            state-push applies; only its in-view board
            render is gone. -->
-      <!-- GG-38B258: the P2P HUEVAS market — its own section of
-           this view (Goliath, the GG-32FE30 design): huevas
-           trade player-to-player in lots of 100+ at the
-           seller's own Stars price. ONE buyer folder (huevas
-           are a single item, the moskito folders' pattern)
-           opens #tgHuevasListSheet with the buyable lots;
-           buying runs through the SAME Stars pay sheet as
-           every good here (kind 'huevas') and the seller
-           receives the price minus the moskito sale tax.
-           SELLING is owners-only and lives in the 💰 VENDER
-           🥚 folder (in the #tgSellSheet since GG-497D74).
-           The module after the arena module
-           drives it (tgHuevasList / tgHuevasSell /
-           tgHuevasCancel / tgHuevasMine). -->
-      <div class="subTitle" style="margin:14px 0 4px">🥚 <span id="tgHuevasMktTitle">HUEVAS MARKET</span></div>
-      <p class="note" id="tgHuevasMktNote" style="margin:2px 0 8px"></p>
-      <div id="tgHuevasMktBody"></div>
+      <!-- GG-FEE1E2 (cleanup): the 🥚 HUEVAS MARKET section
+           that sat here (GG-38B258: the title + note +
+           #tgHuevasMktBody with the ONE buyer folder of
+           GG-765C2E) is GONE — it duplicated the GG-7A9C0C
+           market home above it (the 🥚 Huevas category row +
+           grid + detail sheet, fed by the home's own
+           tgHuevasList read). The huevas module still runs
+           its board load (tgHuevasList): it keeps the pay
+           sheet's snapshot (window.__tgHuevasItem) fresh and
+           answers the VENDER folder's reload hook
+           (__tgHuevasReloadMine); only its in-view board
+           render is gone — renderBoard is null-guarded on
+           the body element, the GG-EA82BF pattern. SELLING
+           stays owners-only in the 💰 VENDER 🥚 folder
+           (in the #tgSellSheet since GG-497D74), and the
+           seller's own lots also ride MIS VENTAS
+           (GG-86495C). -->
       <!-- GG-E358D9: the standalone SELL AN ARENA form is
            GONE — arenas sell from the 💰 VENDER 🏟️ folder
            (in the #tgSellSheet since GG-497D74).
@@ -7477,7 +7477,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '09913b-1';
+const PVP_BUILD = 'fee1e2-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -16018,12 +16018,20 @@ discountMaxPct of the price);
    viewer's OWN lots never render in his buyer folder.
    SELLING is OWNERS-ONLY and lives in the 💰 VENDER card's
    🥚 folder — there is no sell form here. ES/EN; every other
-   language gets EN. */
+   language gets EN.
+   GG-FEE1E2 (cleanup): the in-view board section this module
+   used to paint (#tgHuevasMktBody + the title/note above it)
+   is GONE — huevas buying lives on the GG-7A9C0C market home
+   (the 🥚 Huevas category row + grid + detail sheet, fed by
+   the home's own tgHuevasList read). The module still runs:
+   its board load keeps the pay sheet's huevas snapshot
+   (window.__tgHuevasItem) fresh and answers the VENDER
+   folder's reload hook (__tgHuevasReloadMine); only
+   renderBoard's paint is guarded away. */
 (function(){
   'use strict';
   var API = '/api/luna-games?tg=1';
   var mBody = document.getElementById('tgHuevasMktBody');
-  if (!mBody) return;
   var board = [];           /* tgHuevasList rows */
   var boardLoaded = false;
   var minLot = 100;
@@ -16068,6 +16076,7 @@ discountMaxPct of the price);
     return board.filter(function(l){ return l.status === 'live' && !(me && String(l.sellerId) === me); });
   }
   function renderBoard(){
+    if (!mBody) return;   /* GG-FEE1E2: the in-view board is gone; the snapshot above stays live */
     var L = S();
     var lots = buyable();
     mBody.innerHTML = '<button type="button" class="ffbFolder" data-huevasfolder="1"><span>' + escH(L.folder) + '</span><span class="cnt">' + lots.length + ' ›</span></button>';
