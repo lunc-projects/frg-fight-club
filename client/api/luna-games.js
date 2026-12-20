@@ -23859,6 +23859,343 @@ export async function ggHandler(req, res) {
 }
 /* goliath-page:end */
 
+/* studio-seat:start — LUNC DEV STUDIO CUSTOMER SEATS
+   (client/public/build/, client/public/seat/,
+   client/public/seat-admin-k9x4/). Tom's order Dec 19, 2026, from
+   the studio-seat plan (~/workspace/proactivity/2026-12-19-studio-
+   seat-plan/): the public build page is free to look and configure;
+   buying gets ONE promo code; the code opens the customer's private
+   seat — project sheet, status tracker, preview links, a revision
+   request box counted against the seat's rounds, and a direct chat
+   thread with the Studio. One code = one project. No token meter,
+   nothing builds free, and this endpoint holds no keys, signs
+   nothing and never asks for a seed — it moves text only.
+   Reached via /api/luna-games?seat=1 (folded into this router for
+   the same 12-function-cap reason as every block here). Records
+   live in the shared store (packPipeline) under the seat:
+   namespace:
+   - seat:code:<sha256 of normalised code> -> seat id. The RAW code
+     is never stored anywhere; it is returned exactly once, by
+     seatIssue, to the Studio side that created the seat.
+   - seat:rec:<id> -> the seat record (JSON).
+   - seat:index -> newest-first seat id list (capped).
+   - seat:ownerhash -> the Studio owner code's SHA-256 (kava-code
+     pattern: while unset, SEAT_OWNER_BOOTSTRAP_HASH rules; the
+     first seatSetOwner replaces it and the bootstrap stops
+     working). The stored hash itself is never returned.
+   Customer actions (seatOpen / seatRequest / seatChat) carry only
+   the code's SHA-256 (hashed in the customer's browser, kava-code
+   style) and sit behind the same per-IP brute-force rail as
+   kava-code: 8 failures inside 15 minutes lock that IP for 15
+   minutes; a success clears the counter.
+   Studio actions (seatIssue / seatList / seatView / seatStage /
+   seatPreview / seatReply / seatReqDone / seatSetOwner) require
+   the owner code hash — or the shared runner secret (sdRunnerOk),
+   the same gate ggList/ggReply use, so Muse's tooling can work
+   the seats exactly like Goliath's queue.
+   Revision rules (the plan's limits, enforced here, not just
+   displayed): while the stage is received/building/preview a
+   customer request is a REVISION and consumes one round; with the
+   rounds used up it is refused (extra work = new quote, new code).
+   After delivery (stage delivered/support) a request is a SUPPORT
+   request — free, but only inside the support window
+   (delivery + the seat's supportDays); after the window it is
+   refused. Chat is never counted. */
+const SEAT_STAGES = ['received', 'building', 'preview', 'delivered', 'support'];
+const SEAT_INDEX_CAP = 200;
+const SEAT_LIST_N = 50;
+const SEAT_MSG_CAP = 200;
+const SEAT_ID_RE = /^SEAT-[A-Z0-9]{6}$/;
+const SEAT_REQ_RE = /^RQ-[A-Z0-9]{6}$/;
+const SEAT_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const SEAT_OWNER_KEY = 'seat:ownerhash';
+const SEAT_OWNER_BOOTSTRAP_HASH = 'eebaba90eb487ed796e93d7cee47b7258d2988b3fe7496552e5e2127ebb823a4';
+const SEAT_MAX_FAILS = 8;
+const SEAT_FAIL_WINDOW_SEC = 15 * 60;
+const SEAT_LOCKOUT_SEC = 15 * 60;
+const SEAT_DEFAULT_REVISIONS = 3;
+const SEAT_DEFAULT_SUPPORT_DAYS = 30;
+
+function seatNormCode(v) {
+  return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+function seatHashCode(v) {
+  return crypto.createHash('sha256').update(seatNormCode(v)).digest('hex');
+}
+function seatRandSeg(n) {
+  let s = '';
+  for (let i = 0; i < n; i++) s += SEAT_CODE_ALPHABET[crypto.randomInt(SEAT_CODE_ALPHABET.length)];
+  return s;
+}
+function seatNewId(prefix) {
+  return prefix + '-' + (Date.now().toString(36) + crypto.randomBytes(3).toString('hex')).toUpperCase().slice(-6);
+}
+
+async function seatGetSeat(id) {
+  const out = await packPipeline([['GET', 'seat:rec:' + id]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+async function seatSaveSeat(rec) {
+  await packPipeline([['SET', 'seat:rec:' + rec.id, JSON.stringify(rec)]]);
+  return rec;
+}
+async function seatFindByCodeHash(hash) {
+  const out = await packPipeline([['GET', 'seat:code:' + hash]]);
+  const id = out && out[0] && out[0].result;
+  if (!id || !SEAT_ID_RE.test(String(id))) return null;
+  return seatGetSeat(String(id));
+}
+
+/* Brute-force rail — the kava-code pattern, seat namespace, shared
+   store (packPipeline) instead of the primary-only pipeline. */
+async function seatLockState(tag) {
+  const out = await packPipeline([['GET', 'seat:lock:' + tag], ['TTL', 'seat:lock:' + tag]]);
+  const locked = !!(out[0] && out[0].result);
+  const ttl = out[1] && typeof out[1].result === 'number' && out[1].result > 0 ? out[1].result : SEAT_LOCKOUT_SEC;
+  return { locked, retryAfterSec: locked ? ttl : 0 };
+}
+async function seatRecordFail(tag) {
+  const out = await packPipeline([['INCR', 'seat:fail:' + tag]]);
+  const n = (out[0] && out[0].result) || 0;
+  if (n === 1) {
+    try { await packPipeline([['EXPIRE', 'seat:fail:' + tag, SEAT_FAIL_WINDOW_SEC]]); } catch (e) { /* window is best-effort */ }
+  }
+  if (n >= SEAT_MAX_FAILS) {
+    await packPipeline([['SET', 'seat:lock:' + tag, '1', 'EX', SEAT_LOCKOUT_SEC], ['DEL', 'seat:fail:' + tag]]);
+    return true;
+  }
+  return false;
+}
+async function seatClearFails(tag) {
+  try { await packPipeline([['DEL', 'seat:fail:' + tag]]); } catch (e) { /* best-effort */ }
+}
+
+/* Studio-side gate: the owner code's hash against the stored hash
+   (bootstrap until the first seatSetOwner), timing-safe, kava-code
+   style — or the shared runner secret via sdRunnerOk, the gg gate. */
+async function seatOwnerOk(body) {
+  if (body && body.secret && (await sdRunnerOk(body.secret))) return true;
+  const h = String((body && body.ownerHash) || '').toLowerCase();
+  if (!kbkIsHash(h)) return false;
+  const out = await packPipeline([['GET', SEAT_OWNER_KEY]]);
+  const stored = out && out[0] && out[0].result;
+  const effective = kbkIsHash(stored) ? stored : SEAT_OWNER_BOOTSTRAP_HASH;
+  return kbkHashEq(h, effective);
+}
+
+/* What the customer sees: their own seat only — never the code
+   hash, never another seat, never Studio internals. */
+function seatPublicView(rec) {
+  return {
+    ok: true, id: rec.id, label: rec.label, customer: rec.customer || '',
+    category: rec.category || '', sheet: rec.sheet || null,
+    sheetText: rec.sheetText || '',
+    stage: rec.stage, stageHistory: rec.stageHistory || [],
+    previews: rec.previews || [],
+    revisionsTotal: rec.revisionsTotal, revisionsUsed: rec.revisionsUsed,
+    revisionsLeft: Math.max(0, rec.revisionsTotal - rec.revisionsUsed),
+    supportDays: rec.supportDays, deliveredTs: rec.deliveredTs || null,
+    supportUntil: rec.supportUntil || null,
+    requests: rec.requests || [], messages: rec.messages || [],
+    createdTs: rec.createdTs,
+  };
+}
+function seatSummary(rec) {
+  const reqs = rec.requests || [];
+  const msgs = rec.messages || [];
+  return {
+    id: rec.id, label: rec.label, customer: rec.customer || '',
+    category: rec.category || '', stage: rec.stage, createdTs: rec.createdTs,
+    revisionsUsed: rec.revisionsUsed, revisionsTotal: rec.revisionsTotal,
+    supportUntil: rec.supportUntil || null,
+    openRequests: reqs.filter(r => r.status === 'open').length,
+    lastMsgTs: msgs.length ? msgs[msgs.length - 1].ts : null,
+    lastMsgFrom: msgs.length ? msgs[msgs.length - 1].from : null,
+  };
+}
+
+export async function seatHandler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  if (!storePairs().length) {
+    return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }
+  if (!body || typeof body !== 'object') return res.status(400).json({ ok: false, error: 'bad body' });
+  const action = String(body.action || '');
+  try {
+    /* ---------- customer actions (code-gated) ---------- */
+    if (action === 'seatOpen' || action === 'seatRequest' || action === 'seatChat') {
+      const hash = String(body.codeHash || '').toLowerCase();
+      if (!kbkIsHash(hash)) return res.status(400).json({ ok: false, error: 'bad hash' });
+      const tag = kbkIpTag(req);
+      const lock = await seatLockState(tag);
+      if (lock.locked) return res.status(200).json({ ok: false, locked: true, retryAfterSec: lock.retryAfterSec, error: 'too many tries — locked for a bit' });
+      const rec = await seatFindByCodeHash(hash);
+      if (!rec) {
+        const tripped = await seatRecordFail(tag);
+        return res.status(200).json({ ok: false, locked: tripped, error: 'code not right' });
+      }
+      await seatClearFails(tag);
+      if (action === 'seatOpen') return res.status(200).json(seatPublicView(rec));
+      const text = String(body.text || '').trim();
+      if (action === 'seatChat') {
+        if (text.length < 1 || text.length > 2000) return res.status(400).json({ ok: false, error: 'text must be 1-2000 chars' });
+        rec.messages = rec.messages || [];
+        rec.messages.push({ from: 'customer', text, ts: Date.now() });
+        if (rec.messages.length > SEAT_MSG_CAP) rec.messages = rec.messages.slice(-SEAT_MSG_CAP);
+        await seatSaveSeat(rec);
+        return res.status(200).json(seatPublicView(rec));
+      }
+      /* seatRequest — revision rules from the plan, enforced. */
+      if (text.length < 3 || text.length > 2000) return res.status(400).json({ ok: false, error: 'text must be 3-2000 chars' });
+      const now = Date.now();
+      let kind;
+      if (rec.stage === 'delivered' || rec.stage === 'support') {
+        if (!rec.supportUntil || now > rec.supportUntil) {
+          return res.status(200).json({ ok: false, code: 'SUPPORT_ENDED', error: 'support window has ended — new work needs a new quote' });
+        }
+        kind = 'support';
+      } else {
+        if (rec.revisionsUsed >= rec.revisionsTotal) {
+          return res.status(200).json({ ok: false, code: 'ROUNDS_USED', error: 'revision rounds are used up — extra work needs a new quote' });
+        }
+        kind = 'revision';
+        rec.revisionsUsed += 1;
+      }
+      rec.requests = rec.requests || [];
+      rec.requests.push({ id: seatNewId('RQ'), text, ts: now, kind, status: 'open' });
+      await seatSaveSeat(rec);
+      return res.status(200).json(seatPublicView(rec));
+    }
+    /* ---------- Studio actions (owner-gated) ---------- */
+    if (action === 'seatIssue' || action === 'seatList' || action === 'seatView' ||
+        action === 'seatStage' || action === 'seatPreview' || action === 'seatReply' ||
+        action === 'seatReqDone' || action === 'seatSetOwner') {
+      if (!(await seatOwnerOk(body))) return res.status(403).json({ ok: false, error: 'not authorized' });
+      if (action === 'seatSetOwner') {
+        const newHash = String(body.newHash || '').toLowerCase();
+        if (!kbkIsHash(newHash)) return res.status(400).json({ ok: false, error: 'bad hash' });
+        await packPipeline([['SET', SEAT_OWNER_KEY, newHash]]);
+        return res.status(200).json({ ok: true, set: true });
+      }
+      if (action === 'seatIssue') {
+        const label = String(body.label || '').trim().slice(0, 120);
+        if (!label) return res.status(400).json({ ok: false, error: 'label required' });
+        const customer = String(body.customer || '').trim().slice(0, 120);
+        const category = String(body.category || '').trim().slice(0, 40);
+        let sheet = null;
+        if (body.sheet !== undefined && body.sheet !== null) {
+          if (typeof body.sheet !== 'object') return res.status(400).json({ ok: false, error: 'bad sheet' });
+          sheet = JSON.parse(JSON.stringify(body.sheet));
+        }
+        const sheetText = String(body.sheetText || '').slice(0, 4000);
+        let revisionsTotal = body.revisionsTotal === undefined ? SEAT_DEFAULT_REVISIONS : Number(body.revisionsTotal);
+        if (!Number.isInteger(revisionsTotal) || revisionsTotal < 0 || revisionsTotal > 20) {
+          return res.status(400).json({ ok: false, error: 'bad revisions' });
+        }
+        let supportDays = body.supportDays === undefined ? SEAT_DEFAULT_SUPPORT_DAYS : Number(body.supportDays);
+        if (!Number.isInteger(supportDays) || supportDays < 1 || supportDays > 365) {
+          return res.status(400).json({ ok: false, error: 'bad support days' });
+        }
+        /* Generate a fresh code; the raw code leaves the server
+           exactly once, in this response. Only its hash is stored. */
+        let code = '', hash = '', tries = 0;
+        while (tries < 8) {
+          code = 'LDS-' + seatRandSeg(4) + '-' + seatRandSeg(4) + '-' + seatRandSeg(4);
+          hash = seatHashCode(code);
+          const existing = await packPipeline([['GET', 'seat:code:' + hash]]);
+          if (!(existing && existing[0] && existing[0].result)) break;
+          code = ''; tries++;
+        }
+        if (!code) return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
+        const now = Date.now();
+        const rec = {
+          id: seatNewId('SEAT'), label, customer, category, sheet, sheetText,
+          stage: 'received', stageHistory: [{ stage: 'received', ts: now }],
+          previews: [], revisionsTotal, revisionsUsed: 0,
+          supportDays, deliveredTs: null, supportUntil: null,
+          requests: [], messages: [], createdTs: now,
+        };
+        await packPipeline([
+          ['SET', 'seat:code:' + hash, rec.id],
+          ['SET', 'seat:rec:' + rec.id, JSON.stringify(rec)],
+          ['LPUSH', 'seat:index', rec.id],
+          ['LTRIM', 'seat:index', '0', String(SEAT_INDEX_CAP - 1)],
+        ]);
+        return res.status(200).json({ ok: true, id: rec.id, code });
+      }
+      if (action === 'seatList') {
+        const out = await packPipeline([['LRANGE', 'seat:index', '0', String(SEAT_LIST_N - 1)]]);
+        const ids = (out && out[0] && out[0].result) || [];
+        const seats = [];
+        for (const id of ids) {
+          const r = await seatGetSeat(id);
+          if (r) seats.push(seatSummary(r));
+        }
+        return res.status(200).json({ ok: true, seats });
+      }
+      /* All remaining Studio actions target one seat. */
+      const id = String(body.id || '');
+      if (!SEAT_ID_RE.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const rec = await seatGetSeat(id);
+      if (!rec) return res.status(404).json({ ok: false, error: 'not found' });
+      if (action === 'seatView') return res.status(200).json({ ok: true, seat: seatPublicView(rec) });
+      if (action === 'seatStage') {
+        const stage = String(body.stage || '');
+        if (!SEAT_STAGES.includes(stage)) return res.status(400).json({ ok: false, error: 'bad stage' });
+        const now = Date.now();
+        rec.stage = stage;
+        rec.stageHistory = rec.stageHistory || [];
+        rec.stageHistory.push({ stage, ts: now });
+        if (stage === 'delivered' && !rec.deliveredTs) {
+          rec.deliveredTs = now;
+          rec.supportUntil = now + rec.supportDays * 86400000;
+        }
+        await seatSaveSeat(rec);
+        return res.status(200).json({ ok: true, seat: seatPublicView(rec) });
+      }
+      if (action === 'seatPreview') {
+        const plabel = String(body.label || '').trim().slice(0, 120);
+        const url = String(body.url || '').trim().slice(0, 500);
+        if (!plabel) return res.status(400).json({ ok: false, error: 'label required' });
+        if (!/^https:\/\//i.test(url)) return res.status(400).json({ ok: false, error: 'bad link' });
+        rec.previews = rec.previews || [];
+        rec.previews.push({ label: plabel, url, ts: Date.now() });
+        await seatSaveSeat(rec);
+        return res.status(200).json({ ok: true, seat: seatPublicView(rec) });
+      }
+      if (action === 'seatReply') {
+        const text = String(body.text || '').trim();
+        if (text.length < 1 || text.length > 2000) return res.status(400).json({ ok: false, error: 'text must be 1-2000 chars' });
+        rec.messages = rec.messages || [];
+        rec.messages.push({ from: 'studio', text, ts: Date.now() });
+        if (rec.messages.length > SEAT_MSG_CAP) rec.messages = rec.messages.slice(-SEAT_MSG_CAP);
+        await seatSaveSeat(rec);
+        return res.status(200).json({ ok: true, seat: seatPublicView(rec) });
+      }
+      if (action === 'seatReqDone') {
+        const reqId = String(body.reqId || '');
+        if (!SEAT_REQ_RE.test(reqId)) return res.status(400).json({ ok: false, error: 'bad request id' });
+        const rq = (rec.requests || []).find(r => r.id === reqId);
+        if (!rq) return res.status(404).json({ ok: false, error: 'request not found' });
+        rq.status = 'done';
+        rq.doneTs = Date.now();
+        await seatSaveSeat(rec);
+        return res.status(200).json({ ok: true, seat: seatPublicView(rec) });
+      }
+    }
+    return res.status(400).json({ ok: false, error: 'unknown action' });
+  } catch (e) {
+    console.error('seat action failed', action, e && e.message);
+    return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
+  }
+}
+/* studio-seat:end */
+
 /* ayub-page:start — AYUB'S PRIVATE REQUEST PAGE
    (client/public/ayub/). Tom's order Nov 24, 2026: Ayub (Garuda team) gets his own request page — a
    functional replica of the goliath-page loop above, English-first.
@@ -36893,6 +37230,11 @@ export default async function handler(req, res) {
      above). Spanish-first request inbox for Goliath only; the page
      stays unlinked from every site. */
   if (req.query && req.query.gg !== undefined) return ggHandler(req, res);
+  /* LUNC Dev Studio customer seats: the public build page's seats
+     call /api/luna-games?seat=1 directly (see the studio-seat block
+     above). Code-gated customer seat + owner-gated Studio side;
+     holds no keys, signs nothing. */
+  if (req.query && req.query.seat !== undefined) return seatHandler(req, res);
   /* Ayub's private request page: the page calls
      /api/luna-games?ay=1 directly (see the ayub-page block
      above). English-first request inbox for Ayub only; the page
