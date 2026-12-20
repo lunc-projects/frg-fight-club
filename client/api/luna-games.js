@@ -15137,6 +15137,29 @@ function tgCycleTouch(p, now) {
    caller saves). tgBoostsView is the read side: only instances
    still alive at `now`, each with its whole days remaining. */
 const TG_BOOST_TTL_MS = 45 * 24 * 3600 * 1000;
+/* GG-52FD98 (Taller de Alquimia): a boost instance may carry a
+   per-instance `ttl` (ms) — the summed lifetime an alchemy
+   result is born with. Absent/invalid reads as the standing
+   TG_BOOST_TTL_MS, so every pre-alchemy instance behaves
+   exactly as before. The cap (10 years) only rejects corrupt
+   values; the largest legitimate sum (two Epic commons-chain
+   results) is ~360 days. */
+const TG_BOOST_TTL_MAX_MS = 10 * 365 * 24 * 3600 * 1000;
+function tgBoostTtlMs(b) {
+  const t = Number(b && b.ttl);
+  return (Number.isFinite(t) && t > 0 && t <= TG_BOOST_TTL_MAX_MS) ? Math.floor(t) : TG_BOOST_TTL_MS;
+}
+/* GG-52FD98: the alchemy rarity of an instance — 0 Común,
+   1 Rara, 2 Épica, 3 Legendaria. ONLY the nine consumables
+   (coll 'ffb') carry rarity; the four scales (coll 'ffbp')
+   are outside the alchemy system and always read 0. Absent
+   or invalid = 0, so every existing instance grandfathers
+   as Común with no migration write. */
+function tgBoostRarity(b) {
+  if (!b || b.coll !== 'ffb') return 0;
+  const r = Math.floor(Number(b.rarity) || 0);
+  return (r >= 0 && r <= 3) ? r : 0;
+}
 function tgBoostsClean(p, now) {
   let changed = false;
   if (!Array.isArray(p.boosts)) { p.boosts = []; changed = true; }
@@ -15148,9 +15171,22 @@ function tgBoostsClean(p, now) {
     if (!coll || !code) { changed = true; continue; }
     let at = Number(b.at);
     if (!Number.isFinite(at) || at <= 0) { at = now; changed = true; } /* migration stamp */
-    if (now - at >= TG_BOOST_TTL_MS) { changed = true; continue; }    /* expired — gone */
+    const ttl = tgBoostTtlMs(b);
+    if (now - at >= ttl) { changed = true; continue; }    /* expired — gone (per-instance ttl, GG-52FD98) */
     if (b.coll !== coll || b.code !== code || Number(b.at) !== at) changed = true;
-    out.push({ coll, code, at });
+    const inst = { coll, code, at };
+    /* GG-52FD98: rarity + a custom ttl survive normalization —
+       without this the first state read after a combine would
+       strip the result back to a plain 45-day Común. A ttl
+       equal to the default is dropped (it reads identically). */
+    const rar = tgBoostRarity(b);
+    if (coll === 'ffb' && rar > 0) { inst.rarity = rar; if (Number(b.rarity) !== rar) changed = true; }
+    else if (b.rarity != null && Number(b.rarity) !== 0) changed = true;
+    if (b.ttl != null) {
+      if (ttl !== TG_BOOST_TTL_MS) inst.ttl = ttl;
+      if (Number(b.ttl) !== ttl) changed = true;
+    }
+    out.push(inst);
   }
   if (out.length !== p.boosts.length) changed = true;
   p.boosts = out;
@@ -15159,9 +15195,9 @@ function tgBoostsClean(p, now) {
 function tgBoostsView(p, now) {
   const out = [];
   for (const b of (Array.isArray(p.boosts) ? p.boosts : [])) {
-    const left = Number(b.at) + TG_BOOST_TTL_MS - now;
+    const left = Number(b.at) + tgBoostTtlMs(b) - now;
     if (!(left > 0)) continue;
-    out.push({ coll: b.coll, code: b.code, at: Number(b.at), daysLeft: Math.max(1, Math.ceil(left / 86400000)) });
+    out.push({ coll: b.coll, code: b.code, at: Number(b.at), daysLeft: Math.max(1, Math.ceil(left / 86400000)), rarity: tgBoostRarity(b), msLeft: Math.floor(left) });
   }
   return out;
 }
@@ -17231,7 +17267,13 @@ function tgCaveConsumeBoosts(p, stay) {
     .filter((b) => !TG_CAVE_SCALE_CODES.has(String(b.code || '').toUpperCase()))
     .map(tgEqKey));
   if (!keys.size) return true;
-  p.boosts = (Array.isArray(p.boosts) ? p.boosts : []).filter((b) => !keys.has(tgEqKey(b)));
+  /* GG-52FD98: a LEGENDARIA consumable (rarity 3) is exempt
+     from cave consumption, in the same class as the scales —
+     it stays in the wallet when the stay ends (the stay's
+     boostsConsumed flag still flips, so no exit path revisits
+     it; once the stay is claimed the instance is un-committed
+     and reusable, exactly like a scale). */
+  p.boosts = (Array.isArray(p.boosts) ? p.boosts : []).filter((b) => !(keys.has(tgEqKey(b)) && tgBoostRarity(b) !== 3));
   tgEqBoostsClean(p);
   return true;
 }
@@ -17429,7 +17471,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = 'fee1e2-1';
+const TG_PVP_BUILD = '52fd98-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -20916,6 +20958,77 @@ export async function tgHandler(req, res) {
       await tgSavePlayer(p);
       const s2 = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s2, '')), exchanged: { kind: 'chest', chest: chestCode, boosts: drawn } });
+    }
+
+    /* GG-52FD98 (Goliath) — TALLER DE ALQUIMIA, the combine:
+       2 instances of the SAME consumable code and the SAME
+       rarity (0 Común / 1 Rara / 2 Épica) become 1 instance
+       of the next rarity (…→ 3 Legendaria). Both sources are
+       consumed; the result is born at `now` with a per-instance
+       ttl equal to the SUM of the sources' remaining lifetimes
+       (two fresh Comunes ≈ 90 days, two Raras ≈ 180, two
+       Épicas ≈ 360 — durations ADD, Goliath's formula). The
+       four scales are outside the system (not consumables);
+       an equipped instance and an instance committed to an
+       unclaimed cave stay are refused (boost_equipped /
+       boost_committed — the player frees them first). The
+       rarity's effect multiplier is applied where the page
+       turns served instances into engine values (tgApplyBoosts);
+       the server stores rarity only. Exactly-once per
+       combineId (NX claim tg:alch:<uid>:<id>, the mosk
+       exchange discipline: a replay answers dup BEFORE any
+       verdict). Consume + grant land in ONE tgSavePlayer. */
+    if (action === 'tgAlchemyCombine') {
+      const combineId = String(body.combineId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(combineId)) return res.status(400).json({ ok: false, error: 'bad combine id' });
+      const refOf = (w) => {
+        if (!w || typeof w !== 'object') return null;
+        const e = { coll: w.coll === 'ffbp' ? 'ffbp' : 'ffb', code: String(w.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24), at: Math.floor(Number(w.at) || 0) };
+        return (e.code && e.at) ? e : null;
+      };
+      const ra = refOf(body.a), rb = refOf(body.b);
+      if (!ra || !rb) return res.status(400).json({ ok: false, error: 'bad boost', code: 'bad_boost' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      tgCaveNorm(p);
+      const s = await tgGetState(uid);
+      const seenAl = await packPipeline([['GET', tgKey('alch:' + uid + ':' + combineId)]]);
+      if (seenAl && seenAl[0] && seenAl[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      const ka = tgEqKey(ra), kb = tgEqKey(rb);
+      if (ka === kb) return res.status(400).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'same instance', code: 'alchemy_same' });
+      const ia = (Array.isArray(p.boosts) ? p.boosts : []).find((b) => tgEqKey(b) === ka);
+      const ib = (Array.isArray(p.boosts) ? p.boosts : []).find((b) => tgEqKey(b) === kb);
+      if (!ia || !ib) return res.status(400).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'boost not owned', code: 'boost_not_owned' });
+      if (ia.coll !== 'ffb' || ib.coll !== 'ffb' || !FROG_CTL_FFB_CODES.includes(ia.code) || !FROG_CTL_FFB_CODES.includes(ib.code)) {
+        return res.status(400).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not a consumable boost', code: 'alchemy_not_consumable' });
+      }
+      if (ia.code !== ib.code) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'different boosts', code: 'alchemy_mismatch' });
+      const tier = tgBoostRarity(ia);
+      if (tgBoostRarity(ib) !== tier) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'different rarity', code: 'alchemy_mismatch' });
+      if (tier >= 3) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'already legendary', code: 'alchemy_max' });
+      tgEqBoostsClean(p);
+      const eqKeys = new Set((Array.isArray(p.eqBoosts) ? p.eqBoosts : []).map(tgEqKey));
+      if (eqKeys.has(ka) || eqKeys.has(kb)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'boost equipped', code: 'boost_equipped' });
+      const committed = new Set();
+      for (const st of (Array.isArray(p.caves) ? p.caves : [])) if (!st.claimed) for (const b of st.boosts) committed.add(tgEqKey(b));
+      if (committed.has(ka) || committed.has(kb)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'boost committed to another stay', code: 'boost_committed' });
+      const nx = await packPipeline([['SET', tgKey('alch:' + uid + ':' + combineId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      const remA = Number(ia.at) + tgBoostTtlMs(ia) - now;
+      const remB = Number(ib.at) + tgBoostTtlMs(ib) - now;
+      const result = { coll: 'ffb', code: ia.code, at: now, rarity: tier + 1, ttl: Math.max(1, Math.floor(remA + remB)) };
+      p.boosts = p.boosts.filter((b) => { const k = tgEqKey(b); return k !== ka && k !== kb; });
+      p.boosts.push(result);
+      await tgSavePlayer(p);
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), alchemy: { code: result.code, rarity: result.rarity, at: result.at, ttlMs: result.ttl } });
     }
 
     /* List a moskito lot: >= TG_MOSK_MIN_LOT[type] of one class
