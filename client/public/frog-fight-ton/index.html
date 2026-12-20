@@ -972,6 +972,23 @@ window.__tgEnvApply = function(env){
      everything so a hung asset can never lock a player out. The
      game initializes underneath exactly as before — this is a
      veil, not a gate on init. -->
+<script>
+/* GG-09913B: the player-facing GAME VERSION, shown on the splash
+   below (Goliath's rule: every update appears on the loading
+   screen — the first thing a player sees after tapping Play —
+   starting at 1.0.0, +1 on the last number with each fix). This
+   constant is the single source of truth: the splash controller
+   renders 'v' + GAME_VERSION, never a hardcoded copy.
+   DEPLOY DISCIPLINE — on EVERY user-visible TG fix deploy, bump
+   BOTH together:
+     (1) GAME_VERSION's last number +1 (1.0.0 → 1.0.1 → 1.0.2 …),
+     (2) the client build tag — PVP_BUILD in this page,
+         TG_PVP_BUILD in client/api/luna-games.js and
+         GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
+   The tag is what forces stale Telegram webviews to reload onto
+   the new build; the version is what the player sees. */
+window.GAME_VERSION = '1.0.0';
+</script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
 #ffSplash.ffsDone{opacity:0;pointer-events:none}
@@ -989,6 +1006,7 @@ window.__tgEnvApply = function(env){
 #ffSplashPct{font-size:19px;font-weight:900;color:#ffd75e;text-shadow:0 1px 6px rgba(0,0,0,.7)}
 #ffSplash .ffsHint{font-size:13px;font-weight:700;color:#bfe3c8}
 #ffSplash .ffsCredits{margin-top:14px;font-size:13.5px;font-weight:800;letter-spacing:.6px;color:#ffe9a8;text-shadow:0 1px 8px rgba(0,0,0,.8)}
+#ffSplash .ffsVersion{margin-top:7px;font-size:11.5px;font-weight:700;letter-spacing:2px;color:rgba(234,255,241,.72);text-shadow:0 1px 6px rgba(0,0,0,.7)}
 </style>
 <div id="ffSplash" role="status" aria-label="Loading Frog Fight">
   <img id="ffSplashArt" src="splash-vs.webp" alt="">
@@ -1002,6 +1020,7 @@ window.__tgEnvApply = function(env){
     <div class="ffsBarWrap"><div id="ffSplashBar"></div></div>
     <div class="ffsRow"><span id="ffSplashPct">0%</span><span class="ffsHint" id="ffSplashHint">Cargando… / Loading…</span></div>
     <div class="ffsCredits">Creado por LUNC Dev Studio y Frogztrik</div>
+    <div class="ffsVersion" id="ffSplashVer"></div>
   </div>
 </div>
 <script>
@@ -1027,6 +1046,10 @@ window.__tgEnvApply = function(env){
   var pctEl = document.getElementById('ffSplashPct');
   var hintEl = document.getElementById('ffSplashHint');
   var artEl = document.getElementById('ffSplashArt');
+  /* GG-09913B: paint the player-facing version from the single
+     GAME_VERSION constant (defined just above the splash). */
+  var verEl = document.getElementById('ffSplashVer');
+  if (verEl) verEl.textContent = 'v' + (window.GAME_VERSION || '');
   var t0 = Date.now();
   var totalAssets = MANIFEST.length + 1; /* +1: the splash art itself */
   var settled = 0;
@@ -7450,7 +7473,11 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = '0c8c93-1';
+/* GG-09913B: every bump of this tag ALSO bumps GAME_VERSION
+   +1 on its last number (the constant sits with the splash
+   block near the top of this file — see the discipline note
+   there). */
+const PVP_BUILD = '09913b-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
