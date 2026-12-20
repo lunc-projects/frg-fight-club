@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Komodo Clash — LUNC Dev Studio</title>
+<meta name="description" content="Komodo Clash — a Telegram fighting game in development by LUNC Dev Studio. Preview demo: pick your komodo, battle, evolve.">
+<meta name="theme-color" content="#0b0705">
+<style>
+:root{
+  --bg:#0b0705; --card:#171009; --card2:#100b06; --ember:#ff7a29; --gold:#ffd76a;
+  --lava:#ff4d1c; --green:#3ddc84; --txt:#f5ead9; --dim:#c9b294; --line:#3a2413;
+  --radius:18px;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0; padding:0;}
+body{
+  background:radial-gradient(1100px 550px at 50% -10%, #3a1503 0%, var(--bg) 55%) fixed, var(--bg);
+  color:var(--txt);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  min-height:100vh;
+}
+.wrap{max-width:560px; margin:0 auto; padding:18px 14px 42px;}
+header.brand{text-align:center; padding:8px 0 2px;}
+.crescent{width:64px; height:64px; margin:0 auto 6px; display:block; filter:drop-shadow(0 0 14px rgba(255,215,106,.35));}
+.brandname{font-size:23px; font-weight:800; letter-spacing:2.5px; margin:0;}
+.brandname .gold{color:var(--gold);}
+.brandsub{color:var(--dim); font-size:11.5px; letter-spacing:3px; margin:4px 0 0; text-transform:uppercase;}
+.langrow{margin:16px 0 4px;}
+.langrow label{display:block; font-size:12px; color:var(--dim); letter-spacing:1.5px; margin-bottom:6px; text-transform:uppercase;}
+#langSel{
+  width:100%; font-size:18px; font-weight:600; padding:14px 12px; border-radius:14px;
+  background:var(--card); color:var(--txt); border:1.5px solid var(--ember); outline:none;
+}
+.hero{margin-top:16px; border-radius:22px; overflow:hidden; border:1px solid var(--line);
+  box-shadow:0 14px 40px rgba(0,0,0,.55);}
+.hero img{display:block; width:100%; height:auto;}
+.devbadge{
+  display:block; text-align:center; margin:16px auto 0; width:fit-content; max-width:100%;
+  background:#2a1503; color:var(--gold); border:1.5px solid var(--ember);
+  font-weight:800; font-size:14.5px; letter-spacing:.6px; padding:9px 16px; border-radius:999px;
+}
+.tagline{text-align:center; color:var(--dim); font-size:15.5px; line-height:1.5; margin:12px 4px 0;}
+.bigbtn{
+  display:block; width:100%; text-align:center; text-decoration:none; border:none; cursor:pointer;
+  font-size:21px; font-weight:900; letter-spacing:1.5px; padding:17px; border-radius:15px; margin-top:18px;
+  background:linear-gradient(180deg, #ffb03a, var(--ember) 55%, var(--lava)); color:#2a0e00;
+  box-shadow:0 8px 26px rgba(255,90,20,.35);
+}
+.bigbtn:active{transform:scale(.99);}
+h2.sec{font-size:21px; margin:30px 0 4px; letter-spacing:.4px;}
+p.secsub{color:var(--dim); font-size:14.5px; line-height:1.5; margin:0 0 14px;}
+.card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+  padding:16px; margin-bottom:14px; box-shadow:0 6px 22px rgba(0,0,0,.35);}
+/* fighter picker */
+.pickgrid{display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;}
+.pick{border:2px solid var(--line); border-radius:14px; overflow:hidden; background:var(--card2);
+  cursor:pointer; padding:0; text-align:center; color:var(--txt); font-family:inherit;}
+.pick img{width:100%; height:86px; object-fit:cover; display:block;}
+.pick .pn{font-weight:800; font-size:13.5px; padding:7px 4px 1px; line-height:1.2;}
+.pick .ps{font-size:11px; color:var(--dim); padding:0 4px 8px; line-height:1.35;}
+.pick.sel{border-color:var(--ember); box-shadow:0 0 0 2px rgba(255,122,41,.35), 0 6px 18px rgba(0,0,0,.4);}
+/* arena */
+.arena{position:relative; border-radius:16px; overflow:hidden; border:1px solid var(--line);
+  background:#1a0d05 url('key-art.jpg') center 30%/cover no-repeat; min-height:308px; margin-top:14px;}
+.arena::after{content:""; position:absolute; inset:0; background:linear-gradient(180deg, rgba(5,2,0,.25), rgba(5,2,0,.05) 40%, rgba(5,2,0,.55)); pointer-events:none;}
+.roundtag{position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:5;
+  background:rgba(10,4,0,.75); border:1px solid var(--ember); color:var(--gold);
+  font-weight:800; font-size:13px; letter-spacing:1.5px; padding:5px 14px; border-radius:999px;}
+.versus{position:absolute; left:0; right:0; bottom:64px; display:flex; justify-content:space-between; align-items:flex-end; padding:0 8px; z-index:3;}
+.fighter{width:47%; text-align:center;}
+.fighter img{width:100%; height:118px; object-fit:cover; border-radius:12px; border:2px solid rgba(255,215,106,.5); display:block; background:#000;}
+.fighter.enemy img{transform:scaleX(-1); border-color:rgba(255,77,28,.65);}
+.fighter .fname{font-size:12.5px; font-weight:800; margin-top:5px; text-shadow:0 2px 6px #000;}
+.hpbar{height:12px; background:rgba(0,0,0,.65); border:1px solid rgba(255,255,255,.35); border-radius:99px; overflow:hidden; margin-top:4px;}
+.hpfill{height:100%; width:100%; background:linear-gradient(90deg, #57e389, #3ddc84); transition:width .35s ease;}
+.hpfill.low{background:linear-gradient(90deg, #ff9a3a, var(--lava));}
+.hptext{font-size:11px; font-weight:700; color:#fff; text-shadow:0 1px 4px #000; margin-top:2px;}
+.lungeL{animation:lungeL .3s ease;}
+.lungeR{animation:lungeR .3s ease;}
+@keyframes lungeL{40%{transform:translateX(16px) scale(1.04);}}
+@keyframes lungeR{40%{transform:translateX(-16px) scale(1.04);}}
+.shake{animation:shake .3s ease;}
+@keyframes shake{25%{transform:translateX(-5px);} 75%{transform:translateX(5px);}}
+.battlelog{position:absolute; left:10px; right:10px; bottom:8px; z-index:4; text-align:center;
+  font-size:14px; font-weight:700; color:#ffe9c9; text-shadow:0 2px 6px #000; min-height:20px;}
+.controls{display:flex; gap:12px; align-items:center; margin-top:14px;}
+.heavybtn{flex:1; border:1.5px solid var(--ember); background:var(--card2); color:var(--gold);
+  font-size:15px; font-weight:800; padding:15px 8px; border-radius:13px; cursor:pointer; font-family:inherit;}
+.heavybtn:disabled{opacity:.38; cursor:default;}
+.atkbtn{width:96px; height:96px; border-radius:50%; border:3px solid #ffb03a; flex:none;
+  background:radial-gradient(circle at 35% 30%, #ffc46b, var(--ember) 60%, var(--lava));
+  color:#2a0e00; font-size:16px; font-weight:900; letter-spacing:.5px; cursor:pointer;
+  box-shadow:0 10px 26px rgba(255,90,20,.45); font-family:inherit;}
+.atkbtn:active{transform:scale(.95);}
+.atkbtn:disabled{opacity:.45; cursor:default;}
+.result{display:none; text-align:center; padding:20px 10px 8px;}
+.result .big{font-size:30px; font-weight:900; letter-spacing:1px; margin:0 0 4px;}
+.result .win{color:var(--gold);}
+.result .lose{color:#ff8a70;}
+.result p{color:var(--dim); margin:0 0 14px; font-size:15px;}
+.ghostbtn{display:block; width:100%; text-align:center; background:var(--card2); color:var(--gold);
+  border:1.5px solid var(--ember); font-size:16px; font-weight:800; padding:13px; border-radius:13px;
+  cursor:pointer; margin-top:10px; font-family:inherit; text-decoration:none;}
+/* evolution */
+.evoimg{width:100%; display:block; border-radius:14px; border:1px solid var(--line);}
+.stagegrid{display:grid; grid-template-columns:1fr; gap:10px; margin-top:12px;}
+.stage{background:var(--card2); border:1px solid var(--line); border-radius:14px; padding:12px 14px;}
+.stage h3{margin:0 0 3px; font-size:17px;}
+.stage h3 .st{color:var(--ember); font-size:12px; letter-spacing:2px; display:block; margin-bottom:2px;}
+.stage p{margin:0; color:var(--dim); font-size:14px; line-height:1.45;}
+.statline{display:flex; gap:6px; margin-top:9px; flex-wrap:wrap;}
+.stat{background:#241304; border:1px solid var(--line); color:var(--gold); border-radius:8px;
+  font-size:12px; font-weight:800; padding:4px 9px;}
+/* how it works */
+.steps{counter-reset:step; margin:0; padding:0; list-style:none;}
+.steps li{position:relative; padding:11px 0 11px 46px; border-bottom:1px dashed var(--line); font-size:15.5px; line-height:1.5;}
+.steps li:last-child{border-bottom:none;}
+.steps li::before{counter-increment:step; content:counter(step); position:absolute; left:0; top:9px;
+  width:32px; height:32px; border-radius:50%; background:linear-gradient(180deg,#ffb03a,var(--lava));
+  color:#2a0e00; font-weight:900; display:flex; align-items:center; justify-content:center; font-size:16px;}
+.plannote{background:#2a1503; border:1px solid var(--ember); border-radius:14px; padding:13px 15px;
+  font-size:14.5px; line-height:1.55; color:#ffe1b0; margin-top:14px;}
+footer{text-align:center; color:var(--dim); font-size:13px; margin-top:30px; line-height:1.7;}
+footer .fname{color:var(--gold); font-weight:800; letter-spacing:1.5px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="brand">
+    <svg class="crescent" viewBox="0 0 100 100" aria-hidden="true"><path d="M63 8a44 44 0 1 0 29 62A36 36 0 0 1 63 8z" fill="#ffd76a"/></svg>
+    <p class="brandname">LUNC <span class="gold">DEV STUDIO</span></p>
+    <p class="brandsub">luncdevstudio.com</p>
+  </header>
+
+  <div class="langrow">
+    <label for="langSel" data-i="language">Language</label>
+    <select id="langSel" aria-label="Language"></select>
+  </div>
+
+  <div class="hero"><img src="key-art.jpg" alt="Komodo Clash — key art"></div>
+  <span class="devbadge" data-i="devBadge">🚧 IN DEVELOPMENT — PREVIEW</span>
+  <p class="tagline" data-i="tagline">A Telegram fighting game from Indonesia's own dragon. Mint your komodo, evolve it, and clash in the volcanic arena.</p>
+  <button class="bigbtn" id="playBtn" data-i="playDemo">▶ PLAY DEMO</button>
+
+  <h2 class="sec" data-i="demoTitle">Try the demo</h2>
+  <p class="secsub" data-i="demoNote">A small taste of the game. No wallet, no payment — just tap and play.</p>
+
+  <div class="card" id="demoCard">
+    <div class="pickgrid" id="pickGrid"></div>
+    <div class="arena" id="arena">
+      <div class="roundtag"><span data-i="roundWord">ROUND</span> <span id="roundNum">1</span> / 3</div>
+      <div class="versus">
+        <div class="fighter" id="youBox">
+          <img id="youImg" src="fighter-2.jpg" alt="Your komodo">
+          <div class="fname" id="youName">Fighter</div>
+          <div class="hpbar"><div class="hpfill" id="youHp"></div></div>
+          <div class="hptext"><span data-i="youWord">YOU</span> · <span id="youHpText"></span></div>
+        </div>
+        <div class="fighter enemy" id="foeBox">
+          <img id="foeImg" src="fighter-2.jpg" alt="Wild komodo">
+          <div class="fname" id="foeName">Wild Komodo</div>
+          <div class="hpbar"><div class="hpfill" id="foeHp"></div></div>
+          <div class="hptext"><span data-i="enemyWord">ENEMY</span> · <span id="foeHpText"></span></div>
+        </div>
+      </div>
+      <div class="battlelog" id="battleLog"></div>
+    </div>
+    <div class="controls" id="controls">
+      <button class="heavybtn" id="heavyBtn"></button>
+      <button class="atkbtn" id="atkBtn" data-i="attackWord">ATTACK</button>
+    </div>
+    <div class="result" id="resultBox">
+      <p class="big" id="resultTitle"></p>
+      <p id="resultLine"></p>
+      <button class="bigbtn" id="againBtn" style="margin-top:0;"></button>
+      <button class="ghostbtn" id="changeBtn" data-i="changeFighter">CHANGE FIGHTER</button>
+    </div>
+  </div>
+
+  <h2 class="sec" data-i="evoTitle">Evolution</h2>
+  <p class="secsub" data-i="evoSub">Every komodo starts small. Battles and care make it grow.</p>
+  <img class="evoimg" src="evolution.jpg" alt="Komodo evolution lineup">
+  <div class="stagegrid">
+    <div class="stage"><h3><span class="st" data-i="stage1">STAGE 1</span><span data-i="s1name">Hatchling</span></h3>
+      <p data-i="s1line">Cute, curious, agile. Small bite — but very fast.</p>
+      <div class="statline"><span class="stat">HP 70</span><span class="stat"><span data-i="atkWord">ATK</span> 8–14</span><span class="stat"><span data-i="spdWord">SPEED</span> ★★★</span></div></div>
+    <div class="stage"><h3><span class="st" data-i="stage2">STAGE 2</span><span data-i="s2name">Fighter</span></h3>
+      <p data-i="s2line">Scarred, relentless, battle-tested. Strong all-round fighter.</p>
+      <div class="statline"><span class="stat">HP 100</span><span class="stat"><span data-i="atkWord">ATK</span> 12–19</span><span class="stat"><span data-i="spdWord">SPEED</span> ★★☆</span></div></div>
+    <div class="stage"><h3><span class="st" data-i="stage3">STAGE 3</span><span data-i="s3name">Alpha King</span></h3>
+      <p data-i="s3line">Apex. Ember-bound. Unstoppable. The king of the island.</p>
+      <div class="statline"><span class="stat">HP 140</span><span class="stat"><span data-i="atkWord">ATK</span> 16–25</span><span class="stat"><span data-i="spdWord">SPEED</span> ★☆☆</span></div></div>
+  </div>
+
+  <h2 class="sec" data-i="howTitle">How it works</h2>
+  <div class="card">
+    <ol class="steps">
+      <li data-i="how1">Mint your komodo with Telegram Stars. It is yours — a real NFT on TON.</li>
+      <li data-i="how2">Feed it, train it, and evolve it: Hatchling → Fighter → Alpha King.</li>
+      <li data-i="how3">Battle other players in the volcanic arena and climb the ranks.</li>
+      <li data-i="how4">Trade komodos with other players on the marketplace.</li>
+      <li data-i="how5">Win, earn, and cash out every week.</li>
+    </ol>
+    <div class="plannote" data-i="planNote">This is the plan for the full game, built the same way as Frog Fight. This page is a preview — the full game is in development now.</div>
+  </div>
+
+  <footer>
+    <span class="fname">LUNC DEV STUDIO</span> — luncdevstudio.com<br>
+    <span data-i="footSub">Built and run on Terra Classic.</span>
+  </footer>
+</div>
+<script>
+const LANGS = [["en","English"],["es","Español"],["pt","Português"],["fr","Français"],["de","Deutsch"],["it","Italiano"],["nl","Nederlands"],["ru","Русский"],["uk","Українська"],["tr","Türkçe"],["ar","العربية"],["hi","हिन्दी"],["id","Bahasa Indonesia"],["vi","Tiếng Việt"],["th","ไทย"],["ko","한국어"],["ja","日本語"],["zh","简体中文"]];
+const T = {
+en:{language:"Language",devBadge:"🚧 IN DEVELOPMENT — PREVIEW",tagline:"A Telegram fighting game from Indonesia's own dragon. Mint your komodo, evolve it, and clash in the volcanic arena.",playDemo:"▶ PLAY DEMO",demoTitle:"Try the demo",demoNote:"A small taste of the game. No wallet, no payment — just tap and play.",roundWord:"ROUND",youWord:"YOU",enemyWord:"ENEMY",attackWord:"ATTACK",heavyWord:"💥 HEAVY BITE",changeFighter:"CHANGE FIGHTER",foeName:"Wild Komodo",evoTitle:"Evolution",evoSub:"Every komodo starts small. Battles and care make it grow.",stage1:"STAGE 1",stage2:"STAGE 2",stage3:"STAGE 3",s1name:"Hatchling",s2name:"Fighter",s3name:"Alpha King",s1line:"Cute, curious, agile. Small bite — but very fast.",s2line:"Scarred, relentless, battle-tested. Strong all-round fighter.",s3line:"Apex. Ember-bound. Unstoppable. The king of the island.",atkWord:"ATK",spdWord:"SPEED",howTitle:"How it works",how1:"Mint your komodo with Telegram Stars. It is yours — a real NFT on TON.",how2:"Feed it, train it, and evolve it: Hatchling → Fighter → Alpha King.",how3:"Battle other players in the volcanic arena and climb the ranks.",how4:"Trade komodos with other players on the marketplace.",how5:"Win, earn, and cash out every week.",planNote:"This is the plan for the full game, built the same way as Frog Fight. This page is a preview — the full game is in development now.",footSub:"Built and run on Terra Classic.",logStart:"Your {name} enters the arena!",logHit:"Hit! {d} damage.",logHurt:"The wild komodo hits you for {d}.",logHeavy:"HEAVY BITE! {d} damage!",logMiss:"Heavy bite missed!",logDodge:"You dodged the attack!",winTitle:"YOU WIN!",loseTitle:"YOU LOSE",champTitle:"🏆 ISLAND CHAMPION!",winLine:"Your komodo takes the round!",champLine:"Three rounds won — your komodo rules the island!",loseLine:"The wild komodo was stronger this time. Train and try again!",againWord:"FIGHT AGAIN",nextWord:"NEXT ROUND ▶"},
+es:{language:"Idioma",devBadge:"🚧 EN DESARROLLO — VISTA PREVIA",tagline:"Un juego de lucha de Telegram con el dragón de Indonesia. Acuña tu komodo, evoluciona y lucha en la arena volcánica.",playDemo:"▶ JUGAR DEMO",demoTitle:"Prueba la demo",demoNote:"Un pequeño adelanto del juego. Sin billetera, sin pagos — solo toca y juega.",roundWord:"RONDA",youWord:"TÚ",enemyWord:"ENEMIGO",attackWord:"ATACAR",heavyWord:"💥 MORDIDA FUERTE",changeFighter:"CAMBIAR LUCHADOR",foeName:"Komodo Salvaje",evoTitle:"Evolución",evoSub:"Todo komodo empieza pequeño. Las batallas y el cuidado lo hacen crecer.",stage1:"ETAPA 1",stage2:"ETAPA 2",stage3:"ETAPA 3",s1name:"Cría",s2name:"Luchador",s3name:"Rey Alfa",s1line:"Lindo, curioso, ágil. Mordida pequeña, pero muy rápido.",s2line:"Con cicatrices, incansable, probado en batalla. Luchador completo.",s3line:"Depredador supremo. De brasas. Imparable. El rey de la isla.",atkWord:"ATQ",spdWord:"VELOCIDAD",howTitle:"Cómo funciona",how1:"Acuña tu komodo con Estrellas de Telegram. Es tuyo: un NFT real en TON.",how2:"Aliméntalo, entrénalo y evoluciona: Cría → Luchador → Rey Alfa.",how3:"Lucha contra otros jugadores en la arena volcánica y sube de rango.",how4:"Intercambia komodos con otros jugadores en el mercado.",how5:"Gana, cobra y retira cada semana.",planNote:"Este es el plan del juego completo, construido igual que Frog Fight. Esta página es una vista previa: el juego completo está en desarrollo.",footSub:"Creado y operado en Terra Classic.",logStart:"¡Tu {name} entra a la arena!",logHit:"¡Golpe! {d} de daño.",logHurt:"El komodo salvaje te golpea por {d}.",logHeavy:"¡MORDIDA FUERTE! ¡{d} de daño!",logMiss:"¡La mordida fuerte falló!",logDodge:"¡Esquivaste el ataque!",winTitle:"¡GANASTE!",loseTitle:"PERDISTE",champTitle:"🏆 ¡CAMPEÓN DE LA ISLA!",winLine:"¡Tu komodo gana la ronda!",champLine:"Tres rondas ganadas: ¡tu komodo manda en la isla!",loseLine:"El komodo salvaje fue más fuerte esta vez. ¡Entrena e inténtalo de nuevo!",againWord:"LUCHAR DE NUEVO",nextWord:"SIGUIENTE RONDA ▶"},
+pt:{language:"Idioma",devBadge:"🚧 EM DESENVOLVIMENTO — PRÉVIA",tagline:"Um jogo de luta no Telegram com o dragão da Indonésia. Cunhe seu komodo, evolua e lute na arena vulcânica.",playDemo:"▶ JOGAR DEMO",demoTitle:"Experimente a demo",demoNote:"Um gostinho do jogo. Sem carteira, sem pagamento — só tocar e jogar.",roundWord:"RODADA",youWord:"VOCÊ",enemyWord:"INIMIGO",attackWord:"ATACAR",heavyWord:"💥 MORDIDA FORTE",changeFighter:"TROCAR LUTADOR",foeName:"Komodo Selvagem",evoTitle:"Evolução",evoSub:"Todo komodo começa pequeno. Batalhas e cuidado fazem ele crescer.",stage1:"ESTÁGIO 1",stage2:"ESTÁGIO 2",stage3:"ESTÁGIO 3",s1name:"Filhote",s2name:"Lutador",s3name:"Rei Alfa",s1line:"Fofo, curioso, ágil. Mordida pequena — mas muito rápido.",s2line:"Cicatrizado, incansável, testado em batalha. Lutador completo.",s3line:"Ápice. De brasas. Imparável. O rei da ilha.",atkWord:"ATQ",spdWord:"VELOCIDADE",howTitle:"Como funciona",how1:"Cunhe seu komodo com Estrelas do Telegram. É seu — um NFT real na TON.",how2:"Alimente, treine e evolua: Filhote → Lutador → Rei Alfa.",how3:"Batalhe contra outros jogadores na arena vulcânica e suba no ranking.",how4:"Troque komodos com outros jogadores no mercado.",how5:"Venha, ganhe e saque toda semana.",planNote:"Este é o plano do jogo completo, feito do mesmo jeito que Frog Fight. Esta página é uma prévia — o jogo completo está em desenvolvimento.",footSub:"Criado e operado na Terra Classic.",logStart:"Seu {name} entra na arena!",logHit:"Acerto! {d} de dano.",logHurt:"O komodo selvagem te acerta por {d}.",logHeavy:"MORDIDA FORTE! {d} de dano!",logMiss:"A mordida forte errou!",logDodge:"Você desviou do ataque!",winTitle:"VOCÊ VENCEU!",loseTitle:"VOCÊ PERDEU",champTitle:"🏆 CAMPEÃO DA ILHA!",winLine:"Seu komodo vence a rodada!",champLine:"Três rodadas vencidas — seu komodo manda na ilha!",loseLine:"O komodo selvagem foi mais forte desta vez. Treine e tente de novo!",againWord:"LUTAR DE NOVO",nextWord:"PRÓXIMA RODADA ▶"},
+fr:{language:"Langue",devBadge:"🚧 EN DÉVELOPPEMENT — APERÇU",tagline:"Un jeu de combat Telegram avec le dragon d'Indonésie. Créez votre komodo, faites-le évoluer et affrontez-vous dans l'arène volcanique.",playDemo:"▶ JOUER LA DÉMO",demoTitle:"Essayez la démo",demoNote:"Un petit avant-goût du jeu. Aucun portefeuille, aucun paiement — touchez et jouez.",roundWord:"MANCHE",youWord:"VOUS",enemyWord:"ENNEMI",attackWord:"ATTAQUER",heavyWord:"💥 MORSURE FORTE",changeFighter:"CHANGER DE COMBATTANT",foeName:"Komodo Sauvage",evoTitle:"Évolution",evoSub:"Chaque komodo commence petit. Les combats et les soins le font grandir.",stage1:"STADE 1",stage2:"STADE 2",stage3:"STADE 3",s1name:"Bébé",s2name:"Combattant",s3name:"Roi Alpha",s1line:"Mignon, curieux, agile. Petite morsure — mais très rapide.",s2line:"Balafré, infatigable, aguerri. Combattant complet et fort.",s3line:"Sommet. Lié aux braises. Inarrêtable. Le roi de l'île.",atkWord:"ATQ",spdWord:"VITESSE",howTitle:"Comment ça marche",how1:"Créez votre komodo avec les Étoiles Telegram. Il est à vous — un vrai NFT sur TON.",how2:"Nourrissez-le, entraînez-le, faites-le évoluer : Bébé → Combattant → Roi Alpha.",how3:"Affrontez d'autres joueurs dans l'arène volcanique et grimpez au classement.",how4:"Échangez des komodos avec d'autres joueurs sur le marché.",how5:"Gagnez, encaissez et retirez chaque semaine.",planNote:"Voici le plan du jeu complet, construit comme Frog Fight. Cette page est un aperçu — le jeu complet est en développement.",footSub:"Construit et exploité sur Terra Classic.",logStart:"Votre {name} entre dans l'arène !",logHit:"Touché ! {d} dégâts.",logHurt:"Le komodo sauvage vous frappe pour {d}.",logHeavy:"MORSURE FORTE ! {d} dégâts !",logMiss:"La morsure forte a manqué !",logDodge:"Vous avez esquivé l'attaque !",winTitle:"VOUS GAGNEZ !",loseTitle:"VOUS PERDEZ",champTitle:"🏆 CHAMPION DE L'ÎLE !",winLine:"Votre komodo remporte la manche !",champLine:"Trois manches gagnées — votre komodo règne sur l'île !",loseLine:"Le komodo sauvage était plus fort cette fois. Entraînez-vous et réessayez !",againWord:"RECOMBATTRE",nextWord:"MANCHE SUIVANTE ▶"},
+de:{language:"Sprache",devBadge:"🚧 IN ENTWICKLUNG — VORSCHAU",tagline:"Ein Telegram-Kampfspiel mit Indonesiens eigenem Drachen. Präge deinen Komodo, entwickle ihn weiter und kämpfe in der Vulkanarena.",playDemo:"▶ DEMO SPIELEN",demoTitle:"Demo ausprobieren",demoNote:"Ein kleiner Vorgeschmack auf das Spiel. Kein Wallet, keine Zahlung — einfach tippen und spielen.",roundWord:"RUNDE",youWord:"DU",enemyWord:"GEGNER",attackWord:"ANGRIFF",heavyWord:"💥 STARKER BISS",changeFighter:"KÄMPFER WECHSELN",foeName:"Wilder Komodo",evoTitle:"Evolution",evoSub:"Jeder Komodo fängt klein an. Kämpfe und Pflege lassen ihn wachsen.",stage1:"STUFE 1",stage2:"STUFE 2",stage3:"STUFE 3",s1name:"Schlüpfling",s2name:"Kämpfer",s3name:"Alpha-König",s1line:"Süß, neugierig, flink. Kleiner Biss — aber sehr schnell.",s2line:"Narbig, unermüdlich, kampferprobt. Starker Allround-Kämpfer.",s3line:"Spitze. Glutgebunden. Unaufhaltsam. Der König der Insel.",atkWord:"ANG",spdWord:"TEMPO",howTitle:"So funktioniert es",how1:"Präge deinen Komodo mit Telegram-Sternen. Er gehört dir — ein echtes NFT auf TON.",how2:"Füttere ihn, trainiere ihn und entwickle ihn: Schlüpfling → Kämpfer → Alpha-König.",how3:"Kämpfe gegen andere Spieler in der Vulkanarena und steige im Rang auf.",how4:"Handle Komodos mit anderen Spielern auf dem Marktplatz.",how5:"Gewinne, verdiene und zahle jede Woche aus.",planNote:"Das ist der Plan für das volle Spiel, gebaut wie Frog Fight. Diese Seite ist eine Vorschau — das volle Spiel ist in Entwicklung.",footSub:"Gebaut und betrieben auf Terra Classic.",logStart:"Dein {name} betritt die Arena!",logHit:"Treffer! {d} Schaden.",logHurt:"Der wilde Komodo trifft dich für {d}.",logHeavy:"STARKER BISS! {d} Schaden!",logMiss:"Der starke Biss ging daneben!",logDodge:"Du bist dem Angriff ausgewichen!",winTitle:"DU GEWINNST!",loseTitle:"DU VERLIERST",champTitle:"🏆 INSELCHAMPION!",winLine:"Dein Komodo gewinnt die Runde!",champLine:"Drei Runden gewonnen — dein Komodo beherrscht die Insel!",loseLine:"Der wilde Komodo war diesmal stärker. Trainiere und versuch es noch einmal!",againWord:"NOCHMAL KÄMPFEN",nextWord:"NÄCHSTE RUNDE ▶"},
+it:{language:"Lingua",devBadge:"🚧 IN SVILUPPO — ANTEPRIMA",tagline:"Un gioco di combattimento su Telegram con il drago dell'Indonesia. Conia il tuo komodo, evolvilo e scontrati nell'arena vulcanica.",playDemo:"▶ GIOCA LA DEMO",demoTitle:"Prova la demo",demoNote:"Un piccolo assaggio del gioco. Nessun portafoglio, nessun pagamento — tocca e gioca.",roundWord:"ROUND",youWord:"TU",enemyWord:"NEMICO",attackWord:"ATTACCA",heavyWord:"💥 MORSO FORTE",changeFighter:"CAMBIA COMBATTENTE",foeName:"Komodo Selvatico",evoTitle:"Evoluzione",evoSub:"Ogni komodo inizia piccolo. Battaglie e cure lo fanno crescere.",stage1:"FASE 1",stage2:"FASE 2",stage3:"FASE 3",s1name:"Cucciolo",s2name:"Combattente",s3name:"Re Alfa",s1line:"Carino, curioso, agile. Morso piccolo — ma velocissimo.",s2line:"Cicatrici, instancabile, provato in battaglia. Combattente completo.",s3line:"Apice. Legato alle braci. Inarrestabile. Il re dell'isola.",atkWord:"ATT",spdWord:"VELOCITÀ",howTitle:"Come funziona",how1:"Conia il tuo komodo con le Stelle di Telegram. È tuo — un vero NFT su TON.",how2:"Nutrilo, allenalo ed evolvilo: Cucciolo → Combattente → Re Alfa.",how3:"Combatti contro altri giocatori nell'arena vulcanica e sali in classifica.",how4:"Scambia komodo con altri giocatori sul mercato.",how5:"Vinci, guadagna e incassa ogni settimana.",planNote:"Questo è il piano del gioco completo, costruito come Frog Fight. Questa pagina è un'anteprima — il gioco completo è in sviluppo.",footSub:"Costruito e gestito su Terra Classic.",logStart:"Il tuo {name} entra nell'arena!",logHit:"Colpito! {d} danni.",logHurt:"Il komodo selvatico ti colpisce per {d}.",logHeavy:"MORSO FORTE! {d} danni!",logMiss:"Il morso forte è andato a vuoto!",logDodge:"Hai schivato l'attacco!",winTitle:"HAI VINTO!",loseTitle:"HAI PERSO",champTitle:"🏆 CAMPIONE DELL'ISOLA!",winLine:"Il tuo komodo vince il round!",champLine:"Tre round vinti — il tuo komodo domina l'isola!",loseLine:"Il komodo selvatico era più forte stavolta. Allenati e riprova!",againWord:"COMBATTI ANCORA",nextWord:"ROUND SUCCESSIVO ▶"},
+nl:{language:"Taal",devBadge:"🚧 IN ONTWIKKELING — PREVIEW",tagline:"Een Telegram-vechtspel met Indonesiës eigen draak. Mint je komodo, evolueer hem en vecht in de vulkanische arena.",playDemo:"▶ SPEEL DEMO",demoTitle:"Probeer de demo",demoNote:"Een klein voorproefje van het spel. Geen wallet, geen betaling — tik en speel.",roundWord:"RONDE",youWord:"JIJ",enemyWord:"VIJAND",attackWord:"AANVAL",heavyWord:"💥 ZWARE BEET",changeFighter:"WISSEL VECHTER",foeName:"Wilde Komodo",evoTitle:"Evolutie",evoSub:"Elke komodo begint klein. Gevechten en zorg laten hem groeien.",stage1:"FASE 1",stage2:"FASE 2",stage3:"FASE 3",s1name:"Jong",s2name:"Vechter",s3name:"Alfa Koning",s1line:"Schattig, nieuwsgierig, behendig. Kleine beet — maar heel snel.",s2line:"Getekend, onvermoeibaar, strijdgehard. Sterke allround vechter.",s3line:"Top. Gloedgebonden. Onstuitbaar. De koning van het eiland.",atkWord:"AAN",spdWord:"SNELHEID",howTitle:"Hoe het werkt",how1:"Mint je komodo met Telegram Stars. Hij is van jou — een echte NFT op TON.",how2:"Voer hem, train hem en evolueer hem: Jong → Vechter → Alfa Koning.",how3:"Vecht tegen andere spelers in de vulkanische arena en klim in rang.",how4:"Ruil komodo's met andere spelers op de marktplaats.",how5:"Win, verdien en neem elke week op.",planNote:"Dit is het plan voor het volledige spel, gebouwd zoals Frog Fight. Deze pagina is een preview — het volledige spel is in ontwikkeling.",footSub:"Gebouwd en beheerd op Terra Classic.",logStart:"Je {name} betreedt de arena!",logHit:"Raak! {d} schade.",logHurt:"De wilde komodo raakt je voor {d}.",logHeavy:"ZWARE BEET! {d} schade!",logMiss:"De zware beet miste!",logDodge:"Je ontweek de aanval!",winTitle:"JE WINT!",loseTitle:"JE VERLIEST",champTitle:"🏆 EILANDKAMPIOEN!",winLine:"Je komodo wint de ronde!",champLine:"Drie rondes gewonnen — je komodo heerst over het eiland!",loseLine:"De wilde komodo was deze keer sterker. Train en probeer opnieuw!",againWord:"VECHT OPNIEUW",nextWord:"VOLGENDE RONDE ▶"},
+ru:{language:"Язык",devBadge:"🚧 В РАЗРАБОТКЕ — ПРЕДПРОСМОТР",tagline:"Файтинг в Telegram с драконом Индонезии. Создай своего комодо, развивай его и сражайся на вулканической арене.",playDemo:"▶ ИГРАТЬ В ДЕМО",demoTitle:"Попробовать демо",demoNote:"Маленький кусочек игры. Без кошелька и оплаты — просто нажми и играй.",roundWord:"РАУНД",youWord:"ВЫ",enemyWord:"ВРАГ",attackWord:"АТАКА",heavyWord:"💥 СИЛЬНЫЙ УКУС",changeFighter:"СМЕНИТЬ БОЙЦА",foeName:"Дикий Комодо",evoTitle:"Эволюция",evoSub:"Каждый комодо начинает маленьким. Бои и забота помогают ему расти.",stage1:"ЭТАП 1",stage2:"ЭТАП 2",stage3:"ЭТАП 3",s1name:"Детёныш",s2name:"Боец",s3name:"Альфа-Король",s1line:"Милый, любопытный, ловкий. Укус маленький — но очень быстрый.",s2line:"В шрамах, неутомимый, закалённый в боях. Сильный боец на все случаи.",s3line:"Вершина. Связан с углями. Неостановимый. Король острова.",atkWord:"АТК",spdWord:"СКОРОСТЬ",howTitle:"Как это работает",how1:"Создай комодо за Telegram Stars. Он твой — настоящий NFT на TON.",how2:"Корми, тренируй и развивай: Детёныш → Боец → Альфа-Король.",how3:"Сражайся с другими игроками на вулканической арене и поднимайся в ранге.",how4:"Обменивайся комодо с другими игроками на рынке.",how5:"Побеждай, зарабатывай и выводи каждую неделю.",planNote:"Это план полной игры, построенной так же, как Frog Fight. Эта страница — предпросмотр: полная игра в разработке.",footSub:"Создано и работает на Terra Classic.",logStart:"Ваш {name} выходит на арену!",logHit:"Попадание! {d} урона.",logHurt:"Дикий комодо бьёт вас на {d}.",logHeavy:"СИЛЬНЫЙ УКУС! {d} урона!",logMiss:"Сильный укус промахнулся!",logDodge:"Вы увернулись от атаки!",winTitle:"ВЫ ВЫИГРАЛИ!",loseTitle:"ВЫ ПРОИГРАЛИ",champTitle:"🏆 ЧЕМПИОН ОСТРОВА!",winLine:"Ваш комодо выигрывает раунд!",champLine:"Три раунда выиграно — ваш комодо правит островом!",loseLine:"Дикий комодо оказался сильнее. Тренируйтесь и попробуйте снова!",againWord:"СРАЖАТЬСЯ СНОВА",nextWord:"СЛЕДУЮЩИЙ РАУНД ▶"},
+uk:{language:"Мова",devBadge:"🚧 У РОЗРОБЦІ — ПОПЕРЕДНІЙ ПЕРЕГЛЯД",tagline:"Файтинг у Telegram із драконом Індонезії. Створи свого комодо, розвивай його та бийся на вулканічній арені.",playDemo:"▶ ГРАТИ В ДЕМО",demoTitle:"Спробувати демо",demoNote:"Маленький шматочок гри. Без гаманця й оплати — просто натисни та грай.",roundWord:"РАУНД",youWord:"ВИ",enemyWord:"ВОРОГ",attackWord:"АТАКА",heavyWord:"💥 СИЛЬНИЙ УКУС",changeFighter:"ЗМІНИТИ БІЙЦЯ",foeName:"Дикий Комодо",evoTitle:"Еволюція",evoSub:"Кожен комодо починає маленьким. Бої та догляд допомагають йому рости.",stage1:"ЕТАП 1",stage2:"ЕТАП 2",stage3:"ЕТАП 3",s1name:"Малюк",s2name:"Боєць",s3name:"Альфа-Король",s1line:"Милий, допитливий, спритний. Укус маленький — але дуже швидкий.",s2line:"У шрамах, невтомний, загартований у боях. Сильний універсальний боєць.",s3line:"Вершина. Пов'язаний із жаром. Нестримний. Король острова.",atkWord:"АТК",spdWord:"ШВИДКІСТЬ",howTitle:"Як це працює",how1:"Створи комодо за Telegram Stars. Він твій — справжній NFT на TON.",how2:"Годуй, тренуй і розвивай: Малюк → Боєць → Альфа-Король.",how3:"Бийся з іншими гравцями на вулканічній арені та піднімайся в ранзі.",how4:"Обмінюйся комодо з іншими гравцями на ринку.",how5:"Перемагай, заробляй і виводь щотижня.",planNote:"Це план повної гри, збудованої так само, як Frog Fight. Ця сторінка — попередній перегляд: повна гра в розробці.",footSub:"Створено й працює на Terra Classic.",logStart:"Ваш {name} виходить на арену!",logHit:"Влучення! {d} шкоди.",logHurt:"Дикий комодо б'є вас на {d}.",logHeavy:"СИЛЬНИЙ УКУС! {d} шкоди!",logMiss:"Сильний укус схибив!",logDodge:"Ви ухилилися від атаки!",winTitle:"ВИ ВИГРАЛИ!",loseTitle:"ВИ ПРОГРАЛИ",champTitle:"🏆 ЧЕМПІОН ОСТРОВА!",winLine:"Ваш комодо виграє раунд!",champLine:"Три раунди виграно — ваш комодо править островом!",loseLine:"Дикий комодо виявився сильнішим. Тренуйтеся та спробуйте знову!",againWord:"БИТИСЯ ЗНОВУ",nextWord:"НАСТУПНИЙ РАУНД ▶"},
+tr:{language:"Dil",devBadge:"🚧 GELİŞTİRME AŞAMASINDA — ÖNİZLEME",tagline:"Endonezya'nın kendi ejderhasıyla bir Telegram dövüş oyunu. Komodonunu bas, evrimleştir ve volkanik arenada çarpış.",playDemo:"▶ DEMOYU OYNA",demoTitle:"Demoyu dene",demoNote:"Oyundan küçük bir tat. Cüzdan yok, ödeme yok — dokun ve oyna.",roundWord:"TUR",youWord:"SEN",enemyWord:"DÜŞMAN",attackWord:"SALDIR",heavyWord:"💥 AĞIR ISIRIK",changeFighter:"DÖVÜŞÇÜYÜ DEĞİŞTİR",foeName:"Vahşi Komodo",evoTitle:"Evrim",evoSub:"Her komodo küçük başlar. Savaşlar ve bakım onu büyütür.",stage1:"AŞAMA 1",stage2:"AŞAMA 2",stage3:"AŞAMA 3",s1name:"Yavru",s2name:"Dövüşçü",s3name:"Alfa Kral",s1line:"Sevimli, meraklı, çevik. Küçük ısırık — ama çok hızlı.",s2line:"Yaralı, yorulmaz, savaşta sınanmış. Güçlü, dengeli dövüşçü.",s3line:"Zirve. Korlarla bağlı. Durdurulamaz. Adanın kralı.",atkWord:"SLD",spdWord:"HIZ",howTitle:"Nasıl çalışır",how1:"Komodonunu Telegram Yıldızları ile bas. O senin — TON üzerinde gerçek bir NFT.",how2:"Onu besle, eğit ve evrimleştir: Yavru → Dövüşçü → Alfa Kral.",how3:"Volkanik arenada diğer oyuncularla savaş ve rütbe atla.",how4:"Pazarda diğer oyuncularla komodo takas et.",how5:"Kazan, kazanç elde et ve her hafta çek.",planNote:"Bu, Frog Fight ile aynı şekilde inşa edilen tam oyunun planı. Bu sayfa bir önizleme — tam oyun şu anda geliştiriliyor.",footSub:"Terra Classic üzerinde inşa edildi ve çalışıyor.",logStart:"{name} arenaya giriyor!",logHit:"İsabet! {d} hasar.",logHurt:"Vahşi komodo sana {d} vurdu.",logHeavy:"AĞIR ISIRIK! {d} hasar!",logMiss:"Ağır ısırık ıskaladı!",logDodge:"Saldırıdan kaçındın!",winTitle:"KAZANDIN!",loseTitle:"KAYBETTİN",champTitle:"🏆 ADA ŞAMPİYONU!",winLine:"Komodon turu kazanıyor!",champLine:"Üç tur kazanıldı — komodon adaya hükmediyor!",loseLine:"Vahşi komodo bu sefer daha güçlüydü. Antrenman yap ve tekrar dene!",againWord:"TEKRAR DÖVÜŞ",nextWord:"SONRAKİ TUR ▶"},
+ar:{language:"اللغة",devBadge:"🚧 قيد التطوير — معاينة",tagline:"لعبة قتال على تيليجرام مع تنين إندونيسيا. اصنع الكومودو الخاص بك، طوّره، واشتبك في الساحة البركانية.",playDemo:"▶ العب النسخة التجريبية",demoTitle:"جرّب النسخة التجريبية",demoNote:"لمحة صغيرة من اللعبة. لا محفظة ولا دفع — فقط المس والعب.",roundWord:"الجولة",youWord:"أنت",enemyWord:"العدو",attackWord:"هجوم",heavyWord:"💥 عضة قوية",changeFighter:"غيّر المقاتل",foeName:"كومودو بري",evoTitle:"التطور",evoSub:"كل كومودو يبدأ صغيرًا. المعارك والعناية تجعله يكبر.",stage1:"المرحلة 1",stage2:"المرحلة 2",stage3:"المرحلة 3",s1name:"الصغير",s2name:"المقاتل",s3name:"الملك ألفا",s1line:"لطيف وفضولي ورشيق. عضة صغيرة — لكنه سريع جدًا.",s2line:"مليء بالندوب، لا يكل، مخضرم في المعارك. مقاتل قوي ومتوازن.",s3line:"القمة. مرتبط بالجمر. لا يُقهر. ملك الجزيرة.",atkWord:"هجوم",spdWord:"السرعة",howTitle:"كيف يعمل",how1:"اصنع الكومودو بنجوم تيليجرام. إنه ملكك — NFT حقيقي على TON.",how2:"أطعمه ودرّبه وطوّره: الصغير ← المقاتل ← الملك ألفا.",how3:"قاتل لاعبين آخرين في الساحة البركانية واصعد في الرتب.",how4:"تاجر بالكومودو مع لاعبين آخرين في السوق.",how5:"اربح واكسب واسحب أموالك كل أسبوع.",planNote:"هذه خطة اللعبة الكاملة، مبنية بنفس طريقة Frog Fight. هذه الصفحة معاينة — اللعبة الكاملة قيد التطوير الآن.",footSub:"بُني ويعمل على Terra Classic.",logStart:"يدخل {name} إلى الساحة!",logHit:"إصابة! {d} ضرر.",logHurt:"الكومودو البري يضربك بقوة {d}.",logHeavy:"عضة قوية! {d} ضرر!",logMiss:"أخطأت العضة القوية!",logDodge:"تفاديت الهجوم!",winTitle:"لقد فزت!",loseTitle:"لقد خسرت",champTitle:"🏆 بطل الجزيرة!",winLine:"الكومودو الخاص بك يفوز بالجولة!",champLine:"فزت بثلاث جولات — الكومودو الخاص بك يحكم الجزيرة!",loseLine:"كان الكومودو البري أقوى هذه المرة. تدرّب وحاول مجددًا!",againWord:"قاتل مجددًا",nextWord:"الجولة التالية ◀"},
+hi:{language:"भाषा",devBadge:"🚧 विकास जारी है — पूर्वावलोकन",tagline:"इंडोनेशिया के अपने ड्रैगन के साथ एक टेलीग्राम फाइटिंग गेम। अपना कोमोडो बनाएं, उसे विकसित करें और ज्वालामुखी अखाड़े में भिड़ें।",playDemo:"▶ डेमो खेलें",demoTitle:"डेमो आज़माएं",demoNote:"खेल की एक छोटी झलक। कोई वॉलेट नहीं, कोई भुगतान नहीं — बस टैप करें और खेलें।",roundWord:"राउंड",youWord:"आप",enemyWord:"दुश्मन",attackWord:"हमला",heavyWord:"💥 भारी काटना",changeFighter:"योद्धा बदलें",foeName:"जंगली कोमोडो",evoTitle:"विकास",evoSub:"हर कोमोडो छोटा शुरू होता है। लड़ाइयाँ और देखभाल उसे बड़ा बनाती हैं।",stage1:"चरण 1",stage2:"चरण 2",stage3:"चरण 3",s1name:"बच्चा",s2name:"योद्धा",s3name:"अल्फ़ा राजा",s1line:"प्यारा, जिज्ञासु, फुर्तीला। काट छोटा — लेकिन बहुत तेज़।",s2line:"घावों से भरा, अथक, युद्ध-परीक्षित। मज़बूत हरफनमौला योद्धा।",s3line:"शिखर। अंगारों से बंधा। अजेय। द्वीप का राजा।",atkWord:"हमला",spdWord:"गति",howTitle:"यह कैसे काम करता है",how1:"टेलीग्राम स्टार्स से अपना कोमोडो बनाएं। यह आपका है — TON पर एक असली NFT।",how2:"उसे खिलाएं, प्रशिक्षित करें और विकसित करें: बच्चा → योद्धा → अल्फ़ा राजा।",how3:"ज्वालामुखी अखाड़े में अन्य खिलाड़ियों से लड़ें और रैंक चढ़ें।",how4:"बाज़ार में अन्य खिलाड़ियों के साथ कोमोडो का व्यापार करें।",how5:"जीतें, कमाएं और हर हफ़्ते कैश आउट करें।",planNote:"यह पूरे खेल की योजना है, जो Frog Fight की तरह ही बनाया गया है। यह पेज एक पूर्वावलोकन है — पूरा खेल अभी विकास में है।",footSub:"Terra Classic पर बनाया और चलाया गया।",logStart:"आपका {name} अखाड़े में प्रवेश करता है!",logHit:"लगा! {d} नुकसान।",logHurt:"जंगली कोमोडो आपको {d} मारता है।",logHeavy:"भारी काटना! {d} नुकसान!",logMiss:"भारी काट चूक गया!",logDodge:"आप हमले से बच गए!",winTitle:"आप जीत गए!",loseTitle:"आप हार गए",champTitle:"🏆 द्वीप चैंपियन!",winLine:"आपका कोमोडो राउंड जीतता है!",champLine:"तीन राउंड जीते — आपका कोमोडो द्वीप पर राज करता है!",loseLine:"इस बार जंगली कोमोडो मज़बूत था। प्रशिक्षण लें और फिर कोशिश करें!",againWord:"फिर से लड़ें",nextWord:"अगला राउंड ▶"},
+id:{language:"Bahasa",devBadge:"🚧 SEDANG DIKEMBANGKAN — PRATINJAU",tagline:"Game pertarungan Telegram dari naga asli Indonesia. Buat komodomu, evolusikan, dan bertarung di arena vulkanik.",playDemo:"▶ MAIN DEMO",demoTitle:"Coba demonya",demoNote:"Sedikit cuplikan dari gamenya. Tanpa dompet, tanpa pembayaran — cukup ketuk dan main.",roundWord:"RONDE",youWord:"KAMU",enemyWord:"MUSUH",attackWord:"SERANG",heavyWord:"💥 GIGITAN BERAT",changeFighter:"GANTI PETARUNG",foeName:"Komodo Liar",evoTitle:"Evolusi",evoSub:"Setiap komodo mulai dari kecil. Pertarungan dan perawatan membuatnya tumbuh.",stage1:"TAHAP 1",stage2:"TAHAP 2",stage3:"TAHAP 3",s1name:"Anakan",s2name:"Petarung",s3name:"Raja Alfa",s1line:"Lucu, penasaran, lincah. Gigitan kecil — tapi sangat cepat.",s2line:"Penuh luka, tak kenal lelah, teruji di pertarungan. Petarung serba bisa yang kuat.",s3line:"Puncak. Terikat bara api. Tak terhentikan. Raja pulau ini.",atkWord:"SER",spdWord:"KECEPATAN",howTitle:"Cara kerjanya",how1:"Buat komodomu dengan Telegram Stars. Itu milikmu — NFT asli di TON.",how2:"Beri makan, latih, dan evolusikan: Anakan → Petarung → Raja Alfa.",how3:"Bertarung melawan pemain lain di arena vulkanik dan naik peringkat.",how4:"Tukar komodo dengan pemain lain di pasar.",how5:"Menang, dapatkan penghasilan, dan tarik setiap minggu.",planNote:"Ini rencana untuk game lengkapnya, dibangun dengan cara yang sama seperti Frog Fight. Halaman ini adalah pratinjau — game lengkapnya sedang dikembangkan sekarang.",footSub:"Dibangun dan dijalankan di Terra Classic.",logStart:"{name} milikmu memasuki arena!",logHit:"Kena! {d} kerusakan.",logHurt:"Komodo liar memukulmu sebesar {d}.",logHeavy:"GIGITAN BERAT! {d} kerusakan!",logMiss:"Gigitan berat meleset!",logDodge:"Kamu menghindari serangan!",winTitle:"KAMU MENANG!",loseTitle:"KAMU KALAH",champTitle:"🏆 JUARA PULAU!",winLine:"Komodomu memenangkan ronde ini!",champLine:"Tiga ronde dimenangkan — komodomu menguasai pulau!",loseLine:"Komodo liar lebih kuat kali ini. Latih dan coba lagi!",againWord:"BERTARUNG LAGI",nextWord:"RONDE BERIKUTNYA ▶"},
+vi:{language:"Ngôn ngữ",devBadge:"🚧 ĐANG PHÁT TRIỂN — XEM TRƯỚC",tagline:"Trò chơi đối kháng Telegram với rồng của Indonesia. Đúc komodo của bạn, tiến hóa nó và chiến đấu trong đấu trường núi lửa.",playDemo:"▶ CHƠI DEMO",demoTitle:"Thử bản demo",demoNote:"Một chút hương vị của trò chơi. Không ví, không thanh toán — chỉ cần chạm và chơi.",roundWord:"VÒNG",youWord:"BẠN",enemyWord:"KẺ ĐỊCH",attackWord:"TẤN CÔNG",heavyWord:"💥 CẮN MẠNH",changeFighter:"ĐỔI CHIẾN BINH",foeName:"Komodo Hoang",evoTitle:"Tiến hóa",evoSub:"Mọi komodo đều bắt đầu nhỏ bé. Trận đấu và chăm sóc giúp nó lớn lên.",stage1:"GIAI ĐOẠN 1",stage2:"GIAI ĐOẠN 2",stage3:"GIAI ĐOẠN 3",s1name:"Con Non",s2name:"Chiến Binh",s3name:"Vua Alpha",s1line:"Dễ thương, tò mò, nhanh nhẹn. Cắn nhỏ — nhưng rất nhanh.",s2line:"Đầy sẹo, không mệt mỏi, dày dạn trận mạc. Chiến binh toàn diện mạnh mẽ.",s3line:"Đỉnh cao. Gắn với than hồng. Không thể ngăn cản. Vua của hòn đảo.",atkWord:"CÔNG",spdWord:"TỐC ĐỘ",howTitle:"Cách chơi",how1:"Đúc komodo bằng Telegram Stars. Nó là của bạn — một NFT thật trên TON.",how2:"Cho ăn, huấn luyện và tiến hóa: Con Non → Chiến Binh → Vua Alpha.",how3:"Chiến đấu với người chơi khác trong đấu trường núi lửa và leo hạng.",how4:"Trao đổi komodo với người chơi khác trên chợ.",how5:"Thắng, kiếm tiền và rút mỗi tuần.",planNote:"Đây là kế hoạch cho trò chơi đầy đủ, được xây dựng giống như Frog Fight. Trang này là bản xem trước — trò chơi đầy đủ đang được phát triển.",footSub:"Được xây dựng và vận hành trên Terra Classic.",logStart:"{name} của bạn bước vào đấu trường!",logHit:"Trúng! {d} sát thương.",logHurt:"Komodo hoang đánh bạn {d}.",logHeavy:"CẮN MẠNH! {d} sát thương!",logMiss:"Cú cắn mạnh đã trượt!",logDodge:"Bạn đã né đòn tấn công!",winTitle:"BẠN THẮNG!",loseTitle:"BẠN THUA",champTitle:"🏆 NHÀ VÔ ĐỊCH ĐẢO!",winLine:"Komodo của bạn thắng vòng này!",champLine:"Thắng ba vòng — komodo của bạn thống trị hòn đảo!",loseLine:"Komodo hoang lần này mạnh hơn. Hãy luyện tập và thử lại!",againWord:"CHIẾN ĐẤU LẠI",nextWord:"VÒNG TIẾP THEO ▶"},
+th:{language:"ภาษา",devBadge:"🚧 กำลังพัฒนา — พรีวิว",tagline:"เกมต่อสู้บน Telegram จากมังกรของอินโดนีเซีย สร้างโคโมโดของคุณ วิวัฒนาการมัน และปะทะกันในสนามภูเขาไฟ",playDemo:"▶ เล่นเดโม",demoTitle:"ลองเดโม",demoNote:"รสชาติเล็ก ๆ ของเกม ไม่มีกระเป๋าเงิน ไม่ต้องจ่าย — แตะแล้วเล่นเลย",roundWord:"รอบ",youWord:"คุณ",enemyWord:"ศัตรู",attackWord:"โจมตี",heavyWord:"💥 กัดหนัก",changeFighter:"เปลี่ยนนักสู้",foeName:"โคโมโดป่า",evoTitle:"วิวัฒนาการ",evoSub:"โคโมโดทุกตัวเริ่มจากตัวเล็ก การต่อสู้และการดูแลทำให้มันเติบโต",stage1:"ขั้น 1",stage2:"ขั้น 2",stage3:"ขั้น 3",s1name:"ลูกโคโมโด",s2name:"นักสู้",s3name:"ราชาอัลฟ่า",s1line:"น่ารัก อยากรู้อยากเห็น ว่องไว กัดเล็ก — แต่เร็วมาก",s2line:"เต็มไปด้วยแผลเป็น ไม่รู้จักเหนื่อย ผ่านศึกมาโชกโชน นักสู้รอบด้านที่แข็งแกร่ง",s3line:"จุดสูงสุด ผูกพันกับถ่านไฟ หยุดไม่ได้ ราชาแห่งเกาะ",atkWord:"โจมตี",spdWord:"ความเร็ว",howTitle:"วิธีการทำงาน",how1:"สร้างโคโมโดของคุณด้วย Telegram Stars มันเป็นของคุณ — NFT จริงบน TON",how2:"ให้อาหาร ฝึกฝน และวิวัฒนาการ: ลูกโคโมโด → นักสู้ → ราชาอัลฟ่า",how3:"ต่อสู้กับผู้เล่นคนอื่นในสนามภูเขาไฟและไต่แรงค์",how4:"แลกเปลี่ยนโคโมโดกับผู้เล่นคนอื่นในตลาด",how5:"ชนะ หาเงิน และถอนเงินทุกสัปดาห์",planNote:"นี่คือแผนสำหรับเกมเต็ม สร้างแบบเดียวกับ Frog Fight หน้านี้เป็นพรีวิว — เกมเต็มกำลังอยู่ระหว่างการพัฒนา",footSub:"สร้างและดำเนินการบน Terra Classic",logStart:"{name} ของคุณเข้าสู่สนาม!",logHit:"โดน! ความเสียหาย {d}",logHurt:"โคโมโดป่าโจมตีคุณ {d}",logHeavy:"กัดหนัก! ความเสียหาย {d}!",logMiss:"กัดหนักพลาด!",logDodge:"คุณหลบการโจมตีได้!",winTitle:"คุณชนะ!",loseTitle:"คุณแพ้",champTitle:"🏆 แชมป์เกาะ!",winLine:"โคโมโดของคุณชนะรอบนี้!",champLine:"ชนะสามรอบ — โคโมโดของคุณครองเกาะ!",loseLine:"โคโมโดป่าแข็งแกร่งกว่าในครั้งนี้ ฝึกฝนแล้วลองอีกครั้ง!",againWord:"สู้อีกครั้ง",nextWord:"รอบต่อไป ▶"},
+ko:{language:"언어",devBadge:"🚧 개발 중 — 미리보기",tagline:"인도네시아의 드래곤과 함께하는 텔레그램 격투 게임. 코모도를 만들고, 진화시키고, 화산 아레나에서 맞붙으세요.",playDemo:"▶ 데모 플레이",demoTitle:"데모 체험",demoNote:"게임의 작은 맛보기. 지갑도 결제도 필요 없습니다 — 탭하고 플레이하세요.",roundWord:"라운드",youWord:"나",enemyWord:"적",attackWord:"공격",heavyWord:"💥 강한 물기",changeFighter:"파이터 변경",foeName:"야생 코모도",evoTitle:"진화",evoSub:"모든 코모도는 작게 시작합니다. 전투와 보살핌으로 성장합니다.",stage1:"1단계",stage2:"2단계",stage3:"3단계",s1name:"새끼",s2name:"파이터",s3name:"알파 킹",s1line:"귀엽고 호기심 많고 민첩합니다. 물기는 작지만 — 매우 빠릅니다.",s2line:"상처투성이, 지치지 않고, 전투로 단련된. 강한 올라운드 파이터.",s3line:"정점. 불씨에 묶인. 막을 수 없는. 섬의 왕.",atkWord:"공격",spdWord:"속도",howTitle:"이용 방법",how1:"텔레그램 스타로 코모도를 만드세요. 당신의 것 — TON 위의 진짜 NFT입니다.",how2:"먹이고, 훈련하고, 진화시키세요: 새끼 → 파이터 → 알파 킹.",how3:"화산 아레나에서 다른 플레이어와 싸우고 순위를 올리세요.",how4:"마켓에서 다른 플레이어와 코모도를 거래하세요.",how5:"승리하고, 벌고, 매주 출금하세요.",planNote:"Frog Fight와 같은 방식으로 만드는 전체 게임의 계획입니다. 이 페이지는 미리보기이며 — 전체 게임은 지금 개발 중입니다.",footSub:"Terra Classic에서 구축 및 운영됩니다.",logStart:"당신의 {name}이(가) 아레나에 입장합니다!",logHit:"명중! {d} 데미지.",logHurt:"야생 코모도가 당신을 {d}만큼 공격합니다.",logHeavy:"강한 물기! {d} 데미지!",logMiss:"강한 물기가 빗나갔습니다!",logDodge:"공격을 피했습니다!",winTitle:"승리!",loseTitle:"패배",champTitle:"🏆 섬 챔피언!",winLine:"당신의 코모도가 라운드를 이겼습니다!",champLine:"3라운드 승리 — 당신의 코모도가 섬을 지배합니다!",loseLine:"이번에는 야생 코모도가 더 강했습니다. 훈련하고 다시 도전하세요!",againWord:"다시 싸우기",nextWord:"다음 라운드 ▶"},
+ja:{language:"言語",devBadge:"🚧 開発中 — プレビュー",tagline:"インドネシアのドラゴンが登場するTelegram格闘ゲーム。コモドをミントし、進化させ、火山アリーナで激突しよう。",playDemo:"▶ デモをプレイ",demoTitle:"デモを試す",demoNote:"ゲームの小さな体験版。ウォレットも支払いも不要 — タップして遊ぶだけ。",roundWord:"ラウンド",youWord:"あなた",enemyWord:"敵",attackWord:"攻撃",heavyWord:"💥 強烈な噛みつき",changeFighter:"ファイター変更",foeName:"野生のコモド",evoTitle:"進化",evoSub:"すべてのコモドは小さく始まります。バトルと世話で成長します。",stage1:"ステージ1",stage2:"ステージ2",stage3:"ステージ3",s1name:"ベビー",s2name:"ファイター",s3name:"アルファキング",s1line:"かわいくて、好奇心旺盛で、素早い。噛む力は小さいけど — とても速い。",s2line:"傷だらけで、疲れ知らずで、戦いで鍛えられた。強いオールラウンダー。",s3line:"頂点。残り火に結ばれた。止められない。島の王。",atkWord:"攻撃",spdWord:"速さ",howTitle:"遊び方",how1:"Telegramスターでコモドをミント。あなたのもの — TON上の本物のNFTです。",how2:"餌をやり、訓練し、進化させよう：ベビー → ファイター → アルファキング。",how3:"火山アリーナで他のプレイヤーと戦い、ランクを上げよう。",how4:"マーケットで他のプレイヤーとコモドを取引しよう。",how5:"勝って、稼いで、毎週出金しよう。",planNote:"これはFrog Fightと同じ作り方のフルゲームの計画です。このページはプレビューで、フルゲームは現在開発中です。",footSub:"Terra Classic上で構築・運営されています。",logStart:"あなたの{name}がアリーナに登場！",logHit:"ヒット！{d}ダメージ。",logHurt:"野生のコモドがあなたに{d}の攻撃。",logHeavy:"強烈な噛みつき！{d}ダメージ！",logMiss:"強烈な噛みつきが外れた！",logDodge:"攻撃をかわした！",winTitle:"勝利！",loseTitle:"敗北",champTitle:"🏆 島のチャンピオン！",winLine:"あなたのコモドがラウンドを制した！",champLine:"3ラウンド勝利 — あなたのコモドが島を支配する！",loseLine:"今回は野生のコモドが強かった。訓練して再挑戦しよう！",againWord:"もう一度戦う",nextWord:"次のラウンド ▶"},
+zh:{language:"语言",devBadge:"🚧 开发中 — 预览",tagline:"一款以印度尼西亚巨龙为主角的 Telegram 格斗游戏。铸造你的科莫多龙，进化它，在火山竞技场中对决。",playDemo:"▶ 玩演示",demoTitle:"试玩演示",demoNote:"游戏的一小口尝鲜。无需钱包，无需付款——点一点就能玩。",roundWord:"回合",youWord:"你",enemyWord:"敌人",attackWord:"攻击",heavyWord:"💥 重咬",changeFighter:"更换斗士",foeName:"野生科莫多龙",evoTitle:"进化",evoSub:"每只科莫多龙都从小开始。战斗和照顾让它成长。",stage1:"阶段 1",stage2:"阶段 2",stage3:"阶段 3",s1name:"幼龙",s2name:"斗士",s3name:"阿尔法王",s1line:"可爱、好奇、敏捷。咬合小——但速度极快。",s2line:"伤痕累累、不知疲倦、身经百战。强大的全能斗士。",s3line:"巅峰。与余烬相连。势不可挡。岛屿之王。",atkWord:"攻击",spdWord:"速度",howTitle:"玩法说明",how1:"用 Telegram 星星铸造你的科莫多龙。它属于你——TON 上真正的 NFT。",how2:"喂养它、训练它、进化它：幼龙 → 斗士 → 阿尔法王。",how3:"在火山竞技场与其他玩家战斗，攀升排名。",how4:"在市场上与其他玩家交易科莫多龙。",how5:"获胜、赚钱，每周提现。",planNote:"这是完整游戏的计划，采用与 Frog Fight 相同的方式打造。本页为预览——完整游戏正在开发中。",footSub:"在 Terra Classic 上构建和运行。",logStart:"你的{name}进入竞技场！",logHit:"命中！造成 {d} 点伤害。",logHurt:"野生科莫多龙对你造成 {d} 点伤害。",logHeavy:"重咬！造成 {d} 点伤害！",logMiss:"重咬落空了！",logDodge:"你躲开了攻击！",winTitle:"你赢了！",loseTitle:"你输了",champTitle:"🏆 岛屿冠军！",winLine:"你的科莫多龙赢下了这一回合！",champLine:"赢下三个回合——你的科莫多龙统治了岛屿！",loseLine:"这次野生科莫多龙更强。训练后再来挑战！",againWord:"再战一次",nextWord:"下一回合 ▶"}
+};
+const $ = id => document.getElementById(id);
+const sel = $("langSel");
+LANGS.forEach(([code, name]) => {
+  const o = document.createElement("option");
+  o.value = code; o.textContent = name; sel.appendChild(o);
+});
+let lang = localStorage.getItem("komodoLang") || "en";
+if (!T[lang]) lang = "en";
+sel.value = lang;
+function t(k){ return (T[lang] && T[lang][k]) || T.en[k] || k; }
+function applyLang(){
+  document.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.getAttribute("data-i")); });
+  document.documentElement.lang = lang;
+  document.documentElement.dir = (lang === "ar") ? "rtl" : "ltr";
+  document.title = "Komodo Clash — LUNC Dev Studio";
+  if (window.renderGame) renderGame();
+}
+sel.addEventListener("change", () => { lang = sel.value; localStorage.setItem("komodoLang", lang); applyLang(); });
+</script>
+<script>
+const FIGHTERS = [
+  {img:"fighter-1.jpg", key:"s1name", line:"s1line", hp:70,  atk:[8,14],  heavy:[16,24], dodge:0.28},
+  {img:"fighter-2.jpg", key:"s2name", line:"s2line", hp:100, atk:[12,19], heavy:[22,32], dodge:0.14},
+  {img:"fighter-3.jpg", key:"s3name", line:"s3line", hp:140, atk:[16,25], heavy:[30,42], dodge:0.06}
+];
+let pick = 1, round = 1, youHP = 0, foeHP = 0, foeMax = 0, heavyCD = 0, busy = false, over = false;
+const rnd = (a,b) => Math.floor(a + Math.random()*(b-a+1));
+
+function buildPicker(){
+  const g = $("pickGrid"); g.innerHTML = "";
+  FIGHTERS.forEach((f,i) => {
+    const b = document.createElement("button");
+    b.className = "pick" + (i===pick ? " sel" : "");
+    b.innerHTML = '<img src="'+f.img+'" alt=""><div class="pn"></div><div class="ps"></div>';
+    b.querySelector(".pn").textContent = t(f.key);
+    b.querySelector(".ps").textContent = "HP " + f.hp + " · " + t("atkWord") + " " + f.atk[0] + "–" + f.atk[1];
+    b.addEventListener("click", () => { if (!busy) { pick = i; round = 1; startBattle(); } });
+    g.appendChild(b);
+  });
+}
+function foeStats(){
+  return { hp: 55 + round*25, atk: [7 + round*2, 12 + round*3], img: round >= 3 ? "fighter-3.jpg" : "fighter-2.jpg" };
+}
+function startBattle(){
+  const f = FIGHTERS[pick], e = foeStats();
+  youHP = f.hp; foeMax = e.hp; foeHP = e.hp; heavyCD = 0; busy = false; over = false;
+  $("youImg").src = f.img;
+  $("foeImg").src = e.img;
+  $("roundNum").textContent = round;
+  $("resultBox").style.display = "none";
+  $("controls").style.display = "flex";
+  setLog(t("logStart").replace("{name}", t(f.key)));
+  renderGame();
+}
+function setLog(s){ $("battleLog").textContent = s; }
+function renderGame(){
+  buildPicker();
+  const f = FIGHTERS[pick];
+  $("youName").textContent = t(f.key);
+  $("foeName").textContent = t("foeName");
+  $("youHpText").textContent = Math.max(0,youHP) + " / " + f.hp;
+  $("foeHpText").textContent = Math.max(0,foeHP) + " / " + foeMax;
+  const yp = Math.max(0, youHP / f.hp * 100), fp = Math.max(0, foeHP / Math.max(1,foeMax) * 100);
+  $("youHp").style.width = yp + "%"; $("foeHp").style.width = fp + "%";
+  $("youHp").className = "hpfill" + (yp <= 30 ? " low" : "");
+  $("foeHp").className = "hpfill" + (fp <= 30 ? " low" : "");
+  $("heavyBtn").textContent = t("heavyWord") + (heavyCD > 0 ? " (" + heavyCD + ")" : "");
+  $("heavyBtn").disabled = busy || over || heavyCD > 0;
+  $("atkBtn").disabled = busy || over;
+}
+function animate(boxId, cls){ const el = $(boxId); el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+function endBattle(won){
+  over = true; busy = false;
+  $("controls").style.display = "none";
+  const box = $("resultBox"); box.style.display = "block";
+  const title = $("resultTitle"), line = $("resultLine"), again = $("againBtn");
+  if (won && round >= 3){ title.textContent = t("champTitle"); title.className = "big win"; line.textContent = t("champLine"); again.textContent = t("againWord"); }
+  else if (won){ title.textContent = t("winTitle"); title.className = "big win"; line.textContent = t("winLine"); again.textContent = t("nextWord"); }
+  else { title.textContent = t("loseTitle"); title.className = "big lose"; line.textContent = t("loseLine"); again.textContent = t("againWord"); }
+  renderGame();
+}
+function foeTurn(){
+  if (over) return;
+  const e = foeStats();
+  if (Math.random() < FIGHTERS[pick].dodge){ setLog(t("logDodge")); busy = false; renderGame(); return; }
+  const d = rnd(e.atk[0], e.atk[1]);
+  youHP -= d;
+  animate("foeBox","lungeR"); animate("youBox","shake");
+  setLog(t("logHurt").replace("{d}", d));
+  busy = false;
+  if (youHP <= 0){ youHP = 0; renderGame(); endBattle(false); return; }
+  renderGame();
+}
+function attack(heavy){
+  if (busy || over) return;
+  busy = true; renderGame();
+  const f = FIGHTERS[pick];
+  if (heavy){
+    heavyCD = 2;
+    if (Math.random() < 0.30){ setLog(t("logMiss")); animate("youBox","lungeL"); setTimeout(foeTurn, 500); return; }
+    const d = rnd(f.heavy[0], f.heavy[1]);
+    foeHP -= d; animate("youBox","lungeL"); animate("foeBox","shake");
+    setLog(t("logHeavy").replace("{d}", d));
+  } else {
+    const d = rnd(f.atk[0], f.atk[1]);
+    foeHP -= d; animate("youBox","lungeL"); animate("foeBox","shake");
+    setLog(t("logHit").replace("{d}", d));
+  }
+  if (heavyCD > 0 && !heavy) { /* cooldown ticks on normal attacks */ }
+  if (foeHP <= 0){ foeHP = 0; renderGame(); setTimeout(() => endBattle(true), 350); return; }
+  renderGame();
+  setTimeout(foeTurn, 550);
+}
+$("atkBtn").addEventListener("click", () => { if (heavyCD > 0) heavyCD--; attack(false); });
+$("heavyBtn").addEventListener("click", () => attack(true));
+$("againBtn").addEventListener("click", () => {
+  if (over && foeHP <= 0 && round < 3) round++;
+  else if (over && foeHP <= 0) round = 1;
+  startBattle();
+});
+$("changeBtn").addEventListener("click", () => { round = 1; startBattle(); $("demoCard").scrollIntoView({behavior:"smooth"}); });
+$("playBtn").addEventListener("click", () => { $("demoCard").scrollIntoView({behavior:"smooth"}); });
+window.renderGame = renderGame;
+startBattle();
+applyLang();
+</script>
+</body>
+</html>
