@@ -7415,13 +7415,13 @@ function tgPvpEnterMatch(m){
     const begin = () => {
       if (!G || G.p !== pF || G.r !== rF || !G.pvp) return;
       G.artHold = false; startRound();
-      TG_PVP.tick = setInterval(tgPvpHostTick, 100); /* GG-B3DCA5: 150 -> 100ms cadence */
+      TG_PVP.tick = setInterval(tgPvpHostTick, 150); /* CPU trim (Dec 19, 2026): back to 150ms cadence (reverts GG-B3DCA5) */
     };
     try { ffWaitFightArt([G.p.cut || G.p.art, G.r.cut || G.r.art], begin); }
     catch (e) { begin(); }
   } else {
     banner(t('pvpWaitFoe'), verWarn, true); /* GG-C6C750: version warning as the banner sub-line */
-    TG_PVP.tick = setInterval(tgPvpGuestTick, 100); /* GG-B3DCA5: 150 -> 100ms cadence */
+    TG_PVP.tick = setInterval(tgPvpGuestTick, 150); /* CPU trim (Dec 19, 2026): back to 150ms cadence (reverts GG-B3DCA5) */
     tgPvpGuestTick();
   }
 }
@@ -7826,7 +7826,7 @@ $('tgPvpDeclineBtn').onclick = tgpDecline;
 /* Incoming challenges are checked on load and on a modest
    interval — the sheet is the challenged player's notice
    inside the game (the bot DM is the other half). */
-setInterval(tgpCheckIncoming, 5000);
+setInterval(tgpCheckIncoming, 15000); /* CPU trim (Dec 19, 2026): idle challenge poll 5s -> 15s; bot DM still notifies instantly */
 setTimeout(tgpCheckIncoming, 2500);
 /* GG-028EEE: and the moment the player comes back to the
    game. The DM lands in the BOT CHAT — the challenged reads
