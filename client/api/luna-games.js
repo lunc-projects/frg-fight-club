@@ -25035,7 +25035,13 @@ export async function dgHandler(req, res) {
    The seed (top scanned products per region, from the Open Food
    Facts / Open Beauty Facts exports) is loaded by the offline
    script ~/workspace/safe-foods-data/seed-library.mjs through this
-   same sfPut action.
+   same sfPut action. A second seed route (Dec 19, 2026): US
+   drugstore BEAUTY products Open Beauty Facts does not carry,
+   loaded by ~/workspace/safe-foods-data/seed-beauty-library.mjs
+   with src 'label' — ingredient lists verified from manufacturer
+   pages / retailer label panels / physical labels only, each
+   record carrying its source note. This is NOT the older
+   web-collected cosmetics database, which stays unused.
    ACCOUNTS + TIERS (chunk 2, Nov 30, 2026): email accounts under
    sf:user:<email> (password stored ONLY as a scrypt hash), device
    sessions under sf:sess:<sha256(token)>, family profiles mirrored
@@ -32705,14 +32711,36 @@ export async function sfHandler(req, res) {
       const name = String(body.name || '').slice(0, 200);
       const ingredients = String(body.ingredients || '').slice(0, 8000);
       if (!ingredients.trim()) return res.status(400).json({ ok: false, error: 'ingredients required' });
-      /* M4 round 2: the import's source is constrained to the
-         two real databases (an arbitrary caller string is not a
-         provenance), and the record's provenance marker is set
+      /* M4 round 2: the import's source is constrained to an
+         enumerated set (an arbitrary caller string is not a
+         provenance): 'off' / 'obf' for the two real databases,
+         plus 'label' (Dec 19, 2026) for the beauty seed imports
+         whose ingredient lists were verified from manufacturer
+         pages / physical labels — a 'label' record never claims
+         an OFF/OBF origin. The record's provenance marker is set
          by the server — a caller-supplied prov is ignored, then
          overwritten by sfCacheStoreRecord's stamp below... the
          admin path stamps 'admin' explicitly so an imported
          record is distinguishable from a server-fetched one. */
-      const rec = { name, ingredients, src: (body.src === 'obf' ? 'obf' : 'off'), ts: Date.now() };
+      const rec = { name, ingredients, src: (body.src === 'obf' ? 'obf' : (body.src === 'label' && kind === 'beauty' ? 'label' : 'off')), ts: Date.now() };
+      if (kind === 'beauty') {
+        /* Beauty seed extras (Dec 19, 2026): the brand line the
+           cosmetics renderer shows, the label tags the Beauty
+           score's label bonus reads (sanitized to the OFF tag
+           shape, capped), and a short source note naming where
+           the ingredient list was verified from — the cosmetics
+           renderer prints it as the record's source line. */
+        if (typeof body.brands === 'string' && body.brands.trim()) rec.brands = body.brands.slice(0, 200);
+        if (Array.isArray(body.labels)) {
+          const labs = [];
+          body.labels.forEach((tg) => {
+            const s = String(tg || '').trim().toLowerCase();
+            if (/^[a-z]{2}:[a-z0-9][a-z0-9-]*$/.test(s) && labs.indexOf(s) === -1 && labs.length < 20) labs.push(s);
+          });
+          if (labs.length) rec.labels = labs;
+        }
+        if (typeof body.srcNote === 'string' && body.srcNote.trim()) rec.srcNote = body.srcNote.slice(0, 300);
+      }
       if (Array.isArray(body.allergens)) {
         /* Allergen names are normalized against the fixed big-9
            list — arbitrary caller strings are dropped (M4). */
@@ -35133,8 +35161,16 @@ async function scanGateBeautyLookup(code) {
     /* M4 round 2: provenance check, same as every other read. */
     const rec = sfTrustedRecord(raw);
     if (rec) {
-      return { state: 'found', data: { status: 1, code, product: {
-        product_name: rec.name || '', brands: rec.brands || '', ingredients_text: rec.ingredients } } };
+      const prod = { product_name: rec.name || '', brands: rec.brands || '', ingredients_text: rec.ingredients };
+      /* Seeded 'label' records (Dec 19, 2026) ride along with
+         their label tags (the Beauty score's label bonus) and
+         their source note (the renderer prints it instead of
+         the Open Beauty Facts link — the product is NOT in
+         OBF, so that link would be a dead end). Server-fetched
+         OBF records carry neither field and are unchanged. */
+      if (Array.isArray(rec.labels) && rec.labels.length) prod.labels_tags = rec.labels.slice();
+      if (typeof rec.srcNote === 'string' && rec.srcNote) prod.source_note = rec.srcNote;
+      return { state: 'found', data: { status: 1, code, product: prod } };
     }
   } catch (e) { /* library read failure: fall through to OBF */ }
   let answered = false;
