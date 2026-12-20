@@ -17429,7 +17429,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '1c1dec-1';
+const TG_PVP_BUILD = 'b92c9a-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -20383,6 +20383,51 @@ export async function tgHandler(req, res) {
         after: { palo: p.moskPalo, plata: p.moskPlata, brill: p.moskBrill },
       };
       await packPipeline([['SET', tgKey('moskgrant:gg420770:record'), JSON.stringify(record)]]);
+      return res.status(200).json({ ok: true, tg: true, applied: true, record });
+    }
+
+    /* GG-F7B20D: the ONE-TIME owner balance grant, ordered by
+       Goliath for his own record: +500 moskito madera (palo)
+       and +3,000 huevas onto HIS OWN player record, nothing
+       else. A sibling of the GG-420770 one-off (whose claim is
+       consumed and cannot be reused), in the exact same
+       pattern: owner-only; exactly-once (an NX claim plus a
+       permanent record; a replay returns the record and
+       changes nothing); no page surface calls this. Huevas
+       live in the plain `points` balance — totalPoints (the
+       lifetime earned counter) is NEVER touched, so nothing
+       re-derives or double-counts from this. The amounts land
+       on the plain balances only — the award watermarks
+       (moskPaloWm etc.), the lifetime counters, Stars, GRAM
+       and every other player are untouched. */
+    if (action === 'tgAdminMoskGrantF7B20D') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const recOut = await packPipeline([['GET', tgKey('moskgrant:ggf7b20d:record')]]);
+      const recPrev = recOut && recOut[0] && recOut[0].result;
+      if (recPrev) {
+        try { return res.status(200).json({ ok: true, tg: true, already: true, record: JSON.parse(recPrev) }); }
+        catch (e) { return res.status(409).json({ ok: false, error: 'already_claimed' }); }
+      }
+      const claim = await packPipeline([['SET', tgKey('moskgrant:ggf7b20d'), '1', 'NX', 'EX', '2592000']]);
+      if (!(claim && claim[0] && claim[0].result)) return res.status(409).json({ ok: false, error: 'already_claimed' });
+      const p = await tgGetPlayer(TG_ADMIN_ID);
+      if (!p) return res.status(404).json({ ok: false, error: 'owner record missing' });
+      const before = {
+        palo: Math.max(0, Math.floor(Number(p.moskPalo) || 0)),
+        points: Math.max(0, Math.floor(Number(p.points) || 0)),
+        stars: Math.floor(Number(p.stars) || 0),
+        gram: Math.floor(Number(p.gram) || 0),
+      };
+      p.moskPalo = before.palo + 500;
+      p.points = before.points + 3000;
+      await tgSavePlayer(p);
+      const record = {
+        at: Date.now(),
+        grant: { palo: 500, huevas: 3000 },
+        before,
+        after: { palo: p.moskPalo, points: p.points },
+      };
+      await packPipeline([['SET', tgKey('moskgrant:ggf7b20d:record'), JSON.stringify(record)]]);
       return res.status(200).json({ ok: true, tg: true, applied: true, record });
     }
 
