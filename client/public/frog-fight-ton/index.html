@@ -7238,7 +7238,7 @@ function tgpJoinAndEnter(m){
    moskito lots showed for him only as board cards, with no
    folder and no cancel in reach, while the server and the
    current page agreed exactly on his listings. */
-const PVP_BUILD = 'd24c9c-1';
+const PVP_BUILD = '1c1dec-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -7474,6 +7474,24 @@ function tgPvpHostTick(){
   tgpCall('tgPvpSnap', { matchId: mine.id, snap: snap }, 2500).then(d => {
     if (TG_PVP !== mine) return;
     mine._snapBusy = false;
+    if (d && typeof d.foeHbAge === 'number' && isFinite(d.foeHbAge)){
+      /* GG-1C1DEC: the guest's last-poll moment, carried as a
+         DURATION measured on the server's own clock (the
+         GG-100C35 clock-skew warning does not apply to a
+         duration): while his polls keep landing he is THERE,
+         however sparse his input deliveries to this client
+         are. seenAt reconstructs that moment on this clock —
+         the same stamp re-read by later answers reproduces
+         the same seenAt, so a jump of seenAt IS a new poll.
+         His poll CADENCE (_foeHbGap) comes measured from the
+         server (foeHbGapMs: the widest gap between his
+         consecutive polls over the last 30s, one clock, no
+         transit jitter) — tgPvpRemoteControl scales its
+         heartbeat window from it. */
+      const seenAt = Date.now() - Math.max(0, d.foeHbAge);
+      if (seenAt > (mine._foeSeenAt || 0)) mine._foeSeenAt = seenAt;
+      if (typeof d.foeHbGapMs === 'number' && isFinite(d.foeHbGapMs) && d.foeHbGapMs > 0) mine._foeHbGap = d.foeHbGapMs;
+    }
     if (d && d.input){
       /* GG-100C35: the rival input's freshness is aged by
          ARRIVAL on this client — a changed seq is a fresh
@@ -7494,13 +7512,22 @@ function tgPvpHostTick(){
          500ms, capped at 1200ms. A guest who truly stops
          delivering still neutralizes within that window of
          his last delivery — stopping stays controllable,
-         running on stale intent does not come back. */
-      if (d.input.seq !== mine._foeSeq){
+         running on stale intent does not come back.
+         GG-1C1DEC: a delivery now counts as fresh only when
+         its seq ADVANCES. The old !== test also fired on a
+         REGRESSED seq — a late-landing older input (its poll
+         stalled past the guest's abort and executed behind
+         its successor; the server slot is seq-guarded now,
+         this is the second line of defence) — re-applying an
+         ancient intent AND re-stamping it fresh. A regressed
+         delivery is ignored whole: neither the freshness
+         stamp nor the applied input ever moves backward. */
+      if (d.input.seq > (mine._foeSeq || 0)){
         const nowA = Date.now();
         if (mine._foeInputAt) mine._foeGap = nowA - mine._foeInputAt;
         mine._foeSeq = d.input.seq; mine._foeInputAt = nowA;
+        mine.foeInput = d.input;
       }
-      mine.foeInput = d.input;
     }
     if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')) tgPvpFinishFromServer(d.match);
   });
@@ -7559,7 +7586,31 @@ function tgPvpRemoteControl(dt){
      more; a guest who truly stopped neutralizes within the
      window of his last delivery. */
   const staleMs = Math.min(1200, Math.max(500, (Number(TG_PVP._foeGap) || 0) * 2));
-  if (Date.now() - Number(TG_PVP._foeInputAt || 0) > staleMs){
+  /* GG-1C1DEC: staleness is judged on TWO legs, and the guest
+     is only declared gone when BOTH are stale. The delivery
+     leg is the GG-1AD4AF rule above. The heartbeat leg exists
+     because deliveries ride this client's own snap responses:
+     a stall on the HOST's lane aged the guest's input out and
+     statue-stood his fighter while he was still there —
+     polling, heartbeat fresh server-side, intent unchanged in
+     the store (Goliath: "the guest stays almost immobile").
+     The server reports his heartbeat age with every snap
+     answer (see tgPvpHostTick); while he demonstrably keeps
+     polling, his last input stands as his live intent. His
+     heartbeat window scales with his measured server-side
+     poll cadence (a slow lane polls in bunches seconds apart;
+     a flat window called him gone mid-bunch), floored at the
+     delivery window and capped at 6s — twice his widest
+     observed bunch gap, so a live-but-slow guest stays
+     driven through his own lane's worst clustering. A guest
+     who truly vanishes stops advancing BOTH stamps and still
+     neutralizes — at most the heartbeat window past his last
+     poll, walking a straight line with no fresh attacks; the
+     server's 15s disconnect rule owns the match itself. */
+  const hbStaleMs = Math.min(6000, Math.max(staleMs, (Number(TG_PVP._foeHbGap) || 0) * 2));
+  const inputStale = Date.now() - Number(TG_PVP._foeInputAt || 0) > staleMs;
+  const seenStale = Date.now() - Number(TG_PVP._foeSeenAt || 0) > hbStaleMs;
+  if (inputStale && seenStale){
     if (f.state === 'walk' || f.state === 'block'){ f.state = 'idle'; f.tState = 0; }
     return;
   }

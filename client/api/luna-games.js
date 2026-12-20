@@ -17429,7 +17429,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = 'd24c9c-1';
+const TG_PVP_BUILD = '1c1dec-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -19321,42 +19321,91 @@ export async function tgHandler(req, res) {
          stays in this TG handler; the shared cleaner's phase
          set (and Terra's behavior) is unchanged. */
       if (snap && body.snap && (body.snap.phase === 'ko' || body.snap.phase === 'matchEnd' || body.snap.phase === 'over')) snap.phase = body.snap.phase;
-      /* GG-B3DCA5: the snapshot write, the heartbeat touch and
-         the rival-input read are independent — ONE pipeline
-         instead of three sequential round trips (this handler
-         runs every 100ms per match; the round trips WERE the
-         movement lag). The input read rides last in the batch. */
-      const snapCmds = [];
-      if (snap) snapCmds.push(['SET', tgKey('pvpsnap:' + m.id), JSON.stringify(snap), 'EX', '120']);
-      snapCmds.push(['SET', tgKey('pvphb:' + m.id + ':' + uid), String(Date.now()), 'EX', '60']);
-      snapCmds.push(['GET', tgKey('pvpinp:' + m.id)]);
-      const inOut = await packPipeline(snapCmds);
-      const inRes = inOut && inOut[inOut.length - 1];
-      let input = null;
-      if (inRes && inRes.result) { try { input = JSON.parse(inRes.result); } catch (e) { /* ignore */ } }
-      const done = await tgPvpTryFinish(m, snap || undefined);
-      return res.status(200).json({ ok: true, input, match: tgPvpPublicMatchHot(done, uid) });
+      /* GG-1C1DEC: READ-BEFORE-WRITE on the snapshot slot.
+         This handler used to SET the snapshot unconditionally,
+         so a snapshot POST that stalled in transit past the
+         client's 2.5s abort and executed BEHIND its own
+         successor overwrote the NEWER stored snapshot with an
+         older one. A guest polling behind schedule then applied
+         the rewound snapshot legitimately (its seq was still
+         ahead of the last one he had), and the host fighter
+         teleported back toward the spawn edge and re-advanced,
+         over and over (Goliath's report, reproduced in
+         gg1c1dec-harness: store-level snap seq regressions
+         under jitter). The write now lands only when its seq
+         beats the stored seq, judged at THIS request's own
+         execution moment — a late request reads the newer
+         stored seq and stands down. The same read batch picks
+         up the rival input (as the B3DCA5 batch did) and the
+         guest's heartbeat stamp: its AGE rides the response
+         (foeHbAge) so the host can tell a slow lane from a
+         vanished guest (see tgPvpRemoteControl in the page).
+         Cost: one extra pipeline per call against the B3DCA5
+         single batch — correctness owns this lane. */
+      const snapRd = await packPipeline([
+        ['GET', tgKey('pvpsnap:' + m.id)],
+        ['GET', tgKey('pvpinp:' + m.id)],
+        ['GET', tgKey('pvphb:' + m.id + ':' + m.b)],
+        ['GET', tgKey('pvphbgap:' + m.id)],
+      ]);
+      let storedSnap = null, input = null, foeHbAge = null, foeHbGapMs = null;
+      if (snapRd && snapRd[0] && snapRd[0].result) { try { storedSnap = JSON.parse(snapRd[0].result); } catch (e) { /* ignore */ } }
+      if (snapRd && snapRd[1] && snapRd[1].result) { try { input = JSON.parse(snapRd[1].result); } catch (e) { /* ignore */ } }
+      if (snapRd && snapRd[2] && snapRd[2].result) { const hbT = Number(snapRd[2].result); if (isFinite(hbT) && hbT > 0) foeHbAge = Math.max(0, Date.now() - hbT); }
+      if (snapRd && snapRd[3] && snapRd[3].result) { try { const gr = JSON.parse(snapRd[3].result); if (gr && isFinite(Number(gr.g)) && Number(gr.g) > 0) foeHbGapMs = Number(gr.g); } catch (e) { /* ignore */ } }
+      const snapNewer = !!snap && (!storedSnap || Number(snap.seq || 0) > Number(storedSnap.seq || 0));
+      const snapWr = [['SET', tgKey('pvphb:' + m.id + ':' + uid), String(Date.now()), 'EX', '60']];
+      if (snapNewer) snapWr.unshift(['SET', tgKey('pvpsnap:' + m.id), JSON.stringify(snap), 'EX', '120']);
+      await packPipeline(snapWr);
+      const effSnap = snapNewer ? snap : (storedSnap || snap || undefined);
+      const done = await tgPvpTryFinish(m, effSnap);
+      return res.status(200).json({ ok: true, input, foeHbAge, foeHbGapMs, match: tgPvpPublicMatchHot(done, uid) });
     }
     if (action === 'tgPvpPoll') {
       const m = await tgPvpMatchGet(String(body.matchId || ''));
       if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
       if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
-      /* GG-B3DCA5: the guest's input write, heartbeat touch AND
-         the snapshot read ride ONE pipeline (the read does not
-         depend on the writes), and the snapshot is shared with
-         the finish check instead of being read twice. This
-         handler used to pay ~7 sequential round trips. */
-      const pollCmds = [];
-      if (body.input && String(uid) === String(m.b)) {
-        const input = ffpvpCleanInput(body.input);
-        if (input) pollCmds.push(['SET', tgKey('pvpinp:' + m.id), JSON.stringify(input), 'EX', '120']);
+      /* GG-1C1DEC: READ-BEFORE-WRITE on the input slot, the
+         mirror of the tgPvpSnap guard. The guest's input write
+         used to land unconditionally, so a poll that stalled
+         past his client's abort and executed behind its
+         successor rewound the stored input to an older seq —
+         and the host then applied that ancient intent as if
+         fresh. The write now lands only when its seq beats
+         the stored seq, judged at this request's execution
+         moment. The snapshot read rides the same first batch
+         (it never depended on the input write) and is still
+         shared with the finish check, as GG-B3DCA5 arranged.
+         The same batch reads this player's previous heartbeat
+         stamp so the write batch can maintain pvphbgap — the
+         widest gap between his consecutive polls over the
+         last 30s, server-measured on one clock. tgPvpSnap
+         reports it to the host, whose heartbeat-staleness
+         window scales from it (a slow lane polls in bunches
+         seconds apart; a client-side estimate of the same
+         cadence drowned in transit jitter). */
+      const cleanInp = (body.input && String(uid) === String(m.b)) ? ffpvpCleanInput(body.input) : null;
+      const pollRd = await packPipeline([
+        ['GET', tgKey('pvpinp:' + m.id)],
+        ['GET', tgKey('pvpsnap:' + m.id)],
+        ['GET', tgKey('pvphb:' + m.id + ':' + uid)],
+        ['GET', tgKey('pvphbgap:' + m.id)],
+      ]);
+      let storedInpSeq = -1, snap = null;
+      if (pollRd && pollRd[0] && pollRd[0].result) { try { storedInpSeq = Number(JSON.parse(pollRd[0].result).seq || 0); } catch (e) { /* ignore */ } }
+      if (pollRd && pollRd[1] && pollRd[1].result) { try { snap = JSON.parse(pollRd[1].result); } catch (e) { /* ignore */ } }
+      const pollNow = Date.now();
+      const pollWr = [['SET', tgKey('pvphb:' + m.id + ':' + uid), String(pollNow), 'EX', '60']];
+      if (cleanInp && Number(cleanInp.seq || 0) > storedInpSeq) pollWr.unshift(['SET', tgKey('pvpinp:' + m.id), JSON.stringify(cleanInp), 'EX', '120']);
+      const prevHb = pollRd && pollRd[2] && pollRd[2].result ? Number(pollRd[2].result) : 0;
+      if (isFinite(prevHb) && prevHb > 0 && pollNow > prevHb && pollNow - prevHb < 30000) {
+        let gapRec = null;
+        if (pollRd && pollRd[3] && pollRd[3].result) { try { gapRec = JSON.parse(pollRd[3].result); } catch (e) { /* ignore */ } }
+        const prevGap = (gapRec && pollNow - Number(gapRec.at || 0) < 30000) ? Number(gapRec.g || 0) : 0;
+        const gap = Math.max(prevGap, pollNow - prevHb);
+        pollWr.push(['SET', tgKey('pvphbgap:' + m.id), JSON.stringify({ g: gap, at: pollNow }), 'EX', '120']);
       }
-      pollCmds.push(['SET', tgKey('pvphb:' + m.id + ':' + uid), String(Date.now()), 'EX', '60']);
-      pollCmds.push(['GET', tgKey('pvpsnap:' + m.id)]);
-      const pollOut = await packPipeline(pollCmds);
-      const snapRes = pollOut && pollOut[pollOut.length - 1];
-      let snap = null;
-      if (snapRes && snapRes.result) { try { snap = JSON.parse(snapRes.result); } catch (e) { /* ignore */ } }
+      await packPipeline(pollWr);
       const done = await tgPvpTryFinish(m, snap);
       return res.status(200).json({ ok: true, snap: snap || null, match: tgPvpPublicMatchHot(done, uid) });
     }
