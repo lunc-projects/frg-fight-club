@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LUNC Dev Studio — Build</title>
+<meta name="description" content="Pick what you want built on the LUNC Dev Studio platform, configure it, and send it to the Studio. Free to look — the Studio replies to confirm price and payment before anything is built.">
+<meta name="theme-color" content="#070b09">
+<style>
+:root{
+  --bg:#070b09; --card:#101812; --card2:#0c120d; --gold:#ffd76a; --amber:#ffb14e;
+  --green:#3ddc84; --green-deep:#139134; --txt:#e8f2ea; --dim:#9db8a6; --line:#1e2f23;
+  --radius:18px;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0; padding:0;}
+body{
+  background:radial-gradient(1200px 600px at 50% -10%, #12240f 0%, var(--bg) 55%) fixed, var(--bg);
+  color:var(--txt);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  min-height:100vh;
+}
+.wrap{max-width:560px; margin:0 auto; padding:20px 16px 40px;}
+header.brand{text-align:center; padding:14px 0 4px;}
+.crescent{width:74px; height:74px; margin:0 auto 8px; display:block; filter:drop-shadow(0 0 14px rgba(255,215,106,.35));}
+.brandname{font-size:27px; font-weight:800; letter-spacing:2.5px; margin:0;}
+.brandname .gold{color:var(--gold);}
+.brandsub{color:var(--dim); font-size:12.5px; letter-spacing:3px; margin:5px 0 0; text-transform:uppercase;}
+.langrow{margin:18px 0 4px;}
+.langrow label{display:block; font-size:12px; color:var(--dim); letter-spacing:1.5px; margin-bottom:6px; text-transform:uppercase;}
+#langSel{
+  width:100%; font-size:18px; font-weight:600; padding:14px 12px; border-radius:14px;
+  background:var(--card); color:var(--txt); border:1.5px solid var(--amber); outline:none;
+}
+h1.hero{font-size:25px; line-height:1.25; margin:20px 0 6px; text-align:center;}
+p.herosub{color:var(--dim); font-size:15px; line-height:1.5; text-align:center; margin:0 0 18px;}
+.steps{background:var(--card2); border:1px solid var(--line); border-radius:var(--radius); padding:14px 16px; margin:0 0 20px;}
+.steps h2{font-size:13px; letter-spacing:2px; color:var(--amber); margin:0 0 10px; text-transform:uppercase;}
+.steps ol{margin:0; padding:0; list-style:none; counter-reset:st;}
+.steps li{font-size:15px; line-height:1.45; padding:7px 0 7px 40px; position:relative; border-top:1px dashed var(--line);}
+.steps li:first-of-type{border-top:none;}
+.steps li::before{
+  counter-increment:st; content:counter(st); position:absolute; left:0; top:6px;
+  width:28px; height:28px; border-radius:50%; background:var(--green-deep); color:#fff;
+  font-weight:800; font-size:15px; display:flex; align-items:center; justify-content:center;
+}
+[dir="rtl"] .steps li{padding:7px 40px 7px 0;}
+[dir="rtl"] .steps li::before{left:auto; right:0;}
+h2.sec{font-size:13px; letter-spacing:2px; color:var(--amber); margin:22px 0 10px; text-transform:uppercase;}
+.catgrid{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+.cat{
+  background:var(--card); border:1.5px solid var(--line); border-radius:var(--radius);
+  padding:16px 14px; cursor:pointer; text-align:left; color:var(--txt); font-family:inherit;
+  box-shadow:0 6px 22px rgba(0,0,0,.35); width:100%;
+}
+.cat .icon{font-size:32px; line-height:1;}
+.cat h3{font-size:18px; margin:8px 0 5px;}
+.cat p{color:var(--dim); font-size:13.5px; line-height:1.45; margin:0;}
+.cat.sel{border-color:var(--gold); background:#16220f;}
+.panel{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-top:14px; box-shadow:0 6px 22px rgba(0,0,0,.35);}
+.panel h3{margin:0 0 10px; font-size:17px;}
+.opt{display:flex; gap:10px; align-items:flex-start; padding:9px 0; border-top:1px dashed var(--line); cursor:pointer; font-size:15.5px; line-height:1.4;}
+.opt:first-of-type{border-top:none;}
+.opt input{width:21px; height:21px; margin-top:1px; accent-color:var(--green-deep); flex:none;}
+label.flabel{display:block; font-size:12px; font-weight:700; letter-spacing:.08em; color:var(--dim); margin:16px 0 7px; text-transform:uppercase;}
+label.flabel:first-child{margin-top:0;}
+input[type="text"], textarea{
+  width:100%; font-size:16.5px; padding:13px 14px; border-radius:12px;
+  background:var(--card2); color:var(--txt); border:1px solid var(--line); font-family:inherit;
+}
+textarea{min-height:96px; resize:vertical; line-height:1.5;}
+input[type="text"]:focus, textarea:focus{outline:2px solid var(--green-deep); border-color:transparent;}
+.sheet{background:var(--card2); border:1px dashed var(--amber); border-radius:var(--radius); padding:14px 16px; margin-top:14px;}
+.sheet h3{margin:0 0 8px; font-size:13px; letter-spacing:2px; color:var(--amber); text-transform:uppercase;}
+.sheet ul{margin:0; padding-inline-start:20px; font-size:15px; line-height:1.55;}
+.sheet .empty{color:var(--dim); font-size:14.5px;}
+.livebtn{
+  display:block; width:100%; text-align:center; text-decoration:none;
+  font-size:17px; font-weight:800; padding:14px; border:none; border-radius:13px;
+  background:linear-gradient(180deg, var(--gold), var(--amber)); color:#241a02; cursor:pointer;
+  margin-top:14px; font-family:inherit;
+}
+.livebtn:active{transform:scale(.99);}
+.livebtn:disabled{opacity:.55; cursor:default;}
+.livebtn.ghost{background:var(--card2); color:var(--gold); border:1.5px solid var(--amber);}
+.err{display:none; background:#3a1414; border:1px solid #7a2b2b; color:#ffb4b4; border-radius:12px; padding:12px 14px; font-size:14.5px; margin-top:12px; line-height:1.45;}
+.err.on{display:block;}
+.okbox{display:none; background:#0f2f1a; border:1px solid var(--green-deep); color:#b9f4cd; border-radius:12px; padding:12px 14px; font-size:15px; margin-top:12px; line-height:1.5;}
+.okbox.on{display:block;}
+.noprice{color:var(--dim); font-size:13.5px; line-height:1.5; text-align:center; margin:12px 0 0;}
+.seatstrip{background:var(--card2); border:1px solid var(--line); border-radius:var(--radius); padding:14px 16px; margin-top:22px; text-align:center;}
+.seatstrip p{margin:0; font-size:15px; line-height:1.5;}
+footer{text-align:center; color:var(--dim); font-size:12.5px; letter-spacing:1.5px; margin-top:22px; line-height:1.7;}
+footer .fname{color:var(--txt); font-weight:700;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="brand">
+    <svg class="crescent" viewBox="0 0 100 100" aria-hidden="true">
+      <defs>
+        <linearGradient id="gg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffd76a"/><stop offset="1" stop-color="#ffb14e"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#gg)" d="M64.5 6 A45 45 0 1 0 64.5 94 A36.5 36.5 0 1 1 64.5 6 Z"/>
+      <circle cx="71" cy="30" r="3.4" fill="#ffd76a"/>
+      <circle cx="76" cy="52" r="2.4" fill="#ffd76a"/>
+    </svg>
+    <p class="brandname">LUNC <span class="gold">DEV STUDIO</span></p>
+    <p class="brandsub">Terra Classic</p>
+  </header>
+
+  <div class="langrow">
+    <label for="langSel" data-i="language">Language</label>
+    <select id="langSel"></select>
+  </div>
+
+  <h1 class="hero" data-i="heroT">Build what you like — on a system that already works.</h1>
+  <p class="herosub" data-i="heroSub">Pick a build, configure it, and send it to the Studio. Looking and configuring are free — nothing is built until the Studio confirms price and payment with you.</p>
+
+  <section class="steps">
+    <h2 data-i="howH">How it works</h2>
+    <ol>
+      <li data-i="how1">Pick what you want and configure it below.</li>
+      <li data-i="how2">The Studio replies to confirm price and payment — no prices on this page.</li>
+      <li data-i="how3">After purchase you get a private seat code.</li>
+      <li data-i="how4">In your seat: follow the build, see previews, ask for changes, and chat directly with the Studio.</li>
+    </ol>
+  </section>
+
+  <h2 class="sec" data-i="catH">Pick what you want built</h2>
+  <div class="catgrid" id="catGrid"></div>
+
+  <div class="panel" id="optPanel" hidden>
+    <h3 id="optTitle"></h3>
+    <div id="optList"></div>
+  </div>
+
+  <div class="sheet">
+    <h3 data-i="sheetH">Your build sheet</h3>
+    <div class="empty" id="sheetEmpty" data-i="sheetEmpty">Pick a build above and your sheet fills in here.</div>
+    <ul id="sheetList"></ul>
+  </div>
+
+  <div class="panel">
+    <form id="orderForm" novalidate>
+      <label class="flabel" for="fProj" data-i="fProj">Project name</label>
+      <input type="text" id="fProj" maxlength="120" autocomplete="off">
+      <label class="flabel" for="fContact" data-i="fContact">How do we reach you?</label>
+      <input type="text" id="fContact" maxlength="160" autocomplete="off">
+      <label class="flabel" for="fDetails" data-i="fDetails">Anything else we should know?</label>
+      <textarea id="fDetails" maxlength="2000"></textarea>
+      <div class="err" id="formErr"></div>
+      <div class="okbox" id="okBox"></div>
+      <button type="submit" class="livebtn" id="sendBtn" data-i="send">Send to the Studio</button>
+      <p class="noprice" data-i="noPrice">No prices on this page — the Studio replies to confirm price and payment before anything is built. We never hold your keys; everything runs on your own accounts.</p>
+    </form>
+  </div>
+
+  <div class="seatstrip">
+    <p data-i="seatStrip">Already bought? Your purchase comes with a private seat code.</p>
+    <a class="livebtn ghost" href="/seat/" data-i="seatBtn">Open your seat</a>
+  </div>
+
+  <footer>
+    <span class="fname">LUNC Dev Studio</span> — luncdevstudio.com<br>
+    <span data-i="footSub">Built and run on Terra Classic.</span>
+  </footer>
+</div>
+<script>
+const LANGS = [["en","English"],["es","Español"],["pt","Português"],["fr","Français"],["de","Deutsch"],["it","Italiano"],["nl","Nederlands"],["ru","Русский"],["uk","Українська"],["tr","Türkçe"],["ar","العربية"],["hi","हिन्दी"],["id","Bahasa Indonesia"],["vi","Tiếng Việt"],["th","ไทย"],["ko","한국어"],["ja","日本語"],["zh","简体中文"]];
+const CATS = [
+  { key:"game",    icon:"🎮", t:"cat_game",    p:"cat_game_p",    opts:["og1","og2","og3","og4","og5","og6"] },
+  { key:"bot",     icon:"🤖", t:"cat_bot",     p:"cat_bot_p",     opts:["ob1","ob2","ob3","ob4"] },
+  { key:"staking", icon:"💰", t:"cat_staking", p:"cat_staking_p", opts:["os1","os2","os3","os4"] },
+  { key:"nft",     icon:"🖼️", t:"cat_nft",     p:"cat_nft_p",     opts:["on1","on2","on3"] },
+  { key:"website", icon:"🌐", t:"cat_web",     p:"cat_web_p",     opts:["ow1","ow2","ow3"] },
+  { key:"token",   icon:"🪙", t:"cat_token",   p:"cat_token_p",   opts:["ot1","ot2","ot3"] }
+];
+const T = {
+en:{language:"Language",heroT:"Build what you like — on a system that already works.",heroSub:"Pick a build, configure it, and send it to the Studio. Looking and configuring are free — nothing is built until the Studio confirms price and payment with you.",howH:"How it works",how1:"Pick what you want and configure it below.",how2:"The Studio replies to confirm price and payment — no prices on this page.",how3:"After purchase you get a private seat code.",how4:"In your seat: follow the build, see previews, ask for changes, and chat directly with the Studio.",catH:"Pick what you want built",sheetH:"Your build sheet",sheetEmpty:"Pick a build above and your sheet fills in here.",optH:"Options",fProj:"Project name",fContact:"How do we reach you?",fDetails:"Anything else we should know?",send:"Send to the Studio",sending:"Sending…",sentOk:"Sent! Your reference is {ref}. The Studio will reply to confirm price and payment.",sendFail:"Sending failed — please try again.",valName:"Please give your project a name.",valContact:"Please tell us how to reach you.",valCat:"Please pick a build first.",noPrice:"No prices on this page — the Studio replies to confirm price and payment before anything is built. We never hold your keys; everything runs on your own accounts.",seatStrip:"Already bought? Your purchase comes with a private seat code.",seatBtn:"Open your seat",footSub:"Built and run on Terra Classic.",cat_game:"Game",cat_game_p:"A Telegram game or mini-app on the shared platform.",cat_bot:"Bot",cat_bot_p:"A Telegram bot for your community.",cat_staking:"Staking & rewards",cat_staking_p:"A staking or holder-rewards app for your token.",cat_nft:"NFT tools",cat_nft_p:"Collections, mint shops, and holder pages.",cat_web:"Website",cat_web_p:"A project website or signals page.",cat_token:"Token Factory",cat_token_p:"Launch a token the safe way.",og1:"Single player",og2:"Multiplayer / PvP",og3:"Leaderboard",og4:"Tournaments",og5:"NFT items",og6:"Rewards & prizes",ob1:"Group moderation",ob2:"Chain info & prices",ob3:"Alerts & announcements",ob4:"Custom commands",os1:"Holder rewards",os2:"NFT staking",os3:"Rewards dashboard",os4:"Kickback-style sharing",on1:"Collection + mint shop",on2:"Unstake / release page",on3:"Art & metadata help",ow1:"Project website",ow2:"Signals page",ow3:"Leaderboard page",ot1:"New token launch",ot2:"Token Factory run",ot3:"Safety sweep"},
+es:{language:"Idioma",heroT:"Construye lo que quieras — en un sistema que ya funciona.",heroSub:"Elige un producto, configúralo y envíalo al Studio. Mirar y configurar es gratis — nada se construye hasta que el Studio confirme contigo el precio y el pago.",howH:"Cómo funciona",how1:"Elige lo que quieres y configúralo abajo.",how2:"El Studio responde para confirmar precio y pago — no hay precios en esta página.",how3:"Tras la compra recibes un código de asiento privado.",how4:"En tu asiento: sigue la construcción, mira avances, pide cambios y chatea directamente con el Studio.",catH:"Elige lo que quieres construir",sheetH:"Tu hoja de construcción",sheetEmpty:"Elige un producto arriba y tu hoja se llena aquí.",optH:"Opciones",fProj:"Nombre del proyecto",fContact:"¿Cómo te contactamos?",fDetails:"¿Algo más que debamos saber?",send:"Enviar al Studio",sending:"Enviando…",sentOk:"¡Enviado! Tu referencia es {ref}. El Studio responderá para confirmar precio y pago.",sendFail:"El envío falló — inténtalo de nuevo.",valName:"Dale un nombre a tu proyecto.",valContact:"Dinos cómo contactarte.",valCat:"Elige primero un producto.",noPrice:"No hay precios en esta página — el Studio responde para confirmar precio y pago antes de construir nada. Nunca guardamos tus claves; todo corre en tus propias cuentas.",seatStrip:"¿Ya compraste? Tu compra incluye un código de asiento privado.",seatBtn:"Abrir tu asiento",footSub:"Creado y operado en Terra Classic.",cat_game:"Juego",cat_game_p:"Un juego o mini-app de Telegram en la plataforma compartida.",cat_bot:"Bot",cat_bot_p:"Un bot de Telegram para tu comunidad.",cat_staking:"Staking y recompensas",cat_staking_p:"Una app de staking o recompensas para holders de tu token.",cat_nft:"Herramientas NFT",cat_nft_p:"Colecciones, tiendas de mint y páginas para holders.",cat_web:"Sitio web",cat_web_p:"Un sitio web de proyecto o página de señales.",cat_token:"Token Factory",cat_token_p:"Lanza un token de la forma segura.",og1:"Un jugador",og2:"Multijugador / PvP",og3:"Clasificación",og4:"Torneos",og5:"Objetos NFT",og6:"Recompensas y premios",ob1:"Moderación de grupo",ob2:"Info de la cadena y precios",ob3:"Alertas y anuncios",ob4:"Comandos personalizados",os1:"Recompensas a holders",os2:"Staking de NFT",os3:"Panel de recompensas",os4:"Reparto estilo Kickback",on1:"Colección + tienda de mint",on2:"Página de unstake / liberación",on3:"Ayuda con arte y metadatos",ow1:"Sitio web del proyecto",ow2:"Página de señales",ow3:"Página de clasificación",ot1:"Lanzamiento de token nuevo",ot2:"Uso de Token Factory",ot3:"Revisión de seguridad"},
+pt:{language:"Idioma",heroT:"Construa o que quiser — em um sistema que já funciona.",heroSub:"Escolha um produto, configure e envie ao Studio. Olhar e configurar é grátis — nada é construído até o Studio confirmar preço e pagamento com você.",howH:"Como funciona",how1:"Escolha o que quer e configure abaixo.",how2:"O Studio responde para confirmar preço e pagamento — sem preços nesta página.",how3:"Após a compra, você recebe um código de assento privado.",how4:"No seu assento: acompanhe a construção, veja prévias, peça mudanças e converse direto com o Studio.",catH:"Escolha o que quer construir",sheetH:"Sua folha de construção",sheetEmpty:"Escolha um produto acima e sua folha se preenche aqui.",optH:"Opções",fProj:"Nome do projeto",fContact:"Como falamos com você?",fDetails:"Algo mais que devemos saber?",send:"Enviar ao Studio",sending:"Enviando…",sentOk:"Enviado! Sua referência é {ref}. O Studio responderá para confirmar preço e pagamento.",sendFail:"O envio falhou — tente de novo.",valName:"Dê um nome ao seu projeto.",valContact:"Diga como falar com você.",valCat:"Escolha um produto primeiro.",noPrice:"Sem preços nesta página — o Studio responde para confirmar preço e pagamento antes de construir qualquer coisa. Nunca guardamos suas chaves; tudo roda nas suas próprias contas.",seatStrip:"Já comprou? Sua compra inclui um código de assento privado.",seatBtn:"Abrir seu assento",footSub:"Criado e operado na Terra Classic.",cat_game:"Jogo",cat_game_p:"Um jogo ou mini-app do Telegram na plataforma compartilhada.",cat_bot:"Bot",cat_bot_p:"Um bot do Telegram para sua comunidade.",cat_staking:"Staking e recompensas",cat_staking_p:"Um app de staking ou recompensas para holders do seu token.",cat_nft:"Ferramentas NFT",cat_nft_p:"Coleções, lojas de mint e páginas para holders.",cat_web:"Site",cat_web_p:"Um site de projeto ou página de sinais.",cat_token:"Token Factory",cat_token_p:"Lance um token do jeito seguro.",og1:"Um jogador",og2:"Multijogador / PvP",og3:"Classificação",og4:"Torneios",og5:"Itens NFT",og6:"Recompensas e prêmios",ob1:"Moderação de grupo",ob2:"Info da rede e preços",ob3:"Alertas e anúncios",ob4:"Comandos personalizados",os1:"Recompensas a holders",os2:"Staking de NFT",os3:"Painel de recompensas",os4:"Divisão estilo Kickback",on1:"Coleção + loja de mint",on2:"Página de unstake / liberação",on3:"Ajuda com arte e metadados",ow1:"Site do projeto",ow2:"Página de sinais",ow3:"Página de classificação",ot1:"Lançamento de token novo",ot2:"Uso da Token Factory",ot3:"Verificação de segurança"},
+fr:{language:"Langue",heroT:"Construisez ce que vous voulez — sur un système qui fonctionne déjà.",heroSub:"Choisissez un produit, configurez-le et envoyez-le au Studio. Regarder et configurer est gratuit — rien n'est construit avant que le Studio confirme le prix et le paiement avec vous.",howH:"Comment ça marche",how1:"Choisissez ce que vous voulez et configurez-le ci-dessous.",how2:"Le Studio répond pour confirmer le prix et le paiement — aucun prix sur cette page.",how3:"Après l'achat, vous recevez un code de siège privé.",how4:"Dans votre siège : suivez la construction, voyez les aperçus, demandez des changements et discutez directement avec le Studio.",catH:"Choisissez ce que vous voulez construire",sheetH:"Votre fiche de construction",sheetEmpty:"Choisissez un produit ci-dessus et votre fiche se remplit ici.",optH:"Options",fProj:"Nom du projet",fContact:"Comment vous joindre ?",fDetails:"Autre chose à nous dire ?",send:"Envoyer au Studio",sending:"Envoi…",sentOk:"Envoyé ! Votre référence est {ref}. Le Studio répondra pour confirmer le prix et le paiement.",sendFail:"Échec de l'envoi — réessayez.",valName:"Donnez un nom à votre projet.",valContact:"Dites-nous comment vous joindre.",valCat:"Choisissez d'abord un produit.",noPrice:"Aucun prix sur cette page — le Studio répond pour confirmer le prix et le paiement avant toute construction. Nous ne détenons jamais vos clés ; tout tourne sur vos propres comptes.",seatStrip:"Déjà acheté ? Votre achat inclut un code de siège privé.",seatBtn:"Ouvrir votre siège",footSub:"Créé et exploité sur Terra Classic.",cat_game:"Jeu",cat_game_p:"Un jeu ou une mini-app Telegram sur la plateforme partagée.",cat_bot:"Bot",cat_bot_p:"Un bot Telegram pour votre communauté.",cat_staking:"Staking et récompenses",cat_staking_p:"Une app de staking ou de récompenses pour les détenteurs de votre token.",cat_nft:"Outils NFT",cat_nft_p:"Collections, boutiques de mint et pages pour détenteurs.",cat_web:"Site web",cat_web_p:"Un site de projet ou une page de signaux.",cat_token:"Token Factory",cat_token_p:"Lancez un token en toute sécurité.",og1:"Solo",og2:"Multijoueur / PvP",og3:"Classement",og4:"Tournois",og5:"Objets NFT",og6:"Récompenses et prix",ob1:"Modération de groupe",ob2:"Infos chaîne et prix",ob3:"Alertes et annonces",ob4:"Commandes personnalisées",os1:"Récompenses aux détenteurs",os2:"Staking de NFT",os3:"Tableau des récompenses",os4:"Partage style Kickback",on1:"Collection + boutique de mint",on2:"Page d'unstake / libération",on3:"Aide art et métadonnées",ow1:"Site du projet",ow2:"Page de signaux",ow3:"Page de classement",ot1:"Lancement d'un nouveau token",ot2:"Utilisation de Token Factory",ot3:"Contrôle de sécurité"},
+de:{language:"Sprache",heroT:"Bauen Sie, was Sie wollen — auf einem System, das schon läuft.",heroSub:"Wählen Sie ein Produkt, stellen Sie es zusammen und senden Sie es ans Studio. Ansehen und Zusammenstellen ist kostenlos — gebaut wird erst, wenn das Studio Preis und Zahlung mit Ihnen bestätigt hat.",howH:"So funktioniert es",how1:"Wählen Sie unten aus, was Sie wollen, und stellen Sie es zusammen.",how2:"Das Studio antwortet und bestätigt Preis und Zahlung — keine Preise auf dieser Seite.",how3:"Nach dem Kauf erhalten Sie einen privaten Sitz-Code.",how4:"In Ihrem Sitz: Bau verfolgen, Vorschauen sehen, Änderungen wünschen und direkt mit dem Studio chatten.",catH:"Wählen Sie, was gebaut werden soll",sheetH:"Ihr Bauplan",sheetEmpty:"Wählen Sie oben ein Produkt, und Ihr Plan füllt sich hier.",optH:"Optionen",fProj:"Projektname",fContact:"Wie erreichen wir Sie?",fDetails:"Noch etwas, das wir wissen sollten?",send:"Ans Studio senden",sending:"Senden…",sentOk:"Gesendet! Ihre Referenz ist {ref}. Das Studio antwortet zur Bestätigung von Preis und Zahlung.",sendFail:"Senden fehlgeschlagen — bitte erneut versuchen.",valName:"Geben Sie Ihrem Projekt einen Namen.",valContact:"Sagen Sie uns, wie wir Sie erreichen.",valCat:"Bitte zuerst ein Produkt wählen.",noPrice:"Keine Preise auf dieser Seite — das Studio antwortet und bestätigt Preis und Zahlung, bevor etwas gebaut wird. Wir halten nie Ihre Schlüssel; alles läuft über Ihre eigenen Konten.",seatStrip:"Schon gekauft? Ihr Kauf enthält einen privaten Sitz-Code.",seatBtn:"Ihren Sitz öffnen",footSub:"Gebaut und betrieben auf Terra Classic.",cat_game:"Spiel",cat_game_p:"Ein Telegram-Spiel oder eine Mini-App auf der gemeinsamen Plattform.",cat_bot:"Bot",cat_bot_p:"Ein Telegram-Bot für Ihre Community.",cat_staking:"Staking & Belohnungen",cat_staking_p:"Eine Staking- oder Holder-Belohnungs-App für Ihren Token.",cat_nft:"NFT-Tools",cat_nft_p:"Kollektionen, Mint-Shops und Holder-Seiten.",cat_web:"Website",cat_web_p:"Eine Projekt-Website oder Signal-Seite.",cat_token:"Token Factory",cat_token_p:"Einen Token auf dem sicheren Weg starten.",og1:"Einzelspieler",og2:"Mehrspieler / PvP",og3:"Bestenliste",og4:"Turniere",og5:"NFT-Gegenstände",og6:"Belohnungen & Preise",ob1:"Gruppenmoderation",ob2:"Chain-Infos & Preise",ob3:"Alarme & Ankündigungen",ob4:"Eigene Befehle",os1:"Holder-Belohnungen",os2:"NFT-Staking",os3:"Belohnungs-Dashboard",os4:"Teilung im Kickback-Stil",on1:"Kollektion + Mint-Shop",on2:"Unstake- / Freigabeseite",on3:"Hilfe bei Art & Metadaten",ow1:"Projekt-Website",ow2:"Signal-Seite",ow3:"Bestenlisten-Seite",ot1:"Neuer Token-Start",ot2:"Token-Factory-Lauf",ot3:"Sicherheitsprüfung"},
+it:{language:"Lingua",heroT:"Costruisci quello che vuoi — su un sistema che già funziona.",heroSub:"Scegli un prodotto, configuralo e invialo allo Studio. Guardare e configurare è gratis — nulla viene costruito finché lo Studio non conferma prezzo e pagamento con te.",howH:"Come funziona",how1:"Scegli quello che vuoi e configuralo qui sotto.",how2:"Lo Studio risponde per confermare prezzo e pagamento — nessun prezzo su questa pagina.",how3:"Dopo l'acquisto ricevi un codice posto privato.",how4:"Nel tuo posto: segui la costruzione, guarda le anteprime, chiedi modifiche e chatta direttamente con lo Studio.",catH:"Scegli cosa vuoi costruire",sheetH:"La tua scheda di costruzione",sheetEmpty:"Scegli un prodotto sopra e la scheda si compila qui.",optH:"Opzioni",fProj:"Nome del progetto",fContact:"Come ti contattiamo?",fDetails:"Altro che dobbiamo sapere?",send:"Invia allo Studio",sending:"Invio…",sentOk:"Inviato! Il tuo riferimento è {ref}. Lo Studio risponderà per confermare prezzo e pagamento.",sendFail:"Invio fallito — riprova.",valName:"Dai un nome al tuo progetto.",valContact:"Dicci come contattarti.",valCat:"Scegli prima un prodotto.",noPrice:"Nessun prezzo su questa pagina — lo Studio risponde per confermare prezzo e pagamento prima di costruire qualsiasi cosa. Non deteniamo mai le tue chiavi; tutto gira sui tuoi account.",seatStrip:"Hai già comprato? Il tuo acquisto include un codice posto privato.",seatBtn:"Apri il tuo posto",footSub:"Creato e gestito su Terra Classic.",cat_game:"Gioco",cat_game_p:"Un gioco o mini-app Telegram sulla piattaforma condivisa.",cat_bot:"Bot",cat_bot_p:"Un bot Telegram per la tua community.",cat_staking:"Staking e ricompense",cat_staking_p:"Un'app di staking o ricompense per i holder del tuo token.",cat_nft:"Strumenti NFT",cat_nft_p:"Collezioni, shop di mint e pagine per holder.",cat_web:"Sito web",cat_web_p:"Un sito di progetto o una pagina di segnali.",cat_token:"Token Factory",cat_token_p:"Lancia un token nel modo sicuro.",og1:"Giocatore singolo",og2:"Multigiocatore / PvP",og3:"Classifica",og4:"Tornei",og5:"Oggetti NFT",og6:"Ricompense e premi",ob1:"Moderazione del gruppo",ob2:"Info chain e prezzi",ob3:"Avvisi e annunci",ob4:"Comandi personalizzati",os1:"Ricompense ai holder",os2:"Staking di NFT",os3:"Pannello ricompense",os4:"Condivisione stile Kickback",on1:"Collezione + shop di mint",on2:"Pagina di unstake / rilascio",on3:"Aiuto arte e metadati",ow1:"Sito del progetto",ow2:"Pagina di segnali",ow3:"Pagina classifica",ot1:"Lancio di un nuovo token",ot2:"Uso di Token Factory",ot3:"Controllo di sicurezza"},
+nl:{language:"Taal",heroT:"Bouw wat je wilt — op een systeem dat al werkt.",heroSub:"Kies een product, stel het samen en stuur het naar de Studio. Kijken en samenstellen is gratis — er wordt niets gebouwd voordat de Studio prijs en betaling met je bevestigt.",howH:"Hoe het werkt",how1:"Kies hieronder wat je wilt en stel het samen.",how2:"De Studio reageert om prijs en betaling te bevestigen — geen prijzen op deze pagina.",how3:"Na aankoop krijg je een privé zitcode.",how4:"In je stoel: volg de bouw, bekijk previews, vraag wijzigingen en chat direct met de Studio.",catH:"Kies wat je wilt laten bouwen",sheetH:"Je bouwsheet",sheetEmpty:"Kies hierboven een product en je sheet vult zich hier.",optH:"Opties",fProj:"Projectnaam",fContact:"Hoe bereiken we je?",fDetails:"Nog iets dat we moeten weten?",send:"Naar de Studio sturen",sending:"Versturen…",sentOk:"Verstuurd! Je referentie is {ref}. De Studio reageert om prijs en betaling te bevestigen.",sendFail:"Versturen mislukt — probeer opnieuw.",valName:"Geef je project een naam.",valContact:"Vertel ons hoe we je bereiken.",valCat:"Kies eerst een product.",noPrice:"Geen prijzen op deze pagina — de Studio reageert om prijs en betaling te bevestigen voordat er iets wordt gebouwd. Wij bewaren nooit je sleutels; alles draait op je eigen accounts.",seatStrip:"Al gekocht? Je aankoop bevat een privé zitcode.",seatBtn:"Open je stoel",footSub:"Gebouwd en beheerd op Terra Classic.",cat_game:"Game",cat_game_p:"Een Telegram-game of mini-app op het gedeelde platform.",cat_bot:"Bot",cat_bot_p:"Een Telegram-bot voor je community.",cat_staking:"Staking & beloningen",cat_staking_p:"Een staking- of holder-beloningsapp voor je token.",cat_nft:"NFT-tools",cat_nft_p:"Collecties, mintshops en holderpagina's.",cat_web:"Website",cat_web_p:"Een projectwebsite of signalenpagina.",cat_token:"Token Factory",cat_token_p:"Lanceer een token op de veilige manier.",og1:"Singleplayer",og2:"Multiplayer / PvP",og3:"Ranglijst",og4:"Toernooien",og5:"NFT-items",og6:"Beloningen & prijzen",ob1:"Groepsmoderatie",ob2:"Chaininfo & prijzen",ob3:"Meldingen & aankondigingen",ob4:"Eigen commando's",os1:"Holder-beloningen",os2:"NFT-staking",os3:"Beloningsdashboard",os4:"Delen in Kickback-stijl",on1:"Collectie + mintshop",on2:"Unstake- / vrijgavepagina",on3:"Hulp bij art & metadata",ow1:"Projectwebsite",ow2:"Signalenpagina",ow3:"Ranglijstpagina",ot1:"Nieuwe tokenlancering",ot2:"Token Factory-run",ot3:"Veiligheidscontrole"},
+ru:{language:"Язык",heroT:"Стройте, что хотите — на системе, которая уже работает.",heroSub:"Выберите продукт, настройте его и отправьте в Studio. Смотреть и настраивать — бесплатно; ничего не строится, пока Studio не подтвердит с вами цену и оплату.",howH:"Как это работает",how1:"Выберите ниже, что хотите, и настройте это.",how2:"Studio отвечает и подтверждает цену и оплату — на этой странице цен нет.",how3:"После покупки вы получаете приватный код места.",how4:"В своём месте: следите за сборкой, смотрите превью, просите правки и общайтесь напрямую со Studio.",catH:"Выберите, что нужно построить",sheetH:"Ваш лист сборки",sheetEmpty:"Выберите продукт выше — и лист заполнится здесь.",optH:"Опции",fProj:"Название проекта",fContact:"Как с вами связаться?",fDetails:"Что ещё нам стоит знать?",send:"Отправить в Studio",sending:"Отправка…",sentOk:"Отправлено! Ваш номер: {ref}. Studio ответит для подтверждения цены и оплаты.",sendFail:"Не удалось отправить — попробуйте ещё раз.",valName:"Дайте проекту название.",valContact:"Укажите, как с вами связаться.",valCat:"Сначала выберите продукт.",noPrice:"На этой странице нет цен — Studio отвечает и подтверждает цену и оплату до начала любой работы. Мы никогда не храним ваши ключи; всё работает на ваших собственных аккаунтах.",seatStrip:"Уже купили? Ваша покупка включает приватный код места.",seatBtn:"Открыть своё место",footSub:"Создано и работает на Terra Classic.",cat_game:"Игра",cat_game_p:"Игра или мини-приложение Telegram на общей платформе.",cat_bot:"Бот",cat_bot_p:"Telegram-бот для вашего сообщества.",cat_staking:"Стейкинг и награды",cat_staking_p:"Приложение стейкинга или наград для холдеров вашего токена.",cat_nft:"Инструменты NFT",cat_nft_p:"Коллекции, минт-шопы и страницы для холдеров.",cat_web:"Сайт",cat_web_p:"Сайт проекта или страница сигналов.",cat_token:"Token Factory",cat_token_p:"Запустите токен безопасным способом.",og1:"Одиночная игра",og2:"Мультиплеер / PvP",og3:"Таблица лидеров",og4:"Турниры",og5:"NFT-предметы",og6:"Награды и призы",ob1:"Модерация группы",ob2:"Инфо о сети и цены",ob3:"Оповещения и объявления",ob4:"Свои команды",os1:"Награды холдерам",os2:"Стейкинг NFT",os3:"Панель наград",os4:"Деление в стиле Kickback",on1:"Коллекция + минт-шоп",on2:"Страница анстейка / возврата",on3:"Помощь с артом и метаданными",ow1:"Сайт проекта",ow2:"Страница сигналов",ow3:"Страница лидеров",ot1:"Запуск нового токена",ot2:"Работа Token Factory",ot3:"Проверка безопасности"},
+uk:{language:"Мова",heroT:"Будуйте, що хочете — на системі, яка вже працює.",heroSub:"Оберіть продукт, налаштуйте його й надішліть у Studio. Дивитися й налаштовувати — безкоштовно; нічого не будується, доки Studio не підтвердить із вами ціну й оплату.",howH:"Як це працює",how1:"Оберіть нижче, що хочете, і налаштуйте це.",how2:"Studio відповідає й підтверджує ціну та оплату — на цій сторінці цін немає.",how3:"Після покупки ви отримуєте приватний код місця.",how4:"У своєму місці: стежте за збіркою, дивіться прев'ю, просіть правки й спілкуйтеся напряму зі Studio.",catH:"Оберіть, що потрібно збудувати",sheetH:"Ваш лист збірки",sheetEmpty:"Оберіть продукт вище — і лист заповниться тут.",optH:"Опції",fProj:"Назва проєкту",fContact:"Як із вами зв'язатися?",fDetails:"Що ще нам варто знати?",send:"Надіслати в Studio",sending:"Надсилання…",sentOk:"Надіслано! Ваш номер: {ref}. Studio відповість для підтвердження ціни й оплати.",sendFail:"Не вдалося надіслати — спробуйте ще раз.",valName:"Дайте проєкту назву.",valContact:"Вкажіть, як із вами зв'язатися.",valCat:"Спочатку оберіть продукт.",noPrice:"На цій сторінці немає цін — Studio відповідає й підтверджує ціну та оплату до початку будь-якої роботи. Ми ніколи не зберігаємо ваші ключі; усе працює на ваших власних акаунтах.",seatStrip:"Уже купили? Ваша покупка містить приватний код місця.",seatBtn:"Відкрити своє місце",footSub:"Створено й працює на Terra Classic.",cat_game:"Гра",cat_game_p:"Гра або міні-застосунок Telegram на спільній платформі.",cat_bot:"Бот",cat_bot_p:"Telegram-бот для вашої спільноти.",cat_staking:"Стейкінг і нагороди",cat_staking_p:"Застосунок стейкінгу або нагород для холдерів вашого токена.",cat_nft:"Інструменти NFT",cat_nft_p:"Колекції, мінт-шопи та сторінки для холдерів.",cat_web:"Сайт",cat_web_p:"Сайт проєкту або сторінка сигналів.",cat_token:"Token Factory",cat_token_p:"Запустіть токен безпечним способом.",og1:"Одиночна гра",og2:"Мультиплеєр / PvP",og3:"Таблиця лідерів",og4:"Турніри",og5:"NFT-предмети",og6:"Нагороди й призи",ob1:"Модерація групи",ob2:"Інфо про мережу й ціни",ob3:"Сповіщення й оголошення",ob4:"Власні команди",os1:"Нагороди холдерам",os2:"Стейкінг NFT",os3:"Панель нагород",os4:"Поділ у стилі Kickback",on1:"Колекція + мінт-шоп",on2:"Сторінка анстейку / повернення",on3:"Допомога з артом і метаданими",ow1:"Сайт проєкту",ow2:"Сторінка сигналів",ow3:"Сторінка лідерів",ot1:"Запуск нового токена",ot2:"Робота Token Factory",ot3:"Перевірка безпеки"},
+tr:{language:"Dil",heroT:"İstediğinizi inşa edin — zaten çalışan bir sistem üzerinde.",heroSub:"Bir ürün seçin, yapılandırın ve Studio'ya gönderin. Bakmak ve yapılandırmak ücretsiz — Studio fiyatı ve ödemeyi sizinle onaylamadan hiçbir şey inşa edilmez.",howH:"Nasıl çalışır",how1:"Aşağıdan istediğinizi seçin ve yapılandırın.",how2:"Studio, fiyatı ve ödemeyi onaylamak için yanıt verir — bu sayfada fiyat yok.",how3:"Satın aldıktan sonra özel bir koltuk kodu alırsınız.",how4:"Koltuğunuzda: inşayı takip edin, önizlemeleri görün, değişiklik isteyin ve Studio ile doğrudan sohbet edin.",catH:"Neyin inşa edileceğini seçin",sheetH:"İnşa sayfanız",sheetEmpty:"Yukarıdan bir ürün seçin, sayfanız burada dolsun.",optH:"Seçenekler",fProj:"Proje adı",fContact:"Size nasıl ulaşalım?",fDetails:"Bilmemiz gereken başka bir şey?",send:"Studio'ya gönder",sending:"Gönderiliyor…",sentOk:"Gönderildi! Referansınız: {ref}. Studio, fiyat ve ödemeyi onaylamak için yanıt verecek.",sendFail:"Gönderme başarısız — tekrar deneyin.",valName:"Projenize bir ad verin.",valContact:"Size nasıl ulaşacağımızı söyleyin.",valCat:"Önce bir ürün seçin.",noPrice:"Bu sayfada fiyat yok — Studio, bir şey inşa edilmeden önce fiyat ve ödemeyi onaylamak için yanıt verir. Anahtarlarınızı asla tutmayız; her şey kendi hesaplarınızda çalışır.",seatStrip:"Zaten aldınız mı? Satın alımınız özel bir koltuk kodu içerir.",seatBtn:"Koltuğunuzu açın",footSub:"Terra Classic üzerinde geliştirildi ve işletiliyor.",cat_game:"Oyun",cat_game_p:"Paylaşılan platformda bir Telegram oyunu veya mini uygulaması.",cat_bot:"Bot",cat_bot_p:"Topluluğunuz için bir Telegram botu.",cat_staking:"Staking ve ödüller",cat_staking_p:"Tokeninizin sahipleri için bir staking veya ödül uygulaması.",cat_nft:"NFT araçları",cat_nft_p:"Koleksiyonlar, mint mağazaları ve sahip sayfaları.",cat_web:"Web sitesi",cat_web_p:"Bir proje sitesi veya sinyal sayfası.",cat_token:"Token Factory",cat_token_p:"Bir tokeni güvenli yoldan başlatın.",og1:"Tek oyuncu",og2:"Çok oyuncu / PvP",og3:"Liderlik tablosu",og4:"Turnuvalar",og5:"NFT eşyaları",og6:"Ödüller",ob1:"Grup moderasyonu",ob2:"Zincir bilgisi ve fiyatlar",ob3:"Uyarılar ve duyurular",ob4:"Özel komutlar",os1:"Sahip ödülleri",os2:"NFT staking",os3:"Ödül paneli",os4:"Kickback tarzı paylaşım",on1:"Koleksiyon + mint mağazası",on2:"Unstake / iade sayfası",on3:"Sanat ve metadata yardımı",ow1:"Proje sitesi",ow2:"Sinyal sayfası",ow3:"Liderlik sayfası",ot1:"Yeni token lansmanı",ot2:"Token Factory çalışması",ot3:"Güvenlik taraması"},
+ar:{language:"اللغة",heroT:"ابنِ ما تريد — على نظام يعمل بالفعل.",heroSub:"اختر منتجًا، واضبطه، وأرسله إلى الاستوديو. المشاهدة والضبط مجانًا — لا يُبنى شيء حتى يؤكد الاستوديو السعر والدفع معك.",howH:"كيف يعمل",how1:"اختر ما تريد واضبطه أدناه.",how2:"يرد الاستوديو لتأكيد السعر والدفع — لا توجد أسعار في هذه الصفحة.",how3:"بعد الشراء تحصل على رمز مقعد خاص.",how4:"في مقعدك: تابع البناء، وشاهد المعاينات، واطلب التعديلات، وتحدث مباشرة مع الاستوديو.",catH:"اختر ما تريد بناءه",sheetH:"ورقة البناء الخاصة بك",sheetEmpty:"اختر منتجًا أعلاه وستمتلئ ورقتك هنا.",optH:"خيارات",fProj:"اسم المشروع",fContact:"كيف نتواصل معك؟",fDetails:"أي شيء آخر يجب أن نعرفه؟",send:"إرسال إلى الاستوديو",sending:"جارٍ الإرسال…",sentOk:"تم الإرسال! مرجعك هو {ref}. سيرد الاستوديو لتأكيد السعر والدفع.",sendFail:"فشل الإرسال — حاول مرة أخرى.",valName:"امنح مشروعك اسمًا.",valContact:"أخبرنا كيف نتواصل معك.",valCat:"اختر منتجًا أولًا.",noPrice:"لا توجد أسعار في هذه الصفحة — يرد الاستوديو لتأكيد السعر والدفع قبل بناء أي شيء. لا نحتفظ بمفاتيحك أبدًا؛ كل شيء يعمل على حساباتك الخاصة.",seatStrip:"اشتريت بالفعل؟ تتضمن عملية الشراء رمز مقعد خاص.",seatBtn:"افتح مقعدك",footSub:"بُني ويعمل على Terra Classic.",cat_game:"لعبة",cat_game_p:"لعبة أو تطبيق مصغر على Telegram على المنصة المشتركة.",cat_bot:"بوت",cat_bot_p:"بوت Telegram لمجتمعك.",cat_staking:"الستيكينغ والمكافآت",cat_staking_p:"تطبيق ستيكينغ أو مكافآت لحاملي رمزك.",cat_nft:"أدوات NFT",cat_nft_p:"مجموعات ومتاجر سكّ وصفحات للحاملين.",cat_web:"موقع إلكتروني",cat_web_p:"موقع مشروع أو صفحة إشارات.",cat_token:"Token Factory",cat_token_p:"أطلق رمزًا بالطريقة الآمنة.",og1:"لاعب واحد",og2:"متعدد اللاعبين / PvP",og3:"لوحة المتصدرين",og4:"بطولات",og5:"عناصر NFT",og6:"مكافآت وجوائز",ob1:"إشراف على المجموعة",ob2:"معلومات السلسلة والأسعار",ob3:"تنبيهات وإعلانات",ob4:"أوامر مخصصة",os1:"مكافآت الحاملين",os2:"ستيكينغ NFT",os3:"لوحة المكافآت",os4:"مشاركة بأسلوب Kickback",on1:"مجموعة + متجر سكّ",on2:"صفحة إلغاء الستيكينغ / التحرير",on3:"مساعدة في الفن والبيانات الوصفية",ow1:"موقع المشروع",ow2:"صفحة الإشارات",ow3:"صفحة المتصدرين",ot1:"إطلاق رمز جديد",ot2:"تشغيل Token Factory",ot3:"فحص السلامة"},
+hi:{language:"भाषा",heroT:"जो चाहें बनाएँ — एक ऐसे सिस्टम पर जो पहले से काम करता है।",heroSub:"एक उत्पाद चुनें, उसे कॉन्फ़िगर करें और Studio को भेजें। देखना और कॉन्फ़िगर करना मुफ़्त है — जब तक Studio आपसे कीमत और भुगतान की पुष्टि नहीं करता, कुछ नहीं बनता।",howH:"यह कैसे काम करता है",how1:"नीचे चुनें कि आप क्या चाहते हैं और उसे कॉन्फ़िगर करें।",how2:"Studio कीमत और भुगतान की पुष्टि के लिए जवाब देता है — इस पेज पर कोई कीमत नहीं है।",how3:"खरीद के बाद आपको एक निजी सीट कोड मिलता है।",how4:"अपनी सीट में: निर्माण देखें, प्रीव्यू देखें, बदलाव माँगें और Studio से सीधे चैट करें।",catH:"चुनें कि क्या बनवाना है",sheetH:"आपकी बिल्ड शीट",sheetEmpty:"ऊपर एक उत्पाद चुनें और आपकी शीट यहाँ भर जाएगी।",optH:"विकल्प",fProj:"प्रोजेक्ट का नाम",fContact:"हम आपसे कैसे संपर्क करें?",fDetails:"कुछ और जो हमें जानना चाहिए?",send:"Studio को भेजें",sending:"भेजा जा रहा है…",sentOk:"भेज दिया! आपका संदर्भ है {ref}। Studio कीमत और भुगतान की पुष्टि के लिए जवाब देगा।",sendFail:"भेजना विफल — फिर से कोशिश करें।",valName:"अपने प्रोजेक्ट को एक नाम दें।",valContact:"बताएँ कि हम आपसे कैसे संपर्क करें।",valCat:"पहले एक उत्पाद चुनें।",noPrice:"इस पेज पर कोई कीमत नहीं है — कुछ भी बनने से पहले Studio कीमत और भुगतान की पुष्टि के लिए जवाब देता है। हम आपकी कुंजियाँ कभी नहीं रखते; सब कुछ आपके अपने खातों पर चलता है।",seatStrip:"पहले से खरीद लिया? आपकी खरीद में एक निजी सीट कोड शामिल है।",seatBtn:"अपनी सीट खोलें",footSub:"Terra Classic पर निर्मित और संचालित।",cat_game:"गेम",cat_game_p:"साझा प्लेटफ़ॉर्म पर एक Telegram गेम या मिनी-ऐप।",cat_bot:"बॉट",cat_bot_p:"आपके समुदाय के लिए एक Telegram बॉट।",cat_staking:"स्टेकिंग और रिवॉर्ड",cat_staking_p:"आपके टोकन के होल्डर्स के लिए स्टेकिंग या रिवॉर्ड ऐप।",cat_nft:"NFT टूल",cat_nft_p:"कलेक्शन, मिंट शॉप और होल्डर पेज।",cat_web:"वेबसाइट",cat_web_p:"एक प्रोजेक्ट वेबसाइट या सिग्नल पेज।",cat_token:"Token Factory",cat_token_p:"सुरक्षित तरीके से टोकन लॉन्च करें।",og1:"एकल खिलाड़ी",og2:"मल्टीप्लेयर / PvP",og3:"लीडरबोर्ड",og4:"टूर्नामेंट",og5:"NFT आइटम",og6:"रिवॉर्ड और पुरस्कार",ob1:"ग्रुप मॉडरेशन",ob2:"चेन जानकारी और कीमतें",ob3:"अलर्ट और घोषणाएँ",ob4:"कस्टम कमांड",os1:"होल्डर रिवॉर्ड",os2:"NFT स्टेकिंग",os3:"रिवॉर्ड डैशबोर्ड",os4:"Kickback-शैली साझाकरण",on1:"कलेक्शन + मिंट शॉप",on2:"अनस्टेक / रिलीज़ पेज",on3:"आर्ट और मेटाडेटा सहायता",ow1:"प्रोजेक्ट वेबसाइट",ow2:"सिग्नल पेज",ow3:"लीडरबोर्ड पेज",ot1:"नया टोकन लॉन्च",ot2:"Token Factory रन",ot3:"सुरक्षा जाँच"},
+id:{language:"Bahasa",heroT:"Bangun apa yang Anda suka — di sistem yang sudah berjalan.",heroSub:"Pilih produk, atur, dan kirim ke Studio. Melihat dan mengatur itu gratis — tidak ada yang dibangun sampai Studio mengonfirmasi harga dan pembayaran dengan Anda.",howH:"Cara kerjanya",how1:"Pilih yang Anda inginkan dan atur di bawah.",how2:"Studio membalas untuk mengonfirmasi harga dan pembayaran — tidak ada harga di halaman ini.",how3:"Setelah membeli, Anda mendapat kode kursi pribadi.",how4:"Di kursi Anda: ikuti pembangunan, lihat pratinjau, minta perubahan, dan chat langsung dengan Studio.",catH:"Pilih yang ingin dibangun",sheetH:"Lembar bangun Anda",sheetEmpty:"Pilih produk di atas dan lembar Anda terisi di sini.",optH:"Pilihan",fProj:"Nama proyek",fContact:"Bagaimana kami menghubungi Anda?",fDetails:"Ada lagi yang perlu kami tahu?",send:"Kirim ke Studio",sending:"Mengirim…",sentOk:"Terkirim! Referensi Anda {ref}. Studio akan membalas untuk mengonfirmasi harga dan pembayaran.",sendFail:"Pengiriman gagal — coba lagi.",valName:"Beri nama proyek Anda.",valContact:"Beritahu kami cara menghubungi Anda.",valCat:"Pilih produk dulu.",noPrice:"Tidak ada harga di halaman ini — Studio membalas untuk mengonfirmasi harga dan pembayaran sebelum apa pun dibangun. Kami tidak pernah menyimpan kunci Anda; semua berjalan di akun Anda sendiri.",seatStrip:"Sudah membeli? Pembelian Anda termasuk kode kursi pribadi.",seatBtn:"Buka kursi Anda",footSub:"Dibangun dan dijalankan di Terra Classic.",cat_game:"Game",cat_game_p:"Game atau mini-app Telegram di platform bersama.",cat_bot:"Bot",cat_bot_p:"Bot Telegram untuk komunitas Anda.",cat_staking:"Staking & reward",cat_staking_p:"Aplikasi staking atau reward holder untuk token Anda.",cat_nft:"Alat NFT",cat_nft_p:"Koleksi, toko mint, dan halaman holder.",cat_web:"Website",cat_web_p:"Website proyek atau halaman sinyal.",cat_token:"Token Factory",cat_token_p:"Luncurkan token dengan cara yang aman.",og1:"Pemain tunggal",og2:"Multipemain / PvP",og3:"Papan peringkat",og4:"Turnamen",og5:"Item NFT",og6:"Reward & hadiah",ob1:"Moderasi grup",ob2:"Info chain & harga",ob3:"Peringatan & pengumuman",ob4:"Perintah khusus",os1:"Reward holder",os2:"Staking NFT",os3:"Dasbor reward",os4:"Berbagi gaya Kickback",on1:"Koleksi + toko mint",on2:"Halaman unstake / rilis",on3:"Bantuan seni & metadata",ow1:"Website proyek",ow2:"Halaman sinyal",ow3:"Halaman peringkat",ot1:"Peluncuran token baru",ot2:"Jalankan Token Factory",ot3:"Pemeriksaan keamanan"},
+vi:{language:"Ngôn ngữ",heroT:"Xây dựng điều bạn thích — trên một hệ thống đã hoạt động.",heroSub:"Chọn một sản phẩm, cấu hình và gửi tới Studio. Xem và cấu hình miễn phí — không có gì được xây dựng cho đến khi Studio xác nhận giá và thanh toán với bạn.",howH:"Cách hoạt động",how1:"Chọn điều bạn muốn và cấu hình bên dưới.",how2:"Studio trả lời để xác nhận giá và thanh toán — không có giá trên trang này.",how3:"Sau khi mua, bạn nhận được một mã ghế riêng.",how4:"Trong ghế của bạn: theo dõi quá trình xây dựng, xem bản xem trước, yêu cầu thay đổi và trò chuyện trực tiếp với Studio.",catH:"Chọn thứ bạn muốn xây dựng",sheetH:"Bảng xây dựng của bạn",sheetEmpty:"Chọn một sản phẩm ở trên và bảng của bạn sẽ điền vào đây.",optH:"Tùy chọn",fProj:"Tên dự án",fContact:"Chúng tôi liên hệ với bạn thế nào?",fDetails:"Còn điều gì chúng tôi nên biết?",send:"Gửi tới Studio",sending:"Đang gửi…",sentOk:"Đã gửi! Mã tham chiếu của bạn là {ref}. Studio sẽ trả lời để xác nhận giá và thanh toán.",sendFail:"Gửi thất bại — hãy thử lại.",valName:"Hãy đặt tên cho dự án của bạn.",valContact:"Cho chúng tôi biết cách liên hệ với bạn.",valCat:"Hãy chọn một sản phẩm trước.",noPrice:"Không có giá trên trang này — Studio trả lời để xác nhận giá và thanh toán trước khi xây dựng bất cứ thứ gì. Chúng tôi không bao giờ giữ khóa của bạn; mọi thứ chạy trên tài khoản của riêng bạn.",seatStrip:"Đã mua rồi? Lần mua của bạn đi kèm một mã ghế riêng.",seatBtn:"Mở ghế của bạn",footSub:"Được xây dựng và vận hành trên Terra Classic.",cat_game:"Game",cat_game_p:"Một game hoặc mini-app Telegram trên nền tảng chung.",cat_bot:"Bot",cat_bot_p:"Một bot Telegram cho cộng đồng của bạn.",cat_staking:"Staking & phần thưởng",cat_staking_p:"Một ứng dụng staking hoặc phần thưởng cho người nắm giữ token của bạn.",cat_nft:"Công cụ NFT",cat_nft_p:"Bộ sưu tập, cửa hàng mint và trang cho holder.",cat_web:"Website",cat_web_p:"Một website dự án hoặc trang tín hiệu.",cat_token:"Token Factory",cat_token_p:"Ra mắt token theo cách an toàn.",og1:"Một người chơi",og2:"Nhiều người chơi / PvP",og3:"Bảng xếp hạng",og4:"Giải đấu",og5:"Vật phẩm NFT",og6:"Phần thưởng & giải thưởng",ob1:"Kiểm duyệt nhóm",ob2:"Thông tin chuỗi & giá",ob3:"Cảnh báo & thông báo",ob4:"Lệnh tùy chỉnh",os1:"Phần thưởng cho holder",os2:"Staking NFT",os3:"Bảng điều khiển phần thưởng",os4:"Chia sẻ kiểu Kickback",on1:"Bộ sưu tập + cửa hàng mint",on2:"Trang unstake / mở khóa",on3:"Hỗ trợ nghệ thuật & metadata",ow1:"Website dự án",ow2:"Trang tín hiệu",ow3:"Trang xếp hạng",ot1:"Ra mắt token mới",ot2:"Chạy Token Factory",ot3:"Quét an toàn"},
+th:{language:"ภาษา",heroT:"สร้างสิ่งที่คุณต้องการ — บนระบบที่ใช้งานได้แล้ว",heroSub:"เลือกผลิตภัณฑ์ ตั้งค่า และส่งไปยัง Studio การดูและตั้งค่าฟรี — จะไม่มีการสร้างใด ๆ จนกว่า Studio จะยืนยันราคาและการชำระเงินกับคุณ",howH:"วิธีการทำงาน",how1:"เลือกสิ่งที่คุณต้องการและตั้งค่าด้านล่าง",how2:"Studio จะตอบกลับเพื่อยืนยันราคาและการชำระเงิน — ไม่มีราคาในหน้านี้",how3:"หลังการซื้อ คุณจะได้รับรหัสที่นั่งส่วนตัว",how4:"ในที่นั่งของคุณ: ติดตามการสร้าง ดูตัวอย่าง ขอแก้ไข และแชทกับ Studio โดยตรง",catH:"เลือกสิ่งที่ต้องการสร้าง",sheetH:"ใบงานสร้างของคุณ",sheetEmpty:"เลือกผลิตภัณฑ์ด้านบน แล้วใบงานของคุณจะเติมที่นี่",optH:"ตัวเลือก",fProj:"ชื่อโครงการ",fContact:"เราจะติดต่อคุณอย่างไร?",fDetails:"มีอะไรอีกที่เราควรรู้?",send:"ส่งไปยัง Studio",sending:"กำลังส่ง…",sentOk:"ส่งแล้ว! หมายเลขอ้างอิงของคุณคือ {ref} Studio จะตอบกลับเพื่อยืนยันราคาและการชำระเงิน",sendFail:"ส่งไม่สำเร็จ — ลองอีกครั้ง",valName:"ตั้งชื่อให้โครงการของคุณ",valContact:"บอกเราว่าจะติดต่อคุณอย่างไร",valCat:"เลือกผลิตภัณฑ์ก่อน",noPrice:"ไม่มีราคาในหน้านี้ — Studio จะตอบกลับเพื่อยืนยันราคาและการชำระเงินก่อนสร้างสิ่งใด เราไม่เคยเก็บคีย์ของคุณ ทุกอย่างทำงานบนบัญชีของคุณเอง",seatStrip:"ซื้อแล้ว? การซื้อของคุณมาพร้อมรหัสที่นั่งส่วนตัว",seatBtn:"เปิดที่นั่งของคุณ",footSub:"สร้างและดำเนินการบน Terra Classic",cat_game:"เกม",cat_game_p:"เกมหรือมินิแอป Telegram บนแพลตฟอร์มร่วม",cat_bot:"บอท",cat_bot_p:"บอท Telegram สำหรับชุมชนของคุณ",cat_staking:"สเตกกิ้งและรางวัล",cat_staking_p:"แอปสเตกกิ้งหรือรางวัลสำหรับผู้ถือโทเคนของคุณ",cat_nft:"เครื่องมือ NFT",cat_nft_p:"คอลเลกชัน ร้าน mint และหน้าสำหรับผู้ถือ",cat_web:"เว็บไซต์",cat_web_p:"เว็บไซต์โครงการหรือหน้าสัญญาณ",cat_token:"Token Factory",cat_token_p:"เปิดตัวโทเคนอย่างปลอดภัย",og1:"ผู้เล่นคนเดียว",og2:"หลายผู้เล่น / PvP",og3:"กระดานผู้นำ",og4:"ทัวร์นาเมนต์",og5:"ไอเทม NFT",og6:"รางวัล",ob1:"การดูแลกลุ่ม",ob2:"ข้อมูลเชนและราคา",ob3:"การแจ้งเตือนและประกาศ",ob4:"คำสั่งกำหนดเอง",os1:"รางวัลผู้ถือ",os2:"สเตกกิ้ง NFT",os3:"แดชบอร์ดรางวัล",os4:"การแบ่งแบบ Kickback",on1:"คอลเลกชัน + ร้าน mint",on2:"หน้าถอนสเตก / ปลดล็อก",on3:"ช่วยเรื่องอาร์ตและเมทาดาทา",ow1:"เว็บไซต์โครงการ",ow2:"หน้าสัญญาณ",ow3:"หน้ากระดานผู้นำ",ot1:"เปิดตัวโทเคนใหม่",ot2:"รัน Token Factory",ot3:"การตรวจความปลอดภัย"},
+ko:{language:"언어",heroT:"원하는 것을 만드세요 — 이미 작동하는 시스템 위에서.",heroSub:"제품을 고르고, 구성한 뒤, Studio로 보내세요. 둘러보고 구성하는 것은 무료입니다 — Studio가 가격과 결제를 확인하기 전에는 아무것도 만들어지지 않습니다.",howH:"이용 방법",how1:"아래에서 원하는 것을 고르고 구성하세요.",how2:"Studio가 가격과 결제를 확인하기 위해 답장합니다 — 이 페이지에는 가격이 없습니다.",how3:"구매 후에는 개인 시트 코드를 받습니다.",how4:"내 시트에서: 제작 과정을 확인하고, 미리보기를 보고, 변경을 요청하고, Studio와 직접 채팅하세요.",catH:"만들 것을 선택하세요",sheetH:"내 빌드 시트",sheetEmpty:"위에서 제품을 고르면 시트가 여기에 채워집니다.",optH:"옵션",fProj:"프로젝트 이름",fContact:"어떻게 연락드리면 될까요?",fDetails:"우리가 알아야 할 다른 것이 있나요?",send:"Studio로 보내기",sending:"보내는 중…",sentOk:"보냈습니다! 참조 번호는 {ref}입니다. Studio가 가격과 결제를 확인하기 위해 답장합니다.",sendFail:"전송 실패 — 다시 시도하세요.",valName:"프로젝트 이름을 입력하세요.",valContact:"연락 방법을 알려주세요.",valCat:"먼저 제품을 선택하세요.",noPrice:"이 페이지에는 가격이 없습니다 — 무엇이든 만들기 전에 Studio가 가격과 결제를 확인하기 위해 답장합니다. 우리는 당신의 키를 절대 보관하지 않습니다. 모든 것은 당신 자신의 계정에서 실행됩니다.",seatStrip:"이미 구매하셨나요? 구매에는 개인 시트 코드가 포함됩니다.",seatBtn:"내 시트 열기",footSub:"Terra Classic에서 구축되고 운영됩니다.",cat_game:"게임",cat_game_p:"공유 플랫폼 위의 텔레그램 게임 또는 미니앱.",cat_bot:"봇",cat_bot_p:"커뮤니티를 위한 텔레그램 봇.",cat_staking:"스테이킹 & 보상",cat_staking_p:"토큰 보유자를 위한 스테이킹 또는 보상 앱.",cat_nft:"NFT 도구",cat_nft_p:"컬렉션, 민트 샵, 홀더 페이지.",cat_web:"웹사이트",cat_web_p:"프로젝트 웹사이트 또는 시그널 페이지.",cat_token:"Token Factory",cat_token_p:"안전한 방식으로 토큰을 출시하세요.",og1:"싱글 플레이어",og2:"멀티플레이어 / PvP",og3:"리더보드",og4:"토너먼트",og5:"NFT 아이템",og6:"보상 & 상품",ob1:"그룹 관리",ob2:"체인 정보 & 가격",ob3:"알림 & 공지",ob4:"맞춤 명령어",os1:"홀더 보상",os2:"NFT 스테이킹",os3:"보상 대시보드",os4:"Kickback 방식 공유",on1:"컬렉션 + 민트 샵",on2:"언스테이크 / 릴리스 페이지",on3:"아트 & 메타데이터 도움",ow1:"프로젝트 웹사이트",ow2:"시그널 페이지",ow3:"리더보드 페이지",ot1:"신규 토큰 출시",ot2:"Token Factory 실행",ot3:"안전 점검"},
+ja:{language:"言語",heroT:"作りたいものを — すでに動いているシステムの上で。",heroSub:"製品を選んで、構成して、Studioに送ってください。見ることと構成は無料です — Studioが価格と支払いを確認するまで、何も作られません。",howH:"仕組み",how1:"下で作りたいものを選んで構成してください。",how2:"Studioが価格と支払いの確認のため返信します — このページに価格はありません。",how3:"購入後、プライベートなシートコードが届きます。",how4:"あなたのシートで：制作の進行を確認し、プレビューを見て、変更を頼み、Studioと直接チャットできます。",catH:"作るものを選んでください",sheetH:"あなたのビルドシート",sheetEmpty:"上で製品を選ぶと、シートがここに入ります。",optH:"オプション",fProj:"プロジェクト名",fContact:"連絡方法は？",fDetails:"他に知っておくべきことは？",send:"Studioに送る",sending:"送信中…",sentOk:"送信しました！参照番号は {ref} です。Studioが価格と支払いの確認のため返信します。",sendFail:"送信に失敗しました — もう一度お試しください。",valName:"プロジェクトに名前を付けてください。",valContact:"連絡方法を教えてください。",valCat:"まず製品を選んでください。",noPrice:"このページに価格はありません — 何かを作る前に、Studioが価格と支払いの確認のため返信します。私たちはあなたのキーを決して保持しません。すべてはあなた自身のアカウントで動きます。",seatStrip:"すでに購入済みですか？購入にはプライベートなシートコードが含まれます。",seatBtn:"シートを開く",footSub:"Terra Classic上で構築・運営されています。",cat_game:"ゲーム",cat_game_p:"共有プラットフォーム上のTelegramゲームまたはミニアプリ。",cat_bot:"ボット",cat_bot_p:"あなたのコミュニティのためのTelegramボット。",cat_staking:"ステーキング＆報酬",cat_staking_p:"あなたのトークンの保有者向けステーキング／報酬アプリ。",cat_nft:"NFTツール",cat_nft_p:"コレクション、ミントショップ、保有者ページ。",cat_web:"ウェブサイト",cat_web_p:"プロジェクトのウェブサイトまたはシグナルページ。",cat_token:"Token Factory",cat_token_p:"安全な方法でトークンをローンチ。",og1:"シングルプレイヤー",og2:"マルチプレイヤー / PvP",og3:"リーダーボード",og4:"トーナメント",og5:"NFTアイテム",og6:"報酬＆賞品",ob1:"グループ管理",ob2:"チェーン情報＆価格",ob3:"アラート＆お知らせ",ob4:"カスタムコマンド",os1:"保有者報酬",os2:"NFTステーキング",os3:"報酬ダッシュボード",os4:"Kickback方式の共有",on1:"コレクション＋ミントショップ",on2:"アンステーク／リリースページ",on3:"アート＆メタデータのサポート",ow1:"プロジェクトのウェブサイト",ow2:"シグナルページ",ow3:"リーダーボードページ",ot1:"新規トークンのローンチ",ot2:"Token Factoryの実行",ot3:"安全性チェック"},
+zh:{language:"语言",heroT:"构建你想要的 —— 在一个已经运行的系统之上。",heroSub:"选择一个产品，进行配置，然后发送给 Studio。浏览和配置免费 —— 在 Studio 与你确认价格和付款之前，不会构建任何东西。",howH:"运作方式",how1:"在下方选择你想要的并进行配置。",how2:"Studio 会回复确认价格和付款 —— 本页没有价格。",how3:"购买后你会收到一个私人座位代码。",how4:"在你的座位中：跟踪构建进度、查看预览、提出修改，并与 Studio 直接聊天。",catH:"选择你想构建的东西",sheetH:"你的构建单",sheetEmpty:"在上方选择一个产品，你的构建单会在这里填好。",optH:"选项",fProj:"项目名称",fContact:"我们如何联系你？",fDetails:"还有什么我们需要知道的？",send:"发送给 Studio",sending:"发送中…",sentOk:"已发送！你的参考编号是 {ref}。Studio 会回复确认价格和付款。",sendFail:"发送失败 —— 请重试。",valName:"请给你的项目起个名字。",valContact:"请告诉我们如何联系你。",valCat:"请先选择一个产品。",noPrice:"本页没有价格 —— 在构建任何东西之前，Studio 会回复确认价格和付款。我们从不持有你的密钥；一切都在你自己的账户上运行。",seatStrip:"已经购买了？你的购买包含一个私人座位代码。",seatBtn:"打开你的座位",footSub:"在 Terra Classic 上构建和运营。",cat_game:"游戏",cat_game_p:"共享平台上的 Telegram 游戏或小程序。",cat_bot:"机器人",cat_bot_p:"为你的社区打造的 Telegram 机器人。",cat_staking:"质押与奖励",cat_staking_p:"为你的代币持有者打造的质押或奖励应用。",cat_nft:"NFT 工具",cat_nft_p:"合集、铸造商店和持有者页面。",cat_web:"网站",cat_web_p:"项目网站或信号页面。",cat_token:"Token Factory",cat_token_p:"以安全的方式发行代币。",og1:"单人游戏",og2:"多人游戏 / PvP",og3:"排行榜",og4:"锦标赛",og5:"NFT 物品",og6:"奖励与奖品",ob1:"群组管理",ob2:"链上信息与价格",ob3:"提醒与公告",ob4:"自定义命令",os1:"持有者奖励",os2:"NFT 质押",os3:"奖励面板",os4:"Kickback 式分享",on1:"合集 + 铸造商店",on2:"解除质押 / 释放页面",on3:"艺术与元数据帮助",ow1:"项目网站",ow2:"信号页面",ow3:"排行榜页面",ot1:"新代币发行",ot2:"Token Factory 运行",ot3:"安全扫描"}
+};
+const $ = id => document.getElementById(id);
+const sel = $("langSel");
+LANGS.forEach(([code, name]) => {
+  const o = document.createElement("option");
+  o.value = code; o.textContent = name; sel.appendChild(o);
+});
+let lang = localStorage.getItem("lds_lang") || "en";
+if (!T[lang]) lang = "en";
+sel.value = lang;
+function t(k){ return (T[lang] && T[lang][k]) || T.en[k] || k; }
+
+let current = null;            /* selected CATS entry */
+const chosen = new Set();      /* chosen option keys for current cat */
+
+function renderCats(){
+  const grid = $("catGrid");
+  grid.innerHTML = "";
+  CATS.forEach(c => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "cat" + (current && current.key === c.key ? " sel" : "");
+    const ic = document.createElement("div"); ic.className = "icon"; ic.textContent = c.icon;
+    const h = document.createElement("h3"); h.textContent = t(c.t);
+    const p = document.createElement("p"); p.textContent = t(c.p);
+    b.append(ic, h, p);
+    b.addEventListener("click", () => { current = c; chosen.clear(); renderCats(); renderOpts(); renderSheet(); });
+    grid.appendChild(b);
+  });
+}
+function renderOpts(){
+  const panel = $("optPanel");
+  if (!current){ panel.hidden = true; return; }
+  panel.hidden = false;
+  $("optTitle").textContent = t(current.t) + " — " + t("optH");
+  const list = $("optList");
+  list.innerHTML = "";
+  current.opts.forEach(k => {
+    const lab = document.createElement("label");
+    lab.className = "opt";
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = chosen.has(k);
+    cb.addEventListener("change", () => { cb.checked ? chosen.add(k) : chosen.delete(k); renderSheet(); });
+    const sp = document.createElement("span"); sp.textContent = t(k);
+    lab.append(cb, sp);
+    list.appendChild(lab);
+  });
+}
+function sheetLines(){
+  if (!current) return [];
+  const lines = [t(current.t)];
+  current.opts.forEach(k => { if (chosen.has(k)) lines.push(t(k)); });
+  return lines;
+}
+function renderSheet(){
+  const lines = sheetLines();
+  $("sheetEmpty").style.display = lines.length ? "none" : "";
+  const ul = $("sheetList");
+  ul.innerHTML = "";
+  lines.forEach((ln, i) => {
+    const li = document.createElement("li");
+    li.textContent = ln;
+    if (i === 0) li.style.fontWeight = "800";
+    ul.appendChild(li);
+  });
+}
+function applyLang(){
+  document.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.getAttribute("data-i")); });
+  document.documentElement.lang = lang;
+  document.documentElement.dir = (lang === "ar") ? "rtl" : "ltr";
+  document.title = "LUNC Dev Studio — " + t("catH");
+  renderCats(); renderOpts(); renderSheet();
+}
+sel.addEventListener("change", () => { lang = sel.value; localStorage.setItem("lds_lang", lang); applyLang(); });
+applyLang();
+
+/* Order — the existing Studio intake flow, same payload shape as
+   the dev-studio store page: the Studio replies to confirm price
+   and payment before anything is built. No prices here. */
+const INTAKE = "https://intake-production-a98b.up.railway.app";
+let sending = false;
+$("orderForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (sending) return;
+  const err = $("formErr"), ok = $("okBox");
+  err.classList.remove("on"); ok.classList.remove("on");
+  const fail = (msg) => { err.textContent = msg; err.classList.add("on"); };
+  if (!current) return fail(t("valCat"));
+  const name = $("fProj").value.trim();
+  const contact = $("fContact").value.trim();
+  const details = $("fDetails").value.trim();
+  if (!name) return fail(t("valName"));
+  if (!contact) return fail(t("valContact"));
+  const lines = sheetLines();
+  const payload = {
+    build: "custom", builds: [current.key],
+    project: t(current.t) + ": " + name,
+    contact: contact,
+    spec: { building: t(current.t), purpose: details, whyNew: "", options: lines.slice(1) },
+    extras: lines.slice(1),
+    payment: { quote: "LUNC", method: "Decide with the studio", wallet: "Keplr extension" }
+  };
+  sending = true;
+  const sb = $("sendBtn"); sb.disabled = true; sb.textContent = t("sending");
+  try {
+    const res = await fetch(INTAKE + "/request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+    const data = await res.json().catch(() => null);
+    if (res.status === 201 && data && data.ref) {
+      ok.textContent = t("sentOk").split("{ref}").join(data.ref);
+      ok.classList.add("on");
+      sb.textContent = t("send");
+    } else {
+      fail(t("sendFail")); sb.disabled = false; sb.textContent = t("send");
+    }
+  } catch (ex) {
+    fail(t("sendFail")); sb.disabled = false; sb.textContent = t("send");
+  }
+  sending = false;
+});
+</script>
+</body>
+</html>

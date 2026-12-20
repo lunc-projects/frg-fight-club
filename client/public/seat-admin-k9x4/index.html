@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LUNC Dev Studio — Seat Console</title>
+<meta name="theme-color" content="#070b09">
+<meta name="robots" content="noindex, nofollow">
+<style>
+:root{
+  --bg:#070b09; --card:#101812; --card2:#0c120d; --gold:#ffd76a; --amber:#ffb14e;
+  --green:#3ddc84; --green-deep:#139134; --txt:#e8f2ea; --dim:#9db8a6; --line:#1e2f23;
+  --radius:18px;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0; padding:0;}
+body{
+  background:radial-gradient(1200px 600px at 50% -10%, #12240f 0%, var(--bg) 55%) fixed, var(--bg);
+  color:var(--txt);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  min-height:100vh;
+}
+.wrap{max-width:620px; margin:0 auto; padding:20px 16px 48px;}
+header.brand{text-align:center; padding:14px 0 4px;}
+.crescent{width:64px; height:64px; margin:0 auto 8px; display:block; filter:drop-shadow(0 0 14px rgba(255,215,106,.35));}
+.brandname{font-size:24px; font-weight:800; letter-spacing:2.5px; margin:0;}
+.brandname .gold{color:var(--gold);}
+.brandsub{color:var(--dim); font-size:12px; letter-spacing:3px; margin:5px 0 0; text-transform:uppercase;}
+h1.hero{font-size:23px; line-height:1.25; margin:18px 0 14px; text-align:center;}
+.card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-bottom:14px; box-shadow:0 6px 22px rgba(0,0,0,.35);}
+.card h2{font-size:13px; letter-spacing:2px; color:var(--amber); margin:0 0 12px; text-transform:uppercase;}
+label.flabel{display:block; font-size:12px; font-weight:700; letter-spacing:.08em; color:var(--dim); margin:14px 0 7px; text-transform:uppercase;}
+label.flabel:first-child{margin-top:0;}
+input[type="text"], input[type="number"], textarea, select{
+  width:100%; font-size:16px; padding:12px 13px; border-radius:12px;
+  background:var(--card2); color:var(--txt); border:1px solid var(--line); font-family:inherit;
+}
+textarea{min-height:80px; resize:vertical; line-height:1.5;}
+input:focus, textarea:focus, select:focus{outline:2px solid var(--green-deep); border-color:transparent;}
+#ownerIn{letter-spacing:2px; text-transform:uppercase; text-align:center; font-weight:700;}
+.btn{
+  display:block; width:100%; text-align:center; font-size:16px; font-weight:800; padding:13px;
+  border:none; border-radius:13px; cursor:pointer; font-family:inherit; margin-top:12px;
+  background:linear-gradient(180deg, var(--gold), var(--amber)); color:#241a02;
+}
+.btn:active{transform:scale(.99);}
+.btn:disabled{opacity:.55; cursor:default;}
+.btn.ghost{background:var(--card2); color:var(--gold); border:1.5px solid var(--amber);}
+.btn.small{width:auto; display:inline-block; padding:9px 14px; font-size:14px; margin-top:8px; margin-inline-end:8px;}
+.btn.stage-on{background:var(--green-deep); color:#fff; border:1.5px solid var(--green-deep);}
+.err{display:none; background:#3a1414; border:1px solid #7a2b2b; color:#ffb4b4; border-radius:12px; padding:12px 14px; font-size:14.5px; margin-top:12px; line-height:1.45;}
+.err.on{display:block;}
+.okbox{display:none; background:#0f2f1a; border:1px solid var(--green-deep); color:#b9f4cd; border-radius:12px; padding:12px 14px; font-size:15px; margin-top:12px; line-height:1.5;}
+.okbox.on{display:block;}
+.codebox{background:#0f2f1a; border:1.5px dashed var(--gold); border-radius:14px; padding:16px; text-align:center; margin-top:14px; display:none;}
+.codebox.on{display:block;}
+.codebox .code{font-size:26px; font-weight:900; letter-spacing:3px; color:var(--gold); word-break:break-all;}
+.codebox .warn{color:#b9f4cd; font-size:13.5px; margin-top:8px; line-height:1.45;}
+.seatrow{display:flex; justify-content:space-between; gap:10px; align-items:center; width:100%; text-align:start; background:var(--card2); border:1px solid var(--line); color:var(--txt); border-radius:12px; padding:12px 14px; margin-top:9px; cursor:pointer; font-family:inherit;}
+.seatrow .sl{font-size:15.5px; font-weight:700;}
+.seatrow .sm{font-size:12.5px; color:var(--dim); margin-top:2px;}
+.badge{display:inline-block; font-size:11px; font-weight:800; letter-spacing:.06em; padding:3px 8px; border-radius:999px; text-transform:uppercase; white-space:nowrap;}
+.badge.stage{background:#2a2110; color:var(--gold); border:1px solid var(--amber);}
+.badge.open{background:#0f2f1a; color:#b9f4cd; border:1px solid var(--green-deep);}
+.badge.done{background:var(--card2); color:var(--dim); border:1px solid var(--line);}
+.badge.rev{background:#2a2110; color:var(--gold); border:1px solid var(--amber);}
+.badge.sup{background:#10283a; color:#8ecdf5; border:1px solid #2b5a7a;}
+.note{color:var(--dim); font-size:14px; line-height:1.5;}
+.req, .msg{border-top:1px dashed var(--line); padding:10px 0;}
+.req:first-of-type, .msg:first-of-type{border-top:none;}
+.rtext, .mtext{font-size:15px; line-height:1.5; margin-top:5px; white-space:pre-wrap;}
+.rdate, .mdate{font-size:12.5px; color:var(--dim);}
+.mfrom{font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--amber);}
+.msg.mine .mfrom{color:var(--green);}
+.sheettext{white-space:pre-wrap; font-size:14.5px; line-height:1.55; background:var(--card2); border:1px dashed var(--line); border-radius:12px; padding:12px;}
+.grid2{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+footer{text-align:center; color:var(--dim); font-size:12.5px; letter-spacing:1.5px; margin-top:22px; line-height:1.7;}
+footer .fname{color:var(--txt); font-weight:700;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="brand">
+    <svg class="crescent" viewBox="0 0 100 100" aria-hidden="true">
+      <defs>
+        <linearGradient id="gg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffd76a"/><stop offset="1" stop-color="#ffb14e"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#gg)" d="M64.5 6 A45 45 0 1 0 64.5 94 A36.5 36.5 0 1 1 64.5 6 Z"/>
+      <circle cx="71" cy="30" r="3.4" fill="#ffd76a"/>
+      <circle cx="76" cy="52" r="2.4" fill="#ffd76a"/>
+    </svg>
+    <p class="brandname">LUNC <span class="gold">DEV STUDIO</span></p>
+    <p class="brandsub">Seat Console — Studio only</p>
+  </header>
+
+  <h1 class="hero">Customer seats</h1>
+
+  <div id="gateView">
+    <div class="card">
+      <label class="flabel" for="ownerIn">Studio owner code</label>
+      <input type="text" id="ownerIn" maxlength="32" autocomplete="off" placeholder="STUDIO-XXXX-XXXX-XXXX">
+      <div class="err" id="gateErr"></div>
+      <button type="button" class="btn" id="unlockBtn">Unlock console</button>
+    </div>
+  </div>
+
+  <div id="consoleView" hidden>
+    <div class="card">
+      <h2>Issue a new seat</h2>
+      <label class="flabel" for="iLabel">Project label</label>
+      <input type="text" id="iLabel" maxlength="120">
+      <label class="flabel" for="iCustomer">Customer (name / contact note)</label>
+      <input type="text" id="iCustomer" maxlength="120">
+      <label class="flabel" for="iCategory">Category</label>
+      <select id="iCategory">
+        <option value="game">Game</option>
+        <option value="bot">Bot</option>
+        <option value="staking">Staking &amp; rewards</option>
+        <option value="nft">NFT tools</option>
+        <option value="website">Website</option>
+        <option value="token">Token Factory</option>
+        <option value="custom">Custom</option>
+      </select>
+      <label class="flabel" for="iSheet">Build sheet (what was agreed)</label>
+      <textarea id="iSheet" maxlength="4000"></textarea>
+      <div class="grid2">
+        <div>
+          <label class="flabel" for="iRevs">Revision rounds</label>
+          <input type="number" id="iRevs" min="0" max="20" value="3">
+        </div>
+        <div>
+          <label class="flabel" for="iDays">Support days after delivery</label>
+          <input type="number" id="iDays" min="1" max="365" value="30">
+        </div>
+      </div>
+      <div class="err" id="issueErr"></div>
+      <button type="button" class="btn" id="issueBtn">Issue seat &amp; create code</button>
+      <div class="codebox" id="codeBox">
+        <div class="code" id="newCode"></div>
+        <div class="warn">This code is shown ONCE — it is never stored. Copy it and send it to the customer.</div>
+        <button type="button" class="btn small" id="copyCodeBtn">Copy code</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Seats</h2>
+      <div id="seatList"><p class="note">Loading…</p></div>
+      <button type="button" class="btn ghost" id="refreshBtn">Refresh list</button>
+    </div>
+
+    <div class="card" id="detailCard" hidden>
+      <h2 id="dTitle">Seat</h2>
+      <p class="note" id="dMeta"></p>
+      <div id="dSheet"></div>
+      <label class="flabel">Stage</label>
+      <div id="stageBtns"></div>
+      <p class="note" id="dSupport"></p>
+      <label class="flabel" for="pvLabel">Add a preview</label>
+      <input type="text" id="pvLabel" maxlength="120" placeholder="Preview label">
+      <input type="text" id="pvUrl" maxlength="500" placeholder="https://…" style="margin-top:8px">
+      <button type="button" class="btn small" id="pvBtn">Add preview</button>
+      <div id="pvList" style="margin-top:8px"></div>
+      <label class="flabel">Requests</label>
+      <div id="dReqs"></div>
+      <label class="flabel">Chat</label>
+      <div id="dMsgs"></div>
+      <textarea id="replyText" maxlength="2000" placeholder="Reply to the customer…"></textarea>
+      <div class="err" id="dErr"></div>
+      <button type="button" class="btn" id="replyBtn">Send reply</button>
+    </div>
+
+    <button type="button" class="btn ghost" id="lockBtn">Lock console</button>
+  </div>
+
+  <footer>
+    <span class="fname">LUNC Dev Studio</span> — luncdevstudio.com<br>
+    Seat Console — Studio side only. Codes are never stored; only their hashes are.
+  </footer>
+</div>
+<script>
+const API = "/api/luna-games?seat=1";
+const STAGES = ["received","building","preview","delivered","support"];
+const STAGE_NAMES = { received:"Received", building:"In build", preview:"Preview ready", delivered:"Delivered", support:"Support window" };
+const $ = id => document.getElementById(id);
+let ownerHash = sessionStorage.getItem("seatOwnerHash") || "";
+let curSeat = null;
+
+async function sha256hex(text){
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function normCode(v){ return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+function fmtDate(ts){ return ts ? new Date(ts).toLocaleDateString("en-US", { year:"numeric", month:"short", day:"numeric" }) : ""; }
+async function api(body){
+  const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ ownerHash }, body)) });
+  return { status: res.status, data: await res.json().catch(() => null) };
+}
+function showErr(id, msg){ const e = $(id); e.textContent = msg; e.classList.add("on"); }
+function hideErr(id){ $(id).classList.remove("on"); }
+
+async function unlock(hash){
+  const { status, data } = await api({ action: "seatList" });
+  if (status === 403 || !data || !data.ok) return false;
+  ownerHash = hash;
+  sessionStorage.setItem("seatOwnerHash", hash);
+  $("gateView").hidden = true;
+  $("consoleView").hidden = false;
+  renderList(data.seats);
+  return true;
+}
+$("unlockBtn").addEventListener("click", async () => {
+  hideErr("gateErr");
+  const raw = $("ownerIn").value.trim();
+  if (!raw) return showErr("gateErr", "Enter the owner code.");
+  const btn = $("unlockBtn"); btn.disabled = true; btn.textContent = "Checking…";
+  const hash = await sha256hex(normCode(raw));
+  const ok = await unlock(hash);
+  if (!ok) showErr("gateErr", "That owner code is not right.");
+  btn.disabled = false; btn.textContent = "Unlock console";
+});
+$("ownerIn").addEventListener("keydown", e => { if (e.key === "Enter") $("unlockBtn").click(); });
+$("lockBtn").addEventListener("click", () => {
+  sessionStorage.removeItem("seatOwnerHash");
+  ownerHash = ""; curSeat = null;
+  $("consoleView").hidden = true;
+  $("gateView").hidden = false;
+  $("ownerIn").value = "";
+});
+
+function renderList(seats){
+  const box = $("seatList");
+  box.innerHTML = "";
+  if (!seats || !seats.length){ box.innerHTML = '<p class="note">No seats yet.</p>'; return; }
+  seats.forEach(s => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "seatrow";
+    const left = document.createElement("div");
+    const l1 = document.createElement("div"); l1.className = "sl"; l1.textContent = s.label;
+    const l2 = document.createElement("div"); l2.className = "sm";
+    l2.textContent = [s.customer, s.id, fmtDate(s.createdTs)].filter(Boolean).join(" · ")
+      + " · revisions " + s.revisionsUsed + "/" + s.revisionsTotal
+      + (s.openRequests ? " · " + s.openRequests + " open request" + (s.openRequests > 1 ? "s" : "") : "");
+    left.append(l1, l2);
+    const badge = document.createElement("span");
+    badge.className = "badge stage"; badge.textContent = STAGE_NAMES[s.stage] || s.stage;
+    b.append(left, badge);
+    b.addEventListener("click", () => openSeatDetail(s.id));
+    box.appendChild(b);
+  });
+}
+async function refreshList(){
+  const { data } = await api({ action: "seatList" });
+  if (data && data.ok) renderList(data.seats);
+}
+$("refreshBtn").addEventListener("click", refreshList);
+
+$("issueBtn").addEventListener("click", async () => {
+  hideErr("issueErr");
+  $("codeBox").classList.remove("on");
+  const label = $("iLabel").value.trim();
+  if (!label) return showErr("issueErr", "Give the seat a project label.");
+  const btn = $("issueBtn"); btn.disabled = true; btn.textContent = "Issuing…";
+  const { data } = await api({ action: "seatIssue",
+    label, customer: $("iCustomer").value.trim(), category: $("iCategory").value,
+    sheetText: $("iSheet").value.trim(),
+    revisionsTotal: parseInt($("iRevs").value, 10), supportDays: parseInt($("iDays").value, 10) });
+  btn.disabled = false; btn.textContent = "Issue seat & create code";
+  if (!data || !data.ok) return showErr("issueErr", "Issue failed — " + ((data && data.error) || "try again") + ".");
+  $("newCode").textContent = data.code;
+  $("codeBox").classList.add("on");
+  $("iLabel").value = ""; $("iCustomer").value = ""; $("iSheet").value = "";
+  refreshList();
+});
+$("copyCodeBtn").addEventListener("click", async () => {
+  const code = $("newCode").textContent;
+  try { await navigator.clipboard.writeText(code); $("copyCodeBtn").textContent = "Copied"; }
+  catch (e) { $("copyCodeBtn").textContent = code; }
+  setTimeout(() => { $("copyCodeBtn").textContent = "Copy code"; }, 1600);
+});
+
+async function openSeatDetail(id){
+  const { data } = await api({ action: "seatView", id });
+  if (!data || !data.ok) return;
+  curSeat = data.seat;
+  renderDetail();
+}
+function renderDetail(){
+  const s = curSeat;
+  if (!s) return;
+  $("detailCard").hidden = false;
+  $("dTitle").textContent = s.label;
+  $("dMeta").textContent = [s.customer, s.id, "opened " + fmtDate(s.createdTs),
+    "revisions " + s.revisionsUsed + "/" + s.revisionsTotal].filter(Boolean).join(" · ");
+  $("dSheet").innerHTML = "";
+  if (s.sheetText){
+    const d = document.createElement("div");
+    d.className = "sheettext"; d.textContent = s.sheetText;
+    $("dSheet").appendChild(d);
+  }
+  if (s.sheet){
+    const d = document.createElement("div");
+    d.className = "sheettext"; d.style.marginTop = "8px";
+    d.textContent = JSON.stringify(s.sheet, null, 2);
+    $("dSheet").appendChild(d);
+  }
+  const sb = $("stageBtns");
+  sb.innerHTML = "";
+  STAGES.forEach(st => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn small" + (s.stage === st ? " stage-on" : " ghost");
+    b.textContent = STAGE_NAMES[st];
+    b.addEventListener("click", async () => {
+      const { data } = await api({ action: "seatStage", id: s.id, stage: st });
+      if (data && data.ok){ curSeat = data.seat; renderDetail(); refreshList(); }
+    });
+    sb.appendChild(b);
+  });
+  $("dSupport").textContent = s.supportUntil
+    ? "Delivered " + fmtDate(s.deliveredTs) + " · support until " + fmtDate(s.supportUntil) + "."
+    : "Not delivered yet — the support window starts at delivery (" + s.supportDays + " days).";
+  const pv = $("pvList");
+  pv.innerHTML = "";
+  (s.previews || []).forEach(p => {
+    const a = document.createElement("a");
+    a.href = p.url; a.target = "_blank"; a.rel = "noopener";
+    a.className = "badge stage"; a.style.textDecoration = "none"; a.style.marginInlineEnd = "6px";
+    a.textContent = p.label;
+    pv.appendChild(a);
+  });
+  const rq = $("dReqs");
+  rq.innerHTML = "";
+  if (!s.requests || !s.requests.length) rq.innerHTML = '<p class="note">No requests.</p>';
+  (s.requests || []).forEach(r => {
+    const d = document.createElement("div"); d.className = "req";
+    const top = document.createElement("div");
+    const b1 = document.createElement("span"); b1.className = "badge " + (r.kind === "support" ? "sup" : "rev");
+    b1.textContent = r.kind === "support" ? "Support" : "Revision";
+    const b2 = document.createElement("span"); b2.className = "badge " + (r.status === "done" ? "done" : "open");
+    b2.textContent = r.status === "done" ? "Done" : "Open";
+    b2.style.marginInlineStart = "6px";
+    top.append(b1, b2);
+    const tx = document.createElement("div"); tx.className = "rtext"; tx.textContent = r.text;
+    const dt = document.createElement("div"); dt.className = "rdate"; dt.textContent = fmtDate(r.ts);
+    d.append(top, tx, dt);
+    if (r.status !== "done"){
+      const done = document.createElement("button");
+      done.type = "button"; done.className = "btn small"; done.textContent = "Mark done";
+      done.addEventListener("click", async () => {
+        const { data } = await api({ action: "seatReqDone", id: s.id, reqId: r.id });
+        if (data && data.ok){ curSeat = data.seat; renderDetail(); refreshList(); }
+      });
+      d.appendChild(done);
+    }
+    rq.appendChild(d);
+  });
+  const ms = $("dMsgs");
+  ms.innerHTML = "";
+  if (!s.messages || !s.messages.length) ms.innerHTML = '<p class="note">No messages.</p>';
+  (s.messages || []).forEach(m => {
+    const d = document.createElement("div");
+    d.className = "msg" + (m.from === "studio" ? " mine" : "");
+    const f = document.createElement("div"); f.className = "mfrom";
+    f.textContent = m.from === "studio" ? "Studio" : (s.customer || "Customer");
+    const tx = document.createElement("div"); tx.className = "mtext"; tx.textContent = m.text;
+    const dt = document.createElement("div"); dt.className = "mdate"; dt.textContent = fmtDate(m.ts);
+    d.append(f, tx, dt);
+    ms.appendChild(d);
+  });
+  $("detailCard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("pvBtn").addEventListener("click", async () => {
+  if (!curSeat) return;
+  const label = $("pvLabel").value.trim(), url = $("pvUrl").value.trim();
+  if (!label || !/^https:\/\//i.test(url)) return showErr("dErr", "Preview needs a label and an https:// link.");
+  hideErr("dErr");
+  const { data } = await api({ action: "seatPreview", id: curSeat.id, label, url });
+  if (data && data.ok){ curSeat = data.seat; $("pvLabel").value = ""; $("pvUrl").value = ""; renderDetail(); }
+  else showErr("dErr", "Could not add the preview.");
+});
+$("replyBtn").addEventListener("click", async () => {
+  if (!curSeat) return;
+  hideErr("dErr");
+  const text = $("replyText").value.trim();
+  if (!text) return showErr("dErr", "Write a reply first.");
+  const { data } = await api({ action: "seatReply", id: curSeat.id, text });
+  if (data && data.ok){ curSeat = data.seat; $("replyText").value = ""; renderDetail(); }
+  else showErr("dErr", "Reply failed.");
+});
+
+if (ownerHash) unlock(ownerHash).then(ok => { if (!ok){ sessionStorage.removeItem("seatOwnerHash"); ownerHash = ""; } });
+</script>
+</body>
+</html>

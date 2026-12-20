@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LUNC Dev Studio — Your Seat</title>
+<meta name="description" content="Your private LUNC Dev Studio seat: follow your build, see previews, ask for changes, and chat directly with the Studio.">
+<meta name="theme-color" content="#070b09">
+<meta name="robots" content="noindex">
+<style>
+:root{
+  --bg:#070b09; --card:#101812; --card2:#0c120d; --gold:#ffd76a; --amber:#ffb14e;
+  --green:#3ddc84; --green-deep:#139134; --txt:#e8f2ea; --dim:#9db8a6; --line:#1e2f23;
+  --radius:18px;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0; padding:0;}
+body{
+  background:radial-gradient(1200px 600px at 50% -10%, #12240f 0%, var(--bg) 55%) fixed, var(--bg);
+  color:var(--txt);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  min-height:100vh;
+}
+.wrap{max-width:560px; margin:0 auto; padding:20px 16px 40px;}
+header.brand{text-align:center; padding:14px 0 4px;}
+.crescent{width:74px; height:74px; margin:0 auto 8px; display:block; filter:drop-shadow(0 0 14px rgba(255,215,106,.35));}
+.brandname{font-size:27px; font-weight:800; letter-spacing:2.5px; margin:0;}
+.brandname .gold{color:var(--gold);}
+.brandsub{color:var(--dim); font-size:12.5px; letter-spacing:3px; margin:5px 0 0; text-transform:uppercase;}
+.langrow{margin:18px 0 4px;}
+.langrow label{display:block; font-size:12px; color:var(--dim); letter-spacing:1.5px; margin-bottom:6px; text-transform:uppercase;}
+#langSel{
+  width:100%; font-size:18px; font-weight:600; padding:14px 12px; border-radius:14px;
+  background:var(--card); color:var(--txt); border:1.5px solid var(--amber); outline:none;
+}
+h1.hero{font-size:25px; line-height:1.25; margin:20px 0 6px; text-align:center;}
+p.herosub{color:var(--dim); font-size:15px; line-height:1.5; text-align:center; margin:0 0 18px;}
+.card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-bottom:14px; box-shadow:0 6px 22px rgba(0,0,0,.35);}
+.card h2{font-size:13px; letter-spacing:2px; color:var(--amber); margin:0 0 10px; text-transform:uppercase;}
+.card h3.ptitle{font-size:21px; margin:0 0 4px; letter-spacing:0; color:var(--txt); text-transform:none;}
+.card .meta{color:var(--dim); font-size:13.5px; line-height:1.5;}
+label.flabel{display:block; font-size:12px; font-weight:700; letter-spacing:.08em; color:var(--dim); margin:0 0 7px; text-transform:uppercase;}
+input[type="text"], textarea{
+  width:100%; font-size:16.5px; padding:13px 14px; border-radius:12px;
+  background:var(--card2); color:var(--txt); border:1px solid var(--line); font-family:inherit;
+}
+textarea{min-height:84px; resize:vertical; line-height:1.5;}
+input[type="text"]:focus, textarea:focus{outline:2px solid var(--green-deep); border-color:transparent;}
+#codeIn{letter-spacing:2px; text-transform:uppercase; text-align:center; font-weight:700;}
+.livebtn{
+  display:block; width:100%; text-align:center; text-decoration:none;
+  font-size:17px; font-weight:800; padding:14px; border:none; border-radius:13px;
+  background:linear-gradient(180deg, var(--gold), var(--amber)); color:#241a02; cursor:pointer;
+  margin-top:12px; font-family:inherit;
+}
+.livebtn:active{transform:scale(.99);}
+.livebtn:disabled{opacity:.55; cursor:default;}
+.livebtn.ghost{background:var(--card2); color:var(--gold); border:1.5px solid var(--amber);}
+.err{display:none; background:#3a1414; border:1px solid #7a2b2b; color:#ffb4b4; border-radius:12px; padding:12px 14px; font-size:14.5px; margin-top:12px; line-height:1.45;}
+.err.on{display:block;}
+.okbox{display:none; background:#0f2f1a; border:1px solid var(--green-deep); color:#b9f4cd; border-radius:12px; padding:12px 14px; font-size:15px; margin-top:12px; line-height:1.5;}
+.okbox.on{display:block;}
+.steps{list-style:none; margin:0; padding:0;}
+.steps li{display:flex; gap:12px; padding:8px 0; border-top:1px dashed var(--line); align-items:flex-start;}
+.steps li:first-of-type{border-top:none;}
+.dot{width:26px; height:26px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:800; background:var(--card2); border:1.5px solid var(--line); color:var(--dim); margin-top:1px;}
+.steps li.done .dot{background:var(--green-deep); border-color:var(--green-deep); color:#fff;}
+.steps li.now .dot{background:linear-gradient(180deg, var(--gold), var(--amber)); border-color:var(--amber); color:#241a02;}
+.steps .sname{font-size:15.5px; font-weight:700; line-height:1.35;}
+.steps li.todo .sname{color:var(--dim); font-weight:600;}
+.steps .sdate{font-size:12.5px; color:var(--dim);}
+.sheettext{white-space:pre-wrap; font-size:15px; line-height:1.55;}
+.sheetlist{margin:0; padding-inline-start:20px; font-size:15px; line-height:1.55;}
+.pvbtn{display:block; text-align:center; text-decoration:none; font-size:15.5px; font-weight:700; padding:12px; border-radius:12px; background:var(--card2); color:var(--gold); border:1.5px solid var(--amber); margin-top:9px;}
+.note{color:var(--dim); font-size:14px; line-height:1.5;}
+.badge{display:inline-block; font-size:11px; font-weight:800; letter-spacing:.06em; padding:3px 8px; border-radius:999px; text-transform:uppercase; vertical-align:2px;}
+.badge.rev{background:#2a2110; color:var(--gold); border:1px solid var(--amber);}
+.badge.sup{background:#10283a; color:#8ecdf5; border:1px solid #2b5a7a;}
+.badge.open{background:#0f2f1a; color:#b9f4cd; border:1px solid var(--green-deep);}
+.badge.done{background:var(--card2); color:var(--dim); border:1px solid var(--line);}
+.req{border-top:1px dashed var(--line); padding:10px 0;}
+.req:first-of-type{border-top:none;}
+.req .rtext{font-size:15px; line-height:1.5; margin-top:5px;}
+.req .rdate{font-size:12.5px; color:var(--dim);}
+.msg{border-top:1px dashed var(--line); padding:10px 0;}
+.msg:first-of-type{border-top:none;}
+.msg .mfrom{font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--amber);}
+.msg.mine .mfrom{color:var(--green);}
+.msg .mtext{font-size:15px; line-height:1.5; margin-top:3px; white-space:pre-wrap;}
+.msg .mdate{font-size:12.5px; color:var(--dim);}
+footer{text-align:center; color:var(--dim); font-size:12.5px; letter-spacing:1.5px; margin-top:22px; line-height:1.7;}
+footer .fname{color:var(--txt); font-weight:700;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="brand">
+    <svg class="crescent" viewBox="0 0 100 100" aria-hidden="true">
+      <defs>
+        <linearGradient id="gg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffd76a"/><stop offset="1" stop-color="#ffb14e"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#gg)" d="M64.5 6 A45 45 0 1 0 64.5 94 A36.5 36.5 0 1 1 64.5 6 Z"/>
+      <circle cx="71" cy="30" r="3.4" fill="#ffd76a"/>
+      <circle cx="76" cy="52" r="2.4" fill="#ffd76a"/>
+    </svg>
+    <p class="brandname">LUNC <span class="gold">DEV STUDIO</span></p>
+    <p class="brandsub">Terra Classic</p>
+  </header>
+
+  <div class="langrow">
+    <label for="langSel" data-i="language">Language</label>
+    <select id="langSel"></select>
+  </div>
+
+  <h1 class="hero" data-i="seatT">Your project seat</h1>
+  <p class="herosub" data-i="seatSub">One code, one project. Follow your build, see previews, ask for changes, and chat directly with the Studio.</p>
+
+  <div id="gateView">
+    <div class="card">
+      <label class="flabel" for="codeIn" data-i="codeH">Enter your seat code</label>
+      <input type="text" id="codeIn" maxlength="24" autocomplete="off" placeholder="LDS-XXXX-XXXX-XXXX">
+      <div class="err" id="gateErr"></div>
+      <button type="button" class="livebtn" id="openBtn" data-i="openBtn">Open my seat</button>
+    </div>
+  </div>
+
+  <div id="seatView" hidden>
+    <div class="card">
+      <h3 class="ptitle" id="pTitle"></h3>
+      <div class="meta" id="pMeta"></div>
+    </div>
+
+    <div class="card">
+      <h2 data-i="statusH">Build status</h2>
+      <ul class="steps" id="stageList"></ul>
+      <p class="note" id="supportNote" hidden></p>
+    </div>
+
+    <div class="card" id="sheetCard">
+      <h2 data-i="sheetH">Your build</h2>
+      <div id="sheetBody"></div>
+    </div>
+
+    <div class="card">
+      <h2 data-i="previewsH">Previews</h2>
+      <div id="pvBody"></div>
+    </div>
+
+    <div class="card">
+      <h2 data-i="reqH">Ask for a change</h2>
+      <p class="note" id="reqNote"></p>
+      <div id="reqList"></div>
+      <div id="reqFormWrap">
+        <textarea id="reqText" maxlength="2000"></textarea>
+        <div class="err" id="reqErr"></div>
+        <div class="okbox" id="reqOk"></div>
+        <button type="button" class="livebtn" id="reqBtn" data-i="reqBtn">Send request</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 data-i="chatH">Chat with the Studio</h2>
+      <div id="chatList"></div>
+      <textarea id="chatText" maxlength="2000" style="margin-top:10px"></textarea>
+      <div class="err" id="chatErr"></div>
+      <button type="button" class="livebtn" id="chatBtn" data-i="chatBtn">Send</button>
+    </div>
+
+    <button type="button" class="livebtn ghost" id="diffBtn" data-i="diffBtn">Use a different code</button>
+  </div>
+
+  <footer>
+    <span class="fname">LUNC Dev Studio</span> — luncdevstudio.com<br>
+    <span data-i="footSub">Built and run on Terra Classic.</span>
+  </footer>
+</div>
+<script>
+const LANGS = [["en","English"],["es","Español"],["pt","Português"],["fr","Français"],["de","Deutsch"],["it","Italiano"],["nl","Nederlands"],["ru","Русский"],["uk","Українська"],["tr","Türkçe"],["ar","العربية"],["hi","हिन्दी"],["id","Bahasa Indonesia"],["vi","Tiếng Việt"],["th","ไทย"],["ko","한국어"],["ja","日本語"],["zh","简体中文"]];
+const STAGES = ["received","building","preview","delivered","support"];
+const T = {
+en:{language:"Language",seatT:"Your project seat",seatSub:"One code, one project. Follow your build, see previews, ask for changes, and chat directly with the Studio.",codeH:"Enter your seat code",openBtn:"Open my seat",working:"Opening…",badCode:"That code is not right — check it and try again.",lockedMsg:"Too many tries — locked for a bit. Please wait a few minutes.",statusH:"Build status",sheetH:"Your build",previewsH:"Previews",noPreviews:"No previews yet — they will appear here.",reqH:"Ask for a change",reqBtn:"Send request",reqSent:"Request sent.",roundsLeft:"{left} of {total} revision rounds left.",roundsUsed:"Your revision rounds are used up — extra work needs a new quote from the Studio.",supportNote:"Delivered. Support is covered until {date}.",supportEnded:"The support window has ended — new work needs a new quote.",chatH:"Chat with the Studio",chatBtn:"Send",chatPh:"Write a message…",reqPh:"Describe the change you want…",youLbl:"You",studioLbl:"LUNC Dev Studio",revLbl:"Revision",supLbl:"Support",doneLbl:"Done",openLbl:"Open",noReq:"No requests yet.",noMsg:"No messages yet — say hello.",diffBtn:"Use a different code",sendFail:"Sending failed — please try again.",footSub:"Built and run on Terra Classic.",stReceived:"Received",stBuilding:"In build",stPreview:"Preview ready",stDelivered:"Delivered",stSupport:"Support window"},
+es:{language:"Idioma",seatT:"Tu asiento de proyecto",seatSub:"Un código, un proyecto. Sigue tu construcción, mira avances, pide cambios y chatea directamente con el Studio.",codeH:"Escribe tu código de asiento",openBtn:"Abrir mi asiento",working:"Abriendo…",badCode:"Ese código no es correcto — revísalo e inténtalo de nuevo.",lockedMsg:"Demasiados intentos — bloqueado por un rato. Espera unos minutos.",statusH:"Estado de la construcción",sheetH:"Tu construcción",previewsH:"Avances",noPreviews:"Aún no hay avances — aparecerán aquí.",reqH:"Pedir un cambio",reqBtn:"Enviar solicitud",reqSent:"Solicitud enviada.",roundsLeft:"Quedan {left} de {total} rondas de revisión.",roundsUsed:"Tus rondas de revisión se acabaron — el trabajo extra necesita una nueva cotización del Studio.",supportNote:"Entregado. El soporte está cubierto hasta el {date}.",supportEnded:"La ventana de soporte terminó — el trabajo nuevo necesita una nueva cotización.",chatH:"Chat con el Studio",chatBtn:"Enviar",chatPh:"Escribe un mensaje…",reqPh:"Describe el cambio que quieres…",youLbl:"Tú",studioLbl:"LUNC Dev Studio",revLbl:"Revisión",supLbl:"Soporte",doneLbl:"Hecho",openLbl:"Abierta",noReq:"Aún no hay solicitudes.",noMsg:"Aún no hay mensajes — di hola.",diffBtn:"Usar otro código",sendFail:"El envío falló — inténtalo de nuevo.",footSub:"Creado y operado en Terra Classic.",stReceived:"Recibido",stBuilding:"En construcción",stPreview:"Avance listo",stDelivered:"Entregado",stSupport:"Ventana de soporte"},
+pt:{language:"Idioma",seatT:"Seu assento de projeto",seatSub:"Um código, um projeto. Acompanhe sua construção, veja prévias, peça mudanças e converse direto com o Studio.",codeH:"Digite seu código de assento",openBtn:"Abrir meu assento",working:"Abrindo…",badCode:"Esse código não está certo — confira e tente de novo.",lockedMsg:"Muitas tentativas — bloqueado por um tempo. Aguarde alguns minutos.",statusH:"Status da construção",sheetH:"Sua construção",previewsH:"Prévias",noPreviews:"Ainda sem prévias — elas aparecerão aqui.",reqH:"Pedir uma mudança",reqBtn:"Enviar pedido",reqSent:"Pedido enviado.",roundsLeft:"Restam {left} de {total} rodadas de revisão.",roundsUsed:"Suas rodadas de revisão acabaram — trabalho extra precisa de um novo orçamento do Studio.",supportNote:"Entregue. O suporte está coberto até {date}.",supportEnded:"A janela de suporte terminou — trabalho novo precisa de um novo orçamento.",chatH:"Chat com o Studio",chatBtn:"Enviar",chatPh:"Escreva uma mensagem…",reqPh:"Descreva a mudança que você quer…",youLbl:"Você",studioLbl:"LUNC Dev Studio",revLbl:"Revisão",supLbl:"Suporte",doneLbl:"Feito",openLbl:"Aberto",noReq:"Ainda sem pedidos.",noMsg:"Ainda sem mensagens — diga olá.",diffBtn:"Usar outro código",sendFail:"O envio falhou — tente de novo.",footSub:"Criado e operado na Terra Classic.",stReceived:"Recebido",stBuilding:"Em construção",stPreview:"Prévia pronta",stDelivered:"Entregue",stSupport:"Janela de suporte"},
+fr:{language:"Langue",seatT:"Votre siège de projet",seatSub:"Un code, un projet. Suivez votre construction, voyez les aperçus, demandez des changements et discutez directement avec le Studio.",codeH:"Entrez votre code de siège",openBtn:"Ouvrir mon siège",working:"Ouverture…",badCode:"Ce code n'est pas correct — vérifiez-le et réessayez.",lockedMsg:"Trop d'essais — bloqué pour un moment. Attendez quelques minutes.",statusH:"État de la construction",sheetH:"Votre construction",previewsH:"Aperçus",noPreviews:"Pas encore d'aperçus — ils apparaîtront ici.",reqH:"Demander un changement",reqBtn:"Envoyer la demande",reqSent:"Demande envoyée.",roundsLeft:"{left} manches de révision restantes sur {total}.",roundsUsed:"Vos manches de révision sont épuisées — le travail supplémentaire demande un nouveau devis du Studio.",supportNote:"Livré. Le support est couvert jusqu'au {date}.",supportEnded:"La fenêtre de support est terminée — tout nouveau travail demande un nouveau devis.",chatH:"Discuter avec le Studio",chatBtn:"Envoyer",chatPh:"Écrivez un message…",reqPh:"Décrivez le changement souhaité…",youLbl:"Vous",studioLbl:"LUNC Dev Studio",revLbl:"Révision",supLbl:"Support",doneLbl:"Fait",openLbl:"Ouverte",noReq:"Pas encore de demandes.",noMsg:"Pas encore de messages — dites bonjour.",diffBtn:"Utiliser un autre code",sendFail:"Échec de l'envoi — réessayez.",footSub:"Créé et exploité sur Terra Classic.",stReceived:"Reçu",stBuilding:"En construction",stPreview:"Aperçu prêt",stDelivered:"Livré",stSupport:"Fenêtre de support"},
+de:{language:"Sprache",seatT:"Ihr Projekt-Sitz",seatSub:"Ein Code, ein Projekt. Verfolgen Sie Ihren Bau, sehen Sie Vorschauen, wünschen Sie Änderungen und chatten Sie direkt mit dem Studio.",codeH:"Geben Sie Ihren Sitz-Code ein",openBtn:"Meinen Sitz öffnen",working:"Öffnen…",badCode:"Dieser Code ist nicht richtig — prüfen Sie ihn und versuchen Sie es erneut.",lockedMsg:"Zu viele Versuche — kurz gesperrt. Bitte warten Sie ein paar Minuten.",statusH:"Baustatus",sheetH:"Ihr Bau",previewsH:"Vorschauen",noPreviews:"Noch keine Vorschauen — sie erscheinen hier.",reqH:"Eine Änderung wünschen",reqBtn:"Anfrage senden",reqSent:"Anfrage gesendet.",roundsLeft:"Noch {left} von {total} Überarbeitungsrunden übrig.",roundsUsed:"Ihre Überarbeitungsrunden sind aufgebraucht — Extraarbeit braucht ein neues Angebot vom Studio.",supportNote:"Geliefert. Support ist bis {date} abgedeckt.",supportEnded:"Das Support-Fenster ist zu Ende — neue Arbeit braucht ein neues Angebot.",chatH:"Chat mit dem Studio",chatBtn:"Senden",chatPh:"Nachricht schreiben…",reqPh:"Beschreiben Sie die gewünschte Änderung…",youLbl:"Sie",studioLbl:"LUNC Dev Studio",revLbl:"Überarbeitung",supLbl:"Support",doneLbl:"Erledigt",openLbl:"Offen",noReq:"Noch keine Anfragen.",noMsg:"Noch keine Nachrichten — sagen Sie Hallo.",diffBtn:"Anderen Code verwenden",sendFail:"Senden fehlgeschlagen — bitte erneut versuchen.",footSub:"Gebaut und betrieben auf Terra Classic.",stReceived:"Erhalten",stBuilding:"Im Bau",stPreview:"Vorschau bereit",stDelivered:"Geliefert",stSupport:"Support-Fenster"},
+it:{language:"Lingua",seatT:"Il tuo posto progetto",seatSub:"Un codice, un progetto. Segui la costruzione, guarda le anteprime, chiedi modifiche e chatta direttamente con lo Studio.",codeH:"Inserisci il tuo codice posto",openBtn:"Apri il mio posto",working:"Apertura…",badCode:"Quel codice non è corretto — controllalo e riprova.",lockedMsg:"Troppi tentativi — bloccato per un po'. Aspetta qualche minuto.",statusH:"Stato della costruzione",sheetH:"La tua costruzione",previewsH:"Anteprime",noPreviews:"Ancora nessuna anteprima — appariranno qui.",reqH:"Chiedi una modifica",reqBtn:"Invia richiesta",reqSent:"Richiesta inviata.",roundsLeft:"Restano {left} di {total} giri di revisione.",roundsUsed:"I tuoi giri di revisione sono finiti — il lavoro extra richiede un nuovo preventivo dello Studio.",supportNote:"Consegnato. Il supporto è coperto fino al {date}.",supportEnded:"La finestra di supporto è finita — il nuovo lavoro richiede un nuovo preventivo.",chatH:"Chat con lo Studio",chatBtn:"Invia",chatPh:"Scrivi un messaggio…",reqPh:"Descrivi la modifica che vuoi…",youLbl:"Tu",studioLbl:"LUNC Dev Studio",revLbl:"Revisione",supLbl:"Supporto",doneLbl:"Fatto",openLbl:"Aperta",noReq:"Ancora nessuna richiesta.",noMsg:"Ancora nessun messaggio — di' ciao.",diffBtn:"Usa un altro codice",sendFail:"Invio fallito — riprova.",footSub:"Creato e gestito su Terra Classic.",stReceived:"Ricevuto",stBuilding:"In costruzione",stPreview:"Anteprima pronta",stDelivered:"Consegnato",stSupport:"Finestra di supporto"},
+nl:{language:"Taal",seatT:"Je projectstoel",seatSub:"Eén code, één project. Volg je bouw, bekijk previews, vraag wijzigingen en chat direct met de Studio.",codeH:"Voer je stoelcode in",openBtn:"Open mijn stoel",working:"Openen…",badCode:"Die code klopt niet — controleer hem en probeer opnieuw.",lockedMsg:"Te veel pogingen — even geblokkeerd. Wacht een paar minuten.",statusH:"Bouwstatus",sheetH:"Je bouw",previewsH:"Previews",noPreviews:"Nog geen previews — ze verschijnen hier.",reqH:"Vraag een wijziging",reqBtn:"Verzoek sturen",reqSent:"Verzoek verstuurd.",roundsLeft:"Nog {left} van {total} revisierondes over.",roundsUsed:"Je revisierondes zijn op — extra werk vraagt een nieuwe offerte van de Studio.",supportNote:"Geleverd. Support is gedekt tot {date}.",supportEnded:"Het supportvenster is voorbij — nieuw werk vraagt een nieuwe offerte.",chatH:"Chat met de Studio",chatBtn:"Versturen",chatPh:"Schrijf een bericht…",reqPh:"Beschrijf de wijziging die je wilt…",youLbl:"Jij",studioLbl:"LUNC Dev Studio",revLbl:"Revisie",supLbl:"Support",doneLbl:"Klaar",openLbl:"Open",noReq:"Nog geen verzoeken.",noMsg:"Nog geen berichten — zeg hallo.",diffBtn:"Andere code gebruiken",sendFail:"Versturen mislukt — probeer opnieuw.",footSub:"Gebouwd en beheerd op Terra Classic.",stReceived:"Ontvangen",stBuilding:"In bouw",stPreview:"Preview klaar",stDelivered:"Geleverd",stSupport:"Supportvenster"},
+ru:{language:"Язык",seatT:"Ваше место проекта",seatSub:"Один код — один проект. Следите за сборкой, смотрите превью, просите правки и общайтесь напрямую со Studio.",codeH:"Введите код вашего места",openBtn:"Открыть моё место",working:"Открываем…",badCode:"Код неверный — проверьте его и попробуйте ещё раз.",lockedMsg:"Слишком много попыток — ненадолго заблокировано. Подождите несколько минут.",statusH:"Статус сборки",sheetH:"Ваша сборка",previewsH:"Превью",noPreviews:"Превью пока нет — они появятся здесь.",reqH:"Запросить правку",reqBtn:"Отправить запрос",reqSent:"Запрос отправлен.",roundsLeft:"Осталось раундов правок: {left} из {total}.",roundsUsed:"Ваши раунды правок закончились — дополнительная работа требует новой оценки от Studio.",supportNote:"Доставлено. Поддержка покрыта до {date}.",supportEnded:"Окно поддержки закончилось — новая работа требует новой оценки.",chatH:"Чат со Studio",chatBtn:"Отправить",chatPh:"Напишите сообщение…",reqPh:"Опишите нужную правку…",youLbl:"Вы",studioLbl:"LUNC Dev Studio",revLbl:"Правка",supLbl:"Поддержка",doneLbl:"Готово",openLbl:"Открыт",noReq:"Запросов пока нет.",noMsg:"Сообщений пока нет — поздоровайтесь.",diffBtn:"Использовать другой код",sendFail:"Не удалось отправить — попробуйте ещё раз.",footSub:"Создано и работает на Terra Classic.",stReceived:"Получено",stBuilding:"В сборке",stPreview:"Превью готово",stDelivered:"Доставлено",stSupport:"Окно поддержки"},
+uk:{language:"Мова",seatT:"Ваше місце проєкту",seatSub:"Один код — один проєкт. Стежте за збіркою, дивіться прев'ю, просіть правки й спілкуйтеся напряму зі Studio.",codeH:"Введіть код вашого місця",openBtn:"Відкрити моє місце",working:"Відкриваємо…",badCode:"Код невірний — перевірте його й спробуйте ще раз.",lockedMsg:"Забагато спроб — ненадовго заблоковано. Зачекайте кілька хвилин.",statusH:"Статус збірки",sheetH:"Ваша збірка",previewsH:"Прев'ю",noPreviews:"Прев'ю ще немає — вони з'являться тут.",reqH:"Запросити правку",reqBtn:"Надіслати запит",reqSent:"Запит надіслано.",roundsLeft:"Залишилося раундів правок: {left} з {total}.",roundsUsed:"Ваші раунди правок закінчилися — додаткова робота потребує нової оцінки від Studio.",supportNote:"Доставлено. Підтримка покрита до {date}.",supportEnded:"Вікно підтримки закінчилося — нова робота потребує нової оцінки.",chatH:"Чат зі Studio",chatBtn:"Надіслати",chatPh:"Напишіть повідомлення…",reqPh:"Опишіть потрібну правку…",youLbl:"Ви",studioLbl:"LUNC Dev Studio",revLbl:"Правка",supLbl:"Підтримка",doneLbl:"Готово",openLbl:"Відкритий",noReq:"Запитів ще немає.",noMsg:"Повідомлень ще немає — привітайтеся.",diffBtn:"Використати інший код",sendFail:"Не вдалося надіслати — спробуйте ще раз.",footSub:"Створено й працює на Terra Classic.",stReceived:"Отримано",stBuilding:"У збірці",stPreview:"Прев'ю готове",stDelivered:"Доставлено",stSupport:"Вікно підтримки"},
+tr:{language:"Dil",seatT:"Proje koltuğunuz",seatSub:"Bir kod, bir proje. İnşayı takip edin, önizlemeleri görün, değişiklik isteyin ve Studio ile doğrudan sohbet edin.",codeH:"Koltuk kodunuzu girin",openBtn:"Koltuğumu aç",working:"Açılıyor…",badCode:"Bu kod doğru değil — kontrol edip tekrar deneyin.",lockedMsg:"Çok fazla deneme — bir süre kilitlendi. Birkaç dakika bekleyin.",statusH:"İnşa durumu",sheetH:"İnşanız",previewsH:"Önizlemeler",noPreviews:"Henüz önizleme yok — burada görünecekler.",reqH:"Değişiklik isteyin",reqBtn:"İsteği gönder",reqSent:"İstek gönderildi.",roundsLeft:"{total} revizyon turundan {left} tane kaldı.",roundsUsed:"Revizyon turlarınız bitti — ekstra iş Studio'dan yeni bir teklif gerektirir.",supportNote:"Teslim edildi. Destek {date} tarihine kadar kapsanıyor.",supportEnded:"Destek penceresi sona erdi — yeni iş yeni bir teklif gerektirir.",chatH:"Studio ile sohbet",chatBtn:"Gönder",chatPh:"Bir mesaj yazın…",reqPh:"İstediğiniz değişikliği anlatın…",youLbl:"Siz",studioLbl:"LUNC Dev Studio",revLbl:"Revizyon",supLbl:"Destek",doneLbl:"Bitti",openLbl:"Açık",noReq:"Henüz istek yok.",noMsg:"Henüz mesaj yok — merhaba deyin.",diffBtn:"Başka kod kullan",sendFail:"Gönderme başarısız — tekrar deneyin.",footSub:"Terra Classic üzerinde geliştirildi ve işletiliyor.",stReceived:"Alındı",stBuilding:"İnşa hâlinde",stPreview:"Önizleme hazır",stDelivered:"Teslim edildi",stSupport:"Destek penceresi"},
+ar:{language:"اللغة",seatT:"مقعد مشروعك",seatSub:"رمز واحد، مشروع واحد. تابع البناء، وشاهد المعاينات، واطلب التعديلات، وتحدث مباشرة مع الاستوديو.",codeH:"أدخل رمز مقعدك",openBtn:"افتح مقعدي",working:"جارٍ الفتح…",badCode:"هذا الرمز غير صحيح — تحقق منه وحاول مرة أخرى.",lockedMsg:"محاولات كثيرة جدًا — تم القفل لفترة قصيرة. انتظر بضع دقائق.",statusH:"حالة البناء",sheetH:"بناؤك",previewsH:"المعاينات",noPreviews:"لا توجد معاينات بعد — ستظهر هنا.",reqH:"اطلب تعديلًا",reqBtn:"إرسال الطلب",reqSent:"تم إرسال الطلب.",roundsLeft:"تبقّى {left} من {total} جولات تعديل.",roundsUsed:"انتهت جولات التعديل الخاصة بك — العمل الإضافي يحتاج إلى عرض سعر جديد من الاستوديو.",supportNote:"تم التسليم. الدعم مغطى حتى {date}.",supportEnded:"انتهت نافذة الدعم — العمل الجديد يحتاج إلى عرض سعر جديد.",chatH:"الدردشة مع الاستوديو",chatBtn:"إرسال",chatPh:"اكتب رسالة…",reqPh:"صِف التعديل الذي تريده…",youLbl:"أنت",studioLbl:"LUNC Dev Studio",revLbl:"تعديل",supLbl:"دعم",doneLbl:"تم",openLbl:"مفتوح",noReq:"لا توجد طلبات بعد.",noMsg:"لا توجد رسائل بعد — قل مرحبًا.",diffBtn:"استخدام رمز آخر",sendFail:"فشل الإرسال — حاول مرة أخرى.",footSub:"بُني ويعمل على Terra Classic.",stReceived:"تم الاستلام",stBuilding:"قيد البناء",stPreview:"المعاينة جاهزة",stDelivered:"تم التسليم",stSupport:"نافذة الدعم"},
+hi:{language:"भाषा",seatT:"आपकी प्रोजेक्ट सीट",seatSub:"एक कोड, एक प्रोजेक्ट। अपना निर्माण देखें, प्रीव्यू देखें, बदलाव माँगें और Studio से सीधे चैट करें।",codeH:"अपना सीट कोड डालें",openBtn:"मेरी सीट खोलें",working:"खोला जा रहा है…",badCode:"यह कोड सही नहीं है — जाँचकर फिर कोशिश करें।",lockedMsg:"बहुत ज़्यादा कोशिशें — कुछ देर के लिए लॉक। कुछ मिनट रुकें।",statusH:"निर्माण स्थिति",sheetH:"आपका निर्माण",previewsH:"प्रीव्यू",noPreviews:"अभी कोई प्रीव्यू नहीं — वे यहाँ दिखेंगे।",reqH:"बदलाव माँगें",reqBtn:"अनुरोध भेजें",reqSent:"अनुरोध भेजा गया।",roundsLeft:"{total} में से {left} संशोधन राउंड बचे हैं।",roundsUsed:"आपके संशोधन राउंड ख़त्म हो गए — अतिरिक्त काम के लिए Studio से नया कोट चाहिए।",supportNote:"डिलीवर हो गया। सहायता {date} तक कवर है।",supportEnded:"सहायता अवधि समाप्त — नए काम के लिए नया कोट चाहिए।",chatH:"Studio से चैट",chatBtn:"भेजें",chatPh:"संदेश लिखें…",reqPh:"जो बदलाव चाहिए, बताएँ…",youLbl:"आप",studioLbl:"LUNC Dev Studio",revLbl:"संशोधन",supLbl:"सहायता",doneLbl:"हो गया",openLbl:"खुला",noReq:"अभी कोई अनुरोध नहीं।",noMsg:"अभी कोई संदेश नहीं — नमस्ते कहें।",diffBtn:"दूसरा कोड उपयोग करें",sendFail:"भेजना विफल — फिर कोशिश करें।",footSub:"Terra Classic पर निर्मित और संचालित।",stReceived:"प्राप्त हुआ",stBuilding:"निर्माण में",stPreview:"प्रीव्यू तैयार",stDelivered:"डिलीवर हुआ",stSupport:"सहायता अवधि"},
+id:{language:"Bahasa",seatT:"Kursi proyek Anda",seatSub:"Satu kode, satu proyek. Ikuti pembangunan Anda, lihat pratinjau, minta perubahan, dan chat langsung dengan Studio.",codeH:"Masukkan kode kursi Anda",openBtn:"Buka kursi saya",working:"Membuka…",badCode:"Kode itu tidak benar — periksa dan coba lagi.",lockedMsg:"Terlalu banyak percobaan — terkunci sebentar. Tunggu beberapa menit.",statusH:"Status pembangunan",sheetH:"Pembangunan Anda",previewsH:"Pratinjau",noPreviews:"Belum ada pratinjau — akan muncul di sini.",reqH:"Minta perubahan",reqBtn:"Kirim permintaan",reqSent:"Permintaan terkirim.",roundsLeft:"Sisa {left} dari {total} putaran revisi.",roundsUsed:"Putaran revisi Anda habis — pekerjaan ekstra perlu penawaran baru dari Studio.",supportNote:"Terkirim. Dukungan tercakup hingga {date}.",supportEnded:"Jendela dukungan telah berakhir — pekerjaan baru perlu penawaran baru.",chatH:"Chat dengan Studio",chatBtn:"Kirim",chatPh:"Tulis pesan…",reqPh:"Jelaskan perubahan yang Anda inginkan…",youLbl:"Anda",studioLbl:"LUNC Dev Studio",revLbl:"Revisi",supLbl:"Dukungan",doneLbl:"Selesai",openLbl:"Terbuka",noReq:"Belum ada permintaan.",noMsg:"Belum ada pesan — sapa kami.",diffBtn:"Gunakan kode lain",sendFail:"Pengiriman gagal — coba lagi.",footSub:"Dibangun dan dijalankan di Terra Classic.",stReceived:"Diterima",stBuilding:"Dalam pembangunan",stPreview:"Pratinjau siap",stDelivered:"Terkirim",stSupport:"Jendela dukungan"},
+vi:{language:"Ngôn ngữ",seatT:"Ghế dự án của bạn",seatSub:"Một mã, một dự án. Theo dõi quá trình xây dựng, xem bản xem trước, yêu cầu thay đổi và trò chuyện trực tiếp với Studio.",codeH:"Nhập mã ghế của bạn",openBtn:"Mở ghế của tôi",working:"Đang mở…",badCode:"Mã đó không đúng — kiểm tra và thử lại.",lockedMsg:"Quá nhiều lần thử — đã khóa một lúc. Vui lòng đợi vài phút.",statusH:"Trạng thái xây dựng",sheetH:"Bản xây dựng của bạn",previewsH:"Bản xem trước",noPreviews:"Chưa có bản xem trước — chúng sẽ hiện ở đây.",reqH:"Yêu cầu thay đổi",reqBtn:"Gửi yêu cầu",reqSent:"Đã gửi yêu cầu.",roundsLeft:"Còn {left} trong {total} vòng chỉnh sửa.",roundsUsed:"Số vòng chỉnh sửa của bạn đã hết — công việc thêm cần báo giá mới từ Studio.",supportNote:"Đã giao. Hỗ trợ được bao gồm đến {date}.",supportEnded:"Thời gian hỗ trợ đã kết thúc — công việc mới cần báo giá mới.",chatH:"Trò chuyện với Studio",chatBtn:"Gửi",chatPh:"Viết tin nhắn…",reqPh:"Mô tả thay đổi bạn muốn…",youLbl:"Bạn",studioLbl:"LUNC Dev Studio",revLbl:"Chỉnh sửa",supLbl:"Hỗ trợ",doneLbl:"Xong",openLbl:"Đang mở",noReq:"Chưa có yêu cầu nào.",noMsg:"Chưa có tin nhắn — hãy chào chúng tôi.",diffBtn:"Dùng mã khác",sendFail:"Gửi thất bại — hãy thử lại.",footSub:"Được xây dựng và vận hành trên Terra Classic.",stReceived:"Đã nhận",stBuilding:"Đang xây dựng",stPreview:"Xem trước sẵn sàng",stDelivered:"Đã giao",stSupport:"Thời gian hỗ trợ"},
+th:{language:"ภาษา",seatT:"ที่นั่งโครงการของคุณ",seatSub:"หนึ่งรหัส หนึ่งโครงการ ติดตามการสร้าง ดูตัวอย่าง ขอแก้ไข และแชทกับ Studio โดยตรง",codeH:"ใส่รหัสที่นั่งของคุณ",openBtn:"เปิดที่นั่งของฉัน",working:"กำลังเปิด…",badCode:"รหัสนั้นไม่ถูกต้อง — ตรวจสอบและลองอีกครั้ง",lockedMsg:"พยายามมากเกินไป — ล็อกชั่วคราว รอสักครู่",statusH:"สถานะการสร้าง",sheetH:"งานสร้างของคุณ",previewsH:"ตัวอย่าง",noPreviews:"ยังไม่มีตัวอย่าง — จะปรากฏที่นี่",reqH:"ขอแก้ไข",reqBtn:"ส่งคำขอ",reqSent:"ส่งคำขอแล้ว",roundsLeft:"เหลือรอบแก้ไข {left} จาก {total} รอบ",roundsUsed:"รอบแก้ไขของคุณหมดแล้ว — งานเพิ่มเติมต้องขอใบเสนอราคาใหม่จาก Studio",supportNote:"ส่งมอบแล้ว การสนับสนุนครอบคลุมถึง {date}",supportEnded:"ช่วงการสนับสนุนสิ้นสุดแล้ว — งานใหม่ต้องขอใบเสนอราคาใหม่",chatH:"แชทกับ Studio",chatBtn:"ส่ง",chatPh:"เขียนข้อความ…",reqPh:"อธิบายการแก้ไขที่ต้องการ…",youLbl:"คุณ",studioLbl:"LUNC Dev Studio",revLbl:"แก้ไข",supLbl:"สนับสนุน",doneLbl:"เสร็จ",openLbl:"เปิดอยู่",noReq:"ยังไม่มีคำขอ",noMsg:"ยังไม่มีข้อความ — ทักทายเราได้เลย",diffBtn:"ใช้รหัสอื่น",sendFail:"ส่งไม่สำเร็จ — ลองอีกครั้ง",footSub:"สร้างและดำเนินการบน Terra Classic",stReceived:"ได้รับแล้ว",stBuilding:"กำลังสร้าง",stPreview:"ตัวอย่างพร้อม",stDelivered:"ส่งมอบแล้ว",stSupport:"ช่วงการสนับสนุน"},
+ko:{language:"언어",seatT:"내 프로젝트 시트",seatSub:"코드 하나, 프로젝트 하나. 제작 과정을 확인하고, 미리보기를 보고, 변경을 요청하고, Studio와 직접 채팅하세요.",codeH:"시트 코드를 입력하세요",openBtn:"내 시트 열기",working:"여는 중…",badCode:"코드가 올바르지 않습니다 — 확인하고 다시 시도하세요.",lockedMsg:"시도가 너무 많습니다 — 잠시 잠겼습니다. 몇 분 기다려 주세요.",statusH:"제작 상태",sheetH:"내 빌드",previewsH:"미리보기",noPreviews:"아직 미리보기가 없습니다 — 여기에 표시됩니다.",reqH:"변경 요청",reqBtn:"요청 보내기",reqSent:"요청을 보냈습니다.",roundsLeft:"수정 라운드가 {total}개 중 {left}개 남았습니다.",roundsUsed:"수정 라운드를 모두 사용했습니다 — 추가 작업은 Studio의 새 견적이 필요합니다.",supportNote:"전달 완료. 지원은 {date}까지 제공됩니다.",supportEnded:"지원 기간이 끝났습니다 — 새 작업은 새 견적이 필요합니다.",chatH:"Studio와 채팅",chatBtn:"보내기",chatPh:"메시지를 입력하세요…",reqPh:"원하는 변경을 설명하세요…",youLbl:"나",studioLbl:"LUNC Dev Studio",revLbl:"수정",supLbl:"지원",doneLbl:"완료",openLbl:"진행 중",noReq:"아직 요청이 없습니다.",noMsg:"아직 메시지가 없습니다 — 인사해 보세요.",diffBtn:"다른 코드 사용",sendFail:"전송 실패 — 다시 시도하세요.",footSub:"Terra Classic에서 구축되고 운영됩니다.",stReceived:"접수됨",stBuilding:"제작 중",stPreview:"미리보기 준비",stDelivered:"전달됨",stSupport:"지원 기간"},
+ja:{language:"言語",seatT:"あなたのプロジェクトシート",seatSub:"コード一つ、プロジェクト一つ。制作の進行を確認し、プレビューを見て、変更を頼み、Studioと直接チャットできます。",codeH:"シートコードを入力してください",openBtn:"シートを開く",working:"開いています…",badCode:"そのコードは正しくありません — 確認してもう一度お試しください。",lockedMsg:"試行が多すぎます — しばらくロックされました。数分お待ちください。",statusH:"制作状況",sheetH:"あなたのビルド",previewsH:"プレビュー",noPreviews:"プレビューはまだありません — ここに表示されます。",reqH:"変更を頼む",reqBtn:"リクエストを送る",reqSent:"リクエストを送りました。",roundsLeft:"修正ラウンドは {total} 回中 {left} 回残っています。",roundsUsed:"修正ラウンドを使い切りました — 追加作業にはStudioの新しい見積もりが必要です。",supportNote:"納品済み。サポートは {date} まで含まれます。",supportEnded:"サポート期間は終了しました — 新しい作業には新しい見積もりが必要です。",chatH:"Studioとチャット",chatBtn:"送る",chatPh:"メッセージを書く…",reqPh:"希望する変更を説明してください…",youLbl:"あなた",studioLbl:"LUNC Dev Studio",revLbl:"修正",supLbl:"サポート",doneLbl:"完了",openLbl:"対応中",noReq:"リクエストはまだありません。",noMsg:"メッセージはまだありません — 挨拶してみましょう。",diffBtn:"別のコードを使う",sendFail:"送信に失敗しました — もう一度お試しください。",footSub:"Terra Classic上で構築・運営されています。",stReceived:"受付済み",stBuilding:"制作中",stPreview:"プレビュー準備完了",stDelivered:"納品済み",stSupport:"サポート期間"},
+zh:{language:"语言",seatT:"你的项目座位",seatSub:"一个代码，一个项目。跟踪你的构建进度、查看预览、提出修改，并与 Studio 直接聊天。",codeH:"输入你的座位代码",openBtn:"打开我的座位",working:"正在打开…",badCode:"该代码不正确 —— 请检查后重试。",lockedMsg:"尝试次数过多 —— 已短暂锁定。请等待几分钟。",statusH:"构建状态",sheetH:"你的构建",previewsH:"预览",noPreviews:"尚无预览 —— 它们会出现在这里。",reqH:"提出修改",reqBtn:"发送请求",reqSent:"请求已发送。",roundsLeft:"修改轮次还剩 {total} 轮中的 {left} 轮。",roundsUsed:"你的修改轮次已用完 —— 额外工作需要 Studio 的新报价。",supportNote:"已交付。支持服务覆盖至 {date}。",supportEnded:"支持期已结束 —— 新工作需要新报价。",chatH:"与 Studio 聊天",chatBtn:"发送",chatPh:"写一条消息…",reqPh:"描述你想要的修改…",youLbl:"你",studioLbl:"LUNC Dev Studio",revLbl:"修改",supLbl:"支持",doneLbl:"已完成",openLbl:"进行中",noReq:"尚无请求。",noMsg:"尚无消息 —— 打个招呼吧。",diffBtn:"使用其他代码",sendFail:"发送失败 —— 请重试。",footSub:"在 Terra Classic 上构建和运营。",stReceived:"已收到",stBuilding:"构建中",stPreview:"预览已就绪",stDelivered:"已交付",stSupport:"支持期"}
+};
+const API = "/api/luna-games?seat=1";
+const $ = id => document.getElementById(id);
+const sel = $("langSel");
+LANGS.forEach(([code, name]) => {
+  const o = document.createElement("option");
+  o.value = code; o.textContent = name; sel.appendChild(o);
+});
+let lang = localStorage.getItem("lds_lang") || "en";
+if (!T[lang]) lang = "en";
+sel.value = lang;
+function t(k){ return (T[lang] && T[lang][k]) || T.en[k] || k; }
+function fmtDate(ts){
+  if (!ts) return "";
+  try { return new Date(ts).toLocaleDateString(lang === "en" ? "en-US" : lang, { year:"numeric", month:"short", day:"numeric" }); }
+  catch (e) { return new Date(ts).toLocaleDateString(); }
+}
+function esc(s){ const d = document.createElement("div"); d.textContent = String(s == null ? "" : s); return d.innerHTML; }
+
+let codeHash = sessionStorage.getItem("seatHash") || "";
+let seat = null;
+let pollTimer = null;
+
+async function sha256hex(text){
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function normCode(v){ return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+async function api(body){
+  const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return res.json().catch(() => null);
+}
+
+async function openSeat(hash){
+  const data = await api({ action: "seatOpen", codeHash: hash });
+  if (!data || !data.ok) return data;
+  seat = data;
+  codeHash = hash;
+  sessionStorage.setItem("seatHash", hash);
+  renderSeat();
+  $("gateView").hidden = true;
+  $("seatView").hidden = false;
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(refresh, 25000);
+  return data;
+}
+async function refresh(){
+  if (!codeHash) return;
+  const data = await api({ action: "seatOpen", codeHash });
+  if (data && data.ok){ seat = data; renderSeat(); }
+}
+
+function renderSeat(){
+  if (!seat) return;
+  $("pTitle").textContent = seat.label || "";
+  const bits = [];
+  if (seat.customer) bits.push(esc(seat.customer));
+  bits.push(esc(seat.id));
+  $("pMeta").innerHTML = bits.join(" · ");
+  /* status tracker */
+  const hist = {};
+  (seat.stageHistory || []).forEach(h => { if (!(h.stage in hist)) hist[h.stage] = h.ts; });
+  const cur = STAGES.indexOf(seat.stage);
+  const ul = $("stageList");
+  ul.innerHTML = "";
+  STAGES.forEach((st, i) => {
+    const li = document.createElement("li");
+    li.className = i < cur ? "done" : (i === cur ? "now" : "todo");
+    const dot = document.createElement("div"); dot.className = "dot"; dot.textContent = i < cur ? "✓" : String(i + 1);
+    const mid = document.createElement("div");
+    const nm = document.createElement("div"); nm.className = "sname"; nm.textContent = t("st" + st[0].toUpperCase() + st.slice(1));
+    mid.appendChild(nm);
+    const dts = st === "support" ? seat.supportUntil : hist[st];
+    if (dts){ const sd = document.createElement("div"); sd.className = "sdate"; sd.textContent = fmtDate(dts); mid.appendChild(sd); }
+    li.append(dot, mid);
+    ul.appendChild(li);
+  });
+  const sn = $("supportNote");
+  if (seat.stage === "delivered" || seat.stage === "support"){
+    sn.hidden = false;
+    sn.textContent = (seat.supportUntil && Date.now() <= seat.supportUntil)
+      ? t("supportNote").split("{date}").join(fmtDate(seat.supportUntil))
+      : t("supportEnded");
+  } else sn.hidden = true;
+  /* build sheet */
+  const sb = $("sheetBody");
+  sb.innerHTML = "";
+  if (seat.sheet && typeof seat.sheet === "object"){
+    const ul2 = document.createElement("ul"); ul2.className = "sheetlist";
+    const walk = (obj, depth) => {
+      Object.keys(obj).forEach(k => {
+        const v = obj[k];
+        const li = document.createElement("li");
+        li.style.marginLeft = (depth * 10) + "px";
+        if (Array.isArray(v)) li.textContent = k + ": " + v.join(", ");
+        else if (v && typeof v === "object"){ li.textContent = k; ul2.appendChild(li); walk(v, depth + 1); return; }
+        else li.textContent = k + ": " + String(v);
+        ul2.appendChild(li);
+      });
+    };
+    walk(seat.sheet, 0);
+    sb.appendChild(ul2);
+  }
+  if (seat.sheetText){
+    const d = document.createElement("div");
+    d.className = "sheettext"; d.textContent = seat.sheetText;
+    sb.appendChild(d);
+  }
+  if (!seat.sheet && !seat.sheetText) $("sheetCard").hidden = true; else $("sheetCard").hidden = false;
+  /* previews */
+  const pv = $("pvBody");
+  pv.innerHTML = "";
+  if (seat.previews && seat.previews.length){
+    seat.previews.forEach(p => {
+      const a = document.createElement("a");
+      a.className = "pvbtn"; a.href = p.url; a.target = "_blank"; a.rel = "noopener";
+      a.textContent = p.label;
+      pv.appendChild(a);
+    });
+  } else {
+    const n = document.createElement("p"); n.className = "note"; n.textContent = t("noPreviews");
+    pv.appendChild(n);
+  }
+  /* requests */
+  const rl = $("reqList");
+  rl.innerHTML = "";
+  if (seat.requests && seat.requests.length){
+    seat.requests.forEach(rq => {
+      const d = document.createElement("div"); d.className = "req";
+      const top = document.createElement("div");
+      const b1 = document.createElement("span"); b1.className = "badge " + (rq.kind === "support" ? "sup" : "rev");
+      b1.textContent = rq.kind === "support" ? t("supLbl") : t("revLbl");
+      const b2 = document.createElement("span"); b2.className = "badge " + (rq.status === "done" ? "done" : "open");
+      b2.textContent = rq.status === "done" ? t("doneLbl") : t("openLbl");
+      b2.style.marginInlineStart = "6px";
+      top.append(b1, b2);
+      const tx = document.createElement("div"); tx.className = "rtext"; tx.textContent = rq.text;
+      const dt = document.createElement("div"); dt.className = "rdate"; dt.textContent = fmtDate(rq.ts);
+      d.append(top, tx, dt);
+      rl.appendChild(d);
+    });
+  } else {
+    const n = document.createElement("p"); n.className = "note"; n.textContent = t("noReq");
+    rl.appendChild(n);
+  }
+  /* request form availability — mirrors the server rules */
+  const inSupport = seat.stage === "delivered" || seat.stage === "support";
+  const supportLive = inSupport && seat.supportUntil && Date.now() <= seat.supportUntil;
+  const note = $("reqNote");
+  if (inSupport && !supportLive){ note.textContent = t("supportEnded"); $("reqFormWrap").hidden = true; }
+  else if (inSupport){ note.textContent = t("supportNote").split("{date}").join(fmtDate(seat.supportUntil)); $("reqFormWrap").hidden = false; }
+  else if (seat.revisionsLeft <= 0){ note.textContent = t("roundsUsed"); $("reqFormWrap").hidden = true; }
+  else { note.textContent = t("roundsLeft").split("{left}").join(seat.revisionsLeft).split("{total}").join(seat.revisionsTotal); $("reqFormWrap").hidden = false; }
+  /* chat */
+  const cl = $("chatList");
+  cl.innerHTML = "";
+  if (seat.messages && seat.messages.length){
+    seat.messages.forEach(m => {
+      const d = document.createElement("div");
+      d.className = "msg" + (m.from === "customer" ? " mine" : "");
+      const f = document.createElement("div"); f.className = "mfrom";
+      f.textContent = m.from === "customer" ? t("youLbl") : t("studioLbl");
+      const tx = document.createElement("div"); tx.className = "mtext"; tx.textContent = m.text;
+      const dt = document.createElement("div"); dt.className = "mdate"; dt.textContent = fmtDate(m.ts);
+      d.append(f, tx, dt);
+      cl.appendChild(d);
+    });
+  } else {
+    const n = document.createElement("p"); n.className = "note"; n.textContent = t("noMsg");
+    cl.appendChild(n);
+  }
+  $("reqText").placeholder = t("reqPh");
+  $("chatText").placeholder = t("chatPh");
+}
+
+function applyLang(){
+  document.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.getAttribute("data-i")); });
+  document.documentElement.lang = lang;
+  document.documentElement.dir = (lang === "ar") ? "rtl" : "ltr";
+  document.title = "LUNC Dev Studio — " + t("seatT");
+  if (seat) renderSeat();
+}
+sel.addEventListener("change", () => { lang = sel.value; localStorage.setItem("lds_lang", lang); applyLang(); });
+applyLang();
+
+$("openBtn").addEventListener("click", async () => {
+  const err = $("gateErr");
+  err.classList.remove("on");
+  const raw = $("codeIn").value.trim();
+  if (!raw){ err.textContent = t("badCode"); err.classList.add("on"); return; }
+  const btn = $("openBtn"); btn.disabled = true; btn.textContent = t("working");
+  try {
+    const hash = await sha256hex(normCode(raw));
+    const data = await openSeat(hash);
+    if (!data || !data.ok){
+      err.textContent = (data && data.locked) ? t("lockedMsg") : t("badCode");
+      err.classList.add("on");
+    }
+  } catch (e) {
+    err.textContent = t("badCode"); err.classList.add("on");
+  }
+  btn.disabled = false; btn.textContent = t("openBtn");
+});
+$("codeIn").addEventListener("keydown", (e) => { if (e.key === "Enter") $("openBtn").click(); });
+
+$("reqBtn").addEventListener("click", async () => {
+  const err = $("reqErr"), ok = $("reqOk");
+  err.classList.remove("on"); ok.classList.remove("on");
+  const text = $("reqText").value.trim();
+  if (text.length < 3){ err.textContent = t("sendFail"); err.classList.add("on"); return; }
+  const data = await api({ action: "seatRequest", codeHash, text });
+  if (data && data.ok){ seat = data; $("reqText").value = ""; ok.textContent = t("reqSent"); ok.classList.add("on"); renderSeat(); }
+  else if (data && data.code === "ROUNDS_USED"){ err.textContent = t("roundsUsed"); err.classList.add("on"); refresh(); }
+  else if (data && data.code === "SUPPORT_ENDED"){ err.textContent = t("supportEnded"); err.classList.add("on"); refresh(); }
+  else { err.textContent = t("sendFail"); err.classList.add("on"); }
+});
+$("chatBtn").addEventListener("click", async () => {
+  const err = $("chatErr");
+  err.classList.remove("on");
+  const text = $("chatText").value.trim();
+  if (!text){ err.textContent = t("sendFail"); err.classList.add("on"); return; }
+  const data = await api({ action: "seatChat", codeHash, text });
+  if (data && data.ok){ seat = data; $("chatText").value = ""; renderSeat(); }
+  else { err.textContent = t("sendFail"); err.classList.add("on"); }
+});
+$("diffBtn").addEventListener("click", () => {
+  sessionStorage.removeItem("seatHash");
+  codeHash = ""; seat = null;
+  if (pollTimer) clearInterval(pollTimer);
+  $("seatView").hidden = true;
+  $("gateView").hidden = false;
+  $("codeIn").value = "";
+});
+
+/* Returning visitor with the seat still open in this tab session. */
+if (codeHash) openSeat(codeHash).then(d => { if (!d || !d.ok){ sessionStorage.removeItem("seatHash"); codeHash = ""; } });
+</script>
+</body>
+</html>
