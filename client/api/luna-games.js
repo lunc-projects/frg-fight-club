@@ -16007,7 +16007,11 @@ async function tgLadderRows() {
    ended (the lazy pattern the market sweep and the commission
    landing already use on that same load). Eligible = holders
    of at least one collection NFT (the tgNftsFor read, the
-   game's ownership truth). Order = the King-wins ladder order
+   game's ownership truth), counted PER WALLET, not per
+   player record — a wallet linked from several accounts is
+   one holder, paid to its canonical record (GG-510BE2); and
+   a holder whose chain read fails aborts the settle whole
+   rather than being silently skipped (GG-510BE2). Order = the King-wins ladder order
    (tgLadderRows' comparator); holders with no King win follow,
    by frog count desc then Telegram id asc. Payment walks the
    order FROG BY FROG (1 Star per frog, pass after pass) until
@@ -16282,26 +16286,72 @@ async function tgSwampMaybeSettle(now) {
     const claim = await packPipeline([['SET', tgKey('swamp:settle:' + prev.id), '1', 'NX', 'EX', '3600']]);
     if (!(claim && claim[0] && claim[0].result)) return false; /* another request is settling it */
     if (!dist) {
-      /* Build the plan: every holder, in distribution order. */
+      /* Build the plan: every holder, in distribution order.
+         GG-510BE2 — two proven defects of the first live settle
+         (week 2026-12-14, paid Dec 21) are fixed here:
+         (1) THE SAME WALLET COUNTED PER RECORD. Eligibility
+         used to iterate player RECORDS, so a wallet linked from
+         several Telegram accounts had its frogs counted — and
+         was paid — once per record (the owner's three accounts
+         took 21 Stars EACH, 63 of a 78-Star pot). Holders are
+         now keyed by RAW WALLET (tgTonRaw): the wallet's frogs
+         count ONCE, and the payment lands on the wallet's
+         CANONICAL record — most King wins, then most fights,
+         then lowest id (the record the ladder itself would
+         show for that wallet). The ranked/unranked ordering
+         below runs on the canonical record's stats, unchanged.
+         (2) A FAILED CHAIN READ PAID 0 IN SILENCE. A tgNftsFor
+         throw used to read as "0 frogs" and the holder simply
+         vanished from the plan (a 3-frog holder and a 1-frog
+         holder were paid nothing that week). A read that fails
+         twice — one retry after a short pause, for a transient
+         tonapi 429 — now ABORTS the settle before anything is
+         persisted: the settle claim is released, no dist
+         record is written, the ledger is untouched, and the
+         next state load retries the whole settle. A partial
+         plan is never paid. (tgLadderRows already keeps a row
+         on a failed read; a money settle must be at least as
+         careful.) */
       const players = await tgAllPlayers();
-      const holders = [];
-      for (const { id, rec } of players) {
-        const wRaw = tgTonRaw(String(rec.wallet || ''));
-        if (!wRaw) continue;
-        let items = null;
-        try { items = await tgNftsFor(wRaw, String(rec.wallet)); } catch (e) { items = null; }
-        const frogs = Array.isArray(items) ? items.length : 0;
-        if (!(frogs > 0)) continue;
-        holders.push({
-          id, name: ffrCleanName(rec.name), frogs,
-          kingWins: Number(rec.kingWins || 0), wins: Number(rec.wins || 0), fights: Number(rec.fights || 0),
-        });
-      }
       const idAsc = (a, b) => {
         const na = Number(a.id), nb = Number(b.id);
         if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
         return a.id < b.id ? -1 : 1;
       };
+      const byWallet = new Map();
+      for (const { id, rec } of players) {
+        const wRaw = tgTonRaw(String(rec.wallet || ''));
+        if (!wRaw) continue;
+        let w = byWallet.get(wRaw);
+        if (!w) { w = { wallet: wRaw, given: String(rec.wallet), recs: [] }; byWallet.set(wRaw, w); }
+        w.recs.push({ id, rec });
+      }
+      const holders = [];
+      let readFailed = false;
+      for (const w of byWallet.values()) {
+        let items = null;
+        try { items = await tgNftsFor(w.wallet, w.given); } catch (e) { items = null; }
+        if (!Array.isArray(items)) {
+          await new Promise((r) => setTimeout(r, 1500));
+          try { items = await tgNftsFor(w.wallet, w.given); } catch (e) { items = null; }
+        }
+        if (!Array.isArray(items)) { readFailed = true; break; }
+        const frogs = items.length;
+        if (!(frogs > 0)) continue;
+        const canon = w.recs.slice().sort((a, b) =>
+          (Number(b.rec.kingWins || 0) - Number(a.rec.kingWins || 0)) ||
+          (Number(b.rec.fights || 0) - Number(a.rec.fights || 0)) ||
+          idAsc(a, b))[0];
+        holders.push({
+          id: canon.id, wallet: w.wallet, name: ffrCleanName(canon.rec.name), frogs,
+          kingWins: Number(canon.rec.kingWins || 0), wins: Number(canon.rec.wins || 0), fights: Number(canon.rec.fights || 0),
+        });
+      }
+      if (readFailed) {
+        await packPipeline([['DEL', tgKey('swamp:settle:' + prev.id)]]);
+        console.error('swamp settle aborted for week ' + prev.id + ': a holder NFT read failed twice — nothing persisted, the settle retries on a later load');
+        return false;
+      }
       const ranked = holders.filter((h) => h.kingWins > 0).sort((a, b) =>
         (b.kingWins - a.kingWins) || (b.wins - a.wins) ||
         ((b.fights ? b.wins / b.fights : 0) - (a.fights ? a.wins / a.fights : 0)) ||
@@ -16317,7 +16367,7 @@ async function tgSwampMaybeSettle(now) {
         const stars = pay.get(h.id) || 0;
         if (!(stars > 0)) continue;
         totalStars += stars;
-        rows.push({ id: h.id, name: h.name, frogs: h.frogs, kingWins: h.kingWins, stars, paid: false });
+        rows.push({ id: h.id, wallet: h.wallet, name: h.name, frogs: h.frogs, kingWins: h.kingWins, stars, paid: false });
       }
       dist = {
         week: prev.id, at: now, potMilli: Math.max(0, Math.floor(Number(led.milli) || 0)),
@@ -17698,7 +17748,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = 'cd5a9e-1';
+const TG_PVP_BUILD = '510be2-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -18117,6 +18167,35 @@ async function tgMintPaidDm(order) {
     if (!(j && j.ok)) console.error('mint paid dm not delivered:', j && j.description);
     return !!(j && j.ok);
   } catch (e) { console.error('mint paid dm error:', e && e.message); return false; }
+}
+/* GG-510BE2 / GG-CB7060: the Swamp-correction apology DM —
+   fired once per credited non-owner player by
+   tgAdminSwampCorrect510Be2, on the same API -> Telegram
+   channel as the sale/mint DMs above (the bot process needs
+   no change). The send is claimed under an NX key per player
+   BEFORE it fires, so a replayed correction never re-notifies.
+   Best-effort throughout: a failed DM never un-applies a
+   correction — the correction record is the authoritative
+   notice. */
+async function tgSwampCorrDm(uid, n) {
+  try {
+    const claim = await packPipeline([['SET', tgKey('swampcorrdm:' + uid), '1', 'NX']]);
+    if (!(claim && claim[0] && claim[0].result)) return false;
+    const token = tgPvpBotToken();
+    if (!token) return false;
+    const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+    const text = '🌿 Corrección del Fondo del Pantano: el reparto del lunes te contó mal — una lectura de la cadena falló y tu parte no se pagó. Ya está corregido: +' + Math.floor(Number(n) || 0) + ' ⭐ en tu saldo. Perdón por el error.';
+    const r = await fetch(base + '/bot' + token + '/sendMessage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: String(uid), text,
+        reply_markup: { inline_keyboard: [[{ text: '🐸 Abrir el juego / Open the game', web_app: { url: TG_GAME_URL + '?v=' + TG_PVP_BUILD } }]] },
+      }),
+    });
+    const j = await r.json().catch(() => null);
+    if (!(j && j.ok)) console.error('swamp corr dm not delivered:', j && j.description);
+    return !!(j && j.ok);
+  } catch (e) { console.error('swamp corr dm error:', e && e.message); return false; }
 }
 /* ============================================================
    GG-CD5A9E (Goliath): GHOST PvP — free asynchronous fights
@@ -21002,6 +21081,102 @@ export async function tgHandler(req, res) {
         after: { palo: p.moskPalo, points: p.points },
       };
       await packPipeline([['SET', tgKey('moskgrant:ggf7b20d:record'), JSON.stringify(record)]]);
+      return res.status(200).json({ ok: true, tg: true, applied: true, record });
+    }
+
+    /* GG-510BE2 / GG-CB7060 (Goliath's order): the ONE-TIME
+       correction of the Swamp Fund's first distribution (week
+       2026-12-14, paid Dec 21). That settle mis-paid two ways
+       (see tgSwampMaybeSettle's GG-510BE2 comment): the owner's
+       wallet was counted once per linked RECORD — his two alt
+       accounts (@frogztrik, @frog_fighter) received 21 Stars
+       each for the same 3 frogs his main record was paid for —
+       and two holders whose chain reads failed (Gangalee,
+       Azmel; Jhösiel likewise) were paid 0. The fair split of
+       the 78-Star pot, recomputed with the fixed rules, is
+       Berserk 8 · Azmel 8 · Gangalee 24 · Goliath 24 ·
+       Jhösiel 7 · JuanMa 7; against what was actually paid,
+       the NET deltas below are the whole correction (Berserk
+       and JuanMa net 0 and are untouched). Owner-only;
+       exactly-once (an NX claim plus the permanent record
+       tg:swamp:corr:2026-12-14; a replay returns the record
+       and moves nothing). The table is asserted conservative
+       (sum exactly 0) BEFORE anything is claimed or moved —
+       the correction creates and destroys nothing. Debits are
+       validated up front against the live records: if either
+       alt balance is below its debit (or a record is missing),
+       the whole action aborts with the actual balances,
+       nothing is written, and the claim is released so the
+       owner can retry — never a partial correction. Credits
+       go through tgStarsBalanceCredit, the game's one Stars
+       credit writer; debits mirror the settlement discipline
+       on the loaded record. After applying, the correction
+       record is written and the week's dist record is stamped
+       with a correction note (its rows are history and are
+       NOT rewritten). Each credited non-owner player then
+       gets ONE apology DM (tgSwampCorrDm, NX-claimed per
+       player). No page surface calls this. */
+    if (action === 'tgAdminSwampCorrect510Be2') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const WEEK = '2026-12-14';
+      const DELTAS = [
+        { uid: '1704089745', delta: -21 }, /* Goliath alt @frogztrik — debit */
+        { uid: '6496591434', delta: -21 }, /* Goliath alt @frog_fighter — debit */
+        { uid: '5767128118', delta: 3 },   /* Goliath main */
+        { uid: '789691784', delta: 24 },   /* Gangalee */
+        { uid: '8789012559', delta: 8 },    /* Azmel */
+        { uid: '835648800', delta: 7 },    /* Jhösiel */
+      ];
+      const sum = DELTAS.reduce((s, d) => s + d.delta, 0);
+      if (sum !== 0) return res.status(500).json({ ok: false, error: 'corr_table_not_conservative', sum });
+      const recOut = await packPipeline([['GET', tgKey('swamp:corr:' + WEEK)]]);
+      const recPrev = recOut && recOut[0] && recOut[0].result;
+      if (recPrev) {
+        try { return res.status(200).json({ ok: true, tg: true, already: true, record: JSON.parse(recPrev) }); }
+        catch (e) { return res.status(409).json({ ok: false, error: 'already_claimed' }); }
+      }
+      const claim = await packPipeline([['SET', tgKey('swampcorr:' + WEEK), '1', 'NX', 'EX', '2592000']]);
+      if (!(claim && claim[0] && claim[0].result)) return res.status(409).json({ ok: false, error: 'already_claimed' });
+      /* Validate EVERY row before any write: all records must
+         exist and both debits must be covered in full. */
+      const loaded = new Map();
+      const balancesBefore = {};
+      let refusal = null;
+      for (const d of DELTAS) {
+        const p = await tgGetPlayer(d.uid);
+        const stars = p ? Math.max(0, Math.floor(Number(p.stars) || 0)) : 0;
+        balancesBefore[d.uid] = stars;
+        if (!p && !refusal) refusal = { error: 'record_missing', uid: d.uid };
+        else if (p && d.delta < 0 && stars < -d.delta && !refusal) refusal = { error: 'insufficient_stars', uid: d.uid, need: -d.delta };
+        loaded.set(d.uid, p);
+      }
+      if (refusal) {
+        await packPipeline([['DEL', tgKey('swampcorr:' + WEEK)]]);
+        return res.status(409).json({ ok: false, tg: true, error: refusal.error, uid: refusal.uid, need: refusal.need || 0, actuals: balancesBefore });
+      }
+      const balancesAfter = {};
+      for (const d of DELTAS) {
+        if (d.delta < 0) {
+          const p = loaded.get(d.uid);
+          tgCycleTouch(p, Date.now());
+          p.stars = Math.max(0, Math.floor(Number(p.stars) || 0)) + d.delta;
+          await tgSavePlayer(p);
+          balancesAfter[d.uid] = p.stars;
+        } else {
+          balancesAfter[d.uid] = await tgStarsBalanceCredit(d.uid, d.delta);
+        }
+      }
+      const record = { at: Date.now(), week: WEEK, deltas: DELTAS, balancesBefore, balancesAfter };
+      await packPipeline([['SET', tgKey('swamp:corr:' + WEEK), JSON.stringify(record)]]);
+      const dist = await tgSwampDistGet(WEEK);
+      if (dist) {
+        dist.correction510be2 = { at: record.at, record: 'tg:swamp:corr:' + WEEK };
+        dist.note = ((dist.note || '') + ' Corrección GG-510BE2 aplicada (GG-CB7060): ver tg:swamp:corr:' + WEEK + '.').trim();
+        await tgSwampDistSave(dist);
+      }
+      await tgSwampCorrDm('789691784', 24);
+      await tgSwampCorrDm('8789012559', 8);
+      await tgSwampCorrDm('835648800', 7);
       return res.status(200).json({ ok: true, tg: true, applied: true, record });
     }
 
