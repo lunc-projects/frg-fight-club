@@ -10959,7 +10959,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 15, tourneyP2Palo: 10, tourneyP3Huevas: 100, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10 }; /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10 }; /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11046,12 +11046,13 @@ const TG_PRICE_SPEC = {
   moskBrillStars: { min: 1, max: 100000, minEx: false, int: true },
   /* GG-276416 + GG-D19B26: the weekend tournament's prize
      AMOUNTS (the kind of each place is fixed in code: Stars /
+     moskito plata / LILY boost — GG-2AF255; before it: Stars /
      moskito palo / huevas). Whole units; 0 is allowed (the
      owner can zero a slot from his panel; the podium still
      stamps the place). */
   tourneyP1Stars: { min: 0, max: 100000, minEx: false, int: true },
-  tourneyP2Palo: { min: 0, max: 100000, minEx: false, int: true },
-  tourneyP3Huevas: { min: 0, max: 100000, minEx: false, int: true },
+  tourneyP2Plata: { min: 0, max: 100000, minEx: false, int: true },
+  tourneyP3Boost: { min: 0, max: 100000, minEx: false, int: true },
   /* GG-4D8BB3: the HUEVAS amounts of the three new huevas
      uses — whole points, burned at use (never Stars, never
      totalPoints): the evolution speed-up's mixed-payment leg
@@ -16540,11 +16541,12 @@ async function tgSwampPublic() {
    point, tgFight's manual King-kill credit (the moskito
    brillante precedent: moskKingWins is manual-only too);
    cave-rescue kills, floored or not, add NOTHING. Prizes
-   (GG-D19B26, Goliath's own figures): one KIND per place —
-   1st 15 internal Stars, 2nd 10 moskito PALO, 3rd 100
-   huevas; the AMOUNTS ride the prices record (tourneyP1Stars
-   / tourneyP2Palo / tourneyP3Huevas, owner-panel editable),
-   the kinds are fixed in code. No entry fee, every player
+   (GG-2AF255, Goliath's restart figures; before them
+   GG-D19B26's): one KIND per place — 1st 10 internal
+   Stars, 2nd 1 moskito PLATA, 3rd 1 LILY boost; the
+   AMOUNTS ride the prices record (tourneyP1Stars
+   / tourneyP2Plata / tourneyP3Boost, owner-panel
+   editable), the kinds are fixed in code. No entry fee, every player
    eligible. Standings live in
    per-player per-window keys (tg:tourney:<winId>:<uid>), so
    two players' kills can never race one shared record.
@@ -16557,7 +16559,20 @@ async function tgSwampPublic() {
    podium record is what the Events page shows until the
    next settlement replaces it. Ranking: window King wins,
    then the ladder comparator (lifetime wins, win rate,
-   fights), then Telegram id — deterministic.
+   fights), then Telegram id — deterministic. Every paid
+   winner also gets ONE bot DM naming his place and prize
+   (tgTourneyWinDm, NX-claimed per window + player), and a
+   place with no qualifier is stamped on the podium record
+   (dist.unawarded) instead of silently vanishing.
+   GG-2AF255 (Goliath): THE RESTART — a one-off RELAUNCH
+   edition (TG_TOURNEY_RELAUNCH below) opens Monday
+   2026-12-21 00:00 Havana and closes Friday 2026-12-25
+   00:00 Havana, where the regular Friday→Monday cadence
+   resumes; it rides the same window machinery (standings
+   keys, settlement, DMs) under its own window id
+   '2026-12-21', and the new prize table applies to it and
+   to every later edition. The Dec-18 podium settled under
+   the old prizes is history and is never rebuilt.
    GG-D1510F (Goliath): the 1st-place Stars no longer come
    from the house first — at settlement they are DRAWN from
    the Swamp Fund (tgSwampTourneyDraw, whole Stars only,
@@ -16605,23 +16620,51 @@ function tgTourneySpanByFri(friDt) {
     end: tgTzInstant(monDt.getUTCFullYear(), monDt.getUTCMonth() + 1, monDt.getUTCDate(), 0, 0, TG_TOURNEY_TZ),
   };
 }
+/* GG-2AF255: the one-off RELAUNCH edition — Monday
+   2026-12-21 00:00 Havana -> Friday 2026-12-25 00:00
+   Havana, where the regular cadence resumes (the Friday
+   span that starts at the relaunch's end). Its id is the
+   Monday's Havana date — a date no Friday span can carry,
+   so its standings/podium keys can never collide with a
+   regular window's. Moving the restart is a config change
+   to THESE two instants only (start = the Monday 00:00,
+   end = the Friday 00:00 whose regular span follows). */
+const TG_TOURNEY_RELAUNCH = {
+  id: '2026-12-21',
+  start: tgTzInstant(2026, 12, 21, 0, 0, TG_TOURNEY_TZ),
+  end: tgTzInstant(2026, 12, 25, 0, 0, TG_TOURNEY_TZ),
+};
 /* The tournament geometry at an instant: the LIVE span when
    now sits inside Friday 00:00 -> Monday 00:00 Havana, the
    most recently ENDED span (the one the lazy settlement
    owes), and the NEXT span's start (the off-window
-   countdown target). */
+   countdown target). The GG-2AF255 relaunch overlays the
+   regular geometry: while it runs it IS the live span (the
+   window it follows — Dec-18 — stays the settlement-owed
+   one until it closes), and once it ends it is the most
+   recently ended span until the Friday span that follows
+   it ends in turn. */
 function tgTourneyAt(now) {
   const p = tgTzParts(now, TG_TOURNEY_TZ);
   const sinceFri = (p.wd - 5 + 7) % 7; /* Fri=0 … Thu=6 */
   const friDt = new Date(Date.UTC(p.y, p.mo - 1, p.d - sinceFri));
   const span = tgTourneySpanByFri(friDt);
+  let out;
   if (now >= span.start && now < span.end) {
     const prevFri = new Date(Date.UTC(p.y, p.mo - 1, p.d - sinceFri - 7));
     const nextFri = new Date(Date.UTC(p.y, p.mo - 1, p.d - sinceFri + 7));
-    return { live: span, lastEnded: tgTourneySpanByFri(prevFri), next: tgTourneySpanByFri(nextFri) };
+    out = { live: span, lastEnded: tgTourneySpanByFri(prevFri), next: tgTourneySpanByFri(nextFri) };
+  } else {
+    const nextFri = new Date(Date.UTC(p.y, p.mo - 1, p.d - sinceFri + 7));
+    out = { live: null, lastEnded: span, next: tgTourneySpanByFri(nextFri) };
   }
-  const nextFri = new Date(Date.UTC(p.y, p.mo - 1, p.d - sinceFri + 7));
-  return { live: null, lastEnded: span, next: tgTourneySpanByFri(nextFri) };
+  const R = TG_TOURNEY_RELAUNCH;
+  if (now >= R.start && now < R.end) {
+    out = { live: { id: R.id, start: R.start, end: R.end }, lastEnded: out.lastEnded, next: out.next };
+  } else if (now >= R.end && R.end > out.lastEnded.end) {
+    out = { live: out.live, lastEnded: { id: R.id, start: R.start, end: R.end }, next: out.next };
+  }
+  return out;
 }
 /* ---- LA RACHA ---- */
 function tgStreakNorm(v) {
@@ -16786,34 +16829,99 @@ async function tgTourneyPodiumSave(dist) {
   if (dist.done) await packPipeline([['SET', tgKey('tourney:podium'), JSON.stringify(dist)]]);
   return dist;
 }
-/* The three prize slots (GG-D19B26): kind fixed per place,
-   amount from the prices record. */
+/* The three prize slots (GG-2AF255; before it GG-D19B26):
+   kind fixed per place, amount from the prices record —
+   1st internal Stars, 2nd moskito PLATA, 3rd LILY boosts
+   (the boost slot carries its code: the kind alone does
+   not say WHICH boost). */
 function tgTourneyPrizeSlots(prices) {
   const amt = (v) => Math.max(0, Math.floor(Number(v) || 0));
   return [
     { kind: 'stars', amount: amt(prices && prices.tourneyP1Stars) },
-    { kind: 'palo', amount: amt(prices && prices.tourneyP2Palo) },
-    { kind: 'huevas', amount: amt(prices && prices.tourneyP3Huevas) },
+    { kind: 'plata', amount: amt(prices && prices.tourneyP2Plata) },
+    { kind: 'boost', code: 'LILY', amount: amt(prices && prices.tourneyP3Boost) },
   ];
 }
 /* Credit ONE podium row in its own kind: Stars through the
-   one Stars-balance writer; palo onto the plain moskito
+   one Stars-balance writer; plata onto the plain moskito
    balance (the streak/grant discipline — no watermark or
-   counter moves); huevas onto points + totalPoints (the
-   pair every in-game earn path credits). */
+   counter moves); a boost as shop-bought instances in the
+   inventory (the tgStarsApplyCredit boost shape — { coll:
+   'ffb', code, at } after tgBoostsClean, so it carries the
+   standard instance lifetime). The legacy palo / huevas
+   branches stay so a podium PLANNED before GG-2AF255 can
+   still finish paying if a settlement ever resumes across
+   the deploy. */
 async function tgTourneyPrizeCredit(row) {
   const amount = Math.max(0, Math.floor(Number(row.amount) || 0));
   if (!(amount > 0)) return;
   if (row.kind === 'stars') { await tgStarsBalanceCredit(row.id, amount); return; }
   const p = await tgGetPlayer(row.id);
   if (!p) return;
-  if (row.kind === 'palo') {
+  if (row.kind === 'plata') {
+    p.moskPlata = Math.max(0, Math.floor(Number(p.moskPlata) || 0)) + amount;
+  } else if (row.kind === 'boost') {
+    const code = FROG_CTL_FFB_CODES.includes(String(row.code || '')) ? String(row.code) : 'LILY';
+    const now = Date.now();
+    tgBoostsClean(p, now);
+    if (!Array.isArray(p.boosts)) p.boosts = [];
+    for (let i = 0; i < amount; i++) p.boosts.push({ coll: 'ffb', code, at: now });
+  } else if (row.kind === 'palo') {
     p.moskPalo = Math.max(0, Math.floor(Number(p.moskPalo) || 0)) + amount;
   } else if (row.kind === 'huevas') {
     p.points = Math.max(0, Math.floor(Number(p.points) || 0)) + amount;
     p.totalPoints = Math.max(0, Math.floor(Number(p.totalPoints) || 0)) + amount;
   } else return;
   await tgSavePlayer(p);
+}
+/* The prize in words, both panel languages (the DM's
+   telling; the page paints its own from kind + amount). */
+function tgTourneyPrizeLabel(row) {
+  const n = Math.max(0, Math.floor(Number(row && row.amount) || 0));
+  switch (String(row && row.kind || '')) {
+    case 'stars': return { es: n + ' ⭐', en: n + ' ⭐' };
+    case 'plata': return { es: n + (n === 1 ? ' moskito de plata' : ' moskitos de plata') + ' 🦟', en: n + (n === 1 ? ' silver moskito' : ' silver moskitos') + ' 🦟' };
+    case 'boost': return { es: n + (n === 1 ? ' boost Lirio de agua' : ' boosts Lirio de agua') + ' 🌸', en: n + (n === 1 ? ' Water Lily boost' : ' Water Lily boosts') + ' 🌸' };
+    case 'palo': return { es: n + (n === 1 ? ' moskito de madera' : ' moskitos de madera') + ' 🦟', en: n + (n === 1 ? ' wood moskito' : ' wood moskitos') + ' 🦟' };
+    case 'huevas': return { es: n + ' huevas 🥚', en: n + ' spawn 🥚' };
+    default: return { es: String(n), en: String(n) };
+  }
+}
+/* GG-2AF255: the winner DM — one per winner per window,
+   claimed NX on the window + player BEFORE it fires (the
+   tgMarketSaleDm discipline), fired only for a row this
+   settlement actually credited, naming his place and his
+   prize. Best-effort throughout: a failed DM never un-pays
+   a prize — the podium record is the authoritative record. */
+async function tgTourneyWinDm(dist, row, place) {
+  try {
+    if (!dist || !row || !row.id) return false;
+    const claim = await packPipeline([['SET', tgKey('tourneydm:' + dist.window + ':' + row.id), '1', 'NX']]);
+    if (!(claim && claim[0] && claim[0].result)) return false;
+    const token = tgPvpBotToken();
+    if (!token) return false;
+    const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+    const prize = tgTourneyPrizeLabel(row);
+    const kw = Math.max(0, Math.floor(Number(row.kw) || 0));
+    const placeEs = ['1.er', '2.º', '3.er'][place - 1] || (place + '.º');
+    const placeEn = ['1st', '2nd', '3rd'][place - 1] || (place + 'th');
+    const text = '🏆 ¡Ganaste el ' + placeEs + ' lugar del torneo semanal de Frog Fight!\n'
+      + '👑 ' + kw + ' victorias al Rey\n'
+      + '🎁 Tu premio: ' + prize.es + ' — ya está en tu cuenta.\n\n'
+      + '🏆 You won ' + placeEn + ' place in the Frog Fight weekly tournament!\n'
+      + '👑 ' + kw + ' King victories\n'
+      + '🎁 Your prize: ' + prize.en + ' — already in your account.';
+    const r = await fetch(base + '/bot' + token + '/sendMessage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: String(row.id), text,
+        reply_markup: { inline_keyboard: [[{ text: '🏆 Ver el torneo / See the tournament', web_app: { url: TG_GAME_URL + '?v=' + TG_PVP_BUILD } }]] },
+      }),
+    });
+    const j = await r.json().catch(() => null);
+    if (!(j && j.ok)) console.error('tourney win dm not delivered:', j && j.description);
+    return !!(j && j.ok);
+  } catch (e) { console.error('tourney win dm error:', e && e.message); return false; }
 }
 /* The lazy settlement (the Swamp discipline): the first
    state load after a window's Monday 00:00 Havana close
@@ -16835,8 +16943,18 @@ async function tgTourneyMaybeSettle(now) {
       const ranked = await tgTourneySorted(w.id);
       const prices = await tgGetPrices();
       const slots = tgTourneyPrizeSlots(prices);
-      const rows = ranked.slice(0, 3).map((r, i) => ({ id: r.id, name: r.name, kw: r.kw, kind: slots[i].kind, amount: slots[i].amount, paid: false }));
-      dist = { window: w.id, at: now, rows, done: false };
+      const rows = ranked.slice(0, 3).map((r, i) => {
+        const row = { id: r.id, name: r.name, kw: r.kw, kind: slots[i].kind, amount: slots[i].amount, paid: false };
+        if (slots[i].code) row.code = slots[i].code;
+        return row;
+      });
+      /* GG-2AF255: a place with NO qualifier (nobody scored
+         a manual King win) is recorded as unawarded on the
+         podium instead of vanishing — the record says which
+         places (1-based) paid nobody, and pays them nothing. */
+      const unawarded = [];
+      for (let place = rows.length + 1; place <= 3; place++) unawarded.push(place);
+      dist = { window: w.id, at: now, rows, unawarded, done: false };
       await tgTourneyPodiumSave(dist);
     }
     /* GG-D1510F: the 1st-place Stars are drawn from the
@@ -16859,14 +16977,20 @@ async function tgTourneyMaybeSettle(now) {
       await tgTourneyPodiumSave(dist);
     }
     let paidAny = false;
-    for (const row of dist.rows) {
+    for (let i = 0; i < dist.rows.length; i++) {
+      const row = dist.rows[i];
       if (row.paid) continue;
-      if (Math.floor(Number(row.amount) || 0) > 0) {
+      const credited = Math.floor(Number(row.amount) || 0) > 0;
+      if (credited) {
         await tgTourneyPrizeCredit(row);
         paidAny = true;
       }
       row.paid = true;
       await tgTourneyPodiumSave(dist);
+      /* GG-2AF255: the winner hears it — one DM per winner,
+         after his paid flag is persisted (the DM's own NX
+         claim makes a resumed settle unable to re-send). */
+      if (credited) await tgTourneyWinDm(dist, row, i + 1);
     }
     dist.done = true;
     await tgTourneyPodiumSave(dist);
@@ -16899,7 +17023,7 @@ async function tgTourneyPublic(p, now) {
     try {
       const d = JSON.parse(pRaw);
       if (d && d.done && Array.isArray(d.rows)) {
-        podium = { window: String(d.window || ''), rows: d.rows.map((r) => ({ name: ffrCleanName(r.name), kw: Math.max(0, Math.floor(Number(r.kw) || 0)), kind: ['stars', 'palo', 'huevas'].includes(String(r.kind || '')) ? String(r.kind) : 'stars', amount: Math.max(0, Math.floor(Number(r.amount) || 0)) })) };
+        podium = { window: String(d.window || ''), rows: d.rows.map((r) => ({ name: ffrCleanName(r.name), kw: Math.max(0, Math.floor(Number(r.kw) || 0)), kind: ['stars', 'palo', 'huevas', 'plata', 'boost'].includes(String(r.kind || '')) ? String(r.kind) : 'stars', code: r.code ? String(r.code) : '', amount: Math.max(0, Math.floor(Number(r.amount) || 0)) })) };
       }
     } catch (e) { /* a broken podium reads as none */ }
   }
@@ -17839,7 +17963,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '2e12d3-2';
+const TG_PVP_BUILD = '2af255-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
