@@ -1059,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.13';
+window.GAME_VERSION = '1.0.14';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1296,6 +1296,19 @@ window.GAME_VERSION = '1.0.13';
 #tgEvoSheetPrice{font-size:14px;font-weight:900;color:#ffe9a8;margin:10px 0 0}
 #tgEvoSheetSure{font-size:15px;font-weight:900;color:#ffe9a8;margin:12px 0 0}
 #tgEvoSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+/* GG-5352B6: the per-fighter sheet — opens from a MIS RANAS
+   (Mis luchadores) card tap and carries that one fighter's
+   info, state, real stats and actions (Seleccionar,
+   EVOLUCIONAR via the GG-650440 confirm sheet, ⚡ Acelerar).
+   Same bottom-sheet family as #tgEvoSheet; its z-index (450)
+   sits below the confirm sheet (460) — the fighter sheet
+   closes before the confirm or payment sheet opens anyway. */
+#tgFighterSheet{position:fixed;inset:0;z-index:450;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
+#tgFighterSheet.open{display:flex}
+#tgFighterSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+#tgFighterSheetBody{font-size:14px;line-height:1.45;color:#e9f5ee}
+#tgFighterSheetBody .ffStatLine{margin-top:6px;font-size:13.5px}
+#tgFighterSheetActs{margin-top:12px}
 body.playing #tgStrip{display:none!important}
 </style>
 <div id="tgStrip" aria-label="Balances">
@@ -1639,7 +1652,7 @@ body.playing #tgStrip{display:none!important}
            this page; data comes from the game's own backend
            (?tg=1 tgNfts), never a Terra lookup. -->
       <div id="tonNftBox" style="margin-top:12px">
-        <div class="subTitle" style="margin-bottom:4px">💎 <span id="tonNftTitle">MY GRAM FROGS</span></div>
+        <div class="subTitle" style="margin-bottom:4px">💎 <span id="tonNftTitle">My fighters</span></div>
         <div id="tonNftGate">
           <p class="note" id="tonNftGateNote" style="margin:2px 0 8px"></p>
           <button type="button" class="btn gold" id="tonNftConnectBtn" style="width:100%"></button>
@@ -1655,9 +1668,7 @@ body.playing #tgStrip{display:none!important}
            evolve one of your Frog Fight TON NFTs into its
            glowing evolved form. NO colorway chooser: the color
            is drawn at random on the server when the payment
-           completes (the #tgEvoChooser element below stays in
-           the DOM only so the module's reference never breaks —
-           it renders hidden and empty). The evolutions module
+           completes. The evolutions module
            near the end of this page drives the card: owned NFTs
            with their EVOLVE buttons, the live config price, and
            the pending list with its live countdown + speed-up;
@@ -1673,12 +1684,18 @@ body.playing #tgStrip{display:none!important}
            EVOLVE confirmation sheet (#tgEvoSheet): tapping
            EVOLUCIONAR opens that sheet first (rules + live
            price + ¿Seguro?), and only its confirm hands over
-           to the payment sheet. -->
+           to the payment sheet.
+           GG-5352B6: the two player sections that lived here
+           (🧬 EVOLUCIONES rows + 🧬 TUS EVOLUCIONES) are
+           DELETED from the wallet screen — evolution now lives
+           inside the per-fighter sheet that opens from a
+           MIS RANAS card (#tgFighterSheet, driven by the TON
+           NFT module): info + state + stats + Seleccionar +
+           EVOLUCIONAR / ⚡ Acelerar live there. This box keeps
+           ONLY the owner-only evolution record (#tgEvoAdmin,
+           a passive owner tool gated from the owner panel —
+           never a player section). -->
       <div id="tgEvoBox" style="margin-top:12px">
-        <div class="subTitle" style="margin-bottom:4px">🧬 <span id="tgEvoTitle">EVOLUTIONS</span></div>
-        <div id="tgEvoChooser" style="display:none"></div>
-        <div id="tgEvoList" style="margin-top:10px"></div>
-        <div id="tgEvoMine"></div>
         <div id="tgEvoAdmin" style="display:none;margin-top:10px"></div>
       </div>
       <!-- GG-B4C7B2: LA CUEVA (the Cave) desk — every owned NFT
@@ -2448,6 +2465,24 @@ body.playing #tgStrip{display:none!important}
       <div id="tgEvoSheetSure"></div>
       <button type="button" class="btn gold" id="tgEvoSheetGo" style="width:100%;margin-top:12px;padding:12px"></button>
       <button type="button" class="ghostBtn" id="tgEvoSheetCancel" style="width:100%;margin-top:8px;padding:10px"></button>
+    </div>
+  </div>
+
+<!-- PER-FIGHTER SHEET (GG-5352B6, Goliath): tapping one of
+     your own MIS RANAS cards opens this small sheet for THAT
+     fighter — its art, name and #number, its state badges
+     (evolved / evolving / in the Cave), its real stats, the
+     Seleccionar action (the old card tap), and the evolution
+     actions that used to live in the deleted EVOLUCIONES /
+     TUS EVOLUCIONES sections: EVOLUCIONAR (through the
+     GG-650440 ⚠️ confirm sheet) and, while an evolution is
+     pending, its progress + ⚡ Acelerar. Driven by the TON
+     NFT module (MIS RANAS) near the end of this file. -->
+  <div id="tgFighterSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="tgFighterSheetName">🐸</b><button type="button" id="tgFighterSheetClose" aria-label="Close">✖</button></div>
+      <div id="tgFighterSheetBody"></div>
+      <div id="tgFighterSheetActs"></div>
     </div>
   </div>
 
@@ -8082,7 +8117,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '650440-1';
+const PVP_BUILD = '5352b6-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -9944,7 +9979,21 @@ discountMaxPct of the price);
    falls back — to that wallet's first frog (production's
    finishOwned rule) or to the free frog when it holds none.
    The paste-view is READ-ONLY: its cards never select and
-   never touch the viewer's own fighter. */
+   never touch the viewer's own fighter.
+   GG-5352B6 (Goliath): the section is renamed «Mis
+   luchadores» / "My fighters", and tapping one of your OWN
+   cards no longer selects directly — it opens the
+   per-fighter sheet (#tgFighterSheet, rendered by this
+   module): the fighter's art, name and #number, its state
+   (evolved / evolving + countdown / in the Cave + its stay's
+   real numbers), the player's own fight totals (labelled as
+   the player's — no per-fighter lifetime record exists: the
+   fight records are anti-replay flags), the Seleccionar
+   action (the very same selectFighter the tap used to run)
+   and the evolution actions that used to live in the deleted
+   EVOLUCIONES / TUS EVOLUCIONES sections (EVOLUCIONAR via
+   the evolutions module's confirm sheet, ⚡ Acelerar via the
+   payment sheet). The paste-view cards stay inert. */
 (function(){
   'use strict';
   var API = '/api/luna-games?tg=1';
@@ -9959,12 +10008,19 @@ discountMaxPct of the price);
   var line = document.getElementById('tonNftLine');
   var grid = document.getElementById('tonNftGrid');
   var titleEl = document.getElementById('tonNftTitle');
+  /* GG-5352B6: the per-fighter sheet's elements (its markup
+     sits with the other sheets in the body). */
+  var fSheet = document.getElementById('tgFighterSheet');
+  var fSheetName = document.getElementById('tgFighterSheetName');
+  var fSheetBody = document.getElementById('tgFighterSheetBody');
+  var fSheetActs = document.getElementById('tgFighterSheetActs');
+  var fSheetClose = document.getElementById('tgFighterSheetClose');
 
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function S(){
     return lg() === 'es' ? {
-      title: 'MIS RANAS GRAM',
+      title: 'Mis luchadores',
       gate: 'Conecta tu billetera GRAM y aquí aparecen tus NFT de la colección Frog Fight GRAM.',
       connect: '💎 Conectar billetera GRAM',
       loading: 'Cargando los NFT…',
@@ -9974,14 +10030,25 @@ discountMaxPct of the price);
       backMine: '↩ Mi billetera',
       clear: '✕ Limpiar',
       selTag: '✓ SELECCIONADO',
-      tapHint: 'Toca una rana para que sea tu luchador.',
+      tapHint: 'Toca una rana para ver su ficha.',
       fighterNow: '🐸 {name} es tu luchador ahora — ¡sube y a LUCHAR!',
       yours: 'Tus NFT de Frog Fight GRAM',
       of: ' NFT de la colección',
       terraMsg: 'Esta es la versión GRAM del juego — las direcciones de Terra (terra1…) se miran en el juego de Terra. Aquí pega una dirección GRAM (UQ… / EQ… / 0:…).',
-      badMsg: 'Eso no parece una dirección GRAM (UQ… / EQ… / 0:…).'
+      badMsg: 'Eso no parece una dirección GRAM (UQ… / EQ… / 0:…).',
+      sheetSelect: 'Seleccionar como luchador',
+      sheetCurrent: '✓ TU LUCHADOR ACTUAL',
+      evolveBtn: 'EVOLUCIONAR',
+      speedBtn: 'Acelerar',
+      evolvedTag: '✅ EVOLUCIONADO',
+      evolvingTxt: '🧬 Evolucionando — madura en',
+      colorNames: { red: 'Roja', violet: 'Violeta fluorescente', orange: 'Naranja fluorescente' },
+      halfTag: '🦟 −50% BOTÍN',
+      caveIn: 'En la cueva', caveRuns: 'peleas', caveAccum: 'acumulado', caveLeft: 'quedan',
+      totalsTitle: '📊 Tus totales como jugador',
+      totalsLine: '🥊 {f} peleas · 🏆 {w} victorias · 👑 {k} contra el Rey'
     } : {
-      title: 'MY GRAM FROGS',
+      title: 'My fighters',
       gate: 'Connect your GRAM wallet and your Frog Fight GRAM collection NFTs appear right here.',
       connect: '💎 Connect GRAM wallet',
       loading: 'Loading the NFTs…',
@@ -9991,12 +10058,23 @@ discountMaxPct of the price);
       backMine: '↩ My wallet',
       clear: '✕ Clear',
       selTag: '✓ SELECTED',
-      tapHint: 'Tap a frog to make it your fighter.',
+      tapHint: 'Tap a frog to open its sheet.',
       fighterNow: '🐸 {name} is your fighter now — head back up and FIGHT!',
       yours: 'Your Frog Fight GRAM NFTs',
       of: ' collection NFTs',
       terraMsg: 'This is the GRAM version of the game — Terra addresses (terra1…) belong to the Terra game. Paste a GRAM address here (UQ… / EQ… / 0:…).',
-      badMsg: 'That does not look like a GRAM address (UQ… / EQ… / 0:…).'
+      badMsg: 'That does not look like a GRAM address (UQ… / EQ… / 0:…).',
+      sheetSelect: 'Select as fighter',
+      sheetCurrent: '✓ YOUR CURRENT FIGHTER',
+      evolveBtn: 'EVOLVE',
+      speedBtn: 'Speed up',
+      evolvedTag: '✅ EVOLVED',
+      evolvingTxt: '🧬 Evolving — matures in',
+      colorNames: { red: 'Red', violet: 'Fluorescent Violet', orange: 'Fluorescent Orange' },
+      halfTag: '🦟 −50% BOUNTY',
+      caveIn: 'In the cave', caveRuns: 'runs', caveAccum: 'accumulated', caveLeft: 'left',
+      totalsTitle: '📊 Your totals as a player',
+      totalsLine: '🥊 {f} fights · 🏆 {w} wins · 👑 {k} King wins'
     };
   }
   function isTonAddr(a){
@@ -10149,6 +10227,178 @@ discountMaxPct of the price);
     stat(S().fighterNow.replace('{name}', tk.name));
   }
 
+  /* ---- GG-5352B6: the per-fighter sheet ----
+     Opens from a tap on one of the connected wallet's OWN
+     cards (the paste-view's cards stay inert). Everything the
+     deleted EVOLUCIONES / TUS EVOLUCIONES sections did is
+     reachable here, per fighter:
+       · EVOLUCIONAR → the evolutions module's GG-650440 ⚠️
+         confirm sheet (window.__tgEvoOpenConfirm), whose
+         confirm runs the exact payment flow as before;
+       · a pending evolution's progress (live countdown off
+         the server readyAt, ticked by the evolutions module's
+         document-wide data-evo-cd ticker) + ⚡ Acelerar →
+         tgSheetOpen('evospeed', addr), the same call the old
+         rows fired;
+       · an evolved fighter reads ✅ EVOLUCIONADO (+ its drawn
+         color) and offers no evolve action;
+       · a fighter in the Cave shows its stay's REAL numbers
+         (the tgPublic.cave view: runs fought, wins, King
+         kills, accumulated GRAM, time left) and NO evolve
+         action — the cave lock forbids it, as the server
+         enforces; Seleccionar stays (selection was never
+         cave-locked — the lock bites at fight start).
+     STATS honesty: there is NO per-fighter lifetime fight
+     record anywhere in the system (the fight records are
+     anti-replay flags), so the sheet's totals block shows
+     the PLAYER's aggregates off the state push
+     (window.__tgMyTotals), labelled as the player's. The
+     only per-fighter numbers shown are the fighter's own
+     evolution record and its current cave stay — both real. */
+  var sheetAddr = ''; /* address of the fighter whose sheet is open ('' = closed) */
+  function evoEntOf(it){
+    try { return (window.__tgEvoByAddr && it.address) ? (window.__tgEvoByAddr[String(it.address).toLowerCase()] || window.__tgEvoByAddr[String(it.address)]) : null; } catch (e) { return null; }
+  }
+  function caveStayOf(it){
+    try { return window.__tgCaveStayFor ? window.__tgCaveStayFor(it.address) : null; } catch (e) { return null; }
+  }
+  function shortAddr(a){ a = String(a || ''); return a.length > 14 ? (a.slice(0, 8) + '…' + a.slice(-4)) : a; }
+  function fmtClock(ms){
+    if (!(ms > 0)) ms = 0;
+    var s = Math.floor(ms / 1000);
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+    function p2(n){ return String(n).padStart(2, '0'); }
+    return p2(h) + ':' + p2(m) + ':' + p2(ss);
+  }
+  function fmtGram(nano){
+    var g = Number(nano || 0) / 1e9;
+    return (Math.round(g * 100000) / 100000).toString() + ' GRAM';
+  }
+  /* the ⚡ label's price — the evolutions module's own rule
+     (live evoSpeedStars, 50 as the last resort), so the sheet
+     quotes exactly what the deleted rows quoted. */
+  function speedStarsLbl(){
+    var v = Number(window.__tgPrices && window.__tgPrices.evoSpeedStars);
+    return (Number.isFinite(v) && v > 0) ? Math.round(v) : 50;
+  }
+  function openFighterSheet(it){
+    if (!curMine || !it || !fSheet) return;
+    sheetAddr = String(it.address || '');
+    renderFighterSheet();
+    fSheet.classList.add('open');
+  }
+  function closeFighterSheet(){
+    sheetAddr = '';
+    if (fSheet) fSheet.classList.remove('open');
+  }
+  window.__tgFighterSheetRefresh = function(){ if (sheetAddr) renderFighterSheet(); };
+  function renderFighterSheet(){
+    if (!fSheet || !sheetAddr) return;
+    var it = null;
+    (curItems || []).forEach(function(x){ if (String(x.address || '') === sheetAddr) it = x; });
+    if (!it) { closeFighterSheet(); return; }
+    var s = S();
+    var ix = Math.max(0, Math.floor(Number(it.index) || 0));
+    var uid = 'T:' + ix;
+    var e = evoEntOf(it);
+    var evoReady = !!(e && e.state === 'ready');
+    var evoPending = !!(e && e.state !== 'ready');
+    var stay = caveStayOf(it);
+    if (fSheetName) fSheetName.textContent = it.name || ('Frog Fighter #' + (ix + 1));
+    /* ---- body: art + identity + state + real stats ---- */
+    fSheetBody.innerHTML = '';
+    var top = document.createElement('div');
+    top.style.cssText = 'display:flex;gap:10px;align-items:center;text-align:left';
+    var tileImg = (evoReady && e) ? ((window.__tgEvoArtPath && window.__tgEvoArtPath(e, { addr: it.address, cls: it.cls })) || it.image) : it.image;
+    if (tileImg) {
+      var im = document.createElement('img');
+      im.src = tileImg; im.alt = ''; im.loading = 'lazy';
+      im.style.cssText = 'width:76px;height:76px;object-fit:cover;border-radius:10px;background:#0d2417;flex:none';
+      im.onerror = function(){ im.style.display = 'none'; };
+      top.appendChild(im);
+    }
+    var info = document.createElement('div');
+    info.style.cssText = 'flex:1;min-width:0';
+    info.innerHTML = '<div style="font-size:15px;font-weight:900;line-height:1.3">' + escH(it.name || ('Frog Fighter #' + (ix + 1))) + '</div>' +
+      '<div style="font-size:12px;color:#ffe9a8;font-weight:800">#' + ix + '</div>' +
+      '<div style="font-size:11px;color:#c5dbce;font-weight:700">' + escH(shortAddr(it.address)) + '</div>';
+    top.appendChild(info);
+    fSheetBody.appendChild(top);
+    var lines = '';
+    if (evoReady) lines += '<div class="ffStatLine" style="color:#c9a7ff;font-weight:900">' + escH(s.evolvedTag) + (e.color ? ' · ' + escH(s.colorNames[e.color] || e.color) : '') + '</div>';
+    if (evoPending) lines += '<div class="ffStatLine" style="color:#ffe9a8;font-weight:800">' + escH(s.evolvingTxt) + ' <span data-evo-cd="' + Number(e.readyAt || 0) + '" style="color:#ffe9a8;font-weight:900">' + fmtClock(Number(e.readyAt || 0) - Date.now()) + '</span></div>';
+    if (it.halfPay) lines += '<div class="ffStatLine" style="color:#ffd9a8;font-weight:800">' + escH(s.halfTag) + '</div>';
+    if (stay) {
+      lines += '<div class="ffStatLine" style="color:#ffe9a8;font-weight:800">🏔️ ' + escH(s.caveIn) + ' · ' + Math.max(0, Math.floor(Number(stay.runsFought) || 0)) + '/' + Math.max(0, Math.floor(Number(stay.runs) || 0)) + ' ' + escH(s.caveRuns) +
+        ' · 🏆 ' + Math.max(0, Math.floor(Number(stay.wins) || 0)) + ' · 👑 ' + Math.max(0, Math.floor(Number(stay.kingKills) || 0)) +
+        '<br>' + escH(fmtGram(stay.gramNano)) + ' ' + escH(s.caveAccum) + ' · ' + escH(s.caveLeft) + ' <span data-cave-cd="' + Number(stay.endsAt || 0) + '" style="font-weight:900">' + fmtClock(Math.max(0, Number(stay.endsAt || 0) - Date.now())) + '</span></div>';
+    }
+    var T = null;
+    try { T = window.__tgMyTotals || null; } catch (err) { T = null; }
+    if (T) {
+      lines += '<div class="ffStatLine" style="color:#c5dbce"><b style="color:#e9f5ee">' + escH(s.totalsTitle) + '</b><br>' +
+        escH(s.totalsLine.replace('{f}', T.fights).replace('{w}', T.wins).replace('{k}', T.kingWins)) + '</div>';
+    }
+    if (lines) {
+      var lb = document.createElement('div');
+      lb.innerHTML = lines;
+      fSheetBody.appendChild(lb);
+    }
+    /* ---- actions: select, then the evolution block ---- */
+    fSheetActs.innerHTML = '';
+    if (selUid() === uid) {
+      var cur = document.createElement('div');
+      cur.style.cssText = 'text-align:center;font-size:13px;font-weight:900;color:#0b1712;background:#e8c15a;border-radius:10px;padding:10px';
+      cur.textContent = s.sheetCurrent;
+      fSheetActs.appendChild(cur);
+    } else {
+      var sb = document.createElement('button');
+      sb.type = 'button'; sb.className = 'btn gold';
+      sb.style.cssText = 'width:100%;padding:12px';
+      sb.textContent = '🐸 ' + s.sheetSelect;
+      sb.addEventListener('click', function(){ closeFighterSheet(); selectFighter(uid); });
+      fSheetActs.appendChild(sb);
+    }
+    if (stay) {
+      var lk = document.createElement('p');
+      lk.className = 'note'; lk.style.margin = '10px 0 0';
+      lk.textContent = (window.__tgCaveLockMsg ? window.__tgCaveLockMsg(it.address) : '') || ('🏔️ ' + s.caveIn);
+      fSheetActs.appendChild(lk);
+    } else if (evoPending) {
+      var ab = document.createElement('button');
+      ab.type = 'button'; ab.className = 'btn gold';
+      ab.style.cssText = 'width:100%;margin-top:8px;padding:11px';
+      ab.textContent = '⚡ ' + s.speedBtn + ' · ⭐ ' + speedStarsLbl();
+      ab.addEventListener('click', function(){ var a = it.address; closeFighterSheet(); if (window.tgSheetOpen) window.tgSheetOpen('evospeed', a); });
+      fSheetActs.appendChild(ab);
+    } else if (!evoReady) {
+      var eb = document.createElement('button');
+      eb.type = 'button'; eb.className = 'btn gold';
+      eb.style.cssText = 'width:100%;margin-top:8px;padding:11px';
+      eb.textContent = '🧬 ' + s.evolveBtn;
+      eb.addEventListener('click', function(){
+        var a = it.address;
+        closeFighterSheet();
+        if (window.__tgEvoOpenConfirm) window.__tgEvoOpenConfirm(a);
+        else if (window.tgSheetOpen) window.tgSheetOpen('evo', a);
+      });
+      fSheetActs.appendChild(eb);
+    }
+  }
+  if (fSheetClose) fSheetClose.addEventListener('click', closeFighterSheet);
+  if (fSheet) fSheet.addEventListener('click', function(ev){ if (ev.target === fSheet) closeFighterSheet(); });
+  /* the cave countdown inside an open sheet ticks locally
+     (the evolution countdown rides the evolutions module's
+     document-wide data-evo-cd ticker). */
+  setInterval(function(){
+    if (!fSheet || !sheetAddr) return;
+    var spans = fSheet.querySelectorAll('[data-cave-cd]');
+    for (var i = 0; i < spans.length; i++) {
+      var end = Number(spans[i].getAttribute('data-cave-cd') || 0);
+      spans[i].textContent = fmtClock(Math.max(0, end - Date.now()));
+    }
+  }, 1000);
+
   function render(){
     var s = S();
     if (titleEl) titleEl.textContent = s.title;
@@ -10166,6 +10416,7 @@ discountMaxPct of the price);
       if (line) line.textContent = '';
       loadedFor = '';
       curItems = null; curMine = false;
+      closeFighterSheet(); /* GG-5352B6: no wallet, no sheet */
       return;
     }
     if (t !== loadedFor && !loading) load(t);
@@ -10240,7 +10491,9 @@ discountMaxPct of the price);
         tag.textContent = s.selTag;
         card.appendChild(tag);
       }
-      if (curMine) card.onclick = function(){ selectFighter(uid); };
+      /* GG-5352B6: the tap opens the per-fighter sheet; the
+         selection itself lives inside it (selectFighter). */
+      if (curMine) card.onclick = function(){ openFighterSheet(it); };
       grid.appendChild(card);
     });
     grid.style.display = 'grid';
@@ -10320,16 +10573,17 @@ discountMaxPct of the price);
   setInterval(syncWallet, 1500);
   /* GG-94398A: when the evolutions module's map changes (a
      state push landed), repaint the grid so the 🧬 tags and
-     evolved thumbs appear without waiting for a reload. */
+     evolved thumbs appear without waiting for a reload.
+     GG-5352B6: an open per-fighter sheet re-renders with it. */
   var paintEvoSig = '';
   setInterval(function(){
     try {
       var sig = window.__tgEvoSig ? window.__tgEvoSig() : '';
-      if (sig !== paintEvoSig) { paintEvoSig = sig; if (curItems && curItems.length) paintGrid(); }
+      if (sig !== paintEvoSig) { paintEvoSig = sig; if (curItems && curItems.length) paintGrid(); if (sheetAddr) renderFighterSheet(); }
     } catch (e) {}
   }, 1500);
   var ls = document.getElementById('langSel');
-  if (ls) ls.addEventListener('change', function(){ setTimeout(render, 80); });
+  if (ls) ls.addEventListener('change', function(){ setTimeout(function(){ render(); if (sheetAddr) renderFighterSheet(); }, 80); });
 
   if (window.__tonNftBootAddr && isTonAddr(window.__tonNftBootAddr)) viewAddr = String(window.__tonNftBootAddr);
   syncWallet();
@@ -10621,6 +10875,11 @@ discountMaxPct of the price);
   function applyState(d){
     if (!d || !d.tg) return;
     ST = d;
+    /* GG-5352B6: the player's own fight totals off the same
+       push (tgPublic's wins / fights / kingWins — PLAYER-level
+       aggregates; no per-fighter lifetime record exists) for
+       the per-fighter sheet's clearly-labelled totals block. */
+    window.__tgMyTotals = { fights: Math.max(0, Math.floor(Number(d.fights) || 0)), wins: Math.max(0, Math.floor(Number(d.wins) || 0)), kingWins: Math.max(0, Math.floor(Number(d.kingWins) || 0)) };
     /* GG-9D4349: the server's env verdict rides every state
        push — 'test' raises the TEST MODE banner + locks (see
        the banner block at the top of <body>). */
@@ -13788,13 +14047,25 @@ discountMaxPct of the price);
    evolutions (pending + ready) from the owner-only
    tgEvoDeliveries read — no action is required or offered
    there. ES + EN; every other language falls back to EN, like
-   the other TON modules. */
+   the other TON modules.
+   GG-5352B6: the module no longer renders ANY player section
+   — the wallet screen's 🧬 EVOLUCIONES rows and 🧬 TUS
+   EVOLUCIONES list are deleted. What remains here is the
+   machinery everything else reads: the server state + the
+   by-address map, the art resolvers, the 24h lock helpers,
+   the GG-650440 EVOLVE confirmation sheet (now opened from
+   the per-fighter sheet through window.__tgEvoOpenConfirm),
+   the live countdown ticker (document-wide since this task:
+   the per-fighter sheet carries data-evo-cd spans too) and
+   the owner-only record above. */
 (function(){
   'use strict';
   var box = document.getElementById('tgEvoBox');
   if (!box) return;
-  var titleEl = document.getElementById('tgEvoTitle');
-  var chooserEl = document.getElementById('tgEvoChooser');
+  /* GG-5352B6: the screen's title / chooser / list / mine
+     elements are GONE with the two deleted sections — the
+     module keeps the server state, the art/lock maps, the
+     GG-650440 confirm sheet and the owner-only record. */
   /* GG-650440: the confirm sheet's elements (its markup sits
      with the other sheets in the body); the screen's old note
      and price-line elements (#tgEvoNote / #tgEvoPrice) are
@@ -13806,8 +14077,6 @@ discountMaxPct of the price);
   var sheetGoEl = document.getElementById('tgEvoSheetGo');
   var sheetCancelEl = document.getElementById('tgEvoSheetCancel');
   var sheetCloseEl = document.getElementById('tgEvoSheetClose');
-  var listEl = document.getElementById('tgEvoList');
-  var mineEl = document.getElementById('tgEvoMine');
   var adminEl = document.getElementById('tgEvoAdmin');
 
   var evos = [];
@@ -13848,7 +14117,7 @@ discountMaxPct of the price);
       evolving: '⏳ EVOLVING',
       matures: 'Matures in',
       yourEvos: 'YOUR EVOLUTIONS',
-      none: 'Connect your GRAM wallet — your collection frogs appear in MY GRAM FROGS and can be evolved here.',
+      none: 'Connect your GRAM wallet — your collection frogs appear in My fighters and can be evolved here.',
       noEvos: 'You have no evolutions yet.',
       colors: { red: 'Red', violet: 'Fluorescent Violet', orange: 'Fluorescent Orange' },
       adminTitle: '🧬 EVOLUTION RECORD',
@@ -14096,109 +14365,23 @@ discountMaxPct of the price);
   if (sheetCancelEl) sheetCancelEl.addEventListener('click', closeConfirm);
   if (sheetCloseEl) sheetCloseEl.addEventListener('click', closeConfirm);
   if (sheetEl) sheetEl.addEventListener('click', function(e){ if (e.target === sheetEl) closeConfirm(); });
+  /* GG-5352B6: the per-fighter sheet's EVOLUCIONAR button
+     opens this same confirm sheet — the sections that used to
+     host the button are gone, the flow is not. */
+  window.__tgEvoOpenConfirm = openConfirm;
 
   function render(){
-    var s = S();
-    if (titleEl) titleEl.textContent = s.title;
     /* GG-650440: the screen carries NO note and NO price line
        anymore — an open confirm sheet re-fills from the same
        strings and live prices instead, so a price move lands
-       there exactly like it used to land on the screen. */
+       there exactly like it used to land on the screen.
+       GG-5352B6: the EVOLUCIONES rows and the TUS EVOLUCIONES
+       list that rendered here are DELETED with their sections
+       — the per-fighter sheet (TON NFT module) carries the
+       evolve / speed-up actions now, through this module's
+       confirm sheet and the payment sheet. render() keeps
+       only the confirm-sheet refill and the owner record. */
     if (sheetEl && sheetEl.classList.contains('open')) fillSheet();
-    /* GG-9888D4: there is NO colorway chooser anymore — the
-       color is a server-side draw at payment completion. The
-       chooser element stays hidden and empty. */
-    if (chooserEl) { chooserEl.innerHTML = ''; chooserEl.style.display = 'none'; }
-    /* owned NFTs + their evolve buttons */
-    if (listEl) {
-      listEl.innerHTML = '';
-      var tks = tokens();
-      if (!tks.length) {
-        var none = document.createElement('p');
-        none.className = 'note'; none.style.margin = '2px 0 0';
-        none.textContent = s.none;
-        listEl.appendChild(none);
-      }
-      tks.forEach(function(tk){
-        var e = evoOf(tk);
-        var row = document.createElement('div');
-        row.style.cssText = 'display:flex;align-items:center;gap:10px;background:#0b1712;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:8px;margin-top:8px';
-        var im = document.createElement('img');
-        im.src = (e && e.state === 'ready') ? (evoArtPath(e, tk) || tk.img || '') : (tk.img || '');
-        im.alt = ''; im.loading = 'lazy';
-        im.style.cssText = 'width:52px;height:52px;object-fit:cover;border-radius:8px;background:#0d2417;flex:none';
-        im.onerror = function(){ im.style.display = 'none'; };
-        row.appendChild(im);
-        var mid = document.createElement('div');
-        mid.style.cssText = 'flex:1;text-align:left;min-width:0';
-        mid.innerHTML = '<div style="font-size:13px;font-weight:800;line-height:1.3">' + escH(tk.name || '') + '</div>' +
-          '<div style="font-size:11px;color:#c5dbce;font-weight:700">' + escH(shortAddr(tk.addr)) + '</div>';
-        row.appendChild(mid);
-        var right = document.createElement('div');
-        right.style.cssText = 'flex:none;text-align:right';
-        if (e && e.state === 'ready') {
-          right.innerHTML = '<span style="font-size:12px;font-weight:900;color:#c9a7ff">' + s.ready + '</span>';
-        } else if (e) {
-          right.innerHTML = lockChip(e);
-          var sb = document.createElement('button');
-          sb.type = 'button'; sb.className = 'btn gold';
-          sb.style.cssText = 'margin-top:6px;padding:7px 12px;font-size:12.5px';
-          sb.textContent = '⚡ ' + s.speed + ' · ⭐ ' + speedStars();
-          sb.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('evospeed', tk.addr); });
-          right.appendChild(sb);
-        } else {
-          var eb = document.createElement('button');
-          eb.type = 'button'; eb.className = 'btn gold';
-          eb.style.cssText = 'padding:8px 14px;font-size:13px';
-          eb.textContent = '🧬 ' + s.evolve;
-          eb.addEventListener('click', function(){ openConfirm(tk.addr); });
-          right.appendChild(eb);
-        }
-        row.appendChild(right);
-        listEl.appendChild(row);
-      });
-    }
-    /* the player's own evolutions (server state, incl. any
-       whose NFT has since left the wallet) */
-    if (mineEl) {
-      mineEl.innerHTML = '';
-      if (evos.length) {
-        var hd = document.createElement('div');
-        hd.className = 'subTitle';
-        hd.style.cssText = 'margin:12px 0 4px;font-size:13px';
-        hd.textContent = '🧬 ' + s.yourEvos;
-        mineEl.appendChild(hd);
-        evos.forEach(function(e){
-          var row = document.createElement('div');
-          row.style.cssText = 'display:flex;align-items:center;gap:10px;background:#0b1712;border:1px solid rgba(201,167,255,.35);border-radius:12px;padding:8px;margin-top:8px';
-          var im = document.createElement('img');
-          im.src = evoArtPath(e); im.alt = ''; im.loading = 'lazy';
-          im.style.cssText = 'width:52px;height:52px;object-fit:cover;border-radius:8px;background:#0d2417;flex:none';
-          im.onerror = function(){ im.style.display = 'none'; };
-          row.appendChild(im);
-          var mid = document.createElement('div');
-          mid.style.cssText = 'flex:1;text-align:left;min-width:0';
-          mid.innerHTML = '<div style="font-size:13px;font-weight:800;line-height:1.3">' + escH(nameFor(e.addr) || shortAddr(e.addr)) + '</div>' +
-            '<div style="font-size:11px;color:#c9a7ff;font-weight:800">' + escH(s.colors[e.color] || e.color) + '</div>';
-          row.appendChild(mid);
-          var right = document.createElement('div');
-          right.style.cssText = 'flex:none;text-align:right';
-          if (e.state === 'ready') {
-            right.innerHTML = '<span style="font-size:12px;font-weight:900;color:#c9a7ff">' + s.ready + '</span>';
-          } else {
-            right.innerHTML = lockChip(e);
-            var sb2 = document.createElement('button');
-            sb2.type = 'button'; sb2.className = 'btn gold';
-            sb2.style.cssText = 'margin-top:6px;padding:7px 12px;font-size:12.5px';
-            sb2.textContent = '⚡ ' + s.speed + ' · ⭐ ' + speedStars();
-            sb2.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('evospeed', e.addr); });
-            right.appendChild(sb2);
-          }
-          row.appendChild(right);
-          mineEl.appendChild(row);
-        });
-      }
-    }
     renderAdmin();
   }
 
@@ -14247,9 +14430,11 @@ discountMaxPct of the price);
 
   /* LIVE countdowns: one tick per second rewrites every pending
      timer from its server readyAt; a timer that runs out reads
-     ✅ (the server's own state flips on the next state push). */
+     ✅ (the server's own state flips on the next state push).
+     GG-5352B6: document-wide — the per-fighter sheet carries
+     data-evo-cd spans outside #tgEvoBox now. */
   setInterval(function(){
-    var spans = box.querySelectorAll('[data-evo-cd]');
+    var spans = document.querySelectorAll('[data-evo-cd]');
     for (var i = 0; i < spans.length; i++) {
       var readyAt = Number(spans[i].getAttribute('data-evo-cd') || 0);
       var left = readyAt - Date.now();
@@ -19517,6 +19702,17 @@ discountMaxPct of the price);
     for (var i = 0; i < cave.stays.length; i++) if (cave.stays[i].addr === r) return S().lockMsg;
     return '';
   };
+  /* GG-5352B6: the per-fighter sheet (TON NFT module) reads
+     the fighter's CURRENT cave stay through here — the same
+     tgPublic.cave view this desk renders (runs fought, wins /
+     losses / King kills of THIS stay, accumulated GRAM, time
+     left). Null when the fighter is not in the Cave. */
+  window.__tgCaveStayFor = function(addr){
+    if (!cave || !Array.isArray(cave.stays)) return null;
+    var r = rawOf(addr); if (!r) return null;
+    for (var i = 0; i < cave.stays.length; i++) if (cave.stays[i].addr === r) return cave.stays[i];
+    return null;
+  };
   /* GG-635728: the PER-HOUR rest-skip price as the SERVER
      serves it on the cave view (restSkipHourHuevas), the live
      config as a fallback, 10 as the last resort. */
@@ -19565,6 +19761,8 @@ discountMaxPct of the price);
     if (d && d.freeLeft != null) freeNow = Math.max(0, Math.floor(Number(d.freeLeft) || 0));
     if (d && d.bonus != null) bonusNow = Math.max(0, Math.floor(Number(d.bonus) || 0));
     render();
+    /* GG-5352B6: an open per-fighter sheet follows the stay. */
+    try { if (window.__tgFighterSheetRefresh) window.__tgFighterSheetRefresh(); } catch (e) {}
   };
   function post(action, extra){
     var body = { action: action, initData: INIT };
