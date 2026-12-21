@@ -15705,7 +15705,12 @@ function tgBlankPlayer(id, now) {
        King kills never touch it), the brillante source. It
        starts at 0 on every record, old ones included (the
        field is simply absent there and reads as 0). */
-    moskLife: 0, moskKingWins: 0, moskPalo: 0, moskPlata: 0, moskBrill: 0, moskPaloWm: 0, moskPlataWm: 0, moskBrillWm: 0 };
+    moskLife: 0, moskKingWins: 0, moskPalo: 0, moskPlata: 0, moskBrill: 0, moskPaloWm: 0, moskPlataWm: 0, moskBrillWm: 0,
+    /* GG-CD5A9E: GHOST PvP record — display-only counters
+       (ghostW/ghostL = my attacks, ghostDefW/ghostDefL = my
+       frog defending while I was offline). Nothing else in
+       the game reads them: no ladder, no missions, no money. */
+    ghostW: 0, ghostL: 0, ghostDefW: 0, ghostDefL: 0 };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -15811,6 +15816,8 @@ async function tgPublic(p, s, xUrl) {
     evolvedAddrs: evosServed.filter((e) => e.state === 'ready').map((e) => e.addr), /* GG-94398A: the derived ready-evolved address set (GG-A6DDA7: from the same served list) */
     cycle: cyc.id, cycleEnds: cyc.ends,
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
+    ghostW: Math.max(0, Math.floor(Number(p.ghostW) || 0)), ghostL: Math.max(0, Math.floor(Number(p.ghostL) || 0)),
+    ghostDefW: Math.max(0, Math.floor(Number(p.ghostDefW) || 0)), ghostDefL: Math.max(0, Math.floor(Number(p.ghostDefL) || 0)), /* GG-CD5A9E: the ghost-PvP record rides hello/state so the page paints the player's own ghost line — display only */
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
     /* GG-DCE957: the M4 referral mission's board fields — claimed
        stamp off the day state, progress off the player record's
@@ -17691,7 +17698,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '5c9208-1';
+const TG_PVP_BUILD = 'cd5a9e-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -18110,6 +18117,197 @@ async function tgMintPaidDm(order) {
     if (!(j && j.ok)) console.error('mint paid dm not delivered:', j && j.description);
     return !!(j && j.ok);
   } catch (e) { console.error('mint paid dm error:', e && e.message); return false; }
+}
+/* ============================================================
+   GG-CD5A9E (Goliath): GHOST PvP — free asynchronous fights
+   against a real player's frog. From the ranking, a player
+   taps 👻 on a rival's row: the server builds the defender's
+   descriptor from HIS record + live ownership (never from
+   anything the challenger sends about him), the challenger's
+   device runs the fight on the local engine (the GG-5C9208
+   sparring pattern — NOT a TG_PVP match), and the result is
+   reported back: recorded on both players' ghost counters
+   (display only) and DM'd to the defender by the bot.
+   NO money anywhere: no stake, no credit, no Swamp, no
+   commission/referral; and NO effect on the ladder order,
+   daily state, missions, moskito counters, cave, the
+   weekend/monthly tournaments, the streak or the pond.
+   One RECORDED match per pair per ET day
+   (tg:ghostday:<challenger>:<defender>:<etDay>); repeat
+   fights the same day are allowed but unrecorded — the
+   defender DM still fires (he always hears about it).
+   Sessions: tg:ghost:<id> {challenger, defender, at,
+   expiresAt, recorded} with a 30-minute TTL; the report is
+   exactly-once via an NX claim (tg:ghostrep:<id>) and the
+   defender DM exactly-once via its own NX claim
+   (tg:ghostdm:<id>) — the tgMintPaidDm pattern. */
+const TG_GHOST_TTL_SEC = 1800;
+/* The boost effect table the PAGE fights with (FFB_BASE /
+   FFB_PREM in frog-fight-ton/index.html), mirrored so the
+   ghost aggregate is computed from the same numbers a real
+   fight would use — with the owner's live fight.fx overrides
+   merged per key, exactly as the page merges them. The two
+   families' codes never overlap. */
+const TG_GHOST_FX_BASE = {
+  LILY: { def: 5 }, GPILL: { agi: 5 }, PADS: { atk: 6 }, LEGS: { atk: 3, def: 3 },
+  RPILL: { atk: 8, def: 8, agi: 8 }, TONGUE: { spc: 5 }, FORCE: { kb: 100 },
+  WINGS: { agi: 12 }, X2: { x2: 1 },
+  SILVER: { def: 12, agi: 4 }, GOLD: { atk: 12, def: 6 },
+  DIAMOND: { atk: 16, def: 16, agi: 16 }, CRIMSON: { atk: 14, def: 10, agi: 4 },
+};
+async function tgGhostFxTable() {
+  const base = {};
+  for (const code of Object.keys(TG_GHOST_FX_BASE)) base[code] = { ...TG_GHOST_FX_BASE[code] };
+  try {
+    const pub = await frogCtlPublic();
+    const fx = pub && pub.settings && pub.settings.fight && pub.settings.fight.fx;
+    if (fx) for (const code of Object.keys(base)) {
+      const o = fx[code];
+      if (!o || typeof o !== 'object') continue;
+      for (const k of ['atk', 'def', 'agi', 'spc', 'kb']) {
+        const v = Number(o[k]);
+        if (Number.isFinite(v)) base[code][k] = v;
+      }
+    }
+  } catch (e) { /* the static table stands */ }
+  return base;
+}
+/* The defender's equipped-boost aggregate, computed exactly
+   the way the page's ffbRecompute computes it for a real
+   fight: per equipped live instance, base fx scaled by the
+   Frogwitch rarity multiplier (consumables only — the
+   premium scales never scale), rounded to 0.1; an equipped
+   X2 duplicates the strongest OTHER equipped line (its kb
+   included). Returns { boost, eq } — eq is the equipped
+   list [{code, rarity}] the descriptor carries along. */
+async function tgGhostBoostTotals(p, now) {
+  tgBoostsClean(p, now);
+  tgEqBoostsClean(p);
+  const table = await tgGhostFxTable();
+  const liveByKey = new Map((Array.isArray(p.boosts) ? p.boosts : []).map((b) => [tgEqKey(b), b]));
+  const tot = { atk: 0, def: 0, agi: 0, spc: 0, kb: 0 };
+  const eq = [];
+  let bestOther = null, hasX2 = false;
+  for (const e of (Array.isArray(p.eqBoosts) ? p.eqBoosts : [])) {
+    const inst = liveByKey.get(tgEqKey(e));
+    if (!inst) continue;
+    const rarity = inst.coll === 'ffb' ? tgBoostRarity(inst) : 0;
+    eq.push({ code: inst.code, rarity });
+    const fx = table[inst.code];
+    if (!fx) continue;
+    if (fx.x2) { hasX2 = true; continue; }
+    const mult = [1, 1.5, 3, 6][rarity] || 1;
+    const line = { atk: 0, def: 0, agi: 0, spc: 0, kb: 0 };
+    for (const k of ['atk', 'def', 'agi', 'spc', 'kb']) line[k] = Math.round((Number(fx[k]) || 0) * mult * 10) / 10;
+    for (const k of ['atk', 'def', 'agi', 'spc', 'kb']) tot[k] += line[k];
+    const sum = line.atk + line.def + line.agi + line.spc;
+    if (!bestOther || sum > bestOther.sum) bestOther = { line, sum };
+  }
+  if (hasX2 && bestOther) for (const k of ['atk', 'def', 'agi', 'spc', 'kb']) tot[k] += bestOther.line[k];
+  for (const k of ['atk', 'def', 'agi', 'spc']) tot[k] = Math.max(0, Math.min(100, Math.round(tot[k] * 10) / 10));
+  tot.kb = Math.max(0, Math.min(200, Math.round(tot.kb * 10) / 10));
+  return { boost: tot, eq };
+}
+/* Builds the ghost defender descriptor from the defender's
+   OWN record + live ownership (tgNftsFor) — the challenger
+   contributes nothing but the target id. Fighter selection
+   mirrors what a rival would meet in a real fight: his
+   READY-evolved fighter if he has one (lowest index), else
+   his lowest-index NFT. maxHp is the TON surface's 100 (the
+   Amphibians HP perk does not exist on this surface — a real
+   PvP descriptor here carries 100 too). Evolution art/cutout
+   follow the same server mirror as everywhere (the
+   FFMETA_EVO_ART_OVERRIDE painting; its cutout is the
+   painting's own -cut derivation, as in TG_EVO_CUT_OVERRIDE;
+   a ready evolution without an override painting defends
+   with its own class art — never a stranger frog). Returns
+   { descriptor } or { error, reason }. */
+async function tgGhostDescriptor(defP, now) {
+  const wRaw = tgTonRaw(defP.wallet || '');
+  if (!wRaw) return { error: 'ghost_no_fighter' };
+  const items = await tgNftsFor(wRaw, defP.wallet);
+  if (!items.length) return { error: 'ghost_no_fighter' };
+  const evos = await tgEvosServed(defP, now);
+  const evoByAddr = new Map(evos.map((e) => [e.addr, e]));
+  let item = null;
+  for (const it of items) {
+    const ev = evoByAddr.get(tgTonRaw(it.address));
+    if (ev && ev.state === 'ready') { item = it; break; }
+  }
+  if (!item) item = items[0];
+  const raw = tgTonRaw(item.address);
+  const evo = evoByAddr.get(raw) || null;
+  if (tgCaveLockFor(defP, raw)) return { error: 'ghost_busy', reason: 'cave' };
+  if (evo && evo.state === 'pending') return { error: 'ghost_busy', reason: 'evo' };
+  const evolved = !!(evo && evo.state === 'ready');
+  const cls = String(item.cls || 'green');
+  const evoArt = evolved ? (FFMETA_EVO_ART_OVERRIDE[raw] || '') : '';
+  const cut = evoArt
+    ? evoArt.replace('newfrog-art/', 'newfrog-fight/').replace(/\.webp$/, '-cut.webp')
+    : 'newfrog-fight/' + cls + '.webp';
+  const art = evolved
+    ? (evoArt || 'newfrog-art/' + cls + '.webp')
+    : (/^https:\/\//i.test(String(item.image || '')) ? String(item.image) : 'newfrog-art/' + cls + '.webp');
+  const agg = await tgGhostBoostTotals(defP, now);
+  const core = ffpvpCleanFighter({
+    name: ffrCleanName(defP.name) || 'PLAYER',
+    label: String(item.name || '').slice(0, 40) || 'Frog Fighter',
+    skin: cls, maxHp: 100, boost: agg.boost, cutUrl: cut, artUrl: art, bg: tgBgSelView(defP),
+  }, 'RIVAL');
+  if (!core) return { error: 'ghost_no_fighter' };
+  core.addr = raw;
+  core.evolved = evolved;
+  core.evoColor = evolved ? String(evo.color || '') : '';
+  core.eq = agg.eq;
+  return { descriptor: core };
+}
+async function tgGhostGet(id) {
+  if (!/^[a-z0-9]{6,40}$/.test(String(id || ''))) return null;
+  try {
+    const r = await packPipeline([['GET', tgKey('ghost:' + id)]]);
+    const raw = r && r[0] && r[0].result;
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    return s && typeof s === 'object' && s.id ? s : null;
+  } catch (e) { return null; }
+}
+/* The defender's ghost-result DM — exactly once per session
+   (NX claim before the send, the tgMintPaidDm pattern),
+   fired whether the match counted for the record or not:
+   the defender always hears that his frog fought. The score
+   is told from the DEFENDER's side (his rounds first).
+   Best-effort throughout: a failed post changes nothing —
+   the record already stands. */
+async function tgGhostDm(sess, outcome, roundsW, roundsL, challengerName) {
+  try {
+    if (!sess || !sess.id) return false;
+    const claim = await packPipeline([['SET', tgKey('ghostdm:' + sess.id), '1', 'NX', 'EX', '86400']]);
+    if (!(claim && claim[0] && claim[0].result)) return false;
+    const token = tgPvpBotToken();
+    if (!token) return false;
+    const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+    const who = ffrCleanName(challengerName) || 'Un jugador';
+    const defWon = outcome === 'loss';
+    /* The score is told from the DEFENDER's side, his rounds
+       first. roundsW/roundsL arrive from the CHALLENGER's
+       perspective (W = rounds the challenger won), so the
+       defender's rounds are roundsL in both tellings and the
+       challenger's are roundsW. */
+    const dR = roundsL;
+    const cR = roundsW;
+    const text = '👻 ¡Tu rana peleó en modo fantasma! ' + who + ' te retó sin estar en línea: tu rana ' + (defWon ? 'GANÓ' : 'PERDIÓ') + ' ' + dR + '–' + cR + (defWon ? ' 💪' : '') + '. Tu rana defiende con tu construcción real.\n'
+      + '👻 Your frog fought in ghost mode! ' + who + ' challenged you while you were offline: your frog ' + (defWon ? 'WON' : 'LOST') + ' ' + dR + '–' + cR + (defWon ? ' 💪' : '') + '. Your frog defends with your real build.';
+    const r = await fetch(base + '/bot' + token + '/sendMessage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: String(sess.defender), text,
+        reply_markup: { inline_keyboard: [[{ text: '👻 Ver mi rana / See my frog', web_app: { url: TG_GAME_URL + '?v=' + TG_PVP_BUILD } }]] },
+      }),
+    });
+    const j = await r.json().catch(() => null);
+    if (!(j && j.ok)) console.error('ghost dm not delivered:', j && j.description);
+    return !!(j && j.ok);
+  } catch (e) { console.error('ghost dm error:', e && e.message); return false; }
 }
 /* GG-31277D (Goliath): EVERY withdrawal carries a NUMBER
    and a MEMO — "Frog-Fight withdrawal #N". One sequence
@@ -19742,6 +19940,66 @@ export async function tgHandler(req, res) {
       await packPipeline([['SET', tgKey('pvphb:' + m.id + ':' + uid), '1', 'EX', '60']]);
       const done = await tgPvpTryFinish(m);
       return res.status(200).json({ ok: true, match: tgPvpPublicMatch(done, uid) });
+    }
+
+    /* GG-CD5A9E: GHOST PvP (see the helper block at
+       tgGhostDescriptor). Start: the challenger names ONLY a
+       target id — the defender descriptor is built entirely
+       server-side. Report: only the session's challenger (a
+       report for someone else's session reads as no session),
+       exactly-once, plausible best-of-3 results only. No
+       money moves on either action, ever. */
+    if (action === 'tgGhostStart') {
+      const defenderId = String(body.defenderId || '').trim();
+      if (!/^\d{1,20}$/.test(defenderId)) return res.status(400).json({ ok: false, tg: true, code: 'bad_target', error: 'bad defender' });
+      if (defenderId === String(uid)) return res.status(400).json({ ok: false, tg: true, code: 'self', error: 'cannot challenge yourself' });
+      const me = await tgGetPlayer(uid);
+      if (!me) return res.status(404).json({ ok: false, tg: true, code: 'no_player', error: 'no player' });
+      const defP = await tgGetPlayer(defenderId);
+      if (!defP) return res.status(404).json({ ok: false, tg: true, code: 'not_found', error: 'no such player' });
+      const now = Date.now();
+      const built = await tgGhostDescriptor(defP, now);
+      if (built.error === 'ghost_busy') return res.status(409).json({ ok: false, tg: true, code: 'ghost_busy', reason: built.reason || '', error: 'ghost busy' });
+      if (built.error) return res.status(409).json({ ok: false, tg: true, code: 'ghost_no_fighter', error: 'ghost no fighter' });
+      const seen = await packPipeline([['GET', tgKey('ghostday:' + uid + ':' + defenderId + ':' + fflDay(now))]]);
+      const countsForRecord = !(seen && seen[0] && seen[0].result);
+      const sess = { id: tgPvpId('gst'), challenger: String(uid), defender: defenderId, at: now, expiresAt: now + TG_GHOST_TTL_SEC * 1000, recorded: countsForRecord };
+      await packPipeline([['SET', tgKey('ghost:' + sess.id), JSON.stringify(sess), 'EX', String(TG_GHOST_TTL_SEC)]]);
+      return res.status(200).json({ ok: true, tg: true, sessionId: sess.id, descriptor: built.descriptor, defenderName: built.descriptor.name, countsForRecord });
+    }
+    if (action === 'tgGhostReport') {
+      const sess = await tgGhostGet(String(body.sessionId || ''));
+      if (!sess) return res.status(404).json({ ok: false, tg: true, code: 'no_session', error: 'no such session' });
+      if (String(sess.challenger) !== String(uid)) return res.status(404).json({ ok: false, tg: true, code: 'no_session', error: 'no such session' });
+      if (Date.now() > Number(sess.expiresAt || 0)) return res.status(409).json({ ok: false, tg: true, code: 'ghost_expired', error: 'session expired' });
+      const outcome = body.outcome === 'win' ? 'win' : (body.outcome === 'loss' ? 'loss' : '');
+      const roundsW = Math.floor(Number(body.roundsW));
+      const roundsL = Math.floor(Number(body.roundsL));
+      const plausible = outcome === 'win' ? (roundsW === 2 && (roundsL === 0 || roundsL === 1))
+        : outcome === 'loss' ? (roundsL === 2 && (roundsW === 0 || roundsW === 1)) : false;
+      if (!plausible) return res.status(400).json({ ok: false, tg: true, code: 'bad_result', error: 'bad result' });
+      const claim = await packPipeline([['SET', tgKey('ghostrep:' + sess.id), '1', 'NX', 'EX', '86400']]);
+      const first = !!(claim && claim[0] && claim[0].result);
+      let mine = await tgGetPlayer(uid);
+      if (first) {
+        if (sess.recorded) {
+          if (mine) {
+            if (outcome === 'win') mine.ghostW = Math.max(0, Math.floor(Number(mine.ghostW) || 0)) + 1;
+            else mine.ghostL = Math.max(0, Math.floor(Number(mine.ghostL) || 0)) + 1;
+            await tgSavePlayer(mine);
+          }
+          const defP2 = await tgGetPlayer(sess.defender);
+          if (defP2) {
+            if (outcome === 'win') defP2.ghostDefL = Math.max(0, Math.floor(Number(defP2.ghostDefL) || 0)) + 1;
+            else defP2.ghostDefW = Math.max(0, Math.floor(Number(defP2.ghostDefW) || 0)) + 1;
+            await tgSavePlayer(defP2);
+          }
+          await packPipeline([['SET', tgKey('ghostday:' + sess.challenger + ':' + sess.defender + ':' + fflDay(Number(sess.at) || Date.now())), '1', 'EX', '172800']]);
+        }
+        await tgGhostDm(sess, outcome, roundsW, roundsL, (mine && mine.name) || bodyName || tgName);
+      }
+      return res.status(200).json({ ok: true, tg: true, recorded: !!sess.recorded, applied: first,
+        ghost: mine ? { ghostW: Math.max(0, Math.floor(Number(mine.ghostW) || 0)), ghostL: Math.max(0, Math.floor(Number(mine.ghostL) || 0)), ghostDefW: Math.max(0, Math.floor(Number(mine.ghostDefW) || 0)), ghostDefL: Math.max(0, Math.floor(Number(mine.ghostDefL) || 0)) } : null });
     }
 
     /* Stars invoice (GG-EC94CD): the future purchase entry —

@@ -841,6 +841,12 @@ body.playing .topbar{display:none;}
 .nfrogArt{margin:8px 0 2px;}
 .nfrogArt img{width:100%;height:150px;object-fit:cover;border-radius:12px;border:2px solid #e8c15a;display:block;background:#0d2018;}
 .rankRow{display:flex;justify-content:space-between;gap:6px;padding:6px 4px;border-bottom:1px solid rgba(255,255,255,.08);font-weight:600;font-size:13.5px;}
+/* GG-CD5A9E: the 👻 ghost-fight button on ranking rows + the
+   ghost disclosure line on the VS overlay. */
+.rankRow .ghostBtn{flex:none;align-self:center;min-width:38px;min-height:32px;border-radius:9px;border:1px solid rgba(190,160,255,.55);background:rgba(90,60,160,.28);font-size:16px;line-height:1;cursor:pointer;padding:2px 6px}
+.rankRow .ghostBtn:active{transform:scale(.94)}
+#vsGhostLine{display:none;position:absolute;left:10px;right:10px;bottom:14px;text-align:center;font-size:13.5px;font-weight:800;color:#d9c8ff;text-shadow:0 1px 6px rgba(0,0,0,.8)}
+#vsOverlay.ghost #vsGhostLine{display:block}
 .rankRow .sc{font-weight:800;color:var(--gold);white-space:nowrap;}
 .rankRow.you{background:rgba(232,193,90,.12);border-radius:8px;}
 /* GG-05ADA6 (Goliath): the ranking row of a player who owns an
@@ -1043,7 +1049,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.4';
+window.GAME_VERSION = '1.0.5';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1799,7 +1805,9 @@ body.playing #tgStrip{display:none!important}
     <div class="card" id="ffbRankCard">
       <div class="subTitle" style="margin-bottom:4px">🏆 <span data-i="ffbRankTitle">RANKING — BY KING VICTORIES</span></div>
       <div id="ffbRankBody"></div>
+      <div id="ghostMsg" class="note" style="font-weight:700;margin-top:4px"></div>
       <p class="note" data-i="ffbRankNote">Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.</p>
+      <p class="note" data-i="ghostHint">👻 Ghost fights: tap 👻 on a ranking row to fight that player's frog — it defends itself with AI using his real build while he's offline. Free: no prizes, and it doesn't move the main ranking. One recorded match per pair per day.</p>
     </div>
 
     <!-- GG-B505E8 (Goliath): 🌿 FONDO DEL PANTANO — the Swamp
@@ -2167,6 +2175,10 @@ body.playing #tgStrip{display:none!important}
       <div class="subTitle" style="margin-top:14px">🤖 <span data-i="pvpSparTitle">PRACTICE RIVALS</span></div>
       <p class="note" data-i="pvpSparNote">Always here, always free — training only: no stakes, no prizes, no ranking.</p>
       <div id="pvpSparList" style="margin-top:6px"></div>
+      <!-- GG-CD5A9E: the player's own ghost record (attacks +
+           defenses), painted by tgGhostLineRender from the
+           hello/state ghost counters. Display only. -->
+      <div id="pvpGhostLine" class="note" style="margin-top:10px"></div>
     </div>
     <p class="footNote">FROGZTRIK · Built by LUNC DEV STUDIO</p>
   </div>
@@ -2212,7 +2224,7 @@ body.playing #tgStrip{display:none!important}
       <canvas id="stage" width="780" height="880"></canvas>
       <div id="bannerTxt"><div id="bannerMain"></div><div id="bannerSub"></div></div>
       <div id="ffTip" style="display:none"></div>
-      <div id="vsOverlay"><div class="vsSide p" id="vsP"></div><div id="vsMid">VS</div><div class="vsSide r" id="vsR"></div></div>
+      <div id="vsOverlay"><div class="vsSide p" id="vsP"></div><div id="vsMid">VS</div><div class="vsSide r" id="vsR"></div><div id="vsGhostLine"></div></div>
       <div id="vsBounty" style="display:none;position:absolute;left:50%;bottom:54px;transform:translateX(-50%);z-index:7;background:rgba(24,20,4,.88);border:1px solid rgba(232,193,90,.75);border-radius:999px;padding:6px 14px;color:#ffe9a8;font-size:14px;font-weight:900;white-space:nowrap;pointer-events:none"></div>
       <div class="gameBtns">
         <button id="pauseBtn">⏸ <span data-i="pause">Pause</span></button>
@@ -4055,6 +4067,7 @@ function startPractice(){
 /* ---- VS overlay (visual pass 2026-11-18) ---- */
 function showVs(pUrl, rUrl){
   const o = $('vsOverlay'); if (!o) return;
+  if (!(typeof G !== 'undefined' && G && G.ghost)) o.classList.remove('ghost'); /* GG-CD5A9E: the 👻 disclosure line belongs to ghost fights only — tgGhostEnter re-adds it after this call */
   const fill = (el, url, name) => {
     el.innerHTML = (url ? '<img alt="">' : '<div class="vsEmoji">🐸</div>') + '<div class="vsName"></div>';
     if (url) el.querySelector('img').src = url;
@@ -4226,10 +4239,13 @@ function startRound(){
   G.bgRegenAcc = 0; G.bgRegenTicks = 0;
   bgRegenChipSync();
   /* GG-1404B3: the incoming-drain chip belongs to PvP only —
-     a fresh AI run never inherits it from a finished match */
-  if (!G.pvp){ const mc = $('bgDrainMeChip'); if (mc) mc.style.display = 'none'; }
+     a fresh AI run never inherits it from a finished match.
+     GG-CD5A9E: ghost fights keep it too — the defender's
+     background drains the challenger exactly as in real PvP
+     (tgGhostEnter paints the chip). */
+  if (!G.pvp && !G.ghost){ const mc = $('bgDrainMeChip'); if (mc) mc.style.display = 'none'; }
   banner((G.pWins === 1 && G.rWins === 1) || G.round === 3 ? t('finalRound') : t('round') + ' ' + G.round,
-         G.spar ? ('🤖 ' + G.spar.name + ' · ' + t(tgSparDiffKey(G.spar.diff))) : (t('ladderOf').replace('{a}', G.rivalIdx + 1).replace('{b}', RIVALS.length) + ' · ' + r.name), true);
+         G.ghost ? ('👻 ' + G.ghost.name) : (G.spar ? ('🤖 ' + G.spar.name + ' · ' + t(tgSparDiffKey(G.spar.diff))) : (t('ladderOf').replace('{a}', G.rivalIdx + 1).replace('{b}', RIVALS.length) + ' · ' + r.name)), true);
   updateHud();
 }
 function endRound(winner){ /* winner: 'p' | 'r' | 'draw' */
@@ -4253,6 +4269,18 @@ function endMatch(playerWon){
   if (G.spar){
     G.phase = 'matchEnd'; G.phaseT = 0;
     if (playerWon){ FFSnd.win(); G.p.state = 'win'; G.p.tState = 0; banner(t('matchWon'), '🤖 ' + G.spar.name, true); }
+    else banner('', t('defeated'), true);
+    updateHud();
+    return;
+  }
+  /* GG-CD5A9E: a GHOST match ends here too — like sparring it
+     must never reach the run bookkeeping below (no counters,
+     no crediting, no ladder); the loop's matchEnd phase
+     routes on to tgGhostEnd, which reports the result to the
+     server exactly once. */
+  if (G.ghost){
+    G.phase = 'matchEnd'; G.phaseT = 0;
+    if (playerWon){ FFSnd.win(); G.p.state = 'win'; G.p.tState = 0; banner(t('matchWon'), '👻 ' + G.ghost.name, true); }
     else banner('', t('defeated'), true);
     updateHud();
     return;
@@ -4380,6 +4408,10 @@ function spawnText(x, y, str, color, size){
 const FF_ZERO_BOOST = { atk: 0, def: 0, agi: 0, spc: 0, kb: 0 };
 function ffBoostFor(f){
   if (G && G.pvp) return (f && f.boost) || FF_ZERO_BOOST;
+  /* GG-CD5A9E: in a ghost fight the DEFENDER fights with his
+     real equipped boosts (the server descriptor's aggregate);
+     the challenger keeps his own ffbBoost, as in real fights. */
+  if (G && G.ghost && f === G.r) return G.ghost.boost || FF_ZERO_BOOST;
   return (G && f === G.p) ? ffbBoost : FF_ZERO_BOOST;
 }
 function resolveHit(att, def, kind){
@@ -4675,7 +4707,7 @@ function clampStage(){
 }
 function freeMove(f, dir, dt){ f.x += dir * 245 * (1 + ffBoostFor(f).agi / 100) * dt; }
 function aiControl(dt){
-  const r = G.r, p = G.p, ai = r.ai, rv = (G.spar && G.spar.profile) ? G.spar.profile : RIVALS[ladderChar(G.rivalIdx)]; /* GG-5C9208: a sparring bot drives this same controller with its own fixed profile */
+  const r = G.r, p = G.p, ai = r.ai, rv = (G.ghost && G.ghost.profile) ? G.ghost.profile : ((G.spar && G.spar.profile) ? G.spar.profile : RIVALS[ladderChar(G.rivalIdx)]); /* GG-5C9208: a sparring bot drives this same controller with its own fixed profile. GG-CD5A9E: a ghost defender drives it with the profile derived from his real build (tgGhostProfile) */
   const dist = Math.abs(p.x - r.x);
   const busy = r.state === 'punch' || r.state === 'kick' || r.state === 'special' || r.state === 'hurt' || r.state === 'ko';
   r.blocking = G.time < ai.blockUntil;
@@ -4820,6 +4852,7 @@ function loop(ts){
         if (!G.pvp) bgDrainStep(dt); /* GG-B84279: the equipped background drains the enemy (AI fights; PvP runs bgPvpFxStep instead) */
         if (!G.pvp) bgRegenStep(dt); /* GG-7BF358: a Common/Rare background heals the player (AI fights; PvP below) */
         if (G.pvp) bgPvpFxStep(dt); /* GG-1404B3: in PvP BOTH fighters' background effects run on the host's sim (drain + regen, symmetric) */
+        if (G.ghost) bgGhostFxStep(dt); /* GG-CD5A9E: in a ghost fight the DEFENDER's background runs too (his drain on the challenger, his regen on himself) — the challenger's own already ran above */
         if (G.timer <= 0 && G.phase === 'fight'){
           G.timer = 0; banner(t('timeUp'), '', true);
           const pf = G.p.hp / G.p.maxHp, rf = G.r.hp / G.r.maxHp;
@@ -4842,7 +4875,8 @@ function loop(ts){
         G.phaseT += dt;
         if (G.phaseT > 2.3){
           banner('', '', false);
-          if (G.spar) tgSparEnd(G.pWins >= 2); /* GG-5C9208: sparring ends on its own zero-reward screen */
+          if (G.ghost) tgGhostEnd(G.pWins >= 2); /* GG-CD5A9E: a ghost match ends on its own screen and reports to the server exactly once */
+          else if (G.spar) tgSparEnd(G.pWins >= 2); /* GG-5C9208: sparring ends on its own zero-reward screen */
           else if (G.practice) endPractice(G.pWins >= 2); /* practice ends after its one match (GG-4F8354) */
           else if (G.pWins >= 2){ if (G.rivalIdx + 1 < RIVALS.length) startMatch(G.rivalIdx + 1); else endRun(true); }
           else endRun(false);
@@ -6844,12 +6878,25 @@ function ffbRenderRank(){
        ladder (the guest-preview fallback on this page) and keep
        the classic fights/wins line. */
     if (r.gramEarned !== undefined && r.gramEarned !== null) {
+      /* GG-CD5A9E: GHOST PvP — every TG ladder row but the
+         viewer's own carries the 👻 button (ladder rows are
+         owners-only, so a ghost target always has a fighter;
+         the server still re-checks everything at start). */
+      const tgUid = /^tg:(\d{1,20})$/.test(String(r.wallet || '')) ? String(r.wallet).slice(3) : '';
+      const ghostBtn = (tgUid && String(r.wallet) !== String(fflWallet() || ''))
+        ? '<button type="button" class="ghostBtn" data-ghost="' + tgUid + '" title="👻">👻</button>' : '';
       return '<div class="rankRow' + (me && r.wallet === me ? ' you' : '') + (r.evo ? ' evoGlow' : '') + '"><span>' + (i + 1) + '. ' + nm + '</span><span class="sc">' +
-        '👑 ' + (r.kingWins || 0) + ' ' + t('ffbWins') + ' · ' + ffbGramTxt(r.gramEarned) + ' GRAM</span></div>';
+        '👑 ' + (r.kingWins || 0) + ' ' + t('ffbWins') + ' · ' + ffbGramTxt(r.gramEarned) + ' GRAM</span>' + ghostBtn + '</div>';
     }
     return '<div class="rankRow' + (me && r.wallet === me ? ' you' : '') + (r.evo ? ' evoGlow' : '') + '"><span>' + (i + 1) + '. ' + nm + '</span><span class="sc">' +
       r.fights + ' ' + t('ffbFights') + ' · ' + r.wins + ' ' + t('ffbWins') + ' · 👑 ' + (r.kingWins || 0) + (r.fights ? ' · ' + Math.round(r.wins / r.fights * 100) + '%' : '') + '</span></div>';
   }).join('');
+  /* GG-CD5A9E: wire the 👻 buttons (re-rendered with the rows,
+     so the wiring re-runs on every render). */
+  box.querySelectorAll('[data-ghost]').forEach(b => b.addEventListener('click', ev => {
+    ev.stopPropagation();
+    tgGhostStartBtn(b.getAttribute('data-ghost'));
+  }));
 }
 async function ffbLoadRank(){
   /* Read-only fetch with the rewards pattern (Nov 23 fix): a few
@@ -6919,8 +6966,8 @@ setInterval(ffbLoadRank, 30000);
    first, then GRAM). Decline or expiry refunds the stake as
    in-game balance. This module replaces the old front-end-only
    preview (GG-A611CB) wholesale. */
-Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Real player-vs-player fights, best of 3 rounds (first to win 2). The winner earns 8 ⭐ of in-game balance.",pvpChTitle:"CHALLENGE A PLAYER",pvpChNote:"Write your rival's Telegram @username. The bet is 10 ⭐ — pay them to the bot with Telegram Stars. Your rival has 5 minutes to accept. If he declines or time runs out, your stake comes back in the same form you paid it.",pvpUserPh:"@username",pvpSendBtn:"CHALLENGE — 10 ⭐",pvpPayChoose:"How do you want to pay the 10 ⭐ bet?",pvpPayStarsBtn:"⭐ Pay with Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pay with GRAM — {g} GRAM",pvpPayGramBal:"your GRAM balance: {b}",pvpPayGramShort:"not enough GRAM",pvpPayBalanceBtn:"⭐ Pay with my Stars balance — 10 ⭐",pvpPayBalanceHave:"your Stars balance: {b} ⭐",pvpPayBalanceShort:"not enough balance",pvpErrBalanceInsuff:"❌ Not enough Stars balance — nothing was charged.",pvpCancelBtn:"Cancel",pvpErrGramInsuff:"❌ Not enough GRAM balance — the challenge was cancelled and nothing was charged.",pvpRejectedGram:"❌ {n} rejected the battle — your GRAM stake is back in your GRAM balance.",pvpExpiredGram:"⌛ Time ran out — your GRAM stake is back in your GRAM balance.",pvpAbortedGram:"The fight could not start — your GRAM stake is back in your GRAM balance.",pvpErrNotFound:"❌ That player is not in the game.",pvpErrInsuff:"❌ {n} does not have enough funds to cover the bet.",pvpErrSelf:"❌ You cannot challenge yourself.",pvpErrAmbig:"❌ That @ is ambiguous — try again later.",pvpErrBusySelf:"❌ You already have an open challenge.",pvpErrBusyTarget:"❌ That player already has a challenge in progress.",pvpErrGeneric:"❌ Something went wrong — try again.",pvpPayHint:"Complete the 10 ⭐ payment in Telegram…",pvpWaiting:"⏳ Waiting for {n} to answer… {s}",pvpRejected:"❌ {n} rejected the battle — your 10 ⭐ are back as in-game balance.",pvpExpired:"⌛ Time ran out — your 10 ⭐ are back as in-game balance.",pvpChallengedTxt:"User {n} is challenging you to a battle",pvpStakeLine:"Bet: 10 ⭐ · Best of 3 rounds (first to win 2)",pvpAccept:"ACCEPT",pvpDecline:"DECLINE",pvpConnecting:"Connecting the fight…",pvpWaitFoe:"Waiting for your rival to enter…",pvpYouWon:"🏆 YOU WIN! +8 ⭐ of in-game balance",pvpYouWonTest:"🏆 YOU WIN! (test mode — all Stars were returned)",pvpTestNote:"Test mode: all Stars are returned after the match.",pvpYouLost:"You lost this time — good fight!",pvpAborted:"The fight could not start — the 10 ⭐ are back as in-game balance.",pvpChargedNote:"The loser was charged 10 ⭐ worth.",pvpErrCaveLocked:"❌ That fighter is in the Cave — rescue it before dueling with it.",pvpConnLost:"❌ The connection was lost — check your challenges and try again.",pvpFoe:"Rival",pvpVerMismatch:"Your rival is on another game version — ask him to close and reopen the game.",pvpFighterNotLoaded:"❌ Your fighter didn't load — connect your wallet and try again.",pvpRetryBtn:"RETRY ENTRY",pvpResumeFightBtn:"▶ RESUME YOUR FIGHT",pvpOptStake:"Staked — 10 ⭐",pvpOptFree:"Free",pvpFreeLine:"FREE fight · Best of 3 rounds (first to win 2)",pvpYouWonFree:"🏆 YOU WIN! (free fight — no Stars at stake)",pvpAbortedFree:"The fight could not start — it was a free fight, so there is nothing to return.",pvpRejectedFree:"❌ {n} rejected the battle — it was a free fight, nothing was charged.",pvpExpiredFree:"⌛ Time ran out — it was a free fight, nothing was charged.",pvpOnlineTitle:"ONLINE NOW",pvpOnlineNone:"No one online right now",pvpExpiredUnpaid:"⌛ The 5 minutes to pay ran out — the challenge closed and nothing was charged.",pvpSparTitle:"PRACTICE RIVALS",pvpSparNote:"Always here, always free: ten practice rivals run by the game itself, each marked 🤖 BOT. Training only — no stakes, no prizes, no ranking.",sparDiffEasy:"Easy",sparDiffMed:"Normal",sparDiffHard:"Hard",sparWinTitle:"🤖 SPARRING WON!",sparLoseTitle:"🤖 SPARRING OVER",sparSub:"Practice rivals are just training — no prizes, no ranking.",sparNoRewards:"Sparring — no life used, no rewards"});
-Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Peleas reales jugador contra jugador, al mejor de 3 rondas (gana quien gane 2). El ganador se lleva 8 ⭐ de saldo interno.",pvpChTitle:"RETAR A UN JUGADOR",pvpChNote:"Escribe el @usuario de Telegram de tu rival. La apuesta es 10 ⭐: págalas al bot con Telegram Stars. Tu rival tiene 5 minutos para aceptar. Si rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.",pvpUserPh:"@usuario",pvpSendBtn:"DESAFIAR — 10 ⭐",pvpPayChoose:"¿Cómo quieres pagar la apuesta de 10 ⭐?",pvpPayStarsBtn:"⭐ Pagar con Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pagar con GRAM — {g} GRAM",pvpPayGramBal:"tu saldo GRAM: {b}",pvpPayGramShort:"GRAM insuficiente",pvpPayBalanceBtn:"⭐ Pagar con mi saldo ⭐ — 10 ⭐",pvpPayBalanceHave:"tu saldo de Stars: {b} ⭐",pvpPayBalanceShort:"saldo insuficiente",pvpErrBalanceInsuff:"❌ Saldo de Stars insuficiente — no se cobró nada.",pvpCancelBtn:"Cancelar",pvpErrGramInsuff:"❌ Saldo GRAM insuficiente — el reto se canceló y no se cobró nada.",pvpRejectedGram:"❌ {n} rechazó la batalla — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpExpiredGram:"⌛ Se acabó el tiempo — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpAbortedGram:"La pelea no pudo empezar — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpErrNotFound:"❌ Ese jugador no está en el juego.",pvpErrInsuff:"❌ {n} no tiene fondos suficientes para cubrir la apuesta.",pvpErrSelf:"❌ No puedes retarte a ti mismo.",pvpErrAmbig:"❌ Ese @ es ambiguo — inténtalo más tarde.",pvpErrBusySelf:"❌ Ya tienes un reto abierto.",pvpErrBusyTarget:"❌ Ese jugador ya tiene un reto en curso.",pvpErrGeneric:"❌ Algo salió mal — inténtalo de nuevo.",pvpPayHint:"Completa el pago de 10 ⭐ en Telegram…",pvpWaiting:"⏳ Esperando la respuesta de {n}… {s}",pvpRejected:"❌ {n} rechazó la batalla — tus 10 ⭐ están de vuelta como saldo interno.",pvpExpired:"⌛ Se acabó el tiempo — tus 10 ⭐ están de vuelta como saldo interno.",pvpChallengedTxt:"Usuario {n} te está retando a una batalla",pvpStakeLine:"Apuesta: 10 ⭐ · Al mejor de 3 rondas (gana quien gane 2)",pvpAccept:"ACEPTAR",pvpDecline:"RECHAZAR",pvpConnecting:"Conectando la pelea…",pvpWaitFoe:"Esperando a que entre tu rival…",pvpYouWon:"🏆 ¡GANASTE! +8 ⭐ de saldo interno",pvpYouWonTest:"🏆 ¡GANASTE! (modo de prueba — todas las Stars se devolvieron)",pvpTestNote:"Modo de prueba: al terminar la partida se devuelven todas las Stars.",pvpYouLost:"Perdiste esta vez — ¡buena pelea!",pvpAborted:"La pelea no pudo empezar — las 10 ⭐ están de vuelta como saldo interno.",pvpChargedNote:"Al perdedor se le cobraron 10 ⭐ en valor.",pvpErrCaveLocked:"❌ Ese luchador está en la Cueva — rescátalo antes de pelear con él.",pvpConnLost:"❌ Se perdió la conexión — revisa tus retos e inténtalo de nuevo.",pvpFoe:"Rival",pvpVerMismatch:"Tu rival está en otra versión del juego — dile que cierre y vuelva a abrir el juego.",pvpFighterNotLoaded:"❌ Tu luchador no cargó — conecta tu billetera y reintenta.",pvpRetryBtn:"REINTENTAR",pvpResumeFightBtn:"▶ REANUDA TU PELEA",pvpOptStake:"Con apuesta 10 ⭐",pvpOptFree:"Gratis",pvpFreeLine:"Pelea GRATIS · Al mejor de 3 rondas (gana quien gane 2)",pvpYouWonFree:"🏆 ¡GANASTE! (pelea gratis — sin Stars en juego)",pvpAbortedFree:"La pelea no pudo empezar — era una pelea gratis, no hay nada que devolver.",pvpRejectedFree:"❌ {n} rechazó la batalla — era una pelea gratis, no se cobró nada.",pvpExpiredFree:"⌛ Se acabó el tiempo — era una pelea gratis, no se cobró nada.",pvpOnlineTitle:"EN LÍNEA AHORA",pvpOnlineNone:"Nadie en línea ahora",pvpExpiredUnpaid:"⌛ Se acabaron los 5 minutos para pagar — el reto se cerró y no se cobró nada.",pvpSparTitle:"RIVALES DE PRÁCTICA",pvpSparNote:"Siempre aquí, siempre gratis: diez rivales de práctica controlados por el propio juego, cada uno marcado 🤖 BOT. Solo entrenamiento: sin apuestas, sin premios y sin ranking.",sparDiffEasy:"Fácil",sparDiffMed:"Normal",sparDiffHard:"Difícil",sparWinTitle:"🤖 ¡PRÁCTICA GANADA!",sparLoseTitle:"🤖 FIN DE LA PRÁCTICA",sparSub:"Los rivales de práctica son solo entrenamiento: sin premios ni ranking.",sparNoRewards:"Práctica — sin vidas usadas, sin recompensas"});
+Object.assign(I.en,{pvpBtn:"PvP",pvpTitle:"PvP — PLAYER VS PLAYER",pvpNote:"Real player-vs-player fights, best of 3 rounds (first to win 2). The winner earns 8 ⭐ of in-game balance.",pvpChTitle:"CHALLENGE A PLAYER",pvpChNote:"Write your rival's Telegram @username. The bet is 10 ⭐ — pay them to the bot with Telegram Stars. Your rival has 5 minutes to accept. If he declines or time runs out, your stake comes back in the same form you paid it.",pvpUserPh:"@username",pvpSendBtn:"CHALLENGE — 10 ⭐",pvpPayChoose:"How do you want to pay the 10 ⭐ bet?",pvpPayStarsBtn:"⭐ Pay with Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pay with GRAM — {g} GRAM",pvpPayGramBal:"your GRAM balance: {b}",pvpPayGramShort:"not enough GRAM",pvpPayBalanceBtn:"⭐ Pay with my Stars balance — 10 ⭐",pvpPayBalanceHave:"your Stars balance: {b} ⭐",pvpPayBalanceShort:"not enough balance",pvpErrBalanceInsuff:"❌ Not enough Stars balance — nothing was charged.",pvpCancelBtn:"Cancel",pvpErrGramInsuff:"❌ Not enough GRAM balance — the challenge was cancelled and nothing was charged.",pvpRejectedGram:"❌ {n} rejected the battle — your GRAM stake is back in your GRAM balance.",pvpExpiredGram:"⌛ Time ran out — your GRAM stake is back in your GRAM balance.",pvpAbortedGram:"The fight could not start — your GRAM stake is back in your GRAM balance.",pvpErrNotFound:"❌ That player is not in the game.",pvpErrInsuff:"❌ {n} does not have enough funds to cover the bet.",pvpErrSelf:"❌ You cannot challenge yourself.",pvpErrAmbig:"❌ That @ is ambiguous — try again later.",pvpErrBusySelf:"❌ You already have an open challenge.",pvpErrBusyTarget:"❌ That player already has a challenge in progress.",pvpErrGeneric:"❌ Something went wrong — try again.",pvpPayHint:"Complete the 10 ⭐ payment in Telegram…",pvpWaiting:"⏳ Waiting for {n} to answer… {s}",pvpRejected:"❌ {n} rejected the battle — your 10 ⭐ are back as in-game balance.",pvpExpired:"⌛ Time ran out — your 10 ⭐ are back as in-game balance.",pvpChallengedTxt:"User {n} is challenging you to a battle",pvpStakeLine:"Bet: 10 ⭐ · Best of 3 rounds (first to win 2)",pvpAccept:"ACCEPT",pvpDecline:"DECLINE",pvpConnecting:"Connecting the fight…",pvpWaitFoe:"Waiting for your rival to enter…",pvpYouWon:"🏆 YOU WIN! +8 ⭐ of in-game balance",pvpYouWonTest:"🏆 YOU WIN! (test mode — all Stars were returned)",pvpTestNote:"Test mode: all Stars are returned after the match.",pvpYouLost:"You lost this time — good fight!",pvpAborted:"The fight could not start — the 10 ⭐ are back as in-game balance.",pvpChargedNote:"The loser was charged 10 ⭐ worth.",pvpErrCaveLocked:"❌ That fighter is in the Cave — rescue it before dueling with it.",pvpConnLost:"❌ The connection was lost — check your challenges and try again.",pvpFoe:"Rival",pvpVerMismatch:"Your rival is on another game version — ask him to close and reopen the game.",pvpFighterNotLoaded:"❌ Your fighter didn't load — connect your wallet and try again.",pvpRetryBtn:"RETRY ENTRY",pvpResumeFightBtn:"▶ RESUME YOUR FIGHT",pvpOptStake:"Staked — 10 ⭐",pvpOptFree:"Free",pvpFreeLine:"FREE fight · Best of 3 rounds (first to win 2)",pvpYouWonFree:"🏆 YOU WIN! (free fight — no Stars at stake)",pvpAbortedFree:"The fight could not start — it was a free fight, so there is nothing to return.",pvpRejectedFree:"❌ {n} rejected the battle — it was a free fight, nothing was charged.",pvpExpiredFree:"⌛ Time ran out — it was a free fight, nothing was charged.",pvpOnlineTitle:"ONLINE NOW",pvpOnlineNone:"No one online right now",pvpExpiredUnpaid:"⌛ The 5 minutes to pay ran out — the challenge closed and nothing was charged.",pvpSparTitle:"PRACTICE RIVALS",pvpSparNote:"Always here, always free: ten practice rivals run by the game itself, each marked 🤖 BOT. Training only — no stakes, no prizes, no ranking.",sparDiffEasy:"Easy",sparDiffMed:"Normal",sparDiffHard:"Hard",sparWinTitle:"🤖 SPARRING WON!",sparLoseTitle:"🤖 SPARRING OVER",sparSub:"Practice rivals are just training — no prizes, no ranking.",sparNoRewards:"Sparring — no life used, no rewards",ghostHint:"👻 Ghost fights: tap 👻 on a ranking row to fight that player's frog — it defends itself with AI using his real build while he's offline. Free: no prizes, and it doesn't move the main ranking. One recorded match per pair per day.",ghostAiLine:"👻 His frog fights on its own (AI) — he is not online",ghostBusyLine:"👻 That frog is busy right now (in the Cave or evolving) — try again later.",ghostNoFighterLine:"👻 That player has no fighter available right now.",ghostErrLine:"👻 The ghost fight could not start — try again.",ghostWinLine:"👻 Ghost: you won {s} — {n} will get the notice",ghostLoseLine:"👻 Ghost: you lost {s} — {n} will get the notice",ghostSubLine:"Ghost fights are free: no prizes, no main ranking — the defender gets the result by bot.",ghostUnrecordedLine:"Practice rematch — today's record already counted",ghostOwnLine:"👻 Ghost — attacks: {a} · your frog defending: {d}",ghostNoRewards:"Ghost fight — no life used, no rewards"});
+Object.assign(I.es,{pvpBtn:"PvP",pvpTitle:"PvP — JUGADOR CONTRA JUGADOR",pvpNote:"Peleas reales jugador contra jugador, al mejor de 3 rondas (gana quien gane 2). El ganador se lleva 8 ⭐ de saldo interno.",pvpChTitle:"RETAR A UN JUGADOR",pvpChNote:"Escribe el @usuario de Telegram de tu rival. La apuesta es 10 ⭐: págalas al bot con Telegram Stars. Tu rival tiene 5 minutos para aceptar. Si rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.",pvpUserPh:"@usuario",pvpSendBtn:"DESAFIAR — 10 ⭐",pvpPayChoose:"¿Cómo quieres pagar la apuesta de 10 ⭐?",pvpPayStarsBtn:"⭐ Pagar con Telegram Stars — 10 ⭐",pvpPayGramBtn:"💎 Pagar con GRAM — {g} GRAM",pvpPayGramBal:"tu saldo GRAM: {b}",pvpPayGramShort:"GRAM insuficiente",pvpPayBalanceBtn:"⭐ Pagar con mi saldo ⭐ — 10 ⭐",pvpPayBalanceHave:"tu saldo de Stars: {b} ⭐",pvpPayBalanceShort:"saldo insuficiente",pvpErrBalanceInsuff:"❌ Saldo de Stars insuficiente — no se cobró nada.",pvpCancelBtn:"Cancelar",pvpErrGramInsuff:"❌ Saldo GRAM insuficiente — el reto se canceló y no se cobró nada.",pvpRejectedGram:"❌ {n} rechazó la batalla — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpExpiredGram:"⌛ Se acabó el tiempo — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpAbortedGram:"La pelea no pudo empezar — tu apuesta en GRAM está de vuelta en tu saldo GRAM.",pvpErrNotFound:"❌ Ese jugador no está en el juego.",pvpErrInsuff:"❌ {n} no tiene fondos suficientes para cubrir la apuesta.",pvpErrSelf:"❌ No puedes retarte a ti mismo.",pvpErrAmbig:"❌ Ese @ es ambiguo — inténtalo más tarde.",pvpErrBusySelf:"❌ Ya tienes un reto abierto.",pvpErrBusyTarget:"❌ Ese jugador ya tiene un reto en curso.",pvpErrGeneric:"❌ Algo salió mal — inténtalo de nuevo.",pvpPayHint:"Completa el pago de 10 ⭐ en Telegram…",pvpWaiting:"⏳ Esperando la respuesta de {n}… {s}",pvpRejected:"❌ {n} rechazó la batalla — tus 10 ⭐ están de vuelta como saldo interno.",pvpExpired:"⌛ Se acabó el tiempo — tus 10 ⭐ están de vuelta como saldo interno.",pvpChallengedTxt:"Usuario {n} te está retando a una batalla",pvpStakeLine:"Apuesta: 10 ⭐ · Al mejor de 3 rondas (gana quien gane 2)",pvpAccept:"ACEPTAR",pvpDecline:"RECHAZAR",pvpConnecting:"Conectando la pelea…",pvpWaitFoe:"Esperando a que entre tu rival…",pvpYouWon:"🏆 ¡GANASTE! +8 ⭐ de saldo interno",pvpYouWonTest:"🏆 ¡GANASTE! (modo de prueba — todas las Stars se devolvieron)",pvpTestNote:"Modo de prueba: al terminar la partida se devuelven todas las Stars.",pvpYouLost:"Perdiste esta vez — ¡buena pelea!",pvpAborted:"La pelea no pudo empezar — las 10 ⭐ están de vuelta como saldo interno.",pvpChargedNote:"Al perdedor se le cobraron 10 ⭐ en valor.",pvpErrCaveLocked:"❌ Ese luchador está en la Cueva — rescátalo antes de pelear con él.",pvpConnLost:"❌ Se perdió la conexión — revisa tus retos e inténtalo de nuevo.",pvpFoe:"Rival",pvpVerMismatch:"Tu rival está en otra versión del juego — dile que cierre y vuelva a abrir el juego.",pvpFighterNotLoaded:"❌ Tu luchador no cargó — conecta tu billetera y reintenta.",pvpRetryBtn:"REINTENTAR",pvpResumeFightBtn:"▶ REANUDA TU PELEA",pvpOptStake:"Con apuesta 10 ⭐",pvpOptFree:"Gratis",pvpFreeLine:"Pelea GRATIS · Al mejor de 3 rondas (gana quien gane 2)",pvpYouWonFree:"🏆 ¡GANASTE! (pelea gratis — sin Stars en juego)",pvpAbortedFree:"La pelea no pudo empezar — era una pelea gratis, no hay nada que devolver.",pvpRejectedFree:"❌ {n} rechazó la batalla — era una pelea gratis, no se cobró nada.",pvpExpiredFree:"⌛ Se acabó el tiempo — era una pelea gratis, no se cobró nada.",pvpOnlineTitle:"EN LÍNEA AHORA",pvpOnlineNone:"Nadie en línea ahora",pvpExpiredUnpaid:"⌛ Se acabaron los 5 minutos para pagar — el reto se cerró y no se cobró nada.",pvpSparTitle:"RIVALES DE PRÁCTICA",pvpSparNote:"Siempre aquí, siempre gratis: diez rivales de práctica controlados por el propio juego, cada uno marcado 🤖 BOT. Solo entrenamiento: sin apuestas, sin premios y sin ranking.",sparDiffEasy:"Fácil",sparDiffMed:"Normal",sparDiffHard:"Difícil",sparWinTitle:"🤖 ¡PRÁCTICA GANADA!",sparLoseTitle:"🤖 FIN DE LA PRÁCTICA",sparSub:"Los rivales de práctica son solo entrenamiento: sin premios ni ranking.",sparNoRewards:"Práctica — sin vidas usadas, sin recompensas",ghostHint:"👻 Peleas fantasma: toca 👻 en una fila del ranking para pelear contra la rana de ese jugador — se defiende sola con la IA y su construcción real mientras no está en línea. Gratis: sin premios y no mueve el ranking principal. Un partido registrado por pareja y día.",ghostAiLine:"👻 Su rana pelea sola (IA) — no está en línea",ghostBusyLine:"👻 Esa rana está ocupada ahora (en la Cueva o evolucionando) — inténtalo más tarde.",ghostNoFighterLine:"👻 Ese jugador no tiene luchador disponible ahora.",ghostErrLine:"👻 La pelea fantasma no pudo empezar — inténtalo de nuevo.",ghostWinLine:"👻 Fantasma: ganaste {s} — {n} recibirá el aviso",ghostLoseLine:"👻 Fantasma: perdiste {s} — {n} recibirá el aviso",ghostSubLine:"Las peleas fantasma son gratis: sin premios ni ranking principal — el defensor recibe el resultado por el bot.",ghostUnrecordedLine:"Revancha de práctica — el registro de hoy ya contaba",ghostOwnLine:"👻 Fantasma — ataques: {a} · tu rana defendiendo: {d}",ghostNoRewards:"Pelea fantasma — sin vidas usadas, sin recompensas"});
 
 function tgpInitData(){ try { return String((window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || ''); } catch (e) { return ''; } }
 /* GG-1AD4AF (audit F1): every call carries a hard timeout.
@@ -7119,6 +7166,158 @@ function tgSparEnd(won){
   $('finalScore').textContent = G.score.toLocaleString();
   const earnEl = $('overEarn');
   if (earnEl) earnEl.textContent = t('sparNoRewards');
+  $('overBoardNote').textContent = '';
+  if (TGP.aiStash){ const span = document.querySelector('#againBtn span'); if (span) span.textContent = t('pvpResumeFightBtn'); }
+}
+
+/* ---------- GG-CD5A9E: GHOST PvP (PvP fantasma) ----------
+   From the ranking, 👻 on a rival's row: the SERVER builds
+   the defender's descriptor from his own record + live
+   ownership (tgGhostStart — the client sends only his id),
+   and the fight itself runs 100% on this device with the
+   local engine, exactly like sparring — the defender is NOT
+   online and no TG_PVP match is faked. His frog is driven by
+   the shared AI controller with a profile derived from his
+   REAL build (tgGhostProfile), fights with his real equipped
+   boosts (ffBoostFor's ghost branch) and his real background
+   (bgGhostFxStep). At the end the page reports the true
+   outcome ONCE (tgGhostReport); the server records it (one
+   recorded match per pair per ET day) and the bot DMs the
+   defender. Free forever: no stake, no prizes, no lives, no
+   effect on the main ranking. The GG-B92C9A AI-fight stash
+   applies as for sparring; a live real PvP match refuses. */
+/* The ghost AI profile, mapped from the defender descriptor's
+   actual power: power = his equipped boost totals
+   (atk+def+agi+spc, Frogwitch rarities already inside the
+   server aggregate) + 24 for a ready evolution, normalized
+   over 120. The knobs interpolate the sparring ladder's own
+   span: a plain frog (power 0) defends like the easiest
+   practice rival (decide 620ms · block 0.08 · aggro 0.45);
+   a maxed evolved build (power ≥ 120) defends like the
+   hardest (decide 280ms · block 0.42 · aggro 0.88). His
+   damage needs no knob: the descriptor's boost.atk scales
+   his hits through resolveHit exactly as in a real fight,
+   and dmgMul stays 1.0, as for both fighters in real PvP. */
+function tgGhostProfile(d){
+  const b = (d && d.boost) || {};
+  const pow = (Number(b.atk) || 0) + (Number(b.def) || 0) + (Number(b.agi) || 0) + (Number(b.spc) || 0) + (d && d.evolved ? 24 : 0);
+  const k = Math.max(0, Math.min(1, pow / 120));
+  return {
+    decide: Math.round(620 - 340 * k),
+    block: Math.round((0.08 + 0.34 * k) * 100) / 100,
+    aggro: Math.round((0.45 + 0.43 * k) * 100) / 100,
+  };
+}
+function tgGhostMsg(msg){ const m = $('ghostMsg'); if (m) m.textContent = msg || ''; }
+/* The last known ghost counters — the tg module's ST is not
+   visible from this script, so the hello/state payload is
+   handed over through the __tgGhostLineRender hook and the
+   report response refreshes the mirror directly. */
+let TG_GHOST_REC = null;
+function tgGhostLineRender(d){
+  if (d && d.tg && ('ghostW' in d)) TG_GHOST_REC = { ghostW: d.ghostW, ghostL: d.ghostL, ghostDefW: d.ghostDefW, ghostDefL: d.ghostDefL };
+  const el = $('pvpGhostLine'); if (!el) return;
+  if (!TG_GHOST_REC){ el.textContent = ''; return; }
+  const s = TG_GHOST_REC;
+  const a = Math.max(0, Math.floor(Number(s.ghostW) || 0)) + '–' + Math.max(0, Math.floor(Number(s.ghostL) || 0));
+  const df = Math.max(0, Math.floor(Number(s.ghostDefW) || 0)) + '–' + Math.max(0, Math.floor(Number(s.ghostDefL) || 0));
+  el.textContent = t('ghostOwnLine').replace('{a}', a).replace('{d}', df);
+}
+window.__tgGhostLineRender = tgGhostLineRender;
+function tgGhostStartBtn(defenderId){
+  if (typeof TG_PVP !== 'undefined' && TG_PVP) return; /* a real PvP match is live — same rule as sparring */
+  if (TGP.aiStash) return; /* a stashed AI fight waits — finish it first */
+  tgGhostMsg('');
+  tgpCall('tgGhostStart', { defenderId: String(defenderId || '') }).then(d => {
+    if (!d || !d.ok || !d.descriptor){
+      if (d && d.code === 'ghost_busy') tgGhostMsg(t('ghostBusyLine'));
+      else if (d && d.code === 'ghost_no_fighter') tgGhostMsg(t('ghostNoFighterLine'));
+      else tgGhostMsg(t('ghostErrLine'));
+      return;
+    }
+    /* Mirror of tgSparStart's stash dance (GG-B92C9A): an AI
+       fight already running is frozen whole and restored
+       when this ghost match ends. */
+    let stashed = false;
+    if (G && !G.pvp && G.phase !== 'over'){
+      if (!tgpStashAiFight()) return;
+      stashed = true;
+    }
+    tgGhostEnter(d, stashed);
+  });
+}
+function tgGhostEnter(resp, stashed){
+  const d = resp.descriptor;
+  try { loadCutman(); } catch (e) {}
+  const playerName = myName();
+  G = { phase: 'intro', phaseT: 0, introStage: 0, rivalIdx: 0, round: 1, pWins: 0, rWins: 0, score: 0,
+        timer: roundTime(), hitstop: 0, parts: [], texts: [], shake: 0, flash: 0, slowmo: 0, time: 0, runTime: 0,
+        paused: false, artHold: false, ladder: [0], accRounds: 0, posted: true, playerName: playerName, toastT: 0,
+        practice: false, king: false, pvp: false,
+        ghost: { sessionId: String(resp.sessionId || ''), name: String(resp.defenderName || d.name || ''), countsForRecord: !!resp.countsForRecord, boost: d.boost || null, profile: tgGhostProfile(d), bgFx: (typeof window.__tgBgFxFor === 'function') ? window.__tgBgFxFor(Math.max(0, Math.floor(Number(d.bg) || 0))) : { drain: 0, regen: 0, tier: null }, reported: false } };
+  if (stashed) G.pvpStashFlow = true; /* GG-B92C9A: the over screen's ▶ RESUME restores the stashed AI fight, as after sparring */
+  G.p = mkFighter(215, 1, playerSkinId(), playerName, playerMaxHp(), '#ef4456');
+  G.p.label = playerFrogLabel();
+  G.r = mkFighter(565, -1, d.skin, d.name, Math.max(50, Math.floor(Number(d.maxHp) || 100)), d.skin === 'gold' ? 'gold' : 'red');
+  G.r.label = d.label || '';
+  G.r.boost = d.boost || null;
+  G.r.ai = { nextThink: 0.5, moveDir: 0, blockUntil: 0, lastAtk: -10 };
+  G.mode = gameMode;
+  const pCutU = ffFightCutUrl(playerCutUrl());
+  const rCutU = ffFightCutUrl(d.cutUrl || '');
+  G.p.cut = artImg(pCutU, true); G.r.cut = artImg(rCutU, true);
+  G.p.art = null; G.r.art = null;
+  G.artHold = true;
+  /* The defender's incoming-drain chip, when his background
+     carries one (bgGhostFxStep runs the effect itself). */
+  const mc = $('bgDrainMeChip');
+  if (mc){
+    if (G.ghost.bgFx && G.ghost.bgFx.drain > 0){
+      mc.textContent = (lang === 'es' ? '🌌 FONDO RIVAL' : '🌌 RIVAL BG') + ' −' + G.ghost.bgFx.drain + '♥/s';
+      mc.className = G.ghost.bgFx.tier === 'Legendary' ? 'leg' : '';
+      mc.style.display = '';
+    } else mc.style.display = 'none';
+  }
+  showVs(pCutU || playerFightArtUrl(), d.artUrl || null);
+  const vo = $('vsOverlay');
+  if (vo){ const gl2 = $('vsGhostLine'); if (gl2) gl2.textContent = t('ghostAiLine'); vo.classList.add('ghost'); }
+  showScreen('game');
+  const myG = G;
+  ffWaitFightArt([G.p.cut, G.r.cut], () => {
+    if (G !== myG) return;
+    G.artHold = false; hideVs(); startRound();
+  });
+}
+function bgGhostFxStep(dt){
+  if (!G || G.phase !== 'fight' || !G.ghost) return;
+  const fx = G.ghost.bgFx;
+  if (!fx || (!fx.drain && !fx.regen)) return;
+  if (!G.pvpBgAcc){ G.pvpBgAcc = { aDrain: 0, aRegen: 0, bDrain: 0, bRegen: 0 }; G.pvpBgTicks = { aDrain: 0, aRegen: 0, bDrain: 0, bRegen: 0 }; }
+  bgPvpApplyFx(dt, G.r, G.p, fx, 'b'); /* the defender is side b: his drain lands on the challenger (#bgDrainMeChip), his regen heals himself */
+}
+function tgGhostEnd(won){
+  const gh = G.ghost;
+  G.phase = 'over';
+  if (won) FFSnd.win(); else FFSnd.lose();
+  /* Report the true outcome exactly once — the server claims
+     it NX-side as well, so even a double call can never
+     double-record. Unrecorded rematches still report (the
+     defender's DM fires either way). */
+  if (gh && !gh.reported && gh.sessionId){
+    gh.reported = true;
+    tgpCall('tgGhostReport', { sessionId: gh.sessionId, outcome: won ? 'win' : 'loss', roundsW: G.pWins, roundsL: G.rWins }).then(d => {
+      if (d && d.ok && d.ghost){ TG_GHOST_REC = d.ghost; tgGhostLineRender(); }
+    });
+  }
+  const vo = $('vsOverlay'); if (vo) vo.classList.remove('ghost');
+  showScreen('over');
+  $('overArt').textContent = '👻';
+  const score = G.pWins + '–' + G.rWins;
+  $('overTitle').textContent = t(won ? 'ghostWinLine' : 'ghostLoseLine').replace('{s}', score).replace('{n}', (gh && gh.name) || '');
+  $('overSub').textContent = (gh && !gh.countsForRecord) ? t('ghostUnrecordedLine') : t('ghostSubLine');
+  $('finalScore').textContent = G.score.toLocaleString();
+  const earnEl = $('overEarn');
+  if (earnEl) earnEl.textContent = t('ghostNoRewards');
   $('overBoardNote').textContent = '';
   if (TGP.aiStash){ const span = document.querySelector('#againBtn span'); if (span) span.textContent = t('pvpResumeFightBtn'); }
 }
@@ -7705,7 +7904,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '5c9208-1';
+const PVP_BUILD = 'cd5a9e-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -10265,6 +10464,9 @@ discountMaxPct of the price);
        state push (points + the in-game stars counter off the
        record). */
     try { if (window.__tgBalApply) window.__tgBalApply(d); } catch (e) {}
+    /* GG-CD5A9E: the player's own ghost record line rides the
+       same state push (tgPublic's ghost counters). */
+    try { if (window.__tgGhostLineRender) window.__tgGhostLineRender(d); } catch (e) {}
     /* GG-B505E8: the Swamp Fund card rides the same push
        (tgPublic.swamp — the public fund balance). */
     try { if (window.__tgSwampApply) window.__tgSwampApply(d); } catch (e) {}
@@ -14916,7 +15118,8 @@ discountMaxPct of the price);
         'La pelea es real, jugador contra jugador, al mejor de 3 rondas.',
         'El ganador recibe +8 ⭐ de saldo interno; el perdedor paga sus 10 ⭐ en Stars (con la factura de Stars o desde su saldo interno).',
         'Si el retado rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.',
-        '🤖 Rivales de práctica: diez bots marcados 🤖 BOT esperan siempre en el panel de PvP. Pelea gratis contra ellos cuando quieras, solo para entrenar: sin apuestas, sin premios y sin ranking.']],
+        '🤖 Rivales de práctica: diez bots marcados 🤖 BOT esperan siempre en el panel de PvP. Pelea gratis contra ellos cuando quieras, solo para entrenar: sin apuestas, sin premios y sin ranking.',
+        '👻 Peleas fantasma: en el ranking, el botón 👻 de cada jugador abre una pelea GRATIS contra su rana aunque no esté en línea: la IA la defiende con su construcción real (sus potenciadores equipados, su evolución y su fondo). Solo cuenta un partido registrado por pareja y día; las revanchas del mismo día son de práctica. Sin premios y sin efecto en el ranking principal — el defensor recibe el resultado por el bot.']],
       ['👥 Referidos', [
         'Tu enlace de referido está en la parte superior del juego: cópialo y compártelo.',
         'Un invitado cuenta como tu referido cuando vincula su billetera: en ese momento recibes +50 huevas, tengas NFT o no, y cuenta para la misión diaria de referidos.',
@@ -15078,7 +15281,8 @@ discountMaxPct of the price);
         'The fight is real, player vs player, best of 3 rounds.',
         'The winner gets +8 ⭐ of internal balance; the loser pays their 10 ⭐ in Stars (by Stars invoice or from their internal balance).',
         'If the challenged player declines or time runs out, your stake comes back in the same form you paid it.',
-        '🤖 Practice rivals: ten bots marked 🤖 BOT are always waiting in the PvP panel. Fight them free any time, just for training: no stakes, no prizes, no ranking.']],
+        '🤖 Practice rivals: ten bots marked 🤖 BOT are always waiting in the PvP panel. Fight them free any time, just for training: no stakes, no prizes, no ranking.',
+        '👻 Ghost fights: on the ranking, the 👻 button on each player opens a FREE fight against his frog even while he is offline: the AI defends it with his real build (his equipped boosts, his evolution and his background). Only one recorded match per pair per day counts; same-day rematches are practice. No prizes and no effect on the main ranking — the defender gets the result from the bot.']],
       ['👥 Referrals', [
         'Your referral link sits at the top of the game: copy it and share it.',
         'A guest counts as your referral when they link their wallet: at that moment you get +50 spawn, whether you own an NFT or not, and it counts toward the daily referral mission.',
