@@ -16312,10 +16312,23 @@ async function tgSwampDistDisplayRows(dist) {
       e.name = ffrCleanName(p.name);
       const wRaw = tgTonRaw(String(p.wallet || ''));
       if (wRaw) {
-        try {
-          const items = await tgNftsFor(wRaw, String(p.wallet));
-          if (Array.isArray(items)) e.frogs = items.length;
-        } catch (err) { /* the row still ships, frogs unknown */ }
+        /* The same retry discipline as the settle (GG-510BE2):
+           a failed chain read is retried once after a pause —
+           tonapi rate-limits the server egress hard, and a
+           holder must not display as frogless over one 429.
+           A read that succeeds empty is a true 0 and is NOT
+           retried; a twice-failed read leaves the count at 0
+           and the row still ships (its Stars are the money
+           truth of the table). */
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const items = await tgNftsFor(wRaw, String(p.wallet));
+            if (Array.isArray(items)) e.frogs = items.length;
+            break;
+          } catch (err) {
+            if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
+          }
+        }
       }
     }
   }
@@ -17826,7 +17839,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '2e12d3-1';
+const TG_PVP_BUILD = '2e12d3-2';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
