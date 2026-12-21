@@ -1059,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.12';
+window.GAME_VERSION = '1.0.13';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1284,6 +1284,18 @@ window.GAME_VERSION = '1.0.12';
 #tgCaveSheet .caveBatchRow{border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px;margin-top:10px;background:rgba(255,255,255,.04)}
 #tgCaveSheet .caveBatchRow .caveBoostRow{margin-top:8px}
 #tgCaveSheet .caveShort{color:#ffb3a0;font-weight:800}
+/* GG-650440: the EVOLVE confirmation sheet — the evolution
+   rules paragraph + the price line that used to sit on the
+   Evolutions screen now live here; EVOLUCIONAR opens this
+   sheet first, and only its confirm hands over to the
+   GG-8E3204 payment sheet. Same bottom-sheet family as
+   #tgCaveSheet. */
+#tgEvoSheet{position:fixed;inset:0;z-index:460;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
+#tgEvoSheet.open{display:flex}
+#tgEvoSheet p{font-size:14px;line-height:1.45;color:#e9f5ee;margin:8px 0 0}
+#tgEvoSheetPrice{font-size:14px;font-weight:900;color:#ffe9a8;margin:10px 0 0}
+#tgEvoSheetSure{font-size:15px;font-weight:900;color:#ffe9a8;margin:12px 0 0}
+#tgEvoSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 body.playing #tgStrip{display:none!important}
 </style>
 <div id="tgStrip" aria-label="Balances">
@@ -1654,11 +1666,16 @@ body.playing #tgStrip{display:none!important}
            maturation is automatic. Payment runs through the
            GG-8E3204 sheet (kinds 'evo' / 'evospeed'); the
            server record (tgPublic evos) is the truth for
-           pending/matured state — this card invents nothing. -->
+           pending/matured state — this card invents nothing.
+           GG-650440: the rules paragraph (#tgEvoNote) and the
+           price line (#tgEvoPrice) that used to sit on this
+           card are GONE from the screen — they moved into the
+           EVOLVE confirmation sheet (#tgEvoSheet): tapping
+           EVOLUCIONAR opens that sheet first (rules + live
+           price + ¿Seguro?), and only its confirm hands over
+           to the payment sheet. -->
       <div id="tgEvoBox" style="margin-top:12px">
         <div class="subTitle" style="margin-bottom:4px">🧬 <span id="tgEvoTitle">EVOLUTIONS</span></div>
-        <p class="note" id="tgEvoNote" style="margin:2px 0 8px"></p>
-        <div id="tgEvoPrice" style="font-size:14px;font-weight:900;color:#ffe9a8;margin:2px 0 8px"></div>
         <div id="tgEvoChooser" style="display:none"></div>
         <div id="tgEvoList" style="margin-top:10px"></div>
         <div id="tgEvoMine"></div>
@@ -2412,6 +2429,25 @@ body.playing #tgStrip{display:none!important}
       <div class="ffSetHead"><b id="tgCaveSheetTitle">🏔️</b><button type="button" id="tgCaveClose" aria-label="Close">✖</button></div>
       <div id="tgCaveBody"></div>
       <div class="note" id="tgCaveSheetNote" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+<!-- EVOLVE CONFIRMATION SHEET (GG-650440, Goliath): the rules
+     paragraph + live price line that used to fill the
+     Evolutions screen live here now. EVOLUCIONAR opens this
+     sheet (⚠️ head, the rules, the price, «¿Seguro?»); its
+     confirm closes it and runs the exact tgSheetOpen('evo', …)
+     call the button used to fire directly, and cancel / ✖ /
+     backdrop close it having made no call at all. Driven by
+     the evolutions module at the end of this file. -->
+  <div id="tgEvoSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b>⚠️</b><button type="button" id="tgEvoSheetClose" aria-label="Close">✖</button></div>
+      <p id="tgEvoSheetNote"></p>
+      <div id="tgEvoSheetPrice"></div>
+      <div id="tgEvoSheetSure"></div>
+      <button type="button" class="btn gold" id="tgEvoSheetGo" style="width:100%;margin-top:12px;padding:12px"></button>
+      <button type="button" class="ghostBtn" id="tgEvoSheetCancel" style="width:100%;margin-top:8px;padding:10px"></button>
     </div>
   </div>
 
@@ -8046,7 +8082,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'f274f4-1';
+const PVP_BUILD = '650440-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -13758,9 +13794,18 @@ discountMaxPct of the price);
   var box = document.getElementById('tgEvoBox');
   if (!box) return;
   var titleEl = document.getElementById('tgEvoTitle');
-  var noteEl = document.getElementById('tgEvoNote');
-  var priceEl = document.getElementById('tgEvoPrice');
   var chooserEl = document.getElementById('tgEvoChooser');
+  /* GG-650440: the confirm sheet's elements (its markup sits
+     with the other sheets in the body); the screen's old note
+     and price-line elements (#tgEvoNote / #tgEvoPrice) are
+     gone from the page. */
+  var sheetEl = document.getElementById('tgEvoSheet');
+  var sheetNoteEl = document.getElementById('tgEvoSheetNote');
+  var sheetPriceEl = document.getElementById('tgEvoSheetPrice');
+  var sheetSureEl = document.getElementById('tgEvoSheetSure');
+  var sheetGoEl = document.getElementById('tgEvoSheetGo');
+  var sheetCancelEl = document.getElementById('tgEvoSheetCancel');
+  var sheetCloseEl = document.getElementById('tgEvoSheetClose');
   var listEl = document.getElementById('tgEvoList');
   var mineEl = document.getElementById('tgEvoMine');
   var adminEl = document.getElementById('tgEvoAdmin');
@@ -13778,6 +13823,8 @@ discountMaxPct of the price);
       note: 'Evoluciona una de tus ranas de la colección a su forma evolucionada brillante: el color (roja, violeta fluorescente o naranja fluorescente) sale AL AZAR cuando el pago se completa — no se elige. Madura en 24 horas y la imagen cambia AUTOMÁTICAMENTE: nadie tiene que aprobar ni entregar nada. Mientras evoluciona, ese luchador queda BLOQUEADO: no puede pelear ni venderse. Un luchador evolucionado gana +25% más MONEDAS por victoria contra el Rey (las huevas no cambian: son solo para jugadores que aún no tienen un NFT). Una sola evolución por NFT.',
       price: 'Precio de evolución',
       speed: 'Acelerar',
+      sure: '¿Seguro?',
+      cancel: 'Cancelar',
       evolve: 'EVOLUCIONAR',
       ready: '✅ EVOLUCIONADO',
       evolving: '⏳ EVOLUCIONANDO',
@@ -13794,6 +13841,8 @@ discountMaxPct of the price);
       note: 'Evolve one of your collection frogs into its glowing evolved form: the color (red, fluorescent violet or fluorescent orange) is drawn AT RANDOM when the payment completes — it is not chosen. It matures in 24 hours and the image changes AUTOMATICALLY: nobody has to approve or deliver anything. While it evolves, that fighter is LOCKED: it cannot fight or be listed for sale. An evolved fighter earns +25% more COINS per King win (spawn never change: they are only for players who don\'t own an NFT yet). One evolution per NFT.',
       price: 'Evolution price',
       speed: 'Speed up',
+      sure: 'Are you sure?',
+      cancel: 'Cancel',
       evolve: 'EVOLVE',
       ready: '✅ EVOLVED',
       evolving: '⏳ EVOLVING',
@@ -14004,14 +14053,58 @@ discountMaxPct of the price);
     return '<div><span style="display:inline-block;font-size:12px;font-weight:900;color:#ffb3ab;background:rgba(255,120,110,.13);border:1px solid rgba(255,179,171,.4);border-radius:999px;padding:3px 9px;white-space:nowrap">🔒 ' + cdSpan(e) + '</span></div>';
   }
 
+  /* GG-650440: the EVOLVE confirmation sheet. pendingAddr is
+     the fighter whose EVOLUCIONAR tap opened the sheet; the
+     sheet carries the rules paragraph (s.note) and the price
+     line that used to sit on the screen, filled from the same
+     strings and the same live prices (evoStars/speedStars off
+     window.__tgPrices). The confirm closes the sheet and
+     hands the address to the EXACT tgSheetOpen('evo', …) call
+     the EVOLUCIONAR button used to fire directly — everything
+     downstream (the payment sheet, the invoice / balance pay,
+     the server checks) is that flow, untouched. Cancel, ✖ and
+     the backdrop close the sheet having made no call at all. */
+  var pendingAddr = '';
+  function priceLine(){
+    var s = S();
+    return '🧬 ' + s.price + ': ⭐ ' + evoStars() +
+      ' · ⚡ ' + s.speed + ': ⭐ ' + speedStars();
+  }
+  function fillSheet(){
+    var s = S();
+    if (sheetNoteEl) sheetNoteEl.textContent = s.note;
+    if (sheetPriceEl) sheetPriceEl.textContent = priceLine();
+    if (sheetSureEl) sheetSureEl.textContent = s.sure;
+    if (sheetGoEl) sheetGoEl.textContent = '🧬 ' + s.evolve;
+    if (sheetCancelEl) sheetCancelEl.textContent = s.cancel;
+  }
+  function openConfirm(addr){
+    if (!sheetEl) { if (window.tgSheetOpen) window.tgSheetOpen('evo', addr); return; }
+    pendingAddr = String(addr || '');
+    fillSheet();
+    sheetEl.classList.add('open');
+  }
+  function closeConfirm(){
+    pendingAddr = '';
+    if (sheetEl) sheetEl.classList.remove('open');
+  }
+  if (sheetGoEl) sheetGoEl.addEventListener('click', function(){
+    var a = pendingAddr;
+    closeConfirm();
+    if (a && window.tgSheetOpen) window.tgSheetOpen('evo', a);
+  });
+  if (sheetCancelEl) sheetCancelEl.addEventListener('click', closeConfirm);
+  if (sheetCloseEl) sheetCloseEl.addEventListener('click', closeConfirm);
+  if (sheetEl) sheetEl.addEventListener('click', function(e){ if (e.target === sheetEl) closeConfirm(); });
+
   function render(){
     var s = S();
     if (titleEl) titleEl.textContent = s.title;
-    if (noteEl) noteEl.textContent = s.note;
-    if (priceEl) {
-      priceEl.innerHTML = '🧬 ' + s.price + ': ⭐ ' + evoStars() +
-        ' · ⚡ ' + s.speed + ': ⭐ ' + speedStars();
-    }
+    /* GG-650440: the screen carries NO note and NO price line
+       anymore — an open confirm sheet re-fills from the same
+       strings and live prices instead, so a price move lands
+       there exactly like it used to land on the screen. */
+    if (sheetEl && sheetEl.classList.contains('open')) fillSheet();
     /* GG-9888D4: there is NO colorway chooser anymore — the
        color is a server-side draw at payment completion. The
        chooser element stays hidden and empty. */
@@ -14058,7 +14151,7 @@ discountMaxPct of the price);
           eb.type = 'button'; eb.className = 'btn gold';
           eb.style.cssText = 'padding:8px 14px;font-size:13px';
           eb.textContent = '🧬 ' + s.evolve;
-          eb.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('evo', tk.addr); });
+          eb.addEventListener('click', function(){ openConfirm(tk.addr); });
           right.appendChild(eb);
         }
         row.appendChild(right);
