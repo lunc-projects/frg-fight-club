@@ -10861,6 +10861,48 @@ const TG_KEY_PREFIX = TG_TEST_MODE ? 'tgtest:' : 'tg:';
 function tgKey(suffix) { return TG_KEY_PREFIX + suffix; }
 const TG_PTS_WIN = 0; /* GG-B8BED0: a normal match win pays NO points — huevas are King-only now */
 const TG_PTS_KING_WIN = 10;
+/* GG-F274F4: the VARIETY BONUS (Goliath, from the GG-58EADC
+   feedback) — a match WIN whose page-reported move histogram
+   shows real variety earns bonus points through the same
+   points credit as `earned` in tgFight: +1 on a normal win,
+   +2 on a King win. Variety means: at least 3 DISTINCT attack
+   moves used AND no single move over 50% of the player's
+   attacks. The histogram is page-claimed, so it is trusted
+   only inside hard sanity caps: every count an integer in
+   [0, TG_VARIETY_HIST_MAX] and the total no more than a
+   best-of-3 match at the fastest attack cadence could ever
+   produce (3 rounds x 65 s, a punch every 0.26 s ≈ 750; the
+   cap sits below that bound). Anything malformed — missing,
+   non-integer, negative, over-cap, an array — earns exactly
+   0 and changes nothing else: the base award never depends
+   on the histogram. The bonus is computed from the histogram
+   ALONE (plus the server's own matchWon / kingDown verdicts),
+   lands below the fight: NX guard like every other credit in
+   the handler (a replayed report returns at the dup branch
+   and can never pay it twice), and rides the same
+   tgCycleTouch-ordered points write as `earned`, so the
+   monthly cycle treats it exactly like the King-kill points. */
+const TG_VARIETY_BONUS_WIN = 1;
+const TG_VARIETY_BONUS_KING = 2;
+const TG_VARIETY_HIST_MAX = 600;
+function tgVarietyBonus(rawHist, matchWon, kingDown) {
+  if (!matchWon) return 0;
+  if (!rawHist || typeof rawHist !== 'object' || Array.isArray(rawHist)) return 0;
+  const kinds = ['punch', 'kick', 'special'];
+  let total = 0, distinct = 0, maxOne = 0;
+  for (const k of kinds) {
+    const v = rawHist[k];
+    if (v === undefined) continue;
+    if (!Number.isInteger(v) || v < 0 || v > TG_VARIETY_HIST_MAX) return 0;
+    total += v;
+    if (v > 0) distinct++;
+    if (v > maxOne) maxOne = v;
+  }
+  if (total <= 0 || total > TG_VARIETY_HIST_MAX) return 0;
+  if (distinct < 3) return 0;
+  if (maxOne * 2 > total) return 0;
+  return kingDown ? TG_VARIETY_BONUS_KING : TG_VARIETY_BONUS_WIN;
+}
 /* GG-94398A: EVOLUTIONS — a player pays (Stars route, preparation
    only) to evolve one of their Frog Fight TON collection NFTs:
    the credit appends a PENDING evolution to the player record
@@ -17987,7 +18029,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '20b2cb-1';
+const TG_PVP_BUILD = 'f274f4-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -24642,7 +24684,7 @@ export async function tgHandler(req, res) {
       const s = await tgGetState(uid);
       const nx = await packPipeline([['SET', tgKey('fight:' + uid + ':' + fightId), '1', 'NX', 'EX', String(TG_FIGHT_TTL_SEC)]]);
       if (!(nx && nx[0] && nx[0].result)) {
-        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, earned: 0, bountyNano: 0 });
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, earned: 0, bountyNano: 0, varietyBonus: 0 });
       }
       /* GG-9888D4: the 24h EVOLUTION LOCK — a fighter whose
          evolution is still pending cannot fight, so a report
@@ -24695,6 +24737,12 @@ export async function tgHandler(req, res) {
          Fights/wins/kingWins below still count every match —
          only the points award is gated. */
       const earned = matchWon ? (kingDown ? TG_PTS_KING_WIN : TG_PTS_WIN) : 0;
+      /* GG-F274F4: the variety bonus — computed from the
+         report's move histogram alone (tgVarietyBonus carries
+         the sanity caps); credited with `earned` below and
+         returned as its own field so the page's variety line
+         is the server's figure, never the page's. */
+      const varietyBonus = tgVarietyBonus(body.moveHist, matchWon, kingDown);
       /* GG-114EA6 (Goliath): the King-kill GRAM bounty — a
          REAL in-game GRAM credit (integer nanograms on the
          record's `gram` field), paid on a King kill to EVERY
@@ -24771,14 +24819,14 @@ export async function tgHandler(req, res) {
           const perPointNano = Math.round(Number(prices.redeemTonPer100) * 1e6) * 10;
           if (perPointNano > 0) {
             const capNano = tgDiscountCapNano(prices);
-            const balAfter = Math.max(0, Math.floor(Number(p.points) || 0)) + earned;
+            const balAfter = Math.max(0, Math.floor(Number(p.points) || 0)) + earned + varietyBonus; /* GG-F274F4: the variety bonus is points too — the faltan distance reads the true post-credit balance */
             huevasFull = balAfter * perPointNano >= capNano;
             huevasFaltan = Math.max(0, Math.ceil(capNano / perPointNano) - balAfter);
           }
         }
       }
-      p.points = Number(p.points || 0) + earned;
-      p.totalPoints = Number(p.totalPoints || 0) + earned;
+      p.points = Number(p.points || 0) + earned + varietyBonus; /* GG-F274F4: the variety bonus lands on the same points write as `earned` */
+      p.totalPoints = Number(p.totalPoints || 0) + earned + varietyBonus;
       p.fights = Number(p.fights || 0) + 1;
       if (matchWon) {
         p.wins = Number(p.wins || 0) + 1;
@@ -24813,7 +24861,7 @@ export async function tgHandler(req, res) {
       tgMoskSync(p);
       await tgSavePlayer(p);
       await tgSaveState(uid, s);
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull });
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull });
     }
 
     if (action === 'tgMissionClaim') {

@@ -1059,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.11';
+window.GAME_VERSION = '1.0.12';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1586,6 +1586,16 @@ body.playing #tgStrip{display:none!important}
         <div id="ffStatRows"></div>
       </div>
       <!-- GG-FFAFDF: skin-picker grid removed from the TON preview (launches without the Terra collections). renderSkins() no-ops without the element. -->
+    </div>
+
+    <!-- GG-F274F4: the CAVE PITCH on the home (fight) screen —
+         the busy player's door. The cave module paints it only
+         for an owner with a sendable fighter (never for
+         non-owners, never while every fighter is in the Cave);
+         its button runs the cave desk's own batch-send flow. -->
+    <div class="card" id="tgCavePitchCard" style="display:none">
+      <p class="note" id="tgCavePitchTxt" style="margin:0 0 8px;font-size:13.5px"></p>
+      <button type="button" class="btn gold" id="tgCavePitchBtn" style="width:100%"></button>
     </div>
 
     <div class="card" id="walletCard">
@@ -4193,6 +4203,11 @@ function startMatchGo(idx, fresh){
   const ci = ladderChar(idx);
   const rv = RIVALS[ci];
   G.rivalIdx = idx; G.round = 1; G.pWins = 0; G.rWins = 0;
+  /* GG-F274F4: the anti-spam learner and the move histogram
+     are PER MATCH — a fresh rival starts with a clean read of
+     the player, and the histogram that rides this match's
+     tgFight report counts this match only. */
+  G.learn = null; G.moveHist = { punch: 0, kick: 0, special: 0 };
   const pSkin = playerSkinId();
   G.p = mkFighter(215, 1, pSkin, G.playerName, playerMaxHp(), '#ef4456');
   G.p.label = playerFrogLabel();
@@ -4399,6 +4414,13 @@ function startAttack(f, kind){
   if (f.state === 'punch' || f.state === 'kick' || f.state === 'special' || f.state === 'hurt' || f.state === 'ko') return false;
   if (kind === 'special'){ if (f.meter < 100) return false; f.meter = 0; }
   f.state = kind; f.tState = 0; f.hitDone = false; f.kind = kind;
+  /* GG-F274F4: every attack the LOCAL player actually starts in
+     a local-engine fight feeds the anti-spam learner and the
+     match move histogram (the histogram rides the tgFight
+     report for the server's variety bonus). Human PvP is
+     excluded by the G.pvp gate inside ffLearnObserve — the
+     host's sim calls startAttack for BOTH human fighters. */
+  if (typeof G !== 'undefined' && G && f === G.p) ffLearnObserve(kind);
   return true;
 }
 function spawnBurst(x, y, n, colors, power){
@@ -4479,6 +4501,22 @@ function resolveHit(att, def, kind){
     FFSnd.ko();
     banner(t('ko'), '', true);
     G.phase = 'ko'; G.phaseT = 0;
+  }
+  /* GG-F274F4: the COUNTER-HIT — when the local-engine AI
+     blocks one of the player's REPEATED moves, it can answer
+     on the spot with an attack of its own (kick from range,
+     punch/kick up close), at the ffLearnCounterChance for that
+     move's repeat count. A first-time or varied move is never
+     countered (chance 0 at rep 0). Local fights only: human
+     PvP (G.pvp) and the player's own blocks never reach this —
+     att must be the local player and def the AI rival. */
+  if (blocked && att === G.p && def === G.r && !G.pvp && def.hp > 0 && def.state === 'block' && def.ai){
+    const cp = ffLearnCounterChance(kind);
+    if (cp > 0 && Math.random() < cp){
+      def.ai.blockUntil = 0; def.blocking = false;
+      const cdist = Math.abs(def.x - att.x);
+      if (startAttack(def, cdist > 104 ? 'kick' : (Math.random() < 0.55 ? 'punch' : 'kick'))) def.ai.lastAtk = G.time;
+    }
   }
   updateHud();
 }
@@ -4716,6 +4754,78 @@ function clampStage(){
   p.face = p.x <= r.x ? 1 : -1; r.face = -p.face;
 }
 function freeMove(f, dir, dt){ f.x += dir * 245 * (1 + ffBoostFor(f).agi / 100) * dt; }
+/* GG-F274F4 ANTI-SPAM BEGIN */
+/* GG-F274F4 — THE AI LEARNS (Goliath, from the GG-58EADC holder
+   feedback: a player was winning "solo apretando patada sin
+   parar" — kick only, non-stop). The local-engine AI now keeps
+   a per-match memory of the player's attacks (G.learn):
+   - rep[kind]: consecutive repeats of one move. The first use
+     is 0; every further back-to-back use of the SAME move adds
+     1; using any other move resets that move to 0 and decays
+     every other move's count by 1 (variation is forgotten
+     fast, spam is not).
+   - seq: the rolling window of the last 12 player attacks —
+     a move that fills >= 6 of the last 10 also reads as spam
+     even when it is not strictly back-to-back (kick-punch-kick
+     patterns), for a smaller bonus.
+   Against a repeated move the AI's block chance (aiControl)
+   grows steeply per repeat, and a blocked repeat can be
+   answered on the spot (the counter-hit in resolveHit). A
+   player rotating >= 3 moves keeps every rep at 0 and every
+   window share <= 4/10, so his fight is byte-for-byte the old
+   fight — proven by the harness simulation (kick-spam vs the
+   King collapses; the 3-move rotation's win rate does not
+   move). Applies to every LOCAL-ENGINE opponent (ladder/King,
+   sparring bots, ghost defenders — all drive aiControl); it
+   never runs in human PvP (G.pvp gate) and never touches the
+   Cave (server-side bands). The same observation feeds
+   G.moveHist, the histogram the tgFight report carries for
+   the server's variety bonus. */
+const FF_LEARN = {
+  blockStep: [0, 0.25, 0.50, 0.65],   /* added block chance at rep 0 / 1 / 2 / >=3 */
+  counterP:  [0, 0.18, 0.38, 0.55],   /* counter-hit chance after blocking a move at that rep */
+  winN: 10, winCount: 6, winBonus: 0.15,
+  cap: 0.92
+};
+function ffLearnObserve(kind){
+  if (!G || G.pvp) return;
+  if (!G.learn) G.learn = { last: '', rep: { punch: 0, kick: 0, special: 0 }, seq: [] };
+  if (!G.moveHist) G.moveHist = { punch: 0, kick: 0, special: 0 };
+  G.moveHist[kind] = (G.moveHist[kind] || 0) + 1;
+  const L = G.learn;
+  if (L.last === kind) L.rep[kind] = (L.rep[kind] || 0) + 1;
+  else L.rep[kind] = 0;
+  for (const j in L.rep) if (j !== kind) L.rep[j] = Math.max(0, L.rep[j] - 1);
+  L.last = kind;
+  L.seq.push(kind);
+  if (L.seq.length > 12) L.seq.shift();
+}
+function ffLearnRep(kind){
+  return (G && G.learn && G.learn.rep) ? (G.learn.rep[kind] || 0) : 0;
+}
+function ffLearnBlockChance(base, kind){
+  if (!G || !G.learn) return base;
+  let b = FF_LEARN.blockStep[Math.min(ffLearnRep(kind), 3)];
+  const seq = G.learn.seq, from = Math.max(0, seq.length - FF_LEARN.winN);
+  let n = 0, tot = 0;
+  for (let i = from; i < seq.length; i++){ tot++; if (seq[i] === kind) n++; }
+  if (tot >= FF_LEARN.winN && n >= FF_LEARN.winCount) b += FF_LEARN.winBonus;
+  return Math.min(FF_LEARN.cap, base + b);
+}
+function ffLearnCounterChance(kind){
+  if (!G || !G.learn) return 0;
+  return FF_LEARN.counterP[Math.min(ffLearnRep(kind), 3)];
+}
+/* The clean histogram snapshot the tgFight report carries
+   (null when the player never attacked — the server treats a
+   missing/malformed histogram as no variety bonus). */
+window.__ffMoveHist = function(){
+  try {
+    if (typeof G === 'undefined' || !G || !G.moveHist) return null;
+    return { punch: G.moveHist.punch | 0, kick: G.moveHist.kick | 0, special: G.moveHist.special | 0 };
+  } catch (e) { return null; }
+};
+/* GG-F274F4 ANTI-SPAM END */
 function aiControl(dt){
   const r = G.r, p = G.p, ai = r.ai, rv = (G.ghost && G.ghost.profile) ? G.ghost.profile : ((G.spar && G.spar.profile) ? G.spar.profile : RIVALS[ladderChar(G.rivalIdx)]); /* GG-5C9208: a sparring bot drives this same controller with its own fixed profile. GG-CD5A9E: a ghost defender drives it with the profile derived from his real build (tgGhostProfile) */
   const dist = Math.abs(p.x - r.x);
@@ -4745,7 +4855,7 @@ function aiControl(dt){
     ai.nextThink = (rv.decide / 1000) * (0.7 + Math.random() * 0.6);
     ai.moveDir = 0;
     if (r.meter >= 100 && dist < 580 && Math.random() < 0.85){ atk('special'); return; }
-    if ((p.state === 'punch' || p.state === 'kick' || p.state === 'special') && Math.random() < rv.block){ ai.blockUntil = G.time + 0.38; return; }
+    if ((p.state === 'punch' || p.state === 'kick' || p.state === 'special') && Math.random() < ffLearnBlockChance(rv.block, p.kind)){ ai.blockUntil = G.time + 0.38; return; } /* GG-F274F4: the block chance LEARNS — a repeated player move is blocked far more often (ffLearnBlockChance is the plain rv.block while the player varies) */
     if (dist > 120){ ai.moveDir = (hungry || Math.random() < rv.aggro + 0.25) ? Math.sign(p.x - r.x) : (Math.random() < 0.3 ? -Math.sign(p.x - r.x) : 0); }
     else if (hungry){ atk(dist > 104 ? 'kick' : (Math.random() < 0.55 ? 'punch' : 'kick')); }
     else {
@@ -7936,7 +8046,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '20b2cb-1';
+const PVP_BUILD = 'f274f4-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -11025,7 +11135,7 @@ discountMaxPct of the price);
        server-served evo state, not this claim. */
     var fighterAddr = '';
     try { fighterAddr = String((window.__tgSelFighterAddr && window.__tgSelFighterAddr()) || ''); } catch (e) {}
-    var res = await call('tgFight', { fightId: p.fightId, roundsWon: p.roundsWon, matchWon: p.matchWon, rivalIdx: p.rivalIdx, name: profName(), fighter: fighterAddr });
+    var res = await call('tgFight', { fightId: p.fightId, roundsWon: p.roundsWon, matchWon: p.matchWon, rivalIdx: p.rivalIdx, name: profName(), fighter: fighterAddr, moveHist: p.moveHist || null }); /* GG-F274F4: moveHist — see __ffrCreditMatch */
     /* GG-9888D4: the server's evolution-lock refusal — render
        it as "evolving — available in HH:MM:SS" from the
        server's readyAt, and DROP the report (returning true):
@@ -11062,6 +11172,14 @@ discountMaxPct of the price);
           try { var hlg = 'en'; try { hlg = String(lang || 'en').slice(0, 2); } catch (e) {} var hunit = hlg === 'es' ? 'huevas' : (hlg === 'en' ? 'spawn' : 'pts'); var hL = window.__tgKingHuevasLines(window.__tgKingVerdict); ffrToast('⭐ +' + res.d.earned + ' ' + hunit + (hL.sub ? ' · ' + hL.sub : '')); } catch (e) {}
         }
       } else if (Number(res.d.earned || 0) > 0 && !res.d.dup) { try { var tlg = 'en'; try { tlg = String(lang || 'en').slice(0, 2); } catch (e) {} var tunit = tlg === 'es' ? 'huevas' : (tlg === 'en' ? 'spawn' : 'pts'); ffrToast('⭐ +' + res.d.earned + ' ' + tunit + ' · ' + (res.d.points || 0) + ' ' + tunit); } catch (e) {} }
+      /* GG-F274F4: the VARIETY line — the figure is the
+         SERVER's (res.d.varietyBonus, computed from the
+         report's move histogram alone, with its sanity caps);
+         the page only words the verdict, exactly like the
+         King toast above. A dup report shows nothing. */
+      if (Number(res.d.varietyBonus || 0) > 0 && !res.d.dup) {
+        try { var vlg = 'en'; try { vlg = String(lang || 'en').slice(0, 2); } catch (e) {} ffrToast('🎭 ' + (vlg === 'es' ? '¡Variedad!' : 'Variety!') + ' +' + Number(res.d.varietyBonus)); } catch (e) {}
+      }
       return true;
     }
     return false;
@@ -11075,7 +11193,7 @@ discountMaxPct of the price);
   window.__ffrCreditMatch = function(playerWon){
     try {
       var q = qGet();
-      q.push({ fightId: 'tg' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10), roundsWon: G.pWins, matchWon: !!playerWon, rivalIdx: G.rivalIdx });
+      q.push({ fightId: 'tg' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10), roundsWon: G.pWins, matchWon: !!playerWon, rivalIdx: G.rivalIdx, moveHist: (window.__ffMoveHist ? window.__ffMoveHist() : null) }); /* GG-F274F4: the match's move histogram rides the report — the server computes the variety bonus from it (and only from it) */
       qSet(q);
       flushQueue();
     } catch (e) {}
@@ -14818,7 +14936,7 @@ discountMaxPct of the price);
   'use strict';
   var byId = function(id){ return document.getElementById(id); };
   function move(id, dest){ var el = byId(id), d = byId(dest); if (el && d) d.appendChild(el); }
-  move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('potCard', 'viewHome'); move('fighterCard', 'viewHome'); /* GG-C28A16: ffsCard gone with the FIRST STEPS card */
+  move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('potCard', 'viewHome'); move('fighterCard', 'viewHome'); move('tgCavePitchCard', 'viewHome'); /* GG-C28A16: ffsCard gone with the FIRST STEPS card. GG-F274F4: the cave pitch card follows the fighter card on Home */
   move('tgMktHomeCard', 'viewMarket'); /* GG-7A9C0C: the market HOME first of all */
   /* GG-497D74: the tgSellCard move that stood here is gone with
      the card — the sell flow lives in the body-level #tgSellSheet. */
@@ -15169,7 +15287,8 @@ discountMaxPct of the price);
         'Toda estancia completa garantiza un mínimo de 12 victorias contra el Rey.',
         'Mientras está en la cueva, esa rana no puede pelear en el Coliseo, ni venderse en el mercado, ni evolucionar, ni entrar a PvP.',
         'Al salir de la cueva, el luchador descansa 24 horas antes de poder entrar de nuevo. El descanso es solo para la cueva: puede seguir peleando a mano y en PvP. Puedes acortar el descanso quemando huevas: 10 huevas por cada hora que quites (las 24 horas completas, 240 huevas).',
-        'Los potenciadores elegidos se consumen cuando la estancia termina, excepto las escamas premium (Silver, Gold, Diamond y Crimson), que nunca se consumen en la cueva y vuelven a tu billetera. Puedes rescatar a tu luchador cuando quieras con ⛏️ RESCATAR LUCHADOR: recibes el informe (batallas ganadas y perdidas, Reyes derrotados y el total acumulado en GRAM, que se acredita en ese momento). Si rescatas antes de tiempo, cuentan solo las peleas ya jugadas y las vidas no usadas se pierden.']],
+        'Los potenciadores elegidos se consumen cuando la estancia termina, excepto las escamas premium (Silver, Gold, Diamond y Crimson), que nunca se consumen en la cueva y vuelven a tu billetera. Puedes rescatar a tu luchador cuando quieras con ⛏️ RESCATAR LUCHADOR: recibes el informe (batallas ganadas y perdidas, Reyes derrotados y el total acumulado en GRAM, que se acredita en ese momento). Si rescatas antes de tiempo, cuentan solo las peleas ya jugadas y las vidas no usadas se pierden.',
+        'Más económico que un staking nativo.']],
       ['🦟 Moskitos', [
         'Tus moskitos se ganan peleando A MANO o comprándolos en el p2p market',
         '🎁 CANJES: 10 plata + 50 madera → cofre de MADERA · 30 plata + 150 madera → cofre de BRONCE · 50 plata + 250 madera → cofre de PLATA · 1 moskito brillante → cofre de ORO. El cofre se abre al momento y sus potenciadores caen en tu billetera.',
@@ -15332,7 +15451,8 @@ discountMaxPct of the price);
         'Every full stay guarantees a minimum of 12 King victories.',
         'While it is in the cave, that frog cannot fight in the Coliseum, be listed on the market, evolve, or enter PvP.',
         'After leaving the Cave, the fighter rests for 24 hours before it can enter again. The rest is Cave-only: it can still fight by hand and in PvP. You can shorten the rest by burning spawn: 10 spawn for each hour you remove (the full 24 hours, 240 spawn).',
-        'The chosen boosts are consumed when the stay ends, except the premium scales (Silver, Gold, Diamond and Crimson), which are never consumed in the Cave and return to your wallet. You can rescue your fighter any time with ⛏️ RESCUE FIGHTER: you get the report (battles won and lost, Kings defeated and the accumulated GRAM total, credited at that moment). If you rescue early, only the runs already fought count and the unused lives are lost.']],
+        'The chosen boosts are consumed when the stay ends, except the premium scales (Silver, Gold, Diamond and Crimson), which are never consumed in the Cave and return to your wallet. You can rescue your fighter any time with ⛏️ RESCUE FIGHTER: you get the report (battles won and lost, Kings defeated and the accumulated GRAM total, credited at that moment). If you rescue early, only the runs already fought count and the unused lives are lost.',
+        'Cheaper than native staking.']],
       ['🦟 Moskitos', [
         'Your moskitos are earned fighting BY HAND or bought in the P2P market',
         '🎁 EXCHANGES: 10 silver + 50 wood → WOOD chest · 30 silver + 150 wood → BRONZE chest · 50 silver + 250 wood → SILVER chest · 1 Brilliant moskito → GOLD chest. The chest opens on the spot and its boosts land in your wallet.',
@@ -18962,6 +19082,7 @@ discountMaxPct of the price);
       errGeneric: 'Algo salió mal — inténtalo de nuevo.', errNoLives: 'Sin vidas disponibles hoy.',
       errBusy: 'Ese luchador ya está en la cueva.', errEvo: 'Ese luchador está evolucionando.',
       batchBtn: '🗂️ ENVIAR VARIAS', selectAll: 'Seleccionar todas', sendBatchN: '🕳️ ENVIAR A LA CUEVA',
+      pitch: '¿Sin tiempo? Tu luchador pelea solo en La Cueva 🕳️ — mándalo ahora y recoge sus ganancias en 6 h.', /* GG-F274F4: Goliath's own line for the home-screen pitch */
       listed: '🏷️ En venta en el mercado — no puede entrar',
       batchTitle: '🏔️ ENVIAR EN GRUPO', batchIntro: 'Cada rana pelea 20 veces en 6 horas. Elige los potenciadores de cada una:',
       totalLives: 'Total de vidas', freePart: 'gratis del día', bonusPart: 'extra',
@@ -18992,6 +19113,7 @@ discountMaxPct of the price);
       errGeneric: 'Something went wrong — try again.', errNoLives: 'No lives available today.',
       errBusy: 'That fighter is already in the cave.', errEvo: 'That fighter is evolving.',
       batchBtn: '🗂️ SEND SEVERAL', selectAll: 'Select all', sendBatchN: '🕳️ SEND TO THE CAVE',
+      pitch: 'No time? Your fighter fights on his own in the Cave 🕳️ — send him now and collect his earnings in 6 h.', /* GG-F274F4 */
       listed: '🏷️ Listed on the market — cannot enter',
       batchTitle: '🏔️ SEND IN A GROUP', batchIntro: 'Each frog fights 20 runs in 6 hours. Pick the boosts for each one:',
       totalLives: 'Total lives', freePart: 'free today', bonusPart: 'extra',
@@ -19137,6 +19259,7 @@ discountMaxPct of the price);
   }
   function render(){
     var s = S();
+    renderPitch(); /* GG-F274F4: the home-screen cave pitch follows the same state as the desk */
     if (titleEl) titleEl.textContent = s.title;
     if (noteEl) noteEl.textContent = s.note;
     if (!listEl) return;
@@ -19359,6 +19482,8 @@ discountMaxPct of the price);
   function sheetOpen(){ if (sheet) sheet.classList.add('open'); }
   function sheetClose(){ if (sheet) sheet.classList.remove('open'); entry = null; batch = null; }
   if (closeBtn) closeBtn.addEventListener('click', sheetClose);
+  var pitchBtn = document.getElementById('tgCavePitchBtn'); /* GG-F274F4: the home pitch's one tap into the batch flow above */
+  if (pitchBtn) pitchBtn.addEventListener('click', pitchSend);
   function openEntry(tk){
     var s = S();
     if (restingOf(tk)) return; /* GG-242398: a resting fighter never opens the entry sheet (the server refuses it too) */
@@ -19466,6 +19591,46 @@ discountMaxPct of the price);
     tks.forEach(function(tk){ batch.picks[rawOf(tk.addr)] = {}; });
     renderBatch();
     sheetOpen();
+  }
+  /* GG-F274F4: the HOME-SCREEN CAVE PITCH — the busy player's
+     door, painted by render() above. Visibility is the desk's
+     own truth: it shows only for an OWNER (tokens() non-empty)
+     with at least one SENDABLE fighter (eligibleForBatch: not
+     in the Cave, not resting, not evolving, not listed) — so
+     it hides while the fighter is in the Cave and never shows
+     to a non-owner. Its button does NOT fork a send path: it
+     selects one fighter (the selected fighter when sendable,
+     else the first sendable) in the desk's own selection state
+     and opens THE batch sheet — same boost picking, same total
+     lives line, same confirm, same tgCaveSendBatch post. */
+  function pitchFighter(){
+    var listed = listedSet();
+    var sendable = tokens().filter(function(tk){ return eligibleForBatch(tk, listed); });
+    if (!sendable.length) return null;
+    var sel = '';
+    try { sel = window.__tgSelFighterAddr ? String(window.__tgSelFighterAddr() || '') : ''; } catch (e) {}
+    if (sel) {
+      var selRaw = rawOf(sel);
+      for (var i = 0; i < sendable.length; i++) if (rawOf(sendable[i].addr) === selRaw) return sendable[i];
+    }
+    return sendable[0];
+  }
+  function renderPitch(){
+    var card = document.getElementById('tgCavePitchCard'); if (!card) return;
+    var tk = pitchFighter();
+    if (!tk) { card.style.display = 'none'; return; }
+    var s = S();
+    var txt = document.getElementById('tgCavePitchTxt');
+    if (txt) txt.textContent = s.pitch;
+    var btn = document.getElementById('tgCavePitchBtn');
+    if (btn) btn.textContent = s.send;
+    card.style.display = '';
+  }
+  function pitchSend(){
+    var tk = pitchFighter(); if (!tk) return;
+    pickSel = {}; pickSel[rawOf(tk.addr)] = true; selMode = true;
+    render();
+    openBatch();
   }
   function batchPickCount(raw){
     var n = 0; var p = batch && batch.picks[raw];
