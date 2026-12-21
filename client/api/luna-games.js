@@ -16244,6 +16244,84 @@ async function tgSwampDistSave(d) {
   await packPipeline([['SET', tgKey('swamp:dist:' + d.week), JSON.stringify(d)]]);
   return d;
 }
+/* GG-2E12D3: the correction record of a distribution week
+   (written exactly once by the GG-CB7060 owner action) —
+   read-only here. */
+async function tgSwampCorrGet(weekId) {
+  if (!weekId) return null;
+  try {
+    const out = await packPipeline([['GET', tgKey('swamp:corr:' + weekId)]]);
+    const raw = out && out[0] && out[0].result;
+    if (raw) { const c = JSON.parse(raw); if (c && typeof c === 'object' && Array.isArray(c.deltas)) return c; }
+  } catch (e) { /* fall through */ }
+  return null;
+}
+/* GG-2E12D3 (Goliath: "Arregla esto"): the DISPLAY rows of a
+   distribution. The stored dist rows are history — the Dec-14
+   table still shows the owner's wallet counted three times —
+   and the GG-CB7060 correction moved the BALANCES without
+   rewriting them. So when a correction record exists for the
+   week, the rows a viewer sees are merged with its deltas AT
+   READ TIME (nothing is ever written back): rows sharing an
+   id combine, each delta applies to its player's row, holders
+   the settle skipped are added (name from their own player
+   record, frog count from the same chain read the ladder
+   uses), and rows corrected to 0 drop out. Surviving stored
+   rows keep their stored order — the panel's display order is
+   the distribution order as recorded — and correction-added
+   rows follow in the correction record's own delta order.
+   The correction is conservative (its deltas sum to 0), so
+   the displayed total always equals the stored total. With
+   no correction record the stored rows ship exactly as
+   recorded. */
+async function tgSwampDistDisplayRows(dist) {
+  const shape = (r) => ({ name: String(r.name || ''), frogs: Math.max(0, Math.floor(Number(r.frogs) || 0)), stars: Math.floor(Number(r.stars) || 0) });
+  const stored = (dist && Array.isArray(dist.rows)) ? dist.rows : [];
+  const corr = dist ? await tgSwampCorrGet(String(dist.week || '')) : null;
+  if (!corr) return { rows: stored.map(shape), corrected: false };
+  const order = [];
+  const byId = new Map();
+  stored.forEach((r, i) => {
+    const id = String((r && r.id) || '');
+    const key = id || ('row:' + i);
+    if (byId.has(key)) {
+      const e = byId.get(key);
+      e.stars += Math.floor(Number(r.stars) || 0);
+      e.frogs = Math.max(e.frogs, Math.max(0, Math.floor(Number(r.frogs) || 0)));
+    } else {
+      const e = { id, name: String((r && r.name) || ''), frogs: Math.max(0, Math.floor(Number((r && r.frogs)) || 0)), stars: Math.floor(Number((r && r.stars)) || 0) };
+      byId.set(key, e);
+      order.push(e);
+    }
+  });
+  const added = [];
+  for (const d of corr.deltas) {
+    const uid = String((d && d.uid) || '');
+    const delta = Math.floor(Number((d && d.delta) || 0));
+    if (!uid || !delta) continue;
+    if (byId.has(uid)) byId.get(uid).stars += delta;
+    else {
+      const e = { id: uid, name: '', frogs: 0, stars: delta };
+      byId.set(uid, e);
+      added.push(e);
+    }
+  }
+  for (const e of added) {
+    const p = await tgGetPlayer(e.id);
+    if (p) {
+      e.name = ffrCleanName(p.name);
+      const wRaw = tgTonRaw(String(p.wallet || ''));
+      if (wRaw) {
+        try {
+          const items = await tgNftsFor(wRaw, String(p.wallet));
+          if (Array.isArray(items)) e.frogs = items.length;
+        } catch (err) { /* the row still ships, frogs unknown */ }
+      }
+    }
+  }
+  const rows = order.concat(added).filter((e) => e.stars > 0).map(shape);
+  return { rows, corrected: true };
+}
 /* The distribution plan for a pot of `whole` Stars over the
    ordered holders [{ id, frogs }]: frog-by-frog passes down
    the order, 1 Star per frog per pass, until the Stars run
@@ -17748,7 +17826,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '1a9dd9-1';
+const TG_PVP_BUILD = '2e12d3-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -21358,6 +21436,10 @@ export async function tgHandler(req, res) {
       const led = await tgSwampLedger();
       const cur = tgSwampWeek(Date.now());
       const lastDist = led.lastDist ? await tgSwampDistGet(String(led.lastDist.week || '')) : null;
+      /* GG-2E12D3: a corrected week displays its corrected
+         table (read-time merge in tgSwampDistDisplayRows);
+         lastDistCorrected drives the panel's marker. */
+      const disp = lastDist ? await tgSwampDistDisplayRows(lastDist) : { rows: [], corrected: false };
       return res.status(200).json({
         ok: true, tg: true,
         fund: {
@@ -21382,9 +21464,8 @@ export async function tgHandler(req, res) {
              account for every inflow). */
           tourneyPaidMilli: Math.max(0, Math.floor(Number(led.outTourneyMilli) || 0)),
           lastDist: led.lastDist || null,
-          lastDistRows: lastDist && Array.isArray(lastDist.rows)
-            ? lastDist.rows.map((r) => ({ name: String(r.name || ''), frogs: Math.floor(Number(r.frogs) || 0), stars: Math.floor(Number(r.stars) || 0) }))
-            : [],
+          lastDistRows: disp.rows,
+          lastDistCorrected: disp.corrected,
         },
       });
     }

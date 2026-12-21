@@ -1059,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.7';
+window.GAME_VERSION = '1.0.8';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -7936,7 +7936,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '1a9dd9-1';
+const PVP_BUILD = '2e12d3-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -15671,11 +15671,13 @@ discountMaxPct of the price);
       title: '🌿 FONDO DEL PANTANO — SOLO TÚ', bal: 'Saldo del fondo', week: 'Entró esta semana',
       wd: 'Retiros (5%)', evoWd: 'Retiros de evolucionados (regla anterior)', pvp: 'Excedente PvP (2 ⭐ por duelo)',
       totalIn: 'Total entrado', totalOut: 'Total repartido', last: 'Último reparto', none: 'Todavía ninguno.',
+      corr: '✏️ Reparto corregido',
       next: 'Próximo reparto', frogs: 'ranas', refresh: '↻ Actualizar', fail: 'No se pudo cargar.'
     } : {
       title: '🌿 SWAMP FUND — OWNER ONLY', bal: 'Fund balance', week: 'In this week',
       wd: 'Withdrawals (5%)', evoWd: 'Evolved withdrawals (former rule)', pvp: 'PvP surplus (2 ⭐ per match)',
       totalIn: 'Total in', totalOut: 'Total paid out', last: 'Last payout', none: 'None yet.',
+      corr: '✏️ Payout corrected',
       next: 'Next payout', frogs: 'frogs', refresh: '↻ Refresh', fail: 'Could not load.'
     };
   }
@@ -15701,6 +15703,9 @@ discountMaxPct of the price);
       '<div>' + L.pvp + ': ⭐ ' + fmtMilli(f.weekMilli.pvp) + '</div>' +
       '<div style="margin-top:6px">' + L.totalIn + ': ⭐ ' + fmtMilli(f.inMilli.wd + f.inMilli.evoWd + f.inMilli.pvp) + ' · ' + L.totalOut + ': ⭐ ' + fmtMilli(f.paidMilli) + '</div>' +
       '<div style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:800">' + L.last + (f.lastDist ? (' — ' + escH(f.lastDist.week || '') + ' · ⭐ ' + Number(f.lastDist.totalStars || 0)) : '') + '</div>' +
+      /* GG-2E12D3: the corrected-table marker — the rows below
+         already carry the GG-CB7060 correction when this shows. */
+      (f.lastDistCorrected ? '<div style="color:#fcd34d;font-size:12px;font-weight:700">' + L.corr + '</div>' : '') +
       (rows || ('<div>' + L.none + '</div>')) +
       '<div style="margin-top:6px">' + L.next + ': ' + escH(fmtDate(f.nextAt)) + '</div>';
   }
