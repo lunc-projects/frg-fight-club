@@ -841,10 +841,20 @@ body.playing .topbar{display:none;}
 .nfrogArt{margin:8px 0 2px;}
 .nfrogArt img{width:100%;height:150px;object-fit:cover;border-radius:12px;border:2px solid #e8c15a;display:block;background:#0d2018;}
 .rankRow{display:flex;justify-content:space-between;gap:6px;padding:6px 4px;border-bottom:1px solid rgba(255,255,255,.08);font-weight:600;font-size:13.5px;}
-/* GG-CD5A9E: the 👻 ghost-fight button on ranking rows + the
-   ghost disclosure line on the VS overlay. */
-.rankRow .ghostBtn{flex:none;align-self:center;min-width:38px;min-height:32px;border-radius:9px;border:1px solid rgba(190,160,255,.55);background:rgba(90,60,160,.28);font-size:16px;line-height:1;cursor:pointer;padding:2px 6px}
-.rankRow .ghostBtn:active{transform:scale(.94)}
+/* GG-CD5A9E: the ghost disclosure line on the VS overlay. */
+/* GG-1A9DD9 (Goliath): the ranking row FACE is clean — no GRAM
+   amount and no 👻 button on it. Tapping a TG row unfolds a
+   small sheet under it holding the GRAM earned and ONE compact
+   👻 button. The old .rankRow .ghostBtn rule is gone on
+   purpose: the base .ghostBtn class is width:100%, and that is
+   what stretched the face button across the whole row and off
+   the screen. The sheet's button is .ghostMini — a fixed
+   42x42 control that can never stretch. */
+.rankRow[data-ranktap]{cursor:pointer}
+.rankSheet{display:flex;align-items:center;justify-content:space-between;gap:8px;box-sizing:border-box;max-width:100%;padding:6px 8px;margin:1px 0 5px;border:1px solid rgba(255,255,255,.10);border-radius:9px;background:rgba(255,255,255,.05);font-size:13.5px}
+.rankSheet .sc{font-weight:800;color:var(--gold);white-space:nowrap}
+.rankSheet .ghostMini{flex:none;width:42px;height:42px;border-radius:10px;border:1px solid rgba(190,160,255,.55);background:rgba(90,60,160,.28);font-size:19px;line-height:1;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center}
+.rankSheet .ghostMini:active{transform:scale(.94)}
 #vsGhostLine{display:none;position:absolute;left:10px;right:10px;bottom:14px;text-align:center;font-size:13.5px;font-weight:800;color:#d9c8ff;text-shadow:0 1px 6px rgba(0,0,0,.8)}
 #vsOverlay.ghost #vsGhostLine{display:block}
 .rankRow .sc{font-weight:800;color:var(--gold);white-space:nowrap;}
@@ -1049,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.6';
+window.GAME_VERSION = '1.0.7';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -6843,6 +6853,7 @@ function ffbRecordMatch(won){
    ships. Once the field exists, sort ffbRankRows by it here and
    retitle ffbRankTitle to "RANKING — POR VICTORIAS AL REY". */
 let ffbRankRows = null;      /* null = never loaded */
+let ffbRankOpen = '';        /* GG-1A9DD9: wallet key ('tg:<id>') of the ranking row whose sheet is open; '' = none */
 let ffbRankBusy = false;
 let ffbRankHeal = null;      /* 10s self-heal timer while unloaded */
 function ffbShortW(w){ return w ? String(w).slice(0, 10) + '…' + String(w).slice(-6) : ''; }
@@ -6878,24 +6889,45 @@ function ffbRenderRank(){
        ladder (the guest-preview fallback on this page) and keep
        the classic fights/wins line. */
     if (r.gramEarned !== undefined && r.gramEarned !== null) {
-      /* GG-CD5A9E: GHOST PvP — every TG ladder row but the
-         viewer's own carries the 👻 button (ladder rows are
-         owners-only, so a ghost target always has a fighter;
-         the server still re-checks everything at start). */
+      /* GG-1A9DD9 (Goliath): the row FACE carries only the rank,
+         the name and the 👑 King victories — the GRAM earned and
+         the 👻 ghost button moved into the tap-to-open sheet
+         under the row (GG-CD5A9E's face button stretched to the
+         base .ghostBtn width:100% and overflowed the card).
+         The sheet renders ONLY while its row is the open one
+         (ffbRankOpen), so a collapsed row's HTML contains
+         neither the GRAM figure nor the 👻. The ghost rules are
+         GG-CD5A9E's, unchanged: every TG row but the viewer's
+         own offers the fight from its sheet (the ladder is
+         owners-only, and the server re-checks everything at
+         tgGhostStart). */
       const tgUid = /^tg:(\d{1,20})$/.test(String(r.wallet || '')) ? String(r.wallet).slice(3) : '';
-      const ghostBtn = (tgUid && String(r.wallet) !== String(fflWallet() || ''))
-        ? '<button type="button" class="ghostBtn" data-ghost="' + tgUid + '" title="👻">👻</button>' : '';
-      return '<div class="rankRow' + (me && r.wallet === me ? ' you' : '') + (r.evo ? ' evoGlow' : '') + '"><span>' + (i + 1) + '. ' + nm + '</span><span class="sc">' +
-        '👑 ' + (r.kingWins || 0) + ' ' + t('ffbWins') + ' · ' + ffbGramTxt(r.gramEarned) + ' GRAM</span>' + ghostBtn + '</div>';
+      let html = '<div class="rankRow' + (me && r.wallet === me ? ' you' : '') + (r.evo ? ' evoGlow' : '') + '"' +
+        (tgUid ? ' data-ranktap="' + esc(String(r.wallet)) + '"' : '') + '><span>' + (i + 1) + '. ' + nm + '</span><span class="sc">' +
+        '👑 ' + (r.kingWins || 0) + ' ' + t('ffbWins') + '</span></div>';
+      if (tgUid && ffbRankOpen === String(r.wallet)) {
+        const ghostBtn = String(r.wallet) !== String(fflWallet() || '')
+          ? '<button type="button" class="ghostMini" data-ghost="' + tgUid + '" title="👻">👻</button>' : '';
+        html += '<div class="rankSheet"><span class="sc">' + ffbGramTxt(r.gramEarned) + ' GRAM</span>' + ghostBtn + '</div>';
+      }
+      return html;
     }
     return '<div class="rankRow' + (me && r.wallet === me ? ' you' : '') + (r.evo ? ' evoGlow' : '') + '"><span>' + (i + 1) + '. ' + nm + '</span><span class="sc">' +
       r.fights + ' ' + t('ffbFights') + ' · ' + r.wins + ' ' + t('ffbWins') + ' · 👑 ' + (r.kingWins || 0) + (r.fights ? ' · ' + Math.round(r.wins / r.fights * 100) + '%' : '') + '</span></div>';
   }).join('');
   /* GG-CD5A9E: wire the 👻 buttons (re-rendered with the rows,
-     so the wiring re-runs on every render). */
+     so the wiring re-runs on every render). GG-1A9DD9: the
+     button now lives inside the open row's sheet. */
   box.querySelectorAll('[data-ghost]').forEach(b => b.addEventListener('click', ev => {
     ev.stopPropagation();
     tgGhostStartBtn(b.getAttribute('data-ghost'));
+  }));
+  /* GG-1A9DD9: wire the row taps — exactly one sheet open at a
+     time; tapping the open row's card closes its sheet. */
+  box.querySelectorAll('[data-ranktap]').forEach(row => row.addEventListener('click', () => {
+    const w = row.getAttribute('data-ranktap');
+    ffbRankOpen = (ffbRankOpen === w) ? '' : w;
+    ffbRenderRank();
   }));
 }
 async function ffbLoadRank(){
@@ -7904,7 +7936,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '510be2-1';
+const PVP_BUILD = '1a9dd9-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
