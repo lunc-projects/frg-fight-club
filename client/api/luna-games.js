@@ -16566,13 +16566,25 @@ async function tgSwampPublic() {
    (dist.unawarded) instead of silently vanishing.
    GG-2AF255 (Goliath): THE RESTART — a one-off RELAUNCH
    edition (TG_TOURNEY_RELAUNCH below) opens Monday
-   2026-12-21 00:00 Havana and closes Friday 2026-12-25
-   00:00 Havana, where the regular Friday→Monday cadence
-   resumes; it rides the same window machinery (standings
-   keys, settlement, DMs) under its own window id
-   '2026-12-21', and the new prize table applies to it and
-   to every later edition. The Dec-18 podium settled under
-   the old prizes is history and is never rebuilt.
+   2026-12-21 00:00 Havana; it rides the same window
+   machinery (standings keys, settlement, DMs) under its
+   own window id '2026-12-21', and the new prize table
+   applies to it and to every later edition. The Dec-18
+   podium settled under the old prizes is history and is
+   never rebuilt.
+   GG-20B2CB (Goliath): the weekly tournament ENDS Monday
+   12:00 a.m. Cuba time — the relaunch's close moved from
+   Friday 2026-12-25 to Monday 2026-12-28 00:00 Havana,
+   so the edition runs Monday -> Monday. The regular
+   Fri Dec-25 -> Mon Dec-28 span falls entirely inside
+   the relaunch and never runs as its own edition: while
+   the relaunch is live its kills route to the relaunch
+   key, and on the closing tie (both spans end at the
+   same instant) tgTourneyAt names the RELAUNCH the most
+   recently ended span, so the phantom Dec-25 window is
+   never settled or paid. The regular Friday -> Monday
+   cadence (which already closes Monday 00:00 Havana)
+   resumes with the Fri 2027-01-01 span.
    GG-D1510F (Goliath): the 1st-place Stars no longer come
    from the house first — at settlement they are DRAWN from
    the Swamp Fund (tgSwampTourneyDraw, whole Stars only,
@@ -16621,18 +16633,22 @@ function tgTourneySpanByFri(friDt) {
   };
 }
 /* GG-2AF255: the one-off RELAUNCH edition — Monday
-   2026-12-21 00:00 Havana -> Friday 2026-12-25 00:00
-   Havana, where the regular cadence resumes (the Friday
-   span that starts at the relaunch's end). Its id is the
-   Monday's Havana date — a date no Friday span can carry,
-   so its standings/podium keys can never collide with a
-   regular window's. Moving the restart is a config change
-   to THESE two instants only (start = the Monday 00:00,
-   end = the Friday 00:00 whose regular span follows). */
+   2026-12-21 00:00 Havana -> Monday 2026-12-28 00:00
+   Havana (GG-20B2CB moved the close from Friday Dec-25
+   to Monday Dec-28: the weekly tournament ends Monday
+   12:00 a.m. Cuba time). The regular Fri Dec-25 ->
+   Mon Dec-28 span is swallowed by it whole (see
+   tgTourneyAt) and the regular cadence resumes with the
+   Fri 2027-01-01 span. Its id is the Monday's Havana
+   date — a date no Friday span can carry, so its
+   standings/podium keys can never collide with a
+   regular window's. Moving the restart is a config
+   change to THESE two instants only (start = the Monday
+   00:00, end = the Monday 00:00 it closes on). */
 const TG_TOURNEY_RELAUNCH = {
   id: '2026-12-21',
   start: tgTzInstant(2026, 12, 21, 0, 0, TG_TOURNEY_TZ),
-  end: tgTzInstant(2026, 12, 25, 0, 0, TG_TOURNEY_TZ),
+  end: tgTzInstant(2026, 12, 28, 0, 0, TG_TOURNEY_TZ),
 };
 /* The tournament geometry at an instant: the LIVE span when
    now sits inside Friday 00:00 -> Monday 00:00 Havana, the
@@ -16643,7 +16659,15 @@ const TG_TOURNEY_RELAUNCH = {
    window it follows — Dec-18 — stays the settlement-owed
    one until it closes), and once it ends it is the most
    recently ended span until the Friday span that follows
-   it ends in turn. */
+   it ends in turn. GG-20B2CB: the relaunch ends Monday
+   2026-12-28 00:00 Havana — the SAME instant the regular
+   Fri Dec-25 span it swallows ends — so the ended-span
+   test below is >=, not >: on the tie the relaunch wins,
+   because the regular span never ran (every kill inside
+   it routed to the relaunch key) and must never be
+   settled or paid as a phantom window. The tie keeps
+   naming the relaunch until the Fri 2027-01-01 span ends
+   (Mon Jan-4), whose end is strictly later. */
 function tgTourneyAt(now) {
   const p = tgTzParts(now, TG_TOURNEY_TZ);
   const sinceFri = (p.wd - 5 + 7) % 7; /* Fri=0 … Thu=6 */
@@ -16661,7 +16685,7 @@ function tgTourneyAt(now) {
   const R = TG_TOURNEY_RELAUNCH;
   if (now >= R.start && now < R.end) {
     out = { live: { id: R.id, start: R.start, end: R.end }, lastEnded: out.lastEnded, next: out.next };
-  } else if (now >= R.end && R.end > out.lastEnded.end) {
+  } else if (now >= R.end && R.end >= out.lastEnded.end) {
     out = { live: out.live, lastEnded: { id: R.id, start: R.start, end: R.end }, next: out.next };
   }
   return out;
@@ -17963,7 +17987,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '2af255-1';
+const TG_PVP_BUILD = '20b2cb-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
