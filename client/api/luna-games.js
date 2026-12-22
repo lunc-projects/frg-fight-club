@@ -13644,6 +13644,130 @@ function tgTonRaw(addr) {
   const wc = buf[1] > 127 ? buf[1] - 256 : buf[1];
   return wc + ':' + buf.subarray(2, 34).toString('hex');
 }
+/* GG-76F6B0: BOT ENGAGEMENT NOTIFICATIONS — the data half.
+   Goliath asked the bot to DM a player (1) when his daily
+   lives reset at the ET rollover and (2) once after 8 hours
+   away from the game. The bot holds no store credentials (the
+   standing rule — see tgBotReferral), so it asks THIS action
+   who is due and reports back what it sent; the API owns every
+   read and write. The per-player ledger lives in its own key,
+   tg:botnotif:<id> — never on the player record (the only
+   player-record field this feature writes is the throttled
+   lastSeen stamp on the hello/state load).
+   Ledger shape: { livesDay (the ET day the lives notice was
+   settled for), absentFor (the lastSeen value the absence
+   notice covered — an episode is identified by the lastSeen it
+   started from, so a NEW lastSeen re-arms automatically),
+   lastAbsAt (the 24h minimum gap between absence notices),
+   blocked / blockedAt (Telegram refused: bot blocked or chat
+   gone — excluded from due until the player messages the bot
+   again and the bot reports 'unblocked') }.
+   Eligibility (both kinds): the player HAS a lastSeen (the
+   feed starts with this build — nobody is due for time before
+   it existed) and it is at most 7 days old. Lives: the ledger's
+   livesDay differs from today's ET day. Absence: lastSeen is
+   8h+ old, this episode is not the one already notified, and
+   the last absence notice is 24h+ old. One candidate per
+   player per due call — absence wins over lives when both are
+   due, so nobody gets two DMs in one pass; the lives notice
+   simply stays due for the next pass. */
+const TG_NOTIF_ACTIVE_MS = 7 * 24 * 3600 * 1000;
+const TG_NOTIF_ABSENCE_MS = 8 * 3600 * 1000;
+const TG_NOTIF_ABS_GAP_MS = 24 * 3600 * 1000;
+const TG_NOTIF_DUE_CAP = 200;
+function tgBotNotifBlank(id) {
+  return { id: String(id), livesDay: '', absentFor: 0, lastAbsAt: 0, blocked: false, blockedAt: 0, updated: 0 };
+}
+async function tgBotNotifGet(id) {
+  const out = await packPipeline([['GET', tgKey('botnotif:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) {
+    try { return { ...tgBotNotifBlank(id), ...JSON.parse(raw) }; } catch (e) { /* fall through */ }
+  }
+  return tgBotNotifBlank(id);
+}
+async function tgBotNotifSave(rec) {
+  rec.updated = Date.now();
+  await packPipeline([['SET', tgKey('botnotif:' + rec.id), JSON.stringify(rec)]]);
+  return rec;
+}
+async function tgBotNotifMap(ids) {
+  const map = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const batch = ids.slice(i, i + 100);
+    const out = await packPipeline(batch.map((id) => ['GET', tgKey('botnotif:' + id)]));
+    for (let j = 0; j < batch.length; j++) {
+      const raw = out && out[j] && out[j].result;
+      let rec = tgBotNotifBlank(batch[j]);
+      if (raw) { try { rec = { ...rec, ...JSON.parse(raw) }; } catch (e) { /* blank stands */ } }
+      map.set(batch[j], rec);
+    }
+  }
+  return map;
+}
+async function tgBotNotifyDue(now) {
+  const at = Number(now || Date.now());
+  const day = fflDay(at);
+  const rows = await tgAllPlayers();
+  const ledgers = await tgBotNotifMap(rows.map((r) => r.id));
+  const candidates = [];
+  for (const row of rows) {
+    const p = row.rec || {};
+    const bn = ledgers.get(row.id) || tgBotNotifBlank(row.id);
+    if (bn.blocked) continue;
+    const seen = Number(p.lastSeen || 0);
+    if (!seen || at - seen > TG_NOTIF_ACTIVE_MS) continue;
+    const absenceDue = at - seen >= TG_NOTIF_ABSENCE_MS
+      && Number(bn.absentFor || 0) !== seen
+      && at - Number(bn.lastAbsAt || 0) >= TG_NOTIF_ABS_GAP_MS;
+    if (absenceDue) {
+      candidates.push({ id: row.id, kind: 'absence', seen, lang: String(p.lang || '') });
+    } else if (String(bn.livesDay || '') !== day) {
+      candidates.push({ id: row.id, kind: 'lives', seen, lang: String(p.lang || '') });
+    }
+    if (candidates.length >= TG_NOTIF_DUE_CAP) break;
+  }
+  return { ok: true, day, candidates };
+}
+async function tgBotNotifyMark(body, now) {
+  const at = Number(now || Date.now());
+  const id = String((body && body.id) || '').trim();
+  if (!/^\d{1,20}$/.test(id)) return { ok: false, error: 'bad id' };
+  const kind = String((body && body.kind) || '');
+  const result = String((body && body.result) || '');
+  const bn = await tgBotNotifGet(id);
+  if (result === 'unblocked') {
+    /* The player messaged the bot again — Telegram lets the
+       bot write to him once more, so the block mark clears. */
+    bn.blocked = false;
+    bn.blockedAt = 0;
+    await tgBotNotifSave(bn);
+    return { ok: true };
+  }
+  if (kind !== 'lives' && kind !== 'absence') return { ok: false, error: 'bad kind' };
+  if (result === 'failed') {
+    /* A transient send failure records NOTHING — the
+       candidate returns on the next due pass; the bot's
+       5-minute pass throttle is the storm guard. */
+    return { ok: true };
+  }
+  if (result !== 'sent' && result !== 'blocked') return { ok: false, error: 'bad result' };
+  if (kind === 'lives') {
+    bn.livesDay = fflDay(at);
+  } else {
+    /* Pin the episode to the lastSeen the bot was shown at
+       due time (body.seen) — the record's lastSeen may have
+       moved since (the player came back while the DM was in
+       flight), and the NEW episode must stay armed. */
+    let seen = Number((body && body.seen) || 0);
+    if (!seen) { const p = await tgGetPlayer(id); seen = Number((p && p.lastSeen) || 0); }
+    if (seen) bn.absentFor = seen;
+    bn.lastAbsAt = at;
+  }
+  if (result === 'blocked') { bn.blocked = true; bn.blockedAt = at; }
+  await tgBotNotifSave(bn);
+  return { ok: true };
+}
 /* GG-D45C20: a minimal TON cell writer — just enough to build
    the NFT collection's op-1 mint body server-side for the
    owner's TonConnect signing (tgAdminMintTx). Plain bit
@@ -15796,7 +15920,7 @@ function tgBlankPlayer(id, now) {
      (mandatory), 2 = community pending (optional), 3 = practice
      pending (the page launches the practice fight, then reports
      'practiced' to close the flow). */
-  return { id: String(id), name: '', username: '', photo: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, bothWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], streak: null, created: Number(now || Date.now()), updated: 0, /* GG-BDB9F2: photo = the player's Telegram photo_url, refreshed from the validated initData at hello/state; the PvP lobby row paints it (initials when empty). GG-276416: streak = { lastDay (ET), count } — the daily-streak record (see tgStreakTouch); null on records born before the streak existed, read as never-claimed */
+  return { id: String(id), name: '', username: '', photo: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, bothWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], streak: null, created: Number(now || Date.now()), updated: 0, lastSeen: 0, /* GG-BDB9F2: photo = the player's Telegram photo_url, refreshed from the validated initData at hello/state; the PvP lobby row paints it (initials when empty). GG-276416: streak = { lastDay (ET), count } — the daily-streak record (see tgStreakTouch); null on records born before the streak existed, read as never-claimed. GG-76F6B0: lastSeen = the durable last-open stamp for the bot's engagement notifications (the presence key proves 5 minutes only, updated moves only on saves) — stamped throttled on tgHello/tgState, read by tgBotNotifyDue; absent on old records, reads as 0 = never seen */
     /* GG-A87127: MOSKITOS — the lifetime MANUAL-lives counter
        (moskLife, fed ONLY by tgLifeStart — cave debits never
        touch it), the three moskito balances, and the award
@@ -18091,7 +18215,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = 'd000b7-1';
+const TG_PVP_BUILD = '76f6b0-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -19778,6 +19902,27 @@ export async function tgHandler(req, res) {
       }
       if (referrerId === inviteeId) return res.status(400).json({ ok: false, error: 'self_referral' });
       return res.status(200).json(await tgBotReferralCredit(referrerId, inviteeId));
+    }
+
+    /* GG-76F6B0: the bot's engagement-notification relay —
+       same bot-token-only authentication as tgBotPayment /
+       tgBotReferral (the bot holds no store credentials; the
+       token header is the credential). Ops: 'due' answers who
+       the bot should DM right now (lives-reset + 8h-absence,
+       computed from the lastSeen feed and the tg:botnotif
+       ledger); 'mark' records what the bot did with a
+       candidate (sent / blocked / failed / unblocked). No
+       money, no goods — in test mode the whole flow lands in
+       the tgtest: namespace like every other tg: key. */
+    if (action === 'tgBotNotify') {
+      if (!tgBotTokenOk(req, token)) return res.status(401).json({ ok: false, error: 'bad bot token' });
+      const op = String(body.op || '');
+      if (op === 'due') return res.status(200).json(await tgBotNotifyDue(Date.now()));
+      if (op === 'mark') {
+        const r = await tgBotNotifyMark(body, Date.now());
+        return res.status(r.ok ? 200 : 400).json(r);
+      }
+      return res.status(400).json({ ok: false, error: 'bad op' });
     }
 
     /* Every other action needs a validated Telegram identity. The
@@ -24250,6 +24395,20 @@ export async function tgHandler(req, res) {
       const tgPhoto = String(user.photo_url || '').slice(0, 500);
       if (tgPhoto && /^https:\/\//.test(tgPhoto) && tgPhoto !== p.photo) { p.photo = tgPhoto; await tgSavePlayer(p); }
       await tgPresenceTouch(uid);
+      /* GG-76F6B0: the durable LAST-SEEN stamp for the bot's
+         engagement notifications (lives-reset + 8h-absence DMs,
+         served by tgBotNotify below). The presence key above
+         expires in 5 minutes and p.updated moves only when a
+         save happens for another reason, so neither can measure
+         an 8-hour absence. Stamped here — the hello/state load
+         every game open makes — throttled to ONE write per
+         player per 5 minutes so a polling page cannot amplify
+         store writes. The save also refreshes p.updated, which
+         is harmless (it already means "record last written"). */
+      if (Date.now() - Number(p.lastSeen || 0) > 5 * 60 * 1000) {
+        p.lastSeen = Date.now();
+        await tgSavePlayer(p);
+      }
       /* GG-D9E251: lazy referral confirmation for the CALLER as
          invitee — when his record carries a linked wallet and a
          pending referral names him, it confirms on this load
