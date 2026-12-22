@@ -27173,19 +27173,18 @@ export async function dgHandler(req, res) {
    every block above. Records live in the Upstash store behind
    upstashPipeline (Tom's "Lunc dev" DB via UPSTASH_REDIS_REST_*,
    NEONRUSH fallback), namespaced sf:prod2:<kind>:<barcode> where
-   kind is food | beauty | product. Each record is
+   kind is food | product. Each record is
    {name, ingredients, src, ts} — label facts only (barcode, name,
    ingredient list), the same public facts Open Food Facts publishes
    under its open licence; verdicts are always computed on the page
    by Safe Foods' own engine, never stored.
    Actions:
    - sfGet {kind, code} — PUBLIC read for food/product records
-     (rate-limited per IP; 'beauty' records require a paid
-     Premium session — audit fix M1, Dec 5, 2026): 200
+     (rate-limited per IP): 200
      {ok:true, hit:true, product} or {ok:true, hit:false}.
    - sfPut {kind, code, name, ingredients, src, adminKey} — stores
      the record; NO LONGER PUBLIC (audit fix M4): the server
-     writes the cache itself after its own OFF/OBF fetch, and an
+     writes the cache itself after its own OFF fetch, and an
      external sfPut must present the SF_PUT_KEY admin token.
      with a 180-day TTL so the cache stays fresh and bounded.
      Ingredients are required: a record without an ingredient list
@@ -27197,15 +27196,14 @@ export async function dgHandler(req, res) {
      exactly like the live lookup. Older records without them stay
      valid — the page treats them as text-only.
    The seed (top scanned products per region, from the Open Food
-   Facts / Open Beauty Facts exports) is loaded by the offline
-   script ~/workspace/safe-foods-data/seed-library.mjs through this
-   same sfPut action. A second seed route (Dec 19, 2026): US
-   drugstore BEAUTY products Open Beauty Facts does not carry,
-   loaded by ~/workspace/safe-foods-data/seed-beauty-library.mjs
-   with src 'label' — ingredient lists verified from manufacturer
-   pages / retailer label panels / physical labels only, each
-   record carrying its source note. This is NOT the older
-   web-collected cosmetics database, which stays unused.
+   Facts exports) is loaded by the offline script
+   ~/workspace/safe-foods-data/seed-library.mjs through this same
+   sfPut action. (The Dec 19, 2026 cosmetics / Beauty Score
+   feature — the Open Beauty Facts lookup, the Premium cosmetics
+   gate and the label-verified beauty seed route — was REMOVED on
+   Dec 21, 2026 on the owner's decision after the Marcus risk
+   review. The product is food-only again; the beauty seed data
+   files stay in the workspace, undeployed.)
    ACCOUNTS + TIERS (chunk 2, Nov 30, 2026): email accounts under
    sf:user:<email> (password stored ONLY as a scrypt hash), device
    sessions under sf:sess:<sha256(token)>, family profiles mirrored
@@ -27214,10 +27212,8 @@ export async function dgHandler(req, res) {
    20:40 ET; Premium's feature changed by owner decision Dec 4,
    2026): Standard $6 per 6 months or $10 per year (unlimited
    scanning) and
-   Premium $20/yr (everything in Standard + COSMETICS scanning —
-   the offline pack was dropped as Premium's feature on Dec 4,
-   2026; sfLibrary below stays dormant, no longer offered on the
-   page). Plus a Receipt
+   Premium $20/yr (everything in Standard + Find My Beer &
+   Wine). Plus a Receipt
    scanner ADD-ON at +$5/yr, buyable on either paid tier once the
    receipt feature ships — modeled here (SF_ADDONS, account.addons)
    but NOT buyable yet: checkout rejects it until the receipt
@@ -27230,7 +27226,7 @@ export async function dgHandler(req, res) {
    The old stub (sfCheckout / sfActivateTest, subSource
    'test-stub') survives ONLY behind SF_TEST_MODE=1 and is refused
    in production. Premium gates: name search across the library
-   (sfSearch) and cosmetics scanning (scan gate). Barcode
+   (sfSearch). Barcode
    scanning, verdicts and ALL allergen / family safety warnings are
    NEVER paywalled.
    RECEIPT SCAN (Nov 30, 2026): the page OCRs a grocery receipt ON
@@ -27242,7 +27238,7 @@ export async function dgHandler(req, res) {
    device). The +$5/yr receipt add-on stays NOT buyable
    (SF_ADDONS.receipt.available false) until Tom phone-tests the
    feature and orders the release. */
-const SF_KINDS = { food: 1, beauty: 1, product: 1 };
+const SF_KINDS = { food: 1, product: 1 };
 /* M4 round 2: the trusted cache lives under a VERSIONED
    namespace (sf:prod2:) and every record in it carries a
    server-stamped provenance marker (rec.prov: 'srv' for the
@@ -34004,17 +34000,6 @@ function sfRecordFromOffProduct(prod) {
   rec.calories = sfPackageFromProduct(prod, rec.calories);
   return rec;
 }
-function sfRecordFromObfProduct(prod) {
-  if (!prod || typeof prod !== 'object') return null;
-  const ing = prod.ingredients_text || prod.ingredients_text_en || '';
-  if (!String(ing).trim()) return null;
-  return {
-    name: String(prod.product_name || prod.product_name_en || '').slice(0, 200),
-    brands: String(prod.brands || '').slice(0, 200),
-    ingredients: String(ing).slice(0, 8000),
-    src: 'obf', ts: Date.now(),
-  };
-}
 /* ---- H2: Stripe webhook (route ?sfwh=1) ----
    Verifies the Stripe signature against STRIPE_WEBHOOK_SECRET and
    applies subscription state to the account bound to that
@@ -34810,14 +34795,12 @@ export async function sfHandler(req, res) {
       }
     }
     /* ---------- product library ----------
-       sfGet stays a public READ for food/product records, with two
-       audit fixes (M1): a per-IP rate limit, and cosmetics records
-       (kind 'beauty') now require the same paid-Premium entitlement
-       as the scan gate — the cache read no longer bypasses the
-       cosmetics gate. sfPut is NO LONGER PUBLIC (M4): the shared
-       cache is written by the server itself after its own OFF/OBF
-       fetch in the scan gate; an external sfPut must present the
-       SF_PUT_KEY admin token (the offline seed script's route). */
+       sfGet stays a public READ for food/product records, with a
+       per-IP rate limit (audit fix M1). sfPut is NO LONGER PUBLIC
+       (M4): the shared cache is written by the server itself after
+       its own OFF fetch in the scan gate; an external sfPut must
+       present the SF_PUT_KEY admin token (the offline seed
+       script's route). */
     if (action === 'sfGet' || action === 'sfPut') {
       const kind = String(body.kind || '');
       const code = String(body.code || '').replace(/\D/g, '');
@@ -34827,32 +34810,6 @@ export async function sfHandler(req, res) {
       if (action === 'sfGet') {
         if (await sfRateHit(req, 'get', 240, 60)) {
           return res.status(429).json({ ok: false, error: 'rate limited' });
-        }
-        if (kind === 'beauty') {
-          const bu = await sfSessionUser(body.token);
-          /* M1 round 10: the gift rail's proof is the
-             persisted redeemed record — validate it for this
-             request before the provenance check below.
-             M1 round 15 (Marcus spec step 1): the Premium
-             TIER is taken from the validated PROOF
-             (proof.plan), never from the mutable raw stored
-             plan. Rounds 10–14 checked bu.plan === 'premium'
-             beside a positive provenance boolean — a stored
-             plan edited up to 'premium' over a Standard proof
-             opened this gate. Now the proof object itself
-             must name the premium tier; the provenance
-             boolean alone confers nothing here.
-             H2 round 9 (Marcus spec): the account this read
-             derives an entitlement from must ALSO pass the
-             shared strict record validator — a present-but-
-             malformed account record (wrong-typed fields, an
-             email that disagrees with its key) confers nothing
-             here, exactly as it confers nothing in claim
-             completion or the lifecycle commit. */
-          const buProof = await sfPaidProof(bu);
-          if (!bu || !sfAccountRecordValid(bu, bu.email) || !buProof || buProof.plan !== 'premium') {
-            return res.status(200).json({ ok: true, hit: false, premiumRequired: true });
-          }
         }
         const out = await upstashPipeline([['GET', sfProdKey(kind, code)]]);
         const raw = out && out[0] && out[0].result;
@@ -34877,34 +34834,13 @@ export async function sfHandler(req, res) {
       if (!ingredients.trim()) return res.status(400).json({ ok: false, error: 'ingredients required' });
       /* M4 round 2: the import's source is constrained to an
          enumerated set (an arbitrary caller string is not a
-         provenance): 'off' / 'obf' for the two real databases,
-         plus 'label' (Dec 19, 2026) for the beauty seed imports
-         whose ingredient lists were verified from manufacturer
-         pages / physical labels — a 'label' record never claims
-         an OFF/OBF origin. The record's provenance marker is set
+         provenance): 'off' / 'obf' for the two real databases.
+         The record's provenance marker is set
          by the server — a caller-supplied prov is ignored, then
          overwritten by sfCacheStoreRecord's stamp below... the
          admin path stamps 'admin' explicitly so an imported
          record is distinguishable from a server-fetched one. */
-      const rec = { name, ingredients, src: (body.src === 'obf' ? 'obf' : (body.src === 'label' && kind === 'beauty' ? 'label' : 'off')), ts: Date.now() };
-      if (kind === 'beauty') {
-        /* Beauty seed extras (Dec 19, 2026): the brand line the
-           cosmetics renderer shows, the label tags the Beauty
-           score's label bonus reads (sanitized to the OFF tag
-           shape, capped), and a short source note naming where
-           the ingredient list was verified from — the cosmetics
-           renderer prints it as the record's source line. */
-        if (typeof body.brands === 'string' && body.brands.trim()) rec.brands = body.brands.slice(0, 200);
-        if (Array.isArray(body.labels)) {
-          const labs = [];
-          body.labels.forEach((tg) => {
-            const s = String(tg || '').trim().toLowerCase();
-            if (/^[a-z]{2}:[a-z0-9][a-z0-9-]*$/.test(s) && labs.indexOf(s) === -1 && labs.length < 20) labs.push(s);
-          });
-          if (labs.length) rec.labels = labs;
-        }
-        if (typeof body.srcNote === 'string' && body.srcNote.trim()) rec.srcNote = body.srcNote.slice(0, 300);
-      }
+      const rec = { name, ingredients, src: (body.src === 'obf' ? 'obf' : 'off'), ts: Date.now() };
       if (Array.isArray(body.allergens)) {
         /* Allergen names are normalized against the fixed big-9
            list — arbitrary caller strings are dropped (M4). */
@@ -36790,14 +36726,6 @@ export async function sfHandler(req, res) {
      already consumes.
    - {ok:true, found:false, answered:true} — the product databases
      answered and the barcode is not there.
-   - {ok:true, found:true, via:'obf', data} — a COSMETICS hit
-     (Open Beauty Facts), returned only to a paid Premium plan;
-     reached via cat:'beauty', the v3 universal product_type
-     probe (Dec 19, 2026), or as the fallback when the food
-     databases answered not-found.
-   - {ok:true, found:true, via:'obf', premiumRequired:true} — a
-     cosmetics hit for a caller without a paid Premium plan: NO
-     product data, and the lookup never consumes a free scan.
    - {ok:false, unavailable:true} — storage down (500) or every
      upstream failed; the page fails soft to its previous direct
      lookup behaviour, so a gate outage never blocks scanning. */
@@ -36808,13 +36736,14 @@ const SCAN_GATE_REGIONS = { us: 1, ca: 1, au: 1, uk: 1, fr: 1, de: 1, es: 1, wor
    know buys nothing. */
 const SCAN_GATE_PROMOS = { FOUNDING100: 1 };
 /* Premium-tier promo codes: same scan entitlement as the launch
-   codes PLUS the Premium-plan treatment at the cosmetics gate.
-   OWNER100 exists so the owner can test cosmetics scanning
-   without a purchase — but since the Dec 5, 2026 audit (H1) the
+   codes PLUS the Premium-tier treatment (the cosmetics gate it
+   fed was removed Dec 21, 2026; the tier flag remains part of
+   the gate context). OWNER100 exists so the owner can test the
+   Premium tier without a purchase — but since the Dec 5, 2026 audit (H1) the
    code is honoured ONLY alongside a session for the owner's own
    account (sfOwnerSessionUser / the SF_OWNER_ACCOUNT_ID pin);
    the bare string buys nothing. FOUNDING100 stays scan-only and
-   must never pass scanGatePremiumPlan, and (M3) it is honoured
+   must never count as Premium tier, and (M3) it is honoured
    only inside the redeemer's own server-side 12-month grant. */
 const SCAN_GATE_PROMOS_PREMIUM = { OWNER100: 1 };
 /* SCANFREE1 campaign window (Dec 13, 2026): the code redeems
@@ -37241,129 +37170,6 @@ async function scanGateOffProduct(host, code) {
   });
   return r.json();
 }
-/* ---- Cosmetics: Open Beauty Facts (Premium feature, Dec 4, 2026) ----
-   Same API shape as Open Food Facts, different database:
-   world.openbeautyfacts.org. Cosmetics scanning is the Premium
-   plan's feature (owner decision Dec 4, 2026 — it replaced the
-   offline pack): the gate resolves the caller's account and only
-   a PAID PREMIUM plan (sfAccountView(u).plan === 'premium' — the
-   trial and Standard do NOT qualify) receives product data; the
-   premium-tier promo set (OWNER100) counts as Premium too. For
-   everyone else a cosmetics hit answers found:true with
-   premiumRequired:true and NO product data, and it never consumes
-   a free scan. A completed cosmetics find (Premium, product with
-   an ingredient list) counts exactly like a completed food find. */
-async function scanGateObfProduct(code) {
-  const r = await fetch('https://world.openbeautyfacts.org/api/v2/product/' + encodeURIComponent(code) + '.json', {
-    headers: { 'User-Agent': 'ScanThisItem/1.0 (server scan gate)' },
-  });
-  return r.json();
-}
-/* ---- Universal product-type probe (Dec 19, 2026) ----
-   Open Food Facts' v3 product endpoint with product_type=all
-   searches the whole Open * Facts family (food, beauty, pet
-   food, other) and stamps the hit with its product_type; a
-   beauty hit 302-redirects to world.openbeautyfacts.org and
-   fetch follows it, so the parsed answer carries
-   product_type 'beauty' (verified live Dec 19, 2026: Nutella
-   => 'food', Nivea Soft 4005900008985 => 'beauty'). The probe
-   is ROUTING ONLY: it never serves product data and never
-   decides entitlement — it tells the food-mode chain in the
-   handler whether this barcode is a known cosmetics product,
-   so a shampoo scanned in the default mode reaches the
-   cosmetics lookup (with its Premium gate) instead of being
-   rendered as a food or missed, and the shopper never has to
-   switch modes. Any failure — miss, unparsed answer, network
-   error — returns null and the chains run exactly as before. */
-async function scanGateUniversalType(code) {
-  try {
-    const r = await fetch('https://world.openfoodfacts.org/api/v3/product/' + encodeURIComponent(code) + '?product_type=all', {
-      headers: { 'User-Agent': 'ScanThisItem/1.0 (server scan gate)' },
-    });
-    const d = await r.json();
-    if (d && d.status === 'success' && d.product && typeof d.product.product_type === 'string' && d.product.product_type) {
-      return d.product.product_type;
-    }
-  } catch (e) { /* probe failure: routing falls back to the chains */ }
-  return null;
-}
-/* Paid-Premium-plan check for the cosmetics gate — deliberately
-   narrower than scanGateEntitled (which also honours promo codes
-   and Standard/trial for the scan allowance). The one promo
-   exception is the premium-tier set above (OWNER100): it counts
-   as Premium here ONLY with the owner's own session (H1); the
-   launch codes (FOUNDING100) do NOT count here at all. */
-async function scanGatePremiumPlan(p, ctx) {
-  /* M1 round 16 (Marcus round-15 spec steps 1–2): the
-     Premium tier is the passed context's scanEntitled —
-     computed ONCE by scanGateResolveContext from the
-     validated proof's tier (proof.plan; round 15) and the
-     owner-override rail. This function makes NO proof
-     decision and NO provider lookup of its own: scan
-     cosmetics shares the handler's single decision. The
-     no-context fallback builds the context itself (with an
-     empty request shim — only non-handler callers take it,
-     and the founding rail then simply reads as inactive). */
-  const c = ctx || (await scanGateResolveContext(p, { headers: {}, socket: {} }));
-  return !!c.scanEntitled;
-}
-function scanGateBeautyHasIngredients(data) {
-  const prod = (data && data.product) || {};
-  return !!String(prod.ingredients_text || prod.ingredients_text_en || '').trim();
-}
-/* Cosmetics lookup: our own library first (kind 'beauty', the
-   same record rule as sfGet — a record counts only with an
-   ingredient list; the record is mapped into the OBF product
-   shape so the page has ONE cosmetics renderer), then Open
-   Beauty Facts under the code as given, then the alternate
-   barcode spelling. `answered` mirrors the food chain: true when
-   the OBF API returned a parsed answer at least once. */
-async function scanGateBeautyLookup(code) {
-  try {
-    const out = await upstashPipeline([['GET', sfProdKey('beauty', code)]]);
-    const raw = out && out[0] && out[0].result;
-    /* M4 round 2: provenance check, same as every other read. */
-    const rec = sfTrustedRecord(raw);
-    if (rec) {
-      const prod = { product_name: rec.name || '', brands: rec.brands || '', ingredients_text: rec.ingredients };
-      /* Seeded 'label' records (Dec 19, 2026) ride along with
-         their label tags (the Beauty score's label bonus) and
-         their source note (the renderer prints it instead of
-         the Open Beauty Facts link — the product is NOT in
-         OBF, so that link would be a dead end). Server-fetched
-         OBF records carry neither field and are unchanged. */
-      if (Array.isArray(rec.labels) && rec.labels.length) prod.labels_tags = rec.labels.slice();
-      if (typeof rec.srcNote === 'string' && rec.srcNote) prod.source_note = rec.srcNote;
-      return { state: 'found', data: { status: 1, code, product: prod } };
-    }
-  } catch (e) { /* library read failure: fall through to OBF */ }
-  let answered = false;
-  const attempt = async (c) => {
-    let data = null;
-    try { data = await scanGateObfProduct(c); } catch (e) { data = null; }
-    if (data && typeof data === 'object') {
-      answered = true;
-      if (data.status === 1 && data.product) return data;
-    }
-    return null;
-  };
-  let data = await attempt(code);
-  if (!data) {
-    const alt = scanGateAltForm(code);
-    if (alt) data = await attempt(alt);
-  }
-  if (data) {
-    /* M4: the server caches its OWN fetch — this write replaces
-       the old public sfPut the page used to make. Best-effort: a
-       cache failure never changes the lookup's answer. */
-    try {
-      const rec = sfRecordFromObfProduct(data.product);
-      if (rec) await sfCacheStoreRecord('beauty', code, rec);
-    } catch (e) { /* cache write is best-effort */ }
-    return { state: 'found', data };
-  }
-  return { state: 'miss', answered };
-}
 /* Open Food Facts' search backend, mirrored from the page's
    offSearchBackendFetch: same fields, same UPC-A/EAN-13 spelling
    handling, same product shape returned. Throws when the backend
@@ -37470,7 +37276,6 @@ export async function scanLookupHandler(req, res) {
     }
   }
   const region = SCAN_GATE_REGIONS[String(p.region || '')] ? String(p.region) : 'world';
-  const cat = p.cat === 'beauty' ? 'beauty' : 'food';
   /* M2 (audit, Dec 5, 2026): a non-entitled lookup RESERVES its
      free-scan slot with an atomic INCR before any product data is
      fetched — the old read-check-fetch-increment flow let parallel
@@ -37514,15 +37319,15 @@ export async function scanLookupHandler(req, res) {
      while the lifetime counter they charge stays the ONE
      shared canonical lifeKey — the free allowance is a single
      pool across categories. */
-  const recentKey = (cat === 'beauty' ? 'scan:recent:beauty:' : 'scan:recent:') + vhash + ':' + code;
-  const prodKind = cat === 'beauty' ? 'beauty' : 'food';
+  const recentKey = 'scan:recent:' + vhash + ':' + code;
+  const prodKind = 'food';
   /* M2 round 5: the attempt identity for THIS request — a
      validated caller scanAttemptId when present, otherwise a
      fresh server token (no replay protection, by definition).
      The claim token is per-request random; the attempt record
      (not the token) is what a same-attempt retry replays. */
   const attemptId = sfValidScanAttemptId(p);
-  const attemptKey = sfScanAttemptKey(vhash, (cat === 'beauty' ? 'beauty:' : '') + code, attemptId || ('srv-' + crypto.randomUUID()));
+  const attemptKey = sfScanAttemptKey(vhash, code, attemptId || ('srv-' + crypto.randomUUID()));
   let claimToken = '';
   let legacyBase = 0;
   let reserved = 0;
@@ -37561,7 +37366,6 @@ export async function scanLookupHandler(req, res) {
        read off the shared context. */
     const scanCtx = await scanGateResolveContext(p, req);
     const entitled = await scanGateEntitled(p, req, scanCtx);
-    const premium = await scanGatePremiumPlan(p, scanCtx);
     const foundingInfo = await sfFounding100Info(p, req);
     const foundingState = foundingInfo ? foundingInfo.state : null;
     if (!entitled) {
@@ -37682,30 +37486,6 @@ export async function scanLookupHandler(req, res) {
     let completed = false;
     let payload = null;
     let unavailable = false;
-    let beautyTried = false;
-    /* Cosmetics outcome, shared by the explicit cosmetics mode and
-       the food-mode fallback below: Premium gets the data (and a
-       find with ingredients completes, like food); everyone else
-       gets premiumRequired with NO product data and no scan spent. */
-    const beautyOutcome = (b) => {
-      if (b.state === 'found') {
-        if (premium) {
-          completed = scanGateBeautyHasIngredients(b.data);
-          return { ok: true, found: true, via: 'obf', data: b.data };
-        }
-        return { ok: true, found: true, via: 'obf', premiumRequired: true };
-      }
-      return null;
-    };
-    if (cat === 'beauty') {
-      /* Explicit cosmetics mode: the food chain is skipped whole. */
-      const b = await scanGateBeautyLookup(code);
-      payload = beautyOutcome(b);
-      if (!payload) {
-        if (b.answered) payload = { ok: true, found: false, answered: true };
-        else unavailable = true;
-      }
-    } else {
     /* Our own library first — the same store, key and record rule
        as sfGet (a record counts only with an ingredient list). */
     let lib = null;
@@ -37718,29 +37498,8 @@ export async function scanLookupHandler(req, res) {
       completed = true;
       payload = { ok: true, found: true, via: 'library', product: lib };
     } else {
-      /* Universal routing (Dec 19, 2026): probe the v3
-         product_type before the food chain. A known BEAUTY
-         product short-circuits the chain (beautyRouted) into
-         the cosmetics lookup — the same beautyOutcome
-         (Premium gate; a withheld hit spends no scan) as the
-         explicit cosmetics mode and the fallback below. Food,
-         any other type, and probe failure run the chain
-         exactly as before. Our own library still answers
-         first (above): it is the barcode cache, so repeat
-         scans stay instant and cost no upstream call. */
-      const probeType = await scanGateUniversalType(code);
-      const r = probeType === 'beauty'
-        ? { found: false, answered: false, beautyRouted: true }
-        : await scanGateOffChain(region, code);
-      if (r.beautyRouted) {
-        beautyTried = true;
-        const b = await scanGateBeautyLookup(code);
-        payload = beautyOutcome(b);
-        if (!payload) {
-          if (b.answered) payload = { ok: true, found: false, answered: true };
-          else unavailable = true;
-        }
-      } else if (r.found) {
+      const r = await scanGateOffChain(region, code);
+      if (r.found) {
         const prod = r.data.product || {};
         const ing = prod.ingredients_text_en || prod.ingredients_text || '';
         /* A product with no ingredient list renders the page's
@@ -37769,18 +37528,6 @@ export async function scanLookupHandler(req, res) {
       } else {
         unavailable = true;
       }
-    }
-    /* Food databases answered "not there": before reporting the
-       miss, try cosmetics — a shampoo barcode is not a food, and
-       the honest answer may live in Open Beauty Facts. If OBF is
-       unreachable the food answer stands as-is. Skipped when the
-       universal probe already routed this barcode through the
-       cosmetics lookup above (beautyTried). */
-    if (!beautyTried && payload && payload.found === false && payload.answered) {
-      const b = await scanGateBeautyLookup(code);
-      const bp = beautyOutcome(b);
-      if (bp) payload = bp;
-    }
     }
     if (unavailable) {
       /* M2 round 8 (Marcus spec): the upstream-unavailable
