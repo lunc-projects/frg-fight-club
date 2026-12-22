@@ -3544,16 +3544,15 @@ if (typeof document !== "undefined") {
     }).catch(function(){ gateUnreachable(); });
     /* M2 (round 3): the gate is the ONLY lookup path. Round 2
        failed soft to a pre-gate legacy path (our library via
-       ?sf=1, then the direct Open Food Facts / Open Beauty
-       Facts chains from the device) whenever the gate errored
-       or answered an unhandled shape — so any gate outage,
-       error or new response shape silently disabled the free
-       quota, the cosmetics gate and the library provenance
-       rule at once. That path is DELETED. When the gate cannot
-       answer, the only honest outcome is the couldn't-reach
-       message (round 5: not even the on-device pack copy —
-       that serves solely on the explicit offline path).
-       Nothing else leaves the device. */
+       ?sf=1, then the direct Open Food Facts chain from the
+       device) whenever the gate errored or answered an
+       unhandled shape — so any gate outage, error or new
+       response shape silently disabled the free quota and the
+       library provenance rule at once. That path is DELETED.
+       When the gate cannot answer, the only honest outcome is
+       the couldn't-reach message (round 5: not even the
+       on-device pack copy — that serves solely on the explicit
+       offline path). Nothing else leaves the device. */
     function gateUnreachable(){
       /* M2/M3 round 5: a gate failure grants NOTHING — no pack
          copy, no promo access. The pack's offline path is the

@@ -27198,12 +27198,9 @@ export async function dgHandler(req, res) {
    The seed (top scanned products per region, from the Open Food
    Facts exports) is loaded by the offline script
    ~/workspace/safe-foods-data/seed-library.mjs through this same
-   sfPut action. (The Dec 19, 2026 cosmetics / Beauty Score
-   feature — the Open Beauty Facts lookup, the Premium cosmetics
-   gate and the label-verified beauty seed route — was REMOVED on
+   sfPut action. (A short-lived add-on feature was REMOVED on
    Dec 21, 2026 on the owner's decision after the Marcus risk
-   review. The product is food-only again; the beauty seed data
-   files stay in the workspace, undeployed.)
+   review. The product is food-only.)
    ACCOUNTS + TIERS (chunk 2, Nov 30, 2026): email accounts under
    sf:user:<email> (password stored ONLY as a scrypt hash), device
    sessions under sf:sess:<sha256(token)>, family profiles mirrored
@@ -28773,7 +28770,7 @@ const SF_ALLERGEN_NAMES = ['Milk', 'Egg', 'Peanut', 'Tree Nuts', 'Soy', 'Wheat /
    REWARD: at SF_REFERRAL_GOAL counted referrals the owner is
    granted 12 months of unlimited scans — Standard-tier scans
    entitlement (the account-side twin of the FOUNDING100 promo:
-   scans yes, cosmetics/Premium NO), stored as u.refRewardExpires
+   scans yes, Premium NO), stored as u.refRewardExpires
    and honoured by sfAccountView. The grant is recorded ONCE on
    the owner's referrals record (rec.grant) and appended to the
    audit list at sf:ref:grants — re-running the milestone check
@@ -30125,14 +30122,14 @@ function sfAccountView(u) {
      scans entitlement. It only ever fills the plan slot when no
      paid plan is active — a paying customer's plan and expiry are
      never touched by it — and it is 'standard', never 'premium',
-     so the cosmetics gate (plan === 'premium') stays shut. */
+     so it never satisfies a plan === 'premium' check. */
   const refReward = (u.refRewardExpires || 0) > now;
   /* SCANFREE1 campaign grant (Dec 13, 2026): Standard tier for
      6 months from the account's redemption stamp (u.scanfree1At,
      written only by sfRedeemCode inside the campaign window).
      Like the referral reward it only fills the plan slot when
      no paid plan is active, and it is 'standard', never
-     'premium', so the cosmetics gate stays shut. */
+     'premium', so it never opens a Premium-tier gate. */
   const scanfree1Expires = (u.scanfree1At || 0) > 0 ? u.scanfree1At + SF_HALF_YEAR_MS : 0;
   const scanfree1 = scanfree1Expires > now;
   /* M1 round 12 (Marcus spec): the view's paid state is
@@ -30210,7 +30207,7 @@ function sfAccountView(u) {
   };
 }
 /* M1 round 11 (Marcus spec): the ONE shared async account-view
-   path. Round 10 threaded sfPaidProof through the Beauty /
+   path. Round 10 threaded sfPaidProof through the
    cache / scan consumers, but several account-VIEW producers
    (sign-in, CSRF, session migration, link confirm, gift
    redeem, the verifier's own responses) still called the
@@ -30249,7 +30246,7 @@ async function sfAccountViewAsync(u) {
 /* M1 round 3: payment provenance — ONE rule for every paid
    surface. A plan stamped by the SF_TEST_MODE stub
    (subSource 'test-stub') is a test artifact, never a paying
-   customer. Round 2 excluded it from the two cosmetics gates
+   customer. Round 2 excluded it from the two paid gates
    only; Marcus found the same stub plan still qualifying
    through the generic helpers (scan-gate entitlement, name
    search, the offline library). sfStubPaid(u) answers "is
@@ -30283,9 +30280,9 @@ function sfStubPaid(u) {
    missing source, a malformed grant, a label alone — is NOT
    paid, no matter what plan name or expiry the record
    carries. Every paid surface (sfAccountView's premium/
-   offline flags, the scan gate, both cosmetics paths, sfGet)
+   offline flags, the scan gate, the paid paths, sfGet)
    consults this one helper through sfStubPaid, and the
-   Beauty/cache/scan/account-view call sites run sfPaidProof
+   cache/scan/account-view call sites run sfPaidProof
    first, so the rule cannot drift between surfaces. */
 function sfGiftGrantValid(u) {
   if (!u || typeof u !== 'object') return false;
@@ -36736,9 +36733,9 @@ const SCAN_GATE_REGIONS = { us: 1, ca: 1, au: 1, uk: 1, fr: 1, de: 1, es: 1, wor
    know buys nothing. */
 const SCAN_GATE_PROMOS = { FOUNDING100: 1 };
 /* Premium-tier promo codes: same scan entitlement as the launch
-   codes PLUS the Premium-tier treatment (the cosmetics gate it
-   fed was removed Dec 21, 2026; the tier flag remains part of
-   the gate context). OWNER100 exists so the owner can test the
+   codes PLUS the Premium-tier treatment (the tier flag
+   remains part of the gate context). OWNER100 exists so the
+   owner can test the
    Premium tier without a purchase — but since the Dec 5, 2026 audit (H1) the
    code is honoured ONLY alongside a session for the owner's own
    account (sfOwnerSessionUser / the SF_OWNER_ACCOUNT_ID pin);
@@ -36777,7 +36774,7 @@ function sfScanfree1WindowOpen() {
    simultaneous redemptions can never both win. The grant stamps
    the same plan fields sfStripeVerify uses (plan / planExpires /
    subSource 'giftcode'), so a redeemed account is Premium in
-   every gate — scans AND cosmetics. OWNER100 (the owner's
+   every gate. OWNER100 (the owner's
    personal repeatable code) is never touched by this path; since
    the Dec 5, 2026 audit (H1) it is honoured only for the owner's
    own signed-in account, never as a bare string. */
@@ -37065,12 +37062,11 @@ function scanGateScoreStale(rec) {
      (owner promo 'premium', signup trial 'trial', referral
      reward 'standard');
    - entitled (the food-scan allowance bypass) and
-     scanEntitled (the Premium cosmetics tier) are BOTH
+     scanEntitled (the Premium tier flag) are BOTH
      computed from that one proof/plan pair.
    Both gate functions below consume the passed context and
    perform NO identity resolution, NO proof decision and NO
-   provider lookup of their own; scan cosmetics never makes
-   a separate decision. The context is request-local by
+   provider lookup of their own. The context is request-local by
    construction (a plain object built per handler call; the
    proof it carries is the request-scoped stamp on the
    account object) — no cross-request cache exists. */
@@ -37080,7 +37076,7 @@ async function scanGateResolveContext(p, req) {
   /* M3 round 2: the launch promo entitles only inside the
      REDEEMER's own 12-month grant (sfFounding100State) — the
      round-1 global campaign clock is gone. It is a scan
-     entitlement only, never a cosmetics tier. */
+     entitlement only, never a Premium tier. */
   if ((await sfFounding100State(p, req)) === 'active') ctx.entitled = true;
   /* M1 round 9: OWNER100 counts only through the named
      owner-override path (owner's own session + pinned id). */
@@ -37283,8 +37279,8 @@ export async function scanLookupHandler(req, res) {
      reservation is released (DECR; the key is deleted when it
      reaches zero, so "nothing consumed" stays literally true)
      whenever the lookup does not complete: not-found, upstream
-     failure, or a cosmetics hit withheld from a non-Premium
-     caller.
+     failure, or a hit withheld from a caller not entitled
+     to see it.
      Legacy migration (M2 round 2 rework): round 1 MERGED the
      pre-M9 legacy counter (old UA-ful hash) into the new key
      with a read-then-SET — two overlapping requests could both
@@ -37314,8 +37310,8 @@ export async function scanLookupHandler(req, res) {
      Writes go only to the canonical lifeKey, as before. */
   const tokenFreeKey = 'scan:free:' + scanGateTokenVisitorHash(req);
   /* M2 round 7 (Marcus spec): the reservation claim keys are
-     CATEGORY-SPECIFIC (a food marker must never cover or block
-     a cosmetics attempt for the same barcode, or vice versa),
+     CATEGORY-SPECIFIC (a marker for one category must never
+     cover or block an attempt in another, or vice versa),
      while the lifetime counter they charge stays the ONE
      shared canonical lifeKey — the free allowance is a single
      pool across categories. */
@@ -37338,7 +37334,7 @@ export async function scanLookupHandler(req, res) {
      not happen. Round 6 removed the unfenced fallback from
      sfScanFinish, but this wrapper still DECR/DEL'd directly
      for the one reservation that never went through the claim
-     (the Beauty plain INCR — also removed below), and it
+     (a since-removed plain INCR path), and it
      ignored the finish result entirely. Now: no reservation
      token, or a finish the store does not confirm, means the
      release is UNCONFIRMED — the function returns false, makes
@@ -37422,7 +37418,7 @@ export async function scanLookupHandler(req, res) {
       if (code) {
         /* M2 round 7 (Marcus spec): EVERY category reserves
            through this same atomic claim — round 6 still gave
-           Beauty a separate plain INCR reservation whose
+           one category a separate plain INCR reservation whose
            release fell back to unfenced DECR/DEL writes. The
            claim keys are category-specific (see recentKey /
            attemptKey above); the charged counter is the shared
@@ -37547,7 +37543,7 @@ export async function scanLookupHandler(req, res) {
        M2 round 7 (Marcus spec): if the release cannot be
        CONFIRMED, this request serves NOTHING — no product data,
        no premium-required answer, no deduped result — only a
-       retryable 503. Serving a withheld cosmetics hit or a
+       retryable 503. Serving a withheld hit or a
        not-found over an unsettled reservation was the round-6
        residual: the answer implied the scan had not been spent
        while the counter said otherwise. */
