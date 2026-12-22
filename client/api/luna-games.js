@@ -18662,8 +18662,42 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = '22519b-1';
+const TG_PVP_BUILD = 'b2f098-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
+/* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
+   post-mortem (Goliath host, Berserk guest) had to be rebuilt
+   from the relay's journal because the match record carried
+   NO transport facts: one side's socket never seated and
+   nothing anywhere said so. Each client now reports its own
+   WS outcome — joined / refused / timeout / error — piggy-
+   backed as wsState + wsSeq fields on its ordinary per-tick
+   calls (the host's tgPvpSnap, the guest's tgPvpPoll; no new
+   action, no extra traffic). Reports are seq-guarded per
+   side, exactly like the snapshot slot: the first report of
+   a state lands, a duplicate or a late-landing older report
+   can never rewind it, and a later state (the reconnect
+   success case: error → joined) always overwrites. Stored
+   on the record as wsStateA/wsStateB (+ the seqs) beside
+   aBuild/bBuild and served in tgPvpPublicMatch, so the next
+   one-sided match is readable off the record in one GET. */
+const TG_PVP_WS_STATES = ['joined', 'refused', 'timeout', 'error'];
+function tgPvpWsReportOf(body) {
+  const st = String((body && body.wsState) || '');
+  const seq = Math.floor(Number(body && body.wsSeq) || 0);
+  if (TG_PVP_WS_STATES.indexOf(st) < 0 || !(seq > 0)) return null;
+  return { state: st, seq };
+}
+/* Applies a caller's WS report to HIS side of the record.
+   Returns true when the record changed (the caller saves). */
+function tgPvpWsApply(m, uid, body) {
+  const rep = tgPvpWsReportOf(body);
+  if (!rep) return false;
+  const isA = String(uid) === String(m.a);
+  const key = isA ? 'wsStateA' : 'wsStateB', seqKey = isA ? 'wsSeqA' : 'wsSeqB';
+  if (rep.seq <= Number(m[seqKey] || 0)) return false;
+  m[key] = rep.state; m[seqKey] = rep.seq;
+  return true;
+}
 /* GG-9C5ECA: the WebSocket FAST PATH for live PvP. The store-
    polling transport above stays the authority and the fallback
    — heartbeats, the snapshot store, settlement confirmation
@@ -18782,6 +18816,7 @@ async function tgPvpLastSummary(uid) {
       chStatus: ch ? String(ch.status || '') : '',
       matchStatus: m ? String(m.status || '') : '',
       aBuild: m ? String(m.aBuild || '') : '', bBuild: m ? String(m.bBuild || '') : '',
+      wsStateA: m ? String(m.wsStateA || '') : '', wsStateB: m ? String(m.wsStateB || '') : '',
       aLabel: m && m.aFighter ? String(m.aFighter.label || '') : '',
       bLabel: m && m.bFighter ? String(m.bFighter.label || '') : '',
       winner: String((ch && ch.winner) || (m && m.winner) || ''),
@@ -19461,6 +19496,9 @@ function tgPvpPublicMatch(m, uid) {
        respond / join — a future frozen match can be read
        straight off the record. */
     aBuild: m.aBuild || '', bBuild: m.bBuild || '',
+    /* GG-B2F098: each side's self-reported WS outcome (see
+       tgPvpWsApply) — '' until that side's client reports. */
+    wsStateA: m.wsStateA || '', wsStateB: m.wsStateB || '',
     myBuild: role === 'a' ? (m.aBuild || '') : (m.bBuild || ''),
     foeBuild: role === 'a' ? (m.bBuild || '') : (m.aBuild || ''),
     winner: m.winner || '',
@@ -20930,6 +20968,9 @@ export async function tgHandler(req, res) {
       if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
       if (String(uid) !== String(m.a)) return res.status(403).json({ ok: false, error: 'only the host streams state' });
       if (m.status !== 'live') return res.status(200).json({ ok: true, match: tgPvpPublicMatch(m, uid) });
+      /* GG-B2F098: the host's WS telemetry rides this call —
+         applied to the record here, saved below on change. */
+      const wsDirty = tgPvpWsApply(m, uid, body);
       const snap = ffpvpCleanSnap(body.snap, m);
       /* The shared cleaner speaks the Terra phase set; the TON
          engine also passes through 'ko' on its way to roundEnd —
@@ -20980,6 +21021,7 @@ export async function tgHandler(req, res) {
       if (snapNewer) snapWr.unshift(['SET', tgKey('pvpsnap:' + m.id), JSON.stringify(snap), 'EX', '120']);
       await packPipeline(snapWr);
       const effSnap = snapNewer ? snap : (storedSnap || snap || undefined);
+      if (wsDirty) await tgPvpMatchSave(m); /* GG-B2F098: persist the telemetry report (state changes only — not a per-tick write) */
       const done = await tgPvpTryFinish(m, effSnap);
       return res.status(200).json({ ok: true, input, foeHbAge, foeHbGapMs, match: tgPvpPublicMatchHot(done, uid) });
     }
@@ -20987,6 +21029,10 @@ export async function tgHandler(req, res) {
       const m = await tgPvpMatchGet(String(body.matchId || ''));
       if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
       if (String(uid) !== String(m.a) && String(uid) !== String(m.b)) return res.status(403).json({ ok: false, error: 'not your match' });
+      /* GG-B2F098: the caller's WS telemetry rides this call —
+         applied to his side of the record, saved below on
+         change (live matches only). */
+      const wsDirty = tgPvpWsApply(m, uid, body);
       /* GG-1C1DEC: READ-BEFORE-WRITE on the input slot, the
          mirror of the tgPvpSnap guard. The guest's input write
          used to land unconditionally, so a poll that stalled
@@ -21028,6 +21074,7 @@ export async function tgHandler(req, res) {
         pollWr.push(['SET', tgKey('pvphbgap:' + m.id), JSON.stringify({ g: gap, at: pollNow }), 'EX', '120']);
       }
       await packPipeline(pollWr);
+      if (wsDirty && m.status === 'live') await tgPvpMatchSave(m); /* GG-B2F098 */
       const done = await tgPvpTryFinish(m, snap);
       return res.status(200).json({ ok: true, snap: snap || null, match: tgPvpPublicMatchHot(done, uid) });
     }
