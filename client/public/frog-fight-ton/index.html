@@ -1059,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.28';
+window.GAME_VERSION = '1.0.29';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -3260,6 +3260,12 @@ function updateProfNft(){
     $('freeNote').style.display = 'none';
   } else {
     img.style.display = 'none'; img.removeAttribute('src'); art.style.display = 'block';
+    /* GG-9E445E: a player with NO NFT sees HIS ugly 2D frog on
+       the card — the same sprite he fights as — not the bare
+       emoji. A holder between selections keeps the emoji
+       stand-in, exactly as before. */
+    if (!ffHasNft()){ if (!art.querySelector('img')) art.innerHTML = '<img src="' + ffMyUglyCut() + '" alt="" style="height:104px;width:auto;display:block;margin:0 auto">'; }
+    else if (art.querySelector('img')) art.textContent = '🐸';
     const s = skinById(curSkin);
     $('profNftCap').textContent = curSkin === 'green' ? t('defaultFrog') : s.name;
     $('profChips').innerHTML = '<span class="chip">' + esc(s.name) + '</span><span class="chip">' + esc(s.rarity) + '</span>';
@@ -3875,6 +3881,37 @@ function ffApplyMode(){
 function setMode(){ ffApplyMode(); } /* kept for the window.GAME surface — a "pick" now just re-derives the automatic mode */
 function ffModeGate(){ ffApplyMode(); } /* re-derive after ownership is (re)loaded */
 ffModeGate(); /* boot: no wallet read yet -> 3D; every ownership loader re-gates when it lands */
+/* ================= GG-9E445E: the non-owner's frog is UGLY (2D) =================
+   Goliath (GG-2B6CD5 + GG-9E445E, Dec 22, 2026): the 3D toon frog
+   a player WITHOUT any NFT used to fight as is GONE — replaced by
+   one of three deliberately scrawny 2D frogs he commissioned for
+   exactly this ("una rana flaca y fea, nada llamativo o épico")
+   and then approved ALL THREE of: "que salgan random las 3 al q
+   no tenga nft". The pick is a stable hash of the player's own
+   Telegram id — random across players, the same frog on every
+   load and every surface for the same player: his arena sprite
+   (drawUglyFrog, riding the engine's positional state in the old
+   toon slot), his VS portrait and profile card (playerCutUrl),
+   and the fighter descriptor he carries into PvP (tgPvpMyFighter
+   ships playerCutUrl — so his rival sees the same frog he does).
+   Holders are untouched: their fighter is their NFT, exactly as
+   GG-78082B derived it, and the mode derivation above still
+   stands — the ugly frog is a per-fighter sprite inside whatever
+   mode the match runs, never a mode of its own, so no engine
+   constant (jump, tongue, hit geometry) moves for anyone.
+   The hash is FNV-1a over the decimal id string — plain
+   arithmetic, identical in every JS engine. */
+const FF_UGLY_CUTS = ['newfrog-fight/ugly-1.webp', 'newfrog-fight/ugly-2.webp', 'newfrog-fight/ugly-3.webp'];
+function ffUglyIdxFor(id){
+  const s = String(id || '');
+  let hsh = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++){ hsh ^= s.charCodeAt(i); hsh = Math.imul(hsh, 0x01000193) >>> 0; }
+  return hsh % FF_UGLY_CUTS.length;
+}
+function ffUglyCutFor(id){ return FF_UGLY_CUTS[ffUglyIdxFor(id)]; }
+function ffIsUglyCut(u){ return typeof u === 'string' && FF_UGLY_CUTS.indexOf(u) >= 0; }
+function ffMyTgId(){ try { const u = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user; return u ? String(u.id || '') : ''; } catch (e) { return ''; } }
+function ffMyUglyCut(){ return ffUglyCutFor(ffMyTgId()); }
 /* Representative real Amphibians art per class skin (2D player when a
    class skin — not a specific token — is picked) and per ladder rival. */
 const SKIN_ART = { green:'23', soldier:'21', cosmo:'27', blue:'18', warrior:'24', gold:'214', special:'2',
@@ -3999,6 +4036,7 @@ function ffPreloadFightArt(){
      over idle menu time instead of a multi-MB burst at fight start */
   RIVAL_ART.forEach((id, ci) => artImg(rivalCutUrl(ci), true));
   artImg(playerCutUrl(), true);
+  FF_UGLY_CUTS.forEach(u => artImg(u, true)); /* GG-9E445E: warm all three ugly frogs — a PvP rival's frog is one of them and must not stand in as the toon while it loads */
   ['green','warrior','soldier','blue','cosmo','special','gold'].forEach(c => artImg('newfrog-fight/' + c + '.webp'));
 }
 /* ---- NFT character cutouts (transparent background — just the frog, no
@@ -4047,7 +4085,12 @@ function playerCutUrl(){
     } }
   /* GG-4F56C6: no-token fallback cutout = this game's own light
      fight art for the class (same files ffPreloadFightArt warms),
-     never a Terra Amphibians cutout. */
+     never a Terra Amphibians cutout. GG-9E445E: a player who
+     holds NO token at all no longer gets even that — his fighter
+     IS his ugly 2D frog (ffMyUglyCut, the stable id hash above).
+     A holder whose selection is only momentarily unset keeps the
+     class cutout, exactly as before. */
+  if (!ffHasNft()) return ffMyUglyCut();
   return 'newfrog-fight/' + tgSkinClass() + '.webp';
 }
 /* ---- one living NFT-art cutout; same fighter state as drawFrog ---- */
@@ -4101,6 +4144,64 @@ function drawArtFrog(f, time){
     for (let i = 0; i < 3; i++){ const a = time * 2.6 + i * 2.1, sxp = f.x + Math.cos(a) * S * 0.22, syp = FLOOR - S * 0.76 + Math.sin(a) * 8;
       ctx.save(); ctx.translate(sxp, syp); ctx.rotate(a); ctx.fillRect(-2.2, -7, 4.4, 14); ctx.fillRect(-7, -2.2, 14, 4.4); ctx.restore(); }
   }
+}
+
+/* GG-9E445E: the non-owner's ugly 2D frog in the arena. Same
+   contract as drawArtFrog — the sprite rides the exact positional
+   state the engine already drives (idle/walk bob, hurt squash,
+   punch/kick/special lunge off armExt/legExt, block crouch, win
+   bounce, KO fall, jump offset, facing) — but sized to the slot
+   the 3D toon frog occupied (S = 152, the old art-fighter slot)
+   instead of the NFT art's 210, with the pixel offsets scaled by
+   the same ratio so its motion matches its size. Positional
+   only: no combat math reads anything drawn here. Until the
+   sprite lands it falls back to the toon frog, the same
+   placeholder discipline drawArtFrog uses. */
+function drawUglyFrog(f, time){
+  const cut = (f.cut && f.cut.ok && !f.cut.failed) ? f.cut : null;
+  if (!cut){ drawFrog(f, time); return; }
+  const rec = cut;
+  const S = 152 * (f.scale || 1), ph = f.phase || 0;
+  ctx.save();
+  ctx.translate(f.x, FLOOR);
+  softShadow(S * 0.4, 1 - f.jump * 0.0035);
+  let sx = 1, sy = 1, rot = 0, ox = 0, oy = 0;
+  if (f.state === 'idle'){ sy = 1 + Math.sin(time * 4 + ph) * 0.03; sx = 1 - (sy - 1) * 0.6; oy = -Math.abs(Math.sin(time * 4 + ph)) * 2.5; }
+  if (f.state === 'walk'){ const b = Math.abs(Math.sin(time * 11 + ph)); oy = -b * 13; sx = 1 + b * 0.05; sy = 1 - b * 0.05; rot = 0.045; }
+  if (f.state === 'hurt'){ sx = 1.14; sy = 0.86; rot = -0.08; }
+  if (f.state === 'punch'){ const e = f.armExt || 0; ox = e * 38; sx = 1 + e * 0.26; sy = 1 - e * 0.07; }
+  if (f.state === 'kick'){ const e = f.legExt || 0; ox = e * 30; sx = 1 + e * 0.2; sy = 1 - e * 0.04; rot = -e * 0.09; oy = -e * 7; }
+  if (f.state === 'block'){ sy = 0.85; sx = 1.07; oy = 4; }
+  if (f.state === 'special'){ const w = Math.min(1, f.tState / 0.3), e = f.armExt || 0; ox = e * 46; sx = 1 + w * 0.08 + e * 0.32; sy = 1 - w * 0.13; }
+  if (f.state === 'win'){ const b = Math.abs(Math.sin(time * 7 + ph)); oy = -b * 17; sy = 1 + b * 0.05; sx = 1 - b * 0.03; }
+  if (f.state === 'ko'){ rot = -1.35; oy = -2; }
+  ctx.translate(f.face * ox, oy - f.jump);
+  ctx.scale(f.face, 1);
+  ctx.rotate(rot); ctx.scale(sx, sy);
+  const iw = rec.img.naturalWidth || S, ih = rec.img.naturalHeight || S;
+  const H = S * 1.1, W = H * iw / ih, cx0 = -W / 2, cy0 = -H + 4;
+  ctx.drawImage(rec.img, cx0, cy0, W, H);
+  if (f.state === 'block'){ ctx.save(); ctx.globalAlpha = .30; try { ctx.filter = 'brightness(1.5) hue-rotate(160deg)'; } catch(e){} ctx.drawImage(rec.img, cx0, cy0, W, H); ctx.restore(); }
+  if (f.flash > 0){ ctx.save(); ctx.globalAlpha = Math.min(0.7, f.flash * 2.4); try { ctx.filter = 'brightness(2.8) saturate(.3)'; } catch(e){} ctx.drawImage(rec.img, cx0, cy0, W, H); ctx.restore(); }
+  ctx.restore();
+  /* block shield arc + KO stars, mirroring drawArtFrog's at this S */
+  if (f.state === 'block'){
+    ctx.strokeStyle = 'rgba(120,220,255,.75)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(f.x + f.face * S * 0.26, FLOOR - S * 0.46, S * 0.32, f.face > 0 ? -1.1 : Math.PI - 1.1, f.face > 0 ? 1.1 : Math.PI + 1.1); ctx.stroke();
+  }
+  if (f.state === 'ko'){
+    ctx.fillStyle = '#ffd76e';
+    for (let i = 0; i < 3; i++){ const a = time * 2.6 + i * 2.1, sxp = f.x + Math.cos(a) * S * 0.22, syp = FLOOR - S * 0.76 + Math.sin(a) * 8;
+      ctx.save(); ctx.translate(sxp, syp); ctx.rotate(a); ctx.fillRect(-2.2, -7, 4.4, 14); ctx.fillRect(-7, -2.2, 14, 4.4); ctx.restore(); }
+  }
+}
+/* GG-9E445E: the one fighter-drawing dispatch — a fighter flagged
+   ugly (a non-owner player's frog, mine or — in PvP — my rival's,
+   flagged from the descriptor's own cut) always draws as his 2D
+   sprite; everyone else keeps the mode renderer untouched. */
+function ffDrawFighter(f, time){
+  if (f.ugly){ drawUglyFrog(f, time); return; }
+  if (G.mode === '2d') drawArtFrog(f, time); else drawFrog(f, time);
 }
 
 /* ================= Fight engine ================= */
@@ -4346,6 +4447,7 @@ function startMatchGo(idx, fresh){
   const pCutU = ffFightCutUrl(playerCutUrl()), rCutU = ffFightCutUrl(rivalCutUrl(ci));
   G.p.cut = artImg(pCutU, true);
   G.r.cut = artImg(rCutU, true);
+  G.p.ugly = ffIsUglyCut(pCutU); /* GG-9E445E: non-owner -> his ugly 2D frog */
   /* GG-14E6C1: fighters no longer carry framed art into the arena
      at all — drawArtFrog never draws it (GG-7E62F9 already skipped
      the fetch when a cutout exists; now a fighter whose cutout
@@ -5155,8 +5257,7 @@ function loop(ts){
         ctx.fillStyle = '#ff9db4'; ellipse(txp, FLOOR - 74 * TK, 8, 7); ctx.fill();
       }
     });
-    const drawF = G.mode === '2d' ? drawArtFrog : drawFrog;
-    drawF(G.r, time); drawF(G.p, time);
+    ffDrawFighter(G.r, time); ffDrawFighter(G.p, time); /* GG-9E445E: per-fighter dispatch (ugly sprite vs mode renderer) */
     if (G.paused) banner('⏸', t('pause'), true);
   }
   ctx.restore();
@@ -7490,6 +7591,7 @@ function tgSparEnter(bot, stashed){
   const pCutU = ffFightCutUrl(playerCutUrl());
   const rCutU = 'newfrog-fight/' + bot.cls + '.webp';
   G.p.cut = artImg(pCutU, true); G.r.cut = artImg(rCutU, true);
+  G.p.ugly = ffIsUglyCut(pCutU); /* GG-9E445E: non-owner -> his ugly 2D frog (the bot keeps its own class art, untouched) */
   G.p.art = null; G.r.art = null;
   G.artHold = true;
   showVs(pCutU || playerFightArtUrl(), 'newfrog-art/' + bot.cls + '.webp');
@@ -7612,6 +7714,7 @@ function tgGhostEnter(resp, stashed){
   const pCutU = ffFightCutUrl(playerCutUrl());
   const rCutU = ffFightCutUrl(d.cutUrl || '');
   G.p.cut = artImg(pCutU, true); G.r.cut = artImg(rCutU, true);
+  G.p.ugly = ffIsUglyCut(pCutU); /* GG-9E445E: the challenger's own frog (the defender is an owner by construction — ghost needs NFTs) */
   G.p.art = null; G.r.art = null;
   G.artHold = true;
   /* The defender's incoming-drain chip, when his background
@@ -8250,7 +8353,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'bb64f4-1';
+const PVP_BUILD = '9e445e-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -8332,7 +8435,13 @@ function tgPvpEnterMatch(m){
        in with the placeholder toon frog — never the painting the
        descriptor may carry as artUrl (that is how the Green class
        painting once reached Azmel's arena as his rival). */
-    fg.cut = artImg(ffFightCutUrl(d.cutUrl || null), true);
+    const mkCutU = ffFightCutUrl(d.cutUrl || null);
+    fg.cut = artImg(mkCutU, true);
+    /* GG-9E445E: a NON-OWNER's descriptor carries his ugly cut
+       (his own client derived it from his own id) — flag it here
+       so BOTH screens draw his 2D frog, whichever mode the match
+       derived. An owner's descriptor never carries one. */
+    fg.ugly = ffIsUglyCut(mkCutU);
     fg.art = null;
     fg.bgId = Math.max(0, Math.floor(Number(d.bg) || 0)); /* GG-1404B3: the descriptor's background id */
     return fg;
