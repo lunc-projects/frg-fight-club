@@ -18662,7 +18662,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = '9e445e-1';
+const TG_PVP_BUILD = '2b99ab-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-9C5ECA: the WebSocket FAST PATH for live PvP. The store-
    polling transport above stays the authority and the fallback
