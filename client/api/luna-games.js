@@ -11001,7 +11001,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10 }; /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 5, bgScalesCost: 3, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10 }; /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11068,6 +11068,16 @@ const TG_PRICE_SPEC = {
      for a config that predates these keys. */
   mintStars: { min: 1, max: 100000, minEx: false, int: true },
   evoStars: { min: 1, max: 100000, minEx: false, int: true },
+  /* GG-BB64F4: the SCALES evolution rate — whole Stars of
+     discount per scale instance burned on an 'evoscales:*'
+     evolution (the discount is capped at 50% of the evo
+     price in code, TG_EVO_SCALES_CAP_PCT). 0 turns the
+     scales leg off (the product stops pricing). */
+  evoScaleStars: { min: 0, max: 1000, minEx: false, int: true },
+  /* GG-BB64F4: how many scale instances the random Arena
+     Skin draw costs when bought with scales (tgBgScalesBuy)
+     instead of Stars. Whole instances, at least 1. */
+  bgScalesCost: { min: 1, max: 100, minEx: false, int: true },
   lifeBoxStars: { min: 1, max: 100000, minEx: false, int: true },
   /* GG-BBEF86: the PvP TEST-MODE switch — not a price but a
      0/1 flag riding the same record so the owner flips it
@@ -11506,6 +11516,20 @@ function tgStarsParseProduct(raw) {
     const r = tgTonRaw(em[1]);
     return r ? 'evo:' + r : null;
   }
+  /* GG-BB64F4: 'evoscales:<itemAddress>:<count>' — the
+     evolution paid PARTLY with scale instances: the Stars
+     leg is the evo price minus count x evoScaleStars
+     (capped at 50% of the price), and the scales burn at
+     credit. The count rides the product because both pay
+     paths price from the product string alone; the invoice
+     creation re-validates it against the buyer's FREE
+     scales and snapshots the exact instances. */
+  const scm = /^evoscales:(.+):(\d{1,2})$/i.exec(orig);
+  if (scm) {
+    const r = tgTonRaw(scm[1]);
+    const n = parseInt(scm[2], 10);
+    return (r && Number.isInteger(n) && n >= 1 && n <= 99) ? 'evoscales:' + r + ':' + n : null;
+  }
   const sm = /^evospeed:(.+)$/i.exec(orig);
   if (sm) {
     const r = tgTonRaw(sm[1]);
@@ -11547,11 +11571,46 @@ function tgEvoProductParts(product) {
   if (m) return { kind: 'evo', addr: m[1] };
   const lm = /^evo:(-?\d+:[0-9a-f]{64}):(red|violet|orange)$/.exec(s);
   if (lm) return { kind: 'evo', addr: lm[1], color: lm[2], legacy: true };
+  const sc = /^evoscales:(-?\d+:[0-9a-f]{64}):(\d{1,2})$/.exec(s);
+  if (sc) return { kind: 'evoscales', addr: sc[1], count: parseInt(sc[2], 10) }; /* GG-BB64F4 */
   const sp = /^evospeed:(-?\d+:[0-9a-f]{64})$/.exec(s);
   if (sp) return { kind: 'evospeed', addr: sp[1] };
   const xm = /^evospeedmix:(-?\d+:[0-9a-f]{64})$/.exec(s);
   if (xm) return { kind: 'evospeedmix', addr: xm[1] };
   return null;
+}
+/* GG-BB64F4: the scales-evolution quote — the ONE math every
+   evoscales surface shares (the pricer, both pay paths'
+   snapshots, the credit's fallback). base = the evolution's
+   own Stars price (the 'evo:' resolution); rate = the panel
+   evoScaleStars; the discount is count x rate CAPPED at
+   TG_EVO_SCALES_CAP_PCT of the base. want counts are clamped
+   to what is useful (more scales than the cap buys nothing)
+   and, when a record is passed, to the buyer's FREE scales —
+   the keys are the exact instances a burn takes, soonest-
+   expiring first (tgFreeScales' order). */
+const TG_EVO_SCALES_CAP_PCT = 50;
+function tgEvoScalesQuote(p, prices, want) {
+  const es = Math.round(Number(prices && prices.evoStars));
+  let base = (Number.isFinite(es) && es > 0) ? es : 0;
+  if (!base) {
+    const ton = Number(prices && prices.evoTon);
+    const rate = Number(prices && prices.starValueTon);
+    if (Number.isFinite(ton) && ton > 0 && Number.isFinite(rate) && rate > 0) base = Math.max(1, Math.round(ton / rate));
+  }
+  const ratePer = Math.max(0, Math.floor(Number(prices && prices.evoScaleStars) || 0));
+  const maxDisc = Math.floor(base * TG_EVO_SCALES_CAP_PCT / 100);
+  let count = Math.max(0, Math.floor(Number(want) || 0));
+  let keys = [];
+  if (p) {
+    const free = tgFreeScales(p, Date.now());
+    keys = free.slice(0, count).map(tgEqKey);
+    count = Math.min(count, free.length);
+  }
+  if (ratePer > 0) count = Math.min(count, Math.ceil(maxDisc / ratePer));
+  const discount = Math.min(count * ratePer, maxDisc);
+  if (p) keys = keys.slice(0, count);
+  return { base, rate: ratePer, count, discount, stars: base - discount, keys, maxDisc };
 }
 /* GG-55E6B5: the preset Stars top-up packs (the (+) beside
    the strip's Stars pill) — since GG-B82E66 these are only
@@ -11614,6 +11673,21 @@ async function tgStarsPriceFor(product, prices) {
      'evo' at its TON price's Stars twin (tgStarsTwin of
      evoTon, the same rule the payment sheet displays),
      'evospeed' at its flat whole-Star price (evoSpeedStars). */
+  if (product.startsWith('evoscales:')) {
+    /* GG-BB64F4: the evolution paid PARTLY with scales — the
+       Stars leg is the evo price minus the scales discount
+       (tgEvoScalesQuote: count x evoScaleStars, capped at
+       50% of the price). The scales themselves burn at
+       credit, never here. A zero rate (owner turned the leg
+       off) or a count that buys no discount prices NOTHING,
+       so no invoice can exist for a full-price 'evoscales'
+       in disguise. */
+    const part = tgEvoProductParts(product);
+    if (!part || part.kind !== 'evoscales') return null;
+    const q = tgEvoScalesQuote(null, prices, part.count);
+    if (!(q.base > 0) || !(q.discount > 0)) return null;
+    return { stars: q.stars, title: 'Frog Fight Evolution', desc: 'Evolution for one of your Frog Fight NFTs, paid partly with ' + q.count + ' scales (−' + q.discount + ' Stars) — the colorway is drawn at random and it is ready in 24 hours. / Evolución para uno de tus NFT de Frog Fight, pagada en parte con ' + q.count + ' escamas (−' + q.discount + ' Stars) — el color sale al azar y está lista en 24 horas.' };
+  }
   if (product.startsWith('evo:')) {
     /* GG-80DFD6: the evolution is Stars-native (evoStars,
        default 186); the GRAM twin is only the legacy fallback. */
@@ -11891,7 +11965,7 @@ function tgCommissionQualifies(product) {
      Since tgRefEarnQualifies IS this function, both ledgers
      are excluded by this one shape check. */
   return s === 'mint' || s === 'bg'
-    || /^boost:[A-Z0-9]{2,24}$/.test(s) || s.startsWith('chest:') || s.startsWith('evo:') || s.startsWith('evospeed:') || s.startsWith('evospeedmix:');
+    || /^boost:[A-Z0-9]{2,24}$/.test(s) || s.startsWith('chest:') || s.startsWith('evo:') || s.startsWith('evoscales:') || s.startsWith('evospeed:') || s.startsWith('evospeedmix:'); /* GG-BB64F4: 'evoscales:*' qualifies exactly like 'evo:*' — on the Stars leg actually paid (the evospeedmix precedent) */
 }
 async function tgCommissionLedger() {
   const blank = { username: TG_COMMISSION_USERNAME, uid: '', starsMilli: 0, gramNano: 0, starsDebtMilli: 0, gramDebtNano: 0, landedStars: 0, landedGramNano: 0, accruedStarsMilli: 0, accruedGramNano: 0, updated: 0 };
@@ -13114,12 +13188,28 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     if (String(l.sellerId) === String(uid)) throw new Error('boost: own listing: ' + boostMktId);
     const code = String(l.code || '');
     const rarity = Math.floor(Number(l.rarity) || 0);
-    const tierMs = tgBoostTierMs(rarity);
-    if (!FROG_CTL_FFB_CODES.includes(code) || !(rarity >= 1 && rarity <= 3) || !(tierMs > 0)) {
-      throw new Error('boost: bad listing: ' + boostMktId);
+    /* GG-BB64F4: a SCALE listing settles differently from a
+       consumable — no tier restart exists for scales, so the
+       buyer receives the instance with EXACTLY its frozen
+       remainder (the cancel rule, so neither path can ever
+       refresh a scale). Everything below (seller credit,
+       the shared tax + split) is identical. */
+    let grantInst = null;
+    if (l.coll === 'ffbp') {
+      const frozenMs = Math.floor(Number(l.frozenMs) || 0);
+      if (!FROG_CTL_FFBP_CODES.includes(code) || !(frozenMs > 0)) {
+        throw new Error('boost: bad scale listing: ' + boostMktId);
+      }
+      grantInst = { coll: 'ffbp', code, at: now, ttl: frozenMs };
+    } else {
+      const tierMs = tgBoostTierMs(rarity);
+      if (!FROG_CTL_FFB_CODES.includes(code) || !(rarity >= 1 && rarity <= 3) || !(tierMs > 0)) {
+        throw new Error('boost: bad listing: ' + boostMktId);
+      }
+      grantInst = { coll: 'ffb', code, at: now, rarity, ttl: tierMs };
     }
     tgBoostsClean(p, now);
-    p.boosts.push({ coll: 'ffb', code, at: now, rarity, ttl: tierMs });
+    p.boosts.push(grantInst);
     tgBgsClean(p);
     await tgSavePlayer(p);
     const price = Math.floor(Number(l.priceStars) || 0);
@@ -13201,9 +13291,44 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
      product string still carries the color chosen under the
      old grammar (part.legacy), and that paid order credits
      its recorded color rather than being re-drawn. */
-  if (product.startsWith('evo:')) {
+  if (product.startsWith('evo:') || product.startsWith('evoscales:')) {
     const part = tgEvoProductParts(product);
-    if (!part || part.kind !== 'evo') throw new Error('bad evo product: ' + product);
+    if (!part || (part.kind !== 'evo' && part.kind !== 'evoscales')) throw new Error('bad evo product: ' + product);
+    /* GG-BB64F4: the SCALES leg burns HERE, at the exactly-
+       once credit point, before the evolution credit below —
+       the evospeedmix discipline: the burn mutates p in
+       memory only, and every failure path in this branch
+       throws BEFORE the branch's tgSavePlayer, so a failed
+       credit deducts NOTHING (the Telegram route lands
+       credit_failed for review; the balance route refunds
+       its Stars debit in full — the scales were never taken).
+       The instances are the invoice snapshot's exact keys;
+       each must STILL be held and FREE (not equipped, not
+       cave-committed) or the whole credit throws. A context
+       without a snapshot falls back to the live quote. */
+    let scalesBurn = null;
+    if (part.kind === 'evoscales') {
+      tgBoostsClean(p, now);
+      tgCaveNorm(p);
+      const snap = (inv && inv.evoscales && typeof inv.evoscales === 'object') ? inv.evoscales : null;
+      let burnKeys = (snap && Array.isArray(snap.keys)) ? snap.keys.map(String) : null;
+      let burnCount = snap ? Math.floor(Number(snap.count) || 0) : 0;
+      if (!burnKeys || burnKeys.length !== burnCount || burnCount !== part.count) {
+        const pr = await tgGetPrices();
+        const q = tgEvoScalesQuote(p, pr, part.count);
+        if (q.count !== part.count || !(q.discount > 0)) throw new Error('evoscales: scales leg unavailable: ' + part.addr);
+        burnKeys = q.keys; burnCount = q.count;
+        scalesBurn = { count: burnCount, discount: q.discount };
+      } else {
+        scalesBurn = { count: burnCount, discount: Math.floor(Number(snap.discount) || 0) };
+      }
+      const freeKeys = new Set(tgFreeScales(p, now).map(tgEqKey));
+      for (const k of burnKeys) {
+        if (!freeKeys.has(k)) throw new Error('evoscales: scale no longer free: ' + part.addr);
+      }
+      const burnSet = new Set(burnKeys);
+      p.boosts = (Array.isArray(p.boosts) ? p.boosts : []).filter((b) => !burnSet.has(tgEqKey(b)));
+    }
     tgEvosClean(p, now);
     if (p.evos.some((e) => e.addr === part.addr)) throw new Error('evo: already evolved: ' + part.addr);
     /* GG-A6DDA7: the one-evolution-per-NFT rule is TOKEN-scoped,
@@ -13235,7 +13360,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     tgBoostsClean(p, now); tgBgsClean(p);
     await tgSavePlayer(p);
     await tgEvoIndexSet(evo); /* GG-A6DDA7: the token index is born with the evolution */
-    return { kind: 'evo', addr: evo.addr, color: evo.color, startedAt: evo.startedAt, readyAt: evo.readyAt };
+    return { kind: 'evo', addr: evo.addr, color: evo.color, startedAt: evo.startedAt, readyAt: evo.readyAt, ...(scalesBurn ? { scalesUsed: scalesBurn.count, scaleDiscount: scalesBurn.discount } : {}) };
   }
   /* GG-94398A: a speed-up credit finds the buyer's PENDING
      evolution for the address and zeroes its wait — readyAt
@@ -13834,7 +13959,7 @@ const TG_ANNOUNCE_BOT_USER = 'FrogFigthbot';
 /* The boards' own vocabulary (the market module's ES names):
    moskito types and the FFB catalog names + rarity ladder. */
 const TG_ANNOUNCE_MOSK_NAMES = { palo: '🪵 Moskito de madera', plata: '🥈 Moskito de plata', brill: '💎 Moskito brillante' };
-const TG_ANNOUNCE_BOOST_NAMES = { LILY: 'Water Lily', GPILL: 'Green Pills', PADS: 'Pads', LEGS: 'Frog Legs', RPILL: 'Red Pills', TONGUE: 'Lengua Afilada', FORCE: 'Doble Fuerza', WINGS: 'Winged Shoes', X2: 'X2 Duplicator' };
+const TG_ANNOUNCE_BOOST_NAMES = { LILY: 'Water Lily', GPILL: 'Green Pills', PADS: 'Pads', LEGS: 'Frog Legs', RPILL: 'Red Pills', TONGUE: 'Lengua Afilada', FORCE: 'Doble Fuerza', WINGS: 'Winged Shoes', X2: 'X2 Duplicator', SILVER: 'Silver Scale', GOLD: 'Gold Scale', DIAMOND: 'Diamond Scale', CRIMSON: 'Crimson Scales' }; /* GG-BB64F4: the four scales announce under their catalog names (rarity 0 adds no tier suffix) */
 const TG_ANNOUNCE_RARITY_ES = ['', 'Rara', 'Épica', 'Legendaria'];
 function tgAnnounceParam(market, id) {
   return 'mkt_' + market + '_' + String(id || '');
@@ -14969,8 +15094,10 @@ async function tgArenaQuote(uid, product) {
    and NO referral 1%: 'boost:z…' is outside both whitelists
    (tgCommissionQualifies matches only the canonical SHOP
    'boost:<CODE>' form — see its GG-849679 note). Común
-   (rarity 0) instances and the scales family can NEVER be
-   listed. */
+   (rarity 0) consumable instances can NEVER be listed.
+   GG-BB64F4: the scales family CAN (same store, coll 'ffbp'
+   on the record) — a scale buyer receives the frozen
+   remainder, never a tier restart. */
 const TG_BOOSTMKT_MIN_STARS = 1;
 const TG_BOOSTMKT_MAX_STARS = 1000000;
 function tgBoostMktNewId() {
@@ -15015,12 +15142,17 @@ async function tgBoostMktAll() {
    the Mine view). */
 function tgBoostMktPublic(l) {
   const rarity = Math.floor(Number(l.rarity) || 0);
+  const isScale = l.coll === 'ffbp';
   return {
     id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    coll: isScale ? 'ffbp' : 'ffb',
     code: String(l.code || ''), rarity,
     priceStars: Math.floor(Number(l.priceStars) || 0),
     status: l.status, created: Number(l.created) || 0,
-    fullDays: TG_BOOST_TIER_DAYS[rarity] || 0,
+    fullDays: isScale ? 0 : (TG_BOOST_TIER_DAYS[rarity] || 0),
+    /* GG-BB64F4: a scale buyer receives the listing's frozen
+       remainder — the board shows exactly those days. */
+    frozenDays: isScale ? Math.max(0, Math.ceil((Number(l.frozenMs) || 0) / 86400000)) : 0,
   };
 }
 /* The seller-side view (tgBoostMine): the public row plus
@@ -15276,6 +15408,7 @@ function tgHistoryKind(product) {
   if (s.startsWith('chest:')) return { kind: 'chest', code: s.slice(6, 30) }; /* GG-B68DE2 */
   if (s.startsWith('evospeed:')) return { kind: 'evospeed' };
   if (s.startsWith('evospeedmix:')) return { kind: 'evospeed' }; /* GG-4D8BB3: the mixed speed-up reads as a speed-up in the history */
+  if (s.startsWith('evoscales:')) return { kind: 'evo' }; /* GG-BB64F4: a scales-paid evolution reads as an evolution */
   if (s.startsWith('evo:')) return { kind: 'evo' };
   if (s.startsWith('p2p:')) return { kind: 'p2p' };
   if (s.startsWith('mosk:')) return { kind: 'mosk' };
@@ -15897,6 +16030,46 @@ function tgBoostTierMs(rarity) {
   const d = TG_BOOST_TIER_DAYS[Math.floor(Number(rarity) || 0)] || 0;
   return d * 86400000;
 }
+/* GG-BB64F4 (Goliath, from his GG-A68E20 picks): the four
+   SCALES ideas. The shared helpers live here so every surface
+   (cave sheet, boost board, bg draw, evolution) reads ONE
+   truth:
+   - tgFreeScales: the player's SPENDABLE scale instances —
+     live (the caller runs tgBoostsClean first), NOT equipped
+     and NOT committed to an unclaimed cave stay (a committed
+     scale still counts for its stay's band, so it can never
+     be spent or listed out from under the stay), soonest-
+     expiring first (the order every spend burns in).
+   - tgCaveBandPct: the DISPLAY image of TG_CAVE_BANDS — the
+     win-rate range a stay with `count` committed items draws
+     from, evolved fighters from the band's top 30% exactly
+     as tgCaveSend draws it (frac 0.7..1). Derived from the
+     constant itself, so the sheet can never drift from the
+     resolver. */
+function tgFreeScales(p, now) {
+  if (!p) return [];
+  tgEqBoostsClean(p);
+  const eq = new Set((Array.isArray(p.eqBoosts) ? p.eqBoosts : []).map(tgEqKey));
+  const committed = new Set();
+  for (const st of (Array.isArray(p.caves) ? p.caves : [])) {
+    if (!st || st.claimed) continue;
+    for (const b of (Array.isArray(st.boosts) ? st.boosts : [])) committed.add(tgEqKey(b));
+  }
+  return (Array.isArray(p.boosts) ? p.boosts : [])
+    .filter((b) => b && b.coll === 'ffbp' && FROG_CTL_FFBP_CODES.includes(String(b.code || '')))
+    .filter((b) => Number(b.at) + tgBoostTtlMs(b) > now) /* still alive even if the record's clean has not run yet */
+    .filter((b) => !eq.has(tgEqKey(b)) && !committed.has(tgEqKey(b)))
+    .slice()
+    .sort((a, b) => (Number(a.at) + tgBoostTtlMs(a)) - (Number(b.at) + tgBoostTtlMs(b)));
+}
+function tgCaveBandPct(count, evolved) {
+  const i = Math.max(0, Math.min(TG_CAVE_BANDS.length - 1, Math.floor(Number(count) || 0)));
+  const band = TG_CAVE_BANDS[i];
+  let lo = band[0] * 100, hi = band[1] * 100;
+  if (evolved) lo = lo + 0.7 * (hi - lo); /* the top-30% draw */
+  const r1 = (v) => Math.round(v * 10) / 10;
+  return { lo: r1(lo), hi: r1(hi) };
+}
 /* GG-9870F4: the player's EQUIPPED boost instances, persisted on
    the record by tgBoostEquip (the page's equip selection used to
    live only in its localStorage — the server never saw it, so no
@@ -16290,6 +16463,7 @@ async function tgPublic(p, s, xUrl) {
       ? { id: String(p.bothWd.id || ''), stars: Math.floor(Number(p.bothWd.stars) || 0), gramNano: String(p.bothWd.gramNano || '0'), gramTon: Number(p.bothWd.gramNano || 0) / 1e9, grossTon: Number(p.bothWd.grossNano || 0) / 1e9, netTon: Number(p.bothWd.netNano || 0) / 1e9, at: Number(p.bothWd.at || 0), wdNo: Math.floor(Number(p.bothWd.wdNo) || 0), status: p.bothWd.status === 'paying' ? 'paying' : 'pending' }
       : null, /* GG-8D01FC: the player's pending COMBINED withdrawal, if one stands (both legs + the combined gross ride along so his row can show the whole request; number + lock state as on the other two) */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
+    freeScales: tgFreeScales(p, Date.now()).length, /* GG-BB64F4: the SPENDABLE scale count (not equipped, not cave-committed) — the evo sheet's stepper cap and the bg draw's scales button read it, the server re-checks at spend time */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: evosServed, /* GG-94398A: the player's evolutions, maturation already applied by the norm view. GG-A6DDA7: tgEvosServed — own entries PLUS the token-index entries for frogs the wallet currently holds, so a bought evolved frog serves as evolved to its new owner too */
     evolvedAddrs: evosServed.filter((e) => e.state === 'ready').map((e) => e.addr), /* GG-94398A: the derived ready-evolved address set (GG-A6DDA7: from the same served list) */
@@ -18368,7 +18542,14 @@ function tgCaveView(p, now, prices) {
      restUntil already rides above, so the desk prices the
      −1h and skip-all buttons locally off the two figures. */
   const restSkipHourHuevas = Math.max(0, Math.floor(Number((prices && prices.caveRestSkipHourHuevas) != null ? prices.caveRestSkipHourHuevas : TG_PRICE_DEFAULTS.caveRestSkipHourHuevas) || 0));
-  return { stays, committed, rest, restSkipHourHuevas };
+  /* GG-BB64F4: the win-rate bands as DISPLAY percentages,
+     derived from TG_CAVE_BANDS itself (tgCaveBandPct) — the
+     entry sheets show the exact range a selection draws,
+     and the evolved row is the top-30% draw. One source:
+     the resolver's own table. */
+  const bandPct = TG_CAVE_BANDS.map((_, i) => tgCaveBandPct(i, false));
+  const bandPctEvo = TG_CAVE_BANDS.map((_, i) => tgCaveBandPct(i, true));
+  return { stays, committed, rest, restSkipHourHuevas, bandPct, bandPctEvo };
 }
 
 /* ================= PvP CHALLENGES (GG-7EB666, Goliath) =================
@@ -18472,8 +18653,16 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    load's gift popup on the page (the streak view's
    claimedNow/reward now open #ffGiftPop instead of the old
    toast) and the bot's gift-worded daily DM. API behavior
-   unchanged; the bump is the client tag only. */
-const TG_PVP_BUILD = 'ade900-1';
+   unchanged; the bump is the client tag only.
+   GG-BB64F4: bumped for the four SCALES builds — the cave
+   view serves the band percentages (tgCaveBandPct, derived
+   from TG_CAVE_BANDS); scales list on the boost P2P board
+   (coll 'ffbp' listings settle with their frozen remainder);
+   the random Arena Skin draw can be bought with scales
+   (tgBgScalesBuy, bgScalesCost); the evolution can be paid
+   partly with scales ('evoscales:*' — evoScaleStars per
+   scale, discount capped at 50%, the burn at credit). */
+const TG_PVP_BUILD = 'bb64f4-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-9C5ECA: the WebSocket FAST PATH for live PvP. The store-
    polling transport above stays the authority and the fallback
@@ -20954,8 +21143,10 @@ export async function tgHandler(req, res) {
       if (!product) return res.status(400).json({ ok: false, error: 'bad product' });
       /* GG-B4C7B2: an evolution for a fighter inside the CAVE
          is refused BEFORE any invoice exists (the credit
-         backstop in tgStarsApplyCredit covers every route). */
-      if (product.startsWith('evo:')) {
+         backstop in tgStarsApplyCredit covers every route).
+         GG-BB64F4: the scales-paid evolution ('evoscales:*')
+         takes the same gate. */
+      if (product.startsWith('evo:') || product.startsWith('evoscales:')) {
         const evoPart = tgEvoProductParts(product);
         const buyerRec = evoPart ? await tgGetPlayer(uid) : null;
         if (buyerRec && tgCaveLockFor(buyerRec, evoPart.addr)) {
@@ -21036,6 +21227,35 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         priced = { stars: q.stars, title: 'Frog Fight PvP Challenge', desc: 'A 10-Star PvP challenge in Frog Fight — your rival has 5 minutes to accept. / Un reto PvP de 10 Stars en Frog Fight — tu rival tiene 5 minutos para aceptar.' };
         invExtra.pvp = { challengeId: product.slice(4) };
+      } else if (product.startsWith('evoscales:')) {
+        /* GG-BB64F4: the SCALES evolution refuses EARLY when
+           the buyer cannot cover the scales leg — no invoice
+           exists for a burn that cannot land (the evospeedmix
+           discipline). The quote is computed against the
+           buyer's record: the count must be coverable by his
+           FREE scales and useful (past the 50% cap extra
+           scales buy nothing — refused, never silently
+           burned). The exact instances are snapshotted onto
+           the invoice record, so the credit burns precisely
+           what was quoted even if the config moves. */
+        const part = tgEvoProductParts(product);
+        const buyerRec = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+        tgCycleTouch(buyerRec, Date.now());
+        tgBoostsClean(buyerRec, Date.now());
+        tgCaveNorm(buyerRec);
+        const q = tgEvoScalesQuote(buyerRec, prices, part ? part.count : 0);
+        const freeCount = tgFreeScales(buyerRec, Date.now()).length;
+        if (!part || !(q.discount > 0)) {
+          return res.status(409).json({ ok: false, error: 'scales leg unavailable', code: 'scales_off' });
+        }
+        if (freeCount < part.count) {
+          return res.status(409).json({ ok: false, error: 'insufficient scales', code: 'scales_insufficient', have: freeCount, need: part.count });
+        }
+        if (q.count < part.count) {
+          return res.status(409).json({ ok: false, error: 'too many scales', code: 'scales_too_many', max: q.count });
+        }
+        priced = await tgStarsPriceFor(product, prices);
+        invExtra.evoscales = { count: q.count, rate: q.rate, discount: q.discount, base: q.base, keys: q.keys };
       } else if (product.startsWith('evospeedmix:')) {
         /* GG-4D8BB3: the MIXED speed-up refuses EARLY when the
            buyer cannot cover the huevas leg — no invoice is
@@ -21112,8 +21332,9 @@ export async function tgHandler(req, res) {
       if (product.startsWith('topup:')) return res.status(400).json({ ok: false, error: 'bad product' });
       /* GG-B4C7B2: same CAVE lock as the invoice path — an
          evolution for a fighter inside the cave is refused
-         before the balance is touched. */
-      if (product.startsWith('evo:')) {
+         before the balance is touched. GG-BB64F4: the
+         scales-paid evolution takes the same gate. */
+      if (product.startsWith('evo:') || product.startsWith('evoscales:')) {
         const evoPart = tgEvoProductParts(product);
         const buyerRec = evoPart ? await tgGetPlayer(uid) : null;
         if (buyerRec && tgCaveLockFor(buyerRec, evoPart.addr)) {
@@ -21199,6 +21420,27 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         stars = q.stars;
         invCtx.pvp = { challengeId: product.slice(4) };
+      } else if (product.startsWith('evoscales:')) {
+        /* GG-BB64F4: the SCALES evolution from the internal
+           balance — priced by the SAME tgStarsPriceFor the
+           invoice path uses; the scales leg (count + the
+           exact instances) rides the credit context and is
+           checked against the record below BEFORE any debit,
+           exactly like the invoice path's snapshot. */
+        const pricedS = await tgStarsPriceFor(product, prices);
+        if (!pricedS) return res.status(400).json({ ok: false, error: 'bad product' });
+        stars = pricedS.stars;
+        const partS = tgEvoProductParts(product);
+        const buyerRecS = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+        tgCycleTouch(buyerRecS, Date.now());
+        tgBoostsClean(buyerRecS, Date.now());
+        tgCaveNorm(buyerRecS);
+        const qS = tgEvoScalesQuote(buyerRecS, prices, partS ? partS.count : 0);
+        const freeS = tgFreeScales(buyerRecS, Date.now()).length;
+        if (!partS || !(qS.discount > 0)) return res.status(409).json({ ok: false, error: 'scales leg unavailable', code: 'scales_off' });
+        if (freeS < partS.count) return res.status(409).json({ ok: false, error: 'insufficient scales', code: 'scales_insufficient', have: freeS, need: partS.count });
+        if (qS.count < partS.count) return res.status(409).json({ ok: false, error: 'too many scales', code: 'scales_too_many', max: qS.count });
+        invCtx.evoscales = { count: qS.count, rate: qS.rate, discount: qS.discount, base: qS.base, keys: qS.keys };
       } else if (product.startsWith('evospeedmix:')) {
         /* GG-4D8BB3: the MIXED speed-up from the internal
            balance — priced by the SAME tgStarsPriceFor the
@@ -23166,6 +23408,10 @@ export async function tgHandler(req, res) {
 
     /* GG-849679: list ONE tradeable boost instance (rarity
        1/2/3 consumable) at the seller's own whole-Star price.
+       GG-BB64F4: a SCALE instance (coll 'ffbp', rarity 0)
+       lists through this same action — same escrow, same
+       tax, same announcement; the buyer receives its frozen
+       remainder instead of a tier restart (see the credit).
        ESCROW: the instance leaves the seller's boosts in the
        same write; its remaining ms FREEZE on the listing
        record (frozenMs — the duration clock does not run
@@ -23203,13 +23449,25 @@ export async function tgHandler(req, res) {
       const key = tgEqKey(instRef);
       const inst = (Array.isArray(p.boosts) ? p.boosts : []).find((b) => tgEqKey(b) === key);
       if (!inst) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'boost not owned', code: 'boost_not_owned' });
-      if (inst.coll !== 'ffb' || !FROG_CTL_FFB_CODES.includes(inst.code)) {
-        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not a consumable boost', code: 'boost_not_tradeable' });
+      /* GG-BB64F4: a SCALE (coll 'ffbp') is listable too —
+         it carries no rarity (always 0) and no tier restart:
+         the buyer receives exactly its frozen remainder (the
+         cancel rule), so a list/cancel cycle can never
+         refresh it, exactly like the consumables. */
+      const isScale = inst.coll === 'ffbp';
+      if (isScale) {
+        if (!FROG_CTL_FFBP_CODES.includes(inst.code)) {
+          return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not a scale', code: 'boost_not_tradeable' });
+        }
+      } else {
+        if (inst.coll !== 'ffb' || !FROG_CTL_FFB_CODES.includes(inst.code)) {
+          return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not a consumable boost', code: 'boost_not_tradeable' });
+        }
+        if (tgBoostRarity(inst) < 1) {
+          return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'common boosts cannot be sold', code: 'boost_not_tradeable' });
+        }
       }
-      const rarity = tgBoostRarity(inst);
-      if (rarity < 1) {
-        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'common boosts cannot be sold', code: 'boost_not_tradeable' });
-      }
+      const rarity = isScale ? 0 : tgBoostRarity(inst);
       tgEqBoostsClean(p);
       const eqKeys = new Set((Array.isArray(p.eqBoosts) ? p.eqBoosts : []).map(tgEqKey));
       if (eqKeys.has(key)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'boost equipped', code: 'boost_equipped' });
@@ -23226,6 +23484,7 @@ export async function tgHandler(req, res) {
       await tgSavePlayer(p);
       const listing = {
         id: tgBoostMktNewId(), sellerId: uid, sellerName: p.name || '',
+        coll: isScale ? 'ffbp' : 'ffb',
         code: inst.code, rarity, priceStars: price,
         instAt: Number(inst.at) || 0, frozenMs: Math.floor(frozenMs),
         status: 'live', created: now,
@@ -23257,8 +23516,10 @@ export async function tgHandler(req, res) {
       tgBoostsClean(p, now);
       const frozenMs = Math.max(0, Math.floor(Number(l.frozenMs) || 0));
       const rarity = Math.floor(Number(l.rarity) || 0);
-      const back = { coll: 'ffb', code: String(l.code || ''), at: now };
-      if (rarity > 0) back.rarity = rarity;
+      /* GG-BB64F4: the escrow returns in its OWN collection —
+         a cancelled scale listing hands back a scale. */
+      const back = { coll: l.coll === 'ffbp' ? 'ffbp' : 'ffb', code: String(l.code || ''), at: now };
+      if (rarity > 0 && back.coll === 'ffb') back.rarity = rarity;
       if (frozenMs > 0 && frozenMs !== TG_BOOST_TTL_MS) back.ttl = frozenMs;
       p.boosts.push(back);
       await tgSavePlayer(p);
@@ -23446,6 +23707,57 @@ export async function tgHandler(req, res) {
         await tgSaveState(uid, s);
       }
       return res.status(200).json(await tgPublic(p, s, ''));
+    }
+
+    /* GG-BB64F4: the random Arena Skin draw paid with SCALES
+       instead of Stars — the SAME draw the 'bg' Stars product
+       credits (tgBgDraw: tier-weighted, never a duplicate),
+       at the panel price bgScalesCost (whole scale instances).
+       The scales burned are the player's FREE ones
+       (tgFreeScales: never an equipped scale, never one
+       committed to an unclaimed cave stay), soonest-expiring
+       first. Exactly-once per buyId (the alchemy discipline:
+       the claim lands after every refusal check, before the
+       mutation; a replay answers dup and burns nothing).
+       Pure sink: scales leave the game, no faucet opens. */
+    if (action === 'tgBgScalesBuy') {
+      const buyId = String(body.buyId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(buyId)) return res.status(400).json({ ok: false, error: 'bad buy id' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      tgCaveNorm(p);
+      tgBgsClean(p);
+      const s = await tgGetState(uid);
+      const seenBuy = await packPipeline([['GET', tgKey('bgscales:' + uid + ':' + buyId)]]);
+      if (seenBuy && seenBuy[0] && seenBuy[0].result) {
+        let seenRec = null;
+        try { seenRec = JSON.parse(seenBuy[0].result); } catch (e) { /* a legacy '1' claim still reads as a dup */ }
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, ...(seenRec && seenRec.bgId ? { bgBought: { bgId: Math.floor(Number(seenRec.bgId) || 0), scalesUsed: Math.floor(Number(seenRec.cost) || 0), dup: true } } : {}) });
+      }
+      const prices = await tgGetPrices();
+      const cost = Math.max(0, Math.floor(Number(prices.bgScalesCost) || 0));
+      if (!(cost >= 1)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'scales price off', code: 'scales_off' });
+      const free = tgFreeScales(p, now);
+      if (free.length < cost) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not enough free scales', code: 'scales_insufficient', have: free.length, need: cost });
+      }
+      const drawn = tgBgDraw(p);
+      if (!drawn) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'you own every arena', code: 'bg_all_owned' });
+      const nx = await packPipeline([['SET', tgKey('bgscales:' + uid + ':' + buyId), JSON.stringify({ bgId: drawn, cost }), 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, bgBought: { bgId: drawn, scalesUsed: cost, dup: true } });
+      }
+      const burnKeys = new Set(free.slice(0, cost).map(tgEqKey));
+      p.boosts = p.boosts.filter((b) => !burnKeys.has(tgEqKey(b)));
+      p.bgs.push(drawn);
+      p.bgs.sort((a, b) => a - b);
+      tgBgsClean(p);
+      await tgSavePlayer(p);
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), bgBought: { bgId: drawn, scalesUsed: cost } });
     }
 
     if (action === 'tgBgSelect') {
