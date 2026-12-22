@@ -11209,15 +11209,51 @@ function tgMktgUserClean(v) {
    is stored as-is. '' is a legitimate value: posting OFF —
    the announcement wiring stays inert until the owner sets
    the channel he creates himself. Anything implausible
-   cleans to null so the panel save can refuse it. */
+   cleans to null so the panel save can refuse it.
+   GG-5CB07B: the value may carry a ':<threadId>' suffix
+   targeting a forum topic inside the chat (see the note
+   in tgPayChannelClean); tgPayChannelParse splits a
+   cleaned value into the sendMessage target. */
 function tgPayChannelClean(v) {
   if (v === null || v === undefined) return '';
   const s = String(v).trim();
   if (!s) return '';
-  if (/^-?\d{5,20}$/.test(s)) return s;
-  const h = s.replace(/^@+/, '').toLowerCase();
+  /* GG-5CB07B: an optional ':<threadId>' suffix targets a
+     FORUM TOPIC inside the chat — the form of the link the
+     owner pasted (t.me/frogfightchat/272 = the topic whose
+     message_thread_id is 272 in his community group). The
+     suffix is split off first, the base cleans exactly as
+     before (handle stored WITH its @, numeric id as-is),
+     and the suffix is reattached normalized (no leading
+     zeros). A malformed suffix (empty, non-numeric, zero)
+     makes the WHOLE value null so the panel save refuses
+     it, like any other implausible channel. */
+  let base = s, thread = '';
+  const ci = s.lastIndexOf(':');
+  if (ci >= 0) {
+    const t = s.slice(ci + 1);
+    if (!/^\d{1,10}$/.test(t) || Number(t) <= 0) return null;
+    thread = ':' + String(Number(t));
+    base = s.slice(0, ci);
+  }
+  if (/^-?\d{5,20}$/.test(base)) return base + thread;
+  const h = base.replace(/^@+/, '').toLowerCase();
   if (!/^[a-z0-9_]{5,32}$/.test(h)) return null;
-  return '@' + h;
+  return '@' + h + thread;
+}
+/* GG-5CB07B: split a CLEANED payChannel value into the
+   sendMessage target — { chatId, threadId } with threadId
+   0 when no topic is configured (the pre-GG-5CB07B form,
+   which posts exactly as it always did). */
+function tgPayChannelParse(chan) {
+  const s = String(chan || '').trim();
+  if (!s) return null;
+  const ci = s.lastIndexOf(':');
+  if (ci > 0) {
+    const t = s.slice(ci + 1);
+    if (/^\d{1,10}$/.test(t) && Number(t) > 0) return { chatId: s.slice(0, ci), threadId: Number(t) };
+  }
+  return { chatId: s, threadId: 0 };
 }
 async function tgGetPrices() {
   const out = { ...TG_PRICE_DEFAULTS, boostStars: {}, chestStars: {}, moskMktgUser: '', payChannel: '' };
@@ -18432,7 +18468,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    GG-F97471: bumped for the community-group market
    announcements (tgBotAnnounce + the tg:announce queue and
    the mkt_ startapp deep link). */
-const TG_PVP_BUILD = 'f97471-1';
+const TG_PVP_BUILD = '5cb07b-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-9C5ECA: the WebSocket FAST PATH for live PvP. The store-
    polling transport above stays the authority and the fallback
@@ -19136,6 +19172,37 @@ function tgWithdrawalMemo(wd) {
    would not resolve. Best-effort throughout, like every
    DM here: a failed post is logged and changes NOTHING
    about the payout — the record already stands paid. */
+/* GG-5CB07B: the ONE send path behind every payments-
+   channel post. Reads the configured payChannel, parses
+   the optional forum-topic suffix (tgPayChannelParse) and
+   sends with message_thread_id ONLY when a topic is set —
+   a plain channel value sends exactly as it always did.
+   Returns a result object (never throws): { ok, chatId,
+   threadId, messageThreadId, messageId } on success, or
+   { ok:false, reason, description? } — inert (ok:false,
+   reason 'no_channel') while payChannel is blank. */
+async function tgPayChannelSend(text) {
+  try {
+    const prices = await tgGetPrices();
+    const chan = tgPayChannelClean(prices && prices.payChannel) || '';
+    if (!chan) return { ok: false, reason: 'no_channel' };
+    const target = tgPayChannelParse(chan);
+    if (!target) return { ok: false, reason: 'bad_channel' };
+    const token = tgPvpBotToken();
+    if (!token) return { ok: false, reason: 'no_token', chatId: target.chatId, threadId: target.threadId };
+    const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+    const payload = { chat_id: target.chatId, text: String(text) };
+    if (target.threadId > 0) payload.message_thread_id = target.threadId;
+    const r = await fetch(base + '/bot' + token + '/sendMessage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const j = await r.json().catch(() => null);
+    if (!(j && j.ok)) return { ok: false, reason: 'telegram', description: (j && j.description) || '', chatId: target.chatId, threadId: target.threadId };
+    const res = (j && j.result) || {};
+    return { ok: true, chatId: target.chatId, threadId: target.threadId, messageThreadId: Number(res.message_thread_id || 0), messageId: Number(res.message_id || 0) };
+  } catch (e) { return { ok: false, reason: 'error', description: (e && e.message) || '' }; }
+}
 async function tgPayoutChannelPost(wd, kind) {
   try {
     if (!wd || !wd.id) return false;
@@ -19144,9 +19211,6 @@ async function tgPayoutChannelPost(wd, kind) {
     if (!chan) return false;
     const claim = await packPipeline([['SET', tgKey('paypost:' + kind + ':' + wd.id), '1', 'NX']]);
     if (!(claim && claim[0] && claim[0].result)) return false;
-    const token = tgPvpBotToken();
-    if (!token) return false;
-    const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
     const netTon = Number(wd.netNano || 0) / 1e9;
     const amtS = String(Math.round(netTon * 1e6) / 1e6);
     const ref = String(wd.txRef || '').trim();
@@ -19160,13 +19224,12 @@ async function tgPayoutChannelPost(wd, kind) {
     if (memo) text += '\n🧾 ' + memo;
     if (/^[0-9a-fA-F]{64}$/.test(ref)) text += '\n🔗 https://tonviewer.io/transaction/' + ref;
     else if (ref) text += '\nRef: ' + ref;
-    const r = await fetch(base + '/bot' + token + '/sendMessage', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chan, text }),
-    });
-    const j = await r.json().catch(() => null);
-    if (!(j && j.ok)) console.error('payout channel post not delivered:', j && j.description);
-    return !!(j && j.ok);
+    /* GG-5CB07B: the send itself (incl. the forum-topic
+       target) is tgPayChannelSend — the same helper the
+       one-time proof post uses. */
+    const sent = await tgPayChannelSend(text);
+    if (!sent.ok) console.error('payout channel post not delivered:', sent.description || sent.reason);
+    return !!sent.ok;
   } catch (e) { console.error('payout channel post error:', e && e.message); return false; }
 }
 function tgPvpPublicCh(ch, uid) {
@@ -22030,6 +22093,42 @@ export async function tgHandler(req, res) {
         after: { points: p.points },
       };
       await packPipeline([['SET', tgKey('grant:91ae49:record'), JSON.stringify(record)]]);
+      return res.status(200).json({ ok: true, tg: true, applied: true, record });
+    }
+
+    /* GG-5CB07B: the ONE-TIME proof post for the payments-
+       channel move the owner ordered (the channel now lives
+       in a forum topic of his community group — the
+       t.me/frogfightchat/272 link he pasted). Owner-only;
+       exactly-once (an NX claim plus the permanent record
+       tg:paychantest:5cb07b:record; a replay returns the
+       record and posts NOTHING again). It sends ONE clearly-
+       labeled test line through tgPayChannelSend — the very
+       helper every paid-withdrawal announcement uses — and
+       records where Telegram actually put it (chat, target
+       thread, the message's own message_thread_id and
+       message_id), so the topic landing is proven from the
+       Bot API response, not assumed. No payment is created
+       or touched. A failed send releases the claim so the
+       owner can retry — never a partial or doubled post. */
+    if (action === 'tgAdminPayChannelTest5Cb07b') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const recOut = await packPipeline([['GET', tgKey('paychantest:5cb07b:record')]]);
+      const recPrev = recOut && recOut[0] && recOut[0].result;
+      if (recPrev) {
+        try { return res.status(200).json({ ok: true, tg: true, already: true, record: JSON.parse(recPrev) }); }
+        catch (e) { return res.status(409).json({ ok: false, error: 'already_claimed' }); }
+      }
+      const claim = await packPipeline([['SET', tgKey('paychantest:5cb07b'), '1', 'NX', 'EX', '2592000']]);
+      if (!(claim && claim[0] && claim[0].result)) return res.status(409).json({ ok: false, error: 'already_claimed' });
+      const text = '🧪 Prueba del canal de pagos — Frog Fight (ignorar)';
+      const sent = await tgPayChannelSend(text);
+      if (!sent.ok) {
+        await packPipeline([['DEL', tgKey('paychantest:5cb07b')]]);
+        return res.status(502).json({ ok: false, error: 'post_failed', reason: sent.reason || '', description: sent.description || '' });
+      }
+      const record = { at: Date.now(), chatId: sent.chatId, threadId: sent.threadId, messageThreadId: sent.messageThreadId, messageId: sent.messageId, text };
+      await packPipeline([['SET', tgKey('paychantest:5cb07b:record'), JSON.stringify(record)]]);
       return res.status(200).json({ ok: true, tg: true, applied: true, record });
     }
 
