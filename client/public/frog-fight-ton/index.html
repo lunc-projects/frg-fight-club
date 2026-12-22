@@ -1059,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.15';
+window.GAME_VERSION = '1.0.16';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1707,23 +1707,17 @@ body.playing #tgStrip{display:none!important}
         <p class="note" id="tgCaveNote" style="margin:2px 0 8px"></p>
         <div id="tgCaveList"></div>
       </div>
-      <!-- GG-A87127: MOSKITOS — the section header for the
-           moskito kit. GG-B01E9F: the kit's button + strip no
-           longer live in this box — they are the body-level
-           #tgMoskFloat (below, beside the sheets): a SQUARE
-           rounded button with the moskito image, fixed to the
-           viewport, unfolding the strip DOWNWARD (the three
+      <!-- GG-5BB08D (Goliath): the 🦟 MOSKITOS wallet section
+           that lived here (#tgMoskBox: title + by-hand note +
+           exchange status line) is DELETED — the floating
+           bubble (#tgMoskFloat, below beside the sheets)
+           replaced it: the strip it unfolds carries the three
            moskitos with their counts, the progress toward the
-           next of each, and the exchange rows). The module at
-           the end of this file renders it from the state push
-           (tgPublic.mosk) through window.__tgMoskApply. This
-           box keeps the title, the by-hand note and the
-           exchange status line. -->
-      <div id="tgMoskBox" style="margin-top:12px;position:relative">
-        <div class="subTitle" style="margin-bottom:4px">🦟 <span id="tgMoskTitle">MOSKITOS</span></div>
-        <p class="note" id="tgMoskNote" style="margin:2px 0 8px"></p>
-        <div id="tgMoskLine" class="note" style="margin-top:6px"></div>
-      </div>
+           next of each, the exchange rows AND the exchange
+           status line at its foot (#tgMoskStripLine). Nothing
+           the box showed is lost; the withdrawal rows below
+           (#tgBalBox) and ⚡ TUS POTENCIADORES were never part
+           of it and stay untouched. -->
       <!-- GG-18CA4C: the balance FIGURES that used to live here
            (GG-5F350B three figures, GG-114EA6 GRAM row, GG-C085A2
            owner-only BOT Stars row) MOVED to the slim pill strip
@@ -5420,29 +5414,48 @@ function ffbRecompute(){
    VEL 400 (base 245, AGI 50 build ~368); EMP 500 (base 170,
    Doble Fuerza +100% = 340, X2 builds ~510 clamp);
    ESP 60 (base 20, strongest builds ~54). */
+/* GG-5BB08D: the stat computation itself, separated from
+   the strip's painting — ffFighterStatRows() returns the
+   six bar rows ({k, v, max, label}) exactly as the strip
+   under the portrait renders them, from the same ATK table
+   + ffbBoost totals, so the per-fighter sheet (GG-5352B6's
+   #tgFighterSheet, in the TON NFT module) shows the very
+   numbers this fighter carries into a fight — the engine
+   knows no per-NFT stat differences: every player fighter
+   fights on this table, the player's equipped boosts and
+   playerMaxHp(). */
+function ffFighterStatRows(){
+  const B = ffbBoost || { atk: 0, def: 0, agi: 0, spc: 0, kb: 0 };
+  const mul = 1 + (B.atk || 0) / 50;
+  const atkDmg = Math.round(ATK.punch.dmg * mul);
+  const defPct = Math.round(Math.min(B.def || 0, 25) / 50 * 100);
+  const spd = Math.round(245 * (1 + (B.agi || 0) / 100));
+  const empKb = Math.round(ATK.punch.kb * (1 + (B.kb || 0) / 100));
+  const espDmg = Math.round(ATK.special.dmg * mul) + (B.spc || 0);
+  return [
+    { k: 'ATK', v: atkDmg, max: 12, label: String(atkDmg) },
+    { k: 'DEF', v: defPct, max: 50, label: defPct + '%' },
+    { k: 'AGI', v: B.agi || 0, max: 50, label: '×' + (1 + (B.agi || 0) / 100).toFixed(2) },
+    { k: 'VEL', v: spd, max: 400, label: String(spd) },
+    { k: 'EMP', v: empKb, max: 500, label: String(empKb) },
+    { k: 'ESP', v: espDmg, max: 60, label: String(espDmg) }
+  ];
+}
+window.__ffFighterStatRows = ffFighterStatRows;
+window.__ffPlayerMaxHp = playerMaxHp;
 function ffTonStatsRender(){
   const rows = $('ffStatRows');
   if (!rows) return; /* GG-FFAFDF: DAÑO line removed — bars only */
-  const B = ffbBoost || { atk: 0, def: 0, agi: 0, spc: 0, kb: 0 };
-  const mul = 1 + (B.atk || 0) / 50;
   const bar = (k, v, max, label) => {
     const pct = Math.max(0, Math.min(100, v / max * 100));
     return '<div class="ffBarRow"><span class="ffBarK">' + k + '</span>' +
       '<div class="ffBarTrack"><div class="ffBarFill" style="width:' + pct.toFixed(1) + '%"></div></div>' +
       '<span class="ffBarV">' + label + '</span></div>';
   };
-  const atkDmg = Math.round(ATK.punch.dmg * mul);
-  const defPct = Math.round(Math.min(B.def || 0, 25) / 50 * 100);
-  const spd = Math.round(245 * (1 + (B.agi || 0) / 100));
-  const empKb = Math.round(ATK.punch.kb * (1 + (B.kb || 0) / 100));
-  const espDmg = Math.round(ATK.special.dmg * mul) + (B.spc || 0);
-  rows.innerHTML =
-    bar('ATK', atkDmg, 12, atkDmg) +
-    bar('DEF', defPct, 50, defPct + '%') +
-    bar('AGI', B.agi || 0, 50, '×' + (1 + (B.agi || 0) / 100).toFixed(2)) +
-    bar('VEL', spd, 400, spd) +
-    bar('EMP', empKb, 500, empKb) +
-    bar('ESP', espDmg, 60, espDmg);
+  rows.innerHTML = ffFighterStatRows().map((r) => bar(r.k, r.v, r.max, r.label)).join('');
+  /* GG-5BB08D: an open per-fighter sheet re-reads the same
+     computation — keep it live when equipment changes. */
+  try { if (window.__tgFighterSheetRefresh) window.__tgFighterSheetRefresh(); } catch (e) {}
 }
 try { ffTonStatsRender(); } catch (e) {} /* first paint — later updates ride ffbRecompute + updateProfNft */
 function ffbRenderSlots(){
@@ -8121,7 +8134,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '5e7e7a-1';
+const PVP_BUILD = '5bb08d-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -9990,14 +10003,17 @@ discountMaxPct of the price);
    per-fighter sheet (#tgFighterSheet, rendered by this
    module): the fighter's art, name and #number, its state
    (evolved / evolving + countdown / in the Cave + its stay's
-   real numbers), the player's own fight totals (labelled as
-   the player's — no per-fighter lifetime record exists: the
-   fight records are anti-replay flags), the Seleccionar
+   real numbers), its combat stats, the Seleccionar
    action (the very same selectFighter the tap used to run)
    and the evolution actions that used to live in the deleted
    EVOLUCIONES / TUS EVOLUCIONES sections (EVOLUCIONAR via
    the evolutions module's confirm sheet, ⚡ Acelerar via the
-   payment sheet). The paste-view cards stay inert. */
+   payment sheet). The paste-view cards stay inert.
+   GG-5BB08D (Goliath): the sheet's stats block is the
+   FIGHTER'S COMBAT STATS (HP + ATK / DEF / AGI / VEL / EMP
+   / ESP from the engine's own ffFighterStatRows) — the
+   player-totals block GG-5352B6 put there is removed: by
+   "estadísticas" he meant the fighter's fight attributes. */
 (function(){
   'use strict';
   var API = '/api/luna-games?tg=1';
@@ -10049,8 +10065,7 @@ discountMaxPct of the price);
       colorNames: { red: 'Roja', violet: 'Violeta fluorescente', orange: 'Naranja fluorescente' },
       halfTag: '🦟 −50% BOTÍN',
       caveIn: 'En la cueva', caveRuns: 'peleas', caveAccum: 'acumulado', caveLeft: 'quedan',
-      totalsTitle: '📊 Tus totales como jugador',
-      totalsLine: '🥊 {f} peleas · 🏆 {w} victorias · 👑 {k} contra el Rey'
+      statsTitle: '📊 Estadísticas de combate'
     } : {
       title: 'My fighters',
       gate: 'Connect your GRAM wallet and your Frog Fight GRAM collection NFTs appear right here.',
@@ -10077,8 +10092,7 @@ discountMaxPct of the price);
       colorNames: { red: 'Red', violet: 'Fluorescent Violet', orange: 'Fluorescent Orange' },
       halfTag: '🦟 −50% BOUNTY',
       caveIn: 'In the cave', caveRuns: 'runs', caveAccum: 'accumulated', caveLeft: 'left',
-      totalsTitle: '📊 Your totals as a player',
-      totalsLine: '🥊 {f} fights · 🏆 {w} wins · 👑 {k} King wins'
+      statsTitle: '📊 Combat stats'
     };
   }
   function isTonAddr(a){
@@ -10252,13 +10266,17 @@ discountMaxPct of the price);
          action — the cave lock forbids it, as the server
          enforces; Seleccionar stays (selection was never
          cave-locked — the lock bites at fight start).
-     STATS honesty: there is NO per-fighter lifetime fight
-     record anywhere in the system (the fight records are
-     anti-replay flags), so the sheet's totals block shows
-     the PLAYER's aggregates off the state push
-     (window.__tgMyTotals), labelled as the player's. The
-     only per-fighter numbers shown are the fighter's own
-     evolution record and its current cave stay — both real. */
+     STATS (GG-5BB08D): the sheet's stats block shows the
+     FIGHTER'S COMBAT STATS — the engine's own computation
+     (window.__ffFighterStatRows + window.__ffPlayerMaxHp),
+     the same numbers the strip under the portrait renders
+     and the fighter carries into a fight. The GG-5352B6
+     player-totals block is gone (Goliath: by "estadísticas"
+     he meant ATK / DEF / HP and the rest of the fighter's
+     fight attributes, not the player's aggregates). The
+     per-fighter numbers besides the stats are the fighter's
+     own evolution record and its current cave stay — both
+     real. */
   var sheetAddr = ''; /* address of the fighter whose sheet is open ('' = closed) */
   function evoEntOf(it){
     try { return (window.__tgEvoByAddr && it.address) ? (window.__tgEvoByAddr[String(it.address).toLowerCase()] || window.__tgEvoByAddr[String(it.address)]) : null; } catch (e) { return null; }
@@ -10337,16 +10355,44 @@ discountMaxPct of the price);
         ' · 🏆 ' + Math.max(0, Math.floor(Number(stay.wins) || 0)) + ' · 👑 ' + Math.max(0, Math.floor(Number(stay.kingKills) || 0)) +
         '<br>' + escH(fmtGram(stay.gramNano)) + ' ' + escH(s.caveAccum) + ' · ' + escH(s.caveLeft) + ' <span data-cave-cd="' + Number(stay.endsAt || 0) + '" style="font-weight:900">' + fmtClock(Math.max(0, Number(stay.endsAt || 0) - Date.now())) + '</span></div>';
     }
-    var T = null;
-    try { T = window.__tgMyTotals || null; } catch (err) { T = null; }
-    if (T) {
-      lines += '<div class="ffStatLine" style="color:#c5dbce"><b style="color:#e9f5ee">' + escH(s.totalsTitle) + '</b><br>' +
-        escH(s.totalsLine.replace('{f}', T.fights).replace('{w}', T.wins).replace('{k}', T.kingWins)) + '</div>';
-    }
     if (lines) {
       var lb = document.createElement('div');
       lb.innerHTML = lines;
       fSheetBody.appendChild(lb);
+    }
+    /* GG-5BB08D (Goliath, correcting GG-5352B6): the sheet's
+       stats block is the FIGHTER'S COMBAT STATS — HP + the
+       six bars of the engine's own stat computation
+       (window.__ffFighterStatRows, the very rows the strip
+       under the portrait renders: ATK / DEF / AGI / VEL /
+       EMP / ESP) plus the HP the fighter enters a fight
+       with (window.__ffPlayerMaxHp = the engine's
+       playerMaxHp()). The player-totals block that stood
+       here is GONE — by "estadísticas" he meant the
+       fighter's fight attributes. The engine knows no
+       per-NFT stat differences, so every owned fighter's
+       sheet reads this same live computation — the numbers
+       that fighter actually carries into a fight, boosts
+       included; the block re-renders with the sheet, and
+       ffTonStatsRender refreshes an open sheet when the
+       equipment changes. */
+    var statRows = null, hpNow = 0;
+    try { statRows = window.__ffFighterStatRows ? window.__ffFighterStatRows() : null; } catch (err) { statRows = null; }
+    try { hpNow = window.__ffPlayerMaxHp ? Math.max(0, Math.floor(Number(window.__ffPlayerMaxHp()) || 0)) : 0; } catch (err) { hpNow = 0; }
+    if (statRows && statRows.length) {
+      var bar = function(k, v, max, label){
+        var pct = Math.max(0, Math.min(100, v / max * 100));
+        return '<div class="ffBarRow"><span class="ffBarK">' + escH(k) + '</span>' +
+          '<div class="ffBarTrack"><div class="ffBarFill" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+          '<span class="ffBarV">' + escH(label) + '</span></div>';
+      };
+      var sh = '<div class="ffStatLine" style="margin-top:10px"><b style="color:#e9f5ee">' + escH(s.statsTitle) + '</b></div>';
+      sh += bar('HP', hpNow, 120, String(hpNow));
+      statRows.forEach(function(r){ sh += bar(r.k, r.v, r.max, r.label); });
+      var sb = document.createElement('div');
+      sb.id = 'tgFighterSheetStats';
+      sb.innerHTML = sh;
+      fSheetBody.appendChild(sb);
     }
     /* ---- actions: select, then the evolution block ---- */
     fSheetActs.innerHTML = '';
@@ -16318,9 +16364,13 @@ discountMaxPct of the price);
 (function(){
   'use strict';
   var API = '/api/luna-games?tg=1';
-  var wBox = document.getElementById('tgMoskBox');
+  /* GG-5BB08D: the module's anchor is the floating bubble
+     (#tgMoskFloat) — the wallet box (#tgMoskBox) it used to
+     key off is deleted (see the wallet markup). Every write
+     into the box's old elements was already null-guarded. */
+  var floatBox = document.getElementById('tgMoskFloat');
   var mBody = document.getElementById('tgMoskMktBody');
-  if (!wBox && !mBody) return;
+  if (!floatBox && !mBody) return;
   var ART = { palo: 'mosk-art/palo.webp', plata: 'mosk-art/plata.webp', brill: 'mosk-art/brill.webp' };
   var TYPES = ['palo', 'plata', 'brill'];
   var last = null;          /* last mosk view seen: { palo, plata, brill, ... } */
@@ -16414,11 +16464,14 @@ discountMaxPct of the price);
     if ((lastPoints || 0) < (cost.huevas || 0)) return false;
     return true;
   }
-  /* GG-B01E9F: the exchange status line lives in the wallet
+  /* GG-B01E9F: the exchange status line lived in the wallet
      box (#tgMoskLine) AND at the foot of the floating strip
-     (#tgMoskStripLine, re-rendered with the strip) — the
-     strip is where the tap happens now, so the answer lands
-     there too. lastLine survives renderStrip's innerHTML. */
+     (#tgMoskStripLine, re-rendered with the strip).
+     GG-5BB08D: the wallet box is deleted — the strip's foot
+     is the line's only home now (the strip is where the tap
+     happens). The #tgMoskLine write below stays as a
+     null-guarded no-op. lastLine survives renderStrip's
+     innerHTML. */
   var lastLine = '';
   /* GG-0C8C93: the last exchange's server refusal code ('' on
      success / local answers). The mint CARD's answer line reads
