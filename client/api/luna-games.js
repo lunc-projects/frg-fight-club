@@ -18215,8 +18215,27 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '76f6b0-1';
+const TG_PVP_BUILD = '9c5eca-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
+/* GG-9C5ECA: the WebSocket FAST PATH for live PvP. The store-
+   polling transport above stays the authority and the fallback
+   — heartbeats, the snapshot store, settlement confirmation
+   and every money rule keep running on it untouched. When a
+   match goes live, each side additionally receives a per-match
+   token (minted at the forming→live transition in tgPvpJoin,
+   carried on the match record as wsA/wsB, and served ONLY to
+   its owner inside tgPvpPublicMatch). The page opens a socket
+   to the relay at TG_PVP_WS_URL and streams the very same
+   snap/input frames over it between the 150ms HTTP ticks; the
+   relay is transport-only (rooms by match id, no game logic)
+   and validates each join against the tgPvpWsCheck action
+   below before seating a socket. A socket that never opens —
+   or drops — costs nothing: the HTTP transport was already
+   carrying the match on its own. The URL is a server constant
+   (env-overridable) served to the page on hello/state as
+   pvpWsUrl, next to pvpBuild. */
+const TG_PVP_WS_URL = process.env.TG_PVP_WS_URL || 'wss://83-229-39-157.us-ny2-cloud-xip.com';
+function tgPvpWsToken() { return crypto.randomBytes(16).toString('hex'); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
    wallet in the session / the roster load never landed), the
@@ -18966,6 +18985,12 @@ function tgPvpPublicMatch(m, uid) {
     winnerRole: m.winner ? (String(m.winner) === String(uid) ? 'me' : 'foe') : '',
     payMethod: m.payMethod || '',
     reason: m.reason || '', settle: m.settle || null,
+    /* GG-9C5ECA: this caller's own WS fast-path seat — the
+       relay URL + HIS token only, never the foe's. Null until
+       the match is live (the tokens are minted at the
+       forming→live transition) and on every terminal record. */
+    ws: (m.status === 'live' && (role === 'a' ? m.wsA : m.wsB))
+      ? { url: TG_PVP_WS_URL, token: role === 'a' ? m.wsA : m.wsB } : null,
   };
 }
 /* GG-B3DCA5: the hot-path projection for the 100ms snap/poll
@@ -18977,7 +19002,7 @@ function tgPvpPublicMatch(m, uid) {
    entry and the finish screens read it. */
 function tgPvpPublicMatchHot(m, uid) {
   const pub = tgPvpPublicMatch(m, uid);
-  if (pub && (pub.status === 'live' || pub.status === 'forming')) { pub.myFighter = null; pub.foeFighter = null; }
+  if (pub && (pub.status === 'live' || pub.status === 'forming')) { pub.myFighter = null; pub.foeFighter = null; pub.ws = null; /* GG-9C5ECA: the WS seat rides the full reads only (entry + finish), never the per-tick hot path */ }
   return pub;
 }
 async function tgPvpClearPointers(ch) {
@@ -19925,6 +19950,29 @@ export async function tgHandler(req, res) {
       return res.status(400).json({ ok: false, error: 'bad op' });
     }
 
+    /* GG-9C5ECA: the WS relay's join check. NOT initData-gated —
+       the relay holds no Telegram identity; the caller's
+       credential is the per-match token itself (128-bit random,
+       minted at the forming→live transition, served only to its
+       owner, dead with the match record). The relay presents
+       {matchId, token} before seating a socket; this answers
+       only WHICH seat (role) the token owns in a LIVE match —
+       no state is read out beyond that and nothing is written.
+       A token from a forming/settled/aborted match, or one
+       that matches neither seat, is refused. */
+    if (action === 'tgPvpWsCheck') {
+      const mId = String(body.matchId || '');
+      const tok = String(body.token || '');
+      if (!/^[A-Za-z0-9_-]{4,48}$/.test(mId) || !/^[0-9a-f]{32}$/.test(tok)) {
+        return res.status(400).json({ ok: false, error: 'bad join' });
+      }
+      const m = await tgPvpMatchGet(mId);
+      if (!m || m.status !== 'live' || !m.wsA || !m.wsB) return res.status(200).json({ ok: false });
+      if (tok === m.wsA) return res.status(200).json({ ok: true, role: 'a' });
+      if (tok === m.wsB) return res.status(200).json({ ok: true, role: 'b' });
+      return res.status(200).json({ ok: false });
+    }
+
     /* Every other action needs a validated Telegram identity. The
        user object comes from the initData signature check ONLY. */
     const user = typeof body.initData === 'string' ? verifyInitData(body.initData, token) : null;
@@ -20336,7 +20384,17 @@ export async function tgHandler(req, res) {
            tgPvpRespond). */
         const joinBuild = tgPvpBuildTag(body.build);
         if (joinBuild) { if (String(uid) === String(m.a)) m.aBuild = joinBuild; else m.bBuild = joinBuild; }
-        if (m.aFighter && m.bFighter) { m.status = 'live'; m.startedAt = Date.now(); }
+        if (m.aFighter && m.bFighter) {
+          m.status = 'live'; m.startedAt = Date.now();
+          /* GG-9C5ECA: the WS fast-path seats are minted HERE,
+             at the one forming→live transition, and ride the
+             match record (the check action reads them off it;
+             tgPvpPublicMatch serves each side only its own).
+             A re-join of a live match never re-mints — the
+             seats a reconnecting client already holds stay
+             valid for the match's life. */
+          if (!m.wsA || !m.wsB) { m.wsA = tgPvpWsToken(); m.wsB = tgPvpWsToken(); }
+        }
         await tgPvpMatchSave(m);
         await tgPvpLastTouch(uid, m.chId, m.id);
       }
@@ -24537,6 +24595,11 @@ export async function tgHandler(req, res) {
          stale webview page reloads itself once when this
          differs from its own PVP_BUILD. */
       pub.pvpBuild = TG_PVP_BUILD;
+      /* GG-9C5ECA: the WS relay endpoint for the PvP fast
+         path, riding the same push as pvpBuild (the page's
+         per-match seat + token arrive on the match record
+         itself — see tgPvpPublicMatch). */
+      pub.pvpWsUrl = TG_PVP_WS_URL;
       /* GG-196E47: the server's ownership verdict rides the
          same push — the page's PvP fighter gate reads it to
          tell "owns nothing" (the free frog is legitimate) from

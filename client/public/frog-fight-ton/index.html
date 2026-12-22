@@ -1059,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.24';
+window.GAME_VERSION = '1.0.25';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -8249,7 +8249,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '76f6b0-1';
+const PVP_BUILD = '9c5eca-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -8311,7 +8311,7 @@ function tgPvpEnterMatch(m){
      report. One match, one loop: a second entry into the
      match already running is a no-op. */
   if (TG_PVP && TG_PVP.id === m.id) return;
-  if (TG_PVP){ if (TG_PVP.tick){ clearInterval(TG_PVP.tick); TG_PVP.tick = 0; } TG_PVP = null; }
+  if (TG_PVP){ if (TG_PVP.tick){ clearInterval(TG_PVP.tick); TG_PVP.tick = 0; } tgPvpWsClose(TG_PVP); TG_PVP = null; }
   const host = m.role === 'a';
   const mine = m.myFighter, foe = m.foeFighter;
   const mkSide = (d, x, face) => {
@@ -8441,6 +8441,10 @@ function tgPvpEnterMatch(m){
     TG_PVP.tick = setInterval(tgPvpGuestTick, 150); /* CPU trim (Dec 19, 2026): back to 150ms cadence (reverts GG-B3DCA5) */
     tgPvpGuestTick();
   }
+  /* GG-9C5ECA: dial the WS fast path if this match record
+     carried a seat — fire-and-forget; the HTTP ticks above
+     are already running either way. */
+  tgPvpWsConnect(m);
 }
 function tgPvpFsnap(f){ return { x: Math.round(f.x), hp: Math.max(0, Math.round(f.hp)), maxHp: f.maxHp, meter: Math.round(f.meter), state: f.state, kind: f.kind, face: f.face, jump: f.jumpHeld ? 1 : 0 }; }
 function tgPvpHostTick(){
@@ -8486,11 +8490,30 @@ function tgPvpHostTick(){
   }
   mine._snapBusy = true;
   mine._snapBusyAt = Date.now();
-  const snap = { seq: (mine.lastSeq || 0) + 1, phase: G.phase, phaseT: +G.phaseT.toFixed(2), round: G.round, pWins: G.pWins, rWins: G.rWins, timer: Math.ceil(G.timer), a: tgPvpFsnap(G.p), b: tgPvpFsnap(G.r) };
-  mine.lastSeq = snap.seq;
+  const snap = tgPvpBuildSnap(mine);
   tgpCall('tgPvpSnap', { matchId: mine.id, snap: snap }, 2500).then(d => {
     if (TG_PVP !== mine) return;
     mine._snapBusy = false;
+    tgPvpFoeWire(mine, d);
+    if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')) tgPvpFinishFromServer(d.match);
+  });
+}
+function tgPvpBuildSnap(mine){
+  /* GG-9C5ECA: the snapshot builder, factored out of
+     tgPvpHostTick so the WS fast path streams the very same
+     frame (one builder, one seq space — the guest's seq guard
+     in tgPvpApplySnap orders the two deliveries). */
+  const snap = { seq: (mine.lastSeq || 0) + 1, phase: G.phase, phaseT: +G.phaseT.toFixed(2), round: G.round, pWins: G.pWins, rWins: G.rWins, timer: Math.ceil(G.timer), a: tgPvpFsnap(G.p), b: tgPvpFsnap(G.r) };
+  mine.lastSeq = snap.seq;
+  return snap;
+}
+function tgPvpFoeWire(mine, d){
+  /* GG-9C5ECA: the host's foe-wire handler, factored out of
+     tgPvpHostTick's response so a guest input arriving over
+     the WS fast path is aged and applied by the SAME code as
+     one delivered in a tgPvpSnap response (WS frames carry no
+     heartbeat fields — the typeof guards below simply skip
+     them, and the HTTP responses keep carrying the real ones). */
     if (d && typeof d.foeHbAge === 'number' && isFinite(d.foeHbAge)){
       /* GG-1C1DEC: the guest's last-poll moment, carried as a
          DURATION measured on the server's own clock (the
@@ -8546,8 +8569,70 @@ function tgPvpHostTick(){
         mine.foeInput = d.input;
       }
     }
-    if (d && d.match && (d.match.status === 'settled' || d.match.status === 'aborted')) tgPvpFinishFromServer(d.match);
-  });
+}
+/* ===== GG-9C5ECA: the WebSocket fast path =====
+   An ACCELERATOR alongside the store-polling transport, never
+   a replacement: the 150ms HTTP ticks above keep running
+   exactly as before (heartbeats, the server's snapshot store,
+   settlement confirmation, match status), and these sockets
+   only stream the same snap/input frames between ticks. The
+   guest applies WS snapshots through tgPvpApplySnap (its seq
+   guard orders them against the HTTP-delivered ones) and the
+   host applies WS inputs through tgPvpFoeWire (the same seq-
+   advance guard). If the socket never opens, is refused by
+   the relay, or drops mid-match, nothing changes — the match
+   was already fully carried by HTTP. The seat (relay URL +
+   this player's per-match token) arrives on the match record
+   itself (m.ws, served by tgPvpPublicMatch); a record with
+   no seat simply never dials. */
+function tgPvpWsClose(mine){
+  if (!mine) return;
+  if (mine._wsPump){ clearInterval(mine._wsPump); mine._wsPump = 0; }
+  const st = mine._ws; mine._ws = null;
+  if (st && st.sock){ try { st.sock.close(); } catch (e) {} }
+}
+function tgPvpWsConnect(m){
+  const info = m && m.ws;
+  const mine = TG_PVP;
+  if (!info || !info.url || !info.token || !mine || typeof WebSocket === 'undefined') return;
+  let sock;
+  try { sock = new WebSocket(info.url); } catch (e) { return; }
+  const st = { sock: sock, open: false };
+  mine._ws = st;
+  /* A seat the relay never confirms is abandoned quietly —
+     the HTTP transport is already carrying the match. */
+  const joinTimer = setTimeout(() => { if (!st.open) tgPvpWsClose(mine); }, 3000);
+  sock.onopen = () => { try { sock.send(JSON.stringify({ k: 'join', m: mine.id, t: info.token })); } catch (e) {} };
+  sock.onmessage = (ev) => {
+    if (TG_PVP !== mine) return;
+    let f = null;
+    try { f = JSON.parse(String(ev.data || '')); } catch (e) { return; }
+    if (!f) return;
+    if (f.k === 'joined'){ st.open = true; clearTimeout(joinTimer); tgPvpWsPump(mine, st); }
+    else if (f.k === 'snap' && f.snap && !mine.host) tgPvpApplySnap(f.snap);
+    else if (f.k === 'input' && f.input && mine.host) tgPvpFoeWire(mine, { input: f.input });
+  };
+  sock.onclose = () => {
+    if (mine._ws === st){
+      mine._ws = null;
+      if (mine._wsPump){ clearInterval(mine._wsPump); mine._wsPump = 0; }
+    }
+  };
+  sock.onerror = () => { try { sock.close(); } catch (e) {} };
+}
+function tgPvpWsPump(mine, st){
+  if (mine._wsPump) clearInterval(mine._wsPump);
+  mine._wsPump = setInterval(() => {
+    if (TG_PVP !== mine || !st.open || mine.reported) return;
+    try {
+      if (mine.host){
+        if (!mine.tick) return; /* the host streams only once its own tick runs (the art gate has passed) */
+        st.sock.send(JSON.stringify({ k: 'snap', snap: tgPvpBuildSnap(mine) }));
+      } else if (G && G.pvp && G.phase === 'fight'){
+        st.sock.send(JSON.stringify({ k: 'input', input: tgPvpSampleInput() }));
+      }
+    } catch (e) {}
+  }, 75);
 }
 function tgPvpRemoteControl(dt){
   const inp = TG_PVP && TG_PVP.foeInput, f = G.r, foe = G.p;
@@ -8844,6 +8929,7 @@ function tgPvpFinishFromServer(m){
   if (!TG_PVP) return;
   const mine = TG_PVP;
   if (mine.tick){ clearInterval(mine.tick); mine.tick = 0; }
+  tgPvpWsClose(mine); /* GG-9C5ECA */
   TG_PVP = null;
   const aborted = m.status === 'aborted';
   const iWon = !aborted && m.winnerRole === 'me';
@@ -8887,6 +8973,7 @@ function tgPvpQuitMatch(){
   if (!TG_PVP){ G = null; showScreen('menu'); return; }
   const id = TG_PVP.id;
   if (TG_PVP.tick){ clearInterval(TG_PVP.tick); TG_PVP.tick = 0; }
+  tgPvpWsClose(TG_PVP); /* GG-9C5ECA */
   TG_PVP = null;
   /* GG-B92C9A: leaving the match (the forfeit stands — the
      leave below still files) hands a parked AI fight back
@@ -10996,6 +11083,11 @@ ffmsRender();
        tell a genuine non-owner from an owner whose roster
        never loaded. Only the hello/state pushes carry it. */
     if ('ownsNft' in d) window.__tgOwnsNft = !!d.ownsNft;
+    /* GG-9C5ECA: the WS relay endpoint rides the same push —
+       the fallback address the PvP fast path dials when a
+       match record carries no seat of its own (the seat's own
+       url, served per match, wins when present). */
+    if (d.pvpWsUrl) window.PVP_WS_URL = String(d.pvpWsUrl);
     try { fflData = asFfl(d); } catch (e) {}
     var pv = document.getElementById('tgPtsVal'); if (pv) pv.textContent = String(d.points || 0);
     /* Unit rename (GG-28B083): the points are frog eggs now — ES
