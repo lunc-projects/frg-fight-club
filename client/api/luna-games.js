@@ -13768,6 +13768,220 @@ async function tgBotNotifyMark(body, now) {
   await tgBotNotifSave(bn);
   return { ok: true };
 }
+/* GG-F97471 (Goliath): MARKET ANNOUNCEMENTS to the community
+   group (@frogfightchat). When a player lists an item on any
+   P2P board (moskito lots, huevas lots, arenas, boosts,
+   fighters), exactly one announcement is queued here and the
+   BOT posts it to the group with a «🛒 Comprar» URL button
+   whose startapp param (mkt_<seg>_<listingId>) routes the
+   opener into the game at that listing. When the listing
+   later sells or is cancelled, the announcement is edited to
+   say so (button removed). The architecture mirrors
+   tgBotNotify exactly: the API owns the queue + ledger
+   (tg:announce:<market>:<listingId> records, written NX at
+   listing creation — a replayed create never re-queues) and
+   the bot owns only the group sends/edits over the same
+   x-tg-bot-token channel (tgBotAnnounce). The lifecycle is
+   reconciled at 'due' time from the listing's own stored
+   status — no settlement code is touched: a 'sent' record
+   whose listing is no longer live comes back as a close task.
+   A listing that leaves 'live' before its first announce
+   pass is settled 'moot' server-side (nothing was ever
+   posted, nothing to edit). A failed send/edit records
+   NOTHING on 'mark', so the task returns on the next pass —
+   the bot's pass throttle is the storm guard, exactly like
+   tgBotNotify's failed sends. */
+const TG_ANNOUNCE_MARKETS = ['mosk', 'huevas', 'arena', 'boost', 'fight'];
+const TG_ANNOUNCE_POST_CAP = 20;
+const TG_ANNOUNCE_CLOSE_CAP = 20;
+const TG_ANNOUNCE_BOT_USER = 'FrogFigthbot';
+/* The boards' own vocabulary (the market module's ES names):
+   moskito types and the FFB catalog names + rarity ladder. */
+const TG_ANNOUNCE_MOSK_NAMES = { palo: '🪵 Moskito de madera', plata: '🥈 Moskito de plata', brill: '💎 Moskito brillante' };
+const TG_ANNOUNCE_BOOST_NAMES = { LILY: 'Water Lily', GPILL: 'Green Pills', PADS: 'Pads', LEGS: 'Frog Legs', RPILL: 'Red Pills', TONGUE: 'Lengua Afilada', FORCE: 'Doble Fuerza', WINGS: 'Winged Shoes', X2: 'X2 Duplicator' };
+const TG_ANNOUNCE_RARITY_ES = ['', 'Rara', 'Épica', 'Legendaria'];
+function tgAnnounceParam(market, id) {
+  return 'mkt_' + market + '_' + String(id || '');
+}
+function tgAnnounceText(market, l, sellerName) {
+  let item = '', price = '';
+  if (market === 'mosk') {
+    item = (TG_ANNOUNCE_MOSK_NAMES[l.type] || '🦟 Moskito') + ' × ' + Math.max(0, Math.floor(Number(l.qty) || 0));
+    price = '⭐ ' + Math.floor(Number(l.totalStars) || 0)
+      + (Math.floor(Number(l.qty) || 0) > 1 ? ' (⭐ ' + Math.floor(Number(l.unitStars) || 0) + ' c/u)' : '');
+  } else if (market === 'huevas') {
+    item = '🥚 ' + Math.max(0, Math.floor(Number(l.qty) || 0)) + ' huevas';
+    price = '⭐ ' + Math.floor(Number(l.totalStars) || 0);
+  } else if (market === 'arena') {
+    /* The arena catalog names live page-side (TG_BG_CATALOG);
+       the server's honest label is the id, the page's own
+       fallback for an unnamed arena. */
+    item = '🏟️ Arena #' + Math.floor(Number(l.bgId) || 0);
+    price = '⭐ ' + Math.floor(Number(l.priceStars) || 0);
+  } else if (market === 'boost') {
+    const rar = TG_ANNOUNCE_RARITY_ES[Math.max(0, Math.min(3, Math.floor(Number(l.rarity) || 0)))] || '';
+    item = '⚡ ' + (TG_ANNOUNCE_BOOST_NAMES[String(l.code || '')] || String(l.code || 'Boost')) + (rar ? ' · ' + rar : '');
+    price = '⭐ ' + Math.floor(Number(l.priceStars) || 0);
+  } else { /* fight */
+    item = '🐸 ' + (String(l.name || '').trim() || 'Frog Fighter') + ' #' + (l.index != null ? l.index : '');
+    price = l.currency === 'stars'
+      ? '⭐ ' + Math.floor(Number(l.priceStars) || 0)
+      : String(l.priceTon != null ? l.priceTon : '') + ' GRAM';
+  }
+  const seller = String(sellerName || '').trim().slice(0, 64);
+  return '🛒 ¡NUEVO EN EL MERCADO!'
+    + '\n' + item
+    + '\n💰 ' + price
+    + '\n👤 Vendedor: ' + (seller || 'Un jugador');
+}
+function tgAnnounceClosedText(rec, kind) {
+  const tail = kind === 'sold' ? '✅ VENDIDO / SOLD'
+    : kind === 'expired' ? '⌛ EXPIRÓ / EXPIRED'
+    : '🚫 RETIRADO / REMOVED';
+  return String(rec.text || '') + '\n\n' + tail;
+}
+/* Queue one announcement for a freshly created listing.
+   NX on the record key is the dedupe: a replayed create
+   (the sellId dup discipline) finds the record already
+   there and queues nothing twice. NEVER throws — a listing
+   must never fail because its announcement could not queue;
+   the failure is a log line. */
+async function tgAnnounceQueue(market, listing, sellerName) {
+  try {
+    const id = String((listing && listing.id) || '');
+    if (!TG_ANNOUNCE_MARKETS.includes(market) || !id) return;
+    const rec = {
+      market, listingId: id, status: 'pending',
+      text: tgAnnounceText(market, listing, sellerName),
+      param: tgAnnounceParam(market, id),
+      created: Date.now(), messageId: 0, sentAt: 0, closedAt: 0, closedKind: '',
+    };
+    await packPipeline([['SET', tgKey('announce:' + market + ':' + id), JSON.stringify(rec), 'NX']]);
+  } catch (e) { console.error('announce queue failed:', e && e.message); }
+}
+async function tgAnnounceGet(market, id) {
+  const out = await packPipeline([['GET', tgKey('announce:' + market + ':' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+async function tgAnnounceSave(rec) {
+  await packPipeline([['SET', tgKey('announce:' + rec.market + ':' + rec.listingId), JSON.stringify(rec)]]);
+  return rec;
+}
+async function tgAnnounceAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('announce:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the queue */ }
+    }
+  }
+  return rows;
+}
+async function tgAnnounceListingGet(market, id) {
+  if (market === 'mosk') return tgMoskMktGet(id);
+  if (market === 'huevas') return tgHuevasGet(id);
+  if (market === 'arena') return tgArenaGet(id);
+  if (market === 'boost') return tgBoostMktGet(id);
+  if (market === 'fight') return tgMarketGet(id);
+  return null;
+}
+/* The close kind a listing's stored status implies, or ''
+   while it is still live. The fighter market's paid state
+   ('paid_pending_transfer') already means SOLD for the
+   group: the Stars are in and the item is off the board;
+   its later completion/expiry is settlement detail. */
+function tgAnnounceClosedKind(l) {
+  if (!l) return '';
+  const st = String(l.status || '');
+  if (st === 'live') return '';
+  if (st === 'sold' || st === 'completed' || st === 'paid_pending_transfer') return 'sold';
+  if (st === 'expired_refundable') return 'expired';
+  return 'cancelled';
+}
+async function tgBotAnnounceDue(now) {
+  const at = Number(now || Date.now());
+  const rows = await tgAnnounceAll();
+  rows.sort((a, b) => (Number(a.created) || 0) - (Number(b.created) || 0));
+  const posts = [], closes = [];
+  for (const rec of rows) {
+    if (!rec || !TG_ANNOUNCE_MARKETS.includes(rec.market)) continue;
+    const key = rec.market + ':' + rec.listingId;
+    if (rec.status === 'pending' && posts.length < TG_ANNOUNCE_POST_CAP) {
+      const l = await tgAnnounceListingGet(rec.market, rec.listingId);
+      if (!l || String(l.status) !== 'live') {
+        /* Gone from the board before its first announce
+           pass: nothing was ever posted — settle the record
+           'moot' here so it never posts late. */
+        rec.status = 'closed'; rec.closedKind = 'moot'; rec.closedAt = at;
+        await tgAnnounceSave(rec);
+        continue;
+      }
+      posts.push({
+        key, market: rec.market, listingId: rec.listingId, text: rec.text,
+        url: 'https://t.me/' + TG_ANNOUNCE_BOT_USER + '?startapp=' + rec.param,
+      });
+    } else if (rec.status === 'sent' && Number(rec.messageId) > 0 && closes.length < TG_ANNOUNCE_CLOSE_CAP) {
+      const l = await tgAnnounceListingGet(rec.market, rec.listingId);
+      const kind = tgAnnounceClosedKind(l);
+      if (!kind) continue;
+      closes.push({
+        key, market: rec.market, listingId: rec.listingId,
+        messageId: Math.floor(Number(rec.messageId) || 0), kind,
+        text: tgAnnounceClosedText(rec, kind),
+      });
+    }
+  }
+  return { ok: true, posts, closes };
+}
+async function tgBotAnnounceMark(body, now) {
+  const at = Number(now || Date.now());
+  const m = /^(mosk|huevas|arena|boost|fight):([A-Za-z0-9]{4,40})$/.exec(String((body && body.key) || ''));
+  if (!m) return { ok: false, error: 'bad key' };
+  const rec = await tgAnnounceGet(m[1], m[2]);
+  if (!rec) return { ok: false, error: 'not found' };
+  const result = String((body && body.result) || '');
+  if (result === 'failed' || result === 'close_failed') {
+    /* A transient failure records NOTHING — the task returns
+       on the next due pass; the bot's pass throttle is the
+       storm guard (tgBotNotifyMark's discipline). */
+    return { ok: true };
+  }
+  if (result === 'sent') {
+    const mid = Math.floor(Number((body && body.messageId) || 0));
+    if (!(mid > 0)) return { ok: false, error: 'bad messageId' };
+    if (rec.status === 'pending') {
+      rec.status = 'sent'; rec.messageId = mid; rec.sentAt = at;
+      await tgAnnounceSave(rec);
+    }
+    return { ok: true };
+  }
+  if (result === 'closed' || result === 'gone') {
+    if (rec.status === 'sent') {
+      const kind = String((body && body.kind) || '');
+      if (['sold', 'cancelled', 'expired'].includes(kind)) rec.closedKind = kind;
+      if (result === 'gone') rec.closedKind = 'gone';
+      rec.status = 'closed'; rec.closedAt = at;
+      await tgAnnounceSave(rec);
+    }
+    return { ok: true };
+  }
+  return { ok: false, error: 'bad result' };
+}
 /* GG-D45C20: a minimal TON cell writer — just enough to build
    the NFT collection's op-1 mint body server-side for the
    owner's TonConnect signing (tgAdminMintTx). Plain bit
@@ -18214,8 +18428,11 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    GG-D9D16F: bumped for the cave evolved-art fix (page-only —
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
-   GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '9c5eca-1';
+   GG-38B258: bumped for the sellable huevas market.
+   GG-F97471: bumped for the community-group market
+   announcements (tgBotAnnounce + the tg:announce queue and
+   the mkt_ startapp deep link). */
+const TG_PVP_BUILD = 'f97471-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-9C5ECA: the WebSocket FAST PATH for live PvP. The store-
    polling transport above stays the authority and the fallback
@@ -19945,6 +20162,28 @@ export async function tgHandler(req, res) {
       if (op === 'due') return res.status(200).json(await tgBotNotifyDue(Date.now()));
       if (op === 'mark') {
         const r = await tgBotNotifyMark(body, Date.now());
+        return res.status(r.ok ? 200 : 400).json(r);
+      }
+      return res.status(400).json({ ok: false, error: 'bad op' });
+    }
+
+    /* GG-F97471: the bot's market-announcement relay — same
+       bot-token-only authentication as tgBotNotify (the bot
+       holds no store credentials). Ops: 'due' answers what
+       the bot should post to the community group (fresh
+       listings) and what it should close (announcements whose
+       listing sold / was cancelled, with the message_id the
+       bot reported when it posted); 'mark' records what the
+       bot did with a task (sent / failed / closed / gone /
+       close_failed). No money, no goods — in test mode the
+       whole flow lands in the tgtest: namespace like every
+       other tg: key. */
+    if (action === 'tgBotAnnounce') {
+      if (!tgBotTokenOk(req, token)) return res.status(401).json({ ok: false, error: 'bad bot token' });
+      const op = String(body.op || '');
+      if (op === 'due') return res.status(200).json(await tgBotAnnounceDue(Date.now()));
+      if (op === 'mark') {
+        const r = await tgBotAnnounceMark(body, Date.now());
         return res.status(r.ok ? 200 : 400).json(r);
       }
       return res.status(400).json({ ok: false, error: 'bad op' });
@@ -22194,6 +22433,10 @@ export async function tgHandler(req, res) {
         created: Date.now(), status: 'live',
       };
       await packPipeline([['SET', tgKey('market:listing:' + listing.id), JSON.stringify(listing)]]);
+      /* GG-F97471: queue the community-group announcement
+         (the seller's display name rides from his record —
+         the fighter listing itself carries none). */
+      await tgAnnounceQueue('fight', listing, (sellerRec && sellerRec.name) || '');
       return res.status(200).json({ ok: true, tg: true, listing: tgMarketPublic(listing) });
     }
 
@@ -22548,6 +22791,10 @@ export async function tgHandler(req, res) {
         payMethod: '', chargeId: '', soldAt: 0,
       };
       await tgMoskMktSave(listing);
+      /* GG-F97471: queue the community-group announcement
+         (exactly once, NX — a replayed create answers dup
+         above and never reaches here twice for one lot). */
+      await tgAnnounceQueue('mosk', listing, p.name || '');
       const s2 = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s2, '')), listing: tgMoskMktPublic(listing) });
     }
@@ -22652,6 +22899,8 @@ export async function tgHandler(req, res) {
         buyerId: '', paidStars: 0, taxStars: 0, taxPct: 0, sellerNet: 0, payMethod: '', chargeId: '', soldAt: 0,
       };
       await tgHuevasSave(listing);
+      /* GG-F97471: queue the community-group announcement. */
+      await tgAnnounceQueue('huevas', listing, p.name || '');
       await packPipeline([['SET', tgKey('huevasell:' + uid + ':' + sellId), listing.id, 'EX', '86400']]);
       return res.status(200).json({ ...pub(), ok: true, listing: tgHuevasPublic(listing) });
     }
@@ -22759,6 +23008,8 @@ export async function tgHandler(req, res) {
         payMethod: '', chargeId: '', soldAt: 0,
       };
       await tgArenaSave(listing);
+      /* GG-F97471: queue the community-group announcement. */
+      await tgAnnounceQueue('arena', listing, p.name || '');
       const s2 = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s2, '')), listing: tgArenaPublic(listing) });
     }
@@ -22878,6 +23129,8 @@ export async function tgHandler(req, res) {
         payMethod: '', chargeId: '', soldAt: 0,
       };
       await tgBoostMktSave(listing);
+      /* GG-F97471: queue the community-group announcement. */
+      await tgAnnounceQueue('boost', listing, p.name || '');
       const s2 = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s2, '')), listing: tgBoostMktPublic(listing) });
     }

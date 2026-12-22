@@ -1059,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.25';
+window.GAME_VERSION = '1.0.26';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -8249,7 +8249,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '9c5eca-1';
+const PVP_BUILD = 'f97471-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -12912,6 +12912,21 @@ ffmsRender();
         };
         setTimeout(goPanel, 700);
         setTimeout(goPanel, 1800);
+      }
+      /* GG-F97471: ?startapp=mkt_<seg>_<id> (the community
+         group's announcement button) lands on the market and
+         opens the listing — same __bnavGo the bottom bar
+         uses, then the market module's own deep link, which
+         reloads the boards and opens the detail (or the
+         category grid when the listing is already gone). */
+      var mktDm = /^mkt_(mosk|huevas|arena|boost|fight)_([a-z0-9]{4,40})$/i.exec(startParam);
+      if (mktDm) {
+        try { if (window.__bnavGo) window.__bnavGo('market'); } catch (e) {}
+        var goMkt = function(){
+          try { if (window.__tgMktDeepLink) window.__tgMktDeepLink(mktDm[1].toLowerCase(), mktDm[2]); } catch (e) {}
+        };
+        if (typeof window.__tgMktDeepLink === 'function') goMkt();
+        else setTimeout(goMkt, 900);
       }
     }
     /* GG-F60154: the hello round-trip settled — if it carried no
@@ -19071,6 +19086,23 @@ ffmsRender();
   if (detSheet) detSheet.addEventListener('click', function(ev){ if (ev.target === detSheet) closeDetail(); });
   window.__tgMktOpenDetail = openDetail;
   window.__tgMktOpenGrid = openGrid;
+  /* GG-F97471: the community-group announcement's «🛒 Comprar»
+     button opens the game with ?startapp=mkt_<seg>_<id>; the
+     boot routes it here. Boards reload first (the tapped
+     listing may be newer than any cached board), then the
+     listing's own detail opens — or, when the listing already
+     sold / was cancelled / is the viewer's own excluded boost
+     row, its category grid, so the opener always lands in the
+     right market. seg -> [detail kind, grid category]. */
+  window.__tgMktDeepLink = function(seg, id){
+    var map = { mosk: ['mosk', 'mosk'], huevas: ['huevas', 'huevas'], arena: ['arena', 'arenas'], boost: ['boosts', 'boosts'], fight: ['fighter', 'fighters'] };
+    var m = map[String(seg || '')];
+    if (!m) return;
+    loadAll().then(function(){
+      if (findListing(m[0], id)) openDetail(m[0], id);
+      else openGrid(m[1]);
+    }).catch(function(){ try { openGrid(m[1]); } catch (e) {} });
+  };
 
   /* ---- state hooks: balances + owned arenas ride the
      state push through __tgArenaApply (the sell module's
