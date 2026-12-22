@@ -18467,8 +18467,13 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    GG-38B258: bumped for the sellable huevas market.
    GG-F97471: bumped for the community-group market
    announcements (tgBotAnnounce + the tg:announce queue and
-   the mkt_ startapp deep link). */
-const TG_PVP_BUILD = '5cb07b-1';
+   the mkt_ startapp deep link).
+   GG-ADE900: bumped for the daily GIFT BOX — the claiming
+   load's gift popup on the page (the streak view's
+   claimedNow/reward now open #ffGiftPop instead of the old
+   toast) and the bot's gift-worded daily DM. API behavior
+   unchanged; the bump is the client tag only. */
+const TG_PVP_BUILD = 'ade900-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-9C5ECA: the WebSocket FAST PATH for live PvP. The store-
    polling transport above stays the authority and the fallback
