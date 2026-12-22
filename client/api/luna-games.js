@@ -12562,6 +12562,35 @@ function tgGramWithdrawAmount(gramNano, prices, feePctOverride) {
     payable: netNano > 0 && netNano >= minNano,
   };
 }
+/* GG-8D01FC: a COMBINED withdrawal's figures — the player's
+   WHOLE withdrawable balance as ONE GRAM total: the GRAM
+   leg at face value plus the Stars leg converted at the
+   LIVE starValueTon rate (the tgStarsWithdrawAmount gross —
+   the same conversion the Stars withdrawal always used),
+   with the owner's fee taken ONCE on the combined gross
+   and the withdraw minimum applied to the combined result
+   (never per leg: two sub-minimum legs that clear the
+   minimum together ARE payable combined). The rate is
+   stamped on the record (rateMicro) at execution time, so
+   what the owner pays is what the record says, whatever
+   the rate does afterwards. */
+function tgBothWithdrawAmount(stars, gramNano, prices, feePctOverride) {
+  const sAmt = tgStarsWithdrawAmount(stars, prices, feePctOverride);
+  const starsGrossNano = Number(sAmt.grossNano) || 0;
+  const gramGrossNano = Math.max(0, Math.floor(Number(gramNano) || 0));
+  const comb = tgGramWithdrawAmount(gramGrossNano + starsGrossNano, prices, feePctOverride);
+  return {
+    stars: Math.max(0, Math.floor(Number(stars) || 0)),
+    gramNano: String(gramGrossNano),
+    starsGrossNano: String(starsGrossNano), starsGrossTon: starsGrossNano / 1e9,
+    rateMicro: Math.round(Number(prices.starValueTon) * 1e6),
+    rateTon: Number(prices.starValueTon),
+    grossNano: comb.grossNano, grossTon: comb.grossTon,
+    feeNano: comb.feeNano, feeTon: comb.feeTon,
+    netNano: comb.netNano, netTon: comb.netTon,
+    payable: comb.payable,
+  };
+}
 
 /* GG-A04387: the random Background Skin draw. Rarity tiers by
    catalog id (the ranges tgBgsClean documents) weighted by
@@ -14804,6 +14833,32 @@ async function tgGramWdAll() {
   }
   return rows;
 }
+/* GG-8D01FC: every COMBINED withdrawal record
+   (tg:bothwd:<id>) — the owner's payout surface and the
+   weekly-cap sum read them. Same SCAN walk as tgGramWdAll. */
+async function tgBothWdAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('bothwd:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the table */ }
+    }
+  }
+  return rows;
+}
 /* GG-320758: every Stars payment record (tg:payments:*) —
    the player's HISTORIAL reads his own deposits from these.
    Same SCAN walk as tgStarsWdAll. */
@@ -14862,8 +14917,9 @@ function tgHistoryKind(product) {
    there is no date gate (the old "opens on the 28th" was
    always text-only; the request actions never checked a
    date) — but the week's requests are capped: 5 GRAM
-   total per player per week across BOTH withdrawal
-   types, measured in GRAM-equivalent GROSS (a GRAM
+   total per player per week across ALL withdrawal
+   types (GG-8D01FC: the combined kind counts too),
+   measured in GRAM-equivalent GROSS (a GRAM
    withdrawal at face value, a Stars withdrawal at its
    gross GRAM conversion — the grossNano both record
    types already store, before any fee). The week is the
@@ -14880,7 +14936,10 @@ const TG_WD_WEEK_CAP_NANO = 5000000000; /* 5 GRAM */
 async function tgWdWeekUsageNano(uid, now) {
   const wk = tgSwampWeek(now);
   let used = 0;
-  const rows = (await tgStarsWdAll()).concat(await tgGramWdAll());
+  /* GG-8D01FC: combined withdrawals (tg:bothwd) count toward
+     the SAME shared cap by their combined gross — the third
+     record family joins the sum; the old two are unchanged. */
+  const rows = (await tgStarsWdAll()).concat(await tgGramWdAll()).concat(await tgBothWdAll());
   for (const r of rows) {
     if (!r || typeof r !== 'object') continue;
     if (String(r.tgId) !== String(uid)) continue;
@@ -15737,7 +15796,7 @@ function tgBlankPlayer(id, now) {
      (mandatory), 2 = community pending (optional), 3 = practice
      pending (the page launches the practice fight, then reports
      'practiced' to close the flow). */
-  return { id: String(id), name: '', username: '', photo: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], streak: null, created: Number(now || Date.now()), updated: 0, /* GG-BDB9F2: photo = the player's Telegram photo_url, refreshed from the validated initData at hello/state; the PvP lobby row paints it (initials when empty). GG-276416: streak = { lastDay (ET), count } — the daily-streak record (see tgStreakTouch); null on records born before the streak existed, read as never-claimed */
+  return { id: String(id), name: '', username: '', photo: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, bothWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], streak: null, created: Number(now || Date.now()), updated: 0, /* GG-BDB9F2: photo = the player's Telegram photo_url, refreshed from the validated initData at hello/state; the PvP lobby row paints it (initials when empty). GG-276416: streak = { lastDay (ET), count } — the daily-streak record (see tgStreakTouch); null on records born before the streak existed, read as never-claimed */
     /* GG-A87127: MOSKITOS — the lifetime MANUAL-lives counter
        (moskLife, fed ONLY by tgLifeStart — cave debits never
        touch it), the three moskito balances, and the award
@@ -15853,6 +15912,9 @@ async function tgPublic(p, s, xUrl) {
     gramWd: (p.gramWd && typeof p.gramWd === 'object')
       ? { id: String(p.gramWd.id || ''), gramNano: String(p.gramWd.gramNano || '0'), gramTon: Number(p.gramWd.gramNano || 0) / 1e9, netTon: Number(p.gramWd.netNano || 0) / 1e9, at: Number(p.gramWd.at || 0), wdNo: Math.floor(Number(p.gramWd.wdNo) || 0), status: p.gramWd.status === 'paying' ? 'paying' : 'pending' }
       : null, /* GG-114EA6: the player's pending GRAM-balance withdrawal, if one stands (GG-31277D: + its number; GG-272DBB: + its lock state, as on starsWd) */
+    bothWd: (p.bothWd && typeof p.bothWd === 'object')
+      ? { id: String(p.bothWd.id || ''), stars: Math.floor(Number(p.bothWd.stars) || 0), gramNano: String(p.bothWd.gramNano || '0'), gramTon: Number(p.bothWd.gramNano || 0) / 1e9, grossTon: Number(p.bothWd.grossNano || 0) / 1e9, netTon: Number(p.bothWd.netNano || 0) / 1e9, at: Number(p.bothWd.at || 0), wdNo: Math.floor(Number(p.bothWd.wdNo) || 0), status: p.bothWd.status === 'paying' ? 'paying' : 'pending' }
+      : null, /* GG-8D01FC: the player's pending COMBINED withdrawal, if one stands (both legs + the combined gross ride along so his row can show the whole request; number + lock state as on the other two) */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: evosServed, /* GG-94398A: the player's evolutions, maturation already applied by the norm view. GG-A6DDA7: tgEvosServed — own entries PLUS the token-index entries for frogs the wallet currently holds, so a bought evolved frog serves as evolved to its new owner too */
@@ -18029,7 +18091,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the desk, both entry pickers and the rescue report now
    paint a ready-evolved frog's own evolved form).
    GG-38B258: bumped for the sellable huevas market. */
-const TG_PVP_BUILD = '77cc61-1';
+const TG_PVP_BUILD = '8d01fc-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-196E47: the FIGHTER GATE. The incident: two NFT owners
    entered a stakes match with their TON rosters unsynced (no
@@ -20888,6 +20950,111 @@ export async function tgHandler(req, res) {
       });
     }
 
+    /* COMBINED withdrawal request (GG-8D01FC, Goliath):
+       ONE button, ONE withdrawal, ONE payout. The player
+       withdraws his WHOLE withdrawable balance at once —
+       the GRAM bounty balance at face value plus the
+       in-game Stars balance converted at the LIVE
+       starValueTon rate — as a single GRAM total
+       (tgBothWithdrawAmount), the owner's fee taken ONCE
+       on the combined gross, the withdraw minimum applied
+       to the combined result, the shared 5 GRAM weekly cap
+       checked against the combined gross, and ONE number
+       from the shared wdNo sequence. BOTH balances are
+       DEBITED at request time (the request holds them) and
+       the request stands as its own record (tg:bothwd:<id>)
+       in the owner's payout queue, with both legs and the
+       execution-time rate stamped on it; the owner pays
+       the single NET GRAM and marks it paid
+       (tgBothWithdrawMarkPaid). A cancel returns EACH leg
+       in its ORIGINAL kind (Stars back as Stars, GRAM back
+       as GRAM — see tgWithdrawCancelMine / tgBothWithdrawCancel).
+       The Swamp accrual is the combined fee converted ONCE
+       at the live rate (tgSwampMilliFromNano, the GRAM
+       leg's discipline) and the milli figure is STAMPED on
+       the record (swampMilli), so a cancel un-accrues the
+       exact amount whatever the rate does later. One
+       pending withdrawal of ANY kind per player: a standing
+       starsWd, gramWd or bothWd marker refuses a new one.
+       The old single-kind actions (tgStarsWithdraw /
+       tgGramWithdraw) stay live for the records that
+       already exist — the page simply stops calling them.
+       A leg of zero is fine (the other leg rides alone);
+       both legs zero is an empty request. The payout
+       wallet is the player's linked wallet — no wallet,
+       no request. Test mode refuses, like every payout
+       request on this surface. */
+    if (action === 'tgWithdraw') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      if (bodyName) p.name = bodyName;
+      else if (!p.name) p.name = tgName;
+      if ((p.starsWd && typeof p.starsWd === 'object' && p.starsWd.id)
+        || (p.gramWd && typeof p.gramWd === 'object' && p.gramWd.id)
+        || (p.bothWd && typeof p.bothWd === 'object' && p.bothWd.id)) {
+        return res.status(409).json({ ok: false, error: 'withdrawal already pending' });
+      }
+      if (!tgTonRaw(String(p.wallet || ''))) {
+        return res.status(400).json({ ok: false, error: 'no linked wallet — connect your GRAM wallet first / sin billetera vinculada — conecta primero tu billetera GRAM', code: 'no_wallet' });
+      }
+      const starsBal = Math.max(0, Math.floor(Number(p.stars) || 0));
+      const gramBal = Math.max(0, Math.floor(Number(p.gram) || 0));
+      if (!(starsBal > 0) && !(gramBal > 0)) {
+        return res.status(400).json({ ok: false, error: 'nothing to withdraw', code: 'empty', balance: 0 });
+      }
+      const prices = await tgGetPrices();
+      const feeFor = await tgWithdrawFeeFor(p, prices);
+      const amt = tgBothWithdrawAmount(starsBal, gramBal, prices, feeFor.pct);
+      if (!amt.payable) {
+        return res.status(409).json({
+          ok: false, error: 'below-min', stars: starsBal, gramNano: String(gramBal),
+          grossTon: amt.grossTon, netTon: amt.netTon, withdrawMinTon: prices.withdrawMinTon,
+        });
+      }
+      /* The WEEKLY CAP, as on both old kinds: this request's
+         combined gross joins the week's pending+paid total
+         across ALL kinds (tgWdWeekUsageNano); over the cap
+         refuses BEFORE any debit. */
+      const wkUseB = await tgWdWeekUsageNano(uid, Date.now());
+      if (wkUseB.usedNano + Number(amt.grossNano) > TG_WD_WEEK_CAP_NANO) {
+        return res.status(409).json({
+          ok: false, error: 'weekly_cap', code: 'weekly_cap', stars: starsBal, gramNano: String(gramBal),
+          remainingNano: String(wkUseB.remainingNano), remainingTon: wkUseB.remainingNano / 1e9,
+          weekCapTon: TG_WD_WEEK_CAP_NANO / 1e9,
+        });
+      }
+      /* The withdrawal's number — the SAME shared counter
+         as both old kinds, issued only after every refusal
+         check has passed (GG-31277D). */
+      const wdNoB = await tgNextWdNo();
+      const swampMilliB = tgSwampMilliFromNano(Number(amt.feeNano), prices);
+      const wd = {
+        id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        tgId: String(uid), name: String(p.name || ''), kind: 'both',
+        stars: starsBal, gramNano: String(gramBal),
+        starsGrossNano: amt.starsGrossNano, rateMicro: amt.rateMicro, rateTon: amt.rateTon,
+        grossNano: amt.grossNano, feeNano: amt.feeNano, netNano: amt.netNano,
+        feePct: feeFor.pct, evoFee: feeFor.evo, wdNo: wdNoB,
+        swampMilli: swampMilliB,
+        wallet: String(p.wallet), status: 'pending', at: Date.now(),
+      };
+      p.stars = 0;
+      p.gram = 0;
+      p.bothWd = { id: wd.id, stars: starsBal, gramNano: gramBal, grossNano: amt.grossNano, netNano: amt.netNano, at: wd.at, wdNo: wdNoB };
+      tgCycleTouch(p, Date.now());
+      await tgSavePlayer(p);
+      await packPipeline([['SET', tgKey('bothwd:' + wd.id), JSON.stringify(wd)]]);
+      /* The combined fee enters the Swamp Fund once, in
+         milli-Stars at the live rate — the GRAM leg's
+         conversion discipline (GG-B505E8). */
+      await tgSwampAccrue('wd:' + wd.id, swampMilliB, feeFor.evo ? 'evoWd' : 'wd');
+      const s = await tgGetState(uid);
+      return res.status(200).json({
+        ...(await tgPublic(p, s, '')),
+        withdrawal: { id: wd.id, kind: 'both', stars: wd.stars, gramNano: wd.gramNano, gramTon: gramBal / 1e9, starsGrossTon: amt.starsGrossTon, rateTon: amt.rateTon, grossTon: amt.grossTon, feeTon: amt.feeTon, netTon: amt.netTon, feePct: feeFor.pct, evoFee: feeFor.evo, wdNo: wdNoB, memo: tgWithdrawalMemo(wd) },
+      });
+    }
+
     /* GRAM deposit start (GG-55E6B5): open a pending deposit
        for the caller's LINKED wallet at an exact amount. The
        destination is the owner's own linked wallet (read off
@@ -23169,8 +23336,9 @@ export async function tgHandler(req, res) {
 
     /* Withdrawal cancel by the PLAYER himself (GG-FB2F29,
        Goliath): the "Cancelar retiro" button next to his own
-       pending withdrawal. ONE action for BOTH kinds
-       (body.kind 'stars' | 'gram'), one core. The identity
+       pending withdrawal. ONE action for ALL kinds
+       (body.kind 'stars' | 'gram' | 'both' — the combined
+       kind joined at GG-8D01FC), one core. The identity
        is the validated initData uid ONLY and the record
        must be HIS — another player's id answers 404, so the
        record's existence is never leaked. The money
@@ -23203,10 +23371,14 @@ export async function tgHandler(req, res) {
        refuses, like every payout action on this surface. */
     if (action === 'tgWithdrawCancelMine') {
       if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
-      const kind = body.kind === 'gram' ? 'gram' : (body.kind === 'stars' ? 'stars' : '');
+      /* GG-8D01FC: kind 'both' — the combined withdrawal
+         (tg:bothwd) — joins the two original kinds on this
+         one core; its credit below returns BOTH legs, each
+         in its original kind. */
+      const kind = body.kind === 'gram' ? 'gram' : (body.kind === 'stars' ? 'stars' : (body.kind === 'both' ? 'both' : ''));
       const id = String(body.id || '').trim();
       if (!kind || !/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad request' });
-      const ns = kind === 'gram' ? 'gramwd:' : 'starswd:';
+      const ns = kind === 'gram' ? 'gramwd:' : (kind === 'both' ? 'bothwd:' : 'starswd:');
       const getWd = async () => {
         const o = await packPipeline([['GET', tgKey(ns + id)]]);
         const raw = o && o[0] && o[0].result;
@@ -23256,13 +23428,31 @@ export async function tgHandler(req, res) {
            as the request computed it (the owner cancel's
            formula) and reversed to the milli. */
         unMilli = Math.floor((Number(wd.stars) || 0) * Math.round((Number(wd.feePct) || 0) * 1e6) / 100000);
-      } else {
+      } else if (kind === 'gram') {
         tp.gram = Math.max(0, Math.floor(Number(tp.gram) || 0)) + Math.max(0, Math.floor(Number(wd.gramNano) || 0));
         if (tp.gramWd && String(tp.gramWd.id) === id) tp.gramWd = null;
         /* The GRAM request accrued tgSwampMilliFromNano of
            its feeNano; reverse the same conversion. */
         const prices = await tgGetPrices();
         unMilli = tgSwampMilliFromNano(Number(wd.feeNano), prices);
+      } else {
+        /* GG-8D01FC: the combined cancel — BOTH legs come
+           back, each in its ORIGINAL kind (the Stars leg as
+           Stars, the GRAM leg as GRAM), the combined marker
+           clears, and the Swamp accrual reverses by the
+           milli figure STAMPED on the record at request
+           time (swampMilli) — exact to the milli whatever
+           the rate did since; a record without the stamp
+           falls back to re-converting its feeNano at the
+           live rate, the GRAM leg's mirror. */
+        tp.stars = Math.max(0, Math.floor(Number(tp.stars) || 0)) + Math.floor(Number(wd.stars) || 0);
+        tp.gram = Math.max(0, Math.floor(Number(tp.gram) || 0)) + Math.max(0, Math.floor(Number(wd.gramNano) || 0));
+        if (tp.bothWd && String(tp.bothWd.id) === id) tp.bothWd = null;
+        unMilli = Math.max(0, Math.floor(Number(wd.swampMilli) || 0));
+        if (!unMilli && Number(wd.feeNano)) {
+          const prices = await tgGetPrices();
+          unMilli = tgSwampMilliFromNano(Number(wd.feeNano), prices);
+        }
       }
       await tgSavePlayer(tp);
       await tgSwampUnaccrue('wd:' + id, unMilli, wd.evoFee ? 'evoWd' : 'wd');
@@ -23322,10 +23512,13 @@ export async function tgHandler(req, res) {
     if (action === 'tgPayoutBegin' || action === 'tgPayoutRelease') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
-      const kind = body.kind === 'gram' ? 'gram' : (body.kind === 'stars' ? 'stars' : '');
+      /* GG-8D01FC: kind 'both' — the combined withdrawal
+         (tg:bothwd) — locks and releases on this same core,
+         its marker stamped like the other two. */
+      const kind = body.kind === 'gram' ? 'gram' : (body.kind === 'stars' ? 'stars' : (body.kind === 'both' ? 'both' : ''));
       const id = String(body.id || '').trim();
       if (!kind || !/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad request' });
-      const ns = kind === 'gram' ? 'gramwd:' : 'starswd:';
+      const ns = kind === 'gram' ? 'gramwd:' : (kind === 'both' ? 'bothwd:' : 'starswd:');
       const getWd = async () => {
         const o = await packPipeline([['GET', tgKey(ns + id)]]);
         const raw = o && o[0] && o[0].result;
@@ -23335,7 +23528,7 @@ export async function tgHandler(req, res) {
       const stampMarker = async (rec, st) => {
         const tp = await tgGetPlayer(String(rec.tgId));
         if (!tp) return;
-        const mk = kind === 'stars' ? tp.starsWd : tp.gramWd;
+        const mk = kind === 'stars' ? tp.starsWd : (kind === 'both' ? tp.bothWd : tp.gramWd);
         if (mk && String(mk.id) === id) { mk.status = st; await tgSavePlayer(tp); }
       };
       let wd = await getWd();
@@ -23455,6 +23648,128 @@ export async function tgHandler(req, res) {
          post changes nothing — the record stands paid). */
       try { await tgPayoutChannelPost(wd, 'gram'); } catch (e) { console.error('payout channel post failed:', e && e.message); }
       return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
+    }
+
+    /* Combined-withdrawal mark-paid (GG-8D01FC): OWNER
+       ONLY. The tgGramWithdrawMarkPaid discipline on the
+       combined namespace (tg:bothwd): records a combined
+       withdrawal the owner has ALREADY paid — ONE GRAM
+       transfer of the record's single NET — from his own
+       wallet (the page sends from his TON Connect wallet
+       and reports here only after the wallet confirms).
+       Idempotent: an already-paid record is a no-op. The
+       'paying' lock completes here exactly like a pending
+       record (the GG-272DBB paylock DEL mutex and the
+       GG-FB2F29 cancel-claim guard ride along verbatim),
+       and paying clears the player's combined marker.
+       Test mode refuses, like every payout mark here. */
+    if (action === 'tgBothWithdrawMarkPaid') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
+      const id = String(body.id || '').trim();
+      if (!/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const out = await packPipeline([['GET', tgKey('bothwd:' + id)]]);
+      const raw = out && out[0] && out[0].result;
+      let wd = null;
+      if (raw) { try { wd = JSON.parse(raw); } catch (e) { /* fall through */ } }
+      if (!wd) return res.status(404).json({ ok: false, error: 'not found' });
+      if (wd.status === 'paid') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
+      if (wd.status !== 'pending' && wd.status !== 'paying') return res.status(409).json({ ok: false, error: 'not pending' });
+      const cxB = await packPipeline([['GET', tgKey('bothwd:cancel:' + id)]]);
+      if (cxB && cxB[0] && cxB[0].result) return res.status(409).json({ ok: false, error: 'cancel in progress' });
+      if (wd.status === 'paying') {
+        const delB = await packPipeline([['DEL', tgKey('bothwd:paylock:' + id)]]);
+        if (!(delB && delB[0] && Number(delB[0].result) > 0)) return res.status(409).json({ ok: false, error: 'payment in progress' });
+      }
+      wd.status = 'paid';
+      wd.paidAt = Date.now();
+      wd.txRef = String(body.txRef || '').slice(0, 128);
+      wd.paidBy = uid;
+      await packPipeline([['SET', tgKey('bothwd:' + id), JSON.stringify(wd)]]);
+      const tp = await tgGetPlayer(String(wd.tgId));
+      if (tp && tp.bothWd && String(tp.bothWd.id) === id) {
+        tp.bothWd = null;
+        await tgSavePlayer(tp);
+      }
+      /* GG-892BC4: the paid announcement, as on both old
+         kinds (inert while payChannel is blank). */
+      try { await tgPayoutChannelPost(wd, 'both'); } catch (e) { console.error('payout channel post failed:', e && e.message); }
+      return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
+    }
+
+    /* Combined-withdrawal cancel (GG-8D01FC): OWNER ONLY.
+       The tgStarsWithdrawCancel discipline on the combined
+       namespace: reverses a PENDING combined withdrawal
+       the owner has NOT paid — BOTH legs go back onto the
+       player's balances, each in its ORIGINAL kind (Stars
+       as Stars, GRAM as GRAM), the combined marker clears,
+       the record flips to 'cancelled' (which is also the
+       whole weekly-cap release — tgWdWeekUsageNano sums
+       pending/paid/paying only), and the Swamp accrual
+       reverses by the milli figure STAMPED on the record
+       at request time (swampMilli — exact whatever the
+       rate did since; the live-rate re-conversion is only
+       the fallback for a record without the stamp).
+       Exactly once: the NX claim on the cancel key elects
+       the one canceller before any credit moves, and the
+       record is re-read under the claim (the GG-FB2F29 /
+       GG-272DBB discipline). A PAID record can never be
+       cancelled (409 already_paid); a LOCKED one refuses
+       distinctly (paying_in_progress — release it first).
+       Test mode refuses, like every payout action here. */
+    if (action === 'tgBothWithdrawCancel') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
+      const id = String(body.id || '').trim();
+      if (!/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const out = await packPipeline([['GET', tgKey('bothwd:' + id)]]);
+      const raw = out && out[0] && out[0].result;
+      let wd = null;
+      if (raw) { try { wd = JSON.parse(raw); } catch (e) { /* fall through */ } }
+      if (!wd) return res.status(404).json({ ok: false, error: 'not found' });
+      if (wd.status === 'cancelled') return res.status(200).json({ ok: true, tg: true, withdrawal: wd, already: true });
+      if (wd.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+      if (wd.status === 'paying') return res.status(409).json({ ok: false, error: 'paying_in_progress' });
+      if (wd.status !== 'pending') return res.status(409).json({ ok: false, error: 'not pending' });
+      const claim = await packPipeline([['SET', tgKey('bothwd:cancel:' + id), '1', 'NX']]);
+      if (!(claim && claim[0] && claim[0].result)) {
+        const again = await packPipeline([['GET', tgKey('bothwd:' + id)]]);
+        const raw2 = again && again[0] && again[0].result;
+        let wd2 = null;
+        if (raw2) { try { wd2 = JSON.parse(raw2); } catch (e) { /* fall through */ } }
+        if (wd2 && wd2.status === 'cancelled') return res.status(200).json({ ok: true, tg: true, withdrawal: wd2, already: true });
+        return res.status(409).json({ ok: false, error: 'cancel in progress' });
+      }
+      {
+        const again = await packPipeline([['GET', tgKey('bothwd:' + id)]]);
+        const raw3 = again && again[0] && again[0].result;
+        let wd3 = null;
+        if (raw3) { try { wd3 = JSON.parse(raw3); } catch (e) { /* fall through */ } }
+        if (!wd3 || wd3.status !== 'pending') {
+          await packPipeline([['DEL', tgKey('bothwd:cancel:' + id)]]);
+          if (wd3 && wd3.status === 'paying') return res.status(409).json({ ok: false, error: 'paying_in_progress' });
+          if (wd3 && wd3.status === 'paid') return res.status(409).json({ ok: false, error: 'already_paid' });
+          if (wd3 && wd3.status === 'cancelled') return res.status(200).json({ ok: true, tg: true, withdrawal: wd3, already: true });
+          return res.status(409).json({ ok: false, error: 'not pending' });
+        }
+        wd = wd3;
+      }
+      const tp = (await tgGetPlayer(String(wd.tgId))) || tgBlankPlayer(String(wd.tgId), Date.now());
+      tp.stars = Math.max(0, Math.floor(Number(tp.stars) || 0)) + Math.floor(Number(wd.stars) || 0);
+      tp.gram = Math.max(0, Math.floor(Number(tp.gram) || 0)) + Math.max(0, Math.floor(Number(wd.gramNano) || 0));
+      if (tp.bothWd && String(tp.bothWd.id) === id) tp.bothWd = null;
+      await tgSavePlayer(tp);
+      let unMilliB = Math.max(0, Math.floor(Number(wd.swampMilli) || 0));
+      if (!unMilliB && Number(wd.feeNano)) {
+        const prices = await tgGetPrices();
+        unMilliB = tgSwampMilliFromNano(Number(wd.feeNano), prices);
+      }
+      await tgSwampUnaccrue('wd:' + id, unMilliB, wd.evoFee ? 'evoWd' : 'wd');
+      wd.status = 'cancelled';
+      wd.cancelledAt = Date.now();
+      wd.cancelledBy = uid;
+      await packPipeline([['SET', tgKey('bothwd:' + id), JSON.stringify(wd)]]);
+      return res.status(200).json({ ok: true, tg: true, withdrawal: wd, unaccruedMilli: unMilliB });
     }
 
     /* Withdrawal-number BACKFILL (GG-31277D): OWNER ONLY,
@@ -23584,6 +23899,30 @@ export async function tgHandler(req, res) {
           /* GG-31277D: the withdrawal's number + memo, as above. */
           wdNo: Math.floor(Number(w.wdNo) || 0), memo: tgWithdrawalMemo(w),
         }));
+      /* GG-8D01FC: the pending COMBINED withdrawals ride
+         the same response as their OWN rows — one payout of
+         the single NET GRAM per row, with BOTH legs and the
+         execution-time rate spelled out so the owner sees
+         exactly what the one transfer settles (the fee and
+         minimum were settled at request time and are never
+         recomputed here). Locked rows ride along, as on
+         both old kinds. */
+      const bothWithdrawals = (await tgBothWdAll())
+        .filter(w => w && (w.status === 'pending' || w.status === 'paying'))
+        .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
+        .map(w => ({
+          id: String(w.id || ''), tgId: String(w.tgId || ''), name: String(w.name || ''), status: w.status === 'paying' ? 'paying' : 'pending',
+          stars: Math.floor(Number(w.stars) || 0),
+          gramNano: String(w.gramNano || '0'), gramTon: Number(w.gramNano || 0) / 1e9,
+          starsGrossNano: String(w.starsGrossNano || '0'), starsGrossTon: Number(w.starsGrossNano || 0) / 1e9,
+          rateTon: Number(w.rateTon || 0),
+          grossNano: String(w.grossNano || '0'), feeNano: String(w.feeNano || '0'),
+          grossTon: Number(w.grossNano || 0) / 1e9, feeTon: Number(w.feeNano || 0) / 1e9,
+          netTon: Number(w.netNano || 0) / 1e9, netNano: String(w.netNano || '0'),
+          wallet: String(w.wallet || ''), at: Number(w.at || 0),
+          /* GG-31277D: the withdrawal's number + memo, as above. */
+          wdNo: Math.floor(Number(w.wdNo) || 0), memo: tgWithdrawalMemo(w),
+        }));
       /* GG-5608EF: the real-time ACCUMULATED balances — one
          row per player who right now holds a withdrawable
          balance: the GRAM bounty balance (the `gram` field,
@@ -23660,6 +23999,7 @@ export async function tgHandler(req, res) {
         totalTon: d.totalTon, totalNano: d.totalNano,
         starWithdrawals,
         gramWithdrawals,
+        bothWithdrawals,
         balances,
       });
     }
@@ -23748,6 +24088,27 @@ export async function tgHandler(req, res) {
         if (st === 'paid') wdGramNano += Number(gramNano) || 0;
         rows.push({
           type: 'wd', kind: 'gram', id: String(wd.id || ''), gramNano,
+          feeNano: String(wd.feeNano || '0'), netNano: String(wd.netNano || '0'),
+          feePct: Number(wd.feePct || 0), wdNo: Math.floor(Number(wd.wdNo) || 0),
+          at: Number(wd.at || 0), paidAt: Number(wd.paidAt || 0), status: st,
+        });
+      }
+      /* GG-8D01FC: the player's COMBINED withdrawals ride
+         the same history — one row per request carrying
+         BOTH legs (the Stars leg counts toward the ⭐
+         withdrawn total and the GRAM leg toward the 💎
+         one when paid: the totals stay per-unit, never
+         mixed, exactly as the two old kinds keep them). */
+      const bwd = await tgBothWdAll();
+      for (const wd of bwd) {
+        if (!wd || typeof wd !== 'object') continue;
+        if (String(wd.tgId || '') !== String(uid)) continue;
+        const st = wd.status === 'paid' ? 'paid' : (wd.status === 'cancelled' ? 'cancelled' : (wd.status === 'paying' ? 'paying' : 'pending'));
+        const stars = Math.max(0, Math.floor(Number(wd.stars) || 0));
+        const gramNano = String(wd.gramNano || '0');
+        if (st === 'paid') { wdStars += stars; wdGramNano += Number(gramNano) || 0; }
+        rows.push({
+          type: 'wd', kind: 'both', id: String(wd.id || ''), stars, gramNano,
           feeNano: String(wd.feeNano || '0'), netNano: String(wd.netNano || '0'),
           feePct: Number(wd.feePct || 0), wdNo: Math.floor(Number(wd.wdNo) || 0),
           at: Number(wd.at || 0), paidAt: Number(wd.paidAt || 0), status: st,

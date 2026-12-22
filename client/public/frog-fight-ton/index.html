@@ -1059,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.17';
+window.GAME_VERSION = '1.0.18';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1324,6 +1324,12 @@ window.GAME_VERSION = '1.0.17';
 #fflSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #fflSheet.open{display:flex}
 #fflSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+/* GG-8D01FC: the ONE-withdrawal sheet (#tgWdSheet) — the same
+   bottom-sheet family as #fflSheet, same z-step (415). The
+   balances module renders its figures and wires open/close. */
+#tgWdSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#tgWdSheet.open{display:flex}
+#tgWdSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 body.playing #tgStrip{display:none!important}
 </style>
 <div id="tgStrip" aria-label="Balances">
@@ -2520,6 +2526,27 @@ body.playing #tgStrip{display:none!important}
     </div>
   </div>
 
+<!-- WITHDRAW SHEET (GG-8D01FC, Goliath): ONE "Retirar" button
+     in the 🎒 wallet card opens this sheet — the player's
+     whole withdrawable balance as ONE GRAM figure (his GRAM
+     plus his Stars converted at the game's live rate), the
+     breakdown, the fee, the net and the weekly-cap line,
+     then one Confirm that fires the server's combined
+     withdrawal (tgWithdraw — the server is the final word
+     on every figure). The balances module renders and wires
+     it; the sheet carries no wording about who pays —
+     withdrawals are simply processed in GRAM. -->
+  <div id="tgWdSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b>💸 <span id="tgWdSheetTitle">RETIRAR</span></b><button type="button" id="tgWdSheetClose" aria-label="Close">✖</button></div>
+      <p class="note" id="tgWdSheetHead" style="font-weight:800;font-size:15px"></p>
+      <div id="tgWdSheetBody" class="note" style="line-height:1.55"></div>
+      <div id="tgWdSheetWeek" class="note" style="margin-top:4px"></div>
+      <button type="button" class="btn gold" id="tgWdConfirmBtn" style="width:100%;margin-top:10px">✔ Confirmar retiro</button>
+      <div id="tgWdSheetMsg" class="note" style="margin-top:6px"></div>
+    </div>
+  </div>
+
 <!-- BOOST SHOP LIST SHEET (GG-372765, Goliath): the market
      folder's overlay — one category's items in rows (thumbnail,
      name, price, effect, BUY), one under another. Same
@@ -2995,8 +3022,8 @@ Object.assign(I.es,{ffmktBuyNft:"COMPRAR NFT",ffmktMineTitle:"MIS PUBLICACIONES"
 /* Daily lives + Life Box (Goliath, Nov 24, 2026) — EN + ES full;
    other languages fall back to English via t(), the same pattern
    as the ffb feature block. */
-Object.assign(I.en,{fflLives:"LIVES",fflBoxTitle:"LIFE BOX — +10 LIVES",fflBoxNote:"10 extra lives for today — ⭐ 1 paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.",fflBuyBtn:"BUY LIFE BOX — ⭐ 1",fflTip:"1 life = 1 full run — all 7 rivals, King included",fflNone:"❤️ No lives left today — starting a run costs 1 life, and one run takes you through all 7 rivals. Buy a Life Box in the Market (☰ MENU) or come back tomorrow for 20 fresh lives.",fflYourLives:"Your lives today: {a}",fflBought:"Life boxes today: {a}/2",fflOnItsWay:" · 1 box on its way",fflNeedWallet:"Look up or connect your Terra wallet to see your lives.",fflConnectFirst:"🔗 Connect your wallet above first — buying needs a wallet that can sign the payment.",fflPaying:"✍️ Sending ⭐ 1 — approve it in your wallet…",fflPaid:"✅ Paid! Your 10 lives land as soon as the payment is confirmed (a few minutes). Tx: ",fflCredited:"✅ +10 lives credited — you now have {a} lives today.",fflLimit:"You already have 2 life boxes today — that's the daily max. More tomorrow!",fflFailed:"❌ This order could not be completed: ",fflChecking:"Checking your payment…"});
-Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",fflBoxNote:"10 vidas extra para hoy — ⭐ 1 pagados a la billetera de recompensas de Frog Fight. 1 vida = 1 ronda completa (los 7 rivales, Rey incluido). NO es un NFT: tus vidas se acreditan a tu cuenta en cuanto tu pago llega a la blockchain (unos minutos). Máximo 2 cajas por día.",fflBuyBtn:"COMPRAR CAJA DE VIDAS — ⭐ 1",fflTip:"1 vida = 1 ronda completa — los 7 rivales, Rey incluido",fflNone:"❤️ No te quedan vidas hoy — cada ronda cuesta 1 vida, y una ronda son los 7 rivales completos. Compra una Caja de Vidas en el Mercado (☰ MENÚ) o vuelve mañana por 20 vidas nuevas.",fflYourLives:"Tus vidas hoy: {a}",fflBought:"Cajas de vidas hoy: {a}/2",fflOnItsWay:" · 1 caja en camino",fflNeedWallet:"Busca o conecta tu billetera Terra para ver tus vidas.",fflConnectFirst:"🔗 Primero conecta tu billetera arriba — para comprar necesitas una billetera que pueda firmar el pago.",fflPaying:"✍️ Enviando ⭐ 1 — apruébalo en tu billetera…",fflPaid:"✅ ¡Pagado! Tus 10 vidas llegan en cuanto se confirme el pago (unos minutos). Tx: ",fflCredited:"✅ +10 vidas acreditadas — ahora tienes {a} vidas hoy.",fflLimit:"Ya tienes 2 cajas de vidas hoy — es el máximo diario. ¡Mañana más!",fflFailed:"❌ Esta orden no pudo completarse: ",fflChecking:"Comprobando tu pago…"});
+Object.assign(I.en,{fflLives:"LIVES",fflBoxTitle:"LIFE BOX — +10 LIVES",fflBoxNote:"10 extra lives for today — ⭐ 1 paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.",fflBuyBtn:"BUY LIFE BOX — ⭐ 1",fflTip:"1 life = 1 full run — all 7 rivals, King included",fflNone:"❤️ No lives left today — starting a run costs 1 life, and one run takes you through all 7 rivals. Buy a Life Box with the + next to your lives ❤️ or come back tomorrow for 20 fresh lives.",fflYourLives:"Your lives today: {a}",fflBought:"Life boxes today: {a}/2",fflOnItsWay:" · 1 box on its way",fflNeedWallet:"Look up or connect your Terra wallet to see your lives.",fflConnectFirst:"🔗 Connect your wallet above first — buying needs a wallet that can sign the payment.",fflPaying:"✍️ Sending ⭐ 1 — approve it in your wallet…",fflPaid:"✅ Paid! Your 10 lives land as soon as the payment is confirmed (a few minutes). Tx: ",fflCredited:"✅ +10 lives credited — you now have {a} lives today.",fflLimit:"You already have 2 life boxes today — that's the daily max. More tomorrow!",fflFailed:"❌ This order could not be completed: ",fflChecking:"Checking your payment…"});
+Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",fflBoxNote:"10 vidas extra para hoy — ⭐ 1 pagados a la billetera de recompensas de Frog Fight. 1 vida = 1 ronda completa (los 7 rivales, Rey incluido). NO es un NFT: tus vidas se acreditan a tu cuenta en cuanto tu pago llega a la blockchain (unos minutos). Máximo 2 cajas por día.",fflBuyBtn:"COMPRAR CAJA DE VIDAS — ⭐ 1",fflTip:"1 vida = 1 ronda completa — los 7 rivales, Rey incluido",fflNone:"❤️ No te quedan vidas hoy — cada ronda cuesta 1 vida, y una ronda son los 7 rivales completos. Compra una Caja de Vidas con el + junto a tus vidas ❤️ o vuelve mañana por 20 vidas nuevas.",fflYourLives:"Tus vidas hoy: {a}",fflBought:"Cajas de vidas hoy: {a}/2",fflOnItsWay:" · 1 caja en camino",fflNeedWallet:"Busca o conecta tu billetera Terra para ver tus vidas.",fflConnectFirst:"🔗 Primero conecta tu billetera arriba — para comprar necesitas una billetera que pueda firmar el pago.",fflPaying:"✍️ Enviando ⭐ 1 — apruébalo en tu billetera…",fflPaid:"✅ ¡Pagado! Tus 10 vidas llegan en cuanto se confirme el pago (unos minutos). Tx: ",fflCredited:"✅ +10 vidas acreditadas — ahora tienes {a} vidas hoy.",fflLimit:"Ya tienes 2 cajas de vidas hoy — es el máximo diario. ¡Mañana más!",fflFailed:"❌ Esta orden no pudo completarse: ",fflChecking:"Comprobando tu pago…"});
 /* Daily mission (Goliath GG-0438EB, Nov 25, 2026) — EN + ES full;
    other languages fall back to English via t(). The card never
    claims the like/retweet is verified: X gives us no way to check,
@@ -3117,11 +3144,11 @@ Object.assign(I.zh,{potTitle:"周一支付",potLabel:"待支付奖励总额",pot
   }
   Object.assign(I.en, {
     discTabTxt: "Your spawn are DISCOUNT CREDIT — only for players who don't own a Frog Fight NFT yet: when you buy yours they take up to 50% off its price (floor price ⭐ 179). The 💎 GRAM figure is only the reference for how much discount you have accumulated — spawn are never exchanged for GRAM and there is no self-serve withdrawal.",
-    discTabPay: "Owner payouts: at each monthly cycle close, the owner pays the accumulated GRAM ONLY to players holding a Frog Fight GRAM collection NFT in their wallet (verified on-chain when paying).",
+    discTabPay: "Spawn are never paid out in GRAM — they are discount credit only.",
   });
   Object.assign(I.es, {
     discTabTxt: "Tus huevas son CRÉDITO DE DESCUENTO — solo para jugadores que aún no tienen un NFT de Frog Fight: al comprar el tuyo descuentan hasta el 50% de su precio (precio mínimo ⭐ 179). El valor en 💎 GRAM es solo la referencia de cuánto descuento llevas acumulado — las huevas nunca se cambian por GRAM y no hay retiro por tu cuenta.",
-    discTabPay: "Pagos del dueño: al cierre de cada ciclo mensual, el dueño paga en GRAM lo acumulado SOLO a los jugadores que tengan un NFT de la colección Frog Fight GRAM en su billetera (se verifica en cadena al pagar).",
+    discTabPay: "Las huevas nunca se pagan en GRAM — son solo crédito de descuento.",
   });
 })();
 
@@ -8174,7 +8201,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '77cc61-1';
+const PVP_BUILD = '8d01fc-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -12273,6 +12300,7 @@ discountMaxPct of the price);
       begun: '🔒 Retiro bloqueado — ya está en proceso de pago; el jugador no puede cancelarlo.',
       released: '↩️ Retiro liberado — vuelve a estar pendiente.',
       cancelWd: 'Anular', cancelledWd: '↩️ Retiro anulado — las Stars volvieron al saldo del jugador y la comisión salió del Fondo.',
+      cancelledBothWd: '↩️ Retiro anulado — las Stars y el GRAM volvieron a los saldos del jugador y la comisión salió del Fondo.',
       loading: 'Cargando…', loadFail: 'No cargó — toca Actualizar.',
       approve: '✍️ Aprueba el lote en tu billetera…',
       sent: '✅ Lote enviado y marcado como pagado.',
@@ -12292,6 +12320,7 @@ discountMaxPct of the price);
       begun: '🔒 Withdrawal locked — payment in progress; the player cannot cancel it.',
       released: '↩️ Withdrawal released — pending again.',
       cancelWd: 'Cancel', cancelledWd: '↩️ Withdrawal cancelled — the Stars are back in the player balance and the fee left the Fund.',
+      cancelledBothWd: '↩️ Withdrawal cancelled — the Stars and GRAM are back in the player balances and the fee left the Fund.',
       loading: 'Loading…', loadFail: 'It did not load — tap Refresh.',
       approve: '✍️ Approve the batch in your wallet…',
       sent: '✅ Batch sent and marked as paid.',
@@ -12454,6 +12483,42 @@ discountMaxPct of the price);
         payData.__gramBatches = gb;
       }
     }
+    /* GG-8D01FC: pending COMBINED withdrawals — the ONE
+       withdrawal a player requests today: both legs (his
+       GRAM at face value + his Stars at the rate stamped
+       on the record) under one gross, one fee and ONE net
+       payout. Their own rows and their own batches, the
+       same owner-signed pattern; the row is marked via
+       tgBothWithdrawMarkPaid. They never mix with the
+       other batches. */
+    var bwds = payData.bothWithdrawals || [];
+    if (bwds.length) {
+      var es4 = false; try { es4 = String(lang || 'en').slice(0, 2) === 'es'; } catch (e) {}
+      h += '<div style="margin-top:14px;color:#ffe9a8;font-weight:800">' + (es4 ? '💸 RETIROS COMBINADOS — PENDIENTES' : '💸 COMBINED WITHDRAWALS — PENDING') + '</div>';
+      h += '<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px">';
+      bwds.forEach(function(w){
+        h += '<tr style="border-top:1px solid rgba(232,193,90,.18)">' +
+          '<td style="padding:4px">' + escH(w.name || ('#' + w.tgId)) + '<br><span style="color:#c5dbce;font-size:11px">' + escH(shortW(w.wallet)) + '</span>' +
+          (w.memo ? '<br><span style="color:#ffd98a;font-size:11px">🧾 ' + escH(w.memo) + '</span>' : '') + '</td>' +
+          '<td style="padding:4px;text-align:right">💰 ' + nanoToTonTxt(w.gramNano) + ' GRAM<br><span style="color:#c5dbce;font-size:11px">⭐ ' + Number(w.stars || 0).toLocaleString('en-US') + ' ≈ ' + nanoToTonTxt(w.starsGrossNano) + ' GRAM @ ' + escH(String(w.rateTon || '')) + '</span></td>' +
+          '<td style="padding:4px;text-align:right;color:#c5dbce">' + (es4 ? 'Bruto' : 'Gross') + ' ' + nanoToTonTxt(w.grossNano) + ' · −' + nanoToTonTxt(w.feeNano) + '</td>' +
+          '<td style="padding:4px;text-align:right;color:#ffe066;font-weight:800">💎 ' + nanoToTonTxt(w.netNano) + ' GRAM</td>' +
+          (window.__TG_TEST_MODE ? '' : '<td style="padding:4px;text-align:right">' + wdActionsHtml('both', w, L, true) + '</td>') + '</tr>';
+      });
+      h += '</table>';
+      if (!window.__TG_TEST_MODE) {
+        var bb = [];
+        /* GG-272DBB: pending rows only, as on both old kinds. */
+        var pendB = bwds.filter(function(w){ return w.status !== 'paying'; });
+        for (var bi = 0; bi < pendB.length; bi += 4) bb.push(pendB.slice(bi, bi + 4));
+        bb.forEach(function(batch, i){
+          var bn = 0n; batch.forEach(function(w){ bn += BigInt(String(w.netNano || '0')); });
+          h += '<button type="button" data-bbatch="' + i + '" style="margin-top:8px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' +
+            L.payBatch + ' 💸 ' + (i + 1) + ' — ' + batch.length + ' ' + L.payments + ' · 💎 ' + nanoToTonTxt(String(bn)) + ' GRAM</button>';
+        });
+        payData.__bothBatches = bb;
+      }
+    }
     /* GG-9D4349: in TEST MODE the send bridge is disabled — no
        batch buttons render at all (the batch senders refuse
        besides), so the owner's wallet can never be asked to
@@ -12462,6 +12527,10 @@ discountMaxPct of the price);
     body.innerHTML = h;
     body.querySelectorAll('[data-wdcancel]').forEach(function(btn){
       btn.addEventListener('click', function(){ cancelWd(btn.getAttribute('data-wdcancel'), btn); });
+    });
+    /* GG-8D01FC: the combined rows' cancel (two-leg return). */
+    body.querySelectorAll('[data-wdcancelboth]').forEach(function(btn){
+      btn.addEventListener('click', function(){ cancelBothWd(btn.getAttribute('data-wdcancelboth'), btn); });
     });
     /* GG-272DBB: the lock flow's three buttons. */
     body.querySelectorAll('[data-wdbegin]').forEach(function(btn){
@@ -12480,6 +12549,10 @@ discountMaxPct of the price);
     (payData.__gramBatches || []).forEach(function(batch, i){
       var btn = body.querySelector('[data-gbatch="' + i + '"]');
       if (btn) btn.addEventListener('click', function(){ payGramBatch(batch, btn); });
+    });
+    (payData.__bothBatches || []).forEach(function(batch, i){
+      var btn = body.querySelector('[data-bbatch="' + i + '"]');
+      if (btn) btn.addEventListener('click', function(){ payBothBatch(batch, btn); });
     });
   }
   /* GG-114EA6: pay one GRAM-withdrawal batch from the owner's
@@ -12559,7 +12632,10 @@ discountMaxPct of the price);
         '<button type="button" data-wdrelease="' + escH(w.id) + '" data-wdkind="' + kind + '" style="' + btn + 'margin-top:4px;border:1px solid rgba(255,150,130,.65);background:#5c2317;color:#ffd9d2">' + L.releaseWd + '</button>';
     }
     var h = '<button type="button" data-wdbegin="' + escH(w.id) + '" data-wdkind="' + kind + '" style="' + btn + 'border:1px solid rgba(120,255,170,.65);background:#175c2c;color:#eafff1">' + L.payBegin + '</button>';
-    if (withCancel) h += ' <button type="button" data-wdcancel="' + escH(w.id) + '" style="' + btn + 'border:1px solid rgba(255,150,130,.65);background:#5c2317;color:#ffd9d2">' + L.cancelWd + '</button>';
+    /* GG-8D01FC: a combined row's cancel rides its own
+       attribute — its server action is tgBothWithdrawCancel
+       (the two-leg return), not the Stars-only one. */
+    if (withCancel) h += ' <button type="button" ' + (kind === 'both' ? 'data-wdcancelboth' : 'data-wdcancel') + '="' + escH(w.id) + '" style="' + btn + 'border:1px solid rgba(255,150,130,.65);background:#5c2317;color:#ffd9d2">' + L.cancelWd + '</button>';
     return h;
   }
   /* GG-272DBB: lock ONE pending withdrawal — the owner is
@@ -12597,7 +12673,7 @@ discountMaxPct of the price);
     if (window.__TG_TEST_MODE) { payLine(payStrings().testMode); return; }
     if (payBusy || !payData) return;
     var L = payStrings();
-    var list = kind === 'gram' ? (payData.gramWithdrawals || []) : (payData.starWithdrawals || []);
+    var list = kind === 'gram' ? (payData.gramWithdrawals || []) : (kind === 'both' ? (payData.bothWithdrawals || []) : (payData.starWithdrawals || []));
     var w = null;
     list.forEach(function(x){ if (String(x.id) === String(id)) w = x; });
     if (!w) { loadPayTable(); return; }
@@ -12608,7 +12684,7 @@ discountMaxPct of the price);
     var tx = { validUntil: Math.floor(Date.now() / 1000) + 600, messages: [{ address: w.wallet, amount: String(w.netNano) }] };
     window.__tonSendTx(tx).then(function(res){
       var ref = (res && res.boc) ? String(res.boc).slice(0, 44) : 'sent';
-      return call(kind === 'gram' ? 'tgGramWithdrawMarkPaid' : 'tgStarsWithdrawMarkPaid', { id: w.id, txRef: ref }).then(function(){
+      return call(kind === 'gram' ? 'tgGramWithdrawMarkPaid' : (kind === 'both' ? 'tgBothWithdrawMarkPaid' : 'tgStarsWithdrawMarkPaid'), { id: w.id, txRef: ref }).then(function(){
         payBusy = false;
         loadPayTable();
         payLine(L.sent);
@@ -12634,6 +12710,58 @@ discountMaxPct of the price);
       var ok = !!(res.d && res.d.ok);
       loadPayTable();
       if (ok) payLine(payStrings().cancelledWd);
+    }).catch(function(){
+      payBusy = false;
+      loadPayTable();
+    });
+  }
+  /* GG-8D01FC: pay one COMBINED-withdrawal batch from the
+     owner's own wallet (the single NET GRAM per row), then
+     mark each row paid via tgBothWithdrawMarkPaid. A
+     cancelled send marks NOTHING — the payWdBatch
+     discipline, third queue. */
+  function payBothBatch(batch, btn){
+    if (window.__TG_TEST_MODE) { payLine(payStrings().testMode); return; }
+    if (payBusy || !payData) return;
+    var L = payStrings();
+    if (typeof window.__tonSendTx !== 'function') { payLine(L.noSender); return; }
+    payBusy = true;
+    if (btn) btn.disabled = true;
+    payLine(L.approve);
+    var msgs = batch.map(function(w){ return { address: w.wallet, amount: String(w.netNano) }; });
+    var tx = { validUntil: Math.floor(Date.now() / 1000) + 600, messages: msgs };
+    window.__tonSendTx(tx).then(function(res){
+      var ref = (res && res.boc) ? String(res.boc).slice(0, 44) : 'sent';
+      var chain = Promise.resolve();
+      batch.forEach(function(w){
+        chain = chain.then(function(){ return call('tgBothWithdrawMarkPaid', { id: w.id, txRef: ref }); });
+      });
+      return chain.then(function(){
+        payBusy = false;
+        loadPayTable();
+        payLine(L.sent);
+      });
+    }).catch(function(){
+      payBusy = false;
+      payLine(L.cancelled);
+    });
+  }
+  /* GG-8D01FC: cancel ONE pending COMBINED withdrawal —
+     no wallet send is involved (the owner has not paid it
+     yet). The server returns BOTH legs to the player's
+     balances (Stars as Stars, GRAM as GRAM), clears his
+     combined marker and un-accrues the Swamp fee
+     (tgBothWithdrawCancel); the table reloads either way. */
+  function cancelBothWd(id, btn){
+    if (window.__TG_TEST_MODE) { payLine(payStrings().testMode); return; }
+    if (payBusy || !payData) return;
+    payBusy = true;
+    if (btn) btn.disabled = true;
+    call('tgBothWithdrawCancel', { id: id }).then(function(res){
+      payBusy = false;
+      var ok = !!(res.d && res.d.ok);
+      loadPayTable();
+      if (ok) payLine(payStrings().cancelledBothWd);
     }).catch(function(){
       payBusy = false;
       loadPayTable();
@@ -12821,9 +12949,18 @@ discountMaxPct of the price);
      balance — the same read-only toncenter → tonapi pattern
      the TON bar and the payment sheet use. No wallet → "—".
    What stayed in the 🎒 card (#tgBalBox, inside #walletCard)
-   is ONLY the two withdrawal rows (Stars balance → GRAM and
-   GRAM bounty → GRAM), built lazily below and shown only when
-   there is something to withdraw or a withdrawal is pending.
+   is ONLY the withdrawal row, built lazily below and shown
+   only when there is something to withdraw or a withdrawal
+   is pending. GG-8D01FC: the two old per-balance rows
+   (Stars → GRAM, GRAM bounty → GRAM) are ONE row now — a
+   single "💸 Retirar" button that opens #tgWdSheet with the
+   player's whole withdrawable balance as one GRAM figure
+   (GRAM + Stars at the live rate), the breakdown, the fee,
+   the net and the weekly-cap line; its Confirm fires the
+   server's combined withdrawal (tgWithdraw). A pending
+   withdrawal of any kind (the combined one, or a legacy
+   Stars/GRAM one still in flight) renders its status line
+   and its cancel block in the same row.
    State arrives through window.__tgBalApply (the tg module's
    applyState pushes every tg response here) and through a
    window.__tonWallet watch for the wallet side. GG-16588F:
@@ -12857,12 +12994,19 @@ discountMaxPct of the price);
      (credited by completed P2P sales) and can be withdrawn:
      starsWd mirrors the player's pending withdrawal summary
      from tgPublic (null = none); wdMsg is a transient line. */
-  var starsWd = null, wdBusy = false, wdMsg = '';
+  var starsWd = null;
   /* GG-114EA6: the in-game GRAM balance (King-kill bounty) —
      gramNano is the server-held integer-nanogram figure from
      tgPublic (null = no state yet); gramWd mirrors the
      player's pending GRAM withdrawal summary. */
-  var gramNano = null, gramWd = null, gramWdBusy = false, gramWdMsg = '';
+  var gramNano = null, gramWd = null;
+  /* GG-8D01FC: the player's pending COMBINED withdrawal
+     summary (bothWd, from tgPublic) and the ONE withdrawal
+     row's transient state — wdBusy while the combined
+     confirm is in flight, wdMsg a transient answer line
+     under the row (the sheet carries its own message line
+     while it is open). */
+  var bothWd = null, wdAllBusy = false, wdMsg = '';
   /* GG-FB2F29: the player's OWN cancel of a pending
      withdrawal — wdCxArm holds the kind whose confirm step
      is showing ('' = none); wdCxMsg/wdCxMsgKind carry a
@@ -12970,13 +13114,14 @@ discountMaxPct of the price);
         if (pv) pv.textContent = (pts === null) ? '—' : String(pts);
       }
     }
-    /* The 🎒 card keeps ONLY the withdrawal rows: the box
-       shows when a withdrawal exists to make or is pending. */
+    /* The 🎒 card keeps ONLY the withdrawal row (GG-8D01FC:
+       ONE row for every kind): the box shows when a
+       withdrawal exists to make or is pending. */
     var box = document.getElementById('tgBalBox');
     if (box) {
-      var showBox = !!((stars !== null && stars > 0) || starsWd || (gramNano !== null && gramNano > 0) || gramWd);
+      var showBox = !!((stars !== null && stars > 0) || starsWd || (gramNano !== null && gramNano > 0) || gramWd || bothWd);
       box.style.display = showBox ? '' : 'none';
-      if (showBox) { renderWd(box); renderGramWd(box); }
+      if (showBox) { renderWithdraw(box); }
     }
   }
   /* GG-FB2F29: the cancel block under a pending withdrawal
@@ -12989,9 +13134,13 @@ discountMaxPct of the price);
     var es = lg() === 'es';
     var wrap = document.createElement('div');
     wrap.style.cssText = 'margin-top:6px';
+    /* GG-8D01FC: a combined withdrawal's cancel names BOTH
+       legs — each returns in its own kind. */
     var amtTxt = kind === 'stars'
       ? ('⭐ ' + (starsWd ? starsWd.stars : 0))
-      : ('💰 ' + fmtGramNano(gramWd ? gramWd.gramNano : 0) + ' GRAM');
+      : (kind === 'both'
+        ? ('⭐ ' + (bothWd ? bothWd.stars : 0) + ' + 💰 ' + fmtGramNano(bothWd ? bothWd.gramNano : 0) + ' GRAM')
+        : ('💰 ' + fmtGramNano(gramWd ? gramWd.gramNano : 0) + ' GRAM'));
     if (wdCxArm !== kind) {
       var b = document.createElement('button');
       b.type = 'button';
@@ -13038,7 +13187,7 @@ discountMaxPct of the price);
   }
   function doWdCancel(kind){
     if (wdCxBusy) return;
-    var rec = kind === 'stars' ? starsWd : gramWd;
+    var rec = kind === 'stars' ? starsWd : (kind === 'both' ? bothWd : gramWd);
     if (!rec || !rec.id) { wdCxArm = ''; render(); return; }
     wdCxBusy = true; render();
     fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgWithdrawCancelMine', initData: INIT, kind: kind, id: rec.id }) })
@@ -13053,6 +13202,7 @@ discountMaxPct of the price);
           starsWd = d.starsWd || null;
           gramNano = Math.max(0, Math.floor(Number(d.gram) || 0));
           gramWd = d.gramWd || null;
+          bothWd = d.bothWd || null;
           if (d.wdWeek && typeof d.wdWeek === 'object') wdWeek = d.wdWeek;
           wdCxMsg = ''; wdCxMsgKind = '';
           if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
@@ -13073,63 +13223,118 @@ discountMaxPct of the price);
       })
       .catch(function(){ wdCxBusy = false; wdCxArm = ''; wdCxMsgKind = kind; wdCxMsg = lg() === 'es' ? 'No se pudo cancelar. Inténtalo de nuevo.' : 'The cancellation failed. Try again.'; render(); });
   }
-  /* GG-114EA6: the GRAM withdrawal row — built lazily inside
-     the balances box, the renderWd discipline: pending → the
-     request's figures; balance > 0 → a withdraw button (the
-     server applies the owner's fee/minimum config 1:1 in
-     GRAM; a below-min answer comes back with the real figures
-     and is shown). */
-  function renderGramWd(box){
-    var row = document.getElementById('tgBalGramWdRow');
-    if (!gramWd && !(gramNano > 0)) { if (row) row.style.display = 'none'; return; }
+  /* GG-8D01FC: THE withdrawal row — one row for every
+     kind, built lazily inside the balances box. A pending
+     withdrawal (the combined one, or a legacy Stars/GRAM
+     one still in flight from before this build) renders
+     its status line and — while it is not locked — its
+     cancel block. With nothing pending, the row is ONE
+     "💸 Retirar" button opening #tgWdSheet: the player's
+     whole withdrawable balance as ONE GRAM figure (the
+     server recalculates it at confirm time — the sheet
+     shows the same live math for review), the breakdown,
+     the fee, the net, the weekly-cap line, and one
+     Confirm. No line here says who pays a withdrawal or
+     from whose wallet: a withdrawal is simply processed
+     in GRAM (Goliath's wording rule). */
+  function wdFigures(){
+    var P = window.__tgPrices || {};
+    var rate = (typeof window.tgStarRate === 'function') ? window.tgStarRate() : (Number(P.starValueTon) || 0.01);
+    var feePct = Number.isFinite(Number(P.withdrawFeePct)) ? Number(P.withdrawFeePct) : 5;
+    var minTon = Number.isFinite(Number(P.withdrawMinTon)) ? Number(P.withdrawMinTon) : 0.1;
+    var s = Math.max(0, Math.floor(Number(stars) || 0));
+    var g = Math.max(0, Math.floor(Number(gramNano) || 0));
+    var starsGross = s * Math.round(rate * 1e6) * 1000;
+    var gross = g + starsGross;
+    var fee = Number((BigInt(gross) * BigInt(Math.round(feePct * 1e6))) / 100000000n);
+    return { stars: s, gramNano: g, rate: rate, feePct: feePct, minTon: minTon, minNano: Math.round(minTon * 1e9), starsGrossNano: starsGross, grossNano: gross, feeNano: fee, netNano: gross - fee };
+  }
+  function renderWithdraw(box){
+    var row = document.getElementById('tgBalWdRow');
+    var anyBal = (stars !== null && stars > 0) || (gramNano !== null && gramNano > 0);
+    if (!bothWd && !starsWd && !gramWd && !anyBal) { if (row) row.style.display = 'none'; return; }
     if (!row) {
       row = document.createElement('div');
-      row.id = 'tgBalGramWdRow';
+      row.id = 'tgBalWdRow';
       row.style.cssText = 'margin-top:8px;border-top:1px dashed rgba(255,255,255,.18);padding-top:8px';
       box.appendChild(row);
     }
     row.style.display = '';
     var es = lg() === 'es';
-    if (gramWd) {
-      row.innerHTML = '';
-      var p = document.createElement('div');
-      p.className = 'note';
-      /* GG-31277D: the request's number rides the line — the
-         same #N as its memo (Frog-Fight withdrawal #N). */
-      var gNo = Number(gramWd.wdNo || 0) > 0 ? (' · #' + Math.floor(Number(gramWd.wdNo))) : '';
-      /* GG-272DBB: a LOCKED withdrawal (the owner is paying
-         it) renders the in-progress line and NO cancel
-         block — the money is already on its way. */
-      if (gramWd.status === 'paying') {
-        p.textContent = es
-          ? ('⏳ En proceso de pago' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — el dueño ya lo está pagando desde su billetera.')
-          : ('⏳ Payment in progress' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — the owner is already paying it from his wallet.');
-        row.appendChild(p);
+    row.innerHTML = '';
+    /* GG-8D01FC: the COMBINED pending line — both legs and
+       the single net, the request's number riding along
+       (GG-31277D); a locked one renders the in-progress
+       line and NO cancel block (GG-272DBB). */
+    if (bothWd) {
+      var pb = document.createElement('div');
+      pb.className = 'note';
+      var bNo = Number(bothWd.wdNo || 0) > 0 ? (' · #' + Math.floor(Number(bothWd.wdNo))) : '';
+      var bNet = fmtGramNano(Math.round(Number(bothWd.netTon || 0) * 1e9));
+      var bLegs = '⭐ ' + bothWd.stars + ' + 💰 ' + fmtGramNano(bothWd.gramNano) + ' GRAM → 💎 ' + bNet + ' GRAM';
+      pb.textContent = bothWd.status === 'paying'
+        ? (es ? ('⏳ En proceso de pago' + bNo + ': ' + bLegs) : ('⏳ Payment in progress' + bNo + ': ' + bLegs))
+        : (es ? ('⏳ Retiro en curso' + bNo + ': ' + bLegs) : ('⏳ Withdrawal pending' + bNo + ': ' + bLegs));
+      row.appendChild(pb);
+      if (bothWd.status !== 'paying') row.appendChild(wdCancelBlock('both'));
+      return;
+    }
+    /* A legacy STARS withdrawal still in flight (requested
+       before GG-8D01FC): its figures and cancel, exactly as
+       it always rendered — minus the old wording. */
+    if (starsWd) {
+      var ps = document.createElement('div');
+      ps.className = 'note';
+      var sNo = Number(starsWd.wdNo || 0) > 0 ? (' · #' + Math.floor(Number(starsWd.wdNo))) : '';
+      if (starsWd.status === 'paying') {
+        ps.textContent = es
+          ? ('⏳ En proceso de pago' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM')
+          : ('⏳ Payment in progress' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM');
+        row.appendChild(ps);
         return;
       }
-      p.textContent = es
-        ? ('⏳ Retiro en curso' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — el dueño lo paga desde su billetera.')
-        : ('⏳ Withdrawal pending' + gNo + ': 💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM — the owner pays it from his wallet.');
-      row.appendChild(p);
+      ps.textContent = es
+        ? ('⏳ Retiro en curso' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM')
+        : ('⏳ Withdrawal pending' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM');
+      row.appendChild(ps);
+      row.appendChild(wdCancelBlock('stars'));
+      return;
+    }
+    /* A legacy GRAM withdrawal still in flight: same. */
+    if (gramWd) {
+      var pg = document.createElement('div');
+      pg.className = 'note';
+      var gNo = Number(gramWd.wdNo || 0) > 0 ? (' · #' + Math.floor(Number(gramWd.wdNo))) : '';
+      var gLegs = '💰 ' + fmtGramNano(gramWd.gramNano) + ' GRAM → 💎 ' + fmtGramNano(Math.round(Number(gramWd.netTon || 0) * 1e9)) + ' GRAM';
+      if (gramWd.status === 'paying') {
+        pg.textContent = es
+          ? ('⏳ En proceso de pago' + gNo + ': ' + gLegs)
+          : ('⏳ Payment in progress' + gNo + ': ' + gLegs);
+        row.appendChild(pg);
+        return;
+      }
+      pg.textContent = es
+        ? ('⏳ Retiro en curso' + gNo + ': ' + gLegs)
+        : ('⏳ Withdrawal pending' + gNo + ': ' + gLegs);
+      row.appendChild(pg);
       row.appendChild(wdCancelBlock('gram'));
       return;
     }
-    row.innerHTML = '';
+    /* Nothing pending: the ONE button + the sheet. */
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn gold';
     btn.style.cssText = 'width:100%';
-    btn.disabled = gramWdBusy;
-    btn.textContent = es ? ('💸 Retirar 💰 ' + fmtGramNano(gramNano) + ' GRAM') : ('💸 Withdraw 💰 ' + fmtGramNano(gramNano) + ' GRAM');
-    btn.onclick = doGramWithdraw;
+    btn.textContent = es ? '💸 Retirar' : '💸 Withdraw';
+    btn.onclick = openWdSheet;
     row.appendChild(btn);
-    var hint = document.createElement('div');
-    hint.className = 'note';
-    hint.style.cssText = 'margin-top:4px';
-    hint.textContent = gramWdMsg || (es
-      ? 'Tu botín del Rey se retira en GRAM; el dueño lo paga desde su billetera.'
-      : 'Your King bounty withdraws in GRAM; the owner pays it from his wallet.');
-    row.appendChild(hint);
+    if (wdMsg) {
+      var m = document.createElement('div');
+      m.className = 'note';
+      m.style.cssText = 'margin-top:4px';
+      m.textContent = wdMsg;
+      row.appendChild(m);
+    }
     var wkL = wdWeekLine();
     if (wkL) {
       var wk = document.createElement('div');
@@ -13139,137 +13344,118 @@ discountMaxPct of the price);
       row.appendChild(wk);
     }
   }
-  function doGramWithdraw(){
-    if (gramWdBusy) return;
-    gramWdBusy = true; gramWdMsg = ''; render();
-    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgGramWithdraw', initData: INIT }) })
-      .then(function(r){ return r.json().catch(function(){ return null; }); })
-      .then(function(d){
-        gramWdBusy = false;
-        var es = lg() === 'es';
-        if (d && d.ok) {
-          gramNano = Math.max(0, Math.floor(Number(d.gram) || 0));
-          gramWd = d.gramWd || null;
-          gramWdMsg = '';
-          if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
-        } else if (d && d.error === 'below-min') {
-          gramWdMsg = es
-            ? ('Tu saldo neto sería 💎 ' + d.netTon + ' GRAM — el mínimo de retiro es 💎 ' + d.withdrawMinTon + ' GRAM. Sigue venciendo al Rey.')
-            : ('Your net balance would be 💎 ' + d.netTon + ' GRAM — the withdrawal minimum is 💎 ' + d.withdrawMinTon + ' GRAM. Keep beating the King.');
-        } else if (d && d.error === 'weekly_cap') {
-          /* GG-892BC4: the server's remaining allowance is
-             the figure in the message — no client math. */
-          if (d.wdWeek) wdWeek = d.wdWeek;
-          var leftG = String(Math.round(Number(d.remainingTon || 0) * 1000) / 1000);
-          gramWdMsg = es
-            ? ('🗓️ Tope semanal: solo te quedan 💎 ' + leftG + ' GRAM de retiro esta semana (tope ' + Number(d.weekCapTon || 5) + ' GRAM/semana). Pide menos o espera al lunes.')
-            : ('🗓️ Weekly cap: you only have 💎 ' + leftG + ' GRAM of withdrawals left this week (cap ' + Number(d.weekCapTon || 5) + ' GRAM/week). Request less or wait until Monday.');
-        } else if (d && d.code === 'no_wallet') {
-          gramWdMsg = es ? 'Conecta primero tu billetera GRAM — el pago va a ella.' : 'Connect your GRAM wallet first — the payment goes to it.';
-        } else {
-          gramWdMsg = es ? 'No se pudo pedir el retiro. Inténtalo de nuevo.' : 'The withdrawal could not be requested. Try again.';
-        }
-        render();
-      })
-      .catch(function(){ gramWdBusy = false; gramWdMsg = ''; render(); });
-  }
-  /* GG-D65F63: the withdrawal row — built lazily inside the
-     balances box. Pending → the request's figures; balance > 0
-     → a withdraw button (the server converts at the live rate
-     and applies the owner's fee/minimum config; a below-min
-     answer comes back with the real figures and is shown). */
-  function renderWd(box){
-    var row = document.getElementById('tgBalWdRow');
-    if (!starsWd && !(stars > 0)) { if (row) row.style.display = 'none'; return; }
-    if (!row) {
-      row = document.createElement('div');
-      row.id = 'tgBalWdRow';
-      row.style.cssText = 'margin-top:8px;border-top:1px dashed rgba(255,255,255,.18);padding-top:8px';
-      box.appendChild(row);
-    }
-    row.style.display = '';
+  /* GG-8D01FC: the withdraw sheet — headline «Su saldo a
+     retirar es (n) GRAM», the breakdown (GRAM leg + Stars
+     leg at the live rate), the fee taken once, the NET,
+     the weekly-cap line and the minimum note; Confirm
+     fires tgWithdraw and the SERVER's answer rules (its
+     figures replace the sheet's on every answer). */
+  function renderWdSheet(msg){
+    var sh = document.getElementById('tgWdSheet');
+    if (!sh) return;
     var es = lg() === 'es';
-    if (starsWd) {
-      row.innerHTML = '';
-      var p = document.createElement('div');
-      p.className = 'note';
-      /* GG-31277D: the request's number, as in the GRAM row. */
-      var sNo = Number(starsWd.wdNo || 0) > 0 ? (' · #' + Math.floor(Number(starsWd.wdNo))) : '';
-      /* GG-272DBB: the locked state, as on the GRAM row. */
-      if (starsWd.status === 'paying') {
-        p.textContent = es
-          ? ('⏳ En proceso de pago' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — el dueño ya lo está pagando desde su billetera.')
-          : ('⏳ Payment in progress' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — the owner is already paying it from his wallet.');
-        row.appendChild(p);
-        return;
-      }
-      p.textContent = es
-        ? ('⏳ Retiro en curso' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — el dueño lo paga desde su billetera.')
-        : ('⏳ Withdrawal pending' + sNo + ': ⭐ ' + starsWd.stars + ' → 💎 ' + starsWd.netTon + ' GRAM — the owner pays it from his wallet.');
-      row.appendChild(p);
-      row.appendChild(wdCancelBlock('stars'));
-      return;
+    var f = wdFigures();
+    var title = document.getElementById('tgWdSheetTitle');
+    if (title) title.textContent = es ? 'RETIRAR' : 'WITHDRAW';
+    var head = document.getElementById('tgWdSheetHead');
+    if (head) head.textContent = es
+      ? ('Su saldo a retirar es ' + fmtGramNano(f.grossNano) + ' GRAM')
+      : ('Your withdrawable balance is ' + fmtGramNano(f.grossNano) + ' GRAM');
+    var bodyEl = document.getElementById('tgWdSheetBody');
+    if (bodyEl) {
+      bodyEl.innerHTML = '';
+      var lines = [];
+      if (f.gramNano > 0) lines.push('💰 GRAM: ' + fmtGramNano(f.gramNano) + ' GRAM');
+      if (f.stars > 0) lines.push('⭐ Stars: ' + f.stars + ' ⭐ ≈ ' + fmtGramNano(f.starsGrossNano) + ' GRAM' + (es ? ' (al cambio actual)' : ' (at the current rate)'));
+      lines.push((es ? 'Comisión' : 'Fee') + ' (' + f.feePct + '%): −' + fmtGramNano(f.feeNano) + ' GRAM');
+      lines.push('💎 ' + (es ? 'Recibes' : 'You receive') + ': ' + fmtGramNano(f.netNano) + ' GRAM');
+      lines.push(es ? 'Tu retiro se procesa en GRAM.' : 'Your withdrawal is processed in GRAM.');
+      if (f.netNano < f.minNano) lines.push('⚠️ ' + (es
+        ? ('El mínimo de retiro es 💎 ' + f.minTon + ' GRAM.')
+        : ('The withdrawal minimum is 💎 ' + f.minTon + ' GRAM.')));
+      bodyEl.textContent = lines.join('\n');
+      bodyEl.style.whiteSpace = 'pre-line';
     }
-    row.innerHTML = '';
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn gold';
-    btn.style.cssText = 'width:100%';
-    btn.disabled = wdBusy;
-    btn.textContent = es ? ('💸 Retirar ⭐ ' + stars) : ('💸 Withdraw ⭐ ' + stars);
-    btn.onclick = doWithdraw;
-    row.appendChild(btn);
-    var hint = document.createElement('div');
-    hint.className = 'note';
-    hint.style.cssText = 'margin-top:4px';
-    hint.textContent = wdMsg || (es
-      ? 'Tu saldo se convierte a GRAM al precio actual; el dueño lo paga desde su billetera.'
-      : 'Your balance converts to GRAM at the current rate; the owner pays it from his wallet.');
-    row.appendChild(hint);
-    var wkL2 = wdWeekLine();
-    if (wkL2) {
-      var wk2 = document.createElement('div');
-      wk2.className = 'note';
-      wk2.style.cssText = 'margin-top:2px';
-      wk2.textContent = wkL2;
-      row.appendChild(wk2);
+    var wkEl = document.getElementById('tgWdSheetWeek');
+    if (wkEl) wkEl.textContent = wdWeekLine();
+    var cbtn = document.getElementById('tgWdConfirmBtn');
+    if (cbtn) {
+      cbtn.disabled = wdAllBusy || f.netNano < f.minNano;
+      cbtn.textContent = es ? '✔ Confirmar retiro' : '✔ Confirm withdrawal';
     }
+    var msgEl = document.getElementById('tgWdSheetMsg');
+    if (msgEl) msgEl.textContent = msg || '';
   }
-  function doWithdraw(){
-    if (wdBusy) return;
-    wdBusy = true; wdMsg = ''; render();
-    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgStarsWithdraw', initData: INIT }) })
+  function openWdSheet(){
+    var sh = document.getElementById('tgWdSheet');
+    if (!sh) return;
+    renderWdSheet('');
+    sh.classList.add('open');
+  }
+  function closeWdSheet(){
+    var sh = document.getElementById('tgWdSheet');
+    if (sh) sh.classList.remove('open');
+  }
+  function doWithdrawAll(){
+    if (wdAllBusy) return;
+    wdAllBusy = true;
+    renderWdSheet('');
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgWithdraw', initData: INIT }) })
       .then(function(r){ return r.json().catch(function(){ return null; }); })
       .then(function(d){
-        wdBusy = false;
+        wdAllBusy = false;
         var es = lg() === 'es';
         if (d && d.ok) {
           stars = Math.max(0, Math.floor(Number(d.stars) || 0));
           window.__tgStarsBal = stars;
           starsWd = d.starsWd || null;
+          gramNano = Math.max(0, Math.floor(Number(d.gram) || 0));
+          gramWd = d.gramWd || null;
+          bothWd = d.bothWd || null;
+          if (d.wdWeek && typeof d.wdWeek === 'object') wdWeek = d.wdWeek;
           wdMsg = '';
+          closeWdSheet();
           if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
         } else if (d && d.error === 'below-min') {
-          wdMsg = es
-            ? ('Ese saldo vale 💎 ' + d.netTon + ' GRAM — el mínimo de retiro es 💎 ' + d.withdrawMinTon + ' GRAM. Sigue juntando Stars.')
-            : ('That balance is worth 💎 ' + d.netTon + ' GRAM — the withdrawal minimum is 💎 ' + d.withdrawMinTon + ' GRAM. Keep earning Stars.');
+          renderWdSheet(es
+            ? ('Tu saldo neto sería 💎 ' + d.netTon + ' GRAM — el mínimo de retiro es 💎 ' + d.withdrawMinTon + ' GRAM. Sigue juntando.')
+            : ('Your net balance would be 💎 ' + d.netTon + ' GRAM — the withdrawal minimum is 💎 ' + d.withdrawMinTon + ' GRAM. Keep earning.'));
+          return;
         } else if (d && d.error === 'weekly_cap') {
-          /* GG-892BC4: the server's remaining allowance is
-             the figure in the message — no client math. */
           if (d.wdWeek) wdWeek = d.wdWeek;
-          var leftS = String(Math.round(Number(d.remainingTon || 0) * 1000) / 1000);
-          wdMsg = es
-            ? ('🗓️ Tope semanal: solo te quedan 💎 ' + leftS + ' GRAM de retiro esta semana (tope ' + Number(d.weekCapTon || 5) + ' GRAM/semana). Pide menos o espera al lunes.')
-            : ('🗓️ Weekly cap: you only have 💎 ' + leftS + ' GRAM of withdrawals left this week (cap ' + Number(d.weekCapTon || 5) + ' GRAM/week). Request less or wait until Monday.');
+          var leftB = String(Math.round(Number(d.remainingTon || 0) * 1000) / 1000);
+          renderWdSheet(es
+            ? ('🗓️ Tope semanal: solo te quedan 💎 ' + leftB + ' GRAM de retiro esta semana (tope ' + Number(d.weekCapTon || 5) + ' GRAM/semana). Espera al lunes.')
+            : ('🗓️ Weekly cap: you only have 💎 ' + leftB + ' GRAM of withdrawals left this week (cap ' + Number(d.weekCapTon || 5) + ' GRAM/week). Wait until Monday.'));
+          return;
         } else if (d && d.code === 'no_wallet') {
-          wdMsg = es ? 'Conecta primero tu billetera GRAM — el pago va a ella.' : 'Connect your GRAM wallet first — the payment goes to it.';
+          renderWdSheet(es ? 'Conecta primero tu billetera GRAM — el pago va a ella.' : 'Connect your GRAM wallet first — the payment goes to it.');
+          return;
+        } else if (d && d.error === 'withdrawal already pending') {
+          wdMsg = es ? 'Ya tienes un retiro en curso.' : 'You already have a withdrawal in progress.';
+          closeWdSheet();
+          if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
         } else {
-          wdMsg = es ? 'No se pudo pedir el retiro. Inténtalo de nuevo.' : 'The withdrawal could not be requested. Try again.';
+          renderWdSheet(es ? 'No se pudo pedir el retiro. Inténtalo de nuevo.' : 'The withdrawal could not be requested. Try again.');
+          return;
         }
         render();
       })
-      .catch(function(){ wdBusy = false; wdMsg = ''; render(); });
+      .catch(function(){ wdAllBusy = false; renderWdSheet(lg() === 'es' ? 'No se pudo pedir el retiro. Inténtalo de nuevo.' : 'The withdrawal could not be requested. Try again.'); });
   }
+  /* GG-8D01FC: the sheet's own wiring — ✖ and backdrop
+     close it (no request is made by closing); Confirm
+     fires the combined withdrawal. */
+  (function wireWdSheet(){
+    var sh = document.getElementById('tgWdSheet');
+    if (!sh) return;
+    var cl = document.getElementById('tgWdSheetClose');
+    if (cl) cl.addEventListener('click', closeWdSheet);
+    sh.addEventListener('click', function(ev){ if (ev.target === sh) closeWdSheet(); });
+    var cb = document.getElementById('tgWdConfirmBtn');
+    if (cb) cb.addEventListener('click', doWithdrawAll);
+  })();
+
   function fmtBotStars(){
     if (!botNanos) return String(botStars);
     var s = (botStars + botNanos / 1e9).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
@@ -13313,6 +13499,9 @@ discountMaxPct of the price);
        withdrawal ride the same state push. */
     gramNano = Math.max(0, Math.floor(Number(d.gram) || 0));
     gramWd = d.gramWd || null;
+    /* GG-8D01FC: the pending COMBINED withdrawal rides the
+       same push. */
+    bothWd = d.bothWd || null;
     /* GG-892BC4: the weekly allowance rides the same push. */
     if (d.wdWeek && typeof d.wdWeek === 'object') wdWeek = d.wdWeek;
     render();
@@ -13365,14 +13554,14 @@ discountMaxPct of the price);
   function depS(){
     return lg() === 'es' ? {
       starsTitle: '⭐ Añadir Stars',
-      starsCopy: 'Compra saldo interno de Stars para gastar en el juego. Lo que no gastes puedes retirarlo cualquier día: se convierte a GRAM con 5% de comisión y un mínimo de 0.1 GRAM. Los retiros tienen un tope de 5 GRAM por semana y el dueño los paga en lote semanal.',
+      starsCopy: 'Compra saldo interno de Stars para gastar en el juego. Lo que no gastes puedes retirarlo cualquier día: se convierte a GRAM con 5% de comisión y un mínimo de 0.1 GRAM. Los retiros tienen un tope de 5 GRAM por semana.',
       pack: '⭐ {n}',
       starsAmtPh: 'Cantidad de Stars (desde 1)',
       starsPay: '⭐ Depositar',
       badStars: 'Escribe una cantidad válida: un número entero de Stars, desde 1.',
       gramTitle: '💰 Añadir GRAM',
       gramSoon: '🚧 Próximamente — los depósitos en GRAM estarán disponibles muy pronto.',
-      gramCopy: 'Envía GRAM desde tu billetera vinculada: se suma a tu saldo interno cuando el pago se verifica en la cadena, sin comisión de depósito. Puedes gastarlo en el juego o retirarlo cualquier día (5% de comisión, mínimo 0.1 GRAM, tope de 5 GRAM por semana; el dueño paga los retiros en lote semanal).',
+      gramCopy: 'Envía GRAM desde tu billetera vinculada: se suma a tu saldo interno cuando el pago se verifica en la cadena, sin comisión de depósito. Puedes gastarlo en el juego o retirarlo cualquier día (5% de comisión, mínimo 0.1 GRAM, tope de 5 GRAM por semana).',
       amountPh: 'Cantidad en GRAM (mín. 0.1)',
       send: '💎 Enviar desde mi billetera',
       needWallet: 'Conecta primero tu billetera GRAM — el envío sale de ella y el depósito se reconoce por esa billetera.',
@@ -13391,14 +13580,14 @@ discountMaxPct of the price);
       testMode: '🧪 MODO DE PRUEBA — los pagos están apagados aquí.'
     } : {
       starsTitle: '⭐ Add Stars',
-      starsCopy: 'Buy in-game Stars balance to spend in the game. Whatever you do not spend can be withdrawn any day: it converts to GRAM with a 5% fee and a 0.1 GRAM minimum. Withdrawals are capped at 5 GRAM per week and the owner pays them in a weekly batch.',
+      starsCopy: 'Buy in-game Stars balance to spend in the game. Whatever you do not spend can be withdrawn any day: it converts to GRAM with a 5% fee and a 0.1 GRAM minimum. Withdrawals are capped at 5 GRAM per week.',
       pack: '⭐ {n}',
       starsAmtPh: 'Amount in Stars (from 1)',
       starsPay: '⭐ Deposit',
       badStars: 'Enter a valid amount: a whole number of Stars, from 1.',
       gramTitle: '💰 Add GRAM',
       gramSoon: '🚧 Coming soon — GRAM deposits will be available very soon.',
-      gramCopy: 'Send GRAM from your linked wallet: it joins your internal balance once the payment verifies on-chain, with no deposit fee. You can spend it in the game or withdraw it any day (5% fee, 0.1 GRAM minimum, 5 GRAM per week cap; the owner pays withdrawals in a weekly batch).',
+      gramCopy: 'Send GRAM from your linked wallet: it joins your internal balance once the payment verifies on-chain, with no deposit fee. You can spend it in the game or withdraw it any day (5% fee, 0.1 GRAM minimum, 5 GRAM per week cap).',
       amountPh: 'Amount in GRAM (min. 0.1)',
       send: '💎 Send from my wallet',
       needWallet: 'Connect your GRAM wallet first — the send leaves from it and the deposit is recognized by that wallet.',
@@ -15963,12 +16152,12 @@ discountMaxPct of the price);
   function gl(){ try { return localStorage.getItem('frogFightLang') || 'en'; } catch (e) { return 'en'; } }
   var TXT = {
     es: { title: '🧾 Historial', btn: 'Historial', loading: 'Cargando…', empty: 'Todavía no tienes movimientos.', err: 'No se pudo cargar — inténtalo de nuevo.',
-      kinds: { mint: 'Nueva rana luchadora', topup: 'Recarga de Stars', lives: 'Caja de vidas', bg: 'Arena aleatoria', boost: 'Potenciador', chest: 'Cofre de la tienda', evo: 'Evolución', evospeed: 'Aceleración de evolución', p2p: 'Compra P2P · Rana', mosk: 'Compra P2P · Moskitos', arena: 'Compra P2P · Arena', huevas: 'Compra P2P · Huevas', pvp: 'Apuesta PvP', other: 'Compra', wdStars: 'Retiro de Stars', wdGram: 'Retiro GRAM' },
+      kinds: { mint: 'Nueva rana luchadora', topup: 'Recarga de Stars', lives: 'Caja de vidas', bg: 'Arena aleatoria', boost: 'Potenciador', chest: 'Cofre de la tienda', evo: 'Evolución', evospeed: 'Aceleración de evolución', p2p: 'Compra P2P · Rana', mosk: 'Compra P2P · Moskitos', arena: 'Compra P2P · Arena', huevas: 'Compra P2P · Huevas', pvp: 'Apuesta PvP', other: 'Compra', wdStars: 'Retiro de Stars', wdGram: 'Retiro GRAM', wdBoth: 'Retiro combinado' },
       st: { completed: 'Completado', refunded: 'Reembolsado', paid: 'Pagado', pending: 'Pendiente', paying: 'En proceso de pago', cancelled: 'Cancelado' },
       fee: 'Comisión', net: 'Recibes', totDep: 'Total depositado', totWd: 'Total retirado',
       cxBtn: '✖ Cancelar retiro', cxYes: '✔ Sí, cancelar', cxNo: 'No', cxBack: 'volverán a tu saldo', cxAsk: '¿Cancelar el retiro?', cxGone: 'Ese retiro ya no está pendiente.' },
     en: { title: '🧾 History', btn: 'History', loading: 'Loading…', empty: 'You have no movements yet.', err: 'Could not load — try again.',
-      kinds: { mint: 'New fighter frog', topup: 'Stars top-up', lives: 'Life box', bg: 'Random arena', boost: 'Boost', chest: 'Shop chest', evo: 'Evolution', evospeed: 'Evolution speed-up', p2p: 'P2P purchase · Fighter', mosk: 'P2P purchase · Moskitos', arena: 'P2P purchase · Arena', huevas: 'P2P purchase · Spawn', pvp: 'PvP stake', other: 'Purchase', wdStars: 'Stars withdrawal', wdGram: 'GRAM withdrawal' },
+      kinds: { mint: 'New fighter frog', topup: 'Stars top-up', lives: 'Life box', bg: 'Random arena', boost: 'Boost', chest: 'Shop chest', evo: 'Evolution', evospeed: 'Evolution speed-up', p2p: 'P2P purchase · Fighter', mosk: 'P2P purchase · Moskitos', arena: 'P2P purchase · Arena', huevas: 'P2P purchase · Spawn', pvp: 'PvP stake', other: 'Purchase', wdStars: 'Stars withdrawal', wdGram: 'GRAM withdrawal', wdBoth: 'Combined withdrawal' },
       st: { completed: 'Completed', refunded: 'Refunded', paid: 'Paid', pending: 'Pending', paying: 'Payment in progress', cancelled: 'Cancelled' },
       fee: 'Fee', net: 'You receive', totDep: 'Total deposited', totWd: 'Total withdrawn',
       cxBtn: '✖ Cancel withdrawal', cxYes: '✔ Yes, cancel', cxNo: 'No', cxBack: 'will return to your balance', cxAsk: 'Cancel the withdrawal?', cxGone: 'That withdrawal is no longer pending.' }
@@ -15990,11 +16179,13 @@ discountMaxPct of the price);
   function rowHtml(r){
     var t = L();
     var dep = r.type === 'dep';
-    var concept = dep ? (t.kinds[r.kind] || t.kinds.other) : (r.kind === 'gram' ? t.kinds.wdGram : t.kinds.wdStars);
+    var concept = dep ? (t.kinds[r.kind] || t.kinds.other) : (r.kind === 'gram' ? t.kinds.wdGram : (r.kind === 'both' ? t.kinds.wdBoth : t.kinds.wdStars));
     if (dep && r.kind === 'boost' && r.code) concept += ' ' + r.code;
     var amt, sub = fmtDate(r.at);
     if (dep) amt = '+' + (r.stars || 0) + ' ⭐';
     else if (r.kind === 'gram') amt = '−' + fmtGram(r.gramNano) + ' 💎';
+    /* GG-8D01FC: a combined row's amount is BOTH legs. */
+    else if (r.kind === 'both') amt = '−' + (r.stars || 0) + ' ⭐ · ' + fmtGram(r.gramNano) + ' 💎';
     else amt = '−' + (r.stars || 0) + ' ⭐';
     if (!dep) sub += ' · ' + t.fee + ' ' + fmtGram(r.feeNano) + ' 💎 · ' + t.net + ' ' + fmtGram(r.netNano) + ' 💎';
     /* GG-31277D: a withdrawal's number (its memo's #N) rides
@@ -16009,7 +16200,7 @@ discountMaxPct of the price);
        steps as the wallet box (arm → the exact amount that
        returns → confirm). Paid/cancelled rows carry none. */
     if (!dep && r.status === 'pending' && r.id) {
-      var amtBack = r.kind === 'gram' ? (fmtGram(r.gramNano) + ' 💎') : ((r.stars || 0) + ' ⭐');
+      var amtBack = r.kind === 'gram' ? (fmtGram(r.gramNano) + ' 💎') : (r.kind === 'both' ? ((r.stars || 0) + ' ⭐ + ' + fmtGram(r.gramNano) + ' 💎') : ((r.stars || 0) + ' ⭐'));
       if (cxArm === r.id) {
         html += '<div class="ffHistCx"><div class="ffHistSub">' + esc(amtBack + ' ' + t.cxBack + '. ' + t.cxAsk) + '</div>'
           + '<div class="ffHistCxRow"><button type="button" class="ffHistCxYes" data-cx="yes" data-kind="' + esc(r.kind) + '" data-id="' + esc(r.id) + '">' + esc(t.cxYes) + '</button>'
