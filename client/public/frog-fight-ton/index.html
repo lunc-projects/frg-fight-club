@@ -1059,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.22';
+window.GAME_VERSION = '1.0.23';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1592,28 +1592,18 @@ body.playing #tgStrip{display:none!important}
          no entry point); the onboarding flow (GG-E14F1B sheets)
          and the first-entry guide are untouched. -->
 
-    <!-- ACCUMULATED DISCOUNT card (Goliath, Nov 22, 2026;
-         rebuilt GG-508B52 + GG-5F21F8, Dec 11, 2026): the
-         public total of the players' accumulated DISCOUNT
-         credit, computed live from the tg player records by
-         the tgDiscountTotals action (current-cycle huevas x
-         the live reference rate, integer nanotons — NEVER the
-         Terra pot endpoint, never a payment promise). The
-         countdown runs to the monthly cycle close (the 28th,
-         00:00 ET), when the accumulated credit resets.
-         GG-E4BD59: the Dec-2026 + Jan-2027 cycles are merged
-         server-side — this cycle closes 2027-01-28 (potTargetMs
-         carries the matching one-time bridge). -->
-    <div class="card" id="potCard">
-      <div class="subTitle" style="margin-bottom:4px">💰 <span data-i="potTitle">ACCUMULATED DISCOUNT</span></div>
-      <p class="note center" style="margin-bottom:2px" data-i="potLabel">PLAYERS' ACCUMULATED DISCOUNT CREDIT</p>
-      <div id="potTotal" style="text-align:center;font-size:34px;font-weight:900;color:#ffe066;line-height:1.1">…</div>
-      <p class="note center" id="potPlayers"></p>
-      <p class="note center" id="potMine" style="display:none;color:#ffe9a8;font-weight:800"></p>
-      <p class="note center" style="margin-top:8px;margin-bottom:2px" data-i="potPaysIn">CREDIT RESETS AT THE CYCLE CLOSE · IN</p>
-      <div class="wdTimer" id="potTimer">…</div>
-      <p class="note center" data-i="potNote">Reference value only: spawn are NEVER exchanged for GRAM — they are the discount toward a first Frog Fight NFT, only for players who don't own one yet (max 50% of the price, floor price ⭐ 179).</p>
-    </div>
+    <!-- GG-D000B7 (Goliath): the ACCUMULATED DISCOUNT card
+         (#potCard) is REMOVED at his order ("Elimina el cartel
+         completo de descuento acumulado") — markup, renderer
+         module, the #potMine own-figure writer and the pot*
+         strings are gone. Inventoried before removal: the
+         card was display-only (nothing read it; every writer
+         was null-guarded) and the huevas discount itself is
+         untouched — it is computed server-side by
+         tgMintPriceFor, and the buyer still sees the full
+         breakdown at the mint sheet (tgMintQuote: full price
+         − huevas discount = your price). The tgDiscountTotals
+         action stays on the server, now uncalled. -->
 
     <div class="card" id="fighterCard">
       <div class="subTitle" style="margin-bottom:4px" data-i="yourFighter">YOUR FIGHTER</div>
@@ -3099,8 +3089,8 @@ Object.assign(I.th,{mwBalTitle:"ยอดคงเหลือของคุณ
 Object.assign(I.ko,{mwBalTitle:"내 잔액",mwLuncBal:"GRAM 잔액",mwRewBal:"보상 잔액",mwBalFail:"불러오지 못했습니다"});
 Object.assign(I.ja,{mwBalTitle:"あなたの残高",mwLuncBal:"GRAM残高",mwRewBal:"報酬残高",mwBalFail:"読み込めませんでした"});
 Object.assign(I.zh,{mwBalTitle:"你的余额",mwLuncBal:"GRAM 余额",mwRewBal:"奖励余额",mwBalFail:"无法加载"});
-Object.assign(I.en,{potTitle:"ACCUMULATED DISCOUNT",potLabel:"PLAYERS' ACCUMULATED DISCOUNT CREDIT",potPlayers:"{a} players holding accumulated credit",potPaysIn:"CREDIT RESETS AT THE CYCLE CLOSE · IN",potNote:"Reference value only: spawn are NEVER exchanged for GRAM — they are the discount toward a first Frog Fight NFT, only for players who don't own one yet (max 50% of the price, floor price ⭐ 179)."});
-Object.assign(I.es,{potTitle:"DESCUENTO ACUMULADO",potLabel:"CRÉDITO DE DESCUENTO ACUMULADO DE LOS JUGADORES",potPlayers:"{a} jugadores con crédito acumulado",potPaysIn:"EL CRÉDITO SE REINICIA AL CIERRE DEL CICLO · EN",potNote:"Valor de referencia solamente: las huevas NO se cambian por GRAM — son el descuento para tu primer NFT de Frog Fight, solo para jugadores que aún no tienen uno (máx 50% del precio, precio mínimo ⭐ 179)."});
+/* GG-D000B7: the I.en / I.es pot* assigns that lived here went
+   with the removed #potCard — see its removal note. */
 Object.assign(I.pt,{potTitle:"PAGAMENTO DE SEGUNDA",potLabel:"TOTAL DE RECOMPENSAS A PAGAR",potPlayers:"{a} jogadores têm recompensas aguardando",potPaysIn:"PAGO NA SEGUNDA ÀS 12:00 PM ET · EM",potNote:"Os saldos mostrados no jogo são apenas de referência — suas recompensas são finais quando o pagamento de segunda chegar à sua carteira."});
 Object.assign(I.fr,{potTitle:"PAIEMENT DU LUNDI",potLabel:"TOTAL DES RÉCOMPENSES À PAYER",potPlayers:"{a} joueurs ont des récompenses en attente",potPaysIn:"PAYÉ LUNDI À 12 H 00 ET · DANS",potNote:"Les soldes affichés dans le jeu sont donnés à titre indicatif — vos récompenses sont définitives une fois le paiement du lundi arrivé dans votre portefeuille."});
 Object.assign(I.de,{potTitle:"MONTAGS-AUSZAHLUNG",potLabel:"GESAMTE ZU ZAHLENDE BELOHNUNGEN",potPlayers:"{a} Spieler haben Belohnungen in Wartestellung",potPaysIn:"AUSZAHLUNG MONTAG 12:00 PM ET · IN",potNote:"Die im Spiel angezeigten Guthaben sind nur Richtwerte — deine Belohnungen sind endgültig, sobald die Montagszahlung in deiner Wallet ankommt."});
@@ -3131,8 +3121,9 @@ Object.assign(I.zh,{potTitle:"周一支付",potLabel:"待支付奖励总额",pot
    first applyI18n() call below. It also defines the discount
    tab's two explanation lines (en/es; t() falls back to en). */
 (function(){
-  var POT_ES = { potTitle:"DESCUENTO ACUMULADO", potLabel:"CRÉDITO DE DESCUENTO ACUMULADO DE LOS JUGADORES", potPlayers:"{a} jugadores con crédito acumulado", potPaysIn:"EL CRÉDITO SE REINICIA AL CIERRE DEL CICLO · EN", potNote:"Valor de referencia solamente: las huevas NO se cambian por GRAM — son el descuento para tu primer NFT de Frog Fight, solo para jugadores que aún no tienen uno (máx 50% del precio, precio mínimo ⭐ 179)." };
-  var POT_EN = { potTitle:"ACCUMULATED DISCOUNT", potLabel:"PLAYERS' ACCUMULATED DISCOUNT CREDIT", potPlayers:"{a} players holding accumulated credit", potPaysIn:"CREDIT RESETS AT THE CYCLE CLOSE · IN", potNote:"Reference value only: spawn are NEVER exchanged for GRAM — they are the discount toward a first Frog Fight NFT, only for players who don't own one yet (max 50% of the price, floor price ⭐ 179)." };
+  /* GG-D000B7: the POT_ES / POT_EN overrides that lived here
+     are gone with the #potCard they served — see the removal
+     note at the card's old markup. */
   /* The inherited Terra rewards strings (ffr*) are rendered
      ONLY by ffrRender, which is dead in this copy (its #ffrBody
      host element is gone) — but their withdraw framing is
@@ -3141,7 +3132,6 @@ Object.assign(I.zh,{potTitle:"周一支付",potLabel:"待支付奖励总额",pot
   var FFR_ES = { ffrNftOnly:"Las huevas son crédito de descuento SOLO para jugadores que aún no tienen un NFT: sirven para descontar al comprar tu primer NFT de Frog Fight (máx 50% del precio, precio mínimo ⭐ 179). Nunca se cambian por GRAM.", ffrBalance:"TU DESCUENTO ACUMULADO", ffrMin:"Descuento máximo: 50% del precio del NFT (precio mínimo ⭐ 179).", ffrFee:"El valor en 💎 GRAM es solo una referencia de cuánto descuento llevas acumulado.", ffrReceive:"Tu descuento acumulado es la referencia para comprar tu NFT.", ffrNeedMore:"Sigue venciendo al Rey Rana para acumular más descuento.", ffrWithdrawBtn:"🏷️ DESCUENTO", ffrOpenNow:"El descuento aplica al comprar tu NFT.", ffrNotMonday:"Las huevas no se retiran: son descuento para tu NFT.", ffrOpensIn:"El crédito se reinicia en", ffrPending:"Descuento acumulado: {a}", ffrPaidNote:"Los pagos en GRAM los hace el dueño solo a jugadores con un NFT de la colección, al cierre del ciclo." };
   var FFR_EN = { ffrNftOnly:"Spawn are discount credit ONLY for players who don't own an NFT yet: they work as a discount when you buy your first Frog Fight NFT (max 50% of the price, floor price ⭐ 179). They are never exchanged for GRAM.", ffrBalance:"YOUR ACCUMULATED DISCOUNT", ffrMin:"Maximum discount: 50% of the NFT price (floor price ⭐ 179).", ffrFee:"The 💎 GRAM figure is only a reference for how much discount you have accumulated.", ffrReceive:"Your accumulated discount is the reference toward buying your NFT.", ffrNeedMore:"Keep defeating the Frog King to accumulate more discount.", ffrWithdrawBtn:"🏷️ DISCOUNT", ffrOpenNow:"The discount applies when you buy your NFT.", ffrNotMonday:"Spawn are not withdrawn: they are a discount toward your NFT.", ffrOpensIn:"Credit resets in", ffrPending:"Accumulated discount: {a}", ffrPaidNote:"GRAM payouts are made by the owner only to players holding a collection NFT, at cycle close." };
   for (var lg in I) {
-    Object.assign(I[lg], lg === 'es' ? POT_ES : POT_EN);
     Object.assign(I[lg], lg === 'es' ? FFR_ES : FFR_EN);
     I[lg].menuWithdraw = lg === 'es' ? 'DESCUENTO' : 'DISCOUNT';
   }
@@ -8259,7 +8249,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '3f3104-1';
+const PVP_BUILD = 'd000b7-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -9674,97 +9664,10 @@ ffmsRender();
 })();
 </script>
 <script>
-/* ===== Accumulated DISCOUNT card (Goliath ask, Nov 22, 2026;
-   rebuilt GG-508B52 + GG-5F21F8, Dec 11, 2026) =====
-   Public card on the main page: the TOTAL of every tg player's
-   accumulated DISCOUNT credit, read from the tg backend's
-   tgDiscountTotals action — computed server-side from the
-   ACTUAL tg player records (current-cycle huevas x the live
-   reference rate, integer nanotons end-to-end) with the REAL
-   count of players holding credit this cycle. It NEVER reads
-   the Terra pot endpoint (the old version of this card showed
-   the Terra LUNC pot converted at parity — a payment figure
-   this copy must not promise). The 💎 figure is a REFERENCE
-   value for the NFT discount only (capped at the live
-discountMaxPct of the price);
-   huevas are never exchanged for TON. The countdown targets
-   the MONTHLY CYCLE CLOSE — 00:00 ET on the 28th, the same
-   boundary the tg backend zeroes points at (GG-3C54A7) — when
-   the accumulated credit resets. Display only — this script
-   moves nothing. A failed read shows an honest "couldn't
-   load", never a fake 0; a real zero shows as zero. */
-(function(){
-  var POT_API = '/api/luna-games?tg=1';
-  var totalTxt = null, playersTxt = null, fail = false, seenLang = null;
-  /* Full-precision nanoton rendering (GG-5F21F8: "el valor en
-     vivo con sus decimales" — if it is zero it shows zero, if
-     it is 0.01512 it shows 0.01512, never a rounded 0.1/0.02).
-     Input is the integer-nanoton STRING from the server; the
-     conversion is pure string work, no float ever touches it. */
-  function fmtNanoFull(nano){
-    var s = String(nano == null ? '0' : nano).replace(/[^0-9]/g, '') || '0';
-    s = s.replace(/^0+(?=\d)/, '');
-    while (s.length < 10) s = '0' + s;
-    var whole = s.slice(0, s.length - 9).replace(/^0+(?=\d)/, '');
-    var frac = s.slice(s.length - 9).replace(/0+$/, '');
-    return frac ? whole + '.' + frac : whole;
-  }
-  /* Next cycle close (00:00 ET on the 28th) as a real
-     timestamp — the same ET wall-clock frame trick as the old
-     Monday target: etWall is a local-frame timestamp whose
-     local components ARE the ET wall time, so local getters
-     and Date construction work in ET terms, and the frame
-     offset converts back at the end. On/after the 28th the
-     target is the FOLLOWING month's 28th. */
-  function potTargetMs(){
-    var now = new Date();
-    var etWall = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' })).getTime();
-    var offset = etWall - now.getTime();
-    var w = new Date(etWall);
-    var ty = w.getFullYear(), tm = w.getMonth();
-    if (w.getDate() >= 28) { tm += 1; if (tm > 11) { tm = 0; ty += 1; } }
-    var targetWall = new Date(ty, tm, 28, 0, 0, 0).getTime();
-    if (targetWall <= etWall) { tm += 1; if (tm > 11) { tm = 0; ty += 1; } targetWall = new Date(ty, tm, 28, 0, 0, 0).getTime(); }
-    /* GG-E4BD59 one-time merge (mirrors the server's tgCycle
-       bridge): the 2026-12-28 close does not exist — the merged
-       cycle closes 2027-01-28 — so a countdown landing on
-       2026-12-28 ET jumps to the January close. */
-    var tw = new Date(targetWall);
-    if (tw.getFullYear() === 2026 && tw.getMonth() === 11 && tw.getDate() === 28) { targetWall = new Date(2027, 0, 28, 0, 0, 0).getTime(); }
-    return targetWall - offset;
-  }
-  function fmtCd(ms){
-    if (ms < 0) ms = 0;
-    var d = Math.floor(ms / 86400000), h = Math.floor(ms / 3600000) % 24, m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
-    var p = function(n){ return (n < 10 ? '0' : '') + n; };
-    return d + 'd ' + p(h) + ':' + p(m) + ':' + p(s);
-  }
-  function render(){
-    var tot = document.getElementById('potTotal'), pl = document.getElementById('potPlayers'), tm = document.getElementById('potTimer');
-    if (tot) tot.textContent = (totalTxt === null ? '…' : (fail ? t('mwBalFail') : totalTxt));
-    if (pl) pl.textContent = (playersTxt === null ? '' : playersTxt);
-    if (tm) tm.textContent = fmtCd(potTargetMs() - Date.now());
-  }
-  async function load(){
-    try {
-      var r = await fetch(POT_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgDiscountTotals' }) });
-      var d = await r.json().catch(function(){ return null; });
-      if (d && d.ok) {
-        fail = false;
-        totalTxt = '💎 ' + fmtNanoFull(d.totalNano) + ' GRAM';
-        playersTxt = t('potPlayers').replace('{a}', Number(d.players || 0).toLocaleString('en-US'));
-      } else { fail = true; }
-    } catch (e) { fail = true; }
-    render();
-  }
-  setInterval(function(){
-    var tm = document.getElementById('potTimer');
-    if (tm) tm.textContent = fmtCd(potTargetMs() - Date.now());
-    try { if (typeof lang !== 'undefined' && lang !== seenLang){ seenLang = lang; load(); } } catch (e) {}
-  }, 1000);
-  setInterval(load, 60000);
-  load();
-})();
+/* ===== GG-D000B7: the Accumulated DISCOUNT card module that
+   lived here (the tgDiscountTotals poll + cycle-countdown
+   renderer for #potCard) was REMOVED with the card — see the
+   removal note at the card's old place in the markup. ===== */
 </script>
 <script>
 /* ===== GG-68BF68: the Goliath ☰ menu script that lived here
@@ -11190,56 +11093,16 @@ discountMaxPct of the price);
     /* The missions X link comes from the owner's config, served by
        the tg surface — keep the board's link in step with Terra. */
     try { if (typeof ffbCtl !== 'undefined' && ffbCtl && ffbCtl.fight && typeof d.missionXUrl === 'string') ffbCtl.fight.missionXUrl = d.missionXUrl; } catch (e) {}
-    try { renderOwnDisc(d); } catch (e) {}
     try { fflRender(); } catch (e) {}
     try { ffmsRender(); } catch (e) {}
     try { evalAdmin(); } catch (e) {}
   }
 
-  /* GG-508B52 + GG-5F21F8: the player's OWN accumulated discount,
-     shown on the discount card (#potMine). (GG-065148: the wallet
-     tab's #tgDiscMine line went away with the #discCard removal.)
-     Computed from the player's REAL tg state
-     (current-cycle points from the server) x the LIVE reference
-     rate, in integer nanotons (points x microPer100 x 10 — the
-     server's own per-point rule), rendered at FULL precision:
-     zero shows as zero, 0.01512 shows as 0.01512. The figure is
-     a discount REFERENCE only — huevas never become TON. */
-  function fmtNanoFullP(nano){
-    var s = String(nano == null ? '0' : nano).replace(/[^0-9]/g, '') || '0';
-    s = s.replace(/^0+(?=\d)/, '');
-    while (s.length < 10) s = '0' + s;
-    var whole = s.slice(0, s.length - 9).replace(/^0+(?=\d)/, '');
-    var frac = s.slice(s.length - 9).replace(/0+$/, '');
-    return frac ? whole + '.' + frac : whole;
-  }
-  function renderOwnDisc(d){
-    var pts = Math.max(0, Math.floor(Number(d && d.points) || 0));
-    var P = window.__tgPrices || {};
-    var maxPct = Number(P.discountMaxPct) || 50;
-    /* GG-80DFD6: the accumulated-discount line reads in Stars
-       — the discount the server would actually grant on the
-       mint, computed with the mint's own formula: the huevas'
-       reference value in nanotons (redeem rate), capped at
-       discountMaxPct of the Stars-native mint base, converted
-       to whole Stars by the floor rule tgMintPriceFor uses.
-       At the settled figures: 2,408 huevas -> ⭐ 178 off, and
-       the floor price is ⭐ 179. */
-    var fullStars = Math.round(Number(P.mintStars) || 357);
-    var rateNano = Math.round((Number(P.starValueTon) || 0.014) * 1e9);
-    var perPointNano = Math.round((Number(P.redeemTonPer100) || 0.103821) * 1e6) * 10;
-    var baseNano = fullStars * rateNano;
-    var capNano = Math.floor(baseNano * maxPct / 100);
-    var discNano = Math.min(pts * perPointNano, capNano);
-    var discStars = rateNano > 0 ? Math.floor(discNano / rateNano) : 0;
-    var floorStars = Math.ceil(fullStars * (100 - maxPct) / 100);
-    var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
-    var txt = lg === 'es'
-      ? 'Tu descuento acumulado: ⭐ ' + discStars + ' (≈ ' + pts + ' huevas) — hasta el ' + maxPct + '% al comprar tu NFT (precio mínimo ⭐ ' + floorStars + ')'
-      : 'Your accumulated discount: ⭐ ' + discStars + ' (≈ ' + pts + ' spawn) — up to ' + maxPct + '% toward your NFT (floor price ⭐ ' + floorStars + ')';
-    var mine = document.getElementById('potMine');
-    if (mine) { mine.textContent = txt; mine.style.display = ''; }
-  }
+  /* GG-D000B7: renderOwnDisc + fmtNanoFullP (the #potMine
+     own-figure writer for the removed #potCard) are gone with
+     the card — see the removal note at its old markup. The
+     player's discount still prices server-side at the mint
+     sheet (tgMintQuote). */
 
   /* --- GG-A1E178: IN-GAME boosts, 45-day expiry ---
      The server record holds the instances and tgPublic serves
@@ -15572,7 +15435,8 @@ discountMaxPct of the price);
    — nothing was deleted and no section lost its home:
 
      home   — hero (FIGHT! / PvP / practice), PvP panel, first
-              steps, accumulated discount, your fighter
+              steps, your fighter (GG-D000B7: the accumulated
+              discount card was removed at Goliath's order)
      market — P2P market board + market explainer, boost shop,
               life box, mint a fighter, backgrounds
               shop (GG-CA1780)
@@ -15598,7 +15462,7 @@ discountMaxPct of the price);
   'use strict';
   var byId = function(id){ return document.getElementById(id); };
   function move(id, dest){ var el = byId(id), d = byId(dest); if (el && d) d.appendChild(el); }
-  move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('potCard', 'viewHome'); move('fighterCard', 'viewHome'); move('tgCavePitchCard', 'viewHome'); /* GG-C28A16: ffsCard gone with the FIRST STEPS card. GG-F274F4: the cave pitch card follows the fighter card on Home */
+  move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('fighterCard', 'viewHome'); move('tgCavePitchCard', 'viewHome'); /* GG-C28A16: ffsCard gone with the FIRST STEPS card. GG-F274F4: the cave pitch card follows the fighter card on Home. GG-D000B7: #potCard gone with the ACCUMULATED DISCOUNT card — no longer relocated into Home. */
   move('tgMktHomeCard', 'viewMarket'); /* GG-7A9C0C: the market HOME first of all */
   /* GG-497D74: the tgSellCard move that stood here is gone with
      the card — the sell flow lives in the body-level #tgSellSheet. */
