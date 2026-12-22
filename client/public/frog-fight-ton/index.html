@@ -1059,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.16';
+window.GAME_VERSION = '1.0.17';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1309,10 +1309,25 @@ window.GAME_VERSION = '1.0.16';
 #tgFighterSheetBody{font-size:14px;line-height:1.45;color:#e9f5ee}
 #tgFighterSheetBody .ffStatLine{margin-top:6px;font-size:13.5px}
 #tgFighterSheetActs{margin-top:12px}
+/* GG-77CC61 (Goliath): the LIFE BOX sheet — the big ❤️ CAJA
+   DE VIDAS panel that filled the Mercado view is GONE; its
+   full content (title, note, state line, COMPRAR button,
+   prices footnote, status line — the very same elements and
+   ids the panel carried, so fflRender / fflBoxLine / the buy
+   wiring never noticed the move) lives in this small sheet,
+   opened by the + button (#tgPlusLives) beside the ❤️ lives
+   pill in the top balances strip. Same bottom-sheet family
+   as #ffbListSheet: z-index 415, one step BELOW #tgPaySheet
+   (420), so the purchase sheet the COMPRAR button opens
+   (tgSheetOpen('life')) lands ON TOP of this sheet and
+   closing it returns the player here. */
+#fflSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#fflSheet.open{display:flex}
+#fflSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 body.playing #tgStrip{display:none!important}
 </style>
 <div id="tgStrip" aria-label="Balances">
-  <div class="tgPill"><span>❤️</span><span id="tgStripLivesVal" style="color:#ff8fa3">—</span></div>
+  <div class="tgPill"><span>❤️</span><span id="tgStripLivesVal" style="color:#ff8fa3">—</span><button type="button" class="tgPlus" id="tgPlusLives" aria-label="Buy lives / Comprar vidas">+</button></div>
   <div class="tgPill"><span>⭐</span><span class="tgLbl" id="tgStripStarsLbl" style="display:none"></span><span id="tgStripStarsVal" style="color:#ffa726">—</span><button type="button" class="tgPlus" id="tgPlusStars" aria-label="Add Stars">+</button></div>
   <div class="tgPill" id="tgStripBot" style="display:none"><span>⭐</span><span class="tgLbl">BOT</span><span id="tgStripBotVal" style="color:#ffe066">—</span></div>
   <div class="tgPill"><span>💰</span><span class="tgLbl" id="tgStripGramLbl" style="display:none"></span><span id="tgStripGramVal" style="color:#d9b3ff">—</span><button type="button" class="tgPlus" id="tgPlusGram" aria-label="Add GRAM">+</button></div>
@@ -1796,14 +1811,16 @@ body.playing #tgStrip{display:none!important}
          different card and stays; the .ffbGrid/.ffbItem
          styles stay in the CSS: the P2P market reuses them. -->
 
-    <div class="card" id="fflBoxCard">
-      <div class="subTitle" style="margin-bottom:4px">❤️ <span data-i="fflBoxTitle">LIFE BOX — +10 LIVES</span></div>
-      <p class="note" data-i="fflBoxNote">10 extra lives for today — ⭐ 1 paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.</p>
-      <p class="note" id="fflBoxState" style="font-weight:800"></p>
-      <button type="button" class="btn gold" id="fflBuyBtn" style="width:100%">❤️ <span data-i="fflBuyBtn">BUY LIFE BOX — ⭐ 1</span></button>
-      <div class="note center tonRefLine">⭐ Precios en Estrellas · recompensas del Rey en GRAM / Prices in Stars · King rewards in GRAM</div>
-      <div id="fflBoxLine" class="note" style="margin-top:8px"></div>
-    </div>
+    <!-- GG-77CC61 (Goliath): the ❤️ LIFE BOX panel card
+         (#fflBoxCard) that lived here is GONE — screen cleanup:
+         its whole content (title, note, state line, COMPRAR
+         button, prices footnote, status line — same elements,
+         same ids) moved into the body-level #fflSheet, opened
+         by the + button beside the ❤️ lives pill in the top
+         balances strip (#tgPlusLives). The lives module's
+         render / buy wiring binds by id and never noticed the
+         move; the nav module's fflBoxCard relocation went with
+         the card. -->
 
     <div class="card" id="ffmCard">
       <div class="subTitle" style="margin-bottom:4px">🎯 <span data-i="ffmsTitle">DAILY MISSIONS — LIVES</span></div>
@@ -2477,6 +2494,29 @@ body.playing #tgStrip{display:none!important}
       <div class="ffSetHead"><b id="tgFighterSheetName">🐸</b><button type="button" id="tgFighterSheetClose" aria-label="Close">✖</button></div>
       <div id="tgFighterSheetBody"></div>
       <div id="tgFighterSheetActs"></div>
+    </div>
+  </div>
+
+<!-- LIFE BOX SHEET (GG-77CC61, Goliath): the deleted Mercado
+     panel's full content lives here now — title, the verbatim
+     note, the live state line, the COMPRAR button, the prices
+     footnote and the status line, element-for-element with the
+     SAME ids (fflBoxState / fflBuyBtn / fflBoxLine) and the
+     SAME data-i strings the panel carried, so the lives
+     module (fflRender / fflBoxLine / the buy button's
+     tgSheetOpen('life') wiring) drives this sheet exactly as
+     it drove the panel. Opened by #tgPlusLives, the + beside
+     the ❤️ lives pill in the top balances strip; the lives
+     module wires the open/close. z-index 415 (see the CSS):
+     the payment sheet opens ON TOP of this one. -->
+  <div id="fflSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b>❤️ <span data-i="fflBoxTitle">LIFE BOX — +10 LIVES</span></b><button type="button" id="fflSheetClose" aria-label="Close">✖</button></div>
+      <p class="note" data-i="fflBoxNote">10 extra lives for today — ⭐ 1 paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.</p>
+      <p class="note" id="fflBoxState" style="font-weight:800"></p>
+      <button type="button" class="btn gold" id="fflBuyBtn" style="width:100%">❤️ <span data-i="fflBuyBtn">BUY LIFE BOX — ⭐ 1</span></button>
+      <div class="note center tonRefLine">⭐ Precios en Estrellas · recompensas del Rey en GRAM / Prices in Stars · King rewards in GRAM</div>
+      <div id="fflBoxLine" class="note" style="margin-top:8px"></div>
     </div>
   </div>
 
@@ -8134,7 +8174,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '5bb08d-1';
+const PVP_BUILD = '77cc61-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -9300,6 +9340,21 @@ async function fflBuy(){
   }
 }
 { const b = $('fflBuyBtn'); if (b) b.addEventListener('click', function(){ if (window.tgSheetOpen) window.tgSheetOpen('life'); else fflBuy(); }); }
+/* GG-77CC61: the life box sheet (#fflSheet) — the + beside the
+   ❤️ lives pill in the top strip opens it, ✖ / backdrop close
+   it having made no call at all. The sheet carries the panel's
+   own elements (same ids), so fflRender above already keeps
+   its state line and its COMPRAR button's capped state live;
+   opening just re-renders once from the freshest fflData. The
+   COMPRAR button keeps the binding above untouched: its
+   tgSheetOpen('life') purchase sheet (z 420) opens ON TOP of
+   this sheet (z 415) and closing it returns the player here. */
+function fflSheetOpen(){ const sh = $('fflSheet'); if (!sh) return; fflRender(); sh.classList.add('open'); }
+function fflSheetClose(){ const sh = $('fflSheet'); if (sh) sh.classList.remove('open'); }
+window.__fflSheetOpen = fflSheetOpen;
+{ const p = $('tgPlusLives'); if (p) p.addEventListener('click', fflSheetOpen); }
+{ const c = $('fflSheetClose'); if (c) c.addEventListener('click', fflSheetClose); }
+{ const sh = $('fflSheet'); if (sh) sh.addEventListener('click', function(e){ if (e.target === sh) fflSheetClose(); }); }
 setInterval(() => {
   const w = fflWallet();
   if (w !== fflWalletSeen) { fflWalletSeen = w; fflRefresh(); }
@@ -15268,7 +15323,10 @@ discountMaxPct of the price);
   move('tgMktHomeCard', 'viewMarket'); /* GG-7A9C0C: the market HOME first of all */
   /* GG-497D74: the tgSellCard move that stood here is gone with
      the card — the sell flow lives in the body-level #tgSellSheet. */
-  move('ffmktCard', 'viewMarket'); move('fflBoxCard', 'viewMarket'); move('nfrogCard', 'viewMarket'); move('tgBgShopCard', 'viewMarket');
+  move('ffmktCard', 'viewMarket'); move('nfrogCard', 'viewMarket'); move('tgBgShopCard', 'viewMarket');
+  /* GG-77CC61: the fflBoxCard move that stood here is gone with
+     the card — the life box lives in the body-level #fflSheet,
+     opened from the strip's #tgPlusLives + button. */
   /* GG-275C51: the ffbShopCard move that stood here is gone
      with the card — the shop lives in the body-level
      #ffbListSheet, opened from the market home's rows. */
