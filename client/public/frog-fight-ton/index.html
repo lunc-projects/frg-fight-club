@@ -806,13 +806,15 @@ body.playing .topbar{display:none;}
 #ffbEventsCard .ffbPrize b{color:#fff7d6;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 #ffbEventsCard .subTitle{color:#ffe9a8;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 #ffbEventsCard .wdTimer{text-shadow:0 2px 6px rgba(0,0,0,.7);}
-/* GG-05F83E (Goliath): the 🎁 INVITE & EARN poster on the home
-   view — same card family as the events card, its own
-   green→gold gradient. It promotes the GG-6F8F0F referral
-   earning (1% of a guest's purchases, in Stars to the
-   inviter's internal balance); its button scrolls up to the
-   referral box (#tgRefBox) and flashes it. */
-#ffRefPosterCard{border:2px solid #e8c15a;background:linear-gradient(120deg,#052e16,#15803d,#65a30d,#b45309,#15803d,#052e16);background-size:300% 300%;animation:ffScreenIn .35s ease both,ffbEvGlow 9s ease infinite;}
+/* GG-3F3104 (Goliath): the 🎁 INVITE & EARN poster (GG-05F83E)
+   is REMOVED — the referral promo lived twice (this home-view
+   poster and the wallet referral box #tgRefBox), and the box
+   is the one that stays: it holds the player's actual link and
+   its Copiar button. The poster's only behavior was scrolling
+   up to that box and flashing it, so its card styles, its
+   module script, its ffRefPoster* strings and the ffRefFlash
+   animation below are all gone with it; the box's reward line
+   now carries BOTH benefits (the +50 huevas and the 1%). */
 /* GG-B505E8: the Swamp Fund card — discreet swamp green, no
    pulse; it lives under the ranking card (its module moves it
    there), because the Monday payout walks that ranking. */
@@ -821,7 +823,8 @@ body.playing .topbar{display:none;}
 #ffSwampCard .note{color:#dcfce7;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 /* GG-089A58: the Pond card — deep pond blues, same card
    family; it lives on the home view (its module moves it
-   there, right after the referral poster). */
+   there, right after the hero card — before GG-3F3104 it
+   anchored on the referral poster, now removed). */
 #ffPondCard{border:2px solid #38bdf8;background:linear-gradient(120deg,#082f49,#0c4a6e,#134e4a);animation:ffScreenIn .35s ease both;}
 #ffPondCard .subTitle{color:#bae6fd;text-shadow:0 1px 3px rgba(0,0,0,.65);}
 #ffPondCard .note{color:#e0f2fe;text-shadow:0 1px 3px rgba(0,0,0,.65);}
@@ -835,10 +838,6 @@ body.playing .topbar{display:none;}
 #ffMintSign .msTitle{font-size:15px;font-weight:900;color:#ffe9a8;letter-spacing:.02em;text-shadow:0 1px 3px rgba(0,0,0,.65)}
 #ffMintSign .msLine{font-size:13px;color:#eef7e6;margin-top:4px;line-height:1.45}
 #ffMintSign .msClock{font-size:17px;font-weight:900;color:#ffe9a8}
-#ffRefPosterCard .note{color:#f0fdf4;text-shadow:0 1px 3px rgba(0,0,0,.65);}
-#ffRefPosterCard .subTitle{color:#ffe9a8;text-shadow:0 1px 3px rgba(0,0,0,.65);}
-#tgRefBox.ffRefFlash{animation:ffRefFlashA 1.6s ease;}
-@keyframes ffRefFlashA{0%,100%{box-shadow:0 0 0 0 rgba(232,193,90,0)}25%,60%{box-shadow:0 0 0 3px #e8c15a,0 0 22px rgba(232,193,90,.75)}}
 .nfrogArt{margin:8px 0 2px;}
 .nfrogArt img{width:100%;height:150px;object-fit:cover;border-radius:12px;border:2px solid #e8c15a;display:block;background:#0d2018;}
 .rankRow{display:flex;justify-content:space-between;gap:6px;padding:6px 4px;border-bottom:1px solid rgba(255,255,255,.08);font-weight:600;font-size:13.5px;}
@@ -1060,7 +1059,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.21';
+window.GAME_VERSION = '1.0.22';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1981,17 +1980,10 @@ body.playing #tgStrip{display:none!important}
       <p class="note" id="ffStreakLine" style="margin:8px 0 0">…</p>
     </div>
 
-    <!-- GG-05F83E (Goliath): the 🎁 INVITE & EARN poster. It is
-         authored here with the cards and MOVED into the home
-         view (right after the hero card) by its module script
-         near the end of this file. It promotes the GG-6F8F0F
-         referral earning; the button scrolls up to the player's
-         own referral box (#tgRefBox in #tonBar). -->
-    <div class="card" id="ffRefPosterCard">
-      <div class="subTitle" style="margin-bottom:4px">🎁 <span data-i="ffRefPosterTitle">INVITE &amp; EARN!</span></div>
-      <p class="note" data-i="ffRefPosterTxt" style="margin:4px 0 10px">Earn 1% of your guests' purchases, in Stars to your balance.</p>
-      <button type="button" class="btn gold" id="ffRefPosterBtn" style="width:100%">🔗 <span data-i="ffRefPosterBtn">Invite</span></button>
-    </div>
+    <!-- GG-3F3104 (Goliath): the 🎁 INVITE & EARN poster
+         (GG-05F83E) that was authored here is REMOVED — see the
+         note at its old styles. The referral promo lives only
+         in the wallet referral box (#tgRefBox) now. -->
 
     <div class="card" id="nfrogCard">
       <div class="subTitle" style="margin-bottom:4px">🥚 <span data-i="nfrogTitle">FROG FIGHTER — MINT A FIGHTER</span></div>
@@ -2974,9 +2966,9 @@ Object.assign(I.es,{mintSign:"Acuña un Frog Fight y gana recompensas GRAM."});
 /* FFB boost strings (en + es full; other languages fall back to en) */
 Object.assign(I.en, { ffbTitle:"YOUR BOOSTS", ffbNote:"Connect your GRAM wallet with the 💎 button at the top of the page — your boosts live in that wallet. Boosts are real NFTs; buying and equipping opens with the GRAM wallet phase.", ffbShopTitle:"BOOST SHOP — MINT", ffbShopNote:"Pay GRAM to Goliath's wallet right from here — your boost NFT is minted straight to your wallet (about a minute). Prices set by Goliath.", ffbPremTitle:"PREMIUM SCALES", ffbChestTitle:"CHESTS — RANDOM BOOSTS", ffbProposed:"PROPOSED PRICE", ffbRankTitle:"RANKING — BY KING VICTORIES", ffbRankNote:"Only NFT players rank here — look up a wallet holding a fighter frog and its record joins the ladder. Updates after every match. The score board is the global one.", ffbEventsTitle:"EVENTS", ffbPrizeName:"🏆 1ST PLACE PRIZE", ffbPrizeGram:"+ 💎 5 GRAM", ffbPrize2Name:"🥈 2ND PLACE", ffbPrize3Name:"🥉 3RD PLACE", ffbBuy:"BUY", ffbLeft:"left", ffbSoldOut:"SOLD OUT", ffbCaveTag:"🕳️ CAVE", ffbCaveSub:"Consumed in the Cave", ffbFolderBoosts:"FROG BOOSTS", ffbFolderScales:"SCALES", ffbFolderChests:"CHESTS", ffbX2Fx:"X2 — duplicates your strongest boost", ffbNoBoosts:"No boosts equipped — connect your boost wallet and equip up to 3.", ffbFights:"Fights", ffbWins:"Wins", ffbYou:"YOU", ffDec31Label:"Countdown to December 31", ffbFxPts:"pts", ffbFxDmg:"damage", ffbFxPunch:"punch", ffbFxKick:"kick", ffbFxSpecial:"special", ffbFxTaken:"damage taken", ffbFxCharge:"charge & speed", ffbFxSpcDmg:"special damage", ffbFxKb:"knockback" });
 Object.assign(I.es, { ffbTitle:"TUS POTENCIADORES", ffbNote:"Conecta tu billetera GRAM con el botón 💎 en la parte superior de la página — tus potenciadores viven en esa billetera. Los potenciadores son NFT reales; comprar y equipar se abre con la fase de billetera GRAM.", ffbShopTitle:"TIENDA — ACUÑAR", ffbShopNote:"Paga GRAM a la billetera de Goliath desde aquí — tu NFT potenciador se acuña directo a tu billetera (como un minuto). Precios fijados por Goliath.", ffbPremTitle:"ESCAMAS PREMIUM", ffbChestTitle:"COFRES — POTENCIADORES AL AZAR", ffbProposed:"PRECIO PROPUESTO", ffbRankTitle:"RANKING — POR VICTORIAS AL REY", ffbRankNote:"Aquí solo clasifican los jugadores con NFT — busca una billetera con una rana luchadora y su récord entra en la escalera. Se actualiza tras cada pelea. La tabla de puntos es la global.", ffbEventsTitle:"EVENTOS", ffbPrizeName:"🏆 PREMIO 1ER LUGAR", ffbPrizeGram:"+ 💎 5 GRAM", ffbPrize2Name:"🥈 2DO LUGAR", ffbPrize3Name:"🥉 3ER LUGAR", ffbBuy:"COMPRAR", ffbLeft:"quedan", ffbSoldOut:"AGOTADO", ffbCaveTag:"🕳️ CUEVA", ffbCaveSub:"Se consume en la cueva", ffbFolderBoosts:"FROG BOOSTS", ffbFolderScales:"ESCAMAS", ffbFolderChests:"COFRES", ffbX2Fx:"X2 — duplica tu potenciador más fuerte", ffbNoBoosts:"Sin potenciadores equipados — conecta tu billetera y equipa hasta 3.", ffbFights:"Peleas", ffbWins:"Victorias", ffbYou:"TÚ", ffDec31Label:"Cuenta regresiva al 31 de diciembre", ffbFxPts:"pts", ffbFxDmg:"daño", ffbFxPunch:"puño", ffbFxKick:"patada", ffbFxSpecial:"especial", ffbFxTaken:"daño recibido", ffbFxCharge:"carga y velocidad", ffbFxSpcDmg:"daño al especial", ffbFxKb:"empuje" });
-/* GG-05F83E (Goliath): the 🎁 INVITE & EARN poster strings — ES/EN authored; every other language falls back to EN through t(), like the rest of the long copy. */
-Object.assign(I.en, { ffRefPosterTitle:"INVITE & EARN!", ffRefPosterTxt:"Earn 1% of your guests' purchases, in Stars to your balance.", ffRefPosterBtn:"Invite" });
-Object.assign(I.es, { ffRefPosterTitle:"¡INVITA Y GANA!", ffRefPosterTxt:"Gana el 1% de las compras de tus invitados, en Estrellas a tu saldo.", ffRefPosterBtn:"Invitar" });
+/* GG-3F3104: the 🎁 INVITE & EARN poster strings (ffRefPoster*,
+   GG-05F83E) are REMOVED with the poster — no surface reads
+   them anymore. */
 Object.assign(I.en,{ffbRankNftOnly:"The ranking ladder is only for NFT players. If your wallet holds a fighter frog — Amphibians, Frogztrik or Kaiju — your record shows here. No frog yet? Mint one:"});
 Object.assign(I.en,{ffbRankCollLive:"<b>The Frog Fight NFT collection on GRAM is live</b> — connect your GRAM wallet and your frogs appear in MY FROGS."});
 Object.assign(I.es,{ffbRankNftOnly:"La escalera de ranking es solo para jugadores con NFT. Si tu billetera tiene una rana luchadora — Amphibians, Frogztrik o Kaiju — tu récord aparece aquí. ¿Aún no tienes una rana? Acuña una:"});
@@ -8267,7 +8259,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '91ae49-1';
+const PVP_BUILD = '3f3104-1';
 let TG_PVP = null;
 /* GG-1404B3: myName() was never defined in this copy — the
    GG-7EB666 port called it (the Terra helper it assumed), so
@@ -11737,11 +11729,15 @@ discountMaxPct of the price);
     if (lbl) lbl.textContent = (lg === 'es') ? '🔗 Tu link de referidos — compártelo para invitar a jugar:' : '🔗 Your referral link — share it to invite players:';
     /* GG-2A965B: the reward line. GG-38B258: the huevas
        owner gate is GONE (huevas are a sellable market good
-       now) — the +50 pays every referrer, NFT or not. */
+       now) — the +50 pays every referrer, NFT or not.
+       GG-3F3104: the line now carries BOTH referral benefits —
+       the home poster that held the 1% message is removed, so
+       the commission fact (TG_REFERRAL_PCT = 1 in the API,
+       paid in Stars on qualifying purchases) rides here. */
     var rw = document.getElementById('tgRefReward');
     if (rw) rw.textContent = (lg === 'es')
-      ? '🥚 Gana 50 huevas por cada nuevo jugador que traigas — tengas NFT o no.'
-      : '🥚 Earn 50 spawn for each new player you bring — whether you own an NFT or not.';
+      ? '🥚 Gana 50 huevas por cada nuevo jugador que traigas — tengas NFT o no — y el 1% de sus compras, para siempre.'
+      : '🥚 Earn 50 spawn for each new player you bring — whether you own an NFT or not — plus 1% of their purchases, forever.';
     var inp = document.getElementById('tgRefLink');
     if (inp) inp.value = 'https://t.me/FrogFigthbot?start=ref_' + tgId;
     var btn = document.getElementById('tgRefCopy');
@@ -16363,37 +16359,12 @@ discountMaxPct of the price);
   setInterval(function(){ if (gl() !== lastLang) { lastLang = gl(); paintLabels(); if (sheet.classList.contains('open') && lastData) render(lastData); } }, 1500);
 })();
 </script>
-<script>
-/* ===== 🎁 INVITE & EARN POSTER (GG-05F83E, Goliath) =====
-   The standing poster that promotes the GG-6F8F0F referral
-   earning (the inviter earns 1% of each guest's purchases,
-   in Stars to his internal balance). The card is authored
-   with the other cards; this module moves it into the home
-   view right after the hero card (the bottom-nav module has
-   already placed the hero there — this script runs after
-   it) and wires its button: a tap scrolls up to the player's
-   own referral box (#tgRefBox in #tonBar — the box that
-   holds his personal link and its Copiar button) and flashes
-   it so he sees where his link lives. Copy is data-i
-   (ffRefPoster*), painted by the global applyI18n like every
-   other card; no earning math lives here — display only. */
-(function(){
-  var card = document.getElementById('ffRefPosterCard'); if (!card) return;
-  var home = document.getElementById('viewHome');
-  var hero = document.getElementById('heroCard');
-  if (home && hero && hero.parentNode === home) home.insertBefore(card, hero.nextSibling);
-  else if (home) home.appendChild(card);
-  var btn = document.getElementById('ffRefPosterBtn');
-  if (btn) btn.addEventListener('click', function(){
-    var box = document.getElementById('tgRefBox'); if (!box) return;
-    try { box.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { try { box.scrollIntoView(); } catch (e2) {} }
-    box.classList.remove('ffRefFlash');
-    void box.offsetWidth;
-    box.classList.add('ffRefFlash');
-    setTimeout(function(){ box.classList.remove('ffRefFlash'); }, 1800);
-  });
-})();
-</script>
+<!-- GG-3F3104 (Goliath): the 🎁 INVITE & EARN POSTER module
+     (GG-05F83E) is REMOVED with its card. Its whole job was
+     moving the poster into the home view and scrolling to the
+     wallet referral box (#tgRefBox) on a button tap — a pure
+     signpost to the box that now carries the promo alone, so
+     no behavior is lost with it. -->
 <script>
 /* ===== 🌿 SWAMP FUND — FONDO DEL PANTANO (GG-B505E8, Goliath) =====
    The fund that collects the game's own commissions — the 5%
@@ -19194,10 +19165,12 @@ discountMaxPct of the price);
   function es(){ return lg() === 'es'; }
   var card = document.getElementById('ffPondCard'); if (!card) return;
   var home = document.getElementById('viewHome');
-  var poster = document.getElementById('ffRefPosterCard');
+  /* GG-3F3104: the anchor used to be the referral poster
+     (#ffRefPosterCard, removed) — the hero card is the anchor
+     now, which is where the pond sat relative to the home
+     view's own furniture all along. */
   var hero = document.getElementById('heroCard');
-  if (home && poster && poster.parentNode === home) home.insertBefore(card, poster.nextSibling);
-  else if (home && hero && hero.parentNode === home) home.insertBefore(card, hero.nextSibling);
+  if (home && hero && hero.parentNode === home) home.insertBefore(card, hero.nextSibling);
   else if (home) home.appendChild(card);
   var pond = null;    /* last tgPublic.pond seen */
   var nextAt = 0;     /* client instant the next life lands (0 = none ticking) */
