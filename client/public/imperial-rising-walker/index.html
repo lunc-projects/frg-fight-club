@@ -18,7 +18,7 @@
   #hud{position:fixed;inset:0;pointer-events:none;display:none}
   #hpwrap{width:36vw;max-width:250px;flex:none}
   #hpbar{height:16px;border:2px solid rgba(255,255,255,.75);border-radius:4px;background:rgba(0,0,0,.45);overflow:hidden}
-  #hpfill{height:100%;width:100%;background:linear-gradient(90deg,#e86a2a,#ffb347);transition:width .15s}
+  #hpfill{height:100%;width:100%;background:linear-gradient(90deg,var(--ir-accent,#e86a2a),#ffb347);transition:width .15s}
   #hpnum{font-weight:900;font-size:13px;text-shadow:0 1px 3px #000;margin-top:3px}
   #chips{position:absolute;top:calc(64px + env(safe-area-inset-top));right:10px;text-align:right}
   .chip{display:inline-block;background:rgba(24,10,3,.78);border:1px solid rgba(245,197,66,.65);border-radius:3px;
@@ -63,7 +63,7 @@
     box-shadow:0 4px 14px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,220,180,.25);letter-spacing:1px}
   .tbtn:active{background:rgba(255,140,40,.55)}
   #btnfire{right:14px;bottom:72px;width:104px;height:104px;font-size:19px;border-color:#ffb37a;border-width:2.6px;
-    background:radial-gradient(circle at 35% 28%,#ffb347,#e86a2a 58%,#9c3c0e);
+    background:radial-gradient(circle at 35% 28%,#ffb347,var(--ir-accent,#e86a2a) 58%,#9c3c0e);
     box-shadow:0 6px 20px rgba(0,0,0,.5),0 0 18px rgba(255,120,40,.35),inset 0 2px 0 rgba(255,230,190,.5)}
   #btnbomb{right:130px;bottom:80px;width:66px;height:66px;font-size:15px}
   #btnjump{right:26px;bottom:188px;width:66px;height:66px;font-size:12px}
@@ -73,7 +73,7 @@
     background:linear-gradient(180deg,rgba(255,150,70,.55),rgba(255,150,70,0));clip-path:polygon(0 0,100% 0,95% 100%,5% 100%)}
   #frame:after{content:"";position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:min(680px,84vw);height:10px;
     background:linear-gradient(0deg,rgba(255,150,70,.4),rgba(255,150,70,0));clip-path:polygon(5% 0,95% 0,100% 100%,0 100%)}
-  .strut{position:absolute;width:46px;height:46px;border:0 solid rgba(255,170,80,.55)}
+  .strut{position:absolute;width:46px;height:46px;border:0 solid color-mix(in srgb,var(--ir-accent,#ffaa50) 75%,transparent)}
   .strut.tl{top:6px;left:6px;border-top-width:3px;border-left-width:3px}
   .strut.tr{top:6px;right:6px;border-top-width:3px;border-right-width:3px}
   .strut.bl{bottom:68px;left:6px;border-bottom-width:3px;border-left-width:3px}
@@ -82,7 +82,11 @@
     min-width:230px;text-align:center;padding:7px 20px 9px;pointer-events:none;
     background:linear-gradient(180deg,rgba(56,22,7,.93),rgba(22,9,3,.93));
     clip-path:polygon(0 0,100% 0,calc(100% - 16px) 100%,16px 100%);
-    box-shadow:inset 0 -2px 0 rgba(255,150,70,.65)}
+    box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--ir-accent,#ff9646) 80%,transparent)}
+  #announce{display:none;max-width:560px;width:94vw;margin:0 auto 10px;background:rgba(60,48,8,.92);border:1.6px solid #f5c542;
+    color:#ffd968;border-radius:10px;padding:9px 14px;font-size:14px;font-weight:700;text-align:center;line-height:1.4}
+  #mutebtn{pointer-events:auto;margin-left:auto;background:rgba(46,20,8,.9);border:1.6px solid rgba(255,150,80,.8);color:#ffe9d2;
+    border-radius:8px;width:42px;height:38px;font-size:17px;cursor:pointer;flex:none}
   #objState{font-size:9.5px;font-weight:900;letter-spacing:2.5px;color:#ffb27a;margin-top:2px}
   #console{position:absolute;left:0;right:0;bottom:0;height:60px;display:flex;align-items:center;gap:14px;
     padding:12px 14px calc(6px + env(safe-area-inset-bottom));
@@ -172,7 +176,7 @@
 <div id="hud">
   <div id="frame"><span class="strut tl"></span><span class="strut tr"></span><span class="strut bl"></span><span class="strut br"></span></div>
   <div id="objPlate"><div id="kills">☠ 0 / 17 · ⏱ 0:00</div><div id="objState">CLEAR ALL 17 HOSTILES — THEN SEIZE THE CORE</div></div>
-  <div id="console"><div id="hpwrap"><div id="hpbar"><div id="hpfill"></div></div><div id="hpnum">HP 665 / 665</div></div><div id="ammo"><div id="ammonum">226</div><div id="ammolbl">AMMO</div><div id="bombnum">💣 × 14</div></div></div>
+  <div id="console"><div id="hpwrap"><div id="hpbar"><div id="hpfill"></div></div><div id="hpnum">HP 665 / 665</div></div><div id="ammo"><div id="ammonum">226</div><div id="ammolbl">AMMO</div><div id="bombnum">💣 × 14</div></div><button id="mutebtn" title="Sound on/off">🔊</button></div>
   <div id="chips">
     <span class="chip"><small>MARZ · POINTS</small><span id="frgnum">5.2</span></span>
     <span class="chip"><small>LUNC · POINTS</small><span id="luncnum">518</span></span>
@@ -192,6 +196,7 @@
   <div class="prooftag">LUNC DEV STUDIO · BUILT FOR JUSTIN C</div>
   <h1>IMPERIAL RISING</h1>
   <h2>MARS WALKING SHOOTER — FIRST PERSON</h2>
+  <div id="announce"></div>
   <div id="herocard"><img src="hero.jpg" alt="Imperial Rising commander"><div class="cap">YOUR COMMANDER ON MARS</div></div>
   <div class="panel">
     <h3>🎯 OPERATION RED DUNE — LEVEL 1</h3>
@@ -199,7 +204,7 @@
   </div>
   <div class="panel" id="fighterPanel">
     <h3>🎖 MY IMPERIAL RISING NFTs</h3>
-    <p style="font-size:12.5px">Connect your Terra Classic wallet — the button opens your wallet app to approve the connection (deep-link / WalletConnect pairing, the Studio’s house wallet kit). Your Imperial Rising NFTs then load read-only: connecting never signs a transaction and nothing is ever sent. Weapons you own are noted by name. No NFT? You play the standard commander at full strength. (Gameplay stat effects from NFT traits land in a later update.) You can also paste any address to view its collection read-only.</p>
+    <p style="font-size:12.5px">Connect your Terra Classic wallet — the button opens your wallet app to approve the connection (deep-link / WalletConnect pairing, the Studio’s house wallet kit). Your Imperial Rising NFTs then load read-only: connecting never signs a transaction and nothing is ever sent. Your best weapon and character APPLY IN GAME — the weapon sets your gun's damage and fire rate, the character sets your health and speed. No NFT? You play the standard commander at full strength. You can also paste any address to view its collection read-only.</p>
     <div id="wbtns">
       <button class="gbtn wbtn" id="connectBtn">🔗 KEPLR</button>
       <button class="gbtn wbtn" id="wkGalaxyBtn">🌌 GALAXY</button>
@@ -358,6 +363,54 @@ const SHOP_ITEMS = [
 ];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const rr=(a,b)=>a+Math.random()*(b-a);
+function hexRgb(h){ const n=parseInt(h.slice(1),16); return [n>>16&255,n>>8&255,n&255]; }
+function hexMix(h1,h2,t){ const a=hexRgb(h1),b=hexRgb(h2);
+  return '#'+a.map((v,i)=>Math.round(v+(b[i]-v)*t).toString(16).padStart(2,'0')).join(''); }
+
+/* ---------------- owner settings (server-side, Justin's panel) ----------------
+   The owner adjusts this game from the admin panel (colors,
+   difficulty, points, shop prices, a title announcement) — saved
+   server-side at ?irsettings=1 and fetched here at load. Defaults
+   below are the shipped values; any fetch failure or missing
+   field leaves them standing, so the game never breaks on a
+   settings hiccup. NO redeploy is ever needed for his changes. */
+const IRSET={ announcement:'', accent:'#e86a2a', skyTop:'#38160a', skyHorizon:'#f2a65e',
+  enemySpeed:1, enemyHealth:1, waveSize:1, killPoints:25, damage:1, fireRate:1, prices:{} };
+const IRSET_API=(location.hostname==='luncdevstudio.com'||location.hostname.endsWith('.vercel.app'))
+  ? '/api/luna-games?irsettings=1&game=imperial-rising-walker'
+  : 'https://frg-fight-club.vercel.app/api/luna-games?irsettings=1&game=imperial-rising-walker';
+let maxClose=4; /* how many hostiles engage at once — IRSET.waveSize scales it */
+function applySettings(){
+  document.documentElement.style.setProperty('--ir-accent',IRSET.accent);
+  const an=document.getElementById('announce');
+  if(an){ if(IRSET.announcement){ an.textContent='📣 '+IRSET.announcement; an.style.display='block'; }
+    else an.style.display='none'; }
+  paintSky(IRSET.skyTop,IRSET.skyHorizon);
+  maxClose=Math.max(2,Math.min(8,Math.round(4*IRSET.waveSize)));
+  let changed=false;
+  for(const it of SHOP_ITEMS){ const p=IRSET.prices[it.key];
+    if(Number.isFinite(p)&&p!==it.priceLunc){ it.priceLunc=p; changed=true; } }
+  if(changed) renderShop();
+}
+async function loadSettings(){
+  try{
+    const r=await fetch(IRSET_API); const d=await r.json();
+    const s=d&&d.settings;
+    if(s){
+      if(typeof s.announcement==='string') IRSET.announcement=s.announcement.slice(0,140);
+      for(const k of ['accent','skyTop','skyHorizon'])
+        if(/^#[0-9a-f]{6}$/i.test(s[k]||'')) IRSET[k]=s[k];
+      IRSET.enemySpeed=clamp(+s.enemySpeed||1,.5,2);
+      IRSET.enemyHealth=clamp(+s.enemyHealth||1,.5,3);
+      IRSET.waveSize=clamp(+s.waveSize||1,.5,2);
+      IRSET.killPoints=clamp(Math.round(+s.killPoints||25),0,1000);
+      IRSET.damage=clamp(+s.damage||1,.5,2.5);
+      IRSET.fireRate=clamp(+s.fireRate||1,.5,2);
+      if(s.prices&&typeof s.prices==='object') IRSET.prices=s.prices;
+    }
+  }catch(e){ /* the shipped defaults stand */ }
+  applySettings();
+}
 
 /* ---------------- procedural textures ---------------- */
 function cnv(s){ const c=document.createElement('canvas'); c.width=c.height=s; return [c, c.getContext('2d')]; }
@@ -543,13 +596,27 @@ app.appendChild(renderer.domElement);
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x4a2410);
 scene.fog=new THREE.FogExp2(0xc07a45, 0.016);
-{ /* dawn sky dome — gradient + a low sun glow, so the sky is a place, not a fill color */
-  const c=document.createElement('canvas'); c.width=16; c.height=256;
-  const x=c.getContext('2d'); const g=x.createLinearGradient(0,0,0,256);
-  g.addColorStop(0,'#38160a'); g.addColorStop(.45,'#8a4520');
-  g.addColorStop(.68,'#f2a65e'); g.addColorStop(.8,'#c97a3e'); g.addColorStop(1,'#8a5427');
+/* dawn sky dome — gradient + a low sun glow, so the sky is a place,
+   not a fill color. The gradient lives on a canvas kept in module
+   scope so paintSky() can repaint it when the owner's settings
+   change the sky colors (top / horizon) — no rebuild, no reload
+   of the page needed beyond the game's normal load. */
+let skyCtx=null, skyTexture=null;
+function paintSky(top,horizon){
+  if(!skyCtx) return;
+  const x=skyCtx, g=x.createLinearGradient(0,0,0,256);
+  g.addColorStop(0,top); g.addColorStop(.45,hexMix(top,horizon,.5));
+  g.addColorStop(.68,horizon); g.addColorStop(.8,hexMix(horizon,'#000000',.16));
+  g.addColorStop(1,hexMix(top,horizon,.55));
   x.fillStyle=g; x.fillRect(0,0,16,256);
+  if(skyTexture) skyTexture.needsUpdate=true;
+  scene.background=new THREE.Color(top);
+  scene.fog.color.set(hexMix(horizon,top,.35));
+}
+{ const c=document.createElement('canvas'); c.width=16; c.height=256;
+  skyCtx=c.getContext('2d');
   const skyT=new THREE.CanvasTexture(c); skyT.colorSpace=THREE.SRGBColorSpace;
+  skyTexture=skyT;
   const dome=new THREE.Mesh(new THREE.SphereGeometry(170,20,12),
     new THREE.MeshBasicMaterial({map:skyT,side:THREE.BackSide,fog:false}));
   dome.position.set(0,0,-6); scene.add(dome);
@@ -560,6 +627,10 @@ scene.fog=new THREE.FogExp2(0xc07a45, 0.016);
     const t=new THREE.CanvasTexture(cc); t.colorSpace=THREE.SRGBColorSpace; return t; })();
   const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowT,transparent:true,depthWrite:false,fog:false}));
   glow.scale.set(90,90,1); glow.position.set(-95,34,-120); scene.add(glow);
+  /* sun glare core — a smaller, hotter heart inside the glow */
+  const core=new THREE.Sprite(new THREE.SpriteMaterial({map:glowT,transparent:true,depthWrite:false,fog:false,opacity:.95}));
+  core.scale.set(30,30,1); core.position.copy(glow.position); scene.add(core);
+  paintSky(IRSET.skyTop,IRSET.skyHorizon);
 }
 const camera=new THREE.PerspectiveCamera(72, innerWidth/innerHeight, .1, 220);
 
@@ -758,6 +829,41 @@ scatterMesh(pudGeo,
    [2.6,.012,-31.5],[-4.4,.012,-36.5],[5.5,.012,-42],[-1.8,.012,-25.8]]
    .map(p=>[p[0],p[1],p[2],-Math.PI/2,0,0,rr(.8,1.7),rr(.7,1.4),1]),null,false);
 
+/* ---------------- max-out dressing (Dec 23, 2026) ----------------
+   Distant mesas on the horizon, crater scars, Mars-red rock
+   scatter and two big boulders — the world beyond the walls and
+   the ground inside them stop reading flat. All cheap: instanced
+   meshes + a handful of solids, no new textures. */
+/* mesas — flat-topped silhouettes ringing the horizon (fog hazes them) */
+{
+  const mesaA=new THREE.MeshStandardMaterial({color:0x6e3418,roughness:1,flatShading:true});
+  const mesaB=new THREE.MeshStandardMaterial({color:0x7c4020,roughness:1,flatShading:true});
+  [[-52,30,26,7],[-64,-18,34,9],[58,26,30,8],[66,-30,38,10],[-30,-72,30,8],
+   [24,-78,36,11],[0,74,40,9],[-58,-58,26,7],[60,58,28,8],[-70,52,30,8]].forEach(([mx,mz,mw,mh],i)=>{
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(mw*.6,mw,mh,7),i%2?mesaA:mesaB);
+    m.position.set(mx,mh/2-.5,mz); m.rotation.y=i*1.3; scene.add(m); });
+}
+/* craters — dark impact discs scarred into the regolith */
+scatterMesh(new THREE.CircleGeometry(1,18),
+  new THREE.MeshStandardMaterial({color:0x45220e,roughness:1}),
+  [[-4,28],[5.5,18],[-6.5,-2],[7,-26],[-3,-33],[4.5,-43],[-8,33],[2,8.5],[-5,-14],[8.5,-38],[-1.5,-24],[6.8,30]]
+   .map(p=>[p[0],.013,p[1],-Math.PI/2,0,0,rr(1,2.4),rr(.8,1.8),1]),null,false);
+/* Mars-red rocks — a second scatter family in rust tones */
+scatterMesh(new THREE.DodecahedronGeometry(.4,0),
+  new THREE.MeshStandardMaterial({roughness:1,flatShading:true}),
+  [[-7.6,.06,23],[7.8,.06,4],[-9.8,.3,-8],[10,.3,-20],[-7.9,.06,-30],[8.2,.06,-44],
+   [-4.2,.06,37],[6.1,.06,-24.5],[3.3,.06,12.5],[-2.2,.06,-37.5],[-9.4,.06,-35],[9.7,.06,18]]
+   .map(p=>[p[0],p[1],p[2],rr(0,3),rr(0,3),0,rr(.7,1.9),rr(.6,1.5),rr(.5,1.1)]),
+  [new THREE.Color(0x8a4520),new THREE.Color(0x9c5830),new THREE.Color(0x743a1e),new THREE.Color(0xa86a3a)],true);
+/* two boulders with real collision — cover in the open ground */
+for(const [bx,bz,bs] of [[-8.9,-25.5,1.5],[8.8,9.5,1.3]]){
+  const b=new THREE.Mesh(new THREE.DodecahedronGeometry(bs,0),
+    new THREE.MeshStandardMaterial({color:0x8a4a28,roughness:1,flatShading:true}));
+  b.position.set(bx,bs*.55,bz); b.rotation.set(.4,1.1,.2);
+  b.castShadow=true; b.receiveShadow=true; scene.add(b);
+  colliders.push({x0:bx-bs-.2,x1:bx+bs+.2,z0:bz-bs-.2,z1:bz+bs+.2});
+}
+
 /* burning barrels — fire + smoke (reference atmosphere) */
 const flames=[], smokes=[];
 function burnBarrel(x,z){
@@ -843,6 +949,17 @@ function buildFigure(opt){
   if(opt.beanie){ const b=new THREE.Mesh(new THREE.CylinderGeometry(.19,.2,.15,10),
       new THREE.MeshStandardMaterial({color:0xf2b21b,roughness:.95}));
     b.position.y=.36; head.add(b); }
+  if(opt.goggles){ /* Justin's hero look: a dark goggle band with two
+       amber lenses across the face, strap around the skull */
+    const band=new THREE.Mesh(new THREE.BoxGeometry(.32,.09,.05),
+      new THREE.MeshStandardMaterial({color:0x1c1c22,roughness:.6}));
+    band.position.set(0,.2,.16); head.add(band);
+    for(const gx of [-0.08,0.08]){ const lens=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,.02,10),
+        new THREE.MeshStandardMaterial({color:0xd88f2a,roughness:.25,metalness:.4,emissive:0x694d00,emissiveIntensity:.6}));
+      lens.rotation.x=Math.PI/2; lens.position.set(gx,.2,.19); head.add(lens); }
+    const strap=new THREE.Mesh(new THREE.BoxGeometry(.34,.05,.34),
+      new THREE.MeshStandardMaterial({color:0x1c1c22,roughness:.7}));
+    strap.position.set(0,.2,-.01); head.add(strap); }
   if(opt.hair){ const h=new THREE.Mesh(new THREE.BoxGeometry(.34,.16,.36),
       new THREE.MeshStandardMaterial({color:0x3a2a18,roughness:1}));
     h.position.set(0,.36,-.02); head.add(h);
@@ -866,6 +983,10 @@ const ZVARIANTS=[
   { name:'duster · pale suit',  build:()=>buildFigure({torsoMat:new THREE.MeshStandardMaterial({map:fabricTex('#d8cfc0',.8),roughness:.95}),legMat:blackPantsMat,shoeMat:shoeRed,skin:'grey',bareArms:true,hair:true,slim:true,scale:.96}) },
   { name:'duster · beanie', build:()=>buildFigure({torsoMat:new THREE.MeshStandardMaterial({map:fabricTex('#c8b8a0',.95),roughness:.95}),legMat:blackPantsMat,shoeMat:shoeDark,skin:'dark',beanie:true}) },
   { name:'duster · hood',      build:()=>buildFigure({torsoMat:new THREE.MeshStandardMaterial({map:fabricTex('#4a4f57',.55),roughness:.95}),legMat:jeansMat,shoeMat:shoeDark,skin:'grey',hood:true}) },
+  /* THE CAPTAIN — Justin's hero colors (yellow beanie + goggles, blue
+     suit): a distinct, tougher Duster who anchors the plaza fight.
+     spawnEnemy gives him captain stats (see the CAPTAIN flag there). */
+  { name:'duster · captain',   build:()=>buildFigure({torsoMat:new THREE.MeshStandardMaterial({map:fabricTex('#2a4a7a',.5),roughness:.95}),legMat:blackPantsMat,shoeMat:shoeDark,skin:'pale',beanie:true,goggles:true,scale:1.07}) },
 ];
 function buildTrooper(){ /* SENTINEL android — gunmetal suit, glowing visor */
   const f=buildFigure({torsoMat:new THREE.MeshStandardMaterial({map:fabricTex('#4c4438',.3),roughness:.95}),
@@ -933,21 +1054,62 @@ viewModel.rotation.y=-.07;
 camera.add(viewModel); scene.add(camera);
 const vmLight=new THREE.PointLight(0xffe2b0,.55,4); vmLight.position.set(.2,-.1,-.4); camera.add(vmLight);
 
-/* ---------------- audio (tiny synth, gesture-started) ---------------- */
+/* ---------------- audio (tiny synth, gesture-started) ----------------
+   Dec 23, 2026 max-out: the beep kit gains a noise channel (shots /
+   hits / explosions get body, not just tone), a looping Mars-wind
+   bed, and a low tension pulse while hostiles close in. A mute
+   toggle (HUD button, saved on device) silences everything. */
 let AC=null;
+let muted=false;
+try{ muted=localStorage.getItem('irMute')==='1'; }catch(e){}
 function beep(f,d=.07,type='square',g=.05,slide=0){
-  if(!AC) return;
+  if(!AC||muted) return;
   const o=AC.createOscillator(), gn=AC.createGain();
   o.type=type; o.frequency.value=f;
   if(slide) o.frequency.exponentialRampToValueAtTime(Math.max(30,f+slide),AC.currentTime+d);
   gn.gain.setValueAtTime(g,AC.currentTime); gn.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);
   o.connect(gn).connect(AC.destination); o.start(); o.stop(AC.currentTime+d);
 }
-const SFX={ shot(){beep(720,.09,'square',.06,-560); beep(180,.12,'sawtooth',.05,-90);},
-  eshot(){beep(320,.1,'sawtooth',.035,-160);}, hit(){beep(1050,.05,'square',.045,-300);},
-  die(){beep(220,.3,'sawtooth',.06,-170);}, hurt(){beep(140,.16,'sawtooth',.07,-60);},
+let noiseBuf=null;
+function ensureNoise(){
+  if(!AC||noiseBuf) return;
+  const len=AC.sampleRate|0;
+  noiseBuf=AC.createBuffer(1,len,AC.sampleRate);
+  const d=noiseBuf.getChannelData(0);
+  for(let i=0;i<len;i++) d[i]=Math.random()*2-1;
+}
+function noiseHit(dur,freq,vol,type){
+  if(!AC||muted) return;
+  ensureNoise(); if(!noiseBuf) return;
+  const src=AC.createBufferSource(); src.buffer=noiseBuf; src.loop=true;
+  src.playbackRate.value=rr(.85,1.15);
+  const f=AC.createBiquadFilter(); f.type=type||'lowpass'; f.frequency.value=freq;
+  const g=AC.createGain();
+  g.gain.setValueAtTime(vol,AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+dur);
+  src.connect(f); f.connect(g); g.connect(AC.destination);
+  src.start(); src.stop(AC.currentTime+dur+.03);
+}
+/* Mars wind — a looped, breathing noise bed under the whole run */
+let windGain=null;
+function startWind(){
+  if(!AC||windGain) return;
+  ensureNoise(); if(!noiseBuf) return;
+  const src=AC.createBufferSource(); src.buffer=noiseBuf; src.loop=true;
+  const f=AC.createBiquadFilter(); f.type='lowpass'; f.frequency.value=300;
+  windGain=AC.createGain(); windGain.gain.value=muted?0:.026;
+  const lfo=AC.createOscillator(); lfo.frequency.value=.13;
+  const lg=AC.createGain(); lg.gain.value=.011;
+  lfo.connect(lg); lg.connect(windGain.gain);
+  src.connect(f); f.connect(windGain); windGain.connect(AC.destination);
+  src.start(); lfo.start();
+}
+const SFX={ shot(){beep(720,.09,'square',.06,-560); beep(180,.12,'sawtooth',.05,-90); noiseHit(.08,1700,.09,'bandpass');},
+  eshot(){beep(320,.1,'sawtooth',.035,-160);}, hit(){beep(1050,.05,'square',.045,-300); noiseHit(.05,2600,.05,'highpass');},
+  die(){beep(220,.3,'sawtooth',.06,-170); noiseHit(.22,500,.08);}, hurt(){beep(140,.16,'sawtooth',.07,-60);},
   spawn(){beep(520,.09,'sine',.028,-160); setTimeout(()=>beep(392,.12,'sine',.022,-90),80);},
-  boom(){beep(70,.5,'sawtooth',.12,-40);}, pickup(){beep(880,.09,'sine',.05,320);}, orb(){beep(660,.4,'sine',.07,660);} };
+  boom(){beep(70,.5,'sawtooth',.12,-40); noiseHit(.5,280,.22);}, pickup(){beep(880,.09,'sine',.05,320);}, orb(){beep(660,.4,'sine',.07,660);},
+  pulse(){beep(52,.26,'sine',.085,-8); setTimeout(()=>beep(47,.2,'sine',.055,-6),190);} };
 
 /* ---------------- projectiles / particles (pooled) ---------------- */
 const cometGeo=new THREE.SphereGeometry(.075,10,8);
@@ -973,6 +1135,46 @@ const sparks=[];
   for(let i=0;i<90;i++) pos[i*3+1]=-999;
   for(let i=0;i<90;i++) sparks.push({life:0,vx:0,vy:0,vz:0});
   sparks.pts=pts; sparks.pos=pos;
+}
+/* drifting dust — Mars air in motion: a few hundred motes riding
+   the wind across the whole level, wrapping at the edges */
+const DUSTN=420, dustPos=new Float32Array(DUSTN*3), dustVel=[];
+for(let i=0;i<DUSTN;i++){ dustPos[i*3]=rr(-32,32); dustPos[i*3+1]=rr(.2,7.5); dustPos[i*3+2]=rr(-58,46); dustVel.push(rr(.7,1.9)); }
+const dustGeo=new THREE.BufferGeometry();
+dustGeo.setAttribute('position',new THREE.BufferAttribute(dustPos,3));
+const dustPts=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0xe8a06a,size:.09,transparent:true,opacity:.5,depthWrite:false}));
+dustPts.frustumCulled=false; scene.add(dustPts);
+function updateDust(dt,t){
+  for(let i=0;i<DUSTN;i++){
+    dustPos[i*3]+=dustVel[i]*dt;
+    dustPos[i*3+1]+=Math.sin(t*.6+i*1.7)*.12*dt;
+    dustPos[i*3+2]+=Math.cos(t*.4+i)*.08*dt;
+    if(dustPos[i*3]>34) dustPos[i*3]=-34;
+    if(dustPos[i*3+1]<.1) dustPos[i*3+1]=.1; if(dustPos[i*3+1]>8.5) dustPos[i*3+1]=8.5;
+  }
+  dustGeo.attributes.position.needsUpdate=true;
+}
+/* hit sparks — a bright burst wherever a shot bites (pooled, one
+   shared Points cloud; the burst color is set per burst) */
+const HITN=240, hitPos=new Float32Array(HITN*3), hitDat=[];
+const hitGeo=new THREE.BufferGeometry();
+hitGeo.setAttribute('position',new THREE.BufferAttribute(hitPos,3));
+const hitPts=new THREE.Points(hitGeo,new THREE.PointsMaterial({color:0xffd9a0,size:.11,transparent:true,opacity:.95,depthWrite:false}));
+hitPts.frustumCulled=false; scene.add(hitPts);
+for(let i=0;i<HITN;i++){ hitPos[i*3+1]=-999; hitDat.push({life:0,vx:0,vy:0,vz:0}); }
+let hitHead=0;
+function spawnHitSparks(x,y,z,n,col){
+  hitPts.material.color.set(col||0xffd9a0);
+  for(let k=0;k<n;k++){ const i=hitHead; hitHead=(hitHead+1)%HITN; const p=hitDat[i];
+    p.life=rr(.18,.42); p.vx=rr(-2.6,2.6); p.vy=rr(.4,3.4); p.vz=rr(-2.6,2.6);
+    hitPos[i*3]=x; hitPos[i*3+1]=y; hitPos[i*3+2]=z; }
+}
+function updateHitSparks(dt){
+  let any=false;
+  for(let i=0;i<HITN;i++){ const p=hitDat[i]; if(p.life<=0) continue; any=true; p.life-=dt;
+    hitPos[i*3]+=p.vx*dt; hitPos[i*3+1]+=p.vy*dt; hitPos[i*3+2]+=p.vz*dt; p.vy-=7.5*dt;
+    if(p.life<=0) hitPos[i*3+1]=-999; }
+  if(any) hitGeo.attributes.position.needsUpdate=true;
 }
 /* floating point pickups (+FRG / +LUNC sprites) */
 const floaters=[];
@@ -1013,15 +1215,17 @@ const SPAWN_TABLE=[
      and is fought face-to-face) */
   ['zed',4,0,10.3,-11],['zed',-16,2,-9.6,-31],['zed',-9.5,1,3.2,-24.5],
   ['trooper',-8.6,0,-6.2,-23.6],['trooper',-8.6,0,6.2,-23.6],
-  ['zed',-15,3,-4.5,-30],['zed',-20,1,4.8,-35],['trooper',-27.5,0,0,-42.5],
+  ['zed',-15,4,-4.5,-30],['zed',-20,1,4.8,-35],['trooper',-27.5,0,0,-42.5],
 ];
 G.total=SPAWN_TABLE.length; /* the shield gate + HUD count follow the table */
 function spawnEnemy(kind,variant,x,z){
   const f=kind==='trooper'?buildTrooper():ZVARIANTS[variant].build();
   f.g.position.set(x,0,z); scene.add(f.g);
-  const e={...f,kind,variant,x,z,hp:kind==='trooper'?102:68,dead:0,ph:rr(0,9),hold:false,
-    speed:kind==='trooper'?1.35:rr(1.02,1.48),
-    shotCd:rr(1.4,2.6), atkCd:0, flash:0, hitGround:false};
+  const captain=(kind!=='trooper'&&variant===4); /* hero-colored Duster: tougher */
+  const e={...f,kind,variant,x,z,dead:0,ph:rr(0,9),hold:false,
+    hp:Math.round((kind==='trooper'?102:(captain?150:68))*IRSET.enemyHealth),
+    speed:(kind==='trooper'?1.35:(captain?1.12:rr(1.02,1.48)))*IRSET.enemySpeed,
+    shotCd:rr(1.4,2.6), atkCd:0, flash:0, hitGround:false, recoil:0, lunge:0};
   enemies.push(e); return e;
 }
 /* ---------------- fair spawns: telegraph + log + wave stagger ----------------
@@ -1085,16 +1289,16 @@ function tableSpawn(sp){
    genuinely still posted when the level starts). Nearest held enemies
    release first. Shooting a held enemy wakes it on the spot (hurtEnemy) —
    the player's choice, never an ambush. */
-const MAXCLOSE=4, ACT_RADIUS=17;
+const ACT_RADIUS=17; /* maxClose (settings block) caps simultaneous attackers */
 function manageActivations(){
   let closers=0;
   for(const e of enemies) if(!e.dead&&!e.hold) closers++;
-  if(closers>=MAXCLOSE) return;
+  if(closers>=maxClose) return;
   const held=[];
   for(const e of enemies){ if(e.hold&&!e.dead)
     held.push({e,d:Math.hypot(player.pos.x-e.x,player.pos.z-e.z)}); }
   held.sort((a,b)=>a.d-b.d);
-  for(const o of held){ if(closers>=MAXCLOSE) break;
+  for(const o of held){ if(closers>=maxClose) break;
     if(o.d<=(o.e.actR||ACT_RADIUS)){ o.e.hold=false; closers++; } }
 }
 const tmpV=new THREE.Vector3(), tmpV2=new THREE.Vector3();
@@ -1152,9 +1356,12 @@ function fireShot(foe,from,dir,dmg){
 function hurtEnemy(e,dmg,hitPos){
   if(e.hold) e.hold=false;   /* shot while holding its post → it engages (woken by the player) */
   e.hp-=dmg; e.flash=.09;
+  e.recoil=Math.min(.45,(e.recoil||0)+.22);   /* the body rocks back under the hit */
   SFX.hit(); hitmarkPulse();
+  const gyE=groundAt(e.x,e.z,false);
   if(e.hp<=0&&!e.dead){ e.dead=.0001; G.kills++;
     SFX.die();
+    spawnHitSparks(e.x,gyE+1.15,e.z,18,0xb7e39a);   /* death burst */
     /* points pickups — 3 per kill like the 2D build */
     for(let i=0;i<3;i++){
       const isF=i%2===0;
@@ -1166,11 +1373,15 @@ function hurtEnemy(e,dmg,hitPos){
     updateHUD();
     if(G.kills>=G.total){ orbShield.visible=false; orbLight.intensity=3.4;
       objMsg('🟠 THE CORE SHIELD IS DOWN — SEIZE THE CORE!'); SFX.orb(); }
+  } else {
+    spawnHitSparks(e.x,gyE+1.15,e.z,6,0xffd9a0);   /* hit sparks */
   }
 }
+let shake=0; /* screen shake (decays in updatePlayer; applied to the camera) */
 function hurtPlayer(dmg){
   if(G.screen!=='play'||G.orbTaken) return;
   G.hp-=dmg; G.hurtT=.25; SFX.hurt();
+  shake=Math.min(.5,shake+.22);
   document.getElementById('vig').style.opacity=.9;
   if(G.hp<=0){ G.hp=0; G.screen='dead';
     const dsc=finalScore();
@@ -1485,7 +1696,7 @@ function heroFire(){
     if(bestE) aimDir.copy(rayT); /* the comet tracer follows the eased ray */
   }
   let hitT=70;
-  if(bestE&&!rayBlocked(bestT,rayO.x,rayO.z,aimDir.x,aimDir.z)){ hitT=bestT; hurtEnemy(bestE,34*G.mult); }
+  if(bestE&&!rayBlocked(bestT,rayO.x,rayO.z,aimDir.x,aimDir.z)){ hitT=bestT; hurtEnemy(bestE,34*G.mult*IRSET.damage); }
   else if(bestE){ hitT=bestT; } /* tracer dies on the cover */
   /* the blue comet is the visual tracer along the resolved path */
   const s=shots.find(s=>!s.active);
@@ -1498,6 +1709,7 @@ function heroFire(){
     s.grp.children[0].scale.setScalar(1); s.li.intensity=1.4; }
   const fl=viewModel.userData.flash; fl.visible=true; fl.rotation.z=rr(0,3);
   setTimeout(()=>fl.visible=false,45);
+  vmLight.intensity=2.4; /* muzzle light spike (decays back in the loop) */
   viewModel.userData.rifle.position.z=-.47; // recoil kick (eased back in loop)
   updateHUD();
 }
@@ -1521,7 +1733,8 @@ function explode(x,y,z){
   for(let i=0;i<40;i++){ const p=sparks[i];
     p.life=rr(.3,.7); p.vx=rr(-5,5); p.vy=rr(0,7); p.vz=rr(-5,5);
     sparks.pos[i*3]=x; sparks.pos[i*3+1]=y+.4; sparks.pos[i*3+2]=z; }
-  for(const e of enemies){ if(!e.dead&&Math.hypot(e.x-x,e.z-z)<4.2) hurtEnemy(e,120*G.mult); }
+  for(const e of enemies){ if(!e.dead&&Math.hypot(e.x-x,e.z-z)<4.2) hurtEnemy(e,120*G.mult*IRSET.damage); }
+  if(Math.hypot(player.pos.x-x,player.pos.z-z)<6) shake=Math.min(.55,shake+.16);
   if(Math.hypot(player.pos.x-x,player.pos.z-z)<2.4) hurtPlayer(20);
 }
 
@@ -1562,7 +1775,7 @@ function updateEnemy(e,dt){
   } else {
     if(dist>1.45){ mvx=dx/dist*speed; mvz=dz/dist*speed; }
     e.atkCd-=dt;
-    if(dist<1.75&&e.atkCd<=0){ e.atkCd=.85; hurtPlayer(38);
+    if(dist<1.75&&e.atkCd<=0){ e.atkCd=.85; hurtPlayer(38); e.lunge=.16;   /* the strike lunges in */
       e.torso.rotation.x=.35; setTimeout(()=>e.torso.rotation.x=0,140); }
   }
   /* separation */
@@ -1583,6 +1796,13 @@ function updateEnemy(e,dt){
     e.foreL.rotation.x=-.25; e.foreR.rotation.x=-.25;
     e.g.rotation.z=Math.sin(e.ph*.5)*.045; }
   e.g.position.y+=Math.abs(Math.sin(e.ph))*.045;
+  /* hit recoil + attack lunge — render offsets only; the logical
+     position (e.x/e.z) never moves, so collisions stay honest */
+  if(e.recoil>0){ e.recoil=Math.max(0,e.recoil-dt*1.9);
+    const rl=Math.hypot(dx,dz)||1;
+    e.g.position.x-=dx/rl*e.recoil*.45; e.g.position.z-=dz/rl*e.recoil*.45; }
+  if(e.lunge>0){ e.lunge=Math.max(0,e.lunge-dt);
+    e.g.position.x+=Math.sin(face)*e.lunge*.9; e.g.position.z+=Math.cos(face)*e.lunge*.9; }
   if(e.flash>0){ e.flash-=dt;
     e.torso.material.emissive.setRGB(.9,.12,.08);
     if(e.flash<=0) e.torso.material.emissive.setRGB(0,0,0); }
@@ -1659,7 +1879,7 @@ function updatePlayer(dt){
   const mx=fwd.x*-iz+rgt.x*ix, mz=fwd.z*-iz+rgt.z*ix;
   const ml=Math.hypot(mx,mz)||1;
   const inWater=player.pos.z<6&&player.pos.z>-22&&Math.abs(player.pos.x)<7.5&&!G.onRaft;
-  const spd=(inWater?2.1:4.6);
+  const spd=(inWater?2.1:4.6)*LOAD.spdMul;   /* NFT character Movement Speed applies here */
   const tx=mx/ml*Math.min(1,Math.hypot(ix,iz))*spd, tz=mz/ml*Math.min(1,Math.hypot(ix,iz))*spd;
   player.vel.x+=(tx-player.vel.x)*Math.min(1,dt*9);
   player.vel.z+=(tz-player.vel.z)*Math.min(1,dt*9);
@@ -1727,7 +1947,7 @@ function updatePlayer(dt){
   if(moving) G.bobT+=dt*8.4;
   /* fire + bomb — manual FIRE / SPACE always fire; AUTO-FIRE adds shots
      on the same cadence only while the crosshair is on a live enemy. */
-  if((fireHeld||keys['fire']||(autoFireOn&&crossOn))&&G.screen==='play'){ if(G.time-G.lastShot>.17){ G.lastShot=G.time; heroFire(); } }
+  if((fireHeld||keys['fire']||(autoFireOn&&crossOn))&&G.screen==='play'){ if(G.time-G.lastShot>.17/(IRSET.fireRate*LOAD.rateMul)){ G.lastShot=G.time; heroFire(); } }
   if(keys['b']){ keys['b']=false; bombQueued=true; }
   if(bombQueued){ bombQueued=false; throwBomb(); }
   if(G.reload>0){ G.reload-=dt; if(G.reload<=0){ G.ammo=226; updateHUD(); } }
@@ -1747,8 +1967,10 @@ function updatePlayer(dt){
   manageActivations();
   /* orb */
   if(!G.orbTaken&&G.kills>=G.total&&Math.hypot(player.pos.x-0,player.pos.z+40)<1.8) completeMission();
-  /* camera */
-  camera.position.set(player.pos.x, player.pos.y+1.62+Math.sin(G.bobT)*.028, player.pos.z);
+  /* camera (screen shake rides on top, decaying) */
+  shake=Math.max(0,shake-dt*1.5);
+  camera.position.set(player.pos.x+(Math.random()-.5)*shake*.14,
+    player.pos.y+1.62+Math.sin(G.bobT)*.028+(Math.random()-.5)*shake*.1, player.pos.z);
   camera.rotation.order='YXZ'; camera.rotation.y=G.yaw; camera.rotation.x=G.pitch;
   viewModel.position.set(VM_BASE.x+Math.cos(G.bobT*.5)*.006*(moving?1:0),
     VM_BASE.y+Math.sin(G.bobT)*.012*(moving?1:0), VM_BASE.z);
@@ -1796,7 +2018,7 @@ function updateShots(dt){
     f.sp.position.y+=dt*.85; f.sp.material.opacity=Math.min(1,f.life);
     if(f.life<=0){ scene.remove(f.sp); f.sp.material.map.dispose(); f.sp.material.dispose(); floaters.splice(i,1); } }
 }
-function finalScore(){ return Math.round(G.lunc + G.frg*10 + G.kills*25 + Math.max(0,600-G.time*2)); }
+function finalScore(){ return Math.round(G.lunc + G.frg*10 + G.kills*IRSET.killPoints + Math.max(0,600-G.time*2)); }
 function completeMission(){
   G.orbTaken=true; G.screen='end'; SFX.orb();
   const sc=finalScore();
@@ -1860,6 +2082,49 @@ async function loadOwned(addr){
   return { total:ids.length, items };
 }
 function isWeapon(it){ return it.attrs['Damage']!==undefined && !it.characterClass; }
+/* ---------------- NFT loadout — STATS LIVE (Dec 23, 2026) ----------------
+   Read-only chain reads become real gameplay: the best weapon a
+   wallet owns sets the gun's Damage / Fire Rate; a character NFT
+   applies Base Health / Movement Speed. Multipliers are clamped
+   so no single NFT breaks the balance, and no wallet = the
+   balanced defaults (×1 everywhere). Tapping a fighter card in
+   the panel equips THAT item; the auto-pick on lookup is the
+   best of each kind. */
+const LOAD={ dmgMul:1, rateMul:1, hpMul:1, spdMul:1, weapon:null, char:null };
+const BASE_HP=665;
+function numAttr(it,k){ const v=parseFloat(it.attrs[k]); return Number.isFinite(v)?v:null; }
+function applyLoadout(){
+  G.mult=LOAD.dmgMul;
+  const newMax=Math.round(BASE_HP*LOAD.hpMul);
+  if(newMax!==G.maxHp){
+    const frac=G.hp/G.maxHp;
+    G.maxHp=newMax;
+    G.hp=(G.screen==='play')?Math.max(1,Math.round(newMax*frac)):newMax;
+  }
+  const parts=[];
+  if(LOAD.weapon){ const d=numAttr(LOAD.weapon,'Damage'), fr=numAttr(LOAD.weapon,'Fire Rate');
+    parts.push('⚔ Equipped: '+LOAD.weapon.name+' — Damage '+(d!=null?d:'—')+(fr!=null?' · Fire Rate '+fr:'')); }
+  if(LOAD.char){ const bh=numAttr(LOAD.char,'Base Health');
+    parts.push('👤 Commander: '+LOAD.char.name+(bh!=null?' — Health ×'+LOAD.hpMul.toFixed(2):'')); }
+  $('weaponline').textContent=parts.join('   ·   ');
+  updateHUD();
+}
+function computeLoadout(items){
+  LOAD.dmgMul=1; LOAD.rateMul=1; LOAD.hpMul=1; LOAD.spdMul=1; LOAD.weapon=null; LOAD.char=null;
+  let bestD=-1, bestH=-1;
+  for(const it of items){
+    const dmg=numAttr(it,'Damage');
+    if(dmg!=null&&!it.characterClass&&dmg>bestD){ bestD=dmg; LOAD.weapon=it; }
+    const bh=numAttr(it,'Base Health');
+    if(it.characterClass||bh!=null){ const h=bh!=null?bh:0;
+      if(h>bestH||(!LOAD.char&&!!it.characterClass)){ bestH=h; LOAD.char=it; } }
+  }
+  if(LOAD.weapon){ LOAD.dmgMul=clamp(numAttr(LOAD.weapon,'Damage')/50,.6,2);
+    const fr=numAttr(LOAD.weapon,'Fire Rate'); if(fr!=null) LOAD.rateMul=clamp(fr/50,.6,1.8); }
+  if(LOAD.char){ const bh=numAttr(LOAD.char,'Base Health'); if(bh!=null) LOAD.hpMul=clamp(bh/100,.8,1.8);
+    const ms=numAttr(LOAD.char,'Movement Speed'); if(ms!=null) LOAD.spdMul=clamp(ms/100,.85,1.35); }
+  applyLoadout();
+}
 async function lookupNFT(addrRaw){
   const addr=sanitizeAddr(addrRaw), st=$('nftstatus');
   if(!/^terra1[a-z0-9]{38}$/.test(addr)){ st.textContent='That address does not look complete — paste the full terra1… address.'; return; }
@@ -1868,7 +2133,7 @@ async function lookupNFT(addrRaw){
   try{
     const {total, items}=await loadOwned(addr);
     nftList=items;
-    if(!total){ st.textContent='No Imperial Rising NFTs found for this wallet — the standard commander is yours, free as always. 🟠'; return; }
+    if(!total){ st.textContent='No Imperial Rising NFTs found for this wallet — the standard commander is yours, free as always. 🟠'; computeLoadout([]); return; }
     st.textContent='✅ Imperial Rising NFTs: '+total+' — tap one to inspect it:';
     items.forEach((it,i)=>{
       const d=document.createElement('div'); d.className='card';
@@ -1877,23 +2142,28 @@ async function lookupNFT(addrRaw){
         '<div class="rr">'+sub+(it.tier?' · '+it.tier:'')+'</div>';
       d.onclick=()=>selectFighter(i); $('cards').appendChild(d);
     });
-    const w=items.find(isWeapon);
-    if(w) $('weaponline').textContent='⚔ Weapon in this wallet: '+w.name+
-      (w.attrs['Damage']?' · Damage '+w.attrs['Damage']:'')+
-      (w.attrs['Fire Rate']?' · Fire Rate '+w.attrs['Fire Rate']:'');
-    if(items.length) selectFighter(0);
+    computeLoadout(items);   /* stats go live: best weapon + character apply */
+    if(items.length) selectFighter(0,true);
   }catch(e){ st.textContent='⚠️ Lookup failed — the chain reader did not answer. Check the address and try again.'; }
 }
-function selectFighter(i){
+function selectFighter(i,inspectOnly){
   const it=nftList[i]; if(!it) return;
-  /* display + inspect only in this build: G.mult stays 1 — applying the
-     NFT trait stats to gameplay is a later step, stated in the panel */
-  G.mult=1;
+  if(!inspectOnly){
+    /* a real tap EQUIPS the item: a weapon becomes the gun (Damage /
+       Fire Rate), a character becomes the commander (Health / Speed) */
+    const dmg=numAttr(it,'Damage');
+    if(dmg!=null&&!it.characterClass){ LOAD.weapon=it; LOAD.dmgMul=clamp(dmg/50,.6,2);
+      const fr=numAttr(it,'Fire Rate'); LOAD.rateMul=fr!=null?clamp(fr/50,.6,1.8):1; }
+    else if(it.characterClass||numAttr(it,'Base Health')!=null){ LOAD.char=it;
+      const bh=numAttr(it,'Base Health'); LOAD.hpMul=bh!=null?clamp(bh/100,.8,1.8):1;
+      const ms=numAttr(it,'Movement Speed'); LOAD.spdMul=ms!=null?clamp(ms/100,.85,1.35):1; }
+    applyLoadout();
+  }
   G.fighter={ name:it.name, sub:(it.itemType||it.characterClass||'Item')+(it.tier?' · '+it.tier:'') };
   document.querySelectorAll('.card').forEach((c,j)=>c.classList.toggle('sel',nftList[j]&&nftList[j].id===it.id));
   const stats=['Damage','Fire Rate','Accuracy','Base Health','Base Shield','Movement Speed']
     .filter(k=>it.attrs[k]!==undefined).map(k=>k+' '+it.attrs[k]).join(' · ');
-  $('selff').textContent='SELECTED: '+it.name+(stats?' — '+stats:'')+' · (stat effects land in a later update)';
+  $('selff').textContent=(inspectOnly?'SELECTED: ':'EQUIPPED: ')+it.name+(stats?' — '+stats:'')+' · stats apply in game';
 }
 /* ---- kit wiring: every connect route (and restored sessions)
    lands in adoptWallet with the connected address ---- */
@@ -1912,6 +2182,7 @@ if (window.LDWalletKit){
   $('wkDisc').onclick=async ()=>{ await LDWalletKit.disconnect();
     walletAddr=''; walletVia=''; $('wkDisc').style.display='none';
     $('cards').innerHTML=''; $('weaponline').textContent=''; $('selff').textContent='';
+    computeLoadout([]);   /* back to the balanced default loadout */
     $('nftstatus').textContent='Wallet disconnected.'; };
 } else {
   $('nftstatus').textContent='⚠️ The wallet kit did not load — paste an address below to view a collection read-only.';
@@ -2038,6 +2309,7 @@ function resetGame(){
 function startGame(){
   if(!AC){ try{ AC=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
   if(AC&&AC.state==='suspended') AC.resume();
+  startWind();   /* the Mars wind bed rides under the whole run */
   resetGame();
   $('brief').style.display='none'; $('end').style.display='none'; $('dead').style.display='none';
   $('hud').style.display='block';
@@ -2059,11 +2331,20 @@ document.querySelectorAll('.afbtn').forEach(b=>b.onclick=()=>{ autoFireOn=b.data
   try{ localStorage.setItem('irAutofire',autoFireOn?'1':'0'); }catch(e){} paintAutoFire(); });
 paintAutoFire();
 $('addr').addEventListener('keydown',e=>{ if(e.key==='Enter') lookupNFT($('addr').value); e.stopPropagation(); });
+/* mute toggle — silences beeps, noise, wind and the tension pulse */
+function paintMute(){ $('mutebtn').textContent=muted?'🔇':'🔊'; }
+$('mutebtn').onclick=()=>{ muted=!muted;
+  try{ localStorage.setItem('irMute',muted?'1':'0'); }catch(e){}
+  if(windGain) windGain.gain.value=muted?0:.026;
+  paintMute(); };
+paintMute();
 bindControls(); updateHUD();
+loadSettings();   /* the owner's panel settings apply at load */
 
 /* ---------------- ambient life + main loop ---------------- */
 const clock=new THREE.Clock();
 let fpsFrames=0, fpsTime=0, fpsAvg=0, hudTick=0, firstFrame=true, fpsWall=performance.now();
+let pulseT=0; /* tension-pulse timer (hostiles nearby → low heartbeat) */
 let govLow=0, govStep=0;
 function animate(){
   requestAnimationFrame(animate);
@@ -2085,6 +2366,11 @@ function animate(){
     updatePlayer(dt);
     for(const e of enemies) updateEnemy(e,dt);
     updateShots(dt);
+    updateHitSparks(dt);
+    vmLight.intensity+=(0.55-vmLight.intensity)*Math.min(1,dt*13);   /* muzzle-light decay */
+    pulseT-=dt;
+    if(pulseT<=0){ pulseT=1.15;
+      for(const e of enemies){ if(!e.dead&&!e.hold&&Math.hypot(e.x-player.pos.x,e.z-player.pos.z)<13){ SFX.pulse(); break; } } }
     drawMinimap();
     hudTick-=dt; if(hudTick<0){ hudTick=.25; updateHUD(); }
     if(G.hurtT>0){ G.hurtT-=dt; if(G.hurtT<=0) document.getElementById('vig').style.opacity=0; }
@@ -2100,6 +2386,7 @@ function animate(){
     viewModel.visible=false;
   }
   if(G.screen==='play') viewModel.visible=true;
+  updateDust(dt,t);   /* the air never sits still, on any screen */
   renderer.render(scene,camera);
   if(firstFrame){ firstFrame=false; document.getElementById('loadmsg').style.display='none'; }
   /* wall-clock frame rate — game dt is capped for physics, so it must never
@@ -2151,6 +2438,10 @@ window.__ir3d={ G, player, enemies, start:startGame, reset:resetGame,
   mapDots:()=>lastMapEnemyDots,
   fire(){ heroFire(); }, bomb(){ throwBomb(); },
   lookup:lookupNFT, select:selectFighter,
+  settings:()=>({ ...IRSET, maxClose }),
+  setSettings:s=>{ Object.assign(IRSET,s); applySettings(); },
+  loadout:()=>({ ...LOAD, weapon:LOAD.weapon&&LOAD.weapon.name, char:LOAD.char&&LOAD.char.name, maxHp:G.maxHp, mult:G.mult }),
+  dust:()=>DUSTN,
   fps:()=>Math.round(fpsAvg*10)/10,
   renderInfo:()=>({calls:renderer.info.render.calls, tris:renderer.info.render.triangles,
     pixelRatio:renderer.getPixelRatio(), govStep}),
