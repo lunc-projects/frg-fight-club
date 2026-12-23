@@ -60,6 +60,12 @@
 // access-code hash server-side behind ?kavacode=1 (see the kava-code
 // block below), so the owner can change the code from inside the
 // panel and the code itself never passes through chat or any person.
+// Imperial Rising leaderboard admin: this router also serves Justin
+// C's board admin behind ?iradmin=1 (see the ir-admin block below) —
+// ADR-36 wallet-signature sign-in for the one admin wallet
+// (IR_ADMIN_WALLET env, placeholder default until handover), board
+// view/edit/delete/clear for the imperial-rising-2d and
+// imperial-rising-walker boards only.
 // Stores each player's BEST score in Upstash Redis sorted sets (all-time +
 // current ISO week) plus a name map, per game prefix. Telegram WebApp
 // initData is verified against the LUNC Assistant Bot token when present
@@ -77,6 +83,19 @@ const GAMES = {
   rider: { prefix: 'moto', maxScore: 24000, minSec: 10, maxSec: 1800, rateMul: 180, rateBase: 2500 },
   pool: { prefix: 'pool', maxScore: 1050, minSec: 20, maxSec: 1800, rateMul: 0, rateBase: 1050 },
   zombie: { prefix: 'zom', maxScore: 12000, minSec: 5, maxSec: 1800, rateMul: 45, rateBase: 1500 },
+  /* Imperial Rising 2D — Hold the Mars Colony (client/public/
+     imperial-rising-2d/): the Zombie Defense system in a Mars reskin.
+     Score = kills (10–50 by type) + wave-clear bonuses; waves are
+     endless, so the rails are sized generously per the house rule —
+     never reject a real run. Board administered by Justin via
+     ?iradmin=1 (see the ir-admin block below). */
+  'imperial-rising-2d': { prefix: 'ir2d', maxScore: 100000, minSec: 5, maxSec: 3600, rateMul: 100, rateBase: 2000 },
+  /* Imperial Rising — Mars Walking Shooter (client/public/
+     imperial-rising-walker/): one bounded mission — score = LUNC
+     points + FRG x10 + kills x25 + a completion time bonus (<=600)
+     over 17 hostiles plus pickups. Rails generous per the house
+     rule. Board administered by Justin via ?iradmin=1. */
+  'imperial-rising-walker': { prefix: 'ir3d', maxScore: 50000, minSec: 10, maxSec: 3600, rateMul: 200, rateBase: 2500 },
   breakout: { prefix: 'brk', maxScore: 40000, minSec: 10, maxSec: 3600, rateMul: 30, rateBase: 1000 },
   golf: { prefix: 'golf', maxScore: 2925, minSec: 30, maxSec: 3600, rateMul: 40, rateBase: 800 },
   defender: { prefix: 'def', maxScore: 60000, minSec: 5, maxSec: 3600, rateMul: 45, rateBase: 1000 },
@@ -40003,6 +40022,330 @@ export async function ldtokHandler(req, res) {
 }
 /* lunc-dev-tokens:end */
 
+/* ir-admin:start — Imperial Rising LEADERBOARD ADMIN (Dec 23, 2026;
+   Tom's order: Justin C gets an admin panel for adjusting the two
+   Imperial Rising boards himself). Reached via ?iradmin=1 (the panel
+   at client/public/imperial-rising-admin/ calls
+   /api/luna-games?iradmin=1 directly). A direct mirror of the
+   frog-admin pattern above — the strongest admin gate in this
+   router:
+   - Wallet-signature sign-in ONLY (ADR-36 / Keplr signArbitrary):
+     POST {action:"challenge", address} issues a one-time login
+     message (single-use nonce, 5-minute TTL) and ONLY to the admin
+     wallet; every other address gets the same generic refusal, so
+     the endpoint never reveals which wallet is expected. POST
+     {action:"verify", ...} verifies the signature with
+     frogAdminVerifyAdr36 (the gd* ADR-36 helpers + the Keplr-mobile
+     chain-id and raw-text variants) — the address derived from the
+     pubkey must equal the claimed address.
+   - THE ADMIN WALLET: exactly one wallet administers both boards.
+     Server-side it comes from the IR_ADMIN_WALLET env var when that
+     holds a valid terra1 address; until then the built-in default
+     below stands — a PLACEHOLDER test wallet (Tom's LUNC Grand Prix
+     game wallet), swapped for Justin's real wallet at handover (the
+     panel page carries the same placeholder as its ADMIN_WALLET
+     constant; the two must match). An address is public information,
+     not a secret; the actual credential is the wallet's signature,
+     which never leaves Justin's wallet.
+   - Sessions: stateless HMAC tokens (the frog-admin v2 design — the
+     board store has been seen write/read divergent, so the login
+     must not depend on a store read), HMAC key derived from a
+     server-side env token, 4-hour expiry, PLUS a stored session
+     record (ir:adminsess:<sha256>) as fallback. The session's wallet
+     is RE-RESOLVED LIVE on every gated call: it must still equal the
+     current admin wallet, so rotating IR_ADMIN_WALLET (or the
+     default at handover) kills every live session immediately.
+   - Actions (all behind the session): GET returns both boards WITH
+     player ids (the public board never exposes ids) + the audit
+     list; POST {action:"setScore", game, playerId, score} sets one
+     entry's score on the all-time board (and the current week board
+     when the player is on it); POST {action:"deleteEntry", game,
+     playerId} removes one entry everywhere; POST
+     {action:"clearBoard", game, confirm:"CLEAR"} archives the board
+     to ir:archive:<prefix>:<stamp> first, then clears it. Every
+     mutation invalidates the boardcache blob the public board()
+     serves, and is appended to the audit list (ir:admin:audit,
+     newest first, capped at 50). Board data moves through
+     boardPipeline — the same store the games' boards read. */
+const IR_ADMIN_DEFAULT_WALLET = 'terra16rh62d8yfm9cr8dhrcf5m8ad7pt6kmrnkvgkvv'; /* PLACEHOLDER test wallet — Justin's wallet replaces it at handover (or set IR_ADMIN_WALLET in Vercel). */
+const IR_ADMIN_CHAL_TTL_SEC = 300;          /* login challenge: 5 minutes */
+const IR_ADMIN_SESS_TTL_SEC = 4 * 3600;     /* admin session: 4 hours */
+const IR_ADMIN_AUDIT_KEY = 'ir:admin:audit';
+const IR_ADMIN_AUDIT_MAX = 50;
+const IR_ADMIN_GAMES = ['imperial-rising-2d', 'imperial-rising-walker'];
+function irAdminWallet() {
+  const e = process.env.IR_ADMIN_WALLET || '';
+  return GD_ADDR_RE.test(e) ? e : IR_ADMIN_DEFAULT_WALLET;
+}
+function irAdminAuthorized(address) {
+  return GD_ADDR_RE.test(address) && address === irAdminWallet();
+}
+/* Stateless HMAC tokens (frog-admin v2 pattern): the challenge and
+   the session travel as server-signed tokens so a divergent store
+   read can never lock the admin out of his own panel. The HMAC key
+   derives from server-side env secrets only — never shipped to any
+   page. */
+function irHmacKey() {
+  const seed = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.NEONRUSH_UPSTASH_TOKEN || process.env.KICKBACK_UPSTASH_TOKEN || '';
+  return crypto.createHash('sha256').update('ir-admin-v1:' + seed).digest();
+}
+function irSignToken(obj) {
+  const payload = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+  const mac = crypto.createHmac('sha256', irHmacKey()).update(payload).digest('base64url');
+  return 'v1.' + payload + '.' + mac;
+}
+function irReadToken(tok) {
+  try {
+    const parts = String(tok || '').split('.');
+    if (parts.length !== 3 || parts[0] !== 'v1') return null;
+    const mac = crypto.createHmac('sha256', irHmacKey()).update(parts[1]).digest('base64url');
+    const a = Buffer.from(mac), b = Buffer.from(parts[2]);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const obj = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (!obj || !(obj.exp > Date.now())) return null;
+    return obj;
+  } catch (e) { return null; }
+}
+async function irAdminChallenge(req, res, body) {
+  const address = String(body.address || '');
+  if (!irAdminAuthorized(address)) {
+    return res.status(403).json({ ok: false, error: 'not authorized' });
+  }
+  const nonce = crypto.randomBytes(16).toString('hex');   /* 128-bit */
+  const issued = new Date().toISOString();
+  const message = [
+    'Imperial Rising — admin sign-in',
+    '',
+    'Sign this message to open the Imperial Rising leaderboard',
+    'admin panel. This is a login signature only — not a',
+    'transaction. It cannot move funds, costs no fee, and this',
+    'login request expires in 5 minutes.',
+    '',
+    'Wallet: ' + address,
+    'Nonce: ' + nonce,
+    'Issued: ' + issued,
+  ].join('\n');
+  const exp = Date.now() + IR_ADMIN_CHAL_TTL_SEC * 1000;
+  const rec = JSON.stringify({ nonce, message, exp });
+  try {
+    await boardPipeline([['SET', 'ir:adminchal:' + address, rec, 'EX', String(IR_ADMIN_CHAL_TTL_SEC)]]);
+  } catch (e) {
+    /* The stateless cht token below carries the challenge on its
+       own; a store write failure must not block sign-in. */
+    console.error('ir admin challenge save failed', e && e.message);
+  }
+  const cht = irSignToken({ kind: 'chal', addr: address, nonce, message, exp });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ ok: true, message, nonce, cht, expiresIn: IR_ADMIN_CHAL_TTL_SEC });
+}
+async function irAdminVerify(req, res, body) {
+  const fail = (code) => res.status(401).json({ ok: false, error: 'sign-in failed', code });
+  const address = String(body.address || '');
+  if (!irAdminAuthorized(address)) return fail('role');
+  let chal = null;
+  const chtObj = body.cht ? irReadToken(body.cht) : null;
+  if (chtObj && chtObj.kind === 'chal' && chtObj.addr === address) {
+    chal = { nonce: chtObj.nonce, message: chtObj.message, exp: chtObj.exp };
+  } else {
+    let stored = null;
+    try {
+      const out = await boardPipeline([['GET', 'ir:adminchal:' + address]]);
+      stored = (out && out[0] && out[0].result) || null;
+    } catch (e) {
+      console.error('ir admin challenge read failed', e && e.message);
+      return res.status(502).json({ error: 'store unavailable' });
+    }
+    if (!stored) return fail('no-challenge');
+    try { chal = JSON.parse(stored); } catch (e) { /* corrupt record */ }
+    if (!chal || !chal.nonce || !chal.message) return fail('no-challenge');
+    if (!(chal.exp > Date.now())) return fail('expired');
+  }
+  if (String(body.nonce || '') !== chal.nonce) return fail('nonce');
+  let pubB64 = String(body.pubKey || '');
+  let sigB64 = String(body.signature || '');
+  if (body.signature && typeof body.signature === 'object') {
+    sigB64 = String(body.signature.signature || '');
+    if (body.signature.pub_key) pubB64 = String(body.signature.pub_key.value || '');
+  }
+  let pub, sig;
+  try {
+    pub = Buffer.from(pubB64, 'base64');
+    sig = Buffer.from(sigB64, 'base64');
+  } catch (e) { return fail('sig'); }
+  if (gdAddressFromPubKey(pub) !== address) return fail('sig');
+  if (!frogAdminVerifyAdr36(chal.message, address, pub, sig)) return fail('sig');
+  /* Burn the stored challenge on success so the nonce cannot be
+     replayed through the stored path (the cht path is single-use by
+     panel behaviour and expires in 5 minutes regardless). */
+  try { await boardPipeline([['DEL', 'ir:adminchal:' + address]]); } catch (e) { /* best effort */ }
+  const exp = Date.now() + IR_ADMIN_SESS_TTL_SEC * 1000;
+  const token = irSignToken({ kind: 'sess', addr: address, exp });
+  try {
+    const key = 'ir:adminsess:' + crypto.createHash('sha256').update(token).digest('hex');
+    await boardPipeline([['SET', key, JSON.stringify({ addr: address }), 'EX', String(IR_ADMIN_SESS_TTL_SEC)]]);
+  } catch (e) { /* stateless token stands on its own */ }
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ ok: true, token, expiresIn: IR_ADMIN_SESS_TTL_SEC });
+}
+/* Resolve a Bearer token to the admin address, or null. The address
+   is re-checked against the CURRENT admin wallet on every call. */
+async function irAdminResolveSession(token) {
+  if (!token) return null;
+  const obj = irReadToken(token);
+  if (obj && obj.kind === 'sess' && typeof obj.addr === 'string') {
+    return obj.addr === irAdminWallet() ? obj.addr : null;
+  }
+  try {
+    const key = 'ir:adminsess:' + crypto.createHash('sha256').update(String(token)).digest('hex');
+    const out = await boardPipeline([['GET', key]]);
+    const raw = (out && out[0] && out[0].result) || null;
+    if (!raw) return null;
+    let addr = '';
+    try { addr = String(JSON.parse(raw).addr || ''); } catch (e) { addr = ''; }
+    return addr && addr === irAdminWallet() ? addr : null;
+  } catch (e) { return null; }
+}
+async function irAdminAudit(entry) {
+  try {
+    const out = await boardPipeline([['GET', IR_ADMIN_AUDIT_KEY]]);
+    let arr = [];
+    try { arr = JSON.parse((out && out[0] && out[0].result) || '[]'); } catch (e) { arr = []; }
+    if (!Array.isArray(arr)) arr = [];
+    arr.unshift(entry);
+    await boardPipeline([['SET', IR_ADMIN_AUDIT_KEY, JSON.stringify(arr.slice(0, IR_ADMIN_AUDIT_MAX))]]);
+  } catch (e) { console.error('ir admin audit write failed', e && e.message); }
+}
+async function irAdminAuditRead() {
+  try {
+    const out = await boardPipeline([['GET', IR_ADMIN_AUDIT_KEY]]);
+    const arr = JSON.parse((out && out[0] && out[0].result) || '[]');
+    return Array.isArray(arr) ? arr.slice(0, IR_ADMIN_AUDIT_MAX) : [];
+  } catch (e) { return []; }
+}
+/* One game's board WITH player ids (admin-only view): all-time +
+   current week, top 200 each, names resolved. */
+async function irBoardRead(cfg) {
+  const wk = `${cfg.prefix}:week:${weekKey()}`;
+  const out = await boardPipeline([
+    ['ZREVRANGE', `${cfg.prefix}:all`, 0, 199, 'WITHSCORES'],
+    ['ZREVRANGE', wk, 0, 199, 'WITHSCORES'],
+    ['ZCARD', `${cfg.prefix}:all`],
+  ]);
+  const all = pairs(out[0] && out[0].result);
+  const week = pairs(out[1] && out[1].result);
+  const players = (out[2] && typeof out[2].result === 'number') ? out[2].result : all.length;
+  const ids = [...new Set([...all, ...week].map((p) => p.id))];
+  const names = {};
+  if (ids.length) {
+    const nOut = await boardPipeline([['HMGET', `${cfg.prefix}:names`, ...ids]]);
+    const vals = (nOut[0] && nOut[0].result) || [];
+    ids.forEach((id, i) => { names[id] = vals[i] || 'Player'; });
+  }
+  const shape = (rows) => rows.map((p) => ({ id: p.id, name: names[p.id] || 'Player', score: p.score }));
+  return { players, all: shape(all), week: shape(week) };
+}
+async function irAdminPayload() {
+  const games = {};
+  for (const g of IR_ADMIN_GAMES) games[g] = await irBoardRead(GAMES[g]);
+  return { ok: true, wallet: irAdminWallet(), games, audit: await irAdminAuditRead() };
+}
+async function irAdminHandler(req, res) {
+  if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'method not allowed' });
+  if (!storePairs().length) return res.status(503).json({ error: 'leaderboard not configured' });
+  let body = null;
+  if (req.method === 'POST') {
+    body = req.body;
+    if (typeof body === 'string') {
+      try { body = JSON.parse(body); } catch { body = {}; }
+    }
+    body = body || {};
+  }
+  /* Sign-in actions run BEFORE the gate — they are how the admin
+     authenticates. Everything else needs the session. */
+  if (body && (body.action === 'challenge' || body.action === 'verify')) {
+    return body.action === 'challenge'
+      ? irAdminChallenge(req, res, body)
+      : irAdminVerify(req, res, body);
+  }
+  const auth = (req.headers && req.headers.authorization) || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  const addr = await irAdminResolveSession(token);
+  if (!addr) return res.status(401).json({ ok: false, error: 'unauthorized' });
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method === 'GET') {
+    try {
+      return res.status(200).json(await irAdminPayload());
+    } catch (e) {
+      console.error('ir admin payload failed', e && e.message);
+      return res.status(502).json({ error: 'store unavailable' });
+    }
+  }
+  const game = String(body.game || '');
+  const cfg = GAMES[game];
+  if (!IR_ADMIN_GAMES.includes(game) || !cfg) {
+    return res.status(400).json({ ok: false, error: 'unknown game' });
+  }
+  const wk = `${cfg.prefix}:week:${weekKey()}`;
+  /* board()'s blob key embeds the full week key (boardcache:<prefix>:
+     <prefix>:week:<week>) — mirror it exactly or the public board
+     keeps serving the stale blob after an admin edit. */
+  const cacheKey = `boardcache:${cfg.prefix}:${wk}`;
+  try {
+    if (body.action === 'setScore') {
+      const playerId = String(body.playerId || '');
+      const score = Math.floor(+body.score);
+      if (!playerId || playerId.length > 80) return res.status(400).json({ ok: false, error: 'bad player' });
+      if (!Number.isFinite(score) || score < 0 || score > cfg.maxScore) {
+        return res.status(400).json({ ok: false, error: 'bad score' });
+      }
+      const cur = await boardPipeline([
+        ['ZSCORE', `${cfg.prefix}:all`, playerId],
+        ['ZSCORE', wk, playerId],
+      ]);
+      if (!cur[0] || cur[0].result == null) return res.status(404).json({ ok: false, error: 'entry not found' });
+      const cmds = [['ZADD', `${cfg.prefix}:all`, score, playerId]];
+      if (cur[1] && cur[1].result != null) cmds.push(['ZADD', wk, score, playerId]);
+      cmds.push(['DEL', cacheKey]);
+      await boardPipeline(cmds);
+      await irAdminAudit({ at: new Date().toISOString(), by: addr, action: 'setScore', game, playerId, score });
+      return res.status(200).json(await irAdminPayload());
+    }
+    if (body.action === 'deleteEntry') {
+      const playerId = String(body.playerId || '');
+      if (!playerId || playerId.length > 80) return res.status(400).json({ ok: false, error: 'bad player' });
+      await boardPipeline([
+        ['ZREM', `${cfg.prefix}:all`, playerId],
+        ['ZREM', wk, playerId],
+        ['HDEL', `${cfg.prefix}:names`, playerId],
+        ['DEL', cacheKey],
+      ]);
+      await irAdminAudit({ at: new Date().toISOString(), by: addr, action: 'deleteEntry', game, playerId });
+      return res.status(200).json(await irAdminPayload());
+    }
+    if (body.action === 'clearBoard') {
+      if (String(body.confirm || '') !== 'CLEAR') {
+        return res.status(400).json({ ok: false, error: 'confirm required' });
+      }
+      const snap = await irBoardRead(cfg);
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      await boardPipeline([
+        ['SET', `ir:archive:${cfg.prefix}:${stamp}`, JSON.stringify({ at: new Date().toISOString(), by: addr, ...snap })],
+        ['DEL', `${cfg.prefix}:all`],
+        ['DEL', wk],
+        ['DEL', `${cfg.prefix}:names`],
+        ['DEL', cacheKey],
+      ]);
+      await irAdminAudit({ at: new Date().toISOString(), by: addr, action: 'clearBoard', game, archived: snap.players });
+      return res.status(200).json(await irAdminPayload());
+    }
+    return res.status(400).json({ ok: false, error: 'unknown action' });
+  } catch (e) {
+    console.error('ir admin action failed', body && body.action, e && e.message);
+    return res.status(502).json({ error: 'store unavailable' });
+  }
+}
+/* ir-admin:end */
+
 export default async function handler(req, res) {
   /* Wallet Scope counter: /api/scope-count is rewritten to
      /api/luna-games?scope=1 (see the wallet-scope block above). Runs
@@ -40176,6 +40519,12 @@ export default async function handler(req, res) {
      serving, and the on-chain-verified showcase index. */
   if (req.query && req.query.ldnft !== undefined) return ldnftHandler(req, res);
   if (req.query && req.query.ldtok !== undefined) return ldtokHandler(req, res);
+  /* Imperial Rising leaderboard admin: the panel calls
+     /api/luna-games?iradmin=1 directly (see the ir-admin block
+     above). ADR-36 wallet-signature sign-in for the ONE admin
+     wallet; board reads/writes for the two Imperial Rising games
+     only. */
+  if (req.query && req.query.iradmin !== undefined) return irAdminHandler(req, res);
   const game = String((req.query && req.query.game) || '');
   let cfg = GAMES[game];
   if (!cfg) return res.status(400).json({ error: 'unknown game' });
