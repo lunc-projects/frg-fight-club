@@ -40347,6 +40347,115 @@ async function irAdminHandler(req, res) {
 }
 /* ir-admin:end */
 
+/* ir-settings:start — Imperial Rising OWNER GAME SETTINGS (Dec 23,
+   2026; Tom's order: the admin panel is also a GAME ADJUSTMENT
+   panel — Justin changes colors / difficulty / prices himself,
+   without calling a developer). Reached via ?irsettings=1:
+   - GET ?irsettings=1&game=<imperial-rising-2d|imperial-rising-walker>
+     is PUBLIC: both games fetch their settings at load and apply
+     them, falling back to the built-in defaults below whenever the
+     fetch fails or a field is missing. Settings are presentation /
+     balance knobs only — nothing here touches wallets, boards or
+     funds, so a public read is safe.
+   - POST {game, settings} is ADMIN-ONLY, gated by the exact same
+     ADR-36 session as ?iradmin=1 (irAdminResolveSession — the
+     session wallet is re-resolved live against the current admin
+     wallet on every call). Every save is appended to the same
+     ir:admin:audit list the board actions use.
+   - Storage: one JSON blob per game at ir:settings:<game> in the
+     board store (boardPipeline). Saves are sanitized field by
+     field against the schema below — unknown keys are dropped,
+     numbers are clamped, colors must be #rrggbb — and the stored
+     blob is always a COMPLETE settings object (defaults fill any
+     gap), so a reader never has to guess. NO REDEPLOY is needed
+     for a change: the games pick it up on their next load. */
+const IR_SET_GAMES = ['imperial-rising-2d', 'imperial-rising-walker'];
+const IR_SET_PRICE_KEYS = ['normal-pistol', 'dominator', 'nova-pulse', 'duster-captain', 'space-cadet', 'plasma-grenade', 'shield-cell', 'overcharge-core', 'ammo-crate'];
+const IR_SET_PRICES_DEFAULT = { 'normal-pistol': 5000, 'dominator': 25000, 'nova-pulse': 50000, 'duster-captain': 10000, 'space-cadet': 25000, 'plasma-grenade': 2500, 'shield-cell': 3000, 'overcharge-core': 5000, 'ammo-crate': 1000 };
+/* Defaults = the values the games shipped with on Dec 23, 2026, so
+   an untouched settings blob changes nothing. Accent/sky defaults
+   differ per game (2D comic orange + dusk sky; 3D cockpit orange +
+   dawn sky) because the two builds keep separate art directions. */
+const IR_SET_DEFAULTS = {
+  'imperial-rising-2d': { announcement: '', accent: '#ff8b3d', skyTop: '#160403', skyHorizon: '#8a3410', enemySpeed: 1, enemyHealth: 1, waveSize: 1, killPoints: 10, damage: 1, fireRate: 1, prices: IR_SET_PRICES_DEFAULT },
+  'imperial-rising-walker': { announcement: '', accent: '#e86a2a', skyTop: '#38160a', skyHorizon: '#f2a65e', enemySpeed: 1, enemyHealth: 1, waveSize: 1, killPoints: 25, damage: 1, fireRate: 1, prices: IR_SET_PRICES_DEFAULT },
+};
+function irSetNum(v, dflt, lo, hi) {
+  const n = +v;
+  if (!Number.isFinite(n)) return dflt;
+  return Math.min(hi, Math.max(lo, n));
+}
+function irSetColor(v, dflt) {
+  return (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)) ? v.toLowerCase() : dflt;
+}
+/* Sanitize a (possibly partial / hostile) settings object into a
+   complete, safe one for `game`. */
+function irSetSanitize(game, raw) {
+  const d = IR_SET_DEFAULTS[game];
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const out = {
+    announcement: String(src.announcement == null ? '' : src.announcement).replace(/[<>"']/g, '').slice(0, 140),
+    accent: irSetColor(src.accent, d.accent),
+    skyTop: irSetColor(src.skyTop, d.skyTop),
+    skyHorizon: irSetColor(src.skyHorizon, d.skyHorizon),
+    enemySpeed: irSetNum(src.enemySpeed, d.enemySpeed, 0.5, 2),
+    enemyHealth: irSetNum(src.enemyHealth, d.enemyHealth, 0.5, 3),
+    waveSize: irSetNum(src.waveSize, d.waveSize, 0.5, 2),
+    killPoints: Math.round(irSetNum(src.killPoints, d.killPoints, 0, 1000)),
+    damage: irSetNum(src.damage, d.damage, 0.5, 2.5),
+    fireRate: irSetNum(src.fireRate, d.fireRate, 0.5, 2),
+    prices: {},
+  };
+  const psrc = (src.prices && typeof src.prices === 'object') ? src.prices : {};
+  for (const k of IR_SET_PRICE_KEYS) {
+    out.prices[k] = Math.round(irSetNum(psrc[k], d.prices[k], 0, 100000000));
+  }
+  return out;
+}
+async function irSetRead(game) {
+  let stored = null;
+  try {
+    const out = await boardPipeline([['GET', 'ir:settings:' + game]]);
+    const raw = (out && out[0] && out[0].result) || null;
+    if (raw) stored = JSON.parse(raw);
+  } catch (e) { /* store down → defaults stand */ }
+  return irSetSanitize(game, stored);
+}
+async function irSettingsHandler(req, res) {
+  if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'method not allowed' });
+  if (req.method === 'GET') {
+    const game = String((req.query && req.query.game) || '');
+    if (!IR_SET_GAMES.includes(game)) return res.status(400).json({ ok: false, error: 'unknown game' });
+    const settings = await irSetRead(game);
+    res.setHeader('Cache-Control', 'public, max-age=30');
+    return res.status(200).json({ ok: true, game, settings });
+  }
+  /* POST — admin session required (same gate as ?iradmin=1). */
+  if (!storePairs().length) return res.status(503).json({ error: 'settings store not configured' });
+  let body = req.body;
+  if (typeof body === 'string') {
+    try { body = JSON.parse(body); } catch { body = {}; }
+  }
+  body = body || {};
+  const auth = (req.headers && req.headers.authorization) || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  const addr = await irAdminResolveSession(token);
+  if (!addr) return res.status(401).json({ ok: false, error: 'unauthorized' });
+  const game = String(body.game || '');
+  if (!IR_SET_GAMES.includes(game)) return res.status(400).json({ ok: false, error: 'unknown game' });
+  const clean = irSetSanitize(game, body.settings || {});
+  try {
+    await boardPipeline([['SET', 'ir:settings:' + game, JSON.stringify(clean)]]);
+  } catch (e) {
+    console.error('ir settings save failed', e && e.message);
+    return res.status(502).json({ error: 'store unavailable' });
+  }
+  await irAdminAudit({ at: new Date().toISOString(), by: addr, action: 'saveSettings', game });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ ok: true, game, settings: clean });
+}
+/* ir-settings:end */
+
 export default async function handler(req, res) {
   /* Wallet Scope counter: /api/scope-count is rewritten to
      /api/luna-games?scope=1 (see the wallet-scope block above). Runs
@@ -40526,6 +40635,11 @@ export default async function handler(req, res) {
      wallet; board reads/writes for the two Imperial Rising games
      only. */
   if (req.query && req.query.iradmin !== undefined) return irAdminHandler(req, res);
+  /* Imperial Rising owner game settings: the games call
+     /api/luna-games?irsettings=1&game=<...> publicly at load; the
+     admin panel saves through the same route behind the iradmin
+     ADR-36 session (see the ir-settings block above). */
+  if (req.query && req.query.irsettings !== undefined) return irSettingsHandler(req, res);
   const game = String((req.query && req.query.game) || '');
   let cfg = GAMES[game];
   if (!cfg) return res.status(400).json({ error: 'unknown game' });
