@@ -18843,7 +18843,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = '8f0dab-1';
+const TG_PVP_BUILD = '2e0a76-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -18882,11 +18882,14 @@ function tgPvpWsApply(m, uid, body) {
 /* GG-9C5ECA: the WebSocket FAST PATH for live PvP. The store-
    polling transport above stays the authority and the fallback
    — heartbeats, the snapshot store, settlement confirmation
-   and every money rule keep running on it untouched. When a
-   match goes live, each side additionally receives a per-match
-   token (minted at the forming→live transition in tgPvpJoin,
-   carried on the match record as wsA/wsB, and served ONLY to
-   its owner inside tgPvpPublicMatch). The page opens a socket
+   and every money rule keep running on it untouched. Each side
+   additionally receives a per-match token (minted at match
+   CREATION in tgPvpRespond — GG-2E0A76 moved the mint off the
+   forming→live transition so the page can pre-dial the socket
+   while the match is still forming; tgPvpJoin keeps a backstop
+   mint for any record born without them — carried on the match
+   record as wsA/wsB, and served ONLY to its owner inside
+   tgPvpPublicMatch). The page opens a socket
    to the relay at TG_PVP_WS_URL and streams the very same
    snap/input frames over it between the 150ms HTTP ticks; the
    relay is transport-only (rooms by match id, no game logic)
@@ -19687,10 +19690,13 @@ function tgPvpPublicMatch(m, uid) {
     payMethod: m.payMethod || '',
     reason: m.reason || '', settle: m.settle || null,
     /* GG-9C5ECA: this caller's own WS fast-path seat — the
-       relay URL + HIS token only, never the foe's. Null until
-       the match is live (the tokens are minted at the
-       forming→live transition) and on every terminal record. */
-    ws: (m.status === 'live' && (role === 'a' ? m.wsA : m.wsB))
+       relay URL + HIS token only, never the foe's.
+       GG-2E0A76: the tokens are minted at creation, so the
+       seat is served while the match is FORMING too — that is
+       what lets the page pre-dial the socket before round 1
+       instead of dialing at match entry (the audit's +6s/+10s
+       joins). Still null on every terminal record. */
+    ws: ((m.status === 'live' || m.status === 'forming') && (role === 'a' ? m.wsA : m.wsB))
       ? { url: TG_PVP_WS_URL, token: role === 'a' ? m.wsA : m.wsB } : null,
   };
 }
@@ -20676,13 +20682,20 @@ export async function tgHandler(req, res) {
     /* GG-9C5ECA: the WS relay's join check. NOT initData-gated —
        the relay holds no Telegram identity; the caller's
        credential is the per-match token itself (128-bit random,
-       minted at the forming→live transition, served only to its
+       minted at match creation — GG-2E0A76 — served only to its
        owner, dead with the match record). The relay presents
        {matchId, token} before seating a socket; this answers
-       only WHICH seat (role) the token owns in a LIVE match —
-       no state is read out beyond that and nothing is written.
-       A token from a forming/settled/aborted match, or one
-       that matches neither seat, is refused. */
+       only WHICH seat (role) the token owns in a FORMING or
+       LIVE match — no state is read out beyond that and nothing
+       is written. A token from a settled/aborted match, or one
+       that matches neither seat, is refused.
+       GG-2E0A76: seating a FORMING match is safe — the relay is
+       transport-only (it forwards frames between the two seated
+       sockets; it holds no game state), and the page sends no
+       frames before its match is entered, so an early-seated
+       socket simply waits in the room. That is the point of the
+       pre-dial: the join lands BEFORE the live transition
+       instead of +6s/+10s after it. */
     if (action === 'tgPvpWsCheck') {
       const mId = String(body.matchId || '');
       const tok = String(body.token || '');
@@ -20690,7 +20703,7 @@ export async function tgHandler(req, res) {
         return res.status(400).json({ ok: false, error: 'bad join' });
       }
       const m = await tgPvpMatchGet(mId);
-      if (!m || m.status !== 'live' || !m.wsA || !m.wsB) return res.status(200).json({ ok: false });
+      if (!m || (m.status !== 'live' && m.status !== 'forming') || !m.wsA || !m.wsB) return res.status(200).json({ ok: false });
       if (tok === m.wsA) return res.status(200).json({ ok: true, role: 'a' });
       if (tok === m.wsB) return res.status(200).json({ ok: true, role: 'b' });
       return res.status(200).json({ ok: false });
@@ -21029,6 +21042,16 @@ export async function tgHandler(req, res) {
         a: String(ch.from), b: String(ch.to),
         aName: ch.fromName || '', bName: ch.toName || '', aUser: ch.fromUser || '', bUser: ch.toUser || '',
         status: 'forming', aFighter: null, bFighter: fighterB,
+        /* GG-2E0A76: the WS fast-path seats are minted HERE, at
+           creation — the challenged's client can pre-dial from
+           this very response and the challenger's from his next
+           status read, so both sockets can be seated at the
+           relay before the forming→live transition instead of
+           seconds after it (the GG-2E0A76 audit measured joins
+           at +6.0s / +10.0s when the mint waited for 'live').
+           tgPvpJoin's mint stays as a backstop for records born
+           before this change. */
+        wsA: tgPvpWsToken(), wsB: tgPvpWsToken(),
         /* GG-C6C750: the challenged's client build tag rides
            the match record from creation. */
         aBuild: '', bBuild: tgPvpBuildTag(body.build),
@@ -21109,13 +21132,14 @@ export async function tgHandler(req, res) {
         if (joinBuild) { if (String(uid) === String(m.a)) m.aBuild = joinBuild; else m.bBuild = joinBuild; }
         if (m.aFighter && m.bFighter) {
           m.status = 'live'; m.startedAt = Date.now();
-          /* GG-9C5ECA: the WS fast-path seats are minted HERE,
-             at the one forming→live transition, and ride the
-             match record (the check action reads them off it;
+          /* GG-9C5ECA: the WS fast-path seats ride the match
+             record (the check action reads them off it;
              tgPvpPublicMatch serves each side only its own).
-             A re-join of a live match never re-mints — the
-             seats a reconnecting client already holds stay
-             valid for the match's life. */
+             GG-2E0A76: they are normally minted at creation in
+             tgPvpRespond — this is the backstop for a record
+             born without them. A re-join of a live match never
+             re-mints — the seats a reconnecting client already
+             holds stay valid for the match's life. */
           if (!m.wsA || !m.wsB) { m.wsA = tgPvpWsToken(); m.wsB = tgPvpWsToken(); }
         }
         await tgPvpMatchSave(m);
