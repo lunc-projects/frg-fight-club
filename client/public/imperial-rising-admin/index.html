@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Imperial Rising — Leaderboard Admin</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#170a05;color:#f5e9dc;font-family:Arial,Helvetica,sans-serif;padding:18px 12px 40px}
+  .wrap{max-width:860px;margin:0 auto}
+  h1{font-family:"Arial Black",Arial,sans-serif;color:#f5c542;font-size:clamp(20px,5vw,30px);margin:4px 0 2px}
+  .sub{color:#ffb27a;font-size:12px;letter-spacing:1.5px;margin-bottom:14px}
+  .panel{background:rgba(26,10,4,.95);border:1.6px solid rgba(255,150,80,.65);border-radius:12px;padding:16px;margin-bottom:14px}
+  .panel h2{color:#ffb27a;font-size:15px;letter-spacing:1px;margin:0 0 8px}
+  .panel p{font-size:13.5px;line-height:1.55;color:#f7ead9}
+  .gbtn{background:rgba(46,20,8,.95);border:1.6px solid rgba(255,150,80,.9);color:#ffe9d2;border-radius:8px;padding:12px 16px;font-family:inherit;font-weight:800;font-size:13.5px;cursor:pointer}
+  .gbtn.gold{background:rgba(60,48,8,.95);border-color:#f5c542;color:#ffd94d}
+  .gbtn.danger{border-color:#ff5340;color:#ff9a8a}
+  .gbtn:disabled{opacity:.45;cursor:not-allowed}
+  .wrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .wrow .gbtn{flex:1;min-width:120px}
+  #status{margin-top:10px;font-size:13.5px;color:#ffd968;min-height:18px;line-height:1.5}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-all}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+  th{color:#ffb27a;text-align:left;font-size:11px;letter-spacing:1px;padding:5px 6px;border-bottom:1px solid rgba(255,150,80,.5)}
+  td{padding:5px 6px;border-bottom:1px dashed rgba(255,150,80,.25);vertical-align:middle}
+  td.sc{font-weight:900;color:#ffd968;white-space:nowrap}
+  td.id{color:#a98d6d;font-size:11px}
+  .setin{width:86px;background:#1c0a05;border:1.4px solid rgba(255,150,80,.8);color:#ffe9d2;border-radius:6px;padding:7px 6px;font-size:13px}
+  .mini{padding:7px 10px;font-size:12px}
+  .boardhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .count{color:#cbb79e;font-size:12.5px}
+  #auditList{font-size:12.5px;line-height:1.6;color:#e8d5b5}
+  #auditList div{border-bottom:1px dashed rgba(255,150,80,.2);padding:4px 0}
+  .hidden{display:none}
+  .note{font-size:12px;color:#cbb79e;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🟠 IMPERIAL RISING — LEADERBOARD ADMIN</h1>
+  <div class="sub">LUNC DEV STUDIO · OWNER PANEL · NOT LINKED FROM THE GAMES</div>
+
+  <div class="panel" id="gatePanel">
+    <h2>🔐 OWNER SIGN-IN</h2>
+    <p>This panel adjusts the Imperial Rising leaderboards (2D and 3D): view every entry, fix a score, delete an entry, or clear a board. It unlocks <b>only</b> for the owner's wallet, and every action needs a wallet signature — there is no password and nothing here can move funds.</p>
+    <p class="note">Step 1: connect the owner wallet (the button opens your wallet app to approve). Step 2: sign the login message with Keplr (a signature, not a transaction — no fee). If you connected with Galaxy or LUNCDash, do the sign-in step in a browser with Keplr installed.</p>
+    <div class="wrow">
+      <button class="gbtn" id="btnKeplr">🔗 KEPLR</button>
+      <button class="gbtn" id="btnGalaxy">🌌 GALAXY</button>
+      <button class="gbtn" id="btnDash">🚀 LUNCDASH</button>
+    </div>
+    <div class="wrow">
+      <button class="gbtn gold hidden" id="btnSignIn">✍️ SIGN IN WITH THIS WALLET</button>
+      <button class="gbtn hidden" id="btnDisconnect">DISCONNECT</button>
+    </div>
+    <div id="status">No wallet connected.</div>
+  </div>
+
+  <div class="panel hidden" id="sysPanel">
+    <h2>⚙️ SYSTEM</h2>
+    <p class="note">Admin wallet: <span class="mono" id="sysWallet">—</span><br>
+    New collection (in-game shop): <span class="mono" id="sysCollection">—</span></p>
+  </div>
+
+  <div id="boards" class="hidden">
+    <div class="panel" id="board-ir2d"></div>
+    <div class="panel" id="board-ir3d"></div>
+    <div class="panel">
+      <h2>📜 RECENT ADMIN ACTIONS</h2>
+      <div id="auditList"><p class="note">Nothing yet.</p></div>
+      <div class="wrow">
+        <button class="gbtn" id="btnRefresh">↻ REFRESH</button>
+        <button class="gbtn" id="btnSignOut">SIGN OUT</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="wallet-kit.js"></script>
+<script>
+'use strict';
+/* ================================================================
+   JUSTIN'S — SET AT HANDOVER (the new-system config, Dec 23, 2026)
+   ADMIN_WALLET: Justin's wallet. It is (a) creator / minter /
+   admin of the NEW Imperial Rising collection and (b) the ONLY
+   wallet this panel unlocks for. The value below is a PLACEHOLDER
+   test wallet (Tom's LUNC Grand Prix game wallet) so the sign-in
+   can be tested today; swap in Justin's real address at handover —
+   here, in both games, and server-side (the IR_ADMIN_WALLET env
+   var in Vercel, or the router's built-in default in
+   client/api/luna-games.js). The server re-checks the signed-in
+   wallet against its own admin wallet on EVERY call, so this
+   constant alone never grants anything — the real credential is
+   the wallet's ADR-36 signature, verified server-side.
+   NEW_COLLECTION: Justin's new-collection CW721 contract (created
+   by him through the LUNC Dev Studio NFT factory). Empty = the
+   in-game shops show previews with minting off.
+   ================================================================ */
+var ADMIN_WALLET = 'terra16rh62d8yfm9cr8dhrcf5m8ad7pt6kmrnkvgkvv'; /* Justin's — set at handover (placeholder test wallet for now) */
+var NEW_COLLECTION = ''; /* Justin's — set at handover (new-collection CW721 contract) */
+
+var API = (location.hostname === 'luncdevstudio.com' || location.hostname.endsWith('.vercel.app'))
+  ? '/api/luna-games?iradmin=1'
+  : 'https://frg-fight-club.vercel.app/api/luna-games?iradmin=1';
+var CHAIN_ID = 'columbus-5';
+var GAME_TITLES = { 'imperial-rising-2d': '🎮 IMPERIAL RISING — 2D (Hold the Mars Colony)', 'imperial-rising-walker': '🥾 IMPERIAL RISING — 3D (Mars Walking Shooter)' };
+var sessionToken = null;      /* memory only — never stored */
+var walletAddr = '';
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+function shortAddr(a){ return a && a.length > 20 ? a.slice(0, 10) + '…' + a.slice(-6) : (a || ''); }
+function setStatus(m){ $('status').textContent = m; }
+
+/* ---------------- wallet connect (house kit) ---------------- */
+function paintGate(){
+  var isAdmin = !!walletAddr && walletAddr === ADMIN_WALLET;
+  $('btnSignIn').classList.toggle('hidden', !isAdmin || !!sessionToken);
+  $('btnDisconnect').classList.toggle('hidden', !walletAddr);
+  if (!walletAddr) setStatus('No wallet connected.');
+  else if (isAdmin) setStatus(sessionToken ? '✅ Signed in as the admin wallet.' : '✅ Admin wallet connected: ' + shortAddr(walletAddr) + ' — now sign in (step 2).');
+  else setStatus('Connected: ' + shortAddr(walletAddr) + ' — this is not the admin wallet, so the panel stays locked. Disconnect and connect the owner wallet.');
+}
+function adoptWallet(addr){
+  walletAddr = addr || '';
+  paintGate();
+}
+if (window.LDWalletKit){
+  LDWalletKit.init({ onAdopt: adoptWallet,
+    onStatus: function(m){ if (m) setStatus(m); },
+    onError: function(m){ setStatus('⚠️ ' + m); } });
+  $('btnKeplr').onclick = function(){ LDWalletKit.connect('keplr'); };
+  $('btnGalaxy').onclick = function(){ LDWalletKit.connect('galaxy'); };
+  $('btnDash').onclick = function(){ LDWalletKit.connect('luncdash'); };
+  $('btnDisconnect').onclick = async function(){
+    sessionToken = null;
+    await LDWalletKit.disconnect();
+    walletAddr = '';
+    $('boards').classList.add('hidden'); $('sysPanel').classList.add('hidden');
+    paintGate();
+  };
+} else {
+  setStatus('⚠️ The wallet kit did not load — check your connection and refresh.');
+}
+
+/* ---------------- ADR-36 sign-in (Keplr signature) ---------------- */
+$('btnSignIn').onclick = async function(){
+  if (!walletAddr || walletAddr !== ADMIN_WALLET){ setStatus('Connect the admin wallet first.'); return; }
+  if (!window.keplr || !window.keplr.signArbitrary){ setStatus('⚠️ Keplr is not available in this browser — the sign-in signature needs Keplr. Open this page in a browser with Keplr installed.'); return; }
+  try {
+    setStatus('⏳ Asking the server for a login message…');
+    var chRes = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'challenge', address: walletAddr }) });
+    var ch = await chRes.json();
+    if (!chRes.ok || !ch.message) throw new Error(ch.error || ('http ' + chRes.status));
+    try { await window.keplr.enable(CHAIN_ID); } catch (e) { /* signArbitrary prompts anyway */ }
+    setStatus('⏳ Approve the signature in Keplr — it is a login message, not a transaction…');
+    var signed = await window.keplr.signArbitrary(CHAIN_ID, walletAddr, ch.message);
+    var vRes = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'verify', address: walletAddr, nonce: ch.nonce, cht: ch.cht,
+        pubKey: signed.pub_key.value, signature: signed.signature }) });
+    var v = await vRes.json();
+    if (!vRes.ok || !v.token) throw new Error(v.error || ('http ' + vRes.status));
+    sessionToken = v.token;
+    setStatus('✅ Signed in. Loading the boards…');
+    paintGate();
+    await loadBoards();
+  } catch (e) {
+    setStatus('⚠️ Sign-in failed: ' + (e && e.message ? e.message : e));
+  }
+};
+
+/* ---------------- board admin ---------------- */
+async function apiCall(opts){
+  var r = await fetch(API, Object.assign({ headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + sessionToken } }, opts || {}));
+  var d = await r.json().catch(function(){ return {}; });
+  if (r.status === 401){ sessionToken = null; $('boards').classList.add('hidden'); $('sysPanel').classList.add('hidden'); paintGate(); setStatus('⚠️ Session expired — sign in again.'); throw new Error('unauthorized'); }
+  if (!r.ok) throw new Error(d.error || ('http ' + r.status));
+  return d;
+}
+function rowsHtml(rows, game, which){
+  if (!rows || !rows.length) return '<p class="note">No entries.</p>';
+  return '<table><tr><th>#</th><th>PLAYER</th><th>ID</th><th>SCORE</th><th>SET NEW SCORE</th><th></th></tr>' +
+    rows.map(function(x, i){
+      return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td class="id mono">' + esc(x.id) + '</td>' +
+        '<td class="sc">' + Number(x.score).toLocaleString() + '</td>' +
+        '<td><input class="setin" type="number" min="0" value="' + x.score + '" data-set="' + esc(game) + '" data-pid="' + esc(x.id) + '"> ' +
+        '<button class="gbtn mini" data-setbtn="' + esc(game) + '" data-pid="' + esc(x.id) + '">SET</button></td>' +
+        '<td><button class="gbtn mini danger" data-del="' + esc(game) + '" data-pid="' + esc(x.id) + '" data-name="' + esc(x.name) + '">DELETE</button></td></tr>';
+    }).join('') + '</table>';
+}
+function renderBoards(data){
+  $('sysWallet').textContent = data.wallet || ADMIN_WALLET;
+  $('sysCollection').textContent = NEW_COLLECTION ? NEW_COLLECTION : 'not set yet — in-game shops show previews, minting off';
+  $('sysPanel').classList.remove('hidden');
+  Object.keys(GAME_TITLES).forEach(function(game){
+    var g = data.games[game] || { players: 0, all: [], week: [] };
+    var el = $('board-' + (game === 'imperial-rising-2d' ? 'ir2d' : 'ir3d'));
+    el.innerHTML = '<div class="boardhead"><h2>' + GAME_TITLES[game] + '</h2>' +
+      '<span class="count">' + g.players + ' player' + (g.players === 1 ? '' : 's') + ' all-time</span></div>' +
+      '<p class="note" style="margin:4px 0 2px">ALL-TIME</p>' + rowsHtml(g.all, game, 'all') +
+      '<p class="note" style="margin:10px 0 2px">THIS WEEK</p>' + rowsHtml(g.week, game, 'week') +
+      '<div class="wrow"><button class="gbtn danger" data-clear="' + esc(game) + '">🗑 CLEAR THIS BOARD</button></div>' +
+      '<p class="note">Clearing archives the board on the server first, then wipes it. Setting a score updates the all-time board (and this week\u2019s board when the player is on it).</p>';
+  });
+  var audit = data.audit || [];
+  $('auditList').innerHTML = audit.length
+    ? audit.map(function(a){ return '<div>' + esc(a.at || '') + ' — <b>' + esc(a.action) + '</b> · ' + esc(a.game || '') + (a.playerId ? ' · <span class="mono">' + esc(a.playerId) + '</span>' : '') + (a.score != null ? ' → ' + Number(a.score).toLocaleString() : '') + (a.archived != null ? ' · archived ' + a.archived + ' players' : '') + '</div>'; }).join('')
+    : '<p class="note">Nothing yet.</p>';
+  $('boards').classList.remove('hidden');
+}
+async function loadBoards(){
+  var data = await apiCall({ method: 'GET', headers: { 'Authorization': 'Bearer ' + sessionToken } });
+  renderBoards(data);
+}
+document.addEventListener('click', async function(e){
+  var t = e.target;
+  var setBtn = t.closest ? t.closest('[data-setbtn]') : null;
+  var delBtn = t.closest ? t.closest('[data-del]') : null;
+  var clrBtn = t.closest ? t.closest('[data-clear]') : null;
+  try {
+    if (setBtn){
+      var game = setBtn.getAttribute('data-setbtn'), pid = setBtn.getAttribute('data-pid');
+      var input = document.querySelector('input[data-set="' + game + '"][data-pid="' + pid + '"]');
+      var score = Math.floor(+((input && input.value) || ''));
+      if (!Number.isFinite(score) || score < 0){ alert('Enter a valid score first.'); return; }
+      setBtn.disabled = true;
+      renderBoards(await apiCall({ method: 'POST', body: JSON.stringify({ action: 'setScore', game: game, playerId: pid, score: score }) }));
+    } else if (delBtn){
+      var g2 = delBtn.getAttribute('data-del'), p2 = delBtn.getAttribute('data-pid'), n2 = delBtn.getAttribute('data-name');
+      if (!confirm('Delete the entry for "' + n2 + '" (' + p2 + ') from ' + g2 + '? This cannot be undone.')) return;
+      delBtn.disabled = true;
+      renderBoards(await apiCall({ method: 'POST', body: JSON.stringify({ action: 'deleteEntry', game: g2, playerId: p2 }) }));
+    } else if (clrBtn){
+      var g3 = clrBtn.getAttribute('data-clear');
+      if (!confirm('Clear the ENTIRE ' + g3 + ' leaderboard? The board is archived on the server first, then wiped.')) return;
+      if (!confirm('Really clear ' + g3 + '? Every score on it goes away for players.')) return;
+      clrBtn.disabled = true;
+      renderBoards(await apiCall({ method: 'POST', body: JSON.stringify({ action: 'clearBoard', game: g3, confirm: 'CLEAR' }) }));
+    }
+  } catch (err) {
+    if (String(err && err.message) !== 'unauthorized') alert('Action failed: ' + (err && err.message ? err.message : err));
+  }
+});
+$('btnRefresh').onclick = async function(){ try { await loadBoards(); } catch (e) {} };
+$('btnSignOut').onclick = async function(){
+  sessionToken = null;
+  if (window.LDWalletKit) await LDWalletKit.disconnect();
+  walletAddr = '';
+  $('boards').classList.add('hidden'); $('sysPanel').classList.add('hidden');
+  paintGate();
+};
+paintGate();
+</script>
+</body>
+</html>
