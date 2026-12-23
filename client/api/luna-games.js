@@ -16573,7 +16573,7 @@ async function tgSavePlayer(p) {
   return p;
 }
 function tgBlankState(day) {
-  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '', missRefDay: '', eqDay: '', kingWins: 0, wins: 0, vipLivesDay: '' /* GG-AD5438: the ET day the VIP daily lives last landed (tgVipDailyTouch) */ };
+  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '', missRefDay: '', eqDay: '', kingWins: 0, wins: 0, vipLivesDay: '' /* GG-AD5438: the ET day the VIP daily lives last landed (tgVipDailyTouch) */, adCount: 0, adClaims: [] /* GG-B46B5A: rewarded-video claims today (tgAdReward) — the count enforces TG_AD_DAILY_MAX, the claim ids make each credit exactly-once */ };
 }
 async function tgGetState(id) {
   const day = fflDay(Date.now());
@@ -16609,6 +16609,7 @@ function tgView(s, eqDone) {
     missBonusClaimed: String(s.missBonusDay || '') === s.day, missBonusLives: 0, /* GG-AAD503: no all-four bonus on this surface anymore (replaced by the mint +20, TG_MINT_LIVES); the claimed flag stays for shape compatibility */
     boostEquippedToday: !!eqDone,
     dailyFree: FFL_DAILY_FREE, day: s.day,
+    adVideosLeft: Math.max(0, TG_AD_DAILY_MAX - Number(s.adCount || 0)), adVideoLives: TG_AD_LIVES, /* GG-B46B5A: rewarded videos left today + the per-video reward, off the day state — the lives sheet's video button renders from these */
     kingWinsToday: Number(s.kingWins || 0), winsToday: Number(s.wins || 0),
     kingGoal: TG_KING_GOAL,
   };
@@ -18152,6 +18153,18 @@ async function tgSpecialTourneyPublic(p, now) {
    pay-time discipline); display reads keep the cached read. */
 const TG_POND_TICK_MS = 8 * 3600 * 1000; /* 1 life per frog per 8 hours */
 const TG_POND_CAP = 10;
+/* GG-B46B5A: AdsGram rewarded video — a player may watch up
+   to TG_AD_DAILY_MAX rewarded videos per ET day, each worth
+   TG_AD_LIVES bonus lives, credited SERVER-side by the
+   tgAdReward action into the day state's bonus pool (the
+   same pool Life Boxes and the Pond credit, expiring at the
+   ET rollover with the day state itself). +3 × 3 = +9/day
+   stays deliberately under one Life Box's +10, so the box
+   keeps its edge. The count + claim ids live on the day
+   state (adCount / adClaims in tgBlankState), so the cap
+   and the exactly-once rule reset with the day. */
+const TG_AD_DAILY_MAX = 3;
+const TG_AD_LIVES = 3;
 function tgPondNorm(v) {
   const o = (v && typeof v === 'object') ? v : {};
   return {
@@ -18843,7 +18856,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = '69a7e8-1';
+const TG_PVP_BUILD = 'b46b5a-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -25724,6 +25737,42 @@ export async function tgHandler(req, res) {
       if (t3.changed) await tgSavePlayer(p);
       pub.pond = t3.view;
       return res.status(200).json({ ...pub, claimed });
+    }
+
+    /* ================= REWARDED VIDEO — ADSGRAM (GG-B46B5A) =================
+       tgAdReward: the page calls this ONLY after the AdsGram
+       SDK's show() promise resolves (a full watch of Goliath's
+       Reward block). The credit lives HERE, never on the
+       client: TG_AD_LIVES bonus lives into the day state's
+       bonus pool — the same pool the Life Box product and the
+       Pond claim credit, expiring at the ET rollover. Two
+       guards on the day state itself: the claimId is recorded
+       in adClaims, so a replayed claim pays nothing twice;
+       and adCount caps the day at TG_AD_DAILY_MAX videos.
+       The answer carries the lives view (tgView spread), so
+       the page renders the new balance + videos-left off the
+       server's own figures. */
+    if (action === 'tgAdReward') {
+      const p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      const claimId = String(body.claimId || '').trim();
+      if (!/^[A-Za-z0-9_-]{8,64}$/.test(claimId)) return res.status(400).json({ ok: false, error: 'bad claim id' });
+      const s = await tgGetState(uid);
+      const claims = Array.isArray(s.adClaims) ? s.adClaims.map((c) => String(c || '')) : [];
+      const view = tgView(s, tgEqDone(p, s, Date.now()));
+      if (claims.includes(claimId)) {
+        /* replay of an already-paid claim — no second credit */
+        return res.status(200).json({ ok: true, tg: true, adCredited: false, adDup: true, ...view });
+      }
+      if (Number(s.adCount || 0) >= TG_AD_DAILY_MAX) {
+        return res.status(200).json({ ok: false, tg: true, error: 'ad_daily_cap', ...view });
+      }
+      s.adCount = Number(s.adCount || 0) + 1;
+      s.adClaims = [...claims, claimId].slice(-TG_AD_DAILY_MAX);
+      s.bonus = Number(s.bonus || 0) + TG_AD_LIVES;
+      await tgSaveState(uid, s);
+      const view2 = tgView(s, tgEqDone(p, s, Date.now()));
+      return res.status(200).json({ ok: true, tg: true, adCredited: true, adRewardLives: TG_AD_LIVES, ...view2 });
     }
 
     /* ================= LA CUEVA — THE CAVE (GG-B4C7B2) =================
