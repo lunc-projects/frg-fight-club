@@ -11001,7 +11001,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10 }; /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71 }; /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11120,6 +11120,12 @@ const TG_PRICE_SPEC = {
      that currency), same shape as the other huevas amounts. */
   alchemyHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   alchemyMadera: { min: 0, max: 100000, minEx: false, int: true },
+  /* GG-AD5438: the VIP season pass prices — vipPassGram in
+     GRAM (dp:7 like the other GRAM keys; charged from the
+     in-game GRAM balance only), vipPassStars in whole Stars
+     (the 'vippass' product's price on the Stars routes). */
+  vipPassGram: { min: 0, max: 100, minEx: true, dp: 7 },
+  vipPassStars: { min: 1, max: 100000, minEx: false, int: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -11438,6 +11444,10 @@ function tgStarsParseProduct(raw) {
   const orig = String(raw || '').trim();
   const s = orig.toLowerCase();
   if (s === 'lives' || s === 'bg') return s;
+  /* GG-AD5438: 'vippass' — the VIP season pass, priced from
+     the live config (vipPassStars) and credited by the
+     vippass branch of tgStarsApplyCredit. */
+  if (s === 'vippass') return 'vippass';
   /* GG-9E5C50: 'mint' — the primary Frog Fight fighter mint,
      priced buyer-aware at invoice time (tgMintPriceFor), never
      by the flat tgStarsPriceFor table. */
@@ -11639,7 +11649,7 @@ function tgTopupAmount(product) {
    title, desc } (+ coll/code for a boost), { paused: true }
    for a boost while the shop is paused, or null. Titles stay
    inside Telegram's 32-char createInvoiceLink limit. */
-async function tgStarsPriceFor(product, prices) {
+async function tgStarsPriceFor(product, prices, buyer) {
   if (product.startsWith('topup:')) {
     /* GG-B82E66: any valid flexible amount prices at itself. */
     const n = tgTopupAmount(product);
@@ -11657,6 +11667,16 @@ async function tgStarsPriceFor(product, prices) {
     const lb = Math.round(Number(prices.lifeBoxStars));
     const stars = (Number.isFinite(lb) && lb > 0) ? lb : tgStarsTwin(prices.lifeBoxTon, prices);
     return stars ? { stars, title: 'Frog Fight Life Box', desc: FFL_BOX_LIVES + ' extra lives, credited in-game. / ' + FFL_BOX_LIVES + ' vidas extra, acreditadas en el juego.' } : null;
+  }
+  /* GG-AD5438: the VIP season pass — priced from the LIVE
+     config (vipPassStars, whole Stars, panel-editable). The
+     pass itself never carries the VIP discount: the discount
+     is a benefit OF the pass, on the mint and evolution legs
+     only. */
+  if (product === 'vippass') {
+    const vs = Math.round(Number(prices.vipPassStars));
+    if (!(vs > 0)) return null;
+    return { stars: vs, title: 'Frog Fight VIP Pass', desc: 'VIP season pass — 30 days: +10 lives a day, half cave rest, 10% off mint and evolution in Stars, a WOOD chest and the Royal VIP Arena. / Pase VIP de temporada — 30 días: +10 vidas al día, descanso de cueva a la mitad, 10% de descuento en acuñar y evolucionar con Stars, un cofre de MADERA y la Arena Real VIP.' };
   }
   if (product.startsWith('boost:')) {
     const b = await tgStarsBoostLunc(product.slice(6));
@@ -11692,7 +11712,18 @@ async function tgStarsPriceFor(product, prices) {
     /* GG-80DFD6: the evolution is Stars-native (evoStars,
        default 186); the GRAM twin is only the legacy fallback. */
     const es = Math.round(Number(prices.evoStars));
-    const stars = (Number.isFinite(es) && es > 0) ? es : tgStarsTwin(prices.evoTon, prices);
+    let stars = (Number.isFinite(es) && es > 0) ? es : tgStarsTwin(prices.evoTon, prices);
+    /* GG-AD5438: the VIP pass's 10% — the plain evolution's
+       base leg only, off the resolved Stars figure, rounded
+       UP to whole Stars (tgVipDiscountStars). The caller
+       passes the BUYER's record (the generic-else call sites
+       in tgStarsInvoice / tgStarsPayBalance load it for
+       'evo:' products only); the speed legs and the scales
+       quote keep their own branches and never pass through
+       here, so they never see the discount. Both Stars
+       routes price through THIS function, so the invoice and
+       the balance debit always agree. */
+    if (stars && buyer && tgVipActive(buyer, Date.now())) stars = tgVipDiscountStars(stars);
     return stars ? { stars, title: 'Frog Fight Evolution', desc: 'Evolution for one of your Frog Fight NFTs — the colorway is drawn at random and it is ready in 24 hours. / Evolución para uno de tus NFT de Frog Fight — el color sale al azar y está lista en 24 horas.' } : null;
   }
   if (product.startsWith('evospeed:')) {
@@ -11784,12 +11815,24 @@ async function tgMintPriceFor(uid, prices) {
      2.5 GRAM floor tgDiscountCapNano enforces in nanotons. */
   const pctClean = Number(prices.discountMaxPct);
   const floorStars = Math.ceil(fullStars * (100 - (Number.isFinite(pctClean) && pctClean >= 0 && pctClean <= 100 ? pctClean : 25)) / 100);
-  const stars = Math.max(fullStars - discountStars, floorStars, 1);
+  let stars = Math.max(fullStars - discountStars, floorStars, 1);
   const appliedDisc = fullStars - stars;
   const huevasUsed = (appliedDisc > 0 && perPointNano > 0)
     ? Math.min(points, Math.ceil(appliedDisc * rateNano / perPointNano))
     : 0;
-  return { stars, fullStars, discountStars: appliedDisc, huevasUsed, wallet: String(p.wallet), ownsNft: owns, points };
+  /* GG-AD5438: the VIP pass's 10% — off the FINAL Stars
+     figure (after the huevas discount and its floor: the
+     pass is a separate, paid-for discount, and the floor
+     caps the huevas leg only), rounded UP to whole Stars
+     (tgVipDiscountStars). It consumes NO huevas — huevasUsed
+     above still settles exactly the huevas leg. */
+  let vipDiscountStars = 0;
+  if (tgVipActive(p, Date.now())) {
+    const vStars = tgVipDiscountStars(stars);
+    vipDiscountStars = stars - vStars;
+    stars = vStars;
+  }
+  return { stars, fullStars, discountStars: appliedDisc, huevasUsed, vipDiscountStars, vip: vipDiscountStars > 0, wallet: String(p.wallet), ownsNft: owns, points };
 }
 /* GG-D65F63: the buyer-aware price of a P2P listing in Stars.
    The listing record is the only price source. Refusals carry
@@ -13143,6 +13186,22 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     l.soldAt = now;
     await tgHuevasSave(l);
     return { kind: 'huevas', listingId: id, qty, totalStars: total, taxStars: tax, sellerNet: net };
+  }
+  if (product === 'vippass') {
+    /* GG-AD5438: the VIP season pass on the Stars routes —
+       the credit is the shared activation (tgVipActivate):
+       30 days stacked from the later of now / the standing
+       until, the WOOD chest, the VIP arena on first
+       activation. `paid` is the invoice's own Stars total;
+       the route is 'stars' (Telegram invoice) or
+       'stars-balance' (the internal balance path, whose
+       synthetic context carries status 'balance').
+       Exactly-once is the charge-id claim upstream
+       (tgStarsProcessPayment) / the balance path's payNonce
+       claim — this branch never runs twice for one payment. */
+    const det = tgVipActivate(p, (inv && inv.status === 'balance') ? 'stars-balance' : 'stars', Math.floor(Number((inv && inv.stars) || 0)), String(chargeId || ''), now);
+    await tgSavePlayer(p);
+    return det;
   }
   if (product === 'lives') {
     tgBoostsClean(p, now); tgBgsClean(p);
@@ -16120,6 +16179,17 @@ function tgEqDone(p, s, now) {
    tgBgsClean is the persisting normalization, run wherever the
    record is already being touched (hello/state, select, grant). */
 const TG_BG_MAX_ID = 100;
+/* GG-AD5438: the VIP arena — ONE extra background id past
+   the catalog, owned only through the VIP season pass. It
+   lives in the same `bgs` list (tgBgsCleanList admits it,
+   tgBgSelView can select it), but every range gate that
+   uses TG_BG_MAX_ID — the random draw's pools (fixed 1..100
+   ranges), the arena market, the owner grant — still stops
+   at 100, so the VIP arena can never be drawn, listed,
+   sold or granted: the pass is its only door. Its art is
+   bgs/bg-101.webp on the page, catalogued page-side with
+   rarity 'vip' (no combat effect). */
+const TG_BG_VIP_ID = 101;
 /* GG-A04387: Goliath's promo set — the ONLY backgrounds his own
    wallet keeps once he switched the category to a single random
    mint (see tgBgPromoSet below). One per showcase tier band:
@@ -16133,7 +16203,10 @@ function tgBgsCleanList(v) {
   if (Array.isArray(v)) {
     for (const x of v) {
       const n = Math.floor(Number(x));
-      if (Number.isInteger(n) && n >= 1 && n <= TG_BG_MAX_ID && !out.includes(n)) out.push(n);
+      /* GG-AD5438: TG_BG_VIP_ID rides the owned list like any
+         other id (see its note at TG_BG_MAX_ID) — every OTHER
+         gate in the game still ranges 1..TG_BG_MAX_ID. */
+      if (Number.isInteger(n) && n >= 1 && (n <= TG_BG_MAX_ID || n === TG_BG_VIP_ID) && !out.includes(n)) out.push(n);
     }
   }
   out.sort((a, b) => a - b);
@@ -16142,7 +16215,7 @@ function tgBgsCleanList(v) {
 function tgBgsView(p) { return tgBgsCleanList(p && p.bgs); }
 function tgBgSelView(p) {
   const sel = Math.floor(Number((p && p.bgSel) || 0));
-  if (!(sel >= 1 && sel <= TG_BG_MAX_ID)) return 0;
+  if (!(sel >= 1 && (sel <= TG_BG_MAX_ID || sel === TG_BG_VIP_ID))) return 0;
   return tgBgsView(p).includes(sel) ? sel : 0;
 }
 function tgBgsClean(p) {
@@ -16151,6 +16224,102 @@ function tgBgsClean(p) {
   const changed = JSON.stringify(p.bgs || null) !== JSON.stringify(bgs) || Number(p.bgSel || 0) !== sel;
   p.bgs = bgs; p.bgSel = sel;
   return changed;
+}
+
+/* ================= VIP SEASON PASS (GG-AD5438, Goliath) =================
+   The package Goliath approved in GG-05A0D6: a 30-day pass
+   priced at vipPassGram GRAM (charged from the player's
+   in-game GRAM balance by tgVipBuy — never a deposit) or
+   vipPassStars Stars (the 'vippass' product on the Stars
+   routes). While the pass stands (p.vip.until > now):
+     +10 bonus lives on the first state load of each ET day
+       (tgVipDailyTouch, stamped on the day state);
+     the cave rest stamps 12h instead of 24h at rescue
+       (TG_CAVE_REST_VIP_MS, read in tgCaveRescue);
+     10% off the mint and the evolution when paying in
+       Stars — the base mintStars / evoStars legs only,
+       rounded UP to whole Stars (tgVipDiscountStars); the
+       speed-up, the scales leg and the huevas mint path
+       never see it.
+   At ACTIVATION (every purchase, renewals included):
+     one WOOD chest, granted exactly the way a purchased
+       chest is granted (tgMoskChestGrant + the chestFx
+       stamp — the page's opening reveal fires from it),
+       stamped source 'vip';
+     the VIP arena (TG_BG_VIP_ID) joins `bgs` — the FIRST
+       activation only; it is permanent and survives expiry.
+   The credit body is tgVipActivate: every route converges
+   on it behind its own exactly-once claim (tgVipBuy's
+   buyId claim, the charge-id claim upstream of
+   tgStarsApplyCredit), so no route can activate twice for
+   one payment. A renewal stacks from the LATER of now and
+   the standing until. */
+const TG_VIP_DAYS = 30;
+const TG_VIP_MS = TG_VIP_DAYS * 24 * 3600 * 1000;
+const TG_VIP_DAILY_LIVES = 10;
+const TG_VIP_DISCOUNT_PCT = 10;
+function tgVipUntil(p) {
+  const u = Math.floor(Number((p && p.vip && p.vip.until) || 0));
+  return Number.isFinite(u) && u > 0 ? u : 0;
+}
+function tgVipActive(p, now) { return tgVipUntil(p) > Number(now || Date.now()); }
+function tgVipView(p, now) {
+  const until = tgVipUntil(p);
+  const active = until > Number(now || Date.now());
+  return {
+    active, until: active ? until : 0,
+    daysLeft: active ? Math.max(1, Math.ceil((until - Number(now || Date.now())) / (24 * 3600 * 1000))) : 0,
+  };
+}
+/* The VIP Stars price of a base Stars figure: 10% off,
+   rounded UP to whole Stars — the house never undercharges
+   a fraction (299 → 270, 149 → 135). */
+function tgVipDiscountStars(stars) {
+  const n = Math.floor(Number(stars) || 0);
+  if (!(n > 0)) return 0;
+  return Math.max(1, Math.ceil(n * (100 - TG_VIP_DISCOUNT_PCT) / 100));
+}
+/* The activation itself. Mutates p (the caller saves) and
+   returns the detail recorded on the payment / returned to
+   the page. `paid` is the figure the route charged, in the
+   route's own unit (GRAM for 'gram', whole Stars for the
+   Stars routes) — the ledger entry keeps it verbatim. */
+function tgVipActivate(p, route, paid, chargeId, now) {
+  if (!p.vip || typeof p.vip !== 'object') p.vip = { until: 0, buys: [] };
+  if (!Array.isArray(p.vip.buys)) p.vip.buys = [];
+  const wasActive = tgVipActive(p, now);
+  p.vip.until = Math.max(Number(now), tgVipUntil(p)) + TG_VIP_MS;
+  p.vip.buys.push({ at: Number(now), route: String(route || ''), paid: Number(paid) || 0 });
+  if (p.vip.buys.length > 24) p.vip.buys = p.vip.buys.slice(-24);
+  /* The per-season WOOD chest — the purchased chest's own
+     grant (the draw + the chestFx stamp the page reveals
+     from), marked source 'vip' so the grant's origin is
+     never confused with a shop sale. */
+  tgBoostsClean(p, now);
+  const drawn = tgMoskChestGrant(p, 'WOOD');
+  p.chestFx = { id: 'vip:' + String(chargeId || ''), chest: 'WOOD', boosts: drawn, at: Number(now), source: 'vip' };
+  /* The VIP arena: first activation only, permanent. */
+  tgBgsClean(p);
+  let bgGranted = false;
+  if (!p.bgs.includes(TG_BG_VIP_ID)) { p.bgs.push(TG_BG_VIP_ID); p.bgs.sort((a, b) => a - b); bgGranted = true; }
+  return {
+    kind: 'vippass', until: p.vip.until, days: TG_VIP_DAYS, renewed: wasActive,
+    chest: 'WOOD', chestBoosts: drawn, bgId: bgGranted ? TG_BG_VIP_ID : 0, bgGranted,
+  };
+}
+/* The daily VIP lives: +TG_VIP_DAILY_LIVES into the day
+   state's bonus pool on the first touch of an ET day while
+   the pass stands. The stamp lives on the STATE record
+   (vipLivesDay) beside the mission stamps, so the grant is
+   exactly-once per day and durable. Returns true when it
+   granted (the caller saves the state). */
+function tgVipDailyTouch(p, s, now) {
+  if (!s || typeof s !== 'object') return false;
+  if (!tgVipActive(p, now)) return false;
+  if (String(s.vipLivesDay || '') === String(s.day || '')) return false;
+  s.bonus = Math.max(0, Math.floor(Number(s.bonus) || 0)) + TG_VIP_DAILY_LIVES;
+  s.vipLivesDay = String(s.day || '');
+  return true;
 }
 
 /* GG-94398A: EVOLUTIONS on the player record (`evos`). An entry
@@ -16359,7 +16528,14 @@ function tgBlankPlayer(id, now) {
        (ghostW/ghostL = my attacks, ghostDefW/ghostDefL = my
        frog defending while I was offline). Nothing else in
        the game reads them: no ladder, no missions, no money. */
-    ghostW: 0, ghostL: 0, ghostDefW: 0, ghostDefL: 0 };
+    ghostW: 0, ghostL: 0, ghostDefW: 0, ghostDefL: 0,
+    /* GG-AD5438: the VIP season pass record — { until,
+       buys: [{ at, route, paid }] } or null when the player
+       has never held the pass. `until` is the one truth every
+       benefit reads (tgVipActive); buys is the purchase
+       ledger (the GRAM route's paid figure is in GRAM, the
+       Stars routes' in whole Stars). */
+    vip: null };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -16397,7 +16573,7 @@ async function tgSavePlayer(p) {
   return p;
 }
 function tgBlankState(day) {
-  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '', missRefDay: '', eqDay: '', kingWins: 0, wins: 0 };
+  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '', missRefDay: '', eqDay: '', kingWins: 0, wins: 0, vipLivesDay: '' /* GG-AD5438: the ET day the VIP daily lives last landed (tgVipDailyTouch) */ };
 }
 async function tgGetState(id) {
   const day = fflDay(Date.now());
@@ -16463,6 +16639,7 @@ async function tgPublic(p, s, xUrl) {
       ? { id: String(p.bothWd.id || ''), stars: Math.floor(Number(p.bothWd.stars) || 0), gramNano: String(p.bothWd.gramNano || '0'), gramTon: Number(p.bothWd.gramNano || 0) / 1e9, grossTon: Number(p.bothWd.grossNano || 0) / 1e9, netTon: Number(p.bothWd.netNano || 0) / 1e9, at: Number(p.bothWd.at || 0), wdNo: Math.floor(Number(p.bothWd.wdNo) || 0), status: p.bothWd.status === 'paying' ? 'paying' : 'pending' }
       : null, /* GG-8D01FC: the player's pending COMBINED withdrawal, if one stands (both legs + the combined gross ride along so his row can show the whole request; number + lock state as on the other two) */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
+    vip: tgVipView(p, Date.now()), /* GG-AD5438: the caller's VIP pass face — { active, until, daysLeft }; the page's 👑 chip, VIP sheet, name crown and price markers all render from it */
     freeScales: tgFreeScales(p, Date.now()).length, /* GG-BB64F4: the SPENDABLE scale count (not equipped, not cave-committed) — the evo sheet's stepper cap and the bg draw's scales button read it, the server re-checks at spend time */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: evosServed, /* GG-94398A: the player's evolutions, maturation already applied by the norm view. GG-A6DDA7: tgEvosServed — own entries PLUS the token-index entries for frogs the wallet currently holds, so a bought evolved frog serves as evolved to its new owner too */
@@ -16553,6 +16730,9 @@ async function tgLadderRows() {
            the current balance while the counter is unstarted:
            the seed the first save stamps). */
         gramEarned: tgGramEarnedOf(p),
+        /* GG-AD5438: the 👑 VIP flag — true while the player's
+           season pass stands (the page crowns the row's name). */
+        vip: tgVipActive(p, now),
         /* A stale-cycle record shows 0 spendable points (the
            monthly zeroing) even before its owner acts again. */
         points: String(p.cycle || '') === cycId ? Number(p.points || 0) : 0,
@@ -18116,6 +18296,7 @@ async function tgPondTouch(p, now, fresh) {
    with directFrom 0. */
 const TG_CAVE_MS = 6 * 3600 * 1000;          /* the stay: 6 hours */
 const TG_CAVE_REST_MS = 24 * 3600 * 1000;    /* GG-242398: after LEAVING the cave a fighter rests 24h before it can enter again */
+const TG_CAVE_REST_VIP_MS = 12 * 3600 * 1000; /* GG-AD5438: a VIP pass holder's fighter rests only 12h — stamped at tgCaveRescue when the pass stands at rescue time */
 const TG_CAVE_MAX_RUNS = 20;                 /* up to 20 runs (lives) per stay */
 const TG_CAVE_RUN_MS = TG_CAVE_MS / TG_CAVE_MAX_RUNS; /* one run every 18 minutes */
 const TG_CAVE_BANDS = [[0.45, 0.50], [0.50, 0.60], [0.60, 0.75], [0.80, 0.95]]; /* GG-B3334A: Goliath's win-rate bands by equipped boost count (were 65-75 / 75-85 / 85-92 / 100) */
@@ -18662,7 +18843,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'b2f098-1';
+const TG_PVP_BUILD = 'ad5438-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -21222,7 +21403,7 @@ export async function tgHandler(req, res) {
         const q = await tgMintPriceFor(uid, prices);
         if (q.error) return res.status(400).json({ ok: false, error: q.error, code: q.code || '' });
         priced = { stars: q.stars, title: 'Frog Fight Fighter Mint', desc: 'One Frog Fight fighter NFT, minted to your linked GRAM wallet by the owner. / Un NFT luchador de Frog Fight, acuñado a tu billetera GRAM vinculada por el dueño.' };
-        invExtra.mint = { wallet: q.wallet, huevasUsed: q.huevasUsed, fullStars: q.fullStars, discountStars: q.discountStars };
+        invExtra.mint = { wallet: q.wallet, huevasUsed: q.huevasUsed, fullStars: q.fullStars, discountStars: q.discountStars, vipDiscountStars: q.vipDiscountStars || 0 }; /* GG-AD5438: the VIP leg rides the invoice echo so the sheet's breakdown names it */
       } else if (product.startsWith('p2p:')) {
         const q = await tgP2pQuote(uid, product);
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
@@ -21330,7 +21511,11 @@ export async function tgHandler(req, res) {
         priced = await tgStarsPriceFor(product, prices);
         invExtra.evospeedmix = { huevas: mixHuevas };
       } else {
-        priced = await tgStarsPriceFor(product, prices);
+        /* GG-AD5438: the plain 'evo:' leg prices with the
+           BUYER's record so an active VIP pass takes its 10%
+           (the pricer applies it); every other product keeps
+           the bare call. */
+        priced = await tgStarsPriceFor(product, prices, product.startsWith('evo:') ? (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now()) : null);
       }
       if (!priced) return res.status(400).json({ ok: false, error: 'bad product' });
       if (priced.paused) return res.status(409).json({ ok: false, error: 'shop paused' });
@@ -21355,6 +21540,10 @@ export async function tgHandler(req, res) {
       return res.status(200).json({
         ok: true, tg: true, stars: q.stars, fullStars: q.fullStars,
         discountStars: q.discountStars, huevasUsed: q.huevasUsed,
+        /* GG-AD5438: the VIP leg of the quote — the sheet
+           shows the discounted figure with its 👑 marker when
+           vipDiscountStars > 0. */
+        vipDiscountStars: q.vipDiscountStars, vip: q.vip,
         points: q.points, ownsNft: q.ownsNft, wallet: q.wallet,
       });
     }
@@ -21508,7 +21697,11 @@ export async function tgHandler(req, res) {
         stars = pricedM.stars;
         invCtx.evospeedmix = { huevas: Math.max(0, Math.floor(Number(prices.evoSpeedHuevas) || 0)) };
       } else {
-        const priced = await tgStarsPriceFor(product, prices);
+        /* GG-AD5438: the plain 'evo:' leg prices with the
+           buyer's record, exactly as the invoice route does —
+           both Stars routes take the VIP discount or neither
+           does (they share tgStarsPriceFor). */
+        const priced = await tgStarsPriceFor(product, prices, product.startsWith('evo:') ? (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now()) : null);
         if (!priced) return res.status(400).json({ ok: false, error: 'bad product' });
         if (priced.paused) return res.status(409).json({ ok: false, error: 'shop paused' });
         stars = priced.stars;
@@ -23815,9 +24008,103 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ...(await tgPublic(p, s2, '')), bgBought: { bgId: drawn, scalesUsed: cost } });
     }
 
+    /* VIP season pass purchase (GG-AD5438): the DIRECT routes
+       — the player's in-game GRAM balance, or his internal
+       Stars balance. (The Telegram-invoice Stars route is the
+       'vippass' product through tgStarsInvoice /
+       tgStarsProcessPayment — the same tgVipActivate credit.)
+       Exactly-once per buyId under a tg:vipbuy claim, the
+       tgBgScalesBuy discipline: validate BEFORE the claim (a
+       refused buy never burns its id), claim NX, then debit +
+       activate + save as one write. A replay answers dup:true
+       with the stored outcome and moves nothing. Sales stay
+       OFF in the preview (TG_TEST_MODE), exactly like the
+       other sales surfaces. */
+    if (action === 'tgVipBuy') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_sales' });
+      const buyId = String(body.buyId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(buyId)) return res.status(400).json({ ok: false, error: 'bad buy id' });
+      const route = String(body.route || '').trim().toLowerCase();
+      if (route !== 'gram' && route !== 'stars') return res.status(400).json({ ok: false, error: 'bad route' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      tgCaveNorm(p);
+      tgBgsClean(p);
+      const s = await tgGetState(uid);
+      const seenBuy = await packPipeline([['GET', tgKey('vipbuy:' + uid + ':' + buyId)]]);
+      if (seenBuy && seenBuy[0] && seenBuy[0].result) {
+        let seenRec = null;
+        try { seenRec = JSON.parse(seenBuy[0].result); } catch (e) { /* a legacy '1' claim still reads as a dup */ }
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, ...(seenRec ? { vipBought: { route: String(seenRec.route || route), paid: Number(seenRec.paid) || 0, until: Math.floor(Number(seenRec.until) || 0), dup: true } } : {}) });
+      }
+      const prices = await tgGetPrices();
+      let paid = 0;
+      let paidNano = 0;
+      if (route === 'gram') {
+        paid = Number(prices.vipPassGram) || 0;
+        paidNano = Math.round(paid * 1e9);
+        if (!(paidNano > 0)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'vip price off', code: 'vip_off' });
+        const balNano = Math.max(0, Math.floor(Number(p.gram) || 0));
+        if (balNano < paidNano) {
+          return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient GRAM', code: 'insufficient_gram', gram: balNano / 1e9, need: paid });
+        }
+      } else {
+        paid = Math.max(0, Math.floor(Number(prices.vipPassStars) || 0));
+        if (!(paid > 0)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'vip price off', code: 'vip_off' });
+        const balStars = Math.max(0, Math.floor(Number(p.stars) || 0));
+        if (balStars < paid) {
+          return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient balance', code: 'insufficient_stars', balance: balStars, stars: paid });
+        }
+      }
+      const nx = await packPipeline([['SET', tgKey('vipbuy:' + uid + ':' + buyId), JSON.stringify({ route, paid, at: now }), 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      if (route === 'gram') p.gram = Math.max(0, Math.floor(Number(p.gram) || 0)) - paidNano;
+      else p.stars = Math.max(0, Math.floor(Number(p.stars) || 0)) - paid;
+      let det = null;
+      try {
+        det = tgVipActivate(p, route, paid, 'vipbuy:' + buyId, now);
+        await tgSavePlayer(p);
+      } catch (e) {
+        /* The activation failed AFTER the debit: refund the
+           debit in full on a fresh read (the tgStarsPayBalance
+           discipline) and answer 502 — the claim stands, so a
+           retry with the same buyId reads as a dup for the
+           owner's review; a NEW buyId is a fresh purchase. */
+        try {
+          const p2 = (await tgGetPlayer(uid)) || p;
+          if (route === 'gram') p2.gram = Math.max(0, Math.floor(Number(p2.gram) || 0)) + paidNano;
+          else p2.stars = Math.max(0, Math.floor(Number(p2.stars) || 0)) + paid;
+          await tgSavePlayer(p2);
+        } catch (e2) { console.error('vip buy refund failed:', e2 && e2.message); }
+        return res.status(502).json({ ok: false, error: 'credit_failed' });
+      }
+      /* Stamp the outcome onto the claim so a replay returns
+         it verbatim (until included). */
+      await packPipeline([['SET', tgKey('vipbuy:' + uid + ':' + buyId), JSON.stringify({ route, paid, until: det.until, at: now }), 'EX', '86400']]);
+      if (route === 'stars') {
+        /* The balance sale's payment record — the same ledger
+           shape tgStarsPayBalance writes, so the owner's
+           payment views see the pass like any balance sale. */
+        await packPipeline([['SET', tgKey('payments:vip_' + buyId), JSON.stringify({
+          chargeId: 'vip_' + buyId, uid: String(uid), product: 'vippass', stars: paid, currency: 'XTR',
+          status: 'balance_paid', at: now, detail: det,
+        })]]);
+      }
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), vipBought: { route, paid, until: det.until, days: det.days, chest: det.chest, chestBoosts: det.chestBoosts, bgGranted: det.bgGranted } });
+    }
+
     if (action === 'tgBgSelect') {
       const bgId = body.bgId;
-      if (typeof bgId !== 'number' || !Number.isInteger(bgId) || bgId < 0 || bgId > TG_BG_MAX_ID) {
+      /* GG-AD5438: TG_BG_VIP_ID is selectable like any owned
+         id (the ownership check below still gates it) — every
+         other id past TG_BG_MAX_ID stays refused. */
+      if (typeof bgId !== 'number' || !Number.isInteger(bgId) || bgId < 0 || (bgId > TG_BG_MAX_ID && bgId !== TG_BG_VIP_ID)) {
         return res.status(400).json({ ok: false, error: 'bad bg id' });
       }
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
@@ -23885,7 +24172,12 @@ export async function tgHandler(req, res) {
       if (bodyName) p.name = bodyName;
       else if (!p.name) p.name = tgName;
       tgCycleTouch(p, Date.now());
+      /* GG-AD5438: the promo reset replaces the catalog set —
+         the VIP arena is NOT a catalog id and is permanent,
+         so it survives the reset when the owner holds it. */
+      const hadVipBg = tgBgsView(p).includes(TG_BG_VIP_ID);
       p.bgs = TG_BG_PROMO_IDS.slice();
+      if (hadVipBg) p.bgs.push(TG_BG_VIP_ID);
       tgBgsClean(p);
       await tgSavePlayer(p);
       const s = await tgGetState(uid);
@@ -25293,6 +25585,13 @@ export async function tgHandler(req, res) {
          moment the owner delivers. Null when nothing waits. */
       const mintPending = await tgMintPendingFor(uid);
       const s = await tgGetState(uid);
+      /* GG-AD5438: the VIP pass's daily lives land on this
+         same load — +10 into the bonus pool on the first load
+         of an ET day while the pass stands, stamped on the
+         state itself (tgVipDailyTouch), so the grant is
+         exactly-once per day and durable. Its write rides
+         the cave settle's save below when both fire. */
+      const vipTouched = tgVipDailyTouch(p, s, Date.now());
       /* GG-B4C7B2: LA CUEVA settles on this same load — runs
          that came due since the last load land their record
          side effects (fights / wins / King wins, and a finished
@@ -25300,6 +25599,8 @@ export async function tgHandler(req, res) {
          exactly once. A no-op for players with no stays. */
       if (tgCaveSettle(p, s, Date.now())) {
         await tgSavePlayer(p);
+        await tgSaveState(uid, s);
+      } else if (vipTouched) {
         await tgSaveState(uid, s);
       }
       const pub = await tgPublic(p, s, await tgMissionXUrl());
@@ -25936,7 +26237,13 @@ export async function tgHandler(req, res) {
          of the rescue finds the stay claimed above and never
          re-stamps. */
       const restMap = tgCaveRestMap(fresh);
-      restMap[fstay.addr] = now + TG_CAVE_REST_MS;
+      /* GG-AD5438: a VIP pass standing at rescue time halves
+         the rest — 12h stamped instead of 24h. The stamp is
+         the whole mechanism: the entry gate and the huevas
+         skip both read this restUntil, so the skip price
+         (caveRestSkipHourHuevas per hour) simply has half as
+         many hours to buy out. */
+      restMap[fstay.addr] = now + (tgVipActive(fresh, now) ? TG_CAVE_REST_VIP_MS : TG_CAVE_REST_MS);
       fresh.caveRest = restMap;
       await tgSavePlayer(fresh);
       if (feeSplit.feeNano > 0) {
