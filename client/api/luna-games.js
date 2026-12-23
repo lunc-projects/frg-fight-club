@@ -63,7 +63,7 @@
 // Imperial Rising leaderboard admin: this router also serves Justin
 // C's board admin behind ?iradmin=1 (see the ir-admin block below) —
 // ADR-36 wallet-signature sign-in for the one admin wallet
-// (IR_ADMIN_WALLET env, placeholder default until handover), board
+// (IR_ADMIN_WALLET env, Justin's wallet as the built-in default), board
 // view/edit/delete/clear for the imperial-rising-2d and
 // imperial-rising-walker boards only.
 // Stores each player's BEST score in Upstash Redis sorted sets (all-time +
@@ -40038,15 +40038,16 @@ export async function ldtokHandler(req, res) {
      frogAdminVerifyAdr36 (the gd* ADR-36 helpers + the Keplr-mobile
      chain-id and raw-text variants) — the address derived from the
      pubkey must equal the claimed address.
-   - THE ADMIN WALLET: exactly one wallet administers both boards.
-     Server-side it comes from the IR_ADMIN_WALLET env var when that
-     holds a valid terra1 address; until then the built-in default
-     below stands — a PLACEHOLDER test wallet (Tom's LUNC Grand Prix
-     game wallet), swapped for Justin's real wallet at handover (the
-     panel page carries the same placeholder as its ADMIN_WALLET
-     constant; the two must match). An address is public information,
-     not a secret; the actual credential is the wallet's signature,
-     which never leaves Justin's wallet.
+   - THE ADMIN WALLET: exactly one wallet administers both boards —
+     Justin C's wallet (he gave it Dec 23, 2026; it is also the
+     creator / payout wallet for his new collection). Server-side it
+     comes from the IR_ADMIN_WALLET env var when that holds a valid
+     terra1 address; otherwise the built-in default below stands —
+     Justin's wallet (the panel page and both games carry the same
+     address as their ADMIN_WALLET constant; they must match). An
+     address is public information, not a secret; the actual
+     credential is the wallet's signature, which never leaves
+     Justin's wallet.
    - Sessions: stateless HMAC tokens (the frog-admin v2 design — the
      board store has been seen write/read divergent, so the login
      must not depend on a store read), HMAC key derived from a
@@ -40067,7 +40068,7 @@ export async function ldtokHandler(req, res) {
      serves, and is appended to the audit list (ir:admin:audit,
      newest first, capped at 50). Board data moves through
      boardPipeline — the same store the games' boards read. */
-const IR_ADMIN_DEFAULT_WALLET = 'terra16rh62d8yfm9cr8dhrcf5m8ad7pt6kmrnkvgkvv'; /* PLACEHOLDER test wallet — Justin's wallet replaces it at handover (or set IR_ADMIN_WALLET in Vercel). */
+const IR_ADMIN_DEFAULT_WALLET = 'terra13g4vp6jqvhnlq45krl689xfy9a0gpsmtugc49f'; /* Justin's wallet — set at handover (Dec 23, 2026); IR_ADMIN_WALLET in Vercel overrides it. */
 const IR_ADMIN_CHAL_TTL_SEC = 300;          /* login challenge: 5 minutes */
 const IR_ADMIN_SESS_TTL_SEC = 4 * 3600;     /* admin session: 4 hours */
 const IR_ADMIN_AUDIT_KEY = 'ir:admin:audit';

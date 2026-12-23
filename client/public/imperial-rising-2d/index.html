@@ -2587,28 +2587,33 @@ window.ZD = {
 (function(){
 'use strict';
 /* ---- Justin's — set at handover ----
-   ADMIN_WALLET: Justin's wallet — creator/minter/admin of the NEW
-   collection and the only wallet that can sign in to the
-   leaderboard admin panel. PLACEHOLDER test wallet for now (Tom's
-   LUNC Grand Prix game wallet); swap for Justin's real address at
-   handover (here, in the 3D game, in the admin panel, and
-   server-side). NEW_COLLECTION: the NEW collection's CW721
-   contract, created by Justin through the LUNC Dev Studio NFT
-   factory with him as creator. SHOP_MINT_API: the paid-mint sale
-   path endpoint. Both empty until the collection exists. Prices
-   are PREVIEW prices from Tom's lineup — Justin sets finals. */
-var ADMIN_WALLET = 'terra16rh62d8yfm9cr8dhrcf5m8ad7pt6kmrnkvgkvv'; /* Justin's — set at handover (placeholder test wallet for now) */
-var NEW_COLLECTION = ''; /* Justin's — set at handover (new-collection CW721 contract) */
+   ADMIN_WALLET: Justin's wallet — given by Justin Dec 23, 2026;
+   creator/minter/admin of the NEW collection, its payout wallet,
+   and the only wallet that can sign in to the leaderboard admin
+   panel (the same address lives here, in the 3D game, in the
+   admin panel, and server-side). NEW_COLLECTION: the NEW
+   collection's CW721 contract, created by Justin through the
+   LUNC Dev Studio NFT factory with him as creator (the collection
+   is created later with him; empty until then). SHOP_MINT_API:
+   the paid-mint sale path endpoint, empty until the collection
+   exists. PRICES (Justin's, Dec 23, 2026): weapons 5,000–50,000
+   LUNC by tier; characters from 10,000 LUNC. The CONSUMABLE
+   prices (grenades / power / ammo, the 1,000–5,000 LUNC band)
+   are PROVISIONAL — proposed figures, to be confirmed with him. */
+var ADMIN_WALLET = 'terra13g4vp6jqvhnlq45krl689xfy9a0gpsmtugc49f'; /* Justin's — set at handover (his real wallet, Dec 23, 2026) */
+var NEW_COLLECTION = ''; /* Justin's — set at handover (new-collection CW721 contract; created later with Justin as creator) */
 var SHOP_MINT_API = ''; /* Justin's — set at handover (paid-mint sale path endpoint) */
 var SHOP_ITEMS = [
-  { key:'dominator', icon:'🔫', name:'Dominator Auto Rifle', type:'Weapon', priceLunc:300000, desc:'Full-auto rifle. Damage 22 · Fire Rate 8/s.' },
-  { key:'nova-pulse', icon:'⚡', name:'Nova Pulse Plasma Rifle', type:'Weapon', priceLunc:500000, desc:'Plasma rifle. Damage 34 · Fire Rate 6/s.' },
-  { key:'space-cadet', icon:'🧑‍🚀', name:'Epic Space Cadet', type:'Character', priceLunc:400000, desc:'Epic character. Health 150 · Shield 75.' },
-  { key:'duster-captain', icon:'🤠', name:'Duster Captain', type:'Character', priceLunc:250000, desc:'Veteran of the basin crossings. Health 120 · Shield 50.' },
-  { key:'plasma-grenade', icon:'💣', name:'Plasma Grenade Pack', type:'Grenades', priceLunc:50000, desc:'A pack of plasma grenades for the Duster crowds.' },
-  { key:'shield-cell', icon:'🛡️', name:'Shield Cell', type:'Power', priceLunc:75000, desc:'+25 shield charge, ready when the CORE run gets hot.' },
-  { key:'overcharge-core', icon:'🔆', name:'Overcharge Core', type:'Power', priceLunc:120000, desc:'Weapon overcharge — bonus damage for the whole mission.' },
-  { key:'ammo-crate', icon:'📦', name:'Ammo Crate', type:'Ammo', priceLunc:40000, desc:'A full crate of rounds. Never run dry on Mars.' }
+  { key:'normal-pistol', icon:'🔫', name:'Normal Pistol', type:'Weapon', priceLunc:5000, desc:'Standard-issue sidearm — the colony standard.' },
+  { key:'dominator', icon:'🔥', name:'Dominator Auto Rifle', type:'Weapon', priceLunc:25000, desc:'Full-auto rifle. Damage 22 · Fire Rate 8/s.' },
+  { key:'nova-pulse', icon:'⚡', name:'Nova Pulse Plasma Rifle', type:'Weapon', priceLunc:50000, desc:'Plasma rifle. Damage 34 · Fire Rate 6/s.' },
+  { key:'duster-captain', icon:'🤠', name:'Duster Captain', type:'Character', priceLunc:10000, desc:'Veteran of the basin crossings. Health 120 · Shield 50.' },
+  { key:'space-cadet', icon:'🧑‍🚀', name:'Epic Space Cadet', type:'Character', priceLunc:25000, desc:'Epic character. Health 150 · Shield 75.' },
+  /* Consumable prices below are PROVISIONAL (Justin's 1,000–5,000 LUNC band, Dec 23, 2026 — per-item figures to confirm). */
+  { key:'plasma-grenade', icon:'💣', name:'Plasma Grenade Pack', type:'Grenades', priceLunc:2500, desc:'A pack of plasma grenades for the Duster crowds.' },
+  { key:'shield-cell', icon:'🛡️', name:'Shield Cell', type:'Power', priceLunc:3000, desc:'+25 shield charge, ready when the CORE run gets hot.' },
+  { key:'overcharge-core', icon:'🔆', name:'Overcharge Core', type:'Power', priceLunc:5000, desc:'Weapon overcharge — bonus damage for the whole mission.' },
+  { key:'ammo-crate', icon:'📦', name:'Ammo Crate', type:'Ammo', priceLunc:1000, desc:'A full crate of rounds. Never run dry on Mars.' }
 ];
 function shopLive(){ return !!NEW_COLLECTION && !!SHOP_MINT_API; }
 function connectedAddr(){
