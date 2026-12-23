@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.37';
+window.GAME_VERSION = '1.0.38';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1888,6 +1888,25 @@ body.playing #tgStrip{display:none!important}
         </div>
         <div id="ffmsRefLine" class="note" style="margin-top:8px"></div>
       </div>
+
+      <!-- GG-DEC66F (Goliath): the AdsGram rewarded-video
+           button moved here from the life box sheet — the free
+           route to extra lives now lives under the missions.
+           Same elements, same ids (#fflAdBtn / #fflAdLine) the
+           lives module (fflAdRender / fflAdWatch) already
+           drives: the button plays a short video through the
+           AdsGram SDK; the +3 lives are credited by the SERVER
+           (tgAdReward) only after a full watch, max 3 videos
+           per ET day; #fflAdLine carries the server's
+           videos-left count (adVideosLeft on every state push)
+           and #ffmsAdLine carries the watch feedback
+           (credited / skipped / unavailable). -->
+      <div class="ffmsRow" id="ffmsRowAd">
+        <div class="ffmsHead"><span data-i="ffmsAdTitle">Watch a short video</span><span class="ffmsReward">3 ❤️</span></div>
+        <button type="button" class="btn" id="fflAdBtn" style="width:100%;margin-top:6px">📺 <span data-i="fflAdBtn">Watch a video · +3 ❤️</span></button>
+        <div id="fflAdLine" class="note" style="margin-top:6px"></div>
+        <div id="ffmsAdLine" class="note" style="margin-top:6px"></div>
+      </div>
     </div>
 
 
@@ -2560,16 +2579,18 @@ body.playing #tgStrip{display:none!important}
       <p class="note" data-i="fflBoxNote">10 extra lives for today — ⭐ 1 paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.</p>
       <p class="note" id="fflBoxState" style="font-weight:800"></p>
       <button type="button" class="btn gold" id="fflBuyBtn" style="width:100%">❤️ <span data-i="fflBuyBtn">BUY LIFE BOX — ⭐ 1</span></button>
-      <!-- GG-B46B5A: AdsGram rewarded video — the free route to
-           extra lives. The button plays a short video through
-           the AdsGram SDK; the +3 lives are credited by the
-           SERVER (tgAdReward) only after a full watch, max 3
-           videos per ET day. #fflAdLine carries the server's
-           videos-left count (adVideosLeft on every state push);
-           the lives module (fflAdRender / fflAdWatch) drives
-           both elements. -->
-      <button type="button" class="btn" id="fflAdBtn" style="width:100%;margin-top:8px">📺 <span data-i="fflAdBtn">Watch a video · +3 ❤️</span></button>
-      <div id="fflAdLine" class="note" style="margin-top:6px"></div>
+      <!-- GG-DEC66F (Goliath): the AdsGram rewarded-video
+           button that lived here (GG-B46B5A) MOVED to the
+           daily missions card (#ffmCard) — same elements,
+           same ids (#fflAdBtn / #fflAdLine), the lives module
+           never noticed the move. In its place, this sheet's
+           quick jump to the boost equip surface: the ⚡ YOUR
+           BOOSTS section of the wallet card (#ffbSlots /
+           #tgBoostGrid — the very place mission M3's hint
+           sends players to equip). The button only closes
+           this sheet, switches to that view and scrolls
+           there; no equip logic here. -->
+      <button type="button" class="btn" id="fflEquipBtn" style="width:100%;margin-top:8px">⚡ <span data-i="fflEquipBtn">Equip a booster</span></button>
       <div class="note center tonRefLine">⭐ Precios en Estrellas · recompensas del Rey en GRAM / Prices in Stars · King rewards in GRAM</div>
       <div id="fflBoxLine" class="note" style="margin-top:8px"></div>
     </div>
@@ -3071,17 +3092,17 @@ Object.assign(I.es,{ffmktBuyNft:"COMPRAR NFT",ffmktMineTitle:"MIS PUBLICACIONES"
 /* Daily lives + Life Box (Goliath, Nov 24, 2026) — EN + ES full;
    other languages fall back to English via t(), the same pattern
    as the ffb feature block. */
-Object.assign(I.en,{fflLives:"LIVES",fflBoxTitle:"LIFE BOX — +10 LIVES",fflBoxNote:"10 extra lives for today — ⭐ 1 paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.",fflBuyBtn:"BUY LIFE BOX — ⭐ 1",fflTip:"1 life = 1 full run — all 7 rivals, King included",fflNone:"❤️ No lives left today — starting a run costs 1 life, and one run takes you through all 7 rivals. Buy a Life Box with the + next to your lives ❤️ or come back tomorrow for 20 fresh lives.",fflYourLives:"Your lives today: {a}",fflBought:"Life boxes today: {a}/2",fflOnItsWay:" · 1 box on its way",fflNeedWallet:"Look up or connect your Terra wallet to see your lives.",fflConnectFirst:"🔗 Connect your wallet above first — buying needs a wallet that can sign the payment.",fflPaying:"✍️ Sending ⭐ 1 — approve it in your wallet…",fflPaid:"✅ Paid! Your 10 lives land as soon as the payment is confirmed (a few minutes). Tx: ",fflCredited:"✅ +10 lives credited — you now have {a} lives today.",fflLimit:"You already have 2 life boxes today — that's the daily max. More tomorrow!",fflFailed:"❌ This order could not be completed: ",fflChecking:"Checking your payment…",fflAdBtn:"Watch a video · +3 ❤️",fflAdLeft:"{a} videos left today",fflAdNone:"No videos left today — more tomorrow!",fflAdUnavailable:"Ads are unavailable right now — try again in a bit.",fflAdSkipped:"Watch the whole video to earn the +3 ❤️.",fflAdCredited:"✅ +3 lives credited — you now have {a} lives today."});
-Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",fflBoxNote:"10 vidas extra para hoy — ⭐ 1 pagados a la billetera de recompensas de Frog Fight. 1 vida = 1 ronda completa (los 7 rivales, Rey incluido). NO es un NFT: tus vidas se acreditan a tu cuenta en cuanto tu pago llega a la blockchain (unos minutos). Máximo 2 cajas por día.",fflBuyBtn:"COMPRAR CAJA DE VIDAS — ⭐ 1",fflTip:"1 vida = 1 ronda completa — los 7 rivales, Rey incluido",fflNone:"❤️ No te quedan vidas hoy — cada ronda cuesta 1 vida, y una ronda son los 7 rivales completos. Compra una Caja de Vidas con el + junto a tus vidas ❤️ o vuelve mañana por 20 vidas nuevas.",fflYourLives:"Tus vidas hoy: {a}",fflBought:"Cajas de vidas hoy: {a}/2",fflOnItsWay:" · 1 caja en camino",fflNeedWallet:"Busca o conecta tu billetera Terra para ver tus vidas.",fflConnectFirst:"🔗 Primero conecta tu billetera arriba — para comprar necesitas una billetera que pueda firmar el pago.",fflPaying:"✍️ Enviando ⭐ 1 — apruébalo en tu billetera…",fflPaid:"✅ ¡Pagado! Tus 10 vidas llegan en cuanto se confirme el pago (unos minutos). Tx: ",fflCredited:"✅ +10 vidas acreditadas — ahora tienes {a} vidas hoy.",fflLimit:"Ya tienes 2 cajas de vidas hoy — es el máximo diario. ¡Mañana más!",fflFailed:"❌ Esta orden no pudo completarse: ",fflChecking:"Comprobando tu pago…",fflAdBtn:"Mira un video · +3 ❤️",fflAdLeft:"Te quedan {a} videos hoy",fflAdNone:"No te quedan videos hoy — ¡mañana más!",fflAdUnavailable:"Los anuncios no están disponibles ahora — inténtalo en un rato.",fflAdSkipped:"Mira el video completo para ganar las +3 ❤️.",fflAdCredited:"✅ +3 vidas acreditadas — ahora tienes {a} vidas hoy."});
+Object.assign(I.en,{fflLives:"LIVES",fflBoxTitle:"LIFE BOX — +10 LIVES",fflBoxNote:"10 extra lives for today — ⭐ 1 paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.",fflBuyBtn:"BUY LIFE BOX — ⭐ 1",fflTip:"1 life = 1 full run — all 7 rivals, King included",fflNone:"❤️ No lives left today — starting a run costs 1 life, and one run takes you through all 7 rivals. Buy a Life Box with the + next to your lives ❤️ or come back tomorrow for 20 fresh lives.",fflYourLives:"Your lives today: {a}",fflBought:"Life boxes today: {a}/2",fflOnItsWay:" · 1 box on its way",fflNeedWallet:"Look up or connect your Terra wallet to see your lives.",fflConnectFirst:"🔗 Connect your wallet above first — buying needs a wallet that can sign the payment.",fflPaying:"✍️ Sending ⭐ 1 — approve it in your wallet…",fflPaid:"✅ Paid! Your 10 lives land as soon as the payment is confirmed (a few minutes). Tx: ",fflCredited:"✅ +10 lives credited — you now have {a} lives today.",fflLimit:"You already have 2 life boxes today — that's the daily max. More tomorrow!",fflFailed:"❌ This order could not be completed: ",fflChecking:"Checking your payment…",fflAdBtn:"Watch a video · +3 ❤️",fflAdLeft:"{a} videos left today",fflAdNone:"No videos left today — more tomorrow!",fflAdUnavailable:"Ads are unavailable right now — try again in a bit.",fflAdSkipped:"Watch the whole video to earn the +3 ❤️.",fflAdCredited:"✅ +3 lives credited — you now have {a} lives today.",fflEquipBtn:"Equip a booster"});
+Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",fflBoxNote:"10 vidas extra para hoy — ⭐ 1 pagados a la billetera de recompensas de Frog Fight. 1 vida = 1 ronda completa (los 7 rivales, Rey incluido). NO es un NFT: tus vidas se acreditan a tu cuenta en cuanto tu pago llega a la blockchain (unos minutos). Máximo 2 cajas por día.",fflBuyBtn:"COMPRAR CAJA DE VIDAS — ⭐ 1",fflTip:"1 vida = 1 ronda completa — los 7 rivales, Rey incluido",fflNone:"❤️ No te quedan vidas hoy — cada ronda cuesta 1 vida, y una ronda son los 7 rivales completos. Compra una Caja de Vidas con el + junto a tus vidas ❤️ o vuelve mañana por 20 vidas nuevas.",fflYourLives:"Tus vidas hoy: {a}",fflBought:"Cajas de vidas hoy: {a}/2",fflOnItsWay:" · 1 caja en camino",fflNeedWallet:"Busca o conecta tu billetera Terra para ver tus vidas.",fflConnectFirst:"🔗 Primero conecta tu billetera arriba — para comprar necesitas una billetera que pueda firmar el pago.",fflPaying:"✍️ Enviando ⭐ 1 — apruébalo en tu billetera…",fflPaid:"✅ ¡Pagado! Tus 10 vidas llegan en cuanto se confirme el pago (unos minutos). Tx: ",fflCredited:"✅ +10 vidas acreditadas — ahora tienes {a} vidas hoy.",fflLimit:"Ya tienes 2 cajas de vidas hoy — es el máximo diario. ¡Mañana más!",fflFailed:"❌ Esta orden no pudo completarse: ",fflChecking:"Comprobando tu pago…",fflAdBtn:"Mira un video · +3 ❤️",fflAdLeft:"Te quedan {a} videos hoy",fflAdNone:"No te quedan videos hoy — ¡mañana más!",fflAdUnavailable:"Los anuncios no están disponibles ahora — inténtalo en un rato.",fflAdSkipped:"Mira el video completo para ganar las +3 ❤️.",fflAdCredited:"✅ +3 vidas acreditadas — ahora tienes {a} vidas hoy.",fflEquipBtn:"Equipar un potenciador"});
 /* Daily mission (Goliath GG-0438EB, Nov 25, 2026) — EN + ES full;
    other languages fall back to English via t(). The card never
    claims the like/retweet is verified: X gives us no way to check,
    so the mission is honor-system and only the once-a-day limit is
    enforced by the server (ffLifeMission). */
 Object.assign(I.en,{ffmTitle:"DAILY MISSION — +3 LIVES",ffmTxt:"Like and retweet the Frogztrik post on X and earn 3 extra lives today. One mission per day.",ffmOpen:"OPEN ON X",ffmClaim:"CLAIM 3 LIVES",ffmReady:"Tap claim to add your 3 lives.",ffmNeedOpen:"Open the post on X first, then claim.",ffmClaimed:"✅ Claimed today — +3 lives added",ffmAlready:"✅ Already claimed today — come back tomorrow.",ffmClaiming:"Claiming…"});
-Object.assign(I.en,{ffmsTitle:"DAILY MISSIONS — LIVES",ffmsTxt:"Complete today's missions to earn extra lives. Missions reset every day.",ffmsM1:"Like + retweet on X",ffmsM1Txt:"Like and retweet the Frogztrik post on X.",ffmsM2:"Beat the King Frog 10 times",ffmsM3:"Equip 1 boost",ffmsBonus:"Complete all 4 missions",ffmsClaim5:"CLAIM 5 LIVES",ffmsClaim3:"CLAIM 3 LIVES",ffmsClaim20:"CLAIM 20 LIVES",ffmsNoLink:"The X post link is not set yet — check back soon.",ffmsKingProgress:"King wins today: {n}/10",ffmsKingReady:"You beat the King 10 times today — claim your 5 lives!",ffmsDoneKing:"✅ Claimed today — +5 lives added",ffmsDoneBoost:"✅ Claimed today — +3 lives added",ffmsDoneBonus:"✅ Bonus claimed today — +20 lives added",ffmsBoostNeedBuy:"Equip 1 boost today — tap one of your boosts in your wallet to equip it.",ffmsBoostNeedEquip:"Almost there — equip the boost to complete it.",ffmsBoostReady:"Boost equipped today — claim your 3 lives!",ffmsBonusReady:"All 4 missions claimed — your +20 ❤️ bonus is ready!",ffmsBonusWait:"Claim all 4 missions above to unlock the +20 ❤️ bonus.",ffmsM4:"Invite 5 friends with your link",ffmsClaim10:"CLAIM 10 LIVES",ffmsRefProgress:"Friends joined today: {n}/5",ffmsRefReady:"5 friends joined today — claim your 10 lives!",ffmsDoneRef:"✅ Claimed today — +10 lives added"});
+Object.assign(I.en,{ffmsTitle:"DAILY MISSIONS — LIVES",ffmsTxt:"Complete today's missions to earn extra lives. Missions reset every day.",ffmsM1:"Like + retweet on X",ffmsM1Txt:"Like and retweet the Frogztrik post on X.",ffmsM2:"Beat the King Frog 10 times",ffmsM3:"Equip 1 boost",ffmsBonus:"Complete all 4 missions",ffmsClaim5:"CLAIM 5 LIVES",ffmsClaim3:"CLAIM 3 LIVES",ffmsClaim20:"CLAIM 20 LIVES",ffmsNoLink:"The X post link is not set yet — check back soon.",ffmsKingProgress:"King wins today: {n}/10",ffmsKingReady:"You beat the King 10 times today — claim your 5 lives!",ffmsDoneKing:"✅ Claimed today — +5 lives added",ffmsDoneBoost:"✅ Claimed today — +3 lives added",ffmsDoneBonus:"✅ Bonus claimed today — +20 lives added",ffmsBoostNeedBuy:"Equip 1 boost today — tap one of your boosts in your wallet to equip it.",ffmsBoostNeedEquip:"Almost there — equip the boost to complete it.",ffmsBoostReady:"Boost equipped today — claim your 3 lives!",ffmsBonusReady:"All 4 missions claimed — your +20 ❤️ bonus is ready!",ffmsBonusWait:"Claim all 4 missions above to unlock the +20 ❤️ bonus.",ffmsM4:"Invite 5 friends with your link",ffmsClaim10:"CLAIM 10 LIVES",ffmsRefProgress:"Friends joined today: {n}/5",ffmsRefReady:"5 friends joined today — claim your 10 lives!",ffmsDoneRef:"✅ Claimed today — +10 lives added",ffmsAdTitle:"Watch a short video"});
 Object.assign(I.es,{ffmTitle:"MISIÓN DIARIA — +3 VIDAS",ffmTxt:"Dale like y retweet a la publicación de Frogztrik en X y gana 3 vidas extra hoy. Una misión por día.",ffmOpen:"ABRIR EN X",ffmClaim:"RECLAMAR 3 VIDAS",ffmReady:"Toca reclamar para sumar tus 3 vidas.",ffmNeedOpen:"Primero abre la publicación en X, luego reclama.",ffmClaimed:"✅ Reclamado hoy — +3 vidas agregadas",ffmAlready:"✅ Ya lo reclamaste hoy — vuelve mañana.",ffmClaiming:"Reclamando…"});
-Object.assign(I.es,{ffmsTitle:"MISIONES DIARIAS — VIDAS",ffmsTxt:"Completa las misiones de hoy para ganar vidas extra. Las misiones se reinician cada día.",ffmsM1:"Like + retweet en X",ffmsM1Txt:"Dale like y retweet a la publicación de Frogztrik en X.",ffmsM2:"Vence al Rey Rana 10 veces",ffmsM3:"Equipa 1 potenciador",ffmsBonus:"Completa las 4 misiones",ffmsClaim5:"RECLAMAR 5 VIDAS",ffmsClaim3:"RECLAMAR 3 VIDAS",ffmsClaim20:"RECLAMAR 20 VIDAS",ffmsNoLink:"El enlace de la publicación de X aún no está puesto — vuelve pronto.",ffmsKingProgress:"Victorias contra el Rey hoy: {n}/10",ffmsKingReady:"¡Venciste al Rey 10 veces hoy — reclama tus 5 vidas!",ffmsDoneKing:"✅ Reclamado hoy — +5 vidas agregadas",ffmsDoneBoost:"✅ Reclamado hoy — +3 vidas agregadas",ffmsDoneBonus:"✅ Bono reclamado hoy — +20 vidas agregadas",ffmsBoostNeedBuy:"Equipa 1 potenciador hoy — toca uno de tus potenciadores en tu billetera para equiparlo.",ffmsBoostNeedEquip:"Casi listo — equipa el potenciador para completarla.",ffmsBoostReady:"¡Potenciador equipado hoy — reclama tus 3 vidas!",ffmsBonusReady:"¡Las 4 misiones reclamadas — tu bono de +20 ❤️ está listo!",ffmsBonusWait:"Reclama las 4 misiones de arriba para desbloquear el bono de +20 ❤️.",ffmsM4:"Invita a 5 amigos con tu enlace",ffmsClaim10:"RECLAMAR 10 VIDAS",ffmsRefProgress:"Amigos que entraron hoy: {n}/5",ffmsRefReady:"¡5 amigos entraron hoy — reclama tus 10 vidas!",ffmsDoneRef:"✅ Reclamado hoy — +10 vidas agregadas"});
+Object.assign(I.es,{ffmsTitle:"MISIONES DIARIAS — VIDAS",ffmsTxt:"Completa las misiones de hoy para ganar vidas extra. Las misiones se reinician cada día.",ffmsM1:"Like + retweet en X",ffmsM1Txt:"Dale like y retweet a la publicación de Frogztrik en X.",ffmsM2:"Vence al Rey Rana 10 veces",ffmsM3:"Equipa 1 potenciador",ffmsBonus:"Completa las 4 misiones",ffmsClaim5:"RECLAMAR 5 VIDAS",ffmsClaim3:"RECLAMAR 3 VIDAS",ffmsClaim20:"RECLAMAR 20 VIDAS",ffmsNoLink:"El enlace de la publicación de X aún no está puesto — vuelve pronto.",ffmsKingProgress:"Victorias contra el Rey hoy: {n}/10",ffmsKingReady:"¡Venciste al Rey 10 veces hoy — reclama tus 5 vidas!",ffmsDoneKing:"✅ Reclamado hoy — +5 vidas agregadas",ffmsDoneBoost:"✅ Reclamado hoy — +3 vidas agregadas",ffmsDoneBonus:"✅ Bono reclamado hoy — +20 vidas agregadas",ffmsBoostNeedBuy:"Equipa 1 potenciador hoy — toca uno de tus potenciadores en tu billetera para equiparlo.",ffmsBoostNeedEquip:"Casi listo — equipa el potenciador para completarla.",ffmsBoostReady:"¡Potenciador equipado hoy — reclama tus 3 vidas!",ffmsBonusReady:"¡Las 4 misiones reclamadas — tu bono de +20 ❤️ está listo!",ffmsBonusWait:"Reclama las 4 misiones de arriba para desbloquear el bono de +20 ❤️.",ffmsM4:"Invita a 5 amigos con tu enlace",ffmsClaim10:"RECLAMAR 10 VIDAS",ffmsRefProgress:"Amigos que entraron hoy: {n}/5",ffmsRefReady:"¡5 amigos entraron hoy — reclama tus 10 vidas!",ffmsDoneRef:"✅ Reclamado hoy — +10 vidas agregadas",ffmsAdTitle:"Mira un video corto"});
 Object.assign(I.en,{ffrLinkWallet:"You earned GRAM for that fight! Link the wallet that holds your fighter frog in MY WALLET and your saved wins will be credited."});
 Object.assign(I.es,{ffrLinkWallet:"¡Ganaste GRAM por esa pelea! Vincula la billetera que tiene tu rana luchadora en MI BILLETERA y tus victorias guardadas se acreditarán."});
 Object.assign(I.pt,{ffrLinkWallet:"Você ganhou GRAM por essa luta! Vincule a carteira que tem seu sapo lutador em MINHA CARTEIRA e suas vitórias salvas serão creditadas."});
@@ -8429,7 +8450,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'b46b5a-1';
+const PVP_BUILD = 'dec66f-1';
 let TG_PVP = null;
 /* GG-2E0A76: the guest's playout delay for snapshot
    interpolation (see tgPvpInterpX). Incoming snapshots are
@@ -9999,9 +10020,36 @@ window.__fflSheetOpen = fflSheetOpen;
 { const p = $('tgPlusLives'); if (p) p.addEventListener('click', fflSheetOpen); }
 { const c = $('fflSheetClose'); if (c) c.addEventListener('click', fflSheetClose); }
 { const sh = $('fflSheet'); if (sh) sh.addEventListener('click', function(e){ if (e.target === sh) fflSheetClose(); }); }
+/* GG-DEC66F: the sheet's ⚡ EQUIP A BOOSTER button — a pure
+   jump: close this sheet, switch to the view that holds the
+   wallet card's ⚡ YOUR BOOSTS equip surface (#ffbSlots —
+   the slots row above the owned-boost grids #ffbOwnedGrid /
+   #tgBoostGrid, where tapping a boost equips it; the same
+   surface mission M3's hint names) and scroll to it. The
+   navigate-then-scroll pattern is the guide module's own
+   cross-view jump (GG-68BF68): __bnavGo to the element's
+   [data-bnav-view] first, then scrollIntoView, retried once
+   after the view settles. No equip state is read or changed
+   here. */
+function fflEquipGo(){
+  fflSheetClose();
+  const el = $('ffbSlots') || $('walletCard');
+  if (!el) return;
+  try { if (window.__bnavGo) { const vw = el.closest('[data-bnav-view]'); if (vw) window.__bnavGo(vw.getAttribute('data-bnav-view')); } } catch (e) {}
+  try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { try { el.scrollIntoView(); } catch (e2) {} }
+  setTimeout(function(){ try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }, 450);
+}
+{ const b = $('fflEquipBtn'); if (b) b.addEventListener('click', fflEquipGo); }
 
-/* GG-B46B5A: AdsGram rewarded video — the sheet's free route
-   to extra lives. The flow is deliberately thin on the
+/* GG-B46B5A: AdsGram rewarded video — the free route to
+   extra lives. GG-DEC66F: the button + count line moved from
+   the life box sheet to the daily missions card (#ffmCard,
+   row #ffmsRowAd) — same element ids, this module unchanged
+   in flow; only the feedback line moved with it (watch
+   results now land on #ffmsAdLine via ffmsAdFeedback, not
+   the sheet's #fflBoxLine), and ffmsRender joins fflRender
+   in re-rendering the count so the missions surface is fresh
+   whenever it renders. The flow is deliberately thin on the
    client: the AdsGram controller is created LAZILY on the
    first tap (window.Adsgram.init with Goliath's Reward block
    id); show()'s promise RESOLVES only on a full watch, and
@@ -10013,6 +10061,7 @@ window.__fflSheetOpen = fflSheetOpen;
    instead of failing silently. The remaining count renders
    from the server's own adVideosLeft on every state push —
    the page keeps no count of its own. */
+function ffmsAdFeedback(msg){ const el = $('ffmsAdLine'); if (el) el.innerHTML = msg; }
 const FFL_AD_BLOCK_ID = '67451';
 let fflAdBusy = false, fflAdCtl = null;
 function fflAdLeft(){
@@ -10044,13 +10093,13 @@ function fflAdController(){
 async function fflAdWatch(){
   if (fflAdBusy) return;
   const ctl = fflAdController();
-  if (!ctl) { fflBoxLine(esc(t('fflAdUnavailable'))); return; }
+  if (!ctl) { ffmsAdFeedback(esc(t('fflAdUnavailable'))); return; }
   fflAdBusy = true; fflAdRender();
   let watched = false;
   try { await ctl.show(); watched = true; } catch (e) { watched = false; }
   if (!watched) {
     fflAdBusy = false; fflAdRender();
-    fflBoxLine(esc(t('fflAdSkipped')));
+    ffmsAdFeedback(esc(t('fflAdSkipped')));
     return;
   }
   const claimId = 'ad' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
@@ -10059,12 +10108,12 @@ async function fflAdWatch(){
   if (d && d.ok) {
     try { if (window.__tgStateRefresh) window.__tgStateRefresh(); } catch (e) {}
     try { ffrToast('+3 ❤️'); } catch (e) {}
-    fflBoxLine(esc(ffrT('fflAdCredited', { a: (d.lives !== undefined && d.lives !== null) ? d.lives : '' })));
+    ffmsAdFeedback(esc(ffrT('fflAdCredited', { a: (d.lives !== undefined && d.lives !== null) ? d.lives : '' })));
   } else if (d && d.error === 'ad_daily_cap') {
     try { if (window.__tgStateRefresh) window.__tgStateRefresh(); } catch (e) {}
-    fflBoxLine(esc(t('fflAdNone')));
+    ffmsAdFeedback(esc(t('fflAdNone')));
   } else {
-    fflBoxLine(esc(t('fflAdUnavailable')));
+    ffmsAdFeedback(esc(t('fflAdUnavailable')));
   }
   fflAdRender();
 }
@@ -10197,6 +10246,12 @@ function ffmsRender(){
   /* GG-AAD503: the all-four +20 bonus row is removed — the
      server no longer offers a 'bonus' mission on this surface;
      minting a frog pays the +20 instead (at delivery). */
+  /* GG-DEC66F: the rewarded-video row rides this board — its
+     button + count re-render with the missions, so the count
+     is fresh whenever the board renders (state pushes and
+     the 1.5s board tick both land here), not only on lives
+     renders. */
+  try { fflAdRender(); } catch (e) {}
 }
 async function ffmClaim(){
   if (ffmBusy || ffmClaimed() || !ffmOpenedToday()) return;
