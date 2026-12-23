@@ -324,23 +324,25 @@ const NFT_COLLECTION = 'terra1h9tqqw2m94vvf8wz23as3gt774n4375gvlmh5670px9zlvqk09
 /* ================================================================
    JUSTIN'S — SET AT HANDOVER (the new-system config, Dec 23, 2026)
    ADMIN_WALLET: Justin's wallet — given by Justin Dec 23, 2026.
-   It is (a) creator / minter / admin of the NEW Imperial Rising
-   collection and its payout wallet, and (b) the only wallet that
-   can sign in to the leaderboard admin panel
+   It is (a) the shop's PAYEE (players pay him directly) and the
+   new collection's CW2981 royalty recipient (5%), and (b) the
+   only wallet that can sign in to the leaderboard admin panel
    (client/public/imperial-rising-admin/). The same address lives
    in the 2D game, in the admin panel, and server-side (the
    router's built-in default; IR_ADMIN_WALLET env in Vercel can
    override it). An address is public information, not a secret;
    the panel's real credential is the wallet signature.
-   NEW_COLLECTION: the NEW collection's CW721 contract, created by
-   Justin through the LUNC Dev Studio NFT factory with Justin as
-   creator (factory: creators instantiate cw721-base themselves —
-   creator = minter = admin, CW2981 royalties on-chain). Empty =
-   the in-game shop shows preview items with minting DISABLED.
+   NEW_COLLECTION: the NEW collection's CW721 contract. Per the
+   Dec 23, 2026 mint design it is instantiated from the dedicated
+   Imperial Rising MINT wallet (signer = minter = admin — the
+   Grand Prix pattern; the factory's instantiate shape with
+   royalties to Justin), because the mint service must be able
+   to mint unattended. Empty = the in-game shop shows preview
+   items with minting DISABLED.
    SHOP_MINT_API: the paid-mint sale path (the Grand Prix pattern:
-   player pays -> the mint service executes -> the NFT lands in the
-   player's wallet). Empty until Justin's collection exists and the
-   sale path is wired to it.
+   player pays Justin -> the mint service verifies the payment
+   on-chain -> it mints -> the NFT lands in the player's wallet).
+   Empty until the collection exists and the service is live.
    PRICES (Justin's, Dec 23, 2026): weapons 5,000–50,000 LUNC by
    tier; characters from 10,000 LUNC. The CONSUMABLE prices
    (grenades / power / ammo, the 1,000–5,000 LUNC band) are
@@ -2239,17 +2241,106 @@ document.querySelectorAll('.scorebox').forEach(box=>{
   box.querySelector('.scorename').addEventListener('keydown',e=>e.stopPropagation());
 });
 
-/* ---------------- in-game shop (NEW collection, via the factory) ----------------
+/* ---------------- in-game shop (NEW collection, mint service) ----------------
    Items come from SHOP_ITEMS (config above). While NEW_COLLECTION is
    empty the shop is an honest preview: items render with their
    preview prices and the MINT buttons stay DISABLED — no fake
-   purchases. Once Justin's collection exists (created by him
-   through the LUNC Dev Studio NFT factory, him as creator) and the
-   paid-mint sale path is wired, NEW_COLLECTION + SHOP_MINT_API get
-   set at handover and shopBuy runs the Grand Prix pattern: the
-   player pays with the connected wallet (house wallet-kit), the
-   mint service executes the mint, and the NFT lands in the player's
-   wallet — the NFT panel above then reads it like any other item. */
+   purchases. Once the NEW collection exists (instantiated from the
+   dedicated Imperial Rising mint wallet — signer = minter = admin,
+   CW2981 royalties 5% to Justin) and the mint service is live,
+   NEW_COLLECTION + SHOP_MINT_API get set and shopBuy runs the
+   Grand Prix pattern: the player pays JUSTIN directly from their
+   own wallet (irPayLunc below, memo IR-BUY item:<key>), the game
+   POSTs the payment hash to the mint service, the service verifies
+   the payment on-chain and mints the NFT into the player's wallet —
+   the NFT panel above then reads it like any other item. A payment
+   that already went through is NEVER charged twice: if the mint
+   claim didn't finish, tapping MINT again re-POSTs the SAME payment
+   hash and the service resumes the mint. */
+
+/* ---- pay LUNC from the connected wallet — the LUNC Dev NFTs
+   factory pattern, miniaturized for a plain MsgSend: hand-built
+   protobuf tx, gas from LCD simulation, signed through the house
+   wallet-kit's Keplr-shaped signDirect (works for Keplr, Galaxy
+   Station and the LUNCDash amino bridge alike), broadcast via
+   the LCD. Resolves the tx hash. ---- */
+const IR_LCD='https://terra-classic-lcd.publicnode.com';
+const IR_CHAIN_ID='columbus-5';
+const IR_GAS_PRICE=28.325; /* uluna per gas unit — the proven house rate */
+function pvVarint(n){ const out=[]; let v=BigInt(n); do{ let b=Number(v&127n); v>>=7n; if(v) b|=128; out.push(b); }while(v); return out; }
+function pvTag(f,w){ return pvVarint(f*8+w); }
+function pvBytes(f,bytes){ return [...pvTag(f,2),...pvVarint(bytes.length),...bytes]; }
+function pvStr(f,s){ return pvBytes(f,[...new TextEncoder().encode(s)]); }
+function pvNum(f,n){ return [...pvTag(f,0),...pvVarint(n)]; }
+function pvAny(typeUrl,msgBytes){ return [...pvStr(1,typeUrl),...pvBytes(2,msgBytes)]; }
+function b64Encode(bytes){ let s=''; for(const b of bytes) s+=String.fromCharCode(b); return btoa(s); }
+function b64Decode(b64){ const s=atob(b64||''); const a=new Uint8Array(s.length); for(let i=0;i<s.length;i++) a[i]=s.charCodeAt(i); return a; }
+async function irLcd(path,opts){
+  const r=await fetch(IR_LCD+path,opts);
+  const j=await r.json().catch(()=>null);
+  if(!r.ok) throw new Error('chain read failed ('+r.status+')');
+  return j;
+}
+async function irPayLunc(toAddress, amountUluna, memo){
+  const provider=window.LDWalletKit?LDWalletKit.provider():null;
+  if(!provider||!provider.signDirect) throw new Error('no signing wallet connected');
+  const from=walletAddr;
+  if(!from) throw new Error('no wallet connected');
+  if(provider.enable) { try{ await provider.enable(IR_CHAIN_ID); }catch(e){} }
+  const acctJ=await irLcd('/cosmos/auth/v1beta1/accounts/'+from);
+  const acct=acctJ&&acctJ.account;
+  if(!acct) throw new Error('account read failed');
+  let pubB64=(acct.pub_key&&acct.pub_key.key)||null;
+  if(!pubB64&&provider.getKey){
+    const key=await provider.getKey(IR_CHAIN_ID);
+    if(key&&key.pubKey) pubB64=b64Encode(key.pubKey);
+  }
+  if(!pubB64) throw new Error('your wallet has no public key on-chain yet — make any small transaction in the wallet app once, then try again');
+  const sequence=String(acct.sequence||'0'), accountNumber=String(acct.account_number||'0');
+  const coin=[...pvStr(1,'uluna'),...pvStr(2,String(amountUluna))];
+  const sendMsg=[...pvStr(1,from),...pvStr(2,toAddress),...pvBytes(3,coin)];
+  const bodyBytes=new Uint8Array([...pvBytes(1,pvAny('/cosmos.bank.v1beta1.MsgSend',sendMsg)),...pvStr(2,memo||'')]);
+  const pubAny=pvAny('/cosmos.crypto.secp256k1.PubKey',pvBytes(1,[...b64Decode(pubB64)]));
+  const modeInfo=pvBytes(1,[...pvNum(1,1)]); /* ModeInfo{single:{mode:1 SIGN_MODE_DIRECT}} */
+  const signerInfo=[...pvBytes(1,pubAny),...pvBytes(2,modeInfo),...pvNum(3,sequence)];
+  const buildAuth=(gas,feeAmt)=>{
+    const feeCoin=[...pvStr(1,'uluna'),...pvStr(2,String(feeAmt))];
+    const fee=[...pvBytes(1,feeCoin),...pvNum(2,gas)];
+    return new Uint8Array([...pvBytes(1,signerInfo),...pvBytes(2,fee)]);
+  };
+  /* gas by simulation (dummy signature), fallback 300k */
+  let gas=300000;
+  try{
+    const simAuth=buildAuth(3000000,0);
+    const simRaw=new Uint8Array([...pvBytes(1,[...bodyBytes]),...pvBytes(2,[...simAuth]),...pvBytes(3,[...new Uint8Array(65)])]);
+    const sim=await irLcd('/cosmos/tx/v1beta1/simulate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({tx_bytes:b64Encode([...simRaw])})});
+    const used=sim&&sim.gas_info&&Number(sim.gas_info.gas_used);
+    if(used) gas=Math.ceil(used*1.4);
+  }catch(e){ /* the fallback stands */ }
+  const feeAmt=Math.ceil(gas*IR_GAS_PRICE);
+  const authBytes=buildAuth(gas,feeAmt);
+  const signed=await provider.signDirect(IR_CHAIN_ID,from,{bodyBytes,authInfoBytes:authBytes,chainId:IR_CHAIN_ID,accountNumber});
+  const sigB64=(signed.signature&&signed.signature.signature)||signed.signature;
+  const sigBytes=b64Decode(sigB64);
+  const raw=new Uint8Array([...pvBytes(1,[...signed.signed.bodyBytes]),...pvBytes(2,[...signed.signed.authInfoBytes]),...pvBytes(3,[...sigBytes])]);
+  const out=await irLcd('/cosmos/tx/v1beta1/txs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({tx_bytes:b64Encode([...raw]),mode:'BROADCAST_MODE_SYNC'})});
+  const tr=out&&out.tx_response;
+  if(!tr) throw new Error('broadcast failed');
+  if(typeof tr.code==='number'&&tr.code!==0) throw new Error('chain rejected the payment (code '+tr.code+')');
+  /* the tx hash is the sha256 of the raw tx — compute it like the
+     factory does, then poll until the payment actually lands */
+  const digest=await crypto.subtle.digest('SHA-256',raw);
+  const hash=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+  for(let i=0;i<10;i++){
+    try{
+      const got=await irLcd('/cosmos/tx/v1beta1/txs/'+hash);
+      const gtr=got&&got.tx_response;
+      if(gtr&&gtr.height){ if(typeof gtr.code==='number'&&gtr.code!==0) throw new Error('payment failed on-chain (code '+gtr.code+')'); return hash; }
+    }catch(e){ if(e&&/failed on-chain/.test(e.message)) throw e; }
+    await new Promise(r=>setTimeout(r,3000));
+  }
+  return hash; /* broadcast accepted; the mint service answers payment_not_found until it indexes, and the shop re-POSTs the same hash */
+}
 function shopLive(){ return !!NEW_COLLECTION && !!SHOP_MINT_API; }
 function renderShop(){
   const grid=$('shopGrid'); if(!grid) return;
@@ -2269,16 +2360,38 @@ function renderShop(){
   });
   $('shopMsg').textContent=live?'':'Previews only — minting opens when Justin\u2019s new collection launches.';
 }
+let irPendingMint=null; /* {key, txHash} — a payment already made whose mint claim hasn't finished */
 async function shopBuy(it){
   const msg=$('shopMsg');
   if(!shopLive()){ msg.textContent='Minting is not open yet — the new collection is still being set up.'; return; }
   if(!walletAddr){ msg.textContent='Connect your wallet in the MY NFTs panel above first — the NFT lands in that wallet.'; return; }
-  msg.textContent='⏳ Mint flow for '+it.name+' opens with the new collection launch.';
-  /* Handover wiring (Grand Prix mint-service pattern): POST the
-     connected wallet + item key to SHOP_MINT_API; it returns the
-     payment details; the wallet-kit signs the payment; the service
-     mints from NEW_COLLECTION to the player's wallet; then
-     lookupNFT(walletAddr) refreshes the panel above. */
+  /* Grand Prix pattern: pay Justin DIRECTLY -> POST the payment
+     hash to the mint service -> it verifies on-chain and mints
+     from NEW_COLLECTION into the player's wallet -> the NFT
+     panel refreshes. */
+  const claimMint=async(txHash)=>{
+    msg.textContent='⏳ Payment sent — minting your '+it.name+'…';
+    try{
+      const r=await fetch(SHOP_MINT_API.replace(/\/+$/,'')+'/buy',{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({address:walletAddr,itemId:it.key,txHash})});
+      const d=await r.json().catch(()=>null);
+      if(r.ok&&d&&d.ok){ irPendingMint=null;
+        msg.textContent='✅ Minted! '+it.name+' is in your wallet (token '+d.tokenId+').';
+        lookupNFT(walletAddr); return; }
+      irPendingMint={key:it.key,txHash};
+      if(r.status===404) msg.textContent='⏳ Your payment is still landing on-chain — tap MINT again in a moment to finish. You won\u2019t be charged twice: the same payment completes the mint.';
+      else msg.textContent='⚠️ Mint service: '+((d&&d.error)||('HTTP '+r.status))+' — your payment is safe; tap MINT again to resume the mint for the SAME payment.';
+    }catch(e){
+      irPendingMint={key:it.key,txHash};
+      msg.textContent='⚠️ Couldn\u2019t reach the mint service — tap MINT again to resume the mint for the SAME payment.';
+    }
+  };
+  if(irPendingMint&&irPendingMint.key===it.key){ claimMint(irPendingMint.txHash); return; }
+  msg.textContent='💳 Approve the '+it.priceLunc.toLocaleString()+' LUNC payment to Justin in your wallet…';
+  let txHash;
+  try{ txHash=await irPayLunc(ADMIN_WALLET,String(Math.round(it.priceLunc*1e6)),'IR-BUY item:'+it.key); }
+  catch(e){ msg.textContent='⚠️ Payment didn\u2019t go through: '+((e&&e.message)||e); return; }
+  claimMint(txHash);
 }
 renderShop();
 
