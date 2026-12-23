@@ -141,6 +141,28 @@
   #wbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
   .wbtn{flex:1;min-width:102px;padding:12px 6px;font-size:13px}
   #weaponline{font-size:12.5px;margin-top:6px;color:#ffd968;font-weight:700;min-height:15px}
+  /* ---- leaderboard + shop (cockpit style) ---- */
+  #boardOverlay{position:fixed;inset:0;background:rgba(10,4,2,.94);z-index:40;display:none;flex-direction:column;align-items:center;padding:18px 10px;overflow-y:auto}
+  #boardOverlay .bwrap{width:min(560px,96vw);background:rgba(26,10,4,.97);border:2px solid rgba(255,150,80,.8);border-radius:12px;padding:16px}
+  #boardOverlay h2{font-family:"Arial Black",Arial,sans-serif;color:#f5c542;font-size:20px;text-align:center;margin-bottom:4px}
+  #boardOverlay .bsub{text-align:center;color:#ffb27a;font-size:12px;letter-spacing:1.5px;margin-bottom:10px}
+  #boardList{font-size:14px;line-height:1.5}
+  #boardList .brow{display:flex;justify-content:space-between;border-bottom:1px dashed rgba(255,150,80,.35);padding:5px 2px;color:#f7ead9}
+  #boardList .brow b{color:#ffd968}
+  #boardList .bnote{text-align:center;color:#cbb79e;padding:10px 4px}
+  .scorebox{margin-top:14px;background:rgba(26,10,4,.92);border:1.6px solid rgba(255,150,80,.65);border-radius:10px;padding:12px 14px;max-width:560px;width:94vw;text-align:center}
+  .scorebox .srow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px}
+  .scorebox input{background:#1c0a05;border:1.6px solid rgba(255,150,80,.8);color:#ffe9d2;border-radius:7px;padding:11px 10px;font-size:14px;width:min(220px,60vw)}
+  .scoremsg{font-size:12.5px;color:#ffd968;margin-top:8px;min-height:15px}
+  .shopgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px;margin-top:8px}
+  .shopitem{background:rgba(46,20,8,.9);border:1.6px solid rgba(255,150,80,.55);border-radius:9px;padding:10px;text-align:center}
+  .shopitem .si-ic{font-size:30px;line-height:1.1}
+  .shopitem .si-nm{font-weight:900;font-size:13px;color:#ffe9d2;margin-top:4px}
+  .shopitem .si-ds{font-size:11.5px;color:#cbb79e;line-height:1.35;margin-top:3px;min-height:30px}
+  .shopitem .si-pr{font-size:13px;color:#ffd968;font-weight:900;margin-top:5px}
+  .shopitem .si-tag{display:inline-block;font-size:10px;font-weight:900;letter-spacing:1px;color:#0d2136;background:#7fd0ff;border-radius:4px;padding:2px 6px;margin-top:6px}
+  .shopitem button{width:100%;margin-top:8px;padding:10px 4px;font-size:12.5px}
+  .shopitem button:disabled{opacity:.45;cursor:not-allowed}
 </style>
 <script defer src="/_vercel/insights/script.js"></script>
 </head>
@@ -193,6 +215,12 @@
     <div id="selff"></div>
     <div id="weaponline"></div>
   </div>
+  <div class="panel" id="shopPanel">
+    <h3>🛒 IMPERIAL SUPPLY — NEW COLLECTION SHOP</h3>
+    <p style="font-size:12.5px">Gear from Justin's NEW Imperial Rising collection, minted through the LUNC Dev Studio NFT factory straight into your wallet while you play. The new collection is being set up with Justin as creator — until it opens, every item below is a preview and minting stays off. No fake sales, ever.</p>
+    <div class="shopgrid" id="shopGrid"></div>
+    <div class="scoremsg" id="shopMsg"></div>
+  </div>
   <div class="panel" id="sensPanel">
     <h3>🎚️ LOOK SPEED — HOW FAST THE VIEW TURNS</h3>
     <div style="display:flex;gap:8px">
@@ -215,6 +243,7 @@
     <p style="font-size:12.5px">ON (the phone-FPS standard): while your crosshair is on a live enemy the gun fires by itself — you just aim. It stops the moment the crosshair leaves him. The FIRE button always works too, and sliding your thumb on the FIRE button fine-aims while you shoot. Saved on this device.</p>
     <p style="font-size:12.5px">🎯 AIM HELP, always on: hold FIRE and your drags aim finer; when the crosshair is near an enemy the view slows down, so you can settle on him instead of skating past.</p>
   </div>
+  <button class="gbtn" id="boardbtn" style="margin-bottom:10px">🏆 LEADERBOARD</button>
   <button class="gbtn gold" id="startbtn">▶ START MISSION</button>
   <div class="helpline">📱 Phone: touch the left side and the stick appears under your thumb — push to move · drag right side to look — full 360°, up & down · FIRE / 💣 / JUMP buttons.<br>🖥 Desktop: WASD moves · click the game for pointer-lock mouse look (drag-look works too) · click or SPACE fires · B bomb · SHIFT jump.<br>MARZ + LUNC on this page are POINTS only.</div>
 </div>
@@ -222,12 +251,39 @@
 <div class="screen" id="end">
   <h1>🟠 CORE SECURED</h1>
   <p id="endscore"></p>
+  <div class="scorebox">
+    <div style="font-weight:900;letter-spacing:1px;color:#ffb27a">🏆 PUT THIS RUN ON THE LEADERBOARD</div>
+    <div class="srow">
+      <input class="scorename" placeholder="Your name" maxlength="16" autocomplete="off">
+      <button class="gbtn gold scoresubmit">SUBMIT SCORE</button>
+      <button class="gbtn scoreboard">VIEW BOARD</button>
+    </div>
+    <div class="scoremsg"></div>
+  </div>
   <button class="gbtn gold" id="againbtn" style="margin-top:14px;font-size:16px;padding:12px 30px">↻ PLAY AGAIN</button>
 </div>
 <div class="screen" id="dead">
   <h1>☠ YOU DIED</h1>
   <p>The Dusters got you this time, commander.</p>
+  <p id="deadscore"></p>
+  <div class="scorebox">
+    <div style="font-weight:900;letter-spacing:1px;color:#ffb27a">🏆 PUT THIS RUN ON THE LEADERBOARD</div>
+    <div class="srow">
+      <input class="scorename" placeholder="Your name" maxlength="16" autocomplete="off">
+      <button class="gbtn gold scoresubmit">SUBMIT SCORE</button>
+      <button class="gbtn scoreboard">VIEW BOARD</button>
+    </div>
+    <div class="scoremsg"></div>
+  </div>
   <button class="gbtn gold" id="retrybtn" style="margin-top:14px;font-size:16px;padding:12px 30px">↻ TRY AGAIN</button>
+</div>
+<div id="boardOverlay">
+  <div class="bwrap">
+    <h2>🏆 IMPERIAL RISING — 3D</h2>
+    <div class="bsub">LEADERBOARD · TOP COMMANDERS</div>
+    <div id="boardList"><div class="bnote">Loading the board…</div></div>
+    <button class="gbtn gold" id="boardClose" style="width:100%;margin-top:12px;padding:12px">CLOSE</button>
+  </div>
 </div>
 <div id="loadmsg">LOADING MARS…</div>
 
@@ -259,6 +315,43 @@ const LCD = 'https://terra-classic-lcd.publicnode.com';
    at each token's token_uri; nft_info.extension is null on this
    contract. Read-only — the game never asks a wallet to sign. */
 const NFT_COLLECTION = 'terra1h9tqqw2m94vvf8wz23as3gt774n4375gvlmh5670px9zlvqk09hqtjxmqn';
+
+/* ================================================================
+   JUSTIN'S — SET AT HANDOVER (the new-system config, Dec 23, 2026)
+   ADMIN_WALLET: Justin's wallet. It becomes (a) creator / minter /
+   admin of the NEW Imperial Rising collection and (b) the only
+   wallet that can sign in to the leaderboard admin panel
+   (client/public/imperial-rising-admin/). The value below is a
+   PLACEHOLDER test wallet (Tom's LUNC Grand Prix game wallet) so
+   Tom can test the panel sign-in today; swap in Justin's real
+   address at handover — here, in the 2D game, in the admin panel,
+   and server-side (IR_ADMIN_WALLET env in Vercel, or the router's
+   built-in default). An address is public information, not a
+   secret; the panel's real credential is the wallet signature.
+   NEW_COLLECTION: the NEW collection's CW721 contract, created by
+   Justin through the LUNC Dev Studio NFT factory with Justin as
+   creator (factory: creators instantiate cw721-base themselves —
+   creator = minter = admin, CW2981 royalties on-chain). Empty =
+   the in-game shop shows preview items with minting DISABLED.
+   SHOP_MINT_API: the paid-mint sale path (the Grand Prix pattern:
+   player pays -> the mint service executes -> the NFT lands in the
+   player's wallet). Empty until Justin's collection exists and the
+   sale path is wired to it. Prices below are PREVIEW prices from
+   Tom's lineup — Justin sets the final prices at handover.
+   ================================================================ */
+const ADMIN_WALLET = 'terra16rh62d8yfm9cr8dhrcf5m8ad7pt6kmrnkvgkvv'; /* Justin's — set at handover (placeholder test wallet for now) */
+const NEW_COLLECTION = ''; /* Justin's — set at handover (new-collection CW721 contract) */
+const SHOP_MINT_API = ''; /* Justin's — set at handover (paid-mint sale path endpoint) */
+const SHOP_ITEMS = [
+  { key:'dominator', icon:'🔫', name:'Dominator Auto Rifle', type:'Weapon', priceLunc:300000, desc:'Full-auto rifle. Damage 22 · Fire Rate 8/s.' },
+  { key:'nova-pulse', icon:'⚡', name:'Nova Pulse Plasma Rifle', type:'Weapon', priceLunc:500000, desc:'Plasma rifle. Damage 34 · Fire Rate 6/s.' },
+  { key:'space-cadet', icon:'🧑‍🚀', name:'Epic Space Cadet', type:'Character', priceLunc:400000, desc:'Epic character. Health 150 · Shield 75.' },
+  { key:'duster-captain', icon:'🤠', name:'Duster Captain', type:'Character', priceLunc:250000, desc:'Veteran of the basin crossings. Health 120 · Shield 50.' },
+  { key:'plasma-grenade', icon:'💣', name:'Plasma Grenade Pack', type:'Grenades', priceLunc:50000, desc:'A pack of plasma grenades for the Duster crowds.' },
+  { key:'shield-cell', icon:'🛡️', name:'Shield Cell', type:'Power', priceLunc:75000, desc:'+25 shield charge, ready when the CORE run gets hot.' },
+  { key:'overcharge-core', icon:'🔆', name:'Overcharge Core', type:'Power', priceLunc:120000, desc:'Weapon overcharge — bonus damage for the whole mission.' },
+  { key:'ammo-crate', icon:'📦', name:'Ammo Crate', type:'Ammo', priceLunc:40000, desc:'A full crate of rounds. Never run dry on Mars.' },
+];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const rr=(a,b)=>a+Math.random()*(b-a);
 
@@ -1076,6 +1169,10 @@ function hurtPlayer(dmg){
   G.hp-=dmg; G.hurtT=.25; SFX.hurt();
   document.getElementById('vig').style.opacity=.9;
   if(G.hp<=0){ G.hp=0; G.screen='dead';
+    const dsc=finalScore();
+    document.getElementById('deadscore').innerHTML='SCORE <b style="color:#ffd968">'+dsc+'</b> · ⏱ '+fmtTime(G.time)+
+      '<br>☠ '+G.kills+' kills before the fall';
+    armScoreBox(dsc);
     document.getElementById('hud').style.display='none';
     document.getElementById('dead').style.display='flex'; }
   updateHUD();
@@ -1695,12 +1792,14 @@ function updateShots(dt){
     f.sp.position.y+=dt*.85; f.sp.material.opacity=Math.min(1,f.life);
     if(f.life<=0){ scene.remove(f.sp); f.sp.material.map.dispose(); f.sp.material.dispose(); floaters.splice(i,1); } }
 }
+function finalScore(){ return Math.round(G.lunc + G.frg*10 + G.kills*25 + Math.max(0,600-G.time*2)); }
 function completeMission(){
   G.orbTaken=true; G.screen='end'; SFX.orb();
-  const sc=Math.round(G.lunc + G.frg*10 + G.kills*25 + Math.max(0,600-G.time*2));
+  const sc=finalScore();
   $('endscore').innerHTML='SCORE <b style="color:#ffd968">'+sc+'</b> · ⏱ '+fmtTime(G.time)+
     '<br>☠ '+G.kills+' kills · FRG '+G.frg.toFixed(1)+' pts · LUNC '+Math.round(G.lunc)+' pts'+
     (G.fighter?'<br>🎖 NFT: '+G.fighter.name+(G.fighter.sub?' ('+G.fighter.sub+')':''):'<br>🎖 NFT: Standard Commander');
+  armScoreBox(sc);
   $('hud').style.display='none'; $('end').style.display='flex';
 }
 
@@ -1813,6 +1912,100 @@ if (window.LDWalletKit){
 } else {
   $('nftstatus').textContent='⚠️ The wallet kit did not load — paste an address below to view a collection read-only.';
 }
+
+/* ---------------- leaderboard (shared Studio board) ----------------
+   This game had NO board before Dec 23, 2026 — Tom's new system
+   registers imperial-rising-walker in the shared router
+   (client/api/luna-games.js) and this client posts/reads it exactly
+   like the house games do: POST {name, score, seconds} / GET
+   {all, week}. Relative URL first (the game is served from the same
+   site as the router), the house API origin as fallback. */
+const LB_API = (location.hostname==='luncdevstudio.com' || location.hostname.endsWith('.vercel.app'))
+  ? '/api/luna-games?game=imperial-rising-walker'
+  : 'https://frg-fight-club.vercel.app/api/luna-games?game=imperial-rising-walker';
+let pendingScore=null;
+function armScoreBox(score){
+  pendingScore=score;
+  document.querySelectorAll('.scoremsg').forEach(m=>{ if(m.id!=='shopMsg') m.textContent=''; });
+  const saved=(()=>{ try{ return localStorage.getItem('imperialRisingWalkerName')||''; }catch(e){ return ''; } })();
+  document.querySelectorAll('.scorename').forEach(inp=>{ inp.value=saved; });
+}
+async function submitScore(box){
+  const msg=box.querySelector('.scoremsg');
+  const name=(box.querySelector('.scorename').value||'').trim().slice(0,16)||'Commander';
+  if(pendingScore==null){ msg.textContent='Finish a run first — then submit its score.'; return; }
+  try{ localStorage.setItem('imperialRisingWalkerName',name); }catch(e){}
+  msg.textContent='⏳ Sending to the board…';
+  try{
+    const r=await fetch(LB_API,{ method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ name, score:pendingScore, seconds:Math.max(1,Math.round(G.time||60)) }) });
+    const d=await r.json();
+    if(!r.ok||!d.ok) throw new Error(d.error||('http '+r.status));
+    msg.textContent='✅ On the board'+(d.rank?' — rank #'+d.rank:'')+'! Tap VIEW BOARD to see it.';
+    pendingScore=null;
+  }catch(e){ msg.textContent='⚠️ Could not reach the board — check your connection and try again.'; }
+}
+async function openBoard(){
+  const ov=$('boardOverlay'), list=$('boardList');
+  ov.style.display='flex'; list.innerHTML='<div class="bnote">Loading the board…</div>';
+  try{
+    const d=await (await fetch(LB_API)).json();
+    const rows=(d.all||[]).slice(0,20);
+    list.innerHTML=rows.length
+      ? rows.map((x,i)=>'<div class="brow"><span>'+(i+1)+'. '+x.name+'</span><b>'+Number(x.score).toLocaleString()+'</b></div>').join('')
+      : '<div class="bnote">No scores yet — be the first commander on the board. 🟠</div>';
+  }catch(e){ list.innerHTML='<div class="bnote">⚠️ The board did not answer — try again in a moment.</div>'; }
+}
+$('boardbtn').onclick=openBoard;
+$('boardClose').onclick=()=>{ $('boardOverlay').style.display='none'; };
+document.querySelectorAll('.scorebox').forEach(box=>{
+  box.querySelector('.scoresubmit').onclick=()=>submitScore(box);
+  box.querySelector('.scoreboard').onclick=openBoard;
+  box.querySelector('.scorename').addEventListener('keydown',e=>e.stopPropagation());
+});
+
+/* ---------------- in-game shop (NEW collection, via the factory) ----------------
+   Items come from SHOP_ITEMS (config above). While NEW_COLLECTION is
+   empty the shop is an honest preview: items render with their
+   preview prices and the MINT buttons stay DISABLED — no fake
+   purchases. Once Justin's collection exists (created by him
+   through the LUNC Dev Studio NFT factory, him as creator) and the
+   paid-mint sale path is wired, NEW_COLLECTION + SHOP_MINT_API get
+   set at handover and shopBuy runs the Grand Prix pattern: the
+   player pays with the connected wallet (house wallet-kit), the
+   mint service executes the mint, and the NFT lands in the player's
+   wallet — the NFT panel above then reads it like any other item. */
+function shopLive(){ return !!NEW_COLLECTION && !!SHOP_MINT_API; }
+function renderShop(){
+  const grid=$('shopGrid'); if(!grid) return;
+  const live=shopLive();
+  grid.innerHTML='';
+  SHOP_ITEMS.forEach(it=>{
+    const d=document.createElement('div'); d.className='shopitem';
+    d.innerHTML='<div class="si-ic">'+it.icon+'</div><div class="si-nm">'+it.name+'</div>'+
+      '<div class="si-ds">'+it.desc+'</div>'+
+      '<div class="si-pr">'+it.priceLunc.toLocaleString()+' LUNC</div>'+
+      (live?'':'<span class="si-tag">COMING SOON</span>');
+    const b=document.createElement('button'); b.className='gbtn gold';
+    b.textContent=live?'🛒 MINT / BUY':'🔒 MINT — SOON';
+    b.disabled=!live;
+    b.onclick=()=>shopBuy(it);
+    d.appendChild(b); grid.appendChild(d);
+  });
+  $('shopMsg').textContent=live?'':'Previews only — minting opens when Justin\u2019s new collection launches.';
+}
+async function shopBuy(it){
+  const msg=$('shopMsg');
+  if(!shopLive()){ msg.textContent='Minting is not open yet — the new collection is still being set up.'; return; }
+  if(!walletAddr){ msg.textContent='Connect your wallet in the MY NFTs panel above first — the NFT lands in that wallet.'; return; }
+  msg.textContent='⏳ Mint flow for '+it.name+' opens with the new collection launch.';
+  /* Handover wiring (Grand Prix mint-service pattern): POST the
+     connected wallet + item key to SHOP_MINT_API; it returns the
+     payment details; the wallet-kit signs the payment; the service
+     mints from NEW_COLLECTION to the player's wallet; then
+     lookupNFT(walletAddr) refreshes the panel above. */
+}
+renderShop();
 
 /* ---------------- flow ---------------- */
 function resetGame(){
