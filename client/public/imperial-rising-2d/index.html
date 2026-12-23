@@ -91,6 +91,7 @@
   /* ---------- screens (Cookie Sniper menu language) ---------- */
   .screen{position:fixed;inset:0;z-index:10;display:none;flex-direction:column;align-items:center;justify-content:flex-end;padding:22px 22px 6vh;background:linear-gradient(180deg,rgba(4,3,10,.42) 0%,rgba(4,3,10,0) 34%,rgba(4,3,10,.2) 60%,rgba(4,3,10,.88) 100%);text-align:center;overflow-y:auto}
   #startScreen{justify-content:flex-start;padding-top:3vh}
+  #announce2d{display:none;max-width:560px;width:92vw;margin:10px auto 0;background:rgba(60,48,8,.92);border:2px solid #f5c542;color:#ffd968;border-radius:10px;padding:9px 14px;font-size:14px;font-weight:800;text-align:center;line-height:1.4;position:relative;z-index:5}
   #logo .l1{font-size:clamp(40px,11vw,96px);font-weight:900;font-style:italic;line-height:.92;background:linear-gradient(180deg,#fff3e2 20%,#ffc98a 55%,#e06a1e);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 6px 22px rgba(200,140,50,.45))}
   #logo .l2{font-size:clamp(40px,11vw,96px);font-weight:900;font-style:italic;line-height:.92;background:linear-gradient(180deg,#ffe2b8 15%,#ff8b3d 55%,#c33d0e);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 6px 22px rgba(255,130,20,.5))}
   #logo .tag{margin-top:8px;letter-spacing:.5em;font-size:clamp(10px,1.9vw,14px);font-weight:700;color:#cfe0ff;text-shadow:0 2px 10px #000}
@@ -222,6 +223,7 @@
     <div class="l2">RISING</div>
     <div class="tag">HOLD THE MARS COLONY</div>
   </div>
+  <div id="announce2d"></div>
   <div id="heroCard"><img src="/imperial-rising-2d/hero.jpg" alt="Imperial Rising scout"></div>
   <div style="flex:1"></div>
   <button class="bigbtn" id="startBtn">▶ DEFEND</button>
@@ -399,9 +401,12 @@ const regolithTex = canvasTex(512, 512, (x, w, h) => {
   }
 });
 regolithTex.repeat.set(7, 7);
-const skyTex = canvasTex(1024, 512, (x, w, h) => {
+function hexRgb2(h){ const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function hexMix2(h1, h2, t){ const a = hexRgb2(h1), b = hexRgb2(h2);
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
+function drawSky(x, w, h, top, mid, bottom){
   const g = x.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, '#160403'); g.addColorStop(.55, '#3d1408'); g.addColorStop(1, '#8a3410');
+  g.addColorStop(0, top); g.addColorStop(.55, mid); g.addColorStop(1, bottom);
   x.fillStyle = g; x.fillRect(0, 0, w, h);
   for (let i = 0; i < 420; i++){
     x.fillStyle = 'rgba(230,242,255,' + (0.25 + Math.random() * 0.75) + ')';
@@ -416,7 +421,16 @@ const skyTex = canvasTex(1024, 512, (x, w, h) => {
       x.fillStyle = rg; x.beginPath(); x.arc(cx, cy, r, 0, 6.29); x.fill();
     }
   }
-}, { nearest: true });
+}
+const skyTex = canvasTex(1024, 512, (x, w, h) => drawSky(x, w, h, '#160403', '#3d1408', '#8a3410'), { nearest: true });
+/* repaint the sky with the owner's colors (settings) — same painter,
+   new palette; fog tint follows the horizon */
+function paintSky2d(top, horizon){
+  const c = skyTex.image; if (!c) return;
+  drawSky(c.getContext('2d'), c.width, c.height, top, hexMix2(top, horizon, .45), horizon);
+  skyTex.needsUpdate = true;
+  scene.fog.color.set(hexMix2(horizon, top, .4));
+}
 const moonTex = canvasTex(256, 256, (x, w, h) => {
   x.fillStyle = '#d9b48c'; x.fillRect(0, 0, w, h);
   for (let i = 0; i < 34; i++){
@@ -478,6 +492,7 @@ const flagTex = canvasTex(256, 384, (x, w, h) => {
 /* ================= the moon-base range (CS-density dressing) ================= */
 const flags = [];        // waving LUNC flags
 let beaconMat = null, breachBarMat = null, blinkSprite = null;
+let dustSys = null;      // drifting dust (filled in by the dressing block below)
 {
   /* sky dome + moon + earth */
   const sky = new THREE.Mesh(new THREE.SphereGeometry(120, 32, 20),
@@ -521,6 +536,24 @@ let beaconMat = null, breachBarMat = null, blinkSprite = null;
     rock.castShadow = true; rock.receiveShadow = true;
     scene.add(rock);
   }
+
+  /* distant mesas — flat-topped silhouettes on the horizon (max-out) */
+  const mesaMat2d = new THREE.MeshStandardMaterial({ color: 0x6e3418, roughness: 1, flatShading: true });
+  [[-38, -78, 26, 10], [30, -84, 34, 13], [0, -95, 44, 15], [-58, -60, 20, 8], [55, -66, 22, 9]].forEach(([mx, mz, mw, mh]) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(mw * .6, mw, mh, 7), mesaMat2d);
+    m.position.set(mx, mh / 2 - .5, mz); scene.add(m);
+  });
+  /* drifting dust motes riding the wind across the range */
+  const dustN = 260, dPos = new Float32Array(dustN * 3), dVel = [];
+  for (let i = 0; i < dustN; i++){
+    dPos[i * 3] = -28 + Math.random() * 56; dPos[i * 3 + 1] = .3 + Math.random() * 5.5;
+    dPos[i * 3 + 2] = -55 + Math.random() * 65; dVel.push(.6 + Math.random() * 1.3);
+  }
+  const dustGeo2 = new THREE.BufferGeometry();
+  dustGeo2.setAttribute('position', new THREE.BufferAttribute(dPos, 3));
+  const dust2 = new THREE.Points(dustGeo2, new THREE.PointsMaterial({ color: 0xe8a06a, size: .09, transparent: true, opacity: .45, depthWrite: false }));
+  dust2.frustumCulled = false; scene.add(dust2);
+  dustSys = { pos: dPos, vel: dVel, geo: dustGeo2, n: dustN };
 
   /* glowing rim rings (CS signature, cyan for the moon base) */
   const rimMat = new THREE.MeshStandardMaterial({ color: 0x0a141c, emissive: 0xff7a26, emissiveIntensity: 1.5, roughness: .4 });
@@ -973,14 +1006,33 @@ function tone(f0, f1, dur, type, vol, delay){
     o.start(t); o.stop(t + dur + .02);
   } catch (e) {}
 }
+/* noise channel — body for shots / kills / explosions (max-out) */
+let noiseBuf2 = null;
+function noiseHit2(dur, freq, vol, type){
+  if (!AC || muted) return;
+  try {
+    if (!noiseBuf2){
+      const len = AC.sampleRate | 0;
+      noiseBuf2 = AC.createBuffer(1, len, AC.sampleRate);
+      const d = noiseBuf2.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const src = AC.createBufferSource(); src.buffer = noiseBuf2; src.loop = true;
+    const f = AC.createBiquadFilter(); f.type = type || 'lowpass'; f.frequency.value = freq;
+    const g = AC.createGain(); const t = AC.currentTime;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    src.connect(f); f.connect(g); g.connect(AC.destination);
+    src.start(t); src.stop(t + dur + .03);
+  } catch (e) {}
+}
 const sfx = {
-  shot(){ tone(880, 220, .07, 'square', .08); tone(160, 90, .09, 'sawtooth', .1); },
+  shot(){ tone(880, 220, .07, 'square', .08); tone(160, 90, .09, 'sawtooth', .1); noiseHit2(.07, 1600, .07, 'bandpass'); },
   hit(){ tone(210, 140, .05, 'triangle', .12); },
   head(){ tone(1500, 1500, .05, 'sine', .1); tone(210, 140, .05, 'triangle', .12); },
-  kill(){ tone(320, 55, .2, 'sawtooth', .12); tone(1320, 1320, .06, 'sine', .1, .05); },
+  kill(){ tone(320, 55, .2, 'sawtooth', .12); tone(1320, 1320, .06, 'sine', .1, .05); noiseHit2(.18, 600, .07); },
   empty(){ tone(1200, 900, .04, 'square', .06); },
   reload(){ tone(500, 300, .06, 'square', .09); tone(700, 500, .06, 'square', .09, .45); tone(900, 700, .07, 'square', .1, 1.25); },
-  boom(){ tone(110, 38, .4, 'sawtooth', .22); tone(70, 30, .5, 'sine', .2, .02); },
+  boom(){ tone(110, 38, .4, 'sawtooth', .22); tone(70, 30, .5, 'sine', .2, .02); noiseHit2(.45, 260, .2); },
   base(){ tone(95, 60, .16, 'sine', .22); },
   buy(){ tone(660, 660, .07, 'sine', .12); tone(990, 990, .09, 'sine', .12, .07); },
   deny(){ tone(160, 120, .12, 'square', .1); },
@@ -1010,8 +1062,49 @@ let scoped = false, zoomIdx = 1;      /* default 2.2× like the reference rifle 
 let ammo = MAG_SIZE, reloadT = 0, nades = NADES_PER_WAVE;
 let kick = 0, muzzleT = 0, swayT = 0;
 
-const damage = () => 1 + dmgLvl;
-const fireCooldown = () => Math.max(.18, .5 - .05 * rateLvl);
+/* ================= owner settings (server-side, Justin's panel) =================
+   Same system as the 3D game: the owner adjusts this game from the
+   admin panel (announcement, accent color, sky colors, difficulty,
+   points per kill, damage / fire-rate, shop prices) — saved
+   server-side at ?irsettings=1 and fetched here at load. Defaults
+   are the shipped values; any failure leaves them standing. */
+const IRSET = { announcement: '', accent: '#ff8b3d', skyTop: '#160403', skyHorizon: '#8a3410',
+  enemySpeed: 1, enemyHealth: 1, waveSize: 1, killPoints: 10, damage: 1, fireRate: 1, prices: {} };
+const IRSET_API = (location.hostname === 'luncdevstudio.com' || location.hostname.endsWith('.vercel.app'))
+  ? '/api/luna-games?irsettings=1&game=imperial-rising-2d'
+  : 'https://frg-fight-club.vercel.app/api/luna-games?irsettings=1&game=imperial-rising-2d';
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+function applySettings2d(){
+  document.documentElement.style.setProperty('--gold', IRSET.accent);
+  const an = document.getElementById('announce2d');
+  if (an){ if (IRSET.announcement){ an.textContent = '📣 ' + IRSET.announcement; an.style.display = 'block'; }
+    else an.style.display = 'none'; }
+  paintSky2d(IRSET.skyTop, IRSET.skyHorizon);
+  window.IR_SETTINGS = IRSET;
+  window.dispatchEvent(new CustomEvent('ir-settings'));   /* the shop IIFE re-prices on this */
+}
+async function loadSettings2d(){
+  try {
+    const r = await fetch(IRSET_API); const d = await r.json();
+    const s = d && d.settings;
+    if (s){
+      if (typeof s.announcement === 'string') IRSET.announcement = s.announcement.slice(0, 140);
+      for (const k of ['accent', 'skyTop', 'skyHorizon'])
+        if (/^#[0-9a-f]{6}$/i.test(s[k] || '')) IRSET[k] = s[k];
+      IRSET.enemySpeed = clampN(+s.enemySpeed || 1, .5, 2);
+      IRSET.enemyHealth = clampN(+s.enemyHealth || 1, .5, 3);
+      IRSET.waveSize = clampN(+s.waveSize || 1, .5, 2);
+      IRSET.killPoints = clampN(Math.round(+s.killPoints || 10), 0, 1000);
+      IRSET.damage = clampN(+s.damage || 1, .5, 2.5);
+      IRSET.fireRate = clampN(+s.fireRate || 1, .5, 2);
+      if (s.prices && typeof s.prices === 'object') IRSET.prices = s.prices;
+    }
+  } catch (e) { /* the shipped defaults stand */ }
+  applySettings2d();
+}
+
+const damage = () => (1 + dmgLvl) * IRSET.damage;
+const fireCooldown = () => Math.max(.18, .5 - .05 * rateLvl) / IRSET.fireRate;
 const costDmg = () => 25 + dmgLvl * 15;
 const costRate = () => 25 + rateLvl * 15;
 const costRep = () => 20 + repairs * 5;
@@ -1062,7 +1155,7 @@ function startRun(){
 function waveComp(n){
   /* build the spawn list for wave n: shambles, runners from w3, brutes every 5th */
   const list = [];
-  const normals = 5 + n * 2;
+  const normals = Math.max(1, Math.round((5 + n * 2) * IRSET.waveSize));
   for (let i = 0; i < normals; i++){
     list.push(n >= 3 && Math.random() < .25 ? 'runner' : 'shambler');
   }
@@ -1099,18 +1192,19 @@ function spawnZombie(type){
     spawnT: 0, hitT: 0, sizeMul: 1,
   };
   if (type === 'brute'){
-    z.maxHp = z.hp = 10 + wave * 2;
+    z.maxHp = z.hp = Math.round((10 + wave * 2) * IRSET.enemyHealth);
     z.speed = (17 + wave * 1.2) * .55 / 5.2;
-    z.sizeMul = 1.45; z.chew = 3; z.coins = 15; z.score = 50;
+    z.sizeMul = 1.45; z.chew = 3; z.coins = 15; z.score = IRSET.killPoints * 5;
   } else if (type === 'runner'){
-    z.maxHp = z.hp = Math.max(2, Math.round(hpBase * .6));
+    z.maxHp = z.hp = Math.max(1, Math.round(hpBase * .6 * IRSET.enemyHealth));
     z.speed = (20 + wave * 1.5 + Math.random() * 6) * 1.7 / 5.2;
-    z.sizeMul = .88; z.chew = 1; z.coins = 4; z.score = 10;
+    z.sizeMul = .88; z.chew = 1; z.coins = 4; z.score = IRSET.killPoints;
   } else {
-    z.maxHp = z.hp = hpBase;
+    z.maxHp = z.hp = Math.max(1, Math.round(hpBase * IRSET.enemyHealth));
     z.speed = (20 + wave * 1.5 + Math.random() * 6) / 5.2;
-    z.sizeMul = 1; z.chew = 1; z.coins = 4; z.score = 10;
+    z.sizeMul = 1; z.chew = 1; z.coins = 4; z.score = IRSET.killPoints;
   }
+  z.speed *= IRSET.enemySpeed;
   buildZombieMesh(z);
   zombies.push(z);
   puff(new THREE.Vector3(toX(z.wx), 0.35, toZ(z.wz)), 1.1, 0x9fb2bd, 0.35);
@@ -1393,7 +1487,7 @@ function step(dt){
       if (z.atkT >= .8){
         z.atkT = 0;
         base.hp -= z.chew;
-        baseFlash = .25; shake = Math.max(shake, .18);
+        baseFlash = .25; shake = Math.max(shake, .3);
         flashEl($('breachFlash'), 200);
         sfx.base();
         burst(z.wx, BREACH_Z, 3, '#ff9d5c', 5);
@@ -1444,10 +1538,11 @@ function syncZombieVisual(z, now){
   g.position.set(toX(z.wx), -2.35 * (1 - ease), toZ(z.wz));
   g.scale.setScalar(z.sizeMul);
   if (z.state === 'die'){
-    const k = Math.min(1, z.dieT / .5);
+    const k0 = Math.min(1, z.dieT / .5);
+    const k = 1 - Math.pow(1 - k0, 3);   /* ease-out fall: fast tip, soft landing */
     g.rotation.x = -1.45 * k;
     g.position.y -= 0.25 * k;
-    for (const m of z.mats){ m.transparent = true; m.opacity = 1 - k; }
+    for (const m of z.mats){ m.transparent = true; m.opacity = 1 - k0; }
     z.barBg.visible = z.barFg.visible = false;
     return;
   }
@@ -1455,19 +1550,18 @@ function syncZombieVisual(z, now){
   g.rotation.y = Math.sin(z.walk * .5) * .05;
   const sw = Math.sin(z.walk);
   const gaitAmp = z.type === 'runner' ? .85 : .6;
-  if (z.state === 'chew'){
-    z.legL.rotation.x = .15; z.legR.rotation.x = -.1;
-    const ch = Math.sin(now * 9 + z.lane * 2.1);
-    z.armL.rotation.x = -1.05 + ch * .32; z.armR.rotation.x = -1.05 - ch * .32;
-    z.armL.rotation.z = .18; z.armR.rotation.z = -.18;
-    z.bodyG.rotation.x = .1 + ch * .05;
-  } else {
-    z.legL.rotation.x = sw * gaitAmp; z.legR.rotation.x = -sw * gaitAmp;
-    const reach = Math.sin(z.walk * .8) * .13;
-    z.armL.rotation.x = -1.08 + reach; z.armR.rotation.x = -1.08 - reach;
-    z.armL.rotation.z = .3; z.armR.rotation.z = -.3;
-    z.bodyG.rotation.x = z.type === 'runner' ? .16 : .03;
-  }
+  /* walk <-> chew poses BLEND (armSm eases toward the active pose)
+     instead of snapping when a Duster reaches the perimeter */
+  const smTgt = z.state === 'chew' ? 1 : 0;
+  z.armSm = (z.armSm || 0) + (smTgt - (z.armSm || 0)) * .16;
+  const sm = z.armSm, L2 = (a, b) => a + (b - a) * sm;
+  const ch = Math.sin(now * 9 + z.lane * 2.1);
+  const reach = Math.sin(z.walk * .8) * .13;
+  z.legL.rotation.x = L2(sw * gaitAmp, .15); z.legR.rotation.x = L2(-sw * gaitAmp, -.1);
+  z.armL.rotation.x = L2(-1.08 + reach, -1.05 + ch * .32);
+  z.armR.rotation.x = L2(-1.08 - reach, -1.05 - ch * .32);
+  z.armL.rotation.z = L2(.3, .18); z.armR.rotation.z = L2(-.3, -.18);
+  z.bodyG.rotation.x = L2(z.type === 'runner' ? .16 : .03, .1 + ch * .05);
   z.bodyG.position.y = Math.abs(Math.sin(z.walk)) * .055;
   z.bodyG.rotation.z = Math.sin(z.walk * .5) * .045;
   const hk = z.hitT > 0 ? z.hitT / .18 : 0;
@@ -1749,6 +1843,7 @@ $('muteBtn').onclick = () => {
 };
 $('muteBtn').textContent = muted ? '🔇' : '🔊';
 syncHud();
+loadSettings2d();   /* the owner's panel settings apply at load */
 
 /* ================= main loop ================= */
 let lastTs = 0;
@@ -1757,6 +1852,16 @@ function frame(ts){
   let dt = lastTs ? Math.min(.05, now - lastTs) : 0;
   lastTs = now;
   if (dt > 0) step(dt);
+  if (dustSys && dt > 0){
+    const p = dustSys.pos;
+    for (let i = 0; i < dustSys.n; i++){
+      p[i * 3] += dustSys.vel[i] * dt;
+      p[i * 3 + 1] += Math.sin(now * .6 + i * 1.7) * .1 * dt;
+      if (p[i * 3] > 30) p[i * 3] = -30;
+      if (p[i * 3 + 1] < .15) p[i * 3 + 1] = .15; if (p[i * 3 + 1] > 6.5) p[i * 3 + 1] = 6.5;
+    }
+    dustSys.geo.attributes.position.needsUpdate = true;
+  }
   render3(now, dt);
   requestAnimationFrame(frame);
 }
@@ -2465,6 +2570,34 @@ window.ZD = {
         return false;
       });
   }
+  /* ---- shop payment bridge (Dec 23, 2026): the shop IIFE below
+     is a separate script and cannot see this scope, so the paid
+     mint flow reaches the connected CosmosKit chain wallet
+     through this small window bridge. pay() sends a plain
+     MsgSend from the connected wallet (CosmosKit's signing
+     Stargate client — the wallet app approves the payment) and
+     resolves the tx hash. Only a LIVE kit session can pay; a
+     pasted read-only address cannot. ---- */
+  window.IR2DPay = {
+    address: function(){ return walletAddress || ''; },
+    canPay: function(){ return walletMode === 'kit' && !!kitChainWallet; },
+    pay: function(toAddress, amountUluna, memo){
+      if (!(walletMode === 'kit' && kitChainWallet))
+        return Promise.reject(new Error('connect with one of the wallet buttons first — a pasted address is read-only and cannot pay'));
+      return Promise.resolve()
+        .then(function(){ return kitChainWallet.getSigningStargateClient(); })
+        .then(function(client){
+          return client.sendTokens(walletAddress, toAddress,
+            [{ denom: 'uluna', amount: String(amountUluna) }], 'auto', memo || '');
+        })
+        .then(function(res){
+          if (res && typeof res.code === 'number' && res.code !== 0)
+            throw new Error('chain rejected the payment (code ' + res.code + ')');
+          return res.transactionHash;
+        });
+    }
+  };
+
   /* DISCONNECT tears the CosmosKit session down too (best effort —
      the local clear in clearWallet never waits on the wallet). */
   function kitDisconnect(){
@@ -2588,21 +2721,25 @@ window.ZD = {
 'use strict';
 /* ---- Justin's — set at handover ----
    ADMIN_WALLET: Justin's wallet — given by Justin Dec 23, 2026;
-   creator/minter/admin of the NEW collection, its payout wallet,
-   and the only wallet that can sign in to the leaderboard admin
-   panel (the same address lives here, in the 3D game, in the
-   admin panel, and server-side). NEW_COLLECTION: the NEW
-   collection's CW721 contract, created by Justin through the
-   LUNC Dev Studio NFT factory with him as creator (the collection
-   is created later with him; empty until then). SHOP_MINT_API:
-   the paid-mint sale path endpoint, empty until the collection
-   exists. PRICES (Justin's, Dec 23, 2026): weapons 5,000–50,000
-   LUNC by tier; characters from 10,000 LUNC. The CONSUMABLE
-   prices (grenades / power / ammo, the 1,000–5,000 LUNC band)
-   are PROVISIONAL — proposed figures, to be confirmed with him. */
+   the shop's PAYEE (players pay him directly), the NEW
+   collection's CW2981 royalty recipient (5%), and the only
+   wallet that can sign in to the leaderboard admin panel (the
+   same address lives here, in the 3D game, in the admin panel,
+   and server-side). NEW_COLLECTION: the NEW collection's CW721
+   contract — per the Dec 23, 2026 mint design it is
+   instantiated from the dedicated Imperial Rising MINT wallet
+   (signer = minter = admin, the Grand Prix pattern, factory
+   instantiate shape with royalties to Justin) because the mint
+   service must mint unattended; empty until it exists.
+   SHOP_MINT_API: the mint service base URL, empty until the
+   collection exists and the service is live. PRICES (Justin's,
+   Dec 23, 2026): weapons 5,000–50,000 LUNC by tier; characters
+   from 10,000 LUNC. The CONSUMABLE prices (grenades / power /
+   ammo, the 1,000–5,000 LUNC band) are PROVISIONAL — proposed
+   figures, to be confirmed with him. */
 var ADMIN_WALLET = 'terra13g4vp6jqvhnlq45krl689xfy9a0gpsmtugc49f'; /* Justin's — set at handover (his real wallet, Dec 23, 2026) */
-var NEW_COLLECTION = ''; /* Justin's — set at handover (new-collection CW721 contract; created later with Justin as creator) */
-var SHOP_MINT_API = ''; /* Justin's — set at handover (paid-mint sale path endpoint) */
+var NEW_COLLECTION = ''; /* set at go-live (new-collection CW721 contract, minted by the Imperial Rising mint service) */
+var SHOP_MINT_API = ''; /* set at go-live (Imperial Rising mint service base URL) */
 var SHOP_ITEMS = [
   { key:'normal-pistol', icon:'🔫', name:'Normal Pistol', type:'Weapon', priceLunc:5000, desc:'Standard-issue sidearm — the colony standard.' },
   { key:'dominator', icon:'🔥', name:'Dominator Auto Rifle', type:'Weapon', priceLunc:25000, desc:'Full-auto rifle. Damage 22 · Fire Rate 8/s.' },
@@ -2621,16 +2758,50 @@ function connectedAddr(){
   var inp = document.getElementById('nftAddrInput');
   return inp ? inp.value.trim() : '';
 }
+var IR_JUSTIN = 'terra13g4vp6jqvhnlq45krl689xfy9a0gpsmtugc49f'; /* the shop payee — Justin's wallet */
+var irPending2d = {}; /* itemId -> payment txHash already paid, mint claim not finished */
 function shopBuy(it){
   var msg = document.getElementById('shopMsg2d');
   if(!shopLive()){ msg.textContent = 'Minting is not open yet — the new collection is still being set up.'; return; }
-  if(!connectedAddr()){ msg.textContent = 'Connect your wallet in the NFT panel above first — the NFT lands in that wallet.'; return; }
-  msg.textContent = '⏳ Mint flow for ' + it.name + ' opens with the new collection launch.';
-  /* Handover wiring (Grand Prix mint-service pattern): POST the
-     connected wallet + item key to SHOP_MINT_API; it returns the
-     payment details; the wallet-kit signs the payment; the service
-     mints from NEW_COLLECTION to the player's wallet; then the NFT
-     panel above re-reads the wallet. */
+  var addr = (window.IR2DPay && window.IR2DPay.address()) || connectedAddr();
+  if(!addr){ msg.textContent = 'Connect your wallet in the NFT panel above first — the NFT lands in that wallet.'; return; }
+  /* Grand Prix pattern: pay Justin DIRECTLY from the connected
+     wallet (memo IR-BUY item:<key>) -> POST the payment hash to
+     the mint service -> it verifies on-chain and mints from
+     NEW_COLLECTION into the player's wallet. A payment already
+     made is NEVER charged twice: tapping MINT again re-POSTs
+     the SAME payment hash and the service resumes the mint. */
+  var claimMint = function(txHash){
+    msg.textContent = '⏳ Payment sent — minting your ' + it.name + '…';
+    fetch(SHOP_MINT_API.replace(/\/+$/, '') + '/buy', { method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ address: addr, itemId: it.key, txHash: txHash }) })
+    .then(function(r){ return r.json().catch(function(){ return null; }).then(function(d){ return { r: r, d: d }; }); })
+    .then(function(out){
+      if(out.r.ok && out.d && out.d.ok){
+        delete irPending2d[it.key];
+        msg.textContent = '✅ Minted! ' + it.name + ' is in your wallet (token ' + out.d.tokenId + '). Connect / re-open the NFT panel to see it.';
+      } else if(out.r.status === 404){
+        irPending2d[it.key] = txHash;
+        msg.textContent = '⏳ Your payment is still landing on-chain — tap MINT again in a moment to finish. You won\u2019t be charged twice: the same payment completes the mint.';
+      } else {
+        irPending2d[it.key] = txHash;
+        msg.textContent = '⚠️ Mint service: ' + ((out.d && out.d.error) || ('HTTP ' + out.r.status)) + ' — your payment is safe; tap MINT again to resume the mint for the SAME payment.';
+      }
+    }).catch(function(){
+      irPending2d[it.key] = txHash;
+      msg.textContent = '⚠️ Couldn\u2019t reach the mint service — tap MINT again to resume the mint for the SAME payment.';
+    });
+  };
+  if(irPending2d[it.key]){ claimMint(irPending2d[it.key]); return; }
+  if(!window.IR2DPay || !window.IR2DPay.canPay()){
+    msg.textContent = 'Connect with one of the wallet buttons above to buy — a pasted address is read-only and cannot pay.';
+    return;
+  }
+  msg.textContent = '💳 Approve the ' + it.priceLunc.toLocaleString() + ' LUNC payment to Justin in your wallet…';
+  window.IR2DPay.pay(IR_JUSTIN, String(Math.round(it.priceLunc * 1e6)), 'IR-BUY item:' + it.key)
+    .then(claimMint)
+    .catch(function(e){ msg.textContent = '⚠️ Payment didn\u2019t go through: ' + ((e && e.message) || e); });
 }
 function renderShop(){
   var grid = document.getElementById('shopGrid2d');
@@ -2652,6 +2823,17 @@ function renderShop(){
   document.getElementById('shopMsg2d').textContent = live ? '' :
     'Previews only — minting opens when Justin\u2019s new collection launches.';
 }
+/* owner price overrides ride in with the game's settings — the
+   module dispatches 'ir-settings' after they load (modules defer,
+   so this listener is registered before that can happen) */
+window.addEventListener('ir-settings', function(){
+  var pr = (window.IR_SETTINGS && window.IR_SETTINGS.prices) || {};
+  SHOP_ITEMS.forEach(function(it){
+    var p = pr[it.key];
+    if (typeof p === 'number' && isFinite(p)) it.priceLunc = p;
+  });
+  renderShop();
+});
 renderShop();
 })();
 </script>
