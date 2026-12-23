@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Imperial Rising — Leaderboard Admin</title>
+<title>Imperial Rising — Owner Admin Panel</title>
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:#170a05;color:#f5e9dc;font-family:Arial,Helvetica,sans-serif;padding:18px 12px 40px}
@@ -35,16 +35,25 @@
   #auditList div{border-bottom:1px dashed rgba(255,150,80,.2);padding:4px 0}
   .hidden{display:none}
   .note{font-size:12px;color:#cbb79e;line-height:1.5}
+  /* ---- game settings forms ---- */
+  .setgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px 16px;margin-top:8px}
+  .setgrid label{display:block;font-size:11px;font-weight:800;letter-spacing:1px;color:#ffb27a;margin-bottom:4px}
+  .setgrid .hint{font-weight:400;letter-spacing:0;color:#cbb79e;font-size:11px}
+  .txtin,.numin{width:100%;background:#1c0a05;border:1.4px solid rgba(255,150,80,.8);color:#ffe9d2;border-radius:6px;padding:9px 8px;font-size:13.5px;font-family:inherit}
+  .colorrow{display:flex;gap:8px;align-items:center}
+  .colorin{width:52px;height:38px;padding:2px;background:#1c0a05;border:1.4px solid rgba(255,150,80,.8);border-radius:6px;cursor:pointer;flex:none}
+  .savemsg{font-size:13px;color:#ffd968;min-height:17px;margin-top:8px}
+  .pricegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 16px;margin-top:6px}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>🟠 IMPERIAL RISING — LEADERBOARD ADMIN</h1>
+  <h1>🟠 IMPERIAL RISING — OWNER ADMIN PANEL</h1>
   <div class="sub">LUNC DEV STUDIO · OWNER PANEL · NOT LINKED FROM THE GAMES</div>
 
   <div class="panel" id="gatePanel">
     <h2>🔐 OWNER SIGN-IN</h2>
-    <p>This panel adjusts the Imperial Rising leaderboards (2D and 3D): view every entry, fix a score, delete an entry, or clear a board. It unlocks <b>only</b> for the owner's wallet, and every action needs a wallet signature — there is no password and nothing here can move funds.</p>
+    <p>This panel runs the Imperial Rising games (2D and 3D) day to day: adjust the leaderboards (view every entry, fix a score, delete an entry, clear a board) and change the games themselves — colors, difficulty, points and shop prices — from the Game Settings sections below. Changes save to the server and go live in the game on its next load; no developer and no redeploy needed. It unlocks <b>only</b> for the owner's wallet, and every action needs a wallet signature — there is no password and nothing here can move funds.</p>
     <p class="note">Step 1: connect the owner wallet (the button opens your wallet app to approve). Step 2: sign the login message with Keplr (a signature, not a transaction — no fee). If you connected with Galaxy or LUNCDash, do the sign-in step in a browser with Keplr installed.</p>
     <div class="wrow">
       <button class="gbtn" id="btnKeplr">🔗 KEPLR</button>
@@ -65,6 +74,8 @@
   </div>
 
   <div id="boards" class="hidden">
+    <div class="panel" id="settings-ir2d"></div>
+    <div class="panel" id="settings-ir3d"></div>
     <div class="panel" id="board-ir2d"></div>
     <div class="panel" id="board-ir3d"></div>
     <div class="panel">
@@ -104,6 +115,19 @@ var NEW_COLLECTION = ''; /* Justin's — set at handover (new-collection CW721 c
 var API = (location.hostname === 'luncdevstudio.com' || location.hostname.endsWith('.vercel.app'))
   ? '/api/luna-games?iradmin=1'
   : 'https://frg-fight-club.vercel.app/api/luna-games?iradmin=1';
+var SET_API = (location.hostname === 'luncdevstudio.com' || location.hostname.endsWith('.vercel.app'))
+  ? '/api/luna-games?irsettings=1'
+  : 'https://frg-fight-club.vercel.app/api/luna-games?irsettings=1';
+/* Shop price fields — keys must match the games' SHOP_ITEMS and the
+   router's IR_SET_PRICE_KEYS. */
+var PRICE_ITEMS = [
+  ['normal-pistol', '🔫 Normal Pistol (LUNC)'], ['dominator', '🔥 Dominator Auto Rifle (LUNC)'],
+  ['nova-pulse', '⚡ Nova Pulse Plasma Rifle (LUNC)'], ['duster-captain', '🤠 Duster Captain (LUNC)'],
+  ['space-cadet', '🧑‍🚀 Epic Space Cadet (LUNC)'], ['plasma-grenade', '💣 Plasma Grenade Pack (LUNC)'],
+  ['shield-cell', '🛡️ Shield Cell (LUNC)'], ['overcharge-core', '🔆 Overcharge Core (LUNC)'],
+  ['ammo-crate', '📦 Ammo Crate (LUNC)']
+];
+var SET_EL = { 'imperial-rising-2d': 'settings-ir2d', 'imperial-rising-walker': 'settings-ir3d' };
 var CHAIN_ID = 'columbus-5';
 var GAME_TITLES = { 'imperial-rising-2d': '🎮 IMPERIAL RISING — 2D (Hold the Mars Colony)', 'imperial-rising-walker': '🥾 IMPERIAL RISING — 3D (Mars Walking Shooter)' };
 var sessionToken = null;      /* memory only — never stored */
@@ -214,9 +238,140 @@ function renderBoards(data){
 async function loadBoards(){
   var data = await apiCall({ method: 'GET', headers: { 'Authorization': 'Bearer ' + sessionToken } });
   renderBoards(data);
+  loadAllSettings();
 }
+
+/* ---------------- game settings (owner adjustments) ----------------
+   The forms below read the LIVE server settings (public GET on
+   ?irsettings=1) and save through the same route behind this
+   panel's ADR-36 session. The games fetch the same settings at
+   load — a save here is live in the game on its next load, no
+   redeploy. RESET sends the game's shipped defaults (fetched
+   before any save in this session is impossible server-side, so
+   the defaults are mirrored here — keep them in step with the
+   router's IR_SET_DEFAULTS). */
+var SET_PRICE_DEFAULTS = { 'normal-pistol': 5000, 'dominator': 25000, 'nova-pulse': 50000, 'duster-captain': 10000, 'space-cadet': 25000, 'plasma-grenade': 2500, 'shield-cell': 3000, 'overcharge-core': 5000, 'ammo-crate': 1000 };
+var SET_DEFAULTS = {
+  'imperial-rising-2d': { announcement: '', accent: '#ff8b3d', skyTop: '#160403', skyHorizon: '#8a3410', enemySpeed: 1, enemyHealth: 1, waveSize: 1, killPoints: 10, damage: 1, fireRate: 1 },
+  'imperial-rising-walker': { announcement: '', accent: '#e86a2a', skyTop: '#38160a', skyHorizon: '#f2a65e', enemySpeed: 1, enemyHealth: 1, waveSize: 1, killPoints: 25, damage: 1, fireRate: 1 }
+};
+function setFieldHtml(game, s){
+  function num(id, label, hint, val, step, min, max){
+    return '<div><label for="' + id + '">' + label + (hint ? ' <span class="hint">' + hint + '</span>' : '') + '</label>' +
+      '<input class="numin" type="number" id="' + id + '" value="' + val + '" step="' + step + '" min="' + min + '" max="' + max + '"></div>';
+  }
+  function col(id, label, val){
+    return '<div><label for="' + id + '">' + label + '</label><div class="colorrow">' +
+      '<input class="colorin" type="color" id="' + id + '" value="' + val + '">' +
+      '<input class="txtin" type="text" id="' + id + 'Hex" value="' + val + '" maxlength="7" spellcheck="false"></div></div>';
+  }
+  var p = 'set-' + (game === 'imperial-rising-2d' ? 'ir2d' : 'ir3d') + '-';
+  var html = '<h2>🎛️ GAME SETTINGS — ' + GAME_TITLES[game] + '</h2>' +
+    '<p class="note">Colors, difficulty, points and shop prices for this game. Press SAVE and the change is live the next time the game loads — no developer, no redeploy. Multipliers are relative to the shipped balance (1 = as shipped).</p>' +
+    '<div class="setgrid">' +
+    '<div style="grid-column:1/-1"><label for="' + p + 'announcement">TITLE-SCREEN ANNOUNCEMENT <span class="hint">shown on the game\u2019s start screen; blank = none</span></label>' +
+    '<input class="txtin" type="text" id="' + p + 'announcement" maxlength="140" value="' + esc(s.announcement || '') + '" placeholder="e.g. Double-points weekend — the CORE awaits!"></div>' +
+    col(p + 'accent', 'ACCENT / HUD COLOR', s.accent) +
+    col(p + 'skyTop', 'SKY — TOP COLOR', s.skyTop) +
+    col(p + 'skyHorizon', 'SKY — HORIZON COLOR', s.skyHorizon) +
+    num(p + 'enemySpeed', 'ENEMY SPEED ×', '0.5–2', s.enemySpeed, '0.05', '0.5', '2') +
+    num(p + 'enemyHealth', 'ENEMY HEALTH ×', '0.5–3', s.enemyHealth, '0.05', '0.5', '3') +
+    num(p + 'waveSize', game === 'imperial-rising-2d' ? 'WAVE SIZE ×' : 'ATTACK PRESSURE ×', '0.5–2' + (game === 'imperial-rising-walker' ? ' — how many hostiles engage at once' : ''), s.waveSize, '0.05', '0.5', '2') +
+    num(p + 'killPoints', 'POINTS PER KILL', '0–1000', s.killPoints, '1', '0', '1000') +
+    num(p + 'damage', 'PLAYER DAMAGE ×', '0.5–2.5', s.damage, '0.05', '0.5', '2.5') +
+    num(p + 'fireRate', 'PLAYER FIRE RATE ×', '0.5–2', s.fireRate, '0.05', '0.5', '2') +
+    '</div>' +
+    '<p class="note" style="margin:12px 0 2px">🛒 SHOP PRICES (LUNC) — apply when minting opens with the new collection.</p>' +
+    '<div class="pricegrid">' +
+    PRICE_ITEMS.map(function(pi){
+      return '<div><label for="' + p + 'price-' + pi[0] + '" style="display:block;font-size:11px;font-weight:800;letter-spacing:.5px;color:#ffb27a;margin-bottom:4px">' + pi[1] + '</label>' +
+        '<input class="numin" type="number" id="' + p + 'price-' + pi[0] + '" value="' + (s.prices ? s.prices[pi[0]] : 0) + '" step="100" min="0" max="100000000"></div>';
+    }).join('') +
+    '</div>' +
+    '<div class="wrow"><button class="gbtn gold" data-setsave="' + esc(game) + '">💾 SAVE SETTINGS</button>' +
+    '<button class="gbtn" data-setreset="' + esc(game) + '">↩ RESET TO SHIPPED DEFAULTS</button></div>' +
+    '<div class="savemsg" id="' + p + 'msg"></div>';
+  return html;
+}
+function fillSettings(game, s){
+  var el = $(SET_EL[game]);
+  if (el) el.innerHTML = setFieldHtml(game, s);
+}
+async function loadAllSettings(){
+  for (var i = 0; i < Object.keys(SET_EL).length; i++){
+    var game = Object.keys(SET_EL)[i];
+    try {
+      var r = await fetch(SET_API + '&game=' + encodeURIComponent(game));
+      var d = await r.json();
+      if (r.ok && d.settings) fillSettings(game, d.settings);
+      else fillSettings(game, Object.assign({}, SET_DEFAULTS[game], { prices: {} }));
+    } catch (e) {
+      fillSettings(game, Object.assign({}, SET_DEFAULTS[game], { prices: {} }));
+    }
+  }
+}
+function readSettingsForm(game){
+  var p = 'set-' + (game === 'imperial-rising-2d' ? 'ir2d' : 'ir3d') + '-';
+  function v(id){ var el = $(p + id); return el ? el.value : ''; }
+  function n(id, dflt){ var x = parseFloat(v(id)); return Number.isFinite(x) ? x : dflt; }
+  function c(id, dflt){ var hex = v(id + 'Hex'); if (/^#[0-9a-fA-F]{6}$/.test(hex)) return hex; var cv = v(id); return /^#[0-9a-fA-F]{6}$/.test(cv) ? cv : dflt; }
+  var d = SET_DEFAULTS[game];
+  var s = {
+    announcement: v('announcement').slice(0, 140),
+    accent: c('accent', d.accent), skyTop: c('skyTop', d.skyTop), skyHorizon: c('skyHorizon', d.skyHorizon),
+    enemySpeed: n('enemySpeed', d.enemySpeed), enemyHealth: n('enemyHealth', d.enemyHealth),
+    waveSize: n('waveSize', d.waveSize), killPoints: Math.round(n('killPoints', d.killPoints)),
+    damage: n('damage', d.damage), fireRate: n('fireRate', d.fireRate),
+    prices: {}
+  };
+  PRICE_ITEMS.forEach(function(pi){ s.prices[pi[0]] = Math.max(0, Math.round(n('price-' + pi[0], 0))); });
+  return s;
+}
+async function saveSettings(game, settings, btn){
+  if (!settings) settings = Object.assign({}, SET_DEFAULTS[game], { prices: Object.assign({}, SET_PRICE_DEFAULTS) }); /* reset path */
+  var p = 'set-' + (game === 'imperial-rising-2d' ? 'ir2d' : 'ir3d') + '-';
+  var msg = $(p + 'msg');
+  if (btn) btn.disabled = true;
+  if (msg) msg.textContent = '⏳ Saving…';
+  try {
+    var r = await fetch(SET_API, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + sessionToken },
+      body: JSON.stringify({ game: game, settings: settings }) });
+    var d = await r.json().catch(function(){ return {}; });
+    if (r.status === 401){ sessionToken = null; $('boards').classList.add('hidden'); $('sysPanel').classList.add('hidden'); paintGate(); setStatus('⚠️ Session expired — sign in again.'); throw new Error('unauthorized'); }
+    if (!r.ok || !d.settings) throw new Error(d.error || ('http ' + r.status));
+    fillSettings(game, d.settings);
+    var m2 = $(p + 'msg');
+    if (m2) m2.textContent = '✅ Saved — live in the game on its next load.';
+  } catch (e) {
+    if (msg && String(e && e.message) !== 'unauthorized') msg.textContent = '⚠️ Save failed: ' + (e && e.message ? e.message : e);
+  } finally { if (btn) btn.disabled = false; }
+}
+/* color picker <-> hex field sync */
+document.addEventListener('input', function(e){
+  var t = e.target;
+  if (t.classList && t.classList.contains('colorin')){
+    var hex = document.getElementById(t.id + 'Hex');
+    if (hex) hex.value = t.value;
+  } else if (t.id && /Hex$/.test(t.id) && /^#[0-9a-fA-F]{6}$/.test(t.value)){
+    var picker = document.getElementById(t.id.slice(0, -3));
+    if (picker) picker.value = t.value;
+  }
+});
 document.addEventListener('click', async function(e){
   var t = e.target;
+  var saveBtn = t.closest ? t.closest('[data-setsave]') : null;
+  var resetBtn = t.closest ? t.closest('[data-setreset]') : null;
+  if (saveBtn){
+    await saveSettings(saveBtn.getAttribute('data-setsave'), readSettingsForm(saveBtn.getAttribute('data-setsave')), saveBtn);
+    return;
+  }
+  if (resetBtn){
+    var rg = resetBtn.getAttribute('data-setreset');
+    if (!confirm('Reset the ' + rg + ' game settings to the shipped defaults? Colors, difficulty, points and prices all go back to how the game shipped.')) return;
+    await saveSettings(rg, null, resetBtn);
+    return;
+  }
   var setBtn = t.closest ? t.closest('[data-setbtn]') : null;
   var delBtn = t.closest ? t.closest('[data-del]') : null;
   var clrBtn = t.closest ? t.closest('[data-clear]') : null;
