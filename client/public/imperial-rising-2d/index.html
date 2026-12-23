@@ -117,6 +117,20 @@
   #nftAddrInput{flex:1;min-width:0;font-family:inherit;font-size:13px;font-weight:700;color:#ffe2b8;background:rgba(255,255,255,.06);border:1px solid rgba(255,139,61,.5);border-radius:10px;padding:10px;min-height:44px;pointer-events:auto}
   #nftPasteRow .pillbtn{margin-top:0;flex:none}
   #nftStatus{margin-top:10px;font-size:12.5px;line-height:1.55;color:#f3d9c2;text-align:center}
+  /* NFT shop (new collection) — flat comic-panel style, sibling of #nftPanel */
+  #nftShopPanel{margin-top:1.4vh;width:min(92vw,430px);background:rgba(10,5,3,.85);border:1px solid rgba(255,139,61,.55);border-radius:14px;padding:12px;backdrop-filter:blur(3px);box-shadow:0 14px 40px rgba(0,0,0,.45);text-align:left}
+  #nftShopPanel .boardTitle{color:var(--gold)}
+  #nftShopPanel .shopnote{font-size:12.5px;line-height:1.55;color:#f3d9c2;text-align:center;margin-top:6px}
+  #shopGrid2d{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .shopitem2d{background:rgba(255,255,255,.05);border:1px solid rgba(255,139,61,.45);border-radius:12px;padding:10px;text-align:center}
+  .shopitem2d .ic{font-size:26px;line-height:1.1}
+  .shopitem2d .nm{font-weight:900;font-size:12.5px;color:#ffe9b0;margin-top:3px}
+  .shopitem2d .ds{font-size:11px;color:#d9c3a5;line-height:1.35;margin-top:3px;min-height:28px}
+  .shopitem2d .pr{font-size:12.5px;color:var(--gold);font-weight:900;margin-top:4px}
+  .shopitem2d .tag{display:inline-block;font-size:9.5px;font-weight:900;letter-spacing:1px;color:#0d2136;background:#7fd0ff;border-radius:4px;padding:2px 6px;margin-top:5px}
+  .shopitem2d button{width:100%;margin-top:7px;min-height:40px}
+  .shopitem2d button:disabled{opacity:.45;cursor:not-allowed}
+  #shopMsg2d{margin-top:9px;font-size:12.5px;color:#ffd968;text-align:center;min-height:15px}
   #nftItems{margin-top:8px;max-height:264px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
   /* wallet pairing box (the Grand Prix wallet system's desktop / LUNCDash sheet) */
   #walletPairBox{display:none;margin-top:9px;font-size:11px;color:#f3d9c2;text-align:center}
@@ -234,6 +248,12 @@
     <div id="walletPairBox">WalletConnect pairing link — paste it into your wallet's scanner:<br><input id="walletPairUri" readonly><canvas id="walletPairQr" width="180" height="180" style="display:none;margin:8px auto 2px;background:#fff;border-radius:8px"></canvas><div id="walletPairActs" style="display:none;gap:7px;justify-content:center;margin-top:7px;flex-wrap:wrap"><a id="walletPairOpen" href="#" style="text-decoration:none;display:inline-block;cursor:pointer;padding:10px 18px;border-radius:10px;background:#274b3a;color:#d9ffee;font-weight:700">🚀 OPEN LUNCDASH</a><button id="walletPairCopy" type="button">📋 COPY LINK</button></div></div>
     <div id="nftStatus">Connect a wallet to load your on-chain gear — you’ll approve the connection in your wallet app. The game never sends transactions.</div>
     <div id="nftItems"></div>
+  </div>
+  <div id="nftShopPanel">
+    <div class="boardTitle">🛒 IMPERIAL SUPPLY — NEW COLLECTION SHOP</div>
+    <p class="shopnote">Gear from Justin's NEW Imperial Rising collection, minted through the LUNC Dev Studio NFT factory straight into your wallet while you play. The new collection is being set up with Justin as creator — until it opens, every item below is a preview and minting stays off. No fake sales, ever.</p>
+    <div id="shopGrid2d"></div>
+    <div id="shopMsg2d"></div>
   </div>
   <div id="credits">IMPERIAL RISING · A LUNC DEV STUDIO GAME</div>
 </div>
@@ -2553,5 +2573,82 @@ window.ZD = {
 })();
 </script>
 <script src="/t.js" defer></script>
+<script>
+/* ================================================================
+   IMPERIAL RISING 2D — IN-GAME NFT SHOP (new system, Dec 23, 2026)
+   Self-contained block (its own scope) so it never collides with
+   the game or wallet-kit code above. Items render from SHOP_ITEMS;
+   while NEW_COLLECTION is empty the shop is an honest preview —
+   MINT buttons DISABLED, no fake purchases. At handover the paid
+   mint runs the Grand Prix mint-service pattern (player pays with
+   the connected wallet -> the mint service executes -> the NFT
+   lands in the player's wallet, and the NFT panel above reads it).
+   ================================================================ */
+(function(){
+'use strict';
+/* ---- Justin's — set at handover ----
+   ADMIN_WALLET: Justin's wallet — creator/minter/admin of the NEW
+   collection and the only wallet that can sign in to the
+   leaderboard admin panel. PLACEHOLDER test wallet for now (Tom's
+   LUNC Grand Prix game wallet); swap for Justin's real address at
+   handover (here, in the 3D game, in the admin panel, and
+   server-side). NEW_COLLECTION: the NEW collection's CW721
+   contract, created by Justin through the LUNC Dev Studio NFT
+   factory with him as creator. SHOP_MINT_API: the paid-mint sale
+   path endpoint. Both empty until the collection exists. Prices
+   are PREVIEW prices from Tom's lineup — Justin sets finals. */
+var ADMIN_WALLET = 'terra16rh62d8yfm9cr8dhrcf5m8ad7pt6kmrnkvgkvv'; /* Justin's — set at handover (placeholder test wallet for now) */
+var NEW_COLLECTION = ''; /* Justin's — set at handover (new-collection CW721 contract) */
+var SHOP_MINT_API = ''; /* Justin's — set at handover (paid-mint sale path endpoint) */
+var SHOP_ITEMS = [
+  { key:'dominator', icon:'🔫', name:'Dominator Auto Rifle', type:'Weapon', priceLunc:300000, desc:'Full-auto rifle. Damage 22 · Fire Rate 8/s.' },
+  { key:'nova-pulse', icon:'⚡', name:'Nova Pulse Plasma Rifle', type:'Weapon', priceLunc:500000, desc:'Plasma rifle. Damage 34 · Fire Rate 6/s.' },
+  { key:'space-cadet', icon:'🧑‍🚀', name:'Epic Space Cadet', type:'Character', priceLunc:400000, desc:'Epic character. Health 150 · Shield 75.' },
+  { key:'duster-captain', icon:'🤠', name:'Duster Captain', type:'Character', priceLunc:250000, desc:'Veteran of the basin crossings. Health 120 · Shield 50.' },
+  { key:'plasma-grenade', icon:'💣', name:'Plasma Grenade Pack', type:'Grenades', priceLunc:50000, desc:'A pack of plasma grenades for the Duster crowds.' },
+  { key:'shield-cell', icon:'🛡️', name:'Shield Cell', type:'Power', priceLunc:75000, desc:'+25 shield charge, ready when the CORE run gets hot.' },
+  { key:'overcharge-core', icon:'🔆', name:'Overcharge Core', type:'Power', priceLunc:120000, desc:'Weapon overcharge — bonus damage for the whole mission.' },
+  { key:'ammo-crate', icon:'📦', name:'Ammo Crate', type:'Ammo', priceLunc:40000, desc:'A full crate of rounds. Never run dry on Mars.' }
+];
+function shopLive(){ return !!NEW_COLLECTION && !!SHOP_MINT_API; }
+function connectedAddr(){
+  try{ var s = localStorage.getItem('ir2dWallet'); if(s) return s; }catch(e){}
+  var inp = document.getElementById('nftAddrInput');
+  return inp ? inp.value.trim() : '';
+}
+function shopBuy(it){
+  var msg = document.getElementById('shopMsg2d');
+  if(!shopLive()){ msg.textContent = 'Minting is not open yet — the new collection is still being set up.'; return; }
+  if(!connectedAddr()){ msg.textContent = 'Connect your wallet in the NFT panel above first — the NFT lands in that wallet.'; return; }
+  msg.textContent = '⏳ Mint flow for ' + it.name + ' opens with the new collection launch.';
+  /* Handover wiring (Grand Prix mint-service pattern): POST the
+     connected wallet + item key to SHOP_MINT_API; it returns the
+     payment details; the wallet-kit signs the payment; the service
+     mints from NEW_COLLECTION to the player's wallet; then the NFT
+     panel above re-reads the wallet. */
+}
+function renderShop(){
+  var grid = document.getElementById('shopGrid2d');
+  if(!grid) return;
+  var live = shopLive();
+  grid.innerHTML = '';
+  SHOP_ITEMS.forEach(function(it){
+    var d = document.createElement('div'); d.className = 'shopitem2d';
+    d.innerHTML = '<div class="ic">' + it.icon + '</div><div class="nm">' + it.name + '</div>' +
+      '<div class="ds">' + it.desc + '</div>' +
+      '<div class="pr">' + it.priceLunc.toLocaleString() + ' LUNC</div>' +
+      (live ? '' : '<span class="tag">COMING SOON</span>');
+    var b = document.createElement('button'); b.className = 'pillbtn';
+    b.textContent = live ? '🛒 MINT / BUY' : '🔒 MINT — SOON';
+    b.disabled = !live;
+    b.onclick = function(){ shopBuy(it); };
+    d.appendChild(b); grid.appendChild(d);
+  });
+  document.getElementById('shopMsg2d').textContent = live ? '' :
+    'Previews only — minting opens when Justin\u2019s new collection launches.';
+}
+renderShop();
+})();
+</script>
 </body>
 </html>
