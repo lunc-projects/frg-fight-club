@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.45';
+window.GAME_VERSION = '1.0.46';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1320,6 +1320,8 @@ body.playing #tgIslandChip{display:none!important}
 #tgDiosCard .diosCardBody{padding:10px 12px 12px}
 #tgDiosCard .diosProg{font-size:13.5px;font-weight:800;color:#ffe9a8;text-align:center}
 #tgDiosCard .diosBtn{margin-top:10px;font-size:16.5px;letter-spacing:.02em;text-transform:none;line-height:1.3}
+#tgDiosWalletRow{display:block;width:100%;margin-top:12px;padding:11px 12px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:rgba(138,90,18,.28);color:#ffe9a8;font-size:14.5px;font-weight:900;cursor:pointer;text-align:left}
+#tgDiosWalletRow:active{background:rgba(138,90,18,.55)}
 #tgDiosSheet{position:fixed;inset:0;z-index:460;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
 #tgDiosSheet.open{display:flex}
 #tgDiosSheet .diosVaultImg{display:block;width:min(100%,340px);margin:10px auto 0;border-radius:14px;border:2px solid rgba(232,193,90,.65);box-shadow:0 10px 26px rgba(0,0,0,.55)}
@@ -1877,6 +1879,15 @@ body.playing #tgStrip{display:none!important}
            these boosts never leave the game (no wallet mint). -->
       <div id="tgBoostGrid"></div>
       <p class="note hidden" id="tgBoostNote" style="margin-top:6px" data-i="tgBoostNote">⏳ In-game boosts last 45 days from the day you get them — the number is the days left. They live only inside the game and are never sent to your wallet.</p>
+      <!-- GG-FB3E89 (Goliath): 🧩 DIOS SAPO — the wallet door to
+           La Bóveda: one compact tappable row carrying the
+           player's real fragment count. The Dios module paints
+           the label from tgPublic.dios on every state push
+           (exactly like the home card's #tgDiosProg) and the tap
+           opens the Vault sheet (window.__tgDiosOpen). The
+           fragments themselves live in the Vault — this row is
+           only the door + the count. -->
+      <button type="button" id="tgDiosWalletRow">🧩 Mis piezas del Dios Sapo: …</button>
       <!-- GG-2DFBA4: FONDOS · BACKGROUND SKINS — the new
            collectible category: 100 arena backdrops (catalog in
            the backgrounds module near the end of the page). This
@@ -8823,7 +8834,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'diosdrop-1';
+const PVP_BUILD = 'fb3e89-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -22844,6 +22855,7 @@ ffmsRender();
   var sheet = document.getElementById('tgDiosSheet');
   if (!card || !sheet) return;
   var progEl = document.getElementById('tgDiosProg');
+  var walRow = document.getElementById('tgDiosWalletRow');
   var openBtn = document.getElementById('tgDiosOpenBtn');
   var titleEl = document.getElementById('tgDiosSheetTitle');
   var storyEl = document.getElementById('tgDiosStory');
@@ -22869,6 +22881,8 @@ ffmsRender();
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   var ES = {
     cardBtn: '🏆 El Dios Sapo puede ser tuyo — la casa paga 100 GRAM por él',
+    wal: '🧩 Mis piezas del Dios Sapo: {m} ›',
+    walWait: '🧩 Mis piezas del Dios Sapo: …',
     prog: 'Piezas en circulación: {c}/100 · Tú tienes: {m}',
     progDone: '👑 El Dios Sapo ya fue reclamado por {n}',
     title: '🐸 LA BÓVEDA DEL DIOS SAPO',
@@ -22897,6 +22911,8 @@ ffmsRender();
   };
   var EN = {
     cardBtn: '🏆 The God Frog can be yours — the house pays 100 GRAM for it',
+    wal: '🧩 My Dios Sapo pieces: {m} ›',
+    walWait: '🧩 My Dios Sapo pieces: …',
     prog: 'Pieces in circulation: {c}/100 · You have: {m}',
     progDone: '👑 The God Frog was already claimed by {n}',
     title: '🐸 THE GOD FROG VAULT',
@@ -22939,6 +22955,14 @@ ffmsRender();
     if (face && Array.isArray(face.mine)) return face.mine;
     return [];
   }
+  /* GG-FB3E89: the wallet row's count — the server's own face
+     count when it rides the push, else the face's mine list
+     length, else 0. Never invented page-side. */
+  function myCount(){
+    if (!face) return 0;
+    if (face.count != null) return Math.floor(Number(face.count) || 0);
+    return Array.isArray(face.mine) ? face.mine.length : 0;
+  }
   function myListedPieces(){
     var out = {};
     if (view && Array.isArray(view.myListings)) view.myListings.forEach(function(l){ if (l.status === 'live') out[Math.floor(Number(l.piece) || 0)] = true; });
@@ -22947,6 +22971,10 @@ ffmsRender();
   function renderCard(){
     var d = S();
     if (openBtn) openBtn.textContent = d.cardBtn;
+    /* GG-FB3E89: the wallet row rides the same repaint — the
+       placeholder until the first face lands, then the real
+       count on every push. */
+    if (walRow) walRow.textContent = !face ? d.walWait : d.wal.replace('{m}', String(myCount()));
     if (!progEl) return;
     if (!face) { progEl.textContent = '🧩 …'; return; }
     progEl.textContent = face.redeemed
@@ -23054,6 +23082,7 @@ ffmsRender();
   function closeSheet(){ sheet.classList.remove('open'); }
   window.__tgDiosOpen = openSheet;
   if (openBtn) openBtn.addEventListener('click', openSheet);
+  if (walRow) walRow.addEventListener('click', openSheet);
   if (closeBtn) closeBtn.addEventListener('click', closeSheet);
   sheet.addEventListener('click', function(e){ if (e.target === sheet) closeSheet(); });
   if (sellBtn) sellBtn.addEventListener('click', function(){
