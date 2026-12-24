@@ -206,6 +206,16 @@
   .shopitem .si-tag{display:inline-block;font-size:10px;font-weight:900;letter-spacing:1px;color:#0d2136;background:#7fd0ff;border-radius:4px;padding:2px 6px;margin-top:6px}
   .shopitem button{width:100%;margin-top:8px;padding:10px 4px;font-size:12.5px}
   .shopitem button:disabled{opacity:.45;cursor:not-allowed}
+  /* ---- level select grid ---- */
+  #levelGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:8px}
+  .lvbtn{background:rgba(46,20,8,.9);border:1.6px solid rgba(255,150,80,.5);color:#ffe9d2;border-radius:8px;
+    padding:9px 3px 7px;font-weight:900;font-size:12px;cursor:pointer;text-align:center;line-height:1.25}
+  .lvbtn small{display:block;font-size:8.5px;font-weight:700;color:#ffb27a;letter-spacing:.4px;margin-top:2px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lvbtn.sel{background:#f5c542;color:#241a00;border-color:#ffe9a3}
+  .lvbtn.sel small{color:#5a3c00}
+  .lvbtn.done{border-color:#8fce6a}
+  .lvbtn.locked{opacity:.42;cursor:not-allowed;border-style:dashed}
 </style>
 <script defer src="/_vercel/insights/script.js"></script>
 </head>
@@ -241,9 +251,14 @@
   <h2>MARS WALKING SHOOTER — FIRST PERSON</h2>
   <div id="announce"></div>
   <div id="herocard"><img src="hero.jpg" alt="Imperial Rising commander"><div class="cap">YOUR COMMANDER ON MARS</div></div>
-  <div class="panel">
-    <h3>🎯 OPERATION RED DUNE — LEVEL 1</h3>
-    <p>☠ Kill all <b>17 hostiles</b> in the Mars outpost ruins.<br>🟠 The CORE shield drops at 17 kills — seize the CORE to finish.<br>⛵ Ride the skiff across the dust basin. Watch the banks — Dusters push in from the sides. Turn!<br>🗺 The map's pulsing 🔴 marks the CORE, 🟠 dots are hostiles — the arrow is you. Enemies show themselves before they reach you: they gather at their posts and come in waves, never out of nowhere.</p>
+  <div class="panel" id="missionPanel">
+    <h3 id="missionTitle">🎯 LEVEL 1 — COLONY OUTSKIRTS</h3>
+    <p id="missionBody">☠ Kill all <b>17 hostiles</b> in the Mars outpost ruins.<br>🟠 The CORE shield drops when the last hostile falls — seize the CORE to finish.<br>⛵ Ride the skiff across the dust basin. Watch the banks — Dusters push in from the sides. Turn!<br>🗺 The map's pulsing 🔴 marks the CORE, 🟠 dots are hostiles — the arrow is you. Enemies show themselves before they reach you: they gather at their posts and come in waves, never out of nowhere.</p>
+  </div>
+  <div class="panel" id="levelPanel">
+    <h3>🗺 LEVELS — 20 SCENES OF MARS</h3>
+    <div id="levelGrid"></div>
+    <p id="levelHint" style="font-size:12.5px;margin-top:8px">Clear a level to unlock the next. Your progress is saved on this device.</p>
   </div>
   <div class="panel" id="fighterPanel">
     <h3>🎖 MY IMPERIAL RISING NFTs</h3>
@@ -315,6 +330,7 @@
     <div class="scoremsg"></div>
   </div>
   <button class="gbtn gold" id="againbtn" style="margin-top:14px;font-size:16px;padding:12px 30px">↻ PLAY AGAIN</button>
+  <button class="gbtn gold" id="nextbtn" style="margin-top:10px;font-size:16px;padding:12px 30px;display:none">▶ NEXT LEVEL</button>
 </div>
 <div class="screen" id="dead">
   <h1>☠ YOU DIED</h1>
@@ -431,12 +447,15 @@ const IRSET_API=(location.hostname==='luncdevstudio.com'||location.hostname.ends
   ? '/api/luna-games?irsettings=1&game=imperial-rising-walker'
   : 'https://frg-fight-club.vercel.app/api/luna-games?irsettings=1&game=imperial-rising-walker';
 let maxClose=4; /* how many hostiles engage at once — IRSET.waveSize scales it */
+let CUR_SKY=null; /* set by the level system: a level's own sky wins over the
+   panel sky colors (20 scenes, each with its own sky); the panel colors stay
+   the fallback when no level has been applied yet */
 function applySettings(){
   document.documentElement.style.setProperty('--ir-accent',IRSET.accent);
   const an=document.getElementById('announce');
   if(an){ if(IRSET.announcement){ an.textContent='📣 '+IRSET.announcement; an.style.display='block'; }
     else an.style.display='none'; }
-  paintSky(IRSET.skyTop,IRSET.skyHorizon);
+  paintSky(CUR_SKY?CUR_SKY.top:IRSET.skyTop, CUR_SKY?CUR_SKY.horizon:IRSET.skyHorizon);
   maxClose=Math.max(2,Math.min(8,Math.round(4*IRSET.waveSize)));
   let changed=false;
   for(const it of SHOP_ITEMS){ const p=IRSET.prices[it.key];
@@ -1749,7 +1768,9 @@ const G={ screen:'brief', hp:665, maxHp:665, ammo:226, bombs:14, frg:5.2, lunc:5
   fighter:null, mult:1, onRaft:false, vy:0, groundY:0, bobT:0, hurtT:0 };
 const player={ pos:new THREE.Vector3(0,0,33), vel:new THREE.Vector3() };
 const enemies=[];
-const SPAWN_TABLE=[
+/* per-level difficulty scaling, set by the level system (applyLevel) */
+const LVL={ hpMul:1, spdMul:1, ammo:226, bombs:14 };
+let SPAWN_TABLE=[
   /* kind, triggerZ (spawn when player z < trigger; null = pre-placed post,
      there from the first frame), variant/trooper, x, z.
      FAIR-SPAWN GEOMETRY (Tom, Nov 11: enemies "pop up all around you and you
@@ -1778,8 +1799,8 @@ function spawnEnemy(kind,variant,x,z){
   f.g.position.set(x,0,z); scene.add(f.g);
   const captain=(kind!=='trooper'&&variant===4); /* hero-colored Duster: tougher */
   const e={...f,kind,variant,x,z,dead:0,ph:rr(0,9),hold:false,
-    hp:Math.round((kind==='trooper'?102:(captain?150:68))*IRSET.enemyHealth),
-    speed:(kind==='trooper'?1.35:(captain?1.12:rr(1.02,1.48)))*IRSET.enemySpeed,
+    hp:Math.round((kind==='trooper'?102:(captain?150:68))*IRSET.enemyHealth*LVL.hpMul),
+    speed:(kind==='trooper'?1.35:(captain?1.12:rr(1.02,1.48)))*IRSET.enemySpeed*LVL.spdMul,
     shotCd:rr(1.4,2.6), atkCd:0, flash:0, hitGround:false, recoil:0, lunge:0};
   enemies.push(e); return e;
 }
@@ -2647,8 +2668,9 @@ function completeMission(){
   G.orbTaken=true; G.screen='end'; SFX.orb();
   setScope(false); scopeHold=false; scopeOvEl.style.display='none'; crossEl.style.display='';
   playerFig.visible=false; updateEdgeWarn();
+  unlockNext();   /* level system: clearing this level opens the next */
   const sc=finalScore();
-  $('endscore').innerHTML='SCORE <b style="color:#ffd968">'+sc+'</b> · ⏱ '+fmtTime(G.time)+
+  $('endscore').innerHTML='🏁 LEVEL '+CUR_LEVEL+' — '+LEVELS[CUR_LEVEL-1].name+' COMPLETE<br>SCORE <b style="color:#ffd968">'+sc+'</b> · ⏱ '+fmtTime(G.time)+
     '<br>☠ '+G.kills+' kills · FRG '+G.frg.toFixed(1)+' pts · LUNC '+Math.round(G.lunc)+' pts'+
     (G.fighter?'<br>🎖 NFT: '+G.fighter.name+(G.fighter.sub?' ('+G.fighter.sub+')':''):'<br>🎖 NFT: Standard Commander');
   armScoreBox(sc);
@@ -3019,13 +3041,257 @@ async function shopBuy(it){
 }
 renderShop();
 
+/* =====================================================================
+   20 LEVELS — 20 SCENES OF MARS (Dec 23, 2026, Tom's order)
+   One world, twenty scenes: a data-driven LEVELS table re-skins the
+   shared world per level — sky, fog, sun, ground/floor/water tints,
+   dust, exposure — and swaps in a per-level prop group, while the
+   spawn table is rebuilt from a fixed pool of fair-spawn posts with a
+   per-level hostile mix that scales up the arc. Clear a level to
+   unlock the next; progress lives in localStorage on the device.
+   The engine, controls, HUD, wallet, shop and NFT logic are untouched:
+   the score still feeds the same leaderboard exactly as before. */
+const POSTS=[
+  /* [triggerZ, x, z] — the fair-spawn post pool, in march order. The
+     first two are pre-placed posts (trigger null); every other post's
+     trigger sits ~15 m before it, and the spawn loop's 14 m bubble +
+     frontal-arc rules still gate every materialisation. */
+  [null,-4.2,19],[null,4.6,18.6],
+  [30.5,-4.6,15.5],[29,-6.9,14.5],[25.5,5,10.5],[23,0,8],[18.5,6.9,3.5],
+  [12,-8.6,-3],[8,-3.4,-6.5],[6,8.6,-9],[4,10.3,-11],[1,-8.6,-14],
+  [-2,8.6,-17],[-5,0.5,-19.5],
+  [-8.6,-6.2,-23.6],[-8.6,6.2,-23.6],[-9.5,3.2,-24.5],[-13,-3.8,-28.5],
+  [-15,-4.5,-30],[-16,-9.6,-31],[-18,7.6,-33],[-20,4.8,-35],
+  [-24,-7.8,-38.5],[-27.5,0,-42.5],[-29.5,2.2,-44],
+];
+const LVBASE={ skyTop:'#38160a', skyHorizon:'#f2a65e', fog:.016, sun:'#ffc38a', sunI:2.6,
+  ambC:'#f2ddc4', ambI:.22, hemiC:'#ffd9b0', hemiI:.95, rim:'#2affd8', rimI:.9, expo:1.12,
+  glow:1, ground:'#ffffff', floorA:'#ffffff', floorB:'#ffffff', basin:'#6e4525',
+  water:'#ffffff', dust:'#e8a06a', dustO:.5, props:null };
+const LEVELS=[
+ { name:'COLONY OUTSKIRTS', mix:{sk:10}, props:null,
+   obj:'☠ Clear the outskirts patrol — Skitters only, a warm-up.<br>🟠 The CORE shield drops when the last hostile falls — seize the CORE to finish.<br>⛵ Ride the skiff across the dust basin. Watch the banks — they push in from the sides. Turn!' },
+ { name:'DUST FLATS', mix:{sk:9,st:2}, props:'sand', skyTop:'#4a2008', skyHorizon:'#ffb877', fog:.021, dustO:.78, ground:'#e6c298',
+   obj:'☠ Dust so thick you can taste it — and the first Stalkers are walking it.<br>🟠 Clear them all, then take the CORE.' },
+ { name:'RED CANYON', mix:{sk:9,st:3}, props:'spires', skyTop:'#571f0c', skyHorizon:'#ff9a4e', ground:'#d99a68', sun:'#ffa860',
+   obj:'☠ The canyon walls close in and the tripod Stalkers own the shadows.<br>🟠 Clear the canyon, then take the CORE.' },
+ { name:'CRYSTAL FIELDS', mix:{sk:8,st:3,cb:2}, props:'crystals', skyTop:'#1c2a3a', skyHorizon:'#7fe8d8', fog:.013, ground:'#b9cdc2', rimI:1.3,
+   obj:'☠ Teal crystal country — and the first Crystalbacks are grazing in it. Their cores burn: keep moving.<br>🟠 Clear the field, then take the CORE.' },
+ { name:'STORM FRONT', mix:{sk:9,st:3,cb:2}, props:'wreckage', skyTop:'#2a1408', skyHorizon:'#8a5a34', fog:.03, dustO:.95, sunI:1.6, expo:1.0, glow:.5,
+   obj:'☠ A dust storm is swallowing the basin. Shapes in the murk are not rocks.<br>🟠 Clear the front, then take the CORE — if you can find it.' },
+ { name:'NIGHT WATCH', mix:{sk:8,st:4,cb:2}, props:'lamps', skyTop:'#060a18', skyHorizon:'#2a3a5e', fog:.015, sun:'#8fb4ff', sunI:.7, ambI:.12, hemiI:.4, expo:.95, glow:.12, ground:'#8d99b5', dust:'#7d8aa5', dustO:.3,
+   obj:'☠ Mars by moonlight. The lamps are lit, the patrol is awake, and their eyes glow first.<br>🟠 Clear the night watch, then take the CORE.' },
+ { name:'CRATER BASIN', mix:{sk:9,st:4,cb:2}, props:'craters', skyTop:'#40200e', skyHorizon:'#f7b96a', ground:'#cfa06c',
+   obj:'☠ Old impact scars, fresh hostiles. The basin floor is a killing bowl.<br>🟠 Clear the bowl, then take the CORE.' },
+ { name:'DERELICT WRECK SITE', mix:{sk:8,st:4,cb:2,wd:1}, props:'wreck', skyTop:'#33200f', skyHorizon:'#d99a58', ground:'#c2a075',
+   obj:'☠ A crashed hauler, picked clean — except for its guards. The first Sentinel Warden walks here.<br>🟠 Clear the wreck, then take the CORE.' },
+ { name:'CAVERN MOUTH', mix:{sk:8,st:5,cb:3}, props:'cavern', skyTop:'#0a1410', skyHorizon:'#3f8a6e', fog:.022, sunI:1.5, ambI:.15, rimI:1.5, expo:1.0, ground:'#93ad9d', dust:'#5f8a72',
+   obj:'☠ Something dug this hole, and it was not us. The dark under the arch is full of eyes.<br>🟠 Clear the cavern mouth, then take the CORE.' },
+ { name:'COLONY STREETS', mix:{sk:8,st:4,cb:3,wd:1}, props:'streets', skyTop:'#4a2410', skyHorizon:'#ffc98a',
+   obj:'☠ House to house through the old streets — crates and barricades, theirs and ours.<br>🟠 Clear the streets, then take the CORE.' },
+ { name:'REFINERY YARD', mix:{sk:8,st:5,cb:3,wd:1}, props:'refinery', skyTop:'#3a1c0c', skyHorizon:'#ff9a3d', sun:'#ffb060', ground:'#d8a878',
+   obj:'☠ Fuel tanks and hot pipes. The yard crew is hostile and the Crystalbacks like the heat.<br>🟠 Clear the yard, then take the CORE.' },
+ { name:'SOLAR FARM', mix:{sk:8,st:5,cb:3,wd:1}, props:'solar', skyTop:'#2a3a55', skyHorizon:'#ffe9b0', sun:'#fff0d0', sunI:3.0, ambI:.3, hemiI:1.1, expo:1.18, ground:'#e0d3ac', dust:'#d8c9a0', dustO:.35,
+   obj:'☠ High noon on the panel fields — nowhere to hide, for either side.<br>🟠 Clear the farm, then take the CORE.' },
+ { name:'LANDING PAD', mix:{sk:8,st:5,cb:4,wd:1}, props:'pad', skyTop:'#241a2e', skyHorizon:'#b07fe0', sun:'#d8b4ff', sunI:1.8, ground:'#b3a3c9', dust:'#a58fc0',
+   obj:'☠ Violet dusk over the pad. Whatever landed here did not leave.<br>🟠 Clear the pad, then take the CORE.' },
+ { name:'FROZEN EDGE', mix:{sk:8,st:5,cb:4,wd:1}, props:'ice', skyTop:'#2e4055', skyHorizon:'#cfe8ff', fog:.018, sun:'#d8ecff', sunI:1.8, ambC:'#dfeaf5', ground:'#eef4f8', floorA:'#dfe9f0', floorB:'#d5e2ec', basin:'#5d7484', water:'#bcd9ea', dust:'#e8f2fa', dustO:.4, glow:.6,
+   obj:'☠ The polar edge — ice in the regolith and breath in your helmet. They do not feel the cold.<br>🟠 Clear the edge, then take the CORE.' },
+ { name:'ASH WASTES', mix:{sk:8,st:6,cb:4,wd:1}, props:'ash', skyTop:'#1c1c20', skyHorizon:'#6e6a62', fog:.02, sun:'#b8b0a4', sunI:1.4, ambC:'#c9c2b4', ground:'#b0aca2', floorA:'#a09c92', floorB:'#98948a', basin:'#4c4438', dust:'#9a958a', dustO:.6, glow:.3,
+   obj:'☠ Grey on grey where the burn went through. Embers still glow — some of them move.<br>🟠 Clear the wastes, then take the CORE.' },
+ { name:'CANYON BRIDGES', mix:{sk:8,st:6,cb:4,wd:1}, props:'spires', skyTop:'#571f0c', skyHorizon:'#ffb347', ground:'#d99a68', dustO:.7,
+   obj:'☠ Back in the red rock, deeper in. The bridges above are older than the colony.<br>🟠 Clear the canyon, then take the CORE.' },
+ { name:'HIVE HOLLOW', mix:{sk:7,st:6,cb:4,wd:2,al:1}, props:'hive', skyTop:'#140a18', skyHorizon:'#5e2a6e', fog:.02, sun:'#c99ae0', sunI:1.5, ambI:.15, ground:'#a58bb5', dust:'#7d6390',
+   obj:'☠ Nests. Egg sacs. And an ALPHA Crystalback guarding the hollow — the biggest thing on Mars.<br>🟠 Clear the hive, then take the CORE.' },
+ { name:'DEFENSE BATTERY', mix:{sk:8,st:6,cb:5,wd:2}, props:'battery', skyTop:'#33231a', skyHorizon:'#d8c9a0', sun:'#ffe9c0', ground:'#dcc7a0',
+   obj:'☠ The old guns still stand — and two Wardens walk the battery line.<br>🟠 Clear the battery, then take the CORE.' },
+ { name:'THE BREACH', mix:{sk:7,st:7,cb:5,wd:2,al:1}, props:'breach', skyTop:'#200806', skyHorizon:'#a83c14', fog:.028, dustO:.95, sun:'#ff7a40', sunI:1.8, expo:1.0, ground:'#c98a5e', glow:.4,
+   obj:'☠ The wall is down and everything on Mars is coming through it. An ALPHA walks the breach.<br>🟠 Hold the line, clear them all, then take the CORE.' },
+ { name:'COLONY CORE', mix:{sk:9,st:7,cb:6,wd:2,al:1}, props:'core', skyTop:'#10060a', skyHorizon:'#ff5a2a', fog:.02, sun:'#ff9a50', sunI:2.2, expo:1.05, ground:'#d8a075', glow:.5,
+   obj:'☠ THE FINAL STAND. Every hostile on the planet, one gate, one CORE — and the ALPHA at the end of it.<br>🟠 Clear them ALL, commander, and take the CORE home.' },
+];
+for(const L of LEVELS) for(const k in LVBASE) if(L[k]===undefined) L[k]=LVBASE[k];
+
+/* hostile-mix → spawn table: posts spread evenly along the march,
+   heavy kinds placed deep (Wardens on plaza posts, the ALPHA last) */
+function buildTable(L){
+  const mix=L.mix, n=(mix.sk||0)+(mix.st||0)+(mix.cb||0)+(mix.wd||0)+(mix.al||0);
+  const idx=[];
+  for(let i=0;i<n;i++) idx.push(Math.round(i*(POSTS.length-1)/Math.max(1,n-1)));
+  for(let i=1;i<n;i++) if(idx[i]<=idx[i-1]) idx[i]=idx[i-1]+1;
+  const kinds=new Array(n).fill('sk'); const rem={...mix};
+  if(rem.al){ kinds[n-1]='al'; rem.al--; }
+  for(let i=n-1;i>=0&&(rem.wd||0)>0;i--) if(kinds[i]==='sk'&&idx[i]>=14){ kinds[i]='wd'; rem.wd--; }
+  for(let i=n-1;i>=0&&(rem.wd||0)>0;i--) if(kinds[i]==='sk'){ kinds[i]='wd'; rem.wd--; }
+  const spread=(key,from)=>{ const cand=[];
+    for(let i=from;i<n;i++) if(kinds[i]==='sk') cand.push(i);
+    let left=rem[key]||0;
+    while(left>0&&cand.length){ const j=cand.splice(Math.floor(cand.length/2),1)[0]; kinds[j]=key; left--; } };
+  spread('cb',Math.floor(n*.35)); spread('st',Math.floor(n*.2));
+  let skAlt=0;
+  return idx.map((pi,i)=>{ const p=POSTS[pi], k=kinds[i];
+    if(k==='wd') return ['trooper',p[0],0,p[1],p[2]];
+    const v=k==='st'?1:k==='cb'?2:k==='al'?4:(skAlt++%2?3:0);
+    return ['zed',p[0],v,p[1],p[2]]; });
+}
+
+/* ---------------- per-level prop sets ----------------
+   Visual only, never solid: set pieces parked at the zone edges and
+   out of the march lane, one group per level, toggled on apply. */
+const lvlGroups=LEVELS.map(()=>{ const g=new THREE.Group(); g.visible=false; scene.add(g); return g; });
+function pm(g,geo,mat,x,y,z,o={}){ const m=new THREE.Mesh(geo,mat);
+  m.position.set(x,y,z); if(o.rx)m.rotation.x=o.rx; if(o.ry)m.rotation.y=o.ry; if(o.rz)m.rotation.z=o.rz;
+  m.castShadow=true; m.receiveShadow=true; g.add(m); return m; }
+function crystalCluster(g,x,z,hex,s){ const m=crysMat(hex);
+  shard(g,m,.34*s,2.6*s,x,1.1*s,z,.12,.08); shard(g,m,.24*s,1.9*s,x+.5*s,.8*s,z+.3*s,-.06,.3);
+  shard(g,m,.2*s,1.4*s,x-.45*s,.55*s,z-.25*s,.2,-.25); }
+const PROP_BUILDERS={
+  sand(g){ const m=new THREE.MeshStandardMaterial({color:0xd8ab74,roughness:1,flatShading:true});
+    for(const [x,z,s] of [[-12.5,20,3],[13,-6,3.6],[-13,-32,3.2],[12.5,34,2.6]])
+      pm(g,new THREE.SphereGeometry(s,10,7),m,x,-s*.62,z).scale.y=.45; },
+  spires(g){ const m=rockMat(0x8a4520);
+    for(const [x,z,h] of [[-14,16,7],[14.5,-2,8.5],[-14.5,-30,7.5],[13.5,-42,6.5],[-7.3,-44.8,3.4],[7.4,36.5,3]])
+      pm(g,new THREE.ConeGeometry(1.5,h,7),m,x,h/2-.2,z,{ry:rr(0,3)}); },
+  crystals(g){ for(const [x,z] of [[-7.4,26],[7.6,14],[-9.8,-6],[9.9,-17],[-8.9,-27],[8.7,-39],[0,36.8]])
+      crystalCluster(g,x,z,0x1de9c8,rr(.9,1.3)); },
+  wreckage(g){ for(const [x,z,ry] of [[-7,24,.4],[7.2,9,-.3],[-9.5,-13,.8],[9.6,-29,-.5]])
+      pm(g,new THREE.CylinderGeometry(.09,.13,4.6,7),M.rust,x,1.7,z,{rz:.5,ry});
+    for(const [x,z] of [[6.8,30],[-9.7,-20]]) pm(g,new THREE.BoxGeometry(1.6,.5,1.1),M.rust,x,.25,z,{ry:rr(0,3)}); },
+  lamps(g){ const bulb=new THREE.MeshStandardMaterial({color:0xffe9b0,emissive:0xffc46b,emissiveIntensity:2.2,roughness:.3});
+    for(const [x,z] of [[-7.6,28],[7.6,17],[-10.6,-8],[10.6,-19],[-9.8,-33],[9.8,-41]]){
+      pm(g,new THREE.CylinderGeometry(.07,.1,3.1,7),M.darkMetal,x,1.55,z);
+      pm(g,new THREE.SphereGeometry(.17,10,8),bulb,x,3.2,z); } },
+  craters(g){ const m=new THREE.MeshStandardMaterial({color:0x3d1e0c,roughness:1});
+    for(const [x,z,r] of [[-4.5,23,2.1],[5.2,5.5,1.7],[0,-12,2.4],[-5.5,-27,1.9],[4.2,-37,2.2]])
+      pm(g,new THREE.CylinderGeometry(r,r*.92,.07,18),m,x,.035,z); },
+  wreck(g){ pm(g,new THREE.BoxGeometry(5.5,1.6,2.4),M.rust,-8.6,1.1,-27,{ry:.5,rz:.16});
+    pm(g,new THREE.BoxGeometry(3.8,1.2,2),M.rust,8.8,.8,-36,{ry:-.4,rz:-.1});
+    pm(g,new THREE.TorusGeometry(1.7,.22,8,18),M.darkMetal,7.6,.7,16,{rx:.9,ry:.4});
+    pm(g,new THREE.CylinderGeometry(.5,.5,3.4,10),M.rust,-7.4,.5,30,{rz:1.35,ry:.3});
+    pm(g,new THREE.BoxGeometry(2.2,.9,1.4),M.darkMetal,9.5,.45,-15,{ry:.9}); },
+  cavern(g){ pm(g,new THREE.BoxGeometry(4.6,1.1,1.6),rockMat(0x4a3423),-3.4,5.6,-22.6,{rz:.04});
+    pm(g,new THREE.BoxGeometry(4.6,1.1,1.6),rockMat(0x4a3423),3.4,5.6,-22.6,{rz:-.04});
+    pm(g,new THREE.BoxGeometry(2.6,3.4,1.5),rockMat(0x54382a),-6.2,1.7,-22.6);
+    pm(g,new THREE.BoxGeometry(2.6,3.4,1.5),rockMat(0x54382a),6.2,1.7,-22.6);
+    crystalCluster(g,-8.8,-26,0x2affd8,1.1); crystalCluster(g,8.9,-37,0x2affd8,.95); crystalCluster(g,-7.2,31,0x2affd8,.8); },
+  streets(g){ for(const [x,z,ry] of [[-7.3,25,.2],[7.4,13,-.15],[-10.2,-4,.5],[10.3,-16,-.4],[-9.6,-30,.3],[9.7,-38,-.2]]){
+      pm(g,new THREE.BoxGeometry(1.15,1.15,1.15),M.wood,x,.58,z,{ry});
+      pm(g,new THREE.BoxGeometry(1.15,1.15,1.15),M.wood,x,1.72,z,{ry:ry+.4}); }
+    for(const [x,z] of [[-3.2,-25.5],[4.1,-34]]) pm(g,new THREE.BoxGeometry(2.4,1.05,.5),M.rust,x,.53,z,{ry:rr(-.3,.3)}); },
+  refinery(g){ for(const [x,z] of [[-13.5,-26],[13.5,-33],[-13.8,8]]){
+      pm(g,new THREE.CylinderGeometry(1.7,1.7,5.6,14),M.rust,x,2.8,z);
+      pm(g,new THREE.SphereGeometry(1.7,14,10),M.rust,x,5.6,z).scale.y=.55; }
+    pm(g,new THREE.CylinderGeometry(.34,.34,17,10),M.darkMetal,0,4.9,-30,{rz:Math.PI/2});
+    pm(g,new THREE.BoxGeometry(2.4,1.6,1.6),panelMat(),9.9,.8,-24.5,{ry:.3}); },
+  solar(g){ const m=new THREE.MeshStandardMaterial({color:0x1a2f4a,roughness:.3,metalness:.7});
+    for(const [x,z,ry] of [[-13.5,18,.4],[13.5,10,-.4],[-13.5,-8,.4],[13.5,-16,-.4],[-13.5,-28,.4],[13.5,-36,-.4]]){
+      pm(g,new THREE.CylinderGeometry(.09,.12,1.3,7),M.darkMetal,x,.65,z);
+      pm(g,new THREE.BoxGeometry(3.1,.09,2.1),m,x,1.6,z,{rx:-.5,ry}); } },
+  pad(g){ const bulb=new THREE.MeshStandardMaterial({color:0xd8b4ff,emissive:0xb07fe0,emissiveIntensity:1.8,roughness:.3});
+    for(const [x,z] of [[-9.9,-23.5],[9.9,-23.5],[-9.9,-44.5],[9.9,-44.5]]){
+      pm(g,new THREE.CylinderGeometry(.08,.11,2.4,7),M.darkMetal,x,1.2,z);
+      pm(g,new THREE.SphereGeometry(.15,10,8),bulb,x,2.5,z); }
+    pm(g,new THREE.BoxGeometry(3.6,.8,1.8),panelMat(),-12.8,.4,-30,{ry:.2});
+    pm(g,new THREE.BoxGeometry(2.6,.6,1.4),M.darkMetal,12.9,.3,-20,{ry:-.3}); },
+  ice(g){ for(const [x,z] of [[-7.5,27],[7.7,12],[-9.9,-9],[10,-22],[-9,-35],[8.8,-43]])
+      crystalCluster(g,x,z,0xbfe8ff,rr(.9,1.25));
+    pm(g,new THREE.ConeGeometry(1.3,3.4,7),rockMat(0xaac4d4),-13.8,1.5,-30); pm(g,new THREE.ConeGeometry(1.1,2.8,7),rockMat(0xaac4d4),13.9,1.25,20); },
+  ash(g){ const m=rockMat(0x5d5a54);
+    for(const [x,z,h] of [[-13.8,14,5.5],[14,-14,6.5],[-14.2,-36,5],[7.5,36,2.6]])
+      pm(g,new THREE.ConeGeometry(1.4,h,7),m,x,h/2-.2,z,{ry:rr(0,3)});
+    crystalCluster(g,-8.8,-28,0xff5a1a,.8); crystalCluster(g,9,-40,0xff5a1a,.7); },
+  hive(g){ const nest=new THREE.MeshStandardMaterial({color:0x3d2438,roughness:1,flatShading:true});
+    const egg=new THREE.MeshStandardMaterial({color:0xc9a86a,emissive:0x7a4d10,emissiveIntensity:.5,roughness:.4});
+    for(const [x,z,s] of [[-8.6,-26,1.6],[8.8,-31,1.9],[-7.6,20,1.3],[9.5,-16,1.4],[0,-44.8,1.5]]){
+      pm(g,new THREE.SphereGeometry(s,10,7),nest,x,-s*.35,z).scale.y=.62;
+      for(let i=0;i<3;i++) pm(g,new THREE.SphereGeometry(.22,8,6),egg,x+rr(-.7,.7)*s*.6,s*.28,z+rr(-.7,.7)*s*.6); } },
+  battery(g){ for(const [x,z,ry] of [[-8.9,-25,.7],[8.9,-25,-.7],[-8.9,-43,2.4],[8.9,-43,-2.4]]){
+      pm(g,new THREE.CylinderGeometry(.85,1.05,1,12),M.darkMetal,x,.5,z);
+      pm(g,new THREE.BoxGeometry(.34,.34,2.6),M.darkMetal,x,1.55,z,{rx:-.35,ry}); }
+    pm(g,new THREE.BoxGeometry(2.6,1.7,1.2),panelMat(),-12.9,.85,-34,{ry:.15});
+    pm(g,new THREE.BoxGeometry(2.6,1.7,1.2),panelMat(),12.9,.85,-12,{ry:-.15}); },
+  breach(g){ pm(g,new THREE.BoxGeometry(4.2,1.5,1.2),M.concDark,-5.5,.8,-44.6,{ry:.35,rz:.2});
+    pm(g,new THREE.BoxGeometry(3.4,1.2,1.1),M.concDark,6.1,.6,-44.2,{ry:-.5,rz:-.14});
+    pm(g,new THREE.BoxGeometry(2,1,1.4),M.rust,-9.6,.5,-19,{ry:.7});
+    crystalCluster(g,8.9,-29,0xff7a1a,.9); crystalCluster(g,-8.7,-37,0xff7a1a,.8); },
+  core(g){ for(const [x,z] of [[-9.7,-24.5],[9.7,-24.5],[-9.7,-44.5],[9.7,-44.5]]){
+      pm(g,new THREE.BoxGeometry(.8,4.4,.8),M.darkMetal,x,2.2,z);
+      pm(g,new THREE.BoxGeometry(.95,.5,.95),M.gold,x,4.55,z); }
+    crystalCluster(g,-7.6,29,0x1de9c8,1); crystalCluster(g,7.7,18,0xffb03a,.9); crystalCluster(g,0,36.8,0x1de9c8,.85); },
+};
+LEVELS.forEach((L,i)=>{ if(L.props&&PROP_BUILDERS[L.props]) PROP_BUILDERS[L.props](lvlGroups[i]); });
+
+/* ---------------- level state + apply ---------------- */
+let CUR_LEVEL=1, UNLOCKED=1;
+try{ UNLOCKED=clamp(parseInt(localStorage.getItem('irUnlocked')||'1',10)||1,1,20);
+     CUR_LEVEL=clamp(parseInt(localStorage.getItem('irLevel')||String(UNLOCKED),10)||UNLOCKED,1,UNLOCKED); }catch(e){}
+const hemiLight=scene.children.find(o=>o.isHemisphereLight);
+const sunSprites=scene.children.filter(o=>o.isSprite&&o.scale.x>=30)
+  .map(o=>({m:o.material,base:o.material.opacity}));
+function applyLevelVisual(L){
+  CUR_SKY={top:L.skyTop,horizon:L.skyHorizon};
+  paintSky(L.skyTop,L.skyHorizon);
+  scene.fog.density=L.fog;
+  sun.color.set(L.sun); sun.intensity=L.sunI;
+  amb.color.set(L.ambC); amb.intensity=L.ambI;
+  if(hemiLight){ hemiLight.color.set(L.hemiC); hemiLight.intensity=L.hemiI; }
+  rim.color.set(L.rim); rim.intensity=L.rimI;
+  renderer.toneMappingExposure=L.expo;
+  for(const s of sunSprites) s.m.opacity=s.base*L.glow;
+  M.ground.color.set(L.ground);
+  hallFloor.material.color.set(L.floorA); plazaFloor.material.color.set(L.floorB);
+  basinFloor.material.color.set(L.basin); water.material.color.set(L.water);
+  dustPts.material.color.set(L.dust); dustPts.material.opacity=L.dustO;
+  lvlGroups.forEach((g,i)=>{ g.visible=(i===CUR_LEVEL-1); });
+}
+function mixLine(mix){ const parts=[];
+  if(mix.sk)parts.push('Skitters ×'+mix.sk); if(mix.st)parts.push('Stalkers ×'+mix.st);
+  if(mix.cb)parts.push('Crystalbacks ×'+mix.cb); if(mix.wd)parts.push('Wardens ×'+mix.wd);
+  if(mix.al)parts.push('⚠ ALPHA ×'+mix.al); return parts.join(' · '); }
+function paintLevelUI(){
+  const L=LEVELS[CUR_LEVEL-1], total=SPAWN_TABLE.length;
+  $('missionTitle').textContent='🎯 LEVEL '+CUR_LEVEL+' — '+L.name;
+  $('missionBody').innerHTML=L.obj+'<br>☠ Hostiles: <b>'+total+'</b> — '+mixLine(L.mix)+
+    '<br>🗺 The map\'s pulsing 🔴 marks the CORE, 🟠 dots are hostiles — the arrow is you. Enemies gather at their posts and come in waves, never out of nowhere.';
+  $('startbtn').textContent='▶ START LEVEL '+CUR_LEVEL+' — '+L.name;
+  $('levelHint').textContent=CUR_LEVEL<UNLOCKED
+    ? 'Level '+(CUR_LEVEL+1)+' is unlocked — clear level '+CUR_LEVEL+' again or pick any open level below.'
+    : 'Clear level '+CUR_LEVEL+' to unlock level '+(CUR_LEVEL+1)+'. Progress is saved on this device.';
+  const grid=$('levelGrid'); grid.innerHTML='';
+  LEVELS.forEach((Lv,i)=>{ const n=i+1, b=document.createElement('button');
+    b.className='lvbtn'+(n===CUR_LEVEL?' sel':'')+(n<UNLOCKED?' done':'')+(n>UNLOCKED?' locked':'');
+    b.innerHTML=(n>UNLOCKED?'🔒 ':'')+n+'<small>'+Lv.name+'</small>';
+    if(n<=UNLOCKED) b.onclick=()=>selectLevel(n);
+    grid.appendChild(b); });
+}
+function selectLevel(n){
+  CUR_LEVEL=clamp(Math.round(n)||1,1,UNLOCKED);
+  const L=LEVELS[CUR_LEVEL-1];
+  SPAWN_TABLE=buildTable(L); G.total=SPAWN_TABLE.length;
+  LVL.hpMul=1+(CUR_LEVEL-1)*.055; LVL.spdMul=1+(CUR_LEVEL-1)*.012;
+  LVL.ammo=226+(CUR_LEVEL-1)*14; LVL.bombs=14+Math.floor((CUR_LEVEL-1)/4);
+  try{ localStorage.setItem('irLevel',String(CUR_LEVEL)); }catch(e){}
+  applyLevelVisual(L); paintLevelUI();
+}
+function unlockNext(){
+  if(CUR_LEVEL>=UNLOCKED&&CUR_LEVEL<20){ UNLOCKED=CUR_LEVEL+1;
+    try{ localStorage.setItem('irUnlocked',String(UNLOCKED)); }catch(e){} }
+  const nb=$('nextbtn');
+  if(nb){ if(CUR_LEVEL<20){ nb.style.display='inline-block';
+      nb.textContent='▶ NEXT LEVEL '+(CUR_LEVEL+1)+' — '+LEVELS[CUR_LEVEL].name; }
+    else nb.style.display='none'; }
+  paintLevelUI();
+}
+$('nextbtn').onclick=()=>{ if(CUR_LEVEL<20){ selectLevel(CUR_LEVEL+1); startGame(); } };
+selectLevel(CUR_LEVEL);
+
 /* ---------------- flow ---------------- */
 function resetGame(){
   for(const e of enemies){ scene.remove(e.g); }
   enemies.length=0; spawned=SPAWN_TABLE.map(()=>false);
   pendingSpawns.length=0; spawnLog.length=0;
   for(const s of shots){ s.active=false; s.grp.visible=false; }
-  Object.assign(G,{hp:G.maxHp,ammo:226,bombs:14,frg:5.2,lunc:518,kills:0,time:0,pitch:0,yaw:0,
+  Object.assign(G,{hp:G.maxHp,ammo:LVL.ammo,bombs:LVL.bombs,frg:5.2,lunc:518,kills:0,time:0,pitch:0,yaw:0,
     reload:0,orbTaken:false,vy:0,screen:'play',hurtT:0});
   qYaw=qPitch=vYaw=vPitch=0; followAnchor=followAnchorTgt=null; followVel=0; followBlocked=false;
   player.pos.set(0,0,33); player.vel.set(0,0,0);
@@ -3184,6 +3450,11 @@ window.__ir3d={ G, player, enemies, start:startGame, reset:resetGame,
   mapDots:()=>lastMapEnemyDots,
   fire(){ heroFire(); }, bomb(){ throwBomb(); },
   lookup:lookupNFT, select:selectFighter,
+  levels:()=>({ cur:CUR_LEVEL, unlocked:UNLOCKED, name:LEVELS[CUR_LEVEL-1].name,
+    total:SPAWN_TABLE.length, table:SPAWN_TABLE.map(sp=>[...sp]),
+    hpMul:LVL.hpMul, ammo:LVL.ammo, propsVisible:lvlGroups.map(g=>g.visible) }),
+  setLevel:n=>{ selectLevel(n); },
+  unlockAll:()=>{ UNLOCKED=20; paintLevelUI(); },
   settings:()=>({ ...IRSET, maxClose }),
   setSettings:s=>{ Object.assign(IRSET,s); applySettings(); },
   loadout:()=>({ ...LOAD, weapon:LOAD.weapon&&LOAD.weapon.name, char:LOAD.char&&LOAD.char.name, maxHp:G.maxHp, mult:G.mult }),
