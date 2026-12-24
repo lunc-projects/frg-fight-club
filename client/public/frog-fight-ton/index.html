@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.39';
+window.GAME_VERSION = '1.0.40';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2326,6 +2326,7 @@ body.playing #tgStrip{display:none!important}
       <canvas id="stage" width="780" height="880"></canvas>
       <div id="bannerTxt"><div id="bannerMain"></div><div id="bannerSub"></div></div>
       <div id="pvpStallBar" style="display:none;position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:8;background:rgba(60,16,4,.92);border:1px solid rgba(255,150,80,.85);border-radius:999px;padding:7px 16px;color:#ffd9a8;font-size:15px;font-weight:900;white-space:nowrap;pointer-events:none"></div>
+      <div id="ffCrazyChip" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:8;background:rgba(46,26,4,.92);border:1px solid rgba(232,193,90,.85);border-radius:999px;padding:7px 16px;color:#ffe9a8;font-size:14px;font-weight:900;white-space:nowrap;pointer-events:none"></div>
       <div id="ffTip" style="display:none"></div>
       <div id="vsOverlay"><div class="vsSide p" id="vsP"></div><div id="vsMid">VS</div><div class="vsSide r" id="vsR"></div><div id="vsGhostLine"></div></div>
       <div id="vsBounty" style="display:none;position:absolute;left:50%;bottom:54px;transform:translateX(-50%);z-index:7;background:rgba(24,20,4,.88);border:1px solid rgba(232,193,90,.75);border-radius:999px;padding:6px 14px;color:#ffe9a8;font-size:14px;font-weight:900;white-space:nowrap;pointer-events:none"></div>
@@ -4543,6 +4544,11 @@ function startMatchGo(idx, fresh){
   G.p.art = null;
   G.r.art = null;
   if (ci === RIVALS.length - 1) G.r.scale = 1.3; /* the King is the biggest Kaiju in the pond — he fights BIG */
+  /* GG-2C8F1E batch 2: crazy hour GIANT — both frogs grow
+     (the King's own 1.3 included: in the crazy hour even he
+     is just a big frog among big frogs). Local fights only;
+     PvP never enters through startMatchGo. */
+  try { const cevG = ffCrazyEvent(); if (cevG && cevG.kind === 'giant'){ G.p.scale = 1.35; G.r.scale = 1.35; } } catch (e) {}
   /* GG-7E62F9: hold on the VS screen until both fighters' in-fight
      images are ready — no more background-only stage at fight
      start. The gate keeps the VS up at least ~0.9s, caps at 4s:
@@ -4586,6 +4592,21 @@ function startRound(){
   if (!G.pvp && !G.ghost){ const mc = $('bgDrainMeChip'); if (mc) mc.style.display = 'none'; }
   banner((G.pWins === 1 && G.rWins === 1) || G.round === 3 ? t('finalRound') : t('round') + ' ' + G.round,
          G.ghost ? ('👻 ' + G.ghost.name) : (G.spar ? ('🤖 ' + G.spar.name + ' · ' + t(tgSparDiffKey(G.spar.diff))) : (t('ladderOf').replace('{a}', G.rivalIdx + 1).replace('{b}', RIVALS.length) + ' · ' + r.name)), true);
+  /* GG-2C8F1E batch 2: crazy hour CORONA — the crowned King
+     opens each round with a taunt over his own head (a
+     floating text, the banner above keeps the round call).
+     Local King fights only. */
+  try {
+    const cevC = ffCrazyEvent();
+    if (cevC && cevC.kind === 'corona' && !G.pvp && ladderChar(G.rivalIdx) === RIVALS.length - 1){
+      let lgC = 'en'; try { lgC = String(lang || 'en').slice(0, 2); } catch (e) {}
+      const tauntsC = lgC === 'es'
+        ? ['👑 ¡Mi corona, mi reino!', '👑 ¡De rodillas, rana!', '👑 ¡El trono no se toca!']
+        : ['👑 My crown, my kingdom!', '👑 Kneel, frog!', '👑 The throne is not touched!'];
+      const EKC = G.mode === '2d' ? 210 / 152 : 1;
+      spawnText(r.x, FLOOR - 252 * EKC, tauntsC[(G.round - 1) % tauntsC.length], '#ffd76e', 19);
+    }
+  } catch (e) {}
   updateHud();
 }
 function endRound(winner){ /* winner: 'p' | 'r' | 'draw' */
@@ -4844,7 +4865,9 @@ window.__tgFunApply = function(d){
   if (d.goldLeft !== undefined && d.goldLeft !== null) window.__tgFun.goldLeft = Number(d.goldLeft) ? 1 : 0;
   if (d.kingStreak !== undefined && d.kingStreak !== null) window.__tgFun.streak = Math.max(0, Math.floor(Number(d.kingStreak) || 0));
   if (d.bestStreak !== undefined && d.bestStreak !== null) window.__tgFun.bestStreak = Math.max(0, Math.floor(Number(d.bestStreak) || 0));
+  if (d.crazy !== undefined && d.crazy !== null) window.__tgFun.event = d.crazy; /* GG-2C8F1E batch 2: the crazy-hour face rides the same push */
   ffStreakRender();
+  ffCrazyRender();
 };
 function ffStreakRender(){
   const el = $('ffStreakChip'); if (!el) return;
@@ -4854,6 +4877,44 @@ function ffStreakRender(){
   let lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
   el.textContent = lg === 'es' ? ('🔥 Racha: ' + n + ' · Récord: ' + m) : ('🔥 Streak: ' + n + ' · Best: ' + m);
   el.style.display = '';
+}
+/* GG-2C8F1E batch 2: LA HORA DEL REY LOCO — the server's
+   crazy face (tgPublic.crazy) lands in __tgFun.event; the
+   event is live only while active AND before its endsAt
+   (the page re-checks the clock itself, so a stale push can
+   never keep the hour burning past 20:00 Havana). LOCAL
+   fights only: GIANT grows both frogs (startMatchGo), TURBO
+   speeds the local sim (the loop), CORONA crowns the King
+   (ffCrazyDraw + the round-start taunt in startRound). PvP
+   and the cave never read it — and no reward anywhere does. */
+function ffCrazyEvent(){
+  const ev = window.__tgFun && window.__tgFun.event;
+  if (!ev || !ev.active) return null;
+  if (ev.endsAt && Date.now() > ev.endsAt) return null;
+  return ev;
+}
+function ffCrazyRender(){
+  const el = $('ffCrazyChip'); if (!el) return;
+  const ev = ffCrazyEvent();
+  if (!ev || (typeof G !== 'undefined' && G && G.pvp)){ el.style.display = 'none'; return; }
+  let lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+  const names = lg === 'es'
+    ? { giant: '¡Ranas gigantes!', turbo: '¡Velocidad loca!', corona: '¡El Rey trae corona!' }
+    : { giant: 'Giant frogs!', turbo: 'Crazy speed!', corona: 'The King wears his crown!' };
+  const until = ev.endsAt ? new Date(ev.endsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  el.textContent = '👑 ' + (lg === 'es' ? '¡Hora del Rey Loco! — ' : 'Crazy King Hour! — ') + (names[ev.kind] || '') + (until ? (lg === 'es' ? ' hasta las ' : ' until ') + until : '');
+  el.style.display = '';
+}
+setInterval(ffCrazyRender, 30000); /* the chip retires itself when the hour ends, even without a fresh state push */
+function ffCrazyDraw(){
+  const ev = ffCrazyEvent();
+  if (!ev || ev.kind !== 'corona' || !G || G.pvp || !G.r) return;
+  if (ladderChar(G.rivalIdx) !== RIVALS.length - 1) return; /* the crown belongs to the King fight only */
+  const EK = G.mode === '2d' ? 210 / 152 : 1;
+  ctx.save();
+  ctx.font = Math.round(30 * EK) + 'px serif'; ctx.textAlign = 'center';
+  ctx.fillText('👑', G.r.x, FLOOR - 232 * EK + Math.sin(performance.now() / 300) * 3);
+  ctx.restore();
 }
 /* GG-2C8F1E FUN END */
 /* The golden moskito's tap: a pointerdown on the stage
@@ -5406,6 +5467,11 @@ function loop(ts){
      starts once the freeze has lifted. */
   let sdt = dt;
   if (G && G.slowmo > 0 && !(G.hitstop > 0)){ G.slowmo -= dt; sdt = dt * 0.3; }
+  /* GG-2C8F1E batch 2: crazy hour TURBO — the local sim runs
+     1.3x while the hour burns (never in PvP: the G.pvp gate
+     keeps both the host's sim and the guest's mirror at real
+     speed; never stacked on the KO slow-mo). */
+  if (G && !G.pvp && sdt === dt){ const cevT = ffCrazyEvent(); if (cevT && cevT.kind === 'turbo') sdt = dt * 1.3; }
   ctx.save();
   if (G && G.shake > 0.2){ ctx.translate((Math.random() - 0.5) * G.shake, (Math.random() - 0.5) * G.shake); G.shake *= Math.pow(0.001, dt); } else if (G) G.shake = 0;
   drawScene(time);
@@ -5488,6 +5554,7 @@ function loop(ts){
     });
     ffDrawFighter(G.r, time); ffDrawFighter(G.p, time); /* GG-9E445E: per-fighter dispatch (ugly sprite vs mode renderer) */
     ffGoldDraw(); ffComboDraw(); /* GG-2C8F1E: the golden moskito + the combo counter ride on top of the fighters */
+    ffCrazyDraw(); /* GG-2C8F1E batch 2: the crazy King's crown (corona days, King fights, local only) */
     if (G.paused) banner('⏸', t('pause'), true);
   }
   ctx.restore();
@@ -8602,7 +8669,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'fun1-1';
+const PVP_BUILD = 'fun2-1';
 let TG_PVP = null;
 /* GG-2E0A76: the guest's playout delay for snapshot
    interpolation (see tgPvpInterpX). Incoming snapshots are
@@ -20890,6 +20957,20 @@ ffmsRender();
     });
     return c;
   }
+  /* GG-2C8F1E batch 2: the completed stay's ADVENTURE LOG —
+     the server's story (tgCaveView serves it only on a
+     completed stay) rendered as one small 📖 block in the
+     player's language. Page-global so the row builder and
+     any other surface share exactly one rendering path. */
+  window.__tgCaveStoryHtml = function(story){
+    if (!story) return '';
+    var lines = (es() ? story.es : story.en) || story.en || story.es || [];
+    if (!lines.length) return '';
+    var h = '<div class="caveStory" style="margin-top:6px;padding:8px 10px;border:1px solid rgba(232,193,90,.35);border-radius:10px;background:rgba(232,193,90,.07);font-size:12.5px;line-height:1.5;text-align:left">';
+    h += '<div style="font-weight:900;color:#ffe9a8">📖 ' + escH(es() ? 'La aventura' : 'The adventure') + '</div>';
+    lines.forEach(function(l){ h += '<div>' + escH(l) + '</div>'; });
+    return h + '</div>';
+  };
   /* GG-BB64F4: the EXACT band line — the percentages ride the
      cave view itself (bandPct / bandPctEvo, computed server-
      side FROM the resolver's own table), so what the sheet
@@ -20967,7 +21048,7 @@ ffmsRender();
       var nameHtml = '<div style="font-size:13px;font-weight:800;line-height:1.3">' + escH(tk.name || '') + evoBadgeHtml(tk) + '</div>';
       if (st) {
         if (st.complete) {
-          mid.innerHTML = nameHtml + '<div class="caveMeta">' + escH(s.done) + '</div>';
+          mid.innerHTML = nameHtml + '<div class="caveMeta">' + escH(s.done) + '</div>' + (st.story && window.__tgCaveStoryHtml ? window.__tgCaveStoryHtml(st.story) : ''); /* GG-2C8F1E batch 2: the adventure log under the done line */
         } else {
           var line = '🏔️ ' + s.inCave + ' · ' + st.runsFought + '/' + st.runs + ' ' + s.runs + ' · ' + fmtGram(st.gramNano) + ' ' + s.accumulated + (st.gramNano > 0 && st.gramNetNano != null ? ' · ' + fmtGram(st.gramNetNano) + ' ' + s.netRecv : '') + ' · ';
           mid.innerHTML = nameHtml + '<div class="caveMeta">' + escH(line) + '<span data-cave-tick="' + escH(st.id) + '">⏳ ' + escH(fmtClock(stayLeftMs(st))) + '</span> ' + escH(s.left) + '</div>';

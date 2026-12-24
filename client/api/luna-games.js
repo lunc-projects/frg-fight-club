@@ -16675,6 +16675,7 @@ async function tgPublic(p, s, xUrl) {
     cycle: cyc.id, cycleEnds: cyc.ends,
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     bestStreak: Math.max(0, Math.floor(Number(p.bestStreak) || 0)), /* GG-2C8F1E: the lifetime best King-win streak (grown in tgFight beside the day streak) — the 🔥 chip's record figure */
+    crazy: tgCrazyHour(Date.now()), /* GG-2C8F1E batch 2: La Hora del Rey Loco — { active, kind, endsAt } off the Havana wall clock; the page's local engine applies it (never PvP, never the cave, no rewards) */
     ghostW: Math.max(0, Math.floor(Number(p.ghostW) || 0)), ghostL: Math.max(0, Math.floor(Number(p.ghostL) || 0)),
     ghostDefW: Math.max(0, Math.floor(Number(p.ghostDefW) || 0)), ghostDefL: Math.max(0, Math.floor(Number(p.ghostDefL) || 0)), /* GG-CD5A9E: the ghost-PvP record rides hello/state so the page paints the player's own ghost line — display only */
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
@@ -18731,6 +18732,164 @@ function tgCaveSettle(p, s, now) {
   if (tgMoskSync(p)) changed = true;
   return changed;
 }
+/* GG-2C8F1E batch 2: the CAVE STORY — a short funny
+   adventure log for a COMPLETED stay, generated from the
+   stay's REAL resolved numbers (runs fought, wins, King
+   kills, scales committed, GRAM gathered). Deterministic:
+   every template pick is a tgCaveHash of the stay id plus a
+   per-slot salt, so the same stay tells the same story on
+   every read, forever. Display only — nothing here credits,
+   debits or unlocks anything. ES primary + EN, picked from
+   parallel banks by the SAME indices so both languages tell
+   the same tale. */
+const TG_CAVE_STORY = {
+  openers: {
+    es: [
+      '🌑 {name} se coló en la cueva antes del amanecer, sin hacer ni un ruido.',
+      '🌑 Dicen que {name} entró a la cueva silbando. Silbando, como si nada.',
+      '🌑 La cueva abrió su boca de piedra y {name} entró sin pensarlo dos veces.',
+      '🌑 {name} dejó una nota en la entrada: «Vuelvo enseguida». No volvió enseguida.',
+      '🌑 Con el estómago vacío y el orgullo lleno, {name} bajó a la cueva.',
+      '🌑 Los murciélagos juraron después que {name} ni parpadeó al entrar.',
+      '🌑 {name} contó hasta tres, respiró hondo y desapareció en la oscuridad.',
+      '🌑 Esa mañana la cueva amaneció ocupada: {name} ya estaba dentro.',
+    ],
+    en: [
+      '🌑 {name} slipped into the cave before dawn, without a sound.',
+      '🌑 They say {name} walked into the cave whistling. Whistling, like it was nothing.',
+      '🌑 The cave opened its stone mouth and {name} stepped in without a second thought.',
+      '🌑 {name} left a note at the entrance: "Back in a minute". {name} was not back in a minute.',
+      '🌑 Empty stomach, full pride — {name} went down into the cave.',
+      '🌑 The bats later swore {name} never even blinked on the way in.',
+      '🌑 {name} counted to three, took a deep breath and vanished into the dark.',
+      '🌑 That morning the cave woke up occupied: {name} was already inside.',
+    ],
+  },
+  middles: {
+    es: [
+      'Peleó {battles} batallas entre charcos y sombras, y ganó {wins}.',
+      'Hubo patadas volando entre las estalactitas: {wins} victorias de {battles} peleas.',
+      'La cueva le puso {battles} pruebas y aprobó {wins}. Las demás fueron «experiencia».',
+      'Entre resbalones y saltos, {name} sumó {wins} victorias en {battles} batallas.',
+      'Cada rincón oscuro escondía una pelea: {battles} en total, {wins} ganadas.',
+      'Sudó barro, tragó polvo y aun así ganó {wins} de {battles} batallas.',
+      'Las paredes todavía guardan el eco de {battles} peleas — {wins} terminaron en fiesta.',
+      'No fue paseo: {battles} batallas, {wins} victorias y un moretón con forma de cueva.',
+    ],
+    en: [
+      '{name} fought {battles} battles among puddles and shadows, and won {wins}.',
+      'Kicks flew between the stalactites: {wins} wins out of {battles} fights.',
+      'The cave set {battles} tests and {name} passed {wins}. The rest were "experience".',
+      'Between slips and leaps, {name} racked up {wins} wins in {battles} battles.',
+      'Every dark corner hid a fight: {battles} in all, {wins} of them won.',
+      '{name} sweated mud, swallowed dust and still won {wins} of {battles} battles.',
+      'The walls still echo with {battles} fights — {wins} of them ended in a party.',
+      'No stroll: {battles} battles, {wins} wins and a bruise shaped exactly like the cave.',
+    ],
+  },
+  kingLines: {
+    es: [
+      '👑 Y lo impensable: ¡el Rey cayó {kingKills} veces ante {name}! La corona rodó por el suelo de la cueva.',
+      '👑 El Rey rugió, el Rey peleó… y el Rey perdió {kingKills} veces. {name} salió con la frente en alto.',
+      '👑 Cuentan que el Rey todavía sueña con {name}: lo derrotó {kingKills} veces en su propia casa.',
+      '👑 {kingKills} veces tembló el trono. La cueva entera contuvo la respiración.',
+    ],
+    en: [
+      '👑 And the unthinkable: the King fell {kingKills} times before {name}! The crown rolled across the cave floor.',
+      '👑 The King roared, the King fought… and the King lost {kingKills} times. {name} walked out head held high.',
+      '👑 They say the King still dreams of {name}: beaten {kingKills} times in his own house.',
+      '👑 {kingKills} times the throne trembled. The whole cave held its breath.',
+    ],
+  },
+  noKingLines: {
+    es: [
+      '👑 El Rey, eso sí, ni se despeinó. Otra vez será, dice {name} rascándose la cabeza.',
+      '👑 Del Rey ni la sombra: esta vez el trono quedó fuera de alcance.',
+      '👑 El Rey durmió tranquilo toda la expedición. La revancha ya tiene fecha.',
+      '👑 La corona quedó mirando desde lejos, intacta… por ahora.',
+    ],
+    en: [
+      '👑 The King, mind you, never even messed up his hair. Next time, says {name}, scratching his head.',
+      '👑 Not even the King\'s shadow this time: the throne stayed out of reach.',
+      '👑 The King slept soundly through the whole expedition. The rematch already has a date.',
+      '👑 The crown watched from far away, untouched… for now.',
+    ],
+  },
+  scaleLines: {
+    es: [
+      '🐉 Sus {scales} escamas brillaron en la oscuridad como monedas al sol.',
+      '🐉 Llevaba {scales} escamas encima, y la cueva lo notó.',
+    ],
+    en: [
+      '🐉 Its {scales} scales gleamed in the dark like coins in the sun.',
+      '🐉 It carried {scales} scales in, and the cave noticed.',
+    ],
+  },
+  endings: {
+    es: [
+      'Al salir, el sol le dio en la cara y la bolsa pesaba {gram} GRAM. Buen día.',
+      'Volvió con {gram} GRAM, dos historias exageradas y una sonrisa de oreja a oreja.',
+      'La cueva lo despidió en silencio. {gram} GRAM dicen más que mil palabras.',
+      'Salió cubierto de barro hasta las cejas — y con {gram} GRAM bien ganados.',
+      'Fin de la expedición: {gram} GRAM en la bolsa y la cueva pidiendo la revancha.',
+      'Cuando por fin vio la luz, juró dos cosas: bañarse… y volver. ({gram} GRAM)',
+    ],
+    en: [
+      'Coming out, the sun hit its face and the bag weighed {gram} GRAM. Good day.',
+      'It came back with {gram} GRAM, two exaggerated stories and a grin from ear to ear.',
+      'The cave saw it off in silence. {gram} GRAM say more than a thousand words.',
+      'It emerged covered in mud up to its eyebrows — and with {gram} GRAM hard-earned.',
+      'End of the expedition: {gram} GRAM in the bag and the cave demanding a rematch.',
+      'When it finally saw the light, it swore two things: a bath… and a return. ({gram} GRAM)',
+    ],
+  },
+};
+function tgCaveStory(st, t, runsFought) {
+  const pick = (bank, salt) => bank[Math.abs(tgCaveHash(String(st.id || '') + '|' + salt)) % bank.length];
+  const scales = (Array.isArray(st.boosts) ? st.boosts : []).filter((b) => b && b.coll === 'ffbp').length;
+  const gram = String(Math.round((Number(t.gramNano || 0) / 1e9) * 100000) / 100000);
+  const fill = (line) => line
+    .replaceAll('{name}', String(st.name || '🐸'))
+    .replaceAll('{battles}', String(Math.max(0, Math.floor(Number(t.battles) || 0))))
+    .replaceAll('{wins}', String(Math.max(0, Math.floor(Number(t.wins) || 0))))
+    .replaceAll('{kingKills}', String(Math.max(0, Math.floor(Number(t.kingKills) || 0))))
+    .replaceAll('{scales}', String(scales))
+    .replaceAll('{gram}', gram);
+  const build = (lg) => {
+    const lines = [];
+    lines.push(fill(pick(TG_CAVE_STORY.openers[lg], 'op')));
+    lines.push(fill(pick(TG_CAVE_STORY.middles[lg], 'mid')));
+    lines.push(fill(pick((Number(t.kingKills) > 0 ? TG_CAVE_STORY.kingLines : TG_CAVE_STORY.noKingLines)[lg], 'king')));
+    if (scales > 0) lines.push(fill(pick(TG_CAVE_STORY.scaleLines[lg], 'scale')));
+    lines.push(fill(pick(TG_CAVE_STORY.endings[lg], 'end')));
+    return lines;
+  };
+  return { es: build('es'), en: build('en') };
+}
+/* GG-2C8F1E batch 2: LA HORA DEL REY LOCO — one fixed daily
+   window, 19:00–20:00 America/Havana (the players' prime
+   time), computed from the wall clock in Havana so no
+   schedule state exists anywhere. The kind rotates by the
+   Havana day-of-year: giant / turbo / corona. LOCAL fights
+   only — the page applies it in its local engine and never
+   in PvP or the cave — and it moves NO reward: it is pure
+   show (frog scale, engine speed, a crown on the King). */
+const TG_CRAZY_KINDS = ['giant', 'turbo', 'corona'];
+function tgCrazyHour(now) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Havana', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(now));
+    const g = (t) => Number((parts.find((x) => x.type === t) || {}).value || 0);
+    const hour = g('hour'), minute = g('minute'), second = g('second');
+    const leap = (g('year') % 4 === 0 && g('year') % 100 !== 0) || g('year') % 400 === 0;
+    const mdays = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let doy = g('day'); for (let m = 0; m < g('month') - 1; m++) doy += mdays[m];
+    const kind = TG_CRAZY_KINDS[doy % TG_CRAZY_KINDS.length];
+    const active = hour === 19;
+    return { active, kind, endsAt: active ? now + ((59 - minute) * 60 + (60 - second)) * 1000 : 0 };
+  } catch (e) {
+    return { active: false, kind: TG_CRAZY_KINDS[0], endsAt: 0 };
+  }
+}
 /* The public cave view riding tgPublic: every unclaimed stay
    with its live progress (runs fought so far and the GRAM
    accumulated SO FAR — pure resolution, no side effects) plus
@@ -18761,6 +18920,7 @@ function tgCaveView(p, now, prices) {
       gramNano: t.gramNano, gramTon: t.gramNano / 1e9,
       gramFeeNano: split.feeNano, gramNetNano: split.netNano,
       winRate: st.winRate, boosts: st.boosts.length, evolved: st.evolved,
+      story: due >= st.runs ? tgCaveStory(st, t, due) : null, /* GG-2C8F1E batch 2: the adventure log rides ONLY a completed stay's view (the rescue-or-complete moment) — a running stay serves null and the page shows nothing */
       halfPay: !!st.halfPay && !st.evolved, /* GG-A87127 + GG-51ECA2: the page marks the stay's fighter as a half-pay moskito frog — only while the penalty applies (no ready evolution) */
     });
   }
@@ -18897,7 +19057,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'fun1-1';
+const TG_PVP_BUILD = 'fun2-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
