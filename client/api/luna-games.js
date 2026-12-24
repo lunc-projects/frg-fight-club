@@ -11026,7 +11026,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, streakShieldHuevas: 150, caveProtectHuevas: 100, chestRerollHuevas: 250, huevasMaderaHuevas: 250, arenaRentHuevas: 300, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, streakShieldHuevas: 150, caveProtectHuevas: 100, chestRerollHuevas: 250, huevasMaderaHuevas: 250, arenaRentHuevas: 300, cosmPriceCommon: 150, cosmPriceRare: 400, cosmPriceEpic: 1000, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11156,6 +11156,9 @@ const TG_PRICE_SPEC = {
   chestRerollHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   huevasMaderaHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   arenaRentHuevas: { min: 0, max: 1000000, minEx: false, int: true },
+  cosmPriceCommon: { min: 0, max: 1000000, minEx: false, int: true },
+  cosmPriceRare: { min: 0, max: 1000000, minEx: false, int: true },
+  cosmPriceEpic: { min: 0, max: 1000000, minEx: false, int: true },
   /* GG-AD5438: the VIP season pass prices — vipPassGram in
      GRAM (dp:7 like the other GRAM keys; charged from the
      in-game GRAM balance only), vipPassStars in whole Stars
@@ -17241,6 +17244,10 @@ function tgBlankPlayer(id, now) {
        frog defending while I was offline). Nothing else in
        the game reads them: no ladder, no missions, no money. */
     ghostW: 0, ghostL: 0, ghostDefW: 0, ghostDefL: 0,
+    /* GG-01618F: COSMÉTICOS — owned item ids + the equip
+       ({ item, frame }); absent on older records, the
+       tgCosmOwned/tgCosmEquipOf readers normalize. */
+    cosmetics: [], cosmEquip: null,
     /* GG-AD5438: the VIP season pass record — { until,
        buys: [{ at, route, paid }] } or null when the player
        has never held the pass. `until` is the one truth every
@@ -17401,6 +17408,104 @@ function tgArenaRentActive(p, now) {
   if (!(until > Number(now || Date.now()))) return null;
   return { bg, until };
 }
+/* GG-01618F: COSMÉTICOS — 50 cosmetic items (hand-drawn SVG
+   overlays served from cosmetics/<id>.svg), sold by the house
+   for huevas (points, burned — totalPoints never moves) and
+   resold player-to-player on the 'cosm' P2P board (batch 2).
+   Anchors: hat / face / body / aura items share the single
+   ITEM equip slot; frame items have their own FRAME slot
+   (the arena border, personal — never shown to an opponent).
+   Tiers price off the panel keys cosmPriceCommon /
+   cosmPriceRare / cosmPriceEpic. Tier assignment (Goliath's
+   call delegated to the build): signature pieces épico
+   (corona, grinch, calavera, armadura, teatro, oro,
+   puños-fuego), the flashy mid set raro, the rest común. */
+const TG_COSMETICS = [
+  { id: 'santa', es: 'Gorro de Santa', en: 'Santa Hat', anchor: 'hat', tier: 'rare' },
+  { id: 'vaquero', es: 'Sombrero Vaquero', en: 'Cowboy Hat', anchor: 'hat', tier: 'rare' },
+  { id: 'corona', es: 'Corona Dorada', en: 'Golden Crown', anchor: 'hat', tier: 'epic' },
+  { id: 'gorra', es: 'Gorra al Revés', en: 'Backwards Cap', anchor: 'hat', tier: 'common' },
+  { id: 'vikingo', es: 'Casco Vikingo', en: 'Viking Helmet', anchor: 'hat', tier: 'rare' },
+  { id: 'boina', es: 'Boina', en: 'Beret', anchor: 'hat', tier: 'common' },
+  { id: 'chistera', es: 'Chistera', en: 'Top Hat', anchor: 'hat', tier: 'rare' },
+  { id: 'conejo', es: 'Orejas de Conejo', en: 'Bunny Ears', anchor: 'hat', tier: 'common' },
+  { id: 'pirata', es: 'Sombrero Pirata', en: 'Pirate Hat', anchor: 'hat', tier: 'rare' },
+  { id: 'chef', es: 'Gorro de Chef', en: 'Chef Hat', anchor: 'hat', tier: 'common' },
+  { id: 'halo', es: 'Aureola', en: 'Angel Halo', anchor: 'hat', tier: 'common' },
+  { id: 'cuernos', es: 'Cuernos de Diablo', en: 'Devil Horns', anchor: 'hat', tier: 'common' },
+  { id: 'payaso', es: 'Máscara de Payaso', en: 'Clown Mask', anchor: 'face', tier: 'common' },
+  { id: 'luchador', es: 'Máscara de Luchador', en: 'Wrestler Mask', anchor: 'face', tier: 'rare' },
+  { id: 'calavera', es: 'Máscara de Calavera', en: 'Skull Mask', anchor: 'face', tier: 'epic' },
+  { id: 'ninja', es: 'Máscara Ninja', en: 'Ninja Mask', anchor: 'face', tier: 'rare' },
+  { id: 'gafas', es: 'Gafas de Sol', en: 'Sunglasses', anchor: 'face', tier: 'common' },
+  { id: 'monoculo', es: 'Monóculo', en: 'Monocle', anchor: 'face', tier: 'common' },
+  { id: 'heroe', es: 'Antifaz de Héroe', en: 'Hero Mask', anchor: 'face', tier: 'common' },
+  { id: 'enojado', es: 'Mirada Enfadada', en: 'Angry Look', anchor: 'face', tier: 'common' },
+  { id: 'estrella', es: 'Gafas de Estrella', en: 'Star Glasses', anchor: 'face', tier: 'rare' },
+  { id: 'antifaz', es: 'Antifaz de Gala', en: 'Masquerade Mask', anchor: 'face', tier: 'rare' },
+  { id: 'traje-payaso', es: 'Traje de Payaso', en: 'Clown Outfit', anchor: 'body', tier: 'rare' },
+  { id: 'grinch', es: 'Traje de Grinch', en: 'Grinch Suit', anchor: 'body', tier: 'epic' },
+  { id: 'vampiro', es: 'Capa de Vampiro', en: 'Vampire Cape', anchor: 'body', tier: 'rare' },
+  { id: 'corbata', es: 'Corbata Elegante', en: 'Smart Tie', anchor: 'body', tier: 'common' },
+  { id: 'cadena', es: 'Cadena de Oro', en: 'Gold Chain', anchor: 'body', tier: 'common' },
+  { id: 'guantes-boxeo', es: 'Guantes de Boxeo', en: 'Boxing Gloves', anchor: 'body', tier: 'common' },
+  { id: 'guantes-oro', es: 'Guantes de Oro', en: 'Golden Gloves', anchor: 'body', tier: 'rare' },
+  { id: 'armadura', es: 'Armadura de Caballero', en: 'Knight Armor', anchor: 'body', tier: 'epic' },
+  { id: 'hawaiana', es: 'Camisa Hawaiana', en: 'Hawaiian Shirt', anchor: 'body', tier: 'common' },
+  { id: 'esmoquin', es: 'Esmoquin', en: 'Tuxedo', anchor: 'body', tier: 'rare' },
+  { id: 'teatro', es: 'Marco Teatro', en: 'Theater Frame', anchor: 'frame', tier: 'epic' },
+  { id: 'espinas', es: 'Marco de Espinas', en: 'Thorn Frame', anchor: 'frame', tier: 'common' },
+  { id: 'llamas', es: 'Marco de Llamas', en: 'Flame Frame', anchor: 'frame', tier: 'rare' },
+  { id: 'hielo', es: 'Marco de Hielo', en: 'Ice Frame', anchor: 'frame', tier: 'rare' },
+  { id: 'neon', es: 'Marco Neón', en: 'Neon Frame', anchor: 'frame', tier: 'rare' },
+  { id: 'bambu', es: 'Marco de Bambú', en: 'Bamboo Frame', anchor: 'frame', tier: 'common' },
+  { id: 'oro', es: 'Marco de Oro', en: 'Gold Frame', anchor: 'frame', tier: 'epic' },
+  { id: 'telarana', es: 'Marco Telaraña', en: 'Cobweb Frame', anchor: 'frame', tier: 'common' },
+  { id: 'arcoiris', es: 'Marco Arcoíris', en: 'Rainbow Frame', anchor: 'frame', tier: 'common' },
+  { id: 'lava', es: 'Marco de Lava', en: 'Lava Frame', anchor: 'frame', tier: 'rare' },
+  { id: 'nieve', es: 'Marco de Nieve', en: 'Snow Frame', anchor: 'frame', tier: 'common' },
+  { id: 'jungla', es: 'Marco Jungla', en: 'Jungle Frame', anchor: 'frame', tier: 'rare' },
+  { id: 'brillo-oro', es: 'Brillo Dorado', en: 'Golden Glow', anchor: 'aura', tier: 'rare' },
+  { id: 'puños-fuego', es: 'Puños de Fuego', en: 'Fire Fists', anchor: 'aura', tier: 'epic' },
+  { id: 'rayos', es: 'Aura de Rayos', en: 'Lightning Aura', anchor: 'aura', tier: 'rare' },
+  { id: 'petalos', es: 'Pétalos', en: 'Petals', anchor: 'aura', tier: 'common' },
+  { id: 'burbujas', es: 'Burbujas', en: 'Bubbles', anchor: 'aura', tier: 'common' },
+  { id: 'sombra', es: 'Aura de Sombra', en: 'Shadow Aura', anchor: 'aura', tier: 'common' },
+];
+const TG_COSM_BY_ID = {};
+for (const c of TG_COSMETICS) TG_COSM_BY_ID[c.id] = c;
+function tgCosmOf(id) { return TG_COSM_BY_ID[String(id || '')] || null; }
+function tgCosmTierPrice(prices, tier) {
+  const key = tier === 'epic' ? 'cosmPriceEpic' : tier === 'rare' ? 'cosmPriceRare' : 'cosmPriceCommon';
+  return Math.max(0, Math.floor(Number(prices && prices[key]) || 0));
+}
+function tgCosmPricesView(prices) {
+  return { common: tgCosmTierPrice(prices, 'common'), rare: tgCosmTierPrice(prices, 'rare'), epic: tgCosmTierPrice(prices, 'epic') };
+}
+/* The owned set, read-side normalized: valid catalog ids
+   only, deduplicated. Items escrowed on the P2P board are
+   NOT in the record's list while listed (the listing holds
+   them), so owned === in-hand everywhere it is read. */
+function tgCosmOwned(p) {
+  const out = [];
+  const raw = (p && Array.isArray(p.cosmetics)) ? p.cosmetics : [];
+  for (const v of raw) { const id = String(v || ''); if (tgCosmOf(id) && !out.includes(id)) out.push(id); }
+  return out;
+}
+/* The standing equip, validated against ownership + slot:
+   item slot takes hat/face/body/aura, frame slot frames
+   only; anything stale reads as null. */
+function tgCosmEquipOf(p) {
+  const owned = tgCosmOwned(p);
+  const eq = (p && p.cosmEquip && typeof p.cosmEquip === 'object') ? p.cosmEquip : {};
+  let item = String(eq.item || '') || null;
+  let frame = String(eq.frame || '') || null;
+  const ci = item ? tgCosmOf(item) : null;
+  if (!ci || ci.anchor === 'frame' || !owned.includes(item)) item = null;
+  const cf = frame ? tgCosmOf(frame) : null;
+  if (!cf || cf.anchor !== 'frame' || !owned.includes(frame)) frame = null;
+  return { item, frame };
+}
 async function tgPublic(p, s, xUrl) {
   const cyc = tgCycle(Date.now());
   const evosServed = await tgEvosServed(p, Date.now()); /* GG-A6DDA7: computed once — evos + evolvedAddrs below both read it */
@@ -17448,6 +17553,12 @@ async function tgPublic(p, s, xUrl) {
        rental ({ bg, until } or null) and its 7-day price. */
     arenaRent: tgArenaRentActive(p, Date.now()),
     arenaRentPrice: Math.max(0, Math.floor(Number(pricesNow.arenaRentHuevas) || 0)),
+    /* GG-01618F: COSMÉTICOS — the caller's owned set, the
+       validated equip ({ item, frame }) and the tier prices;
+       the shop sheet and the fight renderer read these. */
+    cosmOwned: tgCosmOwned(p),
+    cosmEquip: tgCosmEquipOf(p),
+    cosmPrices: tgCosmPricesView(pricesNow),
     freeScales: tgFreeScales(p, Date.now()).length, /* GG-BB64F4: the SPENDABLE scale count (not equipped, not cave-committed) — the evo sheet's stepper cap and the bg draw's scales button read it, the server re-checks at spend time */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: evosServed, /* GG-94398A: the player's evolutions, maturation already applied by the norm view. GG-A6DDA7: tgEvosServed — own entries PLUS the token-index entries for frogs the wallet currently holds, so a bought evolved frog serves as evolved to its new owner too */
@@ -17550,6 +17661,11 @@ async function tgLadderRows() {
            (null when none / expired) — the page renders the
            localized preset name beside the row's name. */
         title: (function () { const t = tgTitleActive(p, now); return t ? t.key : null; })(),
+        /* GG-01618F: the player's equipped cosmetic ITEM id
+           (null when none) — the ranking renders its mini
+           icon + name beside the player's name. The frame
+           never ships: frames are personal. */
+        cosmItem: tgCosmEquipOf(p).item,
         /* A stale-cycle record shows 0 spendable points (the
            monthly zeroing) even before its owner acts again. */
         points: String(p.cycle || '') === cycId ? Number(p.points || 0) : 0,
@@ -20225,7 +20341,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'huevas3-1';
+const TG_PVP_BUILD = 'cosm1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -24703,6 +24819,97 @@ export async function tgHandler(req, res) {
       p.fighterNicks[String(index)] = alias;
       await tgSavePlayer(p);
       return res.status(200).json({ ...(await tgPublic(p, s, '')), nickSet: { index, alias, cost } });
+    }
+
+    /* ================= COSMÉTICOS (GG-01618F) =================
+       The house shop + equip on the presence discipline: the
+       claim GET answers dup BEFORE any verdict, the balance
+       is verified BEFORE the NX claim, points burn only —
+       totalPoints NEVER moves on a cosmetic buy. */
+
+    /* The shop view: the full catalog with live tier prices,
+       the caller's owned set and the standing equip. */
+    if (action === 'tgCosmView') {
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const s = await tgGetState(uid);
+      const prices = await tgGetPrices();
+      const pv = tgCosmPricesView(prices);
+      return res.status(200).json({
+        ...(await tgPublic(p, s, '')), cosmView: {
+          catalog: TG_COSMETICS.map((c) => ({ id: c.id, es: c.es, en: c.en, anchor: c.anchor, tier: c.tier, price: tgCosmTierPrice(prices, c.tier) })),
+          owned: tgCosmOwned(p), equip: tgCosmEquipOf(p), prices: pv,
+        },
+      });
+    }
+
+    /* Buy one item from the house: exactly-once per buyId,
+       refuses an item already owned (cosm_owned, nothing
+       charged), burns the tier price in points. */
+    if (action === 'tgCosmBuy') {
+      const buyId = String(body.buyId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(buyId)) return res.status(400).json({ ok: false, error: 'bad buy id' });
+      const item = tgCosmOf(String(body.itemId || ''));
+      if (!item) return res.status(400).json({ ok: false, error: 'bad item', code: 'bad_item' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const s = await tgGetState(uid);
+      const seenCb = await packPipeline([['GET', tgKey('cosmbuy:' + uid + ':' + buyId)]]);
+      if (seenCb && seenCb[0] && seenCb[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      if (tgCosmOwned(p).includes(item.id)) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'already owned', code: 'cosm_owned' });
+      }
+      const prices = await tgGetPrices();
+      const cost = tgCosmTierPrice(prices, item.tier);
+      if (Math.floor(Number(p.points) || 0) < cost) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'huevas_insufficient' });
+      }
+      const nx = await packPipeline([['SET', tgKey('cosmbuy:' + uid + ':' + buyId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      p.points = Math.max(0, Math.floor(Number(p.points) || 0)) - cost;
+      const owned = tgCosmOwned(p);
+      owned.push(item.id);
+      p.cosmetics = owned;
+      await tgSavePlayer(p);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), cosmBought: { itemId: item.id, cost } });
+    }
+
+    /* Equip / unequip: an owned item goes into ITS slot
+       (frame-anchor items into the frame slot, everything
+       else into the item slot); itemId null + slot unequips
+       that slot. Unowned items refuse (cosm_not_owned). */
+    if (action === 'tgCosmEquip') {
+      const rawId = body.itemId;
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const s = await tgGetState(uid);
+      const eq = tgCosmEquipOf(p);
+      if (rawId === null || rawId === undefined || String(rawId || '') === '') {
+        const slot = String(body.slot || '') === 'frame' ? 'frame' : 'item';
+        eq[slot] = null;
+        p.cosmEquip = eq;
+        await tgSavePlayer(p);
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), cosmEquipNow: eq });
+      }
+      const item = tgCosmOf(String(rawId || ''));
+      if (!item) return res.status(400).json({ ok: false, error: 'bad item', code: 'bad_item' });
+      if (!tgCosmOwned(p).includes(item.id)) {
+        return res.status(403).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not owned', code: 'cosm_not_owned' });
+      }
+      if (item.anchor === 'frame') eq.frame = item.id; else eq.item = item.id;
+      p.cosmEquip = eq;
+      await tgSavePlayer(p);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), cosmEquipNow: eq });
     }
 
     /* ================= UTILITY ACTIONS (GG-D907D5 batch 2) =================

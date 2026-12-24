@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.52';
+window.GAME_VERSION = '1.0.53';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1297,6 +1297,27 @@ window.GAME_VERSION = '1.0.52';
 #tgNickSheet .nickGo{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1px solid rgba(255,233,168,.6);background:#175c2c;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
 #tgNickSheet .nickGo:disabled{opacity:.5;cursor:default}
 .rankTitle{color:#ffe9a8;font-weight:800;font-size:11.5px}
+/* GG-01618F: COSMÉTICOS — the shop sheet (the PRESENCIA
+   bottom-sheet family), the grid cells and the ranking
+   row's mini icon. */
+#tgCosmSheet{position:fixed;inset:0;z-index:462;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
+#tgCosmSheet.open{display:flex}
+#tgCosmSheet .sheetCard{max-height:88vh;display:flex;flex-direction:column}
+#tgCosmBody{overflow-y:auto;-webkit-overflow-scrolling:touch}
+.cosmGroup{font-weight:900;font-size:13px;color:#ffe9a8;margin:12px 0 6px;letter-spacing:.4px}
+.cosmGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cosmCell{border:1px solid rgba(140,200,255,.22);border-radius:12px;padding:7px 5px 8px;text-align:center;background:rgba(0,0,0,.28)}
+.cosmCell img{width:64px;height:64px;object-fit:contain}
+.cosmCell.fr img{width:82px;height:62px}
+.cosmCell .cn{font-size:11.5px;font-weight:800;color:#e9f5ee;line-height:1.25;min-height:28px}
+.cosmCell .cp{font-size:11.5px;font-weight:900;color:#ffe9a8}
+.cosmCell .cp .tierEpic{color:#ffb3ec}.cosmCell .cp .tierRare{color:#9adcff}
+.cosmCell button{margin-top:5px;width:100%;padding:7px 4px;border-radius:9px;border:1px solid rgba(255,233,168,.6);background:#175c2c;color:#fff;font-size:12px;font-weight:900;cursor:pointer}
+.cosmCell button:disabled{opacity:.55;cursor:default}
+.cosmCell button.eqOn{background:#5c4217;border-color:rgba(255,233,168,.9)}
+.cosmCell.owned{border-color:rgba(120,255,170,.45)}
+.rankCosm{display:inline-flex;align-items:center;gap:3px;color:#b8ffd2;font-weight:800;font-size:11.5px;vertical-align:middle}
+.rankCosm img{width:19px;height:19px;object-fit:contain;vertical-align:middle}
 #tgVipSheet p{font-size:14px;line-height:1.45;color:#e9f5ee;margin:8px 0 0}
 #tgVipSheet .vipBen{font-size:13.5px;line-height:1.5;color:#e9f5ee;margin-top:4px}
 #tgVipSheet .vipStatus{font-size:14px;font-weight:800;color:#ffd76e;margin-top:8px}
@@ -1670,6 +1691,11 @@ body.playing #tgStrip{display:none!important}
            (the standing title or the price) and opens
            #tgTitleSheet. -->
       <button type="button" id="tgTitleBtn" style="margin-top:7px;padding:8px 14px;border-radius:10px;border:1px solid rgba(255,233,168,.55);background:rgba(0,0,0,.3);color:#ffe9a8;font-size:13px;font-weight:800;cursor:pointer">🏷️</button>
+      <!-- GG-01618F: the COSMÉTICOS entry — beside the title
+           button; the cosmetics module paints its label and
+           the equipped-item mark, and opens #tgCosmSheet. -->
+      <span id="tgCosmMark" style="display:none;align-items:center;gap:4px;margin-left:6px;color:#b8ffd2;font-weight:800;font-size:12.5px;vertical-align:middle"></span>
+      <button type="button" id="tgCosmBtn" style="margin-top:7px;margin-left:6px;padding:8px 14px;border-radius:10px;border:1px solid rgba(140,255,190,.55);background:rgba(0,0,0,.3);color:#b8ffd2;font-size:13px;font-weight:800;cursor:pointer">🎨</button>
       <!-- GG-78082B (Goliath): the MODE art picker is GONE — the
            player no longer selects the art. The fighter is
            AUTOMATIC: the NFT they have selected in MIS RANAS, or
@@ -2677,6 +2703,17 @@ body.playing #tgStrip{display:none!important}
       <div class="note" id="tgTitleStatus" style="margin-top:8px"></div>
       <div id="tgTitleList" style="margin-top:6px"></div>
       <div class="note" id="tgTitleNote" style="margin-top:10px"></div>
+    </div>
+  </div>
+  <!-- GG-01618F: the COSMÉTICOS shop sheet — the cosmetics
+       module renders the 50-item grid into #tgCosmBody
+       (grouped by anchor, each cell its SVG + price/state). -->
+  <div id="tgCosmSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard sheetCard">
+      <div class="ffSetHead"><b id="tgCosmSheetTitle">🎨</b><button type="button" id="tgCosmClose" aria-label="Close">✖</button></div>
+      <div class="note" id="tgCosmStatus" style="margin-top:8px"></div>
+      <div id="tgCosmBody" style="margin-top:6px"></div>
+      <div class="note" id="tgCosmNote" style="margin-top:10px"></div>
     </div>
   </div>
   <div id="tgNickSheet" role="dialog" aria-modal="true">
@@ -4582,17 +4619,65 @@ function ffFxDraw(){
    fighter — identity (no save/scale at all) whenever the
    fighter is at rest, and ALWAYS identity in PvP, where the
    flourish never writes. */
+/* GG-01618F: COSMÉTICOS in the fight — the equipped item's
+   SVG rides the fighter: the AURA behind the frog, every
+   other anchor over the fighter box, composed INSIDE the
+   flourish transform (ffDrawFighter wraps the raw draw with
+   both passes). The art is drawn UNFLIPPED — position only,
+   never mirrored with facing (asymmetric pieces keep their
+   drawn side). The box follows the fighter's scale (evolved
+   / giant included) and its jump. The frame is personal:
+   ffCosmFrameDraw borders the whole arena with the LOCAL
+   player's equipped frame only. */
+const ffCosmCache = {};
+function ffCosmImg(id){
+  let rec = ffCosmCache[id];
+  if (rec) return rec;
+  rec = ffCosmCache[id] = { img: new Image(), ok: false };
+  rec.img.onload = () => { rec.ok = true; };
+  rec.img.src = 'cosmetics/' + id + '.svg';
+  return rec;
+}
+function ffCosmDraw(f, behind){
+  const id = f && f.cosmItem;
+  if (!id) return;
+  const anchor = window.__tgCosmAnchor ? window.__tgCosmAnchor(id) : '';
+  if (!anchor || anchor === 'frame') return;
+  if ((anchor === 'aura') !== !!behind) return;
+  const rec = ffCosmImg(id);
+  if (!rec.ok) return;
+  const sc = f.scale || 1;
+  const S = (f.ugly ? 196 : 244) * sc;
+  ctx.save();
+  ctx.globalAlpha = 0.97;
+  ctx.drawImage(rec.img, f.x - S / 2, FLOOR - (f.jump || 0) - S, S, S);
+  ctx.restore();
+}
+function ffCosmFrameDraw(){
+  const fr = (window.__tgCosm && window.__tgCosm.frame) || '';
+  if (!fr) return;
+  const rec = ffCosmImg(fr);
+  if (!rec.ok) return;
+  ctx.save();
+  ctx.globalAlpha = 0.98;
+  ctx.drawImage(rec.img, 0, 0, W, H);
+  ctx.restore();
+}
 function ffDrawFighter(f, time){
   if (!f) return; /* the deferred startMatchGo window can pass an unassigned fighter — the old dispatch threw inside the renderer */
   const ox = f.fxOx || 0, sx = f.fxSx || 1, sy = f.fxSy || 1;
   if (ox || sx !== 1 || sy !== 1){
     ctx.save();
     ctx.translate(f.x + ox, FLOOR); ctx.scale(sx, sy); ctx.translate(-f.x, -FLOOR);
+    ffCosmDraw(f, true);
     ffDrawFighterRaw(f, time);
+    ffCosmDraw(f, false);
     ctx.restore();
     return;
   }
+  ffCosmDraw(f, true);
   ffDrawFighterRaw(f, time);
+  ffCosmDraw(f, false);
 }
 function ffDrawFighterRaw(f, time){
   if (f.ugly){ drawUglyFrog(f, time); return; }
@@ -5889,8 +5974,10 @@ function loop(ts){
       }
     });
     ffFxStep(dt); /* GG-CD13D9: the attack flourish's per-frame values (self-gated to local fights; identity in PvP) */
+    if (window.__tgCosmSyncFight) window.__tgCosmSyncFight(G.p); /* GG-01618F: the local player's equip rides his fighter in every local mode (ladder / spar / ghost / practice); PvP seats carry their own descriptor items */
     ffDrawFighter(G.r, time); ffDrawFighter(G.p, time); /* GG-9E445E: per-fighter dispatch (ugly sprite vs mode renderer) */
     ffFxDraw(); /* GG-CD13D9: the flourish's impact rings ride over the fighters */
+    ffCosmFrameDraw(); /* GG-01618F: the local player's equipped frame borders the arena (personal — never an opponent's) */
     ffGoldDraw(); ffComboDraw(); /* GG-2C8F1E: the golden moskito + the combo counter ride on top of the fighters */
     ffCrazyDraw(); /* GG-2C8F1E batch 2: the crazy King's crown (corona days, King fights, local only) */
     tgPvpTauntDraw(); /* GG-2C8F1E batch 3: the PvP taunt bubble over the sender's frog */
@@ -7954,7 +8041,10 @@ function ffbRenderRank(){
         /* GG-D907D5: the standing ranking TITLE rides the row
            (the server serves the preset key; the presence
            module localizes it). */
-        (r.title && window.__tgTitleName ? ' <span class="rankTitle">🏷️ ' + esc(window.__tgTitleName(r.title)) + '</span>' : '') + '</span><span class="sc">' +
+        (r.title && window.__tgTitleName ? ' <span class="rankTitle">🏷️ ' + esc(window.__tgTitleName(r.title)) + '</span>' : '') +
+        /* GG-01618F: the row's equipped cosmetic — mini icon
+           + localized name beside the player's name. */
+        (r.cosmItem && window.__tgCosmName ? ' <span class="rankCosm"><img src="cosmetics/' + esc(r.cosmItem) + '.svg" alt="">' + esc(window.__tgCosmName(r.cosmItem)) + '</span>' : '') + '</span><span class="sc">' +
         '👑 ' + (r.kingWins || 0) + ' ' + t('ffbWins') + '</span></div>';
       if (tgUid && ffbRankOpen === String(r.wallet)) {
         const ghostBtn = String(r.wallet) !== String(fflWallet() || '')
@@ -9014,7 +9104,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'huevas3-1';
+const PVP_BUILD = 'cosm1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -11808,6 +11898,9 @@ ffmsRender();
     info.innerHTML = '<div style="font-size:15px;font-weight:900;line-height:1.3">' + escH(it.name || ('Frog Fighter #' + (ix + 1))) + '</div>' +
       '<div style="font-size:12px;color:#ffe9a8;font-weight:800">#' + ix + '</div>' +
       (sheetNick ? '<div style="font-size:12.5px;color:#ffe9a8;font-weight:800">✏️ ' + escH(sheetNick) + '</div>' : '') +
+      /* GG-01618F: the owner's equipped cosmetic rides the
+         fighter sheet's identity block (module-rendered). */
+      (window.__tgCosmSheetLine ? window.__tgCosmSheetLine() : '') +
       '<div style="font-size:11px;color:#c5dbce;font-weight:700">' + escH(shortAddr(it.address)) + '</div>';
     top.appendChild(info);
     fSheetBody.appendChild(top);
@@ -12525,6 +12618,11 @@ ffmsRender();
        the presence module — the profile title mark, the title
        sheet, the fighter-sheet nickname and the HUD plate. */
     try { if (window.__tgPresenceApply) window.__tgPresenceApply(d); } catch (e) {}
+    /* GG-01618F: COSMÉTICOS rides the same push (tgPublic
+       .cosmOwned / .cosmEquip / .cosmPrices) into the
+       cosmetics module — the profile mark, the shop sheet
+       and the fight renderer's equip source. */
+    try { if (window.__tgCosmApply) window.__tgCosmApply(d); } catch (e) {}
     /* GG-34180B: LA ISLA DEL PANTANO's compact face rides the
        same push (tgPublic.island) into the island module —
        the chip under the strip renders from it. */
@@ -17682,6 +17780,14 @@ ffmsRender();
         '🦟 Huevas → madera: cambia 250 huevas por 1 moskito de madera (máx 10 al día).',
         'Las huevas NUNCA se cambian ni se pagan en GRAM.',
         'Al cerrar el ciclo, el día 28, las huevas vuelven a cero. El ciclo actual cierra el 28 de enero de 2027.']],
+      ['🎨 Cosméticos', [
+        'Hay 50 cosméticos: sombreros, máscaras, trajes, auras y marcos para tu arena.',
+        'Se compran en la tienda de cosméticos (botón 🎨 junto a tu nombre, o desde el Mercado) pagando con huevas: común 150, raro 400 y épico 1.000.',
+        'Puedes equipar UN cosmético en tu rana (sombrero, máscara, traje o aura) y UN marco para tu arena al mismo tiempo.',
+        'Tu cosmético equipado se ve en tus peleas y junto a tu nombre en el ranking; el marco bordea TU arena y solo lo ves tú.',
+        'En las peleas fantasma y PvP, tu rival también ve el cosmético de tu rana.',
+        'También puedes comprar y vender cosméticos con otros jugadores en el tablero 🎨 del Mercado, pagando en Stars.',
+        'Los cosméticos son para siempre: no se gastan ni se pierden al cerrar el ciclo.']],
       ['🥚 Mercado de Huevas', [
         'En el Mercado puedes comprar y vender huevas entre jugadores, en lotes de 100 o más, al precio en Stars que ponga el vendedor.',
         'Comprar está abierto a todos: las huevas llegan a tu saldo en cuanto el pago se confirma.',
@@ -17879,6 +17985,14 @@ ffmsRender();
         '🦟 Spawn → wood: trade 250 spawn for 1 wood moskito (max 10 a day).',
         'Spawn is NEVER exchanged or paid out in GRAM.',
         'When the cycle closes on the 28th, spawn resets to zero. The current cycle closes on January 28, 2027.']],
+      ['🎨 Cosmetics', [
+        'There are 50 cosmetics: hats, masks, outfits, auras and frames for your arena.',
+        'Buy them in the cosmetics shop (the 🎨 button by your name, or from the Market) paying with spawn: common 150, rare 400 and epic 1,000.',
+        'You can equip ONE cosmetic on your frog (hat, mask, outfit or aura) and ONE arena frame at the same time.',
+        'Your equipped cosmetic shows in your fights and next to your name in the ranking; the frame borders YOUR arena and only you see it.',
+        'In ghost fights and PvP, your rival also sees your frog\u2019s cosmetic.',
+        'You can also buy and sell cosmetics with other players on the Market\u2019s 🎨 board, paying in Stars.',
+        'Cosmetics are forever: they never wear out and are not lost when the cycle closes.']],
       ['🥚 Huevas Market', [
         'In the Market you can buy and sell spawn player-to-player, in lots of 100 or more, at the Stars price the seller sets.',
         'Buying is open to everyone: the spawn lands in your balance the moment the payment settles.',
@@ -20528,6 +20642,8 @@ ffmsRender();
       catBoosts: 'Potenciadores', catBoostsD: 'Potencia tu rana con objetos exclusivos',
       catPBoosts: 'Potenciadores de jugadores', catPBoostsD: 'Potenciadores raros de otros jugadores',
       catDios: 'Fragmentos del Dios Sapo', catDiosD: 'Piezas únicas 1–100 del Dios Sapo — junta las 100 y canjea el NFT',
+      catCosm: 'Cosméticos de jugadores', catCosmD: 'Sombreros, máscaras, marcos y auras — compra y vende con otros jugadores',
+      catCosmShop: 'Tienda de cosméticos', catCosmShopD: 'Los 50 cosméticos de la casa — se compran con huevas 🥚',
       boostDesc: 'Un potenciador raro de otro jugador: llega a tu inventario en cuanto el pago se confirma, con la duración COMPLETA de su rareza.',
       receiveFull: 'Recibes', fullDaysWord: 'días completos', daysWord: 'días',
       catScales: 'Escamas', catScalesD: 'Escamas premium para tu rana',
@@ -20559,6 +20675,8 @@ ffmsRender();
       catBoosts: 'Boosts', catBoostsD: 'Power up your frog with exclusive items',
       catPBoosts: 'Player boosts', catPBoostsD: 'Rare boosts from other players',
       catDios: 'Dios Sapo fragments', catDiosD: 'Unique pieces 1–100 of the God Frog — collect all 100 and redeem the NFT',
+      catCosm: 'Player cosmetics', catCosmD: 'Hats, masks, frames and auras — buy and sell with other players',
+      catCosmShop: 'Cosmetics shop', catCosmShopD: 'All 50 house cosmetics — bought with huevas 🥚',
       boostDesc: 'A rare boost from another player: it lands in your inventory the moment the payment settles, with its rarity\u2019s FULL duration.',
       receiveFull: 'You receive', fullDaysWord: 'full days', daysWord: 'days',
       catScales: 'Scales', catScalesD: 'Premium scales for your frog',
@@ -20817,6 +20935,8 @@ ffmsRender();
     h += catRow('⚡', L.catBoosts, L.catBoostsD, '', 'data-mkt-shop="boosts"');
     h += catRow('⚡', L.catPBoosts, L.catPBoostsD, data.boosts.length + ' ›', 'data-mkt-cat="boosts"');   /* GG-849679: the PLAYER boost board, its own row right with the shop's ⚡ row */
     h += catRow('🧩', L.catDios, L.catDiosD, (typeof window.__tgDiosBoard === 'function' ? window.__tgDiosBoard().length : 0) + ' ›', 'data-mkt-cat="dios"');   /* DIOS SAPO: the fragments board — rows read through the Dios module's hook */
+    h += catRow('🎨', L.catCosm, L.catCosmD, (typeof window.__tgCosmBoard === 'function' ? window.__tgCosmBoard().length : 0) + ' ›', 'data-mkt-cat="cosm"');   /* GG-01618F: the COSMÉTICOS board — rows read through the cosmetics module's hook (batch 2) */
+    h += catRow('🎨', L.catCosmShop, L.catCosmShopD, '', 'data-mkt-cosmshop="1"');   /* GG-01618F: the house cosmetics SHOP (huevas) — opens the cosmetics sheet */
     h += catRow('👑', L.catScales, L.catScalesD, '', 'data-mkt-shop="scales"');   /* GG-275C51: the home had NO scales row — the removed shop card's 👑 folder was the only way into the scales list, so the row joins the home (same data-mkt-shop wiring) or scales could no longer be bought */
     h += catRow('🎁', L.catChests, L.catChestsD, '', 'data-mkt-shop="chests"');
     h += catRow('💰', L.catSell, L.catSellD, '', 'data-mkt-sell="1"');
@@ -20837,6 +20957,8 @@ ffmsRender();
     });
     var sellB = homeBody.querySelector('[data-mkt-sell]');
     if (sellB) sellB.addEventListener('click', function(){ if (typeof window.__tgSellOpen === 'function') window.__tgSellOpen(); });   /* GG-497D74: the Vender row opens the sell sheet ON its folder list */
+    var cosmShopB = homeBody.querySelector('[data-mkt-cosmshop]');
+    if (cosmShopB) cosmShopB.addEventListener('click', function(){ if (typeof window.__tgCosmOpen === 'function') window.__tgCosmOpen(); });   /* GG-01618F: the shop row opens the cosmetics sheet */
     var mineB = homeBody.querySelector('[data-mkt-mine]');
     if (mineB) mineB.addEventListener('click', function(){
       if (typeof window.__ffmktOpenMine === 'function') window.__ffmktOpenMine();   /* GG-436BF9: the row opens the MIS VENTAS sheet (it used to scroll to the in-view card, GG-436BF9 removed it) */
@@ -23968,6 +24090,254 @@ ffmsRender();
     if (titleSheet.classList.contains('open')) renderTitleSheet();
     try { if (window.__tgFighterSheetRefresh) window.__tgFighterSheetRefresh(); } catch (e) {}
   };
+  renderMark();
+})();
+</script>
+<script>
+/* ================= COSMÉTICOS (GG-01618F) =================
+   The 50-item cosmetics system. The house SHOP lives here:
+   the 🎨 button by the name (and the Market's shop row) opens
+   #tgCosmSheet — the 50 SVGs grouped by anchor, bought with
+   huevas through tgCosmBuy (exactly-once) and equipped
+   through tgCosmEquip (one ITEM slot for hat/face/body/aura
+   + one FRAME slot). The state push (tgPublic.cosmOwned /
+   cosmEquip / cosmPrices) feeds this module through
+   window.__tgCosmApply; the fight renderer reads the equip
+   through window.__tgCosm + __tgCosmSyncFight, the ranking
+   through __tgCosmName, and batch 2's P2P board reads the
+   catalog through __tgCosmItem. Spanish-first. */
+(function(){
+  var sheet = document.getElementById('tgCosmSheet');
+  var btn = document.getElementById('tgCosmBtn');
+  var mark = document.getElementById('tgCosmMark');
+  var body = document.getElementById('tgCosmBody');
+  var status = document.getElementById('tgCosmStatus');
+  var note = document.getElementById('tgCosmNote');
+  var closeBtn = document.getElementById('tgCosmClose');
+  if (!sheet || !body) return;
+  var FALLBACK = [
+    ['santa', 'hat', 'rare', 'Gorro de Santa', 'Santa Hat'],
+    ['vaquero', 'hat', 'rare', 'Sombrero Vaquero', 'Cowboy Hat'],
+    ['corona', 'hat', 'epic', 'Corona Dorada', 'Golden Crown'],
+    ['gorra', 'hat', 'common', 'Gorra al Revés', 'Backwards Cap'],
+    ['vikingo', 'hat', 'rare', 'Casco Vikingo', 'Viking Helmet'],
+    ['boina', 'hat', 'common', 'Boina', 'Beret'],
+    ['chistera', 'hat', 'rare', 'Chistera', 'Top Hat'],
+    ['conejo', 'hat', 'common', 'Orejas de Conejo', 'Bunny Ears'],
+    ['pirata', 'hat', 'rare', 'Sombrero Pirata', 'Pirate Hat'],
+    ['chef', 'hat', 'common', 'Gorro de Chef', 'Chef Hat'],
+    ['halo', 'hat', 'common', 'Aureola', 'Angel Halo'],
+    ['cuernos', 'hat', 'common', 'Cuernos de Diablo', 'Devil Horns'],
+    ['payaso', 'face', 'common', 'Máscara de Payaso', 'Clown Mask'],
+    ['luchador', 'face', 'rare', 'Máscara de Luchador', 'Wrestler Mask'],
+    ['calavera', 'face', 'epic', 'Máscara de Calavera', 'Skull Mask'],
+    ['ninja', 'face', 'rare', 'Máscara Ninja', 'Ninja Mask'],
+    ['gafas', 'face', 'common', 'Gafas de Sol', 'Sunglasses'],
+    ['monoculo', 'face', 'common', 'Monóculo', 'Monocle'],
+    ['heroe', 'face', 'common', 'Antifaz de Héroe', 'Hero Mask'],
+    ['enojado', 'face', 'common', 'Mirada Enfadada', 'Angry Look'],
+    ['estrella', 'face', 'rare', 'Gafas de Estrella', 'Star Glasses'],
+    ['antifaz', 'face', 'rare', 'Antifaz de Gala', 'Masquerade Mask'],
+    ['traje-payaso', 'body', 'rare', 'Traje de Payaso', 'Clown Outfit'],
+    ['grinch', 'body', 'epic', 'Traje de Grinch', 'Grinch Suit'],
+    ['vampiro', 'body', 'rare', 'Capa de Vampiro', 'Vampire Cape'],
+    ['corbata', 'body', 'common', 'Corbata Elegante', 'Smart Tie'],
+    ['cadena', 'body', 'common', 'Cadena de Oro', 'Gold Chain'],
+    ['guantes-boxeo', 'body', 'common', 'Guantes de Boxeo', 'Boxing Gloves'],
+    ['guantes-oro', 'body', 'rare', 'Guantes de Oro', 'Golden Gloves'],
+    ['armadura', 'body', 'epic', 'Armadura de Caballero', 'Knight Armor'],
+    ['hawaiana', 'body', 'common', 'Camisa Hawaiana', 'Hawaiian Shirt'],
+    ['esmoquin', 'body', 'rare', 'Esmoquin', 'Tuxedo'],
+    ['teatro', 'frame', 'epic', 'Marco Teatro', 'Theater Frame'],
+    ['espinas', 'frame', 'common', 'Marco de Espinas', 'Thorn Frame'],
+    ['llamas', 'frame', 'rare', 'Marco de Llamas', 'Flame Frame'],
+    ['hielo', 'frame', 'rare', 'Marco de Hielo', 'Ice Frame'],
+    ['neon', 'frame', 'rare', 'Marco Neón', 'Neon Frame'],
+    ['bambu', 'frame', 'common', 'Marco de Bambú', 'Bamboo Frame'],
+    ['oro', 'frame', 'epic', 'Marco de Oro', 'Gold Frame'],
+    ['telarana', 'frame', 'common', 'Marco Telaraña', 'Cobweb Frame'],
+    ['arcoiris', 'frame', 'common', 'Marco Arcoíris', 'Rainbow Frame'],
+    ['lava', 'frame', 'rare', 'Marco de Lava', 'Lava Frame'],
+    ['nieve', 'frame', 'common', 'Marco de Nieve', 'Snow Frame'],
+    ['jungla', 'frame', 'rare', 'Marco Jungla', 'Jungle Frame'],
+    ['brillo-oro', 'aura', 'rare', 'Brillo Dorado', 'Golden Glow'],
+    ['puños-fuego', 'aura', 'epic', 'Puños de Fuego', 'Fire Fists'],
+    ['rayos', 'aura', 'rare', 'Aura de Rayos', 'Lightning Aura'],
+    ['petalos', 'aura', 'common', 'Pétalos', 'Petals'],
+    ['burbujas', 'aura', 'common', 'Burbujas', 'Bubbles'],
+    ['sombra', 'aura', 'common', 'Aura de Sombra', 'Shadow Aura']
+  ].map(function(r){ return { id: r[0], anchor: r[1], tier: r[2], es: r[3], en: r[4] }; });
+  var face = { catalog: null, owned: [], equip: { item: null, frame: null }, prices: { common: 150, rare: 400, epic: 1000 } };
+  var busy = false, buyId = '';
+  window.__tgCosm = { item: '', frame: '' };
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  var ES = {
+    sheetTitle: '🎨 COSMÉTICOS', btn: '🎨 Cosméticos',
+    gHat: '🎩 SOMBREROS', gFace: '🎭 CARAS', gBody: '👕 CUERPO', gAura: '✨ AURAS', gFrame: '🖼️ MARCOS DE ARENA',
+    tCommon: 'Común', tRare: 'Raro', tEpic: 'Épico',
+    buy: 'Comprar · {p} 🥚', equip: 'Equipar', equipped: '✔ Equipado', unequip: 'Quitar',
+    statusEq: 'Equipado: {i}{f}', statusNone: 'Sin cosmético equipado todavía.',
+    andFrame: ' · Marco: {n}',
+    note: 'Pagas con huevas (se queman). Puedes llevar UN cosmético en la rana y UN marco a la vez. También puedes revenderlos en el tablero 🎨 del Mercado.',
+    buying: 'Procesando…', okBuy: '🎨 ¡Cosmético tuyo!', okEq: '🎨 ¡Equipado!',
+    noFunds: 'Te faltan huevas.', fail: 'No se pudo completar — no se cobró nada.',
+    frameTag: 'Marco'
+  };
+  var EN = {
+    sheetTitle: '🎨 COSMETICS', btn: '🎨 Cosmetics',
+    gHat: '🎩 HATS', gFace: '🎭 FACES', gBody: '👕 BODY', gAura: '✨ AURAS', gFrame: '🖼️ ARENA FRAMES',
+    tCommon: 'Common', tRare: 'Rare', tEpic: 'Epic',
+    buy: 'Buy · {p} 🥚', equip: 'Equip', equipped: '✔ Equipped', unequip: 'Remove',
+    statusEq: 'Equipped: {i}{f}', statusNone: 'No cosmetic equipped yet.',
+    andFrame: ' · Frame: {n}',
+    note: 'You pay with spawn (burned). You can wear ONE cosmetic on your frog and ONE frame at a time. You can also resell them on the Market\u2019s 🎨 board.',
+    buying: 'Processing…', okBuy: '🎨 The cosmetic is yours!', okEq: '🎨 Equipped!',
+    noFunds: 'Not enough spawn.', fail: 'It could not be completed — nothing was charged.',
+    frameTag: 'Frame'
+  };
+  function S(){ return lg() === 'es' ? ES : EN; }
+  function esc(t){ return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function catalog(){ return (face.catalog && face.catalog.length) ? face.catalog : FALLBACK; }
+  function byId(id){
+    var c = catalog();
+    for (var i = 0; i < c.length; i++) if (c[i].id === id) return c[i];
+    for (var j = 0; j < FALLBACK.length; j++) if (FALLBACK[j].id === id) return FALLBACK[j];
+    return null;
+  }
+  function nameOf(id){ var c = byId(id); return c ? (lg() === 'es' ? c.es : c.en) : String(id || ''); }
+  function priceOf(c){ return Math.max(0, Math.floor(Number((face.prices || {})[c.tier]) || 0)); }
+  window.__tgCosmName = nameOf;
+  window.__tgCosmAnchor = function(id){ var c = byId(id); return c ? c.anchor : ''; };
+  window.__tgCosmItem = function(id){
+    var c = byId(id);
+    if (!c) return null;
+    return { id: c.id, es: c.es, en: c.en, anchor: c.anchor, tier: c.tier, price: priceOf(c), art: 'cosmetics/' + c.id + '.svg' };
+  };
+  window.__tgCosmCatalog = catalog;
+  function apiCall(action, extra){
+    var WA = window.Telegram && window.Telegram.WebApp;
+    var b = { action: action, initData: (WA && WA.initData) ? String(WA.initData) : '' };
+    if (extra) for (var k in extra) b[k] = extra[k];
+    return fetch('/api/luna-games?tg=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
+      .then(function(r){ return r.json(); });
+  }
+  function syncFight(){
+    window.__tgCosm.item = face.equip.item || '';
+    window.__tgCosm.frame = face.equip.frame || '';
+  }
+  window.__tgCosmSyncFight = function(p){ if (p) p.cosmItem = face.equip.item || ''; };
+  window.__tgCosmSheetLine = function(){
+    if (!face.equip.item) return '';
+    return '<div style="font-size:12.5px;color:#b8ffd2;font-weight:800"><img src="cosmetics/' + esc(face.equip.item) + '.svg" alt="" style="width:20px;height:20px;vertical-align:middle;object-fit:contain"> 🎨 ' + esc(nameOf(face.equip.item)) + '</div>';
+  };
+  function renderMark(){
+    if (btn) btn.textContent = S().btn;
+    if (mark) {
+      if (face.equip.item || face.equip.frame) {
+        var h = '';
+        if (face.equip.item) h += '<img src="cosmetics/' + esc(face.equip.item) + '.svg" alt="" style="width:20px;height:20px;object-fit:contain;vertical-align:middle"> ' + esc(nameOf(face.equip.item));
+        if (face.equip.frame) h += (h ? ' · ' : '') + '<img src="cosmetics/' + esc(face.equip.frame) + '.svg" alt="" style="width:26px;height:20px;object-fit:contain;vertical-align:middle"> ' + esc(nameOf(face.equip.frame));
+        mark.innerHTML = h;
+        mark.style.display = 'inline-flex';
+      } else mark.style.display = 'none';
+    }
+  }
+  var GROUPS = [['hat', 'gHat'], ['face', 'gFace'], ['body', 'gBody'], ['aura', 'gAura'], ['frame', 'gFrame']];
+  function renderSheet(){
+    var d = S();
+    var tEl = document.getElementById('tgCosmSheetTitle');
+    if (tEl) tEl.textContent = d.sheetTitle;
+    if (status) {
+      status.textContent = face.equip.item
+        ? d.statusEq.replace('{i}', nameOf(face.equip.item)).replace('{f}', face.equip.frame ? d.andFrame.replace('{n}', nameOf(face.equip.frame)) : '')
+        : (face.equip.frame ? d.statusEq.replace('{i}', '—').replace('{f}', d.andFrame.replace('{n}', nameOf(face.equip.frame))) : d.statusNone);
+    }
+    if (note) note.textContent = d.note;
+    var owned = {};
+    (face.owned || []).forEach(function(id){ owned[id] = 1; });
+    var cat = catalog();
+    var h = '';
+    GROUPS.forEach(function(g){
+      var items = cat.filter(function(c){ return c.anchor === g[0]; });
+      if (!items.length) return;
+      h += '<div class="cosmGroup">' + esc(d[g[1]]) + '</div><div class="cosmGrid">';
+      items.forEach(function(c){
+        var isOwned = !!owned[c.id];
+        var isEq = (c.anchor === 'frame' ? face.equip.frame : face.equip.item) === c.id;
+        var tierName = c.tier === 'epic' ? d.tEpic : c.tier === 'rare' ? d.tRare : d.tCommon;
+        var tierCls = c.tier === 'epic' ? 'tierEpic' : c.tier === 'rare' ? 'tierRare' : '';
+        h += '<div class="cosmCell' + (c.anchor === 'frame' ? ' fr' : '') + (isOwned ? ' owned' : '') + '">' +
+          '<img src="cosmetics/' + esc(c.id) + '.svg" alt="" loading="lazy">' +
+          '<div class="cn">' + esc(lg() === 'es' ? c.es : c.en) + '</div>' +
+          '<div class="cp"><span class="' + tierCls + '">' + esc(tierName) + '</span>' + (isOwned ? '' : ' · ' + priceOf(c) + ' 🥚') + '</div>' +
+          (isEq
+            ? '<button type="button" class="eqOn" data-cosm-unequip="' + (c.anchor === 'frame' ? 'frame' : 'item') + '"' + (busy ? ' disabled' : '') + '>' + esc(d.equipped) + ' · ' + esc(d.unequip) + '</button>'
+            : isOwned
+              ? '<button type="button" data-cosm-equip="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>' + esc(d.equip) + '</button>'
+              : '<button type="button" data-cosm-buy="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>' + esc(d.buy.replace('{p}', String(priceOf(c)))) + '</button>') +
+          '</div>';
+      });
+      h += '</div>';
+    });
+    body.innerHTML = h;
+    body.querySelectorAll('[data-cosm-buy]').forEach(function(b){ b.addEventListener('click', function(){ buyCosm(b.getAttribute('data-cosm-buy')); }); });
+    body.querySelectorAll('[data-cosm-equip]').forEach(function(b){ b.addEventListener('click', function(){ equipCosm(b.getAttribute('data-cosm-equip')); }); });
+    body.querySelectorAll('[data-cosm-unequip]').forEach(function(b){ b.addEventListener('click', function(){ unequipCosm(b.getAttribute('data-cosm-unequip')); }); });
+  }
+  function applyFace(d){
+    if (!d) return;
+    if (Array.isArray(d.cosmOwned)) face.owned = d.cosmOwned;
+    if (d.cosmEquip && typeof d.cosmEquip === 'object') face.equip = { item: d.cosmEquip.item || null, frame: d.cosmEquip.frame || null };
+    if (d.cosmPrices && typeof d.cosmPrices === 'object') face.prices = { common: Math.max(0, Math.floor(Number(d.cosmPrices.common) || 0)), rare: Math.max(0, Math.floor(Number(d.cosmPrices.rare) || 0)), epic: Math.max(0, Math.floor(Number(d.cosmPrices.epic) || 0)) };
+    if (d.cosmView && Array.isArray(d.cosmView.catalog) && d.cosmView.catalog.length) face.catalog = d.cosmView.catalog;
+    syncFight();
+    renderMark();
+    if (sheet.classList.contains('open')) renderSheet();
+    try { if (window.__tgFighterSheetRefresh) window.__tgFighterSheetRefresh(); } catch (e) {}
+  }
+  window.__tgCosmApply = applyFace;
+  window.__tgCosmFace = face;
+  function afterAction(r, okMsg){
+    busy = false;
+    if (r && r.ok) {
+      applyFace(r);
+      if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+      if (note) note.textContent = okMsg;
+    } else {
+      renderSheet();
+      if (note) note.textContent = !r ? S().fail : (r.code === 'huevas_insufficient' ? S().noFunds : S().fail);
+    }
+  }
+  function buyCosm(id){
+    if (busy || !id) return;
+    busy = true; renderSheet();
+    if (note) note.textContent = S().buying;
+    buyId = 'cosm-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    apiCall('tgCosmBuy', { buyId: buyId, itemId: id }).then(function(r){ afterAction(r, S().okBuy); })
+      .catch(function(){ busy = false; renderSheet(); if (note) note.textContent = S().fail; });
+  }
+  function equipCosm(id){
+    if (busy || !id) return;
+    busy = true; renderSheet();
+    if (note) note.textContent = S().buying;
+    apiCall('tgCosmEquip', { itemId: id }).then(function(r){ afterAction(r, S().okEq); })
+      .catch(function(){ busy = false; renderSheet(); if (note) note.textContent = S().fail; });
+  }
+  function unequipCosm(slot){
+    if (busy) return;
+    busy = true; renderSheet();
+    if (note) note.textContent = S().buying;
+    apiCall('tgCosmEquip', { itemId: null, slot: slot === 'frame' ? 'frame' : 'item' }).then(function(r){ afterAction(r, S().okEq); })
+      .catch(function(){ busy = false; renderSheet(); if (note) note.textContent = S().fail; });
+  }
+  window.__tgCosmOpen = function(){
+    renderSheet();
+    sheet.classList.add('open');
+    apiCall('tgCosmView', {}).then(function(r){ if (r && r.ok) applyFace(r); }).catch(function(){});
+  };
+  if (btn) btn.addEventListener('click', function(){ window.__tgCosmOpen(); });
+  if (closeBtn) closeBtn.addEventListener('click', function(){ sheet.classList.remove('open'); });
+  sheet.addEventListener('click', function(e){ if (e.target === sheet) sheet.classList.remove('open'); });
   renderMark();
 })();
 </script>
