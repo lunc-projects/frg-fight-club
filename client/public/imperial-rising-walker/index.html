@@ -2047,12 +2047,36 @@ function queueLook(dx,dy,mouse){
 let followAnchor=null, followAnchorTgt=null, followOff=0, followVel=0, followBlocked=false;
 const angWrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 let fireHeld=false, bombQueued=false, jumpQueued=false;
+/* WALL-CLOCK fire clock (Dec 24, 2026 — Justin's "FIRE still gives
+   issues", second report): the shot cadence used to be gated on
+   G.time, which advances by dt CAPPED at 50 ms per frame — so on any
+   device that can't hold 20+ fps (exactly the devices the adaptive
+   fps governor exists for) game time runs slower than real time and
+   a held FIRE button produced a trickle of shots with long dead
+   gaps: the press registered, the gun barely fired. wallT advances
+   by the REAL frame time in animate(); the cadence is gated on it,
+   so the gun fires at its designed rate at any frame rate. */
+let wallT=0, lastShotW=-9;
 /* FIRE-button micro-aim: the touch id + last position of the thumb holding
    FIRE, so sliding it aims while shooting (tracked on the window by id —
    the drag keeps working if the thumb drifts off the button's edge). */
 const fireTouch={id:-1,lx:0,ly:0};
 function bindControls(){
   const cv=renderer.domElement;
+  /* FIRE press tracking (Dec 24, 2026): every live press of the FIRE
+     button — touch, pointer or mouse — holds one id in this set;
+     fireHeld is true while the set is non-empty, so no single lost
+     or cancelled event stream can kill a held press or wedge it on.
+     fireDown also fires the first shot IMMEDIATELY (cadence/ammo
+     permitting): a quick tap shorter than one frame at low fps used
+     to fall between frames and produce no shot at all. */
+  const firePresses=new Set();
+  const fireDown=id=>{ const wasDown=firePresses.size>0; firePresses.add(id); fireHeld=true;
+    if(!wasDown) firePress(); };
+  const fireUp=id=>{ firePresses.delete(id);
+    fireHeld=firePresses.size>0||(document.pointerLockElement===cv&&mdown); };
+  function firePress(){ if(G.screen==='play'&&wallT-lastShotW>.17/(IRSET.fireRate*LOAD.rateMul)){
+    lastShotW=wallT; G.lastShot=G.time; heroFire(); } }
   const stickEl=document.getElementById('stick'), nub=document.getElementById('sticknub');
   function setNub(rx,ry){ nub.style.transform=`translate(calc(-50% + ${(rx||0)*32}px), calc(-50% + ${(ry||0)*32}px))`; }
   addEventListener('touchmove',e=>{
@@ -2089,7 +2113,7 @@ function bindControls(){
     for(const t of e.changedTouches){
       if(t.identifier===stick.id){ stick.active=false; stick.dx=stick.dy=0; setNub(0,0); stickEl.classList.remove('on'); }
       if(t.identifier===look.id) look.id=-1;
-      if(t.identifier===fireTouch.id){ fireTouch.id=-1; fireHeld=false; }
+      if(t.identifier===fireTouch.id){ fireTouch.id=-1; fireUp('t'+t.identifier); }
     }
   });
   /* touchcancel is NOT touchend: when the OS/browser cancels a touch
@@ -2102,12 +2126,12 @@ function bindControls(){
     for(const t of e.changedTouches){
       if(t.identifier===stick.id){ stick.active=false; stick.id=-1; stick.dx=stick.dy=0; setNub(0,0); stickEl.classList.remove('on'); }
       if(t.identifier===look.id) look.id=-1;
-      if(t.identifier===fireTouch.id){ fireTouch.id=-1; fireHeld=false; }
+      if(t.identifier===fireTouch.id){ fireTouch.id=-1; fireUp('t'+t.identifier); }
     }
   });
   addEventListener('blur',()=>{
     stick.active=false; stick.id=-1; stick.dx=stick.dy=0; setNub(0,0); stickEl.classList.remove('on');
-    look.id=-1; fireTouch.id=-1; fireHeld=false;
+    look.id=-1; fireTouch.id=-1; firePresses.clear(); fireHeld=false;
   });
   cv.addEventListener('touchstart',e=>{
     for(const t of e.changedTouches){
@@ -2147,10 +2171,23 @@ function bindControls(){
   addEventListener('mouseup',()=>{ mdown=false; if(document.pointerLockElement===cv) fireHeld=false; });
   document.addEventListener('pointerlockchange',()=>{ if(document.pointerLockElement!==cv) fireHeld=false; });
   const bf=document.getElementById('btnfire'), bb=document.getElementById('btnbomb'), bj=document.getElementById('btnjump');
-  const on=(el,fn)=>{ el.addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();fn(true);},{passive:false});
-    el.addEventListener('touchend',e=>{e.preventDefault();fn(false);},{passive:false});
-    el.addEventListener('mousedown',e=>{e.preventDefault();fn(true);});
-    el.addEventListener('mouseup',()=>fn(false)); };
+  /* one latch per button across touch + pointer + mouse, so a press
+     registers exactly once whichever event stream the device delivers
+     (a toggle like SCOPE must never see the same tap twice), and a
+     cancelled stream still releases it via the window backstops */
+  const on=(el,fn)=>{ let latched=false;
+    const dn=()=>{ if(latched) return; latched=true; fn(true); };
+    const up=()=>{ if(!latched) return; latched=false; fn(false); };
+    el.addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();dn();},{passive:false});
+    el.addEventListener('touchend',e=>{e.preventDefault();up();},{passive:false});
+    el.addEventListener('touchcancel',()=>up());
+    el.addEventListener('pointerdown',e=>{e.preventDefault();dn();});
+    el.addEventListener('pointerup',()=>up());
+    el.addEventListener('pointercancel',()=>up());
+    el.addEventListener('mousedown',e=>{e.preventDefault();dn();});
+    el.addEventListener('mouseup',()=>up());
+    addEventListener('pointerup',()=>up());
+    addEventListener('mouseup',()=>up()); };
   /* FIRE gets custom handlers (not the generic on/off): touchstart also
      arms the micro-aim drag tracked in the window touchmove above. The
      button's own touchstart stopPropagation keeps the canvas from also
@@ -2158,9 +2195,23 @@ function bindControls(){
   bf.addEventListener('touchstart',e=>{ e.preventDefault(); e.stopPropagation();
     const t=e.changedTouches[0];
     fireTouch.id=t.identifier; fireTouch.lx=t.clientX; fireTouch.ly=t.clientY;
-    fireHeld=true; },{passive:false});
-  bf.addEventListener('mousedown',e=>{ e.preventDefault(); fireHeld=true; });
-  bf.addEventListener('mouseup',()=>fireHeld=false);
+    fireDown('t'+t.identifier); },{passive:false});
+  /* Pointer Events path (Dec 24, 2026): pointerdown/up/cancel are the
+     most reliable press signals across Chrome, the Android WebView
+     (Telegram) and iOS — with pointer capture the press stays tracked
+     even when the thumb slides off the button, and a browser gesture
+     that eats the touch stream still delivers pointercancel, which
+     fireUp answers. Both paths feed the same press set, so whichever
+     the device delivers, the press registers exactly once. */
+  bf.addEventListener('pointerdown',e=>{ e.preventDefault();
+    try{ bf.setPointerCapture(e.pointerId); }catch(_){}
+    fireDown('p'+e.pointerId); });
+  bf.addEventListener('pointerup',e=>fireUp('p'+e.pointerId));
+  bf.addEventListener('pointercancel',e=>fireUp('p'+e.pointerId));
+  addEventListener('pointerup',e=>fireUp('p'+e.pointerId));
+  addEventListener('pointercancel',e=>fireUp('p'+e.pointerId));
+  bf.addEventListener('mousedown',e=>{ e.preventDefault(); fireDown('mouse'); });
+  bf.addEventListener('mouseup',()=>fireUp('mouse'));
   on(bb,v=>{ if(v) bombQueued=true; }); on(bj,v=>{ if(v) jumpQueued=true; });
   /* VIEW + SCOPE buttons (Dec 23, 2026) — taps, via the same binder */
   const bv=document.getElementById('btnview'), bs=document.getElementById('btnscope');
@@ -2577,7 +2628,7 @@ function updatePlayer(dt){
   if(moving) G.bobT+=dt*8.4;
   /* fire + bomb — manual FIRE / SPACE always fire; AUTO-FIRE adds shots
      on the same cadence only while the crosshair is on a live enemy. */
-  if((fireHeld||keys['fire']||(autoFireOn&&crossOn))&&G.screen==='play'){ if(G.time-G.lastShot>.17/(IRSET.fireRate*LOAD.rateMul)){ G.lastShot=G.time; heroFire(); } }
+  if((fireHeld||keys['fire']||(autoFireOn&&crossOn))&&G.screen==='play'){ if(wallT-lastShotW>.17/(IRSET.fireRate*LOAD.rateMul)){ lastShotW=wallT; G.lastShot=G.time; heroFire(); } }
   if(keys['b']){ keys['b']=false; bombQueued=true; }
   if(bombQueued){ bombQueued=false; throwBomb(); }
   if(G.reload>0){ G.reload-=dt; if(G.reload<=0){ G.ammo=226; updateHUD(); } }
@@ -3124,9 +3175,11 @@ const LVBASE={ skyTop:'#38160a', skyHorizon:'#f2a65e', fog:.016, sun:'#ffc38a', 
 const LEVELS=[
  { name:'COLONY OUTSKIRTS', mix:{sk:10}, props:null,
    obj:'☠ Clear the outskirts patrol — Skitters only, a warm-up.<br>🟠 The CORE shield drops when the last hostile falls — seize the CORE to finish.<br>⛵ Ride the skiff across the dust basin. Watch the banks — they push in from the sides. Turn!' },
- { name:'DUST FLATS', mix:{sk:9,st:2}, props:'sand', skyTop:'#4a2008', skyHorizon:'#ffb877', fog:.021, dustO:.78, ground:'#e6c298',
+ { name:'DUST FLATS', mix:{sk:9,st:2}, props:'sand', skyTop:'#6e4520', skyHorizon:'#ffedbe', fog:.038, sun:'#fff3cf', sunI:2.0,
+   ambC:'#f8ecd4', ambI:.3, hemiI:1.05, expo:1.05, glow:.8, ground:'#f2e3c2', floorA:'#f5e8cc', floorB:'#efdfba', basin:'#a8845c', dust:'#f7e8c4', dustO:.92,
    obj:'☠ Dust so thick you can taste it — and the first Stalkers are walking it.<br>🟠 Clear them all, then take the CORE.' },
- { name:'RED CANYON', mix:{sk:9,st:3}, props:'spires', skyTop:'#571f0c', skyHorizon:'#ff9a4e', ground:'#d99a68', sun:'#ffa860',
+ { name:'RED CANYON', mix:{sk:9,st:3}, props:'spires', skyTop:'#200806', skyHorizon:'#e04a1e', fog:.02, sun:'#ff7a38', sunI:1.9,
+   ambC:'#e8b08a', ambI:.16, hemiC:'#ffb080', hemiI:.8, expo:1.06, glow:.7, ground:'#b0703f', floorA:'#c08552', floorB:'#b57a48', basin:'#4c2c17', dust:'#d97c46', dustO:.6,
    obj:'☠ The canyon walls close in and the tripod Stalkers own the shadows.<br>🟠 Clear the canyon, then take the CORE.' },
  { name:'CRYSTAL FIELDS', mix:{sk:8,st:3,cb:2}, props:'crystals', skyTop:'#1c2a3a', skyHorizon:'#7fe8d8', fog:.013, ground:'#b9cdc2', rimI:1.3,
    obj:'☠ Teal crystal country — and the first Crystalbacks are grazing in it. Their cores burn: keep moving.<br>🟠 Clear the field, then take the CORE.' },
@@ -3406,7 +3459,9 @@ let pulseT=0; /* tension-pulse timer (hostiles nearby → low heartbeat) */
 let govLow=0, govStep=0;
 function animate(){
   requestAnimationFrame(animate);
-  const dt=Math.min(clock.getDelta(),.05);
+  const rawDt=clock.getDelta();
+  const dt=Math.min(rawDt,.05);
+  wallT+=rawDt;   /* uncapped wall clock for the fire cadence (see wallT) */
   const t=clock.elapsedTime;
   tickPulse(t);   /* creature glow breathing (visual upgrade) */
   /* flames + smoke */
