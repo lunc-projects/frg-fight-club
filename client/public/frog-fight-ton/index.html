@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.49';
+window.GAME_VERSION = '1.0.50';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1283,6 +1283,20 @@ window.GAME_VERSION = '1.0.49';
    family as #tgCaveSheet, crown-gold accents. */
 #tgVipSheet{position:fixed;inset:0;z-index:460;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
 #tgVipSheet.open{display:flex}
+/* GG-D907D5: the PRESENCIA sheets (ranking title / fighter
+   nickname) — the same bottom-sheet family as #tgVipSheet. */
+#tgTitleSheet{position:fixed;inset:0;z-index:460;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
+#tgTitleSheet.open{display:flex}
+#tgTitleSheet .titleRow{display:flex;align-items:center;gap:8px;border-top:1px solid rgba(140,200,255,.18);padding:9px 0}
+#tgTitleSheet .titleRow .tn{flex:1;font-weight:800;font-size:14.5px;color:#e9f5ee}
+#tgTitleSheet .titleBuy{flex:none;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,233,168,.6);background:#175c2c;color:#fff;font-size:13px;font-weight:900;cursor:pointer}
+#tgTitleSheet .titleBuy:disabled{opacity:.5;cursor:default}
+#tgNickSheet{position:fixed;inset:0;z-index:465;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
+#tgNickSheet.open{display:flex}
+#tgNickSheet input{width:100%;box-sizing:border-box;padding:11px;border-radius:10px;border:1px solid rgba(140,200,255,.4);background:rgba(0,0,0,.35);color:#fff;font-size:15px;font-weight:700;margin-top:8px}
+#tgNickSheet .nickGo{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1px solid rgba(255,233,168,.6);background:#175c2c;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
+#tgNickSheet .nickGo:disabled{opacity:.5;cursor:default}
+.rankTitle{color:#ffe9a8;font-weight:800;font-size:11.5px}
 #tgVipSheet p{font-size:14px;line-height:1.45;color:#e9f5ee;margin:8px 0 0}
 #tgVipSheet .vipBen{font-size:13.5px;line-height:1.5;color:#e9f5ee;margin-top:4px}
 #tgVipSheet .vipStatus{font-size:14px;font-weight:800;color:#ffd76e;margin-top:8px}
@@ -1649,8 +1663,13 @@ body.playing #tgStrip{display:none!important}
       <h1 class="gameTitle">FROG FIGHT</h1>
       <div class="subTitle" data-i="tagline">1 v 1 · BEST OF 3 ROUNDS</div>
       <p class="note center" data-i="intro">Your frog steps into the pond dojo. Punch, kick, block and unleash the TONGUE LASH — climb the ladder of rival frogs to face the Frog King!</p>
-      <label class="flabel" data-i="yourName">YOUR NAME</label> <span id="tgVipCrownMark" style="display:none" title="VIP">👑</span><!-- GG-AD5438: the crown beside the player's own name while the pass stands (the VIP module toggles it; the name input itself is never touched — its value is the saved name) -->
+      <label class="flabel" data-i="yourName">YOUR NAME</label> <span id="tgVipCrownMark" style="display:none" title="VIP">👑</span><span id="tgTitleMark" style="display:none;color:#ffe9a8;font-weight:800;font-size:12.5px" title="Title / Título"></span><!-- GG-AD5438: the crown beside the player's own name while the pass stands (the VIP module toggles it; the name input itself is never touched — its value is the saved name). GG-D907D5: the 🏷️ title mark beside it while a ranking title stands (the presence module toggles it) -->
       <input type="text" id="nameInput" maxlength="16" autocomplete="off">
+      <!-- GG-D907D5: the ranking-title entry — a small button
+           under the name; the presence module paints its label
+           (the standing title or the price) and opens
+           #tgTitleSheet. -->
+      <button type="button" id="tgTitleBtn" style="margin-top:7px;padding:8px 14px;border-radius:10px;border:1px solid rgba(255,233,168,.55);background:rgba(0,0,0,.3);color:#ffe9a8;font-size:13px;font-weight:800;cursor:pointer">🏷️</button>
       <!-- GG-78082B (Goliath): the MODE art picker is GONE — the
            player no longer selects the art. The fighter is
            AUTOMATIC: the NFT they have selected in MIS RANAS, or
@@ -2641,6 +2660,29 @@ body.playing #tgStrip{display:none!important}
       <button type="button" class="vipGo" id="tgVipBuyGram"></button>
       <button type="button" class="vipGo vipGoStars" id="tgVipBuyStars"></button>
       <div class="note" id="tgVipNote" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+<!-- PRESENCIA SHEETS (GG-D907D5, Goliath): the ranking-title
+     shop and the fighter-nickname editor — same bottom-sheet
+     family as #tgVipSheet, driven by the presence module at
+     the end of this file. The title list renders from the
+     server-served catalog (tgPublic.titleCatalog); prices ride
+     tgPublic.titlePrice / nickPrice. -->
+  <div id="tgTitleSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="tgTitleSheetTitle">🏷️</b><button type="button" id="tgTitleClose" aria-label="Close">✖</button></div>
+      <div class="note" id="tgTitleStatus" style="margin-top:8px"></div>
+      <div id="tgTitleList" style="margin-top:6px"></div>
+      <div class="note" id="tgTitleNote" style="margin-top:10px"></div>
+    </div>
+  </div>
+  <div id="tgNickSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="tgNickSheetTitle">✏️</b><button type="button" id="tgNickClose" aria-label="Close">✖</button></div>
+      <input type="text" id="tgNickInput" maxlength="16" autocomplete="off">
+      <button type="button" class="nickGo" id="tgNickGo"></button>
+      <div class="note" id="tgNickNote" style="margin-top:10px"></div>
     </div>
   </div>
 
@@ -5724,7 +5766,10 @@ function playerControl(dt){
 function updateHud(){
   if (!G) return;
   const p = G.p, r = G.r;
-  $('hudPName').textContent = p.name + ' · ' + (p.label || '');
+  /* GG-D907D5: in LOCAL fights the selected fighter's bought
+     nickname takes the label's place on the plate; PvP keeps
+     the descriptor label exactly as before (G.pvp gate). */
+  $('hudPName').textContent = p.name + ' · ' + ((!G.pvp && window.__tgNickSel) ? (window.__tgNickSel() || p.label || '') : (p.label || ''));
   $('hudRName').textContent = r.name;
   $('hpP').style.width = (p.hp / p.maxHp * 100) + '%'; $('hpPGhost').style.width = (p.hp / p.maxHp * 100) + '%';
   $('hpR').style.width = (r.hp / r.maxHp * 100) + '%'; $('hpRGhost').style.width = (r.hp / r.maxHp * 100) + '%';
@@ -7903,7 +7948,11 @@ function ffbRenderRank(){
          tgGhostStart). */
       const tgUid = /^tg:(\d{1,20})$/.test(String(r.wallet || '')) ? String(r.wallet).slice(3) : '';
       let html = '<div class="rankRow' + (me && r.wallet === me ? ' you' : '') + (r.evo ? ' evoGlow' : '') + '"' +
-        (tgUid ? ' data-ranktap="' + esc(String(r.wallet)) + '"' : '') + '><span>' + (i + 1) + '. ' + (r.vip ? '👑 ' : '') + nm + '</span><span class="sc">' +
+        (tgUid ? ' data-ranktap="' + esc(String(r.wallet)) + '"' : '') + '><span>' + (i + 1) + '. ' + (r.vip ? '👑 ' : '') + nm +
+        /* GG-D907D5: the standing ranking TITLE rides the row
+           (the server serves the preset key; the presence
+           module localizes it). */
+        (r.title && window.__tgTitleName ? ' <span class="rankTitle">🏷️ ' + esc(window.__tgTitleName(r.title)) + '</span>' : '') + '</span><span class="sc">' +
         '👑 ' + (r.kingWins || 0) + ' ' + t('ffbWins') + '</span></div>';
       if (tgUid && ffbRankOpen === String(r.wallet)) {
         const ghostBtn = String(r.wallet) !== String(fflWallet() || '')
@@ -8963,7 +9012,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'anim1-1';
+const PVP_BUILD = 'huevas1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -11735,7 +11784,11 @@ ffmsRender();
     var evoReady = !!(e && e.state === 'ready');
     var evoPending = !!(e && e.state !== 'ready');
     var stay = caveStayOf(it);
-    if (fSheetName) fSheetName.textContent = it.name || ('Frog Fighter #' + (ix + 1));
+    /* GG-D907D5: the fighter's bought nickname headlines its
+       sheet when one stands (the NFT's own name stays in the
+       identity block below). */
+    var sheetNick = (window.__tgNickOf ? window.__tgNickOf(ix) : '');
+    if (fSheetName) fSheetName.textContent = sheetNick || it.name || ('Frog Fighter #' + (ix + 1));
     /* ---- body: art + identity + state + real stats ---- */
     fSheetBody.innerHTML = '';
     var top = document.createElement('div');
@@ -11752,6 +11805,7 @@ ffmsRender();
     info.style.cssText = 'flex:1;min-width:0';
     info.innerHTML = '<div style="font-size:15px;font-weight:900;line-height:1.3">' + escH(it.name || ('Frog Fighter #' + (ix + 1))) + '</div>' +
       '<div style="font-size:12px;color:#ffe9a8;font-weight:800">#' + ix + '</div>' +
+      (sheetNick ? '<div style="font-size:12.5px;color:#ffe9a8;font-weight:800">✏️ ' + escH(sheetNick) + '</div>' : '') +
       '<div style="font-size:11px;color:#c5dbce;font-weight:700">' + escH(shortAddr(it.address)) + '</div>';
     top.appendChild(info);
     fSheetBody.appendChild(top);
@@ -11829,6 +11883,18 @@ ffmsRender();
       sb.textContent = '🐸 ' + s.sheetSelect;
       sb.addEventListener('click', function(){ closeFighterSheet(); selectFighter(uid); });
       fSheetActs.appendChild(sb);
+    }
+    /* GG-D907D5: the nickname action — always offered on your
+       own fighter's sheet (the server re-verifies ownership
+       and the balance at set time). Opens the presence
+       module's editor for THIS fighter's index. */
+    if (window.__tgNickOpen) {
+      var nb = document.createElement('button');
+      nb.type = 'button'; nb.className = 'btn gold';
+      nb.style.cssText = 'width:100%;margin-top:8px;padding:11px';
+      nb.textContent = window.__tgNickBtnText ? window.__tgNickBtnText() : '✏️';
+      nb.addEventListener('click', function(){ var i2 = ix; closeFighterSheet(); window.__tgNickOpen(i2); });
+      fSheetActs.appendChild(nb);
     }
     if (stay) {
       var lk = document.createElement('p');
@@ -11952,6 +12018,17 @@ ffmsRender();
       nm.style.cssText = 'font-size:12px;font-weight:800;margin-top:5px;line-height:1.25';
       nm.textContent = it.name || ('Frog Fighter #' + (Number(it.index || 0) + 1));
       card.appendChild(nm);
+      /* GG-D907D5: your own fighter's nickname under its name
+         (own cards only — the nicks are the viewer's record). */
+      if (curMine && window.__tgNickOf) {
+        var nk = window.__tgNickOf(ix);
+        if (nk) {
+          var nkEl = document.createElement('div');
+          nkEl.style.cssText = 'font-size:11px;color:#ffe9a8;font-weight:800;line-height:1.25';
+          nkEl.textContent = '✏️ ' + nk;
+          card.appendChild(nkEl);
+        }
+      }
       var ixEl = document.createElement('div');
       ixEl.style.cssText = 'font-size:11px;color:#ffe9a8;font-weight:800';
       ixEl.textContent = '#' + it.index;
@@ -12077,8 +12154,8 @@ ffmsRender();
    gated server-side on his validated Telegram id. */
 (function(){
   'use strict';
-  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 5, bgScalesCost: 3, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the Dios Sapo DROP chances (%) — one per source, the retuned defaults. */ /* GG-AD5438: the VIP season pass prices (GRAM from the in-game balance / whole Stars). GG-60E880: withdrawMinTon default 0.1. GG-276416 + GG-D19B26: the tournament prize amounts (1st Stars / 2nd palo / 3rd huevas). GG-2AF255: the tournament restart's prize amounts (1st Stars 10 / 2nd plata 1 / 3rd LILY boost 1) — the retired tourneyP2Palo / tourneyP3Huevas keys are gone here too. GG-4D8BB3: the three huevas amounts (mixed speed-up leg / cave rest skip / special tournament entry). GG-635728: the cave rest skip is priced PER HOUR (caveRestSkipHourHuevas, default 10) — the flat caveRestSkipHuevas is retired. GG-B68DE2: kingBountyEvoGram 0.0012875 (the +25% evolved premium). GG-A59700: the Frogwitch combine fee (alchemyHuevas 100 / alchemyMadera 10). GG-BB64F4: the scales prices (evoScaleStars 5 / bgScalesCost 3). */
-  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, mintTon: DEFAULTS.mintTon, evoSpeedStars: DEFAULTS.evoSpeedStars, evoSpeedMixStars: DEFAULTS.evoSpeedMixStars, kingBountyGram: DEFAULTS.kingBountyGram, kingBountyEvoGram: DEFAULTS.kingBountyEvoGram, mintStars: DEFAULTS.mintStars, evoStars: DEFAULTS.evoStars, evoScaleStars: DEFAULTS.evoScaleStars, bgScalesCost: DEFAULTS.bgScalesCost, lifeBoxStars: DEFAULTS.lifeBoxStars, pvpTestRefund: DEFAULTS.pvpTestRefund, moskPaloStars: DEFAULTS.moskPaloStars, moskPlataStars: DEFAULTS.moskPlataStars, moskBrillStars: DEFAULTS.moskBrillStars, tourneyP1Stars: DEFAULTS.tourneyP1Stars, tourneyP2Plata: DEFAULTS.tourneyP2Plata, tourneyP3Boost: DEFAULTS.tourneyP3Boost, evoSpeedHuevas: DEFAULTS.evoSpeedHuevas, caveRestSkipHourHuevas: DEFAULTS.caveRestSkipHourHuevas, specialTourneyHuevas: DEFAULTS.specialTourneyHuevas, alchemyHuevas: DEFAULTS.alchemyHuevas, alchemyMadera: DEFAULTS.alchemyMadera, vipPassGram: DEFAULTS.vipPassGram, vipPassStars: DEFAULTS.vipPassStars, islandPotGram: DEFAULTS.islandPotGram, diosPctGold: DEFAULTS.diosPctGold, diosPctCave: DEFAULTS.diosPctCave, diosPctMission: DEFAULTS.diosPctMission, diosPctBoost: DEFAULTS.diosPctBoost, diosPctWitch: DEFAULTS.diosPctWitch, diosPctFights: DEFAULTS.diosPctFights, diosPctPvp: DEFAULTS.diosPctPvp, diosPctChest: DEFAULTS.diosPctChest, diosPctP2p: DEFAULTS.diosPctP2p };
+  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 5, bgScalesCost: 3, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the Dios Sapo DROP chances (%) — one per source, the retuned defaults. */ /* GG-AD5438: the VIP season pass prices (GRAM from the in-game balance / whole Stars). GG-60E880: withdrawMinTon default 0.1. GG-276416 + GG-D19B26: the tournament prize amounts (1st Stars / 2nd palo / 3rd huevas). GG-2AF255: the tournament restart's prize amounts (1st Stars 10 / 2nd plata 1 / 3rd LILY boost 1) — the retired tourneyP2Palo / tourneyP3Huevas keys are gone here too. GG-4D8BB3: the three huevas amounts (mixed speed-up leg / cave rest skip / special tournament entry). GG-635728: the cave rest skip is priced PER HOUR (caveRestSkipHourHuevas, default 10) — the flat caveRestSkipHuevas is retired. GG-B68DE2: kingBountyEvoGram 0.0012875 (the +25% evolved premium). GG-A59700: the Frogwitch combine fee (alchemyHuevas 100 / alchemyMadera 10). GG-BB64F4: the scales prices (evoScaleStars 5 / bgScalesCost 3). */
+  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, mintTon: DEFAULTS.mintTon, evoSpeedStars: DEFAULTS.evoSpeedStars, evoSpeedMixStars: DEFAULTS.evoSpeedMixStars, kingBountyGram: DEFAULTS.kingBountyGram, kingBountyEvoGram: DEFAULTS.kingBountyEvoGram, mintStars: DEFAULTS.mintStars, evoStars: DEFAULTS.evoStars, evoScaleStars: DEFAULTS.evoScaleStars, bgScalesCost: DEFAULTS.bgScalesCost, lifeBoxStars: DEFAULTS.lifeBoxStars, pvpTestRefund: DEFAULTS.pvpTestRefund, moskPaloStars: DEFAULTS.moskPaloStars, moskPlataStars: DEFAULTS.moskPlataStars, moskBrillStars: DEFAULTS.moskBrillStars, tourneyP1Stars: DEFAULTS.tourneyP1Stars, tourneyP2Plata: DEFAULTS.tourneyP2Plata, tourneyP3Boost: DEFAULTS.tourneyP3Boost, evoSpeedHuevas: DEFAULTS.evoSpeedHuevas, caveRestSkipHourHuevas: DEFAULTS.caveRestSkipHourHuevas, specialTourneyHuevas: DEFAULTS.specialTourneyHuevas, alchemyHuevas: DEFAULTS.alchemyHuevas, alchemyMadera: DEFAULTS.alchemyMadera, titleHuevas: DEFAULTS.titleHuevas, nickHuevas: DEFAULTS.nickHuevas, vipPassGram: DEFAULTS.vipPassGram, vipPassStars: DEFAULTS.vipPassStars, islandPotGram: DEFAULTS.islandPotGram, diosPctGold: DEFAULTS.diosPctGold, diosPctCave: DEFAULTS.diosPctCave, diosPctMission: DEFAULTS.diosPctMission, diosPctBoost: DEFAULTS.diosPctBoost, diosPctWitch: DEFAULTS.diosPctWitch, diosPctFights: DEFAULTS.diosPctFights, diosPctPvp: DEFAULTS.diosPctPvp, diosPctChest: DEFAULTS.diosPctChest, diosPctP2p: DEFAULTS.diosPctP2p };
   /* GG-64F886: the owner's per-boost Stars prices (panel-set
      overrides) and the server's live derived price for every
      boost code — stashed off the same tgPrices read for the
@@ -12441,6 +12518,11 @@ ffmsRender();
        runs BEFORE the name line below on purpose: it sets
        window.__tgVipCrown, which the name line reads. */
     try { if (window.__tgVipApply) window.__tgVipApply(d); } catch (e) {}
+    /* GG-D907D5: PRESENCIA rides the same push (tgPublic.title /
+       titlePrice / nickPrice / titleCatalog / fighterNicks) into
+       the presence module — the profile title mark, the title
+       sheet, the fighter-sheet nickname and the HUD plate. */
+    try { if (window.__tgPresenceApply) window.__tgPresenceApply(d); } catch (e) {}
     /* GG-34180B: LA ISLA DEL PANTANO's compact face rides the
        same push (tgPublic.island) into the island module —
        the chip under the strip renders from it. */
@@ -13389,17 +13471,17 @@ ffmsRender();
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var es = lg === 'es';
-    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 5, bgScalesCost: 3, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E: the Dios Sapo drop chances join the fallback. */ /* GG-AD5438: the VIP pass prices join the fallback. GG-60E880: withdrawMinTon default 0.1. GG-B68DE2: kingBountyEvoGram 0.0012875. GG-635728: cave rest skip per hour. GG-A59700: Frogwitch combine fee. GG-2AF255: tournament prizes 10 ⭐ / 1 plata / 1 LILY boost. GG-BB64F4: scales prices */
+    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 5, bgScalesCost: 3, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E: the Dios Sapo drop chances join the fallback. */ /* GG-AD5438: the VIP pass prices join the fallback. GG-60E880: withdrawMinTon default 0.1. GG-B68DE2: kingBountyEvoGram 0.0012875. GG-635728: cave rest skip per hour. GG-A59700: Frogwitch combine fee. GG-2AF255: tournament prizes 10 ⭐ / 1 plata / 1 LILY boost. GG-BB64F4: scales prices */
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (Stars)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', mint: 'Acuñar rana nueva — mint (Stars)', evo: 'Evolución (Stars)', evoSpeed: 'Acelerar evolución (Stars)', evoSpeedMix: '🧬 Acelerón mixto — su precio (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', moskPalo: '🦟 Moskito de madera — precio P2P fijo (Stars c/u)', moskPlata: '🦟 Moskito de plata — precio P2P fijo (Stars c/u)', moskBrill: '🦟 Moskito brillante — precio P2P fijo (Stars c/u)', tourneyP1: '🏆 Torneo — premio 1.º (Stars)', tourneyP2: '🏆 Torneo — premio 2.º (moskitos de plata)', tourneyP3: '🏆 Torneo — premio 3.º (boosts Lirio de agua)', evoSpeedHuevas: '🧬 Acelerón mixto — huevas que quema', evoScale: '🐉 Evolución con escamas — descuento por escama (Stars)', bgScales: '🐉 Arena aleatoria con escamas — costo (escamas)', caveRestSkip: '🏔️ Quitar descanso de la cueva — por hora (huevas)', specialEntry: '🏆 Torneo especial — entrada (huevas)', alchemyHuevas: '🧪 Frogwitch — combinar cuesta (huevas)', alchemyMadera: '🧪 Frogwitch — combinar cuesta (moskitos de madera)', vipGram: '👑 Pase VIP — precio (GRAM)', vipStars: '👑 Pase VIP — precio (Stars)', islandPot: '🏝️ Isla del Pantano — bote semanal (GRAM)', diosGold: '🧩 Dios Sapo — moskito dorado (% de que caiga una pieza)', diosCave: '🧩 Dios Sapo — cueva, 1 por semana (% de que caiga una pieza)', diosMission: '🧩 Dios Sapo — misión diaria (% de que caiga una pieza)', diosBoost: '🧩 Dios Sapo — comprar un boost (% de que caiga una pieza)', diosWitch: '🧩 Dios Sapo — combinar en Frogwitch (% de que caiga una pieza)', diosFights: '🧩 Dios Sapo — cada 100 peleas contra el Rey (% de que caiga una pieza)', diosPvp: '🧩 Dios Sapo — ganar un PvP (% de que caiga una pieza)', diosChest: '🧩 Dios Sapo — abrir un cofre, máx 3 (% de que caiga una pieza)', diosP2p: '🧩 Dios Sapo — compra P2P (% de que caiga una pieza)', moskMktg: '📣 @ de marketing — recibe el 2,5% del tax P2P (moskitos y arenas)', payChan: '📣 Canal de pagos — @ del canal donde se anuncia cada retiro pagado (vacío = apagado)', pvpTest: '🥊 PvP en modo de prueba (todas las Stars se devuelven tras cada partida)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (Stars)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', mint: 'Acuñar rana nueva — mint (Stars)', evo: 'Evolución (Stars)', evoSpeed: 'Acelerar evolución (Stars)', evoSpeedMix: '🧬 Acelerón mixto — su precio (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', moskPalo: '🦟 Moskito de madera — precio P2P fijo (Stars c/u)', moskPlata: '🦟 Moskito de plata — precio P2P fijo (Stars c/u)', moskBrill: '🦟 Moskito brillante — precio P2P fijo (Stars c/u)', tourneyP1: '🏆 Torneo — premio 1.º (Stars)', tourneyP2: '🏆 Torneo — premio 2.º (moskitos de plata)', tourneyP3: '🏆 Torneo — premio 3.º (boosts Lirio de agua)', evoSpeedHuevas: '🧬 Acelerón mixto — huevas que quema', evoScale: '🐉 Evolución con escamas — descuento por escama (Stars)', bgScales: '🐉 Arena aleatoria con escamas — costo (escamas)', caveRestSkip: '🏔️ Quitar descanso de la cueva — por hora (huevas)', specialEntry: '🏆 Torneo especial — entrada (huevas)', alchemyHuevas: '🧪 Frogwitch — combinar cuesta (huevas)', alchemyMadera: '🧪 Frogwitch — combinar cuesta (moskitos de madera)', titleHuevas: '🏷️ Título del ranking — 30 días (huevas)', nickHuevas: '✏️ Apodo de una rana (huevas)', vipGram: '👑 Pase VIP — precio (GRAM)', vipStars: '👑 Pase VIP — precio (Stars)', islandPot: '🏝️ Isla del Pantano — bote semanal (GRAM)', diosGold: '🧩 Dios Sapo — moskito dorado (% de que caiga una pieza)', diosCave: '🧩 Dios Sapo — cueva, 1 por semana (% de que caiga una pieza)', diosMission: '🧩 Dios Sapo — misión diaria (% de que caiga una pieza)', diosBoost: '🧩 Dios Sapo — comprar un boost (% de que caiga una pieza)', diosWitch: '🧩 Dios Sapo — combinar en Frogwitch (% de que caiga una pieza)', diosFights: '🧩 Dios Sapo — cada 100 peleas contra el Rey (% de que caiga una pieza)', diosPvp: '🧩 Dios Sapo — ganar un PvP (% de que caiga una pieza)', diosChest: '🧩 Dios Sapo — abrir un cofre, máx 3 (% de que caiga una pieza)', diosP2p: '🧩 Dios Sapo — compra P2P (% de que caiga una pieza)', moskMktg: '📣 @ de marketing — recibe el 2,5% del tax P2P (moskitos y arenas)', payChan: '📣 Canal de pagos — @ del canal donde se anuncia cada retiro pagado (vacío = apagado)', pvpTest: '🥊 PvP en modo de prueba (todas las Stars se devuelven tras cada partida)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
           shop: '🛒 TIENDA — POTENCIADORES · COFRE · ARENAS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. La arena se cobra en Stars. Los cofres de la tienda (madera, bronce, plata, oro) también se fijan en Stars, igual que los potenciadores.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Arena aleatoria (Stars)', chests: '🎁 COFRES DE LA TIENDA', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — al ajustar un precio en ⭐, su precio en 💎 se recalcula solo con esta tasa.', twin: 'en ⭐',
           }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (Stars)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', mint: 'Mint a new frog (Stars)', evo: 'Evolution (Stars)', evoSpeed: 'Evolution speed-up (Stars)', evoSpeedMix: '🧬 Mixed speed-up — its price (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", moskPalo: '🦟 Wood moskito — fixed P2P price (Stars each)', moskPlata: '🦟 Silver moskito — fixed P2P price (Stars each)', moskBrill: '🦟 Brilliant moskito — fixed P2P price (Stars each)', tourneyP1: '🏆 Tournament — 1st prize (Stars)', tourneyP2: '🏆 Tournament — 2nd prize (silver moskitos)', tourneyP3: '🏆 Tournament — 3rd prize (Water Lily boosts)', evoSpeedHuevas: '🧬 Mixed speed-up — spawn it burns', evoScale: '🐉 Evolution with scales — discount per scale (Stars)', bgScales: '🐉 Random arena with scales — cost (scales)', caveRestSkip: '🏔️ Cave rest skip — per hour (spawn)', specialEntry: '🏆 Special tournament — entry (spawn)', alchemyHuevas: '🧪 Frogwitch — combining costs (spawn)', alchemyMadera: '🧪 Frogwitch — combining costs (wood moskitos)', vipGram: '👑 VIP pass — price (GRAM)', vipStars: '👑 VIP pass — price (Stars)', islandPot: '🏝️ Swamp Island — weekly pot (GRAM)', diosGold: '🧩 God Frog — golden moskito (% chance a fragment drops)', diosCave: '🧩 God Frog — cave, 1 per week (% chance a fragment drops)', diosMission: '🧩 God Frog — daily mission (% chance a fragment drops)', diosBoost: '🧩 God Frog — buying a boost (% chance a fragment drops)', diosWitch: '🧩 God Frog — Frogwitch combine (% chance a fragment drops)', diosFights: '🧩 God Frog — every 100 King fights (% chance a fragment drops)', diosPvp: '🧩 God Frog — winning a PvP (% chance a fragment drops)', diosChest: '🧩 God Frog — opening a chest, max 3 (% chance a fragment drops)', diosP2p: '🧩 God Frog — P2P purchase (% chance a fragment drops)', moskMktg: '📣 Marketing @ — receives the 2.5% P2P tax share (moskitos & arenas)', payChan: '📣 Payments channel — @ of the channel announcing each paid withdrawal (blank = off)', pvpTest: '🥊 PvP test mode (all Stars are returned after every match)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
+      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (Stars)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', mint: 'Mint a new frog (Stars)', evo: 'Evolution (Stars)', evoSpeed: 'Evolution speed-up (Stars)', evoSpeedMix: '🧬 Mixed speed-up — its price (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", moskPalo: '🦟 Wood moskito — fixed P2P price (Stars each)', moskPlata: '🦟 Silver moskito — fixed P2P price (Stars each)', moskBrill: '🦟 Brilliant moskito — fixed P2P price (Stars each)', tourneyP1: '🏆 Tournament — 1st prize (Stars)', tourneyP2: '🏆 Tournament — 2nd prize (silver moskitos)', tourneyP3: '🏆 Tournament — 3rd prize (Water Lily boosts)', evoSpeedHuevas: '🧬 Mixed speed-up — spawn it burns', evoScale: '🐉 Evolution with scales — discount per scale (Stars)', bgScales: '🐉 Random arena with scales — cost (scales)', caveRestSkip: '🏔️ Cave rest skip — per hour (spawn)', specialEntry: '🏆 Special tournament — entry (spawn)', alchemyHuevas: '🧪 Frogwitch — combining costs (spawn)', alchemyMadera: '🧪 Frogwitch — combining costs (wood moskitos)', titleHuevas: '🏷️ Ranking title — 30 days (spawn)', nickHuevas: '✏️ Fighter nickname (spawn)', vipGram: '👑 VIP pass — price (GRAM)', vipStars: '👑 VIP pass — price (Stars)', islandPot: '🏝️ Swamp Island — weekly pot (GRAM)', diosGold: '🧩 God Frog — golden moskito (% chance a fragment drops)', diosCave: '🧩 God Frog — cave, 1 per week (% chance a fragment drops)', diosMission: '🧩 God Frog — daily mission (% chance a fragment drops)', diosBoost: '🧩 God Frog — buying a boost (% chance a fragment drops)', diosWitch: '🧩 God Frog — Frogwitch combine (% chance a fragment drops)', diosFights: '🧩 God Frog — every 100 King fights (% chance a fragment drops)', diosPvp: '🧩 God Frog — winning a PvP (% chance a fragment drops)', diosChest: '🧩 God Frog — opening a chest, max 3 (% chance a fragment drops)', diosP2p: '🧩 God Frog — P2P purchase (% chance a fragment drops)', moskMktg: '📣 Marketing @ — receives the 2.5% P2P tax share (moskitos & arenas)', payChan: '📣 Payments channel — @ of the channel announcing each paid withdrawal (blank = off)', pvpTest: '🥊 PvP test mode (all Stars are returned after every match)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
           shop: '🛒 SHOP — BOOSTS · CHEST · ARENAS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The arena is charged in Stars. The shop chests (wood, bronze, silver, gold) are also set in Stars, like the boosts.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random arena (Stars)', chests: '🎁 SHOP CHESTS', auto: 'auto', fixed: 'set by you', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — adjust a price in ⭐ and its 💎 price recalculates itself at this rate.', twin: 'in ⭐',
           };
-    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxStars', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['mintStars', L.mint], ['evoStars', L.evo], ['evoScaleStars', L.evoScale], ['bgScalesCost', L.bgScales], ['evoSpeedStars', L.evoSpeed], ['evoSpeedMixStars', L.evoSpeedMix], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo], ['moskPaloStars', L.moskPalo], ['moskPlataStars', L.moskPlata], ['moskBrillStars', L.moskBrill], ['tourneyP1Stars', L.tourneyP1], ['tourneyP2Plata', L.tourneyP2], ['tourneyP3Boost', L.tourneyP3], ['evoSpeedHuevas', L.evoSpeedHuevas], ['caveRestSkipHourHuevas', L.caveRestSkip], ['specialTourneyHuevas', L.specialEntry], ['alchemyHuevas', L.alchemyHuevas], ['alchemyMadera', L.alchemyMadera], ['vipPassGram', L.vipGram], ['vipPassStars', L.vipStars], ['islandPotGram', L.islandPot], ['diosPctGold', L.diosGold], ['diosPctCave', L.diosCave], ['diosPctMission', L.diosMission], ['diosPctBoost', L.diosBoost], ['diosPctWitch', L.diosWitch], ['diosPctFights', L.diosFights], ['diosPctPvp', L.diosPvp], ['diosPctChest', L.diosChest], ['diosPctP2p', L.diosP2p]];
+    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxStars', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['mintStars', L.mint], ['evoStars', L.evo], ['evoScaleStars', L.evoScale], ['bgScalesCost', L.bgScales], ['evoSpeedStars', L.evoSpeed], ['evoSpeedMixStars', L.evoSpeedMix], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo], ['moskPaloStars', L.moskPalo], ['moskPlataStars', L.moskPlata], ['moskBrillStars', L.moskBrill], ['tourneyP1Stars', L.tourneyP1], ['tourneyP2Plata', L.tourneyP2], ['tourneyP3Boost', L.tourneyP3], ['evoSpeedHuevas', L.evoSpeedHuevas], ['caveRestSkipHourHuevas', L.caveRestSkip], ['specialTourneyHuevas', L.specialEntry], ['alchemyHuevas', L.alchemyHuevas], ['alchemyMadera', L.alchemyMadera], ['titleHuevas', L.titleHuevas], ['nickHuevas', L.nickHuevas], ['vipPassGram', L.vipGram], ['vipPassStars', L.vipStars], ['islandPotGram', L.islandPot], ['diosPctGold', L.diosGold], ['diosPctCave', L.diosCave], ['diosPctMission', L.diosMission], ['diosPctBoost', L.diosBoost], ['diosPctWitch', L.diosWitch], ['diosPctFights', L.diosFights], ['diosPctPvp', L.diosPvp], ['diosPctChest', L.diosChest], ['diosPctP2p', L.diosP2p]];
     /* GG-64F886: the TIENDA section — the premium chest and the
        random background moved out of the general list into their
        own clearly separated block, together with the NEW
@@ -23386,6 +23468,223 @@ ffmsRender();
   window.__tgDiosLoad = loadView;
   renderCard();
   setTimeout(loadView, 1600);
+})();
+</script>
+<script>
+/* ================= PRESENCIA (GG-D907D5) =================
+   The two huevas burns of the presence family:
+   🏷️ the RANKING TITLE — one of five preset titles (the
+   server serves the catalog + the caller's standing title on
+   every state push), 30 days per buy, shown beside the name
+   in the ranking and on the profile card; bought through
+   tgTitleBuy (exactly-once per buyId).
+   ✏️ the FIGHTER NICKNAME — a display alias per fighter
+   index (tgPublic.fighterNicks), set through tgNickSet for a
+   fighter the wallet verifiably holds; shown on the fighter
+   sheet, the MIS RANAS grid and the local-fight HUD plate.
+   Spanish-first like the rest of the game. */
+(function(){
+  var titleSheet = document.getElementById('tgTitleSheet');
+  var titleBtn = document.getElementById('tgTitleBtn');
+  var titleMark = document.getElementById('tgTitleMark');
+  var titleList = document.getElementById('tgTitleList');
+  var titleStatus = document.getElementById('tgTitleStatus');
+  var titleNote = document.getElementById('tgTitleNote');
+  var titleClose = document.getElementById('tgTitleClose');
+  var nickSheet = document.getElementById('tgNickSheet');
+  var nickInput = document.getElementById('tgNickInput');
+  var nickGo = document.getElementById('tgNickGo');
+  var nickNote = document.getElementById('tgNickNote');
+  var nickClose = document.getElementById('tgNickClose');
+  if (!titleSheet || !nickSheet) return;
+  var FALLBACK = [
+    { key: 'terror', es: 'El Terror del Pantano', en: 'The Terror of the Swamp' },
+    { key: 'cazador', es: 'Cazador del Rey', en: "The King's Hunter" },
+    { key: 'leyenda', es: 'Leyenda de la Cueva', en: 'Legend of the Cave' },
+    { key: 'puno', es: 'Puño de Oro', en: 'Golden Fist' },
+    { key: 'intocable', es: 'El Intocable', en: 'The Untouchable' }
+  ];
+  var face = { title: null, titlePrice: 500, nickPrice: 200, catalog: FALLBACK, nicks: {} };
+  var buyId = '', nickId = '', nickIndex = -1, busy = false;
+  window.__tgPresence = face;
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  var ES = {
+    sheetTitle: '🏷️ TÍTULO DEL RANKING',
+    btnNone: '🏷️ Título del ranking · {p} 🥚',
+    btnActive: '🏷️ {t} · quedan {n}d',
+    active: 'Tu título: {t} · quedan {n} días',
+    none: 'Sin título activo — elige uno: se ve junto a tu nombre en el ranking por 30 días.',
+    buy: 'Comprar · {p} 🥚',
+    yours: '✔ Tuyo',
+    note: 'Comprar de nuevo (el mismo u otro) cambia el título y suma 30 días desde el vencimiento actual. Las huevas se queman: no vuelven.',
+    buying: 'Procesando…',
+    ok: '🏷️ ¡Título activo por 30 días!',
+    noFunds: 'Te faltan huevas.',
+    fail: 'No se pudo completar — no se cobró nada.',
+    nickTitle: '✏️ APODO DE TU RANA',
+    nickPh: 'Escribe el apodo (2–16 letras)',
+    nickGo: 'Guardar apodo · {p} 🥚',
+    nickBtn: '✏️ Apodo de la rana',
+    nickNote: 'Solo letras, números y espacios. Se ve en la ficha de tu rana, en MIS RANAS y en el cartel de tus peleas locales.',
+    nickOk: '✏️ ¡Apodo guardado!',
+    nickBad: 'Apodo no válido: de 2 a 16 caracteres, solo letras, números y espacios.',
+    nickNotOwner: 'Esa rana no está en tu billetera vinculada.'
+  };
+  var EN = {
+    sheetTitle: '🏷️ RANKING TITLE',
+    btnNone: '🏷️ Ranking title · {p} 🥚',
+    btnActive: '🏷️ {t} · {n}d left',
+    active: 'Your title: {t} · {n} days left',
+    none: 'No active title — pick one: it shows beside your name in the ranking for 30 days.',
+    buy: 'Buy · {p} 🥚',
+    yours: '✔ Yours',
+    note: 'Buying again (the same or another) switches the title and adds 30 days from the current expiry. The spawn is burned: it does not come back.',
+    buying: 'Processing…',
+    ok: '🏷️ Title active for 30 days!',
+    noFunds: 'Not enough spawn.',
+    fail: 'It could not be completed — nothing was charged.',
+    nickTitle: '✏️ YOUR FROG\'S NICKNAME',
+    nickPh: 'Type the nickname (2–16 letters)',
+    nickGo: 'Save nickname · {p} 🥚',
+    nickBtn: '✏️ Frog nickname',
+    nickNote: 'Letters, numbers and spaces only. It shows on your frog\'s sheet, in MY FROGS and on your local fights\' name plate.',
+    nickOk: '✏️ Nickname saved!',
+    nickBad: 'Invalid nickname: 2 to 16 characters, letters, numbers and spaces only.',
+    nickNotOwner: 'That frog is not in your linked wallet.'
+  };
+  function S(){ return lg() === 'es' ? ES : EN; }
+  function esc(t){ return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function nameOf(key){
+    var c = face.catalog || FALLBACK;
+    for (var i = 0; i < c.length; i++) if (c[i].key === key) return lg() === 'es' ? c[i].es : c[i].en;
+    for (var j = 0; j < FALLBACK.length; j++) if (FALLBACK[j].key === key) return lg() === 'es' ? FALLBACK[j].es : FALLBACK[j].en;
+    return key;
+  }
+  window.__tgTitleName = nameOf;
+  window.__tgNickOf = function(index){
+    var a = face.nicks ? face.nicks[String(Math.floor(Number(index) || 0))] : '';
+    return typeof a === 'string' ? a : '';
+  };
+  window.__tgNickSel = function(){
+    try {
+      var m = /^T:(\d+)$/.exec(String(selectedToken || ''));
+      return m ? window.__tgNickOf(Number(m[1])) : '';
+    } catch (e) { return ''; }
+  };
+  window.__tgNickBtnText = function(){ return S().nickBtn + ' · ' + Math.max(0, Math.floor(Number(face.nickPrice) || 0)) + ' 🥚'; };
+  function apiCall(action, extra){
+    var WA = window.Telegram && window.Telegram.WebApp;
+    var body = { action: action, initData: (WA && WA.initData) ? String(WA.initData) : '' };
+    if (extra) for (var k in extra) body[k] = extra[k];
+    return fetch('/api/luna-games?tg=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json(); });
+  }
+  function daysLeft(){ return face.title ? Math.max(0, Math.ceil((Number(face.title.until || 0) - Date.now()) / 86400000)) : 0; }
+  function renderMark(){
+    var d = S();
+    if (titleMark) {
+      if (face.title) { titleMark.style.display = ''; titleMark.textContent = '🏷️ ' + nameOf(face.title.key); }
+      else titleMark.style.display = 'none';
+    }
+    if (titleBtn) titleBtn.textContent = face.title
+      ? d.btnActive.replace('{t}', nameOf(face.title.key)).replace('{n}', String(daysLeft()))
+      : d.btnNone.replace('{p}', String(Math.max(0, Math.floor(Number(face.titlePrice) || 0))));
+  }
+  function renderTitleSheet(){
+    var d = S();
+    var tEl = document.getElementById('tgTitleSheetTitle');
+    if (tEl) tEl.textContent = d.sheetTitle;
+    if (titleStatus) titleStatus.textContent = face.title
+      ? d.active.replace('{t}', nameOf(face.title.key)).replace('{n}', String(daysLeft()))
+      : d.none;
+    if (titleNote) titleNote.textContent = d.note;
+    if (titleList) {
+      var price = Math.max(0, Math.floor(Number(face.titlePrice) || 0));
+      titleList.innerHTML = (face.catalog || FALLBACK).map(function(c){
+        var nm = lg() === 'es' ? c.es : c.en;
+        var mine = face.title && face.title.key === c.key;
+        return '<div class="titleRow"><span class="tn">🏷️ ' + esc(nm) + '</span>' +
+          '<button type="button" class="titleBuy" data-titlekey="' + esc(c.key) + '"' + (busy ? ' disabled' : '') + '>' +
+          (mine ? d.yours + ' · ' : '') + d.buy.replace('{p}', String(price)) + '</button></div>';
+      }).join('');
+      titleList.querySelectorAll('[data-titlekey]').forEach(function(b){
+        b.addEventListener('click', function(){ buyTitle(b.getAttribute('data-titlekey')); });
+      });
+    }
+  }
+  function openTitleSheet(){
+    buyId = 'title-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    renderTitleSheet();
+    titleSheet.classList.add('open');
+  }
+  function buyTitle(key){
+    if (busy || !key) return;
+    busy = true; renderTitleSheet();
+    if (titleNote) titleNote.textContent = S().buying;
+    apiCall('tgTitleBuy', { buyId: buyId, key: key }).then(function(r){
+      busy = false;
+      if (r && r.ok) {
+        if (window.__tgPresenceApply) { try { window.__tgPresenceApply(r); } catch (e) {} }
+        if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+        buyId = 'title-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        renderTitleSheet();
+        if (titleNote) titleNote.textContent = S().ok;
+      } else {
+        renderTitleSheet();
+        if (titleNote) titleNote.textContent = !r ? S().fail : (r.code === 'huevas_insufficient' ? S().noFunds : S().fail);
+      }
+    }).catch(function(){ busy = false; renderTitleSheet(); if (titleNote) titleNote.textContent = S().fail; });
+  }
+  window.__tgNickOpen = function(index){
+    nickIndex = Math.floor(Number(index) || 0);
+    nickId = 'nick-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    var d = S();
+    var tEl = document.getElementById('tgNickSheetTitle');
+    if (tEl) tEl.textContent = d.nickTitle;
+    if (nickInput) { nickInput.value = window.__tgNickOf(nickIndex) || ''; nickInput.placeholder = d.nickPh; }
+    if (nickGo) nickGo.textContent = d.nickGo.replace('{p}', String(Math.max(0, Math.floor(Number(face.nickPrice) || 0))));
+    if (nickNote) nickNote.textContent = d.nickNote;
+    nickSheet.classList.add('open');
+  };
+  function saveNick(){
+    if (busy || nickIndex < 0) return;
+    var alias = nickInput ? String(nickInput.value || '') : '';
+    busy = true; if (nickGo) nickGo.disabled = true;
+    if (nickNote) nickNote.textContent = S().buying;
+    apiCall('tgNickSet', { nickId: nickId, index: nickIndex, alias: alias }).then(function(r){
+      busy = false; if (nickGo) nickGo.disabled = false;
+      if (r && r.ok) {
+        if (window.__tgPresenceApply) { try { window.__tgPresenceApply(r); } catch (e) {} }
+        if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+        if (nickNote) nickNote.textContent = S().nickOk;
+        setTimeout(function(){ nickSheet.classList.remove('open'); if (window.__tgFighterSheetRefresh) { try { window.__tgFighterSheetRefresh(); } catch (e) {} } }, 650);
+      } else {
+        if (nickNote) nickNote.textContent = !r ? S().fail
+          : r.code === 'bad_nick' ? S().nickBad
+          : r.code === 'not_owner' || r.code === 'no_wallet' ? S().nickNotOwner
+          : r.code === 'huevas_insufficient' ? S().noFunds
+          : S().fail;
+      }
+    }).catch(function(){ busy = false; if (nickGo) nickGo.disabled = false; if (nickNote) nickNote.textContent = S().fail; });
+  }
+  if (titleBtn) titleBtn.addEventListener('click', openTitleSheet);
+  if (titleClose) titleClose.addEventListener('click', function(){ titleSheet.classList.remove('open'); });
+  titleSheet.addEventListener('click', function(e){ if (e.target === titleSheet) titleSheet.classList.remove('open'); });
+  if (nickGo) nickGo.addEventListener('click', saveNick);
+  if (nickClose) nickClose.addEventListener('click', function(){ nickSheet.classList.remove('open'); });
+  nickSheet.addEventListener('click', function(e){ if (e.target === nickSheet) nickSheet.classList.remove('open'); });
+  window.__tgPresenceApply = function(d){
+    if (!d) return;
+    if ('title' in d) face.title = d.title || null;
+    if (Number.isFinite(Number(d.titlePrice))) face.titlePrice = Math.max(0, Math.floor(Number(d.titlePrice) || 0));
+    if (Number.isFinite(Number(d.nickPrice))) face.nickPrice = Math.max(0, Math.floor(Number(d.nickPrice) || 0));
+    if (Array.isArray(d.titleCatalog) && d.titleCatalog.length) face.catalog = d.titleCatalog;
+    if (d.fighterNicks && typeof d.fighterNicks === 'object') face.nicks = d.fighterNicks;
+    renderMark();
+    if (titleSheet.classList.contains('open')) renderTitleSheet();
+    try { if (window.__tgFighterSheetRefresh) window.__tgFighterSheetRefresh(); } catch (e) {}
+  };
+  renderMark();
 })();
 </script>
 </body>

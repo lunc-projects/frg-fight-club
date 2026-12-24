@@ -11026,7 +11026,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11145,6 +11145,12 @@ const TG_PRICE_SPEC = {
      that currency), same shape as the other huevas amounts. */
   alchemyHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   alchemyMadera: { min: 0, max: 100000, minEx: false, int: true },
+  /* GG-D907D5: the PRESENCE huevas sinks — the ranking title
+     (30 days) and the per-fighter nickname. Whole points,
+     burned at purchase; 0 allowed (the owner can make a use
+     free), same shape as the other huevas amounts. */
+  titleHuevas: { min: 0, max: 1000000, minEx: false, int: true },
+  nickHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   /* GG-AD5438: the VIP season pass prices — vipPassGram in
      GRAM (dp:7 like the other GRAM keys; charged from the
      in-game GRAM balance only), vipPassStars in whole Stars
@@ -17308,9 +17314,57 @@ async function tgMissionXUrl() {
     return String((eff.fight && eff.fight.missionXUrl) || '');
   } catch (e) { return ''; }
 }
+/* ================= PRESENCIA (GG-D907D5, Goliath) =================
+   Two huevas (points) BURNS in the profile family:
+   (a) the RANKING TITLE — one of a FIXED preset list (no free
+       text anywhere: the key is all that is ever stored or
+       served, the page localizes it), 30 days per purchase,
+       re-buying (same or another title) replaces the key and
+       extends from max(now, the standing until). Served on
+       tgPublic (the caller's own face) and on every ladder
+       row, so the ranking crowns the name with it.
+   (b) the FIGHTER NICKNAME — a display alias per fighter
+       INDEX on the owner's own record (p.fighterNicks), set
+       only for a fighter the linked wallet verifiably holds
+       (the tgNftsFor read, tgCaveSend's discipline). Strict
+       shape: 2–16 chars, letters/numbers/spaces only. */
+const TG_TITLES = [
+  { key: 'terror', es: 'El Terror del Pantano', en: 'The Terror of the Swamp' },
+  { key: 'cazador', es: 'Cazador del Rey', en: "The King's Hunter" },
+  { key: 'leyenda', es: 'Leyenda de la Cueva', en: 'Legend of the Cave' },
+  { key: 'puno', es: 'Puño de Oro', en: 'Golden Fist' },
+  { key: 'intocable', es: 'El Intocable', en: 'The Untouchable' },
+];
+const TG_TITLE_MS = 30 * 86400000;
+function tgTitleActive(p, now) {
+  const t = (p && p.title && typeof p.title === 'object') ? p.title : null;
+  if (!t) return null;
+  const key = String(t.key || '');
+  const until = Math.floor(Number(t.until) || 0);
+  if (!(until > Number(now || Date.now()))) return null;
+  if (!TG_TITLES.some((x) => x.key === key)) return null;
+  return { key, until };
+}
+function tgNickClean(v) {
+  const a = String(v == null ? '' : v).trim().replace(/\s+/g, ' ');
+  if (a.length < 2 || a.length > 16) return '';
+  if (!/^[\p{L}\p{N} ]+$/u.test(a)) return '';
+  return a;
+}
+function tgNicksView(p) {
+  const out = {};
+  const m = (p && p.fighterNicks && typeof p.fighterNicks === 'object') ? p.fighterNicks : {};
+  for (const k of Object.keys(m)) {
+    if (!/^\d{1,6}$/.test(k)) continue;
+    const a = tgNickClean(m[k]);
+    if (a) out[k] = a;
+  }
+  return out;
+}
 async function tgPublic(p, s, xUrl) {
   const cyc = tgCycle(Date.now());
   const evosServed = await tgEvosServed(p, Date.now()); /* GG-A6DDA7: computed once — evos + evolvedAddrs below both read it */
+  const pricesNow = await tgGetPrices(); /* GG-D907D5: read once — the cave view and the presence faces below share it */
   return {
     ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '', username: p.username || '',
     obStep: Math.max(0, Math.floor(Number(p.obStep) || 0)), /* GG-E14F1B: onboarding step for the page's first-entry flow (0 = done / not a new user) */
@@ -17329,6 +17383,16 @@ async function tgPublic(p, s, xUrl) {
       : null, /* GG-8D01FC: the player's pending COMBINED withdrawal, if one stands (both legs + the combined gross ride along so his row can show the whole request; number + lock state as on the other two) */
     boosts: tgBoostsView(p, Date.now()), /* GG-A1E178: live in-game boost instances only — expired never leave the server */
     vip: tgVipView(p, Date.now()), /* GG-AD5438: the caller's VIP pass face — { active, until, daysLeft }; the page's 👑 chip, VIP sheet, name crown and price markers all render from it */
+    /* GG-D907D5: PRESENCIA — the caller's own ranking title
+       ({ key, until } while it stands, else null), the two
+       huevas prices and the preset catalog (the page renders
+       the localized names off the keys), and the caller's
+       fighter nicknames by collection index. */
+    title: tgTitleActive(p, Date.now()),
+    titlePrice: Math.max(0, Math.floor(Number(pricesNow.titleHuevas) || 0)),
+    nickPrice: Math.max(0, Math.floor(Number(pricesNow.nickHuevas) || 0)),
+    titleCatalog: TG_TITLES,
+    fighterNicks: tgNicksView(p),
     freeScales: tgFreeScales(p, Date.now()).length, /* GG-BB64F4: the SPENDABLE scale count (not equipped, not cave-committed) — the evo sheet's stepper cap and the bg draw's scales button read it, the server re-checks at spend time */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: evosServed, /* GG-94398A: the player's evolutions, maturation already applied by the norm view. GG-A6DDA7: tgEvosServed — own entries PLUS the token-index entries for frogs the wallet currently holds, so a bought evolved frog serves as evolved to its new owner too */
@@ -17365,7 +17429,7 @@ async function tgPublic(p, s, xUrl) {
        effects land in tgCaveSettle on state loads). GG-4D8BB3:
        the prices record rides in so the view serves the
        rest-skip huevas price. */
-    cave: tgCaveView(p, Date.now(), await tgGetPrices()),
+    cave: tgCaveView(p, Date.now(), pricesNow),
     /* GG-A87127: MOSKITOS — the caller's three balances plus
        the raw progress toward the next award of each class
        (tgMoskView). Awards themselves land in tgMoskSync at
@@ -17427,6 +17491,10 @@ async function tgLadderRows() {
         /* GG-AD5438: the 👑 VIP flag — true while the player's
            season pass stands (the page crowns the row's name). */
         vip: tgVipActive(p, now),
+        /* GG-D907D5: the player's standing ranking TITLE key
+           (null when none / expired) — the page renders the
+           localized preset name beside the row's name. */
+        title: (function () { const t = tgTitleActive(p, now); return t ? t.key : null; })(),
         /* A stale-cycle record shows 0 spendable points (the
            monthly zeroing) even before its owner acts again. */
         points: String(p.cycle || '') === cycId ? Number(p.points || 0) : 0,
@@ -20057,7 +20125,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'anim1-1';
+const TG_PVP_BUILD = 'huevas1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -24447,6 +24515,94 @@ export async function tgHandler(req, res) {
       l.status = 'cancelled';
       await packPipeline([['SET', tgKey('market:listing:' + id), JSON.stringify(l)]]);
       return res.status(200).json({ ok: true, tg: true, id });
+    }
+
+    /* ================= PRESENCIA ACTIONS (GG-D907D5) =================
+       The two huevas BURNS of the presence family. Both follow
+       the mosk-exchange discipline exactly: the replay check
+       (a GET on the claim key) answers dup BEFORE any verdict,
+       the balance is verified BEFORE the NX claim, the debit
+       and the grant land in ONE tgSavePlayer under the claim.
+       Huevas are the spendable points ONLY — totalPoints, the
+       lifetime counter, never moves. No commission, no
+       referral: points leave circulation, full stop. */
+
+    /* The ranking title: one preset key, 30 days; a re-buy
+       replaces the key and extends from max(now, until). */
+    if (action === 'tgTitleBuy') {
+      const buyId = String(body.buyId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(buyId)) return res.status(400).json({ ok: false, error: 'bad buy id' });
+      const key = String(body.key || '').trim().toLowerCase();
+      if (!TG_TITLES.some((t) => t.key === key)) return res.status(400).json({ ok: false, error: 'bad title', code: 'bad_title' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const s = await tgGetState(uid);
+      const seenTb = await packPipeline([['GET', tgKey('titlebuy:' + uid + ':' + buyId)]]);
+      if (seenTb && seenTb[0] && seenTb[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      const prices = await tgGetPrices();
+      const cost = Math.max(0, Math.floor(Number(prices.titleHuevas) || 0));
+      if (Math.floor(Number(p.points) || 0) < cost) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'huevas_insufficient' });
+      }
+      const nx = await packPipeline([['SET', tgKey('titlebuy:' + uid + ':' + buyId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      p.points = Math.max(0, Math.floor(Number(p.points) || 0)) - cost;
+      const prevUntil = (p.title && typeof p.title === 'object') ? Math.floor(Number(p.title.until) || 0) : 0;
+      p.title = { key, until: Math.max(now, prevUntil) + TG_TITLE_MS };
+      await tgSavePlayer(p);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), titleBought: { key, until: p.title.until, cost } });
+    }
+
+    /* The fighter nickname: an alias per fighter INDEX, set
+       only for a fighter the caller's linked wallet verifiably
+       holds right now (the tgNftsFor chain read — a sold frog
+       keeps its alias on the SELLER's record harmlessly: the
+       buyer never sees it, and the seller's page only paints
+       aliases on fighters he holds). */
+    if (action === 'tgNickSet') {
+      const nickId = String(body.nickId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(nickId)) return res.status(400).json({ ok: false, error: 'bad nick id' });
+      const index = Math.floor(Number(body.index));
+      if (!(index >= 0)) return res.status(400).json({ ok: false, error: 'bad index', code: 'bad_index' });
+      const alias = tgNickClean(body.alias);
+      if (!alias) return res.status(400).json({ ok: false, error: 'bad alias', code: 'bad_nick' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const s = await tgGetState(uid);
+      const seenNk = await packPipeline([['GET', tgKey('nickset:' + uid + ':' + nickId)]]);
+      if (seenNk && seenNk[0] && seenNk[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      const wRaw = tgTonRaw(String(p.wallet || ''));
+      if (!wRaw) return res.status(403).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'no linked wallet', code: 'no_wallet' });
+      let items = null;
+      try { items = await tgNftsFor(wRaw, String(p.wallet), true); } catch (e) { items = null; }
+      if (!Array.isArray(items)) return res.status(502).json({ ok: false, error: 'tonapi unavailable' });
+      if (!items.some((it) => Math.floor(Number(it.index) || 0) === index)) {
+        return res.status(403).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not owner', code: 'not_owner' });
+      }
+      const prices = await tgGetPrices();
+      const cost = Math.max(0, Math.floor(Number(prices.nickHuevas) || 0));
+      if (Math.floor(Number(p.points) || 0) < cost) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'huevas_insufficient' });
+      }
+      const nx = await packPipeline([['SET', tgKey('nickset:' + uid + ':' + nickId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      p.points = Math.max(0, Math.floor(Number(p.points) || 0)) - cost;
+      if (!p.fighterNicks || typeof p.fighterNicks !== 'object') p.fighterNicks = {};
+      p.fighterNicks[String(index)] = alias;
+      await tgSavePlayer(p);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), nickSet: { index, alias, cost } });
     }
 
     /* ================= MOSKITOS ACTIONS (GG-A87127) ================= */
