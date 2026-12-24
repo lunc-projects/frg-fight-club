@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.43';
+window.GAME_VERSION = '1.0.44';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1310,6 +1310,37 @@ body.playing #tgIslandChip{display:none!important}
 #tgIslandSheet .islGo:disabled{opacity:.5;cursor:default}
 #tgIslandSheet .islWin{font-size:14px;line-height:1.5;color:#e9f5ee;margin-top:4px}
 #tgIslandSheet .islWin b{color:#ffe9a8}
+/* DIOS SAPO (GG-0AC589 + GG-DBCE47): the home vault card and
+   the Bóveda sheet. The sheet joins the #tgIslandSheet
+   bottom-sheet family (z 460); the personal mosaic is a
+   10-column grid of the 100 tiles — owned pieces full color,
+   missing pieces dimmed silhouettes. */
+#tgDiosCard{padding:0;overflow:hidden}
+#tgDiosCard .diosArt{display:block;width:100%;height:auto}
+#tgDiosCard .diosCardBody{padding:10px 12px 12px}
+#tgDiosCard .diosProg{font-size:13.5px;font-weight:800;color:#ffe9a8;text-align:center}
+#tgDiosCard .diosBtn{margin-top:10px;font-size:16.5px;letter-spacing:.02em;text-transform:none;line-height:1.3}
+#tgDiosSheet{position:fixed;inset:0;z-index:460;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
+#tgDiosSheet.open{display:flex}
+#tgDiosSheet .diosVaultImg{display:block;width:min(100%,340px);margin:10px auto 0;border-radius:14px;border:2px solid rgba(232,193,90,.65);box-shadow:0 10px 26px rgba(0,0,0,.55)}
+#tgDiosSheet .diosStory{font-size:13.5px;line-height:1.5;color:#e9f5ee;margin-top:10px;text-align:center}
+#tgDiosSheet .diosPromise{font-size:14.5px;font-weight:900;color:#ffe9a8;margin-top:8px;text-align:center}
+#tgDiosSheet .diosState{font-size:13px;font-weight:800;color:#b9ffd9;margin-top:4px;text-align:center}
+#tgDiosSheet .diosFigs{font-size:13.5px;color:#e9f5ee;margin-top:8px;text-align:center}
+#tgDiosSheet .diosFigs b{color:#ffe9a8}
+.diosGrid{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;margin-top:10px}
+.diosGrid img{width:100%;aspect-ratio:1;display:block;border-radius:3px;cursor:pointer}
+.diosGrid img.miss{filter:grayscale(1) brightness(.32)}
+.diosGrid img.sel{outline:2px solid #ffe9a8;outline-offset:-2px}
+#tgDiosSheet .diosSelLine{font-size:13px;font-weight:800;color:#e9f5ee;margin-top:8px;min-height:18px}
+#tgDiosSheet .diosSellRow{display:flex;gap:8px;margin-top:6px}
+#tgDiosSheet .diosSellRow input{flex:1;min-width:0}
+#tgDiosSheet .diosGo{padding:11px 14px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:#8a5a12;color:#fff;font-size:14.5px;font-weight:900;cursor:pointer}
+#tgDiosSheet .diosGo:disabled{opacity:.5;cursor:default}
+#tgDiosSheet .diosMineRow{display:flex;align-items:center;gap:8px;font-size:13.5px;color:#e9f5ee;margin-top:6px}
+#tgDiosSheet .diosMineRow b{color:#ffe9a8}
+#tgDiosSheet .diosCancel{margin-left:auto;padding:6px 10px;border-radius:9px;border:1px solid rgba(255,179,160,.6);background:rgba(122,45,18,.5);color:#ffd9a8;font-size:12.5px;font-weight:800;cursor:pointer}
+#tgDiosSheet .diosRedeem{width:100%;margin-top:12px}
 #tgCaveBox .caveRow{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid rgba(255,255,255,.14);border-radius:12px;margin-top:8px;background:rgba(255,255,255,.04)}
 #tgCaveBox .caveRow img{width:44px;height:44px;border-radius:10px;object-fit:cover}
 #tgCaveBox .caveBtn{margin-left:auto;padding:9px 10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:12.5px;font-weight:900;cursor:pointer;white-space:nowrap}
@@ -1655,7 +1686,17 @@ body.playing #tgStrip{display:none!important}
          − huevas discount = your price). The tgDiscountTotals
          action stays on the server, now uncalled. -->
 
-    <div class="card" id="fighterCard">
+    <!-- GG-DBCE47 (Goliath): the TU LUCHADOR card is RETIRED
+         from Home — the Dios Sapo vault card below takes its
+         place (his screenshot order). The card itself is NOT
+         deleted: it stays in the markup, hidden, so every
+         painter that writes into it (updateProfNft,
+         ffTonStatsRender) keeps working untouched, and the
+         fighter's living surfaces are unchanged — the wallet's
+         MIS LUCHADORES list and the per-fighter sheet
+         (GG-5352B6). The view organizer no longer moves it
+         into Home. -->
+    <div class="card" id="fighterCard" style="display:none">
       <div class="subTitle" style="margin-bottom:4px" data-i="yourFighter">YOUR FIGHTER</div>
       <div class="ffFighterRow">
       <div id="profNftBox">
@@ -1676,6 +1717,23 @@ body.playing #tgStrip{display:none!important}
         <div id="ffStatRows"></div>
       </div>
       <!-- GG-FFAFDF: skin-picker grid removed from the TON preview (launches without the Terra collections). renderSkins() no-ops without the element. -->
+    </div>
+
+    <!-- DIOS SAPO (GG-0AC589 + GG-DBCE47): the HOME VAULT CARD
+         — Goliath's order replaces the TU LUCHADOR card with
+         it. The big stone-and-gold deity art, ONE shiny
+         event-style button (the .bigBtn.goldBtn family) that
+         opens the Bóveda sheet, and one compact progress
+         line. Painted by the Dios module at the end of this
+         file from tgPublic.dios (window.__tgDiosApply); the
+         view organizer moves it into Home where the fighter
+         card used to sit. -->
+    <div class="card" id="tgDiosCard">
+      <img class="diosArt" src="diossapo/vault.webp" alt="Dios Sapo" loading="lazy">
+      <div class="diosCardBody">
+        <div class="diosProg" id="tgDiosProg">🧩 …</div>
+        <button type="button" class="bigBtn goldBtn diosBtn" id="tgDiosOpenBtn">🏆 El Dios Sapo puede ser tuyo — la casa paga 100 GRAM por él</button>
+      </div>
     </div>
 
     <!-- GG-F274F4: the CAVE PITCH on the home (fight) screen —
@@ -2600,6 +2658,39 @@ body.playing #tgStrip{display:none!important}
       </div>
       <div id="tgIslandResults"></div>
       <div class="note" id="tgIslandNote" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+<!-- DIOS SAPO — LA BÓVEDA (GG-0AC589): the vault sheet. The
+     full deity art (the ONLY place the complete image shows),
+     its 2-line story, the house's public promise line, the
+     vault state (En la Bóveda / claimed by the redeemer), the
+     circulation counter, and the caller's personal 10×10
+     mosaic — his pieces full color, the missing ones dimmed
+     silhouettes. Tapping one of his pieces selects it for the
+     sell box; his live listings sit under it with cancel
+     buttons; at 100/100 the redeem button appears. Same
+     bottom-sheet family as #tgIslandSheet; driven by the
+     Dios module at the end of this file. -->
+  <div id="tgDiosSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="tgDiosSheetTitle">🐸 DIOS SAPO</b><button type="button" id="tgDiosClose" aria-label="Close">✖</button></div>
+      <img class="diosVaultImg" src="diossapo/vault.webp" alt="Dios Sapo">
+      <div class="diosStory" id="tgDiosStory"></div>
+      <div class="diosPromise" id="tgDiosPromise"></div>
+      <div class="diosState" id="tgDiosState"></div>
+      <div class="diosFigs" id="tgDiosFigs"></div>
+      <div class="diosGrid" id="tgDiosGrid"></div>
+      <div class="diosSelLine" id="tgDiosSelLine"></div>
+      <div id="tgDiosSellBox">
+        <div class="diosSellRow">
+          <input type="number" id="tgDiosPrice" min="1" step="1" inputmode="numeric">
+          <button type="button" class="diosGo" id="tgDiosSellBtn"></button>
+        </div>
+      </div>
+      <div id="tgDiosMineList"></div>
+      <div id="tgDiosRedeemBox"></div>
+      <div class="note" id="tgDiosNote" style="margin-top:10px"></div>
     </div>
   </div>
 
@@ -8732,7 +8823,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'ace5e0-1';
+const PVP_BUILD = 'dios-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -12163,6 +12254,10 @@ ffmsRender();
        same push (tgPublic.island) into the island module —
        the chip under the strip renders from it. */
     try { if (window.__tgIslandApply) window.__tgIslandApply(d); } catch (e) {}
+    /* DIOS SAPO: the caller's fragment face rides the same
+       push (tgPublic.dios) into the Dios module — the home
+       vault card's progress line renders from it. */
+    try { if (window.__tgDiosApply) window.__tgDiosApply(d); } catch (e) {}
     /* GG-F60154: the splash's state gate — an applied tg state
        means the game's data channel is live. */
     try { if (window.__splashGate) window.__splashGate('state'); } catch (e) {}
@@ -12806,7 +12901,19 @@ ffmsRender();
       otcNext: 'Siguiente en la colección: Frog Fighter #', otcSent: '✅ Enviado — verifica en 1 minuto.',
       otcStaleA: 'El índice en vivo es el #', otcStaleB: ' — revisa la dirección y pulsa de nuevo.',
       otcBad: 'Escribe primero la dirección del comprador.', otcNoWallet: 'Conecta tu billetera primero.',
-      otcCancelled: 'Firma cancelada — no se envió nada.'
+      otcCancelled: 'Firma cancelada — no se envió nada.',
+      dios: '🐸 DIOS SAPO — colección 1 de 1 y reparto de piezas',
+      diosCounts: 'Sin circular: {u} · En manos de jugadores: {h} · En venta: {l} · Canjeadas: {r}',
+      diosCollPh: 'Dirección de la colección Dios Sapo (EQ…/UQ…/0:…)', diosCollBtn: '💾 Guardar colección',
+      diosCollNow: 'Colección registrada: ', diosCollNone: 'Colección aún no registrada.',
+      diosRecipe: 'Receta de despliegue: 1) despliega la colección NFT estándar de TON con TU billetera como dueño, contenido de la colección = https://frg-fight-club.vercel.app/frog-fight-ton/diossapo/collection.json y prefijo de items = https://frg-fight-club.vercel.app/frog-fight-ton/diossapo/item- · 2) pega la dirección aquí y guarda · 3) acuña la pieza única con el botón de acuñación (índice 0, sufijo 1.json) y déjala en tu billetera — es el hogar en cadena de la Bóveda.',
+      diosMintPh: 'Dirección que recibe el Dios Sapo (EQ…/UQ…/0:…)', diosMintBtn: '✍️ Firmar acuñación del Dios Sapo',
+      diosMintConfirm: '✍️ Confirmar — acuñar el Dios Sapo', diosMintTo: ' para ',
+      diosMintDone: '✅ Ya está acuñado — la edición es única.', diosNoColl: 'Primero registra la dirección de la colección.',
+      diosGrantPiecePh: 'Pieza 1–100', diosGrantToPh: 'Telegram ID del jugador', diosGrantBtn: '🎁 Repartir pieza',
+      diosGranted: '🎁 Pieza repartida.', diosGrantBad: 'Escribe la pieza (1–100) y el Telegram ID del jugador.',
+      diosRedeem: '👑 Canjes del Dios Sapo — transfiere el NFT a mano (tu billetera firma)', diosRedeemEmpty: 'Sin canjes todavía.',
+      diosRedeemState: 'pendiente de transferencia'
     } : {
       title: '📦 ORDERS TO DELIVER — OWNER ONLY', mints: '🐸 Paid fighter mints (Stars) — mint the NFT and mark the delivery',
       empty: 'No pending orders.', buyer: 'Buyer', paid: 'Paid', huevas: 'spawn used',
@@ -12819,7 +12926,19 @@ ffmsRender();
       otcNext: 'Next in the collection: Frog Fighter #', otcSent: '✅ Sent — check again in 1 minute.',
       otcStaleA: 'The live index is #', otcStaleB: ' — check the address and tap again.',
       otcBad: 'Enter the buyer address first.', otcNoWallet: 'Connect your wallet first.',
-      otcCancelled: 'Signing cancelled — nothing was sent.'
+      otcCancelled: 'Signing cancelled — nothing was sent.',
+      dios: '🐸 DIOS SAPO — 1-of-1 collection & piece grants',
+      diosCounts: 'Unissued: {u} · Held by players: {h} · Listed: {l} · Redeemed: {r}',
+      diosCollPh: 'Dios Sapo collection address (EQ…/UQ…/0:…)', diosCollBtn: '💾 Save collection',
+      diosCollNow: 'Collection recorded: ', diosCollNone: 'No collection recorded yet.',
+      diosRecipe: 'Deploy recipe: 1) deploy the standard TON NFT collection with YOUR wallet as owner, collection content = https://frg-fight-club.vercel.app/frog-fight-ton/diossapo/collection.json and item prefix = https://frg-fight-club.vercel.app/frog-fight-ton/diossapo/item- · 2) paste the address here and save · 3) mint the single piece with the mint button below (index 0, suffix 1.json) and keep it in your wallet — that is the Vault\u2019s on-chain home.',
+      diosMintPh: 'Address that receives the Dios Sapo (EQ…/UQ…/0:…)', diosMintBtn: '✍️ Sign the Dios Sapo mint',
+      diosMintConfirm: '✍️ Confirm — mint the Dios Sapo', diosMintTo: ' to ',
+      diosMintDone: '✅ Already minted — the edition is unique.', diosNoColl: 'Record the collection address first.',
+      diosGrantPiecePh: 'Piece 1–100', diosGrantToPh: "Player's Telegram ID", diosGrantBtn: '🎁 Grant piece',
+      diosGranted: '🎁 Piece granted.', diosGrantBad: 'Enter the piece (1–100) and the player\u2019s Telegram ID.',
+      diosRedeem: '👑 Dios Sapo redemptions — transfer the NFT by hand (your wallet signs)', diosRedeemEmpty: 'No redemptions yet.',
+      diosRedeemState: 'pending transfer'
     };
   }
   function buildOrders(){
@@ -12835,6 +12954,25 @@ ffmsRender();
       '<div style="display:flex;gap:6px;margin-top:5px"><input type="text" id="tgOtcAddr" placeholder="' + L.otcPh + '" style="flex:1;min-width:0;padding:7px;border-radius:8px;border:1px solid rgba(140,200,255,.4);background:rgba(0,0,0,.35);color:#fff;font-size:12px">' +
       '<button type="button" id="tgOtcSign" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(126,226,160,.6);background:#175c2c;color:#fff;font-size:12px;font-weight:800;cursor:pointer">' + L.otcBtn + '</button></div>' +
       '<div id="tgOtcLine" style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45"></div>' +
+      /* DIOS SAPO: the owner's Dios desk — collection address,
+         the deploy recipe, the 1-of-1 mint, piece grants and
+         the redemption records (the NFT transfer itself is
+         his manual, owner-signed step). */
+      '<div style="color:#ffe9a8;font-size:12.5px;font-weight:800;margin-top:14px">' + L.dios + '</div>' +
+      '<div id="tgDiosCounts" style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45"></div>' +
+      '<div style="display:flex;gap:6px;margin-top:5px"><input type="text" id="tgDiosCollAddr" placeholder="' + L.diosCollPh + '" style="flex:1;min-width:0;padding:7px;border-radius:8px;border:1px solid rgba(140,200,255,.4);background:rgba(0,0,0,.35);color:#fff;font-size:12px">' +
+      '<button type="button" id="tgDiosCollSave" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(126,226,160,.6);background:#175c2c;color:#fff;font-size:12px;font-weight:800;cursor:pointer">' + L.diosCollBtn + '</button></div>' +
+      '<div id="tgDiosCollLine" style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45"></div>' +
+      '<div style="margin-top:4px;color:#c5dbce;font-size:11.5px;line-height:1.45">' + L.diosRecipe + '</div>' +
+      '<div style="display:flex;gap:6px;margin-top:6px"><input type="text" id="tgDiosMintAddr" placeholder="' + L.diosMintPh + '" style="flex:1;min-width:0;padding:7px;border-radius:8px;border:1px solid rgba(140,200,255,.4);background:rgba(0,0,0,.35);color:#fff;font-size:12px">' +
+      '<button type="button" id="tgDiosMintSign" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(126,226,160,.6);background:#175c2c;color:#fff;font-size:12px;font-weight:800;cursor:pointer">' + L.diosMintBtn + '</button></div>' +
+      '<div id="tgDiosMintLine" style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45"></div>' +
+      '<div style="display:flex;gap:6px;margin-top:8px"><input type="number" id="tgDiosGrantPiece" placeholder="' + L.diosGrantPiecePh + '" style="width:92px;padding:7px;border-radius:8px;border:1px solid rgba(140,200,255,.4);background:rgba(0,0,0,.35);color:#fff;font-size:12px">' +
+      '<input type="text" id="tgDiosGrantTo" placeholder="' + L.diosGrantToPh + '" style="flex:1;min-width:0;padding:7px;border-radius:8px;border:1px solid rgba(140,200,255,.4);background:rgba(0,0,0,.35);color:#fff;font-size:12px">' +
+      '<button type="button" id="tgDiosGrantBtn" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(232,193,90,.6);background:#8a5a12;color:#fff;font-size:12px;font-weight:800;cursor:pointer">' + L.diosGrantBtn + '</button></div>' +
+      '<div id="tgDiosGrantLine" style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45"></div>' +
+      '<div style="color:#ffe9a8;font-size:12.5px;font-weight:800;margin-top:12px">' + L.diosRedeem + '</div>' +
+      '<div id="tgDiosRedeemBody" style="color:#e9f5ee;font-size:13px;font-weight:600;margin-top:4px">…</div>' +
       '<div style="color:#bfe0ff;font-size:12.5px;font-weight:800;margin-top:12px">' + L.refunds + '</div>' +
       '<div id="tgRefundBody" style="color:#e9f5ee;font-size:13px;font-weight:600;margin-top:4px">…</div>' +
       '<div style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45">' + L.refundsNote + '</div>' +
@@ -12845,6 +12983,7 @@ ffmsRender();
     var rb = document.getElementById('tgOrdRefresh');
     if (rb) rb.addEventListener('click', function(){ loadOrders(); });
     wireOtcMint();
+    wireDiosPanel();
     loadOrders();
   }
   /* GG-D45C20: the manual (OTC) mint row — review-before-press
@@ -12904,8 +13043,112 @@ ffmsRender();
     });
   }
   function ordLine(msg){ var el = document.getElementById('tgOrdLine'); if (el) el.textContent = msg || ''; }
+  /* DIOS SAPO: the owner's Dios desk wiring — the collection
+     address save (tgDiosSetCollection), the 1-of-1 mint in
+     the OTC two-step pattern (tgDiosMintTx prepares index 0
+     only, and only while the collection's live next index is
+     still 0; the owner's wallet signs via __tonSendTx), and
+     piece grants (tgDiosGrant, a fresh grantId per click —
+     exactly-once server-side). loadDiosPanel paints the
+     world counters, the recorded collection and the
+     redemption records off tgDiosView's owner payload. */
+  var diosTx = null;
+  function diosLine(id, msg){ var el = document.getElementById(id); if (el) el.textContent = msg || ''; }
+  function diosMintDisarm(){
+    diosTx = null;
+    var b = document.getElementById('tgDiosMintSign');
+    if (b) { b.textContent = ordStrings().diosMintBtn; b.disabled = false; }
+  }
+  function loadDiosPanel(){
+    var L = ordStrings();
+    call('tgDiosView', {}).then(function(res){
+      if (!res.d || !res.d.ok || !res.d.owner) return;
+      var o = res.d.owner;
+      var cEl = document.getElementById('tgDiosCounts');
+      if (cEl) cEl.textContent = L.diosCounts.replace('{u}', o.counts.unissued).replace('{h}', o.counts.held).replace('{l}', o.counts.listed).replace('{r}', o.counts.redeemed);
+      var collInp = document.getElementById('tgDiosCollAddr');
+      if (collInp && o.collectionAddr && !collInp.value) collInp.value = o.collectionAddr;
+      diosLine('tgDiosCollLine', o.collectionAddr ? (L.diosCollNow + o.collectionAddr) : L.diosCollNone);
+      var rb2 = document.getElementById('tgDiosRedeemBody');
+      if (rb2) {
+        var reds = o.redemptions || [];
+        rb2.innerHTML = reds.length ? reds.map(function(r){
+          return '<div style="border-top:1px solid rgba(232,193,90,.25);padding:6px 0"><div>👑 ' + escH(r.name || ('#' + r.redeemerId)) + ' · ' + escH(new Date(Number(r.at) || 0).toLocaleString()) + '</div><div style="color:#c5dbce;font-size:11.5px">ID: ' + escH(r.redeemerId) + ' · ' + escH(L.diosRedeemState) + '</div></div>';
+        }).join('') : '<div>' + L.diosRedeemEmpty + '</div>';
+      }
+    }).catch(function(){});
+  }
+  function wireDiosPanel(){
+    var saveB = document.getElementById('tgDiosCollSave');
+    var collInp = document.getElementById('tgDiosCollAddr');
+    if (saveB && collInp) saveB.addEventListener('click', function(){
+      var L = ordStrings();
+      var addr = String(collInp.value || '').trim();
+      if (!addr) { diosLine('tgDiosCollLine', L.fail); return; }
+      saveB.disabled = true;
+      call('tgDiosSetCollection', { addr: addr }).then(function(res){
+        saveB.disabled = false;
+        if (res.d && res.d.ok) { diosLine('tgDiosCollLine', L.diosCollNow + res.d.collectionAddr); loadDiosPanel(); }
+        else diosLine('tgDiosCollLine', (res.d && res.d.error) || L.fail);
+      }).catch(function(){ saveB.disabled = false; diosLine('tgDiosCollLine', L.fail); });
+    });
+    var mintB = document.getElementById('tgDiosMintSign');
+    var mintInp = document.getElementById('tgDiosMintAddr');
+    if (mintB && mintInp) {
+      mintInp.addEventListener('input', diosMintDisarm);
+      mintB.addEventListener('click', function(){
+        var L = ordStrings();
+        var addr = String(mintInp.value || '').trim();
+        if (diosTx) {
+          if (typeof window.__tonSendTx !== 'function') { diosLine('tgDiosMintLine', L.otcNoWallet); return; }
+          var tx = diosTx;
+          diosMintDisarm();
+          mintB.disabled = true;
+          window.__tonSendTx({ validUntil: Math.floor(Date.now() / 1000) + 600, messages: [{ address: tx.to, amount: tx.valueNano, payload: tx.payload }] })
+            .then(function(){ diosLine('tgDiosMintLine', L.otcSent); })
+            .catch(function(){ diosLine('tgDiosMintLine', L.otcCancelled); })
+            .then(function(){ var b2 = document.getElementById('tgDiosMintSign'); if (b2) b2.disabled = false; });
+          return;
+        }
+        if (!addr) { diosLine('tgDiosMintLine', L.otcBad); return; }
+        mintB.disabled = true;
+        call('tgDiosMintTx', { recipient: addr }).then(function(res){
+          mintB.disabled = false;
+          if (res.d && res.d.ok) {
+            diosTx = { to: res.d.to, valueNano: res.d.valueNano, payload: res.d.payload };
+            mintB.textContent = L.diosMintConfirm + L.diosMintTo + shortW(addr);
+            diosLine('tgDiosMintLine', '');
+          } else if (res.d && res.d.code === 'dios_no_collection') {
+            diosLine('tgDiosMintLine', L.diosNoColl);
+          } else if (res.status === 409) {
+            diosLine('tgDiosMintLine', L.diosMintDone);
+          } else {
+            diosLine('tgDiosMintLine', (res.d && res.d.error) || L.fail);
+          }
+        }).catch(function(){ mintB.disabled = false; diosLine('tgDiosMintLine', L.fail); });
+      });
+    }
+    var grantB = document.getElementById('tgDiosGrantBtn');
+    if (grantB) grantB.addEventListener('click', function(){
+      var L = ordStrings();
+      var pieceEl = document.getElementById('tgDiosGrantPiece');
+      var toEl = document.getElementById('tgDiosGrantTo');
+      var piece = Math.floor(Number(pieceEl ? pieceEl.value : 0) || 0);
+      var toId = String(toEl ? toEl.value : '').trim();
+      if (!(piece >= 1 && piece <= 100) || !/^\d{5,15}$/.test(toId)) { diosLine('tgDiosGrantLine', L.diosGrantBad); return; }
+      grantB.disabled = true;
+      var grantId = 'dg-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      call('tgDiosGrant', { piece: piece, toTgId: toId, grantId: grantId }).then(function(res){
+        grantB.disabled = false;
+        if (res.d && res.d.ok) { diosLine('tgDiosGrantLine', L.diosGranted + ' #' + piece + ' → ' + toId); loadDiosPanel(); }
+        else diosLine('tgDiosGrantLine', (res.d && res.d.error) || L.fail);
+      }).catch(function(){ grantB.disabled = false; diosLine('tgDiosGrantLine', L.fail); });
+    });
+    loadDiosPanel();
+  }
   function loadOrders(){
     var L = ordStrings();
+    loadDiosPanel(); /* DIOS SAPO: the Dios desk refreshes with the panel */
     call('tgMintDeliveries', {}).then(function(res){
       var body = document.getElementById('tgMintDelivBody'); if (!body) return;
       if (!res.d || !res.d.ok) { body.textContent = L.fail; return; }
@@ -13940,7 +14183,7 @@ ffmsRender();
          uses, then the market module's own deep link, which
          reloads the boards and opens the detail (or the
          category grid when the listing is already gone). */
-      var mktDm = /^mkt_(mosk|huevas|arena|boost|fight)_([a-z0-9]{4,40})$/i.exec(startParam);
+      var mktDm = /^mkt_(mosk|huevas|arena|boost|fight|dios)_([a-z0-9]{4,40})$/i.exec(startParam);
       if (mktDm) {
         try { if (window.__bnavGo) window.__bnavGo('market'); } catch (e) {}
         var goMkt = function(){
@@ -13955,6 +14198,13 @@ ffmsRender();
       if (startParam === 'isla') {
         setTimeout(function(){ try { if (window.__tgIslandOpen) window.__tgIslandOpen(); } catch (e) {} }, 700);
         setTimeout(function(){ try { if (window.__tgIslandOpen) window.__tgIslandOpen(); } catch (e) {} }, 1800);
+      }
+      /* DIOS SAPO: ?startapp=dios (the redemption
+         announcement's button in the community group) opens
+         the Bóveda sheet once the boot settles. */
+      if (startParam === 'dios') {
+        setTimeout(function(){ try { if (window.__tgDiosOpen) window.__tgDiosOpen(); } catch (e) {} }, 700);
+        setTimeout(function(){ try { if (window.__tgDiosOpen) window.__tgDiosOpen(); } catch (e) {} }, 1800);
       }
     }
     /* GG-F60154: the hello round-trip settled — if it carried no
@@ -16136,6 +16386,7 @@ ffmsRender();
     if (cur.kind === 'arena') return 'arena:' + cur.id;
     if (cur.kind === 'huevas') return 'huevas:' + cur.id;
     if (cur.kind === 'boostmkt') return 'boost:' + cur.id; /* GG-849679: the P2P boost-market product — byte-identical to the server grammar ('boost:<listingId>') */
+    if (cur.kind === 'diosmkt') return 'dios:' + cur.id; /* DIOS SAPO: the P2P fragments-market product — byte-identical to the server grammar ('dios:<listingId>') */
     if (cur.kind === 'evo') return 'evo:' + cur.addr;
     if (cur.kind === 'evoscales') return 'evoscales:' + cur.addr + ':' + cur.scales; /* GG-BB64F4: the scales-paid evolution — byte-identical to the server grammar */
     if (cur.kind === 'evospeed') return (mixSel ? 'evospeedmix:' : 'evospeed:') + cur.addr;
@@ -16312,6 +16563,23 @@ ffmsRender();
               ? '. Compra P2P de un potenciador: llega a tu inventario en cuanto el pago se confirma. El vendedor recibe el precio menos el impuesto del mercado.'
               : '. P2P boost purchase: it lands in your inventory the moment the payment settles. The seller receives the price minus the market tax.'),
           stars: Math.round(Number(bit.priceStars) || 0), starsWas: null };
+      }
+      if (cur.kind === 'diosmkt') {
+        /* DIOS SAPO: a P2P FRAGMENTS listing — the recipe
+           comes from the Dios module's board snapshot (the
+           seller's own Stars price); the fragment lands in
+           the buyer's mosaic the moment the payment settles,
+           and the seller receives the price minus the market
+           tax (the shared item-board tax). */
+        var dit = (window.__tgDiosItem && cur.id) ? window.__tgDiosItem(cur.id) : null;
+        if (!dit) return null;
+        var dpiece = Math.floor(Number(dit.piece) || 0);
+        var dpad = ('00' + dpiece).slice(-3);
+        return { name: '🧩 ' + (lg() === 'es' ? 'Fragmento ' : 'Fragment ') + dpiece + '/100 — Dios Sapo', art: 'diossapo/tiles/tile-' + dpad + '.webp', glyph: '🧩',
+          desc: lg() === 'es'
+            ? 'Compra P2P de un fragmento único del Dios Sapo: llega a tu mosaico en cuanto el pago se confirma. El vendedor recibe el precio menos el impuesto del mercado.'
+            : 'P2P purchase of a unique Dios Sapo fragment: it lands in your mosaic the moment the payment settles. The seller receives the price minus the market tax.',
+          stars: Math.round(Number(dit.priceStars) || 0), starsWas: null };
       }
       if (cur.kind === 'p2p') {
         /* GG-D65F63: a P2P listing priced in Stars — the recipe
@@ -16545,6 +16813,7 @@ ffmsRender();
       : kind === 'arena' ? { kind: 'arena', id: String(a || '') }
       : kind === 'huevas' ? { kind: 'huevas', id: String(a || '') }
       : kind === 'boostmkt' ? { kind: 'boostmkt', id: String(a || '') }
+      : kind === 'diosmkt' ? { kind: 'diosmkt', id: String(a || '') } /* DIOS SAPO: a fragments-board listing */
       : kind === 'evo' ? { kind: 'evo', addr: String(a || ''), name: '' }
       : kind === 'evoscales' ? { kind: 'evoscales', addr: String(a || ''), scales: Math.max(1, Math.floor(Number(b) || 0)), name: '' } /* GG-BB64F4 */
       : kind === 'evospeed' ? { kind: 'evospeed', addr: String(a || ''), name: '' }
@@ -16765,7 +17034,7 @@ ffmsRender();
   'use strict';
   var byId = function(id){ return document.getElementById(id); };
   function move(id, dest){ var el = byId(id), d = byId(dest); if (el && d) d.appendChild(el); }
-  move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('fighterCard', 'viewHome'); move('tgCavePitchCard', 'viewHome'); /* GG-C28A16: ffsCard gone with the FIRST STEPS card. GG-F274F4: the cave pitch card follows the fighter card on Home. GG-D000B7: #potCard gone with the ACCUMULATED DISCOUNT card — no longer relocated into Home. */
+  move('heroCard', 'viewHome'); move('pvpCard', 'viewHome'); move('tgDiosCard', 'viewHome'); move('tgCavePitchCard', 'viewHome'); /* GG-C28A16: ffsCard gone with the FIRST STEPS card. GG-F274F4: the cave pitch card follows the fighter card on Home. GG-D000B7: #potCard gone with the ACCUMULATED DISCOUNT card — no longer relocated into Home. GG-DBCE47: the Dios Sapo vault card takes the TU LUCHADOR card's Home slot — #fighterCard is no longer moved into Home (it stays hidden in the markup; its surfaces live on in the wallet). */
   move('tgMktHomeCard', 'viewMarket'); /* GG-7A9C0C: the market HOME first of all */
   /* GG-497D74: the tgSellCard move that stood here is gone with
      the card — the sell flow lives in the body-level #tgSellSheet. */
@@ -19759,6 +20028,7 @@ ffmsRender();
       catHuevas: 'Huevas', catHuevasD: 'Lotes de huevas de dueños de NFT',
       catBoosts: 'Potenciadores', catBoostsD: 'Potencia tu rana con objetos exclusivos',
       catPBoosts: 'Potenciadores de jugadores', catPBoostsD: 'Potenciadores raros de otros jugadores',
+      catDios: 'Fragmentos del Dios Sapo', catDiosD: 'Piezas únicas 1–100 del Dios Sapo — junta las 100 y canjea el NFT',
       boostDesc: 'Un potenciador raro de otro jugador: llega a tu inventario en cuanto el pago se confirma, con la duración COMPLETA de su rareza.',
       receiveFull: 'Recibes', fullDaysWord: 'días completos', daysWord: 'días',
       catScales: 'Escamas', catScalesD: 'Escamas premium para tu rana',
@@ -19789,6 +20059,7 @@ ffmsRender();
       catHuevas: 'Spawn', catHuevasD: 'Spawn lots from NFT owners',
       catBoosts: 'Boosts', catBoostsD: 'Power up your frog with exclusive items',
       catPBoosts: 'Player boosts', catPBoostsD: 'Rare boosts from other players',
+      catDios: 'Dios Sapo fragments', catDiosD: 'Unique pieces 1–100 of the God Frog — collect all 100 and redeem the NFT',
       boostDesc: 'A rare boost from another player: it lands in your inventory the moment the payment settles, with its rarity\u2019s FULL duration.',
       receiveFull: 'You receive', fullDaysWord: 'full days', daysWord: 'days',
       catScales: 'Scales', catScalesD: 'Premium scales for your frog',
@@ -19891,7 +20162,14 @@ ffmsRender();
     var boostP = (typeof window.__tgBoostLoad === 'function')
       ? window.__tgBoostLoad()
       : call('tgBoostList').then(function(d){ return (d && d.ok) ? (d.listings || []) : []; }).catch(function(){ return []; });
-    return Promise.all([call('tgMarketList'), call('tgMoskList'), call('tgArenaList'), call('tgHuevasList'), boostP]).then(function(rs){
+    /* DIOS SAPO: the fragments board rides the same reload —
+       the Dios module owns the tgDiosView read and publishes
+       its live listings through __tgDiosSetBoard; the market
+       reads them back through __tgDiosBoard. */
+    var diosP = (typeof window.__tgDiosLoad === 'function')
+      ? window.__tgDiosLoad()
+      : Promise.resolve([]);
+    return Promise.all([call('tgMarketList'), call('tgMoskList'), call('tgArenaList'), call('tgHuevasList'), boostP, diosP]).then(function(rs){
       if (rs[0] && rs[0].ok) data.fighters = (rs[0].listings || []).filter(function(l){ return l.status === 'live'; });
       if (rs[1] && rs[1].ok) { data.mosk = (rs[1].listings || []).filter(function(l){ return l.status === 'live'; }); data.moskStats = rs[1].stats || null; }
       if (rs[2] && rs[2].ok) data.arenas = (rs[2].listings || []).filter(function(l){ return l.status === 'live'; });
@@ -19968,6 +20246,14 @@ ffmsRender();
            frozen remainder. */
         + '<span class="fx">⏳ ' + escH(L.receiveFull) + ': ' + (isScaleB ? Number(l.frozenDays || 0) + ' ' + escH(L.daysWord) : Number(l.fullDays || 0) + ' ' + escH(L.fullDaysWord)) + '</span>'
         + lastSaleLine(l.stats, false);
+    } else if (kind === 'dios') {
+      /* DIOS SAPO: a unique fragment of the God Frog — the
+         tile art, the piece number, the seller. */
+      h += '<span class="pr">⭐ ' + Number(l.priceStars || 0) + '<small>≈ ' + fmtGram(l.priceStars) + ' GRAM</small></span>'
+        + '<span class="qty">1</span>' + (isMineId(l.sellerId) ? '<span class="own">' + escH(L.yours) + '</span>' : '')
+        + '<img src="' + escH(diosTile(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+        + '<b class="nm">🧩 ' + Math.floor(Number(l.piece) || 0) + '/100</b>'
+        + '<span class="fx">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>';
     }
     return h + '</button>';
   }
@@ -19990,12 +20276,15 @@ ffmsRender();
     data.arenas.forEach(function(l){ all.push({ kind: 'arena', l: l, at: Number(l.created) || 0 }); });
     data.huevas.forEach(function(l){ all.push({ kind: 'huevas', l: l, at: Number(l.created) || 0 }); });
     data.boosts.forEach(function(l){ all.push({ kind: 'boosts', l: l, at: Number(l.created) || 0 }); });   /* GG-849679 */
+    if (typeof window.__tgDiosBoard === 'function') window.__tgDiosBoard().forEach(function(l){ all.push({ kind: 'dios', l: l, at: Number(l.created) || 0 }); });   /* DIOS SAPO */
     all.sort(function(a, b){ return b.at - a.at; });
     return all.slice(0, 6);
   }
+  function diosTile(l){ return 'diossapo/tiles/tile-' + ('00' + Math.floor(Number(l.piece) || 0)).slice(-3) + '.webp'; }
   function novName(kind, l){
     var L = S();
     if (kind === 'fighter') return fighterLabel(l);
+    if (kind === 'dios') return '🧩 ' + Math.floor(Number(l.piece) || 0) + '/100';   /* DIOS SAPO */
     if (kind === 'mosk') return (L.typeNames[l.type] || l.type) + ' × ' + Number(l.qty || 0);
     if (kind === 'arena') return bgName(Number(l.bgId));
     if (kind === 'boosts') return boostName(l) + (l.coll === 'ffbp' ? '' : ' · ' + boostTierName(l.rarity)); /* GG-BB64F4: scales carry no tier */
@@ -20003,13 +20292,14 @@ ffmsRender();
   }
   function novImg(kind, l){
     if (kind === 'fighter') return fighterImg(l);
+    if (kind === 'dios') return diosTile(l);   /* DIOS SAPO */
     if (kind === 'mosk') return MOSK_ART[l.type];
     if (kind === 'arena') return 'bgs/bg-' + Number(l.bgId) + '.webp';
     if (kind === 'boosts') { var bc = boostCat(l.code); return bc ? (bc.art || '') : ''; }
     return 'mosk-art/huevas.webp';
   }
   function novPrice(kind, l){
-    if (kind === 'fighter' || kind === 'arena' || kind === 'boosts') return Number(l.priceStars || 0);
+    if (kind === 'fighter' || kind === 'arena' || kind === 'boosts' || kind === 'dios') return Number(l.priceStars || 0);
     return Number(l.totalStars || 0);
   }
   function renderHome(){
@@ -20027,6 +20317,7 @@ ffmsRender();
     h += catRow('🥚', L.catHuevas, L.catHuevasD, data.huevas.length + ' ›', 'data-mkt-cat="huevas"');
     h += catRow('⚡', L.catBoosts, L.catBoostsD, '', 'data-mkt-shop="boosts"');
     h += catRow('⚡', L.catPBoosts, L.catPBoostsD, data.boosts.length + ' ›', 'data-mkt-cat="boosts"');   /* GG-849679: the PLAYER boost board, its own row right with the shop's ⚡ row */
+    h += catRow('🧩', L.catDios, L.catDiosD, (typeof window.__tgDiosBoard === 'function' ? window.__tgDiosBoard().length : 0) + ' ›', 'data-mkt-cat="dios"');   /* DIOS SAPO: the fragments board — rows read through the Dios module's hook */
     h += catRow('👑', L.catScales, L.catScalesD, '', 'data-mkt-shop="scales"');   /* GG-275C51: the home had NO scales row — the removed shop card's 👑 folder was the only way into the scales list, so the row joins the home (same data-mkt-shop wiring) or scales could no longer be bought */
     h += catRow('🎁', L.catChests, L.catChestsD, '', 'data-mkt-shop="chests"');
     h += catRow('💰', L.catSell, L.catSellD, '', 'data-mkt-sell="1"');
@@ -20085,7 +20376,7 @@ ffmsRender();
   });
 
   /* ---- board grid ---- */
-  var GRID_TITLES = { fighters: '🐸', mosk: '🦟', arenas: '🏟️', huevas: '🥚', boosts: '⚡' };
+  var GRID_TITLES = { fighters: '🐸', mosk: '🦟', arenas: '🏟️', huevas: '🥚', boosts: '⚡', dios: '🧩' };
   function openGrid(cat){
     gridCat = cat;
     renderGrid();
@@ -20096,11 +20387,11 @@ ffmsRender();
   function renderGrid(){
     if (!gridCat || !gridBody) return;
     var L = S();
-    var rows = gridCat === 'fighters' ? data.fighters : gridCat === 'mosk' ? data.mosk : gridCat === 'arenas' ? data.arenas : gridCat === 'boosts' ? data.boosts : data.huevas;
-    var names = { fighters: L.catFighters, mosk: L.catMosk, arenas: L.catArenas, huevas: L.catHuevas, boosts: L.catPBoosts };
+    var rows = gridCat === 'fighters' ? data.fighters : gridCat === 'mosk' ? data.mosk : gridCat === 'arenas' ? data.arenas : gridCat === 'boosts' ? data.boosts : gridCat === 'dios' ? (typeof window.__tgDiosBoard === 'function' ? window.__tgDiosBoard() : []) : data.huevas;
+    var names = { fighters: L.catFighters, mosk: L.catMosk, arenas: L.catArenas, huevas: L.catHuevas, boosts: L.catPBoosts, dios: L.catDios };
     if (gridTitle) gridTitle.textContent = GRID_TITLES[gridCat] + ' ' + names[gridCat];
     if (!rows.length) { gridBody.innerHTML = '<p class="note">' + escH(L.empty) + '</p>'; return; }
-    var kindOf = { fighters: 'fighter', mosk: 'mosk', arenas: 'arena', huevas: 'huevas', boosts: 'boosts' };
+    var kindOf = { fighters: 'fighter', mosk: 'mosk', arenas: 'arena', huevas: 'huevas', boosts: 'boosts', dios: 'dios' };
     gridBody.innerHTML = '<div class="tgMktGrid">' + rows.map(function(l){ return cardHtml(kindOf[gridCat], l); }).join('') + '</div>';
     wireCards(gridBody);
   }
@@ -20136,7 +20427,7 @@ ffmsRender();
     detBody.querySelectorAll('[data-mkt-buy]').forEach(function(b){
       b.addEventListener('click', function(){
         var kind = b.getAttribute('data-mkt-buy'), id = b.getAttribute('data-mkt-id');
-        if (window.tgSheetOpen) window.tgSheetOpen(kind === 'fighter' ? 'p2p' : kind === 'boosts' ? 'boostmkt' : kind, id);
+        if (window.tgSheetOpen) window.tgSheetOpen(kind === 'fighter' ? 'p2p' : kind === 'boosts' ? 'boostmkt' : kind === 'dios' ? 'diosmkt' : kind, id);
       });
     });
     detBody.querySelectorAll('[data-mkt-sell]').forEach(function(b){
@@ -20154,7 +20445,7 @@ ffmsRender();
     });
   }
   function findListing(kind, id){
-    var rows = kind === 'fighter' ? data.fighters : kind === 'mosk' ? data.mosk : kind === 'arena' ? data.arenas : kind === 'boosts' ? data.boosts : data.huevas;
+    var rows = kind === 'fighter' ? data.fighters : kind === 'mosk' ? data.mosk : kind === 'arena' ? data.arenas : kind === 'boosts' ? data.boosts : kind === 'dios' ? (typeof window.__tgDiosBoard === 'function' ? window.__tgDiosBoard() : []) : data.huevas;
     for (var i = 0; i < rows.length; i++) if (String(rows[i].id) === String(id)) return rows[i];
     return null;
   }
@@ -20282,6 +20573,23 @@ ffmsRender();
         + '</div>'
         + '<div class="subTitle" style="margin:14px 0 2px">📌 ' + escH(L.pubs) + '</div>'
         + grpB.map(function(x){ return pubRow('boosts', x, boostName(x) + (x.coll === 'ffbp' ? '' : ' · ' + boostTierName(x.rarity)), (boostCat(x.code) || {}).art || '', String(Number(x.priceStars || 0))); }).join('');
+    } else if (kind === 'dios') {
+      /* DIOS SAPO: a unique fragment of the God Frog — the
+         big tile, the piece's place in the hunt, the seller,
+         and the shared tax line. The buy button routes to
+         the pay sheet's 'diosmkt' recipe like every board. */
+      var pcD = Math.floor(Number(l.piece) || 0);
+      if (detTitle) detTitle.textContent = '🧩 ' + pcD + '/100 — Dios Sapo';
+      h += '<img class="tgMktDetImg" src="' + escH(diosTile(l)) + '" alt="" onerror="this.style.display=\'none\'">'
+        + '<div class="tgMktStatRow">'
+        + statBox(L.supply, '1', L.unique)
+        + '</div>'
+        + '<div class="tgMktDetDesc"><div>' + escH(L.catDiosD) + '</div><div style="margin-top:4px">' + escH(L.moskTax) + '</div></div>'
+        + '<p class="note" style="margin:10px 0 0">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</p>'
+        + '<div class="tgMktDetPrice">⭐ ' + Number(l.priceStars || 0) + '<small>≈ ' + fmtGram(l.priceStars) + ' GRAM</small></div>'
+        + '<div class="tgMktDetBtns">'
+        + (isMineId(l.sellerId) ? '' : '<button type="button" class="btn gold" data-mkt-buy="dios" data-mkt-id="' + escH(l.id) + '">' + escH(L.buyNow) + '</button>')
+        + '</div>';
     }
     detBody.innerHTML = h;
     wireDetail();
@@ -20302,7 +20610,7 @@ ffmsRender();
      row, its category grid, so the opener always lands in the
      right market. seg -> [detail kind, grid category]. */
   window.__tgMktDeepLink = function(seg, id){
-    var map = { mosk: ['mosk', 'mosk'], huevas: ['huevas', 'huevas'], arena: ['arena', 'arenas'], boost: ['boosts', 'boosts'], fight: ['fighter', 'fighters'] };
+    var map = { mosk: ['mosk', 'mosk'], huevas: ['huevas', 'huevas'], arena: ['arena', 'arenas'], boost: ['boosts', 'boosts'], fight: ['fighter', 'fighters'], dios: ['dios', 'dios'] };
     var m = map[String(seg || '')];
     if (!m) return;
     loadAll().then(function(){
@@ -22503,6 +22811,285 @@ ffmsRender();
     renderSheet();
   }, 1000);
   renderChip();
+})();
+</script>
+<script>
+/* ================= DIOS SAPO — LA BÓVEDA (GG-0AC589 + GG-DBCE47) =================
+   The God Frog chase: a 1-of-1 NFT sleeps in the Vault while
+   its image circulates as 100 UNIQUE fragments. This module
+   paints the HOME VAULT CARD (GG-DBCE47: the big deity art,
+   the shiny event button, one progress line — it replaced
+   the TU LUCHADOR card on Home) from tgPublic.dios via
+   window.__tgDiosApply, and drives #tgDiosSheet — the
+   Bóveda: the full art, the story, the house's promise, the
+   vault state, the circulation counter and the caller's
+   personal 10×10 mosaic (his pieces full color, the missing
+   ones dimmed silhouettes), with the sell box for his own
+   pieces, his live listings, and the redeem button at
+   100/100. The fractions board itself lives in the market
+   home (its rows read this module's board hooks:
+   __tgDiosLoad / __tgDiosBoard / __tgDiosItem /
+   __tgDiosSetBoard). All truth is the server's — the ledger
+   behind tgDiosView; the page never decides who owns what.
+   Spanish-first like the rest of the game. */
+(function(){
+  var card = document.getElementById('tgDiosCard');
+  var sheet = document.getElementById('tgDiosSheet');
+  if (!card || !sheet) return;
+  var progEl = document.getElementById('tgDiosProg');
+  var openBtn = document.getElementById('tgDiosOpenBtn');
+  var titleEl = document.getElementById('tgDiosSheetTitle');
+  var storyEl = document.getElementById('tgDiosStory');
+  var promiseEl = document.getElementById('tgDiosPromise');
+  var stateEl = document.getElementById('tgDiosState');
+  var figsEl = document.getElementById('tgDiosFigs');
+  var gridEl = document.getElementById('tgDiosGrid');
+  var selLineEl = document.getElementById('tgDiosSelLine');
+  var sellBox = document.getElementById('tgDiosSellBox');
+  var priceEl = document.getElementById('tgDiosPrice');
+  var sellBtn = document.getElementById('tgDiosSellBtn');
+  var mineListEl = document.getElementById('tgDiosMineList');
+  var redeemBox = document.getElementById('tgDiosRedeemBox');
+  var noteEl = document.getElementById('tgDiosNote');
+  var closeBtn = document.getElementById('tgDiosClose');
+  var face = null;   /* tgPublic.dios — { mine, count, total, circulating, redeemed, redeemerName, collectionAddr, buybackGram } */
+  var view = null;   /* the last tgDiosView payload (face + listings + myListings + bounds) */
+  var board = [];    /* the live fractions listings (public views) */
+  var selPiece = 0;
+  var sellId = '';
+  var redeemId = '';
+  var busy = false;
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  var ES = {
+    cardBtn: '🏆 El Dios Sapo puede ser tuyo — la casa paga 100 GRAM por él',
+    prog: 'Piezas en circulación: {c}/100 · Tú tienes: {m}',
+    progDone: '👑 El Dios Sapo ya fue reclamado por {n}',
+    title: '🐸 LA BÓVEDA DEL DIOS SAPO',
+    story: 'Cuentan que el Dios Sapo duerme en la Bóveda del pantano, tallado en piedra y oro antes de la primera lluvia. Su imagen se rompió en 100 fragmentos — quien los junte todos, lo despierta.',
+    promise: '«La casa pagará 100 GRAM por el Dios Sapo completo»',
+    inVault: '🐸 En la Bóveda',
+    claimedBy: '👑 Reclamado por {n}',
+    figs: '🧩 Piezas en circulación: {c}/100 · Tú tienes: {m}',
+    selNone: 'Toca una de tus piezas a color para venderla.',
+    selPiece: '🧩 Pieza {n}/100 — es tuya',
+    pricePh: 'Precio en ⭐',
+    sell: 'Poner en venta',
+    selling: 'Publicando…',
+    mineTitle: '📌 Mis piezas en venta',
+    cancel: 'Cancelar',
+    redeem: '👑 CANJEAR EL DIOS SAPO (100/100)',
+    redeeming: 'Canjeando…',
+    redeemedOk: '👑 ¡Canjeado! El dueño transferirá el NFT a tu billetera.',
+    soldOk: '🧩 ¡Pieza {n} en venta por ⭐ {p}!',
+    cancelOk: '↩️ Pieza {n} de vuelta en tu mosaico.',
+    over: 'La cacería terminó — el Dios Sapo ya fue reclamado.',
+    badPrice: 'Escribe un precio entero en ⭐ (de {a} a {b}).',
+    noPiece: 'Primero toca una de tus piezas.',
+    fail: 'No se pudo completar — prueba otra vez.'
+  };
+  var EN = {
+    cardBtn: '🏆 The God Frog can be yours — the house pays 100 GRAM for it',
+    prog: 'Pieces in circulation: {c}/100 · You have: {m}',
+    progDone: '👑 The God Frog was already claimed by {n}',
+    title: '🐸 THE GOD FROG VAULT',
+    story: 'They say the God Frog sleeps in the Swamp Vault, carved in stone and gold before the first rain. His image broke into 100 fragments — whoever gathers them all wakes him.',
+    promise: '“The house will pay 100 GRAM for the complete God Frog”',
+    inVault: '🐸 In the Vault',
+    claimedBy: '👑 Claimed by {n}',
+    figs: '🧩 Pieces in circulation: {c}/100 · You have: {m}',
+    selNone: 'Tap one of your colored pieces to sell it.',
+    selPiece: '🧩 Piece {n}/100 — yours',
+    pricePh: 'Price in ⭐',
+    sell: 'List for sale',
+    selling: 'Listing…',
+    mineTitle: '📌 My listed pieces',
+    cancel: 'Cancel',
+    redeem: '👑 REDEEM THE GOD FROG (100/100)',
+    redeeming: 'Redeeming…',
+    redeemedOk: '👑 Redeemed! The owner will transfer the NFT to your wallet.',
+    soldOk: '🧩 Piece {n} listed for ⭐ {p}!',
+    cancelOk: '↩️ Piece {n} is back in your mosaic.',
+    over: 'The hunt is over — the God Frog was already claimed.',
+    badPrice: 'Enter a whole ⭐ price (from {a} to {b}).',
+    noPiece: 'First tap one of your pieces.',
+    fail: 'It could not be completed — try again.'
+  };
+  function S(){ return lg() === 'es' ? ES : EN; }
+  function esc(t){ return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function tileSrc(n){ return 'diossapo/tiles/tile-' + ('00' + n).slice(-3) + '.webp'; }
+  function apiCall(action, extra){
+    var WA = window.Telegram && window.Telegram.WebApp;
+    var body = { action: action, initData: (WA && WA.initData) ? String(WA.initData) : '' };
+    if (extra) for (var k in extra) body[k] = extra[k];
+    return fetch('/api/luna-games?tg=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json(); });
+  }
+  function freshId(pfx){ return pfx + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
+  function myPieces(){
+    if (view && Array.isArray(view.mine)) return view.mine;
+    if (face && Array.isArray(face.mine)) return face.mine;
+    return [];
+  }
+  function myListedPieces(){
+    var out = {};
+    if (view && Array.isArray(view.myListings)) view.myListings.forEach(function(l){ if (l.status === 'live') out[Math.floor(Number(l.piece) || 0)] = true; });
+    return out;
+  }
+  function renderCard(){
+    var d = S();
+    if (openBtn) openBtn.textContent = d.cardBtn;
+    if (!progEl) return;
+    if (!face) { progEl.textContent = '🧩 …'; return; }
+    progEl.textContent = face.redeemed
+      ? d.progDone.replace('{n}', face.redeemerName || '')
+      : d.prog.replace('{c}', String(Math.floor(Number(face.circulating) || 0))).replace('{m}', String(Math.floor(Number(face.count) || 0)));
+  }
+  function renderSheet(){
+    var d = S();
+    if (titleEl) titleEl.textContent = d.title;
+    if (storyEl) storyEl.textContent = d.story;
+    if (promiseEl) promiseEl.textContent = d.promise;
+    var f = view || face;
+    if (stateEl) stateEl.textContent = !f ? '' : f.redeemed ? d.claimedBy.replace('{n}', f.redeemerName || '') : d.inVault;
+    if (figsEl) figsEl.innerHTML = !f ? '' : esc(d.figs.replace('{c}', String(Math.floor(Number(f.circulating) || 0))).replace('{m}', String(Math.floor(Number(f.count) || 0))));
+    if (gridEl) {
+      var mine = {};
+      myPieces().forEach(function(n){ mine[n] = true; });
+      var listed = myListedPieces();
+      var h = '';
+      for (var n = 1; n <= 100; n++) {
+        var own = !!mine[n] || !!listed[n];
+        h += '<img src="' + tileSrc(n) + '" alt="' + n + '" loading="lazy" data-dios-piece="' + n + '" class="' + (own ? '' : 'miss') + (selPiece === n ? ' sel' : '') + '"' + (listed[n] ? ' style="outline:2px dashed rgba(232,193,90,.85);outline-offset:-2px"' : '') + '>';
+      }
+      gridEl.innerHTML = h;
+      gridEl.querySelectorAll('[data-dios-piece]').forEach(function(img){
+        img.addEventListener('click', function(){
+          var pn = Math.floor(Number(img.getAttribute('data-dios-piece')) || 0);
+          if (!mine[pn]) return;   /* only pieces the player HOLDS can be selected for sale */
+          selPiece = (selPiece === pn) ? 0 : pn;
+          renderSheet();
+        });
+      });
+    }
+    if (selLineEl) selLineEl.textContent = selPiece ? d.selPiece.replace('{n}', String(selPiece)) : d.selNone;
+    if (sellBox) sellBox.style.display = (f && f.redeemed) ? 'none' : '';
+    if (priceEl) priceEl.placeholder = d.pricePh;
+    if (sellBtn) { sellBtn.textContent = busy ? d.selling : d.sell; sellBtn.disabled = busy; }
+    if (mineListEl) {
+      var rows = (view && Array.isArray(view.myListings)) ? view.myListings.filter(function(l){ return l.status === 'live'; }) : [];
+      mineListEl.innerHTML = rows.length
+        ? '<div class="diosSelLine" style="margin-top:12px">' + esc(d.mineTitle) + '</div>' + rows.map(function(l){
+            return '<div class="diosMineRow"><span>🧩 <b>' + Math.floor(Number(l.piece) || 0) + '/100</b> · ⭐ ' + Math.floor(Number(l.priceStars) || 0) + '</span><button type="button" class="diosCancel" data-dios-cancel="' + esc(l.id) + '">' + esc(d.cancel) + '</button></div>';
+          }).join('')
+        : '';
+      mineListEl.querySelectorAll('[data-dios-cancel]').forEach(function(b){
+        b.addEventListener('click', function(){
+          if (busy) return;
+          busy = true; renderSheet();
+          apiCall('tgDiosCancel', { id: b.getAttribute('data-dios-cancel') }).then(function(r){
+            busy = false;
+            if (r && r.ok) {
+              if (noteEl) noteEl.textContent = S().cancelOk.replace('{n}', String(r.listing ? Math.floor(Number(r.listing.piece) || 0) : 0));
+              selPiece = 0;
+              loadView();
+              if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+            } else if (noteEl) noteEl.textContent = S().fail;
+            renderSheet();
+          }).catch(function(){ busy = false; if (noteEl) noteEl.textContent = S().fail; renderSheet(); });
+        });
+      });
+    }
+    if (redeemBox) {
+      var cnt = f ? Math.floor(Number(f.count) || 0) : 0;
+      redeemBox.innerHTML = (f && !f.redeemed && cnt >= 100)
+        ? '<button type="button" class="bigBtn goldBtn diosRedeem" id="tgDiosRedeemBtn">' + esc(busy ? d.redeeming : d.redeem) + '</button>'
+        : '';
+      var rb = document.getElementById('tgDiosRedeemBtn');
+      if (rb) rb.addEventListener('click', function(){
+        if (busy) return;
+        busy = true; renderSheet();
+        apiCall('tgDiosRedeem', { redeemId: redeemId }).then(function(r){
+          busy = false;
+          if (r && r.ok) {
+            if (noteEl) noteEl.textContent = S().redeemedOk;
+            redeemId = freshId('dr');
+            loadView();
+            if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+          } else if (noteEl) noteEl.textContent = !r ? S().fail : r.code === 'dios_over' ? S().over : S().fail;
+          renderSheet();
+        }).catch(function(){ busy = false; if (noteEl) noteEl.textContent = S().fail; renderSheet(); });
+      });
+    }
+  }
+  function loadView(){
+    return apiCall('tgDiosView', {}).then(function(r){
+      if (r && r.ok) {
+        view = r;
+        face = { mine: r.mine, count: r.count, total: r.total, circulating: r.circulating, redeemed: r.redeemed, redeemerName: r.redeemerName, collectionAddr: r.collectionAddr, buybackGram: r.buybackGram };
+        board = Array.isArray(r.listings) ? r.listings : [];
+      }
+      renderCard();
+      if (sheet.classList.contains('open')) renderSheet();
+      return board;
+    }).catch(function(){ return board; });
+  }
+  function openSheet(){
+    sellId = freshId('ds');
+    redeemId = freshId('dr');
+    selPiece = 0;
+    if (noteEl) noteEl.textContent = '';
+    sheet.classList.add('open');
+    renderSheet();
+    loadView();
+  }
+  function closeSheet(){ sheet.classList.remove('open'); }
+  window.__tgDiosOpen = openSheet;
+  if (openBtn) openBtn.addEventListener('click', openSheet);
+  if (closeBtn) closeBtn.addEventListener('click', closeSheet);
+  sheet.addEventListener('click', function(e){ if (e.target === sheet) closeSheet(); });
+  if (sellBtn) sellBtn.addEventListener('click', function(){
+    if (busy) return;
+    var d = S();
+    if (!selPiece) { if (noteEl) noteEl.textContent = d.noPiece; return; }
+    var price = Math.floor(Number(priceEl ? priceEl.value : 0) || 0);
+    var lo = view ? Math.floor(Number(view.minStars) || 1) : 1;
+    var hi = view ? Math.floor(Number(view.maxStars) || 1000000) : 1000000;
+    if (!(price >= lo && price <= hi)) { if (noteEl) noteEl.textContent = d.badPrice.replace('{a}', String(lo)).replace('{b}', String(hi)); return; }
+    busy = true; renderSheet();
+    apiCall('tgDiosSell', { piece: selPiece, priceStars: price, sellId: sellId }).then(function(r){
+      busy = false;
+      if (r && r.ok) {
+        if (noteEl) noteEl.textContent = S().soldOk.replace('{n}', String(selPiece)).replace('{p}', String(price));
+        selPiece = 0;
+        sellId = freshId('ds'); /* this one is spent server-side either way (exactly-once) */
+        loadView();
+        if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+      } else if (noteEl) {
+        noteEl.textContent = !r ? S().fail : r.code === 'dios_over' ? S().over : r.code === 'dios_price' ? S().badPrice.replace('{a}', String(lo)).replace('{b}', String(hi)) : S().fail;
+      }
+      renderSheet();
+    }).catch(function(){ busy = false; if (noteEl) noteEl.textContent = S().fail; renderSheet(); });
+  });
+  /* The state-push hook (applyState): store the compact face
+     and re-paint the home card (and the sheet when open). */
+  window.__tgDiosApply = function(d){
+    if (d && d.dios) face = d.dios;
+    renderCard();
+    if (sheet.classList.contains('open')) renderSheet();
+  };
+  /* The market hooks: the market home reads the fragments
+     board through these, never through this module's
+     internals. __tgDiosLoad is the board reload (its promise
+     resolves to the live listings). */
+  window.__tgDiosBoard = function(){ return board; };
+  window.__tgDiosItem = function(id){
+    for (var i = 0; i < board.length; i++) if (String(board[i].id) === String(id)) return board[i];
+    return null;
+  };
+  window.__tgDiosSetBoard = function(rows){ if (Array.isArray(rows)) board = rows; };
+  window.__tgDiosLoad = loadView;
+  renderCard();
+  setTimeout(loadView, 1600);
 })();
 </script>
 </body>

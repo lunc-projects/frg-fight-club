@@ -11527,6 +11527,13 @@ function tgStarsParseProduct(raw) {
      (tgBoostQuote), never from the config. */
   const bm = /^boost:(z[a-z0-9]{5,39})$/.exec(s);
   if (bm) return 'boost:' + bm[1];
+  /* DIOS SAPO: 'dios:<listingId>' — a P2P FRAGMENTS
+     listing (one unique piece of the God Frog). The id
+     starts with 'd' and is lowercase base36. Priced from
+     the listing record itself at invoice time (tgDiosQuote),
+     never from the config. */
+  const dm = /^dios:(d[a-z0-9]{5,39})$/.exec(s);
+  if (dm) return 'dios:' + dm[1];
   const m = /^boost:([a-z0-9]{2,24})$/.exec(s);
   if (m) return 'boost:' + m[1].toUpperCase();
   /* GG-B68DE2: 'chest:<CODE>' — a SHOP chest bought with
@@ -13329,6 +13336,72 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     await tgBoostMktSave(l);
     return { kind: 'boost', listingId: boostMktId, code, rarity, priceStars: price, taxStars: tax, sellerNet: net };
   }
+  /* DIOS SAPO: a FRAGMENTS-board purchase completes HERE,
+     at the single crediting point, like every sibling
+     board — gated on tgDiosMktIdOf. The listing is re-read
+     at credit time; no longer live, the buyer's own, or
+     the ledger no longer showing the piece escrowed to
+     THIS listing → throw → credit_failed for the owner's
+     manual review. On settle the piece moves in the LEDGER
+     (listed -> held by the buyer) and in both mirrors
+     (buyer's p.dios gains it; the seller's lost it at list
+     time). The seller is credited price − the shared
+     item-board tax (tgMoskTaxPct off his synced record,
+     split by tgP2pTaxSplit exactly like mosk / arena /
+     huevas / boost). NO Gangalee commission and NO
+     referral 1%: the whitelists never match 'dios:*'. */
+  const diosMktId = tgDiosMktIdOf(product);
+  if (diosMktId) {
+    const l = await tgDiosMktGet(diosMktId);
+    if (!l || l.status !== 'live') {
+      throw new Error('dios: listing no longer live: ' + diosMktId);
+    }
+    if (String(l.sellerId) === String(uid)) throw new Error('dios: own listing: ' + diosMktId);
+    const piece = Math.floor(Number(l.piece) || 0);
+    const L = await tgDiosLedger();
+    const pc = L.pieces[String(piece)];
+    if (!(piece >= 1 && piece <= TG_DIOS_TOTAL) || !pc || pc.state !== 'listed' || String(pc.listingId) !== String(l.id)) {
+      throw new Error('dios: piece not escrowed to listing: ' + diosMktId);
+    }
+    if (L.redeemed) throw new Error('dios: the hunt is over: ' + diosMktId);
+    pc.state = 'held'; pc.holder = String(uid); pc.since = now; pc.listingId = '';
+    L.history.push({ kind: 'sale', piece, from: String(l.sellerId), to: String(uid), priceStars: Math.floor(Number(l.priceStars) || 0), at: now });
+    await tgDiosLedgerSave(L);
+    const mine = tgDiosNormPieces(p.dios);
+    if (!mine.includes(piece)) mine.push(piece);
+    p.dios = tgDiosNormPieces(mine);
+    tgBoostsClean(p, now); tgBgsClean(p);
+    await tgSavePlayer(p);
+    const price = Math.floor(Number(l.priceStars) || 0);
+    const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
+    tgMoskSync(sp);
+    const taxPct = tgMoskTaxPct(sp);
+    const tax = Math.floor(price * taxPct / 100);
+    const net = price - tax;
+    sp.stars = Math.max(0, Math.floor(Number(sp.stars) || 0)) + net;
+    await tgSavePlayer(sp);
+    const split = await tgP2pTaxSplit(price, tax, 'diostax:' + l.id);
+    if (split.houseStars > 0) {
+      const hp = (await tgGetPlayer(TG_ADMIN_ID)) || tgBlankPlayer(TG_ADMIN_ID, now);
+      hp.stars = Math.max(0, Math.floor(Number(hp.stars) || 0)) + split.houseStars;
+      await tgSavePlayer(hp);
+    }
+    l.status = 'sold';
+    l.buyerId = String(uid);
+    l.paidStars = price;
+    l.taxStars = tax;
+    l.taxPct = taxPct;
+    l.sellerNet = net;
+    l.swampStars = split.swampStars;
+    l.mktgStars = split.mktgStars;
+    l.houseStars = split.houseStars;
+    l.mktgTo = split.mktgTo;
+    l.payMethod = (inv && inv.status === 'balance') ? 'balance' : 'stars';
+    l.chargeId = String(chargeId || '');
+    l.soldAt = now;
+    await tgDiosMktSave(l);
+    return { kind: 'dios', listingId: diosMktId, piece, priceStars: price, taxStars: tax, sellerNet: net };
+  }
   if (product.startsWith('boost:')) {
     const b = await tgStarsBoostLunc(product.slice(6));
     if (!b) throw new Error('boost no longer priced: ' + product);
@@ -14039,7 +14112,7 @@ async function tgBotNotifyMark(body, now) {
    NOTHING on 'mark', so the task returns on the next pass —
    the bot's pass throttle is the storm guard, exactly like
    tgBotNotify's failed sends. */
-const TG_ANNOUNCE_MARKETS = ['mosk', 'huevas', 'arena', 'boost', 'fight'];
+const TG_ANNOUNCE_MARKETS = ['mosk', 'huevas', 'arena', 'boost', 'fight', 'dios'];
 const TG_ANNOUNCE_POST_CAP = 20;
 const TG_ANNOUNCE_CLOSE_CAP = 20;
 const TG_ANNOUNCE_BOT_USER = 'FrogFigthbot';
@@ -14069,6 +14142,10 @@ function tgAnnounceText(market, l, sellerName) {
   } else if (market === 'boost') {
     const rar = TG_ANNOUNCE_RARITY_ES[Math.max(0, Math.min(3, Math.floor(Number(l.rarity) || 0)))] || '';
     item = '⚡ ' + (TG_ANNOUNCE_BOOST_NAMES[String(l.code || '')] || String(l.code || 'Boost')) + (rar ? ' · ' + rar : '');
+    price = '⭐ ' + Math.floor(Number(l.priceStars) || 0);
+  } else if (market === 'dios') {
+    /* Dios Sapo: a unique fragment of the God Frog's image. */
+    item = '🧩 Fragmento ' + Math.floor(Number(l.piece) || 0) + '/100 del Dios Sapo';
     price = '⭐ ' + Math.floor(Number(l.priceStars) || 0);
   } else { /* fight */
     item = '🐸 ' + (String(l.name || '').trim() || 'Frog Fighter') + ' #' + (l.index != null ? l.index : '');
@@ -14145,6 +14222,7 @@ async function tgAnnounceListingGet(market, id) {
   if (market === 'huevas') return tgHuevasGet(id);
   if (market === 'arena') return tgArenaGet(id);
   if (market === 'boost') return tgBoostMktGet(id);
+  if (market === 'dios') return tgDiosMktGet(id);
   if (market === 'fight') return tgMarketGet(id);
   return null;
 }
@@ -14170,11 +14248,13 @@ async function tgBotAnnounceDue(now) {
     if (!rec || (!TG_ANNOUNCE_MARKETS.includes(rec.market) && rec.market !== 'isla')) continue;
     const key = rec.market + ':' + rec.listingId;
     if (rec.status === 'pending' && posts.length < TG_ANNOUNCE_POST_CAP) {
-      if (rec.market === 'isla') {
+      if (rec.market === 'isla' || rec.self) {
         /* GG-34180B: an ISLAND settle announcement is a
            self-contained record (text + startapp param ride
            on it) — there is no listing to reconcile against,
-           so it posts as-is and never gets a close phase. */
+           so it posts as-is and never gets a close phase.
+           Dios Sapo: the redemption announcement rides the
+           same self-contained shape (rec.self). */
         posts.push({
           key, market: rec.market, listingId: rec.listingId, text: rec.text,
           url: 'https://t.me/' + TG_ANNOUNCE_BOT_USER + '?startapp=' + (rec.param || 'isla'),
@@ -14196,7 +14276,7 @@ async function tgBotAnnounceDue(now) {
         url: 'https://t.me/' + TG_ANNOUNCE_BOT_USER + '?startapp=' + rec.param,
       });
     } else if (rec.status === 'sent' && Number(rec.messageId) > 0 && closes.length < TG_ANNOUNCE_CLOSE_CAP) {
-      if (rec.market === 'isla') continue; /* GG-34180B: island posts are never edited closed */
+      if (rec.market === 'isla' || rec.self) continue; /* GG-34180B: island posts are never edited closed; Dios Sapo: self-contained posts neither */
       const l = await tgAnnounceListingGet(rec.market, rec.listingId);
       const kind = tgAnnounceClosedKind(l);
       if (!kind) continue;
@@ -14211,7 +14291,7 @@ async function tgBotAnnounceDue(now) {
 }
 async function tgBotAnnounceMark(body, now) {
   const at = Number(now || Date.now());
-  const m = /^(mosk|huevas|arena|boost|fight|isla):([A-Za-z0-9]{4,40})$/.exec(String((body && body.key) || ''));
+  const m = /^(mosk|huevas|arena|boost|fight|isla|dios):([A-Za-z0-9]{4,40})$/.exec(String((body && body.key) || ''));
   if (!m) return { ok: false, error: 'bad key' };
   const rec = await tgAnnounceGet(m[1], m[2]);
   if (!rec) return { ok: false, error: 'not found' };
@@ -14324,7 +14404,17 @@ function tgCellBoc(root) {
    makes the item display in wallets. The owner signs a 0.07
    GRAM message to the collection carrying this body. */
 function tgMintBodyBoc(index, recipientRaw) {
-  const content = tgCellBuilder().stringTail(String(index + 1)).cell();
+  return tgMintBodyBocSuffix(index, recipientRaw, String(index + 1));
+}
+/* DIOS SAPO: the same op-1 mint body with a CALLER-CHOSEN
+   content suffix — the Dios Sapo 1-of-1 collection's item
+   resolves its metadata as <collection content prefix> +
+   suffix, and its only item carries the suffix '1.json'
+   (the hosted item-1.json). The body layout is byte-for-
+   byte the verified builder's; only the suffix string
+   differs. */
+function tgMintBodyBocSuffix(index, recipientRaw, suffix) {
+  const content = tgCellBuilder().stringTail(String(suffix)).cell();
   const inner = tgCellBuilder().address(recipientRaw).ref(content).cell();
   const body = tgCellBuilder().uint(1, 32).uint(0, 64).uint(index, 64).coins(60000000n).ref(inner).cell();
   return tgCellBoc(body).toString('base64');
@@ -14332,9 +14422,9 @@ function tgMintBodyBoc(index, recipientRaw) {
 /* The collection's LIVE next_item_index from tonapi (the same
    public read the rest of this surface trusts). null when the
    read fails — callers refuse rather than guess an index. */
-async function tgCollectionNextIndex() {
+async function tgCollectionNextIndex(collectionAddr) {
   try {
-    const j = await tgFetchJson('https://tonapi.io/v2/nfts/collections/' + encodeURIComponent(TG_NFT_COLLECTION), 8000);
+    const j = await tgFetchJson('https://tonapi.io/v2/nfts/collections/' + encodeURIComponent(collectionAddr || TG_NFT_COLLECTION), 8000);
     const n = Math.floor(Number(j && j.next_item_index));
     return (Number.isFinite(n) && n >= 0) ? n : null;
   } catch (e) { return null; }
@@ -15283,6 +15373,271 @@ async function tgBoostQuote(uid, product) {
   return { stars: Math.floor(Number(l.priceStars) || 0), listing: l };
 }
 
+/* ---- DIOS SAPO (GG-0AC589 + GG-67E53D + GG-F324CB) ----
+   Goliath's fractional chase: the Dios Sapo — a 1-of-1 NFT
+   in its OWN collection (Option B) — lives in the game's
+   Bóveda while its image is split into 100 UNIQUE fragments
+   (pieces 1..100, row-major over the 10x10 grid of the
+   stone-and-gold deity art). A piece exists EXACTLY ONCE in
+   the world; the ledger record tg:diossapo is the single
+   truth of where every piece stands:
+     state 'unissued' — not yet in circulation (only the
+       owner's tgDiosGrant puts a piece into play; NO
+       automated drops exist in this build),
+     'held'   — in a player's inventory (p.dios mirrors it),
+     'listed' — escrowed on the fractions board
+       (tg:diosmkt:<id>),
+     'redeemed' — burned in the completed redemption.
+   Pieces trade player-to-player in Stars on their own board
+   (product 'dios:<listingId>'), settled inside
+   tgStarsApplyCredit with the shared item-board tax
+   (tgMoskTaxPct + tgP2pTaxSplit — the moskito model, like
+   every sibling board; NO commission and NO referral: the
+   whitelists never match 'dios:*'). A piece HELD by a
+   player unseen for 60+ days returns to 'unissued' (the
+   GG-0AC589 inactivity recycle), applied lazily on ledger
+   reads and throttled to one sweep an hour; listed pieces
+   are exempt while listed. Whoever holds ALL 100 distinct
+   pieces burns them through tgDiosRedeem: the ledger seals
+   redeemed, a redemption record waits in the owner's panel,
+   and GOLIATH transfers the NFT by hand (owner-signed —
+   this surface holds no keys and sends nothing on-chain).
+   After redemption the board refuses new listings and the
+   grants stop: the hunt is over. */
+const TG_DIOS_TOTAL = 100;
+const TG_DIOS_BUYBACK_GRAM = 100;
+const TG_DIOS_RECYCLE_MS = 60 * 86400000;   /* GG-0AC589: 60 days unseen -> the piece returns to the pool */
+const TG_DIOS_RECYCLE_EVERY_MS = 3600000;   /* the lazy sweep runs at most once an hour */
+function tgDiosBlankLedger() {
+  const pieces = {};
+  for (let n = 1; n <= TG_DIOS_TOTAL; n++) pieces[String(n)] = { state: 'unissued', holder: '', since: 0, listingId: '' };
+  return {
+    pieces, redeemed: false, redeemerId: '', redeemerName: '', redeemedAt: 0,
+    collectionAddr: '', collectionRaw: '', buybackGram: TG_DIOS_BUYBACK_GRAM,
+    lastRecycleAt: 0, history: [],
+  };
+}
+async function tgDiosLedger() {
+  const out = await packPipeline([['GET', tgKey('diossapo')]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) {
+    try {
+      const L = { ...tgDiosBlankLedger(), ...JSON.parse(raw) };
+      const blank = tgDiosBlankLedger().pieces;
+      L.pieces = { ...blank, ...(L.pieces && typeof L.pieces === 'object' ? L.pieces : {}) };
+      if (!Array.isArray(L.history)) L.history = [];
+      return L;
+    } catch (e) { /* fall through to a blank ledger */ }
+  }
+  return tgDiosBlankLedger();
+}
+async function tgDiosLedgerSave(L) {
+  if (Array.isArray(L.history) && L.history.length > 200) L.history = L.history.slice(-200);
+  await packPipeline([['SET', tgKey('diossapo'), JSON.stringify(L)]]);
+  return L;
+}
+/* The player's piece list as a clean mirror: whole numbers
+   1..100, deduped, ascending. The LEDGER is the truth; this
+   only normalizes the record's display copy. */
+function tgDiosNormPieces(arr) {
+  const seen = new Set();
+  const out = [];
+  for (const v of (Array.isArray(arr) ? arr : [])) {
+    const n = Math.floor(Number(v) || 0);
+    if (n >= 1 && n <= TG_DIOS_TOTAL && !seen.has(n)) { seen.add(n); out.push(n); }
+  }
+  return out.sort((a, b) => a - b);
+}
+/* The lazy inactivity recycle (GG-0AC589): a HELD piece
+   whose holder's lastSeen is more than 60 days old returns
+   to 'unissued' — and is stripped from that player's mirror
+   in the same pass — so the set can always, eventually, be
+   completed. lastSeen 0 (never stamped) never recycles: a
+   piece the owner granted to a player who has not opened
+   the game yet is not dead. Listed pieces are exempt (the
+   escrow is active commerce, not abandonment). Throttled
+   by the ledger's own stamp unless `force`. Returns true
+   when the ledger changed (the caller saves). */
+async function tgDiosRecycle(L, now, force) {
+  if (!force && now - (Number(L.lastRecycleAt) || 0) < TG_DIOS_RECYCLE_EVERY_MS) return false;
+  L.lastRecycleAt = now;
+  let changed = true; /* the stamp itself moved */
+  const held = [];
+  for (let n = 1; n <= TG_DIOS_TOTAL; n++) {
+    const pc = L.pieces[String(n)];
+    if (pc && pc.state === 'held' && pc.holder) held.push([n, pc]);
+  }
+  if (held.length) {
+    const out = await packPipeline(held.map(([n, pc]) => ['GET', tgKey('player:' + pc.holder)]));
+    for (let i = 0; i < held.length; i++) {
+      const [n, pc] = held[i];
+      const raw = out && out[i] && out[i].result;
+      if (!raw) continue;
+      let rec = null;
+      try { rec = JSON.parse(raw); } catch (e) { rec = null; }
+      if (!rec) continue;
+      const seen = Number(rec.lastSeen || 0);
+      if (seen > 0 && now - seen > TG_DIOS_RECYCLE_MS) {
+        const from = String(pc.holder);
+        pc.state = 'unissued'; pc.holder = ''; pc.since = now; pc.listingId = '';
+        L.history.push({ kind: 'recycle', piece: n, from, at: now });
+        const mirror = tgDiosNormPieces(rec.dios).filter((x) => x !== n);
+        if (mirror.length !== tgDiosNormPieces(rec.dios).length) {
+          rec.dios = mirror;
+          try { await tgSavePlayer({ ...tgBlankPlayer(from), ...rec }); } catch (e) { console.error('dios recycle mirror strip failed:', e && e.message); }
+        }
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+/* Read the ledger WITH the lazy recycle applied (and
+   persisted when it changed anything). Every Dios read
+   path goes through here, so views and grants always see
+   the recycled truth. */
+async function tgDiosLedgerLive(now, force) {
+  const L = await tgDiosLedger();
+  if (await tgDiosRecycle(L, now || Date.now(), !!force)) await tgDiosLedgerSave(L);
+  return L;
+}
+/* The compact face tgPublic serves and tgDiosView extends:
+   the caller's pieces (off the LEDGER, never the mirror),
+   the world counters and the vault state. */
+function tgDiosFaceOf(p, L) {
+  const mine = [];
+  let circulating = 0;
+  for (let n = 1; n <= TG_DIOS_TOTAL; n++) {
+    const pc = L.pieces[String(n)];
+    if (!pc) continue;
+    if (pc.state === 'held' || pc.state === 'listed') circulating++;
+    if (pc.state === 'held' && String(pc.holder) === String(p.id)) mine.push(n);
+  }
+  return {
+    mine, count: mine.length, total: TG_DIOS_TOTAL, circulating,
+    redeemed: !!L.redeemed, redeemerName: String(L.redeemerName || ''),
+    collectionAddr: String(L.collectionAddr || ''), buybackGram: TG_DIOS_BUYBACK_GRAM,
+  };
+}
+async function tgDiosFace(p) {
+  const L = await tgDiosLedgerLive(Date.now(), false);
+  return tgDiosFaceOf(p, L);
+}
+/* ---- the fractions board store (tg:diosmkt:<id>) ---- */
+function tgDiosMktNewId() {
+  return 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+async function tgDiosMktGet(id) {
+  const out = await packPipeline([['GET', tgKey('diosmkt:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+async function tgDiosMktSave(l) {
+  await packPipeline([['SET', tgKey('diosmkt:' + l.id), JSON.stringify(l)]]);
+  return l;
+}
+async function tgDiosMktAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('diosmkt:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the board */ }
+    }
+  }
+  return rows;
+}
+function tgDiosMktPublic(l) {
+  return {
+    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    piece: Math.floor(Number(l.piece) || 0),
+    priceStars: Math.floor(Number(l.priceStars) || 0),
+    status: l.status, created: Number(l.created) || 0,
+  };
+}
+function tgDiosMktMineView(l) {
+  return {
+    ...tgDiosMktPublic(l),
+    buyerId: String(l.buyerId || ''), soldAt: Number(l.soldAt || 0),
+    taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Number(l.taxPct) || 0,
+    sellerNet: Math.floor(Number(l.sellerNet) || 0), payMethod: String(l.payMethod || ''),
+    ...tgTaxSplitView(l),
+  };
+}
+/* The ONE discriminator for a fractions-board product
+   ('dios:<listingId>', id starts with 'd') — every Dios
+   branch in the Stars pipeline asks this helper first. */
+function tgDiosMktIdOf(product) {
+  const m = /^dios:(d[a-z0-9]{5,39})$/.exec(String(product || ''));
+  return m ? m[1] : '';
+}
+/* The buyer-aware price of a fractions listing — the
+   sibling boards' quote shape: the listing's own price,
+   its seller never its buyer. */
+async function tgDiosQuote(uid, product) {
+  const id = tgDiosMktIdOf(product);
+  const l = id ? await tgDiosMktGet(id) : null;
+  if (!l) return { error: 'listing not found', status: 404 };
+  if (l.status !== 'live') return { error: 'listing not live', status: 409 };
+  if (String(l.sellerId) === String(uid)) return { error: 'own listing', status: 400 };
+  return { stars: Math.floor(Number(l.priceStars) || 0), listing: l };
+}
+/* Queue the redemption announcement as a SELF-CONTAINED
+   'dios' record (the isla pattern): there is no listing to
+   reconcile against, so tgBotAnnounceDue posts it as-is
+   and never closes it. NX on a fixed key: one redemption,
+   one announcement. NEVER throws. */
+async function tgDiosAnnounceRedeemed(L) {
+  try {
+    const text = '🐸👑 ¡EL DIOS SAPO HA SIDO RECLAMADO!'
+      + '\n🧩 ' + String(L.redeemerName || 'Un jugador') + ' juntó los 100 fragmentos y canjeó el NFT único en la Bóveda.'
+      + '\n💰 La casa pagará 100 GRAM por el Dios Sapo completo.'
+      + '\n🐸👑 THE GOD FROG HAS BEEN CLAIMED! The 100 fragments were gathered and the unique NFT redeemed from the Vault.';
+    const rec = {
+      market: 'dios', listingId: 'redeemed', status: 'pending', self: true,
+      text, param: 'dios', btn: '🐸 Ver la Bóveda / See the Vault',
+      created: Date.now(), messageId: 0, sentAt: 0, closedAt: 0, closedKind: '',
+    };
+    await packPipeline([['SET', tgKey('announce:dios:redeemed'), JSON.stringify(rec), 'NX']]);
+  } catch (e) { console.error('dios redeem announce failed:', e && e.message); }
+}
+async function tgDiosRedemptionsAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('diosredeem:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the panel */ }
+    }
+  }
+  return rows;
+}
+
 /* ---- GG-38B258: the P2P HUEVAS market (tg:huevmkt:<id>) ----
    Goliath's GG-32FE30 design, approved verbatim ("Construyelo"):
    huevas (the points balance) become a sellable good. The
@@ -15514,6 +15869,7 @@ function tgHistoryKind(product) {
   if (s.startsWith('mosk:')) return { kind: 'mosk' };
   if (s.startsWith('arena:')) return { kind: 'arena' };
   if (s.startsWith('huevas:')) return { kind: 'huevas' };
+  if (tgDiosMktIdOf(s)) return { kind: 'dios' }; /* Dios Sapo: a fragments-board purchase reads as its own history kind */
   if (s.startsWith('pvp:')) return { kind: 'pvp' };
   return { kind: 'other' };
 }
@@ -16576,7 +16932,13 @@ function tgBlankPlayer(id, now) {
        benefit reads (tgVipActive); buys is the purchase
        ledger (the GRAM route's paid figure is in GRAM, the
        Stars routes' in whole Stars). */
-    vip: null };
+    vip: null,
+    /* DIOS SAPO: the player's Dios Sapo fragment pieces
+       (whole numbers 1..100) — a MIRROR of the world ledger
+       (tg:diossapo), which is the single truth; every Dios
+       mutation writes both, and tgDiosFaceOf reads the
+       ledger, never this copy. */
+    dios: [] };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -16692,6 +17054,7 @@ async function tgPublic(p, s, xUrl) {
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     bestStreak: Math.max(0, Math.floor(Number(p.bestStreak) || 0)), /* GG-2C8F1E: the lifetime best King-win streak (grown in tgFight beside the day streak) — the 🔥 chip's record figure */
     crazy: tgCrazyHour(Date.now()), /* GG-2C8F1E batch 2: La Hora del Rey Loco — { active, kind, endsAt } off the Havana wall clock; the page's local engine applies it (never PvP, never the cave, no rewards) */
+    dios: await tgDiosFace(p), /* DIOS SAPO: the caller's fragment face off the world ledger — { mine, count, total, circulating, redeemed, redeemerName, collectionAddr, buybackGram }; the wallet card and the Bóveda sheet render from it, the sheet pulls tgDiosView for the board */
     island: await tgIslandFace(Date.now()), /* GG-34180B: La Isla del Pantano's compact face — { state, opensAt, closesAt, potGram } off the Havana wall clock; the page's chip renders it, the sheet pulls tgIslandView for the full picture */
     ghostW: Math.max(0, Math.floor(Number(p.ghostW) || 0)), ghostL: Math.max(0, Math.floor(Number(p.ghostL) || 0)),
     ghostDefW: Math.max(0, Math.floor(Number(p.ghostDefW) || 0)), ghostDefL: Math.max(0, Math.floor(Number(p.ghostDefL) || 0)), /* GG-CD5A9E: the ghost-PvP record rides hello/state so the page paints the player's own ghost line — display only */
@@ -19410,7 +19773,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'ace5e0-1';
+const TG_PVP_BUILD = 'dios-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -22067,6 +22430,14 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         priced = { stars: q.stars, title: 'Frog Fight Boost', desc: 'A rare boost from another player — it lands in your inventory the moment the payment settles, with its full tier duration, and the seller receives the price minus the market tax. / Un potenciador raro de otro jugador — llega a tu inventario en cuanto el pago se confirma, con la duración completa de su rareza, y el vendedor recibe el precio menos el impuesto del mercado.' };
         invExtra.boost = { listingId: tgBoostMktIdOf(product) };
+      } else if (tgDiosMktIdOf(product)) {
+        /* DIOS SAPO: a P2P FRAGMENTS listing — priced from
+           the listing record (the seller's own Stars price),
+           like the sibling boards' quotes. */
+        const q = await tgDiosQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        priced = { stars: q.stars, title: 'Frog Fight — Fragmento del Dios Sapo', desc: 'One unique fragment of the Dios Sapo (the God Frog) from another player — it lands in your collection the moment the payment settles, and the seller receives the price minus the market tax. / Un fragmento único del Dios Sapo de otro jugador — llega a tu colección en cuanto el pago se confirma, y el vendedor recibe el precio menos el impuesto del mercado.' };
+        invExtra.dios = { listingId: tgDiosMktIdOf(product) };
       } else if (product.startsWith('pvp:')) {
         /* GG-BBEF86: while PvP TEST MODE is on, the stake is
            payable ONLY from the internal Stars balance — a
@@ -22269,6 +22640,17 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         stars = q.stars;
         invCtx.boost = { listingId: tgBoostMktIdOf(product) };
+      } else if (tgDiosMktIdOf(product)) {
+        /* DIOS SAPO: a P2P FRAGMENTS listing paid from the
+           internal Stars balance — priced by the SAME
+           tgDiosQuote the invoice path uses; the debit +
+           credit below drive it through tgStarsApplyCredit's
+           dios branch, the identical settlement an invoice
+           payment produces. */
+        const q = await tgDiosQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        stars = q.stars;
+        invCtx.dios = { listingId: tgDiosMktIdOf(product) };
       } else if (product.startsWith('pvp:')) {
         /* GG-F64503: a PvP challenge stake CAN be paid from
            the internal Stars balance — priced by the SAME
@@ -24418,6 +24800,273 @@ export async function tgHandler(req, res) {
         .sort((a, b) => (Number(b.soldAt) || 0) - (Number(a.soldAt) || 0))
         .map(tgBoostMktMineView);
       return res.status(200).json({ ok: true, tg: true, mine, bought });
+    }
+
+    /* DIOS SAPO: the caller's full Dios picture — his face
+       off the ledger (pieces, counters, vault state), the
+       board's live listings, his own listings and his
+       purchases, and the board's price bounds + his current
+       sale tax. The owner additionally receives the panel
+       payload: the collection address, the world counters
+       and the redemption records awaiting his manual NFT
+       transfer. Read-only. */
+    if (action === 'tgDiosView') {
+      const now = Date.now();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      const L = await tgDiosLedgerLive(now, false);
+      const face = tgDiosFaceOf(p, L);
+      const all = await tgDiosMktAll();
+      const listings = all
+        .filter(l => l && l.status === 'live')
+        .sort((a, b) => (Number(a.created) || 0) - (Number(b.created) || 0))
+        .map(tgDiosMktPublic);
+      const myListings = all
+        .filter(l => l && String(l.sellerId) === uid)
+        .filter(l => l.status !== 'sold' || tgSaleHistoryKeep(l, 'soldAt', now))
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map(tgDiosMktMineView);
+      const bought = all
+        .filter(l => l && String(l.buyerId || '') === uid && l.status === 'sold')
+        .sort((a, b) => (Number(b.soldAt) || 0) - (Number(a.soldAt) || 0))
+        .map(tgDiosMktMineView);
+      const resp = {
+        ok: true, tg: true, ...face, listings, myListings, bought,
+        minStars: TG_BOOSTMKT_MIN_STARS, maxStars: TG_BOOSTMKT_MAX_STARS,
+        taxPct: tgMoskTaxPct(p),
+      };
+      if (uid === TG_ADMIN_ID) {
+        const counts = { unissued: 0, held: 0, listed: 0, redeemed: 0 };
+        for (let n = 1; n <= TG_DIOS_TOTAL; n++) {
+          const st = String((L.pieces[String(n)] || {}).state || 'unissued');
+          if (counts[st] !== undefined) counts[st]++;
+        }
+        resp.owner = {
+          collectionAddr: String(L.collectionAddr || ''), counts,
+          redemptions: (await tgDiosRedemptionsAll())
+            .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
+            .map(r => ({ id: String(r.id || ''), redeemerId: String(r.redeemerId || ''), name: String(r.name || ''), at: Number(r.at) || 0, state: String(r.state || '') })),
+        };
+      }
+      return res.status(200).json(resp);
+    }
+
+    /* DIOS SAPO: OWNER ONLY — put ONE piece into circulation
+       (the ONLY way pieces enter play in this build; no
+       automated drops exist). Exactly-once per grantId; the
+       piece must stand 'unissued' in the ledger (the lazy
+       recycle runs first, so a piece abandoned 60+ days can
+       be re-granted). Refused once the hunt is redeemed. */
+    if (action === 'tgDiosGrant') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const pieceRaw = Number(body.piece);
+      const piece = Math.floor(pieceRaw);
+      if (!Number.isInteger(pieceRaw) || piece < 1 || piece > TG_DIOS_TOTAL) return res.status(400).json({ ok: false, error: 'bad piece' });
+      const toId = String(body.toTgId || '').trim();
+      if (!/^\d{5,15}$/.test(toId)) return res.status(400).json({ ok: false, error: 'bad target' });
+      const grantId = String(body.grantId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(grantId)) return res.status(400).json({ ok: false, error: 'bad grant id' });
+      const now = Date.now();
+      const seenGrant = await packPipeline([['GET', tgKey('diosgrant:' + grantId)]]);
+      if (seenGrant && seenGrant[0] && seenGrant[0].result) {
+        return res.status(200).json({ ok: true, tg: true, dup: true, piece });
+      }
+      const L = await tgDiosLedgerLive(now, true);
+      if (L.redeemed) return res.status(409).json({ ok: false, error: 'the hunt is over', code: 'dios_over' });
+      const pc = L.pieces[String(piece)];
+      if (!pc || pc.state !== 'unissued') {
+        return res.status(409).json({ ok: false, error: 'piece not unissued', code: 'dios_piece_state', state: pc ? pc.state : '' });
+      }
+      const nx = await packPipeline([['SET', tgKey('diosgrant:' + grantId), '1', 'NX']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ok: true, tg: true, dup: true, piece });
+      }
+      let tp = (await tgGetPlayer(toId)) || tgBlankPlayer(toId, now);
+      pc.state = 'held'; pc.holder = toId; pc.since = now; pc.listingId = '';
+      L.history.push({ kind: 'grant', piece, to: toId, at: now, grantId });
+      await tgDiosLedgerSave(L);
+      tp.dios = tgDiosNormPieces([...tgDiosNormPieces(tp.dios), piece]);
+      await tgSavePlayer(tp);
+      return res.status(200).json({ ok: true, tg: true, piece, toId, circulating: tgDiosFaceOf(tp, L).circulating });
+    }
+
+    /* DIOS SAPO: list one of the caller's pieces on the
+       fractions board — the piece ESCROWS out of his
+       inventory into the ledger's 'listed' state in the
+       same step (the tgBoostSell discipline, sellId
+       exactly-once included). Refused once redeemed. */
+    if (action === 'tgDiosSell') {
+      const pieceRaw = Number(body.piece);
+      const piece = Math.floor(pieceRaw);
+      if (!Number.isInteger(pieceRaw) || piece < 1 || piece > TG_DIOS_TOTAL) return res.status(400).json({ ok: false, error: 'bad piece', code: 'bad_piece' });
+      const priceRaw = Number(body.priceStars);
+      const price = Math.floor(priceRaw);
+      if (!Number.isInteger(priceRaw) || price !== priceRaw || price < TG_BOOSTMKT_MIN_STARS || price > TG_BOOSTMKT_MAX_STARS) {
+        return res.status(400).json({ ok: false, error: 'bad price', code: 'dios_price', minStars: TG_BOOSTMKT_MIN_STARS, maxStars: TG_BOOSTMKT_MAX_STARS });
+      }
+      const sellId = String(body.sellId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(sellId)) return res.status(400).json({ ok: false, error: 'bad sell id' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const s = await tgGetState(uid);
+      const seenSell = await packPipeline([['GET', tgKey('diossell:' + uid + ':' + sellId)]]);
+      if (seenSell && seenSell[0] && seenSell[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      const L = await tgDiosLedgerLive(now, false);
+      if (L.redeemed) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'the hunt is over', code: 'dios_over' });
+      const pc = L.pieces[String(piece)];
+      if (!pc || pc.state !== 'held' || String(pc.holder) !== uid || !tgDiosNormPieces(p.dios).includes(piece)) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'piece not owned', code: 'dios_not_owned' });
+      }
+      const nx = await packPipeline([['SET', tgKey('diossell:' + uid + ':' + sellId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      p.dios = tgDiosNormPieces(p.dios).filter((x) => x !== piece);
+      await tgSavePlayer(p);
+      const listing = {
+        id: tgDiosMktNewId(), sellerId: uid, sellerName: p.name || '',
+        piece, priceStars: price,
+        status: 'live', created: now,
+        buyerId: '', paidStars: 0, taxStars: 0, taxPct: 0, sellerNet: 0,
+        payMethod: '', chargeId: '', soldAt: 0,
+      };
+      pc.state = 'listed'; pc.since = now; pc.listingId = listing.id;
+      await tgDiosLedgerSave(L);
+      await tgDiosMktSave(listing);
+      await tgAnnounceQueue('dios', listing, p.name || '');
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), listing: tgDiosMktPublic(listing) });
+    }
+
+    /* DIOS SAPO: cancel a fractions listing — the seller
+       only, a live listing only, exactly-once by the status
+       flip; the escrowed piece returns to his inventory. */
+    if (action === 'tgDiosCancel') {
+      const id = String(body.id || '').trim();
+      if (!/^d[a-z0-9]{5,39}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const l = await tgDiosMktGet(id);
+      if (!l || l.status !== 'live') return res.status(404).json({ ok: false, error: 'not found' });
+      if (String(l.sellerId) !== uid) return res.status(403).json({ ok: false, error: 'not seller' });
+      const now = Date.now();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const piece = Math.floor(Number(l.piece) || 0);
+      const L = await tgDiosLedgerLive(now, false);
+      const pc = L.pieces[String(piece)];
+      if (!pc || pc.state !== 'listed' || String(pc.listingId) !== String(l.id)) {
+        return res.status(409).json({ ok: false, error: 'ledger mismatch', code: 'dios_mismatch' });
+      }
+      pc.state = 'held'; pc.holder = uid; pc.since = now; pc.listingId = '';
+      await tgDiosLedgerSave(L);
+      p.dios = tgDiosNormPieces([...tgDiosNormPieces(p.dios), piece]);
+      await tgSavePlayer(p);
+      l.status = 'cancelled';
+      l.cancelledAt = now;
+      await tgDiosMktSave(l);
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), listing: tgDiosMktMineView(l) });
+    }
+
+    /* DIOS SAPO: THE REDEMPTION — the caller must hold ALL
+       100 distinct pieces in the LEDGER (the single truth).
+       Exactly-once: the redeemId record answers replays,
+       and the global NX claim seals the world before any
+       piece moves. All 100 pieces burn to 'redeemed', the
+       ledger seals, a redemption record waits in the
+       owner's panel (HE transfers the NFT by hand — this
+       surface holds no keys), and the group announcement
+       queues. */
+    if (action === 'tgDiosRedeem') {
+      const redeemId = String(body.redeemId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(redeemId)) return res.status(400).json({ ok: false, error: 'bad redeem id' });
+      const now = Date.now();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const s = await tgGetState(uid);
+      const prevOut = await packPipeline([['GET', tgKey('diosredeem:' + redeemId)]]);
+      const prevRaw = prevOut && prevOut[0] && prevOut[0].result;
+      if (prevRaw) {
+        let prev = null;
+        try { prev = JSON.parse(prevRaw); } catch (e) { prev = null; }
+        if (prev && String(prev.redeemerId) === uid) {
+          return res.status(200).json({ ...(await tgPublic(p, s, '')), ok: true, already: true, redemption: prev });
+        }
+        return res.status(409).json({ ok: false, error: 'redeem id taken', code: 'dios_redeem_taken' });
+      }
+      const L = await tgDiosLedgerLive(now, false);
+      if (L.redeemed) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'already redeemed', code: 'dios_over' });
+      let held = 0;
+      for (let n = 1; n <= TG_DIOS_TOTAL; n++) {
+        const pc = L.pieces[String(n)];
+        if (pc && pc.state === 'held' && String(pc.holder) === uid) held++;
+      }
+      if (held !== TG_DIOS_TOTAL) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not all pieces', code: 'dios_incomplete', have: held });
+      }
+      const nx = await packPipeline([['SET', tgKey('diosredeemed'), '1', 'NX']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'already redeemed', code: 'dios_over' });
+      }
+      for (let n = 1; n <= TG_DIOS_TOTAL; n++) {
+        const pc = L.pieces[String(n)];
+        pc.state = 'redeemed'; pc.holder = ''; pc.since = now; pc.listingId = '';
+      }
+      L.redeemed = true; L.redeemerId = uid; L.redeemerName = p.name || ''; L.redeemedAt = now;
+      L.history.push({ kind: 'redeem', by: uid, at: now, redeemId });
+      await tgDiosLedgerSave(L);
+      p.dios = [];
+      await tgSavePlayer(p);
+      const rec = { id: redeemId, redeemerId: uid, name: p.name || '', at: now, state: 'pending_transfer' };
+      await packPipeline([['SET', tgKey('diosredeem:' + redeemId), JSON.stringify(rec)]]);
+      await tgDiosAnnounceRedeemed(L);
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), redeemed: true, redemption: rec });
+    }
+
+    /* DIOS SAPO: OWNER ONLY — record the 1-of-1 collection
+       address Goliath deployed (Option B) so the vault can
+       link it and tgDiosMintTx can prepare the item mint
+       against it. The address must validate like every TON
+       address on this surface. */
+    if (action === 'tgDiosSetCollection') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const given = String(body.addr || '').trim();
+      const raw = tgTonRaw(given);
+      if (!raw) return res.status(400).json({ ok: false, error: 'bad address' });
+      const L = await tgDiosLedger();
+      L.collectionAddr = given;
+      L.collectionRaw = raw;
+      L.history.push({ kind: 'collection', addr: given, at: Date.now() });
+      await tgDiosLedgerSave(L);
+      return res.status(200).json({ ok: true, tg: true, collectionAddr: given });
+    }
+
+    /* DIOS SAPO: OWNER ONLY — prepare the 1-of-1 item mint
+       for the Dios Sapo collection (the tgAdminMintTx twin):
+       the owner signs in his own wallet; this surface holds
+       no keys and sends nothing. The edition is ONE piece:
+       only index 0 may ever be prepared, and only while the
+       collection's live next_item_index is still 0 — after
+       the mint lands, every further call refuses. The item
+       content suffix is '1.json' (the hosted item-1.json
+       under the collection's content prefix). */
+    if (action === 'tgDiosMintTx') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const L = await tgDiosLedger();
+      if (!L.collectionAddr) return res.status(409).json({ ok: false, error: 'collection not set', code: 'dios_no_collection' });
+      const recipientRaw = tgTonRaw(String(body.recipient || ''));
+      if (!recipientRaw) return res.status(400).json({ ok: false, error: 'bad recipient' });
+      const live = await tgCollectionNextIndex(L.collectionAddr);
+      if (live === null) return res.status(502).json({ ok: false, error: 'collection read failed' });
+      if (live !== 0) return res.status(409).json({ ok: false, error: 'already minted', nextIndex: live });
+      return res.status(200).json({
+        ok: true, tg: true, index: 0,
+        to: L.collectionAddr, valueNano: '70000000',
+        payload: tgMintBodyBocSuffix(0, recipientRaw, '1.json'),
+      });
     }
 
     /* GG-06E309: ONE-TIME owner test grant — +8 fresh Común
