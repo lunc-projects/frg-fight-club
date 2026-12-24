@@ -163,7 +163,14 @@ function setStatus(m){ $('status').textContent = m; }
 /* ---------------- wallet connect (house kit) ---------------- */
 function paintGate(){
   var isAdmin = isAdminAddr(walletAddr);
-  $('btnSignIn').classList.toggle('hidden', !isAdmin || !!sessionToken);
+  /* The Keplr message-sign route signs through the Keplr extension
+     as the CONNECTED wallet. Over a Galaxy / LUNCDash WalletConnect
+     session window.keplr is not the connected wallet, so that
+     button could only fail there — don't offer a dead button. The
+     Galaxy proof-tx route works for every connection type (the
+     Keplr extension provider carries signDirect too). */
+  var keplrRouteDead = walletVia === 'galaxy' || walletVia === 'luncdash';
+  $('btnSignIn').classList.toggle('hidden', !isAdmin || !!sessionToken || keplrRouteDead);
   $('btnSignInGalaxy').classList.toggle('hidden', !isAdmin || !!sessionToken);
   $('btnDisconnect').classList.toggle('hidden', !walletAddr);
   if (!walletAddr) setStatus('No wallet connected.');
