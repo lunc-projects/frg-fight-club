@@ -12,14 +12,22 @@
   body {
     font-family:"Segoe UI", system-ui, -apple-system, sans-serif; color:#ffeedd;
     -webkit-user-select:none; user-select:none; touch-action:none;
+    display:flex; flex-direction:column; height:100dvh;
   }
-  #cvwrap { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#170b06; }
-  canvas#game { display:block; background:#2a130a; }
+  /* STAGE LAYOUT — restored to Garuda Dash's proven in-flow model:
+     mission bar, play field, status strip and control deck are stacked
+     flex children of the body. The deck is a band BELOW the field, so
+     fit() shrinks the field by the band's height and the world — floor
+     line included — is never drawn under the controls, and no HUD
+     element ever overlays the hero. */
+  #cvwrap { position:relative; flex:1; min-height:0; width:var(--stagew,100%); margin:0 auto; background:#170b06; }
+  canvas#game { position:absolute; inset:0; width:100%; height:100%; display:block; background:#2a130a; }
 
   /* ============ TOP MISSION BAR (angular, full width) ============ */
   #hud {
-    position:fixed; top:0; left:0; right:0; z-index:5; pointer-events:none;
-    display:flex; align-items:stretch; gap:0; height:44px;
+    position:relative; flex:0 0 auto; z-index:5; pointer-events:none;
+    margin:10px auto 2px; width:calc(var(--stagew,100%) - 20px);
+    display:flex; align-items:stretch; gap:0; min-height:44px;
     background:linear-gradient(180deg, rgba(24,10,6,.92), rgba(24,10,6,.78));
     border-bottom:2px solid #2ee6c8;
     box-shadow:0 2px 14px rgba(0,0,0,.55), 0 1px 0 rgba(46,230,200,.35);
@@ -31,7 +39,6 @@
     clip-path:polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
     white-space:nowrap;
   }
-  #hudMid { flex:1; display:flex; align-items:center; justify-content:center; gap:16px; min-width:0; }
   #hudTime { font-weight:900; font-size:15px; color:#9df5e4; letter-spacing:.06em; white-space:nowrap; }
   #hudCombo { font-weight:900; font-size:15px; color:#ffb35c; letter-spacing:.06em; white-space:nowrap; min-height:18px; }
   #hudScore {
@@ -41,20 +48,48 @@
     clip-path:polygon(14px 0, 100% 0, 100% 100%, 0 100%);
     white-space:nowrap;
   }
-  #hudBtns { display:flex; align-items:center; gap:7px; padding:0 10px 0 2px; pointer-events:auto; }
+  #hudBtns { display:flex; align-items:center; gap:7px; padding:0 10px 0 2px; pointer-events:auto; margin-left:auto; }
   #menuBtn, #muteBtn {
     background:rgba(46,230,200,.10); border:1.5px solid rgba(46,230,200,.65); color:#c9fff3;
     width:34px; height:34px; font-size:16px; cursor:pointer; font-family:inherit; flex:0 0 auto;
     clip-path:polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
   }
 
-  /* ============ LEFT STATUS CHIP STACK ============ */
+  /* ============ STATUS STRIP (in-flow band under the field,
+     Garuda-style: lives/counters live in their own slim band between
+     the play field and the control deck — never over the world) ==== */
   #hudBot {
-    position:fixed; left:10px; bottom:118px; z-index:5; pointer-events:none;
-    display:flex; flex-direction:column; gap:6px; align-items:flex-start;
+    position:relative; flex:0 0 auto; z-index:5; pointer-events:none;
+    margin:2px auto 0; width:calc(var(--stagew,100%) - 20px);
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    background:linear-gradient(90deg, rgba(24,10,6,.92), rgba(42,19,10,.88));
+    border:1.5px solid rgba(46,230,200,.35); box-shadow:0 4px 14px rgba(0,0,0,.45);
+    padding:4px 12px; min-height:34px;
+    clip-path:polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
   }
-  #hudBotL, #hudBotC { display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
-  #hudBotR { display:none; }
+  #hudBotL { display:flex; align-items:center; gap:8px; flex:0 0 auto; }
+  #hudBotC { display:flex; align-items:center; gap:10px; flex:1 1 auto; justify-content:center; min-width:0; }
+  #hudBotR { display:flex; align-items:center; gap:8px; flex:0 0 auto; }
+  @media (max-width:600px){
+    #hudBot { padding:4px 9px; }
+    #hudBotC { gap:7px; }
+    #hudLives, #hudCoins, #hudFeather, #hudShu { font-size:12.5px; }
+    #hudCombo { display:none; }
+    #hudLevel { font-size:12px; }
+    #hudScore { font-size:16px; }
+  }
+  /* short landscape screens: fit() caps the stage by height, so the
+     strip runs narrow — shrink the readouts a step (same spirit as
+     Garuda's narrow-stage HUD rules) so nothing collides */
+  @media (max-height:500px){
+    #hudBot { padding:3px 8px; min-height:30px; }
+    #hudBotC { gap:5px; }
+    #hudLives, #hudCoins, #hudFeather, #hudShu { font-size:11px; padding:3px 7px 3px 5px; }
+    #hudTime { font-size:11.5px; }
+    #hudScore { font-size:13px; padding:0 6px 0 10px; }
+    #hudCombo { display:none; }
+    #hudFeather { display:none; }   /* relic count still shows on the level-complete screen */
+  }
   #hudGaruda { display:none; }
   #hudLives, #hudCoins, #hudFeather, #hudShu {
     font-weight:900; font-size:14.5px; letter-spacing:.04em; white-space:nowrap;
@@ -69,14 +104,24 @@
   #hudShu { color:#bffbff; border-left-color:#7ee7ff; }
 
   /* ============ CONTROLS ============ */
+  /* control deck: an in-flow band under the play field (Garuda
+     geometry). It carries a clear strip UNDER the controls — the
+     phone's safe-area inset plus a solid 20px — and the stick zone +
+     button pad live in the top 104px only, so the thumb works in this
+     strip and never covers the hero. */
   #controlBand {
-    position:fixed; left:0; right:0; bottom:0; z-index:6; pointer-events:none;
-    display:flex; justify-content:space-between; align-items:flex-end;
-    padding:0 14px calc(12px + env(safe-area-inset-bottom));
+    position:relative; flex:0 0 auto; z-index:6; width:var(--stagew,100%); margin:0 auto;
+    height:calc(104px + env(safe-area-inset-bottom, 0px) + 20px);
+    padding-bottom:calc(env(safe-area-inset-bottom, 0px) + 20px);
+    background:
+      repeating-linear-gradient(90deg, rgba(255,255,255,.028) 0 2px, transparent 2px 46px),
+      linear-gradient(180deg, #2a130a, #170b06 72%);
+    border-top:2px solid rgba(46,230,200,.35);
+    box-shadow:0 -8px 22px rgba(0,0,0,.5), inset 0 0 24px rgba(46,230,200,.05);
   }
-  #stickZone { pointer-events:auto; width:128px; height:128px; display:flex; align-items:center; justify-content:center; }
+  #stickZone { position:absolute; left:0; top:0; height:104px; right:232px; pointer-events:auto; touch-action:none; }
   #stickBase {
-    position:relative; width:104px; height:104px;
+    position:absolute; left:50%; top:50%; width:104px; height:104px; margin:-52px 0 0 -52px;
     background:radial-gradient(circle at 50% 42%, rgba(64,32,18,.85), rgba(20,9,5,.9));
     border:2px solid rgba(46,230,200,.55);
     clip-path:polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
@@ -90,10 +135,10 @@
     border:2px solid rgba(255,220,180,.75);
     box-shadow:0 3px 8px rgba(0,0,0,.55);
   }
-  #pad { pointer-events:none; }
-  .padR { position:relative; width:196px; height:158px; pointer-events:none; }
+  #pad { position:absolute; right:0; top:0; height:104px; width:232px; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+  .padR { display:flex; gap:10px; align-items:center; pointer-events:none; }
   .cbtn {
-    position:absolute; pointer-events:auto; cursor:pointer; font-family:inherit; color:#fff;
+    pointer-events:auto; cursor:pointer; font-family:inherit; color:#fff;
     display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0;
     border-radius:50%; border:2.5px solid rgba(255,255,255,.5);
     background:radial-gradient(circle at 38% 30%, rgba(90,50,26,.92), rgba(28,13,7,.94));
@@ -102,13 +147,13 @@
   }
   .cbtn:active { transform:translateY(3px); box-shadow:0 2px 0 rgba(0,0,0,.45); }
   .cbtn .cbT { font-size:10px; letter-spacing:.12em; margin-top:2px; opacity:.92; }
-  .cbtn.screech { /* FIRE — the big one, bottom-right corner */
-    right:0; bottom:0; width:88px; height:88px; font-size:34px;
+  .cbtn.screech { /* FIRE — the big one, right end of the pad row */
+    width:88px; height:88px; font-size:34px;
     background:radial-gradient(circle at 38% 30%, #ff9a4d, #e8551e 58%, #8f2f0c);
     border-color:#ffd9a0; box-shadow:0 6px 0 #5f1e05, 0 0 22px rgba(232,106,42,.55), 0 10px 18px rgba(0,0,0,.5);
   }
-  .cbtn.jump { right:102px; bottom:44px; width:64px; height:64px; font-size:26px; border-color:rgba(46,230,200,.8); }
-  .cbtn.shu { right:110px; bottom:0; width:54px; height:54px; font-size:21px; border-color:rgba(126,231,255,.8); }
+  .cbtn.jump { width:64px; height:64px; font-size:26px; border-color:rgba(46,230,200,.8); }
+  .cbtn.shu { width:54px; height:54px; font-size:21px; border-color:rgba(126,231,255,.8); }
   .cbtn.gold { color:#fff; }
 
   /* ============ SCREENS ============ */
@@ -246,15 +291,13 @@
 <body>
 <div id="hud">
   <div id="hudLevel">LEVEL 1</div>
-  <div id="hudMid"><div id="hudTime">⏱ 0.0</div><div id="hudCombo"></div></div>
-  <div id="hudScore">0</div>
   <div id="hudBtns"><button id="menuBtn" title="Main menu">☰</button><button id="muteBtn">🔊</button></div>
 </div>
 <div id="cvwrap"><canvas id="game"></canvas></div>
 
 <div id="hudBot">
   <div id="hudBotL"><div id="hudLives">❤️❤️❤️</div></div>
-  <div id="hudBotC"><div id="hudCoins">🔸 0</div><div id="hudFeather">🔹 0</div><div id="hudShu">🔋 0</div></div>
+  <div id="hudBotC"><div id="hudCoins">🔸 0</div><div id="hudFeather">🔹 0</div><div id="hudTime">⏱ 0.0</div><div id="hudCombo"></div><div id="hudShu">🔋 0</div><div id="hudScore">0</div></div>
   <div id="hudBotR"></div>
 </div>
 
@@ -296,7 +339,7 @@
   <img class="gamelogo" src="logo.webp" alt="Imperial Dash — the Imperial Rising alien with his blaster on Mars">
   <h1>IMPERIAL <span class="gold">DASH</span></h1>
   <div class="herocard">
-    <img src="hero.jpg" alt="The Imperial Rising alien — green skin, goggles, yellow beanie, blue suit">
+    <img src="logo.webp" alt="The Imperial Rising alien with his blaster on Mars — generated Imperial Dash art">
     <div class="hcap">YOUR HERO — THE COLONY'S LAST DASHER</div>
   </div>
   <p style="max-width:480px">The little aliens have overrun the Mars colony. <b>40 levels</b> of running, jumping, gliding and blasting — grab the MARZ shards, hunt the hidden relics, and zap your way to the colony core.</p>
@@ -586,8 +629,8 @@ let NEST_X = 4500;
 
 /* ================= themes ================= */
 const THEMES = [
-  { name:'COLONY OUTSKIRTS', sky:['#7ec8e3','#c8e8dd','#fdf3d8'], sun:'sun', stars:false,
-    cloud:'#fff6e8', cloudShade:'rgba(232,180,140,0.55)', cloudSpeed:1, cloudShadows:true,
+  { name:'COLONY OUTSKIRTS', sky:['#c65a28','#e88a4a','#f9dcb0'], sun:'sun', stars:false,
+    cloud:'#f6cf9e', cloudShade:'rgba(198,110,55,0.55)', cloudSpeed:1, cloudShadows:true,
     far:'#c96f3f', mid:'#a34a28', farDeco:'pyramid', midDeco:'trees', canopy:'#2ee6c8', pyrCols:['#e0a878','#b57e4e'],
     dirt:['#b0622f','#7a3d1c'], cap:['#e8955a','#c96f3f'], capStyle:'sand', flowers:false,
     plat:'mesa', platCols:['#e0a878','#a86238'], snowCap:false, pit:'fog', fog:'255,220,180',
@@ -616,12 +659,12 @@ const THEMES = [
     dirt:['#7a4a2c','#54331a'], cap:['#5ad8b8','#2a9a7d'], capStyle:'rock', flowers:false,
     plat:'crystal', platCols:['#8a5a38','#5f3a20'], snowCap:false, pit:'fog', fog:'190,255,225',
     ambient:null, fg:'shards', fgCol:'rgba(46,230,200,0.5)', dark:false, butterflies:false, sea:false, lightning:false },
-  { name:'FROZEN POLES', sky:['#a8d8ec','#d6eefb','#f2faff'], sun:'pale', stars:false,
-    cloud:'#ffffff', cloudShade:'rgba(170,200,225,0.55)', cloudSpeed:1.1, cloudShadows:false,
-    far:'#cfe4ee', mid:'#9ab8c8', farDeco:'peaks', midDeco:'pines', canopy:'#2a7d8f', pyrCols:['#e8f2f8','#b8ccd8'],
-    dirt:['#7a6a58','#54452f'], cap:['#ffffff','#dfeef8'], capStyle:'snow', flowers:false,
-    plat:'alloy', platCols:['#c8d4dc','#8a9aa5'], snowCap:true, pit:'fog', fog:'255,255,255',
-    ambient:'snow', fg:'snow', fgCol:'rgba(240,248,255,0.85)', dark:false, butterflies:false, sea:false, lightning:false },
+  { name:'FROZEN POLES', sky:['#d9a184','#eec9ae','#fbeedd'], sun:'pale', stars:false,
+    cloud:'#f3d9c2', cloudShade:'rgba(190,130,95,0.55)', cloudSpeed:1.1, cloudShadows:false,
+    far:'#e3c3ab', mid:'#b08a6e', farDeco:'peaks', midDeco:'pines', canopy:'#2a7d8f', pyrCols:['#f3e2d2','#c8a184'],
+    dirt:['#7a6a58','#54452f'], cap:['#ffffff','#f3e2d2'], capStyle:'snow', flowers:false,
+    plat:'alloy', platCols:['#d8c2ae','#9a7c62'], snowCap:true, pit:'fog', fog:'250,225,200',
+    ambient:'snow', fg:'snow', fgCol:'rgba(250,230,205,0.85)', dark:false, butterflies:false, sea:false, lightning:false },
   { name:'CRATER BASIN', sky:['#2a1408','#4a2410','#63351a'], sun:'none', stars:false,
     cloud:'#3a2010', cloudShade:'rgba(15,7,3,0.6)', cloudSpeed:0.5, cloudShadows:false,
     far:'#4a2410', mid:'#331808', farDeco:'rocks', midDeco:'crystals', canopy:'#2ee6c8', pyrCols:['#a87848','#6e4a28'],
