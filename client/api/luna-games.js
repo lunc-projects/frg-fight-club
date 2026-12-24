@@ -11026,7 +11026,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, streakShieldHuevas: 150, caveProtectHuevas: 100, chestRerollHuevas: 250, huevasMaderaHuevas: 250, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, streakShieldHuevas: 150, caveProtectHuevas: 100, chestRerollHuevas: 250, huevasMaderaHuevas: 250, arenaRentHuevas: 300, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11155,6 +11155,7 @@ const TG_PRICE_SPEC = {
   caveProtectHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   chestRerollHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   huevasMaderaHuevas: { min: 0, max: 1000000, minEx: false, int: true },
+  arenaRentHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   /* GG-AD5438: the VIP season pass prices — vipPassGram in
      GRAM (dp:7 like the other GRAM keys; charged from the
      in-game GRAM balance only), vipPassStars in whole Stars
@@ -17386,6 +17387,20 @@ function tgNicksView(p) {
   }
   return out;
 }
+/* GG-D907D5 batch 3: the ARENA RENTAL face — { bg, until }
+   while a rental stands, else null. Eligible ids are the
+   draw catalog 1..TG_BG_MAX_ID; TG_BG_VIP_ID (101, the Royal
+   VIP Arena) is NEVER rentable — it stays the pass's alone. */
+const TG_ARENA_RENT_MS = 7 * 86400000;
+function tgArenaRentActive(p, now) {
+  const r = (p && p.arenaRent && typeof p.arenaRent === 'object') ? p.arenaRent : null;
+  if (!r) return null;
+  const bg = Math.floor(Number(r.bg) || 0);
+  const until = Math.floor(Number(r.until) || 0);
+  if (!(bg >= 1 && bg <= TG_BG_MAX_ID)) return null;
+  if (!(until > Number(now || Date.now()))) return null;
+  return { bg, until };
+}
 async function tgPublic(p, s, xUrl) {
   const cyc = tgCycle(Date.now());
   const evosServed = await tgEvosServed(p, Date.now()); /* GG-A6DDA7: computed once — evos + evolvedAddrs below both read it */
@@ -17429,6 +17444,10 @@ async function tgPublic(p, s, xUrl) {
     chestRerollArmed: !!p.chestRerollArmed,
     huevasMaderaPrice: Math.max(0, Math.floor(Number(pricesNow.huevasMaderaHuevas) || 0)),
     huevasMaderaLeft: Math.max(0, 10 - Math.floor(Number(s && s.hmCount) || 0)),
+    /* GG-D907D5 batch 3: the arena rental — the standing
+       rental ({ bg, until } or null) and its 7-day price. */
+    arenaRent: tgArenaRentActive(p, Date.now()),
+    arenaRentPrice: Math.max(0, Math.floor(Number(pricesNow.arenaRentHuevas) || 0)),
     freeScales: tgFreeScales(p, Date.now()).length, /* GG-BB64F4: the SPENDABLE scale count (not equipped, not cave-committed) — the evo sheet's stepper cap and the bg draw's scales button read it, the server re-checks at spend time */
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: evosServed, /* GG-94398A: the player's evolutions, maturation already applied by the norm view. GG-A6DDA7: tgEvosServed — own entries PLUS the token-index entries for frogs the wallet currently holds, so a bought evolved frog serves as evolved to its new owner too */
@@ -20206,7 +20225,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'huevas2-1';
+const TG_PVP_BUILD = 'huevas3-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -24757,6 +24776,44 @@ export async function tgHandler(req, res) {
       p.chestRerollArmed = true;
       await tgSavePlayer(p);
       return res.status(200).json({ ...(await tgPublic(p, s, '')), rerollArmed: { cost } });
+    }
+
+    /* GG-D907D5 batch 3: the ARENA RENTAL — 7 days of one
+       catalog arena (1..100; 101 stays VIP-exclusive) as the
+       LOCAL fight backdrop. Re-renting the SAME arena extends
+       from max(now, until); renting a DIFFERENT one replaces
+       it and restarts the 7 days (no cross-arena stacking —
+       the UI says so). Grants NO ownership: p.bgs and the
+       draw are never touched. */
+    if (action === 'tgArenaRent') {
+      const buyId = String(body.buyId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(buyId)) return res.status(400).json({ ok: false, error: 'bad buy id' });
+      const bg = Math.floor(Number(body.bg));
+      if (!(bg >= 1 && bg <= TG_BG_MAX_ID)) return res.status(400).json({ ok: false, error: 'bad bg', code: 'bad_bg' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const s = await tgGetState(uid);
+      const seenAr = await packPipeline([['GET', tgKey('arenarent:' + uid + ':' + buyId)]]);
+      if (seenAr && seenAr[0] && seenAr[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      const prices = await tgGetPrices();
+      const cost = Math.max(0, Math.floor(Number(prices.arenaRentHuevas) || 0));
+      if (Math.floor(Number(p.points) || 0) < cost) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'huevas_insufficient' });
+      }
+      const nx = await packPipeline([['SET', tgKey('arenarent:' + uid + ':' + buyId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      p.points = Math.max(0, Math.floor(Number(p.points) || 0)) - cost;
+      const cur = tgArenaRentActive(p, now);
+      const until = (cur && cur.bg === bg) ? Math.max(now, cur.until) + TG_ARENA_RENT_MS : now + TG_ARENA_RENT_MS;
+      p.arenaRent = { bg, until };
+      await tgSavePlayer(p);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), arenaRented: { bg, until, cost } });
     }
 
     /* ================= MOSKITOS ACTIONS (GG-A87127) ================= */
