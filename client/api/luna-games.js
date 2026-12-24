@@ -11026,7 +11026,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05 }; /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11154,6 +11154,20 @@ const TG_PRICE_SPEC = {
   /* GG-34180B: La Isla del Pantano's weekly pot in GRAM —
      same shape as vipPassGram (dp:7 GRAM figure, positive). */
   islandPotGram: { min: 0, max: 100, minEx: true, dp: 7 },
+  /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances —
+     whole percents, 0..100 inclusive, one key per drop
+     source. 0 turns a source off; 100 makes every qualifying
+     event (inside its cap) drop. Same whole-number shape as
+     the other percent keys. */
+  diosPctGold: { min: 0, max: 100, minEx: false, int: true },
+  diosPctCave: { min: 0, max: 100, minEx: false, int: true },
+  diosPctMission: { min: 0, max: 100, minEx: false, int: true },
+  diosPctBoost: { min: 0, max: 100, minEx: false, int: true },
+  diosPctWitch: { min: 0, max: 100, minEx: false, int: true },
+  diosPctFights: { min: 0, max: 100, minEx: false, int: true },
+  diosPctPvp: { min: 0, max: 100, minEx: false, int: true },
+  diosPctChest: { min: 0, max: 100, minEx: false, int: true },
+  diosPctP2p: { min: 0, max: 100, minEx: false, int: true },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -13236,6 +13250,10 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
        claim — this branch never runs twice for one payment. */
     const det = tgVipActivate(p, (inv && inv.status === 'balance') ? 'stars-balance' : 'stars', Math.floor(Number((inv && inv.stars) || 0)), String(chargeId || ''), now);
     await tgSavePlayer(p);
+    /* GG-E0064E: the pass's WOOD chest is a chest opening —
+       a Dios Sapo drop source, rolled once per activation. */
+    const vipChestDrop = await tgDiosDropTry(p, 'chest', now);
+    if (vipChestDrop) { await tgSavePlayer(p); det.diosDrop = { piece: vipChestDrop.piece, noticeId: vipChestDrop.id }; }
     return det;
   }
   if (product === 'lives') {
@@ -13408,8 +13426,13 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     tgBoostsClean(p, now);
     p.boosts.push({ coll: b.coll, code: b.code, at: now });
     tgBgsClean(p);
+    /* GG-E0064E: a SHOP boost purchase (scales included —
+       they are boost products) is a Dios Sapo drop source,
+       rolled here at the exactly-once credit point; an award
+       mutates p in memory and rides this branch's own save. */
+    const boostDrop = await tgDiosDropTry(p, 'boost', now);
     await tgSavePlayer(p);
-    return { kind: 'boost', coll: b.coll, code: b.code };
+    return { kind: 'boost', coll: b.coll, code: b.code, ...(boostDrop ? { diosDrop: { piece: boostDrop.piece, noticeId: boostDrop.id } } : {}) };
   }
   /* GG-B68DE2: a SHOP CHEST bought with Stars. The draw is
      the moskito-exchange chest's own machinery —
@@ -13432,8 +13455,12 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     const drawn = tgMoskChestGrant(p, code);
     p.chestFx = { id: String(chargeId || ''), chest: code, boosts: drawn, at: now };
     tgBgsClean(p);
+    /* GG-E0064E: a chest opening is a Dios Sapo drop source
+       (cap 3 awards lifetime), rolled at this exactly-once
+       credit point; an award rides this branch's own save. */
+    const chestDrop = await tgDiosDropTry(p, 'chest', now);
     await tgSavePlayer(p);
-    return { kind: 'chest', chest: code, boosts: drawn, id: chargeId };
+    return { kind: 'chest', chest: code, boosts: drawn, id: chargeId, ...(chestDrop ? { diosDrop: { piece: chestDrop.piece, noticeId: chestDrop.id } } : {}) };
   }
   /* GG-94398A: an evolution credit RE-VERIFIES everything at
      credit time — the buyer must CURRENTLY own the named NFT
@@ -13677,6 +13704,18 @@ async function tgStarsProcessPayment(ev) {
   rec.status = 'credited';
   rec.creditedAt = Date.now();
   await tgStarsSavePayment(rec);
+  /* GG-E0064E: a settled P2P purchase (any board, incl. the
+     Dios fractions board) is a Dios Sapo drop source for the
+     BUYER — no lifetime cap. Board credits are exactly the
+     details carrying a listingId; the shop's own boost
+     detail carries none, so a shop buy never double-counts
+     here. The buyer learns of an award from pendingDios on
+     their next state read. */
+  try {
+    if (rec.detail && rec.detail.listingId && ['p2p', 'mosk', 'huevas', 'arena', 'boost', 'dios'].includes(String(rec.detail.kind || ''))) {
+      await tgDiosDropTryUid(rec.uid, 'p2p', Date.now());
+    }
+  } catch (e) { console.error('dios p2p drop (invoice) failed:', e && e.message); }
   /* GG-F4675E: this sale's commission (house-funded — see
      the commission block). Only goods products qualify; the
      accrual is claim-guarded on THIS charge id, and what it
@@ -15523,6 +15562,250 @@ async function tgDiosFace(p) {
   const L = await tgDiosLedgerLive(Date.now(), false);
   return tgDiosFaceOf(p, L);
 }
+/* ================= DIOS SAPO — THE DROPS (GG-E0064E + GG-ADF650 + GG-EC7841) =================
+   The scarcity engine on top of the v1.0.44 ledger: pieces
+   ENTER play by luck at nine everyday moments, not only by
+   the owner's hand. Each source rolls ONCE per qualifying
+   event while its per-player cap allows; a hit takes a
+   random UNISSUED piece through the same ledger mutation
+   tgDiosGrant performs (history kind 'drop', source-tagged).
+   Caps are on AWARDS, not on events: a missed roll costs
+   nothing and the next qualifying event rolls again — at the
+   GG-ADF650 chances (panel keys diosPct*, TG_PRICE_DEFAULTS)
+   that is what makes the ~6-month discovery pace reachable.
+   If no unissued piece remains (or the vault is redeemed)
+   the roll fizzles silently: no consolation, no error, no
+   counter change.
+   Per-player counters live in tg:diosdrops:<tgId>. The
+   award also stamps p.pendingDios {id, piece, source, at};
+   tgPublic serves it and the page pops it ONCE, clearing it
+   through tgDiosAck. Hooks whose own response returns to the
+   acting player ALSO carry diosDrop {piece, noticeId} and
+   the page consumes the notice on that path, so an award
+   never pops twice.
+   GG-EC7841: every DROP (never an owner grant) posts the
+   group announcement (self-contained 'dios' record, the
+   tgDiosAnnounceRedeemed pattern) AND — at most once per ET
+   day, gated by the tg:diosbcastday:<etDay> NX claim —
+   enqueues ONE all-player bot DM wave (tg:diosbcast:<id>)
+   that the bot drains through the tgBotBroadcast action. */
+const TG_DIOS_DROP_CFG = {
+  gold: { priceKey: 'diosPctGold', cap: 'life' },
+  cave: { priceKey: 'diosPctCave', cap: 'week' }, /* 1 award per ISO week, Havana */
+  mission: { priceKey: 'diosPctMission', cap: 'life' },
+  boost: { priceKey: 'diosPctBoost', cap: 'life' },
+  witch: { priceKey: 'diosPctWitch', cap: 'life' },
+  fights: { priceKey: 'diosPctFights', cap: 'none' }, /* gated by the 100-fight crossing at the hook */
+  pvp: { priceKey: 'diosPctPvp', cap: 'life' },
+  chest: { priceKey: 'diosPctChest', cap: 'awards3' },
+  p2p: { priceKey: 'diosPctP2p', cap: 'none' },
+};
+function tgDiosDropsBlank() {
+  return { gold: 0, caveWeek: '', cave: 0, mission: 0, boost: 0, witch: 0, pvp: 0, chest: 0, fightsKing: 0, total: 0, lastPiece: 0, lastAt: 0 };
+}
+async function tgDiosDropsGet(uid) {
+  const out = await packPipeline([['GET', tgKey('diosdrops:' + uid)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return { ...tgDiosDropsBlank(), ...JSON.parse(raw) }; } catch (e) { /* fall through to blank */ } }
+  return tgDiosDropsBlank();
+}
+async function tgDiosDropsSave(uid, rec) {
+  await packPipeline([['SET', tgKey('diosdrops:' + uid), JSON.stringify(rec)]]);
+  return rec;
+}
+/* The ISO week id ('YYYY-Www') of the HAVANA wall date —
+   the cave drop cap's week. Havana Y/M/D come off Intl; the
+   ISO week itself is pure UTC date math on that wall date
+   (the Thursday rule). */
+function tgHavanaIsoWeekId(now) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Havana', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(now || Date.now()));
+  const p = {};
+  for (const x of parts) p[x.type] = x.value;
+  const d = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)));
+  const dow = (d.getUTCDay() + 6) % 7; /* Mon=0 .. Sun=6 */
+  d.setUTCDate(d.getUTCDate() - dow + 3); /* this week's Thursday */
+  const isoYear = d.getUTCFullYear();
+  const jan4 = new Date(Date.UTC(isoYear, 0, 4));
+  const j4dow = (jan4.getUTCDay() + 6) % 7;
+  jan4.setUTCDate(jan4.getUTCDate() - j4dow + 3); /* the year's first Thursday */
+  const week = 1 + Math.round((d.getTime() - jan4.getTime()) / 604800000);
+  return isoYear + '-W' + String(week).padStart(2, '0');
+}
+/* GG-EC7841: a drop's two announcements. The GROUP post
+   goes out for EVERY drop (self-contained 'dios' record,
+   posted as-is by tgBotAnnounceDue, never closed). The
+   all-player DM wave is gated to ONE per ET day: the day
+   claim is NX on tg:diosbcastday:<etDay>; the loser of the
+   claim deletes its own queue record and gets only the
+   group post. NEVER throws — an award must never fail
+   because its announcement could not queue. */
+async function tgDiosDropAnnounce(p, piece, source, at) {
+  const who = p.username ? '@' + String(p.username) : (String(p.name || '') || 'Un jugador');
+  const text = '🐸👑 ' + who + ' encontró la pieza ' + piece + '/100 del Dios Sapo'
+    + '\n🧩 A God Frog fragment has been found — piece ' + piece + '/100!';
+  try {
+    const lid = 'drop' + piece + at.toString(36);
+    if (/^[A-Za-z0-9]{4,40}$/.test(lid)) {
+      const rec = {
+        market: 'dios', listingId: lid, status: 'pending', self: true,
+        text, param: 'dios', btn: '🐸 Ver la Bóveda / See the Vault',
+        created: at, messageId: 0, sentAt: 0, closedAt: 0, closedKind: '',
+      };
+      await packPipeline([['SET', tgKey('announce:dios:' + lid), JSON.stringify(rec), 'NX']]);
+    }
+  } catch (e) { console.error('dios drop group announce failed:', e && e.message); }
+  try {
+    const day = fflDay(at);
+    const bid = 'b' + at.toString(36) + Math.random().toString(36).slice(2, 8);
+    const b = {
+      id: bid, piece, source, name: String(p.name || ''), username: String(p.username || ''),
+      at, etDay: day, status: 'pending', sent: 0, blocked: 0, failed: 0, markedAt: 0,
+    };
+    await packPipeline([['SET', tgKey('diosbcast:' + bid), JSON.stringify(b)]]);
+    const claim = await packPipeline([['SET', tgKey('diosbcastday:' + day), bid, 'NX']]);
+    if (!(claim && claim[0] && claim[0].result)) {
+      /* A wave already went out today — this drop keeps
+         only its group announcement. */
+      await packPipeline([['DEL', tgKey('diosbcast:' + bid)]]);
+    }
+  } catch (e) { console.error('dios drop broadcast enqueue failed:', e && e.message); }
+}
+/* One drop roll for player record p (IN MEMORY — the caller
+   saves p; the ledger and the drops record are saved here).
+   Returns the notice {id, piece, source, at} on an award,
+   null on a miss / capped / fizzle. NEVER throws. */
+async function tgDiosDropTry(p, source, now) {
+  try {
+    const cfg = TG_DIOS_DROP_CFG[source];
+    if (!cfg || !p || !p.id) return null;
+    const at = Number(now || Date.now());
+    const uid = String(p.id);
+    const rec = await tgDiosDropsGet(uid);
+    if (cfg.cap === 'life' && Math.floor(Number(rec[source]) || 0) >= 1) return null;
+    if (cfg.cap === 'awards3' && Math.floor(Number(rec.chest) || 0) >= 3) return null;
+    let caveWeek = '';
+    if (cfg.cap === 'week') {
+      caveWeek = tgHavanaIsoWeekId(at);
+      const eff = rec.caveWeek === caveWeek ? Math.floor(Number(rec.cave) || 0) : 0;
+      if (eff >= 1) return null;
+    }
+    const prices = await tgGetPrices();
+    const pct = Math.max(0, Math.min(100, Math.floor(Number(prices[cfg.priceKey]) || 0)));
+    if (pct <= 0) return null;
+    if (Math.random() * 100 >= pct) return null;
+    const L = await tgDiosLedgerLive(at, false);
+    if (L.redeemed) return null;
+    const free = [];
+    for (let n = 1; n <= TG_DIOS_TOTAL; n++) {
+      const pc = L.pieces[String(n)];
+      if (pc && pc.state === 'unissued') free.push(n);
+    }
+    if (!free.length) return null; /* the vault is empty: the roll fizzles, silently */
+    const piece = free[Math.floor(Math.random() * free.length)];
+    const pc = L.pieces[String(piece)];
+    pc.state = 'held'; pc.holder = uid; pc.since = at; pc.listingId = '';
+    L.history.push({ kind: 'drop', source, piece, to: uid, at });
+    if (L.history.length > 200) L.history = L.history.slice(-200);
+    await tgDiosLedgerSave(L);
+    p.dios = tgDiosNormPieces([...tgDiosNormPieces(p.dios), piece]);
+    const notice = { id: 'd' + at.toString(36) + Math.random().toString(36).slice(2, 8), piece, source, at };
+    p.pendingDios = notice;
+    if (cfg.cap === 'week') {
+      if (rec.caveWeek !== caveWeek) { rec.caveWeek = caveWeek; rec.cave = 0; }
+      rec.cave = Math.floor(Number(rec.cave) || 0) + 1;
+    } else if (cfg.cap === 'life' || cfg.cap === 'awards3') {
+      rec[source] = Math.floor(Number(rec[source]) || 0) + 1;
+    }
+    rec.total = Math.floor(Number(rec.total) || 0) + 1;
+    rec.lastPiece = piece; rec.lastAt = at;
+    await tgDiosDropsSave(uid, rec);
+    try { await tgDiosDropAnnounce(p, piece, source, at); } catch (e) { console.error('dios drop announce failed:', e && e.message); }
+    return notice;
+  } catch (e) { console.error('dios drop try failed:', e && e.message); return null; }
+}
+/* The uid-mode twin for hooks that hold no player record
+   (mission claim, the P2P credit call sites): loads fresh,
+   rolls, saves on an award. Returns the notice or null. */
+async function tgDiosDropTryUid(uid, source, now) {
+  try {
+    const p = await tgGetPlayer(String(uid));
+    if (!p) return null;
+    const notice = await tgDiosDropTry(p, source, now || Date.now());
+    if (notice) await tgSavePlayer(p);
+    return notice;
+  } catch (e) { console.error('dios drop try (uid) failed:', e && e.message); return null; }
+}
+/* ---- the drop broadcast queue (tg:diosbcast:<id>) ---- */
+async function tgDiosBcastGet(id) {
+  const out = await packPipeline([['GET', tgKey('diosbcast:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+async function tgDiosBcastAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('diosbcast:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the queue */ }
+    }
+  }
+  return rows;
+}
+/* GG-EC7841: the bot-token broadcast ops, the tgBotNotify /
+   tgBotAnnounce shape. 'due' hands the bot the OLDEST
+   pending wave with its text, its Bóveda deep link and the
+   full recipient id list (every tg:player:* id) — the bot
+   paces the sends and reports the outcome counts to 'mark',
+   which settles the record. An unmarked wave is offered
+   again next pass (the notify discipline). */
+async function tgBotBroadcastDue(now) {
+  const rows = (await tgDiosBcastAll())
+    .filter((r) => r && r.status === 'pending')
+    .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+  if (!rows.length) return { ok: true, broadcast: null };
+  const b = rows[0];
+  const players = await tgAllPlayers();
+  const recipients = players.map((r) => String(r.id)).filter((id) => /^\d{3,20}$/.test(id));
+  const who = b.username ? '@' + String(b.username) : (String(b.name || '') || 'Un jugador');
+  return {
+    ok: true,
+    broadcast: {
+      id: String(b.id || ''), piece: Math.floor(Number(b.piece) || 0),
+      text: '🐸👑 ' + who + ' encontró la pieza ' + Math.floor(Number(b.piece) || 0) + '/100 del Dios Sapo',
+      url: 'https://t.me/' + TG_ANNOUNCE_BOT_USER + '?startapp=dios',
+      recipients,
+    },
+  };
+}
+async function tgBotBroadcastMark(body, now) {
+  const id = String((body && body.id) || '');
+  if (!/^[a-z0-9]{6,40}$/i.test(id)) return { ok: false, error: 'bad id' };
+  const rec = await tgDiosBcastGet(id);
+  if (!rec) return { ok: false, error: 'not found' };
+  if (rec.status === 'pending') {
+    rec.status = 'done';
+    rec.sent = Math.max(0, Math.floor(Number(body.sent) || 0));
+    rec.blocked = Math.max(0, Math.floor(Number(body.blocked) || 0));
+    rec.failed = Math.max(0, Math.floor(Number(body.failed) || 0));
+    rec.markedAt = Number(now || Date.now());
+    await packPipeline([['SET', tgKey('diosbcast:' + id), JSON.stringify(rec)]]);
+  }
+  return { ok: true };
+}
 /* ---- the fractions board store (tg:diosmkt:<id>) ---- */
 function tgDiosMktNewId() {
   return 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -17055,6 +17338,7 @@ async function tgPublic(p, s, xUrl) {
     bestStreak: Math.max(0, Math.floor(Number(p.bestStreak) || 0)), /* GG-2C8F1E: the lifetime best King-win streak (grown in tgFight beside the day streak) — the 🔥 chip's record figure */
     crazy: tgCrazyHour(Date.now()), /* GG-2C8F1E batch 2: La Hora del Rey Loco — { active, kind, endsAt } off the Havana wall clock; the page's local engine applies it (never PvP, never the cave, no rewards) */
     dios: await tgDiosFace(p), /* DIOS SAPO: the caller's fragment face off the world ledger — { mine, count, total, circulating, redeemed, redeemerName, collectionAddr, buybackGram }; the wallet card and the Bóveda sheet render from it, the sheet pulls tgDiosView for the board */
+    pendingDios: (p.pendingDios && Math.floor(Number(p.pendingDios.piece) || 0) > 0) ? { id: String(p.pendingDios.id || ''), piece: Math.floor(Number(p.pendingDios.piece) || 0), source: String(p.pendingDios.source || ''), at: Number(p.pendingDios.at) || 0 } : null, /* GG-E0064E: an un-popped DROP notice — the page celebrates it once and clears it via tgDiosAck; hook responses that carry diosDrop consume it on their path instead */
     island: await tgIslandFace(Date.now()), /* GG-34180B: La Isla del Pantano's compact face — { state, opensAt, closesAt, potGram } off the Havana wall clock; the page's chip renders it, the sheet pulls tgIslandView for the full picture */
     ghostW: Math.max(0, Math.floor(Number(p.ghostW) || 0)), ghostL: Math.max(0, Math.floor(Number(p.ghostL) || 0)),
     ghostDefW: Math.max(0, Math.floor(Number(p.ghostDefW) || 0)), ghostDefL: Math.max(0, Math.floor(Number(p.ghostDefL) || 0)), /* GG-CD5A9E: the ghost-PvP record rides hello/state so the page paints the player's own ghost line — display only */
@@ -19773,7 +20057,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'dios-1';
+const TG_PVP_BUILD = 'diosdrop-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -20955,7 +21239,17 @@ async function tgPvpSettleMatch(m) {
     await tgSwampAccrue('pvp:' + m.id, (TG_PVP_STAKE - TG_PVP_WIN) * 1000, 'pvp');
   }
   const wp = await tgGetPlayer(winnerId);
-  if (wp) { wp.fights = Number(wp.fights || 0) + 1; wp.wins = Number(wp.wins || 0) + 1; await tgSavePlayer(wp); }
+  if (wp) {
+    wp.fights = Number(wp.fights || 0) + 1; wp.wins = Number(wp.wins || 0) + 1;
+    /* GG-E0064E: a settled PvP WIN (free or staked — the
+       money branches above are irrelevant to the roll) is a
+       Dios Sapo drop source for the winner, cap 1 award
+       lifetime. Inside this exactly-once settle claim, so a
+       match can never roll twice; the winner learns of an
+       award from pendingDios on their next state read. */
+    await tgDiosDropTry(wp, 'pvp', Date.now());
+    await tgSavePlayer(wp);
+  }
   const lp = await tgGetPlayer(loserId);
   if (lp) {
     lp.fights = Number(lp.fights || 0) + 1;
@@ -21610,6 +21904,23 @@ export async function tgHandler(req, res) {
       if (op === 'due') return res.status(200).json(await tgBotAnnounceDue(Date.now()));
       if (op === 'mark') {
         const r = await tgBotAnnounceMark(body, Date.now());
+        return res.status(r.ok ? 200 : 400).json(r);
+      }
+      return res.status(400).json({ ok: false, error: 'bad op' });
+    }
+
+    /* GG-EC7841: the bot's DIOS SAPO broadcast relay — same
+       bot-token-only authentication. 'due' answers the oldest
+       pending all-player DM wave (text, Bóveda deep link and
+       the full recipient id list); 'mark' settles it with the
+       bot's outcome counts. At most one wave exists per ET
+       day (the enqueue gate lives in tgDiosDropAnnounce). */
+    if (action === 'tgBotBroadcast') {
+      if (!tgBotTokenOk(req, token)) return res.status(401).json({ ok: false, error: 'bad bot token' });
+      const op = String(body.op || '');
+      if (op === 'due') return res.status(200).json(await tgBotBroadcastDue(Date.now()));
+      if (op === 'mark') {
+        const r = await tgBotBroadcastMark(body, Date.now());
         return res.status(r.ok ? 200 : 400).json(r);
       }
       return res.status(400).json({ ok: false, error: 'bad op' });
@@ -22750,6 +23061,15 @@ export async function tgHandler(req, res) {
         chargeId: recId, uid: String(uid), product, stars, currency: 'XTR',
         status: 'balance_paid', at: Date.now(), detail,
       })]]);
+      /* GG-E0064E: the balance route's settled P2P purchase
+         rolls the buyer's Dios Sapo drop too (no lifetime
+         cap) — placed before the pAfter re-read below, so an
+         award's pendingDios rides this very response's face. */
+      try {
+        if (detail && detail.listingId && ['p2p', 'mosk', 'huevas', 'arena', 'boost', 'dios'].includes(String(detail.kind || ''))) {
+          await tgDiosDropTryUid(uid, 'p2p', Date.now());
+        }
+      } catch (e) { console.error('dios p2p drop (balance) failed:', e && e.message); }
       /* GG-F4675E: a balance-paid sale of goods accrues the
          same 5% commission, claim-guarded on the balance
          record's own id; what it accrued is recorded on the
@@ -24218,9 +24538,14 @@ export async function tgHandler(req, res) {
         return res.status(200).json({ ...(await tgPublic(p, s2, '')), exchanged: { kind: 'mint', orderId: order.id } });
       }
       const drawn = tgMoskChestGrant(p, chestCode);
+      /* GG-E0064E: an exchanged chest opening is a Dios Sapo
+         drop source (shared 'chest' counter, cap 3 awards
+         lifetime) — rolled on the buyer's record before this
+         save, so an award rides the same write. */
+      const exchDrop = await tgDiosDropTry(p, 'chest', Date.now());
       await tgSavePlayer(p);
       const s2 = await tgGetState(uid);
-      return res.status(200).json({ ...(await tgPublic(p, s2, '')), exchanged: { kind: 'chest', chest: chestCode, boosts: drawn } });
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), exchanged: { kind: 'chest', chest: chestCode, boosts: drawn }, ...(exchDrop ? { diosDrop: { piece: exchDrop.piece, noticeId: exchDrop.id } } : {}) });
     }
 
     /* GG-52FD98 (Goliath) — TALLER DE ALQUIMIA, the combine:
@@ -24336,9 +24661,14 @@ export async function tgHandler(req, res) {
       const result = { coll: 'ffb', code: ia.code, at: now, rarity: tier + 1, ttl: Math.max(1, Math.floor(remA + remB)) };
       p.boosts = p.boosts.filter((b) => { const k = tgEqKey(b); return k !== ka && k !== kb; });
       p.boosts.push(result);
+      /* GG-E0064E: a successful Frogwitch combine is a Dios
+         Sapo drop source (cap 1 award lifetime) — rolled on
+         the combined record before this save, so an award
+         rides the same write. */
+      const witchDrop = await tgDiosDropTry(p, 'witch', now);
       await tgSavePlayer(p);
       const s2 = await tgGetState(uid);
-      return res.status(200).json({ ...(await tgPublic(p, s2, '')), alchemy: { code: result.code, rarity: result.rarity, at: result.at, ttlMs: result.ttl, fee: alchFee } });
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), alchemy: { code: result.code, rarity: result.rarity, at: result.at, ttlMs: result.ttl, fee: alchFee }, ...(witchDrop ? { diosDrop: { piece: witchDrop.piece, noticeId: witchDrop.id } } : {}) });
     }
 
     /* List a moskito lot: >= TG_MOSK_MIN_LOT[type] of one class
@@ -24850,9 +25180,29 @@ export async function tgHandler(req, res) {
       return res.status(200).json(resp);
     }
 
+    /* GG-E0064E: the player acknowledges a popped DROP
+       notice — clears p.pendingDios when the id matches, so
+       the celebration shows exactly once. A stale or foreign
+       id is a quiet no-op (the notice may already have been
+       consumed by a diosDrop response path). */
+    if (action === 'tgDiosAck') {
+      const now = Date.now();
+      const noticeId = String(body.noticeId || '');
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      let cleared = false;
+      if (p.pendingDios && noticeId && String(p.pendingDios.id || '') === noticeId) {
+        delete p.pendingDios;
+        await tgSavePlayer(p);
+        cleared = true;
+      }
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), diosAcked: cleared });
+    }
+
     /* DIOS SAPO: OWNER ONLY — put ONE piece into circulation
-       (the ONLY way pieces enter play in this build; no
-       automated drops exist). Exactly-once per grantId; the
+       (in v1.0.44 the ONLY way pieces entered play; since
+       v1.0.45 the DROPS above are the second route — grants
+       stay owner-only and never broadcast). Exactly-once per grantId; the
        piece must stand 'unissued' in the ledger (the lazy
        recycle runs first, so a piece abandoned 60+ days can
        be re-granted). Refused once the hunt is redeemed. */
@@ -25339,9 +25689,15 @@ export async function tgHandler(req, res) {
       if (route === 'gram') p.gram = Math.max(0, Math.floor(Number(p.gram) || 0)) - paidNano;
       else p.stars = Math.max(0, Math.floor(Number(p.stars) || 0)) - paid;
       let det = null;
+      let vipBuyDrop = null;
       try {
         det = tgVipActivate(p, route, paid, 'vipbuy:' + buyId, now);
         await tgSavePlayer(p);
+        /* GG-E0064E: the pass's WOOD chest on this route is
+           the same chest opening as the Stars routes' —
+           one Dios Sapo chest roll per activation. */
+        vipBuyDrop = await tgDiosDropTry(p, 'chest', now);
+        if (vipBuyDrop) await tgSavePlayer(p);
       } catch (e) {
         /* The activation failed AFTER the debit: refund the
            debit in full on a fresh read (the tgStarsPayBalance
@@ -25369,7 +25725,7 @@ export async function tgHandler(req, res) {
         })]]);
       }
       const s2 = await tgGetState(uid);
-      return res.status(200).json({ ...(await tgPublic(p, s2, '')), vipBought: { route, paid, until: det.until, days: det.days, chest: det.chest, chestBoosts: det.chestBoosts, bgGranted: det.bgGranted } });
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), vipBought: { route, paid, until: det.until, days: det.days, chest: det.chest, chestBoosts: det.chestBoosts, bgGranted: det.bgGranted }, ...(vipBuyDrop ? { diosDrop: { piece: vipBuyDrop.piece, noticeId: vipBuyDrop.id } } : {}) });
     }
 
     /* LA ISLA DEL PANTANO (GG-34180B): the island view — the
@@ -27655,8 +28011,20 @@ export async function tgHandler(req, res) {
         const prices = await tgGetPrices();
         await tgSwampAccrue('cavefee:' + stay.id, tgSwampMilliFromNano(feeSplit.feeNano, prices), 'cave');
       }
+      /* GG-E0064E: a collected cave stay is a Dios Sapo
+         drop source — cap 1 award per ISO week (Havana).
+         The roll stands on the stay having actually fought
+         (runsFought >= 1): a completed stay or an early
+         rescue both collect here, but a zero-run exit never
+         rolls. An award saves on the claim's own record and
+         rides this response (and pendingDios). */
+      let caveDrop = null;
+      if (report && Math.floor(Number(report.runsFought) || 0) >= 1) {
+        const nd = await tgDiosDropTry(fresh, 'cave', now);
+        if (nd) { await tgSavePlayer(fresh); caveDrop = { piece: nd.piece, noticeId: nd.id }; }
+      }
       const pub = await tgPublic(fresh, s, '');
-      return res.status(200).json({ ...pub, report, credited });
+      return res.status(200).json({ ...pub, report, credited, ...(caveDrop ? { diosDrop: caveDrop } : {}) });
     }
 
     /* ================= NEW-USER ONBOARDING (GG-E14F1B + GG-183521) =================
@@ -27962,13 +28330,41 @@ export async function tgHandler(req, res) {
         s.goldDay = s.day;
         goldCredited = true;
       }
+      /* GG-E0064E: DIOS SAPO drops on this report — the
+         golden moskito (only when its catch CREDITED above)
+         and the manual-King-fights counter. This handler is
+         manual fights ONLY, so cave/ghost/PvP results can
+         never reach either hook. The counter grows on every
+         reported manual King fight, win or lose; each time
+         it crosses a multiple of 100 it earns ONE roll.
+         Awards mutate p in memory and ride this same save;
+         the response carries the FIRST award's notice so the
+         page celebrates at once — if both rolls ever hit on
+         one report, the second award's notice stays on
+         pendingDios and pops on the next state read. */
+      let diosDrop = null;
+      if (goldCredited) {
+        const nd = await tgDiosDropTry(p, 'gold', Date.now());
+        if (nd) diosDrop = { piece: nd.piece, noticeId: nd.id };
+      }
+      if (rivalIdx === FFR_LAST_RIVAL_IDX) {
+        try {
+          const drec = await tgDiosDropsGet(uid);
+          drec.fightsKing = Math.floor(Number(drec.fightsKing) || 0) + 1;
+          await tgDiosDropsSave(uid, drec);
+          if (drec.fightsKing % 100 === 0) {
+            const nf = await tgDiosDropTry(p, 'fights', Date.now());
+            if (nf && !diosDrop) diosDrop = { piece: nf.piece, noticeId: nf.id };
+          }
+        } catch (e) { console.error('dios fights counter failed:', e && e.message); }
+      }
       /* GG-A87127 / GG-E3CB53: a MANUAL King kill may cross a
          brillante threshold (1 per 1,000 manual King wins) —
          the derived award lands in this same write. */
       tgMoskSync(p);
       await tgSavePlayer(p);
       await tgSaveState(uid, s);
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull, streakPrize, goldCredited });
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull, streakPrize, goldCredited, ...(diosDrop ? { diosDrop } : {}) });
     }
 
     if (action === 'tgMissionClaim') {
@@ -28032,7 +28428,15 @@ export async function tgHandler(req, res) {
       s[spec.field] = s.day;
       s.bonus = Number(s.bonus || 0) + spec.lives;
       await tgSaveState(uid, s);
-      return res.status(200).json(await tgPublic(p, s, ''));
+      /* GG-E0064E: a completed daily mission (any of M1/M2/
+         M3/M4 — every reward credit through this point) is a
+         Dios Sapo drop source, cap 1 award lifetime. Rolled
+         uid-mode: the credit above touched only the day
+         state, and the response is re-read after the roll so
+         an award's pendingDios rides this very face. */
+      const missionDrop = await tgDiosDropTryUid(uid, 'mission', Date.now());
+      const pAfter = missionDrop ? ((await tgGetPlayer(uid)) || p) : p;
+      return res.status(200).json({ ...(await tgPublic(pAfter, s, '')), ...(missionDrop ? { diosDrop: { piece: missionDrop.piece, noticeId: missionDrop.id } } : {}) });
     }
 
     return res.status(400).json({ ok: false, error: 'unknown action' });
