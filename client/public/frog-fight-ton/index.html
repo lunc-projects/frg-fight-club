@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.48';
+window.GAME_VERSION = '1.0.49';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -4445,11 +4445,112 @@ function drawUglyFrog(f, time){
       ctx.save(); ctx.translate(sxp, syp); ctx.rotate(a); ctx.fillRect(-2.2, -7, 4.4, 14); ctx.fillRect(-7, -2.2, 14, 4.4); ctx.restore(); }
   }
 }
+/* ================= GG-CD13D9: ATTACK FLOURISH (render only) =================
+   Goliath's complaint: when a fighter hits, its image only
+   "se expande un poco" — the art renderers' punch pose
+   (ox = e*52, sx = 1 + e*0.26) reads as a slight swelling,
+   not a strike. This layer adds what was missing AROUND those
+   poses, recomputed every frame from state the sim already
+   maintains:
+   - LUNGE: the attacker's whole body drives toward the foe
+     and springs back, travel scaled by the move (punch <
+     kick < special) and driven by the move's own extension
+     curve (f.armExt / f.legExt — the very curves fighterUpdate
+     derives from f.tState; the special, which the local engine
+     never writes armExt for, derives the same-shaped curve
+     from f.tState directly — so the flourish can never drift
+     out of sync with the sim and freezes with it in hitstop).
+   - STRETCH: a short gaussian pulse of extra horizontal
+     stretch centred exactly on the move's hitAt instant,
+     settling over ~150 ms either side of contact.
+   - RECOIL: a defender stamped by a connected hit (the
+     fxHitT / fxHitKind fields resolveHit writes — local
+     fights only, gated !G.pvp there) snaps back against the
+     blow and recovers over ~0.22 s, ON TOP of the sim's own
+     knockback velocity (def.vx is untouched).
+   - RINGS: an expanding impact ring at the contact point,
+     pushed by ffFxRing at the same gated call sites.
+   The computed values land on f.fxOx / f.fxSx / f.fxSy and
+   are applied by ffDrawFighter as ONE outer transform around
+   whichever renderer the fighter uses (NFT cutout, ugly
+   sprite, toon) — so facing, evolved size (f.scale) and the
+   crazy-hour GIANT scale compose untouched, and the ugly
+   sprite path gets the identical treatment. NOTHING here is
+   read by the sim: no damage, reach, timing, meter or AI
+   value changes; in PvP the step never runs and the stamps
+   are never written, so the synced render path keeps the
+   identity transform and is byte-identical to before. */
+const FF_FX_LUNGE = { punch: 16, kick: 22, special: 36 };
+const FF_FX_STRETCH = { punch: 0.10, kick: 0.12, special: 0.20 };
+const FF_FX_SIGMA = { punch: 0.05, kick: 0.06, special: 0.09 };
+const FF_FX_RECOIL = { punch: 9, kick: 14, special: 22, block: 4 };
+function ffFxStep(dt){
+  if (!G || G.pvp) return;
+  const adv = (G.hitstop > 0) ? 0 : dt; /* the recoil clock holds during the hitstop freeze, like the fighters themselves do */
+  const pair = [G.p, G.r];
+  for (let i = 0; i < pair.length; i++){
+    const f = pair[i]; if (!f) continue;
+    let ox = 0, sx = 1, sy = 1;
+    const sc = f.scale || 1;
+    if ((f.state === 'punch' || f.state === 'kick' || f.state === 'special') && f.kind && ATK[f.kind]){
+      /* the extension curve: punch/kick read the sim's own
+         armExt/legExt; the local engine never writes armExt
+         for a special (its visual is the tongue), so the
+         special's curve is derived from tState with the same
+         shape fighterUpdate uses for a punch — still a pure
+         function of sim state, read-only either way. */
+      const A = ATK[f.kind];
+      const e = f.state === 'kick' ? (f.legExt || 0)
+        : f.state === 'special' ? (f.tState < A.hitAt ? f.tState / A.hitAt : Math.max(0, 1 - (f.tState - A.hitAt) / (A.dur - A.hitAt)))
+        : (f.armExt || 0);
+      ox += f.face * FF_FX_LUNGE[f.kind] * e * sc;
+      const dz = (f.tState - A.hitAt) / FF_FX_SIGMA[f.kind];
+      const env = Math.exp(-dz * dz);
+      sx += FF_FX_STRETCH[f.kind] * env; sy -= FF_FX_STRETCH[f.kind] * 0.45 * env;
+    }
+    if (typeof f.fxHitT === 'number' && f.fxHitKind){
+      f.fxHitT += adv;
+      const T = 0.22;
+      if (f.fxHitT < T){ const q = 1 - f.fxHitT / T; ox += -f.face * (FF_FX_RECOIL[f.fxHitKind] || 8) * q * q * sc; }
+      else { f.fxHitT = undefined; f.fxHitKind = null; }
+    }
+    f.fxOx = ox; f.fxSx = sx; f.fxSy = sy;
+  }
+  if (G.fxRings) for (let i = G.fxRings.length - 1; i >= 0; i--){ const rg = G.fxRings[i]; rg.t += dt; if (rg.t >= rg.max) G.fxRings.splice(i, 1); }
+}
+function ffFxDraw(){
+  if (!G || !G.fxRings) return;
+  for (let i = 0; i < G.fxRings.length; i++){
+    const rg = G.fxRings[i], q = rg.t / rg.max, rr = 6 + (rg.r1 - 6) * (1 - Math.pow(1 - q, 3));
+    ctx.save();
+    ctx.globalAlpha = (1 - q) * 0.75;
+    ctx.strokeStyle = rg.color; ctx.lineWidth = 3 - 2 * q; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(rg.x, rg.y, rr, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+}
 /* GG-9E445E: the one fighter-drawing dispatch — a fighter flagged
    ugly (a non-owner player's frog, mine or — in PvP — my rival's,
    flagged from the descriptor's own cut) always draws as his 2D
-   sprite; everyone else keeps the mode renderer untouched. */
+   sprite; everyone else keeps the mode renderer untouched.
+   GG-CD13D9: the dispatch now first applies the attack
+   flourish's outer transform when ffFxStep left one on the
+   fighter — identity (no save/scale at all) whenever the
+   fighter is at rest, and ALWAYS identity in PvP, where the
+   flourish never writes. */
 function ffDrawFighter(f, time){
+  if (!f) return; /* the deferred startMatchGo window can pass an unassigned fighter — the old dispatch threw inside the renderer */
+  const ox = f.fxOx || 0, sx = f.fxSx || 1, sy = f.fxSy || 1;
+  if (ox || sx !== 1 || sy !== 1){
+    ctx.save();
+    ctx.translate(f.x + ox, FLOOR); ctx.scale(sx, sy); ctx.translate(-f.x, -FLOOR);
+    ffDrawFighterRaw(f, time);
+    ctx.restore();
+    return;
+  }
+  ffDrawFighterRaw(f, time);
+}
+function ffDrawFighterRaw(f, time){
   if (f.ugly){ drawUglyFrog(f, time); return; }
   if (G.mode === '2d') drawArtFrog(f, time); else drawFrog(f, time);
 }
@@ -4942,6 +5043,18 @@ function spawnBurst(x, y, n, colors, power){
 function spawnText(x, y, str, color, size){
   G.texts.push({ x, y, str, color, size: size || 21, life: 0 });
 }
+/* GG-CD13D9: impact rings for the attack flourish — render-only.
+   resolveHit pushes one per CONNECTED hit (local fights only;
+   the calls there are gated !G.pvp), ffFxStep ages them and
+   ffFxDraw paints them over the fighters. The sim never reads
+   G.fxRings; the array is created lazily so no G factory or
+   fighter object changes shape. */
+function ffFxRing(x, y, big, color){
+  if (!G) return;
+  const rings = G.fxRings || (G.fxRings = []);
+  rings.push({ x, y, t: 0, max: big ? 0.26 : 0.17, r1: big ? 48 : 28, color });
+  if (rings.length > 12) rings.splice(0, rings.length - 12);
+}
 /* GG-2C8F1E FUN BEGIN */
 /* GG-2C8F1E — THE FUN BATCH (Goliath: "Construyelas las 6").
    The client half of the juice: the COMBO counter, the KO
@@ -5156,11 +5269,13 @@ function resolveHit(att, def, kind){
     spawnBurst(cx, cy, 13, ['#ffffff', '#cfeeff', '#7fd4ff', '#aee6ff'], 0.95);
     spawnText(cx, cy - 26, '🛡 ' + dmg, '#aee6ff', 16);
     def.flash = Math.max(def.flash, 0.12);
+    if (!G.pvp){ def.fxHitT = 0; def.fxHitKind = 'block'; ffFxRing(cx, cy, false, '#aee6ff'); } /* GG-CD13D9: render-only hit stamp — feeds ONLY the flourish's recoil + ring (ffFxStep); no sim value is written */
     G.shake = Math.max(G.shake, 3); G.hitstop = Math.max(G.hitstop, 0.03);
   } else {
     FFSnd.hit(kind);
     if (ladderChar(G.rivalIdx) === RIVALS.length - 1) FFSnd.king(); /* the King's fight sounds BIG */
     def.state = 'hurt'; def.tState = 0; def.hitDone = true; def.flash = kind === 'special' ? 0.4 : 0.3;
+    if (!G.pvp){ def.fxHitT = 0; def.fxHitKind = kind; ffFxRing(cx, cy, kind === 'special', att === G.p ? '#ffd76e' : '#ff5c39'); } /* GG-CD13D9: render-only hit stamp — feeds ONLY the flourish's recoil + ring (ffFxStep); no sim value is written */
     /* bigger impact bursts per move (Goliath, Nov 25, 2026); the
        spawnBurst pool cap (240) still bounds low-end phone cost.
        GG-2C8F1E: the burst is tinted by the ATTACKER's side —
@@ -5726,7 +5841,9 @@ function loop(ts){
         ctx.fillStyle = '#ff9db4'; ellipse(txp, FLOOR - 74 * TK, 8, 7); ctx.fill();
       }
     });
+    ffFxStep(dt); /* GG-CD13D9: the attack flourish's per-frame values (self-gated to local fights; identity in PvP) */
     ffDrawFighter(G.r, time); ffDrawFighter(G.p, time); /* GG-9E445E: per-fighter dispatch (ugly sprite vs mode renderer) */
+    ffFxDraw(); /* GG-CD13D9: the flourish's impact rings ride over the fighters */
     ffGoldDraw(); ffComboDraw(); /* GG-2C8F1E: the golden moskito + the combo counter ride on top of the fighters */
     ffCrazyDraw(); /* GG-2C8F1E batch 2: the crazy King's crown (corona days, King fights, local only) */
     tgPvpTauntDraw(); /* GG-2C8F1E batch 3: the PvP taunt bubble over the sender's frog */
@@ -8846,7 +8963,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '51dc90-1';
+const PVP_BUILD = 'anim1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
