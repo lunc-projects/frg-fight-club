@@ -96,6 +96,12 @@ const GAMES = {
      over 17 hostiles plus pickups. Rails generous per the house
      rule. Board administered by Justin via ?iradmin=1. */
   'imperial-rising-walker': { prefix: 'ir3d', maxScore: 50000, minSec: 10, maxSec: 3600, rateMul: 200, rateBase: 2500 },
+  /* Imperial Dash (client/public/imperial-dash/): Garuda Dash's
+     engine reskinned to Mars — 40 tower levels, score = shards x10 +
+     kills, crystals, time bonuses and boss bonuses; a full campaign
+     can run long, so the rails are generous like the other Imperial
+     boards. */
+  'imperial-dash': { prefix: 'irdash', maxScore: 500000, minSec: 10, maxSec: 14400, rateMul: 300, rateBase: 3000 },
   breakout: { prefix: 'brk', maxScore: 40000, minSec: 10, maxSec: 3600, rateMul: 30, rateBase: 1000 },
   golf: { prefix: 'golf', maxScore: 2925, minSec: 30, maxSec: 3600, rateMul: 40, rateBase: 800 },
   defender: { prefix: 'def', maxScore: 60000, minSec: 5, maxSec: 3600, rateMul: 45, rateBase: 1000 },
