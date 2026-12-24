@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.38';
+window.GAME_VERSION = '1.0.39';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2312,6 +2312,7 @@ body.playing #tgStrip{display:none!important}
         <div id="hudTimer">60</div>
         <div id="hudRound">ROUND 1</div>
         <div id="hudScore">0</div>
+        <div id="ffStreakChip" style="display:none;font-size:12px;font-weight:900;color:#ffb347;margin-top:2px;white-space:nowrap"></div>
       </div>
       <div class="hudSide r">
         <div class="hudName r" id="hudRName">RIVAL</div>
@@ -4520,6 +4521,16 @@ function startMatchGo(idx, fresh){
   G.r = mkFighter(565, -1, rv.skin, rv.name, rHp, rv.glove);
   G.r.dmgMul = rDmg; G.r.ai = { nextThink:0.5, moveDir:0, blockUntil:0, lastAtk:-10 };
   G.mode = gameMode;
+  /* GG-2C8F1E: the per-match fun state starts clean — no
+     combo, no slow-mo, no golden plan carried over. The
+     golden moskito is planned HERE (ladder matches only —
+     ghost/sparring/PvP never enter through startMatchGo, and
+     practice is gated out): a 1-in-12 roll, and only while
+     the server says today's golden is still unclaimed. */
+  G.combo = null; G.slowmo = 0; G.gold = null; G.goldCaught = false; G.goldAt = 0;
+  try {
+    if (!G.practice && window.__tgFun && window.__tgFun.goldLeft > 0 && Math.random() < 1 / 12) G.goldAt = 2.5 + Math.random() * 6;
+  } catch (e) {}
   const pCutU = ffFightCutUrl(playerCutUrl()), rCutU = ffFightCutUrl(rivalCutUrl(ci));
   G.p.cut = artImg(pCutU, true);
   G.r.cut = artImg(rCutU, true);
@@ -4736,6 +4747,131 @@ function spawnBurst(x, y, n, colors, power){
 function spawnText(x, y, str, color, size){
   G.texts.push({ x, y, str, color, size: size || 21, life: 0 });
 }
+/* GG-2C8F1E FUN BEGIN */
+/* GG-2C8F1E — THE FUN BATCH (Goliath: "Construyelas las 6").
+   The client half of the juice: the COMBO counter, the KO
+   SLOW-MOTION, the GOLDEN MOSKITO and the 🔥 streak chip.
+   Everything here is display — damage, rewards and the sim's
+   outcomes never read this state; the two grants (golden
+   +5 huevas, streak +10 lives) are counted SERVER-side in
+   tgFight, the page only raises the goldCaught claim and
+   renders the server's figures (__tgFunApply). */
+/* The combo: consecutive CONNECTED hits by the local player
+   inside a 2s window (a miss never reaches resolveHit's body;
+   a blocked hit still connects and counts). Any connected
+   hit ON the player wipes it. Local fights only — human PvP
+   never runs this (the G.pvp gate), sparring/ghost are local
+   engine fights and do. */
+function ffComboHit(att, def){
+  if (!G || G.pvp) return;
+  const nowS = performance.now() / 1000;
+  if (att === G.p){
+    if (G.combo && (nowS - G.combo.at) <= 2) G.combo.n++;
+    else G.combo = { n: 1, at: nowS, popAt: nowS };
+    G.combo.at = nowS; G.combo.popAt = nowS;
+  } else if (def === G.p){
+    G.combo = null;
+  }
+}
+function ffComboDraw(){
+  const c = G && G.combo;
+  if (!c || c.n < 2 || G.pvp) return;
+  const nowS = performance.now() / 1000;
+  if (nowS - c.at > 2) return; /* the window lapsed — the combo is over */
+  const pop = 1 + 0.65 * Math.max(0, 1 - (nowS - c.popAt) / 0.16);
+  const EK = G.mode === '2d' ? 210 / 152 : 1;
+  const x = G.p.x, y = FLOOR - 224 * EK;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(60,30,0,.7)';
+  ctx.font = '900 ' + Math.round(30 * pop) + 'px Trebuchet MS';
+  ctx.strokeText('×' + c.n, x, y); ctx.fillStyle = '#ffd76e'; ctx.fillText('×' + c.n, x, y);
+  ctx.lineWidth = 3;
+  ctx.font = '900 11px Trebuchet MS';
+  ctx.strokeText('COMBO', x, y + 15); ctx.fillStyle = '#ffb347'; ctx.fillText('COMBO', x, y + 15);
+  ctx.restore();
+}
+/* The KO slow-motion: 0.6 real seconds at 0.3x sim speed,
+   started at the KO (the loop scales its sim dt while
+   G.slowmo runs, once the hitstop freeze lifts). In PvP it
+   is a per-client cosmetic on the post-decision celebration
+   only: the host's fight phase is already over when it can
+   start, and the guest's trigger is his snapshot transition
+   into 'ko' (tgPvpApplySnap) scaling his mirror step. */
+function ffSlowmo(){ if (G) G.slowmo = 0.6; }
+/* The golden moskito: planned per ladder match in
+   startMatchGo (a 1-in-12 roll, only while the server says
+   today's golden is unclaimed), crossing the arena over
+   ~3.4s of fight time. A tap on it sets G.goldCaught, which
+   rides this match's tgFight report — the server credits
+   the +5 huevas at most once per ET day, whatever the page
+   claims. */
+function ffGoldStep(dt){
+  if (!G || G.phase !== 'fight' || G.pvp || G.spar || G.ghost || G.practice) return;
+  if (!G.gold && G.goldAt && G.time >= G.goldAt){
+    G.goldAt = 0;
+    G.gold = { x: -36, y: FLOOR - 170, t: 0, dur: 3.4 };
+  }
+  const g = G.gold; if (!g) return;
+  g.t += dt;
+  g.x = -36 + (W + 72) * (g.t / g.dur);
+  g.y = FLOOR - 170 + Math.sin(g.t * 9) * 14;
+  if (g.t >= g.dur) G.gold = null; /* it crossed uncaught */
+}
+function ffGoldDraw(){
+  const g = G && G.gold; if (!g) return;
+  ctx.save();
+  ctx.shadowColor = '#ffd700'; ctx.shadowBlur = 18;
+  ctx.font = '30px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('🦟', g.x, g.y);
+  ctx.restore();
+}
+function ffGoldCatch(){
+  if (!G || !G.gold) return;
+  const g = G.gold; G.gold = null; G.goldCaught = true;
+  spawnBurst(g.x, g.y, 26, ['#ffd700', '#fff6b0', '#ffb700', '#ffffff'], 1.3);
+  spawnText(g.x, g.y - 34, '+5 🥚', '#ffd700', 24);
+  try { FFSnd.coin(); } catch (e) {}
+}
+/* The streak chip + the fun state the server pushes
+   (tgView's kingStreak / goldLeft, tgPublic's bestStreak):
+   the chip is ONE compact line in the fight HUD — Goliath's
+   less-text rule — and shows nothing until a streak or a
+   record exists. */
+window.__tgFun = { goldLeft: 1, streak: 0, bestStreak: 0, event: null };
+window.__tgFunApply = function(d){
+  if (!d) return;
+  if (d.goldLeft !== undefined && d.goldLeft !== null) window.__tgFun.goldLeft = Number(d.goldLeft) ? 1 : 0;
+  if (d.kingStreak !== undefined && d.kingStreak !== null) window.__tgFun.streak = Math.max(0, Math.floor(Number(d.kingStreak) || 0));
+  if (d.bestStreak !== undefined && d.bestStreak !== null) window.__tgFun.bestStreak = Math.max(0, Math.floor(Number(d.bestStreak) || 0));
+  ffStreakRender();
+};
+function ffStreakRender(){
+  const el = $('ffStreakChip'); if (!el) return;
+  const F = window.__tgFun || {};
+  const n = F.streak || 0, m = F.bestStreak || 0;
+  if (n <= 0 && m <= 0){ el.style.display = 'none'; return; }
+  let lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
+  el.textContent = lg === 'es' ? ('🔥 Racha: ' + n + ' · Récord: ' + m) : ('🔥 Streak: ' + n + ' · Best: ' + m);
+  el.style.display = '';
+}
+/* GG-2C8F1E FUN END */
+/* The golden moskito's tap: a pointerdown on the stage
+   canvas, hit-tested in world coordinates (the canvas is
+   780x880 inside, CSS-scaled outside). Nothing else in the
+   fight reads canvas taps — the joystick and buttons are
+   separate elements — so a miss here changes nothing. */
+(function(){
+  const cv = document.getElementById('stage');
+  if (!cv) return;
+  cv.addEventListener('pointerdown', (e) => {
+    if (!G || !G.gold) return;
+    const r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const x = (e.clientX - r.left) * (780 / r.width), y = (e.clientY - r.top) * (880 / r.height);
+    if (Math.abs(x - G.gold.x) < 54 && Math.abs(y - G.gold.y) < 54) ffGoldCatch();
+  });
+})();
 /* GG-7EB666: the boost set a fighter fights with. Outside PvP
    this is the standing rule — the local player's equipped
    ffbBoost for G.p, nothing for the rival. In a synced PvP
@@ -4777,6 +4913,7 @@ function resolveHit(att, def, kind){
      knockback velocity of every player attack. */
   def.vx = att.face * A.kb * (blocked ? 0.35 : 1) * (1 + (ffBoostFor(att).kb || 0) / 100);
   crowdExcite = 1;
+  ffComboHit(att, def); /* GG-2C8F1E: the combo counter — this line is past the miss return, so only CONNECTED hits reach it */
   if (blocked){
     FFSnd.block();
     /* block spark (Goliath, Nov 25, 2026): bright blue-white burst,
@@ -4790,8 +4927,10 @@ function resolveHit(att, def, kind){
     if (ladderChar(G.rivalIdx) === RIVALS.length - 1) FFSnd.king(); /* the King's fight sounds BIG */
     def.state = 'hurt'; def.tState = 0; def.hitDone = true; def.flash = kind === 'special' ? 0.4 : 0.3;
     /* bigger impact bursts per move (Goliath, Nov 25, 2026); the
-       spawnBurst pool cap (240) still bounds low-end phone cost */
-    spawnBurst(cx, cy, kind === 'special' ? 34 : kind === 'kick' ? 22 : 19, ['#ffd76e', '#ff9d2e', '#ffffff', '#ff5c39', '#17d67c', '#b26bff'], kind === 'special' ? 1.6 : 1.15);
+       spawnBurst pool cap (240) still bounds low-end phone cost.
+       GG-2C8F1E: the burst is tinted by the ATTACKER's side —
+       the player's hits burn warm/green, the rival's red/violet. */
+    spawnBurst(cx, cy, kind === 'special' ? 34 : kind === 'kick' ? 22 : 19, att === G.p ? ['#ffd76e', '#ff9d2e', '#ffffff', '#ff5c39', '#17d67c', '#b26bff'] : ['#ff2e63', '#ff5c39', '#b26bff', '#ffd76e', '#ffffff'], kind === 'special' ? 1.6 : 1.15);
     spawnText(cx, cy - 30, '-' + dmg, kind === 'special' ? '#ff5c39' : '#fff3b0', kind === 'special' ? 30 : 22);
     G.shake = Math.max(G.shake, kind === 'special' ? A.shake + 3 : A.shake); G.hitstop = A.stop;
     if (att === G.p) G.score += dmg * 10;
@@ -4803,6 +4942,7 @@ function resolveHit(att, def, kind){
        freeze so the knockout lands before the round-end flow starts */
     G.shake = 14; G.hitstop = 0.22; crowdExcite = 1;
     FFSnd.ko();
+    ffSlowmo(); /* GG-2C8F1E: the KO beat drifts in slow motion */
     banner(t('ko'), '', true);
     G.phase = 'ko'; G.phaseT = 0;
   }
@@ -4882,6 +5022,7 @@ function bgDrainKo(def, att){
   spawnBurst(def.x, FLOOR - 60 * EK, 54, ['#ffd76e', '#ffffff', '#ff9d2e', '#17d67c', '#b26bff'], 2.1);
   G.shake = 14; G.hitstop = 0.22; crowdExcite = 1;
   FFSnd.ko();
+  ffSlowmo(); /* GG-2C8F1E: a drain kill gets the same slow-motion KO beat */
   banner(t('ko'), '', true);
   G.phase = 'ko'; G.phaseT = 0;
   updateHud();
@@ -5256,6 +5397,15 @@ function loop(ts){
   let dt = Math.min(0.033, lastTs ? now - lastTs : 0.016); lastTs = now;
   if (frameGap > 2 && G && G.pvp && G.pvpHost && TG_PVP) tgPvpHostResync(); /* GG-B2F098: this host's rAF stalled (frozen webview / suspension) and just resumed — force a snapshot + tick resync now */
   const time = now;
+  /* GG-2C8F1E: the KO slow-motion — while G.slowmo runs
+     (real seconds, started by ffSlowmo at the KO) the SIM
+     advances on sdt (0.3x dt); particles, texts and the shake
+     below keep real dt so the juice stays lively while the
+     fighters drift. The hitstop freeze is exempt: it decays
+     on real dt inside the gate, and the slow-mo clock only
+     starts once the freeze has lifted. */
+  let sdt = dt;
+  if (G && G.slowmo > 0 && !(G.hitstop > 0)){ G.slowmo -= dt; sdt = dt * 0.3; }
   ctx.save();
   if (G && G.shake > 0.2){ ctx.translate((Math.random() - 0.5) * G.shake, (Math.random() - 0.5) * G.shake); G.shake *= Math.pow(0.001, dt); } else if (G) G.shake = 0;
   drawScene(time);
@@ -5267,18 +5417,19 @@ function loop(ts){
          tgPvpApplySnap; the mirror step below animates it. */
       if (G.hitstop > 0){ G.hitstop -= dt; }
       else if (G.phase === 'intro'){
-        G.phaseT += dt;
+        G.phaseT += sdt;
         if (G.phaseT > 0.95 && G.introStage === 0){ G.introStage = 1; FFSnd.bell(); banner(t('fightWord'), '', true); }
         if (G.phaseT > 1.5){ G.phase = 'fight'; banner('', '', false); }
       } else if (G.phase === 'fight'){
-        G.time += dt; G.runTime += dt; G.timer -= dt;
-        playerControl(dt); if (G.pvp) tgPvpRemoteControl(dt); else aiControl(dt);
-        fighterUpdate(G.p, G.r, dt); fighterUpdate(G.r, G.p, dt);
+        G.time += sdt; G.runTime += sdt; G.timer -= sdt;
+        playerControl(sdt); if (G.pvp) tgPvpRemoteControl(sdt); else aiControl(sdt);
+        fighterUpdate(G.p, G.r, sdt); fighterUpdate(G.r, G.p, sdt);
         clampStage();
-        if (!G.pvp) bgDrainStep(dt); /* GG-B84279: the equipped background drains the enemy (AI fights; PvP runs bgPvpFxStep instead) */
-        if (!G.pvp) bgRegenStep(dt); /* GG-7BF358: a Common/Rare background heals the player (AI fights; PvP below) */
-        if (G.pvp) bgPvpFxStep(dt); /* GG-1404B3: in PvP BOTH fighters' background effects run on the host's sim (drain + regen, symmetric) */
-        if (G.ghost) bgGhostFxStep(dt); /* GG-CD5A9E: in a ghost fight the DEFENDER's background runs too (his drain on the challenger, his regen on himself) — the challenger's own already ran above */
+        ffGoldStep(sdt); /* GG-2C8F1E: the golden moskito crosses on fight time (gated to ladder fights inside) */
+        if (!G.pvp) bgDrainStep(sdt); /* GG-B84279: the equipped background drains the enemy (AI fights; PvP runs bgPvpFxStep instead) */
+        if (!G.pvp) bgRegenStep(sdt); /* GG-7BF358: a Common/Rare background heals the player (AI fights; PvP below) */
+        if (G.pvp) bgPvpFxStep(sdt); /* GG-1404B3: in PvP BOTH fighters' background effects run on the host's sim (drain + regen, symmetric) */
+        if (G.ghost) bgGhostFxStep(sdt); /* GG-CD5A9E: in a ghost fight the DEFENDER's background runs too (his drain on the challenger, his regen on himself) — the challenger's own already ran above */
         if (G.timer <= 0 && G.phase === 'fight'){
           G.timer = 0; banner(t('timeUp'), '', true);
           const pf = G.p.hp / G.p.maxHp, rf = G.r.hp / G.r.maxHp;
@@ -5286,11 +5437,11 @@ function loop(ts){
         }
         if (Math.ceil(G.timer) !== +$('hudTimer').textContent) updateHud();
       } else if (G.phase === 'ko'){
-        G.phaseT += dt;
-        fighterUpdate(G.p, G.r, dt); fighterUpdate(G.r, G.p, dt);
+        G.phaseT += sdt;
+        fighterUpdate(G.p, G.r, sdt); fighterUpdate(G.r, G.p, sdt);
         if (G.phaseT > 1.5){ banner('', '', false); endRound(G.p.hp > 0 ? 'p' : 'r'); }
       } else if (G.phase === 'roundEnd'){
-        G.phaseT += dt;
+        G.phaseT += sdt;
         if (G.phaseT > 1.9){
           banner('', '', false);
           if (G.pWins >= 2) endMatch(true);
@@ -5298,7 +5449,7 @@ function loop(ts){
           else { G.round++; startRound(); }
         }
       } else if (G.phase === 'matchEnd'){
-        G.phaseT += dt;
+        G.phaseT += sdt;
         if (G.phaseT > 2.3){
           banner('', '', false);
           if (G.ghost) tgGhostEnd(G.pWins >= 2); /* GG-CD5A9E: a ghost match ends on its own screen and reports to the server exactly once */
@@ -5309,7 +5460,7 @@ function loop(ts){
         }
       }
     }
-    if (G.pvp && !G.pvpHost && !G.paused) tgPvpMirrorStep(dt); /* GG-7EB666: guest cosmetic mirror of the host's snapshots */
+    if (G.pvp && !G.pvpHost && !G.paused) tgPvpMirrorStep(sdt); /* GG-7EB666: guest cosmetic mirror of the host's snapshots. GG-2C8F1E: sdt — the guest's KO slow-mo lives here (his mirror drifts at 0.3x while G.slowmo runs) */
     /* particles + texts */
     G.parts = G.parts.filter(pt => (pt.life += dt) < pt.max);
     G.parts.forEach(pt => { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 260 * dt;
@@ -5336,6 +5487,7 @@ function loop(ts){
       }
     });
     ffDrawFighter(G.r, time); ffDrawFighter(G.p, time); /* GG-9E445E: per-fighter dispatch (ugly sprite vs mode renderer) */
+    ffGoldDraw(); ffComboDraw(); /* GG-2C8F1E: the golden moskito + the combo counter ride on top of the fighters */
     if (G.paused) banner('⏸', t('pause'), true);
   }
   ctx.restore();
@@ -8450,7 +8602,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'dec66f-1';
+const PVP_BUILD = 'fun1-1';
 let TG_PVP = null;
 /* GG-2E0A76: the guest's playout delay for snapshot
    interpolation (see tgPvpInterpX). Incoming snapshots are
@@ -9305,7 +9457,7 @@ function tgPvpApplySnap(s){
       /* GG-1AD4AF (audit F14): the guest hears the KO sting
          too — the host plays it inside resolveHit/bgDrainKo;
          this transition was silent on the guest's screen. */
-      if (s.phase === 'ko') FFSnd.ko();
+      if (s.phase === 'ko'){ FFSnd.ko(); if (!TG_PVP.host) ffSlowmo(); } /* GG-2C8F1E: the guest's KO slow-mo starts at HIS transition into 'ko' (the host started his own inside resolveHit) */
       /* GG-1AD4AF (audit F9): the round banner read the
          HOST's win counter on the guest (G.rWins), so a guest
          who WON the round was told the rival won it. After the
@@ -11737,6 +11889,11 @@ ffmsRender();
     /* GG-2DFBA4: owned backgrounds + the selection ride the same
        push into the backgrounds module (grid + arena backdrop). */
     try { if (window.__tgBgApply) window.__tgBgApply(d); } catch (e) {}
+    /* GG-2C8F1E: the fun state rides the same push — the
+       server's kingStreak / bestStreak / goldLeft figures land
+       in the engine's fun module (streak chip + the golden
+       moskito's spawn gate). */
+    try { if (window.__tgFunApply) window.__tgFunApply(d); } catch (e) {}
     /* GG-94398A: the player's evolutions ride the same push into
        the evolutions module (card, countdowns, fighter look). */
     try { if (window.__tgEvoApply) window.__tgEvoApply(d); } catch (e) {}
@@ -12202,7 +12359,7 @@ ffmsRender();
        server-served evo state, not this claim. */
     var fighterAddr = '';
     try { fighterAddr = String((window.__tgSelFighterAddr && window.__tgSelFighterAddr()) || ''); } catch (e) {}
-    var res = await call('tgFight', { fightId: p.fightId, roundsWon: p.roundsWon, matchWon: p.matchWon, rivalIdx: p.rivalIdx, name: profName(), fighter: fighterAddr, moveHist: p.moveHist || null }); /* GG-F274F4: moveHist — see __ffrCreditMatch */
+    var res = await call('tgFight', { fightId: p.fightId, roundsWon: p.roundsWon, matchWon: p.matchWon, rivalIdx: p.rivalIdx, name: profName(), fighter: fighterAddr, moveHist: p.moveHist || null, goldCaught: p.goldCaught === true }); /* GG-F274F4: moveHist — see __ffrCreditMatch. GG-2C8F1E: goldCaught — the golden-moskito claim, credited server-side at most once per ET day */
     /* GG-9888D4: the server's evolution-lock refusal — render
        it as "evolving — available in HH:MM:SS" from the
        server's readyAt, and DROP the report (returning true):
@@ -12247,6 +12404,16 @@ ffmsRender();
       if (Number(res.d.varietyBonus || 0) > 0 && !res.d.dup) {
         try { var vlg = 'en'; try { vlg = String(lang || 'en').slice(0, 2); } catch (e) {} ffrToast('🎭 ' + (vlg === 'es' ? '¡Variedad!' : 'Variety!') + ' +' + Number(res.d.varietyBonus)); } catch (e) {}
       }
+      /* GG-2C8F1E: the FUN verdicts — the golden moskito's
+         credit and the streak prize, both figured server-side
+         (the response's own flags); a dup report toasts
+         nothing, exactly like the King verdict above. */
+      if (res.d.goldCredited && !res.d.dup) {
+        try { var glg2 = 'en'; try { glg2 = String(lang || 'en').slice(0, 2); } catch (e) {} ffrToast('🦟✨ ' + (glg2 === 'es' ? '¡Moskito dorado! +5 huevas' : 'Golden moskito! +5 spawn')); } catch (e) {}
+      }
+      if (res.d.streakPrize && !res.d.dup) {
+        try { var slg2 = 'en'; try { slg2 = String(lang || 'en').slice(0, 2); } catch (e) {} ffrToast('🔥 ' + (slg2 === 'es' ? '¡Racha de 3! +10 ❤️' : '3-win streak! +10 ❤️')); } catch (e) {}
+      }
       return true;
     }
     return false;
@@ -12260,7 +12427,7 @@ ffmsRender();
   window.__ffrCreditMatch = function(playerWon){
     try {
       var q = qGet();
-      q.push({ fightId: 'tg' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10), roundsWon: G.pWins, matchWon: !!playerWon, rivalIdx: G.rivalIdx, moveHist: (window.__ffMoveHist ? window.__ffMoveHist() : null) }); /* GG-F274F4: the match's move histogram rides the report — the server computes the variety bonus from it (and only from it) */
+      q.push({ fightId: 'tg' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10), roundsWon: G.pWins, matchWon: !!playerWon, rivalIdx: G.rivalIdx, moveHist: (window.__ffMoveHist ? window.__ffMoveHist() : null), goldCaught: (typeof G !== 'undefined' && !!G && !!G.goldCaught) }); /* GG-F274F4: the match's move histogram rides the report — the server computes the variety bonus from it (and only from it). GG-2C8F1E: goldCaught rides the same report — G (the global lexical binding, NOT window.G) is still this match here */
       qSet(q);
       flushQueue();
     } catch (e) {}

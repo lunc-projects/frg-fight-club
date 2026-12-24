@@ -16598,7 +16598,7 @@ async function tgSavePlayer(p) {
   return p;
 }
 function tgBlankState(day) {
-  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '', missRefDay: '', eqDay: '', kingWins: 0, wins: 0, vipLivesDay: '' /* GG-AD5438: the ET day the VIP daily lives last landed (tgVipDailyTouch) */, adCount: 0, adClaims: [] /* GG-B46B5A: rewarded-video claims today (tgAdReward) — the count enforces TG_AD_DAILY_MAX, the claim ids make each credit exactly-once */ };
+  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '', missRefDay: '', eqDay: '', kingWins: 0, wins: 0, vipLivesDay: '' /* GG-AD5438: the ET day the VIP daily lives last landed (tgVipDailyTouch) */, adCount: 0, adClaims: [] /* GG-B46B5A: rewarded-video claims today (tgAdReward) — the count enforces TG_AD_DAILY_MAX, the claim ids make each credit exactly-once */, streak: 0, streakPrizeDay: '', goldDay: '' /* GG-2C8F1E: the King-win streak (tgFight), the ET day its +10-lives prize landed, and the ET day the golden moskito paid out */ };
 }
 async function tgGetState(id) {
   const day = fflDay(Date.now());
@@ -16637,6 +16637,8 @@ function tgView(s, eqDone) {
     adVideosLeft: Math.max(0, TG_AD_DAILY_MAX - Number(s.adCount || 0)), adVideoLives: TG_AD_LIVES, /* GG-B46B5A: rewarded videos left today + the per-video reward, off the day state — the lives sheet's video button renders from these */
     kingWinsToday: Number(s.kingWins || 0), winsToday: Number(s.wins || 0),
     kingGoal: TG_KING_GOAL,
+    kingStreak: Math.max(0, Math.floor(Number(s.streak) || 0)), /* GG-2C8F1E: the live King-win streak — the page's 🔥 chip renders the server's figure (served as kingStreak: tgPublic's own `streak` key is the daily-login streak's face) */
+    goldLeft: String(s.goldDay || '') === s.day ? 0 : 1, /* GG-2C8F1E: 1 while today's golden moskito is still unclaimed — at 0 the page never spawns it */
   };
 }
 async function tgMissionXUrl() {
@@ -16672,6 +16674,7 @@ async function tgPublic(p, s, xUrl) {
     evolvedAddrs: evosServed.filter((e) => e.state === 'ready').map((e) => e.addr), /* GG-94398A: the derived ready-evolved address set (GG-A6DDA7: from the same served list) */
     cycle: cyc.id, cycleEnds: cyc.ends,
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
+    bestStreak: Math.max(0, Math.floor(Number(p.bestStreak) || 0)), /* GG-2C8F1E: the lifetime best King-win streak (grown in tgFight beside the day streak) — the 🔥 chip's record figure */
     ghostW: Math.max(0, Math.floor(Number(p.ghostW) || 0)), ghostL: Math.max(0, Math.floor(Number(p.ghostL) || 0)),
     ghostDefW: Math.max(0, Math.floor(Number(p.ghostDefW) || 0)), ghostDefL: Math.max(0, Math.floor(Number(p.ghostDefL) || 0)), /* GG-CD5A9E: the ghost-PvP record rides hello/state so the page paints the player's own ghost line — display only */
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
@@ -18190,6 +18193,19 @@ const TG_POND_CAP = 10;
    and the exactly-once rule reset with the day. */
 const TG_AD_DAILY_MAX = 3;
 const TG_AD_LIVES = 3;
+/* GG-2C8F1E (Goliath: "Construyelas las 6" — the fun batch):
+   the King-win STREAK and the GOLDEN MOSKITO, both counted
+   server-side in tgFight off the day state, with the hard
+   caps Goliath was promised up front: the golden moskito
+   pays TG_GOLD_HUEVAS huevas at most ONCE per ET day (the
+   goldDay stamp), and the streak prize pays
+   TG_STREAK_PRIZE_LIVES bonus lives at most ONCE per ET day
+   (the streakPrizeDay stamp) at the exact moment the streak
+   reaches TG_STREAK_PRIZE_AT. No GRAM, no Stars, no items —
+   huevas and the expiring bonus-lives pool only. */
+const TG_GOLD_HUEVAS = 5;
+const TG_STREAK_PRIZE_AT = 3;
+const TG_STREAK_PRIZE_LIVES = 10;
 function tgPondNorm(v) {
   const o = (v && typeof v === 'object') ? v : {};
   return {
@@ -18881,7 +18897,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'dec66f-1';
+const TG_PVP_BUILD = 'fun1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -26626,13 +26642,46 @@ export async function tgHandler(req, res) {
           await tgSpecialTourneyBump(p, Date.now());
         }
       }
+      /* GG-2C8F1E: the FUN counters — the King-win streak and
+         the golden moskito, both settled in this same write,
+         below the NX claim (a dup report returned above and
+         can never move either). The streak grows ONLY on a
+         King win and resets ONLY on a King loss; fights
+         against any other rival leave it untouched. Reaching
+         exactly TG_STREAK_PRIZE_AT pays the once-a-day bonus
+         lives into the day state's bonus pool (the
+         streakPrizeDay stamp), and the record's bestStreak
+         keeps the lifetime max. The golden moskito rides the
+         report's goldCaught claim: the page raises it only
+         when the player tapped the moskito mid-fight, and the
+         goldDay stamp makes the +TG_GOLD_HUEVAS credit land
+         at most once per ET day. */
+      let streakPrize = false;
+      let goldCredited = false;
+      if (kingDown) {
+        s.streak = Math.max(0, Math.floor(Number(s.streak) || 0)) + 1;
+        if (s.streak > Math.max(0, Math.floor(Number(p.bestStreak) || 0))) p.bestStreak = s.streak;
+        if (s.streak === TG_STREAK_PRIZE_AT && String(s.streakPrizeDay || '') !== s.day) {
+          s.bonus = Number(s.bonus || 0) + TG_STREAK_PRIZE_LIVES;
+          s.streakPrizeDay = s.day;
+          streakPrize = true;
+        }
+      } else if (!matchWon && rivalIdx === FFR_LAST_RIVAL_IDX) {
+        s.streak = 0;
+      }
+      if (body.goldCaught === true && String(s.goldDay || '') !== s.day) {
+        p.points = Number(p.points || 0) + TG_GOLD_HUEVAS;
+        p.totalPoints = Number(p.totalPoints || 0) + TG_GOLD_HUEVAS;
+        s.goldDay = s.day;
+        goldCredited = true;
+      }
       /* GG-A87127 / GG-E3CB53: a MANUAL King kill may cross a
          brillante threshold (1 per 1,000 manual King wins) —
          the derived award lands in this same write. */
       tgMoskSync(p);
       await tgSavePlayer(p);
       await tgSaveState(uid, s);
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull });
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull, streakPrize, goldCredited });
     }
 
     if (action === 'tgMissionClaim') {
