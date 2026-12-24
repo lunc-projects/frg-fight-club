@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.53';
+window.GAME_VERSION = '1.0.54';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2910,6 +2910,7 @@ body.playing #tgStrip{display:none!important}
           <button type="button" class="ffbFolder" data-sellfolder="arenas"><span>🏟️</span><span id="tgSellFolderArenas">ARENAS</span><span class="cnt" id="tgSellCntArenas"></span></button>
           <button type="button" class="ffbFolder" data-sellfolder="huevas"><span>🥚</span><span id="tgSellFolderHuevas">HUEVAS</span><span class="cnt" id="tgSellCntHuevas"></span></button>
           <button type="button" class="ffbFolder" data-sellfolder="boosts"><span>🧪</span><span id="tgSellFolderBoosts">BOOSTS (RARA+)</span><span class="cnt" id="tgSellCntBoosts"></span></button>
+          <button type="button" class="ffbFolder" data-sellfolder="cosmetics"><span>🎨</span><span id="tgSellFolderCosm">COSMÉTICOS</span><span class="cnt" id="tgSellCntCosm"></span></button>
         </div>
       </div>
       <div id="tgSellSheetBody"></div>
@@ -7511,6 +7512,18 @@ async function ffMineCancelBoost(id, btn){
   } catch (e) { ffmktStat('❌ ' + esc(String((e && e.message) || e))); }
   ffmktLoadMine();
 }
+/* GG-01618F: cancel ONE live cosmetics listing from MIS
+   VENTAS — the escrowed item returns to the seller's
+   record (server-side); the cosmetics face re-applies. */
+async function ffMineCancelCosm(id, btn){
+  if (btn) btn.disabled = true;
+  try {
+    const d = await tgmktCall('tgCosmCancel', { id });
+    if (d && d.ok) { ffmktStat(esc(t('ffmktCancelled'))); if (window.__tgCosmApply) window.__tgCosmApply(d); if (window.__tgCosmLoad) window.__tgCosmLoad(); }
+    else ffmktStat('❌ ' + esc((d && d.error) || 'failed'));
+  } catch (e) { ffmktStat('❌ ' + esc(String((e && e.message) || e))); }
+  ffmktLoadMine();
+}
 async function ffmktLoadMine(){
   const box = $('ffmktMine'); if (!box) return;
   let sales = [], purchases = [];
@@ -7522,21 +7535,24 @@ async function ffmktLoadMine(){
   /* GG-86495C: the other three boards' own rows ride the
      same refresh (parallel, each failure-tolerant — one bad
      answer never blanks the sheet). */
-  let moskMine = [], arenaMine = [], huevasMine = [], boostMine = [];
+  let moskMine = [], arenaMine = [], huevasMine = [], boostMine = [], cosmMine = [], cosmBought = [];
   const extra = await Promise.all([
     tgmktCall('tgMoskMine', {}).catch(() => null),
     tgmktCall('tgArenaMine', {}).catch(() => null),
     tgmktCall('tgHuevasMine', {}).catch(() => null),
-    tgmktCall('tgBoostMine', {}).catch(() => null)
+    tgmktCall('tgBoostMine', {}).catch(() => null),
+    tgmktCall('tgCosmMine', {}).catch(() => null)
   ]);
   if (extra[0] && extra[0].ok) moskMine = extra[0].mine || [];
   if (extra[1] && extra[1].ok) arenaMine = extra[1].mine || [];
   if (extra[2] && extra[2].ok) huevasMine = extra[2].mine || [];
   if (extra[3] && extra[3].ok) boostMine = extra[3].mine || [];
+  if (extra[4] && extra[4].ok) { cosmMine = extra[4].mine || []; cosmBought = extra[4].bought || []; }
   window.__tgMineMosk = moskMine;
   window.__tgMineArena = arenaMine;
   window.__tgMineHuevas = huevasMine;
   window.__tgMineBoost = boostMine;
+  window.__tgMineCosm = cosmMine;
   const live = sales.filter(l => l.status === 'live');
   const sold = sales.filter(l => l.status !== 'live');
   const liveMosk = moskMine.filter(l => l && l.status === 'live');
@@ -7544,8 +7560,10 @@ async function ffmktLoadMine(){
   const liveHuevas = huevasMine.filter(l => l && l.status === 'live');
   const liveBoost = boostMine.filter(l => l && l.status === 'live');
   const soldBoost = boostMine.filter(l => l && l.status === 'sold');
+  const liveCosm = cosmMine.filter(l => l && l.status === 'live');
+  const soldCosm = cosmMine.filter(l => l && l.status === 'sold');
   let h = '';
-  if (!live.length && !liveMosk.length && !liveArena.length && !liveHuevas.length && !liveBoost.length) h += '<p class="note">' + esc(t('ffmktMineEmpty')) + '</p>';
+  if (!live.length && !liveMosk.length && !liveArena.length && !liveHuevas.length && !liveBoost.length && !liveCosm.length) h += '<p class="note">' + esc(t('ffmktMineEmpty')) + '</p>';
   h += live.map(l => ffmktMineCard(l, 'live')).join('');
   if (liveMosk.length) {
     h += '<p class="note" style="margin-top:10px"><b>🦟 Moskitos</b></p>';
@@ -7581,12 +7599,24 @@ async function ffmktLoadMine(){
     h += '<p class="note" style="margin-top:10px"><b>🧪 Boosts · ' + esc(t('tgmktSales')) + '</b></p>';
     h += soldBoost.map(l => ffMineRow(ffMineBoostArt(l.code), ffMineBoostName(l), '⭐ ' + Number(l.sellerNet || 0) + ' · ' + (ffMineIsEs() ? 'impuesto' : 'tax') + ' ⭐ ' + Number(l.taxStars || 0), '', 'rar' + Math.max(0, Math.min(3, Math.floor(Number(l.rarity) || 0))))).join('');
   }
+  /* GG-01618F: the COSMÉTICOS section — live listings one
+     row each with CANCELAR (the item returns), then the
+     sold rows with the net + tax figures, then purchases. */
+  if (liveCosm.length) {
+    h += '<p class="note" style="margin-top:10px"><b>🎨 ' + (ffMineIsEs() ? 'Cosméticos' : 'Cosmetics') + '</b></p>';
+    h += liveCosm.map(l => ffMineRow('cosmetics/' + esc(l.itemId) + '.svg', (window.__tgCosmName ? window.__tgCosmName(l.itemId) : String(l.itemId || '')), '⭐ ' + Number(l.priceStars || 0), 'data-mine-cosm-cancel="' + esc(l.id) + '"')).join('');
+  }
+  if (soldCosm.length) {
+    h += '<p class="note" style="margin-top:10px"><b>🎨 ' + (ffMineIsEs() ? 'Cosméticos' : 'Cosmetics') + ' · ' + esc(t('tgmktSales')) + '</b></p>';
+    h += soldCosm.map(l => ffMineRow('cosmetics/' + esc(l.itemId) + '.svg', (window.__tgCosmName ? window.__tgCosmName(l.itemId) : String(l.itemId || '')), '⭐ ' + Number(l.sellerNet || 0) + ' · ' + (ffMineIsEs() ? 'impuesto' : 'tax') + ' ⭐ ' + Number(l.taxStars || 0), '')).join('');
+  }
   if (sold.length) {
     h += '<p class="note" style="margin-top:10px"><b>' + esc(t('tgmktSales')) + '</b></p>' + sold.map(l => ffmktMineCard(l, 'sale')).join('');
   }
   h += '<p class="note" style="margin-top:10px"><b>' + esc(t('tgmktPurchases')) + '</b></p>';
-  if (!purchases.length) h += '<p class="note">' + esc(t('tgmktPurchasesEmpty')) + '</p>';
+  if (!purchases.length && !cosmBought.length) h += '<p class="note">' + esc(t('tgmktPurchasesEmpty')) + '</p>';
   h += purchases.map(l => ffmktMineCard(l, 'purchase')).join('');
+  h += cosmBought.map(l => ffMineRow('cosmetics/' + esc(l.itemId) + '.svg', (window.__tgCosmName ? window.__tgCosmName(l.itemId) : String(l.itemId || '')), '⭐ ' + Number(l.paidStars || l.priceStars || 0), '')).join('');
   box.innerHTML = h;
   box.querySelectorAll('[data-tgmkt-cancel]').forEach(b => { b.onclick = () => ffmktCancelListing(b.dataset.tgmktCancel); });
   box.querySelectorAll('[data-tgmkt-transfer]').forEach(b => { b.onclick = () => tgmktTransferNft(b.dataset.tgmktTransfer); });
@@ -7595,6 +7625,7 @@ async function ffmktLoadMine(){
   box.querySelectorAll('[data-mine-arena-cancel]').forEach(b => { b.onclick = () => ffMineCancelArena(b.dataset.mineArenaCancel, b); });
   box.querySelectorAll('[data-mine-huevas-group]').forEach(b => { b.onclick = () => ffMineCancelHuevasGroup(b); });
   box.querySelectorAll('[data-mine-boost-cancel]').forEach(b => { b.onclick = () => ffMineCancelBoost(b.dataset.mineBoostCancel, b); });
+  box.querySelectorAll('[data-mine-cosm-cancel]').forEach(b => { b.onclick = () => ffMineCancelCosm(b.dataset.mineCosmCancel, b); });
 }
 /* GG-436BF9: the MIS VENTAS sheet open/close — the market
    home's 📋 Mis ventas row calls window.__ffmktOpenMine
@@ -8440,6 +8471,7 @@ function tgGhostEnter(resp, stashed){
   G.r = mkFighter(565, -1, d.skin, d.name, Math.max(50, Math.floor(Number(d.maxHp) || 100)), d.skin === 'gold' ? 'gold' : 'red');
   G.r.label = d.label || '';
   G.r.boost = d.boost || null;
+  G.r.cosmItem = d.cosmItem || ''; /* GG-01618F: the defender's equipped cosmetic renders on his frog (his FRAME never does — frames are personal) */
   G.r.ai = { nextThink: 0.5, moveDir: 0, blockUntil: 0, lastAtk: -10 };
   G.mode = gameMode;
   const pCutU = ffFightCutUrl(playerCutUrl());
@@ -9104,7 +9136,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'cosm1-1';
+const PVP_BUILD = 'cosm2-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -9184,6 +9216,7 @@ function tgPvpEnterMatch(m){
   const mkSide = (d, x, face) => {
     const fg = mkFighter(x, face, d.skin, d.name, d.maxHp, d.skin === 'gold' ? 'gold' : 'red');
     fg.label = d.label || ''; fg.boost = d.boost || null;
+    fg.cosmItem = d.cosmItem || ''; /* GG-01618F: each seat's equipped cosmetic (server-set from the owner's record) renders on its frog — frames stay personal, only the local frame draws */
     /* GG-1F821B: the fighters carry ART RECORDS built by artImg(),
        exactly like single-player's startMatchGo — a fighter WITH a
        cutout never fetches its framed art. The old code stored the
@@ -14563,7 +14596,7 @@ ffmsRender();
          uses, then the market module's own deep link, which
          reloads the boards and opens the detail (or the
          category grid when the listing is already gone). */
-      var mktDm = /^mkt_(mosk|huevas|arena|boost|fight|dios)_([a-z0-9]{4,40})$/i.exec(startParam);
+      var mktDm = /^mkt_(mosk|huevas|arena|boost|fight|dios|cosm)_([a-z0-9]{4,40})$/i.exec(startParam);
       if (mktDm) {
         try { if (window.__bnavGo) window.__bnavGo('market'); } catch (e) {}
         var goMkt = function(){
@@ -16861,6 +16894,7 @@ ffmsRender();
     if (cur.kind === 'huevas') return 'huevas:' + cur.id;
     if (cur.kind === 'boostmkt') return 'boost:' + cur.id; /* GG-849679: the P2P boost-market product — byte-identical to the server grammar ('boost:<listingId>') */
     if (cur.kind === 'diosmkt') return 'dios:' + cur.id; /* DIOS SAPO: the P2P fragments-market product — byte-identical to the server grammar ('dios:<listingId>') */
+    if (cur.kind === 'cosmmkt') return 'cosm:' + cur.id; /* GG-01618F: the P2P cosmetics-market product — byte-identical to the server grammar ('cosm:<listingId>') */
     if (cur.kind === 'evo') return 'evo:' + cur.addr;
     if (cur.kind === 'evoscales') return 'evoscales:' + cur.addr + ':' + cur.scales; /* GG-BB64F4: the scales-paid evolution — byte-identical to the server grammar */
     if (cur.kind === 'evospeed') return (mixSel ? 'evospeedmix:' : 'evospeed:') + cur.addr;
@@ -17054,6 +17088,22 @@ ffmsRender();
             ? 'Compra P2P de un fragmento único del Dios Sapo: llega a tu mosaico en cuanto el pago se confirma. El vendedor recibe el precio menos el impuesto del mercado.'
             : 'P2P purchase of a unique Dios Sapo fragment: it lands in your mosaic the moment the payment settles. The seller receives the price minus the market tax.',
           stars: Math.round(Number(dit.priceStars) || 0), starsWas: null };
+      }
+      if (cur.kind === 'cosmmkt') {
+        /* GG-01618F: a P2P COSMETICS listing — the recipe
+           comes from the cosmetics module's board snapshot
+           (the listing) + catalog (the item); the cosmetic
+           lands in the buyer's collection the moment the
+           payment settles, and the seller receives the price
+           minus the market tax (the shared item-board tax). */
+        var cl = (window.__tgCosmListing && cur.id) ? window.__tgCosmListing(cur.id) : null;
+        var cit = (cl && window.__tgCosmItem) ? window.__tgCosmItem(cl.itemId) : null;
+        if (!cl || !cit) return null;
+        return { name: '🎨 ' + (lg() === 'es' ? cit.es : cit.en), art: cit.art, glyph: '🎨',
+          desc: lg() === 'es'
+            ? 'Compra P2P de un cosmético: llega a tu colección en cuanto el pago se confirma. El vendedor recibe el precio menos el impuesto del mercado.'
+            : 'P2P purchase of a cosmetic: it lands in your collection the moment the payment settles. The seller receives the price minus the market tax.',
+          stars: Math.round(Number(cl.priceStars) || 0), starsWas: null };
       }
       if (cur.kind === 'p2p') {
         /* GG-D65F63: a P2P listing priced in Stars — the recipe
@@ -17288,6 +17338,7 @@ ffmsRender();
       : kind === 'huevas' ? { kind: 'huevas', id: String(a || '') }
       : kind === 'boostmkt' ? { kind: 'boostmkt', id: String(a || '') }
       : kind === 'diosmkt' ? { kind: 'diosmkt', id: String(a || '') } /* DIOS SAPO: a fragments-board listing */
+      : kind === 'cosmmkt' ? { kind: 'cosmmkt', id: String(a || '') } /* GG-01618F: a cosmetics-board listing */
       : kind === 'evo' ? { kind: 'evo', addr: String(a || ''), name: '' }
       : kind === 'evoscales' ? { kind: 'evoscales', addr: String(a || ''), scales: Math.max(1, Math.floor(Number(b) || 0)), name: '' } /* GG-BB64F4 */
       : kind === 'evospeed' ? { kind: 'evospeed', addr: String(a || ''), name: '' }
@@ -19866,6 +19917,7 @@ ffmsRender();
   var mineHuevas = null;       /* GG-38B258: the tgHuevasMine response { mine, bought, points, ownsNft, minLot, minStars, maxStars } (null = never loaded) */
   var huevasMinLot = 100, huevasMinStars = 1, huevasMaxStars = 1000000;
   var mineBoost = null;        /* GG-849679: the tgBoostMine response { mine, bought } (null = never loaded) */
+  var mineCosm = null;         /* GG-01618F: the tgCosmMine response { mine, bought } (null = never loaded) */
   var myBoosts = [];           /* GG-849679: the caller's served boost instances (state push, via __tgAlchemyApply) */
   var myCommitted = {};        /* GG-849679: cave-committed instance keys (state push) */
   var busy = false;
@@ -19886,8 +19938,10 @@ ffmsRender();
   function S(){
     return es() ? {
       title: 'VENDER', note: 'Todo lo que vendes está aquí: abre una carpeta, elige, pon el precio y publica. Tus ventas activas se cancelan desde la misma carpeta.',
-      fFighters: 'RANAS LUCHADORAS', fMosk: 'MOSKITOS', fArenas: 'ARENAS', fHuevas: 'HUEVAS', fBoosts: 'BOOSTS (RARA+)',
-      sheetTitles: { fighters: '🐸 Ranas Luchadoras', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas', huevas: '🥚 Huevas', boosts: '🧪 Boosts (Rara+)' },
+      fFighters: 'RANAS LUCHADORAS', fMosk: 'MOSKITOS', fArenas: 'ARENAS', fHuevas: 'HUEVAS', fBoosts: 'BOOSTS (RARA+)', fCosm: 'COSMÉTICOS',
+      sheetTitles: { fighters: '🐸 Ranas Luchadoras', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas', huevas: '🥚 Huevas', boosts: '🧪 Boosts (Rara+)', cosmetics: '🎨 Cosméticos' },
+      noCosm: 'No tienes cosméticos para vender. Cómpralos en la tienda 🎨 pagando con huevas.',
+      cosmEq: 'equipado — quítalo para venderlo',
       noBoosts: 'No tienes potenciadores Rara o mejores para vender. Sube de rareza en la Frogwitch 🧪.',
       boostDays: 'días', boostEq: 'equipado', boostCave: 'en la Cueva', boostCommon: '❌ Los Comunes no se pueden vender.',
       ownerLock: 'Solo los dueños de NFT pueden vender huevas',
@@ -19914,8 +19968,10 @@ ffmsRender();
       typeNames: { palo: '🪵 Madera', plata: '🥈 Plata', brill: '💎 Moskito brillante' }
     } : {
       title: 'SELL', note: 'Everything you sell lives here: open a folder, pick an item, set the price and list it. Your live listings cancel from the same folder.',
-      fFighters: 'FIGHTER FROGS', fMosk: 'MOSKITOS', fArenas: 'ARENAS', fHuevas: 'SPAWN', fBoosts: 'BOOSTS (RARE+)',
-      sheetTitles: { fighters: '🐸 Fighter Frogs', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas', huevas: '🥚 Spawn', boosts: '🧪 Boosts (Rare+)' },
+      fFighters: 'FIGHTER FROGS', fMosk: 'MOSKITOS', fArenas: 'ARENAS', fHuevas: 'SPAWN', fBoosts: 'BOOSTS (RARE+)', fCosm: 'COSMETICS',
+      sheetTitles: { fighters: '🐸 Fighter Frogs', moskitos: '🦟 Moskitos', arenas: '🏟️ Arenas', huevas: '🥚 Spawn', boosts: '🧪 Boosts (Rare+)', cosmetics: '🎨 Cosmetics' },
+      noCosm: 'You have no cosmetics to sell. Buy them in the 🎨 shop paying with spawn.',
+      cosmEq: 'equipped — unequip it to sell it',
       noBoosts: 'You have no Rare-or-better boosts to sell. Raise one in the Frogwitch 🧪.',
       boostDays: 'days', boostEq: 'equipped', boostCave: 'in the Cave', boostCommon: '❌ Common boosts cannot be sold.',
       ownerLock: 'Only NFT owners can sell spawn',
@@ -20016,7 +20072,7 @@ ffmsRender();
       .catch(function(){ nftItems = []; });
   }
   function loadMine(){
-    return Promise.all([call('tgMarketMine', {}), call('tgMoskMine', {}), call('tgArenaMine', {}), call('tgHuevasMine', {}), call('tgBoostMine', {})])
+    return Promise.all([call('tgMarketMine', {}), call('tgMoskMine', {}), call('tgArenaMine', {}), call('tgHuevasMine', {}), call('tgBoostMine', {}), call('tgCosmMine', {})])
       .then(function(rs){
         if (rs[0] && rs[0].ok) mineNft = rs[0].sales || [];
         if (rs[1] && rs[1].ok) mineMosk = rs[1].mine || [];
@@ -20028,6 +20084,7 @@ ffmsRender();
           if (rs[3].maxStars) huevasMaxStars = rs[3].maxStars;
         }
         if (rs[4] && rs[4].ok) mineBoost = rs[4];
+        if (rs[5] && rs[5].ok) mineCosm = rs[5];
       });
   }
   function loadFolderData(){
@@ -20056,6 +20113,7 @@ ffmsRender();
     var fa = document.getElementById('tgSellFolderArenas'); if (fa) fa.textContent = L.fArenas;
     var fh = document.getElementById('tgSellFolderHuevas'); if (fh) fh.textContent = L.fHuevas;
     var fbo = document.getElementById('tgSellFolderBoosts'); if (fbo) fbo.textContent = L.fBoosts;
+    var fco = document.getElementById('tgSellFolderCosm'); if (fco) fco.textContent = L.fCosm;
     var st = document.getElementById('tgSellSheetTitle'); if (st) st.textContent = (step === 'folders') ? ('💰 ' + L.title) : L.sheetTitles[cat];
     paintCounts();
   }
@@ -20073,6 +20131,12 @@ ffmsRender();
       var free = tradeableBoosts().filter(function(b){ return !boostIsEq(b) && !boostIsCom(b); }).length;
       var liveB = (mineBoost && Array.isArray(mineBoost.mine)) ? mineBoost.mine.filter(function(l){ return l && l.status === 'live'; }).length : 0;
       cbo.textContent = (free + liveB) + ' ›';
+    }
+    var cco = document.getElementById('tgSellCntCosm');
+    if (cco) {
+      var ownedC = (window.__tgCosmFace && Array.isArray(window.__tgCosmFace.owned)) ? window.__tgCosmFace.owned.length : 0;
+      var liveC = (mineCosm && Array.isArray(mineCosm.mine)) ? mineCosm.mine.filter(function(l){ return l && l.status === 'live'; }).length : 0;
+      cco.textContent = (ownedC + liveC) + ' ›';
     }
   }
   function rowHtml(img, name, desc, btnAttrs, btnText, btnCls, rowCls){
@@ -20126,6 +20190,23 @@ ffmsRender();
         var hPts = Math.max(0, Math.floor(Number(mineHuevas.points) || 0));
         h += rowHtml('', '🥚 ' + (es() ? 'Huevas' : 'Spawn'), escH(L.minLot) + huevasMinLot + ' · ' + escH(L.youHave) + ' × ' + hPts, 'data-sell-pick="huevas"', L.sellBtn, '');
       }
+    } else if (cat === 'cosmetics') {
+      /* GG-01618F: the caller's owned cosmetics (the
+         cosmetics module's face) as rows — an EQUIPPED item
+         renders locked with the reason (the server refuses
+         it with cosm_equipped too). Listed items are not in
+         the owned set (escrowed), they show ON SALE below. */
+      var cOwned = (window.__tgCosmFace && Array.isArray(window.__tgCosmFace.owned)) ? window.__tgCosmFace.owned : [];
+      var cEq = (window.__tgCosmFace && window.__tgCosmFace.equip) || {};
+      if (!cOwned.length) h += '<p class="note">' + escH(L.noCosm) + '</p>';
+      h += cOwned.map(function(id){
+        var cit = (typeof window.__tgCosmItem === 'function') ? window.__tgCosmItem(id) : null;
+        var nm = (typeof window.__tgCosmName === 'function') ? window.__tgCosmName(id) : id;
+        var tierTxt = cit ? (cit.tier === 'epic' ? (es() ? 'Épico' : 'Epic') : cit.tier === 'rare' ? (es() ? 'Raro' : 'Rare') : (es() ? 'Común' : 'Common')) : '';
+        var isEq = cEq.item === id || cEq.frame === id;
+        if (isEq) return rowHtml('cosmetics/' + id + '.svg', nm, escH(tierTxt) + ' · 🔒 ' + escH(L.cosmEq), '', '', '');
+        return rowHtml('cosmetics/' + id + '.svg', nm, escH(tierTxt), 'data-sell-pick="' + escH(id) + '"', L.sellBtn, '');
+      }).join('');
     } else if (cat === 'boosts') {
       /* GG-849679: the tradeable instances (rarity ≥ 1) as
          rows — equipped / cave-committed ones render locked
@@ -20160,6 +20241,7 @@ ffmsRender();
     if (cat === 'arenas') live = mineArena.filter(function(l){ return l && l.status === 'live'; });
     if (cat === 'huevas') live = (mineHuevas && Array.isArray(mineHuevas.mine)) ? mineHuevas.mine.filter(function(l){ return l && l.status === 'live'; }) : [];
     if (cat === 'boosts') live = (mineBoost && Array.isArray(mineBoost.mine)) ? mineBoost.mine.filter(function(l){ return l && l.status === 'live'; }) : [];
+    if (cat === 'cosmetics') live = (mineCosm && Array.isArray(mineCosm.mine)) ? mineCosm.mine.filter(function(l){ return l && l.status === 'live'; }) : [];
     if (!live.length) h += '<p class="note">' + escH(L.noLive) + '</p>';
     if (cat === 'moskitos') {
       /* GG-21D864: ONE slot per type, like the boost rows —
@@ -20186,6 +20268,13 @@ ffmsRender();
         live.forEach(function(x){ hQty += Number(x.qty || 0); hStars += Number(x.totalStars || 0); });
         h += rowHtml('', '🥚 ' + (es() ? 'Huevas' : 'Spawn') + ' × ' + hQty, '⭐ ' + hStars, 'data-sell-cancel-group-huevas="1"', L.cancel, 'tgSellCancelBtn');
       }
+    } else if (cat === 'cosmetics') {
+      /* GG-01618F: ONE row per live cosmetics listing —
+         CANCELAR returns the escrowed item to the record. */
+      h += live.map(function(l){
+        var nm2 = (typeof window.__tgCosmName === 'function') ? window.__tgCosmName(l.itemId) : String(l.itemId || '');
+        return rowHtml('cosmetics/' + escH(l.itemId) + '.svg', nm2, '⭐ ' + Number(l.priceStars || 0), 'data-sell-cancel="' + escH(l.id) + '"', L.cancel, 'tgSellCancelBtn');
+      }).join('');
     } else if (cat === 'boosts') {
       /* GG-849679: ONE row per live boost listing (unique
          items, like fighters/arenas) — the seller's frozen
@@ -20234,6 +20323,8 @@ ffmsRender();
       var inst = tradeableBoosts().find(function(b){ return boostKeyOf(b) === String(key); });
       if (!inst) { step = 'list'; renderList(); return; }
       pick = { kind: 'boosts', inst: inst };
+    } else if (cat === 'cosmetics') {
+      pick = { kind: 'cosmetics', itemId: String(key) };
     } else {
       pick = { kind: 'arenas', bgId: Math.floor(Number(key) || 0) };
     }
@@ -20260,6 +20351,10 @@ ffmsRender();
       var rar3 = Math.floor(Number(pick.inst.rarity) || 0);
       name = (bc3 && bc3.name ? bc3.name : pick.inst.code) + (rar3 >= 1 ? ' · ' + boostTierName(rar3) : ''); /* GG-BB64F4: scales have no tier */
       desc = '⏳ ' + (Number(pick.inst.daysLeft) || 0) + ' ' + escH(L.boostDays);
+    } else if (pick.kind === 'cosmetics') {
+      img = 'cosmetics/' + pick.itemId + '.svg';
+      name = (typeof window.__tgCosmName === 'function') ? window.__tgCosmName(pick.itemId) : pick.itemId;
+      desc = '';
     } else {
       img = 'bgs/bg-' + pick.bgId + '.webp';
       name = bgName(pick.bgId);
@@ -20405,6 +20500,26 @@ ffmsRender();
         cardLine(L.listedOk);
         afterSale(d);
       });
+    } else if (pick.kind === 'cosmetics') {
+      /* GG-01618F: list the picked cosmetic at the seller's
+         own Stars price — the item escrows server-side in
+         the same write; an equipped item refuses with its
+         line (the folder locks it too). */
+      var cPrice = Math.floor(Number((document.getElementById('tgSellPriceInput') || {}).value || 0));
+      if (!(cPrice >= 1 && cPrice <= 1000000)) { stepLine(L.priceBad); return; }
+      busy = true; if (btn) btn.disabled = true;
+      var sellIdC = 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+      call('tgCosmSell', { itemId: pick.itemId, priceStars: cPrice, sellId: sellIdC }).then(function(d){
+        busy = false;
+        if (!d || d.ok === false) {
+          stepLine(!d ? L.fail : (d.code === 'cosm_equipped' ? ('🔒 ' + L.cosmEq) : (d.code === 'cosm_not_owned' ? L.noCosm : (d.code === 'cosm_price' ? L.priceBad : L.fail))));
+          return;
+        }
+        if (typeof window.__tgCosmApply === 'function') window.__tgCosmApply(d);
+        if (typeof window.__tgCosmLoad === 'function') window.__tgCosmLoad();
+        cardLine(L.listedOk);
+        afterSale(d);
+      });
     } else {
       var price2 = Math.floor(Number((document.getElementById('tgSellPriceInput') || {}).value || 0));
       if (!(price2 >= arenaMin && price2 <= arenaMax)) { stepLine(L.priceBad); return; }
@@ -20435,6 +20550,11 @@ ffmsRender();
     else if (cat === 'boosts') call('tgBoostCancel', { id: id }).then(function(d){
       if (d && Array.isArray(d.boosts) && typeof window.__tgAlchemyApply === 'function') window.__tgAlchemyApply(d);
       if (typeof window.__tgBoostLoad === 'function') window.__tgBoostLoad();
+      done(d);
+    });
+    else if (cat === 'cosmetics') call('tgCosmCancel', { id: id }).then(function(d){
+      if (d && typeof window.__tgCosmApply === 'function') window.__tgCosmApply(d);
+      if (typeof window.__tgCosmLoad === 'function') window.__tgCosmLoad();
       done(d);
     });
     else call('tgArenaCancel', { id: id }).then(done);
@@ -20786,7 +20906,13 @@ ffmsRender();
     var diosP = (typeof window.__tgDiosLoad === 'function')
       ? window.__tgDiosLoad()
       : Promise.resolve([]);
-    return Promise.all([call('tgMarketList'), call('tgMoskList'), call('tgArenaList'), call('tgHuevasList'), boostP, diosP]).then(function(rs){
+    /* GG-01618F: the COSMÉTICOS board rides the same reload —
+       the cosmetics module owns the tgCosmList read and
+       publishes its live listings through __tgCosmBoard. */
+    var cosmP = (typeof window.__tgCosmLoad === 'function')
+      ? window.__tgCosmLoad()
+      : Promise.resolve([]);
+    return Promise.all([call('tgMarketList'), call('tgMoskList'), call('tgArenaList'), call('tgHuevasList'), boostP, diosP, cosmP]).then(function(rs){
       if (rs[0] && rs[0].ok) data.fighters = (rs[0].listings || []).filter(function(l){ return l.status === 'live'; });
       if (rs[1] && rs[1].ok) { data.mosk = (rs[1].listings || []).filter(function(l){ return l.status === 'live'; }); data.moskStats = rs[1].stats || null; }
       if (rs[2] && rs[2].ok) data.arenas = (rs[2].listings || []).filter(function(l){ return l.status === 'live'; });
@@ -20871,6 +20997,15 @@ ffmsRender();
         + '<img src="' + escH(diosTile(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
         + '<b class="nm">🧩 ' + Math.floor(Number(l.piece) || 0) + '/100</b>'
         + '<span class="fx">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>';
+    } else if (kind === 'cosm') {
+      /* GG-01618F: a cosmetic item — its SVG art, the
+         localized item name (the cosmetics module owns it),
+         the seller. */
+      h += '<span class="pr">⭐ ' + Number(l.priceStars || 0) + '<small>≈ ' + fmtGram(l.priceStars) + ' GRAM</small></span>'
+        + '<span class="qty">1</span>' + (isMineId(l.sellerId) ? '<span class="own">' + escH(L.yours) + '</span>' : '')
+        + '<img src="cosmetics/' + escH(l.itemId) + '.svg" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+        + '<b class="nm">🎨 ' + escH(window.__tgCosmName ? window.__tgCosmName(l.itemId) : String(l.itemId || '')) + '</b>'
+        + '<span class="fx">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>';
     }
     return h + '</button>';
   }
@@ -20894,6 +21029,7 @@ ffmsRender();
     data.huevas.forEach(function(l){ all.push({ kind: 'huevas', l: l, at: Number(l.created) || 0 }); });
     data.boosts.forEach(function(l){ all.push({ kind: 'boosts', l: l, at: Number(l.created) || 0 }); });   /* GG-849679 */
     if (typeof window.__tgDiosBoard === 'function') window.__tgDiosBoard().forEach(function(l){ all.push({ kind: 'dios', l: l, at: Number(l.created) || 0 }); });   /* DIOS SAPO */
+    if (typeof window.__tgCosmBoard === 'function') window.__tgCosmBoard().forEach(function(l){ all.push({ kind: 'cosm', l: l, at: Number(l.created) || 0 }); });   /* GG-01618F */
     all.sort(function(a, b){ return b.at - a.at; });
     return all.slice(0, 6);
   }
@@ -20902,6 +21038,7 @@ ffmsRender();
     var L = S();
     if (kind === 'fighter') return fighterLabel(l);
     if (kind === 'dios') return '🧩 ' + Math.floor(Number(l.piece) || 0) + '/100';   /* DIOS SAPO */
+    if (kind === 'cosm') return '🎨 ' + (window.__tgCosmName ? window.__tgCosmName(l.itemId) : String(l.itemId || ''));   /* GG-01618F */
     if (kind === 'mosk') return (L.typeNames[l.type] || l.type) + ' × ' + Number(l.qty || 0);
     if (kind === 'arena') return bgName(Number(l.bgId));
     if (kind === 'boosts') return boostName(l) + (l.coll === 'ffbp' ? '' : ' · ' + boostTierName(l.rarity)); /* GG-BB64F4: scales carry no tier */
@@ -20910,13 +21047,14 @@ ffmsRender();
   function novImg(kind, l){
     if (kind === 'fighter') return fighterImg(l);
     if (kind === 'dios') return diosTile(l);   /* DIOS SAPO */
+    if (kind === 'cosm') return 'cosmetics/' + String(l.itemId || '') + '.svg';   /* GG-01618F */
     if (kind === 'mosk') return MOSK_ART[l.type];
     if (kind === 'arena') return 'bgs/bg-' + Number(l.bgId) + '.webp';
     if (kind === 'boosts') { var bc = boostCat(l.code); return bc ? (bc.art || '') : ''; }
     return 'mosk-art/huevas.webp';
   }
   function novPrice(kind, l){
-    if (kind === 'fighter' || kind === 'arena' || kind === 'boosts' || kind === 'dios') return Number(l.priceStars || 0);
+    if (kind === 'fighter' || kind === 'arena' || kind === 'boosts' || kind === 'dios' || kind === 'cosm') return Number(l.priceStars || 0);
     return Number(l.totalStars || 0);
   }
   function renderHome(){
@@ -20997,7 +21135,7 @@ ffmsRender();
   });
 
   /* ---- board grid ---- */
-  var GRID_TITLES = { fighters: '🐸', mosk: '🦟', arenas: '🏟️', huevas: '🥚', boosts: '⚡', dios: '🧩' };
+  var GRID_TITLES = { fighters: '🐸', mosk: '🦟', arenas: '🏟️', huevas: '🥚', boosts: '⚡', dios: '🧩', cosm: '🎨' };
   function openGrid(cat){
     gridCat = cat;
     renderGrid();
@@ -21008,11 +21146,11 @@ ffmsRender();
   function renderGrid(){
     if (!gridCat || !gridBody) return;
     var L = S();
-    var rows = gridCat === 'fighters' ? data.fighters : gridCat === 'mosk' ? data.mosk : gridCat === 'arenas' ? data.arenas : gridCat === 'boosts' ? data.boosts : gridCat === 'dios' ? (typeof window.__tgDiosBoard === 'function' ? window.__tgDiosBoard() : []) : data.huevas;
-    var names = { fighters: L.catFighters, mosk: L.catMosk, arenas: L.catArenas, huevas: L.catHuevas, boosts: L.catPBoosts, dios: L.catDios };
+    var rows = gridCat === 'fighters' ? data.fighters : gridCat === 'mosk' ? data.mosk : gridCat === 'arenas' ? data.arenas : gridCat === 'boosts' ? data.boosts : gridCat === 'dios' ? (typeof window.__tgDiosBoard === 'function' ? window.__tgDiosBoard() : []) : gridCat === 'cosm' ? (typeof window.__tgCosmBoard === 'function' ? window.__tgCosmBoard() : []) : data.huevas;
+    var names = { fighters: L.catFighters, mosk: L.catMosk, arenas: L.catArenas, huevas: L.catHuevas, boosts: L.catPBoosts, dios: L.catDios, cosm: L.catCosm };
     if (gridTitle) gridTitle.textContent = GRID_TITLES[gridCat] + ' ' + names[gridCat];
     if (!rows.length) { gridBody.innerHTML = '<p class="note">' + escH(L.empty) + '</p>'; return; }
-    var kindOf = { fighters: 'fighter', mosk: 'mosk', arenas: 'arena', huevas: 'huevas', boosts: 'boosts', dios: 'dios' };
+    var kindOf = { fighters: 'fighter', mosk: 'mosk', arenas: 'arena', huevas: 'huevas', boosts: 'boosts', dios: 'dios', cosm: 'cosm' };
     gridBody.innerHTML = '<div class="tgMktGrid">' + rows.map(function(l){ return cardHtml(kindOf[gridCat], l); }).join('') + '</div>';
     wireCards(gridBody);
   }
@@ -21048,7 +21186,7 @@ ffmsRender();
     detBody.querySelectorAll('[data-mkt-buy]').forEach(function(b){
       b.addEventListener('click', function(){
         var kind = b.getAttribute('data-mkt-buy'), id = b.getAttribute('data-mkt-id');
-        if (window.tgSheetOpen) window.tgSheetOpen(kind === 'fighter' ? 'p2p' : kind === 'boosts' ? 'boostmkt' : kind === 'dios' ? 'diosmkt' : kind, id);
+        if (window.tgSheetOpen) window.tgSheetOpen(kind === 'fighter' ? 'p2p' : kind === 'boosts' ? 'boostmkt' : kind === 'dios' ? 'diosmkt' : kind === 'cosm' ? 'cosmmkt' : kind, id);
       });
     });
     detBody.querySelectorAll('[data-mkt-sell]').forEach(function(b){
@@ -21066,7 +21204,7 @@ ffmsRender();
     });
   }
   function findListing(kind, id){
-    var rows = kind === 'fighter' ? data.fighters : kind === 'mosk' ? data.mosk : kind === 'arena' ? data.arenas : kind === 'boosts' ? data.boosts : kind === 'dios' ? (typeof window.__tgDiosBoard === 'function' ? window.__tgDiosBoard() : []) : data.huevas;
+    var rows = kind === 'fighter' ? data.fighters : kind === 'mosk' ? data.mosk : kind === 'arena' ? data.arenas : kind === 'boosts' ? data.boosts : kind === 'dios' ? (typeof window.__tgDiosBoard === 'function' ? window.__tgDiosBoard() : []) : kind === 'cosm' ? (typeof window.__tgCosmBoard === 'function' ? window.__tgCosmBoard() : []) : data.huevas;
     for (var i = 0; i < rows.length; i++) if (String(rows[i].id) === String(id)) return rows[i];
     return null;
   }
@@ -21211,6 +21349,23 @@ ffmsRender();
         + '<div class="tgMktDetBtns">'
         + (isMineId(l.sellerId) ? '' : '<button type="button" class="btn gold" data-mkt-buy="dios" data-mkt-id="' + escH(l.id) + '">' + escH(L.buyNow) + '</button>')
         + '</div>';
+    } else if (kind === 'cosm') {
+      /* GG-01618F: a cosmetic item — its SVG big, the
+         category line, the seller, and the shared tax line.
+         The buy button routes to the pay sheet's 'cosmmkt'
+         recipe like every board. */
+      var cit2 = (typeof window.__tgCosmItem === 'function') ? window.__tgCosmItem(l.itemId) : null;
+      if (detTitle) detTitle.textContent = '🎨 ' + (window.__tgCosmName ? window.__tgCosmName(l.itemId) : String(l.itemId || ''));
+      h += '<img class="tgMktDetImg" src="cosmetics/' + escH(l.itemId) + '.svg" alt="" onerror="this.style.display=\'none\'">'
+        + '<div class="tgMktStatRow">'
+        + statBox(L.supply, '1', L.unique)
+        + '</div>'
+        + '<div class="tgMktDetDesc"><div>' + escH(L.catCosmD) + '</div><div style="margin-top:4px">' + escH(L.moskTax) + '</div></div>'
+        + '<p class="note" style="margin:10px 0 0">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</p>'
+        + '<div class="tgMktDetPrice">⭐ ' + Number(l.priceStars || 0) + '<small>≈ ' + fmtGram(l.priceStars) + ' GRAM</small></div>'
+        + '<div class="tgMktDetBtns">'
+        + (isMineId(l.sellerId) ? '' : '<button type="button" class="btn gold" data-mkt-buy="cosm" data-mkt-id="' + escH(l.id) + '">' + escH(L.buyNow) + '</button>')
+        + '</div>';
     }
     detBody.innerHTML = h;
     wireDetail();
@@ -21231,7 +21386,7 @@ ffmsRender();
      row, its category grid, so the opener always lands in the
      right market. seg -> [detail kind, grid category]. */
   window.__tgMktDeepLink = function(seg, id){
-    var map = { mosk: ['mosk', 'mosk'], huevas: ['huevas', 'huevas'], arena: ['arena', 'arenas'], boost: ['boosts', 'boosts'], fight: ['fighter', 'fighters'], dios: ['dios', 'dios'] };
+    var map = { mosk: ['mosk', 'mosk'], huevas: ['huevas', 'huevas'], arena: ['arena', 'arenas'], boost: ['boosts', 'boosts'], fight: ['fighter', 'fighters'], dios: ['dios', 'dios'], cosm: ['cosm', 'cosm'] };
     var m = map[String(seg || '')];
     if (!m) return;
     loadAll().then(function(){
@@ -24297,6 +24452,30 @@ ffmsRender();
   }
   window.__tgCosmApply = applyFace;
   window.__tgCosmFace = face;
+  /* GG-01618F batch 2: the P2P board state — the market
+     module reads it through __tgCosmBoard and reloads it
+     through __tgCosmLoad (tgCosmList); the pay sheet finds
+     a listing through __tgCosmListing; the sell sheet and
+     MIS VENTAS pull tgCosmMine through __tgCosmMine. */
+  var board = [];
+  window.__tgCosmBoard = function(){ return board; };
+  window.__tgCosmSetBoard = function(rows){ if (Array.isArray(rows)) board = rows; };
+  window.__tgCosmListing = function(id){
+    for (var i = 0; i < board.length; i++) if (String(board[i].id) === String(id)) return board[i];
+    return null;
+  };
+  window.__tgCosmLoad = function(){
+    return apiCall('tgCosmList', {}).then(function(r){
+      if (r && r.ok && Array.isArray(r.listings)) board = r.listings;
+      return board;
+    }).catch(function(){ return board; });
+  };
+  window.__tgCosmMine = function(){
+    return apiCall('tgCosmMine', {}).then(function(r){
+      return (r && r.ok) ? { mine: r.mine || [], bought: r.bought || [] } : { mine: [], bought: [] };
+    }).catch(function(){ return { mine: [], bought: [] }; });
+  };
+  window.__tgCosmCall = apiCall;
   function afterAction(r, okMsg){
     busy = false;
     if (r && r.ok) {

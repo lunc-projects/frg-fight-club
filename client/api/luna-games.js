@@ -9380,6 +9380,13 @@ function ffpvpCleanFighter(v) {
        plain non-negative integer; absent/invalid -> 0 (the
        default arena, which carries no effect). */
     bg: Math.round(ffpvpNum(o.bg, 0, 100000, 0)),
+    /* GG-01618F: the equipped cosmetic item id rides the
+       descriptor, cleaned against the catalog (an unknown id
+       reads as none). The TG PvP paths OVERRIDE it from the
+       player's own record server-side — a client cannot
+       dress another frog, nor fake an item it does not own.
+       Frames never ride a descriptor: they are personal. */
+    cosmItem: tgCosmOf(o.cosmItem) ? String(o.cosmItem) : null,
   };
 }
 function ffpvpCleanSnapFighter(v) {
@@ -11562,6 +11569,11 @@ function tgStarsParseProduct(raw) {
      never from the config. */
   const dm = /^dios:(d[a-z0-9]{5,39})$/.exec(s);
   if (dm) return 'dios:' + dm[1];
+  /* GG-01618F: 'cosm:<listingId>' — a P2P COSMETICS
+     listing; priced from the listing record itself at
+     invoice time (tgCosmQuote), never from the config. */
+  const csm = /^cosm:(c[a-z0-9]{5,39})$/.exec(s);
+  if (csm) return 'cosm:' + csm[1];
   const m = /^boost:([a-z0-9]{2,24})$/.exec(s);
   if (m) return 'boost:' + m[1].toUpperCase();
   /* GG-B68DE2: 'chest:<CODE>' — a SHOP chest bought with
@@ -13434,6 +13446,57 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     await tgDiosMktSave(l);
     return { kind: 'dios', listingId: diosMktId, piece, priceStars: price, taxStars: tax, sellerNet: net };
   }
+  /* GG-01618F: a COSMETICS-board purchase — the escrowed
+     item transfers to the buyer (his owned set gains it; the
+     seller's record already lost it at list time), and the
+     seller settles under the moskito tax model: tgMoskTaxPct
+     of HIS record, tgP2pTaxSplit for the proceeds, the house
+     share to the admin. NO commission, NO referral — board
+     products never enter the shop whitelists. */
+  const cosmMktId = tgCosmMktIdOf(product);
+  if (cosmMktId) {
+    const l = await tgCosmMktGet(cosmMktId);
+    if (!l || l.status !== 'live') {
+      throw new Error('cosm: listing no longer live: ' + cosmMktId);
+    }
+    if (String(l.sellerId) === String(uid)) throw new Error('cosm: own listing: ' + cosmMktId);
+    const item = tgCosmOf(l.itemId);
+    if (!item) throw new Error('cosm: unknown item: ' + cosmMktId);
+    const ownedB = tgCosmOwned(p);
+    if (ownedB.includes(item.id)) throw new Error('cosm: already owned: ' + cosmMktId);
+    ownedB.push(item.id);
+    p.cosmetics = ownedB;
+    await tgSavePlayer(p);
+    const price = Math.floor(Number(l.priceStars) || 0);
+    const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
+    tgMoskSync(sp);
+    const taxPct = tgMoskTaxPct(sp);
+    const tax = Math.floor(price * taxPct / 100);
+    const net = price - tax;
+    sp.stars = Math.max(0, Math.floor(Number(sp.stars) || 0)) + net;
+    await tgSavePlayer(sp);
+    const split = await tgP2pTaxSplit(price, tax, 'cosmtax:' + l.id);
+    if (split.houseStars > 0) {
+      const hp = (await tgGetPlayer(TG_ADMIN_ID)) || tgBlankPlayer(TG_ADMIN_ID, now);
+      hp.stars = Math.max(0, Math.floor(Number(hp.stars) || 0)) + split.houseStars;
+      await tgSavePlayer(hp);
+    }
+    l.status = 'sold';
+    l.buyerId = String(uid);
+    l.paidStars = price;
+    l.taxStars = tax;
+    l.taxPct = taxPct;
+    l.sellerNet = net;
+    l.swampStars = split.swampStars;
+    l.mktgStars = split.mktgStars;
+    l.houseStars = split.houseStars;
+    l.mktgTo = split.mktgTo;
+    l.payMethod = (inv && inv.status === 'balance') ? 'balance' : 'stars';
+    l.chargeId = String(chargeId || '');
+    l.soldAt = now;
+    await tgCosmMktSave(l);
+    return { kind: 'cosm', listingId: cosmMktId, itemId: item.id, priceStars: price, taxStars: tax, sellerNet: net };
+  }
   if (product.startsWith('boost:')) {
     const b = await tgStarsBoostLunc(product.slice(6));
     if (!b) throw new Error('boost no longer priced: ' + product);
@@ -13727,7 +13790,7 @@ async function tgStarsProcessPayment(ev) {
      here. The buyer learns of an award from pendingDios on
      their next state read. */
   try {
-    if (rec.detail && rec.detail.listingId && ['p2p', 'mosk', 'huevas', 'arena', 'boost', 'dios'].includes(String(rec.detail.kind || ''))) {
+    if (rec.detail && rec.detail.listingId && ['p2p', 'mosk', 'huevas', 'arena', 'boost', 'dios', 'cosm'].includes(String(rec.detail.kind || ''))) {
       await tgDiosDropTryUid(rec.uid, 'p2p', Date.now());
     }
   } catch (e) { console.error('dios p2p drop (invoice) failed:', e && e.message); }
@@ -14166,7 +14229,7 @@ async function tgBotNotifyMark(body, now) {
    NOTHING on 'mark', so the task returns on the next pass —
    the bot's pass throttle is the storm guard, exactly like
    tgBotNotify's failed sends. */
-const TG_ANNOUNCE_MARKETS = ['mosk', 'huevas', 'arena', 'boost', 'fight', 'dios'];
+const TG_ANNOUNCE_MARKETS = ['mosk', 'huevas', 'arena', 'boost', 'fight', 'dios', 'cosm'];
 const TG_ANNOUNCE_POST_CAP = 20;
 const TG_ANNOUNCE_CLOSE_CAP = 20;
 const TG_ANNOUNCE_BOT_USER = 'FrogFigthbot';
@@ -14200,6 +14263,11 @@ function tgAnnounceText(market, l, sellerName) {
   } else if (market === 'dios') {
     /* Dios Sapo: a unique fragment of the God Frog's image. */
     item = '🧩 Fragmento ' + Math.floor(Number(l.piece) || 0) + '/100 del Dios Sapo';
+    price = '⭐ ' + Math.floor(Number(l.priceStars) || 0);
+  } else if (market === 'cosm') {
+    /* GG-01618F: a cosmetic item, named in Spanish. */
+    const ci = tgCosmOf(l.itemId);
+    item = '🎨 ' + (ci ? ci.es : String(l.itemId || 'Cosmético'));
     price = '⭐ ' + Math.floor(Number(l.priceStars) || 0);
   } else { /* fight */
     item = '🐸 ' + (String(l.name || '').trim() || 'Frog Fighter') + ' #' + (l.index != null ? l.index : '');
@@ -14277,6 +14345,7 @@ async function tgAnnounceListingGet(market, id) {
   if (market === 'arena') return tgArenaGet(id);
   if (market === 'boost') return tgBoostMktGet(id);
   if (market === 'dios') return tgDiosMktGet(id);
+  if (market === 'cosm') return tgCosmMktGet(id);
   if (market === 'fight') return tgMarketGet(id);
   return null;
 }
@@ -15912,6 +15981,90 @@ async function tgDiosQuote(uid, product) {
   if (String(l.sellerId) === String(uid)) return { error: 'own listing', status: 400 };
   return { stars: Math.floor(Number(l.priceStars) || 0), listing: l };
 }
+/* ================= COSMÉTICOS P2P BOARD (GG-01618F batch 2) =================
+   The 'cosm' board, a sibling of the Dios board: one owned
+   cosmetic item per listing, escrowed OUT of the seller's
+   record at list time (an equipped item refuses — unequip
+   first), sold for Stars through the shared payment paths
+   (product 'cosm:<listingId>'), settled in
+   tgStarsApplyCredit with the moskito tax model
+   (tgMoskTaxPct + tgP2pTaxSplit, NO commission / referral —
+   board products never enter the shop whitelists). */
+function tgCosmMktNewId() {
+  return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+async function tgCosmMktGet(id) {
+  const out = await packPipeline([['GET', tgKey('cosmmkt:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+async function tgCosmMktSave(l) {
+  await packPipeline([['SET', tgKey('cosmmkt:' + l.id), JSON.stringify(l)]]);
+  return l;
+}
+async function tgCosmMktAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('cosmmkt:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the board */ }
+    }
+  }
+  return rows;
+}
+function tgCosmMktPublic(l) {
+  return {
+    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    itemId: String(l.itemId || ''),
+    priceStars: Math.floor(Number(l.priceStars) || 0),
+    status: l.status, created: Number(l.created) || 0,
+  };
+}
+function tgCosmMktMineView(l) {
+  return {
+    ...tgCosmMktPublic(l),
+    buyerId: String(l.buyerId || ''), soldAt: Number(l.soldAt || 0),
+    taxStars: Math.floor(Number(l.taxStars) || 0), taxPct: Number(l.taxPct) || 0,
+    sellerNet: Math.floor(Number(l.sellerNet) || 0), payMethod: String(l.payMethod || ''),
+    ...tgTaxSplitView(l),
+  };
+}
+/* The ONE discriminator for a cosmetics-board product
+   ('cosm:<listingId>', id starts with 'c') — every cosm
+   branch in the Stars pipeline asks this helper first. */
+function tgCosmMktIdOf(product) {
+  const m = /^cosm:(c[a-z0-9]{5,39})$/.exec(String(product || ''));
+  return m ? m[1] : '';
+}
+/* The buyer-aware price of a cosmetics listing — the
+   sibling boards' quote shape, plus the duplicate guard:
+   a cosmetic is a set membership, so buying an item the
+   buyer already owns refuses (the house shop's cosm_owned
+   discipline). */
+async function tgCosmQuote(uid, product) {
+  const id = tgCosmMktIdOf(product);
+  const l = id ? await tgCosmMktGet(id) : null;
+  if (!l) return { error: 'listing not found', status: 404 };
+  if (l.status !== 'live') return { error: 'listing not live', status: 409 };
+  if (String(l.sellerId) === String(uid)) return { error: 'own listing', status: 400 };
+  const bp = await tgGetPlayer(String(uid));
+  if (bp && tgCosmOwned(bp).includes(String(l.itemId || ''))) return { error: 'already owned', status: 409, code: 'cosm_owned' };
+  return { stars: Math.floor(Number(l.priceStars) || 0), listing: l };
+}
 /* Queue the redemption announcement as a SELF-CONTAINED
    'dios' record (the isla pattern): there is no listing to
    reconcile against, so tgBotAnnounceDue posts it as-is
@@ -16187,6 +16340,7 @@ function tgHistoryKind(product) {
   if (s.startsWith('arena:')) return { kind: 'arena' };
   if (s.startsWith('huevas:')) return { kind: 'huevas' };
   if (tgDiosMktIdOf(s)) return { kind: 'dios' }; /* Dios Sapo: a fragments-board purchase reads as its own history kind */
+  if (tgCosmMktIdOf(s)) return { kind: 'cosm' }; /* GG-01618F: a cosmetics-board purchase reads as its own history kind */
   if (s.startsWith('pvp:')) return { kind: 'pvp' };
   return { kind: 'other' };
 }
@@ -20341,7 +20495,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'cosm1-1';
+const TG_PVP_BUILD = 'cosm2-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -20996,6 +21150,14 @@ async function tgGhostDescriptor(defP, now) {
   core.evolved = evolved;
   core.evoColor = evolved ? String(evo.color || '') : '';
   core.eq = agg.eq;
+  /* GG-01618F: the defender's equipped cosmetic rides the
+     descriptor (server-authoritative, off his own record):
+     the ITEM renders on his frog in the ghost fight. The
+     FRAME ships for completeness — the page never renders
+     a defender's frame (frames are personal). */
+  const dEq = tgCosmEquipOf(defP);
+  core.cosmItem = dEq.item;
+  core.cosmFrame = dEq.frame;
   return { descriptor: core };
 }
 async function tgGhostGet(id) {
@@ -22548,6 +22710,10 @@ export async function tgHandler(req, res) {
          wallet and accept again. An old client that sends no
          fighterAddr is judged on the descriptor alone. */
       const fighterB = ffpvpCleanFighter(body.fighter);
+      /* GG-01618F: the responder's cosmetic is server-set
+         from HIS OWN record's equip — the descriptor value
+         the client sent is never trusted. */
+      { const pB = await tgGetPlayer(uid); if (fighterB) fighterB.cosmItem = pB ? tgCosmEquipOf(pB).item : null; }
       if (await tgPvpFighterBlocked(uid, fighterB, tgTonRaw(String(body.fighterAddr || '')))) {
         await packPipeline([['DEL', tgKey('pvpaccept:' + ch.id)]]);
         return res.status(409).json({ ok: false, error: 'fighter_not_loaded', code: 'fighter_not_loaded', challenge: tgPvpPublicCh(ch, uid) });
@@ -22655,6 +22821,10 @@ export async function tgHandler(req, res) {
           }
           m = freshM;
         }
+        /* GG-01618F: the joiner's cosmetic is server-set
+           from HIS OWN record's equip, like the responder's
+           at tgPvpRespond — never from the sent descriptor. */
+        if (f) { const meC = await tgGetPlayer(uid); f.cosmItem = meC ? tgCosmEquipOf(meC).item : null; }
         if (f) { if (String(uid) === String(m.a)) m.aFighter = f; else m.bFighter = f; }
         /* GG-C6C750: the joiner's client build tag, stored on
            the match next to the challenged's (posted at
@@ -23033,6 +23203,15 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         priced = { stars: q.stars, title: 'Frog Fight — Fragmento del Dios Sapo', desc: 'One unique fragment of the Dios Sapo (the God Frog) from another player — it lands in your collection the moment the payment settles, and the seller receives the price minus the market tax. / Un fragmento único del Dios Sapo de otro jugador — llega a tu colección en cuanto el pago se confirma, y el vendedor recibe el precio menos el impuesto del mercado.' };
         invExtra.dios = { listingId: tgDiosMktIdOf(product) };
+      } else if (tgCosmMktIdOf(product)) {
+        /* GG-01618F: a P2P COSMETICS listing — priced from
+           the listing record (the seller's own Stars price),
+           like the sibling boards' quotes. */
+        const q = await tgCosmQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        const ci = tgCosmOf(q.listing && q.listing.itemId);
+        priced = { stars: q.stars, title: 'Frog Fight — Cosmético', desc: 'A cosmetic (' + (ci ? ci.en : 'item') + ') from another player — it lands in your collection the moment the payment settles, and the seller receives the price minus the market tax. / Un cosmético (' + (ci ? ci.es : 'artículo') + ') de otro jugador — llega a tu colección en cuanto el pago se confirma, y el vendedor recibe el precio menos el impuesto del mercado.' };
+        invExtra.cosm = { listingId: tgCosmMktIdOf(product) };
       } else if (product.startsWith('pvp:')) {
         /* GG-BBEF86: while PvP TEST MODE is on, the stake is
            payable ONLY from the internal Stars balance — a
@@ -23246,6 +23425,17 @@ export async function tgHandler(req, res) {
         if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
         stars = q.stars;
         invCtx.dios = { listingId: tgDiosMktIdOf(product) };
+      } else if (tgCosmMktIdOf(product)) {
+        /* GG-01618F: a P2P COSMETICS listing paid from the
+           internal Stars balance — priced by the SAME
+           tgCosmQuote the invoice path uses; the debit +
+           credit below drive it through tgStarsApplyCredit's
+           cosm branch, the identical settlement an invoice
+           payment produces. */
+        const q = await tgCosmQuote(uid, product);
+        if (q.error) return res.status(q.status || 400).json({ ok: false, error: q.error, code: q.code || '' });
+        stars = q.stars;
+        invCtx.cosm = { listingId: tgCosmMktIdOf(product) };
       } else if (product.startsWith('pvp:')) {
         /* GG-F64503: a PvP challenge stake CAN be paid from
            the internal Stars balance — priced by the SAME
@@ -23350,7 +23540,7 @@ export async function tgHandler(req, res) {
          cap) — placed before the pAfter re-read below, so an
          award's pendingDios rides this very response's face. */
       try {
-        if (detail && detail.listingId && ['p2p', 'mosk', 'huevas', 'arena', 'boost', 'dios'].includes(String(detail.kind || ''))) {
+        if (detail && detail.listingId && ['p2p', 'mosk', 'huevas', 'arena', 'boost', 'dios', 'cosm'].includes(String(detail.kind || ''))) {
           await tgDiosDropTryUid(uid, 'p2p', Date.now());
         }
       } catch (e) { console.error('dios p2p drop (balance) failed:', e && e.message); }
@@ -24910,6 +25100,116 @@ export async function tgHandler(req, res) {
       p.cosmEquip = eq;
       await tgSavePlayer(p);
       return res.status(200).json({ ...(await tgPublic(p, s, '')), cosmEquipNow: eq });
+    }
+
+    /* ================= COSMÉTICOS P2P BOARD (GG-01618F batch 2) =================
+       Sell / cancel / list / mine for the 'cosm' board (the
+       Dios board's discipline): exactly-once sells by claim,
+       the item escrowed out of the seller's record in the
+       same write, an EQUIPPED item refused (cosm_equipped),
+       cancel returns the item. Settlement lives in
+       tgStarsApplyCredit's cosm branch. */
+
+    if (action === 'tgCosmSell') {
+      const item = tgCosmOf(String(body.itemId || ''));
+      if (!item) return res.status(400).json({ ok: false, error: 'bad item', code: 'bad_item' });
+      const priceRaw = Number(body.priceStars);
+      const price = Math.floor(priceRaw);
+      if (!Number.isInteger(priceRaw) || price !== priceRaw || price < TG_BOOSTMKT_MIN_STARS || price > TG_BOOSTMKT_MAX_STARS) {
+        return res.status(400).json({ ok: false, error: 'bad price', code: 'cosm_price', minStars: TG_BOOSTMKT_MIN_STARS, maxStars: TG_BOOSTMKT_MAX_STARS });
+      }
+      const sellId = String(body.sellId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(sellId)) return res.status(400).json({ ok: false, error: 'bad sell id' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const s = await tgGetState(uid);
+      const seenSell = await packPipeline([['GET', tgKey('cosmsell:' + uid + ':' + sellId)]]);
+      if (seenSell && seenSell[0] && seenSell[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      if (!tgCosmOwned(p).includes(item.id)) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'item not owned', code: 'cosm_not_owned' });
+      }
+      const eqNow = tgCosmEquipOf(p);
+      if (eqNow.item === item.id || eqNow.frame === item.id) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'unequip it first / quítalo primero', code: 'cosm_equipped' });
+      }
+      const nx = await packPipeline([['SET', tgKey('cosmsell:' + uid + ':' + sellId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      p.cosmetics = tgCosmOwned(p).filter((x) => x !== item.id);
+      p.cosmEquip = tgCosmEquipOf(p);
+      await tgSavePlayer(p);
+      const listing = {
+        id: tgCosmMktNewId(), sellerId: uid, sellerName: p.name || '',
+        itemId: item.id, priceStars: price,
+        status: 'live', created: now,
+        buyerId: '', paidStars: 0, taxStars: 0, taxPct: 0, sellerNet: 0,
+        payMethod: '', chargeId: '', soldAt: 0,
+      };
+      await tgCosmMktSave(listing);
+      await tgAnnounceQueue('cosm', listing, p.name || '');
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), listing: tgCosmMktPublic(listing) });
+    }
+
+    /* Cancel a cosmetics listing — the seller only, a live
+       listing only; the escrowed item returns to his record. */
+    if (action === 'tgCosmCancel') {
+      const id = String(body.id || '').trim();
+      if (!/^c[a-z0-9]{5,39}$/.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const l = await tgCosmMktGet(id);
+      if (!l || l.status !== 'live') return res.status(404).json({ ok: false, error: 'not found' });
+      if (String(l.sellerId) !== uid) return res.status(403).json({ ok: false, error: 'not seller' });
+      const now = Date.now();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const owned = tgCosmOwned(p);
+      if (tgCosmOf(l.itemId) && !owned.includes(String(l.itemId))) owned.push(String(l.itemId));
+      p.cosmetics = owned;
+      await tgSavePlayer(p);
+      l.status = 'cancelled';
+      l.cancelledAt = now;
+      await tgCosmMktSave(l);
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), listing: tgCosmMktMineView(l) });
+    }
+
+    /* The board's live listings, newest first, with the
+       caller's current sale tax + the price bounds. */
+    if (action === 'tgCosmList') {
+      const now = Date.now();
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      const all = await tgCosmMktAll();
+      const listings = all
+        .filter(l => l && l.status === 'live')
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map(tgCosmMktPublic);
+      return res.status(200).json({
+        ok: true, tg: true, listings,
+        minStars: TG_BOOSTMKT_MIN_STARS, maxStars: TG_BOOSTMKT_MAX_STARS,
+        taxPct: tgMoskTaxPct(p),
+      });
+    }
+
+    /* The caller's own board picture: his listings (live +
+       recent sold) and his purchases. */
+    if (action === 'tgCosmMine') {
+      const now = Date.now();
+      const all = await tgCosmMktAll();
+      const mine = all
+        .filter(l => l && String(l.sellerId) === uid)
+        .filter(l => l.status !== 'sold' || tgSaleHistoryKeep(l, 'soldAt', now))
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+        .map(tgCosmMktMineView);
+      const bought = all
+        .filter(l => l && String(l.buyerId || '') === uid && l.status === 'sold')
+        .sort((a, b) => (Number(b.soldAt) || 0) - (Number(a.soldAt) || 0))
+        .map(tgCosmMktMineView);
+      return res.status(200).json({ ok: true, tg: true, mine, bought });
     }
 
     /* ================= UTILITY ACTIONS (GG-D907D5 batch 2) =================
