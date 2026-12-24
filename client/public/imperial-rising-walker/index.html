@@ -921,84 +921,292 @@ function limb(w,h,d,mat,x,y,z){
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
   m.position.y=-h/2; m.castShadow=true; g.add(m); return g;
 }
-const skinMats={ pale:new THREE.MeshStandardMaterial({map:skinTex('#93a854'),roughness:.85}),
-                 grey:new THREE.MeshStandardMaterial({map:skinTex('#7f9a4c'),roughness:.85}),
-                 dark:new THREE.MeshStandardMaterial({map:skinTex('#6d8a42'),roughness:.85}) };
-const faceMat=new THREE.MeshStandardMaterial({map:faceTex,roughness:.85});
-function buildFigure(opt){
-  /* opt: torsoMat, legMat, shoeMat, skin, bare arms, hair/beanie/helmet, scale, slim */
+/* =====================================================================
+   IMPERIAL RISING — 3D WALKER: Mars creature enemy builders
+   Prepared Dec 24, 2026 — NOT YET APPLIED (see README.md).
+
+   APPLY: in client/public/imperial-rising-walker/index.html, replace
+   the whole span from
+       const skinMats={ ... }
+   through the end of
+       function buildTrooper(){ ... }
+   (that span contains skinMats, faceMat, buildFigure, jeansMat,
+   blackPantsMat, shoeDark, shoeRed, ZVARIANTS and buildTrooper — all
+   of them are used ONLY by the enemy builders) with the code below.
+   The block sits between the `limb()` helper (keep it, harmless) and
+   the "hero view model" section. Before applying, grep the file for
+   buildFigure / skinMats / jeansMat outside this span to confirm no
+   other references (none existed in the Dec 23 source).
+
+   Interface contract (from updateEnemy / hurtEnemy / spawnEnemy /
+   the __ir3d.pose() QA hook — all unchanged):
+   - returns {g, legL, legR, armL, armR, foreL, foreR, head, torso}
+   - legL/legR/armL/armR/foreL/foreR/head are Groups whose rotation.x
+     (and head.rotation.z) the animation code drives; geometry hangs
+     from each pivot so a negative rotation.x swings it forward (+z
+     is the creature's front — the group is rotated to face the player)
+   - torso is a Mesh with a per-instance MeshStandardMaterial
+     (hurtEnemy writes torso.material.emissive for the hit flash and
+     updateEnemy sets torso.rotation.x for the attack lunge, so the
+     torso mesh position is the lean pivot — keep it at body centre)
+   - overall height stays ≲2.05 and body radius ≲0.6 (the hitscan
+     body cylinder is r=0.58, span ground-0.1 .. ground+2.05)
+   - stats/speeds/HP/spawns untouched — spawnEnemy still reads
+     ZVARIANTS[variant] and treats variant===4 as the captain.
+   ===================================================================== */
+
+/* ---------------- characters — MARS CREATURES (Dec 24, 2026) ----------------
+   Tom's ruling after playing the Dec 23 build: "the game looks like
+   zombies, it should be aliens — Mars creatures." The humanoid figure
+   builder is GONE. Every hostile is now a wild Mars creature with a
+   non-humanoid silhouette, one per class so types read at a glance:
+     variant 0  SKITTER — low six-leg crawler (rust chitin)
+     variant 1  STALKER — tall tripod, eye-cluster head (teal)
+     variant 2  CRYSTALBACK — hulking rock-crystal quadruped
+     variant 3  SKITTER — ochre crawler, heavier build
+     variant 4  THE ALPHA — a bigger, meaner Crystalback (the Captain)
+     trooper    SENTINEL WARDEN — tripod gun-creature, one violet eye
+   The builders return the SAME rig the update loop has always driven
+   ({g, legL, legR, armL, armR, foreL, foreR, head, torso}) — the pivots
+   now carry legs, tentacles and claws instead of arms and legs, so the
+   walk cycle, hold sway, hit recoil, attack lunge and death tip all
+   read as creature motion with zero logic changes. Every material is
+   created fresh per creature: the hit flash writes torso.material and
+   must never light up a whole species at once. */
+function cpiv(x,y,z){ const p=new THREE.Group(); p.position.set(x,y,z); return p; }
+function cmesh(geo,mat,x,y,z,parent){ const m=new THREE.Mesh(geo,mat);
+  m.position.set(x,y,z); m.castShadow=true; if(parent) parent.add(m); return m; }
+function cmat(color,opt){ return new THREE.MeshStandardMaterial(Object.assign({color,roughness:.85},opt||{})); }
+function eyeMat(hex){ return new THREE.MeshBasicMaterial({color:hex}); }
+/* one splayed two-segment leg for the crawlers: upper segment angles
+   out from the side pivot, lower drops to the ground, cone foot. The
+   walk cycle swings the whole pivot fore-aft — a skitter, not a march. */
+function crawlerLeg(mat,side,z){
+  const leg=new THREE.Group(); leg.position.z=z;
+  const up=cmesh(new THREE.CylinderGeometry(.045,.06,.38,6),mat,side*.13,-.13,0,leg);
+  up.rotation.z=side*1.0;
+  const lo=cmesh(new THREE.CylinderGeometry(.028,.042,.38,6),mat,side*.3,-.34,0,leg);
+  lo.rotation.z=side*-.2;
+  const ft=cmesh(new THREE.ConeGeometry(.05,.15,6),mat,side*.36,-.52,0,leg);
+  ft.rotation.x=Math.PI;
+  return leg;
+}
+function buildSkitter(o){
+  /* SKITTER — low, wide crawler: domed chitin shell on six skittering
+     legs, two probing feelers up front, eyes on short stalks. No head,
+     no arms, nothing person-shaped. */
   const g=new THREE.Group();
-  const s=opt.scale||1, slim=opt.slim?.88:1;
-  const skin=skinMats[opt.skin||'pale'];
-  const torso=new THREE.Mesh(new THREE.BoxGeometry(.56*slim,.72,.3),opt.torsoMat);
-  torso.position.y=1.13; torso.castShadow=true; g.add(torso);
-  const hips=new THREE.Mesh(new THREE.BoxGeometry(.5*slim,.2,.28),opt.legMat);
-  hips.position.y=.72; g.add(hips);
-  const legL=limb(.17,.72,.2,opt.legMat,-.15*slim,.72,0), legR=limb(.17,.72,.2,opt.legMat,.15*slim,.72,0);
-  g.add(legL,legR);
-  const shoeGeo=new THREE.BoxGeometry(.18,.09,.3);
-  for(const L of [legL,legR]){ const sh=new THREE.Mesh(shoeGeo,opt.shoeMat);
-    sh.position.set(0,-.72,.04); sh.castShadow=true; L.add(sh); }
-  const armMat=opt.bareArms?skin:opt.torsoMat, foreMat=skin;
-  const armL=limb(.14,.36,.16,armMat,-.36*slim,1.44,0), armR=limb(.14,.36,.16,armMat,.36*slim,1.44,0);
-  const foreL=limb(.12,.36,.14,foreMat,0,-.36,0), foreR=limb(.12,.36,.14,foreMat,0,-.36,0);
-  armL.add(foreL); armR.add(foreR); g.add(armL,armR);
-  const head=new THREE.Group(); head.position.y=1.56;
-  const skull=new THREE.Mesh(new THREE.BoxGeometry(.3,.36,.3),skin);
-  skull.position.y=.16; skull.castShadow=true; head.add(skull);
-  const face=new THREE.Mesh(new THREE.PlaneGeometry(.29,.34),faceMat);
-  face.position.set(0,.16,.155); head.add(face);
-  if(opt.beanie){ const b=new THREE.Mesh(new THREE.CylinderGeometry(.19,.2,.15,10),
-      new THREE.MeshStandardMaterial({color:0xf2b21b,roughness:.95}));
-    b.position.y=.36; head.add(b); }
-  if(opt.goggles){ /* Justin's hero look: a dark goggle band with two
-       amber lenses across the face, strap around the skull */
-    const band=new THREE.Mesh(new THREE.BoxGeometry(.32,.09,.05),
-      new THREE.MeshStandardMaterial({color:0x1c1c22,roughness:.6}));
-    band.position.set(0,.2,.16); head.add(band);
-    for(const gx of [-0.08,0.08]){ const lens=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,.02,10),
-        new THREE.MeshStandardMaterial({color:0xd88f2a,roughness:.25,metalness:.4,emissive:0x694d00,emissiveIntensity:.6}));
-      lens.rotation.x=Math.PI/2; lens.position.set(gx,.2,.19); head.add(lens); }
-    const strap=new THREE.Mesh(new THREE.BoxGeometry(.34,.05,.34),
-      new THREE.MeshStandardMaterial({color:0x1c1c22,roughness:.7}));
-    strap.position.set(0,.2,-.01); head.add(strap); }
-  if(opt.hair){ const h=new THREE.Mesh(new THREE.BoxGeometry(.34,.16,.36),
-      new THREE.MeshStandardMaterial({color:0x3a2a18,roughness:1}));
-    h.position.set(0,.36,-.02); head.add(h);
-    const back=new THREE.Mesh(new THREE.BoxGeometry(.34,.3,.07),
-      new THREE.MeshStandardMaterial({color:0x3a2a18,roughness:1}));
-    back.position.set(0,.2,-.16); head.add(back); }
-  if(opt.hood){ const h=new THREE.Mesh(new THREE.BoxGeometry(.4,.3,.42),
-      opt.torsoMat); h.position.set(0,.28,-.05); head.add(h); }
-  if(opt.helmet){ const h=new THREE.Mesh(new THREE.SphereGeometry(.23,12,8,0,Math.PI*2,0,Math.PI/2),
-      M.darkMetal); h.position.y=.22; h.castShadow=true; head.add(h); }
-  g.add(head);
-  g.scale.setScalar(s);
+  const shell=cmat(o.shell,{roughness:.7,flatShading:true});
+  const dark=cmat(o.dark,{roughness:.9});
+  const torso=cmesh(new THREE.SphereGeometry(.5,14,10),shell,0,.55,0,g);
+  torso.scale.set(1.12,.6,1.3);
+  const rear=cmesh(new THREE.SphereGeometry(.36,12,9),dark,0,.5,-.42,g);
+  rear.scale.set(.95,.6,1);
+  for(let i=0;i<4;i++){ const sp=cmesh(new THREE.ConeGeometry(.06,.24,5),dark,
+    (i%2? .14:-.14),.84,-.28+i*.19,g); sp.rotation.x=-.35; }
+  /* head: a low sensor wedge at the front lip of the shell + stalk eyes */
+  const head=cpiv(0,.5,.52); g.add(head);
+  cmesh(new THREE.SphereGeometry(.17,10,8),dark,0,-.02,.02,head).scale.set(1.15,.7,1);
+  for(const sx of [-1,1]){
+    const st=cmesh(new THREE.CylinderGeometry(.02,.03,.22,5),dark,sx*.1,.12,.06,head);
+    st.rotation.x=-.5; st.rotation.z=sx*-.3;
+    cmesh(new THREE.SphereGeometry(.045,8,8),eyeMat(o.eye),sx*.16,.22,.12,head);
+  }
+  cmesh(new THREE.SphereGeometry(.06,8,8),eyeMat(o.eye),0,.06,.16,head);
+  /* legs: three per side, carried on the two walk pivots so the cycle
+     swings them in clusters */
+  const legL=cpiv(-.3,.5,.02), legR=cpiv(.3,.5,.02); g.add(legL,legR);
+  for(const zz of [-.3,.02,.34]){ legL.add(crawlerLeg(dark,-1,zz)); legR.add(crawlerLeg(dark,1,zz)); }
+  /* feelers: two tentacle arms at the front lip; fore = curled tip.
+     The walk cycle's "reach" pose swings them up toward the player —
+     probing feelers, not zombie arms. */
+  function feeler(side){
+    const arm=cpiv(side*.3,.46,.46);
+    const up=cmesh(new THREE.CylinderGeometry(.04,.055,.42,6),shell,0,-.19,.05,arm);
+    up.rotation.x=.35;
+    const fore=cpiv(0,-.38,.12); arm.add(fore);
+    const tip=cmesh(new THREE.CylinderGeometry(.02,.04,.34,6),dark,0,-.15,.02,fore);
+    tip.rotation.x=.5;
+    cmesh(new THREE.SphereGeometry(.05,8,8),eyeMat(o.eye),0,-.32,.08,fore);
+    g.add(arm); return [arm,fore];
+  }
+  const [armL,foreL]=feeler(-1), [armR,foreR]=feeler(1);
+  if(o.scale) g.scale.setScalar(o.scale);
   return {g,legL,legR,armL,armR,foreL,foreR,head,torso};
 }
-const jeansMat=new THREE.MeshStandardMaterial({map:fabricTex('#33455e',.08),roughness:.95});
-const blackPantsMat=new THREE.MeshStandardMaterial({map:fabricTex('#26262a',.08),roughness:.95});
-const shoeDark=new THREE.MeshStandardMaterial({color:0x2a2320,roughness:.9});
-const shoeRed=new THREE.MeshStandardMaterial({color:0xb02020,roughness:.7});
+function buildStalker(o){
+  /* STALKER — tall tripod: three stilt legs under a hovering body pod,
+     an eye-cluster head (one big eye, two small, glow-tipped stalks),
+     two long tentacles for arms. */
+  const g=new THREE.Group();
+  const hide=cmat(o.hide,{roughness:.8});
+  const dark=cmat(o.dark,{roughness:.95});
+  const torso=cmesh(new THREE.SphereGeometry(.42,14,11),hide,0,1.3,0,g);
+  torso.scale.set(.78,1.05,.78);
+  cmesh(new THREE.SphereGeometry(.3,12,9),dark,0,1.04,-.04,g).scale.set(.8,.7,.8);
+  /* head: stalk neck + eye cluster; top stays under the 2.05 hit span */
+  const head=cpiv(0,1.74,0); g.add(head);
+  cmesh(new THREE.CylinderGeometry(.05,.08,.22,6),dark,0,-.1,0,head);
+  cmesh(new THREE.SphereGeometry(.13,10,8),eyeMat(o.eye),0,.03,.1,head);
+  for(const sx of [-1,1]){
+    cmesh(new THREE.SphereGeometry(.06,8,8),eyeMat(o.eye),sx*.16,-.01,.08,head);
+    const st=cmesh(new THREE.CylinderGeometry(.015,.02,.26,5),dark,sx*.12,.14,-.02,head);
+    st.rotation.z=sx*-.35;
+    cmesh(new THREE.SphereGeometry(.035,8,8),eyeMat(o.eye),sx*.2,.28,-.02,head);
+  }
+  /* legs: two front stilts on the walk pivots + one rear stilt fixed */
+  function stilt(side){
+    const leg=cpiv(side*.24,1.1,0);
+    const up=cmesh(new THREE.CylinderGeometry(.05,.04,.6,6),dark,side*.06,-.29,0,leg);
+    up.rotation.z=side*.18;
+    const lo=cmesh(new THREE.CylinderGeometry(.035,.025,.58,6),dark,side*.15,-.8,0,leg);
+    lo.rotation.z=side*-.3;
+    const ft=cmesh(new THREE.ConeGeometry(.05,.17,6),dark,side*.09,-1.1,0,leg);
+    ft.rotation.x=Math.PI;
+    g.add(leg); return leg;
+  }
+  const legL=stilt(-1), legR=stilt(1);
+  const rear=cmesh(new THREE.CylinderGeometry(.04,.03,1.15,6),dark,0,.55,-.3,g);
+  rear.rotation.x=.5;
+  /* tentacle arms: upper + fore segments with curled tips */
+  function tentacle(side){
+    const arm=cpiv(side*.36,1.48,0);
+    cmesh(new THREE.CylinderGeometry(.045,.06,.5,6),hide,0,-.24,0,arm);
+    const fore=cpiv(0,-.48,0); arm.add(fore);
+    const seg=cmesh(new THREE.CylinderGeometry(.03,.045,.46,6),hide,0,-.2,.03,fore);
+    seg.rotation.x=.3;
+    const tip=cmesh(new THREE.ConeGeometry(.04,.16,6),dark,0,-.44,.1,fore);
+    tip.rotation.x=Math.PI*.85;
+    g.add(arm); return [arm,fore];
+  }
+  const [armL,foreL]=tentacle(-1), [armR,foreR]=tentacle(1);
+  if(o.scale) g.scale.setScalar(o.scale);
+  return {g,legL,legR,armL,armR,foreL,foreR,head,torso};
+}
+function buildCrystalback(o){
+  /* CRYSTALBACK — hulking quadruped: a rock-mass body crusted with
+     glowing crystal shards, four pillar legs, a low pincer head and a
+     burning core in its chest. o.alpha grows a shard crown, a bigger
+     core and a heavier crest — the plaza Captain as a wild beast,
+     NOT a copy of the friendly hero. */
+  const g=new THREE.Group();
+  const rock=cmat(o.rock,{roughness:1,flatShading:true});
+  const dark=cmat(o.dark,{roughness:.95,flatShading:true});
+  const crys=cmat(o.crystal,{roughness:.3,metalness:.1,flatShading:true,
+    emissive:o.crystal, emissiveIntensity:.5});
+  const torso=cmesh(new THREE.DodecahedronGeometry(.62,0),rock,0,1.02,0,g);
+  torso.scale.set(1.05,.82,1.3);
+  /* crystal crest along the spine — rides the torso, leans with its lunge */
+  for(const [cx,cy,cz,ch] of [[0,.5,-.3,.5],[.16,.44,-.02,.38],[-.15,.42,.22,.34],[.05,.36,-.55,.3]]){
+    const c=cmesh(new THREE.ConeGeometry(.11,ch,5),crys,cx,cy,cz,torso);
+    c.rotation.x=-.3;
+  }
+  if(o.alpha) for(const [cx,cz] of [[-.3,-.2],[.3,-.2],[0,.45]]){
+    const c=cmesh(new THREE.ConeGeometry(.09,.34,5),crys,cx,.42,cz,torso);
+    c.rotation.x=-.25;
+  }
+  /* glowing core set into the chest */
+  cmesh(new THREE.SphereGeometry(o.alpha?.15:.11,10,8),
+    new THREE.MeshBasicMaterial({color:o.core}),0,-.05,.6,torso);
+  /* head: low rock skull at the front, pincer jaws, two glow eyes */
+  const head=cpiv(0,.74,.66); g.add(head);
+  cmesh(new THREE.SphereGeometry(.24,10,8),dark,0,0,.02,head).scale.set(1.1,.75,1.05);
+  for(const sx of [-1,1]){
+    cmesh(new THREE.SphereGeometry(.05,8,8),eyeMat(o.eye),sx*.11,.06,.22,head);
+    const pin=cmesh(new THREE.ConeGeometry(.06,.3,6),rock,sx*.2,-.1,.18,head);
+    pin.rotation.x=Math.PI/2.3; pin.rotation.z=sx*.3;
+  }
+  cmesh(new THREE.BoxGeometry(.3,.07,.18),rock,0,-.16,.1,head);
+  if(o.alpha) for(const sx of [-1,0,1])
+    cmesh(new THREE.ConeGeometry(.06,.3,5),crys,sx*.14,.24,-.02,head);
+  /* legs: front pair on the walk pivots, rear pair fixed — pillar rock */
+  function pillar(side,front){
+    const leg=cpiv(side*.42,.8,front?.34:-.38);
+    cmesh(new THREE.CylinderGeometry(.11,.14,.62,7),rock,0,-.3,0,leg);
+    cmesh(new THREE.BoxGeometry(.24,.12,.3),dark,0,-.66,.03,leg);
+    g.add(leg); return leg;
+  }
+  const legL=pillar(-1,true), legR=pillar(1,true);
+  pillar(-1,false); pillar(1,false);
+  /* claw arms: shoulder rock arms ending in crystal claws (fore) */
+  function clawArm(side){
+    const arm=cpiv(side*.52,.98,.3);
+    cmesh(new THREE.CylinderGeometry(.08,.1,.5,7),rock,0,-.22,0,arm);
+    const fore=cpiv(0,-.46,0); arm.add(fore);
+    for(const fx of [-.07,.07]){
+      const c=cmesh(new THREE.ConeGeometry(.045,.26,5),crys,fx,-.12,.02,fore);
+      c.rotation.x=Math.PI;
+    }
+    g.add(arm); return [arm,fore];
+  }
+  const [armL,foreL]=clawArm(-1), [armR,foreR]=clawArm(1);
+  if(o.scale) g.scale.setScalar(o.scale);
+  return {g,legL,legR,armL,armR,foreL,foreR,head,torso};
+}
+function buildWarden(){
+  /* SENTINEL WARDEN — the ranged hostile: a three-legged gun-creature
+     with a single violet eye and a cannon stalk it raises to fire
+     (updateEnemy sets armR.rotation.x=-1.5 on the shot; the cannon
+     rides that pivot, barrel hanging down its -y so the walk/fire
+     poses swing it up toward the player, exactly like the old
+     trooper's rifle arm). Shots leave at y≈1.32; the cannon pivot
+     sits at 1.42 with the barrel forward in the fire pose. */
+  const g=new THREE.Group();
+  const plate=cmat(0x4c4438,{roughness:.6,metalness:.35});
+  const dark=cmat(0x2c2f33,{roughness:.5,metalness:.6});
+  const torso=cmesh(new THREE.CylinderGeometry(.3,.38,.62,10),plate,0,1.34,0,g);
+  cmesh(new THREE.SphereGeometry(.3,12,9),dark,0,1.62,0,g).scale.set(1,.55,1);
+  cmesh(new THREE.BoxGeometry(.44,.16,.36),dark,0,1.06,0,g);
+  /* head: one big violet eye in a dark socket ring */
+  const head=cpiv(0,1.66,.1); g.add(head);
+  cmesh(new THREE.TorusGeometry(.13,.035,8,16),dark,0,0,.06,head);
+  cmesh(new THREE.SphereGeometry(.105,12,10),eyeMat(0xe04dff),0,0,.07,head);
+  for(const sx of [-1,1]){
+    const st=cmesh(new THREE.CylinderGeometry(.015,.02,.2,5),dark,sx*.08,.14,-.02,head);
+    st.rotation.z=sx*-.3;
+  }
+  /* legs: two front stilts on the walk pivots + one rear stilt */
+  function stilt(side){
+    const leg=cpiv(side*.26,1.02,0);
+    const up=cmesh(new THREE.CylinderGeometry(.05,.04,.56,6),dark,side*.05,-.27,0,leg);
+    up.rotation.z=side*.16;
+    const lo=cmesh(new THREE.CylinderGeometry(.035,.025,.55,6),dark,side*.13,-.78,0,leg);
+    lo.rotation.z=side*-.26;
+    const ft=cmesh(new THREE.ConeGeometry(.05,.16,6),dark,side*.08,-1.06,0,leg);
+    ft.rotation.x=Math.PI;
+    g.add(leg); return leg;
+  }
+  const legL=stilt(-1), legR=stilt(1);
+  const rear=cmesh(new THREE.CylinderGeometry(.04,.03,1.1,6),dark,0,.5,-.26,g);
+  rear.rotation.x=.45;
+  /* cannon arm (armR) — preset to the carry pose, like the old trooper */
+  const armR=cpiv(.42,1.42,.06); g.add(armR);
+  cmesh(new THREE.CylinderGeometry(.05,.06,.3,7),dark,0,-.12,0,armR);
+  const foreR=cpiv(0,-.26,0); armR.add(foreR);
+  cmesh(new THREE.CylinderGeometry(.045,.055,.52,8),dark,0,-.24,0,foreR);
+  cmesh(new THREE.SphereGeometry(.06,8,8),eyeMat(0xe04dff),0,-.52,0,foreR);
+  armR.rotation.x=-1.25;
+  /* sensor arm (armL): a slim feeler that marches opposite the legs */
+  const armL=cpiv(-.42,1.42,.06); g.add(armL);
+  cmesh(new THREE.CylinderGeometry(.035,.045,.44,6),plate,0,-.2,0,armL);
+  const foreL=cpiv(0,-.42,0); armL.add(foreL);
+  cmesh(new THREE.CylinderGeometry(.02,.035,.3,6),dark,0,-.13,0,foreL);
+  cmesh(new THREE.SphereGeometry(.04,8,8),eyeMat(0xffc46b),0,-.3,0,foreL);
+  armL.rotation.x=-1.1;
+  return {g,legL,legR,armL,armR,foreL,foreR,head,torso};
+}
 const ZVARIANTS=[
-  { name:'duster · orange suit',  build:()=>buildFigure({torsoMat:new THREE.MeshStandardMaterial({map:fabricTex('#b05a28',.65),roughness:.95}),legMat:jeansMat,shoeMat:shoeDark,skin:'pale'}) },
-  { name:'duster · pale suit',  build:()=>buildFigure({torsoMat:new THREE.MeshStandardMaterial({map:fabricTex('#d8cfc0',.8),roughness:.95}),legMat:blackPantsMat,shoeMat:shoeRed,skin:'grey',bareArms:true,hair:true,slim:true,scale:.96}) },
-  { name:'duster · beanie', build:()=>buildFigure({torsoMat:new THREE.MeshStandardMaterial({map:fabricTex('#c8b8a0',.95),roughness:.95}),legMat:blackPantsMat,shoeMat:shoeDark,skin:'dark',beanie:true}) },
-  { name:'duster · hood',      build:()=>buildFigure({torsoMat:new THREE.MeshStandardMaterial({map:fabricTex('#4a4f57',.55),roughness:.95}),legMat:jeansMat,shoeMat:shoeDark,skin:'grey',hood:true}) },
-  /* THE CAPTAIN — Justin's hero colors (yellow beanie + goggles, blue
-     suit): a distinct, tougher Duster who anchors the plaza fight.
-     spawnEnemy gives him captain stats (see the CAPTAIN flag there). */
-  { name:'duster · captain',   build:()=>buildFigure({torsoMat:new THREE.MeshStandardMaterial({map:fabricTex('#2a4a7a',.5),roughness:.95}),legMat:blackPantsMat,shoeMat:shoeDark,skin:'pale',beanie:true,goggles:true,scale:1.07}) },
+  { name:'skitter · rust',  build:()=>buildSkitter({shell:0x8a4a26,dark:0x54300f,eye:0xffe93d}) },
+  { name:'stalker · tripod', build:()=>buildStalker({hide:0x3f7a6e,dark:0x27443c,eye:0x2affd8}) },
+  { name:'crystalback · brute', build:()=>buildCrystalback({rock:0x6e3a1e,dark:0x4a2712,crystal:0x1de9c8,eye:0xffb03a,core:0xff7a1a}) },
+  { name:'skitter · ochre', build:()=>buildSkitter({shell:0xb06a30,dark:0x6e4218,eye:0x2affd8,scale:.94}) },
+  /* THE ALPHA — the plaza Captain as the biggest Crystalback: shard
+     crown, burning core, heavier crest. spawnEnemy still grants him
+     captain stats via variant===4 — unchanged. */
+  { name:'crystalback · ALPHA', build:()=>buildCrystalback({rock:0x59300f,dark:0x38200e,crystal:0x2affd8,eye:0xff5040,core:0xffa03a,alpha:true,scale:1.07}) },
 ];
-function buildTrooper(){ /* SENTINEL android — gunmetal suit, glowing visor */
-  const f=buildFigure({torsoMat:new THREE.MeshStandardMaterial({map:fabricTex('#4c4438',.3),roughness:.95}),
-    legMat:new THREE.MeshStandardMaterial({map:fabricTex('#3a362e',.1),roughness:.95}),shoeMat:shoeDark,skin:'dark',helmet:true});
-  const visor=new THREE.Mesh(new THREE.BoxGeometry(.24,.05,.02),new THREE.MeshBasicMaterial({color:0xff8a2a}));
-  visor.position.set(0,.18,.165); f.head.add(visor);
-  const gun=new THREE.Mesh(new THREE.BoxGeometry(.09,.14,.78),M.darkMetal);
-  gun.position.set(.3,1.06,.3); f.g.add(gun);
-  f.armR.rotation.x=-1.25; f.armL.rotation.x=-1.1;
-  return f;
+function buildTrooper(){ /* SENTINEL — now the Warden gun-creature */
+  return buildWarden();
 }
 
 /* ---------------- hero view model (your hands + rifle) ---------------- */
