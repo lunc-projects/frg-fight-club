@@ -41,8 +41,12 @@
   #vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(190,10,0,.55) 100%);opacity:0;transition:opacity .1s}
   #objmsg{position:absolute;left:50%;top:20%;transform:translateX(-50%);font-weight:900;font-size:17px;color:#ffd968;
     text-shadow:0 2px 6px #000;text-align:center;width:92vw}
-  /* ---------- minimap (guide map of THIS level; red dot = the ORB) ---------- */
-  #mapwrap{position:absolute;left:10px;bottom:72px;width:118px;pointer-events:none}
+  /* ---------- minimap (guide map of THIS level; red dot = the ORB) ----------
+     Dec 23, 2026: moved to the TOP-RIGHT corner (Tom: it sat bottom-left
+     on top of the movement controls). It hangs below the points chips;
+     the objective plate is top-CENTER and ends well above it, so the two
+     never collide. */
+  #mapwrap{position:absolute;right:10px;top:calc(112px + env(safe-area-inset-top));width:118px;pointer-events:none}
   #mapdisc{position:relative;width:118px;height:118px;border-radius:50%;overflow:hidden;
     border:2px solid rgba(255,170,80,.75);box-shadow:0 0 0 3px rgba(20,8,3,.55),0 0 18px rgba(255,120,40,.25),inset 0 0 22px rgba(0,0,0,.6)}
   #mapcanvas{display:block;width:118px;height:118px;background:radial-gradient(circle at 50% 42%,rgba(74,34,12,.92),rgba(20,8,3,.94))}
@@ -51,7 +55,33 @@
   @keyframes sweep{to{transform:rotate(360deg)}}
   #maplbl{font-size:9px;font-weight:900;letter-spacing:1.5px;color:#ffb27a;text-shadow:0 1px 3px #000;margin-top:4px;text-align:center;width:170px;margin-left:-16px;white-space:nowrap}
   @media (orientation:landscape) and (max-height:500px){
-    #mapwrap{bottom:70px;width:92px} #mapdisc{width:92px;height:92px} #mapcanvas{width:92px;height:92px} }
+    #mapwrap{top:calc(100px + env(safe-area-inset-top));width:92px} #mapdisc{width:92px;height:92px} #mapcanvas{width:92px;height:92px}
+    #hud #btnscope{top:calc(210px + env(safe-area-inset-top));width:60px;height:60px}
+    /* short landscape packs the right column tight (radar / SCOPE / JUMP /
+       FIRE) — JUMP moves to the empty bottom-left corner so nothing stacks */
+    #btnjump{left:14px;right:auto} }
+  /* ---------- behind-you edge warnings (Dec 23, 2026) ----------
+     Chevrons pinned to the screen edge pointing at nearby enemies that
+     are OFF-screen — an enemy behind you lands at the bottom edge,
+     pointing down: turn around. JS positions/rotates them per frame. */
+  #edgewarn{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+  .ewarn{position:absolute;width:24px;height:24px;left:0;top:0;pointer-events:none;
+    background:linear-gradient(180deg,#ff6a3d,#d92c0d);
+    clip-path:polygon(50% 0,100% 100%,50% 76%,0 100%);
+    filter:drop-shadow(0 0 5px rgba(255,60,20,.85))}
+  /* ---------- scope overlay (down-the-barrel view) ---------- */
+  #scopeov{position:fixed;inset:0;pointer-events:none;display:none;z-index:4;
+    background:radial-gradient(circle at 50% 50%,transparent 0 25.5vmin,rgba(5,2,0,.5) 29vmin,rgba(0,0,0,.97) 33.5vmin)}
+  #scopeov .sc-ring{position:absolute;left:50%;top:50%;width:53vmin;height:53vmin;transform:translate(-50%,-50%);
+    border-radius:50%;border:2px solid rgba(10,5,2,.9);box-shadow:inset 0 0 34px rgba(0,0,0,.55)}
+  #scopeov .sc-h,#scopeov .sc-v{position:absolute;background:rgba(8,4,2,.85)}
+  #scopeov .sc-h{left:50%;top:50%;width:53vmin;height:1.6px;transform:translate(-50%,-50%)}
+  #scopeov .sc-v{left:50%;top:50%;width:1.6px;height:53vmin;transform:translate(-50%,-50%)}
+  #btnview{right:130px;bottom:158px;width:66px;height:66px;font-size:11px}
+  /* SCOPE hangs under the radar (top-anchored, not bottom-anchored) so
+     the two never overlap, in either orientation */
+  #btnscope{right:14px;top:calc(252px + env(safe-area-inset-top));width:66px;height:66px;font-size:11px}
+  #btnscope.on{background:rgba(255,140,40,.6);border-color:#ffd9a0}
   /* ---------- touch controls ---------- */
   #stick{position:fixed;left:-300px;top:-300px;width:124px;height:124px;border-radius:50%;border:2px solid rgba(255,190,120,.6);
     background:rgba(40,16,6,.35);pointer-events:none;opacity:0;transition:opacity .12s;transform:translate(-50%,-50%);z-index:3}
@@ -122,6 +152,8 @@
   .folbtn.sel{background:#f5c542;color:#241a00;border-color:#ffe9a3}
   .afbtn{flex:1;padding:15px 6px;font-size:14px}
   .afbtn.sel{background:#f5c542;color:#241a00;border-color:#ffe9a3}
+  .viewbtn{flex:1;padding:15px 6px;font-size:14px}
+  .viewbtn.sel{background:#f5c542;color:#241a00;border-color:#ffe9a3}
   #nftstatus{font-size:12.5px;margin-top:8px;color:#f3ddc4;min-height:16px}
   #cards{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
   .card{width:86px;background:rgba(30,14,6,.95);border:1.4px solid rgba(255,190,130,.4);border-radius:8px;padding:5px;cursor:pointer;text-align:center}
@@ -183,13 +215,17 @@
   </div>
   <div id="objmsg"></div>
   <div id="mapwrap"><div id="mapdisc"><canvas id="mapcanvas" width="236" height="236"></canvas><div id="sweep"></div></div><div id="maplbl">◉ RADAR · 🔴 CORE · 🟠 HOSTILE</div></div>
+  <div id="edgewarn"></div>
   <div id="cross"><div id="crossdot"></div></div>
   <div id="hitmark"></div>
   <div id="stick"><div id="sticknub"></div></div>
   <div class="tbtn" id="btnfire">FIRE</div>
   <div class="tbtn" id="btnbomb">💣</div>
   <div class="tbtn" id="btnjump">JUMP</div>
+  <div class="tbtn" id="btnview">📷 VIEW</div>
+  <div class="tbtn" id="btnscope">🔭 SCOPE</div>
 </div>
+<div id="scopeov"><div class="sc-ring"></div><div class="sc-h"></div><div class="sc-v"></div></div>
 <div id="vig"></div>
 
 <div class="screen" id="brief">
@@ -240,6 +276,12 @@
       <button class="gbtn folbtn" data-f="on">ON — VIEW TURNS WITH THE STICK</button>
     </div>
     <p style="font-size:12.5px">OFF (the steady-aim setup): the stick moves YOU — push left, you step left, and the view only turns when you drag it. ON: the view swings toward where you walk, like before. Saved on this device.</p>
+    <h3>📷 CAMERA VIEW — SEE YOUR TROOPER, OR SEE THROUGH HIS EYES</h3>
+    <div style="display:flex;gap:8px">
+      <button class="gbtn viewbtn" data-v="tp">🧍 SEE MY TROOPER</button>
+      <button class="gbtn viewbtn" data-v="fp">👀 THROUGH HIS EYES</button>
+    </div>
+    <p style="font-size:12.5px">Switch any time in game with the 📷 VIEW button (or the V key). The 🔭 SCOPE button zooms down the barrel in either view. Saved on this device.</p>
     <h3>🔫 AUTO-FIRE — SHOOTS WHEN YOUR CROSSHAIR IS ON AN ENEMY</h3>
     <div style="display:flex;gap:8px">
       <button class="gbtn afbtn" data-a="on">ON — AUTO-FIRE</button>
@@ -250,7 +292,7 @@
   </div>
   <button class="gbtn" id="boardbtn" style="margin-bottom:10px">🏆 LEADERBOARD</button>
   <button class="gbtn gold" id="startbtn">▶ START MISSION</button>
-  <div class="helpline">📱 Phone: touch the left side and the stick appears under your thumb — push to move · drag right side to look — full 360°, up & down · FIRE / 💣 / JUMP buttons.<br>🖥 Desktop: WASD moves · click the game for pointer-lock mouse look (drag-look works too) · click or SPACE fires · B bomb · SHIFT jump.<br>MARZ + LUNC on this page are POINTS only.</div>
+  <div class="helpline">📱 Phone: touch the left side and the stick appears under your thumb — push to move · drag right side to look — full 360°, up & down · FIRE / 💣 / JUMP buttons · 📷 VIEW switches between seeing your trooper and seeing through his eyes · 🔭 SCOPE zooms down the barrel.<br>🖥 Desktop: WASD moves · click the game for pointer-lock mouse look (drag-look works too) · click or SPACE fires · B bomb · SHIFT jump · V switches view · F or hold right-click for the scope.<br>🔺 A red chevron at the screen edge means a hostile is close but off-screen — at the bottom edge he's BEHIND you. Turn!<br>MARZ + LUNC on this page are POINTS only.</div>
 </div>
 
 <div class="screen" id="end">
@@ -1321,6 +1363,135 @@ const SFX={ shot(){beep(720,.09,'square',.06,-560); beep(180,.12,'sawtooth',.05,
   boom(){beep(70,.5,'sawtooth',.12,-40); noiseHit(.5,280,.22);}, pickup(){beep(880,.09,'sine',.05,320);}, orb(){beep(660,.4,'sine',.07,660);},
   pulse(){beep(52,.26,'sine',.085,-8); setTimeout(()=>beep(47,.2,'sine',.055,-6),190);} };
 
+/* ---------------- camera views + scope (Dec 23, 2026) ----------------
+   Tom asked for the multi-view setup: SEE YOUR TROOPER (third person),
+   THROUGH HIS EYES (first person), and DOWN THE BARREL (the scope, in
+   either view). The 📷 VIEW button / V key cycles the first two; the
+   🔭 SCOPE button / F key / hold right-mouse zooms. Scoping always
+   renders from the eyes — that is what "down the barrel" means —
+   whatever the base view. The view choice is saved on this device. */
+let viewMode='fp';
+try{ if(localStorage.getItem('irView')==='tp') viewMode='tp'; }catch(e){}
+let scopeToggle=false, scopeHold=false;
+const scopeEff=()=>scopeToggle||scopeHold;
+const effFP=()=>viewMode==='fp'||scopeEff();
+const scopeOvEl=document.getElementById('scopeov'), crossEl=document.getElementById('cross'),
+      btnScopeEl=document.getElementById('btnscope');
+function paintViewBtns(){ document.querySelectorAll('.viewbtn').forEach(b=>b.classList.toggle('sel',b.dataset.v===viewMode)); }
+function setView(m){ viewMode=(m==='tp')?'tp':'fp';
+  try{ localStorage.setItem('irView',viewMode); }catch(e){} paintViewBtns(); }
+function cycleView(){ setView(viewMode==='fp'?'tp':'fp'); }
+function setScope(v){ scopeToggle=!!v; btnScopeEl.classList.toggle('on',scopeEff()); }
+
+/* The trooper you see in third person — a Mars-suited figure built from
+   the game's own materials (NOT one of the creature builders): rust
+   suit, chest plate, helmet with a gold visor, backpack tanks, rifle
+   carried at the ready. Legs and the free arm swing with the walk bob;
+   the rifle arm stays up on the gun. Origin at the ground between the
+   feet; rotation.y = yaw faces him along the look direction. */
+const playerFig=new THREE.Group();
+const figParts={};
+{
+  const suit=new THREE.MeshStandardMaterial({color:0xb05a28,roughness:.92});
+  const suitD=new THREE.MeshStandardMaterial({color:0x7a3c1c,roughness:.95});
+  const plateM=new THREE.MeshStandardMaterial({color:0x4a4f55,roughness:.4,metalness:.75});
+  const visorM=new THREE.MeshStandardMaterial({color:0xf5c542,roughness:.18,metalness:.7,emissive:0x694d00,emissiveIntensity:.6});
+  const bootM=new THREE.MeshStandardMaterial({color:0x2e2018,roughness:.95});
+  const mk=(geo,mat,x,y,z,parent)=>{ const m=new THREE.Mesh(geo,mat);
+    m.position.set(x,y,z); m.castShadow=true; (parent||playerFig).add(m); return m; };
+  const legGeo=new THREE.BoxGeometry(.15,.8,.17); legGeo.translate(0,-.38,0);
+  figParts.legL=mk(legGeo,suitD,-.13,.84,0); figParts.legR=mk(legGeo,suitD,.13,.84,0);
+  mk(new THREE.BoxGeometry(.17,.1,.27),bootM,0,-.78,-.03,figParts.legL);
+  mk(new THREE.BoxGeometry(.17,.1,.27),bootM,0,-.78,-.03,figParts.legR);
+  mk(new THREE.BoxGeometry(.46,.6,.26),suit,0,1.14,0);                    /* torso */
+  mk(new THREE.BoxGeometry(.4,.42,.07),plateM,0,1.18,-.16);               /* chest plate */
+  mk(new THREE.BoxGeometry(.3,.2,.24),suitD,0,.86,0);                     /* hips / belt */
+  const armGeo=new THREE.BoxGeometry(.12,.62,.13); armGeo.translate(0,-.28,0);
+  figParts.armL=mk(armGeo,suit,-.31,1.4,0);                               /* free arm — swings */
+  const armR=mk(armGeo,suit,.31,1.4,0); armR.rotation.x=-1.15;            /* rifle arm — up on the gun */
+  const foreR=mk(new THREE.BoxGeometry(.11,.4,.12),suitD,.31,1.28,-.3); foreR.rotation.x=-.5;
+  mk(new THREE.SphereGeometry(.175,14,12),plateM,0,1.63,0);               /* helmet */
+  mk(new THREE.BoxGeometry(.21,.09,.06),visorM,0,1.65,-.15);              /* gold visor */
+  mk(new THREE.BoxGeometry(.34,.46,.15),suitD,0,1.2,.21);                 /* backpack */
+  const tankGeo=new THREE.CylinderGeometry(.055,.055,.4,8);
+  mk(tankGeo,plateM,-.1,1.24,.31); mk(tankGeo,plateM,.1,1.24,.31);        /* air tanks */
+  const rifle=new THREE.Group();
+  const recv=new THREE.Mesh(new THREE.BoxGeometry(.07,.12,.44),M.darkMetal); rifle.add(recv);
+  const brl=new THREE.Mesh(new THREE.CylinderGeometry(.02,.02,.32,8),M.darkMetal);
+  brl.rotation.x=Math.PI/2; brl.position.set(0,.03,-.36); rifle.add(brl);
+  const mag=new THREE.Mesh(new THREE.BoxGeometry(.045,.15,.08),M.darkMetal);
+  mag.position.set(0,-.12,.02); mag.rotation.x=.25; rifle.add(mag);
+  rifle.traverse(m=>{ m.castShadow=true; });
+  rifle.position.set(.24,1.3,-.34); playerFig.add(rifle);
+  playerFig.visible=false;
+  scene.add(playerFig);
+}
+function updatePlayerFig(moving){
+  const tp=G.screen==='play'&&!effFP();
+  playerFig.visible=tp;
+  if(!tp) return;
+  playerFig.position.set(player.pos.x,player.pos.y,player.pos.z);
+  playerFig.rotation.y=G.yaw;
+  const sw=moving?Math.sin(G.bobT)*.5:0;
+  figParts.legL.rotation.x=sw; figParts.legR.rotation.x=-sw;
+  figParts.armL.rotation.x=-sw*.7;
+}
+
+/* ---------------- behind-you awareness (Dec 23, 2026) ----------------
+   Tom: hostiles "come up behind you" with no warning. Three layers:
+   (1) EDGE CHEVRONS — a red chevron pinned to the screen edge points at
+   every live hostile within 18 m that is OFF-screen; behind you lands
+   at the bottom edge, pointing down: turn around. Nearer = bigger and
+   brighter. (2) Radar dots for close hostiles get a pulsing halo (see
+   drawMinimap). (3) A low audio chitter when something closes in
+   behind the shoulders, throttled, through the same WebAudio kit as
+   everything else — the mute toggle still silences it. */
+SFX.warn=function(){ beep(86,.13,'sawtooth',.055,-34); noiseHit(.1,340,.05);
+  setTimeout(()=>beep(74,.15,'sawtooth',.05,-26),110); };
+const ewLayer=document.getElementById('edgewarn');
+const ewPool=[];
+let lastWarn=[];
+function updateEdgeWarn(){
+  const W=innerWidth,H=innerHeight,cx=W/2,cy=H/2,rx=W*.44,ry=H*.40;
+  const found=[];
+  if(G.screen==='play'){
+    for(const e of enemies){ if(e.dead) continue;
+      const dx=e.x-player.pos.x, dz=e.z-player.pos.z;
+      const d=Math.hypot(dx,dz); if(d>18||d<.8) continue;
+      const rel=angWrap(G.yaw-Math.atan2(-dx,-dz));
+      if(Math.abs(rel)<.62) continue;   /* ahead and on-screen — you can see him */
+      found.push({rel,d});
+    }
+    found.sort((a,b)=>a.d-b.d);
+    found.length=Math.min(found.length,6);
+  }
+  lastWarn=found;
+  for(let i=0;i<found.length;i++){
+    let el=ewPool[i];
+    if(!el){ el=document.createElement('div'); el.className='ewarn'; ewLayer.appendChild(el); ewPool[i]=el; }
+    const f=found[i];
+    const x=cx+Math.sin(f.rel)*rx, y=cy-Math.cos(f.rel)*ry;
+    el.style.display='block';
+    el.style.transform=`translate(${x-12}px,${y-12}px) rotate(${f.rel}rad) scale(${.8+.45*(1-f.d/18)})`;
+    el.style.opacity=.5+.5*(1-f.d/18);
+  }
+  for(let i=found.length;i<ewPool.length;i++) if(ewPool[i]) ewPool[i].style.display='none';
+}
+let warnT=0;
+function updateWarnAudio(dt){
+  warnT-=dt; if(warnT>0) return;
+  let bd=1e9;
+  if(G.screen==='play'){
+    for(const e of enemies){ if(e.dead) continue;
+      const dx=e.x-player.pos.x, dz=e.z-player.pos.z;
+      const d=Math.hypot(dx,dz); if(d>10) continue;
+      const rel=angWrap(G.yaw-Math.atan2(-dx,-dz));
+      if(Math.abs(rel)>1.85&&d<bd) bd=d;   /* behind the shoulders */
+    }
+  }
+  if(bd<1e8){ SFX.warn(); warnT=clamp(bd*.13,.55,1.2); } else warnT=.3;
+}
+
 /* ---------------- projectiles / particles (pooled) ---------------- */
 const cometGeo=new THREE.SphereGeometry(.075,10,8);
 const cometMat=new THREE.MeshBasicMaterial({color:0x7cc2ff});
@@ -1594,6 +1765,8 @@ function hurtPlayer(dmg){
   shake=Math.min(.5,shake+.22);
   document.getElementById('vig').style.opacity=.9;
   if(G.hp<=0){ G.hp=0; G.screen='dead';
+    setScope(false); scopeHold=false; scopeOvEl.style.display='none'; crossEl.style.display='';
+    playerFig.visible=false; updateEdgeWarn();
     const dsc=finalScore();
     document.getElementById('deadscore').innerHTML='SCORE <b style="color:#ffd968">'+dsc+'</b> · ⏱ '+fmtTime(G.time)+
       '<br>☠ '+G.kills+' kills before the fall';
@@ -1606,7 +1779,10 @@ function hurtPlayer(dmg){
 /* ---------------- input ---------------- */
 const keys={};
 addEventListener('keydown',e=>{ keys[e.key.toLowerCase()]=true;
-  if(e.key===' '){ e.preventDefault(); keys['fire']=true; } });
+  if(e.key===' '){ e.preventDefault(); keys['fire']=true; }
+  /* camera views (Dec 23, 2026): V cycles trooper/eyes, F toggles the scope */
+  if(G.screen==='play'&&e.key.toLowerCase()==='v') cycleView();
+  if(G.screen==='play'&&e.key.toLowerCase()==='f') setScope(!scopeToggle); });
 addEventListener('keyup',e=>{ keys[e.key.toLowerCase()]=false;
   if(e.key===' ') keys['fire']=false; });
 const stick={active:false,id:-1,dx:0,dy:0,cx:0,cy:0};
@@ -1643,9 +1819,18 @@ let aimAng=9, crossOn=false; /* per-frame crosshair picture (radians to the
    read by queueLook — input-side, so a drag near a body simply travels less
    far; the crosshair never moves on its own. */
 let slowF=1;
-const LOOK={ yawBase:.0030, pitchBase:.0044, gain:22, accel:34,
-  maxRateYaw:2.9, maxRatePitch:2.6, capYaw:.055, capPitch:.05,
-  qMaxYaw:.9, qMaxPitch:.55 };
+/* Dec 23, 2026 — SECOND smoothing pass (Tom, playing the shipped build:
+   "spinning around"). The velocity model stayed, but its numbers were
+   still hot: a 2.9 rad/s rate cap is 166°/s, and a hard flick could bank
+   0.9 rad of queue that kept gliding long after the thumb stopped — the
+   view felt like it was spinning on its own. Everything is turned down:
+   less angle per drag pixel, a shorter queue, a slower top rate and
+   gentler acceleration, so a flick is a quick controlled swing that
+   settles, and ordinary drags track the thumb. CALM (the default) is
+   calmer still via the SENS scale. */
+const LOOK={ yawBase:.0026, pitchBase:.0038, gain:16, accel:26,
+  maxRateYaw:2.15, maxRatePitch:1.95, capYaw:.042, capPitch:.04,
+  qMaxYaw:.62, qMaxPitch:.42 };
 let qYaw=0, qPitch=0, vYaw=0, vPitch=0;
 function queueLook(dx,dy,mouse){
   /* PRECISION AIM: while FIRE is held, the same drag travels ~35% as far —
@@ -1758,6 +1943,14 @@ function bindControls(){
   bf.addEventListener('mousedown',e=>{ e.preventDefault(); fireHeld=true; });
   bf.addEventListener('mouseup',()=>fireHeld=false);
   on(bb,v=>{ if(v) bombQueued=true; }); on(bj,v=>{ if(v) jumpQueued=true; });
+  /* VIEW + SCOPE buttons (Dec 23, 2026) — taps, via the same binder */
+  const bv=document.getElementById('btnview'), bs=document.getElementById('btnscope');
+  on(bv,v=>{ if(v) cycleView(); });
+  on(bs,v=>{ if(v) setScope(!scopeToggle); });
+  /* hold right-mouse = scope on desktop; the context menu stays ours */
+  addEventListener('contextmenu',e=>{ if(G.screen==='play') e.preventDefault(); });
+  addEventListener('mousedown',e=>{ if(e.button===2){ scopeHold=true; btnScopeEl.classList.add('on'); } });
+  addEventListener('mouseup',e=>{ if(e.button===2){ scopeHold=false; btnScopeEl.classList.toggle('on',scopeEff()); } });
 }
 
 /* ---------------- HUD ---------------- */
@@ -1812,11 +2005,18 @@ function drawMinimap(){
   x2.strokeStyle='rgba(255,190,120,.28)'; x2.lineWidth=1;
   for(const rr2 of [.33,.66,.98]){ x2.beginPath(); x2.arc(W/2,H/2,Math.min(W,H)/2*rr2,0,7); x2.stroke(); }
   x2.beginPath(); x2.moveTo(W/2,0); x2.lineTo(W/2,H); x2.moveTo(0,H/2); x2.lineTo(W,H/2); x2.stroke();
-  /* 🟠 enemies — every living enemy at its live position */
+  /* 🟠 enemies — every living enemy at its live position. Dec 23, 2026:
+     a hostile within 14 m also gets a pulsing halo and a bigger, brighter
+     dot, so "close" reads at a glance — the range that matters. */
   lastMapEnemyDots=0;
+  const mt=performance.now()/1000;
   for(const e of enemies){ if(e.dead) continue; lastMapEnemyDots++;
-    x2.fillStyle='#ff8c1a'; x2.strokeStyle='rgba(24,10,0,.85)'; x2.lineWidth=.8;
-    x2.beginPath(); x2.arc(MX(e.x),MY(e.z),2.3,0,7); x2.fill(); x2.stroke(); }
+    const ex=MX(e.x), ey=MY(e.z);
+    const pd=Math.hypot(e.x-player.pos.x,e.z-player.pos.z);
+    if(pd<14){ x2.strokeStyle=`rgba(255,70,30,${.55+.35*Math.sin(mt*6)})`; x2.lineWidth=1.6;
+      x2.beginPath(); x2.arc(ex,ey,4.6,0,7); x2.stroke(); }
+    x2.fillStyle=pd<14?'#ffa63d':'#ff8c1a'; x2.strokeStyle='rgba(24,10,0,.85)'; x2.lineWidth=.8;
+    x2.beginPath(); x2.arc(ex,ey,pd<14?3:2.3,0,7); x2.fill(); x2.stroke(); }
   /* 🔴 THE END — the orb, pulsing */
   const t=performance.now()/1000, pr=4.6+Math.sin(t*3.4)*1.5;
   x2.fillStyle='rgba(255,45,45,.28)';
@@ -2023,11 +2223,12 @@ let spawned=SPAWN_TABLE.map(()=>false);
 let pendingSpawns=[];   /* armed by a trigger, waiting for the ≥14 m bubble */
 function updatePlayer(dt){
   /* VELOCITY look application: the queued angle is delivered by a turn
-     rate that accelerates toward the queue's demand (gain 22/s, capped at
-     2.9 rad/s yaw / 2.6 rad/s pitch, accel 34 rad/s²) and the per-frame
-     rotation is HARD-CAPPED (0.055 rad yaw / 0.05 rad pitch) — so no frame
-     can lurch at any frame rate. When the rate would overshoot the queued
-     remainder, it settles exactly on it and stops: no spin-after-flick.
+     rate that accelerates toward the queue's demand (gain 16/s, capped at
+     2.15 rad/s yaw / 1.95 rad/s pitch, accel 26 rad/s² — the Dec 23, 2026
+     calmer numbers) and the per-frame rotation is HARD-CAPPED
+     (0.042 rad yaw / 0.04 rad pitch) — so no frame can lurch at any frame
+     rate. When the rate would overshoot the queued remainder, it settles
+     exactly on it and stops: no spin-after-flick.
      Pitch keeps its ±83° stops; queue + velocity drop at the stops. */
   /* STICKY AIM (Tom, Nov 12 — "I can't get a direct aim... it shoots on one
      side, and when I move a tiny drop it shoots on the other side"): find
@@ -2177,11 +2378,33 @@ function updatePlayer(dt){
   manageActivations();
   /* orb */
   if(!G.orbTaken&&G.kills>=G.total&&Math.hypot(player.pos.x-0,player.pos.z+40)<1.8) completeMission();
-  /* camera (screen shake rides on top, decaying) */
+  /* camera (screen shake rides on top, decaying) — Dec 23, 2026: the
+     camera is view-aware. FIRST PERSON (and the scope, in any view) sits
+     at the eyes exactly as before. THIRD PERSON rides behind and above
+     the trooper, looking through him down the aim line, so the centred
+     crosshair still means the shot; the camera is clamped inside the
+     world and lifted over the ground so it can't be swallowed. */
   shake=Math.max(0,shake-dt*1.5);
-  camera.position.set(player.pos.x+(Math.random()-.5)*shake*.14,
-    player.pos.y+1.62+Math.sin(G.bobT)*.028+(Math.random()-.5)*shake*.1, player.pos.z);
-  camera.rotation.order='YXZ'; camera.rotation.y=G.yaw; camera.rotation.x=G.pitch;
+  const shX=(Math.random()-.5)*shake*.14, shY=(Math.random()-.5)*shake*.1;
+  const eyeY=player.pos.y+1.62+Math.sin(G.bobT)*.028;
+  if(effFP()){
+    camera.position.set(player.pos.x+shX, eyeY+shY, player.pos.z);
+    camera.rotation.order='YXZ'; camera.rotation.y=G.yaw; camera.rotation.x=G.pitch;
+  } else {
+    const fx2=-Math.sin(G.yaw), fz2=-Math.cos(G.yaw);
+    const cxp=clamp(player.pos.x-fx2*4.3,-11.4,11.4), czp=clamp(player.pos.z-fz2*4.3,-46,38);
+    const cyp=Math.max(player.pos.y+2.05, groundAt(cxp,czp,false)+.5);
+    camera.position.set(cxp+shX, cyp+shY, czp);
+    const cp2=Math.cos(G.pitch);
+    camera.lookAt(player.pos.x+fx2*cp2*12, eyeY+Math.sin(G.pitch)*12, player.pos.z+fz2*cp2*12);
+  }
+  /* scope zoom: the field of view glides to the glass and back */
+  const fovT=scopeEff()?30:(viewMode==='tp'?74:72);
+  if(Math.abs(camera.fov-fovT)>.05){ camera.fov+=(fovT-camera.fov)*Math.min(1,dt*11);
+    camera.updateProjectionMatrix(); }
+  scopeOvEl.style.display=scopeEff()?'block':'none';
+  crossEl.style.display=scopeEff()?'none':'';
+  updatePlayerFig(moving);
   viewModel.position.set(VM_BASE.x+Math.cos(G.bobT*.5)*.006*(moving?1:0),
     VM_BASE.y+Math.sin(G.bobT)*.012*(moving?1:0), VM_BASE.z);
   const rf=viewModel.userData.rifle; rf.position.z+=((-.55)-rf.position.z)*Math.min(1,dt*11);
@@ -2231,6 +2454,8 @@ function updateShots(dt){
 function finalScore(){ return Math.round(G.lunc + G.frg*10 + G.kills*IRSET.killPoints + Math.max(0,600-G.time*2)); }
 function completeMission(){
   G.orbTaken=true; G.screen='end'; SFX.orb();
+  setScope(false); scopeHold=false; scopeOvEl.style.display='none'; crossEl.style.display='';
+  playerFig.visible=false; updateEdgeWarn();
   const sc=finalScore();
   $('endscore').innerHTML='SCORE <b style="color:#ffd968">'+sc+'</b> · ⏱ '+fmtTime(G.time)+
     '<br>☠ '+G.kills+' kills · FRG '+G.frg.toFixed(1)+' pts · LUNC '+Math.round(G.lunc)+' pts'+
@@ -2651,6 +2876,8 @@ function paintAutoFire(){ document.querySelectorAll('.afbtn').forEach(b=>b.class
 document.querySelectorAll('.afbtn').forEach(b=>b.onclick=()=>{ autoFireOn=b.dataset.a==='on';
   try{ localStorage.setItem('irAutofire',autoFireOn?'1':'0'); }catch(e){} paintAutoFire(); });
 paintAutoFire();
+document.querySelectorAll('.viewbtn').forEach(b=>b.onclick=()=>setView(b.dataset.v));
+paintViewBtns();
 $('addr').addEventListener('keydown',e=>{ if(e.key==='Enter') lookupNFT($('addr').value); e.stopPropagation(); });
 /* mute toggle — silences beeps, noise, wind and the tension pulse */
 function paintMute(){ $('mutebtn').textContent=muted?'🔇':'🔊'; }
@@ -2693,6 +2920,7 @@ function animate(){
     if(pulseT<=0){ pulseT=1.15;
       for(const e of enemies){ if(!e.dead&&!e.hold&&Math.hypot(e.x-player.pos.x,e.z-player.pos.z)<13){ SFX.pulse(); break; } } }
     drawMinimap();
+    updateEdgeWarn(); updateWarnAudio(dt);
     hudTick-=dt; if(hudTick<0){ hudTick=.25; updateHUD(); }
     if(G.hurtT>0){ G.hurtT-=dt; if(G.hurtT<=0) document.getElementById('vig').style.opacity=0; }
   } else if(G.poster){
@@ -2706,7 +2934,7 @@ function animate(){
     camera.lookAt(0,1.2,4);
     viewModel.visible=false;
   }
-  if(G.screen==='play') viewModel.visible=true;
+  if(G.screen==='play') viewModel.visible=effFP();   /* hands+rifle only from the eyes (or the scope) */
   updateDust(dt,t);   /* the air never sits still, on any screen */
   renderer.render(scene,camera);
   if(firstFrame){ firstFrame=false; document.getElementById('loadmsg').style.display='none'; }
@@ -2734,6 +2962,11 @@ window.__ir3d={ G, player, enemies, start:startGame, reset:resetGame,
   follow:()=>followOn, setFollow:v=>{ followOn=!!v; paintFollow(); },
   autoFire:()=>autoFireOn, setAutoFire:v=>{ autoFireOn=!!v; paintAutoFire(); },
   aimState:()=>({slowF, fireHeld, aimAng, crossOn, autoFire:autoFireOn}),
+  view:()=>({mode:viewMode, scoped:scopeEff(), effFP:effFP(), fov:Math.round(camera.fov*10)/10,
+    figVisible:playerFig.visible, vmVisible:viewModel.visible}),
+  setView:m=>setView(m), setScope:v=>setScope(v),
+  warn:()=>lastWarn.map(w=>({rel:Math.round(w.rel*100)/100, d:Math.round(w.d*10)/10})),
+  warnEls:()=>ewPool.map(el=>el?{display:el.style.display,transform:el.style.transform,opacity:el.style.opacity}:null),
   queue:(dx,dy)=>queueLook(dx,dy,false),
   stickPush:(dx,dy)=>{ stick.active=true; stick.dx=dx; stick.dy=dy; },
   stickOff:()=>{ stick.active=false; stick.dx=stick.dy=0; },
