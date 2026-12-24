@@ -54,14 +54,15 @@
   <div class="panel" id="gatePanel">
     <h2>🔐 OWNER SIGN-IN</h2>
     <p>This panel runs the Imperial Rising games (2D and 3D) day to day: adjust the leaderboards (view every entry, fix a score, delete an entry, clear a board) and change the games themselves — colors, difficulty, points and shop prices — from the Game Settings sections below. Changes save to the server and go live in the game on its next load; no developer and no redeploy needed. It unlocks <b>only</b> for the owner's wallet, and every action needs a wallet signature — there is no password and nothing here can move funds.</p>
-    <p class="note">Step 1: connect the owner wallet (the button opens your wallet app to approve). Step 2: sign the login message with Keplr (a signature, not a transaction — no fee). If you connected with Galaxy or LUNCDash, do the sign-in step in a browser with Keplr installed.</p>
+    <p class="note">Step 1: connect an owner wallet (the button opens your wallet app to approve). Step 2: sign in — two ways. <b>Keplr:</b> sign the login message (a signature, not a transaction — no fee). <b>Galaxy:</b> Galaxy's connection can't sign messages, so instead it approves a tiny proof transaction — 1 uluna sent from your wallet to itself, carrying a one-time login code in the memo. The uluna comes straight back to you; only the normal network fee is spent. LUNCDash can use either route.</p>
     <div class="wrow">
       <button class="gbtn" id="btnKeplr">🔗 KEPLR</button>
       <button class="gbtn" id="btnGalaxy">🌌 GALAXY</button>
       <button class="gbtn" id="btnDash">🚀 LUNCDASH</button>
     </div>
     <div class="wrow">
-      <button class="gbtn gold hidden" id="btnSignIn">✍️ SIGN IN WITH THIS WALLET</button>
+      <button class="gbtn gold hidden" id="btnSignIn">✍️ SIGN IN (KEPLR)</button>
+      <button class="gbtn gold hidden" id="btnSignInGalaxy">🌌 SIGN IN (GALAXY)</button>
       <button class="gbtn hidden" id="btnDisconnect">DISCONNECT</button>
     </div>
     <div id="status">No wallet connected.</div>
@@ -69,11 +70,21 @@
 
   <div class="panel hidden" id="sysPanel">
     <h2>⚙️ SYSTEM</h2>
-    <p class="note">Admin wallet: <span class="mono" id="sysWallet">—</span><br>
+    <p class="note">Owner wallet (primary): <span class="mono" id="sysWallet">—</span><br>
     New collection (in-game shop): <span class="mono" id="sysCollection">—</span></p>
   </div>
 
   <div id="boards" class="hidden">
+    <div class="panel" id="walletsPanel">
+      <h2>👛 OWNER WALLETS</h2>
+      <p class="note">Any wallet on this list can sign in to this panel — with the Keplr message sign-in, or the Galaxy proof transaction. Removing a wallet locks it out right away: its live sessions die on its next click. The last wallet on the list can never be removed.</p>
+      <div id="walletList"></div>
+      <div class="wrow">
+        <input class="txtin" id="newWalletAddr" placeholder="terra1… wallet address" style="flex:2;min-width:200px" spellcheck="false">
+        <button class="gbtn gold" id="btnAddWallet" style="flex:1">➕ ADD WALLET</button>
+      </div>
+      <div class="savemsg" id="walletMsg"></div>
+    </div>
     <div class="panel" id="settings-ir2d"></div>
     <div class="panel" id="settings-ir3d"></div>
     <div class="panel" id="board-ir2d"></div>
@@ -94,16 +105,19 @@
 'use strict';
 /* ================================================================
    JUSTIN'S — SET AT HANDOVER (the new-system config, Dec 23, 2026)
-   ADMIN_WALLET: Justin's wallet — given by Justin Dec 23, 2026.
-   It is (a) creator / minter / admin of the NEW Imperial Rising
-   collection and its payout wallet, and (b) the ONLY wallet this
-   panel unlocks for. The same address lives here, in both games,
-   and server-side (the router's built-in default in
-   client/api/luna-games.js; the IR_ADMIN_WALLET env var in Vercel
-   can override it). The server re-checks the signed-in wallet
-   against its own admin wallet on EVERY call, so this constant
-   alone never grants anything — the real credential is the
-   wallet's ADR-36 signature, verified server-side.
+   ADMIN_WALLETS: Justin's wallets — the main one given by Justin
+   Dec 23, 2026 (creator / minter / admin of the NEW Imperial
+   Rising collection and its payout wallet) plus a second wallet
+   he sent the same day. These are the seed for the server-side
+   OWNER LIST in the router (client/api/luna-games.js;
+   IR_ADMIN_WALLETS / IR_ADMIN_WALLET env vars in Vercel can
+   override the seed, and a signed-in owner can add / remove
+   wallets from the panel, which stores the list server-side).
+   The server re-checks the signed-in wallet against its own
+   live list on EVERY call, so these constants alone never grant
+   anything — the real credential is the wallet's ADR-36
+   signature (Keplr route) or its on-chain proof transaction
+   (Galaxy route), verified server-side.
    NEW_COLLECTION: the new Imperial Rising CW721 contract. Per
    the Dec 23, 2026 mint design it is instantiated from the
    dedicated Imperial Rising mint wallet (signer = minter =
@@ -111,7 +125,12 @@
    Justin). Empty = the in-game shops show previews with
    minting off.
    ================================================================ */
-var ADMIN_WALLET = 'terra13g4vp6jqvhnlq45krl689xfy9a0gpsmtugc49f'; /* Justin's — set at handover (his real wallet, Dec 23, 2026) */
+var ADMIN_WALLET = 'terra13g4vp6jqvhnlq45krl689xfy9a0gpsmtugc49f'; /* Justin's main wallet — set at handover (Dec 23, 2026) */
+var ADMIN_WALLETS = [
+  'terra13g4vp6jqvhnlq45krl689xfy9a0gpsmtugc49f', /* Justin's main wallet */
+  'terra180r6cqa9rmg80p9pznag9ryg6jlwl8dd3ml477'  /* Justin's second wallet (sent Dec 23, 2026) */
+]; /* client-side gate hint only — the server re-checks its own live owner list on EVERY call, so this list alone never grants anything */
+function isAdminAddr(a){ return !!a && ADMIN_WALLETS.indexOf(a) !== -1; }
 var NEW_COLLECTION = 'terra1rlw9hv9q78l48f87j7jrv2226cktjqq0uh4auxpfmy80ux3rtdhqlme4ml'; /* Justin's new collection (instantiated Dec 23, 2026, tx 1352DC26…62EC1) */
 
 var API = (location.hostname === 'luncdevstudio.com' || location.hostname.endsWith('.vercel.app'))
@@ -134,6 +153,7 @@ var CHAIN_ID = 'columbus-5';
 var GAME_TITLES = { 'imperial-rising-2d': '🎮 IMPERIAL RISING — 2D (Hold the Mars Colony)', 'imperial-rising-walker': '🥾 IMPERIAL RISING — 3D (Mars Walking Shooter)' };
 var sessionToken = null;      /* memory only — never stored */
 var walletAddr = '';
+var walletVia = '';           /* how the wallet connected: keplr | galaxy | luncdash */
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
@@ -142,15 +162,17 @@ function setStatus(m){ $('status').textContent = m; }
 
 /* ---------------- wallet connect (house kit) ---------------- */
 function paintGate(){
-  var isAdmin = !!walletAddr && walletAddr === ADMIN_WALLET;
+  var isAdmin = isAdminAddr(walletAddr);
   $('btnSignIn').classList.toggle('hidden', !isAdmin || !!sessionToken);
+  $('btnSignInGalaxy').classList.toggle('hidden', !isAdmin || !!sessionToken);
   $('btnDisconnect').classList.toggle('hidden', !walletAddr);
   if (!walletAddr) setStatus('No wallet connected.');
-  else if (isAdmin) setStatus(sessionToken ? '✅ Signed in as the admin wallet.' : '✅ Admin wallet connected: ' + shortAddr(walletAddr) + ' — now sign in (step 2).');
-  else setStatus('Connected: ' + shortAddr(walletAddr) + ' — this is not the admin wallet, so the panel stays locked. Disconnect and connect the owner wallet.');
+  else if (isAdmin) setStatus(sessionToken ? '✅ Signed in as an owner wallet.' : '✅ Owner wallet connected: ' + shortAddr(walletAddr) + ' — now sign in (step 2).');
+  else setStatus('Connected: ' + shortAddr(walletAddr) + ' — this is not an owner wallet, so the panel stays locked. Disconnect and connect an owner wallet.');
 }
-function adoptWallet(addr){
+function adoptWallet(addr, via){
   walletAddr = addr || '';
+  if (via) walletVia = via;
   paintGate();
 }
 if (window.LDWalletKit){
@@ -163,7 +185,7 @@ if (window.LDWalletKit){
   $('btnDisconnect').onclick = async function(){
     sessionToken = null;
     await LDWalletKit.disconnect();
-    walletAddr = '';
+    walletAddr = ''; walletVia = '';
     $('boards').classList.add('hidden'); $('sysPanel').classList.add('hidden');
     paintGate();
   };
@@ -173,7 +195,7 @@ if (window.LDWalletKit){
 
 /* ---------------- ADR-36 sign-in (Keplr signature) ---------------- */
 $('btnSignIn').onclick = async function(){
-  if (!walletAddr || walletAddr !== ADMIN_WALLET){ setStatus('Connect the admin wallet first.'); return; }
+  if (!isAdminAddr(walletAddr)){ setStatus('Connect an owner wallet first.'); return; }
   if (!window.keplr || !window.keplr.signArbitrary){ setStatus('⚠️ Keplr is not available in this browser — the sign-in signature needs Keplr. Open this page in a browser with Keplr installed.'); return; }
   try {
     setStatus('⏳ Asking the server for a login message…');
@@ -189,6 +211,126 @@ $('btnSignIn').onclick = async function(){
         pubKey: signed.pub_key.value, signature: signed.signature }) });
     var v = await vRes.json();
     if (!vRes.ok || !v.token) throw new Error(v.error || ('http ' + vRes.status));
+    sessionToken = v.token;
+    setStatus('✅ Signed in. Loading the boards…');
+    paintGate();
+    await loadBoards();
+  } catch (e) {
+    setStatus('⚠️ Sign-in failed: ' + (e && e.message ? e.message : e));
+  }
+};
+
+/* ---------------- proof-transaction sign-in (Galaxy) ----------------
+   Galaxy connects over WalletConnect, which passes transactions
+   but not message signing — so this route proves the wallet with a
+   tiny on-chain transaction instead: the server issues a one-time
+   challenge memo, the wallet signs a 1-uluna SELF-send carrying
+   it, and the server verifies the landed tx on the public LCD
+   before issuing the same session the Keplr route issues. The
+   tx pipeline below is the games' factory pattern, miniaturized
+   (hand-built protobuf, gas from LCD simulation, signDirect via
+   the house wallet kit, broadcast via the LCD). */
+var IR_LCD = 'https://terra-classic-lcd.publicnode.com';
+var IR_GAS_PRICE = 28.325; /* uluna per gas unit — the proven house rate */
+function pvVarint(n){ var out = []; var v = BigInt(n); do { var b = Number(v & 127n); v >>= 7n; if (v) b |= 128; out.push(b); } while (v); return out; }
+function pvTag(f, w){ return pvVarint(f * 8 + w); }
+function pvBytes(f, bytes){ return [].concat(pvTag(f, 2), pvVarint(bytes.length), bytes); }
+function pvStr(f, s){ return pvBytes(f, Array.prototype.slice.call(new TextEncoder().encode(s))); }
+function pvNum(f, n){ return [].concat(pvTag(f, 0), pvVarint(n)); }
+function pvAny(typeUrl, msgBytes){ return [].concat(pvStr(1, typeUrl), pvBytes(2, msgBytes)); }
+function b64Encode(bytes){ var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); }
+function b64Decode(b64){ var s = atob(b64 || ''); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+async function irLcd(path, opts){
+  var r = await fetch(IR_LCD + path, opts);
+  var j = await r.json().catch(function(){ return null; });
+  if (!r.ok) throw new Error('chain read failed (' + r.status + ')');
+  return j;
+}
+/* Sign + broadcast a self-send of amountUluna uluna with the given
+   memo from the connected wallet; resolves the tx hash once the tx
+   is confirmed in a block (or once the broadcast is accepted). */
+async function irProofTx(amountUluna, memo){
+  var provider = window.LDWalletKit ? LDWalletKit.provider() : null;
+  if (!provider || !provider.signDirect) throw new Error('no signing wallet connected');
+  var from = walletAddr;
+  if (!from) throw new Error('no wallet connected');
+  if (provider.enable) { try { await provider.enable(CHAIN_ID); } catch (e) {} }
+  var acctJ = await irLcd('/cosmos/auth/v1beta1/accounts/' + from);
+  var acct = acctJ && acctJ.account;
+  if (!acct) throw new Error('account read failed');
+  var pubB64 = (acct.pub_key && acct.pub_key.key) || null;
+  if (!pubB64 && provider.getKey){
+    var key = await provider.getKey(CHAIN_ID);
+    if (key && key.pubKey) pubB64 = b64Encode(key.pubKey);
+  }
+  if (!pubB64) throw new Error('your wallet has no public key on-chain yet — make any small transaction in the wallet app once, then try again');
+  var sequence = String(acct.sequence || '0'), accountNumber = String(acct.account_number || '0');
+  var coin = [].concat(pvStr(1, 'uluna'), pvStr(2, String(amountUluna)));
+  var sendMsg = [].concat(pvStr(1, from), pvStr(2, from), pvBytes(3, coin));
+  var bodyBytes = new Uint8Array([].concat(pvBytes(1, pvAny('/cosmos.bank.v1beta1.MsgSend', sendMsg)), pvStr(2, memo || '')));
+  var pubAny = pvAny('/cosmos.crypto.secp256k1.PubKey', pvBytes(1, Array.prototype.slice.call(b64Decode(pubB64))));
+  var modeInfo = pvBytes(1, pvNum(1, 1)); /* ModeInfo{single:{mode:1 SIGN_MODE_DIRECT}} */
+  var signerInfo = [].concat(pvBytes(1, pubAny), pvBytes(2, modeInfo), pvNum(3, sequence));
+  function buildAuth(gas, feeAmt){
+    var feeCoin = [].concat(pvStr(1, 'uluna'), pvStr(2, String(feeAmt)));
+    var fee = [].concat(pvBytes(1, feeCoin), pvNum(2, gas));
+    return new Uint8Array([].concat(pvBytes(1, signerInfo), pvBytes(2, fee)));
+  }
+  var gas = 300000;
+  try {
+    var simAuth = buildAuth(3000000, 0);
+    var simRaw = new Uint8Array([].concat(pvBytes(1, Array.prototype.slice.call(bodyBytes)), pvBytes(2, Array.prototype.slice.call(simAuth)), pvBytes(3, Array.prototype.slice.call(new Uint8Array(65)))));
+    var sim = await irLcd('/cosmos/tx/v1beta1/simulate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tx_bytes: b64Encode(Array.prototype.slice.call(simRaw)) }) });
+    var used = sim && sim.gas_info && Number(sim.gas_info.gas_used);
+    if (used) gas = Math.ceil(used * 1.4);
+  } catch (e) { /* the fallback stands */ }
+  var feeAmt = Math.ceil(gas * IR_GAS_PRICE);
+  var authBytes = buildAuth(gas, feeAmt);
+  var signed = await provider.signDirect(CHAIN_ID, from, { bodyBytes: bodyBytes, authInfoBytes: authBytes, chainId: CHAIN_ID, accountNumber: accountNumber });
+  var sigB64 = (signed.signature && signed.signature.signature) || signed.signature;
+  var sigBytes = b64Decode(sigB64);
+  var raw = new Uint8Array([].concat(pvBytes(1, Array.prototype.slice.call(signed.signed.bodyBytes)), pvBytes(2, Array.prototype.slice.call(signed.signed.authInfoBytes)), pvBytes(3, Array.prototype.slice.call(sigBytes))));
+  var out = await irLcd('/cosmos/tx/v1beta1/txs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tx_bytes: b64Encode(Array.prototype.slice.call(raw)), mode: 'BROADCAST_MODE_SYNC' }) });
+  var tr = out && out.tx_response;
+  if (!tr) throw new Error('broadcast failed');
+  if (typeof tr.code === 'number' && tr.code !== 0) throw new Error('chain rejected the proof transaction (code ' + tr.code + ')');
+  var digest = await crypto.subtle.digest('SHA-256', raw);
+  var hash = Array.prototype.map.call(new Uint8Array(digest), function(b){ return b.toString(16).padStart(2, '0'); }).join('').toUpperCase();
+  for (var i = 0; i < 10; i++){
+    try {
+      var got = await irLcd('/cosmos/tx/v1beta1/txs/' + hash);
+      var gtr = got && got.tx_response;
+      if (gtr && gtr.height){ if (typeof gtr.code === 'number' && gtr.code !== 0) throw new Error('proof transaction failed on-chain (code ' + gtr.code + ')'); return hash; }
+    } catch (e) { if (e && /failed on-chain/.test(e.message)) throw e; }
+    await new Promise(function(r){ setTimeout(r, 3000); });
+  }
+  return hash; /* broadcast accepted; the server's verify retries cover the indexing lag */
+}
+$('btnSignInGalaxy').onclick = async function(){
+  if (!isAdminAddr(walletAddr)){ setStatus('Connect an owner wallet first.'); return; }
+  var provider = window.LDWalletKit ? LDWalletKit.provider() : null;
+  if (!provider || !provider.signDirect){ setStatus('⚠️ No signing wallet is connected — connect Galaxy (or LUNCDash) first.'); return; }
+  try {
+    setStatus('⏳ Asking the server for a one-time login code…');
+    var chRes = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'txchallenge', address: walletAddr }) });
+    var ch = await chRes.json();
+    if (!chRes.ok || !ch.memo) throw new Error(ch.error || ('http ' + chRes.status));
+    setStatus('⏳ Approve the proof payment in your wallet — ' + (ch.amountUluna || '1') + ' uluna to YOURSELF (it comes straight back; only the network fee is spent)…');
+    var hash = await irProofTx(ch.amountUluna || '1', ch.memo);
+    setStatus('⏳ Proof sent — waiting for confirmation…');
+    var v = null, lastErr = null;
+    for (var attempt = 0; attempt < 6; attempt++){
+      var vRes = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'txverify', address: walletAddr, txHash: hash }) });
+      v = await vRes.json().catch(function(){ return {}; });
+      if (vRes.ok && v.token) break;
+      lastErr = new Error(v.error || ('http ' + vRes.status));
+      if (vRes.status !== 502) throw lastErr;   /* 502 = the chain read lagged; the challenge is NOT burned, so retry */
+      v = null;
+      await new Promise(function(r){ setTimeout(r, 4000); });
+    }
+    if (!v || !v.token) throw lastErr || new Error('sign-in failed');
     sessionToken = v.token;
     setStatus('✅ Signed in. Loading the boards…');
     paintGate();
@@ -221,6 +363,15 @@ function renderBoards(data){
   $('sysWallet').textContent = data.wallet || ADMIN_WALLET;
   $('sysCollection').textContent = NEW_COLLECTION ? NEW_COLLECTION : 'not set yet — in-game shops show previews, minting off';
   $('sysPanel').classList.remove('hidden');
+  var wallets = data.wallets || (data.wallet ? [data.wallet] : []);
+  $('walletList').innerHTML = wallets.length
+    ? wallets.map(function(w){
+        return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px dashed rgba(255,150,80,.2)">' +
+          '<span class="mono">' + esc(w) + (w === walletAddr ? ' <b style="color:#ffd968">(this wallet)</b>' : '') + '</span>' +
+          (wallets.length > 1 ? '<button class="gbtn mini danger" data-removewallet="' + esc(w) + '">REMOVE</button>' : '<span class="note">last wallet — cannot be removed</span>') +
+          '</div>';
+      }).join('')
+    : '<p class="note">No wallets on the list.</p>';
   Object.keys(GAME_TITLES).forEach(function(game){
     var g = data.games[game] || { players: 0, all: [], week: [] };
     var el = $('board-' + (game === 'imperial-rising-2d' ? 'ir2d' : 'ir3d'));
@@ -233,7 +384,7 @@ function renderBoards(data){
   });
   var audit = data.audit || [];
   $('auditList').innerHTML = audit.length
-    ? audit.map(function(a){ return '<div>' + esc(a.at || '') + ' — <b>' + esc(a.action) + '</b> · ' + esc(a.game || '') + (a.playerId ? ' · <span class="mono">' + esc(a.playerId) + '</span>' : '') + (a.score != null ? ' → ' + Number(a.score).toLocaleString() : '') + (a.archived != null ? ' · archived ' + a.archived + ' players' : '') + '</div>'; }).join('')
+    ? audit.map(function(a){ return '<div>' + esc(a.at || '') + ' — <b>' + esc(a.action) + '</b> · ' + esc(a.game || '') + (a.playerId ? ' · <span class="mono">' + esc(a.playerId) + '</span>' : '') + (a.wallet ? ' · <span class="mono">' + esc(a.wallet) + '</span>' : '') + (a.score != null ? ' → ' + Number(a.score).toLocaleString() : '') + (a.archived != null ? ' · archived ' + a.archived + ' players' : '') + '</div>'; }).join('')
     : '<p class="note">Nothing yet.</p>';
   $('boards').classList.remove('hidden');
 }
@@ -360,8 +511,37 @@ document.addEventListener('input', function(e){
     if (picker) picker.value = t.value;
   }
 });
+$('btnAddWallet').onclick = async function(){
+  var addr = ($('newWalletAddr').value || '').trim();
+  var msg = $('walletMsg');
+  if (!/^terra1[0-9a-z]{38}$/.test(addr)){ msg.textContent = '⚠️ That does not look like a Terra Classic wallet address (terra1…).'; return; }
+  msg.textContent = '⏳ Adding…';
+  try {
+    renderBoards(await apiCall({ method: 'POST', body: JSON.stringify({ action: 'addWallet', address: addr }) }));
+    $('newWalletAddr').value = '';
+    var m2 = $('walletMsg');
+    if (m2) m2.textContent = '✅ Added — that wallet can sign in to this panel now.';
+  } catch (e) {
+    if (String(e && e.message) !== 'unauthorized') msg.textContent = '⚠️ Add failed: ' + (e && e.message ? e.message : e);
+  }
+};
 document.addEventListener('click', async function(e){
   var t = e.target;
+  var rmWalletBtn = t.closest ? t.closest('[data-removewallet]') : null;
+  if (rmWalletBtn){
+    var rw = rmWalletBtn.getAttribute('data-removewallet');
+    if (!confirm('Remove this wallet from the owner list?\n\n' + rw + '\n\nIt will no longer be able to sign in, and if it is signed in right now its session dies on its next click. This is recorded in the audit list.')) return;
+    if (!confirm('Really remove ' + rw + '?')) return;
+    rmWalletBtn.disabled = true;
+    try {
+      renderBoards(await apiCall({ method: 'POST', body: JSON.stringify({ action: 'removeWallet', address: rw }) }));
+      var wm = $('walletMsg');
+      if (wm) wm.textContent = '✅ Removed — that wallet is locked out now.';
+    } catch (err) {
+      if (String(err && err.message) !== 'unauthorized') alert('Remove failed: ' + (err && err.message ? err.message : err));
+    }
+    return;
+  }
   var saveBtn = t.closest ? t.closest('[data-setsave]') : null;
   var resetBtn = t.closest ? t.closest('[data-setreset]') : null;
   if (saveBtn){
@@ -405,7 +585,7 @@ $('btnRefresh').onclick = async function(){ try { await loadBoards(); } catch (e
 $('btnSignOut').onclick = async function(){
   sessionToken = null;
   if (window.LDWalletKit) await LDWalletKit.disconnect();
-  walletAddr = '';
+  walletAddr = ''; walletVia = '';
   $('boards').classList.add('hidden'); $('sysPanel').classList.add('hidden');
   paintGate();
 };
