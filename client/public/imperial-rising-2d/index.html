@@ -887,21 +887,22 @@ const fromZ = z => 6 + (12 - z) / 0.42;
 /* ================= 3D zombie builder (old art's colours, CS articulation) ================= */
 /* =====================================================================
    IMPERIAL RISING — 2D GAME: Mars creature enemy builder
-   Prepared Dec 24, 2026 — NOT YET APPLIED (see README.md).
-
-   APPLY: in client/public/imperial-rising-2d/index.html, replace the
-   whole span from
-       const ZSKIN = { ... }
-   through the end of
-       function buildZombieMesh(z){ ... }
-   (that span contains ZSKIN, ZCOAT, pantsMatShared, darkMatShared,
-   eyeMatShared, barBgMat, barFgMat and buildZombieMesh) with the code
-   below. The block sits between the coordinate-mapping helpers
-   (toX/toZ/toY) and the "audio (unchanged)" section. Before applying,
-   grep the file for ZSKIN / ZCOAT / buildZombieMesh outside this span
-   to confirm the only other references are the two call sites
-   (spawnZombie and the menu ambient horde), which keep working
-   because the function name is unchanged.
+   VISUAL UPGRADE — Dec 24, 2026. Tom, after playing the first
+   creature pass: the creatures "look really crappy" — smooth
+   low-segment primitives, flat colours, no surface texture, tiny
+   glow-dot eyes, no grounding shadows. This pass keeps the exact
+   rig contract and every stat, and rebuilds the LOOK:
+   - procedural canvas textures (chitin plating / rock strata),
+     generated once and shared, used as map + bump
+   - jointed limbs built point-to-point (seg/ball helpers):
+     knees, joint balls, claw toes, segmented tails, stingers,
+     hanging lure tendrils
+   - eyes with a glossy dark dome behind the glow, plus a white
+     glint — the tracking pupils stay at the (±0.11, 0.28) anchors
+   - crystals are elongated octahedra; rock bodies are
+     vertex-jittered; cores/crystals/glow tips BREATHE via the
+     PULSE registry (ticked from frame()); a soft blob shadow
+     under every creature grounds it
 
    Interface contract (from spawnZombie / syncZombieVisual /
    removeZombieMesh / pickAt / the ambient horde — all unchanged):
@@ -915,7 +916,7 @@ const fromZ = z => 6 + (12 - z) / 0.42;
    - z.mats must list ONLY this creature's own MeshStandardMaterials:
      syncZombieVisual writes m.emissive every frame (hit flash) and
      the death fade writes m.transparent/m.opacity. Glow eyes use
-     MeshBasicMaterial (no .emissive) and crystal material carries a
+     their own emissive materials and the crystal material carries a
      permanent emissive — both stay OUT of z.mats on purpose.
    - pickMeshes carry userData.pick = {z, part:'head'|'body'}; head
      hits pay ×3, so the head pick mesh should sit where the head is.
@@ -925,32 +926,126 @@ const fromZ = z => 6 + (12 - z) / 0.42;
      set in spawnZombie, not here).
    ===================================================================== */
 
-/* ================= 3D creature builder (Dec 24, 2026) =================
-   Tom's ruling: "the game looks like zombies, it should be aliens —
-   Mars creatures." buildZombieMesh (name kept — spawnZombie, the menu
-   ambient horde and removeZombieMesh all call it) no longer builds a
-   green humanoid with outstretched arms. It builds one of three wild
-   Mars creatures, a distinct silhouette per class:
-     shambler → TRIPOD STALKER: three stilt legs, hovering pod body,
-                eye-cluster head, two long tentacles
-     runner   → SKITTER CRAWLER: low six-leg sprawler, feeler arms,
-                stalk eyes — built low and wide, reads fast
-     brute    → CRYSTALBACK: hulking rock quadruped crusted with
-                glowing crystal shards, low pincer head
-   The rig contract with syncZombieVisual is unchanged (see the apply
-   notes in the redesign pack): same pivots, same pupil anchors, same
-   pick volumes, same HP bars — only the creatures changed. The walk
-   cycle now skitters legs and waves tentacles; the chew pose at the
-   breach blends the feelers/claws into a chomping wave. */
+/* ================= creature kit (visual upgrade) ================= */
 const CSKIN = { shambler: 0x3f7a6e, runner: 0x8a4a26, brute: 0x6e3a1e };
 const CDARK = { shambler: 0x27443c, runner: 0x54300f, brute: 0x4a2712 };
 const CEYE  = { shambler: 0x2affd8, runner: 0xffe93d, brute: 0xffb03a };
 const barBgMat = new THREE.SpriteMaterial({ color: 0x0b0f0a, transparent: true, opacity: .72, depthWrite: false });
 const barFgMat = new THREE.SpriteMaterial({ color: 0x4ade3d, depthWrite: false });
+const CTEX = {};
+const _sa = new THREE.Vector3(), _sb = new THREE.Vector3(), _sd = new THREE.Vector3(),
+      _up = new THREE.Vector3(0, 1, 0);
+function seg(parent, ax, ay, az, bx, by, bz, r1, r2, mat, s){
+  _sa.set(ax, ay, az); _sb.set(bx, by, bz); _sd.subVectors(_sb, _sa);
+  const len = Math.max(_sd.length(), .001);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, len, s || 7), mat);
+  m.position.copy(_sa).addScaledVector(_sd, .5);
+  m.quaternion.setFromUnitVectors(_up, _sd.normalize());
+  m.castShadow = true; parent.add(m); return m; }
+function ball(parent, r, mat, x, y, z, s){
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, s || 12, Math.max(8, (s || 12) - 3)), mat);
+  m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; }
+function toes(parent, x, y, z, mat, s){
+  for (const a of [-.55, 0, .55]){
+    const t = new THREE.Mesh(new THREE.ConeGeometry(.024 * s, .095 * s, 5), mat);
+    t.position.set(x + Math.sin(a) * .055 * s, y, z + Math.cos(a) * .05 * s);
+    t.rotation.x = Math.PI * .76; t.rotation.z = -a * .55; t.castShadow = true; parent.add(t); } }
+function shard(parent, mat, r, len, x, y, z, rx, rz){
+  const m = new THREE.Mesh(new THREE.OctahedronGeometry(r, 0), mat);
+  m.scale.set(1, len, 1); m.position.set(x, y, z);
+  m.rotation.x = rx || 0; m.rotation.z = rz || 0; m.castShadow = true; parent.add(m); return m; }
+function jitter(geo, amt){
+  const p = geo.attributes.position, v = new THREE.Vector3(), seen = {};
+  for (let i = 0; i < p.count; i++){ v.fromBufferAttribute(p, i);
+    const k = v.x.toFixed(3) + ',' + v.y.toFixed(3) + ',' + v.z.toFixed(3);
+    if (!seen[k]){ const s = 1 + (Math.random() - .5) * amt; seen[k] = [v.x * s, v.y * s, v.z * s]; }
+    const q = seen[k]; p.setXYZ(i, q[0], q[1], q[2]); }
+  geo.computeVertexNormals(); return geo; }
+/* breathing glow registry — ticked from frame() */
+const PULSE = [];
+function glowMat(hex, base, amp, spd){
+  const m = new THREE.MeshStandardMaterial({ color: 0x16110c, emissive: hex,
+    emissiveIntensity: base, roughness: .35 });
+  if (amp){ PULSE.push({ m, base, amp, spd: spd || 2.2, ph: Math.random() * 6.28 });
+    if (PULSE.length > 600) PULSE.splice(0, 300); }
+  return m; }
+function tickPulse(t){ for (let i = 0; i < PULSE.length; i++){ const p = PULSE[i];
+  p.m.emissiveIntensity = p.base + Math.sin(t * p.spd + p.ph) * p.amp; } }
+/* soft blob shadow — grounds the creature on the regolith */
+function blobTex(){ if (CTEX.blob) return CTEX.blob;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 4, 64, 64, 62);
+  g.addColorStop(0, 'rgba(12,5,2,.52)'); g.addColorStop(.7, 'rgba(12,5,2,.3)');
+  g.addColorStop(1, 'rgba(12,5,2,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); CTEX.blob = t; return t; }
+function blobShadow(parent, r){
+  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 22),
+    new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.y = .02; m.renderOrder = 1; parent.add(m); return m; }
+/* procedural surface textures (painted once, shared by every creature) */
+function shadeA(hex, f, a){
+  const cl = v => Math.min(255, Math.max(0, Math.round(v)));
+  return 'rgba(' + cl((hex >> 16 & 255) * f) + ',' + cl((hex >> 8 & 255) * f) + ',' + cl((hex & 255) * f) + ',' + a + ')'; }
+function paintChitin(x, S, base){
+  x.fillStyle = shadeA(base, 1, 1); x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 44; i++){ const px = Math.random() * S, py = Math.random() * S, r = (.07 + Math.random() * .2) * S;
+    const f = Math.random() < .5 ? .68 : 1.3, g = x.createRadialGradient(px, py, 0, px, py, r);
+    g.addColorStop(0, shadeA(base, f, .5)); g.addColorStop(1, shadeA(base, f, 0));
+    x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 6.29); x.fill(); }
+  for (let i = 0; i < 7; i++){ const y0 = (i + .3) * S / 7 + (Math.random() - .5) * 8;
+    x.strokeStyle = 'rgba(18,7,2,.55)'; x.lineWidth = S * .02; x.beginPath();
+    x.moveTo(-8, y0); x.bezierCurveTo(S * .3, y0 + S * .06, S * .7, y0 - S * .06, S + 8, y0 + S * .03); x.stroke();
+    x.strokeStyle = 'rgba(255,232,196,.26)'; x.lineWidth = S * .008; x.beginPath();
+    x.moveTo(-8, y0 + S * .016); x.bezierCurveTo(S * .3, y0 + S * .076, S * .7, y0 - S * .044, S + 8, y0 + S * .046); x.stroke(); }
+  x.strokeStyle = 'rgba(12,5,2,.5)';
+  for (let i = 0; i < 12; i++){ x.lineWidth = 1 + Math.random() * 1.4;
+    let px = Math.random() * S, py = Math.random() * S;
+    x.beginPath(); x.moveTo(px, py);
+    for (let s = 0; s < 4; s++){ px += (Math.random() - .5) * S * .15; py += (Math.random() - .5) * S * .15; x.lineTo(px, py); }
+    x.stroke(); }
+  for (let i = 0; i < 2400; i++){ x.fillStyle = Math.random() < .5 ? 'rgba(0,0,0,.15)' : 'rgba(255,236,205,.12)';
+    x.fillRect(Math.random() * S, Math.random() * S, 1.6, 1.6); } }
+function paintRock(x, S, base){
+  x.fillStyle = shadeA(base, 1, 1); x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 6; i++){ const y0 = i * S / 6;
+    x.fillStyle = shadeA(base, i % 2 ? .8 : 1.15, .55); x.beginPath(); x.moveTo(0, y0);
+    for (let px = 0; px <= S; px += 32) x.lineTo(px, y0 + Math.sin(px * .05 + i * 2.4) * 5);
+    x.lineTo(S, y0 + S / 6 + 6); x.lineTo(0, y0 + S / 6 + 6); x.fill(); }
+  for (let i = 0; i < 30; i++){ const px = Math.random() * S, py = Math.random() * S, r = (.05 + Math.random() * .14) * S;
+    const f = Math.random() < .5 ? .62 : 1.25, g = x.createRadialGradient(px, py, 0, px, py, r);
+    g.addColorStop(0, shadeA(base, f, .45)); g.addColorStop(1, shadeA(base, f, 0));
+    x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 6.29); x.fill(); }
+  x.strokeStyle = 'rgba(10,4,2,.55)';
+  for (let i = 0; i < 20; i++){ x.lineWidth = 1 + Math.random() * 1.6;
+    let px = Math.random() * S, py = Math.random() * S;
+    x.beginPath(); x.moveTo(px, py);
+    for (let s = 0; s < 5; s++){ px += (Math.random() - .5) * S * .18; py += (Math.random() - .5) * S * .18; x.lineTo(px, py); }
+    x.stroke(); }
+  for (let i = 0; i < 2000; i++){ x.fillStyle = Math.random() < .5 ? 'rgba(0,0,0,.16)' : 'rgba(255,230,200,.1)';
+    x.fillRect(Math.random() * S, Math.random() * S, 1.6, 1.6); } }
+function canvTex(key, paint){ if (CTEX[key]) return CTEX[key];
+  const t = canvasTex(256, 256, (x) => paint(x, 256)); CTEX[key] = t; return t; }
+function chitinMat(hex, rough){ const t = canvTex('ch' + hex, (x, S) => paintChitin(x, S, hex));
+  return new THREE.MeshStandardMaterial({ map: t, bumpMap: t, bumpScale: .4, roughness: rough == null ? .6 : rough }); }
+function rockMat(hex){ const t = canvTex('rk' + hex, (x, S) => paintRock(x, S, hex));
+  return new THREE.MeshStandardMaterial({ map: t, bumpMap: t, bumpScale: .5, roughness: .96, flatShading: true }); }
+/* a tracking pupil: glossy dark dome carrying the glow, with a
+   white glint riding on it (syncZombieVisual moves the mesh, the
+   glint child follows) */
+function pupilMesh(hex, r){
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10),
+    new THREE.MeshStandardMaterial({ color: 0x0d0b09, emissive: hex, emissiveIntensity: 1.5, roughness: .22, metalness: .2 }));
+  const glint = new THREE.Mesh(new THREE.SphereGeometry(r * .3, 6, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  glint.position.set(r * .34, r * .4, r * .82); m.add(glint);
+  return m; }
+
 function buildZombieMesh(z){
-  const hideMat = new THREE.MeshStandardMaterial({ color: CSKIN[z.type], roughness: .85 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: CDARK[z.type], roughness: .95 });
-  const glowMat = new THREE.MeshBasicMaterial({ color: CEYE[z.type] });
+  const hideMat = z.type === 'brute' ? rockMat(CSKIN[z.type]) : chitinMat(CSKIN[z.type], .62);
+  const darkMat = z.type === 'brute' ? rockMat(CDARK[z.type]) : chitinMat(CDARK[z.type], .85);
+  const glow = glowMat(CEYE[z.type], 1.5, .5, 2.6);
   z.mats = [hideMat, darkMat];
   const group = new THREE.Group();
   const body = new THREE.Group(); group.add(body);
@@ -960,74 +1055,91 @@ function buildZombieMesh(z){
   if (z.type === 'runner'){
     /* ---- SKITTER CRAWLER — low, wide, six legs, built to read fast ---- */
     barY = 1.62;
-    const pod = cs(new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), hideMat));
-    pod.scale.set(1.05, .55, 1.35); pod.position.y = .62; body.add(pod); bodyMesh = pod;
-    const tail = cs(new THREE.Mesh(new THREE.ConeGeometry(.2, .55, 8), darkMat));
-    tail.rotation.x = Math.PI / 2 + .35; tail.position.set(0, .6, -.78); body.add(tail);
+    const pod = cs(new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 14), hideMat));
+    pod.scale.set(1.08, .58, 1.38); pod.position.y = .62; body.add(pod); bodyMesh = pod;
+    for (const pl of [[.33, .82, .14, -.12], [.29, .85, -.16, -.22], [.23, .8, -.42, -.32]]){
+      const d = cs(new THREE.Mesh(new THREE.SphereGeometry(pl[0], 15, 8, 0, Math.PI * 2, 0, Math.PI * .55), darkMat));
+      d.scale.set(1.05, .6, 1.12); d.position.set(0, pl[1], pl[2]); d.rotation.x = pl[3]; body.add(d); }
+    /* segmented tail with a raised stinger */
+    ball(body, .24, darkMat, 0, .58, -.72).scale.set(.92, .6, 1);
+    ball(body, .17, darkMat, 0, .6, -.9).scale.set(.88, .6, 1);
+    seg(body, 0, .62, -.98, 0, .8, -1.1, .026, .01, darkMat);
+    ball(body, .03, glowMat(0xffa03a, 1.2, .4, 3), 0, .82, -1.12);
     for (let i = 0; i < 4; i++){
-      const sp = cs(new THREE.Mesh(new THREE.ConeGeometry(.055, .22, 5), darkMat));
-      sp.position.set(i % 2 ? .13 : -.13, .92, -.3 + i * .2); sp.rotation.x = -.3; body.add(sp);
+      const sp = cs(new THREE.Mesh(new THREE.ConeGeometry(.05, .2, 5), darkMat));
+      sp.position.set(i % 2 ? .12 : -.12, .9, -.28 + i * .19); sp.rotation.x = -.3; body.add(sp);
     }
-    /* three legs per side carried on each gait pivot — the .85 runner
-       gait amplitude swings the whole cluster: a skitter, not a march */
+    /* three jointed legs per side carried on each gait pivot — the
+       .85 runner gait amplitude swings the whole cluster: a skitter */
     function crawlLeg(sideX){
       const leg = new THREE.Group(); leg.position.set(sideX, .52, .05);
+      const side = sideX > 0 ? 1 : -1;
       for (const zz of [-.26, .02, .3]){
-        const one = new THREE.Group(); one.position.z = zz;
-        const up = cs(new THREE.Mesh(new THREE.CylinderGeometry(.04, .055, .4, 6), darkMat));
-        up.position.set(sideX > 0 ? .15 : -.15, -.12, 0); up.rotation.z = sideX > 0 ? -1.0 : 1.0; one.add(up);
-        const lo = cs(new THREE.Mesh(new THREE.CylinderGeometry(.028, .04, .42, 6), darkMat));
-        lo.position.set(sideX > 0 ? .32 : -.32, -.34, 0); lo.rotation.z = sideX > 0 ? .2 : -.2; one.add(lo);
-        leg.add(one);
+        seg(leg, 0, 0, zz, side * .22, .1, zz + .01, .052, .04, darkMat);
+        ball(leg, .058, darkMat, side * .22, .1, zz + .01);
+        seg(leg, side * .22, .1, zz + .01, side * .3, -.48, zz + .03, .036, .019, darkMat);
+        toes(leg, side * .3, -.5, zz + .03, darkMat, 1);
       }
       body.add(leg); return leg;
     }
     z.legL = crawlLeg(-.3); z.legR = crawlLeg(.3);
-    /* feeler arms at the front — they wave in the walk pose and chop
-       in the chew blend at the breach line */
+    /* feeler arms at the front — jointed, glow-tipped */
     function feeler(sideX){
       const arm = new THREE.Group(); arm.position.set(sideX, .66, .52);
-      const seg = cs(new THREE.Mesh(new THREE.CylinderGeometry(.035, .05, .44, 6), hideMat));
-      seg.position.y = -.2; arm.add(seg);
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(.05, 8, 8), glowMat);
-      tip.position.y = -.44; arm.add(tip);
+      const side = sideX > 0 ? 1 : -1;
+      seg(arm, 0, 0, 0, side * .04, -.24, .05, .042, .032, hideMat);
+      ball(arm, .046, hideMat, side * .04, -.24, .05);
+      seg(arm, side * .04, -.24, .05, side * .06, -.42, .09, .03, .02, darkMat);
+      ball(arm, .042, glow, side * .065, -.46, .1);
       body.add(arm); return arm;
     }
     z.armL = feeler(-.22); z.armR = feeler(.22);
-    /* head: a low sensor wedge at the front of the pod, stalk eyes at
+    /* head: low sensor wedge at the front of the pod, stalk eyes at
        the (±0.11, 0.28) pupil anchors the sync drives */
     const headG = new THREE.Group(); headG.position.set(0, .78, .5); body.add(headG);
-    const skullC = cs(new THREE.Mesh(new THREE.SphereGeometry(.2, 12, 9), darkMat));
+    const skullC = cs(new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), darkMat));
     skullC.scale.set(1.15, .72, 1.05); skullC.position.y = .1; headG.add(skullC);
     headMeshes = [skullC];
-    z.pupilL = new THREE.Mesh(new THREE.SphereGeometry(.05, 8, 8), glowMat);
-    z.pupilL.position.set(-.11, .28, .1); headG.add(z.pupilL);
-    z.pupilR = z.pupilL.clone(); z.pupilR.position.x = .11; headG.add(z.pupilR);
-    const bigEye = new THREE.Mesh(new THREE.SphereGeometry(.07, 10, 8), glowMat);
+    for (const sx of [-1, 1])
+      seg(headG, sx * .07, .14, .03, sx * .11, .25, .08, .015, .011, darkMat);
+    z.pupilL = pupilMesh(CEYE[z.type], .052); z.pupilL.position.set(-.11, .28, .1); headG.add(z.pupilL);
+    z.pupilR = pupilMesh(CEYE[z.type], .052); z.pupilR.position.set(.11, .28, .1); headG.add(z.pupilR);
+    const bigEye = pupilMesh(CEYE[z.type], .07);
     bigEye.position.set(0, .36, .08); headG.add(bigEye);
     z.headG = headG;
+    blobShadow(group, .85);
 
   } else if (z.type === 'brute'){
     /* ---- CRYSTALBACK — hulking rock quadruped, crystal crest ---- */
     barY = 2.62;
-    const bodyRock = cs(new THREE.Mesh(new THREE.DodecahedronGeometry(.66, 0), hideMat));
+    const bodyRock = cs(new THREE.Mesh(jitter(new THREE.DodecahedronGeometry(.66, 0), .16), hideMat));
     bodyRock.scale.set(1.1, .85, 1.3); bodyRock.position.y = 1.12; body.add(bodyRock); bodyMesh = bodyRock;
-    /* crystal shards — their material keeps a permanent teal emissive,
-       so it stays out of z.mats (the hit flash would zero it) */
-    const crysMat = new THREE.MeshStandardMaterial({ color: 0x1de9c8, roughness: .3, metalness: .1,
-      flatShading: true, emissive: 0x1de9c8, emissiveIntensity: .5 });
+    for (const sx of [-1, 1]){
+      const lump = cs(new THREE.Mesh(jitter(new THREE.DodecahedronGeometry(.3, 0), .2), darkMat));
+      lump.scale.set(1, .8, 1); lump.position.set(sx * .42, 1.02, .28); body.add(lump); }
+    /* crystal shards — elongated octahedra; the material keeps a
+       permanent teal emissive and pulses, so it stays out of z.mats
+       (the hit flash would zero it) */
+    const crysMat = new THREE.MeshStandardMaterial({ color: 0x1de9c8, roughness: .22, metalness: .1,
+      flatShading: true, emissive: 0x1de9c8, emissiveIntensity: .85 });
+    PULSE.push({ m: crysMat, base: .85, amp: .35, spd: 1.8, ph: Math.random() * 6.28 });
+    if (PULSE.length > 600) PULSE.splice(0, 300);
     z.crystalMat = crysMat;
-    for (const [cx, cy, cz, ch] of [[0, 1.62, -.3, .52], [.2, 1.52, .05, .4], [-.2, 1.5, -.55, .38], [.05, 1.44, .3, .3], [-.28, 1.38, -.15, .3]]){
-      const c = cs(new THREE.Mesh(new THREE.ConeGeometry(.11, ch, 5), crysMat));
-      c.position.set(cx, cy, cz); c.rotation.x = -.28; body.add(c);
-    }
+    for (const csd of [[0, 1.68, -.3, .55], [.2, 1.58, .05, .42], [-.2, 1.56, -.55, .4], [.05, 1.5, .3, .32], [-.28, 1.44, -.15, .3]])
+      shard(body, crysMat, .11, csd[3] / .22, csd[0], csd[1], csd[2], -.28, 0);
+    /* burning chest core, half-sunk in the rock */
+    ball(body, .09, glowMat(0xff7a1a, 2, .7, 2.8), 0, .95, .74);
+    const halo = ball(body, .14, new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: .2, depthWrite: false }), 0, .95, .74);
+    halo.castShadow = false;
     /* legs: front pair on the gait pivots, rear pair fixed — pillars */
     function pillar(sideX, frontZ){
       const leg = new THREE.Group(); leg.position.set(sideX, .82, frontZ);
-      const limb = cs(new THREE.Mesh(new THREE.CylinderGeometry(.11, .14, .66, 7), darkMat));
+      const limb = cs(new THREE.Mesh(new THREE.CylinderGeometry(.11, .14, .66, 8), darkMat));
       limb.position.y = -.33; leg.add(limb);
       const foot = new THREE.Mesh(new THREE.BoxGeometry(.24, .12, .3), darkMat);
       foot.position.set(0, -.72, .03); leg.add(foot);
+      shard(leg, crysMat, .032, 1.9, -.06, -.62, .15, 1.9, 0);
+      shard(leg, crysMat, .032, 1.9, .06, -.62, .15, 1.9, 0);
       body.add(leg); return leg;
     }
     z.legL = pillar(-.44, .36); z.legR = pillar(.44, .36);
@@ -1036,82 +1148,93 @@ function buildZombieMesh(z){
        chew blend when the brute reaches the breach */
     function clawArm(sideX){
       const arm = new THREE.Group(); arm.position.set(sideX, 1.0, .42);
-      const up = cs(new THREE.Mesh(new THREE.CylinderGeometry(.08, .1, .5, 7), hideMat));
-      up.position.y = -.24; arm.add(up);
-      for (const fx of [-.07, .07]){
-        const c = cs(new THREE.Mesh(new THREE.ConeGeometry(.045, .26, 5), crysMat));
-        c.position.set(fx, -.58, .02); c.rotation.x = Math.PI; arm.add(c);
-      }
+      const side = sideX > 0 ? 1 : -1;
+      seg(arm, 0, 0, 0, side * .04, -.3, .02, .085, .068, hideMat);
+      ball(arm, .082, hideMat, side * .04, -.3, .02);
+      seg(arm, side * .04, -.3, .02, side * .05, -.5, .04, .058, .042, hideMat);
+      shard(arm, crysMat, .045, 2.4, -.07, -.62, .05, Math.PI * .92, 0);
+      shard(arm, crysMat, .045, 2.4, .07, -.62, .05, Math.PI * .92, 0);
       body.add(arm); return arm;
     }
     z.armL = clawArm(-.52); z.armR = clawArm(.52);
-    /* head: low rock skull at the front, pincer jaws, glow eyes */
+    /* head: low jittered rock skull, pincer jaws, teeth, glow eyes */
     const headG = new THREE.Group(); headG.position.set(0, .8, .62); body.add(headG);
-    const skullB = cs(new THREE.Mesh(new THREE.SphereGeometry(.26, 12, 9), darkMat));
+    const skullB = cs(new THREE.Mesh(jitter(new THREE.SphereGeometry(.26, 13, 10), .14), darkMat));
     skullB.scale.set(1.1, .78, 1.05); skullB.position.y = .12; headG.add(skullB);
     headMeshes = [skullB];
-    z.pupilL = new THREE.Mesh(new THREE.SphereGeometry(.05, 8, 8), glowMat);
-    z.pupilL.position.set(-.11, .28, .2); headG.add(z.pupilL);
-    z.pupilR = z.pupilL.clone(); z.pupilR.position.x = .11; headG.add(z.pupilR);
+    z.pupilL = pupilMesh(CEYE[z.type], .052); z.pupilL.position.set(-.11, .28, .2); headG.add(z.pupilL);
+    z.pupilR = pupilMesh(CEYE[z.type], .052); z.pupilR.position.set(.11, .28, .2); headG.add(z.pupilR);
     for (const sx of [-1, 1]){
-      const pin = cs(new THREE.Mesh(new THREE.ConeGeometry(.06, .3, 6), hideMat));
-      pin.position.set(sx * .2, -.02, .18); pin.rotation.x = Math.PI / 2.3; pin.rotation.z = sx * .3; headG.add(pin);
+      seg(headG, sx * .16, 0, .14, sx * .26, -.1, .3, .044, .028, hideMat);
+      shard(headG, crysMat, .038, 2.1, sx * .28, -.12, .36, 1.25, sx * .2);
     }
     const jaw = new THREE.Mesh(new THREE.BoxGeometry(.3, .07, .18), hideMat);
     jaw.position.set(0, -.08, .1); headG.add(jaw);
+    for (const tx of [-.1, -.035, .035, .1]){
+      const t = cs(new THREE.Mesh(new THREE.ConeGeometry(.017, .065, 5), darkMat));
+      t.position.set(tx, -.14, .15); t.rotation.x = Math.PI; headG.add(t); }
     z.headG = headG;
+    blobShadow(group, 1.02);
 
   } else {
     /* ---- TRIPOD STALKER (shambler) — the standard alien ---- */
     barY = 2.42;
-    const pod = cs(new THREE.Mesh(new THREE.SphereGeometry(.44, 14, 11), hideMat));
-    pod.scale.set(.8, 1.05, .8); pod.position.y = 1.3; body.add(pod); bodyMesh = pod;
-    const under = cs(new THREE.Mesh(new THREE.SphereGeometry(.3, 12, 9), darkMat));
+    const pod = cs(new THREE.Mesh(new THREE.SphereGeometry(.44, 20, 15), hideMat));
+    pod.scale.set(.82, 1.06, .82); pod.position.y = 1.3; body.add(pod); bodyMesh = pod;
+    for (const ry of [1.16, 1.47]){
+      const ring = cs(new THREE.Mesh(new THREE.TorusGeometry(.365, .03, 8, 22), darkMat));
+      ring.rotation.x = Math.PI / 2; ring.position.y = ry; body.add(ring); }
+    const under = cs(new THREE.Mesh(new THREE.SphereGeometry(.3, 14, 10), darkMat));
     under.scale.set(.82, .66, .82); under.position.y = 1.02; body.add(under);
-    /* legs: two front stilts on the gait pivots + one rear stilt fixed */
+    const waist = cs(new THREE.Mesh(new THREE.TorusGeometry(.285, .038, 8, 20), darkMat));
+    waist.rotation.x = Math.PI / 2; waist.position.y = 1.05; body.add(waist);
+    /* hanging bioluminescent lures */
+    for (const lp of [[0, .95, .14, 0, .66, .2], [-.14, .93, -.06, -.2, .64, -.1], [.14, .93, -.06, .2, .64, -.1]]){
+      seg(body, lp[0], lp[1], lp[2], lp[3], lp[4], lp[5], .015, .01, darkMat);
+      ball(body, .034, glow, lp[3], lp[4] - .02, lp[5]); }
+    /* legs: jointed stilts on the gait pivots + one rear stilt fixed */
     function stilt(sideX){
       const leg = new THREE.Group(); leg.position.set(sideX, 1.08, 0);
-      const up = cs(new THREE.Mesh(new THREE.CylinderGeometry(.05, .04, .6, 6), darkMat));
-      up.position.set(sideX > 0 ? .05 : -.05, -.29, 0); up.rotation.z = sideX > 0 ? -.18 : .18; leg.add(up);
-      const lo = cs(new THREE.Mesh(new THREE.CylinderGeometry(.034, .024, .58, 6), darkMat));
-      lo.position.set(sideX > 0 ? .14 : -.14, -.8, 0); lo.rotation.z = sideX > 0 ? .3 : -.3; leg.add(lo);
-      const foot = new THREE.Mesh(new THREE.ConeGeometry(.05, .16, 6), darkMat);
-      foot.rotation.x = Math.PI; foot.position.set(sideX > 0 ? .08 : -.08, -1.1, 0); leg.add(foot);
+      const side = sideX > 0 ? 1 : -1;
+      seg(leg, 0, 0, 0, side * .13, -.42, .01, .048, .038, darkMat);
+      ball(leg, .054, darkMat, side * .13, -.42, .01);
+      seg(leg, side * .13, -.42, .01, side * .06, -1.06, .02, .032, .019, darkMat);
+      toes(leg, side * .06, -1.08, .02, darkMat, 1);
       body.add(leg); return leg;
     }
     z.legL = stilt(-.24); z.legR = stilt(.24);
-    const rearLeg = cs(new THREE.Mesh(new THREE.CylinderGeometry(.04, .028, 1.15, 6), darkMat));
-    rearLeg.position.set(0, .55, -.3); rearLeg.rotation.x = .5; body.add(rearLeg);
-    /* tentacle arms — reach forward in the walk pose, wave in the chew */
+    seg(body, 0, .98, -.16, 0, .52, -.4, .04, .028, darkMat);
+    seg(body, 0, .52, -.4, 0, .03, -.53, .028, .017, darkMat);
+    toes(body, 0, .01, -.53, darkMat, 1);
+    /* tentacle arms — jointed chains, glow-tipped */
     function tentacle(sideX){
       const arm = new THREE.Group(); arm.position.set(sideX, 1.46, 0);
-      const up = cs(new THREE.Mesh(new THREE.CylinderGeometry(.045, .06, .5, 6), hideMat));
-      up.position.y = -.24; arm.add(up);
-      const lo = cs(new THREE.Mesh(new THREE.CylinderGeometry(.028, .042, .46, 6), hideMat));
-      lo.position.set(0, -.62, .04); lo.rotation.x = .3; arm.add(lo);
-      const tip = cs(new THREE.Mesh(new THREE.ConeGeometry(.04, .15, 6), darkMat));
-      tip.rotation.x = Math.PI * .85; tip.position.set(0, -.86, .1); arm.add(tip);
+      const side = sideX > 0 ? 1 : -1;
+      seg(arm, 0, 0, 0, side * .04, -.3, .02, .048, .036, hideMat);
+      ball(arm, .048, hideMat, side * .04, -.3, .02);
+      seg(arm, side * .04, -.3, .02, side * .06, -.58, .07, .03, .019, hideMat);
+      const tip = cs(new THREE.Mesh(new THREE.ConeGeometry(.036, .15, 6), darkMat));
+      tip.rotation.x = Math.PI * .85; tip.position.set(side * .065, -.68, .09); arm.add(tip);
+      ball(arm, .026, glow, side * .07, -.72, .1);
       body.add(arm); return arm;
     }
     z.armL = tentacle(-.38); z.armR = tentacle(.38);
-    /* head: eye-cluster housing — two tracking pupils at the anchors,
+    /* head: eye-cluster housing — tracking pupils at the anchors,
        a third eye on top, glow-tipped stalks */
     const headG = new THREE.Group(); headG.position.set(0, 1.66, 0); body.add(headG);
-    const housing = cs(new THREE.Mesh(new THREE.SphereGeometry(.21, 12, 10), darkMat));
+    const housing = cs(new THREE.Mesh(new THREE.SphereGeometry(.21, 14, 11), darkMat));
     housing.scale.set(1.05, .85, 1); housing.position.y = .18; headG.add(housing);
     headMeshes = [housing];
-    z.pupilL = new THREE.Mesh(new THREE.SphereGeometry(.052, 8, 8), glowMat);
-    z.pupilL.position.set(-.11, .28, .14); headG.add(z.pupilL);
-    z.pupilR = z.pupilL.clone(); z.pupilR.position.x = .11; headG.add(z.pupilR);
-    const bigEye = new THREE.Mesh(new THREE.SphereGeometry(.075, 10, 8), glowMat);
+    z.pupilL = pupilMesh(CEYE[z.type], .052); z.pupilL.position.set(-.11, .28, .14); headG.add(z.pupilL);
+    z.pupilR = pupilMesh(CEYE[z.type], .052); z.pupilR.position.set(.11, .28, .14); headG.add(z.pupilR);
+    const bigEye = pupilMesh(CEYE[z.type], .075);
     bigEye.position.set(0, .38, .06); headG.add(bigEye);
     for (const sx of [-1, 1]){
-      const stalk = cs(new THREE.Mesh(new THREE.CylinderGeometry(.014, .02, .24, 5), darkMat));
-      stalk.position.set(sx * .13, .38, -.02); stalk.rotation.z = sx * -.35; headG.add(stalk);
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(.032, 8, 8), glowMat);
-      tip.position.set(sx * .21, .5, -.02); headG.add(tip);
+      seg(headG, sx * .12, .3, -.02, sx * .18, .44, -.02, .013, .01, darkMat);
+      ball(headG, .03, glow, sx * .2, .47, -.02);
     }
     z.headG = headG;
+    blobShadow(group, .72);
   }
 
   /* HP bar sprites (same bars, floated at each creature's real height) */
@@ -2003,6 +2126,7 @@ function frame(ts){
   let dt = lastTs ? Math.min(.05, now - lastTs) : 0;
   lastTs = now;
   if (dt > 0) step(dt);
+  tickPulse(now);   /* creature glow breathing (visual upgrade) */
   if (dustSys && dt > 0){
     const p = dustSys.pos;
     for (let i = 0; i < dustSys.n; i++){
