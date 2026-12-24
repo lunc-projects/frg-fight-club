@@ -155,6 +155,18 @@
   .cbtn.jump { width:64px; height:64px; font-size:26px; border-color:rgba(46,230,200,.8); }
   .cbtn.shu { width:54px; height:54px; font-size:21px; border-color:rgba(126,231,255,.8); }
   .cbtn.gold { color:#fff; }
+  /* short landscape: fit() height-caps the stage column (~250px on a
+     915x412 phone), but the button pad alone is 232px — the stick zone
+     shrank to an 18px sliver and the stick's base ring fell off the
+     deck's left edge, knob half cut (Tom's phone, Dec 23). The deck is
+     its own band under the column, so on short screens let it run
+     wider than the column: the stick zone keeps real width and the
+     whole base + knob sit inside the band. Pad geometry is Garuda's
+     and does not change. (This rule must stay AFTER the #controlBand
+     rule above — same specificity, source order decides.) */
+  @media (max-height:560px){
+    #controlBand { width:min(100vw, 600px); }
+  }
 
   /* ============ SCREENS ============ */
   #ui { position:fixed; inset:0; z-index:7; pointer-events:none; display:flex; align-items:flex-start; justify-content:center; }
@@ -183,12 +195,6 @@
   .screen p { font-size:15px; line-height:1.5; max-width:520px; }
   .small { font-size:12px; font-weight:900; letter-spacing:.24em; color:#8ff5e2; text-transform:uppercase; }
   .gamelogo { width:min(300px, 72vw); border-radius:10px; border:2px solid rgba(46,230,200,.6); box-shadow:0 10px 34px rgba(0,0,0,.6), 0 0 24px rgba(46,230,200,.18); }
-  .herocard {
-    width:min(300px, 72vw); background:#fff; padding:8px 8px 4px; border-radius:8px;
-    box-shadow:0 10px 30px rgba(0,0,0,.6); transform:rotate(-1.2deg);
-  }
-  .herocard img { width:100%; display:block; border-radius:5px; }
-  .herocard .hcap { color:#5a3220; font-size:12px; font-weight:900; letter-spacing:.18em; padding:5px 0 3px; }
   .emblem { width:104px; height:104px; object-fit:cover; border-radius:12px; border:2px solid rgba(232,106,42,.7); box-shadow:0 8px 22px rgba(0,0,0,.55); }
   .play {
     pointer-events:auto; cursor:pointer; font-family:inherit; color:#fff; border:none;
@@ -338,10 +344,6 @@
   <div class="small">Imperial Rising · A LUNC Dev Studio Game</div>
   <img class="gamelogo" src="logo.webp" alt="Imperial Dash — the Imperial Rising alien with his blaster on Mars">
   <h1>IMPERIAL <span class="gold">DASH</span></h1>
-  <div class="herocard">
-    <img src="logo.webp" alt="The Imperial Rising alien with his blaster on Mars — generated Imperial Dash art">
-    <div class="hcap">YOUR HERO — THE COLONY'S LAST DASHER</div>
-  </div>
   <p style="max-width:480px">The little aliens have overrun the Mars colony. <b>40 levels</b> of running, jumping, gliding and blasting — grab the MARZ shards, hunt the hidden relics, and zap your way to the colony core.</p>
   <button class="play" id="startBtn">▶ PLAY</button>
   <div id="soundNote" style="display:none">🔇 Sound is OFF — tap here to turn it on</div>
@@ -440,6 +442,14 @@ const cv = document.getElementById('game'), ctx = cv.getContext('2d');
 const VH = 540;                       /* virtual world height */
 const IW = 800;                       /* internal canvas width — fixed */
 let W = IW, H = 600, SCALE = 1;
+/* IMPERIAL ONLY (Tom, Dec 23): the camera sits pulled back — ZOOM < 1
+   shrinks SCALE, so the hero reads smaller and ~25% more of the level
+   shows both ways. viewH is the visible world height (H / SCALE);
+   ZOFF is the home camY that keeps the world floor (y = VH) pinned
+   to the screen bottom — stock levels sat at camY 0, zoomed levels
+   sit at ZOFF. Garuda Dash keeps the stock framing. */
+const ZOOM = 0.8;
+let viewH = VH, ZOFF = 0;
 function fit(){
   const wrap = document.getElementById('cvwrap');
   /* DESKTOP PORTRAIT (Jon's review, Nov 11): cap the stage at a
@@ -455,7 +465,9 @@ function fit(){
   }
   W = IW;
   cv.width = IW; cv.height = H;
-  SCALE = H / VH;
+  SCALE = (H / VH) * ZOOM;
+  viewH = H / SCALE;
+  ZOFF = VH - viewH;
 }
 let fitTimer = 0;
 function fitSoon(){ clearTimeout(fitTimer); fitTimer = setTimeout(fit, 150); }
@@ -1951,7 +1963,7 @@ let bestLevel = +(localStorage.getItem('imperialDashBestLevel') || 0);
 let standMover = null;
 const intro = { on: false, t: 0 };
 let cam = 0, checkpoint = 40, runTime = 0;
-let camY = 0;   /* TOWER: vertical camera — world y at the top of the screen (0 = stock) */
+let camY = 0;   /* TOWER: vertical camera — world y at the top of the screen (ZOFF at rest, zoomed) */
 const GD_CAMY_MIN = -2300;   /* v3: the tower is 2160px tall */
 let checkpointY = GROUND_Y;   /* top of the floor the checkpoint sits on */
 let screechCd = 0, screechFx = null, invuln = 0;
@@ -2300,7 +2312,7 @@ function startLevel(n, quiet, withIntro){
      levels the right end, facing left — the climb runs the other way */
   const _spSeg = L_GROUNDS[0] || [0, GROUND_Y, 200];
   P.x = L_MIRROR ? _spSeg[0] + _spSeg[2] - 40 - P.w : 40; P.y = 380; P.vx = 0; P.vy = 0; P.face = L_MIRROR ? -1 : 1; P.onGround = false; P.gliding = false;
-  cam = 0; camY = 0; checkpoint = P.x; checkpointY = L_GROUNDS.length ? L_GROUNDS[0][1] : GROUND_Y; screechCd = 0; screechFx = null; invuln = 0; flinchT = 0;
+  cam = 0; camY = ZOFF; checkpoint = P.x; checkpointY = L_GROUNDS.length ? L_GROUNDS[0][1] : GROUND_Y; screechCd = 0; screechFx = null; invuln = 0; flinchT = 0;
   particles = []; floaters = []; landT = 0; shakeT = 0; airJumps = 0;
   hitStopT = 0; coinChain = 0; coinChainT = 0;
   ambientT = 0; flashT = 0; nextFlash = 3 + Math.random() * 4;
@@ -3302,12 +3314,12 @@ function update(dt){
   cam = Math.max(0, Math.min(WORLD_W - viewW, P.x + P.w / 2 - viewW * 0.38));
   /* TOWER (LOCAL ONLY): the vertical camera — on the L1 tower
      the view follows the hero UP, so the screen scrolls DOWN as he
-     climbs story to story. Everywhere else camY stays 0 (stock). */
+     climbs story to story. Everywhere else camY stays at ZOFF (the zoom home). */
   if (running){
-    const goalY = Math.max(GD_CAMY_MIN, Math.min(0, P.y + P.h / 2 - VH * 0.62));
+    const goalY = Math.max(GD_CAMY_MIN, Math.min(ZOFF, P.y + P.h / 2 - viewH * 0.62));
     camY += (goalY - camY) * Math.min(1, dt * 6);
     if (Math.abs(goalY - camY) > 460) camY = goalY;
-  } else camY = 0;
+  } else camY = ZOFF;
   $('btnS').style.opacity = gunCd > 0 ? 0.55 : 1;
 }
 
@@ -3632,7 +3644,10 @@ function drawStrip(s, viewW){
   const off = cam * s.f;
   /* TOWER: each silhouette layer also drifts DOWN at its own
      parallax factor as the camera climbs, so the hills fall away */
-  ctx.drawImage(s.c, off * s.rs, 0, viewW * s.rs, s.c.height, 0, s.top - camY * s.f, viewW, s.h);
+  /* ZOOM: strips stay world-anchored at the home camY (ZOFF) and only
+     drift by the climb relative to home — at ZOFF = 0 this is the
+     stock formula (s.top - camY * s.f). */
+  ctx.drawImage(s.c, off * s.rs, 0, viewW * s.rs, s.c.height, 0, s.top - ZOFF - (camY - ZOFF) * s.f, viewW, s.h);
 }
 
 /* ================= draw ================= */
@@ -4543,21 +4558,21 @@ function draw(){
     for (let i = 0; i < 3; i++){
       const span = viewW + 500;
       const cx = ((i * 613 + runTime * 22 - cam * 0.32) % span + span) % span - 250;
-      ctx.beginPath(); ctx.ellipse(cx, 428 - camY * 0.32 - (i % 2) * 26, 110 + i * 26, 15, 0, 0, 7); ctx.fill();   /* TOWER: shadows drift with camY */
+      ctx.beginPath(); ctx.ellipse(cx, 428 - ZOFF - (camY - ZOFF) * 0.32 - (i % 2) * 26, 110 + i * 26, 15, 0, 0, 7); ctx.fill();   /* TOWER: shadows drift with camY */
     }
   }
   /* mid parallax layer — pre-rendered strip (0.5× camera) */
   if (bgStrips) drawStrip(bgStrips.mid, viewW);
   /* sea band (storm coast) */
   if (T.sea){
-    const sg = ctx.createLinearGradient(0, 474, 0, 540);
+    const sg = ctx.createLinearGradient(0, 474 - camY, 0, 540 - camY);
     sg.addColorStop(0, '#2e6f84'); sg.addColorStop(1, '#173f52');
     ctx.fillStyle = sg;
-    ctx.fillRect(-40, 474, viewW + 80, 66);
+    ctx.fillRect(-40, 474 - camY, viewW + 80, 66);
     ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1.6;
     ctx.beginPath();
     for (let sx = -40; sx <= viewW + 40; sx += 14){
-      const wy = 480 + Math.sin((sx + cam * 0.7) * 0.09 + runTime * 2.4) * 2.2;
+      const wy = 480 - camY + Math.sin((sx + cam * 0.7) * 0.09 + runTime * 2.4) * 2.2;
       if (sx === -40) ctx.moveTo(sx, wy); else ctx.lineTo(sx, wy);
     }
     ctx.stroke();
@@ -4830,32 +4845,32 @@ function draw(){
   if (bgStrips && bgStrips.top) ctx.drawImage(bgStrips.top.c, 0, 0, bgStrips.top.c.width, bgStrips.top.c.height, 0, 0, viewW, bgStrips.top.h);
   /* per-level color grade — a whisper of tint, never enough to dull a sprite */
   ctx.fillStyle = T.grade;
-  ctx.fillRect(0, 0, viewW, VH);
+  ctx.fillRect(0, 0, viewW, viewH);
   /* soft depth shadow along the very bottom edge */
-  const bgd = ctx.createLinearGradient(0, VH - 46, 0, VH);
+  const bgd = ctx.createLinearGradient(0, viewH - 46, 0, viewH);
   bgd.addColorStop(0, 'rgba(0,0,0,0)');
   bgd.addColorStop(1, 'rgba(0,0,0,0.13)');
   ctx.fillStyle = bgd;
-  ctx.fillRect(0, VH - 46, viewW, 46);
+  ctx.fillRect(0, viewH - 46, viewW, 46);
   /* vignette */
-  const vgr = ctx.createRadialGradient(viewW / 2, VH * 0.46, VH * 0.42, viewW / 2, VH * 0.52, VH * 0.95);
+  const vgr = ctx.createRadialGradient(viewW / 2, viewH * 0.46, viewH * 0.42, viewW / 2, viewH * 0.52, viewH * 0.95);
   vgr.addColorStop(0, 'rgba(0,0,0,0)');
   vgr.addColorStop(1, T.dark ? 'rgba(0,0,10,0.34)' : 'rgba(20,40,90,0.16)');
   ctx.fillStyle = vgr;
-  ctx.fillRect(0, 0, viewW, VH);
+  ctx.fillRect(0, 0, viewW, viewH);
   /* BOSS FIGHT atmosphere: the arena darkens and the screen edges
      pulse red — fast and strong during the arrival, a slow pulse
      for the rest of the fight. Never covers the boss or his bar. */
   if (bossFx.active && boss && !boss.dead && P.x + P.w > boss.minX - 460){
     ctx.fillStyle = 'rgba(8,0,0,0.30)';
-    ctx.fillRect(0, 0, viewW, VH);
+    ctx.fillRect(0, 0, viewW, viewH);
     const arr = bossFx.arrival > 0;
     const pulse = arr ? (0.34 + 0.30 * Math.sin(runTime * 18)) : (0.16 + 0.09 * Math.sin(runTime * 3.4));
-    const rg = ctx.createRadialGradient(viewW / 2, VH * 0.46, VH * 0.34, viewW / 2, VH * 0.52, VH * 0.92);
+    const rg = ctx.createRadialGradient(viewW / 2, viewH * 0.46, viewH * 0.34, viewW / 2, viewH * 0.52, viewH * 0.92);
     rg.addColorStop(0, 'rgba(255,0,0,0)');
     rg.addColorStop(1, `rgba(255,26,0,${Math.max(0, pulse).toFixed(3)})`);
     ctx.fillStyle = rg;
-    ctx.fillRect(0, 0, viewW, VH);
+    ctx.fillRect(0, 0, viewW, viewH);
   }
   ctx.restore();
   /* lightning flash */
@@ -5639,7 +5654,18 @@ function stickHome(){
      whole cluster read as one overlapping jam he could not reach.
      The ring belongs to the left stick only; it never enters the pad. */
   stickBx = r.left + r.width / 2; stickBy = r.top + r.height / 2;
-  stickShow(false, 0, 0);
+  /* centre by CSS, not by pixels: the base's own left/top 50% with its
+     -52px margin centres it in the zone at whatever the layout is NOW.
+     Pixel-pinning here went stale — stickHome first runs before fit()
+     settles the stage width, so in landscape the ring was placed from
+     the pre-fit full-width band and landed clear outside the deck
+     (Tom's phone, Dec 23). Clearing the inline offsets lets the CSS
+     centring track every later fit; stickShow re-pins pixels the
+     moment a thumb lands, from the live pointerdown rect. */
+  stickBase.style.left = '';
+  stickBase.style.top = '';
+  stickBase.classList.remove('on');
+  stickKnob.style.transform = 'translate(0px,0px)';
 }
 function stickClear(){
   stickId = null;
