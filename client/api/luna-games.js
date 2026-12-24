@@ -40029,33 +40029,60 @@ export async function ldtokHandler(req, res) {
    /api/luna-games?iradmin=1 directly). A direct mirror of the
    frog-admin pattern above — the strongest admin gate in this
    router:
-   - Wallet-signature sign-in ONLY (ADR-36 / Keplr signArbitrary):
+   - Wallet-signature sign-in (ADR-36 / Keplr signArbitrary):
      POST {action:"challenge", address} issues a one-time login
-     message (single-use nonce, 5-minute TTL) and ONLY to the admin
-     wallet; every other address gets the same generic refusal, so
-     the endpoint never reveals which wallet is expected. POST
-     {action:"verify", ...} verifies the signature with
-     frogAdminVerifyAdr36 (the gd* ADR-36 helpers + the Keplr-mobile
-     chain-id and raw-text variants) — the address derived from the
-     pubkey must equal the claimed address.
-   - THE ADMIN WALLET: exactly one wallet administers both boards —
-     Justin C's wallet (he gave it Dec 23, 2026; it is also the
-     creator / payout wallet for his new collection). Server-side it
-     comes from the IR_ADMIN_WALLET env var when that holds a valid
-     terra1 address; otherwise the built-in default below stands —
-     Justin's wallet (the panel page and both games carry the same
-     address as their ADMIN_WALLET constant; they must match). An
-     address is public information, not a secret; the actual
-     credential is the wallet's signature, which never leaves
-     Justin's wallet.
+     message (single-use nonce, 5-minute TTL) and ONLY to a wallet
+     on the owner list; every other address gets the same generic
+     refusal, so the endpoint never reveals which wallets are
+     expected. POST {action:"verify", ...} verifies the signature
+     with frogAdminVerifyAdr36 (the gd* ADR-36 helpers + the
+     Keplr-mobile chain-id and raw-text variants) — the address
+     derived from the pubkey must equal the claimed address.
+   - PROOF-TRANSACTION sign-in (Galaxy / WalletConnect, Dec 23,
+     2026): Galaxy reaches the panel over WalletConnect, which
+     passes transactions but NOT arbitrary-message signing, so the
+     ADR-36 route can never work for it. POST
+     {action:"txchallenge", address} issues a one-time challenge
+     memo (5-minute TTL, stored server-side) to a listed wallet;
+     the panel has the wallet sign a 1-uluna bank SELF-send
+     carrying that memo, then POST {action:"txverify", address,
+     txHash} makes the router verify the tx on the public LCD
+     itself: succeeded, exactly one MsgSend, sender == recipient
+     == the listed wallet, amount == the issued amount, memo
+     carries the exact challenge. The challenge is burned the
+     moment a proof is in hand — on success AND on failure — and
+     verify attempts are rate-limited with a lockout (the kbk
+     fail-counter pattern). Success issues the SAME HMAC session
+     as the ADR-36 route.
+   - THE OWNER LIST (allowlist, Dec 23, 2026): the panel is
+     administered by a LIST of wallets, seeded with Justin C's
+     TWO wallets — his main wallet (creator / payout wallet for
+     his new collection) and a second wallet he sent the same
+     day; both can use either sign-in route. The seed comes from
+     the IR_ADMIN_WALLETS env var (comma-separated) when it holds
+     valid terra1 addresses, else IR_ADMIN_WALLET, else the
+     built-in default below. A signed-in owner can view / add /
+     remove wallets from the panel (POST addWallet / removeWallet
+     behind the session, audit-logged); the first panel save
+     stores the list at ir:admin:wallets and from then on the
+     stored list IS the list (it replaces the env seed, so any
+     wallet — including a seeded one — can be removed; the LAST
+     wallet can never be removed). Membership is re-resolved LIVE
+     on every call, so removing a wallet kills its live sessions
+     on the next call, exactly like rotating the old single
+     IR_ADMIN_WALLET did. An address is public information, not a
+     secret; the actual credential is the wallet's signature (or
+     its on-chain proof transaction), which never leaves the
+     wallet.
    - Sessions: stateless HMAC tokens (the frog-admin v2 design — the
      board store has been seen write/read divergent, so the login
      must not depend on a store read), HMAC key derived from a
      server-side env token, 4-hour expiry, PLUS a stored session
      record (ir:adminsess:<sha256>) as fallback. The session's wallet
-     is RE-RESOLVED LIVE on every gated call: it must still equal the
-     current admin wallet, so rotating IR_ADMIN_WALLET (or the
-     default at handover) kills every live session immediately.
+     is RE-RESOLVED LIVE on every gated call: it must still be on
+     the current owner list, so removing a wallet (or rotating the
+     env seed before any stored list exists) kills its live
+     sessions immediately.
    - Actions (all behind the session): GET returns both boards WITH
      player ids (the public board never exposes ids) + the audit
      list; POST {action:"setScore", game, playerId, score} sets one
@@ -40068,18 +40095,58 @@ export async function ldtokHandler(req, res) {
      serves, and is appended to the audit list (ir:admin:audit,
      newest first, capped at 50). Board data moves through
      boardPipeline — the same store the games' boards read. */
-const IR_ADMIN_DEFAULT_WALLET = 'terra13g4vp6jqvhnlq45krl689xfy9a0gpsmtugc49f'; /* Justin's wallet — set at handover (Dec 23, 2026); IR_ADMIN_WALLET in Vercel overrides it. */
+const IR_ADMIN_DEFAULT_WALLETS = [
+  'terra13g4vp6jqvhnlq45krl689xfy9a0gpsmtugc49f', /* Justin's main wallet — creator / payout wallet, given Dec 23, 2026 */
+  'terra180r6cqa9rmg80p9pznag9ryg6jlwl8dd3ml477', /* Justin's second wallet — sent by Justin Dec 23, 2026 for this panel */
+]; /* IR_ADMIN_WALLETS / IR_ADMIN_WALLET in Vercel override the seed. */
 const IR_ADMIN_CHAL_TTL_SEC = 300;          /* login challenge: 5 minutes */
+const IR_ADMIN_TX_TTL_SEC = 300;            /* proof-tx challenge: 5 minutes */
+const IR_ADMIN_TX_AMOUNT_ULUNA = '1';       /* the proof self-send: 1 uluna to the same wallet (network fee only) */
 const IR_ADMIN_SESS_TTL_SEC = 4 * 3600;     /* admin session: 4 hours */
 const IR_ADMIN_AUDIT_KEY = 'ir:admin:audit';
 const IR_ADMIN_AUDIT_MAX = 50;
+const IR_ADMIN_LIST_KEY = 'ir:admin:wallets';
+const IR_ADMIN_FAIL_MAX = 8;                /* proof-tx verify failures before the caller locks out */
+const IR_ADMIN_FAIL_WINDOW_SEC = 15 * 60;
+const IR_ADMIN_LOCK_SEC = 15 * 60;
+const IR_TX_LCD = 'https://terra-classic-lcd.publicnode.com/cosmos/tx/v1beta1/txs/';
 const IR_ADMIN_GAMES = ['imperial-rising-2d', 'imperial-rising-walker'];
-function irAdminWallet() {
-  const e = process.env.IR_ADMIN_WALLET || '';
-  return GD_ADDR_RE.test(e) ? e : IR_ADMIN_DEFAULT_WALLET;
+/* The env/default seed for the owner list: IR_ADMIN_WALLETS
+   (comma-separated) first, then the legacy single IR_ADMIN_WALLET,
+   then the built-in default. Invalid entries are dropped. */
+function irAdminEnvWallets() {
+  const out = [];
+  const push = (a) => { const s = String(a || '').trim(); if (GD_ADDR_RE.test(s) && !out.includes(s)) out.push(s); };
+  String(process.env.IR_ADMIN_WALLETS || '').split(/[,\s]+/).forEach(push);
+  if (!out.length) push(process.env.IR_ADMIN_WALLET || '');
+  if (!out.length) IR_ADMIN_DEFAULT_WALLETS.forEach(push);
+  return out;
 }
-function irAdminAuthorized(address) {
-  return GD_ADDR_RE.test(address) && address === irAdminWallet();
+/* The effective owner list: the panel-managed stored list when one
+   exists, otherwise the env/default seed. Read fresh on every call
+   so a removal kills that wallet's sessions on the very next call.
+   If the store read fails, fall back to the env seed — never to an
+   empty (open) or a stale-forever list. */
+async function irAdminList() {
+  try {
+    const out = await boardPipeline([['GET', IR_ADMIN_LIST_KEY]]);
+    const raw = (out && out[0] && out[0].result) || null;
+    if (raw) {
+      let arr = null;
+      try { arr = JSON.parse(raw); } catch (e) { arr = null; }
+      if (Array.isArray(arr)) {
+        const clean = [];
+        for (const a of arr) { const s = String(a || ''); if (GD_ADDR_RE.test(s) && !clean.includes(s)) clean.push(s); }
+        if (clean.length) return clean;
+      }
+    }
+  } catch (e) { /* store hiccup — the env seed below stands */ }
+  return irAdminEnvWallets();
+}
+async function irAdminAuthorized(address) {
+  if (!GD_ADDR_RE.test(String(address || ''))) return false;
+  const list = await irAdminList();
+  return list.includes(address);
 }
 /* Stateless HMAC tokens (frog-admin v2 pattern): the challenge and
    the session travel as server-signed tokens so a divergent store
@@ -40109,7 +40176,7 @@ function irReadToken(tok) {
 }
 async function irAdminChallenge(req, res, body) {
   const address = String(body.address || '');
-  if (!irAdminAuthorized(address)) {
+  if (!(await irAdminAuthorized(address))) {
     return res.status(403).json({ ok: false, error: 'not authorized' });
   }
   const nonce = crypto.randomBytes(16).toString('hex');   /* 128-bit */
@@ -40139,10 +40206,23 @@ async function irAdminChallenge(req, res, body) {
   res.setHeader('Cache-Control', 'no-store');
   return res.status(200).json({ ok: true, message, nonce, cht, expiresIn: IR_ADMIN_CHAL_TTL_SEC });
 }
+/* Issue the admin session (shared by BOTH sign-in routes — the
+   ADR-36 signature verify and the proof-transaction verify):
+   stateless HMAC token + a stored session record as fallback. */
+async function irAdminIssueSession(res, address) {
+  const exp = Date.now() + IR_ADMIN_SESS_TTL_SEC * 1000;
+  const token = irSignToken({ kind: 'sess', addr: address, exp });
+  try {
+    const key = 'ir:adminsess:' + crypto.createHash('sha256').update(token).digest('hex');
+    await boardPipeline([['SET', key, JSON.stringify({ addr: address }), 'EX', String(IR_ADMIN_SESS_TTL_SEC)]]);
+  } catch (e) { /* stateless token stands on its own */ }
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ ok: true, token, expiresIn: IR_ADMIN_SESS_TTL_SEC });
+}
 async function irAdminVerify(req, res, body) {
   const fail = (code) => res.status(401).json({ ok: false, error: 'sign-in failed', code });
   const address = String(body.address || '');
-  if (!irAdminAuthorized(address)) return fail('role');
+  if (!(await irAdminAuthorized(address))) return fail('role');
   let chal = null;
   const chtObj = body.cht ? irReadToken(body.cht) : null;
   if (chtObj && chtObj.kind === 'chal' && chtObj.addr === address) {
@@ -40179,22 +40259,128 @@ async function irAdminVerify(req, res, body) {
      replayed through the stored path (the cht path is single-use by
      panel behaviour and expires in 5 minutes regardless). */
   try { await boardPipeline([['DEL', 'ir:adminchal:' + address]]); } catch (e) { /* best effort */ }
-  const exp = Date.now() + IR_ADMIN_SESS_TTL_SEC * 1000;
-  const token = irSignToken({ kind: 'sess', addr: address, exp });
-  try {
-    const key = 'ir:adminsess:' + crypto.createHash('sha256').update(token).digest('hex');
-    await boardPipeline([['SET', key, JSON.stringify({ addr: address }), 'EX', String(IR_ADMIN_SESS_TTL_SEC)]]);
-  } catch (e) { /* stateless token stands on its own */ }
-  res.setHeader('Cache-Control', 'no-store');
-  return res.status(200).json({ ok: true, token, expiresIn: IR_ADMIN_SESS_TTL_SEC });
+  return irAdminIssueSession(res, address);
 }
-/* Resolve a Bearer token to the admin address, or null. The address
-   is re-checked against the CURRENT admin wallet on every call. */
+/* ---- proof-transaction sign-in (Galaxy / WalletConnect) ----
+   Rate limiting mirrors the kbk fail-counter + lockout pattern,
+   keyed on the caller's edge IP (tdaIpTag — the non-spoofable
+   last x-forwarded-for entry). */
+function irTxIpTag(req) { return tdaIpTag(req); }
+async function irTxLockState(tag) {
+  const out = await boardPipeline([['GET', 'ir:admintx:lock:' + tag], ['TTL', 'ir:admintx:lock:' + tag]]);
+  const locked = !!(out[0] && out[0].result);
+  const ttl = out[1] && typeof out[1].result === 'number' && out[1].result > 0 ? out[1].result : IR_ADMIN_LOCK_SEC;
+  return { locked, retryAfterSec: locked ? ttl : 0 };
+}
+async function irTxRecordFail(tag) {
+  try {
+    const out = await boardPipeline([['INCR', 'ir:admintx:fail:' + tag]]);
+    const n = (out[0] && typeof out[0].result === 'number') ? out[0].result : 0;
+    if (n === 1) { try { await boardPipeline([['EXPIRE', 'ir:admintx:fail:' + tag, String(IR_ADMIN_FAIL_WINDOW_SEC)]]); } catch (e) { /* window is best-effort */ } }
+    if (n >= IR_ADMIN_FAIL_MAX) {
+      await boardPipeline([['SET', 'ir:admintx:lock:' + tag, '1', 'EX', String(IR_ADMIN_LOCK_SEC)], ['DEL', 'ir:admintx:fail:' + tag]]);
+      return true;
+    }
+  } catch (e) { /* rate limiting is best-effort */ }
+  return false;
+}
+async function irTxClearFails(tag) {
+  try { await boardPipeline([['DEL', 'ir:admintx:fail:' + tag]]); } catch (e) { /* best-effort */ }
+}
+/* POST {action:"txchallenge", address} — issue the one-time proof
+   challenge. Only a listed wallet gets one (same generic 403 as
+   the ADR-36 challenge for everyone else). Unlike the ADR-36
+   challenge, this one is STORE-AUTHORITATIVE: verification has to
+   compare the on-chain memo against a challenge the server
+   actually issued, so there is no stateless variant. */
+async function irAdminTxChallenge(req, res, body) {
+  const address = String(body.address || '');
+  if (!(await irAdminAuthorized(address))) {
+    return res.status(403).json({ ok: false, error: 'not authorized' });
+  }
+  /* Pace issuance per caller + address so the endpoint cannot be
+     hammered: at most one challenge request per 3 seconds. */
+  const tag = irTxIpTag(req);
+  try {
+    const pace = await boardPipeline([['SET', 'ir:admintx:pace:' + tag + ':' + address, '1', 'PX', '3000', 'NX']]);
+    if (!(pace && pace[0] && pace[0].result)) {
+      return res.status(429).json({ ok: false, error: 'too many tries — wait a moment' });
+    }
+  } catch (e) { /* pacing is best-effort */ }
+  const nonce = crypto.randomBytes(16).toString('hex');   /* 128-bit */
+  const memo = 'Imperial Rising admin login ' + nonce;
+  const exp = Date.now() + IR_ADMIN_TX_TTL_SEC * 1000;
+  const rec = JSON.stringify({ nonce, memo, amount: IR_ADMIN_TX_AMOUNT_ULUNA, exp });
+  try {
+    await boardPipeline([['SET', 'ir:admintxchal:' + address, rec, 'EX', String(IR_ADMIN_TX_TTL_SEC)]]);
+  } catch (e) {
+    console.error('ir admin tx challenge save failed', e && e.message);
+    return res.status(502).json({ error: 'store unavailable' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ ok: true, memo, amountUluna: IR_ADMIN_TX_AMOUNT_ULUNA, expiresIn: IR_ADMIN_TX_TTL_SEC });
+}
+/* POST {action:"txverify", address, txHash} — verify the proof
+   transaction on the public LCD. EVERY failure past the role
+   check returns the same generic 'proof' code, so the endpoint
+   never reveals which check a bad proof failed. The challenge is
+   burned as soon as a proof is in hand — on success AND on
+   failure — and a chain-read outage (502) burns nothing, so the
+   owner can simply retry while his challenge is still live. */
+async function irAdminTxVerify(req, res, body) {
+  const tag = irTxIpTag(req);
+  const fail = async () => { await irTxRecordFail(tag); return res.status(401).json({ ok: false, error: 'sign-in failed', code: 'proof' }); };
+  const address = String(body.address || '');
+  const txHash = String(body.txHash || '').toUpperCase();
+  try {
+    const lock = await irTxLockState(tag);
+    if (lock.locked) return res.status(429).json({ ok: false, error: 'sign-in failed', locked: true, retryAfterSec: lock.retryAfterSec });
+  } catch (e) { /* lockout check is best-effort */ }
+  if (!(await irAdminAuthorized(address))) return fail();
+  if (!/^[0-9A-F]{64}$/.test(txHash)) return fail();
+  let stored = null;
+  try {
+    const out = await boardPipeline([['GET', 'ir:admintxchal:' + address]]);
+    stored = (out && out[0] && out[0].result) || null;
+  } catch (e) {
+    console.error('ir admin tx challenge read failed', e && e.message);
+    return res.status(502).json({ error: 'store unavailable' });
+  }
+  if (!stored) return fail();
+  let chal = null;
+  try { chal = JSON.parse(stored); } catch (e) { chal = null; }
+  if (!chal || !chal.memo || !(chal.exp > Date.now())) return fail();
+  let j = null;
+  try { j = await tdaFetchJson(IR_TX_LCD + txHash, 10000); }
+  catch (e) { return res.status(502).json({ ok: false, error: 'chain unavailable' }); }
+  /* The proof is in hand — burn the challenge NOW, whatever the
+     verdict, so it can never be replayed or probed twice. */
+  try { await boardPipeline([['DEL', 'ir:admintxchal:' + address]]); } catch (e) { /* best effort */ }
+  const tr = j && j.tx_response;
+  const txBody = j && j.tx && j.tx.body;
+  const msgs = txBody && Array.isArray(txBody.messages) ? txBody.messages : null;
+  const ok = !!tr && Number(tr.code) === 0 && Number(tr.height) > 0
+    && !!msgs && msgs.length === 1
+    && msgs[0]['@type'] === '/cosmos.bank.v1beta1.MsgSend'
+    && msgs[0].from_address === address
+    && msgs[0].to_address === address
+    && Array.isArray(msgs[0].amount) && msgs[0].amount.length === 1
+    && msgs[0].amount[0].denom === 'uluna'
+    && String(msgs[0].amount[0].amount) === String(chal.amount || IR_ADMIN_TX_AMOUNT_ULUNA)
+    && typeof txBody.memo === 'string' && txBody.memo.includes(chal.memo);
+  if (!ok) return fail();
+  await irTxClearFails(tag);
+  return irAdminIssueSession(res, address);
+}
+/* Resolve a Bearer token to the admin address, or null. The
+   address is re-checked against the CURRENT owner list on every
+   call, so removing a wallet kills its live sessions at once. */
 async function irAdminResolveSession(token) {
   if (!token) return null;
+  const list = await irAdminList();
   const obj = irReadToken(token);
   if (obj && obj.kind === 'sess' && typeof obj.addr === 'string') {
-    return obj.addr === irAdminWallet() ? obj.addr : null;
+    return list.includes(obj.addr) ? obj.addr : null;
   }
   try {
     const key = 'ir:adminsess:' + crypto.createHash('sha256').update(String(token)).digest('hex');
@@ -40203,7 +40389,7 @@ async function irAdminResolveSession(token) {
     if (!raw) return null;
     let addr = '';
     try { addr = String(JSON.parse(raw).addr || ''); } catch (e) { addr = ''; }
-    return addr && addr === irAdminWallet() ? addr : null;
+    return addr && list.includes(addr) ? addr : null;
   } catch (e) { return null; }
 }
 async function irAdminAudit(entry) {
@@ -40248,7 +40434,8 @@ async function irBoardRead(cfg) {
 async function irAdminPayload() {
   const games = {};
   for (const g of IR_ADMIN_GAMES) games[g] = await irBoardRead(GAMES[g]);
-  return { ok: true, wallet: irAdminWallet(), games, audit: await irAdminAuditRead() };
+  const list = await irAdminList();
+  return { ok: true, wallet: list[0] || '', wallets: list, games, audit: await irAdminAuditRead() };
 }
 async function irAdminHandler(req, res) {
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'method not allowed' });
@@ -40261,13 +40448,12 @@ async function irAdminHandler(req, res) {
     }
     body = body || {};
   }
-  /* Sign-in actions run BEFORE the gate — they are how the admin
+  /* Sign-in actions run BEFORE the gate — they are how an owner
      authenticates. Everything else needs the session. */
-  if (body && (body.action === 'challenge' || body.action === 'verify')) {
-    return body.action === 'challenge'
-      ? irAdminChallenge(req, res, body)
-      : irAdminVerify(req, res, body);
-  }
+  if (body && body.action === 'challenge') return irAdminChallenge(req, res, body);
+  if (body && body.action === 'verify') return irAdminVerify(req, res, body);
+  if (body && body.action === 'txchallenge') return irAdminTxChallenge(req, res, body);
+  if (body && body.action === 'txverify') return irAdminTxVerify(req, res, body);
   const auth = (req.headers && req.headers.authorization) || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
   const addr = await irAdminResolveSession(token);
@@ -40278,6 +40464,34 @@ async function irAdminHandler(req, res) {
       return res.status(200).json(await irAdminPayload());
     } catch (e) {
       console.error('ir admin payload failed', e && e.message);
+      return res.status(502).json({ error: 'store unavailable' });
+    }
+  }
+  /* Owner-list management (behind the session; audit-logged). The
+     write stores the FULL effective list, so from the first save
+     on, the stored list replaces the env seed — that is what lets
+     an owner remove a seeded wallet. The last wallet on the list
+     can never be removed (it would lock the panel forever). */
+  if (body.action === 'addWallet' || body.action === 'removeWallet') {
+    const target = String(body.address || '');
+    if (!GD_ADDR_RE.test(target)) return res.status(400).json({ ok: false, error: 'bad address' });
+    try {
+      const list = await irAdminList();
+      if (body.action === 'addWallet') {
+        if (!list.includes(target)) {
+          await boardPipeline([['SET', IR_ADMIN_LIST_KEY, JSON.stringify([...list, target])]]);
+          await irAdminAudit({ at: new Date().toISOString(), by: addr, action: 'addWallet', wallet: target });
+        }
+        return res.status(200).json(await irAdminPayload());
+      }
+      if (list.length <= 1) return res.status(400).json({ ok: false, error: 'cannot remove the last wallet' });
+      if (list.includes(target)) {
+        await boardPipeline([['SET', IR_ADMIN_LIST_KEY, JSON.stringify(list.filter((a) => a !== target))]]);
+        await irAdminAudit({ at: new Date().toISOString(), by: addr, action: 'removeWallet', wallet: target });
+      }
+      return res.status(200).json(await irAdminPayload());
+    } catch (e) {
+      console.error('ir admin wallet-list action failed', body.action, e && e.message);
       return res.status(502).json({ error: 'store unavailable' });
     }
   }
