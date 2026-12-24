@@ -19057,7 +19057,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'fun2-1';
+const TG_PVP_BUILD = 'fun3-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -19901,6 +19901,12 @@ function tgPvpPublicMatch(m, uid) {
     foeBuild: role === 'a' ? (m.bBuild || '') : (m.aBuild || ''),
     winner: m.winner || '',
     winnerRole: m.winner ? (String(m.winner) === String(uid) ? 'me' : 'foe') : '',
+    /* GG-2C8F1E batch 3: the latest PvP TAUNT (preset index
+       only — the phrases live on the page; no free text ever
+       crosses). Rides the hot projection too, so both the
+       host's snap responses and the guest's poll responses
+       carry it while the match is live. */
+    taunt: (m.status === 'live' && m.taunt) ? { side: m.taunt.side, idx: m.taunt.idx, seq: m.taunt.seq } : null,
     payMethod: m.payMethod || '',
     reason: m.reason || '', settle: m.settle || null,
     /* GG-9C5ECA: this caller's own WS fast-path seat — the
@@ -21496,6 +21502,33 @@ export async function tgHandler(req, res) {
       if (wsDirty && m.status === 'live') await tgPvpMatchSave(m); /* GG-B2F098 */
       const done = await tgPvpTryFinish(m, snap);
       return res.status(200).json({ ok: true, snap: snap || null, match: tgPvpPublicMatchHot(done, uid) });
+    }
+    if (action === 'tgPvpTaunt') {
+      /* GG-2C8F1E batch 3: a PvP TAUNT — a PRESET phrase index
+         (0..4; the words live on the page in ES/EN, no free
+         text exists anywhere in this lane) written onto the
+         LIVE match record. The caller must be a SEAT of that
+         match; each side is rate-limited to one taunt per
+         4 s (its own stamp — the foe's taunts never throttle
+         yours). Both clients surface the newest seq from
+         their poll/snap responses as a speech bubble over the
+         sender's frog. Display only: no state, stake or
+         settle reads this. */
+      const tm = await tgPvpMatchGet(String(body.matchId || ''));
+      if (!tm) return res.status(404).json({ ok: false, error: 'no such match' });
+      const tSide = String(uid) === String(tm.a) ? 'a' : String(uid) === String(tm.b) ? 'b' : null;
+      if (!tSide) return res.status(403).json({ ok: false, error: 'not your match', code: 'not_a_seat' });
+      if (tm.status !== 'live') return res.status(409).json({ ok: false, error: 'match not live / la pelea no está en vivo', code: 'not_live' });
+      const tIdx = Math.floor(Number(body.idx));
+      if (!(tIdx >= 0 && tIdx <= 4)) return res.status(400).json({ ok: false, error: 'bad taunt / burla inválida', code: 'bad_taunt' });
+      const tNow = Date.now();
+      const tLast = (tm.tauntAt && Number(tm.tauntAt[tSide])) || 0;
+      if (tNow - tLast < 4000) return res.status(429).json({ ok: false, error: 'too fast / muy rápido', code: 'taunt_slow' });
+      tm.taunt = { side: tSide, idx: tIdx, at: tNow, seq: (Math.floor(Number(tm.tauntSeq) || 0) + 1) };
+      tm.tauntSeq = tm.taunt.seq;
+      tm.tauntAt = tm.tauntAt || {}; tm.tauntAt[tSide] = tNow;
+      await tgPvpMatchSave(tm);
+      return res.status(200).json({ ok: true, tg: true, match: tgPvpPublicMatchHot(tm, uid) });
     }
     if (action === 'tgPvpReport') {
       const m = await tgPvpMatchGet(String(body.matchId || ''));
