@@ -282,6 +282,12 @@
     <h3>🛒 IMPERIAL SUPPLY — NEW COLLECTION SHOP</h3>
     <p style="font-size:12.5px">Gear from Justin's NEW Imperial Rising collection, minted through the LUNC Dev Studio NFT factory straight into your wallet while you play. The new collection is being set up with Justin as creator — until it opens, every item below is a preview and minting stays off. No fake sales, ever.</p>
     <div class="shopgrid" id="shopGrid"></div>
+    <div id="marzBox" style="margin-top:12px;border-top:1px solid rgba(255,255,255,.14);padding-top:10px">
+      <h3 style="margin:0 0 6px">🪙 MARZ REWARDS — 100 POINTS = 1 MARZ</h3>
+      <div id="marzBody" style="font-size:12.5px">Connect your wallet in the MY NFTs panel above to track MARZ earned from finished runs.</div>
+      <button class="gbtn gold" id="marzClaim" type="button" style="display:none;margin-top:8px">CLAIM MARZ</button>
+      <div class="scoremsg" id="marzMsg"></div>
+    </div>
     <div class="scoremsg" id="shopMsg"></div>
   </div>
   <div class="panel" id="sensPanel">
@@ -416,6 +422,7 @@ const NFT_COLLECTION = 'terra1h9tqqw2m94vvf8wz23as3gt774n4375gvlmh5670px9zlvqk09
 const ADMIN_WALLET = 'terra13g4vp6jqvhnlq45krl689xfy9a0gpsmtugc49f'; /* Justin's — set at handover (his real wallet, Dec 23, 2026) */
 const NEW_COLLECTION = 'terra1rlw9hv9q78l48f87j7jrv2226cktjqq0uh4auxpfmy80ux3rtdhqlme4ml'; /* Justin's new collection (instantiated Dec 23, 2026, tx 1352DC26…62EC1; minter = IR mint wallet, royalties 5% to Justin). Shop stays in preview until SHOP_MINT_API is set at service go-live. */
 const SHOP_MINT_API = 'https://83-229-39-157.us-ny2-cloud-xip.com:8443'; /* Imperial Rising mint service (Kamatera, live Dec 23, 2026) */
+const MARZ_REWARDS_API = 'https://83-229-39-157.us-ny2-cloud-xip.com:8444'; /* MARZ rewards service (Kamatera, live Dec 23, 2026) — 100 points = 1 MARZ, claim min 10 */
 const SHOP_ITEMS = [
   { key:'normal-pistol', icon:'🔫', name:'Normal Pistol', type:'Weapon', priceLunc:5000, desc:'Standard-issue sidearm — the colony standard.' },
   { key:'dominator', icon:'🔥', name:'Dominator Auto Rifle', type:'Weapon', priceLunc:25000, desc:'Full-auto rifle. Damage 22 · Fire Rate 8/s.' },
@@ -2674,6 +2681,8 @@ function completeMission(){
     '<br>☠ '+G.kills+' kills · FRG '+G.frg.toFixed(1)+' pts · LUNC '+Math.round(G.lunc)+' pts'+
     (G.fighter?'<br>🎖 NFT: '+G.fighter.name+(G.fighter.sub?' ('+G.fighter.sub+')':''):'<br>🎖 NFT: Standard Commander');
   armScoreBox(sc);
+  reportMarzRun(sc);
+  refreshMarzPanel();
   $('hud').style.display='none'; $('end').style.display='flex';
 }
 
@@ -2821,6 +2830,7 @@ function adoptWallet(addr){
   $('addr').value=addr; $('wkDisc').style.display='';
   $('nftstatus').textContent='✅ Connected via '+walletVia+': '+shortAddr(addr);
   lookupNFT(addr);
+  refreshMarzPanel();
 }
 if (window.LDWalletKit){
   LDWalletKit.init({ onAdopt:adoptWallet,
@@ -2831,6 +2841,7 @@ if (window.LDWalletKit){
     walletAddr=''; walletVia=''; $('wkDisc').style.display='none';
     $('cards').innerHTML=''; $('weaponline').textContent=''; $('selff').textContent='';
     computeLoadout([]);   /* back to the balanced default loadout */
+    refreshMarzPanel();
     $('nftstatus').textContent='Wallet disconnected.'; };
 } else {
   $('nftstatus').textContent='⚠️ The wallet kit did not load — paste an address below to view a collection read-only.';
@@ -3006,6 +3017,48 @@ function renderShop(){
   });
   $('shopMsg').textContent=live?'':'Previews only — minting opens when Justin\u2019s new collection launches.';
 }
+/* ---------------- MARZ rewards (wallet-tied server ledger) ----------------
+   Finished runs are reported to the rewards service while a wallet is
+   connected; earnings live server-side (100 points = 1 MARZ, claim
+   minimum 10 MARZ). The leaderboard stays name-keyed and is never paid
+   on — only these reported runs count. */
+function marzNewRunId(){ return 'run-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10); }
+function reportMarzRun(score){
+  if(!walletAddr) return;
+  try{
+    fetch(MARZ_REWARDS_API+'/report',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({address:walletAddr,game:'imperial-rising-walker',score:score,seconds:Math.round(G.time),runId:marzNewRunId()})}).catch(()=>{});
+  }catch(e){}
+}
+async function refreshMarzPanel(){
+  const body=$('marzBody'), btn=$('marzClaim'); if(!body||!btn) return;
+  if(!walletAddr){ body.textContent='Connect your wallet in the MY NFTs panel above to track MARZ earned from finished runs.'; btn.style.display='none'; return; }
+  try{
+    const r=await fetch(MARZ_REWARDS_API+'/earnings/'+encodeURIComponent(walletAddr));
+    const d=await r.json();
+    if(!r.ok) throw new Error(d.error||('http '+r.status));
+    body.innerHTML='Points earned: <b>'+Number(d.totalPoints||0).toLocaleString()+'</b> · MARZ earned: <b>'+(d.earnedMarz||0)+'</b> · MARZ claimed: <b>'+(d.claimedMarz||0)+'</b>'+(d.pendingMarz?' · Pending: <b>'+d.pendingMarz+'</b>':'')+' · Claimable: <b>'+(d.claimableMarz||0)+' MARZ</b>';
+    if(d.canClaim){ btn.style.display=''; btn.textContent='🪙 CLAIM '+(d.claimableMarz||0)+' MARZ'; }
+    else btn.style.display='none';
+  }catch(e){ body.textContent='MARZ rewards are unavailable right now — your reported points are safe on the server.'; btn.style.display='none'; }
+}
+if($('marzClaim')) $('marzClaim').onclick=async ()=>{
+  const msg=$('marzMsg'), btn=$('marzClaim');
+  if(!walletAddr) return;
+  btn.disabled=true; msg.textContent='Claiming…';
+  try{
+    const r=await fetch(MARZ_REWARDS_API+'/claim',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({address:walletAddr})});
+    const d=await r.json().catch(()=>({}));
+    if(r.ok&&d.ok){ msg.textContent='✅ MARZ sent to your wallet! tx '+(d.txHash||''); }
+    else if(d.error==='reward_not_funded'||d.error==='reward_no_gas'||d.error==='reward_not_configured'){ msg.textContent='Reward wallet not funded yet — your MARZ is saved and waiting.'; }
+    else if(d.error==='below_minimum'){ msg.textContent='You need at least '+(d.minClaimMarz||10)+' MARZ claimable to claim.'; }
+    else if(d.error==='rate_limited'){ msg.textContent='Too many claims — wait a bit and try again.'; }
+    else { msg.textContent='⚠️ Claim failed ('+(d.error||r.status)+') — your MARZ is still saved.'; }
+  }catch(e){ msg.textContent='⚠️ Claim failed — connection problem. Your MARZ is still saved.'; }
+  btn.disabled=false;
+  refreshMarzPanel();
+};
+
 let irPendingMint=null; /* {key, txHash} — a payment already made whose mint claim hasn't finished */
 async function shopBuy(it){
   const msg=$('shopMsg');

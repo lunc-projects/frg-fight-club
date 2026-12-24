@@ -418,6 +418,12 @@
   <input id="nameInput" maxlength="16" placeholder="Your name — or just Guest">
   <button class="play" id="submitBtn">🏆 SUBMIT SCORE</button>
   <p id="submitStatus"></p>
+  <div id="marzBox" style="max-width:520px;width:92%;margin:4px auto 0;border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:10px 12px;background:rgba(0,0,0,.25)">
+    <div style="font-weight:900;letter-spacing:.06em;font-size:13px">🪙 MARZ REWARDS — 100 POINTS = 1 MARZ</div>
+    <p id="marzBody" style="margin:6px 0">Connect your wallet to track MARZ earned from finished runs.</p>
+    <button class="play" id="marzClaim" style="display:none">CLAIM MARZ</button>
+    <p id="marzMsg" style="margin:6px 0 0"></p>
+  </div>
   <button class="play alt" id="shareBtn">📣 SHARE SCORE</button>
   <p id="shareStatus"></p>
   <button class="play alt" id="overBoardBtn">🏆 LEADERBOARD</button>
@@ -506,6 +512,7 @@ function screechSound(){
   } catch (e) {}
 }
 const $ = id => document.getElementById(id);
+const MARZ_REWARDS_API = 'https://83-229-39-157.us-ny2-cloud-xip.com:8444'; /* MARZ rewards service (Kamatera, live Dec 23, 2026) — 100 points = 1 MARZ, claim min 10 */
 
 /* ================= music (WebAudio step sequencer, zero assets) ================= */
 const MOODS = {
@@ -1922,6 +1929,7 @@ const GRAV = 1500, JUMP_V = 580, MAXRUN = 268, GLIDE_FALL = 85;
 const FASTFALL_ACCEL = 2400, FASTFALL_V = 1150;   /* stick-down dive: extra downward accel + its terminal cap */
 let running = false;
 let score = 0, coinCount = 0, lives = 3, elapsed = 0;
+let marzRunId = ''; /* MARZ rewards: one run id per run, minted at game over */
 let level = 1, maxLevelReached = 1;
 let unlocked = Math.min(40, Math.max(1, +(localStorage.getItem('imperialDashUnlocked') || 1)));
 let selLevel = unlocked;
@@ -2390,6 +2398,8 @@ function showOver(kind){
   $('submitBtn').disabled = false;
   $('submitStatus').textContent = '';
   prefillName();
+  marzRunId = marzNewRunId();
+  refreshMarzPanel();
   $('overScreen').style.display = 'flex';
   hud();
 }
@@ -5810,6 +5820,49 @@ $('boardBtn').onclick = openBoard;
 $('overBoardBtn').onclick = openBoard;
 $('previewBtn').onclick = enterPreview;
 $('pvExit').onclick = () => exitPreview();
+/* ================= MARZ rewards (wallet-tied server ledger) =================
+   Finished runs are reported to the rewards service while a wallet is
+   connected; earnings live server-side (100 points = 1 MARZ, claim
+   minimum 10 MARZ). The leaderboard stays name-keyed and is never paid
+   on — only these reported runs count. */
+function marzNewRunId(){ return 'run-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+function reportMarzRun(){
+  const a = window.IDASH_WALLET || ''; if (!a || !marzRunId) return;
+  try {
+    fetch(MARZ_REWARDS_API + '/report', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: a, game: 'imperial-dash', score, seconds: Math.round(elapsed), runId: marzRunId }) }).catch(() => {});
+  } catch (e) {}
+}
+async function refreshMarzPanel(){
+  const body = $('marzBody'), btn = $('marzClaim'); if (!body || !btn) return;
+  const a = window.IDASH_WALLET || '';
+  if (!a){ body.textContent = 'Connect your wallet to track MARZ earned from finished runs.'; btn.style.display = 'none'; return; }
+  try {
+    const r = await fetch(MARZ_REWARDS_API + '/earnings/' + encodeURIComponent(a));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('http ' + r.status));
+    body.innerHTML = 'Points earned: <b>' + Number(d.totalPoints || 0).toLocaleString() + '</b> · MARZ earned: <b>' + (d.earnedMarz || 0) + '</b> · MARZ claimed: <b>' + (d.claimedMarz || 0) + '</b>' + (d.pendingMarz ? ' · Pending: <b>' + d.pendingMarz + '</b>' : '') + ' · Claimable: <b>' + (d.claimableMarz || 0) + ' MARZ</b>';
+    if (d.canClaim){ btn.style.display = ''; btn.textContent = '🪙 CLAIM ' + (d.claimableMarz || 0) + ' MARZ'; }
+    else btn.style.display = 'none';
+  } catch (e) { body.textContent = 'MARZ rewards are unavailable right now — your reported points are safe on the server.'; btn.style.display = 'none'; }
+}
+if ($('marzClaim')) $('marzClaim').onclick = async () => {
+  const msg = $('marzMsg'), btn = $('marzClaim');
+  const a = window.IDASH_WALLET || ''; if (!a) return;
+  btn.disabled = true; msg.textContent = 'Claiming…';
+  try {
+    const r = await fetch(MARZ_REWARDS_API + '/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: a }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.ok){ msg.textContent = '✅ MARZ sent to your wallet! tx ' + (d.txHash || ''); }
+    else if (d.error === 'reward_not_funded' || d.error === 'reward_no_gas' || d.error === 'reward_not_configured'){ msg.textContent = 'Reward wallet not funded yet — your MARZ is saved and waiting.'; }
+    else if (d.error === 'below_minimum'){ msg.textContent = 'You need at least ' + (d.minClaimMarz || 10) + ' MARZ claimable to claim.'; }
+    else if (d.error === 'rate_limited'){ msg.textContent = 'Too many claims — wait a bit and try again.'; }
+    else { msg.textContent = '⚠️ Claim failed (' + (d.error || r.status) + ') — your MARZ is still saved.'; }
+  } catch (e) { msg.textContent = '⚠️ Claim failed — connection problem. Your MARZ is still saved.'; }
+  btn.disabled = false;
+  refreshMarzPanel();
+};
+
 $('submitBtn').onclick = async () => {
   const btn = $('submitBtn');
   btn.disabled = true;
@@ -5827,6 +5880,8 @@ $('submitBtn').onclick = async () => {
     if (d && d.ok){
       $('submitStatus').textContent = d.rank ? `🏆 You're #${d.rank} all-time!` : 'Saved!';
       boardData = null;
+      reportMarzRun();
+      refreshMarzPanel();
     } else {
       $('submitStatus').textContent = 'Could not save — try again.';
       btn.disabled = false;
