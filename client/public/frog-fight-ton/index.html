@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.47';
+window.GAME_VERSION = '1.0.48';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -8846,7 +8846,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = '16c889-1';
+const PVP_BUILD = '51dc90-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -17349,11 +17349,15 @@ ffmsRender();
         'Al entrar por primera vez eliges tu nombre de jugador (de 3 a 16 caracteres, sin enlaces).',
         'Si quieres, únete a la comunidad @frogfightchat: es opcional y puedes saltarlo.',
         'Terminas con una pelea de práctica para aprender los controles.',
-        'Vincula tu billetera para recibir tus NFT, vender en el mercado y retirar tus saldos.']],
+        'Vincula tu billetera para recibir tus NFT, vender en el mercado y retirar tus saldos.',
+        'Si no tienes NFT, peleas con una de 3 ranas flacas 2D al azar: es solo la apariencia, peleas igual.']],
       ['⚔️ Peleas — el Coliseo', [
         'En el Coliseo peleas contra la IA: gana a cada rival y avanza hasta llegar al Rey.',
         'Usa los botones en pantalla para moverte, golpear, patear y lanzar tu golpe especial.',
-        'Cada pelea gasta 1 vida.']],
+        'Cada pelea gasta 1 vida.',
+        '🔥 Racha del Rey: gana peleas contra el Rey seguidas y al llegar a 3 recibes +2 vidas extra (una vez al día).',
+        '🦟 A veces aparece un moskito dorado en plena pelea de la escalera: tócalo y ganas +5 huevas (una vez al día).',
+        '🌀 Hora loca: cada día de 19:00 a 20:00 (hora de Cuba) las peleas locales se vuelven locas: ranas gigantes, velocidad turbo o la corona del Rey. Solo por diversión.']],
       ['❤️ Vidas y misiones', [
         'Cada día recibes 20 vidas gratis.',
         'Caja de vidas: +10 vidas por ⭐ 1.',
@@ -17362,7 +17366,8 @@ ffmsRender();
         'Matar al Rey: +5 ❤️',
         'Equipar un potenciador: +3 ❤️',
         'Que 5 referidos confirmen su billetera en el día: +10 ❤️',
-        'Acuñar una rana te da +20 ❤️ cuando el NFT se entrega.']],
+        'Acuñar una rana te da +20 ❤️ cuando el NFT se entrega.',
+        '🎬 Videos con premio: mira un video corto y recibe +3 ❤️, hasta 3 videos al día. El botón está en la tarjeta de misiones diarias, y también aparece cuando te quedas sin vidas.']],
       ['🥚 Huevas', [
         'Todos ganan huevas, tengas un NFT de la colección o no.',
         'Matar al Rey peleando a mano: +10 huevas.',
@@ -17395,7 +17400,8 @@ ffmsRender();
         'Lo que añades se suma a tu saldo interno: puedes gastarlo en el juego o retirarlo cualquier día.',
         'Puedes pedir el retiro de tu saldo: se convierte a GRAM a la tasa vigente, con 5% de comisión y un mínimo de 0.1 GRAM.',
         'Los retiros tienen un tope de 5 GRAM por semana entre ambos saldos; los retiros los paga la casa los viernes.',
-        'El retiro llega a tu billetera vinculada.']],
+        'El retiro llega a tu billetera vinculada.',
+        '💸 Con el botón «Retirar» retiras Stars y GRAM juntos en una sola operación: la comisión del 5% se cobra una sola vez.']],
       ['🌿 Fondo del Pantano', [
         'El fondo se llena con las comisiones del juego: el 5% de los retiros, los 2 ⭐ que sobran de cada duelo PvP, el 2% del precio de las ventas de moskitos, arenas y huevas, y el 5% de las recompensas de la Cueva.',
         'Cada lunes se reparte entre los jugadores que tienen rana (NFT), en el orden del ranking de victorias contra el Rey.',
@@ -17409,7 +17415,8 @@ ffmsRender();
       ['💪 Potenciadores', [
         'Se compran en el Mercado, con Stars o con tu saldo interno: abre la carpeta de Frog Boosts, Escamas o Cofres y toca COMPRAR en la fila del que quieras.',
         'Los cofres cuestan: Madera ⭐ 50 · Bronce ⭐ 90 · Plata ⭐ 150 · Oro ⭐ 249. Al comprar uno, se abre al momento y ves en pantalla lo que ganaste.',
-        'Cada potenciador dura 45 días; al pasar ese tiempo caduca.']],
+        'Cada potenciador dura 45 días; al pasar ese tiempo caduca.',
+        '🐉 Las escamas también sirven fuera de la Cueva: puedes venderlas en el Mercado, pagar parte de una evolución con ellas (cada una vale 25 ⭐, hasta la mitad del precio) o cambiar 1 escama por un sorteo de Arena Skin.']],
       ['🖼️ Arenas', [
         'Acuña una arena al azar por 35 ⭐: la rareza se descubre al acuñar.',
         'Efectos en pelea, también en PvP:',
@@ -17451,7 +17458,9 @@ ffmsRender();
         'El ganador recibe +8 ⭐ de saldo interno; el perdedor paga sus 10 ⭐ en Stars (con la factura de Stars o desde su saldo interno).',
         'Si el retado rechaza o se acaba el tiempo, tu apuesta vuelve en la misma forma en que la pagaste.',
         '🤖 Rivales de práctica: diez bots marcados 🤖 BOT esperan siempre en el panel de PvP. Pelea gratis contra ellos cuando quieras, solo para entrenar: sin apuestas, sin premios y sin ranking.',
-        '👻 Peleas fantasma: en el ranking, el botón 👻 de cada jugador abre una pelea GRATIS contra su rana aunque no esté en línea: la IA la defiende con su construcción real (sus potenciadores equipados, su evolución y su fondo). Solo cuenta un partido registrado por pareja y día; las revanchas del mismo día son de práctica. Sin premios y sin efecto en el ranking principal — el defensor recibe el resultado por el bot.']],
+        '👻 Peleas fantasma: en el ranking, el botón 👻 de cada jugador abre una pelea GRATIS contra su rana aunque no esté en línea: la IA la defiende con su construcción real (sus potenciadores equipados, su evolución y su fondo). Solo cuenta un partido registrado por pareja y día; las revanchas del mismo día son de práctica. Sin premios y sin efecto en el ranking principal — el defensor recibe el resultado por el bot.',
+        '🔁 Revancha: al terminar un PvP, con un toque vuelves a retar al mismo rival.',
+        '😏 Burlas: durante el PvP puedes enviar burlas ya escritas (no hay texto libre).']],
       ['👥 Referidos', [
         'Tu enlace de referido está en la parte superior del juego: cópialo y compártelo.',
         'Un invitado cuenta como tu referido cuando vincula su billetera: en ese momento recibes +50 huevas, tengas NFT o no, y cuenta para la misión diaria de referidos.',
@@ -17470,7 +17479,8 @@ ffmsRender();
         'Mientras está en la cueva, esa rana no puede pelear en el Coliseo, ni venderse en el mercado, ni evolucionar, ni entrar a PvP.',
         'Al salir de la cueva, el luchador descansa 24 horas antes de poder entrar de nuevo. El descanso es solo para la cueva: puede seguir peleando a mano y en PvP. Puedes acortar el descanso quemando huevas: 10 huevas por cada hora que quites (las 24 horas completas, 240 huevas).',
         'Los potenciadores elegidos se consumen cuando la estancia termina, excepto las escamas premium (Silver, Gold, Diamond y Crimson), que nunca se consumen en la cueva y vuelven a tu billetera. Puedes rescatar a tu luchador cuando quieras con ⛏️ RESCATAR LUCHADOR: recibes el informe (batallas ganadas y perdidas, Reyes derrotados y el total acumulado en GRAM, que se acredita en ese momento). Si rescatas antes de tiempo, cuentan solo las peleas ya jugadas y las vidas no usadas se pierden.',
-        'Más económico que un staking nativo.']],
+        'Más económico que un staking nativo.',
+        '📖 Al terminar, cada estancia te cuenta su historia: lo que pasó dentro de la Cueva.']],
       ['🦟 Moskitos', [
         'Tus moskitos se ganan peleando A MANO o comprándolos en el p2p market',
         '🎁 CANJES: 10 plata + 50 madera → cofre de MADERA · 30 plata + 150 madera → cofre de BRONCE · 50 plata + 250 madera → cofre de PLATA · 1 moskito brillante → cofre de ORO. El cofre se abre al momento y sus potenciadores caen en tu billetera.',
@@ -17489,7 +17499,12 @@ ffmsRender();
         'La tabla en vivo durante el torneo y el podio del torneo anterior están en la página de Eventos.',
         'EL TORNEO ESPECIAL: dura todo el mes (hora de Cuba) y entrar cuesta 100 huevas, que se queman al entrar.',
         'Solo compiten los jugadores que entraron, pero cuentan las victorias contra el Rey peleando a mano de TODO el mes — también las de antes de entrar.',
-        'Premios en objetos: 1.º un cofre de bronce · 2.º 1 moskito brillante · 3.º 10 moskitos de plata. Su tabla y el podio del mes anterior están en la página de Eventos.']],
+        'Premios en objetos: 1.º un cofre de bronce · 2.º 1 moskito brillante · 3.º 10 moskitos de plata. Su tabla y el podio del mes anterior están en la página de Eventos.',
+        '🎁 Cada día te espera una caja de regalo al entrar: trae tu moskito de la racha y tus 20 vidas gratis del día.']],
+      ['🏝️ La Isla del Pantano', [
+        'Cada domingo de 19:00 a 19:15 (hora de Cuba) la isla abre sus puertas.',
+        'Quema 100 huevas y recibes 1 boleto. Las huevas quemadas no vuelven.',
+        'El pozo de la semana es 0.05 GRAM y se reparte entre los boletos: a más boletos, mayor tu parte.']],
       ['🧪 Frogwitch', [
         'En la burbuja de la caldera (bajo la de los moskitos, en tu billetera) combinas potenciadores para subirlos de rareza.',
         'La fórmula: 2 potenciadores IGUALES y de la MISMA rareza se convierten en 1 del nivel siguiente: Común + Común = Rara, Rara + Rara = Épica, Épica + Épica = Legendaria.',
@@ -17503,6 +17518,17 @@ ffmsRender();
         'Los potenciadores Rara, Épica y Legendaria se pueden vender entre jugadores en el Mercado; los Comunes no se pueden vender.',
         'Al vender pagas el mismo impuesto que los moskitos: 50% del precio, que baja 10 puntos por cada moskito brillante que tengas, pero nunca llega a cero: el mínimo es siempre 2,5%.',
         'Mientras un potenciador está en venta, su duración queda en PAUSA; si cancelas la venta, vuelve con el tiempo que le quedaba. Y al comprarlo, su cuenta atrás empieza COMPLETA: 90 días la Rara, 180 la Épica y 360 la Legendaria.']],
+      ['👑 Pase VIP', [
+        'El pase dura 30 días y cuesta 1 GRAM o 71 ⭐.',
+        'Mientras está activo: +10 vidas extra cada día, el descanso de la Cueva dura 12 horas en vez de 24, y tienes 10% de descuento al acuñar y al evolucionar.',
+        'Cada compra del pase trae un cofre de MADERA.',
+        'Y te da la arena exclusiva Royal VIP para siempre: no se vende ni se sortea.']],
+      ['🧩 El Dios Sapo', [
+        'Hay 100 fragmentos únicos del Dios Sapo escondidos como premios raros por todo el juego: el moskito dorado, la Cueva, las misiones, los potenciadores, la Frogwitch, cada 100 peleas contra el Rey, las victorias PvP, los cofres y las compras del Mercado.',
+        'Tus piezas viven en la Bóveda: ábrela desde la tarjeta principal o desde «Mis piezas del Dios Sapo» en tu billetera.',
+        'Puedes quedarte tus piezas o venderlas en el Mercado.',
+        'Si un jugador pasa 60 días sin entrar, su pieza vuelve a circular.',
+        'Quien junte las 100 se queda el NFT único del Dios Sapo, y la casa se lo compra por 100 GRAM.']],
       ['⚙️ Ajustes', [
         'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
         'El punto de arriba a la derecha muestra tu conexión en vivo: verde es buena y rojo es mala o muy lenta, con los milisegundos (ms) al lado.',
@@ -17513,11 +17539,15 @@ ffmsRender();
         'The first time you enter, you pick your player name (3 to 16 characters, no links).',
         'If you like, join the @frogfightchat community: it is optional and you can skip it.',
         'You finish with a practice fight to learn the controls.',
-        'Link your wallet to receive your NFTs, sell on the market and withdraw your balances.']],
+        'Link your wallet to receive your NFTs, sell on the market and withdraw your balances.',
+        'With no NFT, you fight with one of 3 random skinny 2D frogs: it is only the look — you fight the same.']],
       ['⚔️ Fights — the Coliseum', [
         'In the Coliseum you fight the AI: beat every rival and work your way up to the King.',
         'Use the on-screen buttons to move, punch, kick and throw your special move.',
-        'Each fight costs 1 life.']],
+        'Each fight costs 1 life.',
+        '🔥 King streak: win King fights in a row and at 3 you get +2 bonus lives (once a day).',
+        '🦟 A golden moskito may appear during a ladder fight: tap it to earn +5 spawn (once a day).',
+        '🌀 Crazy hour: every day 19:00–20:00 (Cuba time) local fights go wild: giant frogs, turbo speed, or the King\u2019s crown. Just for fun.']],
       ['❤️ Lives and missions', [
         'You get 20 free lives every day.',
         'Life box: +10 lives for ⭐ 1.',
@@ -17526,7 +17556,8 @@ ffmsRender();
         'Kill the King: +5 ❤️',
         'Equip a boost: +3 ❤️',
         'Have 5 referrals confirm their wallet in the day: +10 ❤️',
-        'Minting a frog gives you +20 ❤️ when the NFT is delivered.']],
+        'Minting a frog gives you +20 ❤️ when the NFT is delivered.',
+        '🎬 Rewarded videos: watch a short video and get +3 ❤️, up to 3 videos a day. The button is on the daily missions card, and it also shows up when you run out of lives.']],
       ['🥚 Spawn', [
         'Everyone earns spawn, whether you own an NFT from the collection or not.',
         'Killing the King fighting by hand: +10 spawn.',
@@ -17559,7 +17590,8 @@ ffmsRender();
         'What you add joins your internal balance: you can spend it in the game or withdraw it any day.',
         'You can request a withdrawal of your balance: it converts to GRAM at the current rate, with a 5% fee and a 0.1 GRAM minimum.',
         'Withdrawals are capped at 5 GRAM per week across both balances; withdrawals are paid by the house on Fridays.',
-        'Withdrawals land in your linked wallet.']],
+        'Withdrawals land in your linked wallet.',
+        '💸 One «Withdraw» button takes out Stars and GRAM together in a single operation: the 5% fee is charged only once.']],
       ['🌿 Swamp Fund', [
         'The fund collects the game\u2019s own fees: the 5% withdrawal fee, the 2 ⭐ left over from every PvP duel, 2% of the price of moskito, arena and spawn sales, and 5% of Cave bounties.',
         'Every Monday it is paid out to players who own a frog (NFT), in King-wins ranking order.',
@@ -17573,7 +17605,8 @@ ffmsRender();
       ['💪 Boosts', [
         'Buy them in the Market, with Stars or with your internal balance: open the Frog Boosts, Scales or Chests folder and tap BUY on the row you want.',
         'Chests cost: Wood ⭐ 50 · Bronze ⭐ 90 · Silver ⭐ 150 · Gold ⭐ 249. When you buy one, it opens on the spot and shows you on screen what you won.',
-        'Each boost lasts 45 days; after that it expires.']],
+        'Each boost lasts 45 days; after that it expires.',
+        '🐉 Scales also work outside the Cave: sell them on the Market, pay part of an evolution with them (each one is worth 25 ⭐, up to half the price), or trade 1 scale for an Arena Skin draw.']],
       ['🖼️ Arenas', [
         'Mint a random arena for 35 ⭐: the rarity is revealed when you mint.',
         'Fight effects, in PvP too:',
@@ -17615,7 +17648,9 @@ ffmsRender();
         'The winner gets +8 ⭐ of internal balance; the loser pays their 10 ⭐ in Stars (by Stars invoice or from their internal balance).',
         'If the challenged player declines or time runs out, your stake comes back in the same form you paid it.',
         '🤖 Practice rivals: ten bots marked 🤖 BOT are always waiting in the PvP panel. Fight them free any time, just for training: no stakes, no prizes, no ranking.',
-        '👻 Ghost fights: on the ranking, the 👻 button on each player opens a FREE fight against his frog even while he is offline: the AI defends it with his real build (his equipped boosts, his evolution and his background). Only one recorded match per pair per day counts; same-day rematches are practice. No prizes and no effect on the main ranking — the defender gets the result from the bot.']],
+        '👻 Ghost fights: on the ranking, the 👻 button on each player opens a FREE fight against his frog even while he is offline: the AI defends it with his real build (his equipped boosts, his evolution and his background). Only one recorded match per pair per day counts; same-day rematches are practice. No prizes and no effect on the main ranking — the defender gets the result from the bot.',
+        '🔁 Rematch: when a PvP match ends, one tap challenges the same rival again.',
+        '😏 Taunts: during PvP you can send preset taunts (no free text).']],
       ['👥 Referrals', [
         'Your referral link sits at the top of the game: copy it and share it.',
         'A guest counts as your referral when they link their wallet: at that moment you get +50 spawn, whether you own an NFT or not, and it counts toward the daily referral mission.',
@@ -17634,7 +17669,8 @@ ffmsRender();
         'While it is in the cave, that frog cannot fight in the Coliseum, be listed on the market, evolve, or enter PvP.',
         'After leaving the Cave, the fighter rests for 24 hours before it can enter again. The rest is Cave-only: it can still fight by hand and in PvP. You can shorten the rest by burning spawn: 10 spawn for each hour you remove (the full 24 hours, 240 spawn).',
         'The chosen boosts are consumed when the stay ends, except the premium scales (Silver, Gold, Diamond and Crimson), which are never consumed in the Cave and return to your wallet. You can rescue your fighter any time with ⛏️ RESCUE FIGHTER: you get the report (battles won and lost, Kings defeated and the accumulated GRAM total, credited at that moment). If you rescue early, only the runs already fought count and the unused lives are lost.',
-        'Cheaper than native staking.']],
+        'Cheaper than native staking.',
+        '📖 When a stay ends, it now tells its story: what happened inside the Cave.']],
       ['🦟 Moskitos', [
         'Your moskitos are earned fighting BY HAND or bought in the P2P market',
         '🎁 EXCHANGES: 10 silver + 50 wood → WOOD chest · 30 silver + 150 wood → BRONZE chest · 50 silver + 250 wood → SILVER chest · 1 Brilliant moskito → GOLD chest. The chest opens on the spot and its boosts land in your wallet.',
@@ -17653,7 +17689,12 @@ ffmsRender();
         'The live table during the tournament and the previous tournament\u2019s podium live on the Events page.',
         'THE SPECIAL TOURNAMENT: it runs the whole month (Cuba time) and entering costs 100 spawn, burned on entry.',
         'Only entered players compete, but King victories won fighting by hand count from the WHOLE month — including the ones from before you entered.',
-        'Item prizes: 1st a bronze chest · 2nd 1 brilliant moskito · 3rd 10 silver moskitos. Its table and last month\u2019s podium live on the Events page.']],
+        'Item prizes: 1st a bronze chest · 2nd 1 brilliant moskito · 3rd 10 silver moskitos. Its table and last month\u2019s podium live on the Events page.',
+        '🎁 Every day a gift box waits when you enter: it brings your streak moskito and your 20 free lives of the day.']],
+      ['🏝️ The Swamp Island', [
+        'Every Sunday 19:00–19:15 (Cuba time) the island opens.',
+        'Burn 100 spawn and get 1 ticket. Burned spawn does not come back.',
+        'The weekly pot is 0.05 GRAM, split among the tickets: more tickets, a bigger share.']],
       ['🧪 Frogwitch', [
         'In the cauldron bubble (below the moskito one, in your wallet) you combine boosts to raise their rarity.',
         'The formula: 2 boosts that are the SAME and of the SAME rarity become 1 of the next level: Common + Common = Rare, Rare + Rare = Epic, Epic + Epic = Legendary.',
@@ -17667,6 +17708,17 @@ ffmsRender();
         'Rare, Epic and Legendary boosts can be sold between players in the Market; Common boosts cannot be sold.',
         'Selling pays the same tax as moskitos: 50% of the price, which drops 10 points for every Brilliant moskito you hold, but never reaches zero: the minimum is always 2.5%.',
         'While a boost is listed for sale, its duration is PAUSED; if you cancel the listing, it comes back with the time it had left. And when you buy one, its countdown starts FULL: 90 days for Rare, 180 for Epic and 360 for Legendary.']],
+      ['👑 VIP Pass', [
+        'The pass lasts 30 days and costs 1 GRAM or 71 ⭐.',
+        'While it is active: +10 extra lives every day, Cave rest lasts 12 hours instead of 24, and 10% off minting and evolving.',
+        'Every pass purchase brings a WOOD chest.',
+        'And it grants the exclusive Royal VIP Arena forever: never sold, never drawn.']],
+      ['🧩 The Dios Sapo', [
+        'There are 100 unique Dios Sapo fragments hidden as rare rewards all over the game: the golden moskito, the Cave, missions, boosts, the Frogwitch, every 100 King fights, PvP wins, chests and Market purchases.',
+        'Your pieces live in the Vault: open it from the home card or from «My Dios Sapo pieces» in your wallet.',
+        'Keep your pieces or sell them on the Market.',
+        'If a player stays away 60 days, their piece returns to circulation.',
+        'Whoever gathers all 100 keeps the unique Dios Sapo NFT, and the house will buy it back for 100 GRAM.']],
       ['⚙️ Settings', [
         'In Settings (⚙️) you change the game language and sound.',
         'The dot at the top right shows your connection live: green is good and red is bad or very slow, with the milliseconds (ms) beside it.',
