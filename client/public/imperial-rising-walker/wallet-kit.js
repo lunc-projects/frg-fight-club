@@ -593,19 +593,41 @@ function loadKitLibs(){
     return Promise.resolve().then(function(){ return (typeof hookLibs === 'function' ? hookLibs() : hookLibs); })
       .then(function(raw){ return (raw && raw.galaxy) ? raw : normalizeWkKitLibs(raw); });
   if (!kitLibsPromise){
-    kitLibsPromise = Promise.resolve()
-      .then(function(){ return import(KIT_URLS.buffer); })
-      .then(function(bm){
-        if (typeof globalThis !== 'undefined' && !globalThis.Buffer && bm && bm.Buffer) globalThis.Buffer = bm.Buffer;
-        if (typeof window !== 'undefined' && !window.global) window.global = window;
-      })
-      .then(function(){ return Promise.all([import(KIT_URLS.core), import(KIT_URLS.keplr), import(KIT_URLS.station), import(KIT_URLS.walletconnect), import(KIT_URLS.stargate)]); })
-      .then(function(mods){
-        return normalizeKitLibs({
-          core: mods[0], keplr: mods[1], station: mods[2], walletconnect: mods[3],
-          cosmjs: { SigningStargateClient: mods[4] && mods[4].SigningStargateClient, GasPrice: mods[4] && mods[4].GasPrice },
+    /* Retry the module load (walker copy, Dec 23, 2026): the connect
+       depends on six lazy esm.sh imports, so ONE transient fetch
+       failure on a phone connection used to fail the whole connect
+       outright — Justin's Galaxy "failed" report. Three attempts with
+       a growing pause; retries 2+ carry a cache-busting query because
+       browsers remember a failed module URL for the life of the page
+       and would hand back the same error without ever re-fetching. */
+    var kitUrlsFor = function(attempt){
+      if (!attempt) return KIT_URLS;
+      var out = {}, k, u;
+      for (k in KIT_URLS){ u = KIT_URLS[k]; out[k] = u + (u.indexOf('?') >= 0 ? '&' : '?') + 'irRetry=' + attempt; }
+      return out;
+    };
+    var attemptLoad = function(attempt){
+      var U = kitUrlsFor(attempt);
+      return Promise.resolve()
+        .then(function(){ return import(U.buffer); })
+        .then(function(bm){
+          if (typeof globalThis !== 'undefined' && !globalThis.Buffer && bm && bm.Buffer) globalThis.Buffer = bm.Buffer;
+          if (typeof window !== 'undefined' && !window.global) window.global = window;
+        })
+        .then(function(){ return Promise.all([import(U.core), import(U.keplr), import(U.station), import(U.walletconnect), import(U.stargate)]); })
+        .then(function(mods){
+          return normalizeKitLibs({
+            core: mods[0], keplr: mods[1], station: mods[2], walletconnect: mods[3],
+            cosmjs: { SigningStargateClient: mods[4] && mods[4].SigningStargateClient, GasPrice: mods[4] && mods[4].GasPrice },
+          });
+        })
+        .catch(function(err){
+          if (attempt >= 2) throw err;
+          return new Promise(function(res){ setTimeout(res, attempt ? 2600 : 1200); })
+            .then(function(){ return attemptLoad(attempt + 1); });
         });
-      })
+    };
+    kitLibsPromise = attemptLoad(0)
       .catch(function(err){ kitLibsPromise = null; throw err; });
   }
   return kitLibsPromise;

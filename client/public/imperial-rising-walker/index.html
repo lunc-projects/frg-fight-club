@@ -56,8 +56,13 @@
   #maplbl{font-size:9px;font-weight:900;letter-spacing:1.5px;color:#ffb27a;text-shadow:0 1px 3px #000;margin-top:4px;text-align:center;width:170px;margin-left:-16px;white-space:nowrap}
   @media (orientation:landscape) and (max-height:500px){
     #mapwrap{top:calc(100px + env(safe-area-inset-top));width:92px} #mapdisc{width:92px;height:92px} #mapcanvas{width:92px;height:92px}
-    #hud #btnscope{top:calc(210px + env(safe-area-inset-top));width:60px;height:60px}
-    /* short landscape packs the right column tight (radar / SCOPE / JUMP /
+    /* SCOPE parks in the bottom-left corner here, NOT under the radar:
+       top-anchored under the radar it landed ON TOP of the FIRE button's
+       centre on phone-height landscape screens (~360-400 px tall) and
+       ate its touches — Justin's "FIRE stopped working" report, Dec 23.
+       Bottom-left mirrors FIRE; JUMP sits above it, nothing stacks. */
+    #hud #btnscope{left:14px;right:auto;top:auto;bottom:72px;width:60px;height:60px}
+    /* short landscape packs the right column tight (radar / JUMP /
        FIRE) — JUMP moves to the empty bottom-left corner so nothing stacks */
     #btnjump{left:14px;right:auto} }
   /* ---------- behind-you edge warnings (Dec 23, 2026) ----------
@@ -78,8 +83,10 @@
   #scopeov .sc-h{left:50%;top:50%;width:53vmin;height:1.6px;transform:translate(-50%,-50%)}
   #scopeov .sc-v{left:50%;top:50%;width:1.6px;height:53vmin;transform:translate(-50%,-50%)}
   #btnview{right:130px;bottom:158px;width:66px;height:66px;font-size:11px}
-  /* SCOPE hangs under the radar (top-anchored, not bottom-anchored) so
-     the two never overlap, in either orientation */
+  /* SCOPE hangs under the radar on tall screens (top-anchored, not
+     bottom-anchored) so the two never overlap; on short landscape
+     screens the media query above moves it to the bottom-left corner,
+     clear of FIRE */
   #btnscope{right:14px;top:calc(252px + env(safe-area-inset-top));width:66px;height:66px;font-size:11px}
   #btnscope.on{background:rgba(255,140,40,.6);border-color:#ffd9a0}
   /* ---------- touch controls ---------- */
@@ -2056,6 +2063,23 @@ function bindControls(){
       if(t.identifier===look.id) look.id=-1;
       if(t.identifier===fireTouch.id){ fireTouch.id=-1; fireHeld=false; }
     }
+  });
+  /* touchcancel is NOT touchend: when the OS/browser cancels a touch
+     (notification shade, system gesture, incoming call, browser UI) no
+     touchend ever fires, and without this the tracked ids stay claimed
+     forever — fireHeld stuck on (endless auto-fire) or the look/stick
+     touch dead for the rest of the run. Same cleanup, plus a blur
+     reset so a focus loss mid-press can never wedge any control. */
+  addEventListener('touchcancel',e=>{
+    for(const t of e.changedTouches){
+      if(t.identifier===stick.id){ stick.active=false; stick.id=-1; stick.dx=stick.dy=0; setNub(0,0); stickEl.classList.remove('on'); }
+      if(t.identifier===look.id) look.id=-1;
+      if(t.identifier===fireTouch.id){ fireTouch.id=-1; fireHeld=false; }
+    }
+  });
+  addEventListener('blur',()=>{
+    stick.active=false; stick.id=-1; stick.dx=stick.dy=0; setNub(0,0); stickEl.classList.remove('on');
+    look.id=-1; fireTouch.id=-1; fireHeld=false;
   });
   cv.addEventListener('touchstart',e=>{
     for(const t of e.changedTouches){
