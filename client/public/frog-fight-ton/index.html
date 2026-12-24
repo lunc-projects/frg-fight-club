@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.46';
+window.GAME_VERSION = '1.0.47';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2753,6 +2753,18 @@ body.playing #tgStrip{display:none!important}
            this sheet, switches to that view and scrolls
            there; no equip logic here. -->
       <button type="button" class="btn" id="fflEquipBtn" style="width:100%;margin-top:8px">⚡ <span data-i="fflEquipBtn">Equip a booster</span></button>
+      <!-- GG-16C889 (Goliath): the 0-lives AdsGram moment —
+           this block renders ONLY while the player is out of
+           lives (fflSheetAdRender in the lives module): one
+           tappable video line running the SAME fflAdWatch
+           flow as the missions card (block 67451, tgAdReward,
+           +3 ❤️, max 3/day) with its feedback on
+           #fflAdSheetLine — or, once today's videos are
+           spent, a plain non-tappable line saying so. -->
+      <div id="fflAdSheetBox" style="display:none;margin-top:8px">
+        <button type="button" class="btn" id="fflAdSheetBtn" style="width:100%">🎬 <span data-i="fflAdSheetBtn">Out of lives? Watch a video: +3 ❤️</span></button>
+        <div id="fflAdSheetLine" class="note" style="margin-top:6px"></div>
+      </div>
       <div class="note center tonRefLine">⭐ Precios en Estrellas · recompensas del Rey en GRAM / Prices in Stars · King rewards in GRAM</div>
       <div id="fflBoxLine" class="note" style="margin-top:8px"></div>
     </div>
@@ -3254,8 +3266,8 @@ Object.assign(I.es,{ffmktBuyNft:"COMPRAR NFT",ffmktMineTitle:"MIS PUBLICACIONES"
 /* Daily lives + Life Box (Goliath, Nov 24, 2026) — EN + ES full;
    other languages fall back to English via t(), the same pattern
    as the ffb feature block. */
-Object.assign(I.en,{fflLives:"LIVES",fflBoxTitle:"LIFE BOX — +10 LIVES",fflBoxNote:"10 extra lives for today — ⭐ 1 paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.",fflBuyBtn:"BUY LIFE BOX — ⭐ 1",fflTip:"1 life = 1 full run — all 7 rivals, King included",fflNone:"❤️ No lives left today — starting a run costs 1 life, and one run takes you through all 7 rivals. Buy a Life Box with the + next to your lives ❤️ or come back tomorrow for 20 fresh lives.",fflYourLives:"Your lives today: {a}",fflBought:"Life boxes today: {a}/2",fflOnItsWay:" · 1 box on its way",fflNeedWallet:"Look up or connect your Terra wallet to see your lives.",fflConnectFirst:"🔗 Connect your wallet above first — buying needs a wallet that can sign the payment.",fflPaying:"✍️ Sending ⭐ 1 — approve it in your wallet…",fflPaid:"✅ Paid! Your 10 lives land as soon as the payment is confirmed (a few minutes). Tx: ",fflCredited:"✅ +10 lives credited — you now have {a} lives today.",fflLimit:"You already have 2 life boxes today — that's the daily max. More tomorrow!",fflFailed:"❌ This order could not be completed: ",fflChecking:"Checking your payment…",fflAdBtn:"Watch a video · +3 ❤️",fflAdLeft:"{a} videos left today",fflAdNone:"No videos left today — more tomorrow!",fflAdUnavailable:"Ads are unavailable right now — try again in a bit.",fflAdSkipped:"Watch the whole video to earn the +3 ❤️.",fflAdCredited:"✅ +3 lives credited — you now have {a} lives today.",fflEquipBtn:"Equip a booster"});
-Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",fflBoxNote:"10 vidas extra para hoy — ⭐ 1 pagados a la billetera de recompensas de Frog Fight. 1 vida = 1 ronda completa (los 7 rivales, Rey incluido). NO es un NFT: tus vidas se acreditan a tu cuenta en cuanto tu pago llega a la blockchain (unos minutos). Máximo 2 cajas por día.",fflBuyBtn:"COMPRAR CAJA DE VIDAS — ⭐ 1",fflTip:"1 vida = 1 ronda completa — los 7 rivales, Rey incluido",fflNone:"❤️ No te quedan vidas hoy — cada ronda cuesta 1 vida, y una ronda son los 7 rivales completos. Compra una Caja de Vidas con el + junto a tus vidas ❤️ o vuelve mañana por 20 vidas nuevas.",fflYourLives:"Tus vidas hoy: {a}",fflBought:"Cajas de vidas hoy: {a}/2",fflOnItsWay:" · 1 caja en camino",fflNeedWallet:"Busca o conecta tu billetera Terra para ver tus vidas.",fflConnectFirst:"🔗 Primero conecta tu billetera arriba — para comprar necesitas una billetera que pueda firmar el pago.",fflPaying:"✍️ Enviando ⭐ 1 — apruébalo en tu billetera…",fflPaid:"✅ ¡Pagado! Tus 10 vidas llegan en cuanto se confirme el pago (unos minutos). Tx: ",fflCredited:"✅ +10 vidas acreditadas — ahora tienes {a} vidas hoy.",fflLimit:"Ya tienes 2 cajas de vidas hoy — es el máximo diario. ¡Mañana más!",fflFailed:"❌ Esta orden no pudo completarse: ",fflChecking:"Comprobando tu pago…",fflAdBtn:"Mira un video · +3 ❤️",fflAdLeft:"Te quedan {a} videos hoy",fflAdNone:"No te quedan videos hoy — ¡mañana más!",fflAdUnavailable:"Los anuncios no están disponibles ahora — inténtalo en un rato.",fflAdSkipped:"Mira el video completo para ganar las +3 ❤️.",fflAdCredited:"✅ +3 vidas acreditadas — ahora tienes {a} vidas hoy.",fflEquipBtn:"Equipar un potenciador"});
+Object.assign(I.en,{fflLives:"LIVES",fflBoxTitle:"LIFE BOX — +10 LIVES",fflBoxNote:"10 extra lives for today — ⭐ 1 paid to the Frog Fight rewards wallet. 1 life = 1 full run (all 7 rivals, King included). This is NOT an NFT: your lives are credited to your account as soon as your payment lands on-chain (a few minutes). Maximum 2 boxes per day.",fflBuyBtn:"BUY LIFE BOX — ⭐ 1",fflTip:"1 life = 1 full run — all 7 rivals, King included",fflNone:"❤️ No lives left today — starting a run costs 1 life, and one run takes you through all 7 rivals. Buy a Life Box with the + next to your lives ❤️ or come back tomorrow for 20 fresh lives.",fflYourLives:"Your lives today: {a}",fflBought:"Life boxes today: {a}/2",fflOnItsWay:" · 1 box on its way",fflNeedWallet:"Look up or connect your Terra wallet to see your lives.",fflConnectFirst:"🔗 Connect your wallet above first — buying needs a wallet that can sign the payment.",fflPaying:"✍️ Sending ⭐ 1 — approve it in your wallet…",fflPaid:"✅ Paid! Your 10 lives land as soon as the payment is confirmed (a few minutes). Tx: ",fflCredited:"✅ +10 lives credited — you now have {a} lives today.",fflLimit:"You already have 2 life boxes today — that's the daily max. More tomorrow!",fflFailed:"❌ This order could not be completed: ",fflChecking:"Checking your payment…",fflAdBtn:"Watch a video · +3 ❤️",fflAdLeft:"{a} videos left today",fflAdNone:"No videos left today — more tomorrow!",fflAdUnavailable:"Ads are unavailable right now — try again in a bit.",fflAdSkipped:"Watch the whole video to earn the +3 ❤️.",fflAdCredited:"✅ +3 lives credited — you now have {a} lives today.",fflAdSheetBtn:"Out of lives? Watch a video: +3 ❤️",fflAdSheetDone:"You've used your 3 videos today — more tomorrow.",fflEquipBtn:"Equip a booster"});
+Object.assign(I.es,{fflLives:"VIDAS",fflBoxTitle:"CAJA DE VIDAS — +10 VIDAS",fflBoxNote:"10 vidas extra para hoy — ⭐ 1 pagados a la billetera de recompensas de Frog Fight. 1 vida = 1 ronda completa (los 7 rivales, Rey incluido). NO es un NFT: tus vidas se acreditan a tu cuenta en cuanto tu pago llega a la blockchain (unos minutos). Máximo 2 cajas por día.",fflBuyBtn:"COMPRAR CAJA DE VIDAS — ⭐ 1",fflTip:"1 vida = 1 ronda completa — los 7 rivales, Rey incluido",fflNone:"❤️ No te quedan vidas hoy — cada ronda cuesta 1 vida, y una ronda son los 7 rivales completos. Compra una Caja de Vidas con el + junto a tus vidas ❤️ o vuelve mañana por 20 vidas nuevas.",fflYourLives:"Tus vidas hoy: {a}",fflBought:"Cajas de vidas hoy: {a}/2",fflOnItsWay:" · 1 caja en camino",fflNeedWallet:"Busca o conecta tu billetera Terra para ver tus vidas.",fflConnectFirst:"🔗 Primero conecta tu billetera arriba — para comprar necesitas una billetera que pueda firmar el pago.",fflPaying:"✍️ Enviando ⭐ 1 — apruébalo en tu billetera…",fflPaid:"✅ ¡Pagado! Tus 10 vidas llegan en cuanto se confirme el pago (unos minutos). Tx: ",fflCredited:"✅ +10 vidas acreditadas — ahora tienes {a} vidas hoy.",fflLimit:"Ya tienes 2 cajas de vidas hoy — es el máximo diario. ¡Mañana más!",fflFailed:"❌ Esta orden no pudo completarse: ",fflChecking:"Comprobando tu pago…",fflAdBtn:"Mira un video · +3 ❤️",fflAdLeft:"Te quedan {a} videos hoy",fflAdNone:"No te quedan videos hoy — ¡mañana más!",fflAdUnavailable:"Los anuncios no están disponibles ahora — inténtalo en un rato.",fflAdSkipped:"Mira el video completo para ganar las +3 ❤️.",fflAdCredited:"✅ +3 vidas acreditadas — ahora tienes {a} vidas hoy.",fflAdSheetBtn:"¿Sin vidas? Mira un video: +3 ❤️",fflAdSheetDone:"Ya usaste tus 3 videos de hoy — mañana más.",fflEquipBtn:"Equipar un potenciador"});
 /* Daily mission (Goliath GG-0438EB, Nov 25, 2026) — EN + ES full;
    other languages fall back to English via t(). The card never
    claims the like/retweet is verified: X gives us no way to check,
@@ -8834,7 +8846,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'fb3e89-1';
+const PVP_BUILD = '16c889-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -10409,6 +10421,7 @@ function fflRender(){
     btn.style.opacity = btn.disabled ? '.55' : '';
   }
   try { fflAdRender(); } catch (e) {} /* GG-B46B5A: the rewarded-video button + count ride every lives render */
+  try { fflSheetAdRender(); } catch (e) {} /* GG-16C889: the 0-lives video block inside the sheet rides the same render */
 }
 async function fflRefresh(){
   const w = fflWallet();
@@ -10437,6 +10450,12 @@ function fflNoLives(){
   showScreen('menu');
   ffrToast(t('fflNone'));
   fflRefresh();
+  /* GG-16C889: the blocked start's only visible surface was
+     this transient toast — land the player on the lives
+     sheet too, the game's 0-lives surface, where the video
+     option (and the Life Box) live. The toast (z 9999)
+     stays readable above the sheet (z 415). */
+  try { fflSheetOpen(); } catch (e) {}
 }
 function fflBoxLine(msg){ const el = $('fflBoxLine'); if (el) el.innerHTML = msg; }
 async function fflPollOrder(id){
@@ -10504,7 +10523,7 @@ async function fflBuy(){
    COMPRAR button keeps the binding above untouched: its
    tgSheetOpen('life') purchase sheet (z 420) opens ON TOP of
    this sheet (z 415) and closing it returns the player here. */
-function fflSheetOpen(){ const sh = $('fflSheet'); if (!sh) return; fflRender(); try { fflAdRender(); } catch (e) {} sh.classList.add('open'); }
+function fflSheetOpen(){ const sh = $('fflSheet'); if (!sh) return; fflRender(); try { fflAdRender(); } catch (e) {} try { const l = $('fflAdSheetLine'); if (l) l.textContent = ''; fflSheetAdRender(); } catch (e) {} /* GG-16C889: fresh feedback line + the 0-lives block re-rendered on open */ sh.classList.add('open'); }
 function fflSheetClose(){ const sh = $('fflSheet'); if (sh) sh.classList.remove('open'); }
 window.__fflSheetOpen = fflSheetOpen;
 { const p = $('tgPlusLives'); if (p) p.addEventListener('click', fflSheetOpen); }
@@ -10550,8 +10569,45 @@ function fflEquipGo(){
    never loaded (blocked / offline), the button explains
    instead of failing silently. The remaining count renders
    from the server's own adVideosLeft on every state push —
-   the page keeps no count of its own. */
+   the page keeps no count of its own.
+   GG-16C889: a SECOND surface for the same flow — the
+   0-lives block inside #fflSheet (#fflAdSheetBox), rendered
+   by fflSheetAdRender only while the player is out of lives.
+   fflAdWatch takes the feedback sink as an argument (the
+   missions card's #ffmsAdLine by default; the sheet passes
+   its own #fflAdSheetLine), so both surfaces share the one
+   controller, the one credit call and the one busy flag —
+   there is still exactly one SDK init and one credit path. */
 function ffmsAdFeedback(msg){ const el = $('ffmsAdLine'); if (el) el.innerHTML = msg; }
+function fflSheetAdFeedback(msg){ const el = $('fflAdSheetLine'); if (el) el.innerHTML = msg; }
+/* GG-16C889: the 0-lives block in the lives sheet. Visible
+   ONLY while the server's own counter says the player is
+   out of lives — the same predicate the lives pill and the
+   fight-start gate use (known-today fflData with lives
+   <= 0; free + bonus + boxes are already merged into
+   fflData.lives by the server, no parallel counter here).
+   While videos remain, the tappable line shows; once
+   today's 3 are spent, the button gives way to the plain
+   non-tappable fflAdSheetDone line. An unknown count (no
+   state push yet) hides the block rather than guessing. */
+function fflSheetAdRender(){
+  const box = $('fflAdSheetBox'), btn = $('fflAdSheetBtn'), line = $('fflAdSheetLine');
+  if (!box || !btn || !line) return;
+  const out = fflKnownToday() && fflData && Number(fflData.lives) <= 0;
+  const left = out ? fflAdLeft() : null;
+  if (!out || left === null) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  if (left <= 0) {
+    btn.style.display = 'none';
+    line.textContent = t('fflAdSheetDone');
+    return;
+  }
+  btn.style.display = '';
+  const noSdk = !window.Adsgram || typeof window.Adsgram.init !== 'function';
+  btn.disabled = !!fflAdBusy || noSdk;
+  btn.style.opacity = btn.disabled ? '.55' : '';
+  if (line.textContent === t('fflAdSheetDone')) line.textContent = '';
+}
 const FFL_AD_BLOCK_ID = '67451';
 let fflAdBusy = false, fflAdCtl = null;
 function fflAdLeft(){
@@ -10580,16 +10636,22 @@ function fflAdController(){
   try { fflAdCtl = window.Adsgram.init({ blockId: FFL_AD_BLOCK_ID }); } catch (e) { return null; }
   return fflAdCtl || null;
 }
-async function fflAdWatch(){
+async function fflAdWatch(feedback){
+  /* GG-16C889: the feedback sink is the caller's own line —
+     the missions card passes nothing and keeps #ffmsAdLine
+     (a click event is not a function, so the bare binding
+     below behaves exactly as before); the lives sheet's
+     0-lives button passes fflSheetAdFeedback. */
+  const fb = (typeof feedback === 'function') ? feedback : ffmsAdFeedback;
   if (fflAdBusy) return;
   const ctl = fflAdController();
-  if (!ctl) { ffmsAdFeedback(esc(t('fflAdUnavailable'))); return; }
-  fflAdBusy = true; fflAdRender();
+  if (!ctl) { fb(esc(t('fflAdUnavailable'))); return; }
+  fflAdBusy = true; fflAdRender(); try { fflSheetAdRender(); } catch (e) {}
   let watched = false;
   try { await ctl.show(); watched = true; } catch (e) { watched = false; }
   if (!watched) {
-    fflAdBusy = false; fflAdRender();
-    ffmsAdFeedback(esc(t('fflAdSkipped')));
+    fflAdBusy = false; fflAdRender(); try { fflSheetAdRender(); } catch (e) {}
+    fb(esc(t('fflAdSkipped')));
     return;
   }
   const claimId = 'ad' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
@@ -10598,16 +10660,17 @@ async function fflAdWatch(){
   if (d && d.ok) {
     try { if (window.__tgStateRefresh) window.__tgStateRefresh(); } catch (e) {}
     try { ffrToast('+3 ❤️'); } catch (e) {}
-    ffmsAdFeedback(esc(ffrT('fflAdCredited', { a: (d.lives !== undefined && d.lives !== null) ? d.lives : '' })));
+    fb(esc(ffrT('fflAdCredited', { a: (d.lives !== undefined && d.lives !== null) ? d.lives : '' })));
   } else if (d && d.error === 'ad_daily_cap') {
     try { if (window.__tgStateRefresh) window.__tgStateRefresh(); } catch (e) {}
-    ffmsAdFeedback(esc(t('fflAdNone')));
+    fb(esc(t('fflAdNone')));
   } else {
-    ffmsAdFeedback(esc(t('fflAdUnavailable')));
+    fb(esc(t('fflAdUnavailable')));
   }
-  fflAdRender();
+  fflAdRender(); try { fflSheetAdRender(); } catch (e) {}
 }
 { const b = $('fflAdBtn'); if (b) b.addEventListener('click', fflAdWatch); }
+{ const b = $('fflAdSheetBtn'); if (b) b.addEventListener('click', function(){ fflAdWatch(fflSheetAdFeedback); }); }
 setInterval(() => {
   const w = fflWallet();
   if (w !== fflWalletSeen) { fflWalletSeen = w; fflRefresh(); }
