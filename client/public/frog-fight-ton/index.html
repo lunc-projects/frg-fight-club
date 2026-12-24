@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.41';
+window.GAME_VERSION = '1.0.42';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1290,6 +1290,26 @@ window.GAME_VERSION = '1.0.41';
 #tgVipSheet .vipGo{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
 #tgVipSheet .vipGo:disabled{opacity:.5;cursor:default}
 #tgVipSheet .vipGoStars{background:#3a2c07;color:#ffe9a8}
+/* GG-34180B: LA ISLA DEL PANTANO — the countdown/open chip
+   under the balances strip (one compact line, tap-to-open,
+   hidden while a fight owns the screen like the strip
+   itself) and its sheet, in the #tgVipSheet family. */
+#tgIslandChip{display:none;margin:8px auto 0;width:max-content;max-width:92vw;background:rgba(10,46,32,.94);border:1px solid rgba(126,226,160,.75);border-radius:999px;padding:8px 16px;color:#c9f5d8;font-size:14px;font-weight:900;white-space:nowrap;cursor:pointer;text-align:center}
+body.playing #tgIslandChip{display:none!important}
+#tgIslandSheet{position:fixed;inset:0;z-index:460;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
+#tgIslandSheet.open{display:flex}
+#tgIslandSheet .islStatus{font-size:15px;font-weight:900;color:#ffe9a8;margin-top:8px}
+#tgIslandSheet .islFig{font-size:14px;line-height:1.5;color:#e9f5ee;margin-top:4px}
+#tgIslandSheet .islFig b{color:#ffe9a8}
+#tgIslandSheet .islLbl{font-size:13.5px;font-weight:800;color:#e9f5ee;margin-top:12px}
+#tgIslandSheet .islPresets{display:flex;gap:8px;margin-top:8px}
+#tgIslandSheet .islPreset{flex:1;padding:10px;border-radius:12px;border:1px solid rgba(232,193,90,.5);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;font-weight:900;cursor:pointer}
+#tgIslandSheet .islPreset.sel{background:#175c2c;border-color:#7ee2a0;color:#fff}
+#tgIslandSheet .islWarn{font-size:12.5px;color:#ffb3a0;margin-top:8px}
+#tgIslandSheet .islGo{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:#8a5a12;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
+#tgIslandSheet .islGo:disabled{opacity:.5;cursor:default}
+#tgIslandSheet .islWin{font-size:14px;line-height:1.5;color:#e9f5ee;margin-top:4px}
+#tgIslandSheet .islWin b{color:#ffe9a8}
 #tgCaveBox .caveRow{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid rgba(255,255,255,.14);border-radius:12px;margin-top:8px;background:rgba(255,255,255,.04)}
 #tgCaveBox .caveRow img{width:44px;height:44px;border-radius:10px;object-fit:cover}
 #tgCaveBox .caveBtn{margin-left:auto;padding:9px 10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:12.5px;font-weight:900;cursor:pointer;white-space:nowrap}
@@ -1373,6 +1393,12 @@ body.playing #tgStrip{display:none!important}
        are unchanged — everything binds by id. -->
   <button id="ffGearBtn" type="button" aria-label="Ajustes / Settings">⚙️</button>
 </div>
+<!-- GG-34180B: LA ISLA DEL PANTANO entry — one compact chip
+     under the balances strip, shown only while the island
+     opens within 24 h or stands open (the island module
+     renders it from tgPublic.island); tapping opens
+     #tgIslandSheet. -->
+<div id="tgIslandChip" role="button" tabindex="0"></div>
 <div id="tonBar">
   <div class="tbT">🐸 FROG FIGHT · TELEGRAM / GRAM — VISTA PREVIA</div>
   <button id="tonConnectBtn" type="button" disabled>💎 Conectar billetera GRAM</button>
@@ -2546,6 +2572,34 @@ body.playing #tgStrip{display:none!important}
       <button type="button" class="vipGo" id="tgVipBuyGram"></button>
       <button type="button" class="vipGo vipGoStars" id="tgVipBuyStars"></button>
       <div class="note" id="tgVipNote" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+<!-- LA ISLA DEL PANTANO SHEET (GG-34180B, Goliath): the
+     weekly Sunday 19:00–19:15 Havana event — the pot, the
+     tickets in play, the caller's own tickets and huevas,
+     the burn presets (1 / 5 / 10 tickets at 100 huevas each)
+     with the no-refund warning, and after a settle the last
+     split's winners. Same bottom-sheet family as
+     #tgVipSheet; driven by the island module at the end of
+     this file. -->
+  <div id="tgIslandSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b id="tgIslandSheetTitle">🏝️</b><button type="button" id="tgIslandClose" aria-label="Close">✖</button></div>
+      <div class="islStatus" id="tgIslandStatus"></div>
+      <div id="tgIslandFigs"></div>
+      <div id="tgIslandBurnBox">
+        <div class="islLbl" id="tgIslandBurnLbl"></div>
+        <div class="islPresets">
+          <button type="button" class="islPreset sel" data-isl-t="1">1 🎟️</button>
+          <button type="button" class="islPreset" data-isl-t="5">5 🎟️</button>
+          <button type="button" class="islPreset" data-isl-t="10">10 🎟️</button>
+        </div>
+        <div class="islWarn" id="tgIslandWarn"></div>
+        <button type="button" class="islGo" id="tgIslandBurnBtn"></button>
+      </div>
+      <div id="tgIslandResults"></div>
+      <div class="note" id="tgIslandNote" style="margin-top:10px"></div>
     </div>
   </div>
 
@@ -8678,7 +8732,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'fun3-1';
+const PVP_BUILD = 'isla-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -11741,8 +11795,8 @@ ffmsRender();
    gated server-side on his validated Telegram id. */
 (function(){
   'use strict';
-  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 5, bgScalesCost: 3, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71 }; /* GG-AD5438: the VIP season pass prices (GRAM from the in-game balance / whole Stars). GG-60E880: withdrawMinTon default 0.1. GG-276416 + GG-D19B26: the tournament prize amounts (1st Stars / 2nd palo / 3rd huevas). GG-2AF255: the tournament restart's prize amounts (1st Stars 10 / 2nd plata 1 / 3rd LILY boost 1) — the retired tourneyP2Palo / tourneyP3Huevas keys are gone here too. GG-4D8BB3: the three huevas amounts (mixed speed-up leg / cave rest skip / special tournament entry). GG-635728: the cave rest skip is priced PER HOUR (caveRestSkipHourHuevas, default 10) — the flat caveRestSkipHuevas is retired. GG-B68DE2: kingBountyEvoGram 0.0012875 (the +25% evolved premium). GG-A59700: the Frogwitch combine fee (alchemyHuevas 100 / alchemyMadera 10). GG-BB64F4: the scales prices (evoScaleStars 5 / bgScalesCost 3). */
-  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, mintTon: DEFAULTS.mintTon, evoSpeedStars: DEFAULTS.evoSpeedStars, evoSpeedMixStars: DEFAULTS.evoSpeedMixStars, kingBountyGram: DEFAULTS.kingBountyGram, kingBountyEvoGram: DEFAULTS.kingBountyEvoGram, mintStars: DEFAULTS.mintStars, evoStars: DEFAULTS.evoStars, evoScaleStars: DEFAULTS.evoScaleStars, bgScalesCost: DEFAULTS.bgScalesCost, lifeBoxStars: DEFAULTS.lifeBoxStars, pvpTestRefund: DEFAULTS.pvpTestRefund, moskPaloStars: DEFAULTS.moskPaloStars, moskPlataStars: DEFAULTS.moskPlataStars, moskBrillStars: DEFAULTS.moskBrillStars, tourneyP1Stars: DEFAULTS.tourneyP1Stars, tourneyP2Plata: DEFAULTS.tourneyP2Plata, tourneyP3Boost: DEFAULTS.tourneyP3Boost, evoSpeedHuevas: DEFAULTS.evoSpeedHuevas, caveRestSkipHourHuevas: DEFAULTS.caveRestSkipHourHuevas, specialTourneyHuevas: DEFAULTS.specialTourneyHuevas, alchemyHuevas: DEFAULTS.alchemyHuevas, alchemyMadera: DEFAULTS.alchemyMadera, vipPassGram: DEFAULTS.vipPassGram, vipPassStars: DEFAULTS.vipPassStars };
+  var DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 5, bgScalesCost: 3, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05 }; /* GG-AD5438: the VIP season pass prices (GRAM from the in-game balance / whole Stars). GG-60E880: withdrawMinTon default 0.1. GG-276416 + GG-D19B26: the tournament prize amounts (1st Stars / 2nd palo / 3rd huevas). GG-2AF255: the tournament restart's prize amounts (1st Stars 10 / 2nd plata 1 / 3rd LILY boost 1) — the retired tourneyP2Palo / tourneyP3Huevas keys are gone here too. GG-4D8BB3: the three huevas amounts (mixed speed-up leg / cave rest skip / special tournament entry). GG-635728: the cave rest skip is priced PER HOUR (caveRestSkipHourHuevas, default 10) — the flat caveRestSkipHuevas is retired. GG-B68DE2: kingBountyEvoGram 0.0012875 (the +25% evolved premium). GG-A59700: the Frogwitch combine fee (alchemyHuevas 100 / alchemyMadera 10). GG-BB64F4: the scales prices (evoScaleStars 5 / bgScalesCost 3). */
+  window.__tgPrices = { withdrawFeePct: DEFAULTS.withdrawFeePct, withdrawMinTon: DEFAULTS.withdrawMinTon, chestTon: DEFAULTS.chestTon, redeemTonPer100: DEFAULTS.redeemTonPer100, discountMaxPct: DEFAULTS.discountMaxPct, lifeBoxTon: DEFAULTS.lifeBoxTon, starValueTon: DEFAULTS.starValueTon, bgPriceStars: DEFAULTS.bgPriceStars, evoTon: DEFAULTS.evoTon, mintTon: DEFAULTS.mintTon, evoSpeedStars: DEFAULTS.evoSpeedStars, evoSpeedMixStars: DEFAULTS.evoSpeedMixStars, kingBountyGram: DEFAULTS.kingBountyGram, kingBountyEvoGram: DEFAULTS.kingBountyEvoGram, mintStars: DEFAULTS.mintStars, evoStars: DEFAULTS.evoStars, evoScaleStars: DEFAULTS.evoScaleStars, bgScalesCost: DEFAULTS.bgScalesCost, lifeBoxStars: DEFAULTS.lifeBoxStars, pvpTestRefund: DEFAULTS.pvpTestRefund, moskPaloStars: DEFAULTS.moskPaloStars, moskPlataStars: DEFAULTS.moskPlataStars, moskBrillStars: DEFAULTS.moskBrillStars, tourneyP1Stars: DEFAULTS.tourneyP1Stars, tourneyP2Plata: DEFAULTS.tourneyP2Plata, tourneyP3Boost: DEFAULTS.tourneyP3Boost, evoSpeedHuevas: DEFAULTS.evoSpeedHuevas, caveRestSkipHourHuevas: DEFAULTS.caveRestSkipHourHuevas, specialTourneyHuevas: DEFAULTS.specialTourneyHuevas, alchemyHuevas: DEFAULTS.alchemyHuevas, alchemyMadera: DEFAULTS.alchemyMadera, vipPassGram: DEFAULTS.vipPassGram, vipPassStars: DEFAULTS.vipPassStars, islandPotGram: DEFAULTS.islandPotGram };
   /* GG-64F886: the owner's per-boost Stars prices (panel-set
      overrides) and the server's live derived price for every
      boost code — stashed off the same tgPrices read for the
@@ -12105,6 +12159,10 @@ ffmsRender();
        runs BEFORE the name line below on purpose: it sets
        window.__tgVipCrown, which the name line reads. */
     try { if (window.__tgVipApply) window.__tgVipApply(d); } catch (e) {}
+    /* GG-34180B: LA ISLA DEL PANTANO's compact face rides the
+       same push (tgPublic.island) into the island module —
+       the chip under the strip renders from it. */
+    try { if (window.__tgIslandApply) window.__tgIslandApply(d); } catch (e) {}
     /* GG-F60154: the splash's state gate — an applied tg state
        means the game's data channel is live. */
     try { if (window.__splashGate) window.__splashGate('state'); } catch (e) {}
@@ -12890,17 +12948,17 @@ ffmsRender();
   function buildAdmin(){
     var lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
     var es = lg === 'es';
-    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 5, bgScalesCost: 3, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71 }; /* GG-AD5438: the VIP pass prices join the fallback. GG-60E880: withdrawMinTon default 0.1. GG-B68DE2: kingBountyEvoGram 0.0012875. GG-635728: cave rest skip per hour. GG-A59700: Frogwitch combine fee. GG-2AF255: tournament prizes 10 ⭐ / 1 plata / 1 LILY boost. GG-BB64F4: scales prices */
+    var P = window.__tgPrices || { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 5, bgScalesCost: 3, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05 }; /* GG-AD5438: the VIP pass prices join the fallback. GG-60E880: withdrawMinTon default 0.1. GG-B68DE2: kingBountyEvoGram 0.0012875. GG-635728: cave rest skip per hour. GG-A59700: Frogwitch combine fee. GG-2AF255: tournament prizes 10 ⭐ / 1 plata / 1 LILY boost. GG-BB64F4: scales prices */
     var L = es
-      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (Stars)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', mint: 'Acuñar rana nueva — mint (Stars)', evo: 'Evolución (Stars)', evoSpeed: 'Acelerar evolución (Stars)', evoSpeedMix: '🧬 Acelerón mixto — su precio (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', moskPalo: '🦟 Moskito de madera — precio P2P fijo (Stars c/u)', moskPlata: '🦟 Moskito de plata — precio P2P fijo (Stars c/u)', moskBrill: '🦟 Moskito brillante — precio P2P fijo (Stars c/u)', tourneyP1: '🏆 Torneo — premio 1.º (Stars)', tourneyP2: '🏆 Torneo — premio 2.º (moskitos de plata)', tourneyP3: '🏆 Torneo — premio 3.º (boosts Lirio de agua)', evoSpeedHuevas: '🧬 Acelerón mixto — huevas que quema', evoScale: '🐉 Evolución con escamas — descuento por escama (Stars)', bgScales: '🐉 Arena aleatoria con escamas — costo (escamas)', caveRestSkip: '🏔️ Quitar descanso de la cueva — por hora (huevas)', specialEntry: '🏆 Torneo especial — entrada (huevas)', alchemyHuevas: '🧪 Frogwitch — combinar cuesta (huevas)', alchemyMadera: '🧪 Frogwitch — combinar cuesta (moskitos de madera)', vipGram: '👑 Pase VIP — precio (GRAM)', vipStars: '👑 Pase VIP — precio (Stars)', moskMktg: '📣 @ de marketing — recibe el 2,5% del tax P2P (moskitos y arenas)', payChan: '📣 Canal de pagos — @ del canal donde se anuncia cada retiro pagado (vacío = apagado)', pvpTest: '🥊 PvP en modo de prueba (todas las Stars se devuelven tras cada partida)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
+      ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (Stars)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', mint: 'Acuñar rana nueva — mint (Stars)', evo: 'Evolución (Stars)', evoSpeed: 'Acelerar evolución (Stars)', evoSpeedMix: '🧬 Acelerón mixto — su precio (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', moskPalo: '🦟 Moskito de madera — precio P2P fijo (Stars c/u)', moskPlata: '🦟 Moskito de plata — precio P2P fijo (Stars c/u)', moskBrill: '🦟 Moskito brillante — precio P2P fijo (Stars c/u)', tourneyP1: '🏆 Torneo — premio 1.º (Stars)', tourneyP2: '🏆 Torneo — premio 2.º (moskitos de plata)', tourneyP3: '🏆 Torneo — premio 3.º (boosts Lirio de agua)', evoSpeedHuevas: '🧬 Acelerón mixto — huevas que quema', evoScale: '🐉 Evolución con escamas — descuento por escama (Stars)', bgScales: '🐉 Arena aleatoria con escamas — costo (escamas)', caveRestSkip: '🏔️ Quitar descanso de la cueva — por hora (huevas)', specialEntry: '🏆 Torneo especial — entrada (huevas)', alchemyHuevas: '🧪 Frogwitch — combinar cuesta (huevas)', alchemyMadera: '🧪 Frogwitch — combinar cuesta (moskitos de madera)', vipGram: '👑 Pase VIP — precio (GRAM)', vipStars: '👑 Pase VIP — precio (Stars)', islandPot: '🏝️ Isla del Pantano — bote semanal (GRAM)', moskMktg: '📣 @ de marketing — recibe el 2,5% del tax P2P (moskitos y arenas)', payChan: '📣 Canal de pagos — @ del canal donde se anuncia cada retiro pagado (vacío = apagado)', pvpTest: '🥊 PvP en modo de prueba (todas las Stars se devuelven tras cada partida)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
           shop: '🛒 TIENDA — POTENCIADORES · COFRE · ARENAS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. La arena se cobra en Stars. Los cofres de la tienda (madera, bronce, plata, oro) también se fijan en Stars, igual que los potenciadores.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Arena aleatoria (Stars)', chests: '🎁 COFRES DE LA TIENDA', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — al ajustar un precio en ⭐, su precio en 💎 se recalcula solo con esta tasa.', twin: 'en ⭐',
           }
-      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (Stars)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', mint: 'Mint a new frog (Stars)', evo: 'Evolution (Stars)', evoSpeed: 'Evolution speed-up (Stars)', evoSpeedMix: '🧬 Mixed speed-up — its price (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", moskPalo: '🦟 Wood moskito — fixed P2P price (Stars each)', moskPlata: '🦟 Silver moskito — fixed P2P price (Stars each)', moskBrill: '🦟 Brilliant moskito — fixed P2P price (Stars each)', tourneyP1: '🏆 Tournament — 1st prize (Stars)', tourneyP2: '🏆 Tournament — 2nd prize (silver moskitos)', tourneyP3: '🏆 Tournament — 3rd prize (Water Lily boosts)', evoSpeedHuevas: '🧬 Mixed speed-up — spawn it burns', evoScale: '🐉 Evolution with scales — discount per scale (Stars)', bgScales: '🐉 Random arena with scales — cost (scales)', caveRestSkip: '🏔️ Cave rest skip — per hour (spawn)', specialEntry: '🏆 Special tournament — entry (spawn)', alchemyHuevas: '🧪 Frogwitch — combining costs (spawn)', alchemyMadera: '🧪 Frogwitch — combining costs (wood moskitos)', vipGram: '👑 VIP pass — price (GRAM)', vipStars: '👑 VIP pass — price (Stars)', moskMktg: '📣 Marketing @ — receives the 2.5% P2P tax share (moskitos & arenas)', payChan: '📣 Payments channel — @ of the channel announcing each paid withdrawal (blank = off)', pvpTest: '🥊 PvP test mode (all Stars are returned after every match)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
+      : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (Stars)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', mint: 'Mint a new frog (Stars)', evo: 'Evolution (Stars)', evoSpeed: 'Evolution speed-up (Stars)', evoSpeedMix: '🧬 Mixed speed-up — its price (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", moskPalo: '🦟 Wood moskito — fixed P2P price (Stars each)', moskPlata: '🦟 Silver moskito — fixed P2P price (Stars each)', moskBrill: '🦟 Brilliant moskito — fixed P2P price (Stars each)', tourneyP1: '🏆 Tournament — 1st prize (Stars)', tourneyP2: '🏆 Tournament — 2nd prize (silver moskitos)', tourneyP3: '🏆 Tournament — 3rd prize (Water Lily boosts)', evoSpeedHuevas: '🧬 Mixed speed-up — spawn it burns', evoScale: '🐉 Evolution with scales — discount per scale (Stars)', bgScales: '🐉 Random arena with scales — cost (scales)', caveRestSkip: '🏔️ Cave rest skip — per hour (spawn)', specialEntry: '🏆 Special tournament — entry (spawn)', alchemyHuevas: '🧪 Frogwitch — combining costs (spawn)', alchemyMadera: '🧪 Frogwitch — combining costs (wood moskitos)', vipGram: '👑 VIP pass — price (GRAM)', vipStars: '👑 VIP pass — price (Stars)', islandPot: '🏝️ Swamp Island — weekly pot (GRAM)', moskMktg: '📣 Marketing @ — receives the 2.5% P2P tax share (moskitos & arenas)', payChan: '📣 Payments channel — @ of the channel announcing each paid withdrawal (blank = off)', pvpTest: '🥊 PvP test mode (all Stars are returned after every match)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
           shop: '🛒 SHOP — BOOSTS · CHEST · ARENAS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The arena is charged in Stars. The shop chests (wood, bronze, silver, gold) are also set in Stars, like the boosts.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random arena (Stars)', chests: '🎁 SHOP CHESTS', auto: 'auto', fixed: 'set by you', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — adjust a price in ⭐ and its 💎 price recalculates itself at this rate.', twin: 'in ⭐',
           };
-    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxStars', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['mintStars', L.mint], ['evoStars', L.evo], ['evoScaleStars', L.evoScale], ['bgScalesCost', L.bgScales], ['evoSpeedStars', L.evoSpeed], ['evoSpeedMixStars', L.evoSpeedMix], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo], ['moskPaloStars', L.moskPalo], ['moskPlataStars', L.moskPlata], ['moskBrillStars', L.moskBrill], ['tourneyP1Stars', L.tourneyP1], ['tourneyP2Plata', L.tourneyP2], ['tourneyP3Boost', L.tourneyP3], ['evoSpeedHuevas', L.evoSpeedHuevas], ['caveRestSkipHourHuevas', L.caveRestSkip], ['specialTourneyHuevas', L.specialEntry], ['alchemyHuevas', L.alchemyHuevas], ['alchemyMadera', L.alchemyMadera], ['vipPassGram', L.vipGram], ['vipPassStars', L.vipStars]];
+    var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxStars', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['mintStars', L.mint], ['evoStars', L.evo], ['evoScaleStars', L.evoScale], ['bgScalesCost', L.bgScales], ['evoSpeedStars', L.evoSpeed], ['evoSpeedMixStars', L.evoSpeedMix], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo], ['moskPaloStars', L.moskPalo], ['moskPlataStars', L.moskPlata], ['moskBrillStars', L.moskBrill], ['tourneyP1Stars', L.tourneyP1], ['tourneyP2Plata', L.tourneyP2], ['tourneyP3Boost', L.tourneyP3], ['evoSpeedHuevas', L.evoSpeedHuevas], ['caveRestSkipHourHuevas', L.caveRestSkip], ['specialTourneyHuevas', L.specialEntry], ['alchemyHuevas', L.alchemyHuevas], ['alchemyMadera', L.alchemyMadera], ['vipPassGram', L.vipGram], ['vipPassStars', L.vipStars], ['islandPotGram', L.islandPot]];
     /* GG-64F886: the TIENDA section — the premium chest and the
        random background moved out of the general list into their
        own clearly separated block, together with the NEW
@@ -13890,6 +13948,13 @@ ffmsRender();
         };
         if (typeof window.__tgMktDeepLink === 'function') goMkt();
         else setTimeout(goMkt, 900);
+      }
+      /* GG-34180B: ?startapp=isla (the settle announcement's
+         button in the community group) opens the island sheet
+         once the boot settles. */
+      if (startParam === 'isla') {
+        setTimeout(function(){ try { if (window.__tgIslandOpen) window.__tgIslandOpen(); } catch (e) {} }, 700);
+        setTimeout(function(){ try { if (window.__tgIslandOpen) window.__tgIslandOpen(); } catch (e) {} }, 1800);
       }
     }
     /* GG-F60154: the hello round-trip settled — if it carried no
@@ -22222,6 +22287,222 @@ ffmsRender();
     render();
   };
   render();
+})();
+</script>
+<script>
+/* ================= LA ISLA DEL PANTANO (GG-34180B) =================
+   The weekly Sunday 19:00–19:15 Havana event: burn huevas
+   for tickets (1 🎟️ = 100 🥚) into a fixed GRAM pot that
+   splits pro-rata at close. The compact chip under the
+   balances strip renders from tgPublic.island (via
+   window.__tgIslandApply) and shows only while the island
+   opens within 24 h or stands open; tapping it opens
+   #tgIslandSheet, which pulls the full picture from
+   tgIslandView and burns through tgIslandBurn (exactly-once
+   per burnId, minted fresh on every sheet open and after
+   every successful burn). All figures are the server's —
+   the page never computes a pot, a split or a balance.
+   Spanish-first like the rest of the game. */
+(function(){
+  var chip = document.getElementById('tgIslandChip');
+  var sheet = document.getElementById('tgIslandSheet');
+  if (!chip || !sheet) return;
+  var titleEl = document.getElementById('tgIslandSheetTitle');
+  var statusEl = document.getElementById('tgIslandStatus');
+  var figsEl = document.getElementById('tgIslandFigs');
+  var burnBox = document.getElementById('tgIslandBurnBox');
+  var burnLbl = document.getElementById('tgIslandBurnLbl');
+  var warnEl = document.getElementById('tgIslandWarn');
+  var burnBtn = document.getElementById('tgIslandBurnBtn');
+  var resultsEl = document.getElementById('tgIslandResults');
+  var noteEl = document.getElementById('tgIslandNote');
+  var closeBtn = document.getElementById('tgIslandClose');
+  var face = null;   /* tgPublic.island — { state, opensAt, closesAt, potGram } */
+  var view = null;   /* the last tgIslandView / tgIslandBurn payload */
+  var sel = 1;       /* the selected preset, in tickets */
+  var burnId = '';
+  var busy = false;
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  var ES = {
+    title: '🏝️ LA ISLA DEL PANTANO',
+    chipSoon: '🏝️ La Isla abre el domingo a las 19:00 — bote: {pot} GRAM',
+    chipOpen: '🏝️ ¡LA ISLA ESTÁ ABIERTA! Quedan {t}',
+    stOpen: '🏝️ ¡La Isla está abierta! Quedan {t}',
+    stCount: '🏝️ La Isla abre el {d}',
+    stSettled: '🏝️ El bote ya se repartió',
+    pot: '💰 Bote', tickets: '🎟️ Boletos en juego', players: '👥 Jugadores', mine: '🎟️ Mis boletos', myHuevas: '🥚 Mis huevas',
+    burnLbl: 'Quema huevas por boletos — 1 boleto = 100 huevas',
+    warn: '⚠️ Las huevas quemadas NO vuelven. Los boletos no se devuelven.',
+    burn: '🔥 Quemar {n} boletos ({c} huevas)',
+    burning: 'Quemando…',
+    okBurn: '🔥 ¡{n} boletos dentro de la Isla! Suerte 🍀',
+    closed: 'La Isla ya cerró — el bote se repartió.',
+    noHuevas: 'Te faltan huevas para tantos boletos.',
+    fail: 'No se pudo completar — no se quemó nada.',
+    results: '🏆 Último reparto — {pot} GRAM',
+    myPrize: '💰 Tu premio: {g} GRAM',
+    empty: 'Todavía no hay reparto — el primer bote se juega el domingo.'
+  };
+  var EN = {
+    title: '🏝️ SWAMP ISLAND',
+    chipSoon: '🏝️ The Island opens Sunday at 19:00 — pot: {pot} GRAM',
+    chipOpen: '🏝️ THE ISLAND IS OPEN! {t} left',
+    stOpen: '🏝️ The Island is open! {t} left',
+    stCount: '🏝️ The Island opens on {d}',
+    stSettled: '🏝️ The pot has been split',
+    pot: '💰 Pot', tickets: '🎟️ Tickets in play', players: '👥 Players', mine: '🎟️ My tickets', myHuevas: '🥚 My spawn',
+    burnLbl: 'Burn spawn for tickets — 1 ticket = 100 spawn',
+    warn: '⚠️ Burned spawn NEVER comes back. Tickets are not refunded.',
+    burn: '🔥 Burn {n} tickets ({c} spawn)',
+    burning: 'Burning…',
+    okBurn: '🔥 {n} tickets into the Island! Good luck 🍀',
+    closed: 'The Island already closed — the pot was split.',
+    noHuevas: 'Not enough spawn for that many tickets.',
+    fail: 'It could not be completed — nothing was burned.',
+    results: '🏆 Last split — {pot} GRAM',
+    myPrize: '💰 Your prize: {g} GRAM',
+    empty: 'No split yet — the first pot plays on Sunday.'
+  };
+  function S(){ return lg() === 'es' ? ES : EN; }
+  function esc(t){ return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function fmtGram(g){ var n = Number(g) || 0; return String(Math.round(n * 1e7) / 1e7); }
+  function mmss(ms){
+    var s = Math.max(0, Math.ceil(ms / 1000));
+    var m = Math.floor(s / 60), r = s % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+  function openDay(ts){
+    try { return new Date(ts).toLocaleString(lg() === 'es' ? 'es' : 'en', { weekday: 'long', hour: '2-digit', minute: '2-digit' }); }
+    catch (e) { return ''; }
+  }
+  function renderChip(){
+    if (!face || !face.opensAt) { chip.style.display = 'none'; return; }
+    var d = S(), now = Date.now();
+    if (face.state === 'open') {
+      var left = Number(face.closesAt || 0) - now;
+      if (!(left > 0)) { chip.style.display = 'none'; return; }
+      chip.textContent = d.chipOpen.replace('{t}', mmss(left));
+      chip.style.display = 'block';
+      return;
+    }
+    var until = Number(face.opensAt || 0) - now;
+    if (!(until > 0) || until > 24 * 3600 * 1000) { chip.style.display = 'none'; return; }
+    chip.textContent = d.chipSoon.replace('{pot}', fmtGram(face.potGram));
+    chip.style.display = 'block';
+  }
+  function renderSheet(){
+    if (!view) return;
+    var d = S();
+    if (titleEl) titleEl.textContent = d.title;
+    var now = Date.now();
+    if (statusEl) {
+      statusEl.textContent = view.state === 'open'
+        ? d.stOpen.replace('{t}', mmss(Number(view.closesAt || 0) - now))
+        : view.state === 'settled' ? d.stSettled
+        : d.stCount.replace('{d}', openDay(Number(view.nextOpenAt || 0)));
+    }
+    if (figsEl) {
+      figsEl.innerHTML =
+        '<div class="islFig">' + d.pot + ': <b>' + fmtGram(view.potGram) + ' GRAM</b></div>' +
+        '<div class="islFig">' + d.tickets + ': <b>' + Math.floor(Number(view.totalTickets) || 0) + '</b> · ' + d.players + ': <b>' + Math.floor(Number(view.participants) || 0) + '</b></div>' +
+        '<div class="islFig">' + d.mine + ': <b>' + Math.floor(Number(view.myTickets) || 0) + '</b> · ' + d.myHuevas + ': <b>' + Math.floor(Number(view.myHuevas) || 0) + '</b></div>';
+    }
+    if (burnBox) burnBox.style.display = view.state === 'open' ? '' : 'none';
+    if (burnLbl) burnLbl.textContent = d.burnLbl;
+    if (warnEl) warnEl.textContent = d.warn;
+    if (burnBtn) {
+      burnBtn.textContent = busy ? d.burning : d.burn.replace('{n}', String(sel)).replace('{c}', String(sel * 100));
+      burnBtn.disabled = busy;
+    }
+    if (resultsEl) {
+      var lr = view.lastResult;
+      if (lr && Number(lr.participants) > 0) {
+        var h = '<div class="islFig" style="margin-top:12px"><b>' + esc(d.results.replace('{pot}', fmtGram(lr.potGram))) + '</b></div>';
+        (lr.winners || []).forEach(function(w){
+          h += '<div class="islWin">🎟️ ' + Math.floor(Number(w.tickets) || 0) + ' · ' + esc(w.name || '') + ' — <b>' + fmtGram(w.gram) + ' GRAM</b></div>';
+        });
+        if (Number(lr.myPayout) > 0) h += '<div class="islWin"><b>' + esc(d.myPrize.replace('{g}', fmtGram(lr.myPayout))) + '</b></div>';
+        resultsEl.innerHTML = h;
+      } else {
+        resultsEl.innerHTML = '<div class="islFig" style="margin-top:12px">' + esc(d.empty) + '</div>';
+      }
+    }
+  }
+  function apiCall(action, extra){
+    var WA = window.Telegram && window.Telegram.WebApp;
+    var body = { action: action, initData: (WA && WA.initData) ? String(WA.initData) : '' };
+    if (extra) for (var k in extra) body[k] = extra[k];
+    return fetch('/api/luna-games?tg=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json(); });
+  }
+  function freshBurnId(){ return 'isl-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
+  function openSheet(){
+    if (sheet.classList.contains('open')) return;
+    burnId = freshBurnId();
+    if (noteEl) noteEl.textContent = '';
+    sheet.classList.add('open');
+    apiCall('tgIslandView', {}).then(function(r){
+      if (r && r.ok) { view = r; if (r.state) face = { state: r.state === 'open' ? 'open' : 'countdown', opensAt: Number(r.nextOpenAt || 0), closesAt: Number(r.closesAt || 0), potGram: Number(r.potGram) || 0 }; renderChip(); }
+      renderSheet();
+    }).catch(function(){ renderSheet(); });
+  }
+  function closeSheet(){ sheet.classList.remove('open'); }
+  window.__tgIslandOpen = openSheet;
+  chip.addEventListener('click', openSheet);
+  chip.addEventListener('keydown', function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSheet(); } });
+  if (closeBtn) closeBtn.addEventListener('click', closeSheet);
+  sheet.addEventListener('click', function(e){ if (e.target === sheet) closeSheet(); });
+  sheet.querySelectorAll('[data-isl-t]').forEach(function(b){
+    b.addEventListener('click', function(){
+      sel = Math.max(1, Math.floor(Number(b.getAttribute('data-isl-t')) || 1));
+      sheet.querySelectorAll('[data-isl-t]').forEach(function(x){ x.classList.toggle('sel', x === b); });
+      renderSheet();
+    });
+  });
+  if (burnBtn) burnBtn.addEventListener('click', function(){
+    if (busy || !view || view.state !== 'open') return;
+    busy = true; renderSheet();
+    if (noteEl) noteEl.textContent = S().burning;
+    apiCall('tgIslandBurn', { burnId: burnId, tickets: sel }).then(function(r){
+      busy = false;
+      if (r && r.ok) {
+        view = r;
+        if (noteEl) noteEl.textContent = S().okBurn.replace('{n}', String(r.burned ? r.burned.tickets : sel));
+        burnId = freshBurnId(); /* this one is spent server-side either way (exactly-once) */
+        if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+      } else {
+        if (noteEl) noteEl.textContent = !r ? S().fail
+          : r.code === 'island_closed' ? S().closed
+          : r.code === 'insufficient_huevas' ? S().noHuevas
+          : S().fail;
+        if (r && r.code === 'island_closed') { apiCall('tgIslandView', {}).then(function(v){ if (v && v.ok) { view = v; renderSheet(); } }).catch(function(){}); }
+      }
+      renderSheet();
+    }).catch(function(){ busy = false; if (noteEl) noteEl.textContent = S().fail; renderSheet(); });
+  });
+  /* The state-push hook (applyState): store the compact face
+     and re-render the chip. */
+  window.__tgIslandApply = function(d){
+    if (d && d.island) face = d.island;
+    renderChip();
+    if (sheet.classList.contains('open')) renderSheet();
+  };
+  /* One tick a second: the chip's open countdown, an open
+     sheet's countdown, and the sheet's self-refresh the
+     moment the window closes (the settle lands server-side
+     on that very pull). */
+  var wasOpen = false;
+  setInterval(function(){
+    renderChip();
+    if (!sheet.classList.contains('open')) { wasOpen = !!(face && face.state === 'open'); return; }
+    var isOpen = !!(view && view.state === 'open' && Number(view.closesAt || 0) > Date.now());
+    if (wasOpen && view && view.state === 'open' && Number(view.closesAt || 0) <= Date.now()) {
+      apiCall('tgIslandView', {}).then(function(r){ if (r && r.ok) { view = r; renderSheet(); } }).catch(function(){});
+    }
+    wasOpen = isOpen;
+    renderSheet();
+  }, 1000);
+  renderChip();
 })();
 </script>
 </body>

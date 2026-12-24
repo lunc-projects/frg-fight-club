@@ -11026,7 +11026,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71 }; /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05 }; /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11151,6 +11151,9 @@ const TG_PRICE_SPEC = {
      (the 'vippass' product's price on the Stars routes). */
   vipPassGram: { min: 0, max: 100, minEx: true, dp: 7 },
   vipPassStars: { min: 1, max: 100000, minEx: false, int: true },
+  /* GG-34180B: La Isla del Pantano's weekly pot in GRAM —
+     same shape as vipPassGram (dp:7 GRAM figure, positive). */
+  islandPotGram: { min: 0, max: 100, minEx: true, dp: 7 },
 };
 function tgPriceClean(v, key) {
   const n = Number(v);
@@ -14164,9 +14167,21 @@ async function tgBotAnnounceDue(now) {
   rows.sort((a, b) => (Number(a.created) || 0) - (Number(b.created) || 0));
   const posts = [], closes = [];
   for (const rec of rows) {
-    if (!rec || !TG_ANNOUNCE_MARKETS.includes(rec.market)) continue;
+    if (!rec || (!TG_ANNOUNCE_MARKETS.includes(rec.market) && rec.market !== 'isla')) continue;
     const key = rec.market + ':' + rec.listingId;
     if (rec.status === 'pending' && posts.length < TG_ANNOUNCE_POST_CAP) {
+      if (rec.market === 'isla') {
+        /* GG-34180B: an ISLAND settle announcement is a
+           self-contained record (text + startapp param ride
+           on it) — there is no listing to reconcile against,
+           so it posts as-is and never gets a close phase. */
+        posts.push({
+          key, market: rec.market, listingId: rec.listingId, text: rec.text,
+          url: 'https://t.me/' + TG_ANNOUNCE_BOT_USER + '?startapp=' + (rec.param || 'isla'),
+          btn: String(rec.btn || ''),
+        });
+        continue;
+      }
       const l = await tgAnnounceListingGet(rec.market, rec.listingId);
       if (!l || String(l.status) !== 'live') {
         /* Gone from the board before its first announce
@@ -14181,6 +14196,7 @@ async function tgBotAnnounceDue(now) {
         url: 'https://t.me/' + TG_ANNOUNCE_BOT_USER + '?startapp=' + rec.param,
       });
     } else if (rec.status === 'sent' && Number(rec.messageId) > 0 && closes.length < TG_ANNOUNCE_CLOSE_CAP) {
+      if (rec.market === 'isla') continue; /* GG-34180B: island posts are never edited closed */
       const l = await tgAnnounceListingGet(rec.market, rec.listingId);
       const kind = tgAnnounceClosedKind(l);
       if (!kind) continue;
@@ -14195,7 +14211,7 @@ async function tgBotAnnounceDue(now) {
 }
 async function tgBotAnnounceMark(body, now) {
   const at = Number(now || Date.now());
-  const m = /^(mosk|huevas|arena|boost|fight):([A-Za-z0-9]{4,40})$/.exec(String((body && body.key) || ''));
+  const m = /^(mosk|huevas|arena|boost|fight|isla):([A-Za-z0-9]{4,40})$/.exec(String((body && body.key) || ''));
   if (!m) return { ok: false, error: 'bad key' };
   const rec = await tgAnnounceGet(m[1], m[2]);
   if (!rec) return { ok: false, error: 'not found' };
@@ -16676,6 +16692,7 @@ async function tgPublic(p, s, xUrl) {
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     bestStreak: Math.max(0, Math.floor(Number(p.bestStreak) || 0)), /* GG-2C8F1E: the lifetime best King-win streak (grown in tgFight beside the day streak) — the 🔥 chip's record figure */
     crazy: tgCrazyHour(Date.now()), /* GG-2C8F1E batch 2: La Hora del Rey Loco — { active, kind, endsAt } off the Havana wall clock; the page's local engine applies it (never PvP, never the cave, no rewards) */
+    island: await tgIslandFace(Date.now()), /* GG-34180B: La Isla del Pantano's compact face — { state, opensAt, closesAt, potGram } off the Havana wall clock; the page's chip renders it, the sheet pulls tgIslandView for the full picture */
     ghostW: Math.max(0, Math.floor(Number(p.ghostW) || 0)), ghostL: Math.max(0, Math.floor(Number(p.ghostL) || 0)),
     ghostDefW: Math.max(0, Math.floor(Number(p.ghostDefW) || 0)), ghostDefL: Math.max(0, Math.floor(Number(p.ghostDefL) || 0)), /* GG-CD5A9E: the ghost-PvP record rides hello/state so the page paints the player's own ghost line — display only */
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
@@ -18890,6 +18907,342 @@ function tgCrazyHour(now) {
     return { active: false, kind: TG_CRAZY_KINDS[0], endsAt: 0 };
   }
 }
+/* ================= LA ISLA DEL PANTANO (GG-34180B, Goliath) =================
+   A weekly 15-minute event window — Sundays 19:00–19:15
+   America/Havana — in which players BURN huevas for tickets
+   (1 ticket = 100 huevas, at most 50 per burn) into a fixed
+   GRAM pot. At close the pot splits pro-rata by tickets into
+   the players' in-game GRAM balances; the rounding remainder
+   — and the WHOLE pot of a ticketless event — rolls into the
+   next event, so the house's exposure is always exactly the
+   announced pot, never a nano more. The pot is the panel
+   price islandPotGram plus whatever rolled forward, LOCKED
+   into the event record (tg:island:<sunday>) at its first
+   interaction, so a mid-window price edit never reprices a
+   live event. The chain state (tg:island:meta: the rollover
+   balance + the last settled event) makes the roll survive
+   skipped weeks: every closed event resolves in Sunday
+   order, a dormant week simply compounding its price into
+   the roll. Settlement is LAZY and follows the Swamp Fund's
+   discipline exactly (tgSwampMaybeSettle): an NX claim elects
+   the settler, the payout plan is persisted BEFORE any credit,
+   each row's paid flag is persisted before moving on — an
+   interrupted settle resumes where it stopped and never pays
+   a row twice. Burns are exactly-once per burnId (the
+   tgVipBuy discipline: validate BEFORE the claim, claim NX,
+   then debit + record as one flow; a replay answers dup with
+   the stored outcome and moves nothing). No commission, no
+   referral, no other balance is ever touched: huevas are
+   destroyed, GRAM is credited, that is all. */
+const TG_ISLAND_TZ = 'America/Havana';
+const TG_ISLAND_LEN_MS = 15 * 60 * 1000;
+const TG_ISLAND_TICKET_HUEVAS = 100;
+const TG_ISLAND_MAX_TICKETS = 50;
+function tgIslandDateStr(y, mo, d) {
+  return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+}
+/* One event from its Sunday (a UTC-midnight Date carrying the
+   Havana wall date): Sunday 19:00 Havana -> +15 minutes. The
+   event id is the Sunday's Havana date. */
+function tgIslandEventForSunday(sunDt) {
+  const y = sunDt.getUTCFullYear(), mo = sunDt.getUTCMonth() + 1, d = sunDt.getUTCDate();
+  const openAt = tgTzInstant(y, mo, d, 19, 0, TG_ISLAND_TZ);
+  return { id: tgIslandDateStr(y, mo, d), openAt, closeAt: openAt + TG_ISLAND_LEN_MS };
+}
+function tgIslandEventById(id) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(id || ''));
+  if (!m) return null;
+  return tgIslandEventForSunday(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
+}
+function tgIslandShift(id, weeks) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(id || ''));
+  if (!m) return '';
+  const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + weeks * 7));
+  return tgIslandDateStr(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+}
+/* The window picture at `now`: `next` is the first event whose
+   window has not fully closed, `open` is that event while its
+   window is live (else null), `last` is the most recent CLOSED
+   event. Computed from the Havana wall clock like the crazy
+   hour — no schedule state exists anywhere. */
+function tgIslandWindow(now) {
+  const p = tgTzParts(now, TG_ISLAND_TZ);
+  const base = Date.UTC(p.y, p.mo - 1, p.d - p.wd); /* Sunday of the current Havana week (wd: Sun=0) */
+  const thisSun = tgIslandEventForSunday(new Date(base));
+  if (now >= thisSun.closeAt) {
+    return { last: thisSun, next: tgIslandEventForSunday(new Date(base + 7 * 86400000)), open: null };
+  }
+  const prevSun = tgIslandEventForSunday(new Date(base - 7 * 86400000));
+  if (now >= thisSun.openAt) return { last: prevSun, next: thisSun, open: thisSun };
+  return { last: prevSun, next: thisSun, open: null };
+}
+async function tgIslandMeta() {
+  const m = await tgIslandMetaRaw();
+  return m || { rollNano: 0, through: '' };
+}
+/* The meta record exactly as stored — null when the island
+   has NEVER been touched (the chain has not started). */
+async function tgIslandMetaRaw() {
+  try {
+    const out = await packPipeline([['GET', tgKey('island:meta')]]);
+    const raw = out && out[0] && out[0].result;
+    if (raw) {
+      const m = JSON.parse(raw);
+      return { rollNano: Math.max(0, Math.floor(Number(m.rollNano) || 0)), through: String(m.through || '') };
+    }
+  } catch (e) { /* treated as untouched */ }
+  return null;
+}
+async function tgIslandMetaSave(meta) {
+  await packPipeline([['SET', tgKey('island:meta'), JSON.stringify({
+    rollNano: Math.max(0, Math.floor(Number(meta.rollNano) || 0)),
+    through: String(meta.through || ''),
+  })]]);
+  return meta;
+}
+async function tgIslandRecGet(eventId) {
+  const out = await packPipeline([['GET', tgKey('island:' + eventId)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+async function tgIslandRecSave(rec) {
+  await packPipeline([['SET', tgKey('island:' + rec.id), JSON.stringify(rec)]]);
+  return rec;
+}
+function tgIslandBlankRec(ev, potNano, rolloverIn, now) {
+  return {
+    id: ev.id, openAt: ev.openAt, closeAt: ev.closeAt,
+    potNano: Math.max(0, Math.floor(Number(potNano) || 0)),
+    rolloverIn: Math.max(0, Math.floor(Number(rolloverIn) || 0)),
+    entries: {}, totalTickets: 0,
+    settled: false, payouts: null, rolloverOut: 0, settledAt: 0,
+    announced: false, createdAt: now,
+  };
+}
+async function tgIslandPriceNano() {
+  const prices = await tgGetPrices();
+  return Math.round((Number(prices.islandPotGram) || 0) * 1e9);
+}
+/* GRAM display for the announcement text: nano -> a trimmed
+   decimal (0.05, 0.1500001) with no float dust. */
+function tgIslandGramFmt(nano) {
+  const g = Math.max(0, Math.floor(Number(nano) || 0)) / 1e9;
+  return String(Math.round(g * 1e7) / 1e7);
+}
+/* Queue the settle announcement into the bot's group queue —
+   a self-contained 'isla' record (see tgBotAnnounceDue), NX so
+   a resumed settle never queues it twice. NEVER throws. */
+async function tgIslandAnnounce(rec) {
+  try {
+    const rows = Object.keys(rec.payouts || {}).map((u) => rec.payouts[u])
+      .sort((a, b) => (Math.floor(Number(b.nano) || 0) - Math.floor(Number(a.nano) || 0)));
+    if (!rows.length) return;
+    const top = rows[0];
+    const text = '🏝️ Isla del Pantano: bote ' + tgIslandGramFmt(rec.potNano)
+      + ' GRAM repartido entre ' + rows.length + ' jugadores — mayor premio: '
+      + (String(top.name || '').trim() || 'Un jugador') + ' con ' + tgIslandGramFmt(top.nano)
+      + ' GRAM ¡El domingo 19:00 vuelve!';
+    const compact = String(rec.id || '').replace(/-/g, '');
+    if (!/^\d{8}$/.test(compact)) return;
+    const arec = {
+      market: 'isla', listingId: compact, status: 'pending',
+      text, param: 'isla', btn: '🏝️ Jugar / Play',
+      created: Date.now(), messageId: 0, sentAt: 0, closedAt: 0, closedKind: '',
+    };
+    await packPipeline([['SET', tgKey('announce:isla:' + compact), JSON.stringify(arec), 'NX']]);
+  } catch (e) { console.error('island announce queue failed:', e && e.message); }
+}
+/* Settle ONE closed event, exactly once. Returns true when
+   this call ran (or finished) the settle. */
+async function tgIslandSettleEvent(ev, now) {
+  let rec = await tgIslandRecGet(ev.id);
+  if (rec && rec.settled) return false;
+  const claim = await packPipeline([['SET', tgKey('island:settle:' + ev.id), '1', 'NX', 'EX', '3600']]);
+  if (!(claim && claim[0] && claim[0].result)) return false; /* another load is settling it */
+  rec = await tgIslandRecGet(ev.id);
+  if (rec && rec.settled) return false;
+  if (!rec) {
+    /* A week nobody touched still resolves: its pot is the
+       price + the chain's roll, and it all rolls forward. */
+    const meta = await tgIslandMeta();
+    const roll = Math.max(0, Math.floor(Number(meta.rollNano) || 0));
+    rec = tgIslandBlankRec(ev, (await tgIslandPriceNano()) + roll, roll, now);
+    await tgIslandRecSave(rec);
+  }
+  if (!rec.payouts) {
+    const entries = (rec.entries && typeof rec.entries === 'object') ? rec.entries : {};
+    const total = Math.max(0, Math.floor(Number(rec.totalTickets) || 0));
+    const potNano = Math.max(0, Math.floor(Number(rec.potNano) || 0));
+    const payouts = {};
+    if (total > 0) {
+      for (const pid of Object.keys(entries)) {
+        const t = Math.floor(Number(entries[pid]) || 0);
+        if (!(t > 0)) continue;
+        let name = '';
+        try { const pl = await tgGetPlayer(pid); if (pl) name = ffrCleanName(pl.name); } catch (e) { /* the id alone still pays */ }
+        payouts[pid] = { tickets: t, nano: Math.floor(potNano * t / total), name, paid: false };
+      }
+    }
+    rec.payouts = payouts;
+    await tgIslandRecSave(rec);
+  }
+  let paidSum = 0;
+  for (const pid of Object.keys(rec.payouts)) {
+    const row = rec.payouts[pid];
+    if (!row.paid) {
+      const nano = Math.floor(Number(row.nano) || 0);
+      if (nano > 0) await tgGramBalanceCredit(pid, nano);
+      row.paid = true;
+      await tgIslandRecSave(rec);
+    }
+    paidSum += Math.floor(Number(row.nano) || 0);
+  }
+  rec.rolloverOut = Math.max(0, Math.floor(Number(rec.potNano) || 0) - paidSum);
+  rec.settled = true;
+  rec.settledAt = now;
+  await tgIslandRecSave(rec);
+  const meta = await tgIslandMeta();
+  meta.rollNano = rec.rolloverOut;
+  meta.through = ev.id;
+  await tgIslandMetaSave(meta);
+  if (Object.keys(rec.payouts).length > 0 && !rec.announced) {
+    await tgIslandAnnounce(rec);
+    rec.announced = true;
+    await tgIslandRecSave(rec);
+  }
+  return true;
+}
+/* Settle every closed event that has not settled yet, in
+   Sunday order (the roll chain demands the order: a later
+   event's pot snapshot reads the roll the earlier settle
+   leaves). Stops at the first event another load is still
+   settling. NEVER throws. Returns true when a settle ran (the
+   caller reloads its player — a recipient's fresh GRAM
+   belongs in the same response). */
+async function tgIslandMaybeSettle(now) {
+  try {
+    const w = tgIslandWindow(now);
+    if (!w.last) return false;
+    if (!(await tgIslandMetaRaw())) {
+      /* First touch ever: the roll chain starts NOW. Sundays
+         before the island existed never locked a pot, so they
+         contribute nothing — the first real pot is exactly
+         the panel price. */
+      await tgIslandMetaSave({ rollNano: 0, through: w.last.id });
+      return false;
+    }
+    const meta = await tgIslandMeta();
+    let id = meta.through ? tgIslandShift(meta.through, 1) : w.last.id;
+    if (!id) id = w.last.id;
+    let any = false;
+    for (let i = 0; i < 60 && id && id <= w.last.id; i++) {
+      const ev = tgIslandEventById(id);
+      if (ev && ev.closeAt <= now) {
+        if (await tgIslandSettleEvent(ev, now)) any = true;
+        const chk = await tgIslandRecGet(id);
+        if (!(chk && chk.settled)) break;
+      }
+      id = tgIslandShift(id, 1);
+    }
+    return any;
+  } catch (e) {
+    console.error('island settle failed:', e && e.message);
+    return false;
+  }
+}
+/* The live event's record, created on first touch inside the
+   window with its pot LOCKED (the panel price at that moment
+   + the chain's roll). Callers run tgIslandMaybeSettle first,
+   so the roll they snapshot is final. */
+async function tgIslandEnsureOpen(now) {
+  const w = tgIslandWindow(now);
+  if (!w.open) return null;
+  let rec = await tgIslandRecGet(w.open.id);
+  if (rec) return rec;
+  const meta = await tgIslandMeta();
+  const roll = Math.max(0, Math.floor(Number(meta.rollNano) || 0));
+  rec = tgIslandBlankRec(w.open, (await tgIslandPriceNano()) + roll, roll, now);
+  const nx = await packPipeline([['SET', tgKey('island:' + w.open.id), JSON.stringify(rec), 'NX']]);
+  if (!(nx && nx[0] && nx[0].result)) rec = await tgIslandRecGet(w.open.id);
+  return rec;
+}
+/* The compact island face riding tgPublic (the crazy-hour
+   pattern): state + the relevant instants + the effective pot
+   in GRAM. READ-ONLY — settling lives in tgIslandView, the
+   burn and the hello/state load, never in a face read. */
+async function tgIslandFace(now) {
+  try {
+    const w = tgIslandWindow(now);
+    const priceNano = await tgIslandPriceNano();
+    if (w.open) {
+      const rec = await tgIslandRecGet(w.open.id);
+      const meta = rec ? null : await tgIslandMeta();
+      const potNano = rec
+        ? Math.max(0, Math.floor(Number(rec.potNano) || 0))
+        : priceNano + Math.max(0, Math.floor(Number(meta.rollNano) || 0));
+      return { state: 'open', opensAt: w.open.openAt, closesAt: w.open.closeAt, potGram: potNano / 1e9 };
+    }
+    const meta = await tgIslandMeta();
+    const potNano = priceNano + Math.max(0, Math.floor(Number(meta.rollNano) || 0));
+    return { state: 'countdown', opensAt: w.next.openAt, closesAt: w.next.closeAt, potGram: potNano / 1e9 };
+  } catch (e) {
+    return { state: 'countdown', opensAt: 0, closesAt: 0, potGram: 0 };
+  }
+}
+/* The full island view behind tgIslandView: settles what is
+   due, then serves the caller's picture — the live event while
+   open (creating its record, pot locked), the next event's
+   effective pot while counting down, and the last settled
+   event's results (state 'settled' for the 24 h after a
+   settle with players, while its numbers are the news). */
+async function tgIslandViewFor(uid, now) {
+  await tgIslandMaybeSettle(now);
+  const w = tgIslandWindow(now);
+  const priceNano = await tgIslandPriceNano();
+  const p = uid ? await tgGetPlayer(uid) : null;
+  const myHuevas = p ? Math.max(0, Math.floor(Number(p.points) || 0)) : 0;
+  let state, ev, rec = null, potNano;
+  if (w.open) {
+    rec = await tgIslandEnsureOpen(now);
+    ev = w.open;
+    state = 'open';
+    potNano = rec ? Math.max(0, Math.floor(Number(rec.potNano) || 0)) : priceNano;
+  } else {
+    ev = w.next;
+    state = 'countdown';
+    const meta = await tgIslandMeta();
+    potNano = priceNano + Math.max(0, Math.floor(Number(meta.rollNano) || 0));
+  }
+  let lastResult = null;
+  const lastRec = await tgIslandRecGet(w.last.id);
+  if (lastRec && lastRec.settled) {
+    const payouts = (lastRec.payouts && typeof lastRec.payouts === 'object') ? lastRec.payouts : {};
+    const winners = Object.keys(payouts).map((u) => ({
+      name: String(payouts[u].name || ''),
+      gram: Math.floor(Number(payouts[u].nano) || 0) / 1e9,
+      tickets: Math.floor(Number(payouts[u].tickets) || 0),
+    })).sort((a, b) => b.gram - a.gram).slice(0, 5);
+    const mine = uid ? payouts[uid] : null;
+    lastResult = {
+      eventId: String(lastRec.id || w.last.id),
+      potGram: Math.max(0, Math.floor(Number(lastRec.potNano) || 0)) / 1e9,
+      winners,
+      myPayout: mine ? Math.floor(Number(mine.nano) || 0) / 1e9 : 0,
+      participants: Object.keys(payouts).length,
+    };
+    if (state === 'countdown' && lastResult.participants > 0 && now - (Number(lastRec.settledAt) || 0) < 24 * 3600 * 1000) state = 'settled';
+  }
+  return {
+    ok: true, tg: true, state,
+    eventId: ev.id, nextOpenAt: ev.openAt, closesAt: ev.closeAt,
+    potGram: potNano / 1e9,
+    myTickets: rec && uid ? Math.floor(Number((rec.entries || {})[uid]) || 0) : 0,
+    totalTickets: rec ? Math.max(0, Math.floor(Number(rec.totalTickets) || 0)) : 0,
+    participants: rec ? Object.keys(rec.entries || {}).length : 0,
+    myHuevas, lastResult,
+  };
+}
 /* The public cave view riding tgPublic: every unclaimed stay
    with its live progress (runs fought so far and the GRAM
    accumulated SO FAR — pure resolution, no side effects) plus
@@ -19057,7 +19410,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'fun3-1';
+const TG_PVP_BUILD = 'isla-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -24370,6 +24723,87 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ...(await tgPublic(p, s2, '')), vipBought: { route, paid, until: det.until, days: det.days, chest: det.chest, chestBoosts: det.chestBoosts, bgGranted: det.bgGranted } });
     }
 
+    /* LA ISLA DEL PANTANO (GG-34180B): the island view — the
+       live event's figures (or the countdown + last results),
+       settling whatever is due on the way in. Any validated
+       player may look; a record-less caller simply sees
+       zeroes for his own figures. */
+    if (action === 'tgIslandView') {
+      const view = await tgIslandViewFor(uid, Date.now());
+      return res.status(200).json(view);
+    }
+
+    /* LA ISLA DEL PANTANO (GG-34180B): burn huevas for tickets
+       while the Sunday window is open — 1 ticket = 100 huevas,
+       1..50 tickets per burn, the huevas are DESTROYED (never
+       refunded, never moved). Exactly-once per burnId under a
+       tg:island:burn claim, the tgVipBuy discipline: validate
+       BEFORE the claim (a refused burn never burns its id),
+       claim NX, then debit + record. A replay answers dup:true
+       with the stored outcome and moves nothing. */
+    if (action === 'tgIslandBurn') {
+      const burnId = String(body.burnId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(burnId)) return res.status(400).json({ ok: false, error: 'bad burn id' });
+      const ticketsRaw = Number(body.tickets);
+      if (!Number.isInteger(ticketsRaw) || ticketsRaw < 1 || ticketsRaw > TG_ISLAND_MAX_TICKETS) {
+        return res.status(400).json({ ok: false, error: 'bad tickets' });
+      }
+      const tickets = ticketsRaw;
+      const now = Date.now();
+      const p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player', code: 'no_player' });
+      const claimKey = 'island:burn:' + uid + ':' + burnId;
+      const seen = await packPipeline([['GET', tgKey(claimKey)]]);
+      if (seen && seen[0] && seen[0].result) {
+        let seenRec = null;
+        try { seenRec = JSON.parse(seen[0].result); } catch (e) { /* a legacy claim still reads as a dup */ }
+        const view = await tgIslandViewFor(uid, now);
+        return res.status(200).json({
+          ...view, dup: true,
+          burned: seenRec
+            ? { tickets: Math.floor(Number(seenRec.tickets) || 0), cost: Math.floor(Number(seenRec.cost) || 0), dup: true }
+            : { tickets: 0, cost: 0, dup: true },
+        });
+      }
+      await tgIslandMaybeSettle(now);
+      const w = tgIslandWindow(now);
+      if (!w.open) return res.status(409).json({ ok: false, error: 'island closed', code: 'island_closed' });
+      const cost = tickets * TG_ISLAND_TICKET_HUEVAS;
+      const pts = Math.max(0, Math.floor(Number(p.points) || 0));
+      if (pts < cost) {
+        return res.status(409).json({ ok: false, error: 'insufficient huevas', code: 'insufficient_huevas', points: pts, need: cost });
+      }
+      const nx = await packPipeline([['SET', tgKey(claimKey), JSON.stringify({ tickets, cost, at: now }), 'NX', 'EX', '691200']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        const view = await tgIslandViewFor(uid, now);
+        return res.status(200).json({ ...view, dup: true });
+      }
+      try {
+        p.points = pts - cost;
+        await tgSavePlayer(p);
+        const rec = await tgIslandEnsureOpen(now);
+        if (!rec) throw new Error('island record missing');
+        rec.entries = (rec.entries && typeof rec.entries === 'object') ? rec.entries : {};
+        rec.entries[uid] = Math.floor(Number(rec.entries[uid]) || 0) + tickets;
+        rec.totalTickets = Math.max(0, Math.floor(Number(rec.totalTickets) || 0)) + tickets;
+        await tgIslandRecSave(rec);
+      } catch (e) {
+        /* The burn failed AFTER the claim: refund the huevas in
+           full on a fresh read (the tgVipBuy discipline) and
+           answer 502 — the claim stands, so a retry with the
+           same burnId reads as a dup for review; a NEW burnId
+           is a fresh burn. */
+        try {
+          const p2 = (await tgGetPlayer(uid)) || p;
+          p2.points = Math.max(0, Math.floor(Number(p2.points) || 0)) + cost;
+          await tgSavePlayer(p2);
+        } catch (e2) { console.error('island burn refund failed:', e2 && e2.message); }
+        return res.status(502).json({ ok: false, error: 'burn_failed' });
+      }
+      const view = await tgIslandViewFor(uid, Date.now());
+      return res.status(200).json({ ...view, burned: { tickets, cost, dup: false } });
+    }
+
     if (action === 'tgBgSelect') {
       const bgId = body.bgId;
       /* GG-AD5438: TG_BG_VIP_ID is selectable like any owned
@@ -25838,6 +26272,17 @@ export async function tgHandler(req, res) {
       if (await tgSwampMaybeSettle(Date.now())) {
         const pSw = await tgGetPlayer(uid);
         if (pSw) p = pSw;
+      }
+      /* GG-34180B: LA ISLA DEL PANTANO settles on this same
+         lazy discipline — the first load after a Sunday
+         19:15 Havana close resolves the event (pot split
+         pro-rata into GRAM balances, the remainder rolling
+         forward). If THIS player received GRAM, the record is
+         reloaded so the same response carries the fresh
+         balance. A no-op in any ordinary week. */
+      if (await tgIslandMaybeSettle(Date.now())) {
+        const pIs = await tgGetPlayer(uid);
+        if (pIs) p = pIs;
       }
       /* GG-276416: the daily STREAK claims on this load too:
          the first open of a new ET day pays its moskito by
