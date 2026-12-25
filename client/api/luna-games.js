@@ -20795,7 +20795,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'wd1-1';
+const TG_PVP_BUILD = 'hex1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -23306,9 +23306,13 @@ export async function tgHandler(req, res) {
     }
     if (action === 'tgPvpTaunt') {
       /* GG-2C8F1E batch 3: a PvP TAUNT — a PRESET phrase index
-         (0..4; the words live on the page in ES/EN, no free
+         (0..9; the words live on the page in ES/EN, no free
          text exists anywhere in this lane) written onto the
-         LIVE match record. The caller must be a SEAT of that
+         LIVE match record. GG-C5B4CF (hex1-1): presets 5..9
+         are Goliath's taunt-strip phrases, APPENDED on the
+         page — the originals keep indices 0..4, so the cap
+         rises 4 → 9 and nothing already sent changes meaning.
+         The caller must be a SEAT of that
          match; each side is rate-limited to one taunt per
          4 s (its own stamp — the foe's taunts never throttle
          yours). Both clients surface the newest seq from
@@ -23321,7 +23325,7 @@ export async function tgHandler(req, res) {
       if (!tSide) return res.status(403).json({ ok: false, error: 'not your match', code: 'not_a_seat' });
       if (tm.status !== 'live') return res.status(409).json({ ok: false, error: 'match not live / la pelea no está en vivo', code: 'not_live' });
       const tIdx = Math.floor(Number(body.idx));
-      if (!(tIdx >= 0 && tIdx <= 4)) return res.status(400).json({ ok: false, error: 'bad taunt / burla inválida', code: 'bad_taunt' });
+      if (!(tIdx >= 0 && tIdx <= 9)) return res.status(400).json({ ok: false, error: 'bad taunt / burla inválida', code: 'bad_taunt' });
       const tNow = Date.now();
       const tLast = (tm.tauntAt && Number(tm.tauntAt[tSide])) || 0;
       if (tNow - tLast < 4000) return res.status(429).json({ ok: false, error: 'too fast / muy rápido', code: 'taunt_slow' });

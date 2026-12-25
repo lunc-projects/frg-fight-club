@@ -484,6 +484,44 @@ input[type=number]::placeholder{color:#9fc4ae;opacity:1;}
 .cbtn.blk{background:radial-gradient(circle at 35% 28%, rgba(20,102,60,.88), rgba(6,40,15,.88) 78%);border-color:rgba(43,255,154,.55);color:#d2ffe6;}
 .cbtn.spc{background:radial-gradient(circle at 35% 28%, rgba(91,46,166,.88), rgba(29,10,61,.88) 78%);border-color:rgba(178,107,255,.65);color:#ecd9ff;width:72px;height:72px;box-shadow:0 8px 18px rgba(0,0,0,.55), 0 0 16px rgba(150,80,255,.35), inset 0 1px 0 rgba(255,255,255,.25);}
 .cbtn.spc:disabled{filter:grayscale(.7) brightness(.8);}
+/* GG-C5B4CF (hex1-1): PUÑO / PATADA / BLOQUEO go HEXAGONAL.
+   The button itself stays an unclipped tap target (so its
+   drop-shadow follows the hexagon silhouette); .hexRim is a
+   clipped hexagon in the old border colour and .hexFace,
+   inset 2.5px and clipped the same way, carries the class
+   gradient + icon + label. ESPECIAL is exempt (stays round). */
+.cbtn.hex{background:none;border:none;box-shadow:none;position:relative;filter:drop-shadow(0 8px 12px rgba(0,0,0,.55));}
+.cbtn.hex:active,.cbtn.hex.held{filter:brightness(1.35) drop-shadow(0 4px 8px rgba(0,0,0,.5));}
+.cbtn .hexRim{position:absolute;inset:0;clip-path:polygon(50% 0,93% 25%,93% 75%,50% 100%,7% 75%,7% 25%);pointer-events:none;}
+.cbtn .hexFace{position:absolute;inset:2.5px;clip-path:polygon(50% 0,93% 25%,93% 75%,50% 100%,7% 75%,7% 25%);display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;}
+.cbtn.atk .hexRim{background:rgba(255,120,90,.85);}
+.cbtn.atk .hexFace{background:radial-gradient(circle at 35% 28%, rgba(160,58,36,.95), rgba(74,19,10,.95) 78%);}
+.cbtn.kik .hexRim{background:rgba(255,215,110,.85);}
+.cbtn.kik .hexFace{background:radial-gradient(circle at 35% 28%, rgba(168,126,30,.95), rgba(74,54,2,.95) 78%);}
+.cbtn.blk .hexRim{background:rgba(43,255,154,.75);}
+.cbtn.blk .hexFace{background:radial-gradient(circle at 35% 28%, rgba(20,102,60,.95), rgba(6,40,15,.95) 78%);}
+.cbtn .cbtnIco{width:31px;height:31px;object-fit:cover;border-radius:7px;display:block;}
+.cbtn .cbtnGlyph{font-size:23px;line-height:1.05;}
+/* GG-C5B4CF (hex1-1): ESPECIAL keeps its circle and gains the
+   CLOCK CHARGE — a conic sweep filling clockwise from 12
+   o'clock with p.meter, driven by the --spc custom property
+   (0..1) that updateHud sets from the same value that gates
+   .disabled. Full charge = the ready pulse. */
+.cbtn.spc{position:relative;}
+#spcSweep{position:absolute;inset:0;border-radius:50%;pointer-events:none;background:conic-gradient(rgba(255,214,90,.5) calc(var(--spc,0)*100%), rgba(255,255,255,.05) 0);}
+.cbtn.spc .spcIn{position:relative;display:block;}
+.cbtn.spc.ready{animation:spcPulse .9s ease-in-out infinite alternate;}
+@keyframes spcPulse{from{box-shadow:0 8px 18px rgba(0,0,0,.55), 0 0 10px rgba(150,80,255,.35), inset 0 1px 0 rgba(255,255,255,.25);}to{box-shadow:0 8px 18px rgba(0,0,0,.55), 0 0 28px rgba(196,124,255,.9), inset 0 1px 0 rgba(255,255,255,.25);}}
+/* GG-C5B4CF (hex1-1): the TAUNT STRIP — Goliath's 5 preset
+   phrases as tappable chips in the deck's middle space,
+   between the joystick and the buttons. Horizontal scroll,
+   flex-capped so it can never push into the pad or buttons.
+   A tap bubbles the phrase over YOUR frog (locally at once;
+   in PvP through tgPvpTaunt, presets 5..9). */
+#tauntStrip{flex:1 1 auto;min-width:0;display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;padding:4px 2px;align-items:center;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+#tauntStrip::-webkit-scrollbar{display:none;}
+.tauntChip{flex:none;background:rgba(168,224,120,.13);border:1px solid rgba(168,224,120,.45);color:#eaffe0;border-radius:999px;font-size:12.5px;font-weight:700;padding:7px 11px;white-space:nowrap;cursor:pointer;font-family:inherit;}
+.tauntChip:active{background:rgba(168,224,120,.38);}
 @media (max-width:470px){
   .cbtn{width:60px;height:60px;font-size:21px;}
   .cbtn.spc{width:68px;height:68px;}
@@ -1069,7 +1107,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.62';
+window.GAME_VERSION = '1.0.63';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2533,11 +2571,12 @@ body.playing #tgStrip{display:none!important}
     <div id="ffbStrip">⚡ <span id="ffbStripTxt">No boosts equipped</span></div>
     <div class="controls">
       <div id="joyZone"><div id="joyHint"></div><div id="joyBase"></div><div id="joyKnob"></div></div>
+      <div id="tauntStrip" aria-label="taunts"></div>
       <div class="ctlCluster">
-        <button class="cbtn blk" id="btnBlock">🛡<small data-i="block">BLOCK</small></button>
-        <button class="cbtn atk" id="btnPunch">👊<small data-i="punch">PUNCH</small></button>
-        <button class="cbtn kik" id="btnKick">🦵<small data-i="kick">KICK</small></button>
-        <button class="cbtn spc" id="btnSpecial">👅<small data-i="special">SPECIAL</small></button>
+        <button class="cbtn blk hex" id="btnBlock"><span class="hexRim"></span><span class="hexFace"><span class="cbtnGlyph">🛡</span><small data-i="block">BLOCK</small></span></button>
+        <button class="cbtn atk hex" id="btnPunch"><span class="hexRim"></span><span class="hexFace"><img class="cbtnIco" src="controls/fist.webp" alt=""><small data-i="punch">PUNCH</small></span></button>
+        <button class="cbtn kik hex" id="btnKick"><span class="hexRim"></span><span class="hexFace"><img class="cbtnIco" src="controls/leg.webp" alt=""><small data-i="kick">KICK</small></span></button>
+        <button class="cbtn spc" id="btnSpecial"><span id="spcSweep"></span><span class="spcIn">👅<small data-i="special">SPECIAL</small></span></button>
       </div>
     </div>
   </div>
@@ -3359,6 +3398,7 @@ function applyI18n(){
   renderOwned(); renderSkins(); updateProfNft();
   try { ffbRenderRank(); } catch (e) {} /* ranking body is dynamic — re-render in the new language too */
   try { if (typeof tgSparRender === 'function') tgSparRender(); } catch (e) {} /* GG-5C9208: spar rows carry their own difficulty labels */
+  try { ffTauntStripBuild(); } catch (e) {} /* GG-C5B4CF (hex1-1): taunt chips follow the language */
 }
 const langSel = $('langSel');
 LANGS.forEach(([code, name]) => { const o = document.createElement('option'); o.value = code; o.textContent = name; langSel.appendChild(o); });
@@ -6092,7 +6132,9 @@ function updateHud(){
   $('hpRTxt').textContent = Math.ceil(r.hp) + ' / ' + r.maxHp;
   $('spP').style.width = p.meter + '%'; $('spP').classList.toggle('full', p.meter >= 100);
   $('spR').style.width = r.meter + '%'; $('spR').classList.toggle('full', r.meter >= 100);
-  $('btnSpecial').disabled = p.meter < 100;
+  const spcBtn = $('btnSpecial'); spcBtn.disabled = p.meter < 100;
+  spcBtn.style.setProperty('--spc', Math.max(0, Math.min(1, p.meter / 100))); /* GG-C5B4CF (hex1-1): the ESPECIAL clock sweep fills with the same meter */
+  spcBtn.classList.toggle('ready', p.meter >= 100);
   $('hudTimer').textContent = Math.max(0, Math.ceil(G.timer));
   $('hudRound').textContent = t('round') + ' ' + G.round;
   $('hudScore').textContent = G.score.toLocaleString();
@@ -6209,6 +6251,7 @@ function loop(ts){
     ffGoldDraw(); ffComboDraw(); /* GG-2C8F1E: the golden moskito + the combo counter ride on top of the fighters */
     ffCrazyDraw(); /* GG-2C8F1E batch 2: the crazy King's crown (corona days, King fights, local only) */
     tgPvpTauntDraw(); /* GG-2C8F1E batch 3: the PvP taunt bubble over the sender's frog */
+    ffLocalTauntDraw(); /* GG-C5B4CF (hex1-1): the taunt strip's bubble in local / ghost fights */
     if (G.paused) banner('⏸', t('pause'), true);
   }
   ctx.restore();
@@ -9363,7 +9406,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'wd1-1';
+const PVP_BUILD = 'hex1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -10416,9 +10459,13 @@ $('pvpRematchBtn').onclick = () => {
    the newest seq from their poll/snap match faces as a
    speech bubble over the SENDER's frog for ~2.5 s. */
 const TG_PVP_TAUNTS = {
-  es: ['¿Eso fue todo? 😏', '¡Mi abuela pega más fuerte! 🐸', 'Ven aquí… si te atreves 😤', 'Esa me dolió… de risa 😂', '¡El Rey me entrenó! 👑'],
-  en: ['That all you got? 😏', 'My grandma hits harder! 🐸', 'Come here… if you dare 😤', 'That one hurt… from laughing 😂', 'The King trained me! 👑'],
+  es: ['¿Eso fue todo? 😏', '¡Mi abuela pega más fuerte! 🐸', 'Ven aquí… si te atreves 😤', 'Esa me dolió… de risa 😂', '¡El Rey me entrenó! 👑',
+    /* GG-C5B4CF (hex1-1): Goliath's taunt-strip phrases, APPENDED as presets 5..9 — the originals keep their indices. */
+    '¿Eso es todo?', '¡Golpea más fuerte!', '¡Cobarde!', '¡Débil!', '¡Yo soy el mejor!'],
+  en: ['That all you got? 😏', 'My grandma hits harder! 🐸', 'Come here… if you dare 😤', 'That one hurt… from laughing 😂', 'The King trained me! 👑',
+    "Is that all?", 'Hit harder!', 'Coward!', 'Weak!', "I'm the best!"],
 };
+const TG_TAUNT_STRIP_FIRST = 5; /* GG-C5B4CF (hex1-1): the strip's phrases are presets 5..9 */
 function tgPvpTauntLang(){ try { return String(lang || 'en').slice(0, 2) === 'es' ? 'es' : 'en'; } catch (e) { return 'en'; } }
 function tgPvpTauntSurface(m){
   if (!m || !m.taunt || !TG_PVP || !G) return;
@@ -10434,18 +10481,16 @@ function tgPvpTauntSurface(m){
   const fromMe = (m.taunt.side === 'a') === !!TG_PVP.host;
   TG_PVP._tauntShow = { str: list[idx], fromMe, until: Date.now() + 2500 };
 }
-function tgPvpTauntDraw(){
-  if (!TG_PVP || !TG_PVP._tauntShow || !G) return;
-  const sh = TG_PVP._tauntShow;
-  if (Date.now() > sh.until){ TG_PVP._tauntShow = null; return; }
-  const frog = sh.fromMe ? G.p : G.r;
-  if (!frog) return;
+/* GG-C5B4CF (hex1-1): the speech-bubble painter, shared by
+   the PvP taunts and the local taunt strip — one renderer,
+   two callers. */
+function ffTauntBubbleDraw(frog, str){
   const EK = G.mode === '2d' ? 210 / 152 : 1;
   const bx = Math.max(86, Math.min(W - 86, frog.x));
   const by = FLOOR - 268 * EK;
   ctx.save();
   ctx.font = '700 15px Trebuchet MS';
-  const tw = Math.min(300, ctx.measureText(sh.str).width + 24);
+  const tw = Math.min(300, ctx.measureText(str).width + 24);
   ctx.fillStyle = 'rgba(255,255,255,.95)';
   ctx.strokeStyle = 'rgba(20,30,16,.85)'; ctx.lineWidth = 2;
   ctx.beginPath();
@@ -10455,9 +10500,52 @@ function tgPvpTauntDraw(){
   ctx.moveTo(bx - 6, by + 13); ctx.lineTo(bx + 6, by + 13); ctx.lineTo(bx, by + 22); ctx.closePath();
   ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.fill();
   ctx.fillStyle = '#20301a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(sh.str, bx, by + 1);
+  ctx.fillText(str, bx, by + 1);
   ctx.restore();
 }
+function tgPvpTauntDraw(){
+  if (!TG_PVP || !TG_PVP._tauntShow || !G) return;
+  const sh = TG_PVP._tauntShow;
+  if (Date.now() > sh.until){ TG_PVP._tauntShow = null; return; }
+  const frog = sh.fromMe ? G.p : G.r;
+  if (!frog) return;
+  ffTauntBubbleDraw(frog, sh.str);
+}
+/* GG-C5B4CF (hex1-1): LOCAL taunt strip — the chips in the
+   control deck fire the same bubble over YOUR frog in local
+   / ghost fights (display only, no server lane). In PvP the
+   tap rides tgPvpTaunt with the strip's preset index, and
+   the bubble arrives through the normal surface path. */
+let FF_TAUNT_LOCAL = null; /* {str, until} */
+function ffLocalTauntDraw(){
+  if (TG_PVP || !G || !FF_TAUNT_LOCAL) return;
+  if (Date.now() > FF_TAUNT_LOCAL.until){ FF_TAUNT_LOCAL = null; return; }
+  if (G.p) ffTauntBubbleDraw(G.p, FF_TAUNT_LOCAL.str);
+}
+function ffTauntFire(idx){
+  const list = TG_PVP_TAUNTS[tgPvpTauntLang()];
+  if (TG_PVP && G && G.pvp){
+    const mine = TG_PVP;
+    tgpCall('tgPvpTaunt', { matchId: mine.id, idx }).then(d => { if (d && d.match) tgPvpTauntSurface(d.match); });
+  } else if (G && G.p){
+    FF_TAUNT_LOCAL = { str: list[idx], until: Date.now() + 2500 };
+  }
+}
+function ffTauntStripBuild(){
+  try {
+    const strip = $('tauntStrip'); if (!strip) return;
+    const list = TG_PVP_TAUNTS[tgPvpTauntLang()];
+    strip.innerHTML = '';
+    for (let k = 0; k < 5; k++){
+      const idx = TG_TAUNT_STRIP_FIRST + k;
+      const c = document.createElement('button');
+      c.type = 'button'; c.className = 'tauntChip'; c.textContent = list[idx];
+      c.onclick = () => ffTauntFire(idx);
+      strip.appendChild(c);
+    }
+  } catch (e) { /* the strip is decorative — never break the page for it */ }
+}
+ffTauntStripBuild();
 function tgPvpTauntSheetToggle(open){
   const sh = $('pvpTauntSheet'); if (!sh) return;
   if (!open || !TG_PVP){ sh.style.display = 'none'; return; }
