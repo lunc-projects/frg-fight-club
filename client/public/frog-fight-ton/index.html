@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.55';
+window.GAME_VERSION = '1.0.56';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -4634,14 +4634,16 @@ function ffFxDraw(){
    ALL in-fight cosmetic rendering. The box-anchored overlays
    sit badly on the real NFT arts (a huge hat floating off a
    wide evolved frog, sticker-style — Goliath's screenshot),
-   so in-fight item/aura/frame drawing is OFF until the
-   per-art calibration build flips this back (per-anchor).
-   Everything else cosmetic stays LIVE: shop, buying,
-   equipping, the P2P board, and the profile / fighter-sheet
-   / ranking display of equipped items. Both fight draw
-   entry points (ffCosmDraw, ffCosmFrameDraw) check this
-   flag and nothing else draws cosmetics on the fight
-   canvas. */
+   so in-fight item/aura/frame drawing went OFF with the
+   hotfix. GG-3DEE09 step 2 (below) replaced the box anchor
+   with per-cutout calibrated anchors — but the flag STAYS
+   false in production until Goliath approves the proof
+   stills; a follow-up flip turns it back on. Everything
+   else cosmetic stays LIVE: shop, buying, equipping, the
+   P2P board, and the profile / fighter-sheet / ranking
+   display of equipped items. Both fight draw entry points
+   (ffCosmDraw, ffCosmFrameDraw) check this flag and
+   nothing else draws cosmetics on the fight canvas. */
 const TG_COSM_FIGHT_SHOW = false;
 const ffCosmCache = {};
 function ffCosmImg(id){
@@ -4651,6 +4653,95 @@ function ffCosmImg(id){
   rec.img.onload = () => { rec.ok = true; };
   rec.img.src = 'cosmetics/' + id + '.svg';
   return rec;
+}
+/* GG-3DEE09 step 2 — CALIBRATED cosmetic anchors.
+   The old overlay drew one 244 px square over the whole
+   fighter box, but each cutout's frog sits differently in
+   its frame (the evolved #010 is wide with a low head, the
+   warrior's head is top-right, the spec-ops frog crouches
+   with its hands on the ground), so a hat sized to the box
+   floated off the head. FF_COSM_ANCH maps each of the 13
+   distinct in-fight cutouts — keyed by the cutout file name
+   the draw path itself resolved (7 class cuts, 3 evo cuts,
+   3 ugly sprites) — to the frog's anatomy in IMAGE
+   fractions (x of width, y of height), measured by eye off
+   the actual art:
+     h: [headCX, headTopY], hw: head width, hh: head
+     height, f: face (eyes) centre Y, t: [torsoCX,
+     torsoTopY, torsoW], fl / fr: the two fists (null when
+     that hand holds a weapon — the warrior's sword hand —
+     gloves then fall back to the torso sides).
+   FF_COSM_ART maps each wearable item to the artwork's own
+   bounding box inside its 200x200 SVG (measured by
+   rasterising every SVG — most pieces carry large
+   transparent margins, so placement targets the ART, not
+   the file box). Placement: hat art spans headW x 1.15
+   with its bottom edge tucked to headTopY + 25% of the
+   head height; face art spans headW x 1.05 centred on
+   (headCX, faceCY); body art spans torsoW x 1.25 hanging
+   from torsoTopY; the glove pair splits at its middle and
+   one glove sits on each fist at headW x 0.6 wide.
+   Points map through the SAME rect the renderer draws the
+   cutout into (natural aspect, centred on f.x, feet at
+   the floor), mirrored when the fighter faces left — the
+   cosmetic art itself is never flipped. The aura keeps
+   the legacy full-box glow. TG_COSM_FIGHT_SHOW stays
+   FALSE in production: this calibration ships dark and
+   flips only after Goliath approves the proof stills. */
+const FF_COSM_ANCH = {
+  'green':                { h: [0.50, 0.03], hw: 0.38, hh: 0.17, f: 0.11, t: [0.51, 0.19, 0.45], fl: [0.10, 0.13], fr: [0.86, 0.10] },
+  'warrior':              { h: [0.66, 0.01], hw: 0.36, hh: 0.21, f: 0.10, t: [0.50, 0.15, 0.62], fl: null,         fr: [0.90, 0.53] },
+  'soldier':              { h: [0.50, 0.00], hw: 0.50, hh: 0.24, f: 0.16, t: [0.50, 0.20, 0.66], fl: [0.10, 0.57], fr: [0.83, 0.57] },
+  'blue':                 { h: [0.72, 0.01], hw: 0.48, hh: 0.19, f: 0.10, t: [0.47, 0.12, 0.60], fl: [0.50, 0.34], fr: [0.93, 0.31] },
+  'cosmo':                { h: [0.50, 0.00], hw: 0.52, hh: 0.36, f: 0.21, t: [0.52, 0.33, 0.80], fl: [0.09, 0.30], fr: [0.63, 0.44] },
+  'special':              { h: [0.76, 0.01], hw: 0.42, hh: 0.27, f: 0.15, t: [0.52, 0.18, 0.52], fl: [0.47, 0.83], fr: [0.90, 0.72] },
+  'gold':                 { h: [0.51, 0.00], hw: 0.44, hh: 0.13, f: 0.06, t: [0.51, 0.13, 0.80], fl: [0.20, 0.44], fr: [0.68, 0.44] },
+  'evo-cosmo-orange-cut': { h: [0.50, 0.00], hw: 0.54, hh: 0.36, f: 0.21, t: [0.52, 0.33, 0.80], fl: [0.09, 0.30], fr: [0.62, 0.44] },
+  'evo-010-violet-cut':   { h: [0.50, 0.03], hw: 0.38, hh: 0.18, f: 0.11, t: [0.51, 0.19, 0.45], fl: [0.10, 0.13], fr: [0.86, 0.10] },
+  'evo-004-red-cut':      { h: [0.48, 0.02], hw: 0.38, hh: 0.18, f: 0.10, t: [0.51, 0.18, 0.48], fl: [0.09, 0.13], fr: [0.83, 0.09] },
+  'ugly-1':               { h: [0.52, 0.00], hw: 0.85, hh: 0.21, f: 0.09, t: [0.47, 0.24, 0.55], fl: [0.09, 0.66], fr: [0.80, 0.66] },
+  'ugly-2':               { h: [0.52, 0.00], hw: 0.88, hh: 0.23, f: 0.10, t: [0.48, 0.25, 0.60], fl: [0.14, 0.64], fr: [0.78, 0.65] },
+  'ugly-3':               { h: [0.47, 0.01], hw: 0.85, hh: 0.23, f: 0.11, t: [0.54, 0.42, 0.48], fl: [0.31, 0.72], fr: [0.75, 0.72] }
+};
+const FF_COSM_ANCH_DEFAULT = { h: [0.50, 0.04], hw: 0.40, hh: 0.18, f: 0.13, t: [0.50, 0.20, 0.50], fl: [0.12, 0.30], fr: [0.88, 0.30] };
+const FF_COSM_ART = {
+  'santa': [0.125, 0.06, 0.815, 0.495], 'vaquero': [0.045, 0.145, 0.955, 0.465], 'corona': [0.185, 0.11, 0.815, 0.505],
+  'gorra': [0.005, 0.15, 0.775, 0.415], 'vikingo': [0.095, 0.085, 0.905, 0.48], 'boina': [0.115, 0.135, 0.865, 0.445],
+  'chistera': [0.055, 0.075, 0.945, 0.52], 'conejo': [0.185, 0.015, 0.815, 0.555], 'pirata': [0.125, 0.145, 0.875, 0.485],
+  'chef': [0.215, 0.035, 0.785, 0.465], 'halo': [0.18, 0.065, 0.82, 0.345], 'cuernos': [0.175, 0.015, 0.825, 0.505],
+  'payaso': [0.195, 0.16, 0.805, 0.815], 'luchador': [0.225, 0.215, 0.775, 0.825], 'calavera': [0.245, 0.215, 0.755, 0.78],
+  'ninja': [0.175, 0.245, 0.825, 0.695], 'gafas': [0.07, 0.37, 0.93, 0.625], 'monoculo': [0.245, 0.33, 0.81, 0.92],
+  'heroe': [0.195, 0.345, 0.805, 0.61], 'enojado': [0.23, 0.36, 0.77, 0.755], 'estrella': [0.12, 0.3, 0.81, 0.6],
+  'antifaz': [0.165, 0.075, 0.93, 0.615],
+  'traje-payaso': [0.195, 0.465, 0.805, 0.995], 'grinch': [0.16, 0.36, 0.84, 1], 'vampiro': [0.095, 0.305, 0.905, 1],
+  'corbata': [0.275, 0.315, 0.725, 0.905], 'cadena': [0.215, 0.285, 0.785, 0.73], 'guantes-boxeo': [0.06, 0.28, 0.94, 0.815],
+  'guantes-oro': [0.06, 0.28, 0.94, 0.815], 'armadura': [0.075, 0.325, 0.925, 0.995], 'hawaiana': [0.205, 0.32, 0.795, 0.975],
+  'esmoquin': [0.205, 0.315, 0.795, 0.985]
+};
+function ffCosmCutKey(f){
+  if (!f || !f.cut || !f.cut.img) return '';
+  const base = String(f.cut.img.src || '').split('/').pop().split('?')[0].replace(/\.webp$/i, '');
+  return FF_COSM_ANCH[base] ? base : '';
+}
+/* The rect the arena renderer draws this fighter's cutout
+   into (drawArtFrog / drawUglyFrog geometry: natural
+   aspect, centred on f.x, feet at FLOOR + 4, jump lifted)
+   — or, when no cutout is in play (placeholder toon), the
+   legacy cosmetic box so the DEFAULT anchors land roughly
+   where the old overlay sat, at the new smaller scales. */
+function ffCosmRect(f){
+  const sc = f.scale || 1;
+  const cutLive = (f.ugly || (typeof G !== 'undefined' && G && G.mode === '2d')) && f.cut && f.cut.ok && !f.cut.failed && f.cut.img && f.cut.img.naturalWidth > 0;
+  if (cutLive){
+    const H = (f.ugly ? 152 : 210) * sc * 1.1;
+    const W = H * f.cut.img.naturalWidth / f.cut.img.naturalHeight;
+    return { x: f.x - W / 2, y: FLOOR - (f.jump || 0) - H + 4, w: W, h: H, key: ffCosmCutKey(f) };
+  }
+  const S = (f.ugly ? 196 : 244) * sc;
+  return { x: f.x - S / 2, y: FLOOR - (f.jump || 0) - S, w: S, h: S, key: '' };
+}
+function ffCosmPt(R, f, fx, fy){
+  return [R.x + ((f.face < 0) ? (1 - fx) : fx) * R.w, R.y + fy * R.h];
 }
 function ffCosmDraw(f, behind){
   if (!TG_COSM_FIGHT_SHOW) return; /* GG-3DEE09: in-fight overlays gated off — see the flag */
@@ -4662,10 +4753,53 @@ function ffCosmDraw(f, behind){
   const rec = ffCosmImg(id);
   if (!rec.ok) return;
   const sc = f.scale || 1;
-  const S = (f.ugly ? 196 : 244) * sc;
+  if (anchor === 'aura'){
+    /* the aura keeps its legacy full-box glow, unchanged */
+    const S = (f.ugly ? 196 : 244) * sc;
+    ctx.save();
+    ctx.globalAlpha = 0.97;
+    ctx.drawImage(rec.img, f.x - S / 2, FLOOR - (f.jump || 0) - S, S, S);
+    ctx.restore();
+    return;
+  }
+  const B = FF_COSM_ART[id];
+  if (!B) return;
+  const R = ffCosmRect(f);
+  const A = FF_COSM_ANCH[R.key] || FF_COSM_ANCH_DEFAULT;
+  const bw = B[2] - B[0], bh = B[3] - B[1], mx = (B[0] + B[2]) / 2, my = (B[1] + B[3]) / 2;
   ctx.save();
   ctx.globalAlpha = 0.97;
-  ctx.drawImage(rec.img, f.x - S / 2, FLOOR - (f.jump || 0) - S, S, S);
+  if (id === 'guantes-boxeo' || id === 'guantes-oro'){
+    /* the pair splits at its middle — one glove per fist,
+       each headW x 0.6 wide with the half's own aspect; a
+       fist the art doesn't offer (weapon hand) falls back
+       to that torso side at mid-torso height */
+    const gw = A.hw * R.w * 0.6, gh = gw * (bh / (bw / 2));
+    const sides = [[B[0], mx, A.fl, -1], [mx, B[2], A.fr, 1]];
+    for (let i = 0; i < 2; i++){
+      const sx0 = sides[i][0], sx1 = sides[i][1], fist = sides[i][2];
+      const pt = fist ? ffCosmPt(R, f, fist[0], fist[1])
+        : ffCosmPt(R, f, A.t[0] + sides[i][3] * A.t[2] / 2, A.t[1] + 0.18);
+      ctx.drawImage(rec.img, sx0 * 200, B[1] * 200, (sx1 - sx0) * 200, bh * 200, pt[0] - gw / 2, pt[1] - gh / 2, gw, gh);
+    }
+    ctx.restore();
+    return;
+  }
+  let D, dx, dy;
+  if (anchor === 'hat'){
+    D = (A.hw * R.w * 1.15) / bw;
+    dx = ffCosmPt(R, f, A.h[0], 0)[0] - mx * D;
+    dy = R.y + (A.h[1] + 0.25 * A.hh) * R.h - B[3] * D;
+  } else if (anchor === 'face'){
+    D = (A.hw * R.w * 1.05) / bw;
+    const c = ffCosmPt(R, f, A.h[0], A.f);
+    dx = c[0] - mx * D; dy = c[1] - my * D;
+  } else { /* body */
+    D = (A.t[2] * R.w * 1.25) / bw;
+    dx = ffCosmPt(R, f, A.t[0], 0)[0] - mx * D;
+    dy = R.y + A.t[1] * R.h - B[1] * D;
+  }
+  ctx.drawImage(rec.img, dx, dy, D, D);
   ctx.restore();
 }
 function ffCosmFrameDraw(){
@@ -9151,7 +9285,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'cosm3-1';
+const PVP_BUILD = 'cosm4-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
