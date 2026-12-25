@@ -592,17 +592,19 @@ body.playing .topbar{display:none;}
    could reach the bottom nav. z-index 280: below #bnavBar
    (290) and every sheet (415+). The module shows the wrapper
    only while the wallet view is active. */
-#tgMoskFloat{position:fixed;top:calc(54px + env(safe-area-inset-top,0px));right:12px;z-index:280;display:none}
+#tgMoskFloat{position:fixed;top:calc(122px + env(safe-area-inset-top,0px));right:12px;z-index:280;display:none}
 #tgMoskBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#2c4a33,#122a1a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:block}
 #tgMoskBtnImg{width:100%;height:100%;object-fit:cover;display:block;border-radius:11px}
 #tgMoskBtnBadge{position:absolute;right:-6px;bottom:-6px;min-width:20px;height:20px;border-radius:10px;background:#e8c15a;color:#20160a;font-size:11px;font-weight:900;line-height:20px;text-align:center;padding:0 4px;box-shadow:0 2px 6px rgba(0,0,0,.5)}
-#tgMoskStrip{position:absolute;top:calc(100% + 8px);right:0;width:min(340px,calc(100vw - 24px));max-height:calc(100dvh - 236px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;background:linear-gradient(180deg, rgba(16,42,28,.97), rgba(9,24,17,.98));border:1px solid var(--hair);border-radius:16px;padding:12px;box-shadow:0 22px 46px rgba(0,0,0,.55)}
+#tgMoskStrip{position:absolute;top:calc(100% + 8px);right:0;width:min(340px,calc(100vw - 24px));max-height:calc(100dvh - 304px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;background:linear-gradient(180deg, rgba(16,42,28,.97), rgba(9,24,17,.98));border:1px solid var(--hair);border-radius:16px;padding:12px;box-shadow:0 22px 46px rgba(0,0,0,.55)}
 /* GG-52FD98: the ALCHEMY float — the moskito float's twin,
-   parked directly BELOW it (54px top + 60px button + 8px
-   gap), same wallet-view-only visibility (its own module
-   keeps it in step). The workshop sheet is body-level like
-   the guide sheet. */
-#tgAlchFloat{position:fixed;top:calc(122px + env(safe-area-inset-top,0px));right:12px;z-index:280;display:none}
+   parked directly BELOW it (60px button + 8px gap), same
+   wallet-view-only visibility (its own module keeps it in
+   step). The workshop sheet is body-level like the guide
+   sheet. GG-3C03B0: the whole right-edge column shifted
+   down one slot — the MAIN FROG bubble (62px) now rides on
+   top at 54px, moskitos at 122px, the witch at 190px. */
+#tgAlchFloat{position:fixed;top:calc(190px + env(safe-area-inset-top,0px));right:12px;z-index:280;display:none}
 #tgAlchBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid #b07fe8;background:radial-gradient(circle at 35% 30%,#3a2c4a,#1a122a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:block}
 #tgAlchBtnImg{width:100%;height:100%;object-fit:cover;display:block;border-radius:11px}
 #tgAlchSheet{position:fixed;inset:0;z-index:445;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
@@ -1067,7 +1069,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.58';
+window.GAME_VERSION = '1.0.59';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1442,12 +1444,16 @@ body.playing #tgIslandChip{display:none!important}
 #tgWdSheet.open{display:flex}
 #tgWdSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 /* GG-3982A7 + GG-33E1EB: the MAIN FROG hub — a floating bubble
-   (the main frog's face + its level) riding above the bottom
-   nav on the menu screens; body.playing (the fight screen)
-   hides it, so it can never cover a fight. Its sheet
-   (#tgMainSheet) and the level-lock sheet (#tgLockSheet)
-   share the #tgWdSheet bottom-sheet family. */
-#tgMainBubble{position:fixed;left:12px;bottom:86px;z-index:390;width:62px;height:62px;border-radius:50%;border:2px solid rgba(232,193,90,.85);background:#0b2013;padding:0;cursor:pointer;box-shadow:0 10px 24px rgba(0,0,0,.6);display:none}
+   (the main frog's face + its level) on the menu screens;
+   body.playing (the fight screen) hides it, so it can never
+   cover a fight. Its sheet (#tgMainSheet) and the
+   level-lock sheet (#tgLockSheet) share the #tgWdSheet
+   bottom-sheet family.
+   GG-3C03B0 (Goliath): the bubble leaves the bottom-left
+   corner and heads the RIGHT-EDGE COLUMN — it sits at the
+   top slot (54px) ABOVE the moskitos float (122px) and the
+   Frogwitch float (190px), all three right:12px aligned. */
+#tgMainBubble{position:fixed;right:12px;top:calc(54px + env(safe-area-inset-top,0px));z-index:390;width:62px;height:62px;border-radius:50%;border:2px solid rgba(232,193,90,.85);background:#0b2013;padding:0;cursor:pointer;box-shadow:0 10px 24px rgba(0,0,0,.6);display:none}
 #tgMainBubble.show{display:block}
 body.playing #tgMainBubble{display:none}
 #tgMainBubble img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
@@ -1461,6 +1467,13 @@ body.playing #tgMainBubble{display:none}
 .tgMainPortrait img.aura{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;mix-blend-mode:screen;pointer-events:none}
 .tgMainBarWrap{height:14px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin:6px 0 2px}
 .tgMainBar{height:100%;background:linear-gradient(90deg,#37e08b,#ffd54a);border-radius:999px}
+/* GG-3C03B0: the XP TOTAL is the panel's big moving figure
+   (~21px gold) — for a veteran or a maxed player the bar
+   sits full, so the total is what visibly grows. A feed
+   counts it up and floats a +N chip off it. */
+#tgMainXpTotal{font-size:21px;font-weight:900;color:#ffd54a;margin-top:2px;line-height:1.15}
+#tgMainXpTotal .tgMainGain{display:inline-block;margin-left:8px;font-size:15px;color:#37e08b;vertical-align:2px;animation:tgGainFloat 1.6s ease-out forwards}
+@keyframes tgGainFloat{0%{opacity:0;transform:translateY(6px)}18%{opacity:1;transform:translateY(0)}70%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}
 .tgMainSlots{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .tgMainSlot{flex:0 0 auto;width:64px;text-align:center;background:rgba(255,255,255,.05);border:2px solid rgba(255,255,255,.18);border-radius:12px;padding:5px 3px;cursor:pointer;color:#e9f5ee}
 .tgMainSlot.on{border-color:rgba(232,193,90,.9);background:rgba(232,193,90,.14)}
@@ -2919,6 +2932,7 @@ body.playing #tgStrip{display:none!important}
       <div class="note center" id="tgMainName" style="font-weight:800;font-size:14px"></div>
       <div class="note center" id="tgMainCosmLine" style="display:none"></div>
       <div class="note" id="tgMainXpLine" style="font-weight:800;margin-top:8px"></div>
+      <div id="tgMainXpTotal"></div>
       <div class="tgMainBarWrap"><div class="tgMainBar" id="tgMainBar" style="width:0%"></div></div>
       <div class="note" id="tgMainXpSub"></div>
       <div class="note" id="tgMainSelTitle" style="font-weight:800;margin-top:10px"></div>
@@ -9315,7 +9329,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'aura1-1';
+const PVP_BUILD = 'fix1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -18176,10 +18190,10 @@ ffmsRender();
       ['🎓 Niveles y XP', [
         'Tu rana principal gana XP ⭐ por jugar: ganar una pelea +15, perder +5, vencer al REY +50, ganar una pelea fantasma +10, ganar un PvP +30 y completar una estancia en la Cueva +40.',
         'También la alimentas desde su panel (la burbuja con su cara): cada 10 huevas = +1 XP, un moskito de madera = +25 XP, uno de plata = +150 XP y uno brillante = +1,000 XP. Alimentar quema lo que le das.',
-        'Hay 10 niveles: Nv 2 con 100 XP, Nv 3 con 250, Nv 4 con 475, Nv 5 con 815, Nv 6 con 1,325, Nv 7 con 2,090, Nv 8 con 3,240, Nv 9 con 4,965 y Nv 10 con 7,565 XP.',
+        'Hay 100 niveles: Nv 2 con 50 XP, Nv 3 con 102, Nv 4 con 155, Nv 5 con 210, Nv 6 con 267, Nv 7 con 326, Nv 8 con 387, Nv 9 con 450 y Nv 10 con 515 XP. Cada nivel pide un poco más que el anterior y el Nv 100 es el máximo (unas 36.000 XP: unos seis meses jugando normal).',
         'Al subir se desbloquea: Nv 2 el Mercado, la tienda y retirar · Nv 3 la Frogwitch · Nv 4 la Cueva · Nv 5 el PvP y la pelea fantasma · Nv 6 los intercambios · Nv 7 los cosméticos y vender · Nv 8 la Isla y el mercado de la Bóveda · Nv 9 el pase VIP y el torneo especial · Nv 10 acuñar y evolucionar.',
-        'Comprar tu primer NFT luchador te coloca directo en 815 XP (el Nv 5).',
-        'La rana principal es la que lleva tu nivel: elige la tuya con 🎯 en su panel — tu rana libre o cualquiera de tus NFT.',
+        'Comprar tu primer NFT luchador te coloca directo en 210 XP (el Nv 5).',
+        'La rana principal es la que lleva tu nivel: elige la tuya con 🎯 en su panel entre tus NFT (o tu rana libre si aún no tienes NFT).',
         'Si ya jugabas antes de los niveles, eres Veterano: empiezas en el Nv 10 con todo desbloqueado.']],
       ['⚙️ Ajustes', [
         'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
@@ -18390,10 +18404,10 @@ ffmsRender();
       ['🎓 Levels & XP', [
         'Your main frog earns XP ⭐ by playing: win a fight +15, lose +5, beat the KING +50, win a ghost fight +10, win a PvP +30 and complete a Cave stay +40.',
         'You can also feed it from its panel (the bubble with its face): every 10 spawn = +1 XP, a wooden moskito = +25 XP, a silver one = +150 XP and a shiny one = +1,000 XP. Feeding burns what you give.',
-        'There are 10 levels: Lv 2 at 100 XP, Lv 3 at 250, Lv 4 at 475, Lv 5 at 815, Lv 6 at 1,325, Lv 7 at 2,090, Lv 8 at 3,240, Lv 9 at 4,965 and Lv 10 at 7,565 XP.',
+        'There are 100 levels: Lv 2 at 50 XP, Lv 3 at 102, Lv 4 at 155, Lv 5 at 210, Lv 6 at 267, Lv 7 at 326, Lv 8 at 387, Lv 9 at 450 and Lv 10 at 515 XP. Each level asks a little more than the one before and Level 100 is the max (about 36,000 XP: some six months of normal play).',
         'Levelling up unlocks: Lv 2 the Market, the shop and withdrawals · Lv 3 Frogwitch · Lv 4 the Cave · Lv 5 PvP and the ghost fight · Lv 6 the exchanges · Lv 7 cosmetics and selling · Lv 8 the Island and the Vault market · Lv 9 the VIP pass and the special tournament · Lv 10 minting and evolving.',
-        'Buying your first fighter NFT places you straight at 815 XP (Lv 5).',
-        'The main frog carries your level: pick yours with 🎯 in its panel — your free frog or any of your NFTs.',
+        'Buying your first fighter NFT places you straight at 210 XP (Lv 5).',
+        'The main frog carries your level: pick yours with 🎯 in its panel among your NFTs (or your free frog if you have no NFT yet).',
         'If you already played before levels existed, you are a Veteran: you start at Lv 10 with everything unlocked.']],
       ['⚙️ Settings', [
         'In Settings (⚙️) you change the game language and sound.',
@@ -24747,6 +24761,7 @@ ffmsRender();
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   var ES = {
     title: 'MI RANA PRINCIPAL', free: 'Rana libre', vet: 'Veterano 👑',
+    maxed: 'MÁXIMO', maxedLine: 'Nivel máximo alcanzado 🏆',
     xpOf: 'XP en total', xpTo: 'XP para el Nv', selTitle: '🎯 Elige tu rana principal',
     feedTitle: '🍽️ Alimenta a tu rana — gana XP', huevas: 'huevas',
     wdLine: 'Puedes retirar: ', wdBtn: '💸 Retirar GRAM', wdConfirm: '✔ Confirmar retiro de ',
@@ -24762,6 +24777,7 @@ ffmsRender();
   };
   var EN = {
     title: 'MY MAIN FROG', free: 'Free frog', vet: 'Veteran 👑',
+    maxed: 'MAX', maxedLine: 'Max level reached 🏆',
     xpOf: 'XP total', xpTo: 'XP to Lv ', selTitle: '🎯 Choose your main frog',
     feedTitle: '🍽️ Feed your frog — earn XP', huevas: 'spawn',
     wdLine: 'You can withdraw: ', wdBtn: '💸 Withdraw GRAM', wdConfirm: '✔ Confirm withdrawal of ',
@@ -24789,8 +24805,33 @@ ffmsRender();
   var nftsWallet = '';
   var lastSentAddr = '';    /* the NFT address last sent to tgMainFrogSet (display form) */
   var feedBusy = false, wdBusy = false, wdArm = false;
+  /* GG-3C03B0: the XP total's count-up — xpGainFlash holds
+     a just-fed gain until a render actually shows the total
+     grow; xpShownTotal is the last total the panel painted. */
+  var xpShownTotal = null, xpGainFlash = 0, xpCountTimer = null;
+  function renderXpTotal(el, total){
+    if (!el) return;
+    var gain = 0;
+    if (xpGainFlash > 0 && xpShownTotal !== null && total > xpShownTotal) { gain = xpGainFlash; xpGainFlash = 0; }
+    var from = gain > 0 ? Math.max(0, total - gain) : total;
+    xpShownTotal = total;
+    function paint(v, chip){
+      el.textContent = '⭐ ' + v + ' XP';
+      if (chip) { var s = document.createElement('span'); s.className = 'tgMainGain'; s.textContent = '+' + chip; el.appendChild(s); }
+    }
+    if (xpCountTimer) { clearInterval(xpCountTimer); xpCountTimer = null; }
+    if (from === total) { paint(total, 0); return; }
+    paint(from, gain);
+    var step = Math.max(1, Math.round((total - from) / 12));
+    var v = from;
+    xpCountTimer = setInterval(function(){
+      v = Math.min(total, v + step);
+      paint(v, gain);
+      if (v >= total) { clearInterval(xpCountTimer); xpCountTimer = null; }
+    }, 40);
+  }
 
-  function xpFace(){ return (ST && ST.xp) ? ST.xp : { total: 0, level: 1, into: 0, need: 100, legacy: false }; }
+  function xpFace(){ return (ST && ST.xp) ? ST.xp : { total: 0, level: 1, into: 0, need: 50, legacy: false, maxed: false, nextAt: 50 }; }
   function effLevel(){ return Math.max(1, Math.floor(Number(xpFace().level) || 1)); }
   function isLegacy(){ return !!xpFace().legacy; }
   function locked(need){ return !isLegacy() && effLevel() < need; }
@@ -24815,9 +24856,25 @@ ffmsRender();
     var m = /ugly-(\d)/.exec(String(url || ''));
     return m ? ('ugly-' + m[1]) : '';
   }
+  /* GG-CD989F: an EVOLVED frog's hub art is its evolved
+     display painting — resolved through the game's own
+     display-art resolver (window.__tgEvoArtFor: the
+     per-frog repaint overrides, else the frog's own form),
+     exactly like the profile / cave / fight surfaces. The
+     resolver answers only for a READY evolution; anything
+     else keeps the token's own image. */
+  function nftArt(it){
+    if (!it) return '';
+    try {
+      var tk = { coll: 'N', addr: String(it.address || ''), cls: String(it.cls || '') };
+      var p = (window.__tgEvoArtFor && window.__tgEvoArtFor(tk)) || null;
+      if (p) return p;
+    } catch (e) {}
+    return it.image || '';
+  }
   function mainArt(){
     var it = mainItem();
-    if (it && it.image) return { url: it.image, cut: String(it.cls || ''), item: it };
+    if (it) { var au = nftArt(it); if (au) return { url: au, cut: String(it.cls || ''), item: it }; }
     var u = freeArt();
     return { url: u, cut: freeCutKey(u), item: null };
   }
@@ -24889,31 +24946,52 @@ ffmsRender();
     var lineEl = byId('tgMainCosmLine');
     if (lineEl) { lineEl.innerHTML = lineHtml; lineEl.style.display = lineHtml ? '' : 'none'; }
 
-    var lvl = byId('tgMainXpLine'), bar = byId('tgMainBar'), sub = byId('tgMainXpSub');
-    if (x.legacy) {
-      lvl.textContent = '⭐ Nv 10 · ' + S('vet');
+    var lvl = byId('tgMainXpLine'), bar = byId('tgMainBar'), sub = byId('tgMainXpSub'), tot = byId('tgMainXpTotal');
+    var lvNow = effLevel(), totalNow = Math.max(0, Math.floor(Number(x.total) || 0));
+    lvl.textContent = '⭐ Nv ' + lvNow
+      + (x.legacy ? ' · ' + S('vet') : '')
+      + (x.maxed ? ' · ' + S('maxed') : '');
+    renderXpTotal(tot, totalNow);
+    if (x.maxed) {
+      /* GG-369C69: level 100 — the bar sits full and the
+         total keeps counting (the MÁXIMO face). */
       bar.style.width = '100%';
-      sub.textContent = Number(x.total || 0) + ' ' + S('xpOf');
+      sub.textContent = S('maxedLine') + ' · ' + totalNow + ' ' + S('xpOf');
+    } else if (x.legacy) {
+      /* GG-3C03B0: a veteran's bar stays full — his TOTAL
+         (the big figure above) is what visibly grows; the
+         sub counts what the next level still needs from
+         his real total. */
+      bar.style.width = '100%';
+      sub.textContent = (Number(x.need) || 0) + ' ' + S('xpTo') + (lvNow + 1) + ' · ' + totalNow + ' ' + S('xpOf');
     } else {
-      lvl.textContent = '⭐ Nv ' + effLevel();
-      var need = Math.max(1, Number(x.need) || 1);
-      bar.style.width = Math.max(0, Math.min(100, (Number(x.into) || 0) / need * 100)) + '%';
-      sub.textContent = effLevel() >= 10
-        ? (Number(x.total || 0) + ' ' + S('xpOf'))
-        : ((Number(x.into) || 0) + ' / ' + need + ' ' + S('xpTo') + (effLevel() + 1) + ' · ' + (Number(x.total || 0) + ' ' + S('xpOf')));
+      var span = Math.max(1, (Number(x.nextAt) || 0) - (totalNow - (Number(x.into) || 0)));
+      bar.style.width = Math.max(0, Math.min(100, (Number(x.into) || 0) / span * 100)) + '%';
+      sub.textContent = (Number(x.into) || 0) + ' / ' + span + ' ' + S('xpTo') + (lvNow + 1) + ' · ' + totalNow + ' ' + S('xpOf');
     }
 
-    /* selector: the free frog + every owned NFT */
+    /* selector: every owned NFT — plus the free frog ONLY
+       for a player who owns none (GG-CD989F: once a player
+       has an NFT, the free frog leaves his profile; the
+       server auto-sets his first fighter as the main frog
+       on the state load, tgMainFrogAutoSet). Thumbnails
+       paint the EVOLVED display art when the frog evolved
+       (nftArt, the game's own resolver). */
     byId('tgMainSelTitle').textContent = S('selTitle');
     var slots = byId('tgMainSlots');
+    var isOwner = mainKind() === 'nft' || !!(nfts && nfts.length);
     var fa = freeArt();
-    var sh = '<button type="button" class="tgMainSlot' + (mainKind() === 'free' ? ' on' : '') + '" data-main-free="1">'
-      + (fa ? '<img src="' + escH(fa) + '" alt="">' : '')
-      + '<span>' + escH(S('free')) + '</span></button>';
+    var sh = '';
+    if (!isOwner) {
+      sh += '<button type="button" class="tgMainSlot' + (mainKind() === 'free' ? ' on' : '') + '" data-main-free="1">'
+        + (fa ? '<img src="' + escH(fa) + '" alt="">' : '')
+        + '<span>' + escH(S('free')) + '</span></button>';
+    }
     (nfts || []).forEach(function(it){
       var on = mainKind() === 'nft' && mainItem() === it;
+      var au = nftArt(it);
       sh += '<button type="button" class="tgMainSlot' + (on ? ' on' : '') + '" data-main-addr="' + escH(String(it.address || '')) + '">'
-        + (it.image ? '<img src="' + escH(it.image) + '" alt="">' : '')
+        + (au ? '<img src="' + escH(au) + '" alt="">' : '')
         + '<span>#' + (Math.floor(Number(it.index) || 0) + 1) + '</span></button>';
     });
     slots.innerHTML = sh;
@@ -24965,6 +25043,9 @@ ffmsRender();
       feedBusy = false;
       if (r && r.ok) {
         if (msg) msg.textContent = '⭐ +' + Math.floor(Number(r.fed && r.fed.xp) || 0) + ' XP';
+        /* GG-3C03B0: the big total counts the gain up with
+           its +N chip on the next panel render. */
+        xpGainFlash = Math.floor(Number(r.fed && r.fed.xp) || 0);
         if (typeof applyState === 'function') applyState(r); else refreshState();
       } else {
         if (msg) msg.textContent = (r && r.code === 'insufficient_huevas') ? S('feedShort') : S('err');

@@ -17677,18 +17677,39 @@ function tgCosmEquipOf(p) {
    features stay VISIBLE on the page, dimmed with their
    level; the server gates below are the enforcement.
    GRANDFATHERING: every record created before the launch
-   instant is a VETERAN (legacy) — effective level 10, no
-   gate ever applies, nobody loses access to anything. The
-   legacy verdict derives from the record's own `created`,
-   so it needs no migration: tgXpNorm stamps it the first
-   time any post-launch code touches the record.
+   instant is a VETERAN (legacy) — no gate ever applies,
+   nobody loses access to anything, and his DISPLAY level
+   never drops below 10 (tgXpView). The legacy verdict
+   derives from the record's own `created`, so it needs no
+   migration: tgXpNorm stamps it the first time any
+   post-launch code touches the record.
    XP is stored ACCOUNT-level on p.xp and PRESENTED as the
    main frog's (p.mainFrog — the free frog by default, or a
    designated owned NFT): the frog is the face of the
    progress, the account is its store. */
 const TG_XP_LAUNCH_MS = 1798159500000; /* 2026-12-25T00:45:00Z — records created before this instant are veterans */
-const TG_XP_THRESHOLDS = [0, 100, 250, 475, 815, 1325, 2090, 3240, 4965, 7565]; /* cumulative XP at which levels 1..10 begin */
-const TG_XP_NFT_FLOOR = 815; /* owning a fighter NFT lifts a non-veteran to the Nv 5 threshold, once */
+/* GG-369C69 (Goliath, supersedes the GG-1E875E ladder): the
+   curve is a pure exponential with MAX LEVEL 100 — each
+   level's span costs ~3.3% more than the one before, so a
+   normal player (~200 XP/day) reaches Nv 100 in about six
+   months (~36,000 XP). T(n) is the cumulative XP at which
+   level n begins: T(1) = 0 and T(n) = T(n-1) +
+   round(50 x 1.033^(n-2)) — T2 50, T3 102, T4 155, T5 210,
+   T6 267, T7 326, T8 387, T9 450, T10 515, ... T(100)
+   lands at ~36,000. Computed once into TG_XP_T (index =
+   level; TG_XP_T[101] is the would-be threshold past the
+   cap, kept so the top span stays computable). */
+const TG_XP_MAX_LEVEL = 100;
+const TG_XP_T = (() => {
+  const t = [0, 0];
+  for (let n = 2; n <= TG_XP_MAX_LEVEL + 1; n++) t[n] = t[n - 1] + Math.round(50 * Math.pow(1.033, n - 2));
+  return t;
+})();
+function tgXpThreshold(n) {
+  const k = Math.max(1, Math.min(TG_XP_MAX_LEVEL + 1, Math.floor(Number(n) || 1)));
+  return TG_XP_T[k];
+}
+const TG_XP_NFT_FLOOR = 210; /* = T(5): owning a fighter NFT lifts a non-veteran to the Nv 5 threshold, once */
 const TG_XP_FIGHT_WIN = 15, TG_XP_FIGHT_LOSS = 5, TG_XP_KING_WIN = 50, TG_XP_GHOST_WIN = 10, TG_XP_PVP_WIN = 30, TG_XP_CAVE_STAY = 40;
 const TG_XP_FEED_MOSK = { madera: 25, plata: 150, brillante: 1000 }; /* one moskito of the kind, burned */
 const TG_XP_FEED_MOSK_FIELD = { madera: 'moskPalo', plata: 'moskPlata', brillante: 'moskBrill' };
@@ -17707,12 +17728,14 @@ function tgXpNorm(p) {
 function tgXpLevel(total) {
   const t = Math.max(0, Math.floor(Number(total) || 0));
   let lv = 1;
-  for (let i = 0; i < TG_XP_THRESHOLDS.length; i++) if (t >= TG_XP_THRESHOLDS[i]) lv = i + 1;
-  return Math.min(10, lv);
+  for (let n = 2; n <= TG_XP_MAX_LEVEL; n++) {
+    if (t >= TG_XP_T[n]) lv = n; else break;
+  }
+  return lv;
 }
 function tgXpEffLevel(p) {
   const x = tgXpNorm(p);
-  return x.legacy ? 10 : tgXpLevel(x.total);
+  return x.legacy ? TG_XP_MAX_LEVEL : tgXpLevel(x.total);
 }
 /* The one gate every locked action asks: the level the
    caller still needs, or 0 when the action is open to him.
@@ -17728,20 +17751,29 @@ function tgXpAward(p, n) {
   if (add > 0) x.total += add;
   return add;
 }
-/* The served face: total + EFFECTIVE level (a veteran reads
-   10 whatever his total), the progress into the current
-   level and what the next one still needs (need = 0 at the
-   cap). */
+/* The served face: total + DISPLAY level, the progress into
+   the current level and what the next one still needs.
+   GG-369C69: a veteran's display level never drops below
+   10 (max(10, computed)) — below that floor his into/need
+   are measured on the DISPLAY level's span from his real
+   total (into clamps at 0, need counts up to T(level+1));
+   at or past it the real level rules. At the cap (level
+   100) XP keeps counting: nextAt reads null, need 0, and
+   `maxed` tells the page to show the MÁXIMO face. Gate
+   checks never read this level — they use the legacy flag
+   through tgXpGate. */
 function tgXpView(p) {
   const x = tgXpNorm(p);
-  const level = x.legacy ? 10 : tgXpLevel(x.total);
-  const base = TG_XP_THRESHOLDS[level - 1] || 0;
-  const nextAt = level >= 10 ? null : TG_XP_THRESHOLDS[level];
+  const computed = tgXpLevel(x.total);
+  const level = x.legacy ? Math.max(10, computed) : computed;
+  const maxed = computed >= TG_XP_MAX_LEVEL;
+  const base = tgXpThreshold(level);
+  const nextAt = level >= TG_XP_MAX_LEVEL ? null : tgXpThreshold(level + 1);
   return {
     total: x.total, level,
     into: Math.max(0, x.total - base),
     need: nextAt === null ? 0 : Math.max(0, nextAt - x.total),
-    nextAt, legacy: !!x.legacy,
+    nextAt, legacy: !!x.legacy, maxed,
   };
 }
 /* The NFT floor: a non-veteran who owns a fighter NFT is
@@ -17767,6 +17799,28 @@ function tgMainFrogOf(p) {
     if (raw) return { kind: 'nft', addr: raw };
   }
   return { kind: 'free' };
+}
+/* GG-CD989F (Goliath): once a player owns an NFT, the free
+   frog leaves his profile — the main frog IS one of his
+   fighters. Lazy on the hello/state load (the NFT floor's
+   discipline): while the designation still reads FREE and
+   the linked wallet holds at least one fighter, the FIRST
+   owned fighter (collection index order, tgNftsFor's own
+   sort) becomes the main frog. Mutates + returns true when
+   it set one (the caller saves); a failed chain read
+   changes nothing and the next load retries. */
+async function tgMainFrogAutoSet(p) {
+  if (!p || tgMainFrogOf(p).kind !== 'free') return false;
+  const wRaw = tgTonRaw(String(p.wallet || ''));
+  if (!wRaw) return false;
+  try {
+    const items = await tgNftsFor(wRaw, String(p.wallet));
+    if (!Array.isArray(items) || !items.length) return false;
+    const raw = tgTonRaw(String(items[0].address || ''));
+    if (!raw) return false;
+    p.mainFrog = { kind: 'nft', addr: raw };
+    return true;
+  } catch (e) { return false; }
 }
 /* The level a STARS PRODUCT demands, shared by both pay
    paths (invoice + internal balance) so a locked product
@@ -20630,7 +20684,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'aura1-1';
+const TG_PVP_BUILD = 'fix1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -28570,6 +28624,11 @@ export async function tgHandler(req, res) {
          once to the Nv 5 threshold. A no-op for veterans,
          owners already past it, and non-owners. */
       if (await tgXpNftFloor(p)) await tgSavePlayer(p);
+      /* GG-CD989F: an owner's main frog is one of his own
+         fighters — while the designation still reads FREE
+         and his wallet holds a fighter, the first one
+         becomes the main frog on this same load. */
+      if (await tgMainFrogAutoSet(p)) await tgSavePlayer(p);
       /* GG-276416 + GG-D1510F: the weekend TOURNAMENT settles
          LAZY on this load (the first one after Monday 00:00
          Havana closes the ended window — tgTourneyMaybeSettle)
