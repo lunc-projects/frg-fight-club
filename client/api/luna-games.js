@@ -11211,6 +11211,37 @@ function tgPriceClean(v, key) {
   const f = Math.pow(10, (s && s.dp) || 6);
   return Math.round(n * f) / f;
 }
+/* GG-D3FE8F: the daily missions' ACTIVE flags — a missions
+   map inside the same tg:config:prices record as the flat
+   fields above (Goliath: missions are switched INACTIVE,
+   never deleted — the mission code, its day stamps and its
+   rewards all stay; only the flag moves). Keys are the
+   tgMissionClaim mission names' flag twins: x (the X /
+   Twitter mission), equip (equip-a-boost), ref (the M4
+   referrals mission, claim name 'refs'). The AdsGram video
+   row is NOT a mission — it has no flag and never turns off
+   here. Defaults are today's live state (all three active),
+   so a store without the map changes nothing. */
+const TG_MISSION_DEFAULTS = { x: true, equip: true, ref: true };
+const TG_MISSION_FLAG_OF = { x: 'x', equip: 'equip', refs: 'ref' };
+/* Clean a PARTIAL missions map (the save path and the read
+   path share it): returns an object holding only the valid
+   provided keys coerced to booleans, or null when the value
+   is not a plain object, names an unknown flag, or carries a
+   non-boolean value — the save rejects the whole write on
+   null, the read falls back to the defaults. */
+function tgMissionsClean(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const k of Object.keys(v)) {
+    if (!Object.prototype.hasOwnProperty.call(TG_MISSION_DEFAULTS, k)) return null;
+    const val = v[k];
+    if (typeof val === 'boolean') out[k] = val;
+    else if (val === 0 || val === 1) out[k] = !!val;
+    else return null;
+  }
+  return out;
+}
 /* GG-64F886: per-boost-code STARS prices from the owner's
    panel — a boostStars map inside the same tg:config:prices
    record as the flat fields above. A code WITH an entry here
@@ -11344,7 +11375,7 @@ function tgPayChannelParse(chan) {
   return { chatId: s, threadId: 0 };
 }
 async function tgGetPrices() {
-  const out = { ...TG_PRICE_DEFAULTS, boostStars: {}, chestStars: {}, moskMktgUser: '', payChannel: '' };
+  const out = { ...TG_PRICE_DEFAULTS, boostStars: {}, chestStars: {}, moskMktgUser: '', payChannel: '', missions: { ...TG_MISSION_DEFAULTS } };
   try {
     const r = await packPipeline([['GET', tgKey('config:prices')]]);
     const raw = r && r[0] && r[0].result;
@@ -11358,6 +11389,11 @@ async function tgGetPrices() {
       out.chestStars = tgChestStarsMap(stored && stored.chestStars);
       out.moskMktgUser = tgMktgUserClean(stored && stored.moskMktgUser) || '';
       out.payChannel = tgPayChannelClean(stored && stored.payChannel) || '';
+      /* GG-D3FE8F: the missions map merges over the defaults
+         flag by flag; a malformed stored map is dropped whole
+         and the defaults stand. */
+      const mc = tgMissionsClean(stored && stored.missions);
+      if (mc) out.missions = { ...out.missions, ...mc };
     }
   } catch (e) { /* defaults stand */ }
   return out;
@@ -17525,15 +17561,23 @@ async function tgSaveState(id, s) {
    carry the M3 equip mission (GG-9870F4 — see the block comment);
    eqDone is the caller's tgEqDone verdict, computed from the
    player record + this state (the view alone cannot see either). */
-function tgView(s, eqDone) {
+function tgView(s, eqDone, missions) {
   return {
     lives: Math.max(0, FFL_DAILY_FREE - Number(s.used || 0) + Number(s.bonus || 0)),
     freeLeft: Math.max(0, FFL_DAILY_FREE - Number(s.used || 0)),
     used: Number(s.used || 0), bonus: Number(s.bonus || 0),
     boughtToday: 0, awaitingBoxes: 0,
     missionClaimed: String(s.missionDay || '') === s.day, missionLives: FFL_MISSION_LIVES,
+    /* GG-D3FE8F: the missions' ACTIVE flags (config-driven,
+       tg:config:prices missions map) — the page renders ONLY
+       the active rows. A caller that passes no map gets the
+       defaults (all active = the pre-D3FE8F board). The M4
+       referrals flag rides tgPublic (missRefActive), whose
+       other missRef* fields live there. */
+    missionActive: !missions || missions.x !== false,
     /* GG-B6A480: no missKing* fields — the King mission is removed */
     missBoostClaimed: String(s.missBoostDay || '') === s.day, missBoostLives: TG_MISS_BOOST_LIVES,
+    missBoostActive: !missions || missions.equip !== false,
     missBonusClaimed: String(s.missBonusDay || '') === s.day, missBonusLives: 0, /* GG-AAD503: no all-four bonus on this surface anymore (replaced by the mint +20, TG_MINT_LIVES); the claimed flag stays for shape compatibility */
     boostEquippedToday: !!eqDone,
     dailyFree: FFL_DAILY_FREE, day: s.day,
@@ -18041,6 +18085,7 @@ async function tgPublic(p, s, xUrl) {
        constants so the page renders the server's figures. */
     missRefClaimed: String(s.missRefDay || '') === s.day, missRefLives: TG_REF_MISSION_LIVES,
     missRefGoal: TG_REF_MISSION_GOAL, missRefToday: tgRefsToday(p, Date.now()),
+    missRefActive: !pricesNow.missions || pricesNow.missions.ref !== false, /* GG-D3FE8F: the M4 referrals ACTIVE flag — the page hides the row while it is off */
     ptsWin: TG_PTS_WIN, ptsKingWin: TG_PTS_KING_WIN,
     /* GG-B505E8: the Swamp Fund's public balance (whole Stars)
        + the next distribution instant — the fund's balance is
@@ -18072,7 +18117,7 @@ async function tgPublic(p, s, xUrl) {
     chestFx: (p.chestFx && typeof p.chestFx === 'object')
       ? { id: String(p.chestFx.id || ''), chest: String(p.chestFx.chest || ''), boosts: Array.isArray(p.chestFx.boosts) ? p.chestFx.boosts.map((b) => String(b || '')).filter(Boolean) : [], at: Number(p.chestFx.at || 0), rerolled: !!p.chestFx.rerolled }
       : null,
-    ...tgView(s, tgEqDone(p, s, Date.now())),
+    ...tgView(s, tgEqDone(p, s, Date.now()), pricesNow.missions),
   };
 }
 async function tgLadderRows() {
@@ -20803,7 +20848,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'miss1-1';
+const TG_PVP_BUILD = 'miss2-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -24360,6 +24405,18 @@ export async function tgHandler(req, res) {
         const pc = tgPayChannelClean(inc.payChannel);
         if (pc === null) return res.status(400).json({ ok: false, error: 'bad payChannel' });
         next.payChannel = pc;
+      }
+      /* GG-D3FE8F: the missions ACTIVE flags ride the same
+         save — a partial map merges flag by flag over the
+         standing values (flags the save does not mention keep
+         their state); an unknown flag or a non-boolean value
+         rejects the WHOLE save like a bad price. This is the
+         switch that turns a mission inactive and back with no
+         deploy and no code change. */
+      if (inc.missions !== undefined) {
+        const mc = tgMissionsClean(inc.missions);
+        if (mc === null) return res.status(400).json({ ok: false, error: 'bad missions' });
+        next.missions = { ...next.missions, ...mc };
       }
       await packPipeline([['SET', tgKey('config:prices'), JSON.stringify(next)]]);
       return res.status(200).json({ ok: true, tg: true, prices: next });
@@ -29032,7 +29089,8 @@ export async function tgHandler(req, res) {
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(claimId)) return res.status(400).json({ ok: false, error: 'bad claim id' });
       const s = await tgGetState(uid);
       const claims = Array.isArray(s.adClaims) ? s.adClaims.map((c) => String(c || '')) : [];
-      const view = tgView(s, tgEqDone(p, s, Date.now()));
+      const missFlags = (await tgGetPrices()).missions; /* GG-D3FE8F: the raw tgView spreads below carry the missions' ACTIVE flags to the board */
+      const view = tgView(s, tgEqDone(p, s, Date.now()), missFlags);
       if (claims.includes(claimId)) {
         /* replay of an already-paid claim — no second credit */
         return res.status(200).json({ ok: true, tg: true, adCredited: false, adDup: true, ...view });
@@ -29044,7 +29102,7 @@ export async function tgHandler(req, res) {
       s.adClaims = [...claims, claimId].slice(-TG_AD_DAILY_MAX);
       s.bonus = Number(s.bonus || 0) + TG_AD_LIVES;
       await tgSaveState(uid, s);
-      const view2 = tgView(s, tgEqDone(p, s, Date.now()));
+      const view2 = tgView(s, tgEqDone(p, s, Date.now()), missFlags);
       return res.status(200).json({ ok: true, tg: true, adCredited: true, adRewardLives: TG_AD_LIVES, ...view2 });
     }
 
@@ -30065,6 +30123,16 @@ export async function tgHandler(req, res) {
       }
       const s = await tgGetState(uid);
       const pub = await tgPublic(p, s, '');
+      /* GG-D3FE8F: an INACTIVE mission refuses cleanly — no
+         credit, no stamp, the full face rides back so the
+         page re-renders the board without the row. The flag
+         is the config map (tg:config:prices missions), never
+         a code constant: flipping it back reactivates the
+         mission exactly as it was. */
+      const missPrices = await tgGetPrices();
+      if (missPrices.missions && missPrices.missions[TG_MISSION_FLAG_OF[mission]] === false) {
+        return res.status(409).json({ ...pub, ok: false, error: 'inactive' });
+      }
       if (String(s[spec.field] || '') === s.day) {
         return res.status(409).json({ ...pub, ok: false, error: 'already' });
       }
