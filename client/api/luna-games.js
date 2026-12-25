@@ -17819,6 +17819,85 @@ async function tgXpNftFloor(p) {
   x.nftFloor = true;
   return true;
 }
+/* ================= GG-33E1EB FASE 2: the Nv 2 starter gift + the tutorials =================
+   The second half of Goliath's XP plan: reaching Nv 2 is a
+   NEW player's first milestone, so it PAYS — once, and only
+   for non-veterans (a legacy record is grandfathered past
+   the whole ladder and never sees any of this):
+   +TG_XP_GIFT_HUEVAS huevas (a real credit — points AND
+   totalPoints, it is earned currency) and 1 LILY instance.
+   The two TUTORIALS then spend exactly that gift, 100 + 100:
+   Tutorial 1 buys a 3-day LILY (tgTutBuy), Tutorial 2
+   combines the two tier-0 LILYs in the Frogwitch (the stamp
+   lands in tgAlchemyCombine's success tail). The gift check
+   is STATE-based (the p.xpGift stamp), not event-based: it
+   is touched where XP is awarded (fight / feed / ghost /
+   PvP settle) and on the hello/state load, so a player who
+   crossed T(2) through any source — or before this build
+   shipped — is granted on his next touch, exactly once. */
+const TG_XP_GIFT_HUEVAS = 200;
+const TG_XP_TUT_COST = 100; /* each tutorial step costs exactly half the gift */
+const TG_XP_TUT_TTL_MS = 3 * 24 * 3600 * 1000; /* the tutorial LILY lives 3 days */
+/* Grant ONE LILY instance — the chest-grant instance shape
+   ({ coll:'ffb', code, at }), rarity absent = Común. The
+   `at` is nudged forward until unique: two instances may
+   never share an equip key (coll:code:at), or the Frogwitch
+   would read the pair as one instance twice. A ttlMs equal
+   to the standing default is left off (it reads the same). */
+function tgLilyGrant(p, now, ttlMs) {
+  if (!Array.isArray(p.boosts)) p.boosts = [];
+  let at = Math.floor(Number(now) || Date.now());
+  const taken = new Set(p.boosts.map((b) => tgEqKey(b)));
+  while (taken.has('ffb:LILY:' + at)) at++;
+  const inst = { coll: 'ffb', code: 'LILY', at };
+  const ttl = Math.floor(Number(ttlMs) || 0);
+  if (ttl > 0 && ttl !== TG_BOOST_TTL_MS) inst.ttl = ttl;
+  p.boosts.push(inst);
+  return inst;
+}
+/* The gift touch: grants when the record is a non-veteran
+   with total >= T(2) and no stamp yet. Exactly-once twice
+   over — the durable p.xpGift stamp and an NX claim key
+   (the streak discipline: a concurrent touch that loses
+   the claim adopts the saved record's gift face and grants
+   nothing). Mutates p; the caller saves. Returns true only
+   when THIS call granted (the response that carries the
+   grant is the one that celebrates it). NEVER throws — a
+   gift failure must not break a fight, a feed or a load. */
+async function tgXpGiftTouch(p, now) {
+  try {
+    if (!p) return false;
+    const x = tgXpNorm(p);
+    if (x.legacy || p.xpGift) return false;
+    if (x.total < TG_XP_T[2]) return false;
+    const nx = await packPipeline([['SET', tgKey('xpgift:' + p.id), '1', 'NX', 'EX', '86400']]);
+    if (!(nx && nx[0] && nx[0].result)) {
+      const fresh = await tgGetPlayer(p.id);
+      if (fresh && fresh.xpGift) {
+        p.xpGift = fresh.xpGift; p.points = fresh.points; p.totalPoints = fresh.totalPoints; p.boosts = fresh.boosts;
+      }
+      return false;
+    }
+    p.points = Math.max(0, Math.floor(Number(p.points) || 0)) + TG_XP_GIFT_HUEVAS;
+    p.totalPoints = Math.max(0, Math.floor(Number(p.totalPoints) || 0)) + TG_XP_GIFT_HUEVAS;
+    tgLilyGrant(p, now);
+    p.xpGift = { at: Math.floor(Number(now) || Date.now()) };
+    return true;
+  } catch (e) { console.error('xp gift touch failed:', e && e.message); return false; }
+}
+/* The served gift/tutorial face tgPublic carries: whether
+   the gift stands, each tutorial step's stamp, and the
+   step price — the hub panel renders its 🎓 block from
+   exactly this (hidden for veterans: they never hold the
+   gift, so `has` never turns true for them). */
+function tgXpGiftView(p) {
+  const tut = (p && p.tut && typeof p.tut === 'object') ? p.tut : {};
+  return {
+    has: !!(p && p.xpGift && typeof p.xpGift === 'object'),
+    tut1: !!tut.t1, tut2: !!tut.t2,
+    tutCost: TG_XP_TUT_COST,
+  };
+}
 /* The MAIN FROG designation, normalized: the free frog
    unless the record names an NFT (raw address). */
 function tgMainFrogOf(p) {
@@ -17933,6 +18012,7 @@ async function tgPublic(p, s, xUrl) {
        bubble, its panel and every lock on the page render
        from these two fields. */
     xp: tgXpView(p),
+    xpGift: tgXpGiftView(p), /* GG-33E1EB Fase 2: the Nv 2 starter gift + tutorial face ({ has, tut1, tut2, tutCost }) — the hub panel's 🎓 block renders from it; the one-load xpGiftNow celebration flag rides the granting responses separately (hello / fight / feed) */
     mainFrog: tgMainFrogOf(p),
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: evosServed, /* GG-94398A: the player's evolutions, maturation already applied by the norm view. GG-A6DDA7: tgEvosServed — own entries PLUS the token-index entries for frogs the wallet currently holds, so a bought evolved frog serves as evolved to its new owner too */
@@ -20715,7 +20795,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'mint1-1';
+const TG_PVP_BUILD = 'xp2-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -21916,8 +21996,13 @@ async function tgPvpSettleMatch(m) {
        award from pendingDios on their next state read. */
     await tgDiosDropTry(wp, 'pvp', Date.now());
     /* GG-33E1EB: a settled PvP WIN pays the winner +30 XP —
-       inside this same exactly-once settle claim. */
+       inside this same exactly-once settle claim. Fase 2:
+       the starter gift lands on the same write when this
+       win crosses T(2) (its celebration rides the winner's
+       next state push — the gift face turning `has` is what
+       the page watches). */
     tgXpAward(wp, TG_XP_PVP_WIN);
+    await tgXpGiftTouch(wp, Date.now());
     await tgSavePlayer(wp);
   }
   const lp = await tgGetPlayer(loserId);
@@ -23334,7 +23419,7 @@ export async function tgHandler(req, res) {
             else mine.ghostL = Math.max(0, Math.floor(Number(mine.ghostL) || 0)) + 1;
             /* GG-33E1EB: a recorded ghost WIN pays +10 XP —
                inside the report's own exactly-once claim. */
-            if (outcome === 'win') tgXpAward(mine, TG_XP_GHOST_WIN);
+            if (outcome === 'win') { tgXpAward(mine, TG_XP_GHOST_WIN); await tgXpGiftTouch(mine, Date.now()); }
             await tgSavePlayer(mine);
           }
           const defP2 = await tgGetPlayer(sess.defender);
@@ -25272,6 +25357,52 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ...(await tgPublic(p, s, '')), nickSet: { index, alias, cost } });
     }
 
+    /* GG-33E1EB Fase 2 — TUTORIAL 1: buy the tutorial boost.
+       Only for a player who holds the Nv 2 starter gift and
+       has not done the step: TG_XP_TUT_COST huevas (BURN —
+       points only, totalPoints never moves, the huevas-spend
+       discipline) for one LILY instance born with a 3-day
+       ttl. It is a REAL instance — the cave, the equip
+       slots and the Frogwitch all treat it like any LILY —
+       and beside the gift's LILY it is exactly the pair
+       Tutorial 2 combines. Exactly-once twice over: the
+       buyId claim (tutbuy:<uid>:<id>, a replay answers dup
+       BEFORE any verdict) and the tut.t1 stamp (a second
+       buy under any buyId is refused tut_done). */
+    if (action === 'tgTutBuy') {
+      const buyId = String(body.buyId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(buyId)) return res.status(400).json({ ok: false, error: 'bad buy id' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      const s = await tgGetState(uid);
+      const seenTu = await packPipeline([['GET', tgKey('tutbuy:' + uid + ':' + buyId)]]);
+      if (seenTu && seenTu[0] && seenTu[0].result) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      if (!p.xpGift) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'no gift yet', code: 'tut_no_gift' });
+      }
+      if (p.tut && p.tut.t1) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'tutorial 1 already done', code: 'tut_done' });
+      }
+      if (Math.floor(Number(p.points) || 0) < TG_XP_TUT_COST) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'huevas_insufficient' });
+      }
+      const nx = await packPipeline([['SET', tgKey('tutbuy:' + uid + ':' + buyId), '1', 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      p.points = Math.max(0, Math.floor(Number(p.points) || 0)) - TG_XP_TUT_COST;
+      const inst = tgLilyGrant(p, now, TG_XP_TUT_TTL_MS);
+      if (!p.tut || typeof p.tut !== 'object') p.tut = {};
+      p.tut.t1 = now;
+      await tgSavePlayer(p);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), tutBought: { cost: TG_XP_TUT_COST, at: inst.at } });
+    }
+
     /* ================= COSMÉTICOS (GG-01618F) =================
        The house shop + equip on the presence discipline: the
        claim GET answers dup BEFORE any verdict, the balance
@@ -25807,9 +25938,13 @@ export async function tgHandler(req, res) {
       if (kind === 'huevas') p.points = Math.max(0, Math.floor(Number(p.points) || 0)) - fedDesc.huevas;
       else p[TG_XP_FEED_MOSK_FIELD[fedDesc.mosk]] = Math.max(0, Math.floor(Number(p[TG_XP_FEED_MOSK_FIELD[fedDesc.mosk]]) || 0)) - 1;
       tgXpAward(p, xpGain);
+      /* GG-33E1EB Fase 2: feeding can be the bite that
+         crosses T(2) — the starter gift lands on this same
+         write and its flag rides this response. */
+      const feedGiftNow = await tgXpGiftTouch(p, Date.now());
       await tgSavePlayer(p);
       const s2 = await tgGetState(uid);
-      return res.status(200).json({ ...(await tgPublic(p, s2, '')), fed: fedDesc });
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), fed: fedDesc, ...(feedGiftNow ? { xpGiftNow: true } : {}) });
     }
 
     /* tgMainFrogSet: designate the MAIN FROG — null (or an
@@ -26052,6 +26187,17 @@ export async function tgHandler(req, res) {
       const result = { coll: 'ffb', code: ia.code, at: now, rarity: tier + 1, ttl: Math.max(1, Math.floor(remA + remB)) };
       p.boosts = p.boosts.filter((b) => { const k = tgEqKey(b); return k !== ka && k !== kb; });
       p.boosts.push(result);
+      /* GG-33E1EB Fase 2 — TUTORIAL 2 completes HERE, in the
+         real combine's success tail (no parallel combine):
+         the player's first successful combine of two
+         tier-0 LILYs — the gift's and the tutorial's, in
+         the intended path — stamps tut.t2 on this same
+         write. Any other code or tier leaves the tutorial
+         untouched. */
+      if (ia.code === 'LILY' && tier === 0 && p.xpGift && !(p.tut && p.tut.t2)) {
+        if (!p.tut || typeof p.tut !== 'object') p.tut = {};
+        p.tut.t2 = now;
+      }
       /* GG-E0064E: a successful Frogwitch combine is a Dios
          Sapo drop source (cap 1 award lifetime) — rolled on
          the combined record before this save, so an award
@@ -28744,9 +28890,20 @@ export async function tgHandler(req, res) {
       } else if (vipTouched) {
         await tgSaveState(uid, s);
       }
+      /* GG-33E1EB Fase 2: the Nv 2 STARTER GIFT lands on
+         this same load — a non-veteran whose total stands
+         at T(2) is credited +200 huevas and a LILY, exactly
+         once (stamp + NX claim inside tgXpGiftTouch). It
+         sits LATE on purpose: XP settled by this very load
+         (the cave settle above) counts toward the
+         threshold, and the flag below rides ONLY this
+         response, so the page celebrates the grant once. */
+      const xpGiftNow = await tgXpGiftTouch(p, Date.now());
+      if (xpGiftNow) await tgSavePlayer(p);
       const pub = await tgPublic(p, s, await tgMissionXUrl());
       pub.pond = pondT.view;
       pub.mintPending = mintPending;
+      pub.xpGiftNow = xpGiftNow;
       /* GG-276416: the streak + tournament faces ride this
          same push — the Events page cards and the claim
          toast render from them (see tgStreakTouch /
@@ -29843,13 +30000,17 @@ export async function tgHandler(req, res) {
          win +15, a KING win +50 total (not on top), a loss
          +5 — losing teaches too. */
       tgXpAward(p, matchWon ? (kingDown ? TG_XP_KING_WIN : TG_XP_FIGHT_WIN) : TG_XP_FIGHT_LOSS);
+      /* GG-33E1EB Fase 2: the fight that crosses T(2) lands
+         the starter gift on this same write; its flag rides
+         this response so the page celebrates it at once. */
+      const fightGiftNow = await tgXpGiftTouch(p, Date.now());
       /* GG-A87127 / GG-E3CB53: a MANUAL King kill may cross a
          brillante threshold (1 per 1,000 manual King wins) —
          the derived award lands in this same write. */
       tgMoskSync(p);
       await tgSavePlayer(p);
       await tgSaveState(uid, s);
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull, streakPrize, goldCredited, ...(diosDrop ? { diosDrop } : {}) });
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull, streakPrize, goldCredited, ...(diosDrop ? { diosDrop } : {}), ...(fightGiftNow ? { xpGiftNow: true } : {}) });
     }
 
     if (action === 'tgMissionClaim') {
