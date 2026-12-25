@@ -1107,7 +1107,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.65';
+window.GAME_VERSION = '1.0.66';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -9401,7 +9401,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'miss2-1';
+const PVP_BUILD = 'panel1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -13575,6 +13575,41 @@ ffmsRender();
   var ADMIN_ID = '5767128118';
   var ADMIN_WALLET = 'UQB389SVij5f-2Af18bi2VLcTWJSjKOSus86cNoEe2ZGqMer';
   var adminBox = null, adminWalletNow = '';
+  /* GG-CB924E: the owner area is organized into COLLAPSIBLE
+     SECTIONS by topic (Goliath: "mi panel de admin por
+     pestañas y temas… lo que quiero es organización"). Every
+     block of the four owner boxes now lives inside one of
+     these accordion sections; the fold is PRESENTATION ONLY —
+     no id, handler or payload changes anywhere, and the
+     prices save keeps reading every field by id, folded or
+     not. Exactly the FIRST section (🏷️ Precios) starts open.
+     The toggle is ONE delegated document listener keyed on
+     [data-acc-h], so sections built by any module (prices,
+     payouts, orders, the Swamp box) all fold the same way. */
+  var ACC_SEC_CSS = 'margin-top:10px;border:1px solid rgba(232,193,90,.35);border-radius:10px;overflow:hidden';
+  var ACC_HDR_CSS = 'display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:rgba(232,193,90,.14);color:#ffe9a8;font-size:13.5px;font-weight:800;cursor:pointer;user-select:none;-webkit-user-select:none';
+  var ACC_BODY_CSS = 'padding:2px 10px 10px';
+  function accSec(title, inner, open, bodyId){
+    return '<div style="' + ACC_SEC_CSS + '">' +
+      '<div data-acc-h="1" style="' + ACC_HDR_CSS + '"><span>' + title + '</span><span data-acc-c="1" style="font-size:12px;flex:none">' + (open ? '▾' : '▸') + '</span></div>' +
+      '<div data-acc-b="1"' + (bodyId ? ' id="' + bodyId + '"' : '') + ' style="' + ACC_BODY_CSS + (open ? '' : ';display:none') + '">' + inner + '</div></div>';
+  }
+  window.__tgAccSec = accSec;
+  var accObs = null; /* GG-CB924E: watches #tgAdminPanel so the backgrounds promo box can be adopted into the Extras section */
+  if (!window.__tgAccWired) {
+    window.__tgAccWired = true;
+    document.addEventListener('click', function(e){
+      var t = e.target;
+      var h = t && t.closest ? t.closest('[data-acc-h]') : null;
+      if (!h) return;
+      var b = h.parentNode ? h.parentNode.querySelector('[data-acc-b]') : null;
+      if (!b) return;
+      var willOpen = b.style.display === 'none';
+      b.style.display = willOpen ? '' : 'none';
+      var c = h.querySelector('[data-acc-c]');
+      if (c) c.textContent = willOpen ? '▾' : '▸';
+    });
+  }
   window.__tgGate = function(friendly){ adminWalletNow = String(friendly || ''); try { evalAdmin(); } catch (e) {} };
   function evalAdmin(){
     var ok = !!(ST && String(ST.id) === ADMIN_ID && adminWalletNow === ADMIN_WALLET);
@@ -13603,6 +13638,7 @@ ffmsRender();
     if (ok) { if (!adminBox) buildAdmin(); if (!payBox) buildPayout(); if (!ordBox) buildOrders(); loadEvoDeliveries(); }
     else {
       evoDelivLoaded = false;
+      if (accObs) { try { accObs.disconnect(); } catch (e) {} accObs = null; }
       if (adminBox) { try { adminBox.remove(); } catch (e) {} adminBox = null; }
       if (payBox) { try { payBox.remove(); } catch (e) {} payBox = null; payData = null; }
       if (ordBox) { try { ordBox.remove(); } catch (e) {} ordBox = null; }
@@ -13634,6 +13670,7 @@ ffmsRender();
       otcStaleA: 'El índice en vivo es el #', otcStaleB: ' — revisa la dirección y pulsa de nuevo.',
       otcBad: 'Escribe primero la dirección del comprador.', otcNoWallet: 'Conecta tu billetera primero.',
       otcCancelled: 'Firma cancelada — no se envió nada.',
+      accMint: '🐸 ACUÑACIONES Y LIBERACIÓN OTC',
       dios: '🐸 DIOS SAPO — colección 1 de 1 y reparto de piezas',
       diosCounts: 'Sin circular: {u} · En manos de jugadores: {h} · En venta: {l} · Canjeadas: {r}',
       diosCollPh: 'Dirección de la colección Dios Sapo (EQ…/UQ…/0:…)', diosCollBtn: '💾 Guardar colección',
@@ -13659,6 +13696,7 @@ ffmsRender();
       otcStaleA: 'The live index is #', otcStaleB: ' — check the address and tap again.',
       otcBad: 'Enter the buyer address first.', otcNoWallet: 'Connect your wallet first.',
       otcCancelled: 'Signing cancelled — nothing was sent.',
+      accMint: '🐸 MINT APPROVALS & OTC RELEASE',
       dios: '🐸 DIOS SAPO — 1-of-1 collection & piece grants',
       diosCounts: 'Unissued: {u} · Held by players: {h} · Listed: {l} · Redeemed: {r}',
       diosCollPh: 'Dios Sapo collection address (EQ…/UQ…/0:…)', diosCollBtn: '💾 Save collection',
@@ -13678,19 +13716,25 @@ ffmsRender();
     ordBox = document.createElement('div');
     ordBox.id = 'tgOrdersPanel';
     ordBox.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(140,200,255,.55);border-radius:12px;background:rgba(6,18,28,.65);text-align:left';
+    /* GG-CB924E: the orders box folds into three sections —
+       🐸 mint approvals & OTC release, 🧩 Dios Sapo, ↩️ P2P
+       refunds. Same ids, same wiring (wireOtcMint /
+       wireDiosPanel / loadOrders below); only the grouping
+       is new. The refresh button + line stay as box chrome. */
     ordBox.innerHTML =
       '<div style="color:#bfe0ff;font-size:14px;font-weight:800;margin-bottom:6px">' + L.title + '</div>' +
+      accSec(L.accMint,
       '<div style="color:#bfe0ff;font-size:12.5px;font-weight:800">' + L.mints + '</div>' +
       '<div id="tgMintDelivBody" style="color:#e9f5ee;font-size:13px;font-weight:600;margin-top:4px">…</div>' +
       '<div style="color:#bfe0ff;font-size:12.5px;font-weight:800;margin-top:12px">' + L.otc + '</div>' +
       '<div style="display:flex;gap:6px;margin-top:5px"><input type="text" id="tgOtcAddr" placeholder="' + L.otcPh + '" style="flex:1;min-width:0;padding:7px;border-radius:8px;border:1px solid rgba(140,200,255,.4);background:rgba(0,0,0,.35);color:#fff;font-size:12px">' +
       '<button type="button" id="tgOtcSign" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(126,226,160,.6);background:#175c2c;color:#fff;font-size:12px;font-weight:800;cursor:pointer">' + L.otcBtn + '</button></div>' +
-      '<div id="tgOtcLine" style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45"></div>' +
+      '<div id="tgOtcLine" style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45"></div>', false) +
       /* DIOS SAPO: the owner's Dios desk — collection address,
          the deploy recipe, the 1-of-1 mint, piece grants and
          the redemption records (the NFT transfer itself is
          his manual, owner-signed step). */
-      '<div style="color:#ffe9a8;font-size:12.5px;font-weight:800;margin-top:14px">' + L.dios + '</div>' +
+      accSec(L.dios,
       '<div id="tgDiosCounts" style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45"></div>' +
       '<div style="display:flex;gap:6px;margin-top:5px"><input type="text" id="tgDiosCollAddr" placeholder="' + L.diosCollPh + '" style="flex:1;min-width:0;padding:7px;border-radius:8px;border:1px solid rgba(140,200,255,.4);background:rgba(0,0,0,.35);color:#fff;font-size:12px">' +
       '<button type="button" id="tgDiosCollSave" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(126,226,160,.6);background:#175c2c;color:#fff;font-size:12px;font-weight:800;cursor:pointer">' + L.diosCollBtn + '</button></div>' +
@@ -13704,10 +13748,10 @@ ffmsRender();
       '<button type="button" id="tgDiosGrantBtn" style="padding:7px 10px;border-radius:8px;border:1px solid rgba(232,193,90,.6);background:#8a5a12;color:#fff;font-size:12px;font-weight:800;cursor:pointer">' + L.diosGrantBtn + '</button></div>' +
       '<div id="tgDiosGrantLine" style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45"></div>' +
       '<div style="color:#ffe9a8;font-size:12.5px;font-weight:800;margin-top:12px">' + L.diosRedeem + '</div>' +
-      '<div id="tgDiosRedeemBody" style="color:#e9f5ee;font-size:13px;font-weight:600;margin-top:4px">…</div>' +
-      '<div style="color:#bfe0ff;font-size:12.5px;font-weight:800;margin-top:12px">' + L.refunds + '</div>' +
+      '<div id="tgDiosRedeemBody" style="color:#e9f5ee;font-size:13px;font-weight:600;margin-top:4px">…</div>', false) +
+      accSec(L.refunds,
       '<div id="tgRefundBody" style="color:#e9f5ee;font-size:13px;font-weight:600;margin-top:4px">…</div>' +
-      '<div style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45">' + L.refundsNote + '</div>' +
+      '<div style="margin-top:4px;color:#c5dbce;font-size:12px;line-height:1.45">' + L.refundsNote + '</div>', false) +
       '<button id="tgOrdRefresh" type="button" style="margin-top:10px;width:100%;padding:9px;border-radius:10px;border:1px solid rgba(140,200,255,.55);background:#12283c;color:#bfe0ff;font-size:13.5px;font-weight:800;cursor:pointer">' + L.refresh + '</button>' +
       '<div id="tgOrdLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>';
     if (payBox && payBox.parentNode) payBox.parentNode.insertBefore(ordBox, payBox.nextSibling);
@@ -13928,10 +13972,12 @@ ffmsRender();
       ? { title: '🛠 PRECIOS DEL JUEGO — SOLO TÚ', fee: 'Comisión de retiro (%)', min: 'Retiro mínimo (GRAM)', life: 'Caja de vidas (Stars)', redeem: 'Descuento: 100 huevas = (GRAM de referencia)', maxDisc: 'Descuento máximo en el NFT (%)', star: 'Valor de 1 Star (GRAM)', mint: 'Acuñar rana nueva — mint (Stars)', evo: 'Evolución (Stars)', evoSpeed: 'Acelerar evolución (Stars)', evoSpeedMix: '🧬 Acelerón mixto — su precio (Stars)', king: 'Botín del Rey (GRAM)', kingEvo: 'Botín del Rey — evolucionado (GRAM)', moskPalo: '🦟 Moskito de madera — precio P2P fijo (Stars c/u)', moskPlata: '🦟 Moskito de plata — precio P2P fijo (Stars c/u)', moskBrill: '🦟 Moskito brillante — precio P2P fijo (Stars c/u)', tourneyP1: '🏆 Torneo — premio 1.º (Stars)', tourneyP2: '🏆 Torneo — premio 2.º (moskitos de plata)', tourneyP3: '🏆 Torneo — premio 3.º (boosts Lirio de agua)', evoSpeedHuevas: '🧬 Acelerón mixto — huevas que quema', evoScale: '🐉 Evolución con escamas — descuento por escama (Stars)', bgScales: '🐉 Arena aleatoria con escamas — costo (escamas)', caveRestSkip: '🏔️ Quitar descanso de la cueva — por hora (huevas)', specialEntry: '🏆 Torneo especial — entrada (huevas)', alchemyHuevas: '🧪 Frogwitch — combinar cuesta (huevas)', alchemyMadera: '🧪 Frogwitch — combinar cuesta (moskitos de madera)', titleHuevas: '🏷️ Título del ranking — 30 días (huevas)', nickHuevas: '✏️ Apodo de una rana (huevas)', streakShieldHuevas: '🛡️ Escudo de racha (huevas)', caveProtectHuevas: '🏔️ Proteger un boost en la Cueva (huevas)', chestRerollHuevas: '🎲 Re-sorteo de cofre (huevas)', huevasMaderaHuevas: '🦟 Huevas → 1 moskito de madera (huevas)', arenaRentHuevas: '🖼️ Alquiler de arena — 7 días (huevas)', vipGram: '👑 Pase VIP — precio (GRAM)', vipStars: '👑 Pase VIP — precio (Stars)', islandPot: '🏝️ Isla del Pantano — bote semanal (GRAM)', diosGold: '🧩 Dios Sapo — moskito dorado (% de que caiga una pieza)', diosCave: '🧩 Dios Sapo — cueva, 1 por semana (% de que caiga una pieza)', diosMission: '🧩 Dios Sapo — misión diaria (% de que caiga una pieza)', diosBoost: '🧩 Dios Sapo — comprar un boost (% de que caiga una pieza)', diosWitch: '🧩 Dios Sapo — combinar en Frogwitch (% de que caiga una pieza)', diosFights: '🧩 Dios Sapo — cada 100 peleas contra el Rey (% de que caiga una pieza)', diosPvp: '🧩 Dios Sapo — ganar un PvP (% de que caiga una pieza)', diosChest: '🧩 Dios Sapo — abrir un cofre, máx 3 (% de que caiga una pieza)', diosP2p: '🧩 Dios Sapo — compra P2P (% de que caiga una pieza)', moskMktg: '📣 @ de marketing — recibe el 2,5% del tax P2P (moskitos y arenas)', payChan: '📣 Canal de pagos — @ del canal donde se anuncia cada retiro pagado (vacío = apagado)', pvpTest: '🥊 PvP en modo de prueba (todas las Stars se devuelven tras cada partida)', save: '💾 Guardar', saved: '✅ Guardado — ya está en vivo.', fail: 'No se guardó — intenta de nuevo.',
           shop: '🛒 TIENDA — POTENCIADORES · COFRE · ARENAS', shopNote: 'Precio de cada potenciador en ⭐ Stars: si dejas el precio calculado, se cobra ese; escribe otro número para fijar el tuyo. El cofre premium NO se vende — es premio de eventos; su precio es solo el valor mostrado. La arena se cobra en Stars. Los cofres de la tienda (madera, bronce, plata, oro) también se fijan en Stars, igual que los potenciadores.', chest: 'Cofre premium (GRAM) — premio, no se vende', bgPrice: 'Arena aleatoria (Stars)', chests: '🎁 COFRES DE LA TIENDA', auto: 'auto', fixed: 'fijado por ti', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — al ajustar un precio en ⭐, su precio en 💎 se recalcula solo con esta tasa.', twin: 'en ⭐',
+          accPrices: '🏷️ Precios', accMarket: '🛒 Precios P2P · Mercado', accExtras: '🎁 Extras',
           }
       : { title: '🛠 GAME PRICES — OWNER ONLY', fee: 'Withdrawal fee (%)', min: 'Withdrawal minimum (GRAM)', life: 'Life box (Stars)', redeem: 'Discount: 100 spawn = (GRAM reference)', maxDisc: 'Max NFT discount (%)', star: '1 Star value (GRAM)', mint: 'Mint a new frog (Stars)', evo: 'Evolution (Stars)', evoSpeed: 'Evolution speed-up (Stars)', evoSpeedMix: '🧬 Mixed speed-up — its price (Stars)', king: "King's bounty (GRAM)", kingEvo: "King's bounty — evolved (GRAM)", moskPalo: '🦟 Wood moskito — fixed P2P price (Stars each)', moskPlata: '🦟 Silver moskito — fixed P2P price (Stars each)', moskBrill: '🦟 Brilliant moskito — fixed P2P price (Stars each)', tourneyP1: '🏆 Tournament — 1st prize (Stars)', tourneyP2: '🏆 Tournament — 2nd prize (silver moskitos)', tourneyP3: '🏆 Tournament — 3rd prize (Water Lily boosts)', evoSpeedHuevas: '🧬 Mixed speed-up — spawn it burns', evoScale: '🐉 Evolution with scales — discount per scale (Stars)', bgScales: '🐉 Random arena with scales — cost (scales)', caveRestSkip: '🏔️ Cave rest skip — per hour (spawn)', specialEntry: '🏆 Special tournament — entry (spawn)', alchemyHuevas: '🧪 Frogwitch — combining costs (spawn)', alchemyMadera: '🧪 Frogwitch — combining costs (wood moskitos)', titleHuevas: '🏷️ Ranking title — 30 days (spawn)', nickHuevas: '✏️ Fighter nickname (spawn)', streakShieldHuevas: '🛡️ Streak shield (spawn)', caveProtectHuevas: '🏔️ Protect one Cave boost (spawn)', chestRerollHuevas: '🎲 Chest reroll (spawn)', huevasMaderaHuevas: '🦟 Spawn → 1 wood moskito (spawn)', arenaRentHuevas: '🖼️ Arena rental — 7 days (spawn)', vipGram: '👑 VIP pass — price (GRAM)', vipStars: '👑 VIP pass — price (Stars)', islandPot: '🏝️ Swamp Island — weekly pot (GRAM)', diosGold: '🧩 God Frog — golden moskito (% chance a fragment drops)', diosCave: '🧩 God Frog — cave, 1 per week (% chance a fragment drops)', diosMission: '🧩 God Frog — daily mission (% chance a fragment drops)', diosBoost: '🧩 God Frog — buying a boost (% chance a fragment drops)', diosWitch: '🧩 God Frog — Frogwitch combine (% chance a fragment drops)', diosFights: '🧩 God Frog — every 100 King fights (% chance a fragment drops)', diosPvp: '🧩 God Frog — winning a PvP (% chance a fragment drops)', diosChest: '🧩 God Frog — opening a chest, max 3 (% chance a fragment drops)', diosP2p: '🧩 God Frog — P2P purchase (% chance a fragment drops)', moskMktg: '📣 Marketing @ — receives the 2.5% P2P tax share (moskitos & arenas)', payChan: '📣 Payments channel — @ of the channel announcing each paid withdrawal (blank = off)', pvpTest: '🥊 PvP test mode (all Stars are returned after every match)', save: '💾 Save', saved: '✅ Saved — live now.', fail: 'Not saved — try again.',
           shop: '🛒 SHOP — BOOSTS · CHEST · ARENAS', shopNote: 'Each boost\'s price in ⭐ Stars: leave the calculated price and that is what is charged; type another number to set your own. The premium chest is NOT sold — it is an event prize; its price is display value only. The arena is charged in Stars. The shop chests (wood, bronze, silver, gold) are also set in Stars, like the boosts.', chest: 'Premium chest (GRAM) — prize, not for sale', bgPrice: 'Random arena (Stars)', chests: '🎁 SHOP CHESTS', auto: 'auto', fixed: 'set by you', clear: '↩ auto',
           rateA: '⭐ 1 Star = 💎 ', rateB: ' GRAM — adjust a price in ⭐ and its 💎 price recalculates itself at this rate.', twin: 'in ⭐',
+          accPrices: '🏷️ Prices', accMarket: '🛒 P2P prices · Market', accExtras: '🎁 Extras',
           };
     var fields = [['withdrawFeePct', L.fee], ['withdrawMinTon', L.min], ['lifeBoxStars', L.life], ['redeemTonPer100', L.redeem], ['discountMaxPct', L.maxDisc], ['starValueTon', L.star], ['mintStars', L.mint], ['evoStars', L.evo], ['evoScaleStars', L.evoScale], ['bgScalesCost', L.bgScales], ['evoSpeedStars', L.evoSpeed], ['evoSpeedMixStars', L.evoSpeedMix], ['kingBountyGram', L.king], ['kingBountyEvoGram', L.kingEvo], ['moskPaloStars', L.moskPalo], ['moskPlataStars', L.moskPlata], ['moskBrillStars', L.moskBrill], ['tourneyP1Stars', L.tourneyP1], ['tourneyP2Plata', L.tourneyP2], ['tourneyP3Boost', L.tourneyP3], ['evoSpeedHuevas', L.evoSpeedHuevas], ['caveRestSkipHourHuevas', L.caveRestSkip], ['specialTourneyHuevas', L.specialEntry], ['alchemyHuevas', L.alchemyHuevas], ['alchemyMadera', L.alchemyMadera], ['titleHuevas', L.titleHuevas], ['nickHuevas', L.nickHuevas], ['streakShieldHuevas', L.streakShieldHuevas], ['caveProtectHuevas', L.caveProtectHuevas], ['chestRerollHuevas', L.chestRerollHuevas], ['huevasMaderaHuevas', L.huevasMaderaHuevas], ['arenaRentHuevas', L.arenaRentHuevas], ['vipPassGram', L.vipGram], ['vipPassStars', L.vipStars], ['islandPotGram', L.islandPot], ['diosPctGold', L.diosGold], ['diosPctCave', L.diosCave], ['diosPctMission', L.diosMission], ['diosPctBoost', L.diosBoost], ['diosPctWitch', L.diosWitch], ['diosPctFights', L.diosFights], ['diosPctPvp', L.diosPvp], ['diosPctChest', L.diosChest], ['diosPctP2p', L.diosP2p]];
     /* GG-64F886: the TIENDA section — the premium chest and the
@@ -14018,13 +14064,21 @@ ffmsRender();
        this panel recalculates at this rate (the starValueTon
        field below, while it is being edited). */
     h += '<div id="tgAdmRateNote" style="color:#c6decd;font-size:11.5px;font-weight:700;margin:-2px 0 6px"></div>';
-    fields.forEach(function(f){ h += rowHtml(f[0], f[1]); });
+    /* GG-CB924E: the price fields split by topic — the three
+       fixed P2P moskito prices move to the Mercado section;
+       every other field stays in Precios, the first section
+       (open by default). The save below still reads them all
+       by id, folded or not. */
+    var P2P_KEYS = { moskPaloStars: 1, moskPlataStars: 1, moskBrillStars: 1 };
+    var genRows = '', p2pRows = '';
+    fields.forEach(function(f){ if (P2P_KEYS[f[0]]) p2pRows += rowHtml(f[0], f[1]); else genRows += rowHtml(f[0], f[1]); });
+    h += accSec(L.accPrices, genRows, true);
     /* GG-BBEF86: the PvP test-mode switch — a checkbox, not a
        price field: checked = test mode ON (every PvP match
        returns its Stars); the owner unchecks it the day he
        declares PvP fault-free and the winnings turn permanent.
        It rides the same tgAdminSavePrices call as the prices. */
-    h += '<label style="' + ROW_LBL + '">' + L.pvpTest +
+    var extrasHtml = '<label style="' + ROW_LBL + '">' + L.pvpTest +
       '<input id="tgAdm_pvpTestRefund" type="checkbox"' + (Number(P.pvpTestRefund) === 0 ? '' : ' checked') + ' style="width:22px;height:22px;flex:none"></label>';
     /* GG-14C735: the marketing payee's @ — a TEXT field, not
        a price: the 2.5%-of-price marketing share of every
@@ -14033,7 +14087,7 @@ ffmsRender();
        value the panel shows is the server's cleaned handle
        (tgMktgUserClean — no @, lowercase), and the save sends
        the raw text back through the same cleaner. */
-    h += '<label style="' + ROW_LBL + '">' + L.moskMktg +
+    var mktgHtml = '<label style="' + ROW_LBL + '">' + L.moskMktg +
       '<input id="tgAdm_moskMktgUser" type="text" value="' + String(P.moskMktgUser || '') + '" placeholder="@usuario" autocomplete="off" style="width:150px;padding:6px 8px;border-radius:8px;border:1px solid #7d6a2f;background:#0d2417;color:#ffe9a8;font-size:13px;font-weight:700"></label>';
     /* GG-892BC4: the payments channel — a TEXT field like
        the marketing @: when the owner sets the channel he
@@ -14041,14 +14095,24 @@ ffmsRender();
        there (amount + name + tx link). Blank = OFF. The
        server cleans it (tgPayChannelClean); a bad value
        refuses the whole save. */
-    h += '<label style="' + ROW_LBL + '">' + L.payChan +
+    extrasHtml += '<label style="' + ROW_LBL + '">' + L.payChan +
       '<input id="tgAdm_payChannel" type="text" value="' + String(P.payChannel || '') + '" placeholder="@canal" autocomplete="off" style="width:150px;padding:6px 8px;border-radius:8px;border:1px solid #7d6a2f;background:#0d2417;color:#ffe9a8;font-size:13px;font-weight:700"></label>';
-    h += '<div style="margin-top:14px;padding-top:10px;border-top:1px dashed rgba(232,193,90,.45);color:#ffe9a8;font-size:13.5px;font-weight:800">' + L.shop + '</div>' +
-      '<div style="color:#cfe6d6;font-size:12px;font-weight:600;margin-top:4px;line-height:1.45">' + L.shopNote + '</div>';
-    shopFields.forEach(function(f){ h += rowHtml(f[0], f[1]); });
-    h += '<div style="margin-top:10px;color:#ffe9a8;font-size:12.5px;font-weight:800">' + L.chests + '</div>';
-    h += '<div id="tgAdmChestRows">' + chestRowsHtml() + '</div>';
-    h += '<div id="tgAdmBoostRows">' + boostRowsHtml() + '</div>';
+    var shopHtml = '<div style="color:#cfe6d6;font-size:12px;font-weight:600;margin-top:4px;line-height:1.45">' + L.shopNote + '</div>';
+    shopFields.forEach(function(f){ shopHtml += rowHtml(f[0], f[1]); });
+    shopHtml += '<div style="margin-top:10px;color:#ffe9a8;font-size:12.5px;font-weight:800">' + L.chests + '</div>';
+    shopHtml += '<div id="tgAdmChestRows">' + chestRowsHtml() + '</div>';
+    shopHtml += '<div id="tgAdmBoostRows">' + boostRowsHtml() + '</div>';
+    /* GG-CB924E: assemble the sections — Mercado (the P2P
+       prices + the marketing @), Tienda (the shop block; its
+       L.shop header becomes the section header), Extras (the
+       PvP test switch + the payments channel + the promo box
+       the backgrounds module mounts into this panel, adopted
+       into the Extras body just after the build). The save
+       button + status line stay as panel chrome below the
+       sections — the one save covers every section. */
+    h += accSec(L.accMarket, p2pRows + mktgHtml, false);
+    h += accSec(L.shop, shopHtml, false);
+    h += accSec(L.accExtras, extrasHtml, false, 'tgAccExtrasBody');
     h += '<button id="tgAdmSave" type="button" style="margin-top:10px;width:100%;padding:10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#ffffff;font-size:14px;font-weight:800;cursor:pointer">' + L.save + '</button>' +
       '<div id="tgAdmLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>';
     /* GG-5608EF: the test-data wipe control that sat here
@@ -14070,6 +14134,20 @@ ffmsRender();
     else { var bar = document.getElementById('tonBar'); if (bar) bar.appendChild(adminBox); }
     wireClears();
     wireChestClears();
+    /* GG-CB924E: the backgrounds module mounts its promo box
+       (#tgBgTestBox) at the END of this panel whenever the
+       gate passes — adopt it into the Extras section body so
+       no owner block lives outside the tabs. The mount can
+       land a tick after this build, so a MutationObserver
+       keeps watch for the panel's lifetime (disconnected in
+       evalAdmin when the gate closes). */
+    var adoptPromoBox = function(){
+      var pb = document.getElementById('tgBgTestBox');
+      var eb = document.getElementById('tgAccExtrasBody');
+      if (pb && eb && pb.parentNode !== eb) eb.appendChild(pb);
+    };
+    adoptPromoBox();
+    try { if (accObs) accObs.disconnect(); accObs = new MutationObserver(adoptPromoBox); accObs.observe(adminBox, { childList: true }); } catch (e) {}
     /* GG-1AB536: Stars↔GRAM twins. The rate is the panel's own
        starValueTon field while it is being edited, else the
        live config rate — never a hard-coded figure. GRAM-stored
@@ -14370,12 +14448,15 @@ ffmsRender();
     payBox = document.createElement('div');
     payBox.id = 'tgPayoutPanel';
     payBox.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(232,193,90,.65);border-radius:12px;background:rgba(24,20,4,.65);text-align:left';
+    /* GG-CB924E: the payments desk is ONE topic — the whole
+       box folds into a single section whose header is the
+       desk's own title (💰 Pagos). */
     payBox.innerHTML =
-      '<div style="color:#ffe9a8;font-size:14px;font-weight:800;margin-bottom:6px">' + L.title + '</div>' +
+      accSec(L.title,
       '<div id="tgPayBody" style="color:#e9f5ee;font-size:13px;font-weight:600">' + L.loading + '</div>' +
       '<button id="tgPayRefresh" type="button" style="margin-top:10px;width:100%;padding:9px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#123324;color:#ffe9a8;font-size:13.5px;font-weight:800;cursor:pointer">' + L.refresh + '</button>' +
       '<div id="tgPayLine" style="margin-top:6px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>' +
-      '<div style="margin-top:6px;color:#c5dbce;font-size:12px;line-height:1.45">' + L.note + '</div>';
+      '<div style="margin-top:6px;color:#c5dbce;font-size:12px;line-height:1.45">' + L.note + '</div>', false);
     if (adminBox && adminBox.parentNode) adminBox.parentNode.insertBefore(payBox, adminBox.nextSibling);
     else { var bar = document.getElementById('tonBar'); if (bar) bar.appendChild(payBox); }
     var rb = document.getElementById('tgPayRefresh');
@@ -18874,15 +18955,27 @@ ffmsRender();
       .then(function(d){ busy = false; renderBox(d); })
       .catch(function(){ busy = false; renderBox(null); });
   }
+  /* GG-CB924E: the Swamp box folds into ONE accordion
+     section like the rest of the owner area — built with the
+     shared section builder the tg module published
+     (window.__tgAccSec), with a local twin as fallback; the
+     document-level [data-acc-h] toggle listener folds it
+     either way. */
+  function swampAccSec(title, inner){
+    if (window.__tgAccSec) return window.__tgAccSec(title, inner, false);
+    return '<div style="margin-top:10px;border:1px solid rgba(232,193,90,.35);border-radius:10px;overflow:hidden">' +
+      '<div data-acc-h="1" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:rgba(232,193,90,.14);color:#ffe9a8;font-size:13.5px;font-weight:800;cursor:pointer;user-select:none;-webkit-user-select:none"><span>' + title + '</span><span data-acc-c="1" style="font-size:12px;flex:none">▸</span></div>' +
+      '<div data-acc-b="1" style="padding:2px 10px 10px;display:none">' + inner + '</div></div>';
+  }
   function buildBox(anchor){
     var L = strings();
     box = document.createElement('div');
     box.id = 'tgSwampPanel';
     box.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid rgba(126,226,160,.55);border-radius:12px;background:rgba(6,24,12,.65);text-align:left';
     box.innerHTML =
-      '<div style="color:#bbf7d0;font-size:14px;font-weight:800;margin-bottom:6px">' + L.title + '</div>' +
+      swampAccSec(L.title,
       '<div id="tgSwampBody" style="color:#e9f5ee;font-size:13px;font-weight:600">…</div>' +
-      '<button id="tgSwampRefresh" type="button" style="margin-top:10px;width:100%;padding:9px;border-radius:10px;border:1px solid rgba(126,226,160,.55);background:#12351c;color:#bbf7d0;font-size:13.5px;font-weight:800;cursor:pointer">' + L.refresh + '</button>';
+      '<button id="tgSwampRefresh" type="button" style="margin-top:10px;width:100%;padding:9px;border-radius:10px;border:1px solid rgba(126,226,160,.55);background:#12351c;color:#bbf7d0;font-size:13.5px;font-weight:800;cursor:pointer">' + L.refresh + '</button>');
     anchor.parentNode.insertBefore(box, anchor.nextSibling);
     var rb = document.getElementById('tgSwampRefresh');
     if (rb) rb.addEventListener('click', loadBox);
