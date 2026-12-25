@@ -15774,6 +15774,30 @@ async function tgDiosDropAnnounce(p, piece, source, at) {
     }
   } catch (e) { console.error('dios drop broadcast enqueue failed:', e && e.message); }
 }
+/* GG-36BD63 (Goliath): the Dios Sapo HUNT belongs to NFT
+   owners — a player with no fighter finds no pieces, in
+   ANY source ("si no tiene NFT no debería participar en
+   la cacería"). The verdict rides a ONE-HOUR cache on the
+   player record (p.nftOwn = { at, yes }) so claims never
+   pay a chain read more than once an hour; the read itself
+   is the NFT floor's own tgOwnsCollectionNft — the server's
+   tonapi query against the LINKED wallet, unforgeable, and
+   no linked wallet reads as "owns none". The cache lives
+   on the in-memory record the drop caller already holds
+   and the caller's own save persists it (a caller that
+   saves only on an award simply re-reads next time —
+   never a wrong answer, just an uncached one). Owner
+   GRANTS (tgDiosGrant) never pass through here and stay
+   exempt: Goliath can gift a piece to anyone. */
+const TG_DIOS_OWN_CACHE_MS = 3600000;
+async function tgDiosOwnsCached(p, now) {
+  const at = Number(now || Date.now());
+  const c = p && p.nftOwn && typeof p.nftOwn === 'object' ? p.nftOwn : null;
+  if (c && Number(c.at) > 0 && at >= Number(c.at) && at - Number(c.at) < TG_DIOS_OWN_CACHE_MS) return !!c.yes;
+  const yes = await tgOwnsCollectionNft(p);
+  if (p) p.nftOwn = { at, yes };
+  return yes;
+}
 /* One drop roll for player record p (IN MEMORY — the caller
    saves p; the ledger and the drops record are saved here).
    Returns the notice {id, piece, source, at} on an award,
@@ -15784,6 +15808,11 @@ async function tgDiosDropTry(p, source, now) {
     if (!cfg || !p || !p.id) return null;
     const at = Number(now || Date.now());
     const uid = String(p.id);
+    /* GG-36BD63: owners only — a non-owner's roll never
+       happens. Quiet by design: the host action that
+       carried the roll is untouched and never learns the
+       hunt skipped him. */
+    if (!(await tgDiosOwnsCached(p, at))) return null;
     const rec = await tgDiosDropsGet(uid);
     if (cfg.cap === 'life' && Math.floor(Number(rec[source]) || 0) >= 1) return null;
     if (cfg.cap === 'awards3' && Math.floor(Number(rec.chest) || 0) >= 3) return null;
@@ -17827,18 +17856,20 @@ async function tgMainFrogAutoSet(p) {
    can never be bought through the other door. 0 = open to
    everyone. The ladder: shop buys + every P2P buy = Nv 2;
    the Dios board = Nv 8 (its own ladder rung); the VIP
-   pass = Nv 9; mint + every evolution leg = Nv 10. Top-ups
-   (buying balance itself), life boxes and PvP stakes stay
-   open — the PvP challenge itself is Nv 5-gated at
+   pass = Nv 9; every evolution leg = Nv 10. GG-36BD63
+   (Goliath): MINT carries NO level — it is the door INTO
+   the game (a brand-new player walks in and mints his
+   first frog at Nv 1), so it sits on the open list with
+   top-ups (buying balance itself), life boxes and PvP
+   stakes — the PvP challenge itself is Nv 5-gated at
    creation, so its stake has no door to sneak through. */
 function tgXpProductNeed(product) {
   const s = String(product || '');
   if (!s) return 0;
   if (tgDiosMktIdOf(s)) return 8;
-  if (s === 'mint') return 10;
   if (s.startsWith('evo:') || s.startsWith('evoscales:') || s.startsWith('evospeed')) return 10;
   if (s === 'vippass') return 9;
-  if (s === 'lives' || s.startsWith('topup:') || s.startsWith('pvp:')) return 0;
+  if (s === 'mint' || s === 'lives' || s.startsWith('topup:') || s.startsWith('pvp:')) return 0;
   return 2; /* 'bg', shop 'boost:<CODE>', 'chest:<CODE>' and every P2P buy (p2p:/mosk:/arena:/huevas:/boost-mkt/cosm:) */
 }
 
@@ -20684,7 +20715,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'fix1-1';
+const TG_PVP_BUILD = 'mint1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -25822,9 +25853,12 @@ export async function tgHandler(req, res) {
       tgCycleTouch(p, now);
       tgBoostsClean(p, now);
       tgMoskSync(p);
-      /* GG-33E1EB: moskito exchanges (chests + the free mint)
-         unlock at Nv 6 (veterans never locked). */
-      { const lockNeed = tgXpGate(p, 6); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
+      /* GG-33E1EB: the moskito CHEST exchanges unlock at
+         Nv 6 (veterans never locked). GG-36BD63: the free
+         MINT branch rides UNGATED — minting is the door
+         into the game and carries no level, exactly like
+         the Stars mint (tgXpProductNeed). */
+      if (what !== 'mint') { const lockNeed = tgXpGate(p, 6); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       const s = await tgGetState(uid);
       /* A replayed tap answers dup BEFORE any balance verdict:
          the exchange it repeats already charged and granted,
