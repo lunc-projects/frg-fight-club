@@ -1069,7 +1069,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.61';
+window.GAME_VERSION = '1.0.62';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1438,9 +1438,12 @@ body.playing #tgIslandChip{display:none!important}
 #fflSheet.open{display:flex}
 #fflSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 /* GG-8D01FC: the ONE-withdrawal sheet (#tgWdSheet) — the same
-   bottom-sheet family as #fflSheet, same z-step (415). The
-   balances module renders its figures and wires open/close. */
-#tgWdSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+   bottom-sheet family as #fflSheet. The balances module
+   renders its figures and wires open/close.
+   GG-76CEA5: its z-step rises to 435 — the button that opens
+   it now lives INSIDE #tgMainSheet (430), so the sheet must
+   stack above the hub and below the lock sheet (440). */
+#tgWdSheet{position:fixed;inset:0;z-index:435;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #tgWdSheet.open{display:flex}
 #tgWdSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 /* GG-3982A7 + GG-33E1EB: the MAIN FROG hub — a floating bubble
@@ -1545,7 +1548,9 @@ body.playing #tgStrip{display:none!important}
   <!-- GG-16588F: the 💰 balance strip (#tgStrip) lives ABOVE
        #tonBar now (see the comment there) — as #app's first row
        it rendered below the whole #tonBar and the owner never
-       saw it. The 🎒 card keeps only the withdrawal rows. -->
+       saw it. (GG-76CEA5: the withdrawal rows that later sat
+       in the 🎒 card moved into the main frog's profile
+       sheet — the card keeps none now.) -->
   <div class="topbar">
     <div class="logoBadge"><img src="brand-frog.webp" alt="Frog Fight"></div>
     <div class="topTitle"><b>FROG FIGHT 1v1</b><small>FROGZTRIK · POND DOJO</small></div>
@@ -1935,13 +1940,16 @@ body.playing #tgStrip{display:none!important}
            (GG-5F350B three figures, GG-114EA6 GRAM row, GG-C085A2
            owner-only BOT Stars row) MOVED to the slim pill strip
            at the top of the screen (#tgStrip, above #tonBar since GG-16588F).
-           This box now holds ONLY the withdrawal rows the
-           balances module builds lazily into it (Stars balance
-           → GRAM, GG-D65F63; GRAM bounty → GRAM, GG-114EA6) and
-           shows only when there is something to withdraw or a
-           withdrawal is pending. -->
-      <div id="tgBalBox" style="display:none;margin:10px 0 2px">
-      </div>
+           GG-76CEA5: the withdrawal row that lived here after
+           that (#tgBalBox — the «💸 Retirar» button, the pending
+           status + cancel block and the weekly-cap line) is
+           GONE from the wallet card: Goliath moved the whole
+           withdrawal mechanism into the main frog's profile
+           sheet (#tgMainWdBox inside #tgMainSheet), where the
+           balances module renders the same row now. This card
+           keeps the frogs, the Cave, the Dios pieces row, the
+           boosts, the backgrounds and the referral block —
+           no withdraw button, no cap line. -->
       <div id="mwBalBox" style="display:none;margin:10px 0 2px">
         <div class="subTitle" style="margin-bottom:4px">💰 <span data-i="mwBalTitle">YOUR BALANCES</span></div>
         <div style="display:flex;gap:8px">
@@ -2895,7 +2903,10 @@ body.playing #tgStrip{display:none!important}
   </div>
 
 <!-- WITHDRAW SHEET (GG-8D01FC, Goliath): ONE "Retirar" button
-     in the 🎒 wallet card opens this sheet — the player's
+     opens this sheet — GG-76CEA5 moved that button from the
+     🎒 wallet card into the main frog's profile sheet
+     (#tgMainSheet), where the whole withdrawal mechanism now
+     lives. The sheet shows the player's
      whole withdrawable balance as ONE GRAM figure (his GRAM
      plus his Stars converted at the game's live rate), the
      breakdown, the fee, the net and the weekly-cap line,
@@ -2919,11 +2930,14 @@ body.playing #tgStrip{display:none!important}
      bubble — the MAIN FROG's face (with its equipped cosmetic)
      and its level badge. Tapping it unfolds the frog's own
      panel: XP bar + level, the main-frog selector, FEEDING
-     (huevas and moskitos burned into XP) and the GRAM
-     withdrawal (its net-of-fee total printed ABOVE the
-     button). The hub module at the end of this file renders
-     and wires everything; state arrives via
-     window.__tgXpApply. -->
+     (huevas and moskitos burned into XP) and the WITHDRAWAL.
+     GG-76CEA5: the panel's old GRAM-only withdraw button is
+     replaced by the FULL combined mechanism (Stars + GRAM,
+     tgWithdraw) — the balances module renders its withdrawal
+     row into #tgMainWdBox at the panel's foot, and the 🎒
+     wallet card no longer carries a withdraw button. The hub
+     module at the end of this file renders and wires the
+     rest; state arrives via window.__tgXpApply. -->
 <button type="button" id="tgMainBubble" aria-label="Main frog"><img id="tgMainBubbleImg" alt=""><span id="tgMainBubbleLvl">Nv 1</span></button>
   <div id="tgMainSheet" role="dialog" aria-modal="true">
     <div class="ffGuideCard">
@@ -2952,9 +2966,18 @@ body.playing #tgStrip{display:none!important}
         <div class="tgMainFeedRow" id="tgMainTutRow2" style="align-items:center;gap:8px;margin-top:6px"></div>
         <div class="note" id="tgMainTutMsg" style="margin-top:4px"></div>
       </div>
-      <div class="note" id="tgMainWdLine" style="font-weight:800;margin-top:12px"></div>
-      <button type="button" class="btn gold" id="tgMainWdBtn" style="width:100%;margin-top:6px">💸</button>
-      <div class="note" id="tgMainWdMsg" style="margin-top:4px"></div>
+      <!-- GG-76CEA5: the FULL withdrawal mechanism lives HERE
+           now (Goliath): the balances module renders its ONE
+           withdrawal row (#tgBalWdRow — the combined figure,
+           the «💸 Retirar» button opening #tgWdSheet, the
+           pending status + self-cancel block and the weekly-
+           cap line) into this box. The panel's old GRAM-only
+           button (tgGramWithdraw) is GONE — replaced by the
+           combined tgWithdraw, so a GRAM-only balance under
+           the minimum no longer strands a player whose Stars
+           leg clears it together. The 🎒 wallet card carries
+           NO withdraw button anymore. -->
+      <div id="tgMainWdBox" style="display:none;margin-top:12px"></div>
     </div>
   </div>
 
@@ -9340,7 +9363,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'xp2-1';
+const PVP_BUILD = 'wd1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -14893,19 +14916,22 @@ ffmsRender();
    - 💎 BILLETERA / WALLET: the connected wallet's LIVE chain
      balance — the same read-only toncenter → tonapi pattern
      the TON bar and the payment sheet use. No wallet → "—".
-   What stayed in the 🎒 card (#tgBalBox, inside #walletCard)
-   is ONLY the withdrawal row, built lazily below and shown
-   only when there is something to withdraw or a withdrawal
-   is pending. GG-8D01FC: the two old per-balance rows
-   (Stars → GRAM, GRAM bounty → GRAM) are ONE row now — a
-   single "💸 Retirar" button that opens #tgWdSheet with the
-   player's whole withdrawable balance as one GRAM figure
-   (GRAM + Stars at the live rate), the breakdown, the fee,
-   the net and the weekly-cap line; its Confirm fires the
-   server's combined withdrawal (tgWithdraw). A pending
-   withdrawal of any kind (the combined one, or a legacy
-   Stars/GRAM one still in flight) renders its status line
-   and its cancel block in the same row.
+   The withdrawal row this module builds (GG-8D01FC: ONE row
+   for every kind — a single "💸 Retirar" button that opens
+   #tgWdSheet with the player's whole withdrawable balance
+   as one GRAM figure (GRAM + Stars at the live rate), the
+   breakdown, the fee, the net and the weekly-cap line; its
+   Confirm fires the server's combined withdrawal
+   (tgWithdraw); a pending withdrawal of any kind renders
+   its status line and its cancel block in the same row)
+   used to live in the 🎒 card (#tgBalBox, inside
+   #walletCard). GG-76CEA5 (Goliath): it renders now into
+   #tgMainWdBox, at the foot of the MAIN FROG's profile
+   sheet (#tgMainSheet) — the full withdrawal mechanism
+   lives in the profile; the wallet card keeps no withdraw
+   button and no cap line. The row is built lazily and its
+   box shows only when there is something to withdraw or a
+   withdrawal is pending.
    State arrives through window.__tgBalApply (the tg module's
    applyState pushes every tg response here) and through a
    window.__tonWallet watch for the wallet side. GG-16588F:
@@ -15059,10 +15085,12 @@ ffmsRender();
         if (pv) pv.textContent = (pts === null) ? '—' : String(pts);
       }
     }
-    /* The 🎒 card keeps ONLY the withdrawal row (GG-8D01FC:
-       ONE row for every kind): the box shows when a
-       withdrawal exists to make or is pending. */
-    var box = document.getElementById('tgBalBox');
+    /* GG-76CEA5: the withdrawal row (GG-8D01FC: ONE row for
+       every kind) renders into the MAIN FROG profile sheet's
+       box (#tgMainWdBox) — the box shows when a withdrawal
+       exists to make or is pending. The 🎒 wallet card no
+       longer hosts it. */
+    var box = document.getElementById('tgMainWdBox');
     if (box) {
       var showBox = !!((stars !== null && stars > 0) || starsWd || (gramNano !== null && gramNano > 0) || gramWd || bothWd);
       box.style.display = showBox ? '' : 'none';
@@ -15427,6 +15455,10 @@ ffmsRender();
      (gate passed before we registered), adopt the gate — the
      same catch-up the backgrounds module does. */
   if (document.getElementById('tgAdminPanel')) { botAdmin = true; fetchBotStars(); }
+  /* GG-76CEA5: the hub module calls this when the main-frog
+     panel opens, so the withdrawal row it hosts is painted
+     fresh even if the last state push predates the open. */
+  window.__tgBalRender = render;
   window.__tgBalApply = function(d){
     if (!d || !d.tg) return;
     /* GG-0B7D6A: lives ride the same push — the same d.lives
@@ -18070,7 +18102,7 @@ ffmsRender();
         'Puedes pedir el retiro de tu saldo: se convierte a GRAM a la tasa vigente, con 5% de comisión y un mínimo de 0.1 GRAM.',
         'Los retiros tienen un tope de 5 GRAM por semana entre ambos saldos; los retiros los paga la casa los viernes.',
         'El retiro llega a tu billetera vinculada.',
-        '💸 Con el botón «Retirar» retiras Stars y GRAM juntos en una sola operación: la comisión del 5% se cobra una sola vez.']],
+        '💸 El retiro vive en el perfil de tu rana principal: toca su burbuja 🐸 y con el botón «Retirar» retiras Stars y GRAM juntos en una sola operación — la comisión del 5% se cobra una sola vez. Ahí mismo ves tu retiro en curso y puedes cancelarlo.']],
       ['🌿 Fondo del Pantano', [
         'El fondo se llena con las comisiones del juego: el 5% de los retiros, los 2 ⭐ que sobran de cada duelo PvP, el 2% del precio de las ventas de moskitos, arenas y huevas, y el 5% de las recompensas de la Cueva.',
         'Cada lunes se reparte entre los jugadores que tienen rana (NFT), en el orden del ranking de victorias contra el Rey.',
@@ -18288,7 +18320,7 @@ ffmsRender();
         'You can request a withdrawal of your balance: it converts to GRAM at the current rate, with a 5% fee and a 0.1 GRAM minimum.',
         'Withdrawals are capped at 5 GRAM per week across both balances; withdrawals are paid by the house on Fridays.',
         'Withdrawals land in your linked wallet.',
-        '💸 One «Withdraw» button takes out Stars and GRAM together in a single operation: the 5% fee is charged only once.']],
+        '💸 Withdrawals live in your main frog\u2019s profile: tap its 🐸 bubble and the «Withdraw» button takes out Stars and GRAM together in a single operation — the 5% fee is charged only once. Your pending withdrawal shows there too, and you can cancel it from the same place.']],
       ['🌿 Swamp Fund', [
         'The fund collects the game\u2019s own fees: the 5% withdrawal fee, the 2 ⭐ left over from every PvP duel, 2% of the price of moskito, arena and spawn sales, and 5% of Cave bounties.',
         'Every Monday it is paid out to players who own a frog (NFT), in King-wins ranking order.',
@@ -24746,11 +24778,17 @@ ffmsRender();
    hojita»): portrait + name, the ⭐ XP bar, the 🎯 main-frog
    selector (the free frog + every owned NFT), 🍽️ FEEDING
    (huevas and moskitos burned into XP at the published
-   rates) and the 💸 GRAM withdrawal (the net-of-fee total
-   printed ABOVE the button; the button runs the EXISTING
-   tgGramWithdraw action — the same weekly cap, minimum and
-   5% fee the wallet's flows enforce; no money logic is
-   forked here).
+   rates) and the 💸 WITHDRAWAL. GG-76CEA5: the panel's old
+   GRAM-only button (tgGramWithdraw — it stranded Goliath
+   himself: his 0.104 GRAM nets 0.0989, under the 0.1
+   minimum, while his Stars leg would have cleared it) is
+   GONE; the FULL combined mechanism (tgWithdraw: Stars +
+   GRAM together, one 5% fee, the minimum on the combined
+   net, the weekly cap, the pending state + self-cancel)
+   now lives at the panel's foot — the balances module
+   renders its withdrawal row into #tgMainWdBox and this
+   module only asks it to repaint on panel renders. The 🎒
+   wallet card carries no withdraw button anymore.
 
    XP itself is account-level on the server (p.xp) and is
    PRESENTED as the main frog's. The served face (d.xp:
@@ -24786,9 +24824,6 @@ ffmsRender();
     giftLine: '🎁 ¡Regalo de Nv 2! +200 🥚 y 1 🌸 LILY',
     tutTitle: '🎓 Tutorial', tut1: 'Compra el potenciador tutorial', tut2: 'Combina tus 2 🌸 LILY en la Frogwitch',
     tutBuy: 'Comprar · 100 🥚', tutGo: 'Ir 🧪',
-    wdLine: 'Puedes retirar: ', wdBtn: '💸 Retirar GRAM', wdConfirm: '✔ Confirmar retiro de ',
-    wdNone: 'Sin GRAM para retirar todavía.', wdPending: '⏳ Ya tienes un retiro en curso.',
-    wdOk: '✔ Retiro creado: recibirás ', wdGram: ' GRAM.',
     feedShort: 'No te alcanzan las huevas.', err: 'Algo salió mal — intenta de nuevo.',
     lockBody: ' se desbloquea en el Nv ', lockYou: 'Tú: Nv ',
     f_market: '🛒 El Mercado', f_shop: '🛒 La tienda', f_witch: '🧪 Frogwitch', f_cave: '🏔️ La Cueva',
@@ -24805,9 +24840,6 @@ ffmsRender();
     giftLine: '🎁 Level 2 gift! +200 🥚 and 1 🌸 LILY',
     tutTitle: '🎓 Tutorial', tut1: 'Buy the tutorial boost', tut2: 'Combine your 2 🌸 LILY in the Frogwitch',
     tutBuy: 'Buy · 100 🥚', tutGo: 'Go 🧪',
-    wdLine: 'You can withdraw: ', wdBtn: '💸 Withdraw GRAM', wdConfirm: '✔ Confirm withdrawal of ',
-    wdNone: 'No GRAM to withdraw yet.', wdPending: '⏳ You already have a withdrawal in progress.',
-    wdOk: '✔ Withdrawal created: you will receive ', wdGram: ' GRAM.',
     feedShort: 'Not enough spawn.', err: 'Something went wrong — try again.',
     lockBody: ' unlocks at Lv ', lockYou: 'You: Lv ',
     f_market: '🛒 The Market', f_shop: '🛒 The shop', f_witch: '🧪 Frogwitch', f_cave: '🏔️ The Cave',
@@ -24829,7 +24861,7 @@ ffmsRender();
   var nfts = null;          /* tgNfts items for the linked wallet */
   var nftsWallet = '';
   var lastSentAddr = '';    /* the NFT address last sent to tgMainFrogSet (display form) */
-  var feedBusy = false, wdBusy = false, wdArm = false;
+  var feedBusy = false;
   /* GG-33E1EB Fase 2: giftFlash arms the one-time gift
      celebration line (the granting push sets it; the next
      panel render paints it and clears it); tutBusy is the
@@ -24940,7 +24972,7 @@ ffmsRender();
   /* ---------- the panel ---------- */
   var sheet = byId('tgMainSheet');
   function openSheet(){ if (sheet) { renderPanel(); sheet.classList.add('open'); loadNfts(); } }
-  function closeSheet(){ if (sheet) sheet.classList.remove('open'); wdArm = false; }
+  function closeSheet(){ if (sheet) sheet.classList.remove('open'); }
   if (bubble) bubble.addEventListener('click', openSheet);
   var closeBtn = byId('tgMainClose');
   if (closeBtn) closeBtn.addEventListener('click', closeSheet);
@@ -25037,7 +25069,14 @@ ffmsRender();
     });
     var fhEl = byId('tgMainFeedHuevas'); fhEl.innerHTML = fh;
     fhEl.querySelectorAll('[data-feed-huevas]').forEach(function(b){ b.addEventListener('click', function(){ doFeed({ kind: 'huevas', n: Number(b.getAttribute('data-feed-huevas')) }); }); });
-    var mk = [['madera', Math.floor(Number(ST.moskPalo) || 0), 25], ['plata', Math.floor(Number(ST.moskPlata) || 0), 150], ['brillante', Math.floor(Number(ST.moskBrill) || 0), 1000]];
+    /* GG-642023: the counts ride the push NESTED (tgPublic.mosk
+       = { palo, plata, brill }, tgMoskView) — the same fields
+       the moskitos strip and the wallet surfaces read. This row
+       used to read flat ST.moskPalo / ST.moskPlata /
+       ST.moskBrill, which the state never populates, so every
+       player saw ×0 and the three buttons stayed dead while
+       his record held real moskitos. */
+    var mk = [['madera', Math.floor(Number(ST.mosk && ST.mosk.palo) || 0), 25], ['plata', Math.floor(Number(ST.mosk && ST.mosk.plata) || 0), 150], ['brillante', Math.floor(Number(ST.mosk && ST.mosk.brill) || 0), 1000]];
     var fm = '';
     mk.forEach(function(m){
       fm += '<button type="button" data-feed-mosk="' + m[0] + '"' + (m[1] < 1 || feedBusy ? ' disabled' : '') + '>🦟 ' + escH(m[0]) + ' ×' + m[1] + '<br>+ ' + m[2] + ' XP</button>';
@@ -25046,7 +25085,10 @@ ffmsRender();
     fmEl.querySelectorAll('[data-feed-mosk]').forEach(function(b){ b.addEventListener('click', function(){ doFeed({ kind: 'mosk', code: b.getAttribute('data-feed-mosk') }); }); });
 
     renderTut();
-    renderWd();
+    /* GG-76CEA5: the withdrawal row at the panel's foot is
+       the balances module's — ask it to repaint so its
+       figures/pending state are fresh on every panel render. */
+    if (window.__tgBalRender) { try { window.__tgBalRender(); } catch (e) {} }
   }
 
   /* GG-33E1EB Fase 2: the gift line + the 🎓 Tutorial
@@ -25143,35 +25185,18 @@ ffmsRender();
     }).catch(function(){ feedBusy = false; if (msg) msg.textContent = S('err'); renderPanel(); });
   }
 
-  /* ---------- GRAM withdrawal (the panel's block) ---------- */
-  function wdNetNano(){
-    var gross = Math.max(0, Math.floor(Number(ST && ST.gram) || 0));
-    var fee = Math.floor(gross * 5 / 100);
-    return { gross: gross, net: gross - fee };
-  }
-  function renderWd(){
-    var line = byId('tgMainWdLine'), btn = byId('tgMainWdBtn'), msg = byId('tgMainWdMsg');
-    if (!line || !btn) return;
-    var w = wdNetNano();
-    line.textContent = S('wdLine') + fmtGram(w.net) + ' GRAM';
-    if (ST && (ST.gramWd || ST.bothWd)) { btn.textContent = S('wdPending'); btn.disabled = true; return; }
-    if (w.gross <= 0) { btn.textContent = S('wdBtn'); btn.disabled = true; if (msg && !msg.textContent) msg.textContent = S('wdNone'); return; }
-    btn.disabled = !!wdBusy;
-    btn.textContent = wdArm ? (S('wdConfirm') + fmtGram(w.net) + ' GRAM') : S('wdBtn');
-  }
-  var wdBtn = byId('tgMainWdBtn');
-  if (wdBtn) wdBtn.addEventListener('click', function(){
-    var msg = byId('tgMainWdMsg');
-    if (locked(2)) { openLock('withdraw', 2); return; }
-    if (!wdArm) { wdArm = true; renderWd(); return; }
-    if (wdBusy) return;
-    wdBusy = true; renderWd();
-    call('tgGramWithdraw', {}).then(function(r){
-      wdBusy = false; wdArm = false;
-      if (r && r.ok) { if (msg) msg.textContent = S('wdOk') + fmtGram(r.net) + S('wdGram'); refreshState(); }
-      else { if (msg) msg.textContent = S('err'); renderWd(); }
-    }).catch(function(){ wdBusy = false; wdArm = false; if (msg) msg.textContent = S('err'); renderWd(); });
-  });
+  /* ---------- withdrawal (GG-76CEA5: the balances module's
+     row, hosted by this panel) ----------
+     The panel's own GRAM-only block (tgGramWithdraw behind an
+     arm/confirm button) is REMOVED. The balances module owns
+     the whole mechanism and renders its row into #tgMainWdBox
+     on every state push; renderPanel (below) also asks it to
+     repaint via window.__tgBalRender so the row is fresh the
+     moment the panel opens. The Nv 2 lock on the row's
+     buttons is enforced by this module's LOCKS table entry
+     ('#tgBalWdRow button') through the capture-phase
+     interceptor — which no longer exempts the row just
+     because it sits inside this sheet — and by the server. */
 
   /* ---------- locks ---------- */
   var lockSheet = byId('tgLockSheet');
@@ -25250,7 +25275,14 @@ ffmsRender();
   }
   document.addEventListener('click', function(e){
     if (!ST || isLegacy()) return;
-    if (e.target && e.target.closest && (e.target.closest('#tgMainSheet') || e.target.closest('#tgLockSheet') || e.target.closest('#tgMainBubble'))) return;
+    /* GG-76CEA5: the withdrawal row (#tgBalWdRow) lives
+       INSIDE this sheet now — its buttons keep their Nv 2
+       lock, so the row is lock-checked BEFORE the sheet
+       exemption below; everything else inside the sheet
+       stays exempt (the panel's own handlers gate their
+       features, e.g. the tutorial's Frogwitch jump). */
+    var inWdRow = !!(e.target && e.target.closest && e.target.closest('#tgBalWdRow'));
+    if (!inWdRow && e.target && e.target.closest && (e.target.closest('#tgMainSheet') || e.target.closest('#tgLockSheet') || e.target.closest('#tgMainBubble'))) return;
     var L = lockForEl(e.target);
     if (L) { e.preventDefault(); e.stopPropagation(); openLock(L.f, L.need); }
   }, true);
