@@ -9380,13 +9380,14 @@ function ffpvpCleanFighter(v) {
        plain non-negative integer; absent/invalid -> 0 (the
        default arena, which carries no effect). */
     bg: Math.round(ffpvpNum(o.bg, 0, 100000, 0)),
-    /* GG-01618F: the equipped cosmetic item id rides the
-       descriptor, cleaned against the catalog (an unknown id
-       reads as none). The TG PvP paths OVERRIDE it from the
-       player's own record server-side — a client cannot
-       dress another frog, nor fake an item it does not own.
-       Frames never ride a descriptor: they are personal. */
-    cosmItem: tgCosmOf(o.cosmItem) ? String(o.cosmItem) : null,
+    /* GG-01618F → GG-E75A3F: the equipped AURA id rides the
+       descriptor, cleaned against the catalog (only an
+       aura-anchor id passes; anything else reads as none).
+       The TG PvP paths OVERRIDE it from the player's own
+       record server-side — a client cannot dress another
+       frog, nor fake an aura it does not own. Frames never
+       ride a descriptor: they are personal. */
+    cosmAura: (function () { const c = tgCosmOf(o.cosmAura); return c && c.anchor === 'aura' ? String(o.cosmAura) : null; })(),
   };
 }
 function ffpvpCleanSnapFighter(v) {
@@ -17573,51 +17574,29 @@ function tgArenaRentActive(p, now) {
   if (!(until > Number(now || Date.now()))) return null;
   return { bg, until };
 }
-/* GG-01618F: COSMÉTICOS — 50 cosmetic items (hand-drawn SVG
-   overlays served from cosmetics/<id>.svg), sold by the house
-   for huevas (points, burned — totalPoints never moves) and
-   resold player-to-player on the 'cosm' P2P board (batch 2).
-   Anchors: hat / face / body / aura items share the single
-   ITEM equip slot; frame items have their own FRAME slot
-   (the arena border, personal — never shown to an opponent).
+/* GG-01618F → GG-E75A3F/GG-9F33DE (THE CUT): COSMÉTICOS —
+   Goliath's final direction: NOTHING may ever draw over the
+   NFT's pixels. The 32 wearable overlays (hats / faces /
+   bodies) and the 6 hand-drawn SVG auras of the original
+   50-item catalog are WITHDRAWN. The line is now AURAS —
+   rendered light effects that wrap AROUND the fighter
+   (black-background art, screen-blended behind him, the
+   frog's own pixels untouched) — plus the 12 FRAMES (the
+   arena border, personal — never shown to an opponent).
+   Sold by the house for huevas (points, burned —
+   totalPoints never moves) and resold player-to-player on
+   the 'cosm' P2P board. Anchors: 'aura' items share the
+   single AURA equip slot; 'frame' items the FRAME slot.
    Tiers price off the panel keys cosmPriceCommon /
-   cosmPriceRare / cosmPriceEpic. Tier assignment (Goliath's
-   call delegated to the build): signature pieces épico
-   (corona, grinch, calavera, armadura, teatro, oro,
-   puños-fuego), the flashy mid set raro, the rest común. */
+   cosmPriceRare / cosmPriceEpic. The one-time migration
+   (tgAdminCosmCutAura1) refunds withdrawn wearables at
+   their tier price and maps the old auras onto the new
+   set (TG_COSM_AURA_MAP below). */
 const TG_COSMETICS = [
-  { id: 'santa', es: 'Gorro de Santa', en: 'Santa Hat', anchor: 'hat', tier: 'rare' },
-  { id: 'vaquero', es: 'Sombrero Vaquero', en: 'Cowboy Hat', anchor: 'hat', tier: 'rare' },
-  { id: 'corona', es: 'Corona Dorada', en: 'Golden Crown', anchor: 'hat', tier: 'epic' },
-  { id: 'gorra', es: 'Gorra al Revés', en: 'Backwards Cap', anchor: 'hat', tier: 'common' },
-  { id: 'vikingo', es: 'Casco Vikingo', en: 'Viking Helmet', anchor: 'hat', tier: 'rare' },
-  { id: 'boina', es: 'Boina', en: 'Beret', anchor: 'hat', tier: 'common' },
-  { id: 'chistera', es: 'Chistera', en: 'Top Hat', anchor: 'hat', tier: 'rare' },
-  { id: 'conejo', es: 'Orejas de Conejo', en: 'Bunny Ears', anchor: 'hat', tier: 'common' },
-  { id: 'pirata', es: 'Sombrero Pirata', en: 'Pirate Hat', anchor: 'hat', tier: 'rare' },
-  { id: 'chef', es: 'Gorro de Chef', en: 'Chef Hat', anchor: 'hat', tier: 'common' },
-  { id: 'halo', es: 'Aureola', en: 'Angel Halo', anchor: 'hat', tier: 'common' },
-  { id: 'cuernos', es: 'Cuernos de Diablo', en: 'Devil Horns', anchor: 'hat', tier: 'common' },
-  { id: 'payaso', es: 'Máscara de Payaso', en: 'Clown Mask', anchor: 'face', tier: 'common' },
-  { id: 'luchador', es: 'Máscara de Luchador', en: 'Wrestler Mask', anchor: 'face', tier: 'rare' },
-  { id: 'calavera', es: 'Máscara de Calavera', en: 'Skull Mask', anchor: 'face', tier: 'epic' },
-  { id: 'ninja', es: 'Máscara Ninja', en: 'Ninja Mask', anchor: 'face', tier: 'rare' },
-  { id: 'gafas', es: 'Gafas de Sol', en: 'Sunglasses', anchor: 'face', tier: 'common' },
-  { id: 'monoculo', es: 'Monóculo', en: 'Monocle', anchor: 'face', tier: 'common' },
-  { id: 'heroe', es: 'Antifaz de Héroe', en: 'Hero Mask', anchor: 'face', tier: 'common' },
-  { id: 'enojado', es: 'Mirada Enfadada', en: 'Angry Look', anchor: 'face', tier: 'common' },
-  { id: 'estrella', es: 'Gafas de Estrella', en: 'Star Glasses', anchor: 'face', tier: 'rare' },
-  { id: 'antifaz', es: 'Antifaz de Gala', en: 'Masquerade Mask', anchor: 'face', tier: 'rare' },
-  { id: 'traje-payaso', es: 'Traje de Payaso', en: 'Clown Outfit', anchor: 'body', tier: 'rare' },
-  { id: 'grinch', es: 'Traje de Grinch', en: 'Grinch Suit', anchor: 'body', tier: 'epic' },
-  { id: 'vampiro', es: 'Capa de Vampiro', en: 'Vampire Cape', anchor: 'body', tier: 'rare' },
-  { id: 'corbata', es: 'Corbata Elegante', en: 'Smart Tie', anchor: 'body', tier: 'common' },
-  { id: 'cadena', es: 'Cadena de Oro', en: 'Gold Chain', anchor: 'body', tier: 'common' },
-  { id: 'guantes-boxeo', es: 'Guantes de Boxeo', en: 'Boxing Gloves', anchor: 'body', tier: 'common' },
-  { id: 'guantes-oro', es: 'Guantes de Oro', en: 'Golden Gloves', anchor: 'body', tier: 'rare' },
-  { id: 'armadura', es: 'Armadura de Caballero', en: 'Knight Armor', anchor: 'body', tier: 'epic' },
-  { id: 'hawaiana', es: 'Camisa Hawaiana', en: 'Hawaiian Shirt', anchor: 'body', tier: 'common' },
-  { id: 'esmoquin', es: 'Esmoquin', en: 'Tuxedo', anchor: 'body', tier: 'rare' },
+  { id: 'aura-fuego', es: 'Aura de Fuego', en: 'Fire Aura', anchor: 'aura', tier: 'rare' },
+  { id: 'aura-viento', es: 'Aura de Viento', en: 'Wind Aura', anchor: 'aura', tier: 'common' },
+  { id: 'aura-estrellas', es: 'Aura de Estrellas', en: 'Star Aura', anchor: 'aura', tier: 'rare' },
+  { id: 'aura-magia', es: 'Aura de Magia', en: 'Magic Aura', anchor: 'aura', tier: 'epic' },
   { id: 'teatro', es: 'Marco Teatro', en: 'Theater Frame', anchor: 'frame', tier: 'epic' },
   { id: 'espinas', es: 'Marco de Espinas', en: 'Thorn Frame', anchor: 'frame', tier: 'common' },
   { id: 'llamas', es: 'Marco de Llamas', en: 'Flame Frame', anchor: 'frame', tier: 'rare' },
@@ -17630,13 +17609,27 @@ const TG_COSMETICS = [
   { id: 'lava', es: 'Marco de Lava', en: 'Lava Frame', anchor: 'frame', tier: 'rare' },
   { id: 'nieve', es: 'Marco de Nieve', en: 'Snow Frame', anchor: 'frame', tier: 'common' },
   { id: 'jungla', es: 'Marco Jungla', en: 'Jungle Frame', anchor: 'frame', tier: 'rare' },
-  { id: 'brillo-oro', es: 'Brillo Dorado', en: 'Golden Glow', anchor: 'aura', tier: 'rare' },
-  { id: 'puños-fuego', es: 'Puños de Fuego', en: 'Fire Fists', anchor: 'aura', tier: 'epic' },
-  { id: 'rayos', es: 'Aura de Rayos', en: 'Lightning Aura', anchor: 'aura', tier: 'rare' },
-  { id: 'petalos', es: 'Pétalos', en: 'Petals', anchor: 'aura', tier: 'common' },
-  { id: 'burbujas', es: 'Burbujas', en: 'Bubbles', anchor: 'aura', tier: 'common' },
-  { id: 'sombra', es: 'Aura de Sombra', en: 'Shadow Aura', anchor: 'aura', tier: 'common' },
 ];
+/* GG-E75A3F: the WITHDRAWN catalog, snapshotted for the
+   one-time migration — every wearable's tier (its refund
+   price) and the old-aura → new-aura map. An old aura whose
+   target the player already owns after mapping refunds at
+   its own tier price instead of duplicating. */
+const TG_COSM_OLD_TIERS = {
+  santa: 'rare', vaquero: 'rare', corona: 'epic', gorra: 'common', vikingo: 'rare', boina: 'common',
+  chistera: 'rare', conejo: 'common', pirata: 'rare', chef: 'common', halo: 'common', cuernos: 'common',
+  payaso: 'common', luchador: 'rare', calavera: 'epic', ninja: 'rare', gafas: 'common', monoculo: 'common',
+  heroe: 'common', enojado: 'common', estrella: 'rare', antifaz: 'rare',
+  'traje-payaso': 'rare', grinch: 'epic', vampiro: 'rare', corbata: 'common', cadena: 'common',
+  'guantes-boxeo': 'common', 'guantes-oro': 'rare', armadura: 'epic', hawaiana: 'common', esmoquin: 'rare',
+  'brillo-oro': 'rare', 'puños-fuego': 'epic', rayos: 'rare', petalos: 'common', burbujas: 'common', sombra: 'common',
+};
+const TG_COSM_AURA_MAP = {
+  'puños-fuego': 'aura-fuego',
+  petalos: 'aura-viento', burbujas: 'aura-viento',
+  'brillo-oro': 'aura-estrellas',
+  rayos: 'aura-magia', sombra: 'aura-magia',
+};
 const TG_COSM_BY_ID = {};
 for (const c of TG_COSMETICS) TG_COSM_BY_ID[c.id] = c;
 function tgCosmOf(id) { return TG_COSM_BY_ID[String(id || '')] || null; }
@@ -17658,18 +17651,22 @@ function tgCosmOwned(p) {
   return out;
 }
 /* The standing equip, validated against ownership + slot:
-   item slot takes hat/face/body/aura, frame slot frames
-   only; anything stale reads as null. */
+   the AURA slot takes aura-anchor items only, the FRAME
+   slot frames only; anything stale reads as null. A
+   pre-cut record's legacy `item` field still reads when it
+   names a NEW aura (the migration rewrites records to
+   { aura, frame }; withdrawn ids never validate). */
 function tgCosmEquipOf(p) {
   const owned = tgCosmOwned(p);
   const eq = (p && p.cosmEquip && typeof p.cosmEquip === 'object') ? p.cosmEquip : {};
-  let item = String(eq.item || '') || null;
+  let aura = String(eq.aura || '') || null;
+  if (!aura) { const legacy = String(eq.item || '') || null; if (legacy) aura = legacy; }
   let frame = String(eq.frame || '') || null;
-  const ci = item ? tgCosmOf(item) : null;
-  if (!ci || ci.anchor === 'frame' || !owned.includes(item)) item = null;
+  const ca = aura ? tgCosmOf(aura) : null;
+  if (!ca || ca.anchor !== 'aura' || !owned.includes(aura)) aura = null;
   const cf = frame ? tgCosmOf(frame) : null;
   if (!cf || cf.anchor !== 'frame' || !owned.includes(frame)) frame = null;
-  return { item, frame };
+  return { aura, frame };
 }
 /* ================= NIVELES Y XP (GG-33E1EB Fase 1 + GG-3982A7) =================
    Goliath's progressive-discovery system ("Contruyelo"): a
@@ -17953,11 +17950,11 @@ async function tgLadderRows() {
            (null when none / expired) — the page renders the
            localized preset name beside the row's name. */
         title: (function () { const t = tgTitleActive(p, now); return t ? t.key : null; })(),
-        /* GG-01618F: the player's equipped cosmetic ITEM id
-           (null when none) — the ranking renders its mini
+        /* GG-01618F → GG-E75A3F: the player's equipped AURA
+           id (null when none) — the ranking renders its mini
            icon + name beside the player's name. The frame
            never ships: frames are personal. */
-        cosmItem: tgCosmEquipOf(p).item,
+        cosmAura: tgCosmEquipOf(p).aura,
         /* A stale-cycle record shows 0 spendable points (the
            monthly zeroing) even before its owner acts again. */
         points: String(p.cycle || '') === cycId ? Number(p.points || 0) : 0,
@@ -20633,7 +20630,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'xp1-1';
+const TG_PVP_BUILD = 'aura1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -21288,13 +21285,14 @@ async function tgGhostDescriptor(defP, now) {
   core.evolved = evolved;
   core.evoColor = evolved ? String(evo.color || '') : '';
   core.eq = agg.eq;
-  /* GG-01618F: the defender's equipped cosmetic rides the
-     descriptor (server-authoritative, off his own record):
-     the ITEM renders on his frog in the ghost fight. The
-     FRAME ships for completeness — the page never renders
-     a defender's frame (frames are personal). */
+  /* GG-01618F → GG-E75A3F: the defender's equipped AURA
+     rides the descriptor (server-authoritative, off his
+     own record): the aura wraps his frog in the ghost
+     fight. The FRAME ships for completeness — the page
+     never renders a defender's frame (frames are
+     personal). */
   const dEq = tgCosmEquipOf(defP);
-  core.cosmItem = dEq.item;
+  core.cosmAura = dEq.aura;
   core.cosmFrame = dEq.frame;
   return { descriptor: core };
 }
@@ -22865,7 +22863,7 @@ export async function tgHandler(req, res) {
       /* GG-01618F: the responder's cosmetic is server-set
          from HIS OWN record's equip — the descriptor value
          the client sent is never trusted. */
-      { const pB = await tgGetPlayer(uid); if (fighterB) fighterB.cosmItem = pB ? tgCosmEquipOf(pB).item : null; }
+      { const pB = await tgGetPlayer(uid); if (fighterB) fighterB.cosmAura = pB ? tgCosmEquipOf(pB).aura : null; }
       if (await tgPvpFighterBlocked(uid, fighterB, tgTonRaw(String(body.fighterAddr || '')))) {
         await packPipeline([['DEL', tgKey('pvpaccept:' + ch.id)]]);
         return res.status(409).json({ ok: false, error: 'fighter_not_loaded', code: 'fighter_not_loaded', challenge: tgPvpPublicCh(ch, uid) });
@@ -22976,7 +22974,7 @@ export async function tgHandler(req, res) {
         /* GG-01618F: the joiner's cosmetic is server-set
            from HIS OWN record's equip, like the responder's
            at tgPvpRespond — never from the sent descriptor. */
-        if (f) { const meC = await tgGetPlayer(uid); f.cosmItem = meC ? tgCosmEquipOf(meC).item : null; }
+        if (f) { const meC = await tgGetPlayer(uid); f.cosmAura = meC ? tgCosmEquipOf(meC).aura : null; }
         if (f) { if (String(uid) === String(m.a)) m.aFighter = f; else m.bFighter = f; }
         /* GG-C6C750: the joiner's client build tag, stored on
            the match next to the challenged's (posted at
@@ -25253,9 +25251,9 @@ export async function tgHandler(req, res) {
     }
 
     /* Equip / unequip: an owned item goes into ITS slot
-       (frame-anchor items into the frame slot, everything
-       else into the item slot); itemId null + slot unequips
-       that slot. Unowned items refuse (cosm_not_owned). */
+       (frame-anchor items into the frame slot, auras into
+       the aura slot); itemId null + slot unequips that
+       slot. Unowned items refuse (cosm_not_owned). */
     if (action === 'tgCosmEquip') {
       const rawId = body.itemId;
       const now = Date.now();
@@ -25265,7 +25263,7 @@ export async function tgHandler(req, res) {
       const s = await tgGetState(uid);
       const eq = tgCosmEquipOf(p);
       if (rawId === null || rawId === undefined || String(rawId || '') === '') {
-        const slot = String(body.slot || '') === 'frame' ? 'frame' : 'item';
+        const slot = String(body.slot || '') === 'frame' ? 'frame' : 'aura';
         eq[slot] = null;
         p.cosmEquip = eq;
         await tgSavePlayer(p);
@@ -25276,7 +25274,7 @@ export async function tgHandler(req, res) {
       if (!tgCosmOwned(p).includes(item.id)) {
         return res.status(403).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not owned', code: 'cosm_not_owned' });
       }
-      if (item.anchor === 'frame') eq.frame = item.id; else eq.item = item.id;
+      if (item.anchor === 'frame') eq.frame = item.id; else eq.aura = item.id;
       p.cosmEquip = eq;
       await tgSavePlayer(p);
       return res.status(200).json({ ...(await tgPublic(p, s, '')), cosmEquipNow: eq });
@@ -25315,7 +25313,7 @@ export async function tgHandler(req, res) {
         return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'item not owned', code: 'cosm_not_owned' });
       }
       const eqNow = tgCosmEquipOf(p);
-      if (eqNow.item === item.id || eqNow.frame === item.id) {
+      if (eqNow.aura === item.id || eqNow.frame === item.id) {
         return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'unequip it first / quítalo primero', code: 'cosm_equipped' });
       }
       const nx = await packPipeline([['SET', tgKey('cosmsell:' + uid + ':' + sellId), '1', 'NX', 'EX', '86400']]);
@@ -25392,6 +25390,117 @@ export async function tgHandler(req, res) {
         .sort((a, b) => (Number(b.soldAt) || 0) - (Number(a.soldAt) || 0))
         .map(tgCosmMktMineView);
       return res.status(200).json({ ok: true, tg: true, mine, bought });
+    }
+
+    /* ================= EL CORTE DE COSMÉTICOS (GG-E75A3F + GG-9F33DE) =================
+       Owner-only, ONE-TIME migration to the auras+frames
+       catalog. Idempotent PER RECORD via the cosmMigV2
+       stamp: a record already stamped is never touched
+       again, so re-running the action is a no-op for
+       finished records (and safe to re-run after a partial
+       pass). Steps, in order:
+       (1) every LIVE 'cosm' board listing whose item is
+           WITHDRAWN (a wearable or an old aura) is cancelled
+           and its escrowed item returns to the seller's raw
+           inventory — no item is left stuck in escrow, and
+           the seller's record is then migrated uniformly in
+           step (2) (listings of frames / new auras are NOT
+           touched: they stay live);
+       (2) every player record: each owned wearable is
+           removed and refunded at its tier price (points —
+           the same balance the house shop burned; totalPoints
+           never moves); each old aura maps to its new aura
+           (TG_COSM_AURA_MAP) or, when the target is already
+           owned after mapping, refunds at its tier price
+           instead of duplicating; frames and new auras are
+           kept as-is. The equip is rewritten to { aura,
+           frame }: a withdrawn equipped wearable clears, an
+           equipped old aura follows its map, an equipped
+           frame stays when still owned.
+       The run's report is stored at tg:cosmmig:aura1 (with
+       a runs counter) and returned. */
+    if (action === 'tgAdminCosmCutAura1') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const now = Date.now();
+      const prices = await tgGetPrices();
+      const rep = {
+        at: now, playersProcessed: 0, playersChanged: 0,
+        wearablesRemoved: 0, huevasRefunded: 0,
+        aurasMapped: 0, duplicatesRefunded: 0, dupHuevasRefunded: 0,
+        listingsCancelled: 0, escrowReturned: 0,
+      };
+      /* (1) escrow first */
+      const listings = await tgCosmMktAll();
+      for (const l of listings) {
+        if (!l || l.status !== 'live') continue;
+        const itemId = String(l.itemId || '');
+        if (!TG_COSM_OLD_TIERS[itemId]) continue;
+        const sp = await tgGetPlayer(String(l.sellerId));
+        l.status = 'cancelled';
+        l.cancelledAt = now;
+        l.migNote = 'GG-E75A3F';
+        await tgCosmMktSave(l);
+        rep.listingsCancelled++;
+        if (sp) {
+          const raw = Array.isArray(sp.cosmetics) ? sp.cosmetics.map((v) => String(v || '')) : [];
+          if (!raw.includes(itemId)) { raw.push(itemId); rep.escrowReturned++; }
+          sp.cosmetics = raw;
+          await tgSavePlayer(sp);
+        }
+      }
+      /* (2) every player record, exactly once each */
+      const rows = await tgAllPlayers();
+      for (const row of rows) {
+        const rec = row && row.rec;
+        if (!rec || typeof rec !== 'object') continue;
+        if (rec.cosmMigV2) continue;
+        rep.playersProcessed++;
+        if (!rec.id) rec.id = row.id;
+        const rawOwned = Array.isArray(rec.cosmetics) ? rec.cosmetics.map((v) => String(v || '')) : [];
+        const kept = [];
+        let refund = 0, changed = false;
+        for (const id of rawOwned) {
+          if (tgCosmOf(id)) { if (!kept.includes(id)) kept.push(id); continue; }
+          const tier = TG_COSM_OLD_TIERS[id];
+          if (!tier) { changed = true; continue; } /* an id that never was a cosmetic: dropped */
+          const target = TG_COSM_AURA_MAP[id];
+          if (target) {
+            if (kept.includes(target)) {
+              const rp = tgCosmTierPrice(prices, tier);
+              refund += rp; rep.duplicatesRefunded++; rep.dupHuevasRefunded += rp; changed = true;
+            } else {
+              kept.push(target); rep.aurasMapped++; changed = true;
+            }
+          } else {
+            const rp = tgCosmTierPrice(prices, tier);
+            refund += rp; rep.wearablesRemoved++; rep.huevasRefunded += rp; changed = true;
+          }
+        }
+        if (refund > 0) rec.points = Math.max(0, Math.floor(Number(rec.points) || 0)) + refund;
+        /* the equip, rewritten to { aura, frame } */
+        const eqOld = (rec.cosmEquip && typeof rec.cosmEquip === 'object') ? rec.cosmEquip : {};
+        let nAura = String(eqOld.aura || '') || null;
+        if (!nAura) {
+          const legacyItem = String(eqOld.item || '') || null;
+          if (legacyItem) nAura = TG_COSM_AURA_MAP[legacyItem] || (tgCosmOf(legacyItem) && tgCosmOf(legacyItem).anchor === 'aura' ? legacyItem : null);
+        }
+        if (!nAura || !kept.includes(nAura)) nAura = null;
+        let nFrame = String(eqOld.frame || '') || null;
+        if (!nFrame || !kept.includes(nFrame)) nFrame = null;
+        const eqBefore = JSON.stringify(rec.cosmEquip || null);
+        rec.cosmetics = kept;
+        rec.cosmEquip = { aura: nAura, frame: nFrame };
+        if (JSON.stringify(rec.cosmEquip) !== eqBefore) changed = true;
+        if (rawOwned.join(',') !== kept.join(',')) changed = true;
+        rec.cosmMigV2 = now;
+        await tgSavePlayer(rec);
+        if (changed) rep.playersChanged++;
+      }
+      const prevOut = await packPipeline([['GET', tgKey('cosmmig:aura1')]]);
+      let runs = 1;
+      try { const prev = JSON.parse((prevOut && prevOut[0] && prevOut[0].result) || 'null'); if (prev && prev.runs) runs = Math.floor(Number(prev.runs) || 0) + 1; } catch (e) { /* first run */ }
+      await packPipeline([['SET', tgKey('cosmmig:aura1'), JSON.stringify({ ...rep, runs })]]);
+      return res.status(200).json({ ok: true, tg: true, applied: true, report: { ...rep, runs } });
     }
 
     /* ================= UTILITY ACTIONS (GG-D907D5 batch 2) =================
