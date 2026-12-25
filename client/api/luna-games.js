@@ -14491,6 +14491,144 @@ async function tgBotAnnounceMark(body, now) {
   }
   return { ok: false, error: 'bad result' };
 }
+/* GG-41A0D2 (Goliath): OWNER WITHDRAWAL ALERTS — every time
+   a player CREATES a withdrawal request (any of the three
+   kinds: tgStarsWithdraw / tgGramWithdraw / the combined
+   tgWithdraw), the owner gets a bot DM with the desk facts
+   (who, what legs, fee, the NET to pay, the destination
+   wallet) so no request ever sits 'pending' unnoticed —
+   the GG-B127D6 lesson (Berserk's #6 waited because the
+   owner never saw it arrive). The architecture mirrors
+   tgBotAnnounce exactly: the API owns the queue
+   (tg:wdnotif:<wdId> records, written NX at creation —
+   the withdrawal id is the dedupe key, so a replayed or
+   re-entered create can never queue a second alert) and
+   the bot owns only the DM send over the same
+   x-tg-bot-token channel (tgBotWdNotify). The text is
+   composed HERE, at queue time, off the committed record —
+   the bot posts it as-is. Queueing NEVER throws and never
+   delays the creation: a failed queue is a log line and
+   the withdrawal stands (tgAnnounceQueue's discipline).
+   Cancels and mark-paids queue NOTHING — this is a
+   creation alert only. The owner's own withdrawals alert
+   too (his desk record like any other — no special case). */
+const TG_WDNOTIF_CAP = 20;
+function tgWdGramStr(nano) {
+  /* The payout channel post's display discipline: GRAM at
+     6-decimal rounding, trailing zeros trimmed by String. */
+  return String(Math.round((Number(nano || 0) / 1e9) * 1e6) / 1e6);
+}
+function tgWdWalletShort(wallet) {
+  const w = String(wallet || '');
+  return w.length > 14 ? w.slice(0, 6) + '…' + w.slice(-4) : w;
+}
+function tgWdNotifyText(kind, wd) {
+  const no = Math.floor(Number(wd.wdNo) || 0);
+  const name = String(wd.name || '').trim().slice(0, 64) || 'Un jugador';
+  const feePct = Math.round((Number(wd.feePct) || 0) * 100) / 100;
+  let tipo, legs;
+  if (kind === 'stars') {
+    tipo = '⭐ Solo estrellas';
+    legs = '⭐ ' + Math.floor(Number(wd.stars) || 0) + ' estrellas (bruto ' + tgWdGramStr(wd.grossNano) + ' GRAM)';
+  } else if (kind === 'gram') {
+    tipo = '💎 Solo GRAM';
+    legs = '💎 Bruto: ' + tgWdGramStr(wd.grossNano) + ' GRAM';
+  } else {
+    tipo = 'Combinado (⭐ + 💎)';
+    legs = '⭐ ' + Math.floor(Number(wd.stars) || 0) + ' estrellas + 💎 ' + tgWdGramStr(wd.gramNano) + ' GRAM (bruto total ' + tgWdGramStr(wd.grossNano) + ' GRAM)';
+  }
+  return '💸 Nueva solicitud de retiro' + (no > 0 ? ' #' + no : '')
+    + '\n👤 ' + name + ' (ID ' + String(wd.tgId || '') + ')'
+    + '\nTipo: ' + tipo
+    + '\n' + legs
+    + '\nComisión (' + feePct + '%): ' + tgWdGramStr(wd.feeNano) + ' GRAM'
+    + '\n✅ Neto a pagar: ' + tgWdGramStr(wd.netNano) + ' GRAM'
+    + '\n👛 ' + tgWdWalletShort(wd.wallet)
+    + '\nPágalo desde la pestaña 💰 Pagos del panel.';
+}
+/* Queue the owner's alert for a freshly committed
+   withdrawal record. NX on the record key is the dedupe.
+   NEVER throws. */
+async function tgWdNotifyQueue(kind, wd) {
+  try {
+    const id = String((wd && wd.id) || '');
+    if (!id || !['stars', 'gram', 'both'].includes(kind)) return;
+    const rec = {
+      id, kind, wdNo: Math.floor(Number(wd.wdNo) || 0),
+      tgId: String(wd.tgId || ''), name: String(wd.name || ''),
+      text: tgWdNotifyText(kind, wd),
+      status: 'pending', created: Date.now(), sentAt: 0,
+    };
+    await packPipeline([['SET', tgKey('wdnotif:' + id), JSON.stringify(rec), 'NX']]);
+  } catch (e) { console.error('wd notify queue failed:', e && e.message); }
+}
+async function tgWdNotifGet(id) {
+  const out = await packPipeline([['GET', tgKey('wdnotif:' + id)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  return null;
+}
+async function tgWdNotifSave(rec) {
+  await packPipeline([['SET', tgKey('wdnotif:' + rec.id), JSON.stringify(rec)]]);
+  return rec;
+}
+async function tgWdNotifAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('wdnotif:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the queue */ }
+    }
+  }
+  return rows;
+}
+async function tgBotWdNotifyDue(now) {
+  const rows = await tgWdNotifAll();
+  rows.sort((a, b) => (Number(a.created) || 0) - (Number(b.created) || 0));
+  const items = [];
+  for (const rec of rows) {
+    if (!rec || rec.status !== 'pending') continue;
+    items.push({ key: rec.id, kind: rec.kind, wdNo: rec.wdNo, text: rec.text });
+    if (items.length >= TG_WDNOTIF_CAP) break;
+  }
+  return { ok: true, items };
+}
+async function tgBotWdNotifyMark(body, now) {
+  const at = Number(now || Date.now());
+  const key = String((body && body.key) || '');
+  if (!/^[A-Za-z0-9]{6,40}$/.test(key)) return { ok: false, error: 'bad key' };
+  const rec = await tgWdNotifGet(key);
+  if (!rec) return { ok: false, error: 'not found' };
+  const result = String((body && body.result) || '');
+  if (result === 'failed') {
+    /* A transient failure records NOTHING — the alert
+       returns on the next due pass; the bot's pass
+       throttle is the storm guard (tgBotNotifyMark's
+       discipline). */
+    return { ok: true };
+  }
+  if (result === 'sent' || result === 'blocked') {
+    if (rec.status === 'pending') {
+      rec.status = result; rec.sentAt = at;
+      await tgWdNotifSave(rec);
+    }
+    return { ok: true };
+  }
+  return { ok: false, error: 'bad result' };
+}
 /* GG-D45C20: a minimal TON cell writer — just enough to build
    the NFT collection's op-1 mint body server-side for the
    owner's TonConnect signing (tgAdminMintTx). Plain bit
@@ -20848,7 +20986,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'panel1-1';
+const TG_PVP_BUILD = 'wdnotify1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -22717,6 +22855,24 @@ export async function tgHandler(req, res) {
       return res.status(400).json({ ok: false, error: 'bad op' });
     }
 
+    /* GG-41A0D2: the bot's owner withdrawal-alert relay —
+       same bot-token-only authentication as tgBotAnnounce.
+       Ops: 'due' answers the pending creation alerts
+       (oldest first, the composed Spanish text riding on
+       each); 'mark' records what the bot did with one
+       (sent / blocked / failed). The bot DMs the OWNER
+       only — no group post, no player copy. */
+    if (action === 'tgBotWdNotify') {
+      if (!tgBotTokenOk(req, token)) return res.status(401).json({ ok: false, error: 'bad bot token' });
+      const op = String(body.op || '');
+      if (op === 'due') return res.status(200).json(await tgBotWdNotifyDue(Date.now()));
+      if (op === 'mark') {
+        const r = await tgBotWdNotifyMark(body, Date.now());
+        return res.status(r.ok ? 200 : 400).json(r);
+      }
+      return res.status(400).json({ ok: false, error: 'bad op' });
+    }
+
     /* GG-EC7841: the bot's DIOS SAPO broadcast relay — same
        bot-token-only authentication. 'due' answers the oldest
        pending all-player DM wave (text, Bóveda deep link and
@@ -24051,6 +24207,9 @@ export async function tgHandler(req, res) {
       tgCycleTouch(p, Date.now());
       await tgSavePlayer(p);
       await packPipeline([['SET', tgKey('starswd:' + wd.id), JSON.stringify(wd)]]);
+      /* GG-41A0D2: the owner's creation alert queues off
+         the committed record (never throws). */
+      await tgWdNotifyQueue('stars', wd);
       /* GG-B505E8: the fee, in the currency withdrawn (Stars):
          want x pct, in milli-Stars with the same micro-percent
          floor discipline (want x feeMicro / 100000). */
@@ -24138,6 +24297,9 @@ export async function tgHandler(req, res) {
       tgCycleTouch(p, Date.now());
       await tgSavePlayer(p);
       await packPipeline([['SET', tgKey('gramwd:' + wd.id), JSON.stringify(wd)]]);
+      /* GG-41A0D2: the owner's creation alert queues off
+         the committed record (never throws). */
+      await tgWdNotifyQueue('gram', wd);
       /* GG-B505E8: the fee (GRAM nanograms) converts to
          milli-Stars at the live rate as it enters the fund. */
       await tgSwampAccrue('wd:' + wd.id, tgSwampMilliFromNano(Number(amt.feeNano), prices), feeFor.evo ? 'evoWd' : 'wd');
@@ -24244,6 +24406,9 @@ export async function tgHandler(req, res) {
       tgCycleTouch(p, Date.now());
       await tgSavePlayer(p);
       await packPipeline([['SET', tgKey('bothwd:' + wd.id), JSON.stringify(wd)]]);
+      /* GG-41A0D2: the owner's creation alert queues off
+         the committed record (never throws). */
+      await tgWdNotifyQueue('both', wd);
       /* The combined fee enters the Swamp Fund once, in
          milli-Stars at the live rate — the GRAM leg's
          conversion discipline (GG-B505E8). */
