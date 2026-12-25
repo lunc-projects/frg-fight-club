@@ -17409,6 +17409,13 @@ function tgBlankPlayer(id, now) {
        ledger (the GRAM route's paid figure is in GRAM, the
        Stars routes' in whole Stars). */
     vip: null,
+    /* GG-33E1EB: NIVELES Y XP — the XP record ({ total,
+       legacy, nftFloor }) and the MAIN FROG designation
+       ({ kind:'free' } | { kind:'nft', addr }); both null on
+       records born before the system existed — tgXpNorm /
+       tgMainFrogOf normalize at read (legacy derives from
+       the record's own `created`). */
+    xp: null, mainFrog: null,
     /* DIOS SAPO: the player's Dios Sapo fragment pieces
        (whole numbers 1..100) — a MIRROR of the world ledger
        (tg:diossapo), which is the single truth; every Dios
@@ -17431,6 +17438,10 @@ async function tgGetPlayer(id) {
       if (p.gramEarned === null || p.gramEarned === undefined || !Number.isFinite(Number(p.gramEarned))) {
         p.gramEarned = Math.max(0, Math.floor(Number(p.gram) || 0));
       }
+      /* GG-33E1EB: the XP record normalizes at the same load
+         — a pre-launch record is stamped veteran (legacy)
+         here, from its own `created` (see tgXpNorm). */
+      tgXpNorm(p);
       return p;
     } catch (e) { /* fall through */ }
   }
@@ -17660,6 +17671,126 @@ function tgCosmEquipOf(p) {
   if (!cf || cf.anchor !== 'frame' || !owned.includes(frame)) frame = null;
   return { item, frame };
 }
+/* ================= NIVELES Y XP (GG-33E1EB Fase 1 + GG-3982A7) =================
+   Goliath's progressive-discovery system ("Contruyelo"): a
+   NEW player starts at Nv 1 with only the fights visible and
+   UNLOCKS the game's systems as his MAIN FROG earns XP —
+   fighting (this surface counts it, never the page) and
+   FEEDING (huevas and moskitos burned into XP). Locked
+   features stay VISIBLE on the page, dimmed with their
+   level; the server gates below are the enforcement.
+   GRANDFATHERING: every record created before the launch
+   instant is a VETERAN (legacy) — effective level 10, no
+   gate ever applies, nobody loses access to anything. The
+   legacy verdict derives from the record's own `created`,
+   so it needs no migration: tgXpNorm stamps it the first
+   time any post-launch code touches the record.
+   XP is stored ACCOUNT-level on p.xp and PRESENTED as the
+   main frog's (p.mainFrog — the free frog by default, or a
+   designated owned NFT): the frog is the face of the
+   progress, the account is its store. */
+const TG_XP_LAUNCH_MS = 1798159500000; /* 2026-12-25T00:45:00Z — records created before this instant are veterans */
+const TG_XP_THRESHOLDS = [0, 100, 250, 475, 815, 1325, 2090, 3240, 4965, 7565]; /* cumulative XP at which levels 1..10 begin */
+const TG_XP_NFT_FLOOR = 815; /* owning a fighter NFT lifts a non-veteran to the Nv 5 threshold, once */
+const TG_XP_FIGHT_WIN = 15, TG_XP_FIGHT_LOSS = 5, TG_XP_KING_WIN = 50, TG_XP_GHOST_WIN = 10, TG_XP_PVP_WIN = 30, TG_XP_CAVE_STAY = 40;
+const TG_XP_FEED_MOSK = { madera: 25, plata: 150, brillante: 1000 }; /* one moskito of the kind, burned */
+const TG_XP_FEED_MOSK_FIELD = { madera: 'moskPalo', plata: 'moskPlata', brillante: 'moskBrill' };
+function tgXpNorm(p) {
+  if (!p) return { total: 0, legacy: false, nftFloor: false };
+  if (!p.xp || typeof p.xp !== 'object') {
+    const created = Math.floor(Number(p.created) || 0);
+    p.xp = { total: 0, legacy: created > 0 && created < TG_XP_LAUNCH_MS, nftFloor: false };
+  } else {
+    p.xp.total = Math.max(0, Math.floor(Number(p.xp.total) || 0));
+    p.xp.legacy = !!p.xp.legacy;
+    p.xp.nftFloor = !!p.xp.nftFloor;
+  }
+  return p.xp;
+}
+function tgXpLevel(total) {
+  const t = Math.max(0, Math.floor(Number(total) || 0));
+  let lv = 1;
+  for (let i = 0; i < TG_XP_THRESHOLDS.length; i++) if (t >= TG_XP_THRESHOLDS[i]) lv = i + 1;
+  return Math.min(10, lv);
+}
+function tgXpEffLevel(p) {
+  const x = tgXpNorm(p);
+  return x.legacy ? 10 : tgXpLevel(x.total);
+}
+/* The one gate every locked action asks: the level the
+   caller still needs, or 0 when the action is open to him.
+   Veterans (legacy) are never locked. */
+function tgXpGate(p, need) {
+  return tgXpEffLevel(p) < need ? need : 0;
+}
+/* Grow the caller's XP in memory (the caller's own save
+   persists it). Returns the amount actually added. */
+function tgXpAward(p, n) {
+  const x = tgXpNorm(p);
+  const add = Math.max(0, Math.floor(Number(n) || 0));
+  if (add > 0) x.total += add;
+  return add;
+}
+/* The served face: total + EFFECTIVE level (a veteran reads
+   10 whatever his total), the progress into the current
+   level and what the next one still needs (need = 0 at the
+   cap). */
+function tgXpView(p) {
+  const x = tgXpNorm(p);
+  const level = x.legacy ? 10 : tgXpLevel(x.total);
+  const base = TG_XP_THRESHOLDS[level - 1] || 0;
+  const nextAt = level >= 10 ? null : TG_XP_THRESHOLDS[level];
+  return {
+    total: x.total, level,
+    into: Math.max(0, x.total - base),
+    need: nextAt === null ? 0 : Math.max(0, nextAt - x.total),
+    nextAt, legacy: !!x.legacy,
+  };
+}
+/* The NFT floor: a non-veteran who owns a fighter NFT is
+   lifted ONCE to the Nv 5 threshold (he paid — the basics
+   never lock for him). Checked on hello/state loads, so it
+   lands on the first load after a mint delivery or a P2P
+   fighter purchase settles. Mutates + returns true when it
+   lifted (the caller saves). */
+async function tgXpNftFloor(p) {
+  const x = tgXpNorm(p);
+  if (x.legacy || x.nftFloor || x.total >= TG_XP_NFT_FLOOR) return false;
+  if (!(await tgOwnsCollectionNft(p))) return false;
+  x.total = TG_XP_NFT_FLOOR;
+  x.nftFloor = true;
+  return true;
+}
+/* The MAIN FROG designation, normalized: the free frog
+   unless the record names an NFT (raw address). */
+function tgMainFrogOf(p) {
+  const mf = p && p.mainFrog;
+  if (mf && typeof mf === 'object' && mf.kind === 'nft') {
+    const raw = tgTonRaw(String(mf.addr || ''));
+    if (raw) return { kind: 'nft', addr: raw };
+  }
+  return { kind: 'free' };
+}
+/* The level a STARS PRODUCT demands, shared by both pay
+   paths (invoice + internal balance) so a locked product
+   can never be bought through the other door. 0 = open to
+   everyone. The ladder: shop buys + every P2P buy = Nv 2;
+   the Dios board = Nv 8 (its own ladder rung); the VIP
+   pass = Nv 9; mint + every evolution leg = Nv 10. Top-ups
+   (buying balance itself), life boxes and PvP stakes stay
+   open — the PvP challenge itself is Nv 5-gated at
+   creation, so its stake has no door to sneak through. */
+function tgXpProductNeed(product) {
+  const s = String(product || '');
+  if (!s) return 0;
+  if (tgDiosMktIdOf(s)) return 8;
+  if (s === 'mint') return 10;
+  if (s.startsWith('evo:') || s.startsWith('evoscales:') || s.startsWith('evospeed')) return 10;
+  if (s === 'vippass') return 9;
+  if (s === 'lives' || s.startsWith('topup:') || s.startsWith('pvp:')) return 0;
+  return 2; /* 'bg', shop 'boost:<CODE>', 'chest:<CODE>' and every P2P buy (p2p:/mosk:/arena:/huevas:/boost-mkt/cosm:) */
+}
+
 async function tgPublic(p, s, xUrl) {
   const cyc = tgCycle(Date.now());
   const evosServed = await tgEvosServed(p, Date.now()); /* GG-A6DDA7: computed once — evos + evolvedAddrs below both read it */
@@ -17714,6 +17845,13 @@ async function tgPublic(p, s, xUrl) {
     cosmEquip: tgCosmEquipOf(p),
     cosmPrices: tgCosmPricesView(pricesNow),
     freeScales: tgFreeScales(p, Date.now()).length, /* GG-BB64F4: the SPENDABLE scale count (not equipped, not cave-committed) — the evo sheet's stepper cap and the bg draw's scales button read it, the server re-checks at spend time */
+    /* GG-33E1EB + GG-3982A7: NIVELES — the caller's XP face
+       ({ total, level (effective), into, need, nextAt,
+       legacy }) and his MAIN FROG designation; the floating
+       bubble, its panel and every lock on the page render
+       from these two fields. */
+    xp: tgXpView(p),
+    mainFrog: tgMainFrogOf(p),
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: evosServed, /* GG-94398A: the player's evolutions, maturation already applied by the norm view. GG-A6DDA7: tgEvosServed — own entries PLUS the token-index entries for frogs the wallet currently holds, so a bought evolved frog serves as evolved to its new owner too */
     evolvedAddrs: evosServed.filter((e) => e.state === 'ready').map((e) => e.addr), /* GG-94398A: the derived ready-evolved address set (GG-A6DDA7: from the same served list) */
@@ -20495,7 +20633,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'cosm4-1';
+const TG_PVP_BUILD = 'xp1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -21694,6 +21832,9 @@ async function tgPvpSettleMatch(m) {
        match can never roll twice; the winner learns of an
        award from pendingDios on their next state read. */
     await tgDiosDropTry(wp, 'pvp', Date.now());
+    /* GG-33E1EB: a settled PvP WIN pays the winner +30 XP —
+       inside this same exactly-once settle claim. */
+    tgXpAward(wp, TG_XP_PVP_WIN);
     await tgSavePlayer(wp);
   }
   const lp = await tgGetPlayer(loserId);
@@ -22447,6 +22588,8 @@ export async function tgHandler(req, res) {
       }
       let me = await tgGetPlayer(uid);
       if (!me) { me = tgBlankPlayer(uid, Date.now()); me.name = bodyName || tgName; if (tgUsername) me.username = tgUsername; await tgSavePlayer(me); }
+      /* GG-33E1EB: PvP unlocks at Nv 5 (veterans never locked). */
+      { const lockNeed = tgXpGate(me, 5); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       if (!hit) {
         hit = await tgPvpResolve(uname);
         if (hit.error === 'not_found') return res.status(404).json({ ok: false, error: 'ese jugador no está en el juego / that player is not in the game', code: 'not_found' });
@@ -22665,6 +22808,15 @@ export async function tgHandler(req, res) {
       ch = await tgPvpExpire(ch);
       if (ch.status === 'fighting') ch = await tgPvpEvalFighting(ch);
       if (ch.status !== 'active') return res.status(409).json({ ok: false, error: 'challenge not active', challenge: tgPvpPublicCh(ch, uid) });
+      /* GG-33E1EB: PvP unlocks at Nv 5 — ACCEPTING a
+         challenge is gated; DECLINING one never is (a locked
+         player can always refuse a fight). Veterans never
+         locked. */
+      if (body.accept === true) {
+        const meR = await tgGetPlayer(uid);
+        const lockNeed = meR ? tgXpGate(meR, 5) : 5;
+        if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed });
+      }
       /* GG-1AD4AF (audit F4): the answer transition is CLAIMED
          exactly once. The old flow checked 'active' once and
          then awaited the fighter gate's chain read before
@@ -23064,6 +23216,8 @@ export async function tgHandler(req, res) {
       if (defenderId === String(uid)) return res.status(400).json({ ok: false, tg: true, code: 'self', error: 'cannot challenge yourself' });
       const me = await tgGetPlayer(uid);
       if (!me) return res.status(404).json({ ok: false, tg: true, code: 'no_player', error: 'no player' });
+      /* GG-33E1EB: Ghost PvP unlocks at Nv 5 (veterans never locked). */
+      { const lockNeed = tgXpGate(me, 5); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       const defP = await tgGetPlayer(defenderId);
       if (!defP) return res.status(404).json({ ok: false, tg: true, code: 'not_found', error: 'no such player' });
       const now = Date.now();
@@ -23095,6 +23249,9 @@ export async function tgHandler(req, res) {
           if (mine) {
             if (outcome === 'win') mine.ghostW = Math.max(0, Math.floor(Number(mine.ghostW) || 0)) + 1;
             else mine.ghostL = Math.max(0, Math.floor(Number(mine.ghostL) || 0)) + 1;
+            /* GG-33E1EB: a recorded ghost WIN pays +10 XP —
+               inside the report's own exactly-once claim. */
+            if (outcome === 'win') tgXpAward(mine, TG_XP_GHOST_WIN);
             await tgSavePlayer(mine);
           }
           const defP2 = await tgGetPlayer(sess.defender);
@@ -23129,6 +23286,12 @@ export async function tgHandler(req, res) {
       if (!tgStarsLive()) return res.status(503).json({ ok: false, error: 'stars_not_live' });
       const product = tgStarsParseProduct(body.product);
       if (!product) return res.status(400).json({ ok: false, error: 'bad product' });
+      /* GG-33E1EB: the LEVEL gate — a locked product creates
+         no invoice (tgXpProductNeed carries the ladder; the
+         balance path asks the same question, so neither door
+         sells what the other refuses). Veterans never lock. */
+      { const prodNeed = tgXpProductNeed(product);
+        if (prodNeed) { const buyerXp = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now()); const lockNeed = tgXpGate(buyerXp, prodNeed); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); } }
       /* GG-B4C7B2: an evolution for a fighter inside the CAVE
          is refused BEFORE any invoice exists (the credit
          backstop in tgStarsApplyCredit covers every route).
@@ -23343,6 +23506,12 @@ export async function tgHandler(req, res) {
          loop, so the product is refused here even though it
          prices fine on the invoice path. */
       if (product.startsWith('topup:')) return res.status(400).json({ ok: false, error: 'bad product' });
+      /* GG-33E1EB: the LEVEL gate — the same tgXpProductNeed
+         question the invoice path asks, refused BEFORE the
+         pay-nonce claim below so a locked tap never burns
+         its nonce. Veterans never lock. */
+      { const prodNeed = tgXpProductNeed(product);
+        if (prodNeed) { const buyerXp = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now()); const lockNeed = tgXpGate(buyerXp, prodNeed); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); } }
       /* GG-B4C7B2: same CAVE lock as the invoice path — an
          evolution for a fighter inside the cave is refused
          before the balance is touched. GG-BB64F4: the
@@ -23599,6 +23768,8 @@ export async function tgHandler(req, res) {
     if (action === 'tgStarsWithdraw') {
       if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      /* GG-33E1EB: withdrawals unlock at Nv 2 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 2); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       if (bodyName) p.name = bodyName;
       else if (!p.name) p.name = tgName;
       if (p.starsWd && typeof p.starsWd === 'object' && p.starsWd.id) {
@@ -23685,6 +23856,8 @@ export async function tgHandler(req, res) {
     if (action === 'tgGramWithdraw') {
       if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      /* GG-33E1EB: withdrawals unlock at Nv 2 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 2); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       if (bodyName) p.name = bodyName;
       else if (!p.name) p.name = tgName;
       if (p.gramWd && typeof p.gramWd === 'object' && p.gramWd.id) {
@@ -23787,6 +23960,8 @@ export async function tgHandler(req, res) {
     if (action === 'tgWithdraw') {
       if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_payouts' });
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      /* GG-33E1EB: withdrawals unlock at Nv 2 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 2); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       if (bodyName) p.name = bodyName;
       else if (!p.name) p.name = tgName;
       if ((p.starsWd && typeof p.starsWd === 'object' && p.starsWd.id)
@@ -24801,6 +24976,9 @@ export async function tgHandler(req, res) {
          view computes its current truth, so a matured
          evolution never blocks a listing. */
       const sellerRec = await tgGetPlayer(uid);
+      /* GG-33E1EB: selling a fighter on the P2P market
+         unlocks at Nv 7 (veterans never locked). */
+      if (sellerRec) { const lockNeed = tgXpGate(sellerRec, 7); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       const mktPend = tgEvoPendingFor(sellerRec, itemRaw, Date.now());
       if (mktPend) {
         return res.status(409).json({ ok: false, error: 'evo_locked', readyAt: mktPend.readyAt, retryAfterMs: Math.max(0, mktPend.readyAt - Date.now()) });
@@ -25046,6 +25224,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) p = tgBlankPlayer(uid, now);
+      /* GG-33E1EB: the cosmetics shop unlocks at Nv 7 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 7); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now);
       const s = await tgGetState(uid);
       const seenCb = await packPipeline([['GET', tgKey('cosmbuy:' + uid + ':' + buyId)]]);
@@ -25123,6 +25303,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) p = tgBlankPlayer(uid, now);
+      /* GG-33E1EB: selling on the P2P boards unlocks at Nv 7 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 7); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now);
       const s = await tgGetState(uid);
       const seenSell = await packPipeline([['GET', tgKey('cosmsell:' + uid + ':' + sellId)]]);
@@ -25374,6 +25556,97 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ...(await tgPublic(p, s, '')), hmExchanged: { cost, palo: p.moskPalo } });
     }
 
+    /* ================= ALIMENTAR + RANA PRINCIPAL (GG-33E1EB + GG-3982A7) =================
+       tgFeed: FEEDING the main frog — huevas and moskitos
+       BURN into XP (the plan's "alimentos"): 10 huevas = 1
+       XP; one moskito madera/plata/brillante = 25/150/1000
+       XP. Feeding NEVER touches totalPoints, GRAM or Stars
+       (the huevas burn lowers the spendable points balance
+       only, exactly like every other huevas burn). Exactly-
+       once per feedId (the mosk-exchange claim discipline:
+       a replay answers dup BEFORE any balance verdict).
+       Feeding itself is NEVER level-gated — it is how a
+       Nv 1 player climbs. */
+    if (action === 'tgFeed') {
+      const feedId = String(body.feedId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(feedId)) return res.status(400).json({ ok: false, error: 'bad feed id' });
+      const kind = String(body.kind || '').trim().toLowerCase();
+      if (kind !== 'huevas' && kind !== 'mosk') return res.status(400).json({ ok: false, error: 'bad kind', code: 'bad_kind' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgMoskSync(p);
+      const s = await tgGetState(uid);
+      const seenFeed = await packPipeline([['GET', tgKey('feed:' + uid + ':' + feedId)]]);
+      if (seenFeed && seenFeed[0] && seenFeed[0].result) {
+        let seenRec = null;
+        try { seenRec = JSON.parse(seenFeed[0].result); } catch (e) { /* a legacy claim still reads as a dup */ }
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, ...(seenRec ? { fed: { ...seenRec, dup: true } } : {}) });
+      }
+      let xpGain = 0;
+      let fedDesc = null;
+      if (kind === 'huevas') {
+        const n = Math.floor(Number(body.n));
+        if (!Number.isInteger(n) || n < 10 || n > 1000000 || n % 10 !== 0) {
+          return res.status(400).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'bad amount', code: 'feed_amount' });
+        }
+        if (Math.max(0, Math.floor(Number(p.points) || 0)) < n) {
+          return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'insufficient_huevas', points: Math.max(0, Math.floor(Number(p.points) || 0)), huevas: n });
+        }
+        xpGain = n / 10;
+        fedDesc = { kind, huevas: n, xp: xpGain };
+      } else {
+        const code = String(body.code || '').trim().toLowerCase();
+        const field = TG_XP_FEED_MOSK_FIELD[code];
+        if (!field) return res.status(400).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'bad moskito', code: 'feed_mosk' });
+        if (Math.max(0, Math.floor(Number(p[field]) || 0)) < 1) {
+          return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'insufficient_mosk', mosk: code });
+        }
+        xpGain = TG_XP_FEED_MOSK[code];
+        fedDesc = { kind, mosk: code, xp: xpGain };
+      }
+      const nx = await packPipeline([['SET', tgKey('feed:' + uid + ':' + feedId), JSON.stringify(fedDesc), 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      if (kind === 'huevas') p.points = Math.max(0, Math.floor(Number(p.points) || 0)) - fedDesc.huevas;
+      else p[TG_XP_FEED_MOSK_FIELD[fedDesc.mosk]] = Math.max(0, Math.floor(Number(p[TG_XP_FEED_MOSK_FIELD[fedDesc.mosk]]) || 0)) - 1;
+      tgXpAward(p, xpGain);
+      await tgSavePlayer(p);
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), fed: fedDesc });
+    }
+
+    /* tgMainFrogSet: designate the MAIN FROG — null (or an
+       empty addr) returns to the free frog; an address must
+       name a fighter the caller OWNS (the same server-side
+       ownership read the PvP gate uses, tgPvpOwnedSet —
+       never a client claim). The XP record itself is
+       account-level; the main frog is its face. Never
+       level-gated. */
+    if (action === 'tgMainFrogSet') {
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      const s = await tgGetState(uid);
+      const addrIn = body.addr;
+      if (addrIn === null || addrIn === undefined || String(addrIn).trim() === '') {
+        p.mainFrog = { kind: 'free' };
+        await tgSavePlayer(p);
+        return res.status(200).json({ ...(await tgPublic(p, s, '')) });
+      }
+      const raw = tgTonRaw(String(addrIn));
+      if (!raw) return res.status(400).json({ ok: false, error: 'bad addr', code: 'bad_addr' });
+      const owned = await tgPvpOwnedSet(p);
+      if (!owned.addrs.has(raw)) {
+        return res.status(403).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'not your fighter', code: 'main_not_owned' });
+      }
+      p.mainFrog = { kind: 'nft', addr: raw };
+      await tgSavePlayer(p);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')) });
+    }
+
     if (action === 'tgMoskExchange') {
       const what = String(body.what || '').trim().toLowerCase();
       const exchId = String(body.exchId || '').trim().toLowerCase();
@@ -25386,6 +25659,9 @@ export async function tgHandler(req, res) {
       tgCycleTouch(p, now);
       tgBoostsClean(p, now);
       tgMoskSync(p);
+      /* GG-33E1EB: moskito exchanges (chests + the free mint)
+         unlock at Nv 6 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 6); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       const s = await tgGetState(uid);
       /* A replayed tap answers dup BEFORE any balance verdict:
          the exchange it repeats already charged and granted,
@@ -25495,6 +25771,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) p = tgBlankPlayer(uid, now);
+      /* GG-33E1EB: Frogwitch unlocks at Nv 3 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 3); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now);
       tgBoostsClean(p, now);
       tgCaveNorm(p);
@@ -25606,6 +25884,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) p = tgBlankPlayer(uid, now);
+      /* GG-33E1EB: selling on the P2P boards unlocks at Nv 7 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 7); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now);
       tgBoostsClean(p, now);
       tgMoskSync(p);
@@ -25714,6 +25994,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       const prices = await tgGetPrices();
       let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      /* GG-33E1EB: selling on the P2P boards unlocks at Nv 7 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 7); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now); tgBoostsClean(p, now); tgMoskSync(p);
       const s = await tgGetState(uid);
       const pub = () => tgPublic(p, s, prices);
@@ -25822,6 +26104,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) p = tgBlankPlayer(uid, now);
+      /* GG-33E1EB: selling on the P2P boards unlocks at Nv 7 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 7); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now);
       tgBoostsClean(p, now);
       tgBgsClean(p);
@@ -25938,6 +26222,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) p = tgBlankPlayer(uid, now);
+      /* GG-33E1EB: selling on the P2P boards unlocks at Nv 7 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 7); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now);
       tgBoostsClean(p, now);
       tgCaveNorm(p);
@@ -26174,6 +26460,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) p = tgBlankPlayer(uid, now);
+      /* GG-33E1EB: the Dios Sapo board unlocks at Nv 8 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 8); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now);
       const s = await tgGetState(uid);
       const seenSell = await packPipeline([['GET', tgKey('diossell:' + uid + ':' + sellId)]]);
@@ -26250,6 +26538,8 @@ export async function tgHandler(req, res) {
       if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(redeemId)) return res.status(400).json({ ok: false, error: 'bad redeem id' });
       const now = Date.now();
       let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      /* GG-33E1EB: the Dios Sapo redemption unlocks at Nv 8 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 8); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now);
       const s = await tgGetState(uid);
       const prevOut = await packPipeline([['GET', tgKey('diosredeem:' + redeemId)]]);
@@ -26513,6 +26803,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) p = tgBlankPlayer(uid, now);
+      /* GG-33E1EB: the arena-skin draw is a shop buy — Nv 2 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 2); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now);
       tgBoostsClean(p, now);
       tgCaveNorm(p);
@@ -26568,6 +26860,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) p = tgBlankPlayer(uid, now);
+      /* GG-33E1EB: the VIP pass unlocks at Nv 9 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 9); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now);
       tgBoostsClean(p, now);
       tgCaveNorm(p);
@@ -26673,6 +26967,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       const p = await tgGetPlayer(uid);
       if (!p) return res.status(404).json({ ok: false, error: 'no player', code: 'no_player' });
+      /* GG-33E1EB: La Isla del Pantano unlocks at Nv 8 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 8); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       const claimKey = 'island:burn:' + uid + ':' + burnId;
       const seen = await packPipeline([['GET', tgKey(claimKey)]]);
       if (seen && seen[0] && seen[0].result) {
@@ -28159,6 +28455,12 @@ export async function tgHandler(req, res) {
         const pRefE = await tgGetPlayer(uid);
         if (pRefE) p = pRefE;
       }
+      /* GG-33E1EB: the NFT floor lands on this same load — a
+         non-veteran who owns a fighter NFT (a mint just
+         delivered, a P2P purchase just settled) is lifted
+         once to the Nv 5 threshold. A no-op for veterans,
+         owners already past it, and non-owners. */
+      if (await tgXpNftFloor(p)) await tgSavePlayer(p);
       /* GG-276416 + GG-D1510F: the weekend TOURNAMENT settles
          LAZY on this load (the first one after Monday 00:00
          Havana closes the ended window — tgTourneyMaybeSettle)
@@ -28471,6 +28773,10 @@ export async function tgHandler(req, res) {
     if (action === 'tgSpecialTourneyEnter') {
       const now = Date.now();
       let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      /* GG-33E1EB: the monthly SPECIAL tournament unlocks at
+         Nv 9 — the weekly tournament stays open to everyone
+         (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 9); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       tgCycleTouch(p, now);
       const mid = tgSpecialAt(now).current.id;
       const s = await tgGetState(uid);
@@ -28502,6 +28808,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      /* GG-33E1EB: the Cave unlocks at Nv 4 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 4); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       const addrRaw = tgTonRaw(String(body.addr || ''));
       if (!addrRaw) return res.status(400).json({ ok: false, error: 'bad addr', code: 'bad_addr' });
       tgCycleTouch(p, now);
@@ -28652,6 +28960,8 @@ export async function tgHandler(req, res) {
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      /* GG-33E1EB: the Cave unlocks at Nv 4 (veterans never locked). */
+      { const lockNeed = tgXpGate(p, 4); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       const batchId = String(body.batchId || '').trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(batchId)) return res.status(400).json({ ok: false, error: 'bad batch id', code: 'bad_batch' });
       const entriesIn = Array.isArray(body.entries) ? body.entries : null;
@@ -28931,6 +29241,14 @@ export async function tgHandler(req, res) {
       if (killTopUp > 0) {
         fresh.kingWins = Math.max(0, Math.floor(Number(fresh.kingWins) || 0)) + killTopUp;
         fresh.wins = Math.max(0, Math.floor(Number(fresh.wins) || 0)) + killTopUp;
+      }
+      /* GG-33E1EB: a COMPLETED stay (every run resolved)
+         pays +40 XP on this same claim write — stamped on
+         the stay itself (xpPaid) so no replay can pay it
+         twice; an early rescue pays none. */
+      if (report.complete && !fstay.xpPaid) {
+        tgXpAward(fresh, TG_XP_CAVE_STAY);
+        fstay.xpPaid = true;
       }
       let credited = 0;
       if (totals.gramNano > 0) {
@@ -29317,6 +29635,12 @@ export async function tgHandler(req, res) {
           }
         } catch (e) { console.error('dios fights counter failed:', e && e.message); }
       }
+      /* GG-33E1EB: XP — a manual fight pays the main frog's
+         account on this same write (below the fight: NX
+         claim, so a replayed report can never pay twice): a
+         win +15, a KING win +50 total (not on top), a loss
+         +5 — losing teaches too. */
+      tgXpAward(p, matchWon ? (kingDown ? TG_XP_KING_WIN : TG_XP_FIGHT_WIN) : TG_XP_FIGHT_LOSS);
       /* GG-A87127 / GG-E3CB53: a MANUAL King kill may cross a
          brillante threshold (1 per 1,000 manual King wins) —
          the derived award lands in this same write. */

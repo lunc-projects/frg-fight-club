@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.56';
+window.GAME_VERSION = '1.0.57';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1441,6 +1441,36 @@ body.playing #tgIslandChip{display:none!important}
 #tgWdSheet{position:fixed;inset:0;z-index:415;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #tgWdSheet.open{display:flex}
 #tgWdSheetClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
+/* GG-3982A7 + GG-33E1EB: the MAIN FROG hub — a floating bubble
+   (the main frog's face + its level) riding above the bottom
+   nav on the menu screens; body.playing (the fight screen)
+   hides it, so it can never cover a fight. Its sheet
+   (#tgMainSheet) and the level-lock sheet (#tgLockSheet)
+   share the #tgWdSheet bottom-sheet family. */
+#tgMainBubble{position:fixed;left:12px;bottom:86px;z-index:390;width:62px;height:62px;border-radius:50%;border:2px solid rgba(232,193,90,.85);background:#0b2013;padding:0;cursor:pointer;box-shadow:0 10px 24px rgba(0,0,0,.6);display:none}
+#tgMainBubble.show{display:block}
+body.playing #tgMainBubble{display:none}
+#tgMainBubble img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+#tgMainBubbleLvl{position:absolute;right:-6px;bottom:-6px;background:linear-gradient(180deg,#ffd54a,#e8a812);color:#231a00;font-size:11px;font-weight:900;border-radius:999px;padding:2px 7px;border:1px solid rgba(0,0,0,.35)}
+#tgMainSheet{position:fixed;inset:0;z-index:430;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#tgMainSheet.open{display:flex}
+#tgLockSheet{position:fixed;inset:0;z-index:440;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#tgLockSheet.open{display:flex}
+.tgMainPortrait{position:relative;width:150px;height:150px;margin:10px auto 4px;border-radius:18px;overflow:hidden;background:#0b2013;border:1px solid rgba(255,255,255,.18)}
+.tgMainPortrait img.frog{width:100%;height:100%;object-fit:cover;display:block}
+.tgMainPortrait img.cosm{position:absolute;object-fit:contain;pointer-events:none}
+.tgMainBarWrap{height:14px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin:6px 0 2px}
+.tgMainBar{height:100%;background:linear-gradient(90deg,#37e08b,#ffd54a);border-radius:999px}
+.tgMainSlots{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.tgMainSlot{flex:0 0 auto;width:64px;text-align:center;background:rgba(255,255,255,.05);border:2px solid rgba(255,255,255,.18);border-radius:12px;padding:5px 3px;cursor:pointer;color:#e9f5ee}
+.tgMainSlot.on{border-color:rgba(232,193,90,.9);background:rgba(232,193,90,.14)}
+.tgMainSlot img{width:46px;height:46px;border-radius:9px;object-fit:cover;display:block;margin:0 auto}
+.tgMainSlot span{display:block;font-size:10px;font-weight:800;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tgMainFeedRow{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.tgMainFeedRow button{flex:1 1 28%;padding:10px 6px;border-radius:12px;border:1px solid rgba(140,255,190,.5);background:rgba(0,0,0,.3);color:#b8ffd2;font-size:13px;font-weight:800;cursor:pointer}
+.tgMainFeedRow button:disabled{opacity:.45;cursor:default}
+.tgXpLocked{opacity:.55 !important;filter:grayscale(.45)}
+.tgXpLockTag{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:900;color:#ffe9a8;background:rgba(0,0,0,.55);border:1px solid rgba(232,193,90,.6);border-radius:999px;padding:1px 7px;vertical-align:middle;white-space:nowrap}
 body.playing #tgStrip{display:none!important}
 </style>
 <div id="tgStrip" aria-label="Balances">
@@ -2869,6 +2899,49 @@ body.playing #tgStrip{display:none!important}
       <div id="tgWdSheetWeek" class="note" style="margin-top:4px"></div>
       <button type="button" class="btn gold" id="tgWdConfirmBtn" style="width:100%;margin-top:10px">✔ Confirmar retiro</button>
       <div id="tgWdSheetMsg" class="note" style="margin-top:6px"></div>
+    </div>
+  </div>
+
+<!-- MAIN FROG HUB (GG-3982A7 + GG-33E1EB): Goliath's floating
+     bubble — the MAIN FROG's face (with its equipped cosmetic)
+     and its level badge. Tapping it unfolds the frog's own
+     panel: XP bar + level, the main-frog selector, FEEDING
+     (huevas and moskitos burned into XP) and the GRAM
+     withdrawal (its net-of-fee total printed ABOVE the
+     button). The hub module at the end of this file renders
+     and wires everything; state arrives via
+     window.__tgXpApply. -->
+<button type="button" id="tgMainBubble" aria-label="Main frog"><img id="tgMainBubbleImg" alt=""><span id="tgMainBubbleLvl">Nv 1</span></button>
+  <div id="tgMainSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b>🐸 <span id="tgMainSheetTitle">MI RANA PRINCIPAL</span></b><button type="button" id="tgMainClose" aria-label="Close">✖</button></div>
+      <div class="tgMainPortrait" id="tgMainPortrait"></div>
+      <div class="note center" id="tgMainName" style="font-weight:800;font-size:14px"></div>
+      <div class="note center" id="tgMainCosmLine" style="display:none"></div>
+      <div class="note" id="tgMainXpLine" style="font-weight:800;margin-top:8px"></div>
+      <div class="tgMainBarWrap"><div class="tgMainBar" id="tgMainBar" style="width:0%"></div></div>
+      <div class="note" id="tgMainXpSub"></div>
+      <div class="note" id="tgMainSelTitle" style="font-weight:800;margin-top:10px"></div>
+      <div class="tgMainSlots" id="tgMainSlots"></div>
+      <div class="note" id="tgMainFeedTitle" style="font-weight:800;margin-top:12px"></div>
+      <div class="tgMainFeedRow" id="tgMainFeedHuevas"></div>
+      <div class="tgMainFeedRow" id="tgMainFeedMosk"></div>
+      <div class="note" id="tgMainFeedMsg" style="margin-top:4px"></div>
+      <div class="note" id="tgMainWdLine" style="font-weight:800;margin-top:12px"></div>
+      <button type="button" class="btn gold" id="tgMainWdBtn" style="width:100%;margin-top:6px">💸</button>
+      <div class="note" id="tgMainWdMsg" style="margin-top:4px"></div>
+    </div>
+  </div>
+
+<!-- LEVEL LOCK SHEET (GG-33E1EB): what a locked feature is,
+     the level it opens at, and where the player stands. The
+     hub module opens it whenever a locked entry is tapped;
+     the server gates are the enforcement behind it. -->
+  <div id="tgLockSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b>🔒 <span id="tgLockTitle"></span></b><button type="button" id="tgLockClose" aria-label="Close">✖</button></div>
+      <p class="note" id="tgLockBody" style="font-size:14px;line-height:1.5"></p>
+      <div class="note" id="tgLockXp" style="font-weight:800"></div>
     </div>
   </div>
 
@@ -9285,7 +9358,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'cosm4-1';
+const PVP_BUILD = 'xp1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -12732,6 +12805,11 @@ ffmsRender();
        state push (points + the in-game stars counter off the
        record). */
     try { if (window.__tgBalApply) window.__tgBalApply(d); } catch (e) {}
+    /* GG-33E1EB + GG-3982A7: NIVELES — the XP face and the
+       MAIN FROG designation ride the same push into the
+       main-frog hub (floating bubble + its panel + the
+       level locks). */
+    try { if (window.__tgXpApply) window.__tgXpApply(d); } catch (e) {}
     /* GG-CD5A9E: the player's own ghost record line rides the
        same state push (tgPublic's ghost counters). */
     try { if (window.__tgGhostLineRender) window.__tgGhostLineRender(d); } catch (e) {}
@@ -18137,6 +18215,14 @@ ffmsRender();
         'Puedes quedarte tus piezas o venderlas en el Mercado.',
         'Si un jugador pasa 60 días sin entrar, su pieza vuelve a circular.',
         'Quien junte las 100 se queda el NFT único del Dios Sapo, y la casa se lo compra por 100 GRAM.']],
+      ['🎓 Niveles y XP', [
+        'Tu rana principal gana XP ⭐ por jugar: ganar una pelea +15, perder +5, vencer al REY +50, ganar una pelea fantasma +10, ganar un PvP +30 y completar una estancia en la Cueva +40.',
+        'También la alimentas desde su panel (la burbuja con su cara): cada 10 huevas = +1 XP, un moskito de madera = +25 XP, uno de plata = +150 XP y uno brillante = +1,000 XP. Alimentar quema lo que le das.',
+        'Hay 10 niveles: Nv 2 con 100 XP, Nv 3 con 250, Nv 4 con 475, Nv 5 con 815, Nv 6 con 1,325, Nv 7 con 2,090, Nv 8 con 3,240, Nv 9 con 4,965 y Nv 10 con 7,565 XP.',
+        'Al subir se desbloquea: Nv 2 el Mercado, la tienda y retirar · Nv 3 la Frogwitch · Nv 4 la Cueva · Nv 5 el PvP y la pelea fantasma · Nv 6 los intercambios · Nv 7 los cosméticos y vender · Nv 8 la Isla y el mercado de la Bóveda · Nv 9 el pase VIP y el torneo especial · Nv 10 acuñar y evolucionar.',
+        'Comprar tu primer NFT luchador te coloca directo en 815 XP (el Nv 5).',
+        'La rana principal es la que lleva tu nivel: elige la tuya con 🎯 en su panel — tu rana libre o cualquiera de tus NFT.',
+        'Si ya jugabas antes de los niveles, eres Veterano: empiezas en el Nv 10 con todo desbloqueado.']],
       ['⚙️ Ajustes', [
         'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
         'El punto de arriba a la derecha muestra tu conexión en vivo: verde es buena y rojo es mala o muy lenta, con los milisegundos (ms) al lado.',
@@ -18342,6 +18428,14 @@ ffmsRender();
         'Keep your pieces or sell them on the Market.',
         'If a player stays away 60 days, their piece returns to circulation.',
         'Whoever gathers all 100 keeps the unique Dios Sapo NFT, and the house will buy it back for 100 GRAM.']],
+      ['🎓 Levels & XP', [
+        'Your main frog earns XP ⭐ by playing: win a fight +15, lose +5, beat the KING +50, win a ghost fight +10, win a PvP +30 and complete a Cave stay +40.',
+        'You can also feed it from its panel (the bubble with its face): every 10 spawn = +1 XP, a wooden moskito = +25 XP, a silver one = +150 XP and a shiny one = +1,000 XP. Feeding burns what you give.',
+        'There are 10 levels: Lv 2 at 100 XP, Lv 3 at 250, Lv 4 at 475, Lv 5 at 815, Lv 6 at 1,325, Lv 7 at 2,090, Lv 8 at 3,240, Lv 9 at 4,965 and Lv 10 at 7,565 XP.',
+        'Levelling up unlocks: Lv 2 the Market, the shop and withdrawals · Lv 3 Frogwitch · Lv 4 the Cave · Lv 5 PvP and the ghost fight · Lv 6 the exchanges · Lv 7 cosmetics and selling · Lv 8 the Island and the Vault market · Lv 9 the VIP pass and the special tournament · Lv 10 minting and evolving.',
+        'Buying your first fighter NFT places you straight at 815 XP (Lv 5).',
+        'The main frog carries your level: pick yours with 🎯 in its panel — your free frog or any of your NFTs.',
+        'If you already played before levels existed, you are a Veteran: you start at Lv 10 with everything unlocked.']],
       ['⚙️ Settings', [
         'In Settings (⚙️) you change the game language and sound.',
         'The dot at the top right shows your connection live: green is good and red is bad or very slow, with the milliseconds (ms) beside it.',
@@ -24669,5 +24763,448 @@ ffmsRender();
   renderMark();
 })();
 </script>
+<script>
+/* ===== 🐸 MAIN FROG HUB + NIVELES (GG-3982A7 + GG-33E1EB) =====
+   Goliath's design: a floating round BUBBLE carrying the MAIN
+   FROG's face (its painting/cut, with the equipped cosmetic
+   drawn over it) and its level badge, riding on the menu
+   screens — body.playing hides it, so it can never cover a
+   fight. Tapping it unfolds the frog's own panel («la
+   hojita»): portrait + name, the ⭐ XP bar, the 🎯 main-frog
+   selector (the free frog + every owned NFT), 🍽️ FEEDING
+   (huevas and moskitos burned into XP at the published
+   rates) and the 💸 GRAM withdrawal (the net-of-fee total
+   printed ABOVE the button; the button runs the EXISTING
+   tgGramWithdraw action — the same weekly cap, minimum and
+   5% fee the wallet's flows enforce; no money logic is
+   forked here).
+
+   XP itself is account-level on the server (p.xp) and is
+   PRESENTED as the main frog's. The served face (d.xp:
+   total / effective level / into / need / legacy) drives the
+   bar, the badge and every lock on the page. LOCKS: the
+   table below mirrors the API's gate table exactly; a locked
+   entry renders dimmed with a 🔒 «Nv N» tag and its tap opens
+   #tgLockSheet instead of the feature. Legacy (veteran)
+   players never see a lock. The server gates are the real
+   enforcement — this display can only ever agree with them.
+   The payment sheet (window.tgSheetOpen) is wrapped for the
+   kinds whose entry points are per-item buttons (mint / evo /
+   p2p / shop boost): a locked kind opens the lock sheet and
+   never reaches the payment sheet. */
+(function(){
+  'use strict';
+  var WA = window.Telegram && window.Telegram.WebApp;
+  var INIT = WA ? String(WA.initData || '') : '';
+  if (!INIT) return; /* outside Telegram there is no account to show */
+  var API = '/api/luna-games?tg=1';
+  function call(action, extra){
+    var body = { action: action, initData: INIT };
+    if (extra) for (var k in extra) body[k] = extra[k];
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json(); });
+  }
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  var ES = {
+    title: 'MI RANA PRINCIPAL', free: 'Rana libre', vet: 'Veterano 👑',
+    xpOf: 'XP en total', xpTo: 'XP para el Nv', selTitle: '🎯 Elige tu rana principal',
+    feedTitle: '🍽️ Alimenta a tu rana — gana XP', huevas: 'huevas',
+    wdLine: 'Puedes retirar: ', wdBtn: '💸 Retirar GRAM', wdConfirm: '✔ Confirmar retiro de ',
+    wdNone: 'Sin GRAM para retirar todavía.', wdPending: '⏳ Ya tienes un retiro en curso.',
+    wdOk: '✔ Retiro creado: recibirás ', wdGram: ' GRAM.',
+    feedShort: 'No te alcanzan las huevas.', err: 'Algo salió mal — intenta de nuevo.',
+    lockBody: ' se desbloquea en el Nv ', lockYou: 'Tú: Nv ',
+    f_market: '🛒 El Mercado', f_shop: '🛒 La tienda', f_witch: '🧪 Frogwitch', f_cave: '🏔️ La Cueva',
+    f_pvp: '⚔️ PvP', f_ghost: '👻 La pelea fantasma', f_exch: '🦟 Los intercambios', f_cosm: '🎨 Cosméticos',
+    f_sell: '🏷️ Vender', f_island: '🏝️ La Isla del Pantano', f_dios: '🧩 El mercado de la Bóveda',
+    f_vip: '👑 El pase VIP', f_special: '🏆 El torneo especial', f_mint: '🐸 Acuñar una rana',
+    f_evo: '🧬 Evolucionar', f_withdraw: '💸 Retirar'
+  };
+  var EN = {
+    title: 'MY MAIN FROG', free: 'Free frog', vet: 'Veteran 👑',
+    xpOf: 'XP total', xpTo: 'XP to Lv ', selTitle: '🎯 Choose your main frog',
+    feedTitle: '🍽️ Feed your frog — earn XP', huevas: 'spawn',
+    wdLine: 'You can withdraw: ', wdBtn: '💸 Withdraw GRAM', wdConfirm: '✔ Confirm withdrawal of ',
+    wdNone: 'No GRAM to withdraw yet.', wdPending: '⏳ You already have a withdrawal in progress.',
+    wdOk: '✔ Withdrawal created: you will receive ', wdGram: ' GRAM.',
+    feedShort: 'Not enough spawn.', err: 'Something went wrong — try again.',
+    lockBody: ' unlocks at Lv ', lockYou: 'You: Lv ',
+    f_market: '🛒 The Market', f_shop: '🛒 The shop', f_witch: '🧪 Frogwitch', f_cave: '🏔️ The Cave',
+    f_pvp: '⚔️ PvP', f_ghost: '👻 The ghost fight', f_exch: '🦟 The exchanges', f_cosm: '🎨 Cosmetics',
+    f_sell: '🏷️ Selling', f_island: '🏝️ Swamp Island', f_dios: '🧩 The Vault market',
+    f_vip: '👑 The VIP pass', f_special: '🏆 The special tournament', f_mint: '🐸 Minting a frog',
+    f_evo: '🧬 Evolving', f_withdraw: '💸 Withdrawing'
+  };
+  function S(k){ var d = lg() === 'es' ? ES : EN; return d[k] || EN[k] || k; }
+  function byId(id){ return document.getElementById(id); }
+  function escH(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmtGram(nano){
+    var g = Math.max(0, Math.floor(Number(nano) || 0)) / 1e9;
+    var s = g.toFixed(9).replace(/0+$/, '').replace(/\.$/, '');
+    return s === '' || s === '-0' ? '0' : s;
+  }
+
+  var ST = null;            /* the last state push (tgPublic) */
+  var nfts = null;          /* tgNfts items for the linked wallet */
+  var nftsWallet = '';
+  var lastSentAddr = '';    /* the NFT address last sent to tgMainFrogSet (display form) */
+  var feedBusy = false, wdBusy = false, wdArm = false;
+
+  function xpFace(){ return (ST && ST.xp) ? ST.xp : { total: 0, level: 1, into: 0, need: 100, legacy: false }; }
+  function effLevel(){ return Math.max(1, Math.floor(Number(xpFace().level) || 1)); }
+  function isLegacy(){ return !!xpFace().legacy; }
+  function locked(need){ return !isLegacy() && effLevel() < need; }
+
+  /* ---------- main frog resolution ---------- */
+  function mainKind(){ return (ST && ST.mainFrog && ST.mainFrog.kind === 'nft') ? 'nft' : 'free'; }
+  function mainItem(){
+    if (mainKind() !== 'nft' || !nfts) return null;
+    var want = String((ST.mainFrog && ST.mainFrog.addr) || '').toLowerCase();
+    for (var i = 0; i < nfts.length; i++) {
+      var a = String(nfts[i].address || '');
+      if (a && (a.toLowerCase() === want || a === lastSentAddr)) return nfts[i];
+    }
+    return null;
+  }
+  function freeArt(){
+    try { if (typeof ffMyUglyCut === 'function') { var u = ffMyUglyCut(); if (u) return u; } } catch (e) {}
+    try { if (typeof playerArtUrl === 'function') return playerArtUrl(); } catch (e) {}
+    return '';
+  }
+  function freeCutKey(url){
+    var m = /ugly-(\d)/.exec(String(url || ''));
+    return m ? ('ugly-' + m[1]) : '';
+  }
+  function mainArt(){
+    var it = mainItem();
+    if (it && it.image) return { url: it.image, cut: String(it.cls || ''), item: it };
+    var u = freeArt();
+    return { url: u, cut: freeCutKey(u), item: null };
+  }
+  /* The equipped cosmetic's overlay geometry over a frog
+     portrait — the same proportions the fight renderer uses
+     (hat tucked at the head top, face centred on the face
+     point, body from the torso top), driven by the
+     calibration anchors the cosmetics module publishes.
+     Returns { art, style } or null (nothing equipped, a
+     frame/aura, or no anchor for this cut). */
+  function cosmOverlay(cut){
+    try {
+      if (!ST || !ST.cosmItem || !window.__tgCosmItem || !window.__tgCosmAnchor) return null;
+      var def = window.__tgCosmItem(ST.cosmItem);
+      if (!def || def.slot === 'frame' || def.slot === 'aura') return null;
+      var a = window.__tgCosmAnchor(cut, def.slot);
+      if (!a) return null;
+      var st = '';
+      if (def.slot === 'hat') st = 'width:' + (a.headW * 115) + '%;left:' + (a.headCX * 100) + '%;top:' + ((a.headTopY + a.headH * 0.25) * 100) + '%;transform:translate(-50%,-88%)';
+      else if (def.slot === 'face') st = 'width:' + (a.headW * 105) + '%;left:' + (a.headCX * 100) + '%;top:' + (a.faceCY * 100) + '%;transform:translate(-50%,-50%)';
+      else if (def.slot === 'body') st = 'width:' + (a.torsoW * 125) + '%;left:' + (a.headCX * 100) + '%;top:' + (a.torsoTopY * 100) + '%;transform:translate(-50%,0)';
+      else return null;
+      return { art: def.art, style: 'position:absolute;object-fit:contain;pointer-events:none;' + st };
+    } catch (e) { return null; }
+  }
+
+  /* ---------- the bubble ---------- */
+  var bubble = byId('tgMainBubble'), bubbleImg = byId('tgMainBubbleImg'), bubbleLvl = byId('tgMainBubbleLvl');
+  function renderBubble(){
+    if (!bubble || !ST) return;
+    var art = mainArt();
+    if (art.url && bubbleImg.getAttribute('src') !== art.url) bubbleImg.setAttribute('src', art.url);
+    bubbleLvl.textContent = 'Nv ' + effLevel();
+    bubble.classList.add('show');
+    var ov = cosmOverlay(art.cut);
+    var wrap = byId('tgMainBubbleCosm');
+    if (ov) {
+      if (!wrap) {
+        wrap = document.createElement('span');
+        wrap.id = 'tgMainBubbleCosm';
+        wrap.style.cssText = 'position:absolute;inset:0;border-radius:50%;overflow:hidden;pointer-events:none';
+        bubble.insertBefore(wrap, bubbleLvl);
+      }
+      wrap.innerHTML = '<img src="' + escH(ov.art) + '" alt="" style="' + ov.style + '">';
+    } else if (wrap) { wrap.innerHTML = ''; }
+  }
+
+  /* ---------- the panel ---------- */
+  var sheet = byId('tgMainSheet');
+  function openSheet(){ if (sheet) { renderPanel(); sheet.classList.add('open'); loadNfts(); } }
+  function closeSheet(){ if (sheet) sheet.classList.remove('open'); wdArm = false; }
+  if (bubble) bubble.addEventListener('click', openSheet);
+  var closeBtn = byId('tgMainClose');
+  if (closeBtn) closeBtn.addEventListener('click', closeSheet);
+  if (sheet) sheet.addEventListener('click', function(e){ if (e.target === sheet) closeSheet(); });
+
+  function loadNfts(){
+    var w = ST && ST.wallet ? String(ST.wallet) : '';
+    if (!w) { nfts = []; renderPanel(); return; }
+    if (nfts && nftsWallet === w) { renderPanel(); return; }
+    call('tgNfts', { address: w }).then(function(r){
+      if (r && r.ok && Array.isArray(r.items)) { nfts = r.items; nftsWallet = w; }
+      else if (!nfts) nfts = [];
+      renderPanel(); renderBubble();
+    }).catch(function(){ if (!nfts) nfts = []; renderPanel(); });
+  }
+
+  function renderPanel(){
+    if (!ST) return;
+    var x = xpFace();
+    byId('tgMainSheetTitle').textContent = S('title');
+    var art = mainArt();
+    var port = byId('tgMainPortrait');
+    var ov = cosmOverlay(art.cut);
+    port.innerHTML = (art.url ? '<img class="frog" src="' + escH(art.url) + '" alt="">' : '')
+      + (ov ? '<img class="cosm" src="' + escH(ov.art) + '" alt="" style="' + ov.style + '">' : '');
+    var name = byId('tgMainName');
+    if (art.item) name.textContent = (art.item.name || 'Frog Fighter') + ' #' + (Math.floor(Number(art.item.index) || 0) + 1);
+    else name.textContent = '🐸 ' + S('free');
+    /* the profile-style equipped-cosmetic line (icon + name)
+       under the portrait, when the helper is present */
+    var lineHtml = '';
+    try { if (window.__tgCosmSheetLine) lineHtml = window.__tgCosmSheetLine(ST) || ''; } catch (e) {}
+    var lineEl = byId('tgMainCosmLine');
+    if (lineEl) { lineEl.innerHTML = lineHtml; lineEl.style.display = lineHtml ? '' : 'none'; }
+
+    var lvl = byId('tgMainXpLine'), bar = byId('tgMainBar'), sub = byId('tgMainXpSub');
+    if (x.legacy) {
+      lvl.textContent = '⭐ Nv 10 · ' + S('vet');
+      bar.style.width = '100%';
+      sub.textContent = Number(x.total || 0) + ' ' + S('xpOf');
+    } else {
+      lvl.textContent = '⭐ Nv ' + effLevel();
+      var need = Math.max(1, Number(x.need) || 1);
+      bar.style.width = Math.max(0, Math.min(100, (Number(x.into) || 0) / need * 100)) + '%';
+      sub.textContent = effLevel() >= 10
+        ? (Number(x.total || 0) + ' ' + S('xpOf'))
+        : ((Number(x.into) || 0) + ' / ' + need + ' ' + S('xpTo') + (effLevel() + 1) + ' · ' + (Number(x.total || 0) + ' ' + S('xpOf')));
+    }
+
+    /* selector: the free frog + every owned NFT */
+    byId('tgMainSelTitle').textContent = S('selTitle');
+    var slots = byId('tgMainSlots');
+    var fa = freeArt();
+    var sh = '<button type="button" class="tgMainSlot' + (mainKind() === 'free' ? ' on' : '') + '" data-main-free="1">'
+      + (fa ? '<img src="' + escH(fa) + '" alt="">' : '')
+      + '<span>' + escH(S('free')) + '</span></button>';
+    (nfts || []).forEach(function(it){
+      var on = mainKind() === 'nft' && mainItem() === it;
+      sh += '<button type="button" class="tgMainSlot' + (on ? ' on' : '') + '" data-main-addr="' + escH(String(it.address || '')) + '">'
+        + (it.image ? '<img src="' + escH(it.image) + '" alt="">' : '')
+        + '<span>#' + (Math.floor(Number(it.index) || 0) + 1) + '</span></button>';
+    });
+    slots.innerHTML = sh;
+    slots.querySelectorAll('[data-main-free]').forEach(function(b){ b.addEventListener('click', function(){ setMain(null); }); });
+    slots.querySelectorAll('[data-main-addr]').forEach(function(b){ b.addEventListener('click', function(){ setMain(b.getAttribute('data-main-addr')); }); });
+
+    /* feeding */
+    byId('tgMainFeedTitle').textContent = S('feedTitle');
+    var pts = Math.max(0, Math.floor(Number(ST.points) || 0));
+    var fh = '';
+    [10, 50, 100].forEach(function(n){
+      fh += '<button type="button" data-feed-huevas="' + n + '"' + (pts < n || feedBusy ? ' disabled' : '') + '>🥚 ' + n + ' ' + escH(S('huevas')) + '<br>+ ' + (n / 10) + ' XP</button>';
+    });
+    var fhEl = byId('tgMainFeedHuevas'); fhEl.innerHTML = fh;
+    fhEl.querySelectorAll('[data-feed-huevas]').forEach(function(b){ b.addEventListener('click', function(){ doFeed({ kind: 'huevas', n: Number(b.getAttribute('data-feed-huevas')) }); }); });
+    var mk = [['madera', Math.floor(Number(ST.moskPalo) || 0), 25], ['plata', Math.floor(Number(ST.moskPlata) || 0), 150], ['brillante', Math.floor(Number(ST.moskBrill) || 0), 1000]];
+    var fm = '';
+    mk.forEach(function(m){
+      fm += '<button type="button" data-feed-mosk="' + m[0] + '"' + (m[1] < 1 || feedBusy ? ' disabled' : '') + '>🦟 ' + escH(m[0]) + ' ×' + m[1] + '<br>+ ' + m[2] + ' XP</button>';
+    });
+    var fmEl = byId('tgMainFeedMosk'); fmEl.innerHTML = fm;
+    fmEl.querySelectorAll('[data-feed-mosk]').forEach(function(b){ b.addEventListener('click', function(){ doFeed({ kind: 'mosk', code: b.getAttribute('data-feed-mosk') }); }); });
+
+    renderWd();
+  }
+
+  function refreshState(){
+    call('tgHello', { wallet: ST && ST.wallet ? ST.wallet : '' }).then(function(d){
+      if (d && d.tg && d.ok) {
+        if (typeof applyState === 'function') applyState(d);
+        else window.__tgXpApply(d);
+      }
+    }).catch(function(){});
+  }
+  function setMain(addr){
+    if (addr) lastSentAddr = String(addr);
+    call('tgMainFrogSet', { addr: addr || null }).then(function(r){
+      if (r && r.ok) refreshState();
+    }).catch(function(){});
+  }
+  function doFeed(spec){
+    if (feedBusy) return;
+    feedBusy = true; renderPanel();
+    var msg = byId('tgMainFeedMsg');
+    var fid = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    var body = { feedId: fid, kind: spec.kind };
+    if (spec.kind === 'huevas') body.n = spec.n; else body.code = spec.code;
+    call('tgFeed', body).then(function(r){
+      feedBusy = false;
+      if (r && r.ok) {
+        if (msg) msg.textContent = '⭐ +' + Math.floor(Number(r.fed && r.fed.xp) || 0) + ' XP';
+        if (typeof applyState === 'function') applyState(r); else refreshState();
+      } else {
+        if (msg) msg.textContent = (r && r.code === 'insufficient_huevas') ? S('feedShort') : S('err');
+        renderPanel();
+      }
+    }).catch(function(){ feedBusy = false; if (msg) msg.textContent = S('err'); renderPanel(); });
+  }
+
+  /* ---------- GRAM withdrawal (the panel's block) ---------- */
+  function wdNetNano(){
+    var gross = Math.max(0, Math.floor(Number(ST && ST.gram) || 0));
+    var fee = Math.floor(gross * 5 / 100);
+    return { gross: gross, net: gross - fee };
+  }
+  function renderWd(){
+    var line = byId('tgMainWdLine'), btn = byId('tgMainWdBtn'), msg = byId('tgMainWdMsg');
+    if (!line || !btn) return;
+    var w = wdNetNano();
+    line.textContent = S('wdLine') + fmtGram(w.net) + ' GRAM';
+    if (ST && (ST.gramWd || ST.bothWd)) { btn.textContent = S('wdPending'); btn.disabled = true; return; }
+    if (w.gross <= 0) { btn.textContent = S('wdBtn'); btn.disabled = true; if (msg && !msg.textContent) msg.textContent = S('wdNone'); return; }
+    btn.disabled = !!wdBusy;
+    btn.textContent = wdArm ? (S('wdConfirm') + fmtGram(w.net) + ' GRAM') : S('wdBtn');
+  }
+  var wdBtn = byId('tgMainWdBtn');
+  if (wdBtn) wdBtn.addEventListener('click', function(){
+    var msg = byId('tgMainWdMsg');
+    if (locked(2)) { openLock('withdraw', 2); return; }
+    if (!wdArm) { wdArm = true; renderWd(); return; }
+    if (wdBusy) return;
+    wdBusy = true; renderWd();
+    call('tgGramWithdraw', {}).then(function(r){
+      wdBusy = false; wdArm = false;
+      if (r && r.ok) { if (msg) msg.textContent = S('wdOk') + fmtGram(r.net) + S('wdGram'); refreshState(); }
+      else { if (msg) msg.textContent = S('err'); renderWd(); }
+    }).catch(function(){ wdBusy = false; wdArm = false; if (msg) msg.textContent = S('err'); renderWd(); });
+  });
+
+  /* ---------- locks ---------- */
+  var lockSheet = byId('tgLockSheet');
+  function openLock(fkey, need){
+    if (!lockSheet) return;
+    byId('tgLockTitle').textContent = S('f_' + fkey) || fkey;
+    byId('tgLockBody').textContent = (S('f_' + fkey) || fkey) + S('lockBody') + need + '.';
+    var x = xpFace();
+    byId('tgLockXp').textContent = S('lockYou') + effLevel() + ' · ' + (Number(x.total) || 0) + ' XP';
+    lockSheet.classList.add('open');
+  }
+  window.__tgLockOpen = openLock;
+  var lockClose = byId('tgLockClose');
+  if (lockClose) lockClose.addEventListener('click', function(){ lockSheet.classList.remove('open'); });
+  if (lockSheet) lockSheet.addEventListener('click', function(e){ if (e.target === lockSheet) lockSheet.classList.remove('open'); });
+
+  /* selector → required level + feature key. Mirrors the API
+     gate table (tgXpProductNeed + the per-action gates in
+     luna-games.js). */
+  var LOCKS = [
+    { sel: '[data-bnav="market"]', need: 2, f: 'market' },
+    { sel: '[data-buy]', need: 2, f: 'shop' },
+    { sel: '[data-tgmkt-buy]', need: 2, f: 'market', dyn: 'p2p' },
+    { sel: '#tgBalWdRow button', need: 2, f: 'withdraw' },
+    { sel: '#tgAlchBtn', need: 3, f: 'witch' },
+    { sel: '#tgCaveBox .caveBtn', need: 4, f: 'cave', skipRescue: true },
+    { sel: '#tgCaveGo', need: 4, f: 'cave' },
+    { sel: '#tgfsPvp', need: 5, f: 'pvp' },
+    { sel: '[data-ghost]', need: 5, f: 'ghost' },
+    { sel: '[data-mosk-exch]', need: 6, f: 'exch' },
+    { sel: '#nfrogMoskMintBtn', need: 6, f: 'exch' },
+    { sel: '#tgCosmBtn', need: 7, f: 'cosm' },
+    { sel: '[data-sellfolder]', need: 7, f: 'sell' },
+    { sel: '[data-sell-pick]', need: 7, f: 'sell' },
+    { sel: '#tgIslandChip', need: 8, f: 'island' },
+    { sel: '#tgIslandBurnBtn', need: 8, f: 'island' },
+    { sel: '#tgDiosSellBtn', need: 8, f: 'dios' },
+    { sel: '#tgDiosRedeemBtn', need: 8, f: 'dios' },
+    { sel: '#tgVipPill', need: 9, f: 'vip' },
+    { sel: '#ffSpecialEntry button', need: 9, f: 'special' },
+    { sel: '#nfrogBuyBtn', need: 10, f: 'mint' }
+  ];
+  /* A Dios-board buy button carries a dios listing id
+     (d…) — its gate is Nv 8, not the market's Nv 2; every
+     other board's buy stays at Nv 2. Mirrors the API's
+     tgXpProductNeed (dios: → 8). */
+  function needOf(L, el){
+    if (L.dyn === 'p2p' && el) {
+      var v = el.getAttribute ? (el.getAttribute('data-tgmkt-buy') || '') : '';
+      return /^d[a-z0-9]{5,39}$/.test(v) ? 8 : 2;
+    }
+    return L.need;
+  }
+  function featOf(L, el){ return (L.dyn === 'p2p' && needOf(L, el) === 8) ? 'dios' : L.f; }
+  function lockForEl(el){
+    if (!el || !el.closest) return null;
+    for (var i = 0; i < LOCKS.length; i++) {
+      var hit = null;
+      try { hit = el.closest(LOCKS[i].sel); } catch (e) { hit = null; }
+      if (hit) {
+        if (LOCKS[i].skipRescue && hit.classList && hit.classList.contains('rescue')) continue;
+        var nd = needOf(LOCKS[i], hit);
+        if (locked(nd)) return { need: nd, f: featOf(LOCKS[i], hit) };
+      }
+    }
+    return null;
+  }
+  document.addEventListener('click', function(e){
+    if (!ST || isLegacy()) return;
+    if (e.target && e.target.closest && (e.target.closest('#tgMainSheet') || e.target.closest('#tgLockSheet') || e.target.closest('#tgMainBubble'))) return;
+    var L = lockForEl(e.target);
+    if (L) { e.preventDefault(); e.stopPropagation(); openLock(L.f, L.need); }
+  }, true);
+  function paintLocks(){
+    if (!ST) return;
+    LOCKS.forEach(function(L){
+      var els = [];
+      try { els = document.querySelectorAll(L.sel); } catch (e) { els = []; }
+      els.forEach(function(el){
+        var nd = needOf(L, el);
+        var isL = locked(nd) && !(L.skipRescue && el.classList && el.classList.contains('rescue'));
+        el.classList.toggle('tgXpLocked', isL);
+        var tag = null;
+        for (var i = 0; i < el.children.length; i++) if (el.children[i].classList && el.children[i].classList.contains('tgXpLockTag')) { tag = el.children[i]; break; }
+        if (isL) {
+          if (!tag) { tag = document.createElement('span'); tag.className = 'tgXpLockTag'; el.appendChild(tag); }
+          tag.textContent = '🔒 Nv ' + nd;
+        } else if (tag) { tag.remove(); }
+      });
+    });
+  }
+  /* The payment sheet is the choke point for the per-item
+     buys (mint / evo / p2p / shop): wrap it so a locked kind
+     opens the lock sheet instead. 'life' is never gated. */
+  function wrapSheetOpen(){
+    var orig = window.tgSheetOpen;
+    if (typeof orig !== 'function' || orig.__tgXpWrapped) return;
+    var w = function(kind, a, b){
+      var need = 0, f = '';
+      if (kind === 'mint') { need = 10; f = 'mint'; }
+      else if (kind === 'evo' || kind === 'evospeed' || kind === 'evoscales') { need = 10; f = 'evo'; }
+      else if (kind === 'vippass') { need = 9; f = 'vip'; }
+      else if (kind === 'diosmkt') { need = 8; f = 'dios'; }
+      else if (kind === 'p2p' || kind === 'mosk' || kind === 'arena' || kind === 'huevas' || kind === 'boostmkt' || kind === 'cosmmkt' || kind === 'bgmint') { need = 2; f = 'market'; }
+      else if (kind === 'boost') { need = 2; f = 'shop'; }
+      if (need && ST && locked(need)) { openLock(f, need); return; }
+      return orig.apply(this, arguments);
+    };
+    w.__tgXpWrapped = true;
+    window.tgSheetOpen = w;
+  }
+  wrapSheetOpen();
+
+  /* ---------- state entry ---------- */
+  window.__tgXpApply = function(d){
+    if (!d || !d.tg || !d.xp) return;
+    ST = d;
+    renderBubble();
+    if (sheet && sheet.classList.contains('open')) renderPanel();
+    paintLocks();
+    wrapSheetOpen();
+    if (d.wallet && nftsWallet !== String(d.wallet)) loadNfts();
+  };
+  setInterval(function(){ paintLocks(); if (sheet && sheet.classList.contains('open')) renderPanel(); }, 2500);
+})();
+</script>
+
+
+
 </body>
 </html>
