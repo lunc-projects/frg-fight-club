@@ -1067,7 +1067,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.54';
+window.GAME_VERSION = '1.0.55';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -4630,6 +4630,19 @@ function ffFxDraw(){
    / giant included) and its jump. The frame is personal:
    ffCosmFrameDraw borders the whole arena with the LOCAL
    player's equipped frame only. */
+/* GG-3DEE09 HOTFIX: TG_COSM_FIGHT_SHOW is the ONE gate for
+   ALL in-fight cosmetic rendering. The box-anchored overlays
+   sit badly on the real NFT arts (a huge hat floating off a
+   wide evolved frog, sticker-style — Goliath's screenshot),
+   so in-fight item/aura/frame drawing is OFF until the
+   per-art calibration build flips this back (per-anchor).
+   Everything else cosmetic stays LIVE: shop, buying,
+   equipping, the P2P board, and the profile / fighter-sheet
+   / ranking display of equipped items. Both fight draw
+   entry points (ffCosmDraw, ffCosmFrameDraw) check this
+   flag and nothing else draws cosmetics on the fight
+   canvas. */
+const TG_COSM_FIGHT_SHOW = false;
 const ffCosmCache = {};
 function ffCosmImg(id){
   let rec = ffCosmCache[id];
@@ -4640,6 +4653,7 @@ function ffCosmImg(id){
   return rec;
 }
 function ffCosmDraw(f, behind){
+  if (!TG_COSM_FIGHT_SHOW) return; /* GG-3DEE09: in-fight overlays gated off — see the flag */
   const id = f && f.cosmItem;
   if (!id) return;
   const anchor = window.__tgCosmAnchor ? window.__tgCosmAnchor(id) : '';
@@ -4655,6 +4669,7 @@ function ffCosmDraw(f, behind){
   ctx.restore();
 }
 function ffCosmFrameDraw(){
+  if (!TG_COSM_FIGHT_SHOW) return; /* GG-3DEE09: in-fight frame gated off — see the flag */
   const fr = (window.__tgCosm && window.__tgCosm.frame) || '';
   if (!fr) return;
   const rec = ffCosmImg(fr);
@@ -9136,7 +9151,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'cosm2-1';
+const PVP_BUILD = 'cosm3-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
