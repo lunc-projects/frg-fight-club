@@ -8858,7 +8858,13 @@ const FFL_MISSION_LIVES = 3; /* Daily mission (Goliath GG-0438EB, Nov 25, 2026):
    scaling) and buy + equip is page state — X, the fights and the
    shop give this server no verifiable signal, so what the server
    enforces is the once-per-wallet-per-day limit per mission and,
-   for the bonus, that the other three day stamps are all today. */
+   for the bonus, that the other three day stamps are all today.
+   GG-B6A480 (Goliath, Dec 25, 2026): the King mission is REMOVED —
+   ffMissionClaim no longer knows 'king' and fflView no longer
+   serves missKing*; the bonus now requires only the X mission and
+   the boost mission. FFL_MISS_KING_LIVES stays defined (the name
+   is shared history with the tg surface) and the missKingDay
+   stamp stays in the record shape, unused. */
 const FFL_MISS_KING_LIVES = 5;
 const FFL_MISS_BOOST_LIVES = 20;
 const FFL_MISS_BONUS_LIVES = 20;
@@ -8896,7 +8902,7 @@ function fflView(s, awaiting) {
     used: Number(s.used || 0), bonus: Number(s.bonus || 0),
     boughtToday: Number(s.bought || 0), awaitingBoxes: Number(awaiting || 0),
     missionClaimed: String(s.missionDay || '') === s.day, missionLives: FFL_MISSION_LIVES,
-    missKingClaimed: String(s.missKingDay || '') === s.day, missKingLives: FFL_MISS_KING_LIVES,
+    /* GG-B6A480: no missKing* fields — the King mission is removed */
     missBoostClaimed: String(s.missBoostDay || '') === s.day, missBoostLives: FFL_MISS_BOOST_LIVES,
     missBonusClaimed: String(s.missBonusDay || '') === s.day, missBonusLives: FFL_MISS_BONUS_LIVES,
     dailyFree: FFL_DAILY_FREE, boxLives: FFL_BOX_LIVES, boxPriceLunc: FFL_BOX_PRICE_LUNC,
@@ -10068,18 +10074,20 @@ export async function ffrHandler(req, res) {
     if (action === 'ffMissionClaim') {
       const wallet = walletOf();
       if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
-      /* DAILY MISSIONS x LIVES (Goliath, Dec 7, 2026): the king /
-         boost / bonus claims of the missions board. Completion is
-         detected on the page (King-win day counter, shop buy +
-         equip state — the same honor pattern as the X mission);
-         the server enforces once per wallet per ET day per mission
-         via the miss*Day stamps, and the bonus additionally
-         requires the other three stamps to all be today, checked
-         HERE from the record, not from the page's word. All
-         payouts ride the same bonus pool and expire with the day. */
+      /* DAILY MISSIONS x LIVES (Goliath, Dec 7, 2026): the boost /
+         bonus claims of the missions board. Completion is
+         detected on the page (shop buy + equip state — the same
+         honor pattern as the X mission); the server enforces once
+         per wallet per ET day per mission via the miss*Day stamps,
+         and the bonus additionally requires the other stamps to
+         all be today, checked HERE from the record, not from the
+         page's word. All payouts ride the same bonus pool and
+         expire with the day. GG-B6A480: the king claim is REMOVED
+         (Goliath) — a 'king' claim falls into the bad-mission
+         refusal below, and the bonus gate checks only the X
+         mission (missionDay) and the boost mission (missBoostDay). */
       const mission = String(body.mission || '').trim();
       const spec = {
-        king: { field: 'missKingDay', lives: FFL_MISS_KING_LIVES },
         boost: { field: 'missBoostDay', lives: FFL_MISS_BOOST_LIVES },
         bonus: { field: 'missBonusDay', lives: FFL_MISS_BONUS_LIVES },
       }[mission];
@@ -10091,7 +10099,7 @@ export async function ffrHandler(req, res) {
         return res.status(409).json({ ok: false, error: 'already', ...view() });
       }
       if (mission === 'bonus') {
-        const allDone = String(s.missionDay || '') === s.day && String(s.missKingDay || '') === s.day && String(s.missBoostDay || '') === s.day;
+        const allDone = String(s.missionDay || '') === s.day && String(s.missBoostDay || '') === s.day;
         if (!allDone) return res.status(409).json({ ok: false, error: 'not-all-done', ...view() });
       }
       s[spec.field] = s.day;
@@ -16856,7 +16864,7 @@ async function tgPayoutTableData(fresh) {
   };
 }
 
-const TG_KING_GOAL = 10;      /* M2: King wins today needed (Terra parity) */
+const TG_KING_GOAL = 10;      /* King-wins goal figure served in tgView (the M2 mission that consumed it is removed — GG-B6A480) */
 const TG_REF_MISSION_GOAL = 5;   /* M4 (GG-DCE957): first-time referred joins today needed */
 const TG_REF_MISSION_LIVES = 10; /* M4 reward: +10 lives, standalone — NOT part of the all-three bonus */
 const TG_MISS_BOOST_LIVES = 3;   /* M3 equip reward on THIS surface (GG-64367B): +3 lives — Terra keeps its own FFL_MISS_BOOST_LIVES (20); the two surfaces do NOT share this figure */
@@ -17524,7 +17532,7 @@ function tgView(s, eqDone) {
     used: Number(s.used || 0), bonus: Number(s.bonus || 0),
     boughtToday: 0, awaitingBoxes: 0,
     missionClaimed: String(s.missionDay || '') === s.day, missionLives: FFL_MISSION_LIVES,
-    missKingClaimed: String(s.missKingDay || '') === s.day, missKingLives: FFL_MISS_KING_LIVES,
+    /* GG-B6A480: no missKing* fields — the King mission is removed */
     missBoostClaimed: String(s.missBoostDay || '') === s.day, missBoostLives: TG_MISS_BOOST_LIVES,
     missBonusClaimed: String(s.missBonusDay || '') === s.day, missBonusLives: 0, /* GG-AAD503: no all-four bonus on this surface anymore (replaced by the mint +20, TG_MINT_LIVES); the claimed flag stays for shape compatibility */
     boostEquippedToday: !!eqDone,
@@ -20795,7 +20803,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'hex1-1';
+const TG_PVP_BUILD = 'miss1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -30021,7 +30029,6 @@ export async function tgHandler(req, res) {
       const mission = String(body.mission || '').trim();
       const spec = {
         x: { field: 'missionDay', lives: FFL_MISSION_LIVES },
-        king: { field: 'missKingDay', lives: FFL_MISS_KING_LIVES },
         equip: { field: 'missBoostDay', lives: TG_MISS_BOOST_LIVES },
         /* GG-AAD503: there is NO 'bonus' mission on this surface
            anymore — the all-four +20 (GG-819B10) is REMOVED at
@@ -30029,6 +30036,12 @@ export async function tgHandler(req, res) {
            (TG_MINT_LIVES). A 'bonus' claim falls into the
            bad-mission refusal below. Terra's own bonus claim is
            a different handler and stays exactly as it was. */
+        /* GG-B6A480: there is NO 'king' mission on this surface
+           anymore either — Goliath removed the beat-the-King-10×
+           daily mission, so a 'king' claim falls into the same
+           bad-mission refusal. King-win COUNTING (s.kingWins, the
+           streak, the streak prize, the golden moskito) is not a
+           mission and keeps working untouched. */
         /* GG-DCE957: M4 — invite 5 friends with your referral
            link and have them join: +10 lives, standalone. */
         refs: { field: 'missRefDay', lives: TG_REF_MISSION_LIVES },
@@ -30056,13 +30069,9 @@ export async function tgHandler(req, res) {
         return res.status(409).json({ ...pub, ok: false, error: 'already' });
       }
       /* Completion is checked from the SERVER's own records —
-         fight reports (tgFight above) for the King mission, the
-         validated equip record (tgBoostEquip) for the equip
+         the validated equip record (tgBoostEquip) for the equip
          mission — never from the page's word. The X mission
          stays honor-system like Terra — X offers no check. */
-      if (mission === 'king' && Number(s.kingWins || 0) < TG_KING_GOAL) {
-        return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
-      }
       if (mission === 'equip' && !tgEqDone(p, s, Date.now())) {
         return res.status(409).json({ ...pub, ok: false, error: 'not-done' });
       }
@@ -30078,8 +30087,8 @@ export async function tgHandler(req, res) {
       s[spec.field] = s.day;
       s.bonus = Number(s.bonus || 0) + spec.lives;
       await tgSaveState(uid, s);
-      /* GG-E0064E: a completed daily mission (any of M1/M2/
-         M3/M4 — every reward credit through this point) is a
+      /* GG-E0064E: a completed daily mission (any of M1/M3/
+         M4 — every reward credit through this point) is a
          Dios Sapo drop source, cap 1 award lifetime. Rolled
          uid-mode: the credit above touched only the day
          state, and the response is re-read after the roll so

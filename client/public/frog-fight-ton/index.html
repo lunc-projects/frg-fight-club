@@ -1107,7 +1107,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.63';
+window.GAME_VERSION = '1.0.64';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2090,13 +2090,8 @@ body.playing #tgStrip{display:none!important}
         <div id="ffmLine" class="note" style="margin-top:8px"></div>
       </div>
 
-      <div class="ffmsRow" id="ffmsRowKing">
-        <div class="ffmsHead"><span data-i="ffmsM2">Beat the King Frog 10 times</span><span class="ffmsReward">5 ❤️</span></div>
-        <div class="rowBtns">
-          <button type="button" class="btn gold" id="ffmsKingBtn" style="flex:1">❤️ <span data-i="ffmsClaim5">CLAIM 5 LIVES</span></button>
-        </div>
-        <div id="ffmsKingLine" class="note" style="margin-top:8px"></div>
-      </div>
+      <!-- GG-B6A480: the M2 King row is REMOVED (Goliath) — the
+           beat-the-King-10× daily mission no longer exists. -->
 
       <div class="ffmsRow" id="ffmsRowBoost">
         <div class="ffmsHead"><span data-i="ffmsM3">Equip 1 boost</span><span class="ffmsReward">3 ❤️</span></div>
@@ -9406,7 +9401,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'hex1-1';
+const PVP_BUILD = 'miss1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -11294,7 +11289,7 @@ fflRefresh();
      M1  Like + retweet on X ............ 3 ❤️  (the Nov 25 mission,
                                                   unchanged underneath:
                                                   ffLifeMission)
-     M2  Beat the King Frog 10 times .... 5 ❤️  (ffMissionClaim king)
+     M2  Beat the King Frog 10 times .... REMOVED (GG-B6A480, Goliath)
      M3  Buy 1 boost and equip it ....... 20 ❤️ (ffMissionClaim boost)
      ALL THREE .......................... +20 ❤️ (ffMissionClaim bonus)
    TON COPY (Phase 2 Step 3, GG-F51D58): inside Telegram this board
@@ -11326,8 +11321,8 @@ fflRefresh();
    check happened that didn't. The server (ffLifeMission /
    ffMissionClaim) enforces the once-per-wallet-per-day limit per
    mission, credits the lives into the same bonus pool, and for
-   the bonus verifies from its own record that all three missions
-   were claimed today. */
+   the bonus verifies from its own record that the remaining
+   missions were claimed today (GG-B6A480: X + boost only). */
 const FFM_X_URL = 'https://x.com/Frogztrik_/status/2133414557892710450?a=u4Xn518t4OQ90veI8vE&s=19';
 let ffmBusy = false;
 function ffmXUrl(){
@@ -11367,17 +11362,10 @@ function ffmsRender(){
     else if (!opened) line.textContent = t('ffmNeedOpen');
     else line.textContent = t('ffmReady');
   }
-  /* --- M2: beat the King Frog 10 times (5 ❤️) --- */
-  const kBtn = $('ffmsKingBtn'), kLine = $('ffmsKingLine');
-  if (kBtn && kLine) {
-    const claimed = ffmsClaimed('missKingClaimed');
-    const wins = ffmsKingWins();
-    ffmsSetBtn(kBtn, !!w && !ffmBusy && !claimed && wins >= 10);
-    if (!w) kLine.textContent = t('fflNeedWallet');
-    else if (claimed) kLine.textContent = t('ffmsDoneKing');
-    else if (wins >= 10) kLine.textContent = t('ffmsKingReady');
-    else kLine.textContent = t('ffmsKingProgress').replace('{n}', String(Math.min(wins, 10)));
-  }
+  /* --- M2 REMOVED (GG-B6A480, Goliath): the beat-the-King-10×
+     daily mission is gone — no row, no render, no claim. King
+     fights, the King streak and the golden moskito are NOT
+     missions and are unaffected. --- */
   /* --- M3: buy 1 boost and equip it (3 ❤️ — GG-64367B) --- */
   const bBtn = $('ffmsBoostBtn'), bLine = $('ffmsBoostLine');
   if (bBtn && bLine) {
@@ -11449,7 +11437,6 @@ async function ffmsClaim(mission, lineId, doneKey){
 }
 { const ob = $('ffmOpenBtn'); if (ob) ob.addEventListener('click', () => { const url = ffmXUrl(); if (!url) { ffmsRender(); return; } try { localStorage.setItem('ffm_opened', fflTodayStr()); } catch (e) {} window.open(url, '_blank', 'noopener'); ffmsRender(); }); }
 { const cb = $('ffmClaimBtn'); if (cb) cb.addEventListener('click', ffmClaim); }
-{ const kb = $('ffmsKingBtn'); if (kb) kb.addEventListener('click', () => ffmsClaim('king', 'ffmsKingLine', 'missKingClaimed')); }
 { const bb = $('ffmsBoostBtn'); if (bb) bb.addEventListener('click', () => ffmsClaim('boost', 'ffmsBoostLine', 'missBoostClaimed')); }
 { const rb = $('ffmsRefBtn'); if (rb) rb.addEventListener('click', () => ffmsClaim('refs', 'ffmsRefLine', 'missRefClaimed')); }
 setInterval(ffmsRender, 1500);
@@ -18136,7 +18123,6 @@ ffmsRender();
         'Caja de vidas: +10 vidas por ⭐ 1.',
         'Misiones diarias, una vez al día cada una:',
         'Dar like y RT en X: +3 ❤️',
-        'Matar al Rey: +5 ❤️',
         'Equipar un potenciador: +3 ❤️',
         'Que 5 referidos confirmen su billetera en el día: +10 ❤️',
         'Acuñar una rana te da +20 ❤️ cuando el NFT se entrega.',
@@ -18354,7 +18340,6 @@ ffmsRender();
         'Life box: +10 lives for ⭐ 1.',
         'Daily missions, once a day each:',
         'Like and RT on X: +3 ❤️',
-        'Kill the King: +5 ❤️',
         'Equip a boost: +3 ❤️',
         'Have 5 referrals confirm their wallet in the day: +10 ❤️',
         'Minting a frog gives you +20 ❤️ when the NFT is delivered.',
