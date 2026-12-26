@@ -21030,7 +21030,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'wdnft1-1';
+const TG_PVP_BUILD = 'lvlist1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -28807,6 +28807,16 @@ export async function tgHandler(req, res) {
         const combined = tgGramWithdrawAmount(gramNano + Number(starsAmt.grossNano), prices, feeFor.pct);
         balances.push({
           tgId: String(prow.id), name: String(prow.rec.name || ''), wallet: String(prow.rec.wallet || ''),
+          /* GG-20F57E: the player's DISPLAY level rides the
+             row — tgXpView is the very helper the player's
+             own hub renders, so the owner's table can never
+             disagree with what the player sees (veteran
+             display floor max(10, computed); the NFT floor
+             already lives in the stored total, lifted by
+             tgXpNftFloor on the player's own loads). Read-
+             only: tgXpNorm's lazy init touches memory only,
+             nothing here is saved back. */
+          level: tgXpView(prow.rec).level,
           gramNano: String(gramNano), gramTon: gramNano / 1e9,
           stars, starsNano: starsAmt.grossNano, starsTon: starsAmt.grossTon,
           totalNano: combined.grossNano, totalTon: combined.grossTon,
