@@ -16286,7 +16286,7 @@ async function tgDiosAnnounceRedeemed(L) {
   try {
     const text = '🐸👑 ¡EL DIOS SAPO HA SIDO RECLAMADO!'
       + '\n🧩 ' + String(L.redeemerName || 'Un jugador') + ' juntó los 100 fragmentos y canjeó el NFT único en la Bóveda.'
-      + '\n💰 La casa pagará 100 GRAM por el Dios Sapo completo.'
+      + '\n💰 La casa pagará 100 GRAM de saldo por el Dios Sapo completo, retirables al ritmo normal (máximo 5 GRAM por semana).'
       + '\n🐸👑 THE GOD FROG HAS BEEN CLAIMED! The 100 fragments were gathered and the unique NFT redeemed from the Vault.';
     const rec = {
       market: 'dios', listingId: 'redeemed', status: 'pending', self: true,
@@ -21083,7 +21083,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'witchfix1-1';
+const TG_PVP_BUILD = 'dios100-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
