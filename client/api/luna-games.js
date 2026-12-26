@@ -18310,7 +18310,7 @@ async function tgPublic(p, s, xUrl) {
     crazy: tgCrazyHour(Date.now()), /* GG-2C8F1E batch 2: La Hora del Rey Loco — { active, kind, endsAt } off the Havana wall clock; the page's local engine applies it (never PvP, never the cave, no rewards) */
     dios: await tgDiosFace(p), /* DIOS SAPO: the caller's fragment face off the world ledger — { mine, count, total, circulating, redeemed, redeemerName, collectionAddr, buybackGram }; the wallet card and the Bóveda sheet render from it, the sheet pulls tgDiosView for the board */
     pendingDios: (p.pendingDios && Math.floor(Number(p.pendingDios.piece) || 0) > 0) ? { id: String(p.pendingDios.id || ''), piece: Math.floor(Number(p.pendingDios.piece) || 0), source: String(p.pendingDios.source || ''), at: Number(p.pendingDios.at) || 0 } : null, /* GG-E0064E: an un-popped DROP notice — the page celebrates it once and clears it via tgDiosAck; hook responses that carry diosDrop consume it on their path instead */
-    island: await tgIslandFace(Date.now()), /* GG-34180B: La Isla del Pantano's compact face — { state, opensAt, closesAt, potGram } off the Havana wall clock; the page's chip renders it, the sheet pulls tgIslandView for the full picture */
+    island: await tgIslandFace(Date.now(), p), /* GG-34180B: La Isla del Pantano's compact face — { state, opensAt, closesAt, potGram } off the Havana wall clock; the page's chip renders it, the sheet pulls tgIslandView for the full picture. GG-CC1395: the face also carries eventId / onSale / totalTickets / the caller's seen stamp (the Events card + the Events button's green dot) */
     ghostW: Math.max(0, Math.floor(Number(p.ghostW) || 0)), ghostL: Math.max(0, Math.floor(Number(p.ghostL) || 0)),
     ghostDefW: Math.max(0, Math.floor(Number(p.ghostDefW) || 0)), ghostDefL: Math.max(0, Math.floor(Number(p.ghostDefL) || 0)), /* GG-CD5A9E: the ghost-PvP record rides hello/state so the page paints the player's own ghost line — display only */
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
@@ -20823,43 +20823,68 @@ async function tgIslandMaybeSettle(now) {
     return false;
   }
 }
-/* The live event's record, created on first touch inside the
-   window with its pot LOCKED (the panel price at that moment
-   + the chain's roll). Callers run tgIslandMaybeSettle first,
-   so the roll they snapshot is final. */
-async function tgIslandEnsureOpen(now) {
-  const w = tgIslandWindow(now);
-  if (!w.open) return null;
-  let rec = await tgIslandRecGet(w.open.id);
+/* One event's record, created on first touch with its pot
+   LOCKED (the panel price at that moment + the chain's roll).
+   Callers run tgIslandMaybeSettle first, so the roll they
+   snapshot is final. */
+async function tgIslandEnsureRec(ev, now) {
+  let rec = await tgIslandRecGet(ev.id);
   if (rec) return rec;
   const meta = await tgIslandMeta();
   const roll = Math.max(0, Math.floor(Number(meta.rollNano) || 0));
-  rec = tgIslandBlankRec(w.open, (await tgIslandPriceNano()) + roll, roll, now);
-  const nx = await packPipeline([['SET', tgKey('island:' + w.open.id), JSON.stringify(rec), 'NX']]);
-  if (!(nx && nx[0] && nx[0].result)) rec = await tgIslandRecGet(w.open.id);
+  rec = tgIslandBlankRec(ev, (await tgIslandPriceNano()) + roll, roll, now);
+  const nx = await packPipeline([['SET', tgKey('island:' + ev.id), JSON.stringify(rec), 'NX']]);
+  if (!(nx && nx[0] && nx[0].result)) rec = await tgIslandRecGet(ev.id);
   return rec;
+}
+/* The live event's record (first touch inside the window). */
+async function tgIslandEnsureOpen(now) {
+  const w = tgIslandWindow(now);
+  if (!w.open) return null;
+  return tgIslandEnsureRec(w.open, now);
+}
+/* GG-CC1395: the UPCOMING event's record for the early sale —
+   the same record the window itself will use (w.next IS
+   w.open while the window stands open). The sale opens the
+   moment the previous event settles: tgIslandBurn runs
+   tgIslandMaybeSettle before ensuring, so the pot this locks
+   already carries the settled roll. */
+async function tgIslandEnsureSale(now) {
+  const w = tgIslandWindow(now);
+  return tgIslandEnsureRec(w.next, now);
 }
 /* The compact island face riding tgPublic (the crazy-hour
    pattern): state + the relevant instants + the effective pot
    in GRAM. READ-ONLY — settling lives in tgIslandView, the
    burn and the hello/state load, never in a face read. */
-async function tgIslandFace(now) {
+async function tgIslandFace(now, p) {
   try {
     const w = tgIslandWindow(now);
     const priceNano = await tgIslandPriceNano();
+    /* GG-CC1395: the face also carries the target event's id,
+       its sold-tickets total and the caller's seen stamp for
+       it — the Events card and the Events button's green dot
+       render from these. The upcoming event is ALWAYS on sale
+       (its sale opens when the previous event settles), and
+       once a sale record exists its LOCKED pot is the truth —
+       the price+roll estimate only stands until first touch. */
+    const seen = String((p && p.islandSeen) || '');
     if (w.open) {
       const rec = await tgIslandRecGet(w.open.id);
       const meta = rec ? null : await tgIslandMeta();
       const potNano = rec
         ? Math.max(0, Math.floor(Number(rec.potNano) || 0))
         : priceNano + Math.max(0, Math.floor(Number(meta.rollNano) || 0));
-      return { state: 'open', opensAt: w.open.openAt, closesAt: w.open.closeAt, potGram: potNano / 1e9 };
+      return { state: 'open', eventId: w.open.id, onSale: true, opensAt: w.open.openAt, closesAt: w.open.closeAt, potGram: potNano / 1e9, totalTickets: rec ? Math.max(0, Math.floor(Number(rec.totalTickets) || 0)) : 0, seen: seen === w.open.id };
     }
-    const meta = await tgIslandMeta();
-    const potNano = priceNano + Math.max(0, Math.floor(Number(meta.rollNano) || 0));
-    return { state: 'countdown', opensAt: w.next.openAt, closesAt: w.next.closeAt, potGram: potNano / 1e9 };
+    const rec = await tgIslandRecGet(w.next.id);
+    const meta = rec ? null : await tgIslandMeta();
+    const potNano = rec
+      ? Math.max(0, Math.floor(Number(rec.potNano) || 0))
+      : priceNano + Math.max(0, Math.floor(Number(meta.rollNano) || 0));
+    return { state: 'countdown', eventId: w.next.id, onSale: true, opensAt: w.next.openAt, closesAt: w.next.closeAt, potGram: potNano / 1e9, totalTickets: rec ? Math.max(0, Math.floor(Number(rec.totalTickets) || 0)) : 0, seen: seen === w.next.id };
   } catch (e) {
-    return { state: 'countdown', opensAt: 0, closesAt: 0, potGram: 0 };
+    return { state: 'countdown', eventId: '', onSale: false, opensAt: 0, closesAt: 0, potGram: 0, totalTickets: 0, seen: false };
   }
 }
 /* The full island view behind tgIslandView: settles what is
@@ -20883,8 +20908,16 @@ async function tgIslandViewFor(uid, now) {
   } else {
     ev = w.next;
     state = 'countdown';
-    const meta = await tgIslandMeta();
-    potNano = priceNano + Math.max(0, Math.floor(Number(meta.rollNano) || 0));
+    /* GG-CC1395: the upcoming event may already hold early
+       sales — serve its record (its LOCKED pot and the
+       tickets sold so far) instead of the bare estimate. */
+    rec = await tgIslandRecGet(ev.id);
+    if (rec) {
+      potNano = Math.max(0, Math.floor(Number(rec.potNano) || 0));
+    } else {
+      const meta = await tgIslandMeta();
+      potNano = priceNano + Math.max(0, Math.floor(Number(meta.rollNano) || 0));
+    }
   }
   let lastResult = null;
   const lastRec = await tgIslandRecGet(w.last.id);
@@ -20908,6 +20941,12 @@ async function tgIslandViewFor(uid, now) {
   return {
     ok: true, tg: true, state,
     eventId: ev.id, nextOpenAt: ev.openAt, closesAt: ev.closeAt,
+    /* GG-CC1395: the upcoming event is always on sale (its
+       sale opened when the previous event settled), and the
+       caller's seen stamp for THIS event rides along — the
+       Events card's burn box and the green dot read them. */
+    onSale: true,
+    seen: p ? String(p.islandSeen || '') === ev.id : false,
     potGram: potNano / 1e9,
     myTickets: rec && uid ? Math.floor(Number((rec.entries || {})[uid]) || 0) : 0,
     totalTickets: rec ? Math.max(0, Math.floor(Number(rec.totalTickets) || 0)) : 0,
@@ -21082,8 +21121,15 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    the random Arena Skin draw can be bought with scales
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
-   scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'dios100-1';
+   scale, discount capped at 50%, the burn at credit).
+   GG-CC1395: bumped for the island's EVENTS build — the
+   Events view gains the La Isla card (countdown, pot,
+   tickets, its own burn box), the Events nav button gains
+   the green dot (tgIslandSeen stamps the event a player has
+   seen), and tgIslandBurn sells tickets for the UPCOMING
+   event from the moment the previous one settles (early
+   sales land in the same tg:island:<eventId> record). */
+const TG_PVP_BUILD = 'islaev1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -27631,14 +27677,43 @@ export async function tgHandler(req, res) {
       return res.status(200).json(view);
     }
 
+    /* LA ISLA DEL PANTANO (GG-CC1395): the seen stamp behind
+       the Events button's green dot — the page calls this when
+       the player opens the Events section, stamping the event
+       he saw on his own record (p.islandSeen). Server-side on
+       purpose: the dot follows the player across devices, and
+       a new event id (next Sunday) simply never matches the
+       old stamp, so the dot returns on its own. Display state
+       only — nothing economic reads this field. */
+    if (action === 'tgIslandSeen') {
+      const eventId = String(body.eventId || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(eventId)) return res.status(400).json({ ok: false, error: 'bad event id' });
+      const p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player', code: 'no_player' });
+      if (String(p.islandSeen || '') !== eventId) {
+        p.islandSeen = eventId;
+        await tgSavePlayer(p);
+      }
+      return res.status(200).json({ ok: true, tg: true, islandSeen: eventId });
+    }
+
     /* LA ISLA DEL PANTANO (GG-34180B): burn huevas for tickets
-       while the Sunday window is open — 1 ticket = 100 huevas,
-       1..50 tickets per burn, the huevas are DESTROYED (never
-       refunded, never moved). Exactly-once per burnId under a
-       tg:island:burn claim, the tgVipBuy discipline: validate
-       BEFORE the claim (a refused burn never burns its id),
-       claim NX, then debit + record. A replay answers dup:true
-       with the stored outcome and moves nothing. */
+       — 1 ticket = 100 huevas, 1..50 tickets per burn, the
+       huevas are DESTROYED (never refunded, never moved).
+       Exactly-once per burnId under a tg:island:burn claim,
+       the tgVipBuy discipline: validate BEFORE the claim (a
+       refused burn never burns its id), claim NX, then debit
+       + record. A replay answers dup:true with the stored
+       outcome and moves nothing.
+       GG-CC1395: the burn targets the UPCOMING event (w.next —
+       which IS w.open while the window stands open), and its
+       sale runs from the moment the previous event settles
+       until this event's window closes: early burns land in
+       the same tg:island:<eventId> record the window itself
+       uses, final like any burn. A settled event can never be
+       targeted — w.next is by construction the first event
+       whose window has not fully closed, and the settle runs
+       before the target is read. */
     if (action === 'tgIslandBurn') {
       const burnId = String(body.burnId || '').trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(burnId)) return res.status(400).json({ ok: false, error: 'bad burn id' });
@@ -27667,7 +27742,12 @@ export async function tgHandler(req, res) {
       }
       await tgIslandMaybeSettle(now);
       const w = tgIslandWindow(now);
-      if (!w.open) return res.status(409).json({ ok: false, error: 'island closed', code: 'island_closed' });
+      /* GG-CC1395: the sale target is the upcoming event; the
+         only closed case left is a target whose window has
+         already fully closed (unreachable off the wall clock —
+         kept as a guard so a burn can never land in a settled
+         event). */
+      if (!w.next || w.next.closeAt <= now) return res.status(409).json({ ok: false, error: 'island closed', code: 'island_closed' });
       const cost = tickets * TG_ISLAND_TICKET_HUEVAS;
       const pts = Math.max(0, Math.floor(Number(p.points) || 0));
       if (pts < cost) {
@@ -27681,7 +27761,7 @@ export async function tgHandler(req, res) {
       try {
         p.points = pts - cost;
         await tgSavePlayer(p);
-        const rec = await tgIslandEnsureOpen(now);
+        const rec = await tgIslandEnsureSale(now);
         if (!rec) throw new Error('island record missing');
         rec.entries = (rec.entries && typeof rec.entries === 'object') ? rec.entries : {};
         rec.entries[uid] = Math.floor(Number(rec.entries[uid]) || 0) + tickets;

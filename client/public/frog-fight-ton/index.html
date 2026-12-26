@@ -1107,7 +1107,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.73';
+window.GAME_VERSION = '1.0.74';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1371,6 +1371,27 @@ window.GAME_VERSION = '1.0.73';
    itself) and its sheet, in the #tgVipSheet family. */
 #tgIslandChip{display:none;margin:8px auto 0;width:max-content;max-width:92vw;background:rgba(10,46,32,.94);border:1px solid rgba(126,226,160,.75);border-radius:999px;padding:8px 16px;color:#c9f5d8;font-size:14px;font-weight:900;white-space:nowrap;cursor:pointer;text-align:center}
 body.playing #tgIslandChip{display:none!important}
+/* GG-CC1395: the Events button's green dot — lit while the
+   upcoming island is on sale and unseen (and always while
+   the window stands open); the island module toggles .on
+   from tgPublic.island (eventId / seen / state). */
+.bnavBtn{position:relative}
+#tgIslandDot{display:none;position:absolute;top:5px;right:calc(50% - 17px);width:10px;height:10px;border-radius:50%;background:#2ee66b;border:1.5px solid #052a12;box-shadow:0 0 7px rgba(46,230,107,.95);pointer-events:none}
+#tgIslandDot.on{display:block}
+/* GG-CC1395: the island card inside the Events view — the
+   sheet's figure/preset language, card-scoped. */
+#tgIslandEvCard .islEvStatus{font-size:15px;font-weight:900;color:#ffe9a8;margin-top:6px}
+#tgIslandEvCard .islEvFig{font-size:14px;line-height:1.5;color:#e9f5ee;margin-top:4px}
+#tgIslandEvCard .islEvFig b{color:#ffe9a8}
+#tgIslandEvCard .islEvLbl{font-size:13.5px;font-weight:800;color:#e9f5ee;margin-top:12px}
+#tgIslandEvCard .islEvPresets{display:flex;gap:8px;margin-top:8px}
+#tgIslandEvCard .islEvPreset{flex:1;padding:10px;border-radius:12px;border:1px solid rgba(232,193,90,.5);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;font-weight:900;cursor:pointer}
+#tgIslandEvCard .islEvPreset.sel{background:#175c2c;border-color:#7ee2a0;color:#fff}
+#tgIslandEvCard .islEvWarn{font-size:12.5px;color:#ffb3a0;margin-top:8px}
+#tgIslandEvCard .islEvGo{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:#8a5a12;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
+#tgIslandEvCard .islEvGo:disabled{opacity:.5;cursor:default}
+#tgIslandEvCard .islEvWin{font-size:14px;line-height:1.5;color:#e9f5ee;margin-top:4px}
+#tgIslandEvCard .islEvWin b{color:#ffe9a8}
 #tgIslandSheet{position:fixed;inset:0;z-index:460;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
 #tgIslandSheet.open{display:flex}
 #tgIslandSheet .islStatus{font-size:15px;font-weight:900;color:#ffe9a8;margin-top:8px}
@@ -2192,6 +2213,32 @@ body.playing #tgStrip{display:none!important}
         <p class="note center" style="margin:0 0 2px">🗓 <span data-i="ffDec31Label">Countdown to December 31</span></p>
         <div class="wdTimer" id="ffDec31Timer" style="margin:0">…</div>
       </div>
+    </div>
+
+    <!-- GG-CC1395 (Goliath): LA ISLA DEL PANTANO inside the
+         Events view — moved into #viewEvents right under the
+         events card by the view organizer; painted by the
+         island module (the full countdown to the next opening,
+         the pot, the tickets sold, the caller's own tickets
+         and — since the early sale — the SAME burn box the
+         island sheet carries: tickets for Sunday can be burned
+         from here all week). -->
+    <div class="card" id="tgIslandEvCard">
+      <div class="subTitle" style="margin-bottom:4px">🏝️ <span id="tgIslandEvTitle">LA ISLA DEL PANTANO</span></div>
+      <div class="islEvStatus" id="tgIslandEvStatus"></div>
+      <div id="tgIslandEvFigs"></div>
+      <div id="tgIslandEvBurnBox">
+        <div class="islEvLbl" id="tgIslandEvBurnLbl"></div>
+        <div class="islEvPresets">
+          <button type="button" class="islEvPreset sel" data-islev-t="1">1 🎟️</button>
+          <button type="button" class="islEvPreset" data-islev-t="5">5 🎟️</button>
+          <button type="button" class="islEvPreset" data-islev-t="10">10 🎟️</button>
+        </div>
+        <div class="islEvWarn" id="tgIslandEvWarn"></div>
+        <button type="button" class="islEvGo" id="tgIslandEvBurnBtn"></button>
+      </div>
+      <div id="tgIslandEvResults"></div>
+      <div class="note" id="tgIslandEvNote" style="margin-top:10px"></div>
     </div>
 
     <!-- GG-276416 (Goliath): the WEEKEND TOURNAMENT card —
@@ -9401,7 +9448,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'dios100-1';
+const PVP_BUILD = 'islaev1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -17952,7 +17999,7 @@ ffmsRender();
   <button type="button" class="bnavBtn" data-bnav="wallet"><span class="bnavIco">🎒</span><span data-bnav-tx="wallet">My wallet</span></button>
   <button type="button" class="bnavBtn bnavFight" data-bnav="fight"><span class="bnavIco">⚔️</span><span data-bnav-tx="fight">FIGHT</span></button>
   <button type="button" class="bnavBtn" data-bnav="rank"><span class="bnavIco">🏆</span><span data-bnav-tx="rank">Ranking</span></button>
-  <button type="button" class="bnavBtn" data-bnav="events"><span class="bnavIco">📅</span><span data-bnav-tx="events">Events</span></button>
+  <button type="button" class="bnavBtn" data-bnav="events"><span class="bnavIco">📅</span><span data-bnav-tx="events">Events</span><span id="tgIslandDot" aria-hidden="true"></span></button>
   <button type="button" class="bnavBtn" data-bnav="admin" id="bnavAdmin" style="display:none"><span class="bnavIco">🛠</span><span data-bnav-tx="admin">Admin</span></button>
 </nav>
 
@@ -18034,7 +18081,7 @@ ffmsRender();
   /* GG-05ADA6: the boardCard move + unhide that stood here went
      with the removed CLASIFICACIÓN card — the Ranking view now
      holds the King ranking (and the Swamp card under it). */
-  move('ffbEventsCard', 'viewEvents'); move('ffTourneyCard', 'viewEvents'); move('ffSpecialCard', 'viewEvents'); move('ffStreakCard', 'viewEvents'); move('ffmCard', 'viewEvents'); /* GG-276416: tournament + streak cards live on the Events page, right under the event. GG-4D8BB3: the special tournament card sits right under the weekend tournament's. */
+  move('ffbEventsCard', 'viewEvents'); move('tgIslandEvCard', 'viewEvents'); move('ffTourneyCard', 'viewEvents'); move('ffSpecialCard', 'viewEvents'); move('ffStreakCard', 'viewEvents'); move('ffmCard', 'viewEvents'); /* GG-276416: tournament + streak cards live on the Events page, right under the event. GG-4D8BB3: the special tournament card sits right under the weekend tournament's. GG-CC1395: the island card sits right under the events card. */
 
   var VIEW_IDS = { home:'viewHome', market:'viewMarket', wallet:'viewWallet', rank:'viewRank', events:'viewEvents', admin:'viewAdmin' };
   var cur = 'home';
@@ -23998,7 +24045,15 @@ ffmsRender();
    per burnId, minted fresh on every sheet open and after
    every successful burn). All figures are the server's —
    the page never computes a pot, a split or a balance.
-   Spanish-first like the rest of the game. */
+   Spanish-first like the rest of the game.
+   GG-CC1395: the module also paints the Events-view card
+   (#tgIslandEvCard — the full countdown, the pot, the
+   tickets sold and the same burn box, live all week now
+   that tgIslandBurn sells the upcoming event early) and the
+   Events button's green dot (#tgIslandDot, from the face's
+   eventId / seen / state). Opening the Events view stamps
+   the event seen through tgIslandSeen (server-side, on the
+   player record) and pulls a fresh view for the card. */
 (function(){
   var chip = document.getElementById('tgIslandChip');
   var sheet = document.getElementById('tgIslandSheet');
@@ -24013,11 +24068,26 @@ ffmsRender();
   var resultsEl = document.getElementById('tgIslandResults');
   var noteEl = document.getElementById('tgIslandNote');
   var closeBtn = document.getElementById('tgIslandClose');
-  var face = null;   /* tgPublic.island — { state, opensAt, closesAt, potGram } */
+  var dot = document.getElementById('tgIslandDot');
+  var evTitle = document.getElementById('tgIslandEvTitle');
+  var evStatus = document.getElementById('tgIslandEvStatus');
+  var evFigs = document.getElementById('tgIslandEvFigs');
+  var evBurnBox = document.getElementById('tgIslandEvBurnBox');
+  var evBurnLbl = document.getElementById('tgIslandEvBurnLbl');
+  var evWarn = document.getElementById('tgIslandEvWarn');
+  var evBurnBtn = document.getElementById('tgIslandEvBurnBtn');
+  var evResults = document.getElementById('tgIslandEvResults');
+  var evNote = document.getElementById('tgIslandEvNote');
+  var face = null;   /* tgPublic.island — { state, eventId, onSale, opensAt, closesAt, potGram, totalTickets, seen } */
   var view = null;   /* the last tgIslandView / tgIslandBurn payload */
-  var sel = 1;       /* the selected preset, in tickets */
+  var sel = 1;       /* the sheet's selected preset, in tickets */
   var burnId = '';
   var busy = false;
+  var evSel = 1;     /* the Events card's own burn state */
+  var evBurnId = '';
+  var evBusy = false;
+  var seenSentFor = '';  /* the event id the seen stamp was already sent for (this session) */
+  var viewPulled = false;
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   var ES = {
     title: '🏝️ LA ISLA DEL PANTANO',
@@ -24037,7 +24107,10 @@ ffmsRender();
     fail: 'No se pudo completar — no se quemó nada.',
     results: '🏆 Último reparto — {pot} GRAM',
     myPrize: '💰 Tu premio: {g} GRAM',
-    empty: 'Todavía no hay reparto — el primer bote se juega el domingo.'
+    empty: 'Todavía no hay reparto — el primer bote se juega el domingo.',
+    evOpensIn: '🏝️ La Isla abre en {t}',
+    saleOpen: '🎟️ ¡Venta abierta! Ya puedes quemar por tus boletos del domingo.',
+    locked: '🔒 La Isla se desbloquea en el Nv 8.'
   };
   var EN = {
     title: '🏝️ SWAMP ISLAND',
@@ -24057,7 +24130,10 @@ ffmsRender();
     fail: 'It could not be completed — nothing was burned.',
     results: '🏆 Last split — {pot} GRAM',
     myPrize: '💰 Your prize: {g} GRAM',
-    empty: 'No split yet — the first pot plays on Sunday.'
+    empty: 'No split yet — the first pot plays on Sunday.',
+    evOpensIn: '🏝️ The Island opens in {t}',
+    saleOpen: '🎟️ Sale open! You can already burn for your Sunday tickets.',
+    locked: '🔒 The Island unlocks at Lv 8.'
   };
   function S(){ return lg() === 'es' ? ES : EN; }
   function esc(t){ return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
@@ -24103,8 +24179,12 @@ ffmsRender();
         '<div class="islFig">' + d.tickets + ': <b>' + Math.floor(Number(view.totalTickets) || 0) + '</b> · ' + d.players + ': <b>' + Math.floor(Number(view.participants) || 0) + '</b></div>' +
         '<div class="islFig">' + d.mine + ': <b>' + Math.floor(Number(view.myTickets) || 0) + '</b> · ' + d.myHuevas + ': <b>' + Math.floor(Number(view.myHuevas) || 0) + '</b></div>';
     }
-    if (burnBox) burnBox.style.display = view.state === 'open' ? '' : 'none';
-    if (burnLbl) burnLbl.textContent = d.burnLbl;
+    /* GG-CC1395: the burn box stands whenever the upcoming
+       event is ON SALE (the early sale runs all week), not
+       only while the window stands open. */
+    var sale = view.state === 'open' || view.onSale === true;
+    if (burnBox) burnBox.style.display = sale ? '' : 'none';
+    if (burnLbl) burnLbl.textContent = (sale && view.state !== 'open') ? d.saleOpen + ' ' + d.burnLbl : d.burnLbl;
     if (warnEl) warnEl.textContent = d.warn;
     if (burnBtn) {
       burnBtn.textContent = busy ? d.burning : d.burn.replace('{n}', String(sel)).replace('{c}', String(sel * 100));
@@ -24124,6 +24204,61 @@ ffmsRender();
       }
     }
   }
+  /* GG-CC1395: the Events-view card — the same picture as the
+     sheet (the full countdown to the next opening instead of
+     the open-day line), painted from the same view; until the
+     first view lands it falls back to the compact face (pot +
+     total tickets; the caller's own figures wait for the
+     view the module pulls on the first push). */
+  function renderEvCard(){
+    if (!evStatus && !evFigs) return;
+    var d = S();
+    if (evTitle) evTitle.textContent = d.title.replace('🏝️ ', '');
+    var now = Date.now();
+    var v = view || (face ? {
+      state: face.state, onSale: face.onSale === true,
+      nextOpenAt: Number(face.opensAt || 0), closesAt: Number(face.closesAt || 0),
+      potGram: Number(face.potGram) || 0, totalTickets: Math.floor(Number(face.totalTickets) || 0),
+      participants: 0, myTickets: null, myHuevas: null, lastResult: null
+    } : null);
+    if (!v) { if (evStatus) evStatus.textContent = '…'; return; }
+    if (evStatus) {
+      evStatus.textContent = v.state === 'open'
+        ? d.stOpen.replace('{t}', mmss(Number(v.closesAt || 0) - now))
+        : v.state === 'settled'
+          ? d.stSettled + ' · ' + d.evOpensIn.replace('{t}', fmtFull(Number(v.nextOpenAt || 0) - now))
+          : d.evOpensIn.replace('{t}', fmtFull(Number(v.nextOpenAt || 0) - now));
+    }
+    if (evFigs) {
+      evFigs.innerHTML =
+        '<div class="islEvFig">' + d.pot + ': <b>' + fmtGram(v.potGram) + ' GRAM</b></div>' +
+        '<div class="islEvFig">' + d.tickets + ': <b>' + Math.floor(Number(v.totalTickets) || 0) + '</b>' + (v.myTickets != null ? ' · ' + d.players + ': <b>' + Math.floor(Number(v.participants) || 0) + '</b>' : '') + '</div>' +
+        (v.myTickets != null ? '<div class="islEvFig">' + d.mine + ': <b>' + Math.floor(Number(v.myTickets) || 0) + '</b> · ' + d.myHuevas + ': <b>' + Math.floor(Number(v.myHuevas) || 0) + '</b></div>' : '');
+    }
+    var sale = v.state === 'open' || v.onSale === true;
+    if (evBurnBox) evBurnBox.style.display = sale ? '' : 'none';
+    if (evBurnLbl) evBurnLbl.textContent = (sale && v.state !== 'open') ? d.saleOpen + ' ' + d.burnLbl : d.burnLbl;
+    if (evWarn) evWarn.textContent = d.warn;
+    if (evBurnBtn) {
+      evBurnBtn.textContent = evBusy ? d.burning : d.burn.replace('{n}', String(evSel)).replace('{c}', String(evSel * 100));
+      evBurnBtn.disabled = evBusy;
+    }
+    if (evResults) {
+      var lr = v.lastResult;
+      if (lr && Number(lr.participants) > 0) {
+        var h = '<div class="islEvFig" style="margin-top:12px"><b>' + esc(d.results.replace('{pot}', fmtGram(lr.potGram))) + '</b></div>';
+        (lr.winners || []).forEach(function(w){
+          h += '<div class="islEvWin">🎟️ ' + Math.floor(Number(w.tickets) || 0) + ' · ' + esc(w.name || '') + ' — <b>' + fmtGram(w.gram) + ' GRAM</b></div>';
+        });
+        if (Number(lr.myPayout) > 0) h += '<div class="islEvWin"><b>' + esc(d.myPrize.replace('{g}', fmtGram(lr.myPayout))) + '</b></div>';
+        evResults.innerHTML = h;
+      } else if (view) {
+        evResults.innerHTML = '<div class="islEvFig" style="margin-top:12px">' + esc(d.empty) + '</div>';
+      } else {
+        evResults.innerHTML = '';
+      }
+    }
+  }
   function apiCall(action, extra){
     var WA = window.Telegram && window.Telegram.WebApp;
     var body = { action: action, initData: (WA && WA.initData) ? String(WA.initData) : '' };
@@ -24132,14 +24267,65 @@ ffmsRender();
       .then(function(r){ return r.json(); });
   }
   function freshBurnId(){ return 'isl-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
+  /* GG-CC1395: fold a full island view back into the compact
+     face (the chip, the dot and the card's fallback figures
+     read the face; a view is always fresher than the last
+     state push). */
+  function faceFromView(r){
+    if (!r || !r.state) return;
+    face = {
+      state: r.state === 'open' ? 'open' : 'countdown',
+      eventId: String(r.eventId || (face && face.eventId) || ''),
+      onSale: r.onSale === true,
+      opensAt: Number(r.nextOpenAt || 0), closesAt: Number(r.closesAt || 0),
+      potGram: Number(r.potGram) || 0,
+      totalTickets: Math.floor(Number(r.totalTickets) || 0),
+      seen: typeof r.seen === 'boolean' ? r.seen : !!(face && face.seen)
+    };
+    renderChip();
+    renderDot();
+  }
+  function fmtFull(ms){
+    var s = Math.max(0, Math.floor(Number(ms || 0) / 1000));
+    var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+    var p2 = function(n){ return String(n).padStart(2, '0'); };
+    return (d > 0 ? d + 'd ' : '') + p2(h) + ':' + p2(m) + ':' + p2(ss);
+  }
+  /* GG-CC1395: the green dot — lit while the upcoming event
+     is on sale and the player has not seen it in Events, and
+     ALWAYS while the window stands open (even when seen). */
+  function renderDot(){
+    if (!dot) return;
+    var on = !!(face && face.eventId && face.onSale && (face.state === 'open' || !face.seen));
+    dot.classList.toggle('on', on);
+  }
+  /* GG-CC1395: stamp the current event seen (server-side via
+     tgIslandSeen) — fired when the player opens the Events
+     view; the local face flips at once (display state only)
+     and the stamp itself makes the next pushes agree. */
+  function markSeen(){
+    if (!face || !face.eventId || face.seen || seenSentFor === face.eventId) return;
+    seenSentFor = face.eventId;
+    face.seen = true;
+    renderDot();
+    apiCall('tgIslandSeen', { eventId: face.eventId }).catch(function(){});
+  }
+  function pullView(){
+    apiCall('tgIslandView', {}).then(function(r){
+      if (r && r.ok) { view = r; viewPulled = true; faceFromView(r); }
+      renderSheet();
+      renderEvCard();
+    }).catch(function(){ renderEvCard(); });
+  }
   function openSheet(){
     if (sheet.classList.contains('open')) return;
     burnId = freshBurnId();
     if (noteEl) noteEl.textContent = '';
     sheet.classList.add('open');
     apiCall('tgIslandView', {}).then(function(r){
-      if (r && r.ok) { view = r; if (r.state) face = { state: r.state === 'open' ? 'open' : 'countdown', opensAt: Number(r.nextOpenAt || 0), closesAt: Number(r.closesAt || 0), potGram: Number(r.potGram) || 0 }; renderChip(); }
+      if (r && r.ok) { view = r; viewPulled = true; faceFromView(r); }
       renderSheet();
+      renderEvCard();
     }).catch(function(){ renderSheet(); });
   }
   function closeSheet(){ sheet.classList.remove('open'); }
@@ -24155,14 +24341,63 @@ ffmsRender();
       renderSheet();
     });
   });
+  /* GG-CC1395: the Events card's own burn box — the sheet's
+     exact flow (its own preset, its own burnId minted fresh
+     on load and after every burn) against the same
+     tgIslandBurn; the answer IS a fresh island view, so the
+     card, the sheet and the dot all re-render from it. */
+  evBurnId = freshBurnId();
+  document.querySelectorAll('[data-islev-t]').forEach(function(b){
+    b.addEventListener('click', function(){
+      evSel = Math.max(1, Math.floor(Number(b.getAttribute('data-islev-t')) || 1));
+      document.querySelectorAll('[data-islev-t]').forEach(function(x){ x.classList.toggle('sel', x === b); });
+      renderEvCard();
+    });
+  });
+  if (evBurnBtn) evBurnBtn.addEventListener('click', function(){
+    if (evBusy || !view || !(view.state === 'open' || view.onSale === true)) return;
+    evBusy = true; renderEvCard();
+    if (evNote) evNote.textContent = S().burning;
+    apiCall('tgIslandBurn', { burnId: evBurnId, tickets: evSel }).then(function(r){
+      evBusy = false;
+      if (r && r.ok) {
+        view = r;
+        faceFromView(r);
+        if (evNote) evNote.textContent = S().okBurn.replace('{n}', String(r.burned ? r.burned.tickets : evSel));
+        evBurnId = freshBurnId();
+        if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
+      } else {
+        if (evNote) evNote.textContent = !r ? S().fail
+          : r.code === 'island_closed' ? S().closed
+          : r.code === 'insufficient_huevas' ? S().noHuevas
+          : r.code === 'locked' ? S().locked
+          : S().fail;
+        if (r && r.code === 'island_closed') pullView();
+      }
+      renderEvCard();
+      renderSheet();
+    }).catch(function(){ evBusy = false; if (evNote) evNote.textContent = S().fail; renderEvCard(); });
+  });
+  /* GG-CC1395: opening the Events view stamps the current
+     event seen and pulls a fresh view for the card. The wrap
+     preserves the original navigation for every caller (the
+     guide and ffadmRefresh route through __bnavGo too). */
+  if (typeof window.__bnavGo === 'function') {
+    var bnavGoOrig = window.__bnavGo;
+    window.__bnavGo = function(v){
+      bnavGoOrig(v);
+      if (v === 'events') { markSeen(); pullView(); }
+    };
+  }
   if (burnBtn) burnBtn.addEventListener('click', function(){
-    if (busy || !view || view.state !== 'open') return;
+    if (busy || !view || !(view.state === 'open' || view.onSale === true)) return;
     busy = true; renderSheet();
     if (noteEl) noteEl.textContent = S().burning;
     apiCall('tgIslandBurn', { burnId: burnId, tickets: sel }).then(function(r){
       busy = false;
       if (r && r.ok) {
         view = r;
+        faceFromView(r);
         if (noteEl) noteEl.textContent = S().okBurn.replace('{n}', String(r.burned ? r.burned.tickets : sel));
         burnId = freshBurnId(); /* this one is spent server-side either way (exactly-once) */
         if (window.__tgStateRefresh) { try { window.__tgStateRefresh(); } catch (e) {} }
@@ -24170,10 +24405,12 @@ ffmsRender();
         if (noteEl) noteEl.textContent = !r ? S().fail
           : r.code === 'island_closed' ? S().closed
           : r.code === 'insufficient_huevas' ? S().noHuevas
+          : r.code === 'locked' ? S().locked
           : S().fail;
-        if (r && r.code === 'island_closed') { apiCall('tgIslandView', {}).then(function(v){ if (v && v.ok) { view = v; renderSheet(); } }).catch(function(){}); }
+        if (r && r.code === 'island_closed') { apiCall('tgIslandView', {}).then(function(v){ if (v && v.ok) { view = v; renderSheet(); renderEvCard(); } }).catch(function(){}); }
       }
       renderSheet();
+      renderEvCard();
     }).catch(function(){ busy = false; if (noteEl) noteEl.textContent = S().fail; renderSheet(); });
   });
   /* The state-push hook (applyState): store the compact face
@@ -24181,24 +24418,33 @@ ffmsRender();
   window.__tgIslandApply = function(d){
     if (d && d.island) face = d.island;
     renderChip();
+    renderDot();
+    /* GG-CC1395: the first push also pulls the full view so
+       the Events card has the caller's own figures before
+       anyone opens the sheet; later pushes just repaint. */
+    if (!viewPulled) pullView(); else renderEvCard();
     if (sheet.classList.contains('open')) renderSheet();
   };
-  /* One tick a second: the chip's open countdown, an open
-     sheet's countdown, and the sheet's self-refresh the
-     moment the window closes (the settle lands server-side
-     on that very pull). */
+  /* One tick a second: the chip's open countdown, the Events
+     card's countdown + dot, an open sheet's countdown, and
+     the sheet's self-refresh the moment the window closes
+     (the settle lands server-side on that very pull). */
   var wasOpen = false;
   setInterval(function(){
     renderChip();
+    renderDot();
+    renderEvCard();
     if (!sheet.classList.contains('open')) { wasOpen = !!(face && face.state === 'open'); return; }
     var isOpen = !!(view && view.state === 'open' && Number(view.closesAt || 0) > Date.now());
     if (wasOpen && view && view.state === 'open' && Number(view.closesAt || 0) <= Date.now()) {
-      apiCall('tgIslandView', {}).then(function(r){ if (r && r.ok) { view = r; renderSheet(); } }).catch(function(){});
+      apiCall('tgIslandView', {}).then(function(r){ if (r && r.ok) { view = r; faceFromView(r); renderSheet(); renderEvCard(); } }).catch(function(){});
     }
     wasOpen = isOpen;
     renderSheet();
   }, 1000);
   renderChip();
+  renderDot();
+  renderEvCard();
 })();
 </script>
 <script>
