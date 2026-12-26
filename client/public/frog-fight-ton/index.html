@@ -1107,7 +1107,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.67';
+window.GAME_VERSION = '1.0.68';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -9401,7 +9401,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'wdnotify1-1';
+const PVP_BUILD = 'wdnft1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -15146,6 +15146,20 @@ ffmsRender();
      under the row (the sheet carries its own message line
      while it is open). */
   var bothWd = null, wdAllBusy = false, wdMsg = '';
+  /* GG-6A65EF: the server's ownership verdict (d.ownsNft
+     rides every hello/state push) — withdrawal CREATION is
+     NFT-owner-only, so a known non-owner sees the lock
+     notice instead of the «💸 Retirar» button. null = not
+     known yet; the button shows (the server is the judge)
+     until a push settles it. A standing PENDING withdrawal
+     renders above this either way — the notice replaces
+     only the create affordance. */
+  var wdOwnsNft = null;
+  function wdIsOwner(){
+    if (wdOwnsNft !== null) return wdOwnsNft;
+    if (typeof window.__tgOwnsNft === 'boolean') return window.__tgOwnsNft;
+    return true;
+  }
   /* GG-FB2F29: the player's OWN cancel of a pending
      withdrawal — wdCxArm holds the kind whose confirm step
      is showing ('' = none); wdCxMsg/wdCxMsgKind carry a
@@ -15461,6 +15475,28 @@ ffmsRender();
       row.appendChild(wdCancelBlock('gram'));
       return;
     }
+    /* GG-6A65EF: nothing pending and the player owns NO
+       fighter NFT — the create affordance is the lock
+       notice (the server refuses creation the same way;
+       a pending withdrawal above still renders + cancels
+       normally). */
+    if (!wdIsOwner()) {
+      var lk = document.createElement('div');
+      lk.className = 'note';
+      lk.id = 'tgWdNftLock';
+      lk.textContent = es
+        ? '🔒 Retirar requiere un LUCHADOR NFT — acuña el tuyo y desbloquea los retiros.'
+        : '🔒 Withdrawing requires an NFT FIGHTER — mint yours and unlock withdrawals.';
+      row.appendChild(lk);
+      if (wdMsg) {
+        var lm = document.createElement('div');
+        lm.className = 'note';
+        lm.style.cssText = 'margin-top:4px';
+        lm.textContent = wdMsg;
+        row.appendChild(lm);
+      }
+      return;
+    }
     /* Nothing pending: the ONE button + the sheet. */
     var btn = document.createElement('button');
     btn.type = 'button';
@@ -15572,6 +15608,15 @@ ffmsRender();
         } else if (d && d.code === 'no_wallet') {
           renderWdSheet(es ? 'Conecta primero tu billetera GRAM — el pago va a ella.' : 'Connect your GRAM wallet first — the payment goes to it.');
           return;
+        } else if (d && d.code === 'nft_required') {
+          /* GG-6A65EF: the server's owner-only verdict (the
+             page normally never opens the sheet for a
+             non-owner — this is the stale-state path). */
+          renderWdSheet(es ? '🔒 Retirar requiere un LUCHADOR NFT — acuña el tuyo y desbloquea los retiros.' : '🔒 Withdrawing requires an NFT FIGHTER — mint yours and unlock withdrawals.');
+          return;
+        } else if (d && d.code === 'chain_unavailable') {
+          renderWdSheet(es ? '⚠️ No se pudo verificar tu NFT en la cadena. Inténtalo de nuevo en un momento.' : '⚠️ Your NFT could not be verified on-chain. Try again in a moment.');
+          return;
         } else if (d && d.error === 'withdrawal already pending') {
           wdMsg = es ? 'Ya tienes un retiro en curso.' : 'You already have a withdrawal in progress.';
           closeWdSheet();
@@ -15647,6 +15692,8 @@ ffmsRender();
     /* GG-8D01FC: the pending COMBINED withdrawal rides the
        same push. */
     bothWd = d.bothWd || null;
+    /* GG-6A65EF: the ownership verdict rides the same push. */
+    if ('ownsNft' in d) wdOwnsNft = !!d.ownsNft;
     /* GG-892BC4: the weekly allowance rides the same push. */
     if (d.wdWeek && typeof d.wdWeek === 'object') wdWeek = d.wdWeek;
     render();
@@ -18269,7 +18316,7 @@ ffmsRender();
         'Puedes pedir el retiro de tu saldo: se convierte a GRAM a la tasa vigente, con 5% de comisión y un mínimo de 0.1 GRAM.',
         'Los retiros tienen un tope de 5 GRAM por semana entre ambos saldos; los retiros los paga la casa los viernes.',
         'El retiro llega a tu billetera vinculada.',
-        '💸 El retiro vive en el perfil de tu rana principal: toca su burbuja 🐸 y con el botón «Retirar» retiras Stars y GRAM juntos en una sola operación — la comisión del 5% se cobra una sola vez. Ahí mismo ves tu retiro en curso y puedes cancelarlo.']],
+        '💸 El retiro vive en el perfil de tu rana principal: toca su burbuja 🐸 y con el botón «Retirar» retiras Stars y GRAM juntos en una sola operación — la comisión del 5% se cobra una sola vez. Ahí mismo ves tu retiro en curso y puedes cancelarlo. Para pedir un retiro necesitas un LUCHADOR NFT: sin NFT, la opción aparece bloqueada.']],
       ['🌿 Fondo del Pantano', [
         'El fondo se llena con las comisiones del juego: el 5% de los retiros, los 2 ⭐ que sobran de cada duelo PvP, el 2% del precio de las ventas de moskitos, arenas y huevas, y el 5% de las recompensas de la Cueva.',
         'Cada lunes se reparte entre los jugadores que tienen rana (NFT), en el orden del ranking de victorias contra el Rey.',
@@ -18486,7 +18533,7 @@ ffmsRender();
         'You can request a withdrawal of your balance: it converts to GRAM at the current rate, with a 5% fee and a 0.1 GRAM minimum.',
         'Withdrawals are capped at 5 GRAM per week across both balances; withdrawals are paid by the house on Fridays.',
         'Withdrawals land in your linked wallet.',
-        '💸 Withdrawals live in your main frog\u2019s profile: tap its 🐸 bubble and the «Withdraw» button takes out Stars and GRAM together in a single operation — the 5% fee is charged only once. Your pending withdrawal shows there too, and you can cancel it from the same place.']],
+        '💸 Withdrawals live in your main frog\u2019s profile: tap its 🐸 bubble and the «Withdraw» button takes out Stars and GRAM together in a single operation — the 5% fee is charged only once. Your pending withdrawal shows there too, and you can cancel it from the same place. Requesting a withdrawal requires an NFT FIGHTER: without one, the option shows locked.']],
       ['🌿 Swamp Fund', [
         'The fund collects the game\u2019s own fees: the 5% withdrawal fee, the 2 ⭐ left over from every PvP duel, 2% of the price of moskito, arena and spawn sales, and 5% of Cave bounties.',
         'Every Monday it is paid out to players who own a frog (NFT), in King-wins ranking order.',

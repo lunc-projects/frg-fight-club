@@ -16902,6 +16902,50 @@ async function tgOwnsCollectionNft(p) {
     return Array.isArray(items) && items.length > 0;
   } catch (e) { return false; }
 }
+/* GG-6A65EF (Goliath): withdrawal CREATION is NFT-owner-only
+   — a player with no fighter NFT cannot open a withdrawal
+   of ANY kind ("para retirar hay que tener NFT obligatorio").
+   The gate is on CREATION only: a standing pending record
+   stays payable, markable and self-cancellable exactly as
+   before (Bky016's #7 was promised as a test withdrawal
+   under the old rule and is untouched by this gate).
+   MONEY-OUT discipline — the opposite of the huevas award's
+   fail-toward-the-player: the ownership read is FRESH (the
+   60s cache is bypassed, like the payout mark path), ONE
+   retry on a failed read, and if the read still fails the
+   answer is { ok:false } — the caller refuses with a
+   RETRYABLE error and debits NOTHING; a chain outage never
+   silently passes a non-owner and never eats a balance.
+   No linked wallet reads as owns-none without a chain call
+   (the creation paths refuse wallet-less players earlier
+   anyway). Returns { ok:true, owns } on a settled read. */
+async function tgWdNftGate(p) {
+  const wRaw = tgTonRaw(String((p && p.wallet) || ''));
+  if (!wRaw) return { ok: true, owns: false };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const items = await tgNftsFor(wRaw, String(p.wallet), true);
+      return { ok: true, owns: Array.isArray(items) && items.length > 0 };
+    } catch (e) { /* one retry, then the caller refuses retryable */ }
+  }
+  return { ok: false, owns: false };
+}
+/* The creation-path refusal for the gate above: a settled
+   non-owner gets the permanent nft_required face; a failed
+   read gets the retryable chain_unavailable face. Returns
+   true when the caller must stop (it has answered). */
+async function tgWdNftRefuse(res, p) {
+  const gate = await tgWdNftGate(p);
+  if (!gate.ok) {
+    res.status(503).json({ ok: false, tg: true, error: 'chain_unavailable', code: 'chain_unavailable' });
+    return true;
+  }
+  if (!gate.owns) {
+    res.status(403).json({ ok: false, tg: true, error: 'nft_required', code: 'nft_required' });
+    return true;
+  }
+  return false;
+}
 /* GG-BC1264: the Frog Fight NFT mint base price and the
    per-player cap on huevas discount credit — discountMaxPct
    of that base, in integer nanotons with tgPayoutAmount's
@@ -20986,7 +21030,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'wdnotify1-1';
+const TG_PVP_BUILD = 'wdnft1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -24159,6 +24203,9 @@ export async function tgHandler(req, res) {
       if (!tgTonRaw(String(p.wallet || ''))) {
         return res.status(400).json({ ok: false, error: 'no linked wallet — connect your GRAM wallet first / sin billetera vinculada — conecta primero tu billetera GRAM', code: 'no_wallet' });
       }
+      /* GG-6A65EF: creating a withdrawal needs a fighter NFT
+         (owner-only money out; standing records unaffected). */
+      if (await tgWdNftRefuse(res, p)) return;
       const bal = Math.max(0, Math.floor(Number(p.stars) || 0));
       const want = body.stars === undefined ? bal : Math.floor(Number(body.stars));
       if (!Number.isInteger(want) || want < 1 || want > bal) {
@@ -24250,6 +24297,9 @@ export async function tgHandler(req, res) {
       if (!tgTonRaw(String(p.wallet || ''))) {
         return res.status(400).json({ ok: false, error: 'no linked wallet — connect your GRAM wallet first / sin billetera vinculada — conecta primero tu billetera GRAM', code: 'no_wallet' });
       }
+      /* GG-6A65EF: creating a withdrawal needs a fighter NFT
+         (owner-only money out; standing records unaffected). */
+      if (await tgWdNftRefuse(res, p)) return;
       const bal = Math.max(0, Math.floor(Number(p.gram) || 0));
       const want = body.gramNano === undefined ? bal : Math.floor(Number(body.gramNano));
       if (!Number.isInteger(want) || want < 1 || want > bal) {
@@ -24359,6 +24409,9 @@ export async function tgHandler(req, res) {
       if (!tgTonRaw(String(p.wallet || ''))) {
         return res.status(400).json({ ok: false, error: 'no linked wallet — connect your GRAM wallet first / sin billetera vinculada — conecta primero tu billetera GRAM', code: 'no_wallet' });
       }
+      /* GG-6A65EF: creating a withdrawal needs a fighter NFT
+         (owner-only money out; standing records unaffected). */
+      if (await tgWdNftRefuse(res, p)) return;
       const starsBal = Math.max(0, Math.floor(Number(p.stars) || 0));
       const gramBal = Math.max(0, Math.floor(Number(p.gram) || 0));
       if (!(starsBal > 0) && !(gramBal > 0)) {
