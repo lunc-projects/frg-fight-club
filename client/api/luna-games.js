@@ -13392,7 +13392,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
       grantInst = { coll: 'ffb', code, at: now, rarity, ttl: tierMs };
     }
     tgBoostsClean(p, now);
-    p.boosts.push(grantInst);
+    tgBoostMint(p, grantInst); /* GG-21D0CA: unique equip key */
     tgBgsClean(p);
     await tgSavePlayer(p);
     const price = Math.floor(Number(l.priceStars) || 0);
@@ -13546,7 +13546,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     const b = await tgStarsBoostLunc(product.slice(6));
     if (!b) throw new Error('boost no longer priced: ' + product);
     tgBoostsClean(p, now);
-    p.boosts.push({ coll: b.coll, code: b.code, at: now });
+    tgBoostMint(p, { coll: b.coll, code: b.code, at: now }); /* GG-21D0CA: unique equip key */
     tgBgsClean(p);
     /* GG-E0064E: a SHOP boost purchase (scales included —
        they are boost products) is a Dios Sapo drop source,
@@ -15326,7 +15326,7 @@ function tgMoskChestGrant(p, chestCode) {
     p.chestRerolled = true;
   }
   for (const code of codes) {
-    p.boosts.push({ coll: 'ffb', code, at: now });
+    tgBoostMint(p, { coll: 'ffb', code, at: now }); /* GG-21D0CA: a draw of twins must not share one equip key */
     drawn.push(code);
   }
   return drawn;
@@ -17186,6 +17186,32 @@ function tgBoostsClean(p, now) {
     }
     out.push(inst);
   }
+  /* GG-21D0CA: instance identity IS the equip key
+     (coll:code:at) — two live instances may never share it,
+     or the Frogwitch selection (and the equip state, and
+     the combine's own consume filter) reads the twins as
+     ONE instance: Goliath tapped a single RPILL and three
+     lit up, and the pair could never combine (the server
+     rightly refuses a key against itself). Grants that
+     mint several instances in one breath (a chest draw, a
+     multi-prize credit) used to stamp them all with the
+     same `at`. Repair on load: the FIRST twin keeps the
+     key; each later twin's `at` nudges forward (+1ms
+     steps) until its key is free — a few ms of extra
+     life, never less. References held elsewhere (eqBoosts
+     entries, cave-stay copies) carry the shared key and
+     keep resolving to the first twin, exactly as before. */
+  const seenKeys = new Set();
+  for (const inst of out) {
+    let k = tgEqKey(inst);
+    if (seenKeys.has(k)) {
+      let at = Math.floor(Number(inst.at) || 0);
+      do { at += 1; k = inst.coll + ':' + inst.code + ':' + at; } while (seenKeys.has(k));
+      inst.at = at;
+      changed = true;
+    }
+    seenKeys.add(k);
+  }
   if (out.length !== p.boosts.length) changed = true;
   p.boosts = out;
   return changed;
@@ -17265,6 +17291,25 @@ function tgCaveBandPct(count, evolved) {
    newly equipped instance appears) AND at least one equipped
    instance is still alive right now. */
 function tgEqKey(b) { return String(b.coll || '') + ':' + String(b.code || '') + ':' + Math.floor(Number(b.at) || 0); }
+/* GG-21D0CA: mint ONE instance under a guaranteed-unique
+   equip key — the `at` nudges forward (+1ms steps) until
+   coll:code:at is free among p.boosts (the tgLilyGrant
+   discipline, generalized to every grant path, so a chest
+   draw or a prize loop can never again stamp twins with
+   one key). Callers run tgBoostsClean first where the
+   handler's flow does; a stale/expired key in the taken
+   set only costs a skipped millisecond. Returns the
+   instance pushed. */
+function tgBoostMint(p, inst) {
+  if (!Array.isArray(p.boosts)) p.boosts = [];
+  const taken = new Set(p.boosts.map((b) => tgEqKey(b)));
+  let at = Math.floor(Number(inst.at) || 0);
+  const base = String(inst.coll || '') + ':' + String(inst.code || '') + ':';
+  while (taken.has(base + at)) at++;
+  inst.at = at;
+  p.boosts.push(inst);
+  return inst;
+}
 function tgEqBoostsClean(p) {
   const live = new Set((Array.isArray(p.boosts) ? p.boosts : []).map(tgEqKey));
   const out = [];
@@ -19369,7 +19414,7 @@ async function tgTourneyPrizeCredit(row) {
     const now = Date.now();
     tgBoostsClean(p, now);
     if (!Array.isArray(p.boosts)) p.boosts = [];
-    for (let i = 0; i < amount; i++) p.boosts.push({ coll: 'ffb', code, at: now });
+    for (let i = 0; i < amount; i++) tgBoostMint(p, { coll: 'ffb', code, at: now }); /* GG-21D0CA: unique equip key per prize instance */
   } else if (row.kind === 'palo') {
     p.moskPalo = Math.max(0, Math.floor(Number(p.moskPalo) || 0)) + amount;
   } else if (row.kind === 'huevas') {
@@ -21038,7 +21083,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'xp3-1';
+const TG_PVP_BUILD = 'witchfix1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -26481,7 +26526,7 @@ export async function tgHandler(req, res) {
       const remB = Number(ib.at) + tgBoostTtlMs(ib) - now;
       const result = { coll: 'ffb', code: ia.code, at: now, rarity: tier + 1, ttl: Math.max(1, Math.floor(remA + remB)) };
       p.boosts = p.boosts.filter((b) => { const k = tgEqKey(b); return k !== ka && k !== kb; });
-      p.boosts.push(result);
+      tgBoostMint(p, result); /* GG-21D0CA: the result is born under its own unique key too */
       /* GG-33E1EB Fase 2 — TUTORIAL 2 completes HERE, in the
          real combine's success tail (no parallel combine):
          the player's first successful combine of two
@@ -26945,7 +26990,7 @@ export async function tgHandler(req, res) {
       const back = { coll: l.coll === 'ffbp' ? 'ffbp' : 'ffb', code: String(l.code || ''), at: now };
       if (rarity > 0 && back.coll === 'ffb') back.rarity = rarity;
       if (frozenMs > 0 && frozenMs !== TG_BOOST_TTL_MS) back.ttl = frozenMs;
-      p.boosts.push(back);
+      tgBoostMint(p, back); /* GG-21D0CA: unique equip key */
       await tgSavePlayer(p);
       l.status = 'cancelled';
       l.cancelledAt = now;
