@@ -17952,27 +17952,35 @@ function tgCosmEquipOf(p) {
    progress, the account is its store. */
 const TG_XP_LAUNCH_MS = 1798159500000; /* 2026-12-25T00:45:00Z — records created before this instant are veterans */
 /* GG-369C69 (Goliath, supersedes the GG-1E875E ladder): the
-   curve is a pure exponential with MAX LEVEL 100 — each
-   level's span costs ~3.3% more than the one before, so a
-   normal player (~200 XP/day) reaches Nv 100 in about six
-   months (~36,000 XP). T(n) is the cumulative XP at which
+   curve is a pure exponential with MAX LEVEL 100. GG-CC30E7
+   (Goliath: "todo va muy rápido para estos grinders") raises
+   the span growth from 1.033 to 1.045 — each level's span
+   costs ~4.5% more than the one before, so a normal player
+   (~200 XP/day) reaches Nv 100 in about fourteen months
+   (~85,600 XP) and even a ~1,900 XP/day grinder needs ~6–7
+   weeks. The front of the ladder barely moves (Nv 2 still
+   50, Nv 10 515 -> 540); the stretch lands on the top, where
+   the grinders live. T(n) is the cumulative XP at which
    level n begins: T(1) = 0 and T(n) = T(n-1) +
-   round(50 x 1.033^(n-2)) — T2 50, T3 102, T4 155, T5 210,
-   T6 267, T7 326, T8 387, T9 450, T10 515, ... T(100)
-   lands at ~36,000. Computed once into TG_XP_T (index =
-   level; TG_XP_T[101] is the would-be threshold past the
-   cap, kept so the top span stays computable). */
+   round(50 x 1.045^(n-2)) — T2 50, T3 102, T4 157, T5 214,
+   T6 274, T7 336, T8 401, T9 469, T10 540, ... T(100)
+   lands at 85,639. No migration: levels derive from the
+   stored totals, so displayed levels simply recompute (a
+   2,847 XP grinder reads Nv 29, was 33). Computed once into
+   TG_XP_T (index = level; TG_XP_T[101] is the would-be
+   threshold past the cap, kept so the top span stays
+   computable). */
 const TG_XP_MAX_LEVEL = 100;
 const TG_XP_T = (() => {
   const t = [0, 0];
-  for (let n = 2; n <= TG_XP_MAX_LEVEL + 1; n++) t[n] = t[n - 1] + Math.round(50 * Math.pow(1.033, n - 2));
+  for (let n = 2; n <= TG_XP_MAX_LEVEL + 1; n++) t[n] = t[n - 1] + Math.round(50 * Math.pow(1.045, n - 2));
   return t;
 })();
 function tgXpThreshold(n) {
   const k = Math.max(1, Math.min(TG_XP_MAX_LEVEL + 1, Math.floor(Number(n) || 1)));
   return TG_XP_T[k];
 }
-const TG_XP_NFT_FLOOR = 210; /* = T(5): owning a fighter NFT lifts a non-veteran to the Nv 5 threshold, once */
+const TG_XP_NFT_FLOOR = TG_XP_T[5]; /* = T(5) (214 under the GG-CC30E7 curve): owning a fighter NFT lifts a non-veteran to the Nv 5 threshold, once */
 const TG_XP_FIGHT_WIN = 15, TG_XP_FIGHT_LOSS = 5, TG_XP_KING_WIN = 50, TG_XP_GHOST_WIN = 10, TG_XP_PVP_WIN = 30, TG_XP_CAVE_STAY = 40;
 const TG_XP_FEED_MOSK = { madera: 25, plata: 150, brillante: 1000 }; /* one moskito of the kind, burned */
 const TG_XP_FEED_MOSK_FIELD = { madera: 'moskPalo', plata: 'moskPlata', brillante: 'moskBrill' };
@@ -21030,7 +21038,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'lvlist1-1';
+const TG_PVP_BUILD = 'curve1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
