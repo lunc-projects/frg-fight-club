@@ -17981,7 +17981,7 @@ function tgXpThreshold(n) {
   return TG_XP_T[k];
 }
 const TG_XP_NFT_FLOOR = TG_XP_T[5]; /* = T(5) (214 under the GG-CC30E7 curve): owning a fighter NFT lifts a non-veteran to the Nv 5 threshold, once */
-const TG_XP_FIGHT_WIN = 15, TG_XP_FIGHT_LOSS = 5, TG_XP_KING_WIN = 50, TG_XP_GHOST_WIN = 10, TG_XP_PVP_WIN = 30, TG_XP_CAVE_STAY = 40;
+const TG_XP_FIGHT_WIN = 8, TG_XP_FIGHT_LOSS = 0, TG_XP_KING_WIN = 0, TG_XP_GHOST_WIN = 10, TG_XP_PVP_WIN = 30, TG_XP_CAVE_STAY = 40; /* GG-FB5A91: Goliath's fight-XP rebalance — a ladder-rival kill pays +8 (was +15), a KING kill pays NO XP at all (was +50; his GRAM bounty, +10 huevas, streak, golden moskito and Dios rolls are untouched), and a loss pays 0 (was +5): XP is for kills of the first 6 rivals only. Ghost/PvP/Cave/feeding awards and every curve threshold are unchanged. */
 const TG_XP_FEED_MOSK = { madera: 25, plata: 150, brillante: 1000 }; /* one moskito of the kind, burned */
 const TG_XP_FEED_MOSK_FIELD = { madera: 'moskPalo', plata: 'moskPlata', brillante: 'moskBrill' };
 function tgXpNorm(p) {
@@ -21038,7 +21038,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    (tgBgScalesBuy, bgScalesCost); the evolution can be paid
    partly with scales ('evoscales:*' — evoScaleStars per
    scale, discount capped at 50%, the burn at credit). */
-const TG_PVP_BUILD = 'curve1-1';
+const TG_PVP_BUILD = 'xp3-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -30302,9 +30302,12 @@ export async function tgHandler(req, res) {
       }
       /* GG-33E1EB: XP — a manual fight pays the main frog's
          account on this same write (below the fight: NX
-         claim, so a replayed report can never pay twice): a
-         win +15, a KING win +50 total (not on top), a loss
-         +5 — losing teaches too. */
+         claim, so a replayed report can never pay twice).
+         GG-FB5A91: the amounts are Goliath's rebalance — a
+         ladder-rival win +8, a KING win +0 (the King pays
+         GRAM and huevas, never XP) and a loss +0; tgXpAward
+         treats 0 as a clean no-op, and the Fase-2 gift touch
+         below still runs on every report. */
       tgXpAward(p, matchWon ? (kingDown ? TG_XP_KING_WIN : TG_XP_FIGHT_WIN) : TG_XP_FIGHT_LOSS);
       /* GG-33E1EB Fase 2: the fight that crosses T(2) lands
          the starter gift on this same write; its flag rides
