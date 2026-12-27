@@ -72,7 +72,7 @@
 
   <div class="card">
     <h2>1 · Connect your wallet</h2>
-    <button class="bigbtn" id="btnDash" type="button" style="margin-top:0">🚀 Connect LUNCDash</button>
+    <button class="bigbtn" id="btnDash" type="button" style="margin-top:0" disabled>Loading wallet…</button>
     <div id="pairBox" style="display:none; margin-top:12px">
       <label class="amt" for="pairUri">Pairing link — copy it, open LUNCDash, paste it into the WalletConnect screen, and approve</label>
       <input type="text" id="pairUri" readonly spellcheck="false" autocomplete="off">
@@ -134,6 +134,23 @@
   Freeze only stops movement — it can never move or take anyone's tokens.</p>
 </div>
 
+<script>
+/* Wallet-bundle compatibility shim — MUST run before the bundle below.
+   The bundle was built from Node-oriented libraries: @walletconnect/
+   legacy-client reads the Node `global` object (`typeof global.WebSocket`,
+   `global.crypto`). Browsers have no `global`, so without this line the
+   whole bundle dies on load with "ReferenceError: global is not defined",
+   window.ArtWallet is never set, and the Connect button stays dead behind
+   a "still loading" message that never clears. Also record any bundle
+   load error so the page can show the real problem instead. */
+window.global = window;
+window.__walletLoadError = null;
+window.addEventListener('error', function (e) {
+  if (!window.ArtWallet && e && e.message && !window.__walletLoadError) {
+    window.__walletLoadError = e.message;
+  }
+});
+</script>
 <script>
 (() => {
   var __create = Object.create;
@@ -19510,11 +19527,26 @@ async function loadState(){
    once, and from then on every signature is approved inside
    LUNCDash. No browser extension, no opening this page anywhere
    else. */
-let dashUri = '';
-function showPairing(uri){
+let dashUri = '', dashNavUri = '';
+function isMobile(){ return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''); }
+function showPairing(uri, autoOpen){
   dashUri = uri || '';
   $('pairBox').style.display = uri ? '' : 'none';
-  if (uri) $('pairUri').value = uri;
+  if (uri) {
+    $('pairUri').value = uri;
+    /* On a phone, a fresh pairing link from a Connect tap also tries to
+       take the user straight into the wallet: navigating to the wc:
+       link lets a wallet app that handles wc: links open right on its
+       approve screen. The copy box stays on the page as the fallback
+       if the app doesn't open. Once per link, so a re-render of the
+       same link doesn't bounce the user twice. */
+    if (autoOpen && isMobile() && uri !== dashNavUri) {
+      dashNavUri = uri;
+      setTimeout(() => { try { window.location.href = uri; } catch(e){} }, 600);
+    }
+  } else {
+    dashNavUri = '';
+  }
 }
 function setConnected(addr){
   walletAddr = addr; providerLabel = 'LUNCDash';
@@ -19524,11 +19556,16 @@ function setConnected(addr){
 }
 async function connectDash(){
   const st = $('wstatus');
-  if (!window.ArtWallet) { st.textContent = '⚠️ Wallet code is still loading — wait a second and try again.'; return; }
+  if (!window.ArtWallet) {
+    st.textContent = '⚠️ ' + (window.__walletLoadError
+      ? 'The wallet code failed to load: ' + window.__walletLoadError + ' — reload the page and try again.'
+      : 'Wallet code is still loading — wait a second and try again.');
+    return;
+  }
   $('btnDash').disabled = true;
-  st.textContent = 'Creating your pairing link… copy it below, open LUNCDash, paste it into the WalletConnect screen, and approve the connection.';
+  st.textContent = 'Creating your pairing link… LUNCDash should open on its own — approve the connection there. If it doesn\'t open, copy the link below, open LUNCDash, paste it into the WalletConnect screen, and approve.';
   try {
-    const addr = await window.ArtWallet.connect(uri => showPairing(uri));
+    const addr = await window.ArtWallet.connect(uri => showPairing(uri, true));
     showPairing(null);
     setConnected(addr);
     await loadState();
@@ -19556,8 +19593,9 @@ $('wkDisc').onclick = () => {
   $('lpBalLine').textContent = '';
   validate();
 };
-/* Returning visit with a live LUNCDash session? Reconnect on its own. */
-(async () => {
+/* Returning visit with a live LUNCDash session? Reconnect on its own.
+   Called by walletReadyInit once the wallet code is actually loaded. */
+async function maybeReconnect(){
   try {
     if (window.ArtWallet && window.ArtWallet.hasSession()) {
       const addr = await window.ArtWallet.connect(uri => {
@@ -19569,6 +19607,32 @@ $('wkDisc').onclick = () => {
       await loadState();
     }
   } catch(e){ /* no live session — the connect button is there */ }
+}
+/* The Connect button starts out disabled ("Loading wallet…"). It is
+   enabled only when the wallet bundle has really finished loading and
+   window.ArtWallet exists. If the bundle died, the button and status
+   show the actual error — never a "still loading" message that never
+   clears. */
+(function walletReadyInit(){
+  const btn = $('btnDash'), st = $('wstatus');
+  let tries = 0;
+  const iv = setInterval(() => {
+    tries++;
+    if (window.ArtWallet) {
+      clearInterval(iv);
+      btn.disabled = false;
+      btn.textContent = '🚀 Connect LUNCDash';
+      maybeReconnect();
+      return;
+    }
+    if (window.__walletLoadError || tries >= 40) { /* ~10 s */
+      clearInterval(iv);
+      btn.textContent = '⚠️ Wallet failed to load — reload the page';
+      st.textContent = '⚠️ The wallet code failed to load' +
+        (window.__walletLoadError ? ': ' + window.__walletLoadError : '') +
+        ' — reload the page and try again. If it keeps failing, send Tom the exact message shown here.';
+    }
+  }, 250);
 })();
 
 /* ================= gates ================= */
@@ -19596,7 +19660,7 @@ $('refreshBtn').onclick = loadState;
    wallet layer. This page never touches a key. */
 function b64Decode(b64){ const s=atob(b64||''); const a=new Uint8Array(s.length); for(let i=0;i<s.length;i++) a[i]=s.charCodeAt(i); return a; }
 async function sendTx(descriptors){
-  if (!window.ArtWallet) throw new Error('wallet code is still loading — wait a second and try again');
+  if (!window.ArtWallet) throw new Error(window.__walletLoadError ? 'wallet code failed to load: ' + window.__walletLoadError : 'wallet code is still loading — wait a second and try again');
   if (!walletAddr) throw new Error('no signing wallet connected');
   return window.ArtWallet.send(descriptors);
 }
