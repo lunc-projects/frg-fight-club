@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<base href="/garuda-claim-x7k9d2/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garuda Staking — Claim Unstaked Tokens</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#0c1f16;color:#eaf5ee}
+  .wrap{max-width:430px;margin:0 auto;padding:18px 14px 40px}
+  h1{font-size:21px;line-height:1.25;margin:6px 0 4px;text-align:center}
+  .sub{text-align:center;color:#a9cbb6;font-size:14px;margin:0 0 16px}
+  .card{background:#12291d;border:1px solid #1f4430;border-radius:16px;padding:16px 14px;margin-bottom:14px}
+  .btnCol{display:flex;flex-direction:column;gap:10px}
+  .btnCol button{width:100%;padding:15px 12px;font-size:16px;font-weight:700;border:0;border-radius:12px;background:#1d5c38;color:#fff;cursor:pointer}
+  .btnCol button:active{transform:scale(.99)}
+  #nftStatus{font-size:13.5px;line-height:1.5;margin-top:10px;min-height:18px;color:#cfe8d8;word-break:break-word}
+  #nftPairBox{display:none;margin-top:12px;text-align:center}
+  #nftPairBox.on{display:block}
+  #nftPairQr{background:#fff;border-radius:12px}
+  #nftPairUri{width:100%;margin-top:8px;padding:9px;font-size:11px;border-radius:8px;border:1px solid #2c5a40;background:#0c1f16;color:#cfe8d8}
+  #nftPairActs{display:none;gap:8px;justify-content:center;margin-top:8px}
+  #nftPairActs a,#nftPairActs button{padding:10px 14px;font-size:14px;font-weight:700;border-radius:10px;border:1px solid #2c5a40;background:#173a26;color:#fff;text-decoration:none;cursor:pointer}
+  .row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #1c3a29;font-size:15px}
+  .row span{color:#a9cbb6}
+  .row b{text-align:right;word-break:break-all}
+  .fine{color:#8fb59d;font-size:12.5px;margin:8px 0 0}
+  .warn{margin-top:12px;padding:13px;border-radius:12px;background:#3a2413;border:1px solid #6b4423;font-size:14.5px;line-height:1.5}
+  label{display:block;margin:14px 0 6px;font-size:14px;color:#a9cbb6}
+  #cAddr{width:100%;padding:13px;font-size:14px;border-radius:12px;border:1px solid #2c5a40;background:#0c1f16;color:#fff;word-break:break-all}
+  .bigbtn{width:100%;margin-top:14px;padding:16px;font-size:17px;font-weight:800;border:0;border-radius:13px;background:#e8a33d;color:#1c1305;cursor:pointer}
+  .bigbtn:disabled{opacity:.45;cursor:not-allowed}
+  .entry{margin-top:12px;padding:13px;border-radius:12px;background:#0e2a1a;border:1px solid #2c5a40;font-size:14.5px;line-height:1.55}
+  .entry .amt{font-size:17px;font-weight:800}
+  .entry .meta{color:#a9cbb6;font-size:12.5px;word-break:break-all}
+  .review{margin-top:10px;padding:11px;border-radius:10px;background:#0c1f16;border:1px solid #2c5a40;font-size:12.5px;line-height:1.5;word-break:break-all;color:#cfe8d8}
+  #cResult{margin-top:12px;font-size:14.5px;line-height:1.55;word-break:break-word}
+  #cResult a{color:#7fd8cd}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Garuda Staking — Claim Your Unstaked Tokens</h1>
+  <p class="sub">Your wallet signs. This page holds no keys and cannot move anything else.</p>
+
+  <section class="card">
+    <div class="btnCol">
+      <button id="nftConnectBtn" type="button">🔗 CONNECT KEPLR</button>
+      <button id="nftGalaxyBtn" type="button">🌌 CONNECT GALAXY STATION</button>
+      <button id="nftDashRowBtn" type="button">🚀 CONNECT LUNCDASH</button>
+    </div>
+    <div id="nftPairBox">
+      <canvas id="nftPairQr" width="180" height="180" style="display:none"></canvas>
+      <input type="text" id="nftPairUri" readonly>
+      <div id="nftPairActs">
+        <a id="nftPairOpen" href="#">Open in wallet</a>
+        <button id="nftPairCopy" type="button">Copy link</button>
+      </div>
+    </div>
+    <div id="nftStatus"></div>
+  </section>
+
+  <section class="card" id="cPanel" hidden>
+    <div class="row"><span>Wallet</span><b id="cWallet"></b></div>
+    <label for="cAddr">Staking contract address (the pool you unstaked from)</label>
+    <input id="cAddr" type="text" autocomplete="off" spellcheck="false" placeholder="terra1…">
+    <button id="cCheckBtn" class="bigbtn" type="button">CHECK MY UNSTAKES</button>
+    <div id="cResult"></div>
+    <div id="cEntries"></div>
+    <div class="warn">⚠️ This page is for TOKEN staking pools only. Do NOT use it for NFT staking — the NFT vaults are not safe to call. If you are not sure which contract you unstaked from, ask before signing anything.</div>
+  </section>
+</main>
+
+<script>const $ = id => document.getElementById(id);</script>
+<script src="lpwallet.js"></script>
+<script>
+/* ================= Claim page glue =================
+   Reads the connected wallet's pending unstakes on a Garuda token
+   staking contract (read-only LCD queries), shows each one with an
+   exact review of the message, and claims through the copied games
+   wallet kit (window.__lpwallet.execute). Supports the two staking
+   families that carry claim-by-id unstakes, plus a plain withdraw
+   fallback for pools that release that way. */
+const LCD = 'https://terra-classic-lcd.publicnode.com';
+let cw = { addr: '', connected: false, via: '' };
+let cBusy = false;
+let cToken = { symbol: '', decimals: 6 };
+
+function b64(o){ return btoa(unescape(encodeURIComponent(JSON.stringify(o)))); }
+async function smart(contract, q){
+  const r = await fetch(LCD + '/cosmwasm/wasm/v1/contract/' + contract + '/smart/' + b64(q));
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || !j.data) throw new Error((j && j.message) || 'query failed');
+  return j.data;
+}
+function fmtUnits(raw, dec){
+  dec = (dec == null ? 6 : dec);
+  let v = BigInt(raw || '0');
+  const base = 10n ** BigInt(dec);
+  const whole = v / base, frac = v % base;
+  const f = frac.toString().padStart(dec, '0').replace(/0+$/, '');
+  return whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? '.' + f : '');
+}
+function entryId(e){
+  if (e == null) return null;
+  for (const k of ['id','unstake_id','unstakeId','index']) if (e[k] != null) return e[k];
+  return null;
+}
+function entryAmount(e){
+  if (e == null) return null;
+  for (const k of ['amount','unstake_amount','value']) if (e[k] != null) return String(e[k]);
+  return null;
+}
+function entryMeta(e){
+  const parts = [];
+  for (const k of Object.keys(e || {})){
+    const v = e[k];
+    if (v == null || typeof v === 'object') continue;
+    parts.push(k + ': ' + v);
+  }
+  return parts.join(' · ');
+}
+function whenText(e){
+  for (const k of ['release_at','claimable_at','unlock_at','available_at','end_time','release_time']){
+    const v = e && e[k];
+    if (v == null) continue;
+    let n = Number(v);
+    if (!isFinite(n)) continue;
+    if (n > 1e12) n = n / 1e9; /* nanos */
+    else if (n > 1e10) n = n / 1e3; /* millis */
+    const d = new Date(n * 1000);
+    if (!isNaN(d.getTime())) return (n * 1000 <= Date.now() ? 'Claimable now' : 'Claimable ' + d.toLocaleString());
+  }
+  return '';
+}
+
+async function loadToken(contract){
+  cToken = { symbol: '', decimals: 6 };
+  try {
+    const cfg = await smart(contract, { config: {} });
+    const tc = cfg && cfg.config && cfg.config.token_contract;
+    if (tc){
+      const ti = await smart(tc, { token_info: {} });
+      if (ti && ti.symbol) cToken = { symbol: ti.symbol, decimals: (ti.decimals == null ? 6 : ti.decimals) };
+    }
+  } catch (e) { /* symbol is decoration only */ }
+}
+
+function claimButton(entry, contract, family){
+  const box = document.createElement('div');
+  box.className = 'entry';
+  const id = entryId(entry);
+  const amt = entryAmount(entry);
+  const amtDiv = document.createElement('div');
+  amtDiv.className = 'amt';
+  amtDiv.textContent = (amt != null ? fmtUnits(amt, cToken.decimals) : '?') + (cToken.symbol ? ' ' + cToken.symbol : '');
+  box.appendChild(amtDiv);
+  const w = whenText(entry);
+  if (w){ const wd = document.createElement('div'); wd.textContent = w; box.appendChild(wd); }
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  meta.textContent = entryMeta(entry);
+  box.appendChild(meta);
+  const msg = { claim: { unstake_id: (typeof id === 'string' && /^[0-9]+$/.test(id)) ? Number(id) : id } };
+  const review = document.createElement('div');
+  review.className = 'review';
+  review.textContent = 'Review — pressing CLAIM sends exactly this to the contract ' + contract + ' : ' + JSON.stringify(msg) + ' . Nothing else. Fee paid in LUNC from your wallet.';
+  box.appendChild(review);
+  const btn = document.createElement('button');
+  btn.className = 'bigbtn';
+  btn.type = 'button';
+  btn.textContent = 'CLAIM';
+  if (id == null){ btn.disabled = true; btn.textContent = 'CLAIM (no id on this entry — ask for help)'; }
+  btn.onclick = async () => {
+    if (cBusy) return;
+    cBusy = true; btn.disabled = true; btn.textContent = 'SIGN IN YOUR WALLET…';
+    $('cResult').textContent = 'Waiting for your wallet to sign…';
+    try {
+      const out = await window.__lpwallet.execute(contract, msg);
+      const hash = out && out.transactionHash;
+      const res = $('cResult');
+      res.innerHTML = '';
+      res.appendChild(document.createTextNode('✅ Claimed — the tokens are on their way to your wallet. '));
+      if (hash){
+        const a = document.createElement('a');
+        a.href = 'https://finder.terraclassic.community/columbus-5/tx/' + hash;
+        a.target = '_blank'; a.rel = 'noopener';
+        a.textContent = 'View the transaction: ' + hash;
+        res.appendChild(a);
+      }
+      setTimeout(() => $('cCheckBtn').click(), 2500);
+    } catch (e) {
+      $('cResult').textContent = '❌ ' + ((e && e.message) || 'Claim failed — nothing was sent.');
+    }
+    cBusy = false; btn.disabled = false; btn.textContent = 'CLAIM';
+  };
+  box.appendChild(btn);
+  return box;
+}
+
+function withdrawFallback(contract){
+  const box = document.createElement('div');
+  box.className = 'entry';
+  const t = document.createElement('div');
+  t.textContent = 'No claim-by-id unstakes were found on this contract for your wallet. Some pools release finished unstakes with a plain withdraw call instead:';
+  box.appendChild(t);
+  const msg = { withdraw: {} };
+  const review = document.createElement('div');
+  review.className = 'review';
+  review.textContent = 'Review — pressing WITHDRAW sends exactly this to the contract ' + contract + ' : ' + JSON.stringify(msg) + ' . Nothing else. If this pool does not use withdraw, the call simply fails and nothing is sent.';
+  box.appendChild(review);
+  const btn = document.createElement('button');
+  btn.className = 'bigbtn'; btn.type = 'button'; btn.textContent = 'WITHDRAW';
+  btn.onclick = async () => {
+    if (cBusy) return;
+    cBusy = true; btn.disabled = true; btn.textContent = 'SIGN IN YOUR WALLET…';
+    $('cResult').textContent = 'Waiting for your wallet to sign…';
+    try {
+      const out = await window.__lpwallet.execute(contract, msg);
+      const hash = out && out.transactionHash;
+      const res = $('cResult');
+      res.innerHTML = '';
+      res.appendChild(document.createTextNode('✅ Done — check your wallet balance. '));
+      if (hash){
+        const a = document.createElement('a');
+        a.href = 'https://finder.terraclassic.community/columbus-5/tx/' + hash;
+        a.target = '_blank'; a.rel = 'noopener';
+        a.textContent = 'View the transaction: ' + hash;
+        res.appendChild(a);
+      }
+    } catch (e) {
+      $('cResult').textContent = '❌ ' + ((e && e.message) || 'Withdraw failed — nothing was sent.');
+    }
+    cBusy = false; btn.disabled = false; btn.textContent = 'WITHDRAW';
+  };
+  box.appendChild(btn);
+  return box;
+}
+
+$('cCheckBtn').onclick = async () => {
+  const contract = $('cAddr').value.trim();
+  const res = $('cResult'), box = $('cEntries');
+  box.innerHTML = '';
+  if (!cw.addr){ res.textContent = 'Connect your wallet first.'; return; }
+  if (!/^terra1[02-9ac-hj-np-z]{38}$/.test(contract)){ res.textContent = 'That does not look like a contract address — paste the staking contract you unstaked from.'; return; }
+  res.textContent = 'Reading the contract…';
+  await loadToken(contract);
+  let entries = null, family = '';
+  try { const d = await smart(contract, { unstake: { staker: cw.addr } }); if (d && Array.isArray(d.unstake)) { entries = d.unstake; family = 'base'; } } catch (e) {}
+  if (entries === null){
+    try { const d = await smart(contract, { unstaked: { staker_address: cw.addr } }); if (d && Array.isArray(d.unstaked_assets)) { entries = d.unstaked_assets; family = 'gdex'; } } catch (e) {}
+  }
+  if (entries === null){
+    res.textContent = 'This contract does not answer either claim-style unstake list.';
+    box.appendChild(withdrawFallback(contract));
+    return;
+  }
+  if (!entries.length){
+    res.textContent = 'No pending unstakes on this contract for your wallet — either everything is already claimed, or the unstaking period has not produced a claim yet.';
+    box.appendChild(withdrawFallback(contract));
+    return;
+  }
+  res.textContent = entries.length + ' unstake(s) found on this contract:';
+  for (const e of entries) box.appendChild(claimButton(e, contract, family));
+};
+
+function render(){
+  const panel = $('cPanel');
+  if (!cw.addr){ panel.hidden = true; return; }
+  panel.hidden = false;
+  $('cWallet').textContent = cw.addr;
+}
+window.__lpOnWallet = function(st){
+  cw = { addr: st.addr, connected: st.connected, via: st.via };
+  render();
+};
+setTimeout(() => {
+  if (!cw.addr && window.__lpwallet){
+    const st = window.__lpwallet.state();
+    if (st.addr) window.__lpOnWallet(st);
+  }
+}, 1200);
+</script>
+<script src="/t.js" defer></script>
+</body>
+</html>
