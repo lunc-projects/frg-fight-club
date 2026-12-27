@@ -245,6 +245,12 @@ $('cCheckBtn').onclick = async () => {
   if (!cw.addr){ res.textContent = 'Connect your wallet first.'; return; }
   if (!/^terra1[02-9ac-hj-np-z]{38}$/.test(contract)){ res.textContent = 'That does not look like a contract address — paste the staking contract you unstaked from.'; return; }
   res.textContent = 'Reading the contract…';
+  let isContract = false;
+  try { const cr = await fetch(LCD + '/cosmwasm/wasm/v1/contract/' + contract); isContract = cr.ok; } catch (e) {}
+  if (!isContract){
+    res.textContent = 'That address is not a contract — it looks like a wallet address. Paste the staking POOL contract address (the pool you unstaked from), not your own wallet.';
+    return;
+  }
   await loadToken(contract);
   let entries = null, family = '';
   try { const d = await smart(contract, { unstake: { staker: cw.addr } }); if (d && Array.isArray(d.unstake)) { entries = d.unstake; family = 'base'; } } catch (e) {}
