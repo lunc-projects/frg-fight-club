@@ -858,7 +858,7 @@ async function lpWithdraw(amountRaw) {
 
 async function lpExecGeneric(contract, execMsgObj) {
   if (!gdWalletConnected || !gdWallet) throw new Error('Connect your wallet first.');
-  if (!/^terra1[02-9ac-hj-np-z]{38}$/.test(String(contract || ''))) throw new Error('That contract address does not look right.');
+  if (!/^terra1[02-9ac-hj-np-z]{38,58}$/.test(String(contract || ''))) throw new Error('That contract address does not look right.');
   const execMsg = execMsgObj;
   const cw = await lpLoadCw();
   const libs = await loadKitLibs();
