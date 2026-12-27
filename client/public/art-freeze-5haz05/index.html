@@ -245,6 +245,31 @@ async function connect(kind){
 $('btnKeplr').onclick = () => connect('keplr');
 $('btnGalaxy').onclick = () => connect('galaxy');
 $('btnDash').onclick = () => connect('luncdash');
+
+/* ================= auto-connect (page opened inside a wallet browser) =================
+   On load, look for an injected provider — Keplr first, then Galaxy, then
+   LUNCDash — and connect without a click. Providers sometimes inject a
+   moment after load, so poll for a few seconds before giving up. The
+   buttons above stay as the fallback if auto-connect is declined or no
+   provider is found. */
+async function autoConnect(){
+  const tries = [
+    ['keplr',    () => window.keplr],
+    ['galaxy',   () => window.galaxyStation],
+    ['luncdash', () => window.luncdash]
+  ];
+  for (let i = 0; i < 20 && !walletAddr; i++) {
+    for (const [kind, get] of tries) {
+      const g = get();
+      if (g && g.enable && g.signDirect) { await connect(kind); return; }
+    }
+    await new Promise(r => setTimeout(r, 300));
+  }
+  if (!walletAddr) {
+    $('wstatus').textContent = 'No wallet found in this browser yet. Open this page inside the Keplr, Galaxy or LUNCDash app browser, or use its browser extension, then pick your wallet above.';
+  }
+}
+autoConnect();
 $('wkDisc').onclick = () => {
   provider = null; walletAddr = ''; lpBalanceRaw = null;
   $('wkDisc').style.display = 'none';
