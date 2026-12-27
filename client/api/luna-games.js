@@ -14499,10 +14499,10 @@ async function tgBotAnnounceDue(now) {
   rows.sort((a, b) => (Number(a.created) || 0) - (Number(b.created) || 0));
   const posts = [], closes = [];
   for (const rec of rows) {
-    if (!rec || (!TG_ANNOUNCE_MARKETS.includes(rec.market) && rec.market !== 'isla' && rec.market !== 'sale')) continue;
+    if (!rec || (!TG_ANNOUNCE_MARKETS.includes(rec.market) && rec.market !== 'isla' && rec.market !== 'sale' && rec.market !== 'rey')) continue;
     const key = rec.market + ':' + rec.listingId;
     if (rec.status === 'pending' && posts.length < TG_ANNOUNCE_POST_CAP) {
-      if (rec.market === 'isla' || rec.self) {
+      if (rec.market === 'isla' || rec.market === 'rey' || rec.self) {
         /* GG-34180B: an ISLAND settle announcement is a
            self-contained record (text + startapp param ride
            on it) — there is no listing to reconcile against,
@@ -14511,7 +14511,10 @@ async function tgBotAnnounceDue(now) {
            same self-contained shape (rec.self). GG-EAE641:
            a SALE announcement (market 'sale') rides it too —
            its own post at the moment of sale, independent of
-           the listing's announcement lifecycle. */
+           the listing's announcement lifecycle. GG-1824D1:
+           the GOLDEN KING end announcement (market 'rey')
+           rides it too — one self-contained post when the
+           event ends. */
         const post = {
           key, market: rec.market, listingId: rec.listingId, text: rec.text,
           url: 'https://t.me/' + TG_ANNOUNCE_BOT_USER + '?startapp=' + (rec.param || 'isla'),
@@ -14545,7 +14548,7 @@ async function tgBotAnnounceDue(now) {
         url: 'https://t.me/' + TG_ANNOUNCE_BOT_USER + '?startapp=' + rec.param,
       });
     } else if (rec.status === 'sent' && Number(rec.messageId) > 0 && closes.length < TG_ANNOUNCE_CLOSE_CAP) {
-      if (rec.market === 'isla' || rec.self) continue; /* GG-34180B: island posts are never edited closed; Dios Sapo: self-contained posts neither */
+      if (rec.market === 'isla' || rec.market === 'rey' || rec.self) continue; /* GG-34180B: island posts are never edited closed; Dios Sapo: self-contained posts neither; GG-1824D1: the Golden King end post neither */
       const l = await tgAnnounceListingGet(rec.market, rec.listingId);
       const kind = tgAnnounceClosedKind(l);
       if (!kind) continue;
@@ -14567,7 +14570,7 @@ async function tgBotAnnounceMark(body, now) {
      announcement could never be marked sent/closed and was
      re-offered on every pass (found by this build; the
      queue/due side always covered cosm). */
-  const m = /^(mosk|huevas|arena|boost|fight|isla|dios|cosm|sale):([A-Za-z0-9:]{4,60})$/.exec(String((body && body.key) || ''));
+  const m = /^(mosk|huevas|arena|boost|fight|isla|dios|cosm|sale|rey):([A-Za-z0-9:]{4,60})$/.exec(String((body && body.key) || ''));
   if (!m) return { ok: false, error: 'bad key' };
   const rec = await tgAnnounceGet(m[1], m[2]);
   if (!rec) return { ok: false, error: 'not found' };
@@ -18428,6 +18431,7 @@ async function tgPublic(p, s, xUrl) {
     dios: await tgDiosFace(p), /* DIOS SAPO: the caller's fragment face off the world ledger — { mine, count, total, circulating, redeemed, redeemerName, collectionAddr, buybackGram }; the wallet card and the Bóveda sheet render from it, the sheet pulls tgDiosView for the board */
     pendingDios: (p.pendingDios && Math.floor(Number(p.pendingDios.piece) || 0) > 0) ? { id: String(p.pendingDios.id || ''), piece: Math.floor(Number(p.pendingDios.piece) || 0), source: String(p.pendingDios.source || ''), at: Number(p.pendingDios.at) || 0 } : null, /* GG-E0064E: an un-popped DROP notice — the page celebrates it once and clears it via tgDiosAck; hook responses that carry diosDrop consume it on their path instead */
     island: await tgIslandFace(Date.now(), p), /* GG-34180B: La Isla del Pantano's compact face — { state, opensAt, closesAt, potGram } off the Havana wall clock; the page's chip renders it, the sheet pulls tgIslandView for the full picture. GG-CC1395: the face also carries eventId / onSale / totalTickets / the caller's seen stamp (the Events card + the Events button's green dot) */
+    gk: await tgGkFace(Date.now()), /* GG-1824D1: EL REY DORADO's compact face — { active, poolLeftNano, paidNano, mult, startsAt, endsAt }; the page's home card + fight chip render the LIVE pool from it, the owner panel reads the paid total off it */
     ghostW: Math.max(0, Math.floor(Number(p.ghostW) || 0)), ghostL: Math.max(0, Math.floor(Number(p.ghostL) || 0)),
     ghostDefW: Math.max(0, Math.floor(Number(p.ghostDefW) || 0)), ghostDefL: Math.max(0, Math.floor(Number(p.ghostDefL) || 0)), /* GG-CD5A9E: the ghost-PvP record rides hello/state so the page paints the player's own ghost line — display only */
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
@@ -21127,6 +21131,157 @@ async function tgIslandViewFor(uid, now) {
     myHuevas, lastResult,
   };
 }
+/* ============================================================
+   GG-1824D1 (Goliath): EL REY DORADO — the Golden King event.
+   For one fixed window the MANUAL King bounty (tgFight only —
+   the cave settles through tgCaveSettle and never reaches this
+   module) pays ×5, drawn from a hard-capped pool of exactly
+   5 GRAM held on the single record tg:goldking:
+   { poolNano, paidNano, startsAt, endsAt, mult,
+     announcedEnd, createdAt }.
+   The pool is the ONLY source of the ×5 money: a kill credits
+   min(normalBounty × mult, poolLeft) — the normal bounty is
+   REPLACED, never added on top — and paidNano grows by
+   exactly the credited amount, so the event's total outflow
+   can never pass poolNano. When the pool empties or the
+   window closes, King kills simply pay the normal bounty
+   again; everything else about the kill (huevas, streak,
+   counters, Dios hooks) reads the same report as before.
+   POOL-DRAW DISCIPLINE (the atomicity story): the draw is
+   PLANNED in memory inside tgFight (tgGkDrawPlan — one read,
+   no writes) and COMMITTED in the same single packPipeline
+   round trip that saves the fighter's player record and day
+   state (tgGkCommitFight): the player credit and the pool
+   decrement land in ONE write set, so neither lands without
+   the other short of the store itself dying mid-pipeline.
+   A replayed report never reaches the plan at all — tgFight's
+   fight: NX claim returns dup reports above the credit.
+   The end announcement is lazy, on the island's discipline:
+   the kill that empties the pool (or the first face read
+   after the end) queues ONE self-contained 'rey' record into
+   the bot's group queue, stamped on this record so it can
+   never queue twice — and never when nothing was paid. */
+const TG_GK_POOL_NANO = 5000000000;            /* exactly 5 GRAM — the whole event budget */
+const TG_GK_MULT = 5;
+const TG_GK_STARTS_AT = 1798417800000;         /* 2026-12-27 19:30 America/Havana (UTC-5 in December) */
+const TG_GK_ENDS_AT = 1798763400000;           /* 2026-12-31 19:30 America/Havana (UTC-5 in December) */
+function tgGkBlankRec(now) {
+  return { poolNano: TG_GK_POOL_NANO, paidNano: 0, startsAt: TG_GK_STARTS_AT, endsAt: TG_GK_ENDS_AT, mult: TG_GK_MULT, announcedEnd: false, createdAt: now };
+}
+function tgGkNorm(rec) {
+  if (!rec || typeof rec !== 'object') return null;
+  return {
+    poolNano: Math.max(0, Math.floor(Number(rec.poolNano) || 0)),
+    paidNano: Math.max(0, Math.floor(Number(rec.paidNano) || 0)),
+    startsAt: Math.floor(Number(rec.startsAt) || TG_GK_STARTS_AT),
+    endsAt: Math.floor(Number(rec.endsAt) || TG_GK_ENDS_AT),
+    mult: Math.max(1, Math.floor(Number(rec.mult) || TG_GK_MULT)),
+    announcedEnd: !!rec.announcedEnd,
+    createdAt: Math.floor(Number(rec.createdAt) || 0),
+  };
+}
+function tgGkPoolLeft(rec) {
+  return Math.max(0, (rec ? rec.poolNano : TG_GK_POOL_NANO) - (rec ? rec.paidNano : 0));
+}
+function tgGkActive(rec, now) {
+  return !!rec && now >= rec.startsAt && now < rec.endsAt && tgGkPoolLeft(rec) > 0;
+}
+async function tgGkGet() {
+  const out = await packPipeline([['GET', tgKey('goldking')]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return tgGkNorm(JSON.parse(raw)); } catch (e) { /* fall through */ } }
+  return null;
+}
+async function tgGkSave(rec) {
+  await packPipeline([['SET', tgKey('goldking'), JSON.stringify(rec)]]);
+  return rec;
+}
+/* First touch creates the record exactly once (NX): a lost
+   race re-reads the winner's record. */
+async function tgGkEnsure(now) {
+  let rec = await tgGkGet();
+  if (rec) return rec;
+  rec = tgGkBlankRec(now);
+  const nx = await packPipeline([['SET', tgKey('goldking'), JSON.stringify(rec), 'NX']]);
+  if (!(nx && nx[0] && nx[0].result)) rec = (await tgGkGet()) || rec;
+  return rec;
+}
+/* Queue the ONE end announcement — a self-contained 'rey'
+   record (see tgBotAnnounceDue), posted as-is by the bot into
+   the market topic and never closed. NEVER throws. */
+async function tgGkAnnounceEnd(rec) {
+  try {
+    if (!(rec.paidNano > 0)) return;
+    const text = '👑 El Rey Dorado terminó — se repartieron ' + tgIslandGramFmt(rec.paidNano)
+      + ' GRAM entre los cazadores del Rey. ¡Gracias por jugar! 🐸';
+    const arec = {
+      market: 'rey', listingId: 'goldking', status: 'pending',
+      text, param: 'rey', btn: '👑 Jugar / Play',
+      created: Date.now(), messageId: 0, sentAt: 0, closedAt: 0, closedKind: '',
+    };
+    await packPipeline([['SET', tgKey('announce:rey:goldking'), JSON.stringify(arec), 'NX']]);
+  } catch (e) { console.error('goldking announce queue failed:', e && e.message); }
+}
+/* Lazy end detection: the first touch after the pool empties
+   or the window closes stamps announcedEnd and queues the
+   post — exactly once, and never when nothing was paid. */
+async function tgGkMaybeAnnounceEnd(rec, now) {
+  try {
+    if (!rec || rec.announcedEnd || !(rec.paidNano > 0)) return;
+    if (tgGkPoolLeft(rec) > 0 && now < rec.endsAt) return;
+    rec.announcedEnd = true;
+    await tgGkSave(rec);
+    await tgGkAnnounceEnd(rec);
+  } catch (e) { console.error('goldking end announce failed:', e && e.message); }
+}
+/* Plan a pool draw for a manual King kill whose NORMAL
+   (post-half-pay) bounty is baseNano: returns { credit, rec }
+   with the record already mutated IN MEMORY (paidNano grown
+   by credit), or null when the event is not paying. The
+   caller commits rec in the same write set as the player's
+   credit (tgGkCommitFight) — plan and commit are one
+   invocation apart, never one request apart. */
+async function tgGkDrawPlan(baseNano, now) {
+  if (!(baseNano > 0)) return null;
+  if (now < TG_GK_STARTS_AT || now >= TG_GK_ENDS_AT) return null; /* the wall clock gates before any store read */
+  const rec = await tgGkEnsure(now);
+  if (!tgGkActive(rec, now)) return null;
+  const credit = Math.min(baseNano * rec.mult, tgGkPoolLeft(rec));
+  if (!(credit > 0)) return null;
+  rec.paidNano += credit;
+  return { credit, rec };
+}
+/* The fight settlement's write set WITH a pool draw riding
+   it: player record + day state + goldking record in ONE
+   packPipeline round trip (tgSavePlayer / tgSaveState's own
+   writes, verbatim, plus the pool's). */
+async function tgGkCommitFight(p, uid, s, rec) {
+  if (p.gramEarned === null || p.gramEarned === undefined || !Number.isFinite(Number(p.gramEarned))) {
+    p.gramEarned = Math.max(0, Math.floor(Number(p.gram) || 0));
+  }
+  p.updated = Date.now();
+  await packPipeline([
+    ['SET', tgKey('player:' + p.id), JSON.stringify(p)],
+    ['SET', tgKey('state:' + uid), JSON.stringify(s), 'EX', String(TG_STATE_TTL_SEC)],
+    ['SET', tgKey('goldking'), JSON.stringify(rec)],
+  ]);
+}
+/* The compact event face riding tgPublic (the island-face
+   pattern): the active flag + the LIVE remaining pool. A
+   face read never creates the record — before first touch
+   it serves the pristine pool — but it does run the lazy
+   end-announce check, the way the island's loads run its
+   settle. */
+async function tgGkFace(now) {
+  try {
+    const rec = await tgGkGet();
+    if (!rec) return { active: now >= TG_GK_STARTS_AT && now < TG_GK_ENDS_AT, poolLeftNano: TG_GK_POOL_NANO, paidNano: 0, mult: TG_GK_MULT, startsAt: TG_GK_STARTS_AT, endsAt: TG_GK_ENDS_AT }; /* no record yet = nobody has drawn: the pool is pristine, and inside the window the event IS live (the banner shows before the first kill) */
+    await tgGkMaybeAnnounceEnd(rec, now);
+    return { active: tgGkActive(rec, now), poolLeftNano: tgGkPoolLeft(rec), paidNano: Math.max(0, Math.floor(Number(rec.paidNano) || 0)), mult: rec.mult, startsAt: rec.startsAt, endsAt: rec.endsAt };
+  } catch (e) {
+    return { active: false, poolLeftNano: 0, paidNano: 0, mult: TG_GK_MULT, startsAt: TG_GK_STARTS_AT, endsAt: TG_GK_ENDS_AT };
+  }
+}
 /* The public cave view riding tgPublic: every unclaimed stay
    with its live progress (runs fought so far and the GRAM
    accumulated SO FAR — pure resolution, no side effects) plus
@@ -21302,7 +21457,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'rtl1-1';
+const TG_PVP_BUILD = 'rey1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -30477,6 +30632,12 @@ export async function tgHandler(req, res) {
          amount too. GG-51ECA2: only while the fighter has no
          READY evolution (tgHalfPayApplies, below). */
       let bountyHalf = false;
+      /* GG-1824D1: EL REY DORADO's pool draw for this kill —
+         planned in memory at credit time (tgGkDrawPlan) and
+         committed with this record's own save below
+         (tgGkCommitFight). Null whenever the event is not
+         paying, which is every kill outside the window. */
+      let gkDraw = null;
       /* GG-CB48A0 (Goliath): the King-kill victory banner's
          huevas remainder — how many MORE huevas a NON-OWNER
          still needs to reach the full mint discount. Computed
@@ -30510,6 +30671,21 @@ export async function tgHandler(req, res) {
         if (bountyNano > 0 && fighterRaw && (await tgHalfPayApplies(p, fighterRaw, Date.now()))) {
           bountyNano = Math.floor(bountyNano / 2);
           bountyHalf = true;
+        }
+        /* GG-1824D1: EL REY DORADO — while the event stands,
+           this kill's bounty is REPLACED by the pool draw:
+           the figure above (the live rate, halved first when
+           the half-pay rule applies) × the event multiplier,
+           capped at what the pool still holds. The plan
+           mutates the goldking record IN MEMORY only; the
+           decrement commits in the SAME write set as this
+           player's credit at the save below
+           (tgGkCommitFight), so the ×5 and the pool move
+           together or not at all — and gramEarned below grows
+           by the drawn figure, the amount actually credited. */
+        if (bountyNano > 0) {
+          gkDraw = await tgGkDrawPlan(bountyNano, Date.now());
+          if (gkDraw) bountyNano = gkDraw.credit;
         }
         if (bountyNano > 0) {
           /* GG-66049A: the lifetime GRAM-earned counter grows by
@@ -30640,9 +30816,26 @@ export async function tgHandler(req, res) {
          brillante threshold (1 per 1,000 manual King wins) —
          the derived award lands in this same write. */
       tgMoskSync(p);
-      await tgSavePlayer(p);
-      await tgSaveState(uid, s);
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull, streakPrize, goldCredited, ...(diosDrop ? { diosDrop } : {}), ...(fightGiftNow ? { xpGiftNow: true } : {}) });
+      if (gkDraw) {
+        /* GG-1824D1: the pool draw commits WITH this save —
+           player + state + goldking in one pipeline round
+           trip, so the credit and the decrement are one
+           write set. A draw that emptied the pool also
+           stamps + queues the end announcement here (the
+           lazy face check would catch it on the next load
+           regardless; the announcedEnd stamp + the NX
+           queue key make it exactly-once either way). */
+        await tgGkCommitFight(p, uid, s, gkDraw.rec);
+        if (tgGkPoolLeft(gkDraw.rec) <= 0 && !gkDraw.rec.announcedEnd) {
+          gkDraw.rec.announcedEnd = true;
+          await tgGkSave(gkDraw.rec);
+          await tgGkAnnounceEnd(gkDraw.rec);
+        }
+      } else {
+        await tgSavePlayer(p);
+        await tgSaveState(uid, s);
+      }
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull, streakPrize, goldCredited, ...(gkDraw ? { gkBountyNano: bountyNano, gkPoolLeftNano: tgGkPoolLeft(gkDraw.rec) } : {}), ...(diosDrop ? { diosDrop } : {}), ...(fightGiftNow ? { xpGiftNow: true } : {}) });
     }
 
     if (action === 'tgMissionClaim') {
