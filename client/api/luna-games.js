@@ -13099,6 +13099,15 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
        sign-the-transfer action. Exactly once per sale (the
        DM claims its own key); best-effort, never un-pays. */
     try { await tgMarketSaleDm(l); } catch (e) { console.error('market sale dm failed:', e && e.message); }
+    /* GG-EAE641: the group's sale post. For the fighter
+       board the sale moment IS this flip — the announcement
+       lifecycle already reads 'paid_pending_transfer' as
+       SOLD (tgAnnounceClosedKind). The seller's display name
+       rides from his record (the fighter listing itself
+       carries none). Queue-only; never un-pays. */
+    let fightSellerName = '';
+    try { const sr = await tgGetPlayer(String(l.sellerTgId || '')); fightSellerName = (sr && sr.name) || ''; } catch (e) { /* the queue falls back to a generic name */ }
+    await tgAnnounceSaleQueue('fight', l, fightSellerName, p.name || '');
     return { kind: 'p2p', listingId: id, priceStars: l.priceStars };
   }
   /* GG-A87127: a P2P MOSKITO purchase completes HERE, at the
@@ -13171,6 +13180,9 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     l.chargeId = String(chargeId || '');
     l.soldAt = now;
     await tgMoskMktSave(l);
+    /* GG-EAE641: the group's sale post (queue-only, after
+       the settlement has fully landed). */
+    await tgAnnounceSaleQueue('mosk', l, l.sellerName || sp.name || '', p.name || '');
     return { kind: 'mosk', listingId: id, type: l.type, qty, totalStars: total, taxStars: tax, sellerNet: net };
   }
   /* GG-698B4D: a P2P ARENA purchase completes HERE, at the
@@ -13250,6 +13262,9 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     l.chargeId = String(chargeId || '');
     l.soldAt = now;
     await tgArenaSave(l);
+    /* GG-EAE641: the group's sale post (queue-only, after
+       the settlement has fully landed). */
+    await tgAnnounceSaleQueue('arena', l, l.sellerName || sp.name || '', p.name || '');
     return { kind: 'arena', listingId: id, bgId, priceStars: price, taxStars: tax, sellerNet: net };
   }
   /* GG-38B258: a P2P HUEVAS lot settles — the moskito branch's
@@ -13305,6 +13320,9 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     l.chargeId = String(chargeId || '');
     l.soldAt = now;
     await tgHuevasSave(l);
+    /* GG-EAE641: the group's sale post (queue-only, after
+       the settlement has fully landed). */
+    await tgAnnounceSaleQueue('huevas', l, l.sellerName || sp.name || '', p.name || '');
     return { kind: 'huevas', listingId: id, qty, totalStars: total, taxStars: tax, sellerNet: net };
   }
   if (product === 'vippass') {
@@ -13423,6 +13441,9 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     l.chargeId = String(chargeId || '');
     l.soldAt = now;
     await tgBoostMktSave(l);
+    /* GG-EAE641: the group's sale post (queue-only, after
+       the settlement has fully landed). */
+    await tgAnnounceSaleQueue('boost', l, l.sellerName || sp.name || '', p.name || '');
     return { kind: 'boost', listingId: boostMktId, code, rarity, priceStars: price, taxStars: tax, sellerNet: net };
   }
   /* DIOS SAPO: a FRAGMENTS-board purchase completes HERE,
@@ -13489,6 +13510,9 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     l.chargeId = String(chargeId || '');
     l.soldAt = now;
     await tgDiosMktSave(l);
+    /* GG-EAE641: the group's sale post (queue-only, after
+       the settlement has fully landed). */
+    await tgAnnounceSaleQueue('dios', l, l.sellerName || sp.name || '', p.name || '');
     return { kind: 'dios', listingId: diosMktId, piece, priceStars: price, taxStars: tax, sellerNet: net };
   }
   /* GG-01618F: a COSMETICS-board purchase — the escrowed
@@ -13540,6 +13564,9 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     l.chargeId = String(chargeId || '');
     l.soldAt = now;
     await tgCosmMktSave(l);
+    /* GG-EAE641: the group's sale post (queue-only, after
+       the settlement has fully landed). */
+    await tgAnnounceSaleQueue('cosm', l, l.sellerName || sp.name || '', p.name || '');
     return { kind: 'cosm', listingId: cosmMktId, itemId: item.id, priceStars: price, taxStars: tax, sellerNet: net };
   }
   if (product.startsWith('boost:')) {
@@ -14286,7 +14313,11 @@ const TG_ANNOUNCE_RARITY_ES = ['', 'Rara', 'Épica', 'Legendaria'];
 function tgAnnounceParam(market, id) {
   return 'mkt_' + market + '_' + String(id || '');
 }
-function tgAnnounceText(market, l, sellerName) {
+/* GG-EAE641: the item + price labels, shared by the listing
+   announcement (tgAnnounceText) and the sale announcement
+   (tgAnnounceSaleText) so both speak the board's own
+   vocabulary identically. */
+function tgAnnounceItemPrice(market, l) {
   let item = '', price = '';
   if (market === 'mosk') {
     item = (TG_ANNOUNCE_MOSK_NAMES[l.type] || '🦟 Moskito') + ' × ' + Math.max(0, Math.floor(Number(l.qty) || 0));
@@ -14320,11 +14351,28 @@ function tgAnnounceText(market, l, sellerName) {
       ? '⭐ ' + Math.floor(Number(l.priceStars) || 0)
       : String(l.priceTon != null ? l.priceTon : '') + ' GRAM';
   }
+  return { item, price };
+}
+function tgAnnounceText(market, l, sellerName) {
+  const { item, price } = tgAnnounceItemPrice(market, l);
   const seller = String(sellerName || '').trim().slice(0, 64);
   return '🛒 ¡NUEVO EN EL MERCADO!'
     + '\n' + item
     + '\n💰 ' + price
     + '\n👤 Vendedor: ' + (seller || 'Un jugador');
+}
+/* GG-EAE641 (Goliath): the SALE announcement text — its own
+   post in the market topic at the moment of sale, naming
+   seller → buyer. Composed HERE like every announcement
+   text (the bot posts it as-is); the bot composes the same
+   lines from the record's fields for its sale branch. */
+function tgAnnounceSaleText(market, l, sellerName, buyerName) {
+  const { item, price } = tgAnnounceItemPrice(market, l);
+  const seller = String(sellerName || '').trim().slice(0, 64) || 'Un jugador';
+  const buyer = String(buyerName || '').trim().slice(0, 64) || 'Un jugador';
+  return '✅ VENDIDO en el mercado / SOLD on the market'
+    + '\n' + item + ' — ' + price
+    + '\n👤 ' + seller + ' → ' + buyer;
 }
 function tgAnnounceClosedText(rec, kind) {
   const tail = kind === 'sold' ? '✅ VENDIDO / SOLD'
@@ -14350,6 +14398,44 @@ async function tgAnnounceQueue(market, listing, sellerName) {
     };
     await packPipeline([['SET', tgKey('announce:' + market + ':' + id), JSON.stringify(rec), 'NX']]);
   } catch (e) { console.error('announce queue failed:', e && e.message); }
+}
+/* GG-EAE641 (Goliath): queue the SALE announcement — a
+   DISTINCT, self-contained record (market 'sale', keyed
+   tg:announce:sale:<board>:<listingId>) written NX at the
+   settlement point of every announced board. Goliath's
+   ruling: every market movement must appear in the market
+   chat. The listing announcement's close-edit cannot carry
+   that alone: a listing created BEFORE the announce system
+   (GG-F97471, Dec 22) has no announcement record and no
+   post to edit — proven live by boost listing
+   zmxwo3r66j5z27s (sold for 200 ⭐ with no tg:announce
+   record at all). The sale record is INDEPENDENT of the
+   listing announcement: it queues whether or not one
+   exists, and NX on its own key is the exactly-once
+   discipline — a replayed or re-entered settlement queues
+   nothing twice. It rides tgBotAnnounce as a self-contained
+   post (rec.self — posts as-is, never reconciled against
+   the listing, never closed). NEVER throws (the
+   tgAnnounceQueue discipline): a sale must never fail
+   because its announcement could not queue. */
+async function tgAnnounceSaleQueue(market, listing, sellerName, buyerName) {
+  try {
+    const id = String((listing && listing.id) || '');
+    if (!TG_ANNOUNCE_MARKETS.includes(market) || !id) return;
+    const { item, price } = tgAnnounceItemPrice(market, listing);
+    const rec = {
+      market: 'sale', saleMarket: market, listingId: market + ':' + id,
+      kind: 'sale', status: 'pending', self: true,
+      item, price,
+      priceStars: Math.floor(Number(listing.paidStars != null ? listing.paidStars : listing.priceStars != null ? listing.priceStars : listing.totalStars) || 0),
+      seller: String(sellerName || '').trim().slice(0, 64),
+      buyer: String(buyerName || '').trim().slice(0, 64),
+      text: tgAnnounceSaleText(market, listing, sellerName, buyerName),
+      param: tgAnnounceParam(market, id),
+      created: Date.now(), messageId: 0, sentAt: 0, closedAt: 0, closedKind: '',
+    };
+    await packPipeline([['SET', tgKey('announce:sale:' + market + ':' + id), JSON.stringify(rec), 'NX']]);
+  } catch (e) { console.error('sale announce queue failed:', e && e.message); }
 }
 async function tgAnnounceGet(market, id) {
   const out = await packPipeline([['GET', tgKey('announce:' + market + ':' + id)]]);
@@ -14413,7 +14499,7 @@ async function tgBotAnnounceDue(now) {
   rows.sort((a, b) => (Number(a.created) || 0) - (Number(b.created) || 0));
   const posts = [], closes = [];
   for (const rec of rows) {
-    if (!rec || (!TG_ANNOUNCE_MARKETS.includes(rec.market) && rec.market !== 'isla')) continue;
+    if (!rec || (!TG_ANNOUNCE_MARKETS.includes(rec.market) && rec.market !== 'isla' && rec.market !== 'sale')) continue;
     const key = rec.market + ':' + rec.listingId;
     if (rec.status === 'pending' && posts.length < TG_ANNOUNCE_POST_CAP) {
       if (rec.market === 'isla' || rec.self) {
@@ -14422,12 +14508,27 @@ async function tgBotAnnounceDue(now) {
            on it) — there is no listing to reconcile against,
            so it posts as-is and never gets a close phase.
            Dios Sapo: the redemption announcement rides the
-           same self-contained shape (rec.self). */
-        posts.push({
+           same self-contained shape (rec.self). GG-EAE641:
+           a SALE announcement (market 'sale') rides it too —
+           its own post at the moment of sale, independent of
+           the listing's announcement lifecycle. */
+        const post = {
           key, market: rec.market, listingId: rec.listingId, text: rec.text,
           url: 'https://t.me/' + TG_ANNOUNCE_BOT_USER + '?startapp=' + (rec.param || 'isla'),
           btn: String(rec.btn || ''),
-        });
+        };
+        if (rec.market === 'sale') {
+          /* GG-EAE641: the sale branch of the bot's drain
+             composes its message from these fields (the
+             record's own text carries the same lines). */
+          post.kind = 'sale';
+          post.saleMarket = String(rec.saleMarket || '');
+          post.item = String(rec.item || '');
+          post.price = String(rec.price || '');
+          post.seller = String(rec.seller || '');
+          post.buyer = String(rec.buyer || '');
+        }
+        posts.push(post);
         continue;
       }
       const l = await tgAnnounceListingGet(rec.market, rec.listingId);
@@ -14459,7 +14560,14 @@ async function tgBotAnnounceDue(now) {
 }
 async function tgBotAnnounceMark(body, now) {
   const at = Number(now || Date.now());
-  const m = /^(mosk|huevas|arena|boost|fight|isla|dios):([A-Za-z0-9]{4,40})$/.exec(String((body && body.key) || ''));
+  /* GG-EAE641: the key grammar grows two ways — 'sale'
+     records key as sale:<board>:<listingId> (the id part
+     carries the board's colon), and 'cosm' joins the market
+     alternation: it was MISSING, so a cosmetics listing
+     announcement could never be marked sent/closed and was
+     re-offered on every pass (found by this build; the
+     queue/due side always covered cosm). */
+  const m = /^(mosk|huevas|arena|boost|fight|isla|dios|cosm|sale):([A-Za-z0-9:]{4,60})$/.exec(String((body && body.key) || ''));
   if (!m) return { ok: false, error: 'bad key' };
   const rec = await tgAnnounceGet(m[1], m[2]);
   if (!rec) return { ok: false, error: 'not found' };
@@ -21129,7 +21237,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'font1-1';
+const TG_PVP_BUILD = 'sale1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
