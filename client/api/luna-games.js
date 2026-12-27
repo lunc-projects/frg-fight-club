@@ -14231,9 +14231,9 @@ async function tgBotNotifyDue(now) {
       && Number(bn.absentFor || 0) !== seen
       && at - Number(bn.lastAbsAt || 0) >= TG_NOTIF_ABS_GAP_MS;
     if (absenceDue) {
-      candidates.push({ id: row.id, kind: 'absence', seen, lang: String(p.lang || '') });
+      candidates.push({ id: row.id, kind: 'absence', seen, lang: String(p.uiLang || p.lang || '') });
     } else if (String(bn.livesDay || '') !== day) {
-      candidates.push({ id: row.id, kind: 'lives', seen, lang: String(p.lang || '') });
+      candidates.push({ id: row.id, kind: 'lives', seen, lang: String(p.uiLang || p.lang || '') });
     }
     if (candidates.length >= TG_NOTIF_DUE_CAP) break;
   }
@@ -17830,7 +17830,15 @@ function tgBlankPlayer(id, now) {
        (tg:diossapo), which is the single truth; every Dios
        mutation writes both, and tgDiosFaceOf reads the
        ledger, never this copy. */
-    dios: [] };
+    dios: [],
+    /* GG-A99D37: the player's account-saved game language
+       ('es' | 'en' | '' = never chosen) — stamped by tgLangSet
+       (the first-entry picker's answer, a veteran's silently
+       persisted local choice, or the ⚙️ selector). tgPublic
+       serves it on every push; tgBotNotifyDue reads it for the
+       bot's per-player DM language. Absent on old records,
+       reads as ''. */
+    uiLang: '' };
 }
 async function tgGetPlayer(id) {
   const out = await packPipeline([['GET', tgKey('player:' + id)]]);
@@ -18354,6 +18362,7 @@ async function tgPublic(p, s, xUrl) {
   return {
     ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '', username: p.username || '',
     obStep: Math.max(0, Math.floor(Number(p.obStep) || 0)), /* GG-E14F1B: onboarding step for the page's first-entry flow (0 = done / not a new user) */
+    uiLang: (p.uiLang === 'es' || p.uiLang === 'en') ? p.uiLang : '', /* GG-A99D37: the caller's account-saved game language ('' = never chosen) — the page applies it on load, asks only when it's empty AND the device carries no local choice, and persists a local choice silently through tgLangSet */
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter — since GG-D65F63 a real balance (see tgStarsBalanceCredit) */
     starsWd: (p.starsWd && typeof p.starsWd === 'object')
@@ -21237,7 +21246,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'dual1-1';
+const TG_PVP_BUILD = 'lang1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -30248,6 +30257,31 @@ export async function tgHandler(req, res) {
          the page has launched the practice fight. */
       if (step === 'community' && cur === 2) { p.obStep = 3; await tgSavePlayer(p); }
       else if (step === 'practiced' && cur === 3) { p.obStep = 0; await tgSavePlayer(p); }
+      const s = await tgGetState(uid);
+      return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
+    }
+
+    /* ================= GAME LANGUAGE (GG-A99D37) =================
+       Goliath: "Cuando un usuario nuevo entre al juego lo
+       primero que le va a pedir es el idioma y según su
+       elección se configurara el idioma ese par siempre para
+       ese usuario en el juego." The choice lives on the player
+       record (uiLang — 'es' | 'en', the two languages the tg
+       surface speaks) and rides every tgPublic push. This one
+       action is the only writer, and it serves all three
+       callers alike: the first-entry picker's answer, the
+       page's silent persist of a veteran's standing local
+       choice, and the ⚙️ selector (whose ES/EN picks save here
+       too, so a change there is just as permanent). Idempotent:
+       re-saving the standing value writes nothing. */
+    if (action === 'tgLangSet') {
+      const lang = String(body.lang || '').trim().toLowerCase();
+      if (lang !== 'es' && lang !== 'en') {
+        return res.status(400).json({ ok: false, error: 'bad lang', code: 'bad_lang' });
+      }
+      const p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      if (p.uiLang !== lang) { p.uiLang = lang; await tgSavePlayer(p); }
       const s = await tgGetState(uid);
       return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
     }

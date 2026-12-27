@@ -1133,7 +1133,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.77';
+window.GAME_VERSION = '1.0.78';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1329,6 +1329,14 @@ window.GAME_VERSION = '1.0.77';
 #tgObSheet .obGhost{width:100%;margin-top:8px;padding:11px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:14px;font-weight:800;cursor:pointer}
 #tgObSheet .obGhost:disabled{opacity:.5;cursor:default}
 #tgObSheet p{font-size:14px;line-height:1.45;color:#e9f5ee;margin:8px 0 0}
+/* GG-A99D37: the first-entry LANGUAGE picker sheet — same
+   chrome as #tgObSheet, one z-step ABOVE it (470 vs 460) so
+   the language question is answered before even the
+   onboarding name step, and no close button anywhere. */
+#tgLangSheet{position:fixed;inset:0;z-index:470;background:rgba(3,10,6,.9);display:none;align-items:flex-end;justify-content:center}
+#tgLangSheet.open{display:flex}
+#tgLangSheet .obBtn{width:100%;margin-top:10px;padding:14px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:17px;font-weight:900;cursor:pointer}
+#tgLangSheet .obBtn:disabled{opacity:.5;cursor:default}
 /* GG-B4C7B2: LA CUEVA — the cave desk in the wallet card and
    its entry / report sheet (same sheet family as #tgDepSheet). */
 #tgCaveSheet{position:fixed;inset:0;z-index:460;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
@@ -2801,6 +2809,27 @@ body.playing #tgStrip{display:none!important}
     </div>
   </div>
 
+<!-- FIRST-ENTRY LANGUAGE PICKER (GG-A99D37, Goliath): shown
+     ONLY to a player whose account carries no saved language
+     (tgPublic.uiLang empty) AND whose device carries no local
+     language choice — a genuinely new user. Two big buttons,
+     no close on purpose: the pick applies at once, saves to
+     the account via tgLangSet, and the sheet never appears
+     again for that account. Driven by the language module
+     beside the onboarding module; applyState feeds it BEFORE
+     the onboarding flow, so the name step underneath already
+     renders in the chosen language. -->
+  <div id="tgLangSheet" role="dialog" aria-modal="true">
+    <div class="ffGuideCard">
+      <div class="ffSetHead"><b>🌐 Elige tu idioma / Choose your language</b></div>
+      <div id="tgLangBody">
+        <button type="button" class="obBtn" id="tgLangEs">🇪🇸 Español</button>
+        <button type="button" class="obBtn" id="tgLangEn">🇬🇧 English</button>
+      </div>
+      <div class="note" id="tgLangNote" style="margin-top:10px"></div>
+    </div>
+  </div>
+
 <!-- LA CUEVA ENTRY + REPORT SHEET (GG-B4C7B2): one sheet, two
      bodies — the entry body (boost picker, lives math, win
      band, the unused-lives warning, confirm) and the rescue
@@ -3482,7 +3511,7 @@ function applyI18n(){
 const langSel = $('langSel');
 LANGS.forEach(([code, name]) => { const o = document.createElement('option'); o.value = code; o.textContent = name; langSel.appendChild(o); });
 langSel.value = lang;
-langSel.onchange = () => { lang = langSel.value; localStorage.setItem('frogFightLang', lang); applyI18n(); };
+langSel.onchange = () => { lang = langSel.value; localStorage.setItem('frogFightLang', lang); applyI18n(); try { if (window.__tgLangSync) window.__tgLangSync(lang); } catch (e) {} /* GG-A99D37: an ES/EN pick here also saves to the account (the language module owns the call), so the ⚙️ choice is permanent like the first-entry pick */ };
 /* Goliath menu strings (all 18 languages) */
 Object.assign(I.en,{menuBtn:"MENU",menuMarket:"MARKET",menuDeposit:"DEPOSIT",menuWallet:"MY WALLET",menuEvents:"EVENTS",menuWithdraw:"WITHDRAWAL",menuUpdating:"Updating — coming soon",menuCountdown:"Withdrawal opens in",menuEventsEmpty:"No events right now — check back soon."});
 Object.assign(I.es,{menuBtn:"MENÚ",menuMarket:"MERCADO",menuDeposit:"DEPÓSITO",menuWallet:"MI BILLETERA",menuEvents:"EVENTOS",menuWithdraw:"RETIRO",menuUpdating:"Actualizando — muy pronto",menuCountdown:"El retiro abre en",menuEventsEmpty:"No hay eventos por ahora — vuelve pronto."});
@@ -9496,7 +9525,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'dual1-1';
+const PVP_BUILD = 'lang1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -13069,6 +13098,11 @@ ffmsRender();
        caller's owned arenas ride tgPublic.bgs) into its sell
        form and board refresh. */
     try { if (window.__tgArenaApply) window.__tgArenaApply(d); } catch (e) {}
+    /* GG-A99D37: the account language rides the same push —
+       applied (or asked, for a genuinely new user) BEFORE the
+       onboarding flow renders, so even the name step already
+       speaks the chosen language. */
+    try { if (window.__tgLangApply) window.__tgLangApply(d); } catch (e) {}
     /* GG-E14F1B: the new-user onboarding flow rides the same
        push (obStep off the record; 0 for every existing player,
        so this is a no-op for them). */
@@ -18591,7 +18625,7 @@ ffmsRender();
         'La rana principal es la que lleva tu nivel: elige la tuya con 🎯 en su panel entre tus NFT (o tu rana libre si aún no tienes NFT).',
         'Si ya jugabas antes de los niveles, eres Veterano: empiezas en el Nv 10 con todo desbloqueado.']],
       ['⚙️ Ajustes', [
-        'En Ajustes (⚙️) cambias el idioma y el sonido del juego.',
+        'En Ajustes (⚙️) cambias el idioma y el sonido del juego. Al entrar por primera vez el juego te pide tu idioma y lo guarda en tu cuenta para siempre.',
         'El punto de arriba a la derecha muestra tu conexión en vivo: verde es buena y rojo es mala o muy lenta, con los milisegundos (ms) al lado.',
         'Y aquí mismo puedes volver a leer esta guía cuando quieras. 📖']]
     ]},
@@ -18809,7 +18843,7 @@ ffmsRender();
         'The main frog carries your level: pick yours with 🎯 in its panel among your NFTs (or your free frog if you have no NFT yet).',
         'If you already played before levels existed, you are a Veteran: you start at Lv 10 with everything unlocked.']],
       ['⚙️ Settings', [
-        'In Settings (⚙️) you change the game language and sound.',
+        'In Settings (⚙️) you change the game language and sound. The first time you enter, the game asks for your language and saves it to your account for good.',
         'The dot at the top right shows your connection live: green is good and red is bad or very slow, with the milliseconds (ms) beside it.',
         'And right here you can read this guide again any time. 📖']]
     ]}
@@ -23594,6 +23628,108 @@ ffmsRender();
     }
   }, 1000);
   render();
+})();
+</script>
+<script>
+/* ===== 🌐 GAME LANGUAGE — ACCOUNT-SAVED (GG-A99D37, Goliath) =====
+   Goliath: "Cuando un usuario nuevo entre al juego lo primero
+   que le va a pedir es el idioma y según su elección se
+   configurara el idioma ese par siempre para ese usuario en
+   el juego." The choice lives on the player record (uiLang,
+   served by tgPublic on every push). applyState feeds this
+   module BEFORE the onboarding flow, and it settles the
+   language in this order:
+     1. The account carries a saved language → apply it here
+        (any device, always) and never ask.
+     2. No saved language, but THIS device already carries a
+        local choice (frogFightLang — the ⚙️ selector's key,
+        written only by an explicit pick): a veteran — never
+        nag him; his standing choice is persisted to the
+        account silently, once. (A non-ES/EN local pick
+        renders EN on this surface, so 'en' is what persists.)
+     3. No language anywhere → the player is genuinely new:
+        the blocking picker (#tgLangSheet, no close button)
+        is the FIRST thing he answers — it floats above even
+        the onboarding name step. His tap applies at once,
+        saves via tgLangSet, and the sheet never appears
+        again for that account.
+   The ⚙️ selector keeps working as always; its ES/EN picks
+   also save to the account through window.__tgLangSync. */
+(function(){
+  var sheet = document.getElementById('tgLangSheet'); if (!sheet) return;
+  var esBtn = document.getElementById('tgLangEs');
+  var enBtn = document.getElementById('tgLangEn');
+  var noteEl = document.getElementById('tgLangNote');
+  var settled = false;   /* this session: the account language is settled (saved value applied, or a persist already fired) */
+  var saving = false;
+  var localAtBoot = null;
+  try { localAtBoot = localStorage.getItem('frogFightLang'); } catch (e) {}
+  function tgOf(v){ v = String(v || '').slice(0, 2).toLowerCase(); return (v === 'es' || v === 'en') ? v : ''; }
+  function applyLang(code){
+    try {
+      if (String(lang || '') === code) {
+        try { if (localStorage.getItem('frogFightLang') === code) return; } catch (e) {}
+      }
+      lang = code;
+      var sel = document.getElementById('langSel'); if (sel) sel.value = code;
+      try { localStorage.setItem('frogFightLang', code); } catch (e) {}
+      applyI18n();
+    } catch (e) {}
+  }
+  function openPicker(){ sheet.classList.add('open'); }
+  function closePicker(){ sheet.classList.remove('open'); }
+  function save(code, fromPicker){
+    if (saving) return;
+    saving = true;
+    if (fromPicker) {
+      esBtn.disabled = true; enBtn.disabled = true;
+      if (noteEl) noteEl.textContent = '…';
+    }
+    tgpCall('tgLangSet', { lang: code }).then(function(d){
+      saving = false;
+      if (d && d.ok) {
+        settled = true;
+        if (fromPicker) {
+          closePicker();
+          if (noteEl) noteEl.textContent = '';
+          /* the onboarding sheet (already open underneath for
+             a new user) re-renders in the chosen language, and
+             a full state refresh settles the rest of the page */
+          try { if (window.__tgObApply) window.__tgObApply(d); } catch (e) {}
+          try { if (window.__tgStateRefresh) window.__tgStateRefresh(); } catch (e) {}
+        }
+      } else if (fromPicker) {
+        esBtn.disabled = false; enBtn.disabled = false;
+        if (noteEl) noteEl.textContent = '⚠️ Error — inténtalo de nuevo / Error — try again';
+      }
+    });
+  }
+  function pick(code){
+    applyLang(code);
+    save(code, true);
+  }
+  esBtn.addEventListener('click', function(){ pick('es'); });
+  enBtn.addEventListener('click', function(){ pick('en'); });
+  /* The ⚙️ selector's save door (its onchange calls this):
+     only ES/EN are account languages — any other pick stays
+     a device-local choice, exactly as before. */
+  window.__tgLangSync = function(code){
+    var c = tgOf(code);
+    if (!c) return;
+    tgpCall('tgLangSet', { lang: c }).then(function(d){
+      if (d && d.ok) { settled = true; closePicker(); }
+    });
+  };
+  window.__tgLangApply = function(d){
+    if (!d || !d.tg) return;
+    var server = tgOf(d.uiLang);
+    if (server) { settled = true; closePicker(); applyLang(server); return; }
+    if (settled) return;
+    var local = tgOf(localAtBoot);
+    if (local) { settled = true; save(local, false); return; }
+    if (localAtBoot) { settled = true; save('en', false); return; }
+    openPicker();
+  };
 })();
 </script>
 <script>
