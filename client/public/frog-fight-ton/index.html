@@ -104,6 +104,26 @@ window.tgStarRate = function(){ var p = window.__tgPrices; var r = p ? Number(p.
 window.tgStarsFor = function(ton){ return Number(ton) / window.tgStarRate(); };
 window.tgStarsFmt = function(ton){ var v = window.tgStarsFor(ton); if (!(v > 0)) return ''; return v < 1 ? '⭐ 1' : '⭐ ' + Math.round(v); };
 window.tgStarsSuffix = function(ton){ var s = window.tgStarsFmt(ton); return s ? ' · ' + s : ''; };
+/* GG-3AD394 (Goliath): the GRAM twin of a Stars price — the
+   reverse direction of GG-2EC4E2, ordered after GG-80DFD6
+   took the twins off the purchase surfaces: every Stars
+   price now ALSO shows its GRAM equivalent, computed from
+   the LIVE starValueTon rate (the owner's tg:config:prices
+   value, read through tgStarRate() at call time — never
+   cached, never hardcoded, so an owner rate edit re-prices
+   every twin on the next render). Format: 2 decimals,
+   trailing zeros trimmed, ES decimal comma. DISPLAY ONLY:
+   no invoice, price or settlement reads these strings —
+   purchases are always charged in Stars. */
+window.tgGramEqNum = function(stars){
+  var v = Number(stars) * window.tgStarRate();
+  if (!(v > 0)) return '';
+  var s = v.toFixed(2);
+  if (s.indexOf('.') >= 0) s = s.replace(/0+$/, '').replace(/\.$/, '');
+  return s.replace('.', ',');
+};
+window.tgGramEqTxt = function(stars){ var n = window.tgGramEqNum(stars); return n ? '≈ ' + n + ' GRAM' : ''; };
+window.tgGramEqHtml = function(stars){ var t = window.tgGramEqTxt(stars); return t ? ' <span class="tgGramEq">' + t + '</span>' : ''; };
 /* GG-54DC92: the owner's panel-set Stars price for a boost code
    (tg:config:prices boostStars, published by tgPrices into
    window.__tgBoostStars). The SERVER charges exactly this for
@@ -958,6 +978,9 @@ body.playing .topbar{display:none;}
 .tgpsHeadTx{flex:1;min-width:0}
 .tgpsHeadTx b{font-size:17px;color:#e9f5ee;display:block}
 #tgpsPrice{color:#e8c15a;font-weight:800;font-size:15px;margin-top:3px}
+/* GG-3AD394: the GRAM equivalent riding a Stars price — smaller
+   and muted next to the figure it twins. */
+.tgGramEq{font-size:.76em;color:#9fc7ab;font-weight:700;white-space:nowrap}
 #tgpsPrice s{color:var(--mut);font-weight:600;margin-right:6px}
 #tgpsClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 #tgpsDesc{margin:10px 0 4px}
@@ -1110,7 +1133,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.76';
+window.GAME_VERSION = '1.0.77';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1635,6 +1658,17 @@ body.playing #tgStrip{display:none!important}
     <div class="bnavView" id="viewHome" data-bnav-view="home"></div>
     <div class="bnavView hidden" id="viewMarket" data-bnav-view="market"></div>
     <div class="bnavView hidden" id="viewWallet" data-bnav-view="wallet">
+      <!-- GG-3AD394 (Goliath): the official buy-Stars door —
+           a player with no Telegram Stars at all buys them
+           from @PremiumBot (Telegram's own bot) and comes
+           back to pay here. The module right before the
+           LA ISLA script labels it ES/EN and opens the link
+           through the WebApp bridge. Display/link only: no
+           payment path of the game is touched. -->
+      <div class="card" id="tgBuyStarsCard">
+        <button type="button" class="btn gold" id="tgBuyStarsBtn" style="width:100%">⭐ ¿Sin Estrellas? Cómpralas aquí</button>
+        <p class="note" id="tgBuyStarsNote" style="margin:6px 0 0"></p>
+      </div>
       <!-- GG-065148: the 🏷️ DISCOUNT card (#discCard) was removed
            from this view at Goliath's request ("Elimina esos dos
            carteles"). UI removal only — the huevas discount still
@@ -6812,16 +6846,27 @@ function ffbShopCard(item, type, issued){
    for the code is THE price; GG-1AB536: chests read their own
    map. GG-80DFD6: ONE price, in Stars — the panel-set figure
    when one exists, else the derived Stars twin of the
-   reference price (the figure the server charges). No GRAM
-   figure on a purchase surface. */
+   reference price (the figure the server charges).
+   GG-3AD394: the charged figure now carries its GRAM twin at
+   the LIVE starValueTon rate (window.tgGramEqHtml — muted
+   span, informational only; the Stars figure is untouched). */
 function ffbPriceHtml(item, type){
   const fixedStars = type === 'chest'
     ? (typeof window.tgChestFixedStars === 'function' ? window.tgChestFixedStars(item.code) : null)
     : (typeof window.tgBoostFixedStars === 'function' ? window.tgBoostFixedStars(item.code) : null);
   const pct = ffbSalePctNow();
-  return fixedStars != null
+  const base = fixedStars != null
     ? '⭐ ' + fixedStars
     : (pct ? '<s>' + window.tgStarsFmt(tonRefTon(item.price)) + '</s> ' : '') + window.tgStarsFmt(tonRefTon(ffbPriceNow(item))) + (pct ? ' 🏷️' : '');
+  /* the twin is figured off the SAME Stars number the line
+     charges: the panel-set figure when set, else the derived
+     figure tgStarsFmt prints (1-Star floor included). */
+  let num = fixedStars != null ? fixedStars : NaN;
+  if (!(num > 0)) {
+    const v = window.tgStarsFor ? window.tgStarsFor(tonRefTon(ffbPriceNow(item))) : NaN;
+    num = (v > 0) ? (v < 1 ? 1 : Math.round(v)) : 0;
+  }
+  return base + (window.tgGramEqHtml ? window.tgGramEqHtml(num) : '');
 }
 /* GG-372765: the effect line for a folder-list row — the same
    real effect data the cards and the buy sheet print
@@ -9451,7 +9496,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'sale1-1';
+const PVP_BUILD = 'dual1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -12394,7 +12439,10 @@ ffmsRender();
       var ab = document.createElement('button');
       ab.type = 'button'; ab.className = 'btn gold';
       ab.style.cssText = 'width:100%;margin-top:8px;padding:11px';
-      ab.textContent = '⚡ ' + s.speedBtn + ' · ⭐ ' + speedStarsLbl();
+      /* GG-3AD394: the speed-up's GRAM twin rides the button
+         (live rate via window.tgGramEqTxt). */
+      var abEq = window.tgGramEqTxt ? window.tgGramEqTxt(speedStarsLbl()) : '';
+      ab.textContent = '⚡ ' + s.speedBtn + ' · ⭐ ' + speedStarsLbl() + (abEq ? ' · ' + abEq : '');
       ab.addEventListener('click', function(){ var a = it.address; closeFighterSheet(); if (window.tgSheetOpen) window.tgSheetOpen('evospeed', a); });
       fSheetActs.appendChild(ab);
     } else if (!evoReady) {
@@ -12699,6 +12747,19 @@ ffmsRender();
     if (/💎\s*[0-9.]+\s*GRAM/.test(s)) return s.replace(/💎\s*[0-9.]+\s*GRAM(\s*·\s*⭐\s*[0-9]+)?/g, '⭐ ' + stars);
     return s.replace(/⭐\s*[0-9]+/, '⭐ ' + stars);
   }
+  /* GG-3AD394: the GRAM twin inside the price-bearing strings —
+     '(≈ X GRAM)' stamped right after the ⭐ figure, computed
+     from the LIVE starValueTon rate (window.tgGramEqNum).
+     Any stale twin is stripped first, so the re-stamp that
+     patchStarsStrings runs on every figure OR rate move keeps
+     it exact. Plain text (these strings render via
+     textContent); informational only. */
+  function segGramEq(txt, stars){
+    var s = String(txt).replace(/\s*\(≈ [0-9][0-9.,]* GRAM\)/g, '');
+    var eq = window.tgGramEqNum ? window.tgGramEqNum(stars) : '';
+    if (!eq) return s;
+    return s.replace(/⭐\s*[0-9]+/, function(m){ return m + ' (≈ ' + eq + ' GRAM)'; });
+  }
   function patchLifeStrings(stars){
     ['en', 'es'].forEach(function(lg){
       var d = I[lg]; if (!d) return;
@@ -12737,14 +12798,17 @@ ffmsRender();
   /* GG-80DFD6: the Stars twin is GONE — every price-bearing
      string carries exactly one figure, the Stars price from
      the live config (lifeBoxStars for the ffl keys, mintStars
-     for the nfrog keys), in every language. */
+     for the nfrog keys), in every language. GG-3AD394: the
+     figure now ALSO carries its GRAM twin ('(≈ X GRAM)' via
+     segGramEq) at the live rate — this runs on every figure
+     or rate move, so the twin never goes stale. */
   function patchStarsStrings(){
     var P = window.__tgPrices || DEFAULTS;
     for (var lg in I) { var d = I[lg]; if (!d) continue;
       STAR_KEYS.forEach(function(k){
         if (typeof d[k] !== 'string') return;
         var stars = k.indexOf('nfrog') === 0 ? (Number(P.mintStars) || 357) : (Number(P.lifeBoxStars) || 1);
-        d[k] = segStars(d[k], Math.round(stars));
+        d[k] = segGramEq(segStars(d[k], Math.round(stars)), Math.round(stars));
       });
     }
   }
@@ -16278,8 +16342,11 @@ ffmsRender();
     var stars = Number(p.bgPriceStars);
     if (!(Number.isFinite(stars) && stars > 0)) stars = 50;
     stars = Math.round(stars);
-    /* GG-80DFD6: Stars only — no GRAM twin on the tiles. */
-    return '⭐ ' + stars;
+    /* GG-80DFD6: Stars only — no GRAM twin on the tiles.
+       GG-3AD394: the twin is back by Goliath's order, in text
+       form (every caller assigns this via textContent). */
+    var eq = window.tgGramEqTxt ? window.tgGramEqTxt(stars) : '';
+    return '⭐ ' + stars + (eq ? ' · ' + eq : '');
   }
 
   /* --- the arena backdrop itself --- */
@@ -17038,13 +17105,16 @@ ffmsRender();
   var pendingAddr = '';
   var myFreeScales = 0;   /* GG-BB64F4: last tgPublic.freeScales seen */
   var evoScalePick = 0;   /* GG-BB64F4: scales chosen on the open confirm sheet */
+  /* GG-3AD394: the GRAM twin of a Stars figure on this sheet
+     (text form, live starValueTon rate via window.tgGramEqTxt). */
+  function eqSuffix(n){ var t = window.tgGramEqTxt ? window.tgGramEqTxt(n) : ''; return t ? ' · ' + t : ''; }
   function bigPrice(){
     /* GG-AD5438: a VIP's plain evolution price carries the
        pass's 10% (rounded UP to whole Stars — the server's
        figure); evoScaleMath above keeps the RAW evoStars()
        base, so the scales leg is never discounted. */
-    if (window.__tgVip && window.__tgVip.active) return '👑 ⭐ ' + Math.max(1, Math.ceil(evoStars() * 0.9)) + ' · VIP −10%';
-    return '⭐ ' + evoStars();
+    if (window.__tgVip && window.__tgVip.active) { var vn = Math.max(1, Math.ceil(evoStars() * 0.9)); return '👑 ⭐ ' + vn + ' · VIP −10%' + eqSuffix(vn); }
+    return '⭐ ' + evoStars() + eqSuffix(evoStars());
   }
   /* GG-BB64F4: the scales-split math, mirroring the server's
      tgEvoScalesQuote from the live config — base = the evo
@@ -17069,7 +17139,7 @@ ffmsRender();
     if (sheetW3El) sheetW3El.textContent = s.warnOnce;
     var q = evoScaleMath();
     if (sheetPriceEl) sheetPriceEl.textContent = q.pick > 0
-      ? s.splitLine.replace('{stars}', String(q.stars)).replace('{n}', String(q.pick))
+      ? s.splitLine.replace('{stars}', String(q.stars)).replace('{n}', String(q.pick)) + eqSuffix(q.stars)
       : bigPrice();
     if (sheetScalesEl) {
       if (q.rate > 0 && q.maxPick >= 1) {
@@ -17789,7 +17859,13 @@ ffmsRender();
     else { E.art.style.display = 'none'; E.glyph.textContent = d.glyph || ''; E.glyph.style.display = d.glyph ? 'block' : 'none'; }
     E.desc.textContent = d.desc || '';
     /* GG-80DFD6: ONE price, in Stars — no GRAM figure anywhere
-       on the sheet. */
+       on the sheet. GG-3AD394 (Goliath) reverses the display
+       half of that: the charged figure stays the Stars price,
+       and its GRAM equivalent at the LIVE starValueTon rate
+       rides beside it (price line + the Stars payment row) —
+       informational only, computed at render time off
+       window.tgGramEq* so a rate move re-prices an open sheet
+       on the next __tgSheetRefresh like every other figure. */
     /* GG-4D8BB3: the MIXED speed-up — on the evospeed sheet
        only, the mix row offers half the Stars price plus the
        configured huevas; selecting it reprices the sheet to
@@ -17813,7 +17889,11 @@ ffmsRender();
     E.price.innerHTML = (mixSel && isMix)
       ? '⭐ ' + d.mixStars + ' + 🥚 ' + d.mixHuevas
       : ((d.starsWas ? '<s>⭐ ' + d.starsWas + '</s> ' : '') + '⭐ ' + d.stars);
-    E.starsVal.textContent = '⭐ ' + itemStars;
+    /* GG-3AD394: the GRAM twin of the Stars figure being
+       charged (the mixed sheet twins only its Stars leg). */
+    var eqTxt = window.tgGramEqTxt ? window.tgGramEqTxt(itemStars) : '';
+    if (window.tgGramEqHtml) E.price.innerHTML += window.tgGramEqHtml(itemStars);
+    E.starsVal.textContent = '⭐ ' + itemStars + (eqTxt ? ' · ' + eqTxt : '');
     /* GG-D65F63: the balance row shows only when the player's
        in-game Stars balance covers the item's FULL Stars price
        (the server re-checks at pay time); if the selection was
@@ -18365,6 +18445,7 @@ ffmsRender();
       ['💰 Saldos y retiros', [
         'El juego lleva dos saldos internos: Stars ⭐ y GRAM 💎.',
         'Con el botón (+) junto a tus saldos añades fondos: compra saldo de Stars en paquetes de 50, 100, 250 o 500 ⭐, o escribe la cantidad que quieras (de 1 a 100.000 ⭐). Los depósitos en GRAM llegan pronto: por ahora aparecen como 🚧 Próximamente.',
+        'Junto a cada precio en Stars verás su equivalente aproximado en GRAM («≈ … GRAM»), calculado a la tasa vigente: es solo informativo — las compras se pagan siempre en Stars.',
         'Lo que añades se suma a tu saldo interno: puedes gastarlo en el juego o retirarlo cualquier día.',
         'Puedes pedir el retiro de tu saldo: se convierte a GRAM a la tasa vigente, con 5% de comisión y un mínimo de 0.1 GRAM.',
         'Los retiros tienen un tope de 5 GRAM por semana entre ambos saldos; los retiros los paga la casa los viernes.',
@@ -18582,6 +18663,7 @@ ffmsRender();
       ['💰 Balances and withdrawals', [
         'The game keeps two internal balances: Stars ⭐ and GRAM 💎.',
         'With the (+) button beside your balances you add funds: buy Stars balance in packs of 50, 100, 250 or 500 ⭐, or type any amount you want (from 1 to 100,000 ⭐). GRAM deposits are coming soon — for now they show as 🚧 Coming soon.',
+        'Next to every Stars price you will see its approximate GRAM equivalent ("≈ … GRAM"), figured at the current rate: it is for information only — purchases are always paid in Stars.',
         'What you add joins your internal balance: you can spend it in the game or withdraw it any day.',
         'You can request a withdrawal of your balance: it converts to GRAM at the current rate, with a 5% fee and a 0.1 GRAM minimum.',
         'Withdrawals are capped at 5 GRAM per week across both balances; withdrawals are paid by the house on Fridays.',
@@ -23926,7 +24008,7 @@ ffmsRender();
     active: '👑 VIP activo · quedan {n} días',
     inactive: 'Sin VIP activo',
     ben: ['❤️ +10 vidas cada día', '🏔️ Descanso de la cueva: 12 h (la mitad)', '⭐ 10% de descuento en acuñar y evolucionar con Stars', '🎁 Un cofre de MADERA al activarlo', '🖼️ Arena Real VIP — tuya para siempre'],
-    price: '{g} GRAM o {s} ⭐ · 30 días',
+    price: '{g} GRAM o {s} ⭐ (≈ {e} GRAM) · 30 días',
     buyGram: '💰 Comprar con {g} GRAM',
     buyStars: '⭐ Comprar con {s} Stars',
     renew: '🔄 Renovar +30 días',
@@ -23942,7 +24024,7 @@ ffmsRender();
     active: '👑 VIP active · {n} days left',
     inactive: 'No active VIP',
     ben: ['❤️ +10 lives every day', '🏔️ Cave rest: 12 h (half)', '⭐ 10% off minting and evolving in Stars', '🎁 A WOOD chest on activation', '🖼️ Royal VIP Arena — yours forever'],
-    price: '{g} GRAM or {s} ⭐ · 30 days',
+    price: '{g} GRAM or {s} ⭐ (≈ {e} GRAM) · 30 days',
     buyGram: '💰 Buy with {g} GRAM',
     buyStars: '⭐ Buy with {s} Stars',
     renew: '🔄 Renew +30 days',
@@ -23970,9 +24052,14 @@ ffmsRender();
     if (crownEl) crownEl.style.display = v.active ? '' : 'none';
     if (statusEl) statusEl.textContent = v.active ? d.active.replace('{n}', String(v.daysLeft)) : d.inactive;
     if (benEl) benEl.innerHTML = d.ben.map(function(b){ return '<div class="vipBen">' + esc(b) + '</div>'; }).join('');
-    if (priceEl) priceEl.textContent = d.price.replace('{g}', String(pr.g)).replace('{s}', String(pr.s));
+    /* GG-3AD394: the Stars price carries its GRAM twin at the
+       live rate — in the price line ({e}) and on the buy
+       button. Informational only; the routes charge as ever. */
+    var eqN = window.tgGramEqNum ? window.tgGramEqNum(pr.s) : '';
+    var eqT = window.tgGramEqTxt ? window.tgGramEqTxt(pr.s) : '';
+    if (priceEl) priceEl.textContent = d.price.replace('{g}', String(pr.g)).replace('{s}', String(pr.s)).replace('{e}', eqN);
     if (buyGramBtn) { buyGramBtn.textContent = (v.active ? d.renew + ' · ' : '') + d.buyGram.replace('{g}', String(pr.g)); buyGramBtn.disabled = busy; }
-    if (buyStarsBtn) { buyStarsBtn.textContent = (v.active ? d.renew + ' · ' : '') + d.buyStars.replace('{s}', String(pr.s)); buyStarsBtn.disabled = busy; }
+    if (buyStarsBtn) { buyStarsBtn.textContent = (v.active ? d.renew + ' · ' : '') + d.buyStars.replace('{s}', String(pr.s)) + (eqT ? ' · ' + eqT : ''); buyStarsBtn.disabled = busy; }
   }
   function apiCall(action, extra){
     var WA = window.Telegram && window.Telegram.WebApp;
@@ -24033,6 +24120,39 @@ ffmsRender();
     render();
   };
   render();
+})();
+</script>
+<script>
+/* ================= ⭐ BUY STARS (GG-3AD394, Goliath) =================
+   The wallet view's official Stars door (#tgBuyStarsCard):
+   a player who holds no Telegram Stars buys them from
+   @PremiumBot — Telegram's own bot, the official purchase
+   channel — and returns to pay in the game. No Stars
+   purchase link convention existed anywhere in the game or
+   the bot (grepped bot.py + this page + luna-games.js), so
+   the plain https://t.me/premiumbot is the link; inside the
+   WebApp it opens through Telegram.WebApp.openTelegramLink,
+   outside it falls back to window.open. Labels ES/EN like
+   the rest of the TG modules, re-rendered on a language
+   flip by the usual 1.5 s watch. Link only — nothing here
+   charges, invoices or credits anything. */
+(function(){
+  var btn = document.getElementById('tgBuyStarsBtn');
+  var note = document.getElementById('tgBuyStarsNote');
+  if (!btn) return;
+  var URL = 'https://t.me/premiumbot';
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  var ES = { btn: '⭐ ¿Sin Estrellas? Cómpralas aquí', note: 'Abre @PremiumBot, el bot oficial de Telegram, donde compras Estrellas con dinero real. Después vuelves y pagas aquí con ellas.' };
+  var EN = { btn: '⭐ No Stars? Buy them here', note: 'Opens @PremiumBot, the official Telegram bot, where you buy Stars with real money. Then come back and pay here with them.' };
+  function render(){ var d = lg() === 'es' ? ES : EN; btn.textContent = d.btn; if (note) note.textContent = d.note; }
+  btn.addEventListener('click', function(){
+    var WA = window.Telegram && window.Telegram.WebApp;
+    if (WA && WA.openTelegramLink) WA.openTelegramLink(URL);
+    else window.open(URL, '_blank');
+  });
+  render();
+  var last = lg();
+  setInterval(function(){ if (lg() !== last) { last = lg(); render(); } }, 1500);
 })();
 </script>
 <script>
