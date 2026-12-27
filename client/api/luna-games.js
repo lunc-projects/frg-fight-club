@@ -13685,6 +13685,11 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
        entry points refuse first; this is the backstop every
        payment route settles through). */
     if (tgCaveLockFor(p, part.addr)) throw new Error('evo: cave_locked: ' + part.addr);
+    /* GG-8A4F4B: a fighter with an open sale listing cannot
+       start an evolution either (the purchase entry points
+       refuse first; this is the backstop every route settles
+       through). */
+    if (await tgFighterListingOpen(uid, part.addr)) throw new Error('evo: fighter_listed: ' + part.addr);
     const wRaw = tgTonRaw(String(p.wallet || ''));
     if (!wRaw) throw new Error('evo: no linked wallet');
     let items = null;
@@ -16751,6 +16756,57 @@ async function tgMarketGet(id) {
 async function tgMarketSave(l) {
   await packPipeline([['SET', tgKey('market:listing:' + l.id), JSON.stringify(l)]]);
   return l;
+}
+/* GG-8A4F4B (Goliath): a fighter with an OPEN sale listing is
+   locked from every use — fighting, the Cave, ghost, PvP and
+   evolution — until the listing is cancelled or the sale
+   completes. The sale model is a MANUAL transfer (the NFT
+   stays in the seller's wallet while the listing stands), so
+   without this lock a listed fighter could be fought, caved
+   or evolved while a buyer is paying for it. "Open" is the
+   codebase's own definition (tgMarketCreate's relist rule):
+   'live' or 'paid_pending_transfer'. The lock is scoped to
+   the SELLER: once the NFT moves on-chain, the buyer is a
+   different uid and is never locked by the seller's listing,
+   even before settlement runs. Identity is the NFT item
+   address in raw form — the same identity the fight / cave /
+   evolution paths use for the selected fighter (tgTonRaw).
+   No caching: a cancel must free the fighter immediately,
+   and the state loads that consult this already pay for full
+   market scans. Fails OPEN (null) on a store error, matching
+   the batch cave send's established precedent — a store blip
+   must never lock the whole roster. */
+async function tgFighterListingOpen(uid, addrRaw, allCache) {
+  const want = String(addrRaw || '');
+  if (!want || uid == null || String(uid) === '') return null;
+  let all = allCache;
+  if (!all) {
+    try { all = await tgMarketAll(); } catch (e) { return null; }
+  }
+  for (const l of (all || [])) {
+    if (!l) continue;
+    if (String(l.sellerTgId) !== String(uid)) continue;
+    if (l.status !== 'live' && l.status !== 'paid_pending_transfer') continue;
+    if (tgTonRaw(l.itemAddress) === want) return l;
+  }
+  return null;
+}
+/* The caller's currently-listed fighter addresses (raw form)
+   — the page face of the same lock (the EN VENTA badge). */
+async function tgListedFighterAddrs(uid, allCache) {
+  let all = allCache;
+  if (!all) {
+    try { all = await tgMarketAll(); } catch (e) { return []; }
+  }
+  const out = [];
+  for (const l of (all || [])) {
+    if (!l) continue;
+    if (String(l.sellerTgId) !== String(uid)) continue;
+    if (l.status !== 'live' && l.status !== 'paid_pending_transfer') continue;
+    const raw = tgTonRaw(l.itemAddress);
+    if (raw && out.indexOf(raw) < 0) out.push(raw);
+  }
+  return out;
 }
 /* GG-D65F63: the P2P settlement. A listing in
    'paid_pending_transfer' completes ONLY when the NFT's
@@ -21457,7 +21513,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'rey1-1';
+const TG_PVP_BUILD = 'lock1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -23444,6 +23500,18 @@ export async function tgHandler(req, res) {
         if (hit.error === 'ambiguous') return res.status(409).json({ ok: false, error: 'ese @ es ambiguo / that @ is ambiguous', code: 'ambiguous' });
       }
       if (String(hit.id) === String(uid)) return res.status(400).json({ ok: false, error: 'no puedes retarte a ti mismo / you cannot challenge yourself', code: 'self' });
+      /* GG-8A4F4B: the challenger fights with his designated
+         main frog (the page's selected fighter binds at join,
+         and the join refuses a listed pick too) — a listed
+         main frog refuses the challenge itself, before any
+         stake or pointer moves. A free main frog never locks. */
+      {
+        const mf = tgMainFrogOf(me);
+        if (mf && mf.kind === 'nft' && mf.addr) {
+          const openListing = await tgFighterListingOpen(uid, String(mf.addr));
+          if (openListing) return res.status(409).json({ ok: false, tg: true, error: 'ese luchador está en venta / that fighter is for sale', code: 'fighter_listed', addr: String(mf.addr), listingId: openListing.id });
+        }
+      }
       const prices = await tgGetPrices();
       /* GG-1D15D5: the cover check exists to protect a STAKED
          fight's loser charge — a free fight charges nobody,
@@ -23718,6 +23786,27 @@ export async function tgHandler(req, res) {
         await packPipeline([['DEL', tgKey('pvpaccept:' + ch.id)]]);
         return res.status(409).json({ ok: false, error: 'fighter_not_loaded', code: 'fighter_not_loaded', challenge: tgPvpPublicCh(ch, uid) });
       }
+      /* GG-8A4F4B: the responder's fighter is locked while it
+         carries an open sale listing. The refusal follows the
+         fighter_not_loaded path exactly: the answer claim is
+         RELEASED and the challenge stands 'active', so he can
+         delist and accept again. An old client that sends no
+         fighterAddr is judged on his designated main frog. */
+      {
+        let respRaw = tgTonRaw(String(body.fighterAddr || ''));
+        if (!respRaw) {
+          const pB2 = await tgGetPlayer(uid);
+          const mf = pB2 ? tgMainFrogOf(pB2) : null;
+          if (mf && mf.kind === 'nft') respRaw = String(mf.addr || '');
+        }
+        if (respRaw) {
+          const openListing = await tgFighterListingOpen(uid, respRaw);
+          if (openListing) {
+            await packPipeline([['DEL', tgKey('pvpaccept:' + ch.id)]]);
+            return res.status(409).json({ ok: false, error: 'fighter_listed', code: 'fighter_listed', addr: respRaw, listingId: openListing.id, challenge: tgPvpPublicCh(ch, uid) });
+          }
+        }
+      }
       /* GG-1AD4AF (audit F4, second half): re-read + verify
          after the gate's awaits — a decline / cancel / expiry
          that landed during the chain read wins, and this
@@ -23790,6 +23879,13 @@ export async function tgHandler(req, res) {
           const meRec = await tgGetPlayer(uid);
           const pickLock = meRec ? tgCaveLockFor(meRec, pickRaw) : null;
           if (pickLock) return res.status(409).json({ ok: false, error: 'cave_locked', code: 'cave_locked', stayId: pickLock.id, endsAt: pickLock.endsAt });
+          /* GG-8A4F4B: the LISTED LOCK reaches PvP the same
+             way — a fighter with an open sale listing cannot
+             be picked for a duel (this also covers the
+             designated main frog: the page sends its address
+             as fighterAddr when fighting with it). */
+          const openListing = await tgFighterListingOpen(uid, pickRaw);
+          if (openListing) return res.status(409).json({ ok: false, error: 'fighter_listed', code: 'fighter_listed', addr: pickRaw, listingId: openListing.id });
         }
         const f = ffpvpCleanFighter(body.fighter);
         /* GG-196E47: the fighter gate (see tgPvpFighterBlocked)
@@ -24072,6 +24168,22 @@ export async function tgHandler(req, res) {
       { const lockNeed = tgXpGate(me, 5); if (lockNeed) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: lockNeed }); }
       const defP = await tgGetPlayer(defenderId);
       if (!defP) return res.status(404).json({ ok: false, tg: true, code: 'not_found', error: 'no such player' });
+      /* GG-8A4F4B: the ATTACKER's fighter is locked while it
+         carries an open sale listing. The page names the
+         fighter it will fight with (fighterAddr); when it
+         doesn't, the attacker's designated main frog is the
+         fighter he brings. A free main frog is never locked. */
+      {
+        let atkRaw = tgTonRaw(String(body.fighterAddr || ''));
+        if (!atkRaw) {
+          const mf = tgMainFrogOf(me);
+          if (mf && mf.kind === 'nft') atkRaw = String(mf.addr || '');
+        }
+        if (atkRaw) {
+          const openListing = await tgFighterListingOpen(uid, atkRaw);
+          if (openListing) return res.status(409).json({ ok: false, tg: true, code: 'fighter_listed', error: 'fighter_listed', addr: atkRaw, listingId: openListing.id });
+        }
+      }
       const now = Date.now();
       const built = await tgGhostDescriptor(defP, now);
       if (built.error === 'ghost_busy') return res.status(409).json({ ok: false, tg: true, code: 'ghost_busy', reason: built.reason || '', error: 'ghost busy' });
@@ -24154,6 +24266,18 @@ export async function tgHandler(req, res) {
         const buyerRec = evoPart ? await tgGetPlayer(uid) : null;
         if (buyerRec && tgCaveLockFor(buyerRec, evoPart.addr)) {
           return res.status(409).json({ ok: false, error: 'cave_locked', code: 'cave_locked' });
+        }
+      }
+      /* GG-8A4F4B: an evolution (plain, scales split or
+         speed-up) for a fighter with an open sale listing is
+         refused BEFORE any invoice exists — the fighter must
+         be delisted first. The credit backstop in
+         tgStarsApplyCredit covers every route. */
+      if (product.startsWith('evo:') || product.startsWith('evoscales:') || product.startsWith('evospeed:') || product.startsWith('evospeedmix:')) {
+        const evoPart = tgEvoProductParts(product);
+        if (evoPart && evoPart.addr) {
+          const openListing = await tgFighterListingOpen(uid, evoPart.addr);
+          if (openListing) return res.status(409).json({ ok: false, error: 'fighter_listed', code: 'fighter_listed', addr: evoPart.addr, listingId: openListing.id });
         }
       }
       const prices = await tgGetPrices();
@@ -24373,6 +24497,17 @@ export async function tgHandler(req, res) {
         const buyerRec = evoPart ? await tgGetPlayer(uid) : null;
         if (buyerRec && tgCaveLockFor(buyerRec, evoPart.addr)) {
           return res.status(409).json({ ok: false, error: 'cave_locked', code: 'cave_locked' });
+        }
+      }
+      /* GG-8A4F4B: same LISTED lock as the invoice path — an
+         evolution (plain, scales split or speed-up) for a
+         fighter with an open sale listing is refused before
+         the balance is touched. */
+      if (product.startsWith('evo:') || product.startsWith('evoscales:') || product.startsWith('evospeed:') || product.startsWith('evospeedmix:')) {
+        const evoPart = tgEvoProductParts(product);
+        if (evoPart && evoPart.addr) {
+          const openListing = await tgFighterListingOpen(uid, evoPart.addr);
+          if (openListing) return res.status(409).json({ ok: false, error: 'fighter_listed', code: 'fighter_listed', addr: evoPart.addr, listingId: openListing.id });
         }
       }
       const payNonce = String(body.payNonce || '');
@@ -29662,6 +29797,11 @@ export async function tgHandler(req, res) {
       pub.pond = pondT.view;
       pub.mintPending = mintPending;
       pub.xpGiftNow = xpGiftNow;
+      /* GG-8A4F4B: the caller's listed fighters (raw addrs)
+         ride this push — the page paints their EN VENTA lock
+         state from it. tgMarketSettleFor already ran above,
+         so listing statuses here are fresh. */
+      pub.listedFighters = await tgListedFighterAddrs(uid);
       /* GG-276416: the streak + tournament faces ride this
          same push — the Events page cards and the claim
          toast render from them (see tgStreakTouch /
@@ -29944,6 +30084,9 @@ export async function tgHandler(req, res) {
       const pend = tgEvoPendingFor(p, addrRaw, now);
       if (pend) return res.status(409).json({ ok: false, error: 'evo_locked', code: 'evo_locked', readyAt: pend.readyAt, retryAfterMs: Math.max(0, pend.readyAt - now) });
       if (tgCaveLockFor(p, addrRaw)) return res.status(409).json({ ok: false, error: 'cave_busy', code: 'cave_busy' });
+      /* GG-8A4F4B: a fighter with an open sale listing cannot
+         be sent to the Cave — it must be delisted first. */
+      { const openListing = await tgFighterListingOpen(uid, addrRaw); if (openListing) return res.status(409).json({ ok: false, error: 'fighter_listed', code: 'fighter_listed', addr: addrRaw, listingId: openListing.id }); }
       /* GG-242398: a fighter that left the cave RESTS 24h
          before it can enter again (the stamp lands at
          rescue — see tgCaveRescue). */
@@ -30108,17 +30251,16 @@ export async function tgHandler(req, res) {
       if (!Array.isArray(items)) return res.status(502).json({ ok: false, error: 'tonapi unavailable' });
       const byAddr = new Map();
       for (const it of items) { const r = tgTonRaw(it.address); if (r && !byAddr.has(r)) byAddr.set(r, it); }
-      /* Live listings by this seller (the market board's own
-         scan, the same read tgMarketMine makes): a listed
-         fighter stays out of the cave until the listing is
-         cancelled. A scan failure never blocks the cave —
-         the single send carries no listing check either. */
+      /* GG-8A4F4B: live listings by this seller, via the
+         shared listed-lock helper's address view over ONE
+         market scan: a fighter with an open listing ('live'
+         or 'paid_pending_transfer' — the helper's definition)
+         stays out of the cave until the listing is cancelled.
+         A scan failure never blocks the cave (fail-open). */
       const listed = new Set();
       try {
         const allListings = await tgMarketAll();
-        for (const l of allListings) {
-          if (l && String(l.sellerTgId) === uid && l.status === 'live') { const r = tgTonRaw(l.itemAddress); if (r) listed.add(r); }
-        }
+        for (const r of await tgListedFighterAddrs(uid, allListings)) listed.add(r);
       } catch (e) { /* see above */ }
       /* ---- validate the WHOLE batch before touching anything ---- */
       const committed = new Set();
@@ -30571,6 +30713,19 @@ export async function tgHandler(req, res) {
       const caveLock = tgCaveLockFor(p, tgTonRaw(String(body.fighter || '')));
       if (caveLock) {
         return res.status(409).json({ ok: false, tg: true, error: 'cave_locked', code: 'cave_locked', addr: caveLock.addr, stayId: caveLock.id, endsAt: caveLock.endsAt });
+      }
+      /* GG-8A4F4B: the LISTED LOCK — a fighter with an open
+         sale listing cannot fight until it is delisted. Same
+         placement as the locks above (after the NX claim, so
+         the spent fight id can never be replayed into a
+         credit). Free/legacy fighters carry no address and
+         are never locked. */
+      const fightAddrRaw = tgTonRaw(String(body.fighter || ''));
+      if (fightAddrRaw) {
+        const openListing = await tgFighterListingOpen(uid, fightAddrRaw);
+        if (openListing) {
+          return res.status(409).json({ ok: false, tg: true, error: 'fighter_listed', code: 'fighter_listed', addr: fightAddrRaw, listingId: openListing.id });
+        }
       }
       const kingDown = matchWon && rivalIdx === FFR_LAST_RIVAL_IDX;
       /* GG-BC1264 (Goliath): the huevas award was for
