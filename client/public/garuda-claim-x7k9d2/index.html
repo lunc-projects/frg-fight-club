@@ -63,6 +63,11 @@
 
   <section class="card" id="cPanel" hidden>
     <div class="row"><span>Wallet</span><b id="cWallet"></b></div>
+    <button id="cScanBtn" class="bigbtn" type="button">SCAN ALL MY POOLS</button>
+    <div id="cScanStat" style="margin-top:10px;font-size:14.5px;line-height:1.5"></div>
+    <div id="cScanOut"></div>
+    <hr style="border:0;border-top:1px solid #1c3a29;margin:18px 0 4px">
+    <p class="fine">Or check one pool by hand:</p>
     <label for="cAddr">Staking contract address (the pool you unstaked from)</label>
     <input id="cAddr" type="text" autocomplete="off" spellcheck="false" placeholder="terra1…">
     <button id="cCheckBtn" class="bigbtn" type="button">CHECK MY UNSTAKES</button>
@@ -238,6 +243,169 @@ function withdrawFallback(contract){
   return box;
 }
 
+
+/* ================= Auto-scan =================
+   Scans every known Garuda token staking pool for the connected
+   wallet: regular pools (stake/unstake queries), cross pools
+   (assets/unstaked), and the slot pool (staked). Only pools where
+   the wallet has something are shown. */
+const POOLS = [{"c": "terra10e4yfx3384ra50pgnmfv0cgam802hvf5h4p9xqna9s0x077aqumsxdt5mk", "t": "terra1kgx73l7akz83755ex76m90mlsphle6y5yd7f7xmee34lr8zc57mqm29esv", "f": "base", "s": "UwU", "dec": 6}, {"c": "terra13074c53ns8ecsgfjn9rmnmmkwul05svugek77ayaxff5fs0v7vkq4rk4mq", "t": "terra10sfn80av99qkcx3rdpm4rt9hsguadyra5ewyxr", "f": "base", "s": "SON", "dec": 6}, {"c": "terra14zrdqwta2yny3xpnjaz4ed8lpjjk7f60j72zt5w8hx4squfhax5qzkdtpj", "t": "terra1pkhx09w725qw0tyzgd0f7chmqd036vkylrknx2g3yjdkg7ddyxgsd8f7v2", "f": "base", "s": "LMC", "dec": 6}, {"c": "terra167az9nn26afp3ve4xkc7cdr54n3pgh4zhdrlaplffhstzfzg386q6vkzp5", "t": "terra10quf590wyr8tuf3pp05hgwm94n3dgfnma377uwaynl3tj47df7nskwdxgs", "f": "base", "s": "CNip", "dec": 6}, {"c": "terra16dfrlvyxdscudl7lphzdp7yqj0zgglqmzhesx6av28uqk0nf000qj2jjkl", "t": "terra1t9gw5njcx009ud2ke7txq92hx5v75arsctzch9nyxv0096987c4q9fwvzy", "f": "base", "s": "TeslaX", "dec": 6}, {"c": "terra173aruunt787qwt44ljg0deryuj807pldm22vdk2rrmrze9kpwtmsaq2nn3", "t": "terra1tzqd3r2h5pgn59lxqrk7kqj643lc89aqmuupgv6qgdawh2ekntrquzchjk", "f": "base", "s": "Rise", "dec": 6}, {"c": "terra17pwxwpxju6e4lyvxwwtwygxr0tqu3hjy84vxcquxg6fw43eyyqnsrzzqtj", "t": "terra1cdj2hvk7fxdryt4upw256t5wadradwxzvma37uzz0zz0mkusyn0ssgrh2l", "f": "base", "s": "SPIKE", "dec": 6}, {"c": "terra18sv6s39ddjkfypfazcfez2jl3srk32zgmlc7v3qxdczyyggftyksrlnm5n", "t": "terra1nuwdr5zaul2gnq88xapq8ythmaw4092kt8lxsl6jd36h47u8vpcqnrmdcm", "f": "base", "s": "LNC", "dec": 6}, {"c": "terra18tth5k9ycj300krlk20y264jmqepar32kwdf8wank0wx5r5434xsqancsk", "t": "terra1le9l8gpwl2f48xluphnwkqrnhwxqt27xhducfzqvncmsh9swavlqjpy7c9", "f": "base", "s": "FUN", "dec": 6}, {"c": "terra18xhghdltu2w2jfxdjfc0a73n3x4k44a3lz3xh9sqgk3tus6mqcysuwdjaz", "t": "terra14l6h0tc8m2f9qzudmkk88su5actfplgpwsv3lpckfkgzezm32twq92l282", "f": "base", "s": "EDU", "dec": 6}, {"c": "terra18zqvk5kt9gz7zak7954uuw5uy3au8j85w728kukwmwyfwlatkv4qpfsaf7", "t": "terra14exvtapxa3s3aw3kua8f8rfttwlfqx6xh0ccsu42z78srmphsrksrdfx9f", "f": "base", "s": "THC", "dec": 6}, {"c": "terra1aqlmctg3xxzkdjr6wdymnw3aquw06lstkcu9frkdlk7qcqwupu2qyvq4cs", "t": "terra1jy0qqp7nyj5uz34t0w5yav006lak4zgspa6d89c0jlzy7zhknpsqz0q9vs", "f": "base", "s": "Hmeme", "dec": 6}, {"c": "terra1av2rm3vrt7qn4tfmk02vde746lt2f8mh8gudmyhq6qvrrz6am9hskv4q0d", "t": "terra1apl7g8hcfnlfhgp6xtqmszauvfpsqvmx9sq0f85xcs39uxtw6psq7d65jg", "f": "base"}, {"c": "terra1c4n0pp82u8x8lyp470uxtg9ff5qy3x42zaf2277jjd02hrg76zjsu0fdxt", "t": "terra1f6z0ylpshz9j0ytjcqlmyl3fmf8v7uwa7k7ar6craz247lum3wwq6jwh3u", "f": "base", "s": "ART", "dec": 6}, {"c": "terra1c7nef2lwmylrqj4zd8kaqcay599g4dnke7rhqkukpf2h45c8m4kq6d5mj2", "t": "terra1wwrg00jczxf4czy4jr4wc2nvgpl4un4g8fjvm2zy54neel7ygqgsmlhhvp", "f": "base", "s": "LTRN", "dec": 6}, {"c": "terra1carxa7kcsxg3gpgwp02m6g60fvetu2wl3xmhkjc6axjgsrqdfttssv8fdq", "t": "terra1elq0m88a6mfr2uat5l703yyhacs09clel3uew484vw7pk9hnfsusezv0j9", "f": "base", "s": "KENA", "dec": 6}, {"c": "terra1dmqek2y6k03cqp69tvntcwucqdqjrysv6lfqj34p0240332452kqrp3767", "t": "terra1vxhnzlr44ajzq84xra07gtvyv5saxmsyz6cd5cewqm479znvsepqzdkk05", "f": "base", "s": "PIZZAB", "dec": 6}, {"c": "terra1dn75gndrcd3tlnn3dq2t7t5dm74fqwuxp7f3su3k0ddxtret7a7ss59vzy", "t": "terra1rc4ef7s6pzuf9pkg8ymnw29pjz2yfm3tjg0kleu4348c2e6upkxqdfdj5u", "f": "base", "s": "SMT", "dec": 6}, {"c": "terra1g0lt2f0fpeepnfmh24f7fywhl9yrxy3wmwjxzshasupy5c4lcses2pwwk2", "t": "terra19fufgpaec6c85nrw9j2a40rshdgcm9rhn6hlj2zmx03utpqkh2ls8jnxkz", "f": "base", "s": "LUPEPE", "dec": 6}, {"c": "terra1gh7nwdvuvvffxl4zs78qcz2sp9sus5m27shdu0zvvq2c5j5935hqsz9pzd", "t": "terra1ljyvgw50u67r3ep7pp7qexgnsgy96fl57q0suut325ehed7eal8qwdtdq4", "f": "base", "s": "ELPACO", "dec": 6}, {"c": "terra1jgw6vxadgxlqat6x5y6rqlpewme6j42h9788zsdumgu2nc2pkp0snupe9s", "t": "terra1sx83yfywj6esksv4gj85qc5jkk4dvs20d2xe02yfqpxq3np34jvqgzu4f4", "f": "base", "s": "MBA", "dec": 6}, {"c": "terra1jr46teqmmvmwqqfjrmtw46p20afslgaxrlc3g8gk4ut4m7kfwdsseyrgu5", "t": "terra1vs5xa8jr5ek5shxvqz3zyyvrexfxs0myd7gqhplmz46xldg7k7lscc8fyj", "f": "base", "s": "SKI", "dec": 6}, {"c": "terra1k24c7ls5nvagucz3e706cd953ax427zjax4fj5gvgcpdywpj8cuqkm7ajf", "t": "terra1zra7m9w59sxwxqy8lqs3yeqleedrvtgg2qf938nk2wf8pq2ejkqsn0heln", "f": "base", "s": "LCM", "dec": 6}, {"c": "terra1k2s84ha9aa623z9ekxz49mz2mkm6ckvqlv2qnqerus2y8a4kuuzs0xyvwd", "t": "terra15gjgmln8xj72rf69tx2zlrtcjzzvkcrdvrvfnmxja6kacz07pg0ssflecz", "f": "base"}, {"c": "terra1k70jvr5gdjk9wy2dxxpztlpcg36nj32kpnaxu59ge2uy8n20vatq8jjn0s", "t": "terra1nnmlzhgw92kwyk036r0m3j3u0ydt3enad4vtxlggly886cujq5csrs6k9u", "f": "base", "s": "ampNIP", "dec": 6}, {"c": "terra1kaqxa7zcs3h0sd4nuu7znfuw8fkschwud5qe7s7z5af9td5wge6qnc6nv5", "t": "terra1a8rmymsc58p9jg45p8ghy2ueqhmmhsxgd2tvuxma0pxa3g40tw8s0tjg82", "f": "base", "s": "ORBIT", "dec": 6}, {"c": "terra1lfttgkdq9wysjrryrxq282jflk9ns607yd4fhvtw9ytvs26vwgns2jldun", "t": "terra13d6xlk4d6cfa6c5c7n2ffua5d5fk5ggfq8vsxr34xnxr07nmke0qajzu8y", "f": "base", "s": "ELON", "dec": 6}, {"c": "terra1m4h42w2zgmnal8zej6wv3p6swtwk7cdzy7ca76msgsxwaf0t30cscha8gg", "t": "terra1nv36kq4dpxf4d00w4mv4w095ek8kv48f54v46qduruy4fwd2dtzq2uk70j", "f": "base"}, {"c": "terra1mwlz4q65mf2pdzrxkjqxw8n2s9pq3rhwwrjzvgh5ek6zlw7qdceskwdt3j", "t": "terra1wsmy4llflw9mc9qfysge5nnmpk5vfcrvc3hevrmaxzlr0qsyvh4q5yuhwd", "f": "base", "s": "VIMA", "dec": 6}, {"c": "terra1mxuknyzr7s5u668zj9tla2u4z9fpk6ug7sshly52gmglgf7ylgsskxx7xa", "t": "terra1mkamwzk6n25kglrx95xcr798amsgg580zzvc90lljq368fn6d3ls509hzy", "f": "base", "s": "TomJerry", "dec": 6}, {"c": "terra1n4f0nt89pv6lrqs33urhkwvchy0xg9r3lfv4w75caeujd8vv982q88vcft", "t": "terra1gm4fzalxdhjt0hl398dhe9ln9ecj50m9dmr4x5558w59js02v9psqncdgd", "f": "base", "s": "HNT", "dec": 6}, {"c": "terra1nkc6r2tlu099wpymxyqnaw8vrlvn086252fh53e0ek5gza4htvcqcphwh8", "t": "terra12f3f5fzfzxckc0qlv3rmwwkjfhzevpwmx77345n0zuu2678vxf0sm6vvcw", "f": "base", "s": "GRDX", "dec": 6}, {"c": "terra1nngx763e4f3fv0gmc8hdmj75kmjsa2uawutr6a4dnwcwkjplacyqhsz3hh", "t": "terra1elq0m88a6mfr2uat5l703yyhacs09clel3uew484vw7pk9hnfsusezv0j9", "f": "base", "s": "KENA", "dec": 6}, {"c": "terra1pa6sf55g6y892k9z046r6ytn39ds4nlp42dh37lpx3vgx858csjqk40q8q", "t": "terra12f3f5fzfzxckc0qlv3rmwwkjfhzevpwmx77345n0zuu2678vxf0sm6vvcw", "f": "base", "s": "GRDX", "dec": 6}, {"c": "terra1pccpsy6f5mrgvxtjlsn6trz0k7gzfccjcnlzgwjxauy5zcvgwlwsfp59eg", "t": "terra12ckccpalj2y9h54syyst4lpqp79duc9cpxfsyvne409rjw93s8qs2eneh3", "f": "base", "s": "BAKED", "dec": 6}, {"c": "terra1phumlea6qx3dngfd3f0d2rm73pdhelqjptdsv068sdv45cmngltse6uuv6", "t": "terra15juucad3k2npsj53crl6qhra9f65s9jkas9nzpqypj38en4ht32qczde4a", "f": "base"}, {"c": "terra1ptdyve07wpm7weryhp3thtdn4cu47l0z94xfc3qpdppj4wnm2x7qdf53mr", "t": "terra1genyaw32qah4544m0sfgmchegf7emft77u7hug63cc6a72mvpntsfupzmd", "f": "base", "s": "KNEEL", "dec": 6}, {"c": "terra1qje40t8lp0klk0jyd42t33acwch2kuszpuuewvquu062pam3fyqqjd2va8", "t": "terra10ml4ddapu8hmca5g6e8qw8tr0cxatwtd6clpun8nueced0f5vd8sn0gwud", "f": "base", "s": "LMY", "dec": 6}, {"c": "terra1qjpakr9hf3lshsjnh6d3p4jzd0jnqy4ep7vlh498t93g2h7gjlasn6a6nk", "t": "terra14nfst294yvtdhrt4hk0njyszyh08q7e0g8rwknht7gyvw24ceyeqw42npg", "f": "base"}, {"c": "terra1qm9pdfwn64hhxprncfaeshpp2clkjq0v62cmjatk76le3rsr5tyq6vtqek", "t": "terra1q2dzpk5afxdz54shdtujax92a2zqz0m8jn2xt9qepzp59gcuy9kszdm4q8", "f": "base"}, {"c": "terra1qttxawzjph3253cmer4ypepzh75elv82pz79w32k9g3e53gum4fsl7esa3", "t": "terra12j3xuxx52cg045qk37ee4k4u4fsgvyuf8d89dh7c9mr706jvxdascahqej", "f": "base", "s": "ROTTI", "dec": 6}, {"c": "terra1saq633ak6jqwpyje8sh8gnf72ruztekj3udmlccpyhr2ejptlzzqe4fkx3", "t": "terra16hl9mwp67l8xjy8hlhasmzldlmdpw963gmpj6e2em0g7xy4el2ys6kwtlt", "f": "base", "s": "LIX", "dec": 6}, {"c": "terra1tpy57h2jv6904tfycrmskyg54f5xzu30arn5m3v89tz7pyw8qlgsvvgww5", "t": "terra1wx48f5g06l9qxw8k4gn3200lmseu85vkgangwyn9xdu66mtfsfxq60hkdt", "f": "base", "s": "LCW", "dec": 6}, {"c": "terra1tu88u5kzdq6rx6z8hrv5a3nr0ashaee80r7u98zed3ufegj0un7qgtfr25", "t": "terra1sl0cgtanapyy449h0hlmt77s8hak7caktvky8t4ct7a7kvjtyyvqzg8rv6", "f": "base", "s": "BULL", "dec": 6}, {"c": "terra1up3xhkv8mj8lznlgkn2qams06fuyh8kzcldmhesum53wap2pdxlq4v7xy2", "t": "terra1m58hc296srr6xygrrfyu6u0e32pl8d459nfs55pmegke8zlv94rqsjz882", "f": "base", "s": "CatWifHat", "dec": 6}, {"c": "terra1v3up7v4fk6ln3ep3w5kfua0lfx75para4l0r7g35gwkdc9valz9qnvqxkl", "t": "terra19eytmx0yd3m5udlv7rh6u429g6ddjm2cndwv5cxndcymrztx4krqz9p4t6", "f": "base", "s": "COFFEE", "dec": 6}, {"c": "terra1v7swj9wst9mk6trkwtk29p5gl49kk3mfn9ry0v48gqxhf69y7cqqth5pxw", "t": "terra1w6nns79ckrpmj8pue3ydatjggnfvw33vgse9pyp28payslxs8ahqj6ytqt", "f": "base", "s": "DTH", "dec": 6}, {"c": "terra1vtclwndv7ts95cw60gw7m0ylg73u7j4cs4p3ru8hedl3g6a79ngq0ufjmh", "t": "terra14mqjm7n23ky3479hmaarzqnwrlmapje08runh5m7a29rz6sunhpsn9pq27", "f": "base", "s": "SPACEX", "dec": 6}, {"c": "terra1xszgz28vem5g2mwuwtxmeq3x6llfu34pwcdls6d0pxyc9pnl9l0saf9jp3", "t": "terra1gzs0926z2u6f2w9afk6ks4z9gkjpac00x60fy9yu903qjjz6nk9qmu5jx3", "f": "base"}, {"c": "terra1y56h8lk5s2md6yjvllefph4ca70yk4r0qtvt6uyh27m2fjypuyyspgrr6q", "t": "terra1x6e64es6yhauhvs3prvpdg2gkqdtfru840wgnhs935x8axr7zxkqzysuxz", "f": "base", "s": "ALPHA", "dec": 6}, {"c": "terra13frf88v48egxhg5gtzmzzncag9wkxd00q76n65mqylg3hsnp3qrqsllpey", "t": null, "f": "cross"}, {"c": "terra14wm6m7dz9k3vvqgdy9w367a7waawg6urcfejxteapt4m5200wcwstd05gt", "t": null, "f": "cross"}, {"c": "terra1a7qvzth9s789n34kawy5wgsmne9vrhmzecwy7qtpf9e8s7ktuahqzhpu03", "t": null, "f": "cross"}, {"c": "terra1dttut659lxn35m7elu794rglzjzmph3a7v8cs6866qn0csa05u7sk0jg3s", "t": null, "f": "cross"}, {"c": "terra1hft7d55fuvj7ewarzmyqt8kle50wmpktq4swl3nj0k0faavcxaxsgvqsrw", "t": null, "f": "cross"}, {"c": "terra1n9sfyjsnzjpshn7rq3xxh43p3m0khg65urge4ypflxsdk8d5jx7svz0lu7", "t": null, "f": "cross"}, {"c": "terra1s5zxw5p44y2rh8l7egv5ctj9h00dwuy9yv37q7ls2y40xpk0mscs20l7y8", "t": null, "f": "cross"}, {"c": "terra1x5mw4yjv7kntyxr6ufxhhs4w3a5fu5argcah7jr3jk8zkr3utccqx9qzrp", "t": null, "f": "cross"}, {"c": "terra1ytpnfahrgq7pf2807nzccsv08uky33xtzjrlme5fzh74lv7ja4tqtwvs5p", "t": null, "f": "cross"}, {"c": "terra1a4pcv726hakl0r6qcyuh5h8ykh93206c95dnt5htlsy58dv4q2pq2f6use", "t": "terra17utj66xmtc05gdnkvzntpcfpryquzyuk4mcthnuldgqanjhvnzmqmfz53p", "f": "slot", "s": "AEVE", "dec": 6}];
+const TOKENS = {"terra10ml4ddapu8hmca5g6e8qw8tr0cxatwtd6clpun8nueced0f5vd8sn0gwud": {"s": "LMY", "d": 6}, "terra10quf590wyr8tuf3pp05hgwm94n3dgfnma377uwaynl3tj47df7nskwdxgs": {"s": "CNip", "d": 6}, "terra10sfn80av99qkcx3rdpm4rt9hsguadyra5ewyxr": {"s": "SON", "d": 6}, "terra12ckccpalj2y9h54syyst4lpqp79duc9cpxfsyvne409rjw93s8qs2eneh3": {"s": "BAKED", "d": 6}, "terra12f3f5fzfzxckc0qlv3rmwwkjfhzevpwmx77345n0zuu2678vxf0sm6vvcw": {"s": "GRDX", "d": 6}, "terra12j3xuxx52cg045qk37ee4k4u4fsgvyuf8d89dh7c9mr706jvxdascahqej": {"s": "ROTTI", "d": 6}, "terra13d6xlk4d6cfa6c5c7n2ffua5d5fk5ggfq8vsxr34xnxr07nmke0qajzu8y": {"s": "ELON", "d": 6}, "terra14exvtapxa3s3aw3kua8f8rfttwlfqx6xh0ccsu42z78srmphsrksrdfx9f": {"s": "THC", "d": 6}, "terra14l6h0tc8m2f9qzudmkk88su5actfplgpwsv3lpckfkgzezm32twq92l282": {"s": "EDU", "d": 6}, "terra14mqjm7n23ky3479hmaarzqnwrlmapje08runh5m7a29rz6sunhpsn9pq27": {"s": "SPACEX", "d": 6}, "terra16hl9mwp67l8xjy8hlhasmzldlmdpw963gmpj6e2em0g7xy4el2ys6kwtlt": {"s": "LIX", "d": 6}, "terra17utj66xmtc05gdnkvzntpcfpryquzyuk4mcthnuldgqanjhvnzmqmfz53p": {"s": "AEVE", "d": 6}, "terra19eytmx0yd3m5udlv7rh6u429g6ddjm2cndwv5cxndcymrztx4krqz9p4t6": {"s": "COFFEE", "d": 6}, "terra19fufgpaec6c85nrw9j2a40rshdgcm9rhn6hlj2zmx03utpqkh2ls8jnxkz": {"s": "LUPEPE", "d": 6}, "terra1a8rmymsc58p9jg45p8ghy2ueqhmmhsxgd2tvuxma0pxa3g40tw8s0tjg82": {"s": "ORBIT", "d": 6}, "terra1cdj2hvk7fxdryt4upw256t5wadradwxzvma37uzz0zz0mkusyn0ssgrh2l": {"s": "SPIKE", "d": 6}, "terra1elq0m88a6mfr2uat5l703yyhacs09clel3uew484vw7pk9hnfsusezv0j9": {"s": "KENA", "d": 6}, "terra1f6z0ylpshz9j0ytjcqlmyl3fmf8v7uwa7k7ar6craz247lum3wwq6jwh3u": {"s": "ART", "d": 6}, "terra1genyaw32qah4544m0sfgmchegf7emft77u7hug63cc6a72mvpntsfupzmd": {"s": "KNEEL", "d": 6}, "terra1gm4fzalxdhjt0hl398dhe9ln9ecj50m9dmr4x5558w59js02v9psqncdgd": {"s": "HNT", "d": 6}, "terra1jy0qqp7nyj5uz34t0w5yav006lak4zgspa6d89c0jlzy7zhknpsqz0q9vs": {"s": "Hmeme", "d": 6}, "terra1kgx73l7akz83755ex76m90mlsphle6y5yd7f7xmee34lr8zc57mqm29esv": {"s": "UwU", "d": 6}, "terra1le9l8gpwl2f48xluphnwkqrnhwxqt27xhducfzqvncmsh9swavlqjpy7c9": {"s": "FUN", "d": 6}, "terra1ljyvgw50u67r3ep7pp7qexgnsgy96fl57q0suut325ehed7eal8qwdtdq4": {"s": "ELPACO", "d": 6}, "terra1m58hc296srr6xygrrfyu6u0e32pl8d459nfs55pmegke8zlv94rqsjz882": {"s": "CatWifHat", "d": 6}, "terra1mkamwzk6n25kglrx95xcr798amsgg580zzvc90lljq368fn6d3ls509hzy": {"s": "TomJerry", "d": 6}, "terra1nnmlzhgw92kwyk036r0m3j3u0ydt3enad4vtxlggly886cujq5csrs6k9u": {"s": "ampNIP", "d": 6}, "terra1nuwdr5zaul2gnq88xapq8ythmaw4092kt8lxsl6jd36h47u8vpcqnrmdcm": {"s": "LNC", "d": 6}, "terra1pkhx09w725qw0tyzgd0f7chmqd036vkylrknx2g3yjdkg7ddyxgsd8f7v2": {"s": "LMC", "d": 6}, "terra1rc4ef7s6pzuf9pkg8ymnw29pjz2yfm3tjg0kleu4348c2e6upkxqdfdj5u": {"s": "SMT", "d": 6}, "terra1sl0cgtanapyy449h0hlmt77s8hak7caktvky8t4ct7a7kvjtyyvqzg8rv6": {"s": "BULL", "d": 6}, "terra1sx83yfywj6esksv4gj85qc5jkk4dvs20d2xe02yfqpxq3np34jvqgzu4f4": {"s": "MBA", "d": 6}, "terra1t9gw5njcx009ud2ke7txq92hx5v75arsctzch9nyxv0096987c4q9fwvzy": {"s": "TeslaX", "d": 6}, "terra1tzqd3r2h5pgn59lxqrk7kqj643lc89aqmuupgv6qgdawh2ekntrquzchjk": {"s": "Rise", "d": 6}, "terra1vs5xa8jr5ek5shxvqz3zyyvrexfxs0myd7gqhplmz46xldg7k7lscc8fyj": {"s": "SKI", "d": 6}, "terra1vxhnzlr44ajzq84xra07gtvyv5saxmsyz6cd5cewqm479znvsepqzdkk05": {"s": "PIZZAB", "d": 6}, "terra1w6nns79ckrpmj8pue3ydatjggnfvw33vgse9pyp28payslxs8ahqj6ytqt": {"s": "DTH", "d": 6}, "terra1wsmy4llflw9mc9qfysge5nnmpk5vfcrvc3hevrmaxzlr0qsyvh4q5yuhwd": {"s": "VIMA", "d": 6}, "terra1wwrg00jczxf4czy4jr4wc2nvgpl4un4g8fjvm2zy54neel7ygqgsmlhhvp": {"s": "LTRN", "d": 6}, "terra1wx48f5g06l9qxw8k4gn3200lmseu85vkgangwyn9xdu66mtfsfxq60hkdt": {"s": "LCW", "d": 6}, "terra1x6e64es6yhauhvs3prvpdg2gkqdtfru840wgnhs935x8axr7zxkqzysuxz": {"s": "ALPHA", "d": 6}, "terra1zra7m9w59sxwxqy8lqs3yeqleedrvtgg2qf938nk2wf8pq2ejkqsn0heln": {"s": "LCM", "d": 6}};
+let scanBusy = false;
+function symFor(token, pool){
+  if (pool && pool.s) return { s: pool.s, d: pool.dec == null ? 6 : pool.dec };
+  const t = token && TOKENS[token];
+  if (t) return { s: t.s, d: t.d == null ? 6 : t.d };
+  return { s: token ? token.slice(0, 10) + '…' : '', d: 6 };
+}
+async function resolveSym(token){
+  if (TOKENS[token]) return symFor(token, null);
+  try { const ti = await smart(token, { token_info: {} }); if (ti && ti.symbol){ TOKENS[token] = { s: ti.symbol, d: ti.decimals == null ? 6 : ti.decimals }; return symFor(token, null); } } catch (e) {}
+  return symFor(token, null);
+}
+function actButton(label, contract, msg, after){
+  const btn = document.createElement('button');
+  btn.className = 'bigbtn'; btn.type = 'button'; btn.textContent = label;
+  btn.onclick = async () => {
+    if (cBusy) return;
+    cBusy = true; btn.disabled = true; const old = btn.textContent; btn.textContent = 'SIGN IN YOUR WALLET…';
+    $('cResult').textContent = 'Waiting for your wallet to sign…';
+    try {
+      const out = await window.__lpwallet.execute(contract, msg);
+      const hash = out && out.transactionHash;
+      const res = $('cResult');
+      res.innerHTML = '';
+      res.appendChild(document.createTextNode('✅ Done. '));
+      if (hash){
+        const a = document.createElement('a');
+        a.href = 'https://finder.terraclassic.community/columbus-5/tx/' + hash;
+        a.target = '_blank'; a.rel = 'noopener';
+        a.textContent = 'View the transaction: ' + hash;
+        res.appendChild(a);
+      }
+      if (after) setTimeout(after, 2500);
+    } catch (e) {
+      $('cResult').textContent = '❌ ' + ((e && e.message) || 'Failed — nothing was sent.');
+    }
+    cBusy = false; btn.disabled = false; btn.textContent = old;
+  };
+  return btn;
+}
+function reviewBox(contract, msg){
+  const r = document.createElement('div');
+  r.className = 'review';
+  r.textContent = 'Review — this sends exactly this to ' + contract + ' : ' + JSON.stringify(msg) + ' . Nothing else. Fee in LUNC from your wallet.';
+  return r;
+}
+function poolCard(title){
+  const box = document.createElement('div');
+  box.className = 'entry';
+  const h = document.createElement('div');
+  h.className = 'amt'; h.textContent = title;
+  box.appendChild(h);
+  return box;
+}
+function line(box, text){
+  const d = document.createElement('div');
+  d.textContent = text;
+  box.appendChild(d);
+  return d;
+}
+async function scanOne(pool, addr){
+  const hits = [];
+  if (pool.f === 'base'){
+    let stake = null, unstakes = [];
+    try { const d = await smart(pool.c, { stake: { staker: addr } }); stake = d && d.stake; } catch (e) {}
+    try { const d = await smart(pool.c, { unstake: { staker: addr } }); if (d && Array.isArray(d.unstake)) unstakes = d.unstake; } catch (e) {}
+    const amt = stake && stake.amount != null ? String(stake.amount) : '0';
+    const pend = stake && stake.pending_reward != null ? String(stake.pending_reward) : '0';
+    if (BigInt(amt || '0') > 0n || BigInt(pend || '0') > 0n || unstakes.length) hits.push({ stake, amt, pend, unstakes });
+  } else if (pool.f === 'cross'){
+    let assets = null, unstakes = [];
+    try { assets = await smart(pool.c, { assets: { staker: addr } }); } catch (e) {}
+    try { const d = await smart(pool.c, { unstaked: { staker_address: addr } }); if (d && Array.isArray(d.unstaked_assets)) unstakes = d.unstaked_assets; } catch (e) {}
+    const staked = assets && assets.staked_assets != null ? String(assets.staked_assets) : '0';
+    const rewards = (assets && Array.isArray(assets.rewards)) ? assets.rewards.filter(r => r && r.amount != null && BigInt(String(r.amount)) > 0n) : [];
+    if (BigInt(staked || '0') > 0n || rewards.length || unstakes.length) hits.push({ staked, rewards, unstakes });
+  } else if (pool.f === 'slot'){
+    let amt = '0';
+    try { const d = await smart(pool.c, { staked: { address: addr } }); if (d != null) amt = String(typeof d === 'object' ? (d.amount || d.staked || '0') : d); } catch (e) {}
+    if (BigInt(amt || '0') > 0n) hits.push({ amt });
+  }
+  return hits;
+}
+async function runScan(){
+  if (scanBusy) return;
+  if (!cw.addr){ $('cScanStat').textContent = 'Connect your wallet first.'; return; }
+  scanBusy = true;
+  const out = $('cScanOut'); out.innerHTML = '';
+  const stat = $('cScanStat');
+  let done = 0, found = 0;
+  stat.textContent = 'Scanning ' + POOLS.length + ' pools… 0/' + POOLS.length;
+  const queue = POOLS.slice();
+  async function worker(){
+    while (queue.length){
+      const pool = queue.shift();
+      let hits = [];
+      try { hits = await scanOne(pool, cw.addr); } catch (e) {}
+      done++;
+      stat.textContent = 'Scanning ' + POOLS.length + ' pools… ' + done + '/' + POOLS.length;
+      for (const h of hits){
+        found++;
+        const sym = symFor(pool.t, pool);
+        if (pool.f === 'base'){
+          const card = poolCard(sym.s + ' pool');
+          if (BigInt(h.amt || '0') > 0n) line(card, 'Staked: ' + fmtUnits(h.amt, sym.d) + ' ' + sym.s);
+          if (BigInt(h.pend || '0') > 0n){
+            line(card, 'Rewards waiting: ' + fmtUnits(h.pend, sym.d) + ' ' + sym.s);
+            const msg = { claim_rewards: {} };
+            card.appendChild(reviewBox(pool.c, msg));
+            card.appendChild(actButton('CLAIM REWARDS', pool.c, msg, runScan));
+          }
+          for (const e of h.unstakes){
+            const id = entryId(e), amt = entryAmount(e);
+            line(card, 'Unstaked, ready to claim: ' + (amt != null ? fmtUnits(amt, sym.d) + ' ' + sym.s : '?') + (whenText(e) ? ' — ' + whenText(e) : ''));
+            if (id != null){
+              const msg = { claim: { unstake_id: (typeof id === 'string' && /^[0-9]+$/.test(id)) ? Number(id) : id } };
+              card.appendChild(reviewBox(pool.c, msg));
+              card.appendChild(actButton('CLAIM', pool.c, msg, runScan));
+            }
+          }
+          out.appendChild(card);
+        } else if (pool.f === 'cross'){
+          const card = poolCard('Cross-staking pool');
+          if (BigInt(h.staked || '0') > 0n) line(card, 'Staked: ' + fmtUnits(h.staked, 6));
+          for (const r of h.rewards){
+            const tok = r.denom && r.denom.cw20;
+            const rs = await resolveSym(tok);
+            line(card, 'Rewards waiting: ' + fmtUnits(String(r.amount), rs.d) + ' ' + rs.s);
+          }
+          for (const e of h.unstakes){
+            const id = entryId(e), amt = entryAmount(e);
+            line(card, 'Unstaked, ready to claim: ' + (amt != null ? fmtUnits(amt, 6) : '?') + (whenText(e) ? ' — ' + whenText(e) : ''));
+            if (id != null){
+              const msg = { claim: { unstake_id: (typeof id === 'string' && /^[0-9]+$/.test(id)) ? Number(id) : id } };
+              card.appendChild(reviewBox(pool.c, msg));
+              card.appendChild(actButton('CLAIM', pool.c, msg, runScan));
+            }
+          }
+          const meta = document.createElement('div');
+          meta.className = 'meta'; meta.textContent = pool.c;
+          card.appendChild(meta);
+          out.appendChild(card);
+        } else if (pool.f === 'slot'){
+          const card = poolCard(sym.s + ' slot pool');
+          line(card, 'Staked: ' + fmtUnits(h.amt, sym.d) + ' ' + sym.s + ' — slot pools unlock by their lock period; ask for help if you need out early.');
+          out.appendChild(card);
+        }
+      }
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  stat.textContent = found ? ('Found ' + found + ' pool(s) with something of yours.') : 'Nothing found in any pool for this wallet.';
+  scanBusy = false;
+}
+$('cScanBtn').onclick = runScan;
 $('cCheckBtn').onclick = async () => {
   const contract = $('cAddr').value.trim();
   const res = $('cResult'), box = $('cEntries');
@@ -277,9 +445,14 @@ function render(){
   panel.hidden = false;
   $('cWallet').textContent = cw.addr;
 }
+let autoScannedFor = '';
 window.__lpOnWallet = function(st){
   cw = { addr: st.addr, connected: st.connected, via: st.via };
   render();
+  if (cw.addr && autoScannedFor !== cw.addr){
+    autoScannedFor = cw.addr;
+    setTimeout(() => { if (cw.addr === autoScannedFor) runScan(); }, 900);
+  }
 };
 setTimeout(() => {
   if (!cw.addr && window.__lpwallet){
