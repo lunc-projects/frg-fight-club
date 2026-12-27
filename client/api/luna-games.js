@@ -17939,7 +17939,7 @@ async function tgSavePlayer(p) {
   return p;
 }
 function tgBlankState(day) {
-  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '', missRefDay: '', eqDay: '', kingWins: 0, wins: 0, vipLivesDay: '' /* GG-AD5438: the ET day the VIP daily lives last landed (tgVipDailyTouch) */, adCount: 0, adClaims: [] /* GG-B46B5A: rewarded-video claims today (tgAdReward) — the count enforces TG_AD_DAILY_MAX, the claim ids make each credit exactly-once */, streak: 0, streakPrizeDay: '', goldDay: '', hmCount: 0, hmClaims: [] /* GG-D907D5: the huevas→madera exchanges of the day (tgHuevasMadera) — the count enforces the 10/day cap, the ids make each exchange exactly-once */ /* GG-2C8F1E: the King-win streak (tgFight), the ET day its +2-lives prize landed, and the ET day the golden moskito paid out */ };
+  return { day, used: 0, bonus: 0, missionDay: '', missKingDay: '', missBoostDay: '', missBonusDay: '', missRefDay: '', eqDay: '', kingWins: 0, wins: 0, vipLivesDay: '' /* GG-AD5438: the ET day the VIP daily lives last landed (tgVipDailyTouch) */, adCount: 0, adClaims: [] /* GG-B46B5A: rewarded-video claims today (tgAdReward) — the count enforces TG_AD_DAILY_MAX, the claim ids make each credit exactly-once */, streak: 0, streakPrizeDay: '', goldDay: '', shareBonus: 0 /* GG-FD551B: the winner-share bonuses already credited on this ET day (tgShareDone) — the count enforces TG_SHARE_DAILY_CAP */, hmCount: 0, hmClaims: [] /* GG-D907D5: the huevas→madera exchanges of the day (tgHuevasMadera) — the count enforces the 10/day cap, the ids make each exchange exactly-once */ /* GG-2C8F1E: the King-win streak (tgFight), the ET day its +2-lives prize landed, and the ET day the golden moskito paid out */ };
 }
 async function tgGetState(id) {
   const day = fflDay(Date.now());
@@ -21338,6 +21338,167 @@ async function tgGkFace(now) {
     return { active: false, poolLeftNano: 0, paidNano: 0, mult: TG_GK_MULT, startsAt: TG_GK_STARTS_AT, endsAt: TG_GK_ENDS_AT };
   }
 }
+/* ============================================================
+   GG-FD551B + GG-A1812A (Goliath): THE WINNER SHARE CARD —
+   after a MANUAL King kill (tgFight only — the cave, the
+   ghost and PvP never reach this module), the win result
+   offers a share card: «Botín +0,00103 GRAM — ×2 si compartes
+   en 2 grupos». TG_SHARE_NEED (2) completed shares credit ONE
+   bonus equal to the win's BASE bounty (the live King rate
+   for the fighter's class — evolved rate when evolved, the
+   minted-free-frog HALF applied first, exactly as tgFight
+   computed it BEFORE any Rey Dorado draw: during the event
+   the win itself may pay ×5 from the pool, but the share
+   bonus is ALWAYS the base, never the draw).
+   THE VERIFICATION TRUTH (told to Goliath plainly): Telegram
+   gives a bot NO way to see WHERE a user shared a message —
+   the only signal that exists is the shareMessage callback's
+   `sent` flag (the user picked a destination and sent). The
+   bonus is therefore built on COMPLETED SHARE FLOWS: the
+   server prepares the message (savePreparedInlineMessage,
+   tgSharePrep), the page shares it via
+   Telegram.WebApp.shareMessage and reports each `sent` to
+   tgShareDone, which counts server-side on the win record
+   tg:sharewin:<uid>:<winId>:
+   { uid, winId, baseNano, paidNano, evolved, half,
+     createdAt, shares, paid, capped, paidAt }.
+   When savePreparedInlineMessage is unavailable (Telegram
+   rejects it, or no token path answers), tgSharePrep falls
+   back to the t.me/share/url link with the same text + ref
+   link and the page counts the flow on the player's return
+   from the share sheet — a weaker signal, used only when the
+   prepared route fails; the caps below bound what either
+   route can ever pay.
+   CAPS (hard, as promised): at most TG_SHARE_DAILY_CAP (3)
+   bonuses per player per ET day (the day state's shareBonus
+   counter, stamped at credit time); one bonus per win,
+   exactly-once behind the tg:sharepaid NX claim (the fight:
+   discipline — claim first, then the credit + counter + win
+   record land in ONE packPipeline write set); shares count
+   only within TG_SHARE_TTL_MS (24 h) of the win. The share
+   text carries the player's EXISTING referral link
+   (startapp=ref_<id>) — referral rules are untouched:
+   arrivals still pay the standard 50 huevas at first wallet
+   link + 1%. */
+const TG_SHARE_NEED = 2;
+const TG_SHARE_DAILY_CAP = 3;
+const TG_SHARE_TTL_MS = 24 * 3600 * 1000;
+const TG_SHARE_REC_TTL_SEC = 26 * 3600;
+function tgShareWinKey(uid, winId) { return tgKey('sharewin:' + uid + ':' + winId); }
+function tgSharePaidKey(uid, winId) { return tgKey('sharepaid:' + uid + ':' + winId); }
+function tgShareWinIdOk(winId) { return /^[a-z0-9][a-z0-9-]{7,63}$/.test(String(winId || '')); }
+function tgShareRefLink(uid) { return 'https://t.me/FrogFigthbot?startapp=ref_' + String(uid); }
+async function tgShareWinGet(uid, winId) {
+  const out = await packPipeline([['GET', tgShareWinKey(uid, winId)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) {
+    try {
+      const r = JSON.parse(raw);
+      if (r && String(r.uid) === String(uid) && String(r.winId) === String(winId)) {
+        return {
+          uid: String(r.uid), winId: String(r.winId),
+          baseNano: Math.max(0, Math.floor(Number(r.baseNano) || 0)),
+          paidNano: Math.max(0, Math.floor(Number(r.paidNano) || 0)),
+          evolved: !!r.evolved, half: !!r.half,
+          createdAt: Math.floor(Number(r.createdAt) || 0),
+          shares: Math.max(0, Math.floor(Number(r.shares) || 0)),
+          paid: !!r.paid, capped: !!r.capped,
+          paidAt: Math.floor(Number(r.paidAt) || 0),
+        };
+      }
+    } catch (e) { /* fall through */ }
+  }
+  return null;
+}
+async function tgShareWinSave(rec) {
+  await packPipeline([['SET', tgShareWinKey(rec.uid, rec.winId), JSON.stringify(rec), 'EX', String(TG_SHARE_REC_TTL_SEC)]]);
+  return rec;
+}
+/* The share face the page renders from — server truth only:
+   the page never shows the bonus as credited until this says
+   paid. */
+function tgShareStateOf(rec, s) {
+  return {
+    winId: rec.winId,
+    shares: Math.min(rec.shares, TG_SHARE_NEED),
+    need: TG_SHARE_NEED,
+    paid: !!rec.paid,
+    capped: !!rec.capped,
+    bonusNano: rec.baseNano,
+    baseNano: rec.baseNano,
+    bonusesToday: Math.max(0, Math.floor(Number(s && s.shareBonus) || 0)),
+    cap: TG_SHARE_DAILY_CAP,
+  };
+}
+/* Nano → GRAM text for the share message (the page's
+   fmtNanoExact shape): es/ru read the comma decimal, the
+   rest the dot — the game's own convention per language. */
+function tgShareGramFmt(nano, lang) {
+  let s = String(Math.max(0, Math.floor(Number(nano) || 0)));
+  while (s.length < 10) s = '0' + s;
+  const whole = s.slice(0, s.length - 9).replace(/^0+(?=\d)/, '');
+  const frac = s.slice(s.length - 9).replace(/0+$/, '');
+  const out = (whole || '0') + (frac ? '.' + frac : '');
+  return (lang === 'es' || lang === 'ru') ? out.replace('.', ',') : out;
+}
+const TG_SHARE_LANGS = ['es', 'en', 'ru', 'ar', 'fa'];
+function tgShareLang(v) {
+  const l = String(v || '').slice(0, 2).toLowerCase();
+  return TG_SHARE_LANGS.includes(l) ? l : 'en';
+}
+/* The prepared message's text per language — the amount is
+   the win's ACTUAL credit (paidNano: the ×5 draw during El
+   Rey Dorado — the truthful «cobré» figure), never the base. */
+const TG_SHARE_TEXTS = {
+  es: '🐸 ¡Acabo de ganarle al Rey en Frog Fight y cobré +{amt} GRAM! Retiros reales cada semana. Juega aquí: {link}',
+  en: '🐸 I just beat the King in Frog Fight and cashed +{amt} GRAM! Real weekly withdrawals. Play here: {link}',
+  ru: '🐸 Я только что победил Короля в Frog Fight и получил +{amt} GRAM! Реальные выплаты каждую неделю. Играй здесь: {link}',
+  ar: '🐸 هزمتُ الملك للتو في Frog Fight وحصلت على +{amt} GRAM! سحوبات أسبوعية حقيقية. العب هنا: {link}',
+  fa: '🐸 همین الان شاه را در Frog Fight شکست دادم و +{amt} GRAM گرفتم! برداشت هفتگی واقعی. اینجا بازی کن: {link}',
+};
+function tgShareTextFor(rec, lang, withLink) {
+  const tpl = TG_SHARE_TEXTS[lang] || TG_SHARE_TEXTS.en;
+  const amt = tgShareGramFmt(rec.paidNano, lang);
+  const link = tgShareRefLink(rec.uid);
+  let out = tpl.replace('{amt}', amt);
+  out = withLink ? out.replace('{link}', link) : out.replace(/:?\s*\{link\}\s*$/, '').trim();
+  return out;
+}
+/* savePreparedInlineMessage with the bot token this surface
+   already holds — the SAME fetch pattern as
+   tgStarsCreateInvoiceLink (token rides the URL, never
+   logged; TG_API_BASE lets the harness mock Telegram).
+   Returns the prepared message id, or null on ANY failure —
+   the caller then falls back to the t.me/share/url link. */
+async function tgSharePrepare(token, uid, text, refLink) {
+  if (!token) return null;
+  const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+  try {
+    const r = await fetch(base + '/bot' + token + '/savePreparedInlineMessage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: Number(uid),
+        result: {
+          type: 'article',
+          id: crypto.randomBytes(8).toString('hex'),
+          title: 'Frog Fight 👑',
+          description: 'Frog Fight',
+          input_message_content: { message_text: text },
+          reply_markup: { inline_keyboard: [[{ text: '🐸 Jugar / Play', url: refLink }]] },
+        },
+        allow_user_chats: true,
+        allow_bot_chats: false,
+        allow_group_chats: true,
+        allow_channel_chats: true,
+      }),
+    });
+    const j = await r.json().catch(() => null);
+    if (j && j.ok && j.result && typeof j.result.id === 'string' && j.result.id) return j.result.id;
+    console.error('savePreparedInlineMessage failed:', j && j.description);
+  } catch (e) { console.error('savePreparedInlineMessage error:', e && e.message); }
+  return null;
+}
 /* The public cave view riding tgPublic: every unclaimed stay
    with its live progress (runs fought so far and the GRAM
    accumulated SO FAR — pure resolution, no side effects) plus
@@ -21513,7 +21674,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'lock1-1';
+const TG_PVP_BUILD = 'share1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -30793,6 +30954,12 @@ export async function tgHandler(req, res) {
          (tgGkCommitFight). Null whenever the event is not
          paying, which is every kill outside the window. */
       let gkDraw = null;
+      /* GG-FD551B: the winner share card's BASE bounty — the
+         figure computed below from the live rate (halved
+         first when the half-pay rule applies), captured
+         BEFORE the Rey Dorado draw replaces bountyNano: the
+         share bonus is always this base, never the ×5. */
+      let shareBaseNano = 0;
       /* GG-CB48A0 (Goliath): the King-kill victory banner's
          huevas remainder — how many MORE huevas a NON-OWNER
          still needs to reach the full mint discount. Computed
@@ -30838,6 +31005,7 @@ export async function tgHandler(req, res) {
            (tgGkCommitFight), so the ×5 and the pool move
            together or not at all — and gramEarned below grows
            by the drawn figure, the amount actually credited. */
+        shareBaseNano = bountyNano; /* GG-FD551B: the share bonus base — post-rate, post-half, PRE-draw */
         if (bountyNano > 0) {
           gkDraw = await tgGkDrawPlan(bountyNano, Date.now());
           if (gkDraw) bountyNano = gkDraw.credit;
@@ -30990,7 +31158,110 @@ export async function tgHandler(req, res) {
         await tgSavePlayer(p);
         await tgSaveState(uid, s);
       }
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull, streakPrize, goldCredited, ...(gkDraw ? { gkBountyNano: bountyNano, gkPoolLeftNano: tgGkPoolLeft(gkDraw.rec) } : {}), ...(diosDrop ? { diosDrop } : {}), ...(fightGiftNow ? { xpGiftNow: true } : {}) });
+      /* GG-FD551B: the WINNER SHARE CARD's offer — a manual
+         King kill with a real base bounty opens a share-win
+         record (tgShareWinSave) and the response carries the
+         offer the win screen renders. Suppressed once the
+         day's share-bonus cap is spent (the state in hand
+         already counts today's credits); tgShareDone enforces
+         the cap again at credit time regardless. A save
+         failure drops the offer silently — the kill itself
+         already landed above and never depends on it. */
+      let shareOffer = null;
+      if (kingDown && shareBaseNano > 0 && Math.floor(Number(s.shareBonus) || 0) < TG_SHARE_DAILY_CAP) {
+        const srec = {
+          uid: String(uid), winId: fightId,
+          baseNano: shareBaseNano, paidNano: bountyNano,
+          evolved: !!bountyEvolved, half: !!bountyHalf,
+          createdAt: Date.now(), shares: 0, paid: false, capped: false, paidAt: 0,
+        };
+        try {
+          await tgShareWinSave(srec);
+          shareOffer = { winId: fightId, baseNano: shareBaseNano, bonusNano: shareBaseNano, need: TG_SHARE_NEED, shares: 0 };
+        } catch (e) { console.error('share win save failed:', e && e.message); }
+      }
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull, streakPrize, goldCredited, ...(gkDraw ? { gkBountyNano: bountyNano, gkPoolLeftNano: tgGkPoolLeft(gkDraw.rec) } : {}), ...(diosDrop ? { diosDrop } : {}), ...(fightGiftNow ? { xpGiftNow: true } : {}), ...(shareOffer ? { shareOffer } : {}) });
+    }
+
+    /* GG-FD551B: SHARE PREP — prepare the winner card's
+       message for Telegram.WebApp.shareMessage. The prepared
+       route is the primary one: savePreparedInlineMessage
+       with this surface's bot token, the win text (the ACTUAL
+       credited figure) + the player's own referral link. ANY
+       failure answers the t.me/share/url fallback instead —
+       same text, same link — and the page counts the flow on
+       the player's return (the weaker signal, caps bound it).
+       Read-only: nothing is counted or credited here. */
+    if (action === 'tgSharePrep') {
+      const winId = String(body.winId || '').trim().toLowerCase();
+      if (!tgShareWinIdOk(winId)) return res.status(400).json({ ok: false, error: 'bad win id' });
+      const rec = await tgShareWinGet(uid, winId);
+      if (!rec) return res.status(404).json({ ok: false, error: 'no such win' });
+      if (Date.now() - rec.createdAt > TG_SHARE_TTL_MS) return res.status(410).json({ ok: false, error: 'share_expired', code: 'share_expired' });
+      const lang = tgShareLang(body.lang);
+      const refLink = tgShareRefLink(uid);
+      const text = tgShareTextFor(rec, lang, true);
+      const preparedId = await tgSharePrepare(token, uid, text, refLink);
+      if (preparedId) return res.status(200).json({ ok: true, tg: true, preparedId, text, link: refLink });
+      const shareUrl = 'https://t.me/share/url?url=' + encodeURIComponent(refLink) + '&text=' + encodeURIComponent(tgShareTextFor(rec, lang, false));
+      return res.status(200).json({ ok: true, tg: true, preparedId: null, shareUrl, text, link: refLink });
+    }
+
+    /* GG-FD551B: SHARE DONE — one completed share flow for a
+       win, reported by the page (the shareMessage callback's
+       sent=true, or the fallback's return-from-sheet signal).
+       Counts server-side on the win record; at TG_SHARE_NEED
+       the bonus lands — exactly-once behind the tg:sharepaid
+       NX claim, the credit + day counter + win record in ONE
+       pipeline write set. The daily cap is enforced HERE, at
+       credit time: a win whose shares complete after the cap
+       filled is stamped capped and pays nothing. Reports for
+       a paid win are pure no-ops that re-serve the state. */
+    if (action === 'tgShareDone') {
+      const winId = String(body.winId || '').trim().toLowerCase();
+      if (!tgShareWinIdOk(winId)) return res.status(400).json({ ok: false, error: 'bad win id' });
+      const rec = await tgShareWinGet(uid, winId);
+      if (!rec) return res.status(404).json({ ok: false, error: 'no such win' });
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
+      const s = await tgGetState(uid);
+      const face = async () => ({ ...(await tgPublic(p, s, '')), shareState: tgShareStateOf(rec, s) });
+      if (rec.paid) return res.status(200).json({ ok: true, tg: true, ...(await face()) });
+      if (Date.now() - rec.createdAt > TG_SHARE_TTL_MS) return res.status(410).json({ ok: false, error: 'share_expired', code: 'share_expired', shareState: tgShareStateOf(rec, s) });
+      if (rec.shares < TG_SHARE_NEED) rec.shares += 1;
+      if (rec.shares >= TG_SHARE_NEED) {
+        if (Math.floor(Number(s.shareBonus) || 0) >= TG_SHARE_DAILY_CAP) {
+          rec.capped = true;
+          await tgShareWinSave(rec);
+          return res.status(200).json({ ok: true, tg: true, ...(await face()) });
+        }
+        const claim = await packPipeline([['SET', tgSharePaidKey(uid, winId), '1', 'NX', 'EX', String(TG_SHARE_REC_TTL_SEC)]]);
+        if (claim && claim[0] && claim[0].result) {
+          /* GG-66049A's discipline, mirrored: the lifetime
+             counter grows by the same bonus in the same write,
+             seeded from the pre-credit balance while unstarted
+             (tgGramEarnedOf) so it is counted exactly once. */
+          p.gramEarned = tgGramEarnedOf(p) + rec.baseNano;
+          p.gram = Math.max(0, Math.floor(Number(p.gram) || 0)) + rec.baseNano;
+          s.shareBonus = Math.floor(Number(s.shareBonus) || 0) + 1;
+          rec.paid = true;
+          rec.paidAt = Date.now();
+          p.updated = Date.now();
+          await packPipeline([
+            ['SET', tgKey('player:' + p.id), JSON.stringify(p)],
+            ['SET', tgKey('state:' + uid), JSON.stringify(s), 'EX', String(TG_STATE_TTL_SEC)],
+            ['SET', tgShareWinKey(uid, winId), JSON.stringify(rec), 'EX', String(TG_SHARE_REC_TTL_SEC)],
+          ]);
+          return res.status(200).json({ ok: true, tg: true, ...(await face()) });
+        }
+        /* A racing twin holds the claim: if its write landed,
+           mirror the paid verdict; if it died mid-flight the
+           claim stands spent (the fight: NX discipline — a
+           crashed credit is lost, never doubled). */
+        const again = await tgShareWinGet(uid, winId);
+        if (again && again.paid) { rec.paid = true; rec.paidAt = again.paidAt; }
+      }
+      await tgShareWinSave(rec);
+      return res.status(200).json({ ok: true, tg: true, ...(await face()) });
     }
 
     if (action === 'tgMissionClaim') {
