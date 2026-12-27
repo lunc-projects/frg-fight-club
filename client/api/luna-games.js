@@ -17832,7 +17832,7 @@ function tgBlankPlayer(id, now) {
        ledger, never this copy. */
     dios: [],
     /* GG-A99D37: the player's account-saved game language
-       ('es' | 'en' | '' = never chosen) — stamped by tgLangSet
+       ('es' | 'en' | 'ru' | '' = never chosen) — stamped by tgLangSet
        (the first-entry picker's answer, a veteran's silently
        persisted local choice, or the ⚙️ selector). tgPublic
        serves it on every push; tgBotNotifyDue reads it for the
@@ -18362,7 +18362,7 @@ async function tgPublic(p, s, xUrl) {
   return {
     ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '', username: p.username || '',
     obStep: Math.max(0, Math.floor(Number(p.obStep) || 0)), /* GG-E14F1B: onboarding step for the page's first-entry flow (0 = done / not a new user) */
-    uiLang: (p.uiLang === 'es' || p.uiLang === 'en') ? p.uiLang : '', /* GG-A99D37: the caller's account-saved game language ('' = never chosen) — the page applies it on load, asks only when it's empty AND the device carries no local choice, and persists a local choice silently through tgLangSet */
+    uiLang: (p.uiLang === 'es' || p.uiLang === 'en' || p.uiLang === 'ru') ? p.uiLang : '', /* GG-A99D37: the caller's account-saved game language ('' = never chosen) — the page applies it on load, asks only when it's empty AND the device carries no local choice, and persists a local choice silently through tgLangSet */
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter — since GG-D65F63 a real balance (see tgStarsBalanceCredit) */
     starsWd: (p.starsWd && typeof p.starsWd === 'object')
@@ -20570,6 +20570,16 @@ const TG_CAVE_STORY = {
       '🌑 {name} counted to three, took a deep breath and vanished into the dark.',
       '🌑 That morning the cave woke up occupied: {name} was already inside.',
     ],
+    ru: [
+      '🌑 {name} проскользнул в пещеру перед рассветом, без единого звука.',
+      '🌑 Говорят, {name} вошёл в пещеру насвистывая. Насвистывая, как ни в чём не бывало.',
+      '🌑 Пещера открыла свою каменную пасть, и {name} шагнул внутрь, не раздумывая.',
+      '🌑 {name} оставил у входа записку: «Сейчас вернусь». {name} не вернулся через минуту.',
+      '🌑 С пустым желудком и полной гордостью {name} спустился в пещеру.',
+      '🌑 Летучие мыши потом клялись, что {name} даже не моргнул по пути внутрь.',
+      '🌑 {name} сосчитал до трёх, глубоко вздохнул и исчез в темноте.',
+      '🌑 В то утро пещера проснулась занятой: {name} уже был внутри.',
+    ],
   },
   middles: {
     es: [
@@ -20592,6 +20602,16 @@ const TG_CAVE_STORY = {
       'The walls still echo with {battles} fights — {wins} of them ended in a party.',
       'No stroll: {battles} battles, {wins} wins and a bruise shaped exactly like the cave.',
     ],
+    ru: [
+      '{name} сражался в {battles} боях среди луж и теней и выиграл {wins}.',
+      'Удары ногами летали между сталактитами: {wins} побед из {battles} боёв.',
+      'Пещера устроила {battles} испытаний, и {name} прошёл {wins}. Остальные были «опытом».',
+      'Между скольжениями и прыжками {name} набрал {wins} побед в {battles} боях.',
+      'Каждый тёмный угол скрывал бой: всего {battles}, из них выиграно {wins}.',
+      '{name} потел грязью, глотал пыль и всё равно выиграл {wins} из {battles} боёв.',
+      'Стены до сих пор хранят эхо {battles} боёв — {wins} из них закончились праздником.',
+      'Никакой прогулки: {battles} боёв, {wins} побед и синяк точной формы пещеры.',
+    ],
   },
   kingLines: {
     es: [
@@ -20605,6 +20625,12 @@ const TG_CAVE_STORY = {
       '👑 The King roared, the King fought… and the King lost {kingKills} times. {name} walked out head held high.',
       '👑 They say the King still dreams of {name}: beaten {kingKills} times in his own house.',
       '👑 {kingKills} times the throne trembled. The whole cave held its breath.',
+    ],
+    ru: [
+      '👑 И немыслимое: Король пал {kingKills} раз перед {name}! Корона покатилась по полу пещеры.',
+      '👑 Король рычал, Король сражался… и Король проиграл {kingKills} раз. {name} вышел с высоко поднятой головой.',
+      '👑 Говорят, Король до сих пор видит сны о {name}: побеждён {kingKills} раз в собственном доме.',
+      '👑 {kingKills} раз трон содрогнулся. Вся пещера затаила дыхание.',
     ],
   },
   noKingLines: {
@@ -20620,6 +20646,12 @@ const TG_CAVE_STORY = {
       '👑 The King slept soundly through the whole expedition. The rematch already has a date.',
       '👑 The crown watched from far away, untouched… for now.',
     ],
+    ru: [
+      '👑 Король, заметь, даже причёску не испортил. В следующий раз, говорит {name}, почёсывая голову.',
+      '👑 В этот раз не было даже тени Короля: трон остался вне досягаемости.',
+      '👑 Король крепко спал всю экспедицию. У реванша уже есть дата.',
+      '👑 Корона смотрела издалека, нетронутая… пока что.',
+    ],
   },
   scaleLines: {
     es: [
@@ -20629,6 +20661,10 @@ const TG_CAVE_STORY = {
     en: [
       '🐉 Its {scales} scales gleamed in the dark like coins in the sun.',
       '🐉 It carried {scales} scales in, and the cave noticed.',
+    ],
+    ru: [
+      '🐉 Его чешуя — {scales} — блестела в темноте, как монеты на солнце.',
+      '🐉 Он принёс внутрь {scales} чешуи, и пещера это заметила.',
     ],
   },
   endings: {
@@ -20647,6 +20683,14 @@ const TG_CAVE_STORY = {
       'It emerged covered in mud up to its eyebrows — and with {gram} GRAM hard-earned.',
       'End of the expedition: {gram} GRAM in the bag and the cave demanding a rematch.',
       'When it finally saw the light, it swore two things: a bath… and a return. ({gram} GRAM)',
+    ],
+    ru: [
+      'На выходе солнце ударило ему в лицо, а сумка весила {gram} GRAM. Хороший день.',
+      'Он вернулся с {gram} GRAM, двумя преувеличенными историями и улыбкой до ушей.',
+      'Пещера проводила его в тишине. {gram} GRAM говорят больше, чем тысяча слов.',
+      'Он вышел покрытый грязью до бровей — и с честно заработанными {gram} GRAM.',
+      'Конец экспедиции: {gram} GRAM в сумке, а пещера требует реванша.',
+      'Когда он наконец увидел свет, он поклялся в двух вещах: ванна… и возвращение. ({gram} GRAM)',
     ],
   },
 };
@@ -20670,7 +20714,7 @@ function tgCaveStory(st, t, runsFought) {
     lines.push(fill(pick(TG_CAVE_STORY.endings[lg], 'end')));
     return lines;
   };
-  return { es: build('es'), en: build('en') };
+  return { es: build('es'), en: build('en'), ru: build('ru') };
 }
 /* GG-2C8F1E batch 2: LA HORA DEL REY LOCO — one fixed daily
    window, 19:00–20:00 America/Havana (the players' prime
@@ -21246,7 +21290,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'lang1-1';
+const TG_PVP_BUILD = 'ru1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -30276,7 +30320,7 @@ export async function tgHandler(req, res) {
        re-saving the standing value writes nothing. */
     if (action === 'tgLangSet') {
       const lang = String(body.lang || '').trim().toLowerCase();
-      if (lang !== 'es' && lang !== 'en') {
+      if (lang !== 'es' && lang !== 'en' && lang !== 'ru') {
         return res.status(400).json({ ok: false, error: 'bad lang', code: 'bad_lang' });
       }
       const p = await tgGetPlayer(uid);
