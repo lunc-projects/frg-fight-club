@@ -17832,7 +17832,7 @@ function tgBlankPlayer(id, now) {
        ledger, never this copy. */
     dios: [],
     /* GG-A99D37: the player's account-saved game language
-       ('es' | 'en' | 'ru' | '' = never chosen) — stamped by tgLangSet
+       ('es' | 'en' | 'ru' | 'ar' | 'fa' | '' = never chosen) — stamped by tgLangSet
        (the first-entry picker's answer, a veteran's silently
        persisted local choice, or the ⚙️ selector). tgPublic
        serves it on every push; tgBotNotifyDue reads it for the
@@ -18362,7 +18362,7 @@ async function tgPublic(p, s, xUrl) {
   return {
     ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '', username: p.username || '',
     obStep: Math.max(0, Math.floor(Number(p.obStep) || 0)), /* GG-E14F1B: onboarding step for the page's first-entry flow (0 = done / not a new user) */
-    uiLang: (p.uiLang === 'es' || p.uiLang === 'en' || p.uiLang === 'ru') ? p.uiLang : '', /* GG-A99D37: the caller's account-saved game language ('' = never chosen) — the page applies it on load, asks only when it's empty AND the device carries no local choice, and persists a local choice silently through tgLangSet */
+    uiLang: (p.uiLang === 'es' || p.uiLang === 'en' || p.uiLang === 'ru' || p.uiLang === 'ar' || p.uiLang === 'fa') ? p.uiLang : '', /* GG-A99D37: the caller's account-saved game language ('' = never chosen) — the page applies it on load, asks only when it's empty AND the device carries no local choice, and persists a local choice silently through tgLangSet */
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter — since GG-D65F63 a real balance (see tgStarsBalanceCredit) */
     starsWd: (p.starsWd && typeof p.starsWd === 'object')
@@ -20580,6 +20580,8 @@ const TG_CAVE_STORY = {
       '🌑 {name} сосчитал до трёх, глубоко вздохнул и исчез в темноте.',
       '🌑 В то утро пещера проснулась занятой: {name} уже был внутри.',
     ],
+    ar: ["🌑 تسلّل {name} إلى الكهف قبل الفجر، دون أن يُحدث أي صوت.","🌑 يقولون إن {name} دخل الكهف وهو يصفّر. يصفّر، وكأن شيئًا لم يكن.","🌑 فتح الكهف فمه الحجري ودخل {name} دون تردّد.","🌑 ترك {name} ملاحظة عند المدخل: «أعود بعد دقيقة». ولم يعد {name} بعد دقيقة.","🌑 بمعدة فارغة وكبرياء ممتلئ — نزل {name} إلى الكهف.","🌑 أقسمت الخفافيش لاحقًا أن {name} لم يرمش حتى وهو يدخل.","🌑 عدّ {name} إلى ثلاثة، وأخذ نفسًا عميقًا، واختفى في الظلام.","🌑 في ذلك الصباح استيقظ الكهف مشغولًا: كان {name} بالداخل أصلًا."],
+    fa: ["🌑 {name} پیش از سپیده‌دم، بی‌صدا به درون غار خزید.","🌑 می‌گویند {name} سوت‌زنان وارد غار شد. سوت‌زنان، انگار نه انگار.","🌑 غار دهان سنگی‌اش را گشود و {name} بی‌درنگ قدم به درون گذاشت.","🌑 {name} دم در یادداشتی گذاشت: «یک دقیقه دیگر برمی‌گردم». {name} یک دقیقه دیگر برنگشت.","🌑 با شکمی خالی و غروری پر — {name} به درون غار رفت.","🌑 خفاش‌ها بعداً قسم خوردند که {name} موقع ورود حتی پلک هم نزد.","🌑 {name} تا سه شمرد، نفسی عمیق کشید و در تاریکی ناپدید شد.","🌑 آن صبح غار بیدار شد و دید اشغال است: {name} از قبل داخل بود."],
   },
   middles: {
     es: [
@@ -20612,6 +20614,8 @@ const TG_CAVE_STORY = {
       'Стены до сих пор хранят эхо {battles} боёв — {wins} из них закончились праздником.',
       'Никакой прогулки: {battles} боёв, {wins} побед и синяк точной формы пещеры.',
     ],
+    ar: ["خاض {name} {battles} معارك بين البرك والظلال، وفاز في {wins}.","تطايرت الركلات بين الصواعد: {wins} انتصارات من أصل {battles} قتالات.","وضع الكهف {battles} اختبارات واجتاز {name} منها {wins}. والباقي كان «خبرة».","بين الانزلاقات والقفزات، جمع {name} {wins} انتصارات في {battles} معارك.","كل ركن مظلم أخفى قتالًا: {battles} في المجموع، فاز في {wins} منها.","تصبّب {name} طينًا، وابتلع الغبار، ومع ذلك فاز في {wins} من {battles} معارك.","ما تزال الجدران تردّد صدى {battles} قتالات — {wins} منها انتهت باحتفال.","لم تكن نزهة: {battles} معارك، و{wins} انتصارات، وكدمة على شكل الكهف تمامًا."],
+    fa: ["{name} در میان گودال‌ها و سایه‌ها {battles} نبرد کرد و {wins} تا را برد.","لگدها میان استالاکتیت‌ها به پرواز درآمدند: {wins} پیروزی از {battles} نبرد.","غار {battles} آزمون پیش رویش گذاشت و {name} در {wins} تای آن قبول شد. بقیه «تجربه» شدند.","میان لیزخوردن‌ها و پرش‌ها، {name} در {battles} نبرد {wins} پیروزی جمع کرد.","هر گوشه تاریک یک نبرد پنهان کرده بود: در مجموع {battles} تا، که {wins} تایش را برد.","{name} گل عرق کرد، گرد و خاک قورت داد و با این حال {wins} تا از {battles} نبرد را برد.","دیوارها هنوز پژواک {battles} نبرد را نگه داشته‌اند — {wins} تایش به جشن ختم شد.","قدم‌زدن نبود: {battles} نبرد، {wins} پیروزی و یک کبودی دقیقاً به شکل غار."],
   },
   kingLines: {
     es: [
@@ -20632,6 +20636,8 @@ const TG_CAVE_STORY = {
       '👑 Говорят, Король до сих пор видит сны о {name}: побеждён {kingKills} раз в собственном доме.',
       '👑 {kingKills} раз трон содрогнулся. Вся пещера затаила дыхание.',
     ],
+    ar: ["👑 وحدث ما لا يُصدَّق: سقط الملك {kingKills} مرات أمام {name}! وتدحرج التاج على أرض الكهف.","👑 زأر الملك، وقاتل الملك… وخسر الملك {kingKills} مرات. وخرج {name} مرفوع الرأس.","👑 يقولون إن الملك ما يزال يحلم بـ{name}: مهزومًا {kingKills} مرات في بيته.","👑 اهتزّ العرش {kingKills} مرات. وحبس الكهف كله أنفاسه."],
+    fa: ["👑 و باورنکردنی رخ داد: شاه {kingKills} بار در برابر {name} افتاد! تاج روی کف غار غلتید.","👑 شاه غرید، شاه جنگید… و شاه {kingKills} بار باخت. {name} سرفراز بیرون آمد.","👑 می‌گویند شاه هنوز خواب {name} را می‌بیند: {kingKills} بار در خانه خودش شکست خورده.","👑 تخت {kingKills} بار لرزید. همه غار نفسش را حبس کرده بود."],
   },
   noKingLines: {
     es: [
@@ -20652,6 +20658,8 @@ const TG_CAVE_STORY = {
       '👑 Король крепко спал всю экспедицию. У реванша уже есть дата.',
       '👑 Корона смотрела издалека, нетронутая… пока что.',
     ],
+    ar: ["👑 أما الملك، فلم يختلّ حتى ترتيب شعره. في المرة القادمة، يقول {name} وهو يحكّ رأسه.","👑 ولا حتى ظل الملك هذه المرة: بقي العرش بعيد المنال.","👑 نام الملك نومًا عميقًا طوال الحملة. والثأر صار له موعد.","👑 راقب التاج من بعيد، دون أن يُمسّ… حتى الآن."],
+    fa: ["👑 شاه، باور کن، حتی مویش هم به هم نریخت. دفعه بعد، می‌گوید {name} و سرش را می‌خاراند.","👑 این بار حتی سایه شاه هم نبود: تخت دست‌نیافتنی ماند.","👑 شاه در تمام مدت سفر خواب عمیقی داشت. نبرد برگشت از حالا تاریخ دارد.","👑 تاج از دور تماشا کرد، دست‌نخورده… فعلاً."],
   },
   scaleLines: {
     es: [
@@ -20666,6 +20674,8 @@ const TG_CAVE_STORY = {
       '🐉 Его чешуя — {scales} — блестела в темноте, как монеты на солнце.',
       '🐉 Он принёс внутрь {scales} чешуи, и пещера это заметила.',
     ],
+    ar: ["🐉 لمعت قشوره البالغة {scales} في الظلام كعملات تحت الشمس.","🐉 دخل حاملًا {scales} قشور، ولاحظ الكهف ذلك."],
+    fa: ["🐉 {scales} فلسش در تاریکی مثل سکه زیر آفتاب برق می‌زد.","🐉 با {scales} فلس وارد شد و غار متوجه شد."],
   },
   endings: {
     es: [
@@ -20692,6 +20702,8 @@ const TG_CAVE_STORY = {
       'Конец экспедиции: {gram} GRAM в сумке, а пещера требует реванша.',
       'Когда он наконец увидел свет, он поклялся в двух вещах: ванна… и возвращение. ({gram} GRAM)',
     ],
+    ar: ["عند الخروج، ضربت الشمس وجهه وكانت الحقيبة تزن {gram} GRAM. يوم جيد.","عاد ومعه {gram} GRAM، وقصتان مبالغ فيهما، وابتسامة من الأذن إلى الأذن.","ودّعه الكهف بصمت. {gram} GRAM تقول أكثر من ألف كلمة.","خرج مغطى بالطين حتى حاجبيه — ومعه {gram} GRAM كسبها بعرق جبينه.","نهاية الحملة: {gram} GRAM في الحقيبة، والكهف يطالب بالثأر.","وعندما رأى النور أخيرًا، أقسم على شيئين: حمّام… وعودة. ({gram} GRAM)"],
+    fa: ["موقع بیرون آمدن، آفتاب به صورتش خورد و کیسه {gram} GRAM وزن داشت. روز خوبی بود.","با {gram} GRAM، دو قصه اغراق‌آمیز و لبخندی تا بناگوش برگشت.","غار در سکوت بدرقه‌اش کرد. {gram} GRAM بیشتر از هزار کلمه حرف می‌زند.","تا ابرو در گل پوشیده بیرون آمد — و با {gram} GRAM که به سختی به دست آورده بود.","پایان سفر: {gram} GRAM در کیسه و غار خواستار نبرد برگشت.","وقتی سرانجام نور را دید، دو چیز را قسم خورد: یک حمام… و یک بازگشت. ({gram} GRAM)"],
   },
 };
 function tgCaveStory(st, t, runsFought) {
@@ -20714,7 +20726,7 @@ function tgCaveStory(st, t, runsFought) {
     lines.push(fill(pick(TG_CAVE_STORY.endings[lg], 'end')));
     return lines;
   };
-  return { es: build('es'), en: build('en'), ru: build('ru') };
+  return { es: build('es'), en: build('en'), ru: build('ru'), ar: build('ar'), fa: build('fa') };
 }
 /* GG-2C8F1E batch 2: LA HORA DEL REY LOCO — one fixed daily
    window, 19:00–20:00 America/Havana (the players' prime
@@ -21290,7 +21302,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'ru1-1';
+const TG_PVP_BUILD = 'rtl1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -30320,7 +30332,7 @@ export async function tgHandler(req, res) {
        re-saving the standing value writes nothing. */
     if (action === 'tgLangSet') {
       const lang = String(body.lang || '').trim().toLowerCase();
-      if (lang !== 'es' && lang !== 'en' && lang !== 'ru') {
+      if (lang !== 'es' && lang !== 'en' && lang !== 'ru' && lang !== 'ar' && lang !== 'fa') {
         return res.status(400).json({ ok: false, error: 'bad lang', code: 'bad_lang' });
       }
       const p = await tgGetPlayer(uid);
