@@ -4,7 +4,7 @@
 <base href="/garuda-claim-x7k9d2/">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Garuda Staking — Claim Unstaked Tokens</title>
+<title>Garuda Staking — Unstake & Claim Your Tokens</title>
 <style>
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#0c1f16;color:#eaf5ee}
@@ -41,7 +41,7 @@
 </head>
 <body>
 <main class="wrap">
-  <h1>Garuda Staking — Claim Your Unstaked Tokens</h1>
+  <h1>Garuda Staking — Unstake & Claim Your Tokens</h1>
   <p class="sub">Your wallet signs. This page holds no keys and cannot move anything else.</p>
   <div style="margin:14px 0;padding:13px 15px;border-radius:12px;background:#2a1408;border:1px solid #a35a1b;color:#f3d9b8;font-size:14px;line-height:1.6"><b>PLEASE READ BEFORE YOU CONNECT:</b> This page is only a button. It talks directly to the blockchain — nothing of ours sits in between. <b>We do not control the contracts. We only control the button.</b> The staking contracts belong to Garuda; we do not own them, we did not write them, we cannot change them, and we cannot guarantee them. This tool is provided free, as-is, with no warranty of any kind. <b>LUNC Dev Studio is not liable and accepts no responsibility for any loss, failed transaction, gas fee, or anything a contract does.</b> Every transaction is signed by YOUR wallet — read it before you sign. If you are not comfortable, do not use this page.</div>
 
@@ -298,6 +298,100 @@ function reviewBox(contract, msg){
   r.textContent = 'Review — this sends exactly this to ' + contract + ' : ' + JSON.stringify(msg) + ' . Nothing else. Fee in LUNC from your wallet.';
   return r;
 }
+/* ================= Start-unstake =================
+   Verified on-chain (Dec 2026, many real user txs on both pool
+   families): starting an unstake is ONE transaction with TWO
+   messages — (1) increase_allowance of exactly 5 GRDX to the pool
+   on the GRDX token contract (the Garuda pool pulls that 5 GRDX
+   fee itself during the unstake call; without it the call fails),
+   then (2) {unstake:{amount}} on the pool with the full staked
+   amount. The 5 GRDX is the pool's own fee — this page charges
+   nothing. Base pools: config.unstake_duration (1 = releases
+   right away, seen on-chain). Cross pools: config.lock_time in
+   seconds (claim opens once it passes — seen on-chain). */
+const GRDX_TOKEN = 'terra12f3f5fzfzxckc0qlv3rmwwkjfhzevpwmx77345n0zuu2678vxf0sm6vvcw';
+const GRDX_FEE_RAW = '5000000';
+function actButtonMulti(label, msgs, dashGas, after){
+  const btn = document.createElement('button');
+  btn.className = 'bigbtn'; btn.type = 'button'; btn.textContent = label;
+  btn.onclick = async () => {
+    if (cBusy) return;
+    cBusy = true; btn.disabled = true; const old = btn.textContent; btn.textContent = 'SIGN IN YOUR WALLET…';
+    $('cResult').textContent = 'Waiting for your wallet to sign…';
+    try {
+      const out = await window.__lpwallet.executeMulti(msgs, dashGas);
+      const hash = out && out.transactionHash;
+      const res = $('cResult');
+      res.innerHTML = '';
+      res.appendChild(document.createTextNode('✅ Unstake started. When the waiting period passes, CLAIM the tokens here on this page. '));
+      if (hash){
+        const a = document.createElement('a');
+        a.href = 'https://finder.terraclassic.community/columbus-5/tx/' + hash;
+        a.target = '_blank'; a.rel = 'noopener';
+        a.textContent = 'View the transaction: ' + hash;
+        res.appendChild(a);
+      }
+      if (after) setTimeout(after, 2500);
+    } catch (e) {
+      $('cResult').textContent = '❌ ' + ((e && e.message) || 'Unstake failed — nothing was sent.');
+    }
+    cBusy = false; btn.disabled = false; btn.textContent = old;
+  };
+  return btn;
+}
+function reviewBoxMulti(msgs){
+  const r = document.createElement('div');
+  r.className = 'review';
+  const parts = msgs.map((m, i) => (i + 1) + ') to ' + m.contract + ' : ' + JSON.stringify(m.msg));
+  r.textContent = 'Review — this sends exactly these ' + msgs.length + ' messages in ONE transaction: ' + parts.join('  ·  ') + ' . Nothing else. Gas in LUNC from your wallet.';
+  return r;
+}
+function humanSecs(s){
+  s = Number(s);
+  if (!isFinite(s) || s < 0) return '';
+  if (s < 90) return 'about ' + Math.round(s) + ' seconds';
+  if (s < 5400) return 'about ' + Math.round(s / 60) + ' minutes';
+  if (s < 129600) return 'about ' + Math.round(s / 3600) + ' hours';
+  return 'about ' + Math.round(s / 864) / 100 + ' days';
+}
+const poolInfoCache = {};
+async function poolInfo(pool){
+  if (poolInfoCache[pool.c]) return poolInfoCache[pool.c];
+  let info = {};
+  try {
+    const cfg = await smart(pool.c, { config: {} });
+    if (cfg){
+      if (pool.f === 'base' && cfg.config) info = { wait: cfg.config.unstake_duration, token: cfg.config.token_contract };
+      else if (pool.f === 'cross') info = { wait: cfg.lock_time, token: cfg.token_address };
+    }
+  } catch (e) {}
+  poolInfoCache[pool.c] = info;
+  return info;
+}
+function addUnstakeUI(card, pool, rawAmt, sym){
+  const msgs = [
+    { contract: GRDX_TOKEN, msg: { increase_allowance: { spender: pool.c, amount: GRDX_FEE_RAW } } },
+    { contract: pool.c, msg: { unstake: { amount: String(rawAmt) } } },
+  ];
+  const amtLine = line(card, 'Unstake ALL of it: ' + fmtUnits(rawAmt, sym.d) + ' ' + sym.s);
+  const feeLine = line(card, 'The pool charges a flat fee of 5 GRDX to unstake, paid together with the transaction. That fee goes to the Garuda contract — this page charges nothing. Your wallet needs at least 5 GRDX or the unstake will fail.');
+  feeLine.style.color = '#f3d9b8';
+  const waitLine = line(card, 'Reading this pool\u2019s waiting period…');
+  poolInfo(pool).then(info => {
+    if (pool.f === 'base' && info.wait != null){
+      waitLine.textContent = Number(info.wait) <= 1
+        ? 'Waiting period: this pool releases unstakes right away (its unstake_duration setting is ' + info.wait + '). After unstaking, CLAIM the tokens here.'
+        : 'Waiting period: this pool\u2019s unstake_duration setting is ' + info.wait + '. After it passes, CLAIM the tokens here.';
+    } else if (pool.f === 'cross' && info.wait != null){
+      waitLine.textContent = 'Waiting period: ' + humanSecs(info.wait) + ' after unstaking (this pool\u2019s lock_time). After it passes, CLAIM the tokens here.';
+    } else {
+      waitLine.textContent = 'After unstaking, wait for the pool\u2019s waiting period to pass, then CLAIM the tokens here.';
+    }
+  }).catch(() => { waitLine.textContent = 'After unstaking, wait for the pool\u2019s waiting period to pass, then CLAIM the tokens here.'; });
+  card.appendChild(reviewBoxMulti(msgs));
+  card.appendChild(actButtonMulti('UNSTAKE ALL', msgs, pool.f === 'cross' ? 2500000 : 1000000, runScan));
+  return amtLine;
+}
 function poolCard(title){
   const box = document.createElement('div');
   box.className = 'entry';
@@ -357,6 +451,7 @@ async function runScan(){
         if (pool.f === 'base'){
           const card = poolCard(sym.s + ' pool');
           if (BigInt(h.amt || '0') > 0n) line(card, 'Staked: ' + fmtUnits(h.amt, sym.d) + ' ' + sym.s);
+          if (BigInt(h.amt || '0') > 0n) addUnstakeUI(card, pool, h.amt, sym);
           if (BigInt(h.pend || '0') > 0n){
             line(card, 'Rewards waiting: ' + fmtUnits(h.pend, sym.d) + ' ' + sym.s);
             const msg = { claim_rewards: {} };
@@ -376,6 +471,16 @@ async function runScan(){
         } else if (pool.f === 'cross'){
           const card = poolCard('Cross-staking pool');
           if (BigInt(h.staked || '0') > 0n) line(card, 'Staked: ' + fmtUnits(h.staked, 6));
+          if (BigInt(h.staked || '0') > 0n){
+            const usym = { s: '', d: 6 };
+            const uline = addUnstakeUI(card, pool, h.staked, usym);
+            poolInfo(pool).then(async info => {
+              if (info && info.token){
+                const rs = await resolveSym(info.token);
+                uline.textContent = 'Unstake ALL of it: ' + fmtUnits(h.staked, rs.d) + ' ' + rs.s;
+              }
+            }).catch(() => {});
+          }
           for (const r of h.rewards){
             const tok = r.denom && r.denom.cw20;
             const rs = await resolveSym(tok);

@@ -909,6 +909,71 @@ async function lpExecGeneric(contract, execMsgObj) {
   return { transactionHash: result.transactionHash };
 }
 
+/* ============ LP — multi-message execute (unstake pattern) ============
+   Same signer paths as lpExecGeneric, but broadcasts several
+   MsgExecuteContract messages in ONE transaction. Needed for the
+   Garuda unstake flow, which on-chain is always two messages in one
+   tx: a GRDX increase_allowance (the pool pulls its 5 GRDX unstake
+   fee during the call) followed by the pool's unstake message.
+   dashGas: fixed gas for the LUNCDash amino path (no simulation
+   there); the direct-signer path simulates with an 'auto' fee. */
+async function lpExecMulti(list, dashGas) {
+  if (!gdWalletConnected || !gdWallet) throw new Error('Connect your wallet first.');
+  if (!Array.isArray(list) || !list.length) throw new Error('Nothing to send.');
+  for (const it of list) {
+    if (!it || !/^terra1[02-9ac-hj-np-z]{38,58}$/.test(String(it.contract || ''))) throw new Error('A contract address does not look right.');
+    if (!it.msg || typeof it.msg !== 'object') throw new Error('A message does not look right.');
+  }
+  const cw = await lpLoadCw();
+  const libs = await loadKitLibs();
+  const gasPrice = libs.cosmjs.GasPrice.fromString(GD_GAS_PRICE + 'uluna');
+  const encMsgs = list.map(it => ({ typeUrl: '/cosmwasm.wasm.v1.MsgExecuteContract',
+    value: { sender: gdWallet, contract: it.contract, msg: new TextEncoder().encode(JSON.stringify(it.msg)), funds: [] } }));
+  if (gdWalletVia === 'luncdash' || (gdWalletVia === 'station' && !kitChainWallet)) {
+    const wc = fa2DashWc;
+    if (!wc || !wc.connected) throw new Error('LUNCDash session is not live — tap CONNECT LUNCDASH again.');
+    const accJ = await fetch(GD_LCD + '/cosmos/auth/v1beta1/accounts/' + gdWallet).then(r => r.json()).catch(() => null);
+    const pubKey = accJ && accJ.account && accJ.account.pub_key;
+    if (!pubKey || !pubKey.key) throw new Error('This wallet has no on-chain account yet — it needs a first transaction before it can sign.');
+    const dashSigner = {
+      getAccounts: async () => [{ address: gdWallet, algo: 'secp256k1', pubkey: Uint8Array.from(atob(pubKey.key), c => c.charCodeAt(0)) }],
+      signAmino: async (signerAddress, signDoc) => {
+        if (signerAddress !== gdWallet) throw new Error('LUNCDash signer address mismatch.');
+        if (/Android|iPhone|iPad/i.test(navigator.userAgent)) { try { window.location.href = gdLuncDashOpenHref(); } catch (e) {} }
+        const res = await Promise.race([
+          wc.sendCustomRequest({ id: Math.floor(Math.random() * 1e9), jsonrpc: '2.0', method: 'terra_signAmino', params: [signDoc] }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('LUNCDash sign timed out after 120 seconds — nothing was sent.')), 120000)),
+        ]);
+        const r0 = Array.isArray(res) ? res[0] : res;
+        if (!r0 || !r0.signed || !r0.signature) throw new Error('LUNCDash did not return a signature — nothing was sent.');
+        return { signed: r0.signed, signature: r0.signature };
+      },
+    };
+    const gas = Math.max(600000, Number(dashGas) || 1000000);
+    const fee = { amount: [{ denom: 'uluna', amount: String(Math.ceil(gas * GD_GAS_PRICE)) }], gas: String(gas) };
+    const signing = await cw.SigningCosmWasmClient.connectWithSigner(GD_RPC, dashSigner, { gasPrice });
+    const delivered = await signing.signAndBroadcast(gdWallet, encMsgs, fee, '');
+    if (delivered.code) throw new Error('Transaction failed on-chain (code ' + delivered.code + ').');
+    return { transactionHash: delivered.transactionHash };
+  }
+  let signer = null;
+  if (gdWalletVia === 'keplr') {
+    if (!window.keplr) throw new Error('Keplr is not available in this browser.');
+    await window.keplr.enable(GD_CHAIN_ID);
+    signer = window.keplr.getOfflineSigner(GD_CHAIN_ID);
+  } else if (kitChainWallet) {
+    const cwlt = kitChainWallet;
+    if (typeof cwlt.initOfflineSigner === 'function') { try { await cwlt.initOfflineSigner('direct'); } catch (e) {} }
+    signer = cwlt.offlineSigner || (cwlt.client && typeof cwlt.client.getOfflineSigner === 'function' ? await cwlt.client.getOfflineSigner(GD_CHAIN_ID) : null);
+    if (!signer) throw new Error('This wallet cannot sign here — try Keplr or LUNCDash.');
+  }
+  if (!signer) throw new Error('No signer available — connect Keplr, Galaxy Station or LUNCDash.');
+  const client = await cw.SigningCosmWasmClient.connectWithSigner(GD_RPC, signer, { gasPrice });
+  const result = await client.signAndBroadcast(gdWallet, encMsgs, 'auto');
+  if (result.code) throw new Error('Transaction failed on-chain (code ' + result.code + ').');
+  return { transactionHash: result.transactionHash };
+}
+
 /* ---- panel wiring (connect rows) ---- */
 $('nftConnectBtn').onclick = gdConnectKeplr;
 { const gb = $('nftGalaxyBtn'); if (gb) gb.onclick = () => kitConnect('galaxy'); }
@@ -921,5 +986,6 @@ window.__lpwallet = {
   state: () => ({ addr: gdWallet, connected: gdWalletConnected, via: gdWalletVia, lpRaw: lpState.lpRaw, pool: lpState.pool }),
   withdraw: lpWithdraw,
   execute: lpExecGeneric,
+  executeMulti: lpExecMulti,
   refresh: () => { if (gdWallet) return gdApplyWallet(gdWallet, gdWalletConnected, gdWalletVia); },
 };
