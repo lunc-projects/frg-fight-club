@@ -18589,6 +18589,7 @@ async function tgPublic(p, s, xUrl) {
     pendingDios: (p.pendingDios && Math.floor(Number(p.pendingDios.piece) || 0) > 0) ? { id: String(p.pendingDios.id || ''), piece: Math.floor(Number(p.pendingDios.piece) || 0), source: String(p.pendingDios.source || ''), at: Number(p.pendingDios.at) || 0 } : null, /* GG-E0064E: an un-popped DROP notice — the page celebrates it once and clears it via tgDiosAck; hook responses that carry diosDrop consume it on their path instead */
     island: await tgIslandFace(Date.now(), p), /* GG-34180B: La Isla del Pantano's compact face — { state, opensAt, closesAt, potGram } off the Havana wall clock; the page's chip renders it, the sheet pulls tgIslandView for the full picture. GG-CC1395: the face also carries eventId / onSale / totalTickets / the caller's seen stamp (the Events card + the Events button's green dot) */
     gk: await tgGkFace(Date.now()), /* GG-1824D1: EL REY DORADO's compact face — { active, poolLeftNano, paidNano, mult, startsAt, endsAt }; the page's home card + fight chip render the LIVE pool from it, the owner panel reads the paid total off it */
+    kingForm: Math.min(5, Math.floor(Number((s && s.used) || 0) / 5)), /* GG-3C770C: THE KING TRANSFORMS — the demon-form index (0–5) from TODAY's manual lives spent (s.used, the counter tgLifeStart charges — the same counter the cave's snapshot comment calls the one the manual King reads): one form per 5 lives, capped at the fifth; the day state itself is born fresh each ET day (tgGetState), so a new day serves 0 and the King is himself again. Display only — his HP/damage scaling stays the page engine's ffKingTiers read of the same lives. */
     ghostW: Math.max(0, Math.floor(Number(p.ghostW) || 0)), ghostL: Math.max(0, Math.floor(Number(p.ghostL) || 0)),
     ghostDefW: Math.max(0, Math.floor(Number(p.ghostDefW) || 0)), ghostDefL: Math.max(0, Math.floor(Number(p.ghostDefL) || 0)), /* GG-CD5A9E: the ghost-PvP record rides hello/state so the page paints the player's own ghost line — display only */
     refBy: p.refBy || '', wallet: p.wallet || '', missionXUrl: xUrl || '',
@@ -21775,7 +21776,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'champ1-1';
+const TG_PVP_BUILD = 'kingform1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
