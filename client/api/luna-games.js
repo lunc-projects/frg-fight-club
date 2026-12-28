@@ -11042,7 +11042,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, streakShieldHuevas: 150, caveProtectHuevas: 100, chestRerollHuevas: 250, huevasMaderaHuevas: 250, arenaRentHuevas: 300, cosmPriceCommon: 150, cosmPriceRare: 400, cosmPriceEpic: 1000, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, streakShieldHuevas: 150, caveProtectHuevas: 100, chestRerollHuevas: 250, huevasMaderaHuevas: 250, arenaRentHuevas: 300, cosmPriceCommon: 150, cosmPriceRare: 400, cosmPriceEpic: 1000, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, champFuriaGram: 0.35, champFuriaStars: 25, champPildoraGram: 0.15, champPildoraStars: 11, champElixirGram: 0.2, champElixirStars: 14, champCofreGram: 1.2, champCofreStars: 86, champProtecGram: 0.3, champProtecStars: 21, champTituloGram: 0.7, champTituloStars: 50, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11184,6 +11184,21 @@ const TG_PRICE_SPEC = {
   /* GG-34180B: La Isla del Pantano's weekly pot in GRAM —
      same shape as vipPassGram (dp:7 GRAM figure, positive). */
   islandPotGram: { min: 0, max: 100, minEx: true, dp: 7 },
+  /* GG-BF2987: LA TIENDA DEL CAMPEÓN legs — GRAM legs are
+     GRAM units (decimals ok, nanotons are rounded at buy
+     time), Stars legs are whole Stars like the VIP pass. */
+  champFuriaGram: { min: 0, max: 100, minEx: true, dp: 7 },
+  champFuriaStars: { min: 1, max: 100000, minEx: false, int: true },
+  champPildoraGram: { min: 0, max: 100, minEx: true, dp: 7 },
+  champPildoraStars: { min: 1, max: 100000, minEx: false, int: true },
+  champElixirGram: { min: 0, max: 100, minEx: true, dp: 7 },
+  champElixirStars: { min: 1, max: 100000, minEx: false, int: true },
+  champCofreGram: { min: 0, max: 100, minEx: true, dp: 7 },
+  champCofreStars: { min: 1, max: 100000, minEx: false, int: true },
+  champProtecGram: { min: 0, max: 100, minEx: true, dp: 7 },
+  champProtecStars: { min: 1, max: 100000, minEx: false, int: true },
+  champTituloGram: { min: 0, max: 100, minEx: true, dp: 7 },
+  champTituloStars: { min: 1, max: 100000, minEx: false, int: true },
   /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances —
      whole percents, 0..100 inclusive, one key per drop
      source. 0 turns a source off; 100 makes every qualifying
@@ -18024,8 +18039,93 @@ function tgTitleActive(p, now) {
   const key = String(t.key || '');
   const until = Math.floor(Number(t.until) || 0);
   if (!(until > Number(now || Date.now()))) return null;
-  if (!TG_TITLES.some((x) => x.key === key)) return null;
+  if (key !== TG_CHAMP_TITLE.key && !TG_TITLES.some((x) => x.key === key)) return null;
   return { key, until };
+}
+/* GG-BF2987: LA TIENDA DEL CAMPEÓN's exclusive title —
+   deliberately NOT part of TG_TITLES, so tgTitleBuy can
+   never sell it and the served titleCatalog never lists
+   it; tgTitleActive honors it (checked above) so a champ
+   buyer's mark renders like any title. The page's presence
+   module resolves its name from its own CHAMP constant. */
+const TG_CHAMP_TITLE = { key: 'campeon', es: 'Campeón del Pantano', en: 'Champion of the Swamp' };
+/* GG-BF2987: the Champion shop's six items — each maps to
+   its pair of panel-editable price legs (GRAM units +
+   whole Stars) in tg:config:prices. The grant side lives
+   in tgChampGrant; the buy discipline in tgChampBuy. */
+const TG_CHAMP_ITEMS = [
+  { id: 'furia', gramKey: 'champFuriaGram', starsKey: 'champFuriaStars' },
+  { id: 'pildora', gramKey: 'champPildoraGram', starsKey: 'champPildoraStars' },
+  { id: 'elixir', gramKey: 'champElixirGram', starsKey: 'champElixirStars' },
+  { id: 'cofre', gramKey: 'champCofreGram', starsKey: 'champCofreStars' },
+  { id: 'protec', gramKey: 'champProtecGram', starsKey: 'champProtecStars' },
+  { id: 'titulo', gramKey: 'champTituloGram', starsKey: 'champTituloStars' },
+];
+function tgChampView(p, prices) {
+  const items = TG_CHAMP_ITEMS.map((it) => ({
+    id: it.id,
+    gram: Math.max(0, Number(prices[it.gramKey]) || 0),
+    stars: Math.max(0, Math.floor(Number(prices[it.starsKey]) || 0)),
+  }));
+  return { items, champProtect: Math.max(0, Math.floor(Number(p && p.champProtect) || 0)), titleKey: TG_CHAMP_TITLE.key };
+}
+/* GG-BF2987: the grant side of tgChampBuy — one branch per
+   item, every branch reusing an existing grant path (never
+   a parallel system):
+   - furia: an Épica (tier 2) FORCE instance through
+     tgBoostMint — the same instance shape a boost-market
+     settlement grants (full tier duration, GG-F70CA2).
+   - pildora: +20 bonus lives into the day state's bonus
+     pool — the life box's own pool (the 'lives' credit in
+     tgStarsApplyCredit), so they expire at the ET rollover
+     exactly like box lives. Mutates the passed state; the
+     caller saves it (det.stateDirty).
+   - elixir: +1,000 huevas to points AND totalPoints (the
+     established grant pattern — cf. the GG-91AE49 owner
+     grant).
+   - cofre: a GOLD chest through tgMoskChestGrant — the
+     very draw the shop chest sells (GG-B68DE2) — plus the
+     chestFx reveal stamp; the Dios chest roll rides the
+     caller's post-save hook (det.diosSource).
+   - protec: +3 charges on p.champProtect, consumed by
+     tgCaveSend / tgCaveSendBatch (see those handlers).
+   - titulo: the exclusive 'campeon' title on the
+     tgTitleBuy duration model (30 days, stacking from the
+     standing expiry). */
+function tgChampGrant(p, s, itemId, now, buyId) {
+  switch (itemId) {
+    case 'furia': {
+      tgBoostMint(p, { coll: 'ffb', code: 'FORCE', at: now, rarity: 2, ttl: tgBoostTierMs(2) });
+      return { pub: { boost: { coll: 'ffb', code: 'FORCE', rarity: 2 } } };
+    }
+    case 'pildora': {
+      s.bonus = Math.max(0, Math.floor(Number(s.bonus) || 0)) + 20;
+      return { stateDirty: true, pub: { lives: 20 } };
+    }
+    case 'elixir': {
+      p.points = Math.max(0, Math.floor(Number(p.points) || 0)) + 1000;
+      p.totalPoints = Math.max(0, Math.floor(Number(p.totalPoints) || 0)) + 1000;
+      return { pub: { huevas: 1000 } };
+    }
+    case 'cofre': {
+      tgBoostsClean(p, now);
+      const drawn = tgMoskChestGrant(p, 'GOLD');
+      p.chestFx = { id: 'champ_' + String(buyId || ''), chest: 'GOLD', boosts: drawn, at: now, rerolled: !!p.chestRerolled };
+      delete p.chestRerolled;
+      tgBgsClean(p);
+      return { diosSource: 'chest', pub: { chest: 'GOLD', boosts: drawn } };
+    }
+    case 'protec': {
+      p.champProtect = Math.max(0, Math.floor(Number(p.champProtect) || 0)) + 3;
+      return { pub: { champProtect: p.champProtect } };
+    }
+    case 'titulo': {
+      const prevUntil = (p.title && typeof p.title === 'object') ? Math.floor(Number(p.title.until) || 0) : 0;
+      p.title = { key: TG_CHAMP_TITLE.key, until: Math.max(now, prevUntil) + TG_TITLE_MS };
+      return { pub: { titleKey: TG_CHAMP_TITLE.key, until: p.title.until } };
+    }
+  }
+  throw new Error('champ: unknown item ' + itemId);
 }
 function tgNickClean(v) {
   const a = String(v == null ? '' : v).trim().replace(/\s+/g, ' ');
@@ -18446,6 +18546,7 @@ async function tgPublic(p, s, xUrl) {
     titlePrice: Math.max(0, Math.floor(Number(pricesNow.titleHuevas) || 0)),
     nickPrice: Math.max(0, Math.floor(Number(pricesNow.nickHuevas) || 0)),
     titleCatalog: TG_TITLES,
+    champ: tgChampView(p, pricesNow), /* GG-BF2987: LA TIENDA DEL CAMPEÓN's face — the six items with live mixed prices + the caller's held cave-protection charges; the champ sheet renders from it */
     fighterNicks: tgNicksView(p),
     /* GG-D907D5 batch 2: the UTILITY huevas prices + faces —
        the streak-shield price, the cave-protection price, the
@@ -21554,7 +21655,7 @@ function tgCaveView(p, now, prices) {
      the resolver's own table. */
   const bandPct = TG_CAVE_BANDS.map((_, i) => tgCaveBandPct(i, false));
   const bandPctEvo = TG_CAVE_BANDS.map((_, i) => tgCaveBandPct(i, true));
-  return { stays, committed, rest, restSkipHourHuevas, bandPct, bandPctEvo };
+  return { stays, committed, rest, restSkipHourHuevas, bandPct, bandPctEvo, champProtect: Math.max(0, Math.floor(Number(p && p.champProtect) || 0)) /* GG-BF2987: held Champion cave-protection charges — the entry sheet shows them and tgCaveSend consumes them automatically */ };
 }
 
 /* ================= PvP CHALLENGES (GG-7EB666, Goliath) =================
@@ -21674,7 +21775,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'xpbar1-1';
+const TG_PVP_BUILD = 'champ1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -28291,6 +28392,103 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ...(await tgPublic(p, s2, '')), vipBought: { route, paid, until: det.until, days: det.days, chest: det.chest, chestBoosts: det.chestBoosts, bgGranted: det.bgGranted }, ...(vipBuyDrop ? { diosDrop: { piece: vipBuyDrop.piece, noticeId: vipBuyDrop.id } } : {}) });
     }
 
+    /* ================= LA TIENDA DEL CAMPEÓN (GG-BF2987) =================
+       tgChampBuy { item, buyId }: the premium shop's six
+       items, each paid MIXED — the GRAM leg debits the
+       in-game GRAM balance (p.gram, nanotons) AND the Stars
+       leg debits the in-game Stars balance (p.stars), both
+       in the SAME save as the grant (tgChampGrant), so a
+       buy either lands whole or not at all. A short leg
+       refuses BEFORE any debit with its own code
+       (gram_insufficient / stars_insufficient) and zero side
+       effects. NO commission/referral rides these sales —
+       deliberate, like the VIP pass. Exactly-once rides the
+       vipbuy discipline: balances are validated BEFORE the
+       claim, the claim is taken NX, and a replay returns the
+       stored outcome. The mint is NOT sold here (Goliath's
+       design): GRAM only ever leaves beside fresh Stars. */
+    if (action === 'tgChampBuy') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_sales' });
+      const buyId = String(body.buyId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(buyId)) return res.status(400).json({ ok: false, error: 'bad buy id' });
+      const itemId = String(body.item || '').trim().toLowerCase();
+      const item = TG_CHAMP_ITEMS.find((x) => x.id === itemId);
+      if (!item) return res.status(400).json({ ok: false, error: 'bad item', code: 'bad_item' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      tgCaveNorm(p);
+      tgBgsClean(p);
+      const s = await tgGetState(uid);
+      const seenBuy = await packPipeline([['GET', tgKey('champbuy:' + uid + ':' + buyId)]]);
+      if (seenBuy && seenBuy[0] && seenBuy[0].result) {
+        let seenRec = null;
+        try { seenRec = JSON.parse(seenBuy[0].result); } catch (e) { /* a bare claim still reads as a dup */ }
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, ...(seenRec ? { champBought: { item: String(seenRec.item || itemId), gram: Number(seenRec.gram) || 0, stars: Math.floor(Number(seenRec.stars) || 0), dup: true } } : {}) });
+      }
+      const prices = await tgGetPrices();
+      const gramPrice = Math.max(0, Number(prices[item.gramKey]) || 0);
+      const gramNano = Math.round(gramPrice * 1e9);
+      const starsPrice = Math.max(0, Math.floor(Number(prices[item.starsKey]) || 0));
+      if (!(gramNano > 0) || !(starsPrice > 0)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'champ price off', code: 'champ_off' });
+      const balNano = Math.max(0, Math.floor(Number(p.gram) || 0));
+      if (balNano < gramNano) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient GRAM', code: 'gram_insufficient', gram: balNano / 1e9, need: gramPrice });
+      }
+      const balStars = Math.max(0, Math.floor(Number(p.stars) || 0));
+      if (balStars < starsPrice) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient Stars balance', code: 'stars_insufficient', balance: balStars, need: starsPrice });
+      }
+      const nx = await packPipeline([['SET', tgKey('champbuy:' + uid + ':' + buyId), JSON.stringify({ item: itemId, gram: gramPrice, stars: starsPrice, at: now }), 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      /* BOTH legs debit here, in the same in-memory record
+         the grant mutates — one save lands debit + grant
+         together (the pildora's state bonus rides its own
+         save beside it). */
+      p.gram = balNano - gramNano;
+      p.stars = balStars - starsPrice;
+      let det = null;
+      let champDrop = null;
+      try {
+        det = tgChampGrant(p, s, itemId, now, buyId);
+        await tgSavePlayer(p);
+        if (det.stateDirty) await tgSaveState(uid, s);
+        if (det.diosSource) {
+          champDrop = await tgDiosDropTry(p, det.diosSource, now);
+          if (champDrop) await tgSavePlayer(p);
+        }
+      } catch (e) {
+        /* The grant failed AFTER the debits: refund BOTH legs
+           in full on a fresh read (the tgVipBuy discipline)
+           and answer 502 — the claim stands, so a retry with
+           the same buyId reads as a dup for the owner's
+           review; a NEW buyId is a fresh purchase. */
+        try {
+          const p2 = (await tgGetPlayer(uid)) || p;
+          p2.gram = Math.max(0, Math.floor(Number(p2.gram) || 0)) + gramNano;
+          p2.stars = Math.max(0, Math.floor(Number(p2.stars) || 0)) + starsPrice;
+          await tgSavePlayer(p2);
+        } catch (e2) { console.error('champ buy refund failed:', e2 && e2.message); }
+        return res.status(502).json({ ok: false, error: 'credit_failed' });
+      }
+      /* Stamp the outcome onto the claim so a replay returns
+         it verbatim. */
+      await packPipeline([['SET', tgKey('champbuy:' + uid + ':' + buyId), JSON.stringify({ item: itemId, gram: gramPrice, stars: starsPrice, at: now }), 'EX', '86400']]);
+      /* The sale's payment record — the balance-sale ledger
+         shape, so the owner's payment views see the champ
+         sales like any balance sale. */
+      await packPipeline([['SET', tgKey('payments:champ_' + buyId), JSON.stringify({
+        chargeId: 'champ_' + buyId, uid: String(uid), product: 'champ:' + itemId, stars: starsPrice, gram: gramPrice, currency: 'XTR',
+        status: 'balance_paid', at: now, detail: det.pub || {},
+      })]]);
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), champBought: { item: itemId, gram: gramPrice, stars: starsPrice, ...(det.pub || {}) }, ...(champDrop ? { diosDrop: { piece: champDrop.piece, noticeId: champDrop.id } } : {}) });
+    }
+
     /* LA ISLA DEL PANTANO (GG-34180B): the island view — the
        live event's figures (or the countdown + last results),
        settling whatever is due on the way in. Any validated
@@ -30295,6 +30493,29 @@ export async function tgHandler(req, res) {
           return res.status(409).json({ ...(await tgPublic(p, await tgGetState(uid), '')), ok: false, error: 'insufficient', code: 'huevas_insufficient' });
         }
       }
+      /* GG-BF2987: a held CHAMP charge (p.champProtect, from
+         La Tienda del Campeón) protects AUTOMATICALLY when
+         the player picked no explicit protection — the
+         explicit pick always wins and never consumes a
+         charge. The charge protects the strongest eligible
+         committed instance (the tgCaveProtectKey eligibility:
+         consumable, never a scale, never Legendaria) and
+         costs no huevas; the decrement rides this stay's own
+         save below, beside the protectCost burn. */
+      if (!protectKey && refs.length && Math.floor(Number(p.champProtect) || 0) > 0) {
+        let bestKey = '', bestRar = -1;
+        for (const r of refs) {
+          const k = tgCaveProtectKey(p, refs, r);
+          if (!k) continue;
+          const inst = (Array.isArray(p.boosts) ? p.boosts : []).find((b) => tgEqKey(b) === k);
+          const rar = inst ? tgBoostRarity(inst) : 0;
+          if (rar > bestRar) { bestRar = rar; bestKey = k; }
+        }
+        if (bestKey) {
+          protectKey = bestKey;
+          p.champProtect = Math.floor(Number(p.champProtect) || 0) - 1;
+        }
+      }
       /* The lives debit — free daily lives first, then the
          bonus pool (GG-1BF1B9). battles = min(20, lives). */
       const s = await tgGetState(uid);
@@ -30430,6 +30651,12 @@ export async function tgHandler(req, res) {
       const batchKeys = new Set();
       const seenAddr = new Set();
       const plan = [];
+      /* GG-BF2987: the caller's held CHAMP charges — spent
+         tentatively per entry in the plan loop (an entry
+         without an explicit pick is auto-protected while
+         charges last) and decremented once, beside the
+         summed fee, in the commit save below. */
+      let champLeft = Math.floor(Number(p.champProtect) || 0);
       for (const en of entriesIn) {
         if (!en || typeof en !== 'object') return res.status(400).json({ ok: false, error: 'bad entry', code: 'bad_batch' });
         const addrRaw = tgTonRaw(String(en.addr || ''));
@@ -30474,7 +30701,23 @@ export async function tgHandler(req, res) {
           protectKey = tgCaveProtectKey(p, refs, en.protect) || '';
           if (!protectKey) return res.status(400).json({ ok: false, error: 'bad protect', code: 'bad_protect', addr: addrRaw });
         }
-        plan.push({ item, addrRaw, refs, protectKey });
+        /* GG-BF2987: a held CHAMP charge protects this entry
+           automatically when it carries no explicit pick —
+           the same rule as the single send (strongest
+           eligible committed instance, no huevas fee). */
+        let champAuto = false;
+        if (!protectKey && champLeft > 0 && refs.length) {
+          let bestKey = '', bestRar = -1;
+          for (const r of refs) {
+            const k = tgCaveProtectKey(p, refs, r);
+            if (!k) continue;
+            const inst = (Array.isArray(p.boosts) ? p.boosts : []).find((b) => tgEqKey(b) === k);
+            const rar = inst ? tgBoostRarity(inst) : 0;
+            if (rar > bestRar) { bestRar = rar; bestKey = k; }
+          }
+          if (bestKey) { protectKey = bestKey; champAuto = true; champLeft--; }
+        }
+        plan.push({ item, addrRaw, refs, protectKey, champAuto });
       }
       /* The lives gate: a batch stay always runs the full 20,
          so the batch needs 20 lives per frog across the pools.
@@ -30488,7 +30731,7 @@ export async function tgHandler(req, res) {
          id and never debits a point. */
       const pricesP2 = await tgGetPrices();
       const protectUnit = Math.max(0, Math.floor(Number(pricesP2.caveProtectHuevas) || 0));
-      const protectTotal = protectUnit * plan.filter((pl) => pl.protectKey).length;
+      const protectTotal = protectUnit * plan.filter((pl) => pl.protectKey && !pl.champAuto).length; /* GG-BF2987: champ-auto protections carry no huevas fee */
       if (protectTotal > 0 && Math.floor(Number(p.points) || 0) < protectTotal) {
         return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'huevas_insufficient' });
       }
@@ -30558,6 +30801,8 @@ export async function tgHandler(req, res) {
         made.push(stay.id);
       }
       if (protectTotal > 0) p.points = Math.max(0, Math.floor(Number(p.points) || 0)) - protectTotal; /* GG-D907D5: the summed protection fees burn in the batch's own save */
+      const champUsed = plan.filter((pl) => pl.champAuto).length;
+      if (champUsed > 0) p.champProtect = Math.max(0, Math.floor(Number(p.champProtect) || 0) - champUsed); /* GG-BF2987: the spent CHAMP charges leave in the same save */
       await tgSavePlayer(p);
       await tgSaveState(uid, s);
       const pub = await tgPublic(p, s, '');
