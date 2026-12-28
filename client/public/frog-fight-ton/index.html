@@ -1140,7 +1140,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.83';
+window.GAME_VERSION = '1.0.84';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1569,11 +1569,13 @@ body.playing #tgMainBubble{display:none}
 .tgMainPortrait img.frog{position:relative;width:100%;height:100%;object-fit:cover;display:block}
 .tgMainPortrait img.aura{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;mix-blend-mode:screen;pointer-events:none}
 .tgMainBarWrap{height:14px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin:6px 0 2px}
-.tgMainBar{height:100%;background:linear-gradient(90deg,#37e08b,#ffd54a);border-radius:999px}
+.tgMainBar{height:100%;background:linear-gradient(90deg,#37e08b,#ffd54a);border-radius:999px;transition:width .7s ease}
 /* GG-3C03B0: the XP TOTAL is the panel's big moving figure
-   (~21px gold) — for a veteran or a maxed player the bar
-   sits full, so the total is what visibly grows. A feed
-   counts it up and floats a +N chip off it. */
+   (~21px gold) — a feed counts it up and floats a +N chip
+   off it. GG-6D6B79: the bar under it is the player's REAL
+   progress inside his current level for EVERY face (it
+   used to sit pinned full for a veteran; only the MÁXIMO
+   face at level 100 sits full now). */
 #tgMainXpTotal{font-size:21px;font-weight:900;color:#ffd54a;margin-top:2px;line-height:1.15}
 #tgMainXpTotal .tgMainGain{display:inline-block;margin-left:8px;font-size:15px;color:#37e08b;vertical-align:2px;animation:tgGainFloat 1.6s ease-out forwards}
 @keyframes tgGainFloat{0%{opacity:0;transform:translateY(6px)}18%{opacity:1;transform:translateY(0)}70%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}
@@ -9671,7 +9673,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'share1-1';
+const PVP_BUILD = 'xpbar1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -25982,6 +25984,18 @@ ffmsRender();
     }, 40);
   }
 
+  /* GG-6D6B79: the XP bar's target fill — the player's
+     progress INSIDE his current level, as a % of that
+     level's span. renderPanel recomputes it on every push;
+     paintBar writes it (the CSS transition glides the fill),
+     and openSheet replays the fill from empty so the player
+     watches it climb every time the panel opens. */
+  var barPct = 0;
+  function paintBar(){
+    var bar = byId('tgMainBar');
+    if (bar) bar.style.width = barPct + '%';
+  }
+
   function xpFace(){ return (ST && ST.xp) ? ST.xp : { total: 0, level: 1, into: 0, need: 50, legacy: false, maxed: false, nextAt: 50 }; }
   function effLevel(){ return Math.max(1, Math.floor(Number(xpFace().level) || 1)); }
   function isLegacy(){ return !!xpFace().legacy; }
@@ -26060,7 +26074,24 @@ ffmsRender();
 
   /* ---------- the panel ---------- */
   var sheet = byId('tgMainSheet');
-  function openSheet(){ if (sheet) { renderPanel(); sheet.classList.add('open'); loadNfts(); } }
+  function openSheet(){
+    if (!sheet) return;
+    renderPanel();
+    loadNfts();
+    sheet.classList.add('open');
+    /* GG-6D6B79: replay the bar's fill on open — snap it to
+       empty with the transition off, commit that with a
+       reflow, then let the CSS transition glide it to the
+       computed target on the next frame. */
+    var bar = byId('tgMainBar');
+    if (bar) {
+      bar.style.transition = 'none';
+      bar.style.width = '0%';
+      void bar.offsetWidth;
+      bar.style.transition = '';
+      requestAnimationFrame(function(){ paintBar(); });
+    }
+  }
   function closeSheet(){ if (sheet) sheet.classList.remove('open'); }
   if (bubble) bubble.addEventListener('click', openSheet);
   var closeBtn = byId('tgMainClose');
@@ -26106,20 +26137,30 @@ ffmsRender();
     if (x.maxed) {
       /* GG-369C69: level 100 — the bar sits full and the
          total keeps counting (the MÁXIMO face). */
-      bar.style.width = '100%';
+      barPct = 100;
       sub.textContent = S('maxedLine') + ' · ' + totalNow + ' ' + S('xpOf');
-    } else if (x.legacy) {
-      /* GG-3C03B0: a veteran's bar stays full — his TOTAL
-         (the big figure above) is what visibly grows; the
-         sub counts what the next level still needs from
-         his real total. */
-      bar.style.width = '100%';
-      sub.textContent = (Number(x.need) || 0) + ' ' + S('xpTo') + (lvNow + 1) + ' · ' + totalNow + ' ' + S('xpOf');
     } else {
+      /* GG-6D6B79: the bar is the player's REAL progress
+         inside his current level — into / this level's
+         span, both read off the served face (tgXpView
+         measures them on the DISPLAY level, so a veteran
+         below his floor reads into 0 and his bar waits at
+         empty until his total reaches his display level's
+         base). The bar used to sit pinned at 100% for
+         veterans (GG-3C03B0) and told them nothing;
+         Goliath asked for the true fill. The sub lines
+         keep their per-face wording (a veteran's counts
+         what the next level still needs; a regular face
+         shows into / span). */
       var span = Math.max(1, (Number(x.nextAt) || 0) - (totalNow - (Number(x.into) || 0)));
-      bar.style.width = Math.max(0, Math.min(100, (Number(x.into) || 0) / span * 100)) + '%';
-      sub.textContent = (Number(x.into) || 0) + ' / ' + span + ' ' + S('xpTo') + (lvNow + 1) + ' · ' + totalNow + ' ' + S('xpOf');
+      barPct = Math.max(0, Math.min(100, (Number(x.into) || 0) / span * 100));
+      if (x.legacy) {
+        sub.textContent = (Number(x.need) || 0) + ' ' + S('xpTo') + (lvNow + 1) + ' · ' + totalNow + ' ' + S('xpOf');
+      } else {
+        sub.textContent = (Number(x.into) || 0) + ' / ' + span + ' ' + S('xpTo') + (lvNow + 1) + ' · ' + totalNow + ' ' + S('xpOf');
+      }
     }
+    paintBar();
 
     /* selector: every owned NFT — plus the free frog ONLY
        for a player who owns none (GG-CD989F: once a player
