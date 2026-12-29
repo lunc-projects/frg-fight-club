@@ -347,9 +347,11 @@ h1.gameTitle{margin:2px 0 0;font-size:33px;font-weight:800;line-height:1.05;text
 /* GG-EE7A6D (Stage B, RTL): under ar/fa the headings drop Aerovias Brasil NF — the subset carries NO Arabic glyphs — for a clean Arabic-capable system stack; the physical-corner floats (main bubble, moskito/alchemy floats, connection pill + corner badges) mirror to the left edge; left-aligned list rows/cards align to the right (the reading start). Flex rows flip by themselves under dir=rtl. */
 html[dir="rtl"] .subTitle,html[dir="rtl"] .ffSetHead > b,html[dir="rtl"] .ffmsHead,html[dir="rtl"] .ffGuideSec,html[dir="rtl"] .rankTitle,html[dir="rtl"] .ffsTitle,html[dir="rtl"] h1.gameTitle,html[dir="rtl"] .topTitle b,html[dir="rtl"] .topTitle small,html[dir="rtl"] .msTitle,html[dir="rtl"] .ffcfxSignTitle{font-family:'Segoe UI',Tahoma,Arial,sans-serif;}
 html[dir="rtl"] #tgConnPill{right:auto;left:10px;}
-html[dir="rtl"] #tgMainBubble{right:auto;left:12px;}
-html[dir="rtl"] #tgMoskFloat,html[dir="rtl"] #tgAlchFloat,html[dir="rtl"] #tgMissFloat{right:auto;left:12px;}
-html[dir="rtl"] #tgMoskBtnBadge,html[dir="rtl"] #tgMainBubbleLvl{right:auto;left:-6px;}
+html[dir="rtl"] #tgMainBubble{left:auto;right:12px;}
+html[dir="rtl"] #tgMoskFloat,html[dir="rtl"] #tgAlchFloat,html[dir="rtl"] #tgMissFloat{left:auto;right:12px;}
+html[dir="rtl"] #tgMoskBtnBadge,html[dir="rtl"] #tgMainBubbleLvl{left:auto;right:-6px;}
+html[dir="rtl"] #tgMoskStrip{left:auto;right:0;}
+html[dir="rtl"] #tgMissDot{left:auto;right:-5px;}
 html[dir="rtl"] #tonWalletBox,html[dir="rtl"] .ffStatBars,html[dir="rtl"] .nftItem,html[dir="rtl"] #pvpSparList .sparRow,html[dir="rtl"] .ffcfxItem,html[dir="rtl"] .tgMktCatRow,html[dir="rtl"] .tgMktCard,html[dir="rtl"] .ffbFolder,html[dir="rtl"] #tgDiosWalletRow{text-align:right;}
 .heroArt{font-size:64px;text-align:center;line-height:1.1;filter:drop-shadow(0 0 20px rgba(23,214,124,.35)) drop-shadow(0 6px 10px rgba(0,0,0,.6));}
 label.flabel{display:block;font-size:11.5px;font-weight:800;letter-spacing:1.6px;color:#c9a86a;margin:8px 0 4px;text-transform:uppercase;}
@@ -671,12 +673,19 @@ body.playing .topbar{display:none;}
    pushing page content) and scrolls internally before it
    could reach the bottom nav. z-index 280: below #bnavBar
    (290) and every sheet (415+). The module shows the wrapper
-   only while the wallet view is active. */
-#tgMoskFloat{position:fixed;top:calc(122px + env(safe-area-inset-top,0px));right:12px;z-index:280;display:none}
+   only while the wallet view is active.
+   GG-7E2FE1 (Goliath): the wrapper now pins top-LEFT and
+   one slot lower (204px — the stack's second slot; see the
+   GG-7E2FE1 note on #tgMainBubble), so the strip anchors
+   left:0 and unfolds rightward into the screen, and its
+   max-height reserve grows by the same 82px (304 -> 386)
+   so its bottom edge lands where it always did, clear of
+   the bottom nav. */
+#tgMoskFloat{position:fixed;top:calc(204px + env(safe-area-inset-top,0px));left:12px;z-index:280;display:none}
 #tgMoskBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#2c4a33,#122a1a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:block}
 #tgMoskBtnImg{width:100%;height:100%;object-fit:cover;display:block;border-radius:11px}
-#tgMoskBtnBadge{position:absolute;right:-6px;bottom:-6px;min-width:20px;height:20px;border-radius:10px;background:#e8c15a;color:#20160a;font-size:11px;font-weight:900;line-height:20px;text-align:center;padding:0 4px;box-shadow:0 2px 6px rgba(0,0,0,.5)}
-#tgMoskStrip{position:absolute;top:calc(100% + 8px);right:0;width:min(340px,calc(100vw - 24px));max-height:calc(100dvh - 304px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;background:linear-gradient(180deg, rgba(16,42,28,.97), rgba(9,24,17,.98));border:1px solid var(--hair);border-radius:16px;padding:12px;box-shadow:0 22px 46px rgba(0,0,0,.55)}
+#tgMoskBtnBadge{position:absolute;left:-6px;bottom:-6px;min-width:20px;height:20px;border-radius:10px;background:#e8c15a;color:#20160a;font-size:11px;font-weight:900;line-height:20px;text-align:center;padding:0 4px;box-shadow:0 2px 6px rgba(0,0,0,.5)}
+#tgMoskStrip{position:absolute;top:calc(100% + 8px);left:0;width:min(340px,calc(100vw - 24px));max-height:calc(100dvh - 386px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;background:linear-gradient(180deg, rgba(16,42,28,.97), rgba(9,24,17,.98));border:1px solid var(--hair);border-radius:16px;padding:12px;box-shadow:0 22px 46px rgba(0,0,0,.55)}
 /* GG-52FD98: the ALCHEMY float — the moskito float's twin,
    parked directly BELOW it (60px button + 8px gap), same
    wallet-view-only visibility (its own module keeps it in
@@ -684,7 +693,7 @@ body.playing .topbar{display:none;}
    sheet. GG-3C03B0: the whole right-edge column shifted
    down one slot — the MAIN FROG bubble (62px) now rides on
    top at 54px, moskitos at 122px, the witch at 190px. */
-#tgAlchFloat{position:fixed;top:calc(190px + env(safe-area-inset-top,0px));right:12px;z-index:280;display:none}
+#tgAlchFloat{position:fixed;top:calc(272px + env(safe-area-inset-top,0px));left:12px;z-index:280;display:none}
 #tgAlchBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#3a2c4a,#1a122a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:block}
 #tgAlchBtnImg{width:100%;height:100%;object-fit:cover;display:block;border-radius:11px}
 /* GG-AEE5C2 (Goliath): the FOURTH tile of the right-edge
@@ -697,13 +706,34 @@ body.playing .topbar{display:none;}
    __bnavGo('events') and scrolls #ffmCard into view with a
    brief highlight. The red dot mirrors the missions board's
    own claimable state (a claim button ffmsRender left
-   enabled on a visible row) — no extra server call. */
-#tgMissFloat{position:fixed;top:calc(258px + env(safe-area-inset-top,0px));right:12px;z-index:280;display:none}
+   enabled on a visible row) — no extra server call.
+   GG-7E2FE1 (Goliath): the stack moves to the LEFT edge,
+   one slot lower (this tile at 340px), the dot hangs off
+   the outer (left) corner, and the tap NO LONGER navigates
+   — it opens #tgMissSheet (below), which adopts the real
+   #ffmCard; the .tgMissHi highlight above is retired with
+   the navigation (the rule stays, unused). */
+#tgMissFloat{position:fixed;top:calc(340px + env(safe-area-inset-top,0px));left:12px;z-index:280;display:none}
 #tgMissBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#2c4a33,#122a1a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1}
-#tgMissDot{position:absolute;right:-5px;top:-5px;width:14px;height:14px;border-radius:50%;background:#ff5252;border:2px solid #0b2013;box-shadow:0 2px 6px rgba(0,0,0,.5);display:none}
+#tgMissDot{position:absolute;left:-5px;top:-5px;width:14px;height:14px;border-radius:50%;background:#ff5252;border:2px solid #0b2013;box-shadow:0 2px 6px rgba(0,0,0,.5);display:none}
 #tgMissDot.on{display:block}
 #ffmCard{transition:outline-color .3s ease,box-shadow .3s ease}
 #ffmCard.tgMissHi{outline:3px solid #ffd54a;outline-offset:2px;box-shadow:0 0 0 6px rgba(255,213,74,.22),0 0 26px rgba(255,213,74,.45)}
+/* GG-7E2FE1 (Goliath): the MISSIONS SHEET — the 🎯 tile no
+   longer navigates to the Events view; it opens this sheet
+   and the GG-AEE5C2 stack module ADOPTS the real #ffmCard
+   into #tgMissSheetBody for the duration (restored to its
+   exact Events slot on close). Bottom-sheet family like
+   #tgAlchSheet, one step BELOW the sheet ladder's start:
+   z-index 410 — above the views and the float stack
+   (280 / 390), below the shop list (415) and every pay /
+   confirm flow above it. The card wears the game's own
+   panel skin (the .card gradient), not the witch purple. */
+#tgMissSheet{position:fixed;inset:0;z-index:410;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
+#tgMissSheet.open{display:flex}
+.tgMissCard{background:linear-gradient(180deg, rgba(16,42,28,.97), rgba(9,24,17,.98));border:1px solid var(--hair);border-bottom:none;border-radius:18px 18px 0 0;width:min(100%,560px);max-height:92vh;overflow-y:auto;padding:16px 14px 22px;box-shadow:0 -12px 34px rgba(0,0,0,.65);animation:tgpsUp .22s ease-out}
+.tgMissCard #ffmCard{margin-bottom:0}
+#tgMissClose{flex:none;min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#e9f5ee;font-size:15px;cursor:pointer}
 #tgAlchSheet{position:fixed;inset:0;z-index:445;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #tgAlchSheet.open{display:flex}
 /* GG-2B99AB (Goliath): the Frogwitch card's background is now
@@ -1173,7 +1203,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.101';
+window.GAME_VERSION = '1.0.102';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1643,12 +1673,18 @@ body.playing #tgIslandChip{display:none!important}
    the twins' 60px / radius-14 / gold-border / same-shadow
    treatment, and its display is gated by body.tgStackOn (the
    GG-AEE5C2 stack module: the stack rides the Home and
-   Wallet views only, menu up, never mid-fight). */
-#tgMainBubble{position:fixed;right:12px;top:calc(54px + env(safe-area-inset-top,0px));z-index:390;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:#0b2013;padding:0;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.5);display:none}
+   Wallet views only, menu up, never mid-fight).
+   GG-7E2FE1 (Goliath): the whole stack moves to the LEFT
+   edge and a bit LOWER — this bubble heads it at 136px
+   (slots 136 / 204 / 272 / 340, same 68px pitch), and its
+   level chip hangs off the tile's outer (left) corner like
+   its siblings' badges. Under dir=rtl the stack mirrors
+   back to the right edge (the GG-EE7A6D rules above). */
+#tgMainBubble{position:fixed;left:12px;top:calc(136px + env(safe-area-inset-top,0px));z-index:390;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:#0b2013;padding:0;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.5);display:none}
 body.tgStackOn #tgMainBubble.show{display:block}
 body.playing #tgMainBubble{display:none}
 #tgMainBubble img{width:100%;height:100%;border-radius:11px;object-fit:cover;display:block}
-#tgMainBubbleLvl{position:absolute;right:-6px;bottom:-6px;background:linear-gradient(180deg,#ffd54a,#e8a812);color:#231a00;font-size:11px;font-weight:900;border-radius:999px;padding:2px 7px;border:1px solid rgba(0,0,0,.35)}
+#tgMainBubbleLvl{position:absolute;left:-6px;bottom:-6px;background:linear-gradient(180deg,#ffd54a,#e8a812);color:#231a00;font-size:11px;font-weight:900;border-radius:999px;padding:2px 7px;border:1px solid rgba(0,0,0,.35)}
 #tgMainSheet{position:fixed;inset:0;z-index:430;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #tgMainSheet.open{display:flex}
 #tgLockSheet{position:fixed;inset:0;z-index:440;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
@@ -9898,7 +9934,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'inv1-1';
+const PVP_BUILD = 'bub5-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -18092,14 +18128,32 @@ ffmsRender();
 </div>
 
 <!-- GG-AEE5C2: the DAILY MISSIONS float — the fourth tile of
-     the right-edge stack, below the cauldron. The GG-AEE5C2
-     stack module (after the Frogwitch module) keeps it on the
-     Home + Wallet views with its siblings; its tap goes to
-     the Events view and scrolls the missions card (#ffmCard)
-     into view with a brief highlight. The dot lights when
-     the missions board has a claim waiting. -->
+     the stack, below the cauldron. The GG-AEE5C2 stack module
+     (after the Frogwitch module) keeps it on the Home +
+     Wallet views with its siblings. The dot lights when the
+     missions board has a claim waiting.
+     GG-7E2FE1: the stack rides the LEFT edge, one slot lower,
+     and the tap opens the missions SHEET below instead of
+     navigating to the Events view. -->
 <div id="tgMissFloat">
   <button type="button" id="tgMissBtn" aria-label="Daily missions"><span aria-hidden="true">🎯</span><span id="tgMissDot"></span></button>
+</div>
+
+<!-- GG-7E2FE1 (Goliath): the MISSIONS SHEET — opened by the
+     🎯 float tile, right where the player is (no navigation).
+     The stack module adopts the REAL #ffmCard into
+     #tgMissSheetBody while the sheet is open and restores it
+     to its exact Events-view slot on close (✖, backdrop tap,
+     or any bottom-nav tap), so the claims inside are the
+     board's own live buttons and the Events view is never
+     left without its card. The header title reuses the
+     board's own ffmsTitle string through the data-i pass —
+     no new dictionary keys. -->
+<div id="tgMissSheet" role="dialog" aria-modal="true">
+  <div class="tgMissCard">
+    <div class="ffSetHead"><b>🎯 <span data-i="ffmsTitle">DAILY MISSIONS — LIVES</span></b><button type="button" id="tgMissClose" aria-label="Close">✖</button></div>
+    <div id="tgMissSheetBody"></div>
+  </div>
 </div>
 
 <!-- Payment-method choice sheet (GG-8E3204): opened by the buy
@@ -20936,28 +20990,40 @@ ffmsRender();
    "Mueve los tres burbuja flotantes para el lugar
    seleccionado que sean igual 3 burbuja pero cuadradas de
    forma redondeada. Incluye una 4ta burbuja con las
-   misiones diarias." — the right-edge column is ONE stack
-   of four rounded-square tiles: perfil (#tgMainBubble,
-   54px) · moskitos (#tgMoskFloat, 122px) · Frogwitch
-   (#tgAlchFloat, 190px) · 🎯 missions (#tgMissFloat,
-   258px). The moskito / Frogwitch modules keep their own
-   show rules (extended by this same build to Home OR
+   misiones diarias." — the column is ONE stack of four
+   rounded-square tiles: perfil (#tgMainBubble) · moskitos
+   (#tgMoskFloat) · Frogwitch (#tgAlchFloat) · 🎯 missions
+   (#tgMissFloat). The moskito / Frogwitch modules keep
+   their own show rules (extended by GG-AEE5C2 to Home OR
    Wallet); THIS module owns the two pieces without a
    module of their own:
    · body.tgStackOn — the gate the main bubble's CSS reads
      (its .show class alone used to display it on every
      view; the stack rides Home + Wallet only);
    · the missions tile — visibility on the twins' rule,
-     the tap (Events view + #ffmCard scroll + highlight),
-     and the claimable dot, which mirrors the missions
-     board's own verdict: a claim button ffmsRender left
-     ENABLED on a row that is not hidden. That state is
-     already on the page — no server call is added.
+     the tap, and the claimable dot, which mirrors the
+     missions board's own verdict: a claim button
+     ffmsRender left ENABLED on a row that is not hidden.
+     That state is already on the page — no server call
+     is added.
    The predicate is the twins' exact one: a stack view
    shown, the menu screen up, never body.playing (mid-
    fight the whole stack is gone). Observers mirror the
    twins'; the 1.5s tick matches ffmsRender's cadence so
-   the dot tracks claims and day rolls. */
+   the dot tracks claims and day rolls.
+   GG-7E2FE1 (Goliath): "las burbujas las pases para el
+   lado izquierdo de la pantalla y un poco más hacia
+   abajo" — the stack's CSS now pins it to the LEFT edge
+   one slot lower (slots 136 / 204 / 272 / 340) — and "al
+   tocar la burbuja de las misiones… que se abran dentro
+   de una hoja nueva": the 🎯 tap opens #tgMissSheet
+   instead of navigating. The sheet ADOPTS the real
+   #ffmCard (its parent + next sibling are recorded on
+   open and restored exactly on close — ✖, backdrop tap,
+   any __bnavGo call, or a fight starting), so the board
+   inside is the live board itself: ffmsRender and the
+   claim handlers bind by id and never notice the move,
+   and the Events view gets its card back untouched. */
 (function(){
   'use strict';
   var missFloat = document.getElementById('tgMissFloat');
@@ -20988,17 +21054,45 @@ ffmsRender();
     document.body.classList.toggle('tgStackOn', show);
     if (missFloat) missFloat.style.display = show ? 'block' : 'none';
     if (missDot) missDot.classList.toggle('on', show && claimable());
+    /* GG-7E2FE1 safety: a fight starting (body.playing)
+       closes the missions sheet first, so the adopted card
+       is always home before the fight screen takes over. */
+    if (document.body.classList.contains('playing')) missSheetClose();
   }
-  if (missBtn) missBtn.addEventListener('click', function(){
-    if (window.__bnavGo) window.__bnavGo('events');
-    setTimeout(function(){
-      var card = document.getElementById('ffmCard');
-      if (!card) return;
-      try { card.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { card.scrollIntoView(); }
-      card.classList.add('tgMissHi');
-      setTimeout(function(){ card.classList.remove('tgMissHi'); }, 1200);
-    }, 60);
-  });
+  /* GG-7E2FE1: the missions sheet — adopt + restore. */
+  var missSheet = document.getElementById('tgMissSheet');
+  var missSheetBody = document.getElementById('tgMissSheetBody');
+  var missHome = null; /* { parent, next } of #ffmCard while adopted */
+  function missSheetOpen(){
+    var card = document.getElementById('ffmCard');
+    if (!card || !missSheet || !missSheetBody) return;
+    if (missSheet.classList.contains('open')) return;
+    missHome = { parent: card.parentNode, next: card.nextSibling };
+    missSheetBody.appendChild(card);
+    missSheet.classList.add('open');
+  }
+  function missSheetClose(){
+    if (!missSheet || !missSheet.classList.contains('open')) return;
+    missSheet.classList.remove('open');
+    var card = document.getElementById('ffmCard');
+    if (card && missHome && missHome.parent) {
+      if (missHome.next && missHome.next.parentNode === missHome.parent) missHome.parent.insertBefore(card, missHome.next);
+      else missHome.parent.appendChild(card);
+    }
+    missHome = null;
+  }
+  if (missBtn) missBtn.addEventListener('click', missSheetOpen);
+  var missCloseBtn = document.getElementById('tgMissClose');
+  if (missCloseBtn) missCloseBtn.addEventListener('click', missSheetClose);
+  if (missSheet) missSheet.addEventListener('click', function(ev){ if (ev.target === missSheet) missSheetClose(); });
+  /* Any bottom-nav tap closes the sheet (and restores the
+     card) BEFORE the navigation runs — this module's wrap
+     sits in the __bnavGo chain like the other modules'. */
+  var prevBnavGo = window.__bnavGo;
+  window.__bnavGo = function(v){
+    missSheetClose();
+    if (typeof prevBnavGo === 'function') return prevBnavGo.apply(this, arguments);
+  };
   if (window.MutationObserver){
     var vhEl = document.getElementById('viewHome'); if (vhEl) new MutationObserver(sync).observe(vhEl, { attributes: true, attributeFilter: ['class'] });
     var vwEl = document.getElementById('viewWallet'); if (vwEl) new MutationObserver(sync).observe(vwEl, { attributes: true, attributeFilter: ['class'] });
