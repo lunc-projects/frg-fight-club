@@ -1220,7 +1220,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.109';
+window.GAME_VERSION = '1.0.110';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1458,8 +1458,8 @@ window.GAME_VERSION = '1.0.109';
 #tgNickSheet .nickGo{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1px solid rgba(255,233,168,.6);background:#175c2c;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
 #tgNickSheet .nickGo:disabled{opacity:.5;cursor:default}
 /* GG-FA1F31: the RANDOM ARENA RENT confirm sheet — opened by
-   the 🟡 RENT button in the arena mint (both faces); same
-   bottom-sheet family as #tgNickSheet. */
+   the 🟡 RENT button in the arena mint; same bottom-sheet
+   family as #tgNickSheet. */
 #tgBgRentSheet{position:fixed;inset:0;z-index:460;background:rgba(3,10,6,.88);display:none;align-items:flex-end;justify-content:center}
 #tgBgRentSheet.open{display:flex}
 #tgBgRentSheet .rentGo{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1px solid rgba(255,233,168,.7);background:#8a6a14;color:#fff;font-size:15px;font-weight:900;cursor:pointer}
@@ -2594,26 +2594,14 @@ body.playing #tgStrip{display:none!important}
       <div id="ffMintSign" style="display:none"></div>
       <div class="note center tonRefLine">⭐ Precios en Estrellas · recompensas del Rey en GRAM / Prices in Stars · King rewards in GRAM</div>
       <div id="nfrogLine" class="note" style="margin-top:8px"></div>
-      <!-- GG-6270DC (Goliath): the ARENAS mint lives in THIS
-           same Acuñar tab, below the fighter mint — the very
-           same random arena mint as the Mercado shop card
-           (⭐ bgPriceStars through the pay sheet, kind
-           'bgmint'), with the owned-arenas count and the
-           same result line.
-           GG-CCE024: the scales draw that also lived here is
-           REMOVED — arenas are bought with Stars only, and
-           the tgBgScalesBuy action refuses server-side.
-           The FONDOS module renders it into #tgBgMintBox2 and
-           keeps it in step on every state push; the card is
-           adopted whole by the 🪙 bubble sheet, so the
-           section shows there AND in the Market view. The
-           wallet FONDOS grid keeps all of its functions. -->
-      <div id="tgBgMintSec" style="margin-top:14px;border-top:1px solid var(--hair);padding-top:10px">
-        <div class="subTitle" style="margin-bottom:4px">🏟️ <span id="tgBgMintSecTitle">ARENAS</span></div>
-        <div id="tgBgMintOwn" class="note center" style="margin:2px 0 6px"></div>
-        <div id="tgBgMintBox2"></div>
-        <div id="tgBgMintLine" class="note" style="margin-top:6px"></div>
-      </div>
+      <!-- GG-29B965 (Goliath): the 🏟️ ARENAS section that
+           GG-6270DC put inside THIS card (below the fighter
+           mint) is REMOVED — "elimina ese campo que te
+           marqué ahí". The arenas' one home is the Mercado
+           🎲 ARENA ALEATORIA card (#tgBgShopCard, the full
+           renderMintInto face with its MINT/RENT row); the
+           wallet FONDOS grid and the inventory tiles keep
+           all of their functions. -->
     </div>
 
     <!-- GG-CA1780: 🖼️ BACKGROUND SKINS — SHOP. Goliath's model,
@@ -10013,7 +10001,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'bub6-1';
+const PVP_BUILD = 'mint3-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -17404,10 +17392,11 @@ ffmsRender();
      collection GALLERY that used to sit below the mint is
      REMOVED — the mint is the card's only product now. The
      default arena (id 0) is never part of the collection. */
-  /* GG-6270DC: the result line exists TWICE now — under the
+  /* GG-6270DC: the result line existed TWICE — under the
      Mercado shop mint and under the Acuñar card's arenas
-     section — and both carry the same feedback. */
-  function shopLine(msg){ ['tgBgShopLine', 'tgBgMintLine'].forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = msg || ''; }); }
+     section. GG-29B965 removed the Acuñar section, so the
+     line is back to ONE: #tgBgShopLine under the shop mint. */
+  function shopLine(msg){ var el = document.getElementById('tgBgShopLine'); if (el) el.textContent = msg || ''; }
   /* GG-CCE024 (Goliath): the GG-BB64F4 scales route to this
      draw is REMOVED — arenas are bought with Stars only.
      The «PAGAR CON ESCAMAS» button, its buyWithScales()
@@ -17416,23 +17405,21 @@ ffmsRender();
      server-side, so no stale client can still use it.
      Scales keep their other uses (Cave, the evolution
      split, the P2P board) untouched. */
-  /* GG-6270DC: the mint renders TWICE from this one body —
-     the Mercado shop card (full: the fan + the effects table)
-     and the Acuñar card's arenas section (compact: the live
-     price + the buy button + the no-duplicate line). Same
-     button, same handler, same server action — no fork.
-     (GG-CCE024: the second, scales, route is closed.) */
+  /* GG-6270DC: the mint rendered TWICE from this one body —
+     the Mercado shop card (full) and the Acuñar card's
+     arenas section (compact). GG-29B965 removed the compact
+     face: the mint renders ONCE now, into the Mercado shop
+     card — the fan + the effects table + the price + the
+     MINT/RENT row, exactly as the full face always did. */
   function renderMint(){
-    renderMintInto(document.getElementById('tgBgMintBox'), false);
-    renderMintInto(document.getElementById('tgBgMintBox2'), true);
+    renderMintInto(document.getElementById('tgBgMintBox'));
   }
-  function renderMintInto(box, compact){
+  function renderMintInto(box){
     if (!box) return;
     box.innerHTML = '';
     /* the mystery fan: three published arts fanned behind a
        big gold "?" — a draw, not a pick, so no tile is the
        product; the fan ids are pure decoration. */
-    if (!compact) {
     var fan = document.createElement('div');
     fan.style.cssText = 'position:relative;height:150px;border-radius:12px;overflow:hidden;background:#0a0d24;border:1px solid var(--hair)';
     [[9, '2%', '-7deg'], [63, '27%', '0deg'], [100, '52%', '7deg']].forEach(function(spec){
@@ -17447,7 +17434,6 @@ ffmsRender();
     q.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;background:rgba(6,12,8,.82);border:2px solid var(--gold);color:var(--gold);font-size:38px;font-weight:900;display:flex;align-items:center;justify-content:center';
     fan.appendChild(q);
     box.appendChild(fan);
-    }
     var pr = document.createElement('div');
     pr.textContent = bgPriceTxt();
     pr.style.cssText = 'font-size:15px;font-weight:900;color:#ffe9a8;margin-top:8px;text-align:center';
@@ -17461,12 +17447,10 @@ ffmsRender();
        heal the owner; Epic/Legendary drain the enemy) before
        they buy, without any tile's own rarity being revealed
        (GG-E34A66: rarity is a post-mint surprise). */
-    if (!compact) {
     var fxT = document.createElement('div');
     fxT.textContent = S().fxTable;
     fxT.style.cssText = 'font-size:11.5px;font-weight:800;color:#e3b3ff;margin-top:3px;text-align:center';
     box.appendChild(fxT);
-    }
     var nd = document.createElement('div');
     nd.textContent = S().noDup;
     nd.style.cssText = 'font-size:11.5px;font-weight:700;color:#bfe3c8;text-align:center';
@@ -17476,8 +17460,8 @@ ffmsRender();
        same tgSheetOpen('bgmint') pay flow as always) and
        🟡 RENT (yellow: opens the #tgBgRentSheet confirm for
        a RANDOM arena at the live arenaRentHuevas price).
-       Both faces (full + compact) get the row — this one
-       function renders both. */
+       (GG-29B965: the row lives on the ONE remaining face —
+       the Mercado shop card.) */
     var row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:8px;margin-top:8px';
     var b = document.createElement('button');
@@ -17504,10 +17488,9 @@ ffmsRender();
        the Mercado card carries ONLY the random mint. Owned
        backgrounds live in the wallet grid (#tgBgGrid), where
        they are selected for the fight scene. */
-    /* GG-6270DC: the Acuñar card's arenas section header +
-       owned count ride the same render. */
-    var secT = document.getElementById('tgBgMintSecTitle'); if (secT) secT.textContent = S().title;
-    var ownL = document.getElementById('tgBgMintOwn'); if (ownL) ownL.textContent = S().mintOwn.replace('{n}', String(owned.length));
+    /* GG-29B965: the Acuñar card's arenas section header +
+       owned count (GG-6270DC) are GONE with the section —
+       nothing in the mint card is painted from here anymore. */
     renderMint();
   }
 
