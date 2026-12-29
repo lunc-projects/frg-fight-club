@@ -721,18 +721,20 @@ body.playing .topbar{display:none;}
    the outer (left) corner, and the tap NO LONGER navigates
    — it opens #tgMissSheet (below), which adopts the real
    #ffmCard; the .tgMissHi highlight above is retired with
-   the navigation (the rule stays, unused). */
+   the navigation. GG-A36C20: the card now LIVES in the
+   sheet (the adoption is permanent — see the sheet module)
+   and the dead .tgMissHi rule below is removed. */
 #tgMissFloat{position:fixed;top:calc(340px + env(safe-area-inset-top,0px));left:12px;z-index:280;display:none}
 #tgMissBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#2c4a33,#122a1a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1}
 #tgMissDot{position:absolute;left:-5px;top:-5px;width:14px;height:14px;border-radius:50%;background:#ff5252;border:2px solid #0b2013;box-shadow:0 2px 6px rgba(0,0,0,.5);display:none}
 #tgMissDot.on{display:block}
-#ffmCard{transition:outline-color .3s ease,box-shadow .3s ease}
-#ffmCard.tgMissHi{outline:3px solid #ffd54a;outline-offset:2px;box-shadow:0 0 0 6px rgba(255,213,74,.22),0 0 26px rgba(255,213,74,.45)}
 /* GG-7E2FE1 (Goliath): the MISSIONS SHEET — the 🎯 tile no
-   longer navigates to the Events view; it opens this sheet
-   and the GG-AEE5C2 stack module ADOPTS the real #ffmCard
-   into #tgMissSheetBody for the duration (restored to its
-   exact Events slot on close). Bottom-sheet family like
+   longer navigates to the Events view; it opens this sheet.
+   GG-A36C20 (Goliath): the sheet is now the card's ONLY
+   home — the bnav organizer parks the real #ffmCard inside
+   #tgMissSheetBody at boot and it never leaves (GG-7E2FE1's
+   adopt-on-open / restore-on-close is gone; the Events view
+   carries no missions section at all). Bottom-sheet family like
    #tgAlchSheet, one step BELOW the sheet ladder's start:
    z-index 410 — above the views and the float stack
    (280 / 390), below the shop list (415) and every pay /
@@ -1212,7 +1214,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.105';
+window.GAME_VERSION = '1.0.106';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2315,6 +2317,14 @@ body.playing #tgStrip{display:none!important}
          move; the nav module's fflBoxCard relocation went with
          the card. -->
 
+    <!-- GG-A36C20 (Goliath): this card's home is the 🎯
+         missions sheet (#tgMissSheetBody) — the bnav organizer
+         parks it there at boot and it never rides into the
+         Events view again (the Events section he saw was a
+         duplicate of the sheet route, so it is GONE from
+         Events). The markup sits in this pool only so the
+         missions module's parse-time bindings attach before
+         the move — the same idiom as every relocated card. -->
     <div class="card" id="ffmCard">
       <div class="subTitle" style="margin-bottom:4px">🎯 <span data-i="ffmsTitle">DAILY MISSIONS — LIVES</span></div>
       <p class="note" data-i="ffmsTxt">Complete today's missions to earn extra lives. Missions reset every day.</p>
@@ -10001,7 +10011,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'rent1-1';
+const PVP_BUILD = 'miss3-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -18175,14 +18185,14 @@ ffmsRender();
 
 <!-- GG-7E2FE1 (Goliath): the MISSIONS SHEET — opened by the
      🎯 float tile, right where the player is (no navigation).
-     The stack module adopts the REAL #ffmCard into
-     #tgMissSheetBody while the sheet is open and restores it
-     to its exact Events-view slot on close (✖, backdrop tap,
-     or any bottom-nav tap), so the claims inside are the
-     board's own live buttons and the Events view is never
-     left without its card. The header title reuses the
-     board's own ffmsTitle string through the data-i pass —
-     no new dictionary keys. -->
+     GG-A36C20 (Goliath): the sheet is the card's ONLY home —
+     the bnav organizer parks the REAL #ffmCard inside
+     #tgMissSheetBody at boot and it stays there (no adopt /
+     restore), so the claims inside are the board's own live
+     buttons and the Events view carries no missions section
+     at all. The header title reuses the board's own
+     ffmsTitle string through the data-i pass — no new
+     dictionary keys. -->
 <div id="tgMissSheet" role="dialog" aria-modal="true">
   <div class="tgMissCard">
     <div class="ffSetHead"><b>🎯 <span data-i="ffmsTitle">DAILY MISSIONS — LIVES</span></b><button type="button" id="tgMissClose" aria-label="Close">✖</button></div>
@@ -19036,7 +19046,7 @@ ffmsRender();
               at Goliath's request)
      rank   — ranking by King victories + Swamp Fund card
               (GG-05ADA6: the legacy score leaderboard is gone)
-     events — events / prize chest + daily missions
+     events — events / prize chest (GG-A36C20: the daily missions live in the 🎯 sheet now, not here)
      admin  — Goliath's admin panel (his wallet only)
 
    window.__bnavGo(view) is THE navigation function — the
@@ -19070,7 +19080,8 @@ ffmsRender();
   /* GG-05ADA6: the boardCard move + unhide that stood here went
      with the removed CLASIFICACIÓN card — the Ranking view now
      holds the King ranking (and the Swamp card under it). */
-  move('tgIslandEvCard', 'viewEvents'); move('ffTourneyCard', 'viewEvents'); move('ffSpecialCard', 'viewEvents'); move('ffStreakCard', 'viewEvents'); move('ffmCard', 'viewEvents'); /* GG-276416: tournament + streak cards live on the Events page. GG-4D8BB3: the special tournament card sits right under the weekend tournament's. GG-CC1395: the island card sat right under the events card. GG-6B8636: the ffbEventsCard move that headed this chain is gone with the card — the island card now heads the Events view. */
+  move('tgIslandEvCard', 'viewEvents'); move('ffTourneyCard', 'viewEvents'); move('ffSpecialCard', 'viewEvents'); move('ffStreakCard', 'viewEvents'); /* GG-276416: tournament + streak cards live on the Events page. GG-4D8BB3: the special tournament card sits right under the weekend tournament's. GG-CC1395: the island card sat right under the events card. GG-6B8636: the ffbEventsCard move that headed this chain is gone with the card — the island card now heads the Events view. GG-A36C20: the move('ffmCard', 'viewEvents') that ended this chain is GONE — see the next line. */
+  move('ffmCard', 'tgMissSheetBody'); /* GG-A36C20 (Goliath): the daily missions card parks in the 🎯 missions sheet — its ONLY home. The Events section is removed at his order ("estará repetida" with the sheet route), so nothing missions-shaped rides into Events any more. */
 
   var VIEW_IDS = { home:'viewHome', market:'viewMarket', wallet:'viewWallet', rank:'viewRank', events:'viewEvents', admin:'viewAdmin' };
   var cur = 'home';
@@ -21136,13 +21147,15 @@ ffmsRender();
    one slot lower (slots 136 / 204 / 272 / 340) — and "al
    tocar la burbuja de las misiones… que se abran dentro
    de una hoja nueva": the 🎯 tap opens #tgMissSheet
-   instead of navigating. The sheet ADOPTS the real
-   #ffmCard (its parent + next sibling are recorded on
-   open and restored exactly on close — ✖, backdrop tap,
-   any __bnavGo call, or a fight starting), so the board
-   inside is the live board itself: ffmsRender and the
-   claim handlers bind by id and never notice the move,
-   and the Events view gets its card back untouched. */
+   instead of navigating.
+   GG-A36C20 (Goliath): "Elimina esa sección de misiones
+   diarias… estará repetida" — the sheet is now the card's
+   ONLY home: the bnav organizer parks #ffmCard inside
+   #tgMissSheetBody at boot, the Events view carries no
+   missions section, and open / close below are pure show /
+   hide (GG-7E2FE1's adopt + restore bookkeeping is gone).
+   The board inside is the live board itself: ffmsRender
+   and the claim handlers bind by id and never noticed. */
 (function(){
   'use strict';
   var missFloat = document.getElementById('tgMissFloat');
@@ -21173,40 +21186,30 @@ ffmsRender();
     document.body.classList.toggle('tgStackOn', show);
     if (missFloat) missFloat.style.display = show ? 'block' : 'none';
     if (missDot) missDot.classList.toggle('on', show && claimable());
-    /* GG-7E2FE1 safety: a fight starting (body.playing)
-       closes the missions sheet first, so the adopted card
-       is always home before the fight screen takes over. */
+    /* GG-7E2FE1 safety, kept by GG-A36C20: a fight starting
+       (body.playing) closes the missions sheet first. */
     if (document.body.classList.contains('playing')) missSheetClose();
   }
-  /* GG-7E2FE1: the missions sheet — adopt + restore. */
+  /* GG-A36C20: the missions sheet — pure show / hide. The
+     card lives in #tgMissSheetBody permanently (the bnav
+     organizer parks it there at boot), so there is nothing
+     to adopt or restore any more. */
   var missSheet = document.getElementById('tgMissSheet');
-  var missSheetBody = document.getElementById('tgMissSheetBody');
-  var missHome = null; /* { parent, next } of #ffmCard while adopted */
   function missSheetOpen(){
-    var card = document.getElementById('ffmCard');
-    if (!card || !missSheet || !missSheetBody) return;
-    if (missSheet.classList.contains('open')) return;
-    missHome = { parent: card.parentNode, next: card.nextSibling };
-    missSheetBody.appendChild(card);
+    if (!missSheet) return;
     missSheet.classList.add('open');
   }
   function missSheetClose(){
-    if (!missSheet || !missSheet.classList.contains('open')) return;
+    if (!missSheet) return;
     missSheet.classList.remove('open');
-    var card = document.getElementById('ffmCard');
-    if (card && missHome && missHome.parent) {
-      if (missHome.next && missHome.next.parentNode === missHome.parent) missHome.parent.insertBefore(card, missHome.next);
-      else missHome.parent.appendChild(card);
-    }
-    missHome = null;
   }
   if (missBtn) missBtn.addEventListener('click', missSheetOpen);
   var missCloseBtn = document.getElementById('tgMissClose');
   if (missCloseBtn) missCloseBtn.addEventListener('click', missSheetClose);
   if (missSheet) missSheet.addEventListener('click', function(ev){ if (ev.target === missSheet) missSheetClose(); });
-  /* Any bottom-nav tap closes the sheet (and restores the
-     card) BEFORE the navigation runs — this module's wrap
-     sits in the __bnavGo chain like the other modules'. */
+  /* Any bottom-nav tap closes the sheet BEFORE the
+     navigation runs — this module's wrap sits in the
+     __bnavGo chain like the other modules'. */
   var prevBnavGo = window.__bnavGo;
   window.__bnavGo = function(v){
     missSheetClose();
