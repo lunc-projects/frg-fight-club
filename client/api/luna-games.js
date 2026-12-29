@@ -13012,6 +13012,21 @@ async function tgBotStarsBalanceFetch(token) {
    mint's wallet + huevas, the P2P listing) rides on it, and
    `chargeId` is the payment's claim id (a Telegram charge id,
    or the balance record's bal_ id). */
+/* GG-1391C3: the sale price a P2P settlement runs on — the
+   listing's own price, UNLESS the payment context carries
+   an accepted OFFER's price (inv.offerPriceStars, stamped by
+   tgOfferAccept): then the whole settlement — seller net,
+   the board's tax and its split — computes on the offer
+   amount, exactly as a normal sale at that price. This is
+   the ONE price input every board branch of
+   tgStarsApplyCredit reads; no board's math is forked. */
+function tgSalePriceOf(inv, listed) {
+  if (inv && inv.offerPriceStars !== undefined && inv.offerPriceStars !== null) {
+    const n = Math.floor(Number(inv.offerPriceStars) || 0);
+    if (n > 0) return n;
+  }
+  return Math.max(0, Math.floor(Number(listed) || 0));
+}
 async function tgStarsApplyCredit(uid, product, inv, chargeId) {
   const now = Date.now();
   const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
@@ -13123,6 +13138,21 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     l.buyerId = String(uid);
     l.buyerWallet = String(p.wallet);
     l.paidAt = now;
+    /* GG-1391C3: an accepted OFFER settles as a sale AT THE
+       OFFER PRICE — the listing's priceStars becomes the
+       offer amount (the original ask is preserved on
+       askStars), so tgFighterFeeSplit, the settle-time
+       commission / referral accruals and any expiry refund
+       all read the price the buyer actually pays, exactly
+       as a normal sale at that price. */
+    if (inv && inv.offerPriceStars !== undefined && inv.offerPriceStars !== null) {
+      const op = Math.floor(Number(inv.offerPriceStars) || 0);
+      if (op > 0) {
+        l.askStars = Math.floor(Number(l.priceStars) || 0);
+        l.priceStars = op;
+        l.offerId = String(inv.offerId || '');
+      }
+    }
     l.paidStars = Math.floor(Number((inv && inv.stars) || l.priceStars || 0));
     l.chargeId = String(chargeId || '');
     await tgMarketSave(l);
@@ -13167,7 +13197,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     if (String(l.sellerId) === String(uid)) throw new Error('mosk: own listing: ' + id);
     if (!TG_MOSK_TYPES.includes(l.type)) throw new Error('mosk: bad type: ' + id);
     const qty = Math.max(0, Math.floor(Number(l.qty) || 0));
-    const total = Math.max(0, Math.floor(Number(l.totalStars) || 0));
+    const total = tgSalePriceOf(inv, l.totalStars); /* GG-1391C3: an accepted offer's price, else the lot's own total */
     if (!(qty > 0) || !(total > 0)) throw new Error('mosk: bad lot: ' + id);
     const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
     tgMoskSync(sp);
@@ -13256,7 +13286,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     p.bgs.sort((a, b) => a - b);
     tgBoostsClean(p, now);
     await tgSavePlayer(p);
-    const price = Math.floor(Number(l.priceStars) || 0);
+    const price = tgSalePriceOf(inv, l.priceStars); /* GG-1391C3: an accepted offer's price, else the listing's own */
     /* The seller's net, in internal Stars — his record is
        loaded fresh AFTER the buyer save and SYNCED, so the
        tax reads the brillantes he holds at settlement; the
@@ -13321,7 +13351,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     if (!l || l.status !== 'live') throw new Error('huevas: listing no longer live: ' + id);
     if (String(l.sellerId) === String(uid)) throw new Error('huevas: own listing: ' + id);
     const qty = Math.max(0, Math.floor(Number(l.qty) || 0));
-    const total = Math.max(0, Math.floor(Number(l.totalStars) || 0));
+    const total = tgSalePriceOf(inv, l.totalStars); /* GG-1391C3: an accepted offer's price, else the lot's own total */
     if (!(qty > 0) || !(total > 0)) throw new Error('huevas: bad lot: ' + id);
     const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
     tgMoskSync(sp);
@@ -13446,7 +13476,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     tgBoostMint(p, grantInst); /* GG-21D0CA: unique equip key */
     tgBgsClean(p);
     await tgSavePlayer(p);
-    const price = Math.floor(Number(l.priceStars) || 0);
+    const price = tgSalePriceOf(inv, l.priceStars); /* GG-1391C3: an accepted offer's price, else the listing's own */
     const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
     tgMoskSync(sp);
     const taxPct = tgMoskTaxPct(sp);
@@ -13507,15 +13537,18 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
       throw new Error('dios: piece not escrowed to listing: ' + diosMktId);
     }
     if (L.redeemed) throw new Error('dios: the hunt is over: ' + diosMktId);
+    /* GG-1391C3: the sale price (an accepted offer's price,
+       else the listing's own) is computed BEFORE the ledger
+       move so the sale history records the price paid. */
+    const price = tgSalePriceOf(inv, l.priceStars);
     pc.state = 'held'; pc.holder = String(uid); pc.since = now; pc.listingId = '';
-    L.history.push({ kind: 'sale', piece, from: String(l.sellerId), to: String(uid), priceStars: Math.floor(Number(l.priceStars) || 0), at: now });
+    L.history.push({ kind: 'sale', piece, from: String(l.sellerId), to: String(uid), priceStars: price, at: now });
     await tgDiosLedgerSave(L);
     const mine = tgDiosNormPieces(p.dios);
     if (!mine.includes(piece)) mine.push(piece);
     p.dios = tgDiosNormPieces(mine);
     tgBoostsClean(p, now); tgBgsClean(p);
     await tgSavePlayer(p);
-    const price = Math.floor(Number(l.priceStars) || 0);
     const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
     tgMoskSync(sp);
     const taxPct = tgMoskTaxPct(sp);
@@ -13569,7 +13602,7 @@ async function tgStarsApplyCredit(uid, product, inv, chargeId) {
     ownedB.push(item.id);
     p.cosmetics = ownedB;
     await tgSavePlayer(p);
-    const price = Math.floor(Number(l.priceStars) || 0);
+    const price = tgSalePriceOf(inv, l.priceStars); /* GG-1391C3: an accepted offer's price, else the listing's own */
     const sp = (await tgGetPlayer(String(l.sellerId))) || tgBlankPlayer(String(l.sellerId), now);
     tgMoskSync(sp);
     const taxPct = tgMoskTaxPct(sp);
@@ -13882,6 +13915,10 @@ async function tgStarsProcessPayment(ev) {
   }
   try {
     rec.detail = await tgStarsApplyCredit(rec.uid, rec.product, inv, chargeId);
+    /* GG-1391C3: a direct sale ends every open OFFER on the
+       listing — escrows refunded (no-op for non-board
+       products; see tgOfferRefundListing). */
+    try { if (rec.detail && rec.detail.listingId) await tgOfferRefundListing(rec.detail.kind === 'p2p' ? 'fight' : rec.detail.kind, rec.detail.listingId, 'listing_sold'); } catch (e) { /* offers never break a settled sale */ }
   } catch (e) {
     rec.status = 'credit_failed';
     rec.error = String((e && e.message) || e).slice(0, 200);
@@ -16986,6 +17023,9 @@ async function tgMarketSettle(l, fresh) {
          independently of the commission's claim. */
       await tgRefEarnAccrue({ id: 'p2p:' + l.id, currency: 'stars', stars: Math.floor(Number(l.priceStars) || 0), product: 'p2p:' + l.id, buyerId: String(l.buyerId || '') });
     }
+    /* GG-1391C3: an accepted OFFER behind this sale closes
+       as settled (the escrow WAS the payment). */
+    try { await tgOfferFighterTerminal(l); } catch (e) { /* offers never break a settled sale */ }
     return l;
   }
   if (Date.now() - Number(l.paidAt || 0) > TG_P2P_TRANSFER_MS) {
@@ -16998,6 +17038,10 @@ async function tgMarketSettle(l, fresh) {
       l.refundedAt = Date.now();
       await tgMarketSave(l);
     }
+    /* GG-1391C3: an accepted OFFER behind this sale refunds
+       from its escrow instead (its chargeId is 'offer:…',
+       never 'bal_…', so the branch above never double-pays). */
+    try { await tgOfferFighterTerminal(l); } catch (e) { /* offers never break a settle sweep */ }
     return l;
   }
   return l;
@@ -17018,6 +17062,268 @@ async function tgMarketSettleFor(uid) {
       }
     }
   } catch (e) { /* settlement never breaks a state load */ }
+}
+
+/* ================= GG-1391C3 — P2P OFFERS =================
+   A GENERIC offer layer over every player-to-player board
+   (Goliath's spec: "En todos los artículos que están en
+   venta agrega la función de oferta. Se desbloquea al
+   nivel 20. Oferta: el jugador oferta sobre un artículo de
+   la tienda, el owner acepta y se produce el pago como si
+   fuera una venta normal."). One engine, seven boards —
+   fighters (fight), moskito lots (mosk), arenas (arena),
+   huevas lots (huevas), boosts incl. scales (boost), Dios
+   Sapo pieces (dios), cosmetics (cosm).
+
+   Rules (the defaults reported to Goliath):
+   - Making an offer needs LEVEL 20+ (tgXpGate; legacy
+     players pass, as everywhere). Receiving has no gate.
+   - The amount is a custom number of the listing's own
+     currency. Every board settles in internal Stars today
+     (fighter GRAM listings exist but their purchase path is
+     paused — the board's own Quote refuses them, and the
+     offer layer inherits that refusal verbatim), so offers
+     are Stars amounts, min 1, above or below the ask.
+   - ESCROW AT OFFER TIME: the amount leaves the offerer's
+     Stars balance the moment the offer is placed and sits
+     in the offer record (tg:offer:<id>) until it settles
+     or refunds. Exactly-once everywhere: the create is
+     claim-guarded (offernew:<uid>:<offerKey>), every
+     refund is claim-guarded (offerx:<id>:refund), and the
+     accept flips the offer open -> accepted BEFORE it
+     settles, so a double accept can never pay twice.
+   - One active offer per (player, listing): a new offer on
+     the same listing REFUNDS the old one first
+     (replace-with-refund).
+   - Offers expire after 48 h -> full refund. Expiry and
+     dead listings settle LAZILY (on the owner's/buyer's
+     reads, on the market face, and on every board touch
+     through the hooks below). A listing sold directly or
+     delisted refunds every open offer on it (hooks at both
+     tgStarsApplyCredit call sites and at every board's
+     cancel action).
+   - ACCEPT = NORMAL SALE: the accept runs the board's own
+     settlement — tgStarsApplyCredit with the offer amount
+     as inv.offerPriceStars (see tgSalePriceOf) — so the
+     seller's net, the board tax and its split, the market
+     announcements and (for fighters) the two-phase NFT
+     transfer settle are computed on the offer amount
+     exactly as a board sale at that price. Nothing about
+     any board's math is forked.
+   - Board buy-eligibility is re-checked at accept time
+     through the board's own Quote for the BUYER: if the
+     buyer no longer qualifies, the accept refuses and the
+     offer STAYS OPEN (escrow untouched) until it expires
+     or the buyer qualifies again.
+   - DMs ride the direct Bot API (the tgMarketSaleDm
+     pattern, claim-guarded per kind): the seller on a new
+     offer, the buyer on accept / reject / expire. bot.py
+     is untouched. */
+const TG_OFFER_LEVEL = 20;
+const TG_OFFER_TTL_MS = 48 * 60 * 60 * 1000;
+
+async function tgOfferGet(id) {
+  if (!id) return null;
+  try {
+    const out = await packPipeline([['GET', tgKey('offer:' + id)]]);
+    const raw = out && out[0] && out[0].result;
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+async function tgOfferSave(o) {
+  if (!o || !o.id) return;
+  await packPipeline([['SET', tgKey('offer:' + o.id), JSON.stringify(o)]]);
+}
+async function tgOfferAll() {
+  const keys = [];
+  const seen = new Set();
+  let cursor = '0';
+  for (let page = 0; page < 100; page++) {
+    const out = await packPipeline([['SCAN', cursor, 'MATCH', tgKey('offer:*'), 'COUNT', '500']]);
+    const r = (out && out[0] && out[0].result) || [];
+    cursor = String(r[0] || '0');
+    if (Array.isArray(r[1])) for (const k of r[1]) { if (!seen.has(k)) { seen.add(k); keys.push(k); } }
+    if (cursor === '0') break;
+  }
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const out = await packPipeline(batch.map((k) => ['GET', k]));
+    for (let j = 0; j < out.length; j++) {
+      const raw = out[j] && out[j].result;
+      if (!raw) continue;
+      try { rows.push(JSON.parse(raw)); } catch (e) { /* a corrupt record never breaks the layer */ }
+    }
+  }
+  return rows;
+}
+/* The seven boards behind one shape: how to load a listing,
+   who its seller is, its sale product id, its own Quote
+   (the eligibility + price oracle every direct buy runs),
+   its ask and a display label. */
+function tgOfferBoardDef(board) {
+  switch (String(board || '')) {
+    case 'fight': return { get: (id) => tgMarketGet(id), sellerOf: (l) => l.sellerTgId, productOf: (id) => 'p2p:' + id, quote: (u, pr) => tgP2pQuote(u, pr), askOf: (l) => Math.floor(Number(l.priceStars) || 0), labelOf: (l) => String(l.name || 'Frog Fighter') + ' #' + Math.floor(Number(l.index) || 0) };
+    case 'mosk': return { get: (id) => tgMoskMktGet(id), sellerOf: (l) => l.sellerId, productOf: (id) => 'mosk:' + id, quote: (u, pr) => tgMoskQuote(u, pr), askOf: (l) => Math.floor(Number(l.totalStars) || 0), labelOf: (l) => Math.floor(Number(l.qty) || 0) + ' 🦟 ' + String(l.type || '') };
+    case 'arena': return { get: (id) => tgArenaGet(id), sellerOf: (l) => l.sellerId, productOf: (id) => 'arena:' + id, quote: (u, pr) => tgArenaQuote(u, pr), askOf: (l) => Math.floor(Number(l.priceStars) || 0), labelOf: (l) => '🏟️ Arena #' + Math.floor(Number(l.bgId) || 0) };
+    case 'huevas': return { get: (id) => tgHuevasGet(id), sellerOf: (l) => l.sellerId, productOf: (id) => 'huevas:' + id, quote: (u, pr) => tgHuevasQuote(u, pr), askOf: (l) => Math.floor(Number(l.totalStars) || 0), labelOf: (l) => Math.floor(Number(l.qty) || 0) + ' 🥚' };
+    case 'boost': return { get: (id) => tgBoostMktGet(id), sellerOf: (l) => l.sellerId, productOf: (id) => 'boost:' + id, quote: (u, pr) => tgBoostQuote(u, pr), askOf: (l) => Math.floor(Number(l.priceStars) || 0), labelOf: (l) => '⚡ ' + String(l.code || '') + (l.coll === 'ffbp' ? ' 👑' : '') };
+    case 'dios': return { get: (id) => tgDiosMktGet(id), sellerOf: (l) => l.sellerId, productOf: (id) => 'dios:' + id, quote: (u, pr) => tgDiosQuote(u, pr), askOf: (l) => Math.floor(Number(l.priceStars) || 0), labelOf: (l) => '🧩 Dios Sapo #' + Math.floor(Number(l.piece) || 0) };
+    case 'cosm': return { get: (id) => tgCosmMktGet(id), sellerOf: (l) => l.sellerId, productOf: (id) => 'cosm:' + id, quote: (u, pr) => tgCosmQuote(u, pr), askOf: (l) => Math.floor(Number(l.priceStars) || 0), labelOf: (l) => { const it = tgCosmOf(l.itemId); return '🎨 ' + String((it && (it.name || it.id)) || l.itemId || ''); } };
+    default: return null;
+  }
+}
+function tgOfferView(o) {
+  if (!o) return null;
+  return {
+    id: String(o.id || ''), board: String(o.board || ''), listingId: String(o.listingId || ''),
+    label: String(o.label || ''), amount: Math.floor(Number(o.amount) || 0), ask: Math.floor(Number(o.ask) || 0),
+    status: String(o.status || ''), created: Math.floor(Number(o.created) || 0), expiresAt: Math.floor(Number(o.expiresAt) || 0),
+    buyerId: String(o.buyerId || ''), buyerName: String(o.buyerName || ''), sellerId: String(o.sellerId || ''),
+  };
+}
+/* The refund: the escrow returns to the offerer's Stars
+   balance EXACTLY ONCE (the offerx claim is the guard —
+   only its winner pays), and the offer lands on its
+   terminal status in the same breath. Callable from open
+   and from accepted (a fighter sale that expired). */
+async function tgOfferRefund(o, endStatus, reason) {
+  if (!o || (o.status !== 'open' && o.status !== 'accepted')) return false;
+  const claim = await packPipeline([['SET', tgKey('offerx:' + o.id + ':refund'), '1', 'NX']]);
+  if (!claim || !claim[0] || claim[0].result !== 'OK') return false;
+  await tgStarsBalanceCredit(String(o.buyerId), Math.floor(Number(o.amount) || 0));
+  o.status = String(endStatus || 'refunded');
+  o.endReason = String(reason || '');
+  o.endedAt = Date.now();
+  await tgOfferSave(o);
+  return true;
+}
+/* Every open offer on one listing refunds (a direct sale,
+   a delist, or another offer's accept ended it). */
+async function tgOfferRefundListing(board, listingId, reason, exceptId) {
+  const all = await tgOfferAll();
+  for (const o of all) {
+    if (!o || o.status !== 'open') continue;
+    if (String(o.board) !== String(board) || String(o.listingId) !== String(listingId)) continue;
+    if (exceptId && String(o.id) === String(exceptId)) continue;
+    try { await tgOfferRefund(o, 'refunded', reason || 'listing_gone'); } catch (e) { /* one bad row never blocks the rest */ }
+  }
+}
+/* Lazy settle for one offer: expiry refund, dead-listing
+   refund, and the fighter two-phase tail (an accepted
+   fighter offer follows its listing to settled/refunded). */
+async function tgOfferLazy(o, now) {
+  if (!o) return o;
+  now = now || Date.now();
+  if (o.status === 'open') {
+    if (now >= Number(o.expiresAt || 0)) {
+      if (await tgOfferRefund(o, 'expired', 'expired')) { try { await tgOfferDm(o, 'expired'); } catch (e) { /* best effort */ } }
+      return o;
+    }
+    const def = tgOfferBoardDef(o.board);
+    const l = def ? await def.get(String(o.listingId)) : null;
+    if (!l || l.status !== 'live') await tgOfferRefund(o, 'refunded', 'listing_gone');
+    return o;
+  }
+  if (o.status === 'accepted' && o.board === 'fight') {
+    const l = await tgMarketGet(String(o.listingId));
+    if (l && l.status === 'completed') {
+      o.status = 'settled'; o.settledAt = Date.now(); await tgOfferSave(o);
+    } else if (l && l.status === 'expired_refundable') {
+      await tgOfferRefund(o, 'refunded', 'sale_expired');
+    }
+  }
+  return o;
+}
+/* Lazy-settle every offer that touches one player; returns
+   the player's offers (fresh copies) for the inbox views. */
+async function tgOfferSweepUid(uid) {
+  const all = await tgOfferAll();
+  const mine = [];
+  const now = Date.now();
+  for (const o of all) {
+    if (!o) continue;
+    if (String(o.buyerId) !== String(uid) && String(o.sellerId) !== String(uid)) continue;
+    mine.push(await tgOfferLazy(o, now));
+  }
+  return mine;
+}
+/* The market-face counts (the 📨 row badge + the Ofertar
+   gate), computed on the tgPublic path like the other
+   faces: a sweep first, so the counts never show an offer
+   that has already expired or died. */
+async function tgOfferFace(p) {
+  let received = 0, made = 0;
+  try {
+    const mine = await tgOfferSweepUid(String(p.id));
+    for (const o of mine) {
+      if (o.status !== 'open' && o.status !== 'accepted') continue;
+      if (String(o.sellerId) === String(p.id)) received++;
+      if (String(o.buyerId) === String(p.id)) made++;
+    }
+  } catch (e) { /* the face never breaks a state load */ }
+  return { canOffer: tgXpGate(p, TG_OFFER_LEVEL) === 0, received, made };
+}
+/* A fighter listing an accepted offer rides on reaches its
+   terminal state inside tgMarketSettle: completed closes
+   the offer as settled (and flips its parity payments
+   record), expired refunds the escrow (the settle's own
+   balance refund never fires for offers — their chargeId
+   is 'offer:…', not 'bal_…'). */
+async function tgOfferFighterTerminal(l) {
+  if (!l || !l.offerId) return;
+  const o = await tgOfferGet(String(l.offerId));
+  if (!o || o.status !== 'accepted') return;
+  if (l.status === 'completed') {
+    o.status = 'settled'; o.settledAt = Date.now(); await tgOfferSave(o);
+    try {
+      const out = await packPipeline([['GET', tgKey('payments:offer:' + o.id)]]);
+      const raw = out && out[0] && out[0].result;
+      if (raw) { const rec = JSON.parse(raw); rec.status = 'balance_paid'; await packPipeline([['SET', tgKey('payments:offer:' + o.id), JSON.stringify(rec)]]); }
+    } catch (e) { /* the parity record is bookkeeping only */ }
+    try { await tgOfferDm(o, 'completed'); } catch (e) { /* best effort */ }
+  } else if (l.status === 'expired_refundable') {
+    if (await tgOfferRefund(o, 'refunded', 'sale_expired')) { try { await tgOfferDm(o, 'sale_expired'); } catch (e) { /* best effort */ } }
+  }
+}
+/* The offer DMs — the tgMarketSaleDm pattern: a direct Bot
+   API send, claim-guarded per (offer, kind) so no event
+   ever notifies twice, best-effort (a failed DM never
+   un-pays anything). Bilingual ES/EN like the sale DMs. */
+async function tgOfferDm(o, kind) {
+  const token = tgPvpBotToken();
+  if (!token || !o) return;
+  const toSeller = kind === 'new';
+  const target = toSeller ? String(o.sellerId || '') : String(o.buyerId || '');
+  if (!target) return;
+  const claim = await packPipeline([['SET', tgKey('offerdm:' + o.id + ':' + kind), '1', 'NX']]);
+  if (!claim || !claim[0] || claim[0].result !== 'OK') return;
+  const amt = Math.floor(Number(o.amount) || 0);
+  const ask = Math.floor(Number(o.ask) || 0);
+  const label = String(o.label || '');
+  const texts = {
+    new: '🤝 ¡Nueva oferta! / New offer!\n' + label + '\nOferta / Offer: ' + amt + ' ⭐ (precio / asking: ' + ask + ' ⭐)\nDe / From: ' + String(o.buyerName || '') + '\nTienes 48 h para aceptar o rechazarla: Mercado → 📨 Ofertas. / You have 48 h to accept or decline it: Market → 📨 Offers.',
+    accepted: '✅ ¡Oferta aceptada! / Offer accepted!\n' + label + ' — ' + amt + ' ⭐\nEl artículo ya es tuyo. / The item is yours now.',
+    accepted_pending: '✅ ¡Oferta aceptada! / Offer accepted!\n' + label + ' — ' + amt + ' ⭐\nEl vendedor debe enviarte el NFT para completar la venta. / The seller must send you the NFT to complete the sale.',
+    completed: '👑 ¡Venta completada! / Sale completed!\n' + label + ' — ' + amt + ' ⭐\nYa es tuyo. / It is yours now.',
+    rejected: '❌ Oferta rechazada / Offer declined\n' + label + ' — ' + amt + ' ⭐\nTus ⭐ volvieron a tu saldo. / Your ⭐ are back in your balance.',
+    expired: '⌛ Oferta expirada / Offer expired\n' + label + ' — ' + amt + ' ⭐\nTus ⭐ volvieron a tu saldo. / Your ⭐ are back in your balance.',
+    sale_expired: '⌛ La transferencia no se completó / The transfer never completed\n' + label + ' — ' + amt + ' ⭐\nTus ⭐ volvieron a tu saldo. / Your ⭐ are back in your balance.',
+  };
+  const text = texts[kind];
+  if (!text) return;
+  try {
+    const apiBase = process.env.TG_API_BASE || 'https://api.telegram.org';
+    await fetch(apiBase + '/bot' + token + '/sendMessage', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: Number(target),
+        text,
+        reply_markup: { inline_keyboard: [[{ text: '🐸 Frog Fight', web_app: { url: TG_GAME_URL + '?startapp=market&v=' + TG_PVP_BUILD } }]] },
+      }),
+    });
+  } catch (e) { /* best effort */ }
 }
 
 /* ---- month-end payouts (GG-CF311C) ----
@@ -18752,6 +19058,7 @@ async function tgPublic(p, s, xUrl) {
     titleCatalog: TG_TITLES,
     champ: tgChampView(p, pricesNow), /* GG-BF2987: LA TIENDA DEL CAMPEÓN's face — the six items with live mixed prices + the caller's held cave-protection charges; the champ sheet renders from it */
     fighterNicks: tgNicksView(p),
+    offers: await tgOfferFace(p), /* GG-1391C3: the 📨 inbox counts + the level-20 Ofertar gate */
     /* GG-D907D5 batch 2: the UTILITY huevas prices + faces —
        the cave-protection price, the chest-reroll price with
        its armed flag, and the huevas→madera rate with today's
@@ -21991,7 +22298,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'listwarn1-1';
+const TG_PVP_BUILD = 'offer1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -25157,6 +25464,10 @@ export async function tgHandler(req, res) {
       let detail = null;
       try {
         detail = await tgStarsApplyCredit(uid, product, invCtx, recId);
+        /* GG-1391C3: a direct sale ends every open OFFER on
+           the listing — escrows refunded (see
+           tgOfferRefundListing). */
+        try { if (detail && detail.listingId) await tgOfferRefundListing(detail.kind === 'p2p' ? 'fight' : detail.kind, detail.listingId, 'listing_sold'); } catch (e) { /* offers never break a settled sale */ }
       } catch (e) {
         /* The credit failed AFTER the debit: refund the debit
            in full and keep the failed record for review. */
@@ -26522,6 +26833,168 @@ export async function tgHandler(req, res) {
        public board already shows live only). The records
        themselves stay in the store untouched: the settle /
        verify / refund machinery still reads them. */
+    /* GG-1391C3: place an offer on any P2P listing. The
+       amount leaves the offerer's Stars balance NOW (the
+       escrow lives in the offer record); making one needs
+       level 20+ and the board's own buy eligibility (its
+       Quote). One active offer per (player, listing) — a
+       new one refunds the old first. */
+    if (action === 'tgOfferCreate') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'test mode', code: 'test_mode' });
+      const now = Date.now();
+      const prices = await tgGetPrices();
+      const board = String(body.board || '');
+      const def = tgOfferBoardDef(board);
+      const listingId = String(body.listingId || '');
+      const amount = Math.floor(Number(body.amount) || 0);
+      const offerKey = String(body.offerKey || '');
+      if (!def || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(listingId)) return res.status(400).json({ ok: false, error: 'bad listing', code: 'bad_listing' });
+      if (!(amount >= 1 && amount <= 1000000)) return res.status(400).json({ ok: false, error: 'bad amount', code: 'bad_amount' });
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(offerKey)) return res.status(400).json({ ok: false, error: 'bad offer key', code: 'bad_offer_key' });
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const gate = tgXpGate(p, TG_OFFER_LEVEL);
+      if (gate) return res.status(200).json({ ok: false, tg: true, error: 'locked', code: 'locked', need: gate, level: tgXpEffLevel(p) });
+      const l = await def.get(listingId);
+      if (!l || l.status !== 'live') return res.status(404).json({ ok: false, error: 'not found', code: 'not_live' });
+      const sellerId = String(def.sellerOf(l) || '');
+      if (!sellerId || sellerId === String(uid)) return res.status(409).json({ ok: false, error: 'own listing', code: 'own_listing' });
+      const q = await def.quote(uid, def.productOf(listingId));
+      if (!q || q.error) return res.status((q && q.status) || 409).json({ ok: false, error: (q && q.error) || 'not eligible', code: (q && q.code) || 'not_eligible' });
+      const claim = await packPipeline([['SET', tgKey('offernew:' + uid + ':' + offerKey), '1', 'NX']]);
+      if (!claim || !claim[0] || claim[0].result !== 'OK') return res.status(409).json({ ok: false, error: 'duplicate', code: 'duplicate' });
+      const all = await tgOfferAll();
+      let old = null;
+      for (const o of all) { if (o && o.status === 'open' && String(o.buyerId) === String(uid) && o.board === board && String(o.listingId) === listingId) { old = o; break; } }
+      p = (await tgGetPlayer(uid)) || p;
+      const have = Math.floor(Number(p.stars) || 0) + (old ? Math.floor(Number(old.amount) || 0) : 0);
+      if (amount > have) {
+        await packPipeline([['DEL', tgKey('offernew:' + uid + ':' + offerKey)]]);
+        return res.status(409).json({ ok: false, error: 'insufficient stars', code: 'insufficient' });
+      }
+      if (old) await tgOfferRefund(old, 'refunded', 'replaced');
+      p = (await tgGetPlayer(uid)) || p;
+      p.stars = Math.max(0, Math.floor(Number(p.stars) || 0)) - amount;
+      await tgSavePlayer(p);
+      const o = {
+        id: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        board, listingId, sellerId, buyerId: String(uid), buyerName: String(p.name || ''),
+        amount, ask: def.askOf(l), label: def.labelOf(l),
+        status: 'open', created: now, expiresAt: now + TG_OFFER_TTL_MS,
+      };
+      await tgOfferSave(o);
+      try { await tgOfferDm(o, 'new'); } catch (e) { /* best effort */ }
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ok: true, tg: true, offer: tgOfferView(o), state: tgPublic(p, s, prices) });
+    }
+    /* GG-1391C3: the owner accepts — the sale settles
+       through the board's OWN path (tgStarsApplyCredit with
+       the offer price), so every figure matches a direct
+       sale at that price. The open -> accepted flip lands
+       BEFORE the settle, so a double accept pays once. If
+       the settle itself throws, the offer reopens with its
+       escrow untouched. If the buyer no longer qualifies
+       (the board Quote re-run), the accept refuses and the
+       offer STAYS OPEN. */
+    if (action === 'tgOfferAccept') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'test mode', code: 'test_mode' });
+      const now = Date.now();
+      const prices = await tgGetPrices();
+      let o = await tgOfferGet(String(body.offerId || ''));
+      if (!o || String(o.sellerId) !== String(uid)) return res.status(404).json({ ok: false, error: 'not found' });
+      o = await tgOfferLazy(o, now);
+      if (o.status !== 'open') return res.status(409).json({ ok: false, error: 'offer not open', code: 'not_open', status: o.status });
+      const def = tgOfferBoardDef(o.board);
+      const l = def ? await def.get(String(o.listingId)) : null;
+      if (!def || !l || l.status !== 'live') {
+        await tgOfferRefund(o, 'refunded', 'listing_gone');
+        return res.status(409).json({ ok: false, error: 'listing gone', code: 'listing_gone' });
+      }
+      const q = await def.quote(String(o.buyerId), def.productOf(String(o.listingId)));
+      if (!q || q.error) return res.status(409).json({ ok: false, error: 'buyer no longer qualifies', code: 'buyer_unqualified', detail: String((q && (q.code || q.error)) || '') });
+      o.status = 'accepted'; o.acceptedAt = now; await tgOfferSave(o);
+      const product = def.productOf(String(o.listingId));
+      const amt = Math.floor(Number(o.amount) || 0);
+      const inv = { product, uid: String(o.buyerId), status: 'balance', stars: amt, offerPriceStars: amt, offerId: String(o.id) };
+      let credited = null;
+      try {
+        credited = await tgStarsApplyCredit(String(o.buyerId), product, inv, 'offer:' + o.id);
+      } catch (e) {
+        o.status = 'open'; o.acceptedAt = 0; await tgOfferSave(o);
+        return res.status(502).json({ ok: false, error: 'settle failed', code: 'settle_failed' });
+      }
+      try {
+        await packPipeline([['SET', tgKey('payments:offer:' + o.id), JSON.stringify({
+          chargeId: 'offer:' + o.id, uid: String(o.buyerId), product, stars: amt, currency: 'XTR',
+          status: o.board === 'fight' ? 'offer_pending_transfer' : 'balance_paid', via: 'offer', offerId: String(o.id), at: now,
+        })]]);
+      } catch (e) { /* the parity record is bookkeeping only */ }
+      try {
+        const dk = { p2p: 'p2p', mosk: 'mosk', huevas: 'huevas', arena: 'arena', boost: 'boost', dios: 'dios', cosm: 'cosm' }[credited && credited.kind];
+        if (dk) await tgDiosDropTryUid(String(o.buyerId), dk, String((credited && credited.listingId) || o.listingId));
+      } catch (e) { /* a drop roll never breaks a settled sale */ }
+      if (o.board === 'fight') {
+        /* Two-phase: the offer stays 'accepted' until the
+           NFT transfer verifies (tgOfferFighterTerminal /
+           the lazy path close it). */
+        try { await tgOfferDm(o, 'accepted_pending'); } catch (e) { /* best effort */ }
+      } else {
+        o.status = 'settled'; o.settledAt = Date.now(); await tgOfferSave(o);
+        try { await tgOfferDm(o, 'accepted'); } catch (e) { /* best effort */ }
+      }
+      try { await tgOfferRefundListing(o.board, String(o.listingId), 'listing_sold', String(o.id)); } catch (e) { /* the sale already landed */ }
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ok: true, tg: true, offer: tgOfferView(o), state: tgPublic(p, s, prices) });
+    }
+    /* GG-1391C3: the owner declines — full escrow refund. */
+    if (action === 'tgOfferReject') {
+      const now = Date.now();
+      const prices = await tgGetPrices();
+      let o = await tgOfferGet(String(body.offerId || ''));
+      if (!o || String(o.sellerId) !== String(uid)) return res.status(404).json({ ok: false, error: 'not found' });
+      o = await tgOfferLazy(o, now);
+      if (o.status !== 'open') return res.status(409).json({ ok: false, error: 'offer not open', code: 'not_open', status: o.status });
+      await tgOfferRefund(o, 'rejected', '');
+      try { await tgOfferDm(o, 'rejected'); } catch (e) { /* best effort */ }
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ok: true, tg: true, offer: tgOfferView(o), state: tgPublic(p, s, prices) });
+    }
+    /* GG-1391C3: the offerer withdraws — full escrow
+       refund. (An accepted fighter offer is a sale in
+       motion and can no longer be withdrawn.) */
+    if (action === 'tgOfferCancel') {
+      const now = Date.now();
+      const prices = await tgGetPrices();
+      let o = await tgOfferGet(String(body.offerId || ''));
+      if (!o || String(o.buyerId) !== String(uid)) return res.status(404).json({ ok: false, error: 'not found' });
+      o = await tgOfferLazy(o, now);
+      if (o.status !== 'open') return res.status(409).json({ ok: false, error: 'offer not open', code: 'not_open', status: o.status });
+      await tgOfferRefund(o, 'refunded', 'withdrawn');
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ok: true, tg: true, offer: tgOfferView(o), state: tgPublic(p, s, prices) });
+    }
+    /* GG-1391C3: the offers inbox — offers I made and
+       offers on my listings, lazy-settled on read. */
+    if (action === 'tgOfferMine') {
+      const now = Date.now();
+      const prices = await tgGetPrices();
+      const mine = await tgOfferSweepUid(uid);
+      const made = [], received = [];
+      for (const o of mine) {
+        const v = tgOfferView(o);
+        if (!v) continue;
+        if (String(o.buyerId) === String(uid)) made.push(v);
+        if (String(o.sellerId) === String(uid)) received.push(v);
+      }
+      made.sort((a, b) => b.created - a.created);
+      received.sort((a, b) => b.created - a.created);
+      let p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ok: true, tg: true, made: made.slice(0, 60), received: received.slice(0, 60), canOffer: tgXpGate(p, TG_OFFER_LEVEL) === 0, level: tgXpEffLevel(p), state: tgPublic(p, s, prices) });
+    }
     if (action === 'tgMarketMine') {
       await tgMarketSettleFor(uid);
       const all = await tgMarketAll();
@@ -26597,6 +27070,7 @@ export async function tgHandler(req, res) {
       }
       l.status = 'cancelled';
       await packPipeline([['SET', tgKey('market:listing:' + id), JSON.stringify(l)]]);
+      try { await tgOfferRefundListing('fight', id, 'listing_delisted'); } catch (e) { /* GG-1391C3: delisting refunds open offers */ }
       return res.status(200).json({ ok: true, tg: true, id });
     }
 
@@ -26932,6 +27406,7 @@ export async function tgHandler(req, res) {
       l.status = 'cancelled';
       l.cancelledAt = now;
       await tgCosmMktSave(l);
+      try { await tgOfferRefundListing('cosm', String(l.id), 'listing_delisted'); } catch (e) { /* GG-1391C3 */ }
       const s = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s, '')), listing: tgCosmMktMineView(l) });
     }
@@ -27676,6 +28151,7 @@ export async function tgHandler(req, res) {
       l.status = 'cancelled';
       l.cancelledAt = now;
       await tgMoskMktSave(l);
+      try { await tgOfferRefundListing('mosk', String(l.id), 'listing_delisted'); } catch (e) { /* GG-1391C3 */ }
       const s = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s, '')), listing: tgMoskMktPublic(l) });
     }
@@ -27784,6 +28260,7 @@ export async function tgHandler(req, res) {
       l.status = 'cancelled';
       l.cancelledAt = now;
       await tgHuevasSave(l);
+      try { await tgOfferRefundListing('huevas', String(l.id), 'listing_delisted'); } catch (e) { /* GG-1391C3 */ }
       const s = await tgGetState(uid);
       return res.status(200).json({ ...tgPublic(p, s, prices), ok: true, listing: tgHuevasPublic(l) });
     }
@@ -27899,6 +28376,7 @@ export async function tgHandler(req, res) {
       l.status = 'cancelled';
       l.cancelledAt = now;
       await tgArenaSave(l);
+      try { await tgOfferRefundListing('arena', String(l.id), 'listing_delisted'); } catch (e) { /* GG-1391C3 */ }
       const s = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s, '')), listing: tgArenaPublic(l) });
     }
@@ -28045,6 +28523,7 @@ export async function tgHandler(req, res) {
       l.status = 'cancelled';
       l.cancelledAt = now;
       await tgBoostMktSave(l);
+      try { await tgOfferRefundListing('boost', String(l.id), 'listing_delisted'); } catch (e) { /* GG-1391C3 */ }
       const s = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s, '')), listing: tgBoostMktMineView(l) });
     }
@@ -28271,6 +28750,7 @@ export async function tgHandler(req, res) {
       l.status = 'cancelled';
       l.cancelledAt = now;
       await tgDiosMktSave(l);
+      try { await tgOfferRefundListing('dios', String(l.id), 'listing_delisted'); } catch (e) { /* GG-1391C3 */ }
       const s = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s, '')), listing: tgDiosMktMineView(l) });
     }
