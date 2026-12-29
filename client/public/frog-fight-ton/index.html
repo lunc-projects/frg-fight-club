@@ -348,7 +348,7 @@ h1.gameTitle{margin:2px 0 0;font-size:33px;font-weight:800;line-height:1.05;text
 html[dir="rtl"] .subTitle,html[dir="rtl"] .ffSetHead > b,html[dir="rtl"] .ffmsHead,html[dir="rtl"] .ffGuideSec,html[dir="rtl"] .rankTitle,html[dir="rtl"] .ffsTitle,html[dir="rtl"] h1.gameTitle,html[dir="rtl"] .topTitle b,html[dir="rtl"] .topTitle small,html[dir="rtl"] .msTitle,html[dir="rtl"] .ffcfxSignTitle{font-family:'Segoe UI',Tahoma,Arial,sans-serif;}
 html[dir="rtl"] #tgConnPill{right:auto;left:10px;}
 html[dir="rtl"] #tgMainBubble{right:auto;left:12px;}
-html[dir="rtl"] #tgMoskFloat,html[dir="rtl"] #tgAlchFloat{right:auto;left:12px;}
+html[dir="rtl"] #tgMoskFloat,html[dir="rtl"] #tgAlchFloat,html[dir="rtl"] #tgMissFloat{right:auto;left:12px;}
 html[dir="rtl"] #tgMoskBtnBadge,html[dir="rtl"] #tgMainBubbleLvl{right:auto;left:-6px;}
 html[dir="rtl"] #tonWalletBox,html[dir="rtl"] .ffStatBars,html[dir="rtl"] .nftItem,html[dir="rtl"] #pvpSparList .sparRow,html[dir="rtl"] .ffcfxItem,html[dir="rtl"] .tgMktCatRow,html[dir="rtl"] .tgMktCard,html[dir="rtl"] .ffbFolder,html[dir="rtl"] #tgDiosWalletRow{text-align:right;}
 .heroArt{font-size:64px;text-align:center;line-height:1.1;filter:drop-shadow(0 0 20px rgba(23,214,124,.35)) drop-shadow(0 6px 10px rgba(0,0,0,.6));}
@@ -685,8 +685,25 @@ body.playing .topbar{display:none;}
    down one slot — the MAIN FROG bubble (62px) now rides on
    top at 54px, moskitos at 122px, the witch at 190px. */
 #tgAlchFloat{position:fixed;top:calc(190px + env(safe-area-inset-top,0px));right:12px;z-index:280;display:none}
-#tgAlchBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid #b07fe8;background:radial-gradient(circle at 35% 30%,#3a2c4a,#1a122a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:block}
+#tgAlchBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#3a2c4a,#1a122a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:block}
 #tgAlchBtnImg{width:100%;height:100%;object-fit:cover;display:block;border-radius:11px}
+/* GG-AEE5C2 (Goliath): the FOURTH tile of the right-edge
+   stack — 🎯 daily missions, parked one slot below the
+   Frogwitch (190px + 68px pitch), same 60px rounded-square
+   treatment as its three siblings (the GG-52FD98 border
+   above trades its purple for the stack's shared gold so
+   all four tiles read as one set). The stack module keeps
+   the wrapper on the Home + Wallet views; the tap rides
+   __bnavGo('events') and scrolls #ffmCard into view with a
+   brief highlight. The red dot mirrors the missions board's
+   own claimable state (a claim button ffmsRender left
+   enabled on a visible row) — no extra server call. */
+#tgMissFloat{position:fixed;top:calc(258px + env(safe-area-inset-top,0px));right:12px;z-index:280;display:none}
+#tgMissBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#2c4a33,#122a1a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1}
+#tgMissDot{position:absolute;right:-5px;top:-5px;width:14px;height:14px;border-radius:50%;background:#ff5252;border:2px solid #0b2013;box-shadow:0 2px 6px rgba(0,0,0,.5);display:none}
+#tgMissDot.on{display:block}
+#ffmCard{transition:outline-color .3s ease,box-shadow .3s ease}
+#ffmCard.tgMissHi{outline:3px solid #ffd54a;outline-offset:2px;box-shadow:0 0 0 6px rgba(255,213,74,.22),0 0 26px rgba(255,213,74,.45)}
 #tgAlchSheet{position:fixed;inset:0;z-index:445;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #tgAlchSheet.open{display:flex}
 /* GG-2B99AB (Goliath): the Frogwitch card's background is now
@@ -1156,7 +1173,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.99';
+window.GAME_VERSION = '1.0.100';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1587,11 +1604,17 @@ body.playing #tgIslandChip{display:none!important}
    GG-3C03B0 (Goliath): the bubble leaves the bottom-left
    corner and heads the RIGHT-EDGE COLUMN — it sits at the
    top slot (54px) ABOVE the moskitos float (122px) and the
-   Frogwitch float (190px), all three right:12px aligned. */
-#tgMainBubble{position:fixed;right:12px;top:calc(54px + env(safe-area-inset-top,0px));z-index:390;width:62px;height:62px;border-radius:50%;border:2px solid rgba(232,193,90,.85);background:#0b2013;padding:0;cursor:pointer;box-shadow:0 10px 24px rgba(0,0,0,.6);display:none}
-#tgMainBubble.show{display:block}
+   Frogwitch float (190px), all three right:12px aligned.
+   GG-AEE5C2 (Goliath): the column becomes ONE uniform stack
+   of rounded-SQUARE tiles — this bubble drops its circle for
+   the twins' 60px / radius-14 / gold-border / same-shadow
+   treatment, and its display is gated by body.tgStackOn (the
+   GG-AEE5C2 stack module: the stack rides the Home and
+   Wallet views only, menu up, never mid-fight). */
+#tgMainBubble{position:fixed;right:12px;top:calc(54px + env(safe-area-inset-top,0px));z-index:390;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:#0b2013;padding:0;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.5);display:none}
+body.tgStackOn #tgMainBubble.show{display:block}
 body.playing #tgMainBubble{display:none}
-#tgMainBubble img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+#tgMainBubble img{width:100%;height:100%;border-radius:11px;object-fit:cover;display:block}
 #tgMainBubbleLvl{position:absolute;right:-6px;bottom:-6px;background:linear-gradient(180deg,#ffd54a,#e8a812);color:#231a00;font-size:11px;font-weight:900;border-radius:999px;padding:2px 7px;border:1px solid rgba(0,0,0,.35)}
 #tgMainSheet{position:fixed;inset:0;z-index:430;background:rgba(3,10,6,.82);display:none;align-items:flex-end;justify-content:center}
 #tgMainSheet.open{display:flex}
@@ -9827,7 +9850,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'solorank1-1';
+const PVP_BUILD = 'bub4-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -18005,6 +18028,17 @@ ffmsRender();
   </div>
 </div>
 
+<!-- GG-AEE5C2: the DAILY MISSIONS float — the fourth tile of
+     the right-edge stack, below the cauldron. The GG-AEE5C2
+     stack module (after the Frogwitch module) keeps it on the
+     Home + Wallet views with its siblings; its tap goes to
+     the Events view and scrolls the missions card (#ffmCard)
+     into view with a brief highlight. The dot lights when
+     the missions board has a claim waiting. -->
+<div id="tgMissFloat">
+  <button type="button" id="tgMissBtn" aria-label="Daily missions"><span aria-hidden="true">🎯</span><span id="tgMissDot"></span></button>
+</div>
+
 <!-- Payment-method choice sheet (GG-8E3204): opened by the buy
      buttons of the boost shop, the life box, the
      NEW FROG mint and (GG-A04387) the Mercado backgrounds
@@ -20546,13 +20580,17 @@ ffmsRender();
      #viewWallet is the shown view and the menu screen is up
      (never mid-fight: scrMenu hides and body.playing rises).
      Observers catch every route in: __bnavGo toggles the
-     views' .hidden, showScreen flips scrMenu's display. */
+     views' .hidden, showScreen flips scrMenu's display.
+     GG-AEE5C2: the float joins the unified right-edge stack —
+     the show rule now reads Home OR Wallet (the two views
+     the stack rides), and #viewHome gets the same observer. */
   var floatEl = document.getElementById('tgMoskFloat');
   function syncFloatVis(){
     if (!floatEl) return;
     var vw = document.getElementById('viewWallet');
+    var vh = document.getElementById('viewHome');
     var menu = document.getElementById('scrMenu');
-    var show = !!vw && !vw.classList.contains('hidden')
+    var show = !!vw && (!vw.classList.contains('hidden') || !!(vh && !vh.classList.contains('hidden')))
       && !(menu && menu.style.display === 'none')
       && !document.body.classList.contains('playing');
     floatEl.style.display = show ? 'block' : 'none';
@@ -20561,6 +20599,7 @@ ffmsRender();
   if (window.MutationObserver){
     var mo1 = new MutationObserver(syncFloatVis);
     var vwEl = document.getElementById('viewWallet'); if (vwEl) mo1.observe(vwEl, { attributes: true, attributeFilter: ['class'] });
+    var vhEl = document.getElementById('viewHome'); if (vhEl) mo1.observe(vhEl, { attributes: true, attributeFilter: ['class'] });
     var mo2 = new MutationObserver(syncFloatVis);
     var menuEl = document.getElementById('scrMenu'); if (menuEl) mo2.observe(menuEl, { attributes: true, attributeFilter: ['style', 'class'] });
     var mo3 = new MutationObserver(syncFloatVis);
@@ -20804,12 +20843,14 @@ ffmsRender();
   var closeBtn = document.getElementById('tgAlchClose');
   if (closeBtn) closeBtn.addEventListener('click', function(){ sheet.classList.remove('open'); });
   sheet.addEventListener('click', function(ev){ if (ev.target === sheet) sheet.classList.remove('open'); });
-  /* The float follows the moskito float's rule: wallet view
-     shown, menu screen up, never mid-fight. */
+  /* The float follows the moskito float's rule: a stack
+     view (Home or Wallet — GG-AEE5C2) shown, menu screen
+     up, never mid-fight. */
   function syncFloatVis(){
     var vw = document.getElementById('viewWallet');
+    var vh = document.getElementById('viewHome');
     var menu = document.getElementById('scrMenu');
-    var show = !!vw && !vw.classList.contains('hidden')
+    var show = !!vw && (!vw.classList.contains('hidden') || !!(vh && !vh.classList.contains('hidden')))
       && !(menu && menu.style.display === 'none')
       && !document.body.classList.contains('playing');
     floatEl.style.display = show ? 'block' : 'none';
@@ -20817,10 +20858,88 @@ ffmsRender();
   }
   if (window.MutationObserver){
     var vwEl2 = document.getElementById('viewWallet'); if (vwEl2) new MutationObserver(syncFloatVis).observe(vwEl2, { attributes: true, attributeFilter: ['class'] });
+    var vhEl2 = document.getElementById('viewHome'); if (vhEl2) new MutationObserver(syncFloatVis).observe(vhEl2, { attributes: true, attributeFilter: ['class'] });
     var menuEl2 = document.getElementById('scrMenu'); if (menuEl2) new MutationObserver(syncFloatVis).observe(menuEl2, { attributes: true, attributeFilter: ['style', 'class'] });
     new MutationObserver(syncFloatVis).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
   syncFloatVis();
+})();
+
+/* ===== 🧩 FLOAT STACK (GG-AEE5C2, Goliath) =====
+   "Mueve los tres burbuja flotantes para el lugar
+   seleccionado que sean igual 3 burbuja pero cuadradas de
+   forma redondeada. Incluye una 4ta burbuja con las
+   misiones diarias." — the right-edge column is ONE stack
+   of four rounded-square tiles: perfil (#tgMainBubble,
+   54px) · moskitos (#tgMoskFloat, 122px) · Frogwitch
+   (#tgAlchFloat, 190px) · 🎯 missions (#tgMissFloat,
+   258px). The moskito / Frogwitch modules keep their own
+   show rules (extended by this same build to Home OR
+   Wallet); THIS module owns the two pieces without a
+   module of their own:
+   · body.tgStackOn — the gate the main bubble's CSS reads
+     (its .show class alone used to display it on every
+     view; the stack rides Home + Wallet only);
+   · the missions tile — visibility on the twins' rule,
+     the tap (Events view + #ffmCard scroll + highlight),
+     and the claimable dot, which mirrors the missions
+     board's own verdict: a claim button ffmsRender left
+     ENABLED on a row that is not hidden. That state is
+     already on the page — no server call is added.
+   The predicate is the twins' exact one: a stack view
+   shown, the menu screen up, never body.playing (mid-
+   fight the whole stack is gone). Observers mirror the
+   twins'; the 1.5s tick matches ffmsRender's cadence so
+   the dot tracks claims and day rolls. */
+(function(){
+  'use strict';
+  var missFloat = document.getElementById('tgMissFloat');
+  var missBtn = document.getElementById('tgMissBtn');
+  var missDot = document.getElementById('tgMissDot');
+  function stackShow(){
+    var vh = document.getElementById('viewHome');
+    var vw = document.getElementById('viewWallet');
+    var menu = document.getElementById('scrMenu');
+    var onView = !!((vh && !vh.classList.contains('hidden')) || (vw && !vw.classList.contains('hidden')));
+    return onView
+      && !(menu && menu.style.display === 'none')
+      && !document.body.classList.contains('playing');
+  }
+  function claimable(){
+    var ids = ['ffmClaimBtn', 'ffmsBoostBtn', 'ffmsRefBtn'];
+    for (var i = 0; i < ids.length; i++){
+      var b = document.getElementById(ids[i]);
+      if (!b || b.disabled) continue;
+      var row = b.closest ? b.closest('.ffmsRow') : null;
+      if (row && row.style.display === 'none') continue;
+      return true;
+    }
+    return false;
+  }
+  function sync(){
+    var show = stackShow();
+    document.body.classList.toggle('tgStackOn', show);
+    if (missFloat) missFloat.style.display = show ? 'block' : 'none';
+    if (missDot) missDot.classList.toggle('on', show && claimable());
+  }
+  if (missBtn) missBtn.addEventListener('click', function(){
+    if (window.__bnavGo) window.__bnavGo('events');
+    setTimeout(function(){
+      var card = document.getElementById('ffmCard');
+      if (!card) return;
+      try { card.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { card.scrollIntoView(); }
+      card.classList.add('tgMissHi');
+      setTimeout(function(){ card.classList.remove('tgMissHi'); }, 1200);
+    }, 60);
+  });
+  if (window.MutationObserver){
+    var vhEl = document.getElementById('viewHome'); if (vhEl) new MutationObserver(sync).observe(vhEl, { attributes: true, attributeFilter: ['class'] });
+    var vwEl = document.getElementById('viewWallet'); if (vwEl) new MutationObserver(sync).observe(vwEl, { attributes: true, attributeFilter: ['class'] });
+    var menuEl = document.getElementById('scrMenu'); if (menuEl) new MutationObserver(sync).observe(menuEl, { attributes: true, attributeFilter: ['style', 'class'] });
+    new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  }
+  setInterval(sync, 1500);
+  sync();
 })();
 
 /* ===== ⚡ BOOST MARKET — P2P PLAYER BOOSTS (GG-849679, Goliath) =====
