@@ -18744,7 +18744,7 @@ async function tgPublic(p, s, xUrl) {
     cosmOwned: tgCosmOwned(p),
     cosmEquip: tgCosmEquipOf(p),
     cosmPrices: tgCosmPricesView(pricesNow),
-    freeScales: tgFreeScales(p, Date.now()).length, /* GG-BB64F4: the SPENDABLE scale count (not equipped, not cave-committed) — the evo sheet's stepper cap and the bg draw's scales button read it, the server re-checks at spend time */
+    freeScales: tgFreeScales(p, Date.now()).length, /* GG-BB64F4: the SPENDABLE scale count (not equipped, not cave-committed) — the evo sheet's stepper cap reads it, the server re-checks at spend time (GG-CCE024: the bg draw's scales button that also read it is gone — that route is closed) */
     /* GG-33E1EB + GG-3982A7: NIVELES — the caller's XP face
        ({ total, level (effective), into, need, nextAt,
        legacy }) and his MAIN FROG designation; the floating
@@ -21973,7 +21973,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'panel2-1';
+const TG_PVP_BUILD = 'mint2-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -28507,6 +28507,16 @@ export async function tgHandler(req, res) {
        mutation; a replay answers dup and burns nothing).
        Pure sink: scales leave the game, no faucet opens. */
     if (action === 'tgBgScalesBuy') {
+      /* GG-CCE024 (Goliath): the scales route to the arena
+         draw is CLOSED — arenas are bought with Stars only.
+         Every call is refused (410) before any read or write,
+         so no stale client can still burn scales for a draw;
+         zero side effects by construction. The bgScalesCost
+         price key stays in the config, inert. The legacy body
+         below is unreachable, kept only as the record of the
+         retired route. Scales keep their other uses (Cave,
+         the evolution split, the P2P board) untouched. */
+      return res.status(410).json({ ok: false, tg: true, error: 'scales_route_closed', code: 'scales_route_closed' });
       const buyId = String(body.buyId || '').trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(buyId)) return res.status(400).json({ ok: false, error: 'bad buy id' });
       const now = Date.now();
