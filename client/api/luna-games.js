@@ -11283,6 +11283,25 @@ function tgBoostStarsMap(raw) {
   }
   return out;
 }
+/* GG-460409: X2's FIXED Stars price, carried in code — the
+   one boost code the owner's panel map never held, so X2
+   alone kept pricing off the DERIVED rule (the frogctl
+   fight.prices LUNC figure → the TON reference at the
+   frozen LUNC/USD snapshot → the Stars twin): its price
+   moved with the Terra Classic price, the link Goliath
+   ordered cut. 40 Stars is the sibling table's own basis:
+   the panel prices track the LUNC catalog ratios anchored
+   on RPILL (15,000 LUNC → 50 Stars — GPILL 0.20 → 10,
+   FORCE 0.60 → 30, the scales 0.20/0.40/0.67 → 99/199/349
+   of DIAMOND's 449), and X2's catalog ratio is 12,000 /
+   15,000 = 0.8 → 0.8 × 50 = 40, keeping its premium rank
+   below RPILL and above the 30-Star tier. tgGetPrices
+   merges this UNDER the stored map, so a panel-set X2
+   price still wins; X2 simply can never fall back to the
+   LUNC-derived rule again. Every other code is untouched:
+   no stored entry still means the derived rule, exactly
+   as GG-64F886 designed. */
+const TG_BOOST_STARS_DEFAULTS = { X2: 40 };
 /* GG-1AB536: per-chest-code STARS prices from the owner's
    panel — a chestStars map inside the same tg:config:prices
    record, the boostStars model applied to the four SHOP
@@ -11389,7 +11408,7 @@ function tgPayChannelParse(chan) {
   return { chatId: s, threadId: 0 };
 }
 async function tgGetPrices() {
-  const out = { ...TG_PRICE_DEFAULTS, boostStars: {}, chestStars: {}, moskMktgUser: '', payChannel: '', missions: { ...TG_MISSION_DEFAULTS } };
+  const out = { ...TG_PRICE_DEFAULTS, boostStars: { ...TG_BOOST_STARS_DEFAULTS }, chestStars: {}, moskMktgUser: '', payChannel: '', missions: { ...TG_MISSION_DEFAULTS } };
   try {
     const r = await packPipeline([['GET', tgKey('config:prices')]]);
     const raw = r && r[0] && r[0].result;
@@ -11399,7 +11418,7 @@ async function tgGetPrices() {
         const c = tgPriceClean(stored && stored[k], k);
         if (c !== null) out[k] = c;
       }
-      out.boostStars = tgBoostStarsMap(stored && stored.boostStars);
+      out.boostStars = { ...TG_BOOST_STARS_DEFAULTS, ...tgBoostStarsMap(stored && stored.boostStars) };
       out.chestStars = tgChestStarsMap(stored && stored.chestStars);
       out.moskMktgUser = tgMktgUserClean(stored && stored.moskMktgUser) || '';
       out.payChannel = tgPayChannelClean(stored && stored.payChannel) || '';
@@ -21972,7 +21991,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'gkfix1-1';
+const TG_PVP_BUILD = 'x2fix1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
