@@ -878,13 +878,13 @@ body.playing .topbar{display:none;}
    background — an animated purple→magenta→gold gradient, a glowing
    gold border and a soft pulse. Scoped to this card only; the copy
    colors inside are lifted so the text stays readable on it. */
-#ffbEventsCard{border:2px solid #e8c15a;background:linear-gradient(120deg,#3b0764,#7e22ce,#c026d3,#b45309,#7e22ce,#3b0764);background-size:300% 300%;animation:ffScreenIn .35s ease both,ffbEvGlow 9s ease infinite,ffbEvPulse 3.2s ease-in-out infinite;}
+#ffbEventsCard,#ffDec31RankCard{border:2px solid #e8c15a;background:linear-gradient(120deg,#3b0764,#7e22ce,#c026d3,#b45309,#7e22ce,#3b0764);background-size:300% 300%;animation:ffScreenIn .35s ease both,ffbEvGlow 9s ease infinite,ffbEvPulse 3.2s ease-in-out infinite;} /* GG-469A2D: the Ranking twin (#ffDec31RankCard) wears the exact same skin as the Events card */
 @keyframes ffbEvGlow{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
 @keyframes ffbEvPulse{0%,100%{box-shadow:0 22px 46px rgba(0,0,0,.55),0 0 12px rgba(217,70,239,.35)}50%{box-shadow:0 22px 46px rgba(0,0,0,.55),0 0 26px rgba(232,193,90,.6),0 0 40px rgba(217,70,239,.45)}}
-#ffbEventsCard .note{color:#fdf4ff;text-shadow:0 1px 3px rgba(0,0,0,.65);}
-#ffbEventsCard .ffbPrize b{color:#fff7d6;text-shadow:0 1px 3px rgba(0,0,0,.65);}
-#ffbEventsCard .subTitle{color:#ffe9a8;text-shadow:0 1px 3px rgba(0,0,0,.65);}
-#ffbEventsCard .wdTimer{text-shadow:0 2px 6px rgba(0,0,0,.7);}
+#ffbEventsCard .note,#ffDec31RankCard .note{color:#fdf4ff;text-shadow:0 1px 3px rgba(0,0,0,.65);}
+#ffbEventsCard .ffbPrize b,#ffDec31RankCard .ffbPrize b{color:#fff7d6;text-shadow:0 1px 3px rgba(0,0,0,.65);}
+#ffbEventsCard .subTitle,#ffDec31RankCard .subTitle{color:#ffe9a8;text-shadow:0 1px 3px rgba(0,0,0,.65);}
+#ffbEventsCard .wdTimer,#ffDec31RankCard .wdTimer{text-shadow:0 2px 6px rgba(0,0,0,.7);}
 /* GG-3F3104 (Goliath): the 🎁 INVITE & EARN poster (GG-05F83E)
    is REMOVED — the referral promo lived twice (this home-view
    poster and the wallet referral box #tgRefBox), and the box
@@ -1141,7 +1141,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.94';
+window.GAME_VERSION = '1.0.95';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2243,17 +2243,37 @@ body.playing #tgStrip{display:none!important}
       <img id="ffGkPoster" src="rey-dorado-cartel.jpg" alt="" style="display:none;width:100%;border-radius:12px;margin-top:8px">
     </div>
 
-    <!-- GG-3A0FCB (Goliath): EL REY DORADO ON TOP OF THE
-         RANKING — the same event card as Home's #ffGkCard,
-         cloned for the Ranking view: the bnav module moves it
-         into #viewRank FIRST (ahead of the ranking card) and
-         the SAME ffGkRender paints it from the SAME gk face,
-         so the two surfaces can never disagree. Display only,
-         exactly like the home card; it hides itself when the
-         event ends or the pool empties. -->
-    <div class="card" id="ffGkRankCard" style="display:none;border:1px solid rgba(255,183,0,.85);background:linear-gradient(180deg,rgba(84,56,4,.88),rgba(40,28,4,.92))">
-      <div class="subTitle" style="margin-bottom:4px">👑 <span id="ffGkRankTitle">REY DORADO</span></div>
-      <p class="note" id="ffGkRankLine" style="margin:4px 0 0;color:#ffe9a8;font-weight:800"></p>
+    <!-- GG-469A2D (Goliath): THE DEC-31 EVENT ON TOP OF THE
+         RANKING — this card is a TWIN of the Events view's
+         #ffbEventsCard (the purple 🎉 EVENTOS card: 1st place
+         a Frog Fighter + 💎 5 GRAM, 2nd 1 brillante moskito,
+         3rd 10 plata moskitos, countdown to December 31).
+         GG-3A0FCB's Rey Dorado twin (#ffGkRankCard) that sat
+         here was Goliath-corrected away: the Dec-31 event he
+         meant was THIS one. Same markup, same data-i strings,
+         same assets and the same countdown target as the
+         Events card, so the two surfaces can never disagree.
+         Display only — Goliath awards these prizes himself.
+         The bnav module moves it into #viewRank FIRST (ahead
+         of the ranking card; the Swamp card follows the table),
+         and the Dec-31 countdown module hides it once the
+         event ends. -->
+    <div class="card" id="ffDec31RankCard">
+      <div class="subTitle" style="margin-bottom:4px">🎉 <span data-i="ffbEventsTitle">EVENTS</span></div>
+      <div class="ffbPrize">
+        <img src="boost-art/chest-premium.webp" alt="">
+        <div class="ffbPrizeLines">
+          <b data-i="ffbPrizeName">🏆 1ST PLACE PRIZE</b>
+          <div class="ffbPrizeLine"><img class="ffbPrizeFrog" src="newfrog-fight/green.webp" alt="Frog Fighter NFT"><span data-i="ffbPrizeGram">+ 💎 5 GRAM</span></div>
+          <div class="ffbPrizeLine"><span data-i="ffbPrize2Name">🥈 2ND PLACE</span><img class="ffbPrizeStk" src="mosk-art/brill.webp" alt=""><span>×1</span></div>
+          <div class="ffbPrizeLine"><span data-i="ffbPrize3Name">🥉 3RD PLACE</span><img class="ffbPrizeStk" src="mosk-art/plata.webp" alt=""><span>×10</span></div>
+          <p class="note hidden" id="ffbPrizeWinnerRank" style="margin:4px 0 0;color:#ffe066;font-weight:800"></p>
+        </div>
+      </div>
+      <div style="margin-top:10px">
+        <p class="note center" style="margin:0 0 2px">🗓 <span data-i="ffDec31Label">Countdown to December 31</span></p>
+        <div class="wdTimer ffDec31Timer" id="ffDec31RankTimer" style="margin:0">…</div>
+      </div>
     </div>
 
     <!-- GG-B505E8 (Goliath): 🌿 FONDO DEL PANTANO — the Swamp
@@ -2312,7 +2332,7 @@ body.playing #tgStrip{display:none!important}
       <!-- GG-A6C8B3 (Goliath): countdown to December 31 on the events panel -->
       <div style="margin-top:10px">
         <p class="note center" style="margin:0 0 2px">🗓 <span data-i="ffDec31Label">Countdown to December 31</span></p>
-        <div class="wdTimer" id="ffDec31Timer" style="margin:0">…</div>
+        <div class="wdTimer ffDec31Timer" id="ffDec31Timer" style="margin:0">…</div>
       </div>
     </div>
 
@@ -5959,10 +5979,7 @@ function ffGkRender(){
   const line = document.getElementById('ffGkLine');
   const chip = document.getElementById('ffGkChip');
   const panel = document.getElementById('tgGkPanelLine');
-  const rCard = document.getElementById('ffGkRankCard');
-  const rTitle = document.getElementById('ffGkRankTitle');
-  const rLine = document.getElementById('ffGkRankLine');
-  const poster = document.getElementById('ffGkPoster'); /* GG-EB805A: the Rey Dorado poster inside the ranking card — same visibility face as both event cards */
+  const poster = document.getElementById('ffGkPoster'); /* GG-EB805A: the Rey Dorado poster inside the ranking card — same visibility face as the home event card. GG-469A2D: the Ranking Rey Dorado twin (#ffGkRankCard) is GONE at Goliath's correction — the Dec-31 events card tops the Ranking now; the poster wiring stays exactly as it was. */
   let lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
   const on = !!(gk && gk.active && Number(gk.poolLeftNano) > 0);
   const txt = on ? (lg === 'es'
@@ -5970,9 +5987,7 @@ function ffGkRender(){
     : (__tgRuStr('👑 GOLDEN KING — the King pays ×5 · Pool: ') + ffGkFmtGram(gk.poolLeftNano) + ' GRAM')) : '';
   if (title) title.textContent = lg === 'es' ? 'REY DORADO' : __tgRuStr('GOLDEN KING');
   if (card) { card.style.display = on ? '' : 'none'; if (on && line) line.textContent = txt; }
-  if (rTitle) rTitle.textContent = lg === 'es' ? 'REY DORADO' : __tgRuStr('GOLDEN KING');
-  if (rCard) { rCard.style.display = on ? '' : 'none'; if (on && rLine) rLine.textContent = txt; } /* GG-3A0FCB: the Ranking twin — same face, same line, same visibility */
-  if (poster) poster.style.display = on ? '' : 'none'; /* GG-EB805A: the poster agrees with the cards, always */
+  if (poster) poster.style.display = on ? '' : 'none'; /* GG-EB805A: the poster agrees with the home card, always */
   if (chip) {
     const inPvp = (typeof G !== 'undefined' && G && G.pvp);
     chip.style.display = (on && !inPvp) ? '' : 'none';
@@ -6884,6 +6899,8 @@ async function ffbLoadCtl(){
        winner line below still comes from the same config. */
     const wn = $('ffbPrizeWinner');
     if (wn && ev.winner) { wn.classList.remove('hidden'); wn.textContent = '🏆 Winner / Ganador: ' + ev.winner; }
+    const wnR = $('ffbPrizeWinnerRank'); /* GG-469A2D: the Ranking twin's winner line rides the same config */
+    if (wnR && ev.winner) { wnR.classList.remove('hidden'); wnR.textContent = '🏆 Winner / Ganador: ' + ev.winner; }
     ffbRenderShop();
   } catch (e) { /* defaults stand */ }
 }
@@ -9813,7 +9830,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'revert1-1';
+const PVP_BUILD = 'rank31-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -12070,11 +12087,14 @@ ffmsRender();
 </script>
 <script>
 /* ===== December 31 event countdown (GG-A6C8B3, Goliath) =====
-   Ticks #ffDec31Timer (inside the EVENTS card) down to
+   Ticks every .ffDec31Timer (inside the EVENTS card AND its
+   Ranking twin #ffDec31RankCard, GG-469A2D) down to
    Dec 31, 2026 23:59:59 America/New_York. New York is on EST
    (UTC-5) on that date, so the target instant is
    2027-01-01 04:59:59 UTC. Same "Dd HH:MM:SS" format and gold
-   .wdTimer styling as the withdrawal countdown. */
+   .wdTimer styling as the withdrawal countdown.
+   GG-469A2D: once the event ends, the Ranking twin hides
+   itself (the Events card keeps its standing behavior). */
 (function(){
   var target = Date.UTC(2027, 0, 1, 4, 59, 59);
   function fmt(ms){
@@ -12084,8 +12104,13 @@ ffmsRender();
     return d + 'd ' + p(h) + ':' + p(m) + ':' + p(s);
   }
   function tick(){
-    var el = document.getElementById('ffDec31Timer');
-    if (el) el.textContent = fmt(target - Date.now());
+    var left = target - Date.now();
+    var els = document.querySelectorAll('.ffDec31Timer');
+    for (var i = 0; i < els.length; i++) els[i].textContent = fmt(left);
+    if (left <= 0) {
+      var rc = document.getElementById('ffDec31RankCard');
+      if (rc) rc.style.display = 'none';
+    }
   }
   tick();
   setInterval(tick, 1000);
@@ -18857,7 +18882,7 @@ ffmsRender();
      with the card — the shop lives in the body-level
      #ffbListSheet, opened from the market home's rows. */
   move('walletCard', 'viewWallet'); /* GG-065148: #discCard + #ffrefCard removed at Goliath's request — no longer relocated into the wallet view. */
-  move('ffGkRankCard', 'viewRank'); /* GG-3A0FCB: the Rey Dorado event card rides into the Ranking view FIRST — the Dec 31 event on top of the Ranking, ahead of the ranking card; the Swamp module then inserts itself after the ranking card, so the order is event, ranking, swamp */
+  move('ffDec31RankCard', 'viewRank'); /* GG-469A2D: the DEC-31 EVENT card (twin of the Events view's #ffbEventsCard) rides into the Ranking view FIRST — the Dec 31 event on top of the Ranking, ahead of the ranking card; the Swamp module then inserts itself after the ranking card, so the order is event, ranking, swamp. (GG-3A0FCB's Rey Dorado twin that stood here was the wrong event — removed at Goliath's correction.) */
   move('ffbRankCard', 'viewRank');
   /* GG-05ADA6: the boardCard move + unhide that stood here went
      with the removed CLASIFICACIÓN card — the Ranking view now
