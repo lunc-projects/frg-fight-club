@@ -683,6 +683,8 @@ body.playing .topbar{display:none;}
    could reach the bottom nav. z-index 280: below #bnavBar
    (290) and every sheet (415+). The module shows the wrapper
    only while the wallet view is active.
+   GG-E9F1C4: superseded — the wrapper now follows THE stack
+   rule (every screen, hidden only mid-fight).
    GG-7E2FE1 (Goliath): the wrapper now pins top-LEFT and
    one slot lower (204px — the stack's second slot; see the
    GG-7E2FE1 note on #tgMainBubble), so the strip anchors
@@ -701,7 +703,9 @@ body.playing .topbar{display:none;}
    step). The workshop sheet is body-level like the guide
    sheet. GG-3C03B0: the whole right-edge column shifted
    down one slot — the MAIN FROG bubble (62px) now rides on
-   top at 54px, moskitos at 122px, the witch at 190px. */
+   top at 54px, moskitos at 122px, the witch at 190px.
+   GG-E9F1C4: visibility is THE stack rule now — every
+   screen, hidden only mid-fight. */
 #tgAlchFloat{position:fixed;top:calc(272px + env(safe-area-inset-top,0px));left:12px;z-index:280;display:none}
 #tgAlchBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#3a2c4a,#1a122a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:block}
 #tgAlchBtnImg{width:100%;height:100%;object-fit:cover;display:block;border-radius:11px}
@@ -723,7 +727,9 @@ body.playing .topbar{display:none;}
    #ffmCard; the .tgMissHi highlight above is retired with
    the navigation. GG-A36C20: the card now LIVES in the
    sheet (the adoption is permanent — see the sheet module)
-   and the dead .tgMissHi rule below is removed. */
+   and the dead .tgMissHi rule below is removed.
+   GG-E9F1C4: the wrapper's visibility is THE stack rule —
+   every screen, hidden only mid-fight. */
 #tgMissFloat{position:fixed;top:calc(340px + env(safe-area-inset-top,0px));left:12px;z-index:280;display:none}
 #tgMissBtn{position:relative;width:60px;height:60px;border-radius:14px;border:2px solid var(--gold);background:radial-gradient(circle at 35% 30%,#2c4a33,#122a1a);cursor:pointer;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1}
 #tgMissDot{position:absolute;left:-5px;top:-5px;width:14px;height:14px;border-radius:50%;background:#ff5252;border:2px solid #0b2013;box-shadow:0 2px 6px rgba(0,0,0,.5);display:none}
@@ -1214,7 +1220,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.108';
+window.GAME_VERSION = '1.0.109';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1694,6 +1700,10 @@ body.playing #tgIslandChip{display:none!important}
    treatment, and its display is gated by body.tgStackOn (the
    GG-AEE5C2 stack module: the stack rides the Home and
    Wallet views only, menu up, never mid-fight).
+   GG-E9F1C4 (Goliath): the gate now rides EVERY screen —
+   tgStackOn is on whenever no fight is running
+   (body.playing off), so the whole stack shows on all
+   views and hides only inside a fight.
    GG-7E2FE1 (Goliath): the whole stack moves to the LEFT
    edge and a bit LOWER — this bubble heads it at 136px
    (slots 136 / 204 / 272 / 340, same 68px pitch), and its
@@ -10003,7 +10013,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'champ2-1';
+const PVP_BUILD = 'bub6-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -18135,8 +18145,9 @@ ffmsRender();
 <!-- GG-B01E9F: the moskito kit float — a body child (like the
      sheets) so position:fixed is truly viewport-relative: the
      wallet card's backdrop-filter would otherwise contain it.
-     The moskitos module shows it only while the wallet view
-     is active; tapping the square button unfolds #tgMoskStrip
+     The moskitos module shows it on the stack's rule
+     (GG-E9F1C4: every screen, hidden only mid-fight);
+     tapping the square button unfolds #tgMoskStrip
      downward, tapping it again or anywhere outside closes it. -->
 <div id="tgMoskFloat">
   <button type="button" id="tgMoskBtn" aria-label="Moskitos">
@@ -18165,8 +18176,9 @@ ffmsRender();
 
 <!-- GG-AEE5C2: the DAILY MISSIONS float — the fourth tile of
      the stack, below the cauldron. The GG-AEE5C2 stack module
-     (after the Frogwitch module) keeps it on the Home +
-     Wallet views with its siblings. The dot lights when the
+     (after the Frogwitch module) keeps it with its siblings
+     on THE stack rule (GG-E9F1C4: every screen, hidden only
+     mid-fight). The dot lights when the
      missions board has a claim waiting.
      GG-7E2FE1: the stack rides the LEFT edge, one slot lower,
      and the tap opens the missions SHEET below instead of
@@ -20729,23 +20741,23 @@ ffmsRender();
     if (fl && !fl.contains(ev.target)) setOpen(false);
   });
   /* GG-B01E9F: the float is a body child now, so the module
-     itself keeps it on the wallet view only — visible while
-     #viewWallet is the shown view and the menu screen is up
-     (never mid-fight: scrMenu hides and body.playing rises).
+     itself keeps it in step with the stack's show rule.
      Observers catch every route in: __bnavGo toggles the
-     views' .hidden, showScreen flips scrMenu's display.
-     GG-AEE5C2: the float joins the unified right-edge stack —
-     the show rule now reads Home OR Wallet (the two views
-     the stack rides), and #viewHome gets the same observer. */
+     views' .hidden, showScreen flips scrMenu's display and
+     body.playing.
+     GG-AEE5C2: the float joins the unified stack — the show
+     rule read Home OR Wallet (the two views the stack rode).
+     GG-E9F1C4 (Goliath): "las cuatro ventanas flotantes
+     deberían aparecer en todas las pantallas excepto en la
+     de combate" — THE rule for the whole stack is now one
+     line: shown on EVERY screen, hidden only while a fight
+     is actually running (body.playing). The view / menu
+     clauses are retired here and in the twin modules; the
+     observers stay as harmless re-sync triggers. */
   var floatEl = document.getElementById('tgMoskFloat');
   function syncFloatVis(){
     if (!floatEl) return;
-    var vw = document.getElementById('viewWallet');
-    var vh = document.getElementById('viewHome');
-    var menu = document.getElementById('scrMenu');
-    var show = !!vw && (!vw.classList.contains('hidden') || !!(vh && !vh.classList.contains('hidden')))
-      && !(menu && menu.style.display === 'none')
-      && !document.body.classList.contains('playing');
+    var show = !document.body.classList.contains('playing');
     floatEl.style.display = show ? 'block' : 'none';
     if (!show && open) setOpen(false);
   }
@@ -20873,7 +20885,8 @@ ffmsRender();
 /* ===== 🧪 FROGWITCH — the alchemy workshop (GG-52FD98, Goliath) =====
    The cauldron float (#tgAlchFloat, a body child parked
    directly below the moskito float) shows on the same
-   wallet-view rule as its twin; its tap opens #tgAlchSheet:
+   rule as its twin (GG-E9F1C4: THE stack rule — every
+   screen, hidden only mid-fight); its tap opens #tgAlchSheet:
    two FORMULA SLOTS on top and the player's consumable
    boosts grouped by code + rarity below. Combining runs
    tgAlchemyCombine (server-verified, exactly-once per
@@ -21078,16 +21091,11 @@ ffmsRender();
   var closeBtn = document.getElementById('tgAlchClose');
   if (closeBtn) closeBtn.addEventListener('click', function(){ sheet.classList.remove('open'); });
   sheet.addEventListener('click', function(ev){ if (ev.target === sheet) sheet.classList.remove('open'); });
-  /* The float follows the moskito float's rule: a stack
-     view (Home or Wallet — GG-AEE5C2) shown, menu screen
-     up, never mid-fight. */
+  /* The float follows the moskito float's rule — since
+     GG-E9F1C4 THE stack rule: every screen, hidden only
+     while a fight is running (body.playing). */
   function syncFloatVis(){
-    var vw = document.getElementById('viewWallet');
-    var vh = document.getElementById('viewHome');
-    var menu = document.getElementById('scrMenu');
-    var show = !!vw && (!vw.classList.contains('hidden') || !!(vh && !vh.classList.contains('hidden')))
-      && !(menu && menu.style.display === 'none')
-      && !document.body.classList.contains('playing');
+    var show = !document.body.classList.contains('playing');
     floatEl.style.display = show ? 'block' : 'none';
     if (!show) sheet.classList.remove('open');
   }
@@ -21113,18 +21121,25 @@ ffmsRender();
    module of their own:
    · body.tgStackOn — the gate the main bubble's CSS reads
      (its .show class alone used to display it on every
-     view; the stack rides Home + Wallet only);
-   · the missions tile — visibility on the twins' rule,
+     view; GG-AEE5C2 gated the stack to Home + Wallet);
+   · the missions tile — visibility on the stack rule,
      the tap, and the claimable dot, which mirrors the
      missions board's own verdict: a claim button
      ffmsRender left ENABLED on a row that is not hidden.
      That state is already on the page — no server call
      is added.
-   The predicate is the twins' exact one: a stack view
-   shown, the menu screen up, never body.playing (mid-
-   fight the whole stack is gone). Observers mirror the
-   twins'; the 1.5s tick matches ffmsRender's cadence so
-   the dot tracks claims and day rolls.
+   GG-E9F1C4 (Goliath): "las cuatro ventanas flotantes
+   deberían aparecer en todas las pantallas excepto en la
+   de combate ya dentro de una pelea" — the predicate is
+   now THE one stack rule, identical in all three modules
+   (this one and the moskito / Frogwitch twins): shown on
+   every screen and every view, hidden ONLY while a fight
+   is actually running (body.playing — showScreen raises
+   it for local, ghost and PvP fights alike). The old
+   view / menu-screen clauses are retired everywhere.
+   Observers mirror the twins'; the 1.5s tick matches
+   ffmsRender's cadence so the dot tracks claims and day
+   rolls.
    GG-7E2FE1 (Goliath): "las burbujas las pases para el
    lado izquierdo de la pantalla y un poco más hacia
    abajo" — the stack's CSS now pins it to the LEFT edge
@@ -21146,13 +21161,9 @@ ffmsRender();
   var missBtn = document.getElementById('tgMissBtn');
   var missDot = document.getElementById('tgMissDot');
   function stackShow(){
-    var vh = document.getElementById('viewHome');
-    var vw = document.getElementById('viewWallet');
-    var menu = document.getElementById('scrMenu');
-    var onView = !!((vh && !vh.classList.contains('hidden')) || (vw && !vw.classList.contains('hidden')));
-    return onView
-      && !(menu && menu.style.display === 'none')
-      && !document.body.classList.contains('playing');
+    /* GG-E9F1C4: THE one stack rule — every screen, every
+       view; hidden only while a fight is running. */
+    return !document.body.classList.contains('playing');
   }
   function claimable(){
     var ids = ['ffmClaimBtn', 'ffmsBoostBtn', 'ffmsRefBtn'];
