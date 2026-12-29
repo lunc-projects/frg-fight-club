@@ -1141,7 +1141,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.95';
+window.GAME_VERSION = '1.0.96';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2233,14 +2233,10 @@ body.playing #tgStrip{display:none!important}
       <div id="ghostMsg" class="note" style="font-weight:700;margin-top:4px"></div>
       <!-- GG-EB805A (Goliath): the two explanation paragraphs that
            lived here (the NFT-only ranking note + the ghost-fights
-           hint) are REMOVED at his order — in their place, the
-           Rey Dorado event poster. Display only, no tap action.
-           Visibility rides the SAME gk face as the event cards:
-           ffGkRender toggles it with them, so it shows only while
-           the event runs and hides when the event ends or the
-           pool empties — after Dec 31 the card simply ends at
-           the table. The paragraphs stay removed either way. -->
-      <img id="ffGkPoster" src="rey-dorado-cartel.jpg" alt="" style="display:none;width:100%;border-radius:12px;margin-top:8px">
+           hint) are REMOVED at his order. GG-C32507 (Goliath): the
+           Rey Dorado poster that briefly sat here in their place is
+           REMOVED too ('Elimina esa foto ahi') — the ranking card
+           simply ends at the table. -->
     </div>
 
     <!-- GG-469A2D (Goliath): THE DEC-31 EVENT ON TOP OF THE
@@ -5979,7 +5975,7 @@ function ffGkRender(){
   const line = document.getElementById('ffGkLine');
   const chip = document.getElementById('ffGkChip');
   const panel = document.getElementById('tgGkPanelLine');
-  const poster = document.getElementById('ffGkPoster'); /* GG-EB805A: the Rey Dorado poster inside the ranking card — same visibility face as the home event card. GG-469A2D: the Ranking Rey Dorado twin (#ffGkRankCard) is GONE at Goliath's correction — the Dec-31 events card tops the Ranking now; the poster wiring stays exactly as it was. */
+  /* GG-469A2D: the Ranking Rey Dorado twin (#ffGkRankCard) is GONE at Goliath's correction — the Dec-31 events card tops the Ranking now. GG-C32507: the ranking-card poster (#ffGkPoster) is GONE too at his order ('Elimina esa foto ahi') — no poster wiring remains here. */
   let lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
   const on = !!(gk && gk.active && Number(gk.poolLeftNano) > 0);
   const txt = on ? (lg === 'es'
@@ -5987,7 +5983,6 @@ function ffGkRender(){
     : (__tgRuStr('👑 GOLDEN KING — the King pays ×5 · Pool: ') + ffGkFmtGram(gk.poolLeftNano) + ' GRAM')) : '';
   if (title) title.textContent = lg === 'es' ? 'REY DORADO' : __tgRuStr('GOLDEN KING');
   if (card) { card.style.display = on ? '' : 'none'; if (on && line) line.textContent = txt; }
-  if (poster) poster.style.display = on ? '' : 'none'; /* GG-EB805A: the poster agrees with the home card, always */
   if (chip) {
     const inPvp = (typeof G !== 'undefined' && G && G.pvp);
     chip.style.display = (on && !inPvp) ? '' : 'none';
@@ -9830,7 +9825,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'rank31-1';
+const PVP_BUILD = 'nofoto1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
