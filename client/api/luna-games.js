@@ -18039,7 +18039,7 @@ function tgTitleActive(p, now) {
   const key = String(t.key || '');
   const until = Math.floor(Number(t.until) || 0);
   if (!(until > Number(now || Date.now()))) return null;
-  if (key !== TG_CHAMP_TITLE.key && !TG_TITLES.some((x) => x.key === key)) return null;
+  if (key !== TG_CHAMP_TITLE.key && !TG_TITLES.some((x) => x.key === key) && !TG_LVL_TITLES.some((x) => x.key === key)) return null;
   return { key, until };
 }
 /* GG-BF2987: LA TIENDA DEL CAMPEÓN's exclusive title —
@@ -18049,6 +18049,13 @@ function tgTitleActive(p, now) {
    buyer's mark renders like any title. The page's presence
    module resolves its name from its own CHAMP constant. */
 const TG_CHAMP_TITLE = { key: 'campeon', es: 'Campeón del Pantano', en: 'Champion of the Swamp' };
+/* GG-4FF309 (item 5): the MILESTONE titles live with the
+   level-rewards block (TG_LVL_TITLES, beside the XP system)
+   on this same precedent — deliberately NOT part of
+   TG_TITLES, so tgTitleBuy can never sell them and the
+   served titleCatalog never lists them; tgTitleActive
+   honors them (checked above) and tgLvlTitleEquip is the
+   only way one is ever worn. */
 /* GG-BF2987: the Champion shop's six items — each maps to
    its pair of panel-editable price legs (GRAM units +
    whole Stars) in tg:config:prices. The grant side lives
@@ -18192,6 +18199,16 @@ const TG_COSMETICS = [
   { id: 'lava', es: 'Marco de Lava', en: 'Lava Frame', anchor: 'frame', tier: 'rare' },
   { id: 'nieve', es: 'Marco de Nieve', en: 'Snow Frame', anchor: 'frame', tier: 'common' },
   { id: 'jungla', es: 'Marco Jungla', en: 'Jungle Frame', anchor: 'frame', tier: 'rare' },
+  /* GG-4FF309 (item 6): LEVEL-EXCLUSIVE cosmetics — granted
+     by the milestone touch (Nv20 / Nv40 / Nv75), NEVER sold
+     and NEVER listable: lvlOnly keeps them out of the shop
+     catalog tgCosmView serves, tgCosmBuy refuses them, and
+     tgCosmSell refuses to escrow one onto the P2P board
+     (the VIP bg 101 exclusion pattern). They equip through
+     the normal tgCosmEquip flow once owned. */
+  { id: 'laurel', es: 'Marco de Laurel del Pantano', en: 'Swamp Laurel Frame', anchor: 'frame', tier: 'epic', lvlOnly: true },
+  { id: 'aura-nivel40', es: 'Aura de la Corona del Pantano', en: 'Swamp Crown Aura', anchor: 'aura', tier: 'epic', lvlOnly: true },
+  { id: 'laurel-oro', es: 'Marco de Laurel de Oro', en: 'Golden Laurel Frame', anchor: 'frame', tier: 'epic', lvlOnly: true },
 ];
 /* GG-E75A3F: the WITHDRAWN catalog, snapshotted for the
    one-time migration — every wearable's tier (its refund
@@ -18339,7 +18356,32 @@ function tgXpGate(p, need) {
 function tgXpAward(p, n) {
   const x = tgXpNorm(p);
   const add = Math.max(0, Math.floor(Number(n) || 0));
-  if (add > 0) x.total += add;
+  if (add > 0) {
+    /* GG-4FF309 (item 1): LEVEL-UP HUEVAS — when this award
+       raises the COMPUTED level, every level crossed pays
+       TG_LVL_HUEVAS_PER x the level it lands on (points AND
+       totalPoints, the established grant pattern), credited
+       here so it rides the caller's own save — and every
+       caller awards inside an exactly-once claim, so a
+       replay can never pay a crossing twice. Crossing-only:
+       no retroactive backfill (the milestone backlog below
+       is the lazy hello/state touch's job, and it never
+       pays huevas). The grant is stashed on p.lvlPend so
+       the next state face can celebrate it (tgLvlAck
+       clears it — the pendingDios discipline). */
+    const before = tgXpLevel(x.total);
+    x.total += add;
+    const after = tgXpLevel(x.total);
+    if (after > before) {
+      let huevas = 0;
+      for (let lv = before + 1; lv <= after; lv++) huevas += TG_LVL_HUEVAS_PER * lv;
+      if (huevas > 0) {
+        p.points = Math.max(0, Math.floor(Number(p.points) || 0)) + huevas;
+        p.totalPoints = Math.max(0, Math.floor(Number(p.totalPoints) || 0)) + huevas;
+        tgLvlPendAdd(p, { huevas, level: after });
+      }
+    }
+  }
   return add;
 }
 /* The served face: total + DISPLAY level, the progress into
@@ -18460,6 +18502,139 @@ function tgXpGiftView(p) {
     tutCost: TG_XP_TUT_COST,
   };
 }
+/* ================= GG-4FF309: LEVEL-UP REWARDS (Goliath's approved menu items 1, 3, 5, 6, 9) =================
+   "Level" for EVERY reward below is the COMPUTED level
+   (tgXpLevel of the stored total) — never the legacy
+   display floor and never tgXpEffLevel: a veteran's
+   grandfathering opens gates, it does not mint rewards.
+   1. HUEVAS on level-up — inside tgXpAward above.
+   3. MILESTONE CHESTS — computed level first reaching
+      5 WOOD · 10 BRONZE · 25 SILVER · 50 GOLD · 100 GOLD,
+      granted through tgMoskChestGrant (the shop-chest draw
+      the Champion Shop's cofre rides; the Dios chest roll
+      follows each grant).
+   5. MILESTONE TITLES — permanent, grant-only, never
+      sold: Nv25 · Nv50 · Nv100 (TG_LVL_TITLES below, kept
+      OUT of TG_TITLES on the 'campeon' precedent).
+   6. LEVEL COSMETICS — grant-only, never sold, never
+      listable: frame Nv20 · aura Nv40 · gold frame Nv75
+      (catalog entries carry lvlOnly; tgCosmBuy and
+      tgCosmSell both refuse them).
+   9. WITHDRAWAL FEE by level — inside tgWithdrawFeeFor.
+   Items 3/5/6 are STATE-based, not event-based (the
+   starter gift's discipline): the stamps p.lvlChests /
+   p.lvlTitles / p.lvlCosm make each milestone exactly-once,
+   and the lazy touch runs on the hello/state load (plus
+   beside the starter-gift touch on the award responses),
+   so VETERANS collect their whole backlog once, on their
+   first load after this build — Bky016's Nv45 and
+   Goliath's Nv22 included. */
+const TG_LVL_HUEVAS_PER = 25; /* item 1: huevas per level crossed, x the level landed on */
+const TG_LVL_CHESTS = [[5, 'WOOD'], [10, 'BRONZE'], [25, 'SILVER'], [50, 'GOLD'], [100, 'GOLD']];
+const TG_LVL_TITLES = [
+  { key: 'lvlcazador', level: 25, es: 'Cazador', en: 'Hunter' },
+  { key: 'lvleyenda', level: 50, es: 'Leyenda del Pantano', en: 'Legend of the Swamp' },
+  { key: 'lvldios', level: 100, es: 'Dios Menor', en: 'Lesser God' },
+];
+const TG_LVL_TITLE_UNTIL = 4102444800000; /* 2100-01-01: a milestone title never expires */
+const TG_LVL_COSM = [[20, 'laurel'], [40, 'aura-nivel40'], [75, 'laurel-oro']];
+/* The pending celebration (the pendingDios discipline):
+   grants accumulate on p.lvlPend, tgPublic serves the view
+   as lvlGain, the page pops it once and clears it through
+   tgLvlAck. */
+function tgLvlPendNorm(p) {
+  const cur = (p && p.lvlPend && typeof p.lvlPend === 'object') ? p.lvlPend : null;
+  const arr = (v) => (Array.isArray(v) ? v.map((s) => String(s || '')).filter(Boolean) : []);
+  return {
+    huevas: Math.max(0, Math.floor(Number(cur && cur.huevas) || 0)),
+    chests: arr(cur && cur.chests),
+    titles: arr(cur && cur.titles),
+    cosm: arr(cur && cur.cosm),
+    level: Math.max(0, Math.floor(Number(cur && cur.level) || 0)),
+  };
+}
+function tgLvlPendAdd(p, add) {
+  if (!p || !add) return;
+  const pend = tgLvlPendNorm(p);
+  pend.huevas += Math.max(0, Math.floor(Number(add.huevas) || 0));
+  for (const c of (Array.isArray(add.chests) ? add.chests : [])) pend.chests.push(String(c));
+  for (const t of (Array.isArray(add.titles) ? add.titles : [])) pend.titles.push(String(t));
+  for (const c of (Array.isArray(add.cosm) ? add.cosm : [])) pend.cosm.push(String(c));
+  if (Math.floor(Number(add.level) || 0) > pend.level) pend.level = Math.floor(Number(add.level) || 0);
+  p.lvlPend = pend;
+}
+function tgLvlPendView(p) {
+  const pend = tgLvlPendNorm(p);
+  if (!pend.huevas && !pend.chests.length && !pend.titles.length && !pend.cosm.length) return null;
+  return pend;
+}
+/* The milestone titles this record OWNS (its lvlTitles
+   stamps are the ownership — permanent, no expiry). */
+function tgLvlTitlesOwned(p) {
+  const stamps = (p && p.lvlTitles && typeof p.lvlTitles === 'object') ? p.lvlTitles : {};
+  return TG_LVL_TITLES.filter((t) => !!stamps[t.level]).map((t) => t.key);
+}
+/* The milestone touch: grants every unstamped milestone at
+   or below the record's COMPUTED level, stamps it, and
+   stashes the celebration on p.lvlPend. Exactly-once twice
+   over — the durable stamps and one NX claim per
+   (player, level) run: a concurrent touch that loses the
+   claim adopts the saved record's reward fields and grants
+   nothing (the starter gift's discipline). Mutates p; the
+   caller saves. Returns the grant summary when THIS call
+   granted, else null. NEVER throws — a reward failure must
+   not break a fight, a feed or a load. */
+async function tgLvlMilestoneTouch(p, now) {
+  try {
+    if (!p) return null;
+    const lvl = tgXpLevel(tgXpNorm(p).total);
+    if (lvl < 5) return null; /* the lowest milestone is the Nv 5 chest */
+    const chests = (p.lvlChests && typeof p.lvlChests === 'object') ? p.lvlChests : {};
+    const titles = (p.lvlTitles && typeof p.lvlTitles === 'object') ? p.lvlTitles : {};
+    const cosm = (p.lvlCosm && typeof p.lvlCosm === 'object') ? p.lvlCosm : {};
+    const dueChests = TG_LVL_CHESTS.filter(([n]) => lvl >= n && !chests[n]);
+    const dueTitles = TG_LVL_TITLES.filter((t) => lvl >= t.level && !titles[t.level]);
+    const dueCosm = TG_LVL_COSM.filter(([n]) => lvl >= n && !cosm[n]);
+    if (!dueChests.length && !dueTitles.length && !dueCosm.length) return null;
+    const nx = await packPipeline([['SET', tgKey('lvlms:' + p.id + ':' + lvl), '1', 'NX', 'EX', '86400']]);
+    if (!(nx && nx[0] && nx[0].result)) {
+      const fresh = await tgGetPlayer(p.id);
+      if (fresh) {
+        p.lvlChests = fresh.lvlChests; p.lvlTitles = fresh.lvlTitles; p.lvlCosm = fresh.lvlCosm;
+        p.lvlPend = fresh.lvlPend; p.points = fresh.points; p.totalPoints = fresh.totalPoints;
+        p.boosts = fresh.boosts; p.cosmetics = fresh.cosmetics;
+      }
+      return null;
+    }
+    const granted = { chests: [], titles: [], cosm: [] };
+    for (const [n, code] of dueChests) {
+      tgBoostsClean(p, now);
+      tgMoskChestGrant(p, code); /* the shop-chest draw — reroll arm and all, exactly like the champ cofre */
+      tgBgsClean(p);
+      chests[n] = true;
+      granted.chests.push(code);
+    }
+    p.lvlChests = chests;
+    for (const t of dueTitles) { titles[t.level] = true; granted.titles.push(t.key); }
+    p.lvlTitles = titles;
+    if (dueCosm.length) {
+      const owned = tgCosmOwned(p);
+      for (const [n, id] of dueCosm) {
+        if (!owned.includes(id)) owned.push(id);
+        cosm[n] = true;
+        granted.cosm.push(id);
+      }
+      p.cosmetics = owned;
+      p.lvlCosm = cosm;
+    }
+    tgLvlPendAdd(p, { chests: granted.chests, titles: granted.titles, cosm: granted.cosm, level: lvl });
+    /* The Dios chest roll rides each granted chest (the
+       champ cofre's post-grant hook, same source key). */
+    for (let i = 0; i < granted.chests.length; i++) { try { await tgDiosDropTry(p, 'chest', now); } catch (e) { /* a roll never blocks the grant */ } }
+    return granted;
+  } catch (e) { console.error('level milestone touch failed:', e && e.message); return null; }
+}
+
 /* The MAIN FROG designation, normalized: the free frog
    unless the record names an NFT (raw address). */
 function tgMainFrogOf(p) {
@@ -18577,6 +18752,16 @@ async function tgPublic(p, s, xUrl) {
        from these two fields. */
     xp: tgXpView(p),
     xpGift: tgXpGiftView(p), /* GG-33E1EB Fase 2: the Nv 2 starter gift + tutorial face ({ has, tut1, tut2, tutCost }) — the hub panel's 🎓 block renders from it; the one-load xpGiftNow celebration flag rides the granting responses separately (hello / fight / feed) */
+    /* GG-4FF309: LEVEL-UP REWARDS — the pending celebration
+       ({ huevas, chests, titles, cosm, level } or null; the
+       page pops it once and clears it via tgLvlAck), the
+       milestone titles this record owns (permanent keys for
+       the title sheet's equip row), and the caller's OWN
+       withdrawal fee pct (level-stepped — the withdraw sheet
+       renders its fee line from this, never a hardcoded 5). */
+    lvlGain: tgLvlPendView(p),
+    lvlTitlesOwned: tgLvlTitlesOwned(p),
+    wdFeePct: (await tgWithdrawFeeFor(p, pricesNow)).pct,
     mainFrog: tgMainFrogOf(p),
     bgs: tgBgsView(p), bgSel: tgBgSelView(p), /* GG-2DFBA4: owned background ids + the selection (0 = default arena) */
     evos: evosServed, /* GG-94398A: the player's evolutions, maturation already applied by the norm view. GG-A6DDA7: tgEvosServed — own entries PLUS the token-index entries for frogs the wallet currently holds, so a bought evolved frog serves as evolved to its new owner too */
@@ -19014,10 +19199,22 @@ async function tgSwampTourneyDraw(windowId, prizeStars) {
    historical 'evoWd' bucket keeps what it already holds;
    records stamped before this change, paid #1 included,
    keep their figures untouched). No ownership read happens
-   here anymore: the fee no longer depends on the chain. */
+   here anymore: the fee no longer depends on the chain.
+   GG-4FF309 (item 9): the fee now steps down with the
+   player's COMPUTED level (tgXpLevel of the stored total —
+   never the legacy display floor): Nv 100+ pays 3%, Nv 50+
+   pays 4%, everyone else pays the config base (5%). Every
+   creation path (Stars / GRAM / combined) and the owner's
+   payout-table estimate read this one helper, and the
+   record stamps the applied pct exactly as before, so the
+   net/cap math downstream never changes shape — only the
+   pct varies. */
 async function tgWithdrawFeeFor(p, prices) {
   const base = Number(prices && prices.withdrawFeePct);
-  return { pct: Number.isFinite(base) ? base : 5, evo: false };
+  const basePct = Number.isFinite(base) ? base : 5;
+  const lvl = tgXpLevel(tgXpNorm(p).total);
+  const pct = lvl >= 100 ? 3 : lvl >= 50 ? 4 : basePct;
+  return { pct, evo: false };
 }
 async function tgSwampDistGet(weekId) {
   try {
@@ -21776,7 +21973,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'sheet1-1';
+const TG_PVP_BUILD = 'level1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -22984,6 +23181,10 @@ async function tgPvpSettleMatch(m) {
        the page watches). */
     tgXpAward(wp, TG_XP_PVP_WIN);
     await tgXpGiftTouch(wp, Date.now());
+    /* GG-4FF309: a PvP win can cross a milestone too — the
+       grant lands on the winner's record in this same
+       settle write; he sees it on his next state push. */
+    await tgLvlMilestoneTouch(wp, Date.now());
     await tgSavePlayer(wp);
   }
   const lp = await tgGetPlayer(loserId);
@@ -24478,7 +24679,7 @@ export async function tgHandler(req, res) {
             else mine.ghostL = Math.max(0, Math.floor(Number(mine.ghostL) || 0)) + 1;
             /* GG-33E1EB: a recorded ghost WIN pays +10 XP —
                inside the report's own exactly-once claim. */
-            if (outcome === 'win') { tgXpAward(mine, TG_XP_GHOST_WIN); await tgXpGiftTouch(mine, Date.now()); }
+            if (outcome === 'win') { tgXpAward(mine, TG_XP_GHOST_WIN); await tgXpGiftTouch(mine, Date.now()); await tgLvlMilestoneTouch(mine, Date.now()); }
             await tgSavePlayer(mine);
           }
           const defP2 = await tgGetPlayer(sess.defender);
@@ -26423,6 +26624,33 @@ export async function tgHandler(req, res) {
       return res.status(200).json({ ...(await tgPublic(p, s, '')), titleBought: { key, until: p.title.until, cost } });
     }
 
+    /* GG-4FF309 (item 5): equip a MILESTONE title — the only
+       door onto a level title. Ownership is the record's own
+       lvlTitles stamp (granted by tgLvlMilestoneTouch at
+       Nv25/50/100, permanent); wearing one sets p.title with
+       the never-expiring TG_LVL_TITLE_UNTIL, honored by
+       tgTitleActive exactly like a bought title. Nothing is
+       charged and nothing can be bought here — tgTitleBuy
+       refuses these keys by construction (they are not in
+       TG_TITLES). */
+    if (action === 'tgLvlTitleEquip') {
+      const key = String(body.key || '').trim().toLowerCase();
+      const def = TG_LVL_TITLES.find((t) => t.key === key);
+      if (!def) return res.status(400).json({ ok: false, error: 'bad title', code: 'bad_title' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      const s = await tgGetState(uid);
+      const stamps = (p.lvlTitles && typeof p.lvlTitles === 'object') ? p.lvlTitles : {};
+      if (!stamps[def.level]) {
+        return res.status(403).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'title not earned', code: 'title_not_earned' });
+      }
+      p.title = { key, until: TG_LVL_TITLE_UNTIL };
+      await tgSavePlayer(p);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), lvlTitleEquipped: { key } });
+    }
+
     /* The fighter nickname: an alias per fighter INDEX, set
        only for a fighter the caller's linked wallet verifiably
        holds right now (the tgNftsFor chain read — a sold frog
@@ -26533,7 +26761,7 @@ export async function tgHandler(req, res) {
       const pv = tgCosmPricesView(prices);
       return res.status(200).json({
         ...(await tgPublic(p, s, '')), cosmView: {
-          catalog: TG_COSMETICS.map((c) => ({ id: c.id, es: c.es, en: c.en, anchor: c.anchor, tier: c.tier, price: tgCosmTierPrice(prices, c.tier) })),
+          catalog: TG_COSMETICS.filter((c) => !c.lvlOnly).map((c) => ({ id: c.id, es: c.es, en: c.en, anchor: c.anchor, tier: c.tier, price: tgCosmTierPrice(prices, c.tier) })), /* GG-4FF309: lvlOnly items are grant-only — the shop never lists them */
           owned: tgCosmOwned(p), equip: tgCosmEquipOf(p), prices: pv,
         },
       });
@@ -26547,6 +26775,8 @@ export async function tgHandler(req, res) {
       if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(buyId)) return res.status(400).json({ ok: false, error: 'bad buy id' });
       const item = tgCosmOf(String(body.itemId || ''));
       if (!item) return res.status(400).json({ ok: false, error: 'bad item', code: 'bad_item' });
+      /* GG-4FF309: level-exclusive cosmetics are never sold by the house — they are earned at Nv20/40/75. */
+      if (item.lvlOnly) return res.status(409).json({ ok: false, error: 'level reward only', code: 'cosm_lvl_only' });
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) p = tgBlankPlayer(uid, now);
@@ -26619,6 +26849,8 @@ export async function tgHandler(req, res) {
     if (action === 'tgCosmSell') {
       const item = tgCosmOf(String(body.itemId || ''));
       if (!item) return res.status(400).json({ ok: false, error: 'bad item', code: 'bad_item' });
+      /* GG-4FF309: level-exclusive cosmetics never reach the P2P board — they are earned, not traded. */
+      if (item.lvlOnly) return res.status(409).json({ ok: false, error: 'level reward only', code: 'cosm_lvl_only' });
       const priceRaw = Number(body.priceStars);
       const price = Math.floor(priceRaw);
       if (!Number.isInteger(priceRaw) || price !== priceRaw || price < TG_BOOSTMKT_MIN_STARS || price > TG_BOOSTMKT_MAX_STARS) {
@@ -27054,6 +27286,10 @@ export async function tgHandler(req, res) {
          crosses T(2) — the starter gift lands on this same
          write and its flag rides this response. */
       const feedGiftNow = await tgXpGiftTouch(p, Date.now());
+      /* GG-4FF309: a feed can also cross a milestone — the
+         grant lands on this same write; its celebration
+         rides the response's lvlGain face. */
+      await tgLvlMilestoneTouch(p, Date.now());
       await tgSavePlayer(p);
       const s2 = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s2, '')), fed: fedDesc, ...(feedGiftNow ? { xpGiftNow: true } : {}) });
@@ -27854,6 +28090,24 @@ export async function tgHandler(req, res) {
       }
       const s = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s, '')), diosAcked: cleared });
+    }
+
+    /* GG-4FF309: the player acknowledges a LEVEL-UP REWARD
+       celebration — clears p.lvlPend so the popup shows
+       exactly once (the tgDiosAck discipline). Nothing here
+       grants or debits: the rewards already landed with the
+       award/save that stamped them. */
+    if (action === 'tgLvlAck') {
+      const now = Date.now();
+      const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, now);
+      let cleared = false;
+      if (tgLvlPendView(p)) {
+        delete p.lvlPend;
+        await tgSavePlayer(p);
+        cleared = true;
+      }
+      const s = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), lvlAcked: cleared });
     }
 
     /* DIOS SAPO: OWNER ONLY — put ONE piece into circulation
@@ -30153,6 +30407,16 @@ export async function tgHandler(req, res) {
          response, so the page celebrates the grant once. */
       const xpGiftNow = await tgXpGiftTouch(p, Date.now());
       if (xpGiftNow) await tgSavePlayer(p);
+      /* GG-4FF309: LEVEL MILESTONES land on this same load —
+         every unstamped chest / title / cosmetic at or below
+         the COMPUTED level, exactly once per stamp (this is
+         where VETERANS collect their whole backlog: a Nv45
+         record receives WOOD + BRONZE + SILVER, its Nv25
+         title and its Nv20 frame on its first load after
+         this build, and never again). The celebration rides
+         tgPublic's lvlGain face; the page acks it away. */
+      const lvlMsNow = await tgLvlMilestoneTouch(p, Date.now());
+      if (lvlMsNow) await tgSavePlayer(p);
       const pub = await tgPublic(p, s, await tgMissionXUrl());
       pub.pond = pondT.view;
       pub.mintPending = mintPending;
@@ -30917,6 +31181,11 @@ export async function tgHandler(req, res) {
         tgXpAward(fresh, TG_XP_CAVE_STAY);
         fstay.xpPaid = true;
       }
+      /* GG-4FF309: a completed stay can cross a milestone —
+         the grant lands on this same claim write (the save
+         below persists it); a replay finds the stamps set
+         and grants nothing. */
+      await tgLvlMilestoneTouch(fresh, now);
       let credited = 0;
       if (totals.gramNano > 0) {
         /* GG-B3334A: the player is credited the NET (95%) —
@@ -31381,6 +31650,11 @@ export async function tgHandler(req, res) {
          the starter gift on this same write; its flag rides
          this response so the page celebrates it at once. */
       const fightGiftNow = await tgXpGiftTouch(p, Date.now());
+      /* GG-4FF309: the fight that crosses a milestone lands
+         its chest / title / cosmetic on this same write too
+         (the huevas already rode tgXpAward above); the
+         celebration rides the response's lvlGain face. */
+      await tgLvlMilestoneTouch(p, Date.now());
       /* GG-A87127 / GG-E3CB53: a MANUAL King kill may cross a
          brillante threshold (1 per 1,000 manual King wins) —
          the derived award lands in this same write. */
