@@ -21973,7 +21973,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'mint2-1';
+const TG_PVP_BUILD = 'rent1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -27142,12 +27142,23 @@ export async function tgHandler(req, res) {
        from max(now, until); renting a DIFFERENT one replaces
        it and restarts the 7 days (no cross-arena stacking —
        the UI says so). Grants NO ownership: p.bgs and the
-       draw are never touched. */
+       draw are never touched.
+       GG-FA1F31: the RANDOM mode is now the only UI route —
+       the arena mint's 🟡 RENT button sends { random: true,
+       rentId } and the server draws the arena itself with
+       tgBgDraw (the mint's own tier-weighted draw: owned ids
+       excluded, "never one you already have"). The currently
+       RENTED arena stays drawable on purpose: drawing it
+       lands on the same tail below and EXTENDS that rental
+       by 7 days from its current expiry. The SPECIFIC-bg
+       mode stays supported (harmless; no UI calls it since
+       GG-FA1F31 deleted the pick-an-arena rental box). */
     if (action === 'tgArenaRent') {
-      const buyId = String(body.buyId || '').trim().toLowerCase();
+      const buyId = String(body.rentId || body.buyId || '').trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(buyId)) return res.status(400).json({ ok: false, error: 'bad buy id' });
-      const bg = Math.floor(Number(body.bg));
-      if (!(bg >= 1 && bg <= TG_BG_MAX_ID)) return res.status(400).json({ ok: false, error: 'bad bg', code: 'bad_bg' });
+      const randomRent = body.random === true || body.random === 1 || body.random === '1';
+      let bg = Math.floor(Number(body.bg));
+      if (!randomRent && !(bg >= 1 && bg <= TG_BG_MAX_ID)) return res.status(400).json({ ok: false, error: 'bad bg', code: 'bad_bg' });
       const now = Date.now();
       let p = await tgGetPlayer(uid);
       if (!p) p = tgBlankPlayer(uid, now);
@@ -27161,6 +27172,12 @@ export async function tgHandler(req, res) {
       const cost = Math.max(0, Math.floor(Number(prices.arenaRentHuevas) || 0));
       if (Math.floor(Number(p.points) || 0) < cost) {
         return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient', code: 'huevas_insufficient' });
+      }
+      if (randomRent) {
+        bg = tgBgDraw(p);
+        if (!(bg >= 1 && bg <= TG_BG_MAX_ID)) {
+          return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'no arena available', code: 'no_arena_available' });
+        }
       }
       const nx = await packPipeline([['SET', tgKey('arenarent:' + uid + ':' + buyId), '1', 'NX', 'EX', '86400']]);
       if (!(nx && nx[0] && nx[0].result)) {
