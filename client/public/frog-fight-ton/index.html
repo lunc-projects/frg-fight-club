@@ -505,6 +505,8 @@ input[type=number]::placeholder{color:#9fc4ae;opacity:1;}
 @keyframes vsInP{from{transform:translateX(-44px);opacity:0}to{transform:none;opacity:1}}
 @keyframes vsInR{from{transform:translateX(44px);opacity:0}to{transform:none;opacity:1}}
 .vsSide img{width:92px;height:92px;object-fit:cover;border-radius:14px;border:2px solid var(--gold);box-shadow:0 0 24px rgba(232,193,90,.4);background:#0a1410;}
+/* GG-8869CA (Goliath): «hazle espejo a la rana que está al lado derecho del VS» — the rival portrait on the RIGHT of the VS overlay is mirrored so the opponent FACES the player instead of looking outward. The flip rides the img ONLY: the .vsName and .vsKingForm labels are siblings of the img inside #vsR and stay readable, never mirrored. Every showVs caller (ladder / sparring / ghost / PvP) shares this one overlay, so the VS presentation flips everywhere at once; the in-fight canvas is untouched (the engine already flips at draw time via ctx.scale(f.face, 1)). */
+#vsR img{transform:scaleX(-1);}
 .vsSide .vsEmoji{font-size:60px;line-height:92px;filter:drop-shadow(0 0 14px rgba(23,214,124,.4));}
 .vsName{margin-top:6px;font-weight:800;letter-spacing:.08em;font-size:12.5px;color:#fff;text-shadow:0 2px 6px #000;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .vsKingForm{margin-top:3px;font-weight:800;font-size:12px;color:#ff9d5c;text-shadow:0 2px 6px #000;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -1035,6 +1037,8 @@ body.playing .topbar{display:none;}
 /* ===== Versus hero (Amphibians #118 vs #114, original VS badge) ===== */
 .heroArt{display:flex;align-items:flex-end;justify-content:center;gap:6px;}
 .heroArt img.heroFrog{height:92px;width:auto;filter:drop-shadow(0 6px 10px rgba(0,0,0,.6));}
+/* GG-8869CA (Goliath): the RIGHT hero frog (the red rival, evo-red-cut) is mirrored so it faces the ⚡VS and the player's frog instead of facing outward. Flip on the img only — the hero frogs carry no text or badges. */
+.heroArt img.heroFlip{transform:scaleX(-1);}
 .vsBadge{flex:none;align-self:center;line-height:0;filter:drop-shadow(0 0 10px rgba(80,140,255,.85)) drop-shadow(0 0 24px rgba(168,85,247,.28));}
 /* ===== Onboarding (Goliath GG-4F8354, Nov 25, 2026): first-entry guide, practice tips, first-steps checklist ===== */
 #ffGuide{position:fixed;inset:0;z-index:300;pointer-events:none;}
@@ -1220,7 +1224,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.110';
+window.GAME_VERSION = '1.0.111';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1995,7 +1999,7 @@ body.playing #tgStrip{display:none!important}
       </div>
     </div>
     <div class="card" id="heroCard">
-      <div class="heroArt"><img class="heroFrog" src="newfrog-fight/evo-violet-cut.webp" alt="Frog Fighter"><span class="vsBadge" role="img" aria-label="VS"><svg width="74" height="74" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="vsGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4dd8ff"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#c44dff"/></linearGradient><linearGradient id="vsBolt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff7ae"/><stop offset=".55" stop-color="#ffd54a"/><stop offset="1" stop-color="#ff9d2e"/></linearGradient></defs><polygon points="70,4 33,66 53,66 44,116 90,48 67,48" fill="url(#vsBolt)" stroke="rgba(10,6,32,.45)" stroke-width="2" stroke-linejoin="round"/><text x="60" y="82" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="47" font-weight="900" font-style="italic" fill="url(#vsGrad)" stroke="#12082e" stroke-width="3" paint-order="stroke" letter-spacing="-2">VS</text></svg></span><img class="heroFrog" src="newfrog-fight/evo-red-cut.webp" alt="Frog Fighter"></div>
+      <div class="heroArt"><img class="heroFrog" src="newfrog-fight/evo-violet-cut.webp" alt="Frog Fighter"><span class="vsBadge" role="img" aria-label="VS"><svg width="74" height="74" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="vsGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4dd8ff"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#c44dff"/></linearGradient><linearGradient id="vsBolt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff7ae"/><stop offset=".55" stop-color="#ffd54a"/><stop offset="1" stop-color="#ff9d2e"/></linearGradient></defs><polygon points="70,4 33,66 53,66 44,116 90,48 67,48" fill="url(#vsBolt)" stroke="rgba(10,6,32,.45)" stroke-width="2" stroke-linejoin="round"/><text x="60" y="82" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="47" font-weight="900" font-style="italic" fill="url(#vsGrad)" stroke="#12082e" stroke-width="3" paint-order="stroke" letter-spacing="-2">VS</text></svg></span><img class="heroFrog heroFlip" src="newfrog-fight/evo-red-cut.webp" alt="Frog Fighter"></div>
       <h1 class="gameTitle">FROG FIGHT</h1>
       <div class="subTitle" data-i="tagline">1 v 1 · BEST OF 3 ROUNDS</div>
       <p class="note center" data-i="intro">Your frog steps into the pond dojo. Punch, kick, block and unleash the TONGUE LASH — climb the ladder of rival frogs to face the Frog King!</p>
@@ -10001,7 +10005,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'mint3-1';
+const PVP_BUILD = 'vsflip1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
