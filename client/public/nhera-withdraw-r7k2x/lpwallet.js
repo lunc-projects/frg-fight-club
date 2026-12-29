@@ -785,14 +785,20 @@ try { gdLuncDashRestore(); } catch (e) {}
 
 /* ================= LP — withdraw execute (ffb-approve pattern) =================
    Keplr / Galaxy: the chain wallet's offline signer +
-   SigningCosmWasmClient.execute with an 'auto' fee (simulation
-   sets it). LUNCDash: an amino signer over the retained
+   SigningCosmWasmClient.executeMultiple with an 'auto' fee
+   (simulation sets it). LUNCDash: an amino signer over the retained
    WalletConnect connector (terra_signAmino) and an explicit fee,
-   then broadcast. The message is a CW20 send of LP tokens to the
-   pair with the withdraw_liquidity hook — the pair pays the FRG +
-   LUNC back to the sender. No funds ride on the execute itself, so
-   it pays no burn tax; gas is set generously (600k) because a
-   withdraw does two payouts. */
+   then broadcast. The Garuda pair (code 10907) does NOT take the
+   Terraswap CW20 send-hook — its withdraw is two messages in one
+   tx (verified against a real successful withdraw on the LCM pair,
+   tx BE4E45E3…, 2026-11-23): (1) increase_allowance of the LP to
+   the pair on the LP token, (2) withdraw_liquidity { lp_amount,
+   min_asset1, min_asset2 } on the pair, which burn_froms the LP
+   via the allowance and pays both assets back. Mins = the live
+   expected payouts less 1% (the real tx's mins sit at 99% of its
+   payouts). No funds ride on the executes themselves; gas is set
+   generously (2M on the LUNCDash path — the real tx used ~1.16M)
+   because the pair also settles its fee share on withdraw. */
 let lpCwPromise = null;
 function lpLoadCw(){
   if (!lpCwPromise){
@@ -805,8 +811,17 @@ async function lpWithdraw(amountRaw) {
   if (!gdWalletConnected || !gdWallet) throw new Error('Connect your wallet first.');
   const amt = String(amountRaw || '');
   if (!/^[0-9]+$/.test(amt) || BigInt(amt) <= 0n) throw new Error('Enter an LP amount first.');
-  const hook = btoa(unescape(encodeURIComponent(JSON.stringify({ withdraw_liquidity: {} }))));
-  const execMsg = { send: { contract: LP_PAIR, amount: amt, msg: hook } };
+  let min1 = '0', min2 = '0';
+  const pool = lpState.pool;
+  if (pool && pool.reserve1 !== undefined && pool.reserve2 !== undefined && pool.total_supply) {
+    const total = BigInt(pool.total_supply), a = BigInt(amt);
+    if (total > 0n) {
+      min1 = (a * BigInt(pool.reserve1) / total * 99n / 100n).toString();
+      min2 = (a * BigInt(pool.reserve2) / total * 99n / 100n).toString();
+    }
+  }
+  const allowMsg = { increase_allowance: { amount: amt, spender: LP_PAIR } };
+  const withdrawMsg = { withdraw_liquidity: { lp_amount: amt, min_asset1: min1, min_asset2: min2 } };
   const cw = await lpLoadCw();
   const libs = await loadKitLibs();
   const gasPrice = libs.cosmjs.GasPrice.fromString(GD_GAS_PRICE + 'uluna');
@@ -830,12 +845,12 @@ async function lpWithdraw(amountRaw) {
         return { signed: r0.signed, signature: r0.signature };
       },
     };
-    const gas = 600000;
+    const gas = 2000000;
     const fee = { amount: [{ denom: 'uluna', amount: String(Math.ceil(gas * GD_GAS_PRICE)) }], gas: String(gas) };
-    const msg = { typeUrl: '/cosmwasm.wasm.v1.MsgExecuteContract',
-      value: { sender: gdWallet, contract: LP_TOKEN, msg: new TextEncoder().encode(JSON.stringify(execMsg)), funds: [] } };
+    const mkMsg = (contract, m) => ({ typeUrl: '/cosmwasm.wasm.v1.MsgExecuteContract',
+      value: { sender: gdWallet, contract, msg: new TextEncoder().encode(JSON.stringify(m)), funds: [] } });
     const signing = await cw.SigningCosmWasmClient.connectWithSigner(GD_RPC, dashSigner, { gasPrice });
-    const delivered = await signing.signAndBroadcast(gdWallet, [msg], fee, '');
+    const delivered = await signing.signAndBroadcast(gdWallet, [mkMsg(LP_TOKEN, allowMsg), mkMsg(LP_PAIR, withdrawMsg)], fee, '');
     if (delivered.code) throw new Error('Withdraw failed on-chain (code ' + delivered.code + ').');
     return { transactionHash: delivered.transactionHash };
   }
@@ -852,7 +867,10 @@ async function lpWithdraw(amountRaw) {
   }
   if (!signer) throw new Error('No signer available — connect Keplr, Galaxy Station or LUNCDash.');
   const client = await cw.SigningCosmWasmClient.connectWithSigner(GD_RPC, signer, { gasPrice });
-  const result = await client.execute(gdWallet, LP_TOKEN, execMsg, 'auto');
+  const result = await client.executeMultiple(gdWallet, [
+    { contractAddress: LP_TOKEN, msg: allowMsg },
+    { contractAddress: LP_PAIR, msg: withdrawMsg },
+  ], 'auto');
   return { transactionHash: result.transactionHash };
 }
 
