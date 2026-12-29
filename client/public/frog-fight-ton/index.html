@@ -1203,7 +1203,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.102';
+window.GAME_VERSION = '1.0.103';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -2161,13 +2161,15 @@ body.playing #tgStrip{display:none!important}
            inside the per-fighter sheet that opens from a
            MIS RANAS card (#tgFighterSheet, driven by the TON
            NFT module): info + state + stats + Seleccionar +
-           EVOLUCIONAR / ⚡ Acelerar live there. This box keeps
-           ONLY the owner-only evolution record (#tgEvoAdmin,
-           a passive owner tool gated from the owner panel —
-           never a player section). -->
-      <div id="tgEvoBox" style="margin-top:12px">
-        <div id="tgEvoAdmin" style="display:none;margin-top:10px"></div>
-      </div>
+           EVOLUCIONAR / ⚡ Acelerar live there.
+           GG-DB5992: the owner-only evolution record that
+           remained here (#tgEvoBox / #tgEvoAdmin — the passive
+           REGISTRO DE EVOLUCIONES in the owner panel) is
+           REMOVED at Goliath's order: markup, render and the
+           tgEvoDeliveries fetch are gone; the evolutions
+           module near the end of this page keeps only the
+           player machinery (state, art, locks, confirm sheet,
+           countdown ticker). -->
       <!-- GG-B4C7B2: LA CUEVA (the Cave) desk — every owned NFT
            can be sent to the cave to auto-fight for 6 hours;
            the module at the end of this file renders the rows
@@ -9934,7 +9936,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'bub5-1';
+const PVP_BUILD = 'panel2-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -14032,22 +14034,11 @@ ffmsRender();
     }).catch(function(){ origStartMatch(idx, fresh, false); });
   };
 
-  /* --- GG-94398A, corrected GG-9888D4: the owner's evolution
-     RECORD --- Fetched once per owner-gate opening; the
-     evolutions module renders it (window.__tgEvoDeliveries).
-     Read-only and passive: every evolution with its state —
-     the image change at maturation is automatic and no owner
-     step exists. */
-  var evoDelivLoaded = false;
-  function loadEvoDeliveries(){
-    if (evoDelivLoaded) return;
-    evoDelivLoaded = true;
-    call('tgEvoDeliveries', {}).then(function(res){
-      if (res.d && res.d.ok && Array.isArray(res.d.deliveries)) {
-        try { if (window.__tgEvoDeliveries) window.__tgEvoDeliveries(res.d.deliveries); } catch (e) {}
-      } else evoDelivLoaded = false;
-    }).catch(function(){ evoDelivLoaded = false; });
-  }
+  /* --- GG-DB5992: the owner's evolution RECORD fetch that
+     lived here (loadEvoDeliveries → tgEvoDeliveries →
+     window.__tgEvoDeliveries) is REMOVED with the record
+     block itself, at Goliath's order. The tgEvoDeliveries
+     API action stays in luna-games.js, now uncalled. --- */
 
   /* --- fight reports: points, with the Terra queue discipline --- */
   var QKEY = 'tg_credit_queue';
@@ -14524,15 +14515,11 @@ ffmsRender();
     /* GG-B505E8: the Swamp Fund's owner panel box rides THIS
        same gate (its module registers __tgSwampAdminGate). */
     try { if (window.__tgSwampAdminGate) window.__tgSwampAdminGate(ok); } catch (e) {}
-    /* GG-94398A, corrected GG-9888D4: the evolutions card's
-       owner block (the PASSIVE RECORD of all evolutions —
-       nothing is owed or delivered by anyone) rides THIS
-       same gate; while it passes, the record is fetched once
-       per gate-open from tgEvoDeliveries. */
-    try { if (window.__tgEvoAdminGate) window.__tgEvoAdminGate(ok); } catch (e) {}
-    if (ok) { if (!adminBox) buildAdmin(); if (!payBox) buildPayout(); if (!ordBox) buildOrders(); loadEvoDeliveries(); }
+    /* GG-DB5992: the evolutions record's gate hook that rode
+       here (__tgEvoAdminGate + its tgEvoDeliveries fetch) is
+       REMOVED with the record block, at Goliath's order. */
+    if (ok) { if (!adminBox) buildAdmin(); if (!payBox) buildPayout(); if (!ordBox) buildOrders(); }
     else {
-      evoDelivLoaded = false;
       if (accObs) { try { accObs.disconnect(); } catch (e) {} accObs = null; }
       if (adminBox) { try { adminBox.remove(); } catch (e) {} adminBox = null; }
       if (payBox) { try { payBox.remove(); } catch (e) {} payBox = null; payData = null; }
@@ -17610,10 +17597,7 @@ ffmsRender();
    and 'evospeed'); credits land only through the Stars route's
    server-side tgStarsApplyCredit, which re-verifies ownership
    there and draws the color.
-   The owner block at the bottom is a PASSIVE RECORD of all
-   evolutions (pending + ready) from the owner-only
-   tgEvoDeliveries read — no action is required or offered
-   there. ES + EN; every other language falls back to EN, like
+   ES + EN; every other language falls back to EN, like
    the other TON modules.
    GG-5352B6: the module no longer renders ANY player section
    — the wallet screen's 🧬 EVOLUCIONES rows and 🧬 TUS
@@ -17621,18 +17605,23 @@ ffmsRender();
    machinery everything else reads: the server state + the
    by-address map, the art resolvers, the 24h lock helpers,
    the GG-650440 EVOLVE confirmation sheet (now opened from
-   the per-fighter sheet through window.__tgEvoOpenConfirm),
-   the live countdown ticker (document-wide since this task:
-   the per-fighter sheet carries data-evo-cd spans too) and
-   the owner-only record above. */
+   the per-fighter sheet through window.__tgEvoOpenConfirm)
+   and the live countdown ticker (document-wide since this
+   task: the per-fighter sheet carries data-evo-cd spans too).
+   GG-DB5992: the owner-only evolution record (the passive
+   REGISTRO DE EVOLUCIONES the owner panel showed) is REMOVED
+   at Goliath's order — its markup, renderAdmin, the
+   __tgEvoAdminGate/__tgEvoDeliveries hooks and the fetch in
+   the TG wiring module are all gone. The tgEvoDeliveries API
+   action itself stays in luna-games.js, now uncalled. */
 (function(){
   'use strict';
-  var box = document.getElementById('tgEvoBox');
-  if (!box) return;
   /* GG-5352B6: the screen's title / chooser / list / mine
      elements are GONE with the two deleted sections — the
-     module keeps the server state, the art/lock maps, the
-     GG-650440 confirm sheet and the owner-only record. */
+     module keeps the server state, the art/lock maps and
+     the GG-650440 confirm sheet. GG-DB5992: no #tgEvoBox
+     anchor remains on the page; the module must NOT bail
+     on its absence (older builds returned early here). */
   /* GG-650440: the confirm sheet's elements (its markup sits
      with the other sheets in the body); the screen's old note
      and price-line elements (#tgEvoNote / #tgEvoPrice) are
@@ -17649,12 +17638,9 @@ ffmsRender();
   var sheetGoEl = document.getElementById('tgEvoSheetGo');
   var sheetCancelEl = document.getElementById('tgEvoSheetCancel');
   var sheetCloseEl = document.getElementById('tgEvoSheetClose');
-  var adminEl = document.getElementById('tgEvoAdmin');
 
   var evos = [];
   var byRaw = {};
-  var deliveries = [];
-  var adminOpen = false;
 
   function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
   function escH(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -17675,10 +17661,7 @@ ffmsRender();
       yourEvos: 'TUS EVOLUCIONES',
       none: 'Conecta tu billetera GRAM — tus ranas de la colección aparecen en MIS RANAS y aquí puedes evolucionarlas.',
       noEvos: 'Todavía no tienes evoluciones.',
-      colors: { red: 'Roja', violet: 'Violeta fluorescente', orange: 'Naranja fluorescente' },
-      adminTitle: '🧬 REGISTRO DE EVOLUCIONES',
-      adminEmpty: 'Todavía no hay evoluciones registradas.',
-      adminNote: 'Registro automático de TODAS las evoluciones (en curso y maduras). El cambio de imagen al madurar es automático — aquí no hay nada que aprobar, acuñar ni entregar.'
+      colors: { red: 'Roja', violet: 'Violeta fluorescente', orange: 'Naranja fluorescente' }
     } : __tgRuObj({
       title: 'EVOLUTIONS',
       warnColor: '🎲 The color is random — you can\'t choose it: red, fluorescent violet or fluorescent orange.',
@@ -17695,10 +17678,7 @@ ffmsRender();
       yourEvos: 'YOUR EVOLUTIONS',
       none: 'Connect your GRAM wallet — your collection frogs appear in My fighters and can be evolved here.',
       noEvos: 'You have no evolutions yet.',
-      colors: { red: 'Red', violet: 'Fluorescent Violet', orange: 'Fluorescent Orange' },
-      adminTitle: '🧬 EVOLUTION RECORD',
-      adminEmpty: 'No evolutions recorded yet.',
-      adminNote: 'Automatic record of EVERY evolution (in progress and matured). The image change at maturation is automatic — there is nothing to approve, mint or deliver here.'
+      colors: { red: 'Red', violet: 'Fluorescent Violet', orange: 'Fluorescent Orange' }
     });
   }
   function fmtT(v){ v = Number(v); if (!Number.isFinite(v)) return '0'; return String(Math.round(v * 10000) / 10000); }
@@ -17741,7 +17721,6 @@ ffmsRender();
     for (var i = 0; i < tks.length; i++) if (rawOf(tks[i].addr) === r) return tks[i].name || '';
     return '';
   }
-  function shortAddr(a){ a = String(a || ''); return a.length > 14 ? (a.slice(0, 8) + '…' + a.slice(-4)) : a; }
 
   /* The maps the rest of the page reads (MIS RANAS tiles, the
      fighter card, the fight scene, the sheet's name lookup). */
@@ -18017,35 +17996,9 @@ ffmsRender();
        — the per-fighter sheet (TON NFT module) carries the
        evolve / speed-up actions now, through this module's
        confirm sheet and the payment sheet. render() keeps
-       only the confirm-sheet refill and the owner record. */
+       only the confirm-sheet refill. GG-DB5992: the owner
+       record render (renderAdmin) is REMOVED with the block. */
     if (sheetEl && sheetEl.classList.contains('open')) fillSheet();
-    renderAdmin();
-  }
-
-  function renderAdmin(){
-    if (!adminEl) return;
-    adminEl.style.display = adminOpen ? '' : 'none';
-    if (!adminOpen) { adminEl.innerHTML = ''; return; }
-    var s = S();
-    var h = '<div style="border:1px solid rgba(201,167,255,.5);border-radius:12px;padding:10px 12px;background:rgba(20,8,32,.5)">' +
-      '<div style="color:#e6d7ff;font-size:13.5px;font-weight:900">' + s.adminTitle + '</div>' +
-      '<div style="color:#c5dbce;font-size:12px;margin-top:2px">' + s.adminNote + '</div>';
-    if (!deliveries.length) {
-      h += '<div style="margin-top:8px;font-size:12.5px;font-weight:700">' + s.adminEmpty + '</div>';
-    } else {
-      deliveries.forEach(function(d){
-        var when = '';
-        try { when = new Date(Number(d.readyAt || 0)).toLocaleString(); } catch (e) {}
-        var st = d.state === 'ready'
-          ? '<span style="color:#c9a7ff;font-weight:900">' + s.ready + '</span>'
-          : '<span style="color:#ffe9a8;font-weight:900">' + s.evolving + '</span>';
-        h += '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid rgba(201,167,255,.2);padding:6px 0;margin-top:6px;font-size:12.5px">' +
-          '<span style="font-weight:800">' + escH(d.name || ('#' + d.tgId)) + '<br><span style="color:#c5dbce;font-size:11px;font-weight:700">' + escH(shortAddr(d.addr)) + '</span></span>' +
-          '<span style="text-align:right"><span style="color:#c9a7ff;font-weight:900">' + escH(s.colors[d.color] || d.color) + '</span><br>' + st + '<br><span style="color:#c5dbce;font-size:11px;font-weight:700">' + escH(when) + '</span></span></div>';
-      });
-    }
-    h += '</div>';
-    adminEl.innerHTML = h;
   }
 
   /* Server state push (tg module applyState). */
@@ -18057,20 +18010,12 @@ ffmsRender();
     render();
     try { updateProfNft(); } catch (e) {} /* the fighter portrait follows the evo state */
   };
-  window.__tgEvoAdminGate = function(ok){
-    adminOpen = !!ok;
-    renderAdmin();
-  };
-  window.__tgEvoDeliveries = function(list){
-    deliveries = Array.isArray(list) ? list.slice() : [];
-    renderAdmin();
-  };
 
   /* LIVE countdowns: one tick per second rewrites every pending
      timer from its server readyAt; a timer that runs out reads
      ✅ (the server's own state flips on the next state push).
      GG-5352B6: document-wide — the per-fighter sheet carries
-     data-evo-cd spans outside #tgEvoBox now. */
+     data-evo-cd spans of its own. */
   setInterval(function(){
     var spans = document.querySelectorAll('[data-evo-cd]');
     for (var i = 0; i < spans.length; i++) {
