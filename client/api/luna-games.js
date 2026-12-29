@@ -11042,7 +11042,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, streakShieldHuevas: 150, caveProtectHuevas: 100, chestRerollHuevas: 250, huevasMaderaHuevas: 250, arenaRentHuevas: 300, cosmPriceCommon: 150, cosmPriceRare: 400, cosmPriceEpic: 1000, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, champFuriaGram: 0.35, champFuriaStars: 25, champPildoraGram: 0.15, champPildoraStars: 11, champElixirGram: 0.2, champElixirStars: 14, champCofreGram: 1.2, champCofreStars: 86, champProtecGram: 0.3, champProtecStars: 21, champTituloGram: 0.7, champTituloStars: 50, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, caveProtectHuevas: 100, chestRerollHuevas: 250, huevasMaderaHuevas: 250, arenaRentHuevas: 300, cosmPriceCommon: 150, cosmPriceRare: 400, cosmPriceEpic: 1000, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, champFuriaGram: 0.35, champFuriaStars: 25, champPildoraGram: 0.15, champPildoraStars: 11, champElixirGram: 0.2, champElixirStars: 14, champCofreGram: 1.2, champCofreStars: 86, champProtecGram: 0.3, champProtecStars: 21, champTituloGram: 0.7, champTituloStars: 50, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -11167,7 +11167,6 @@ const TG_PRICE_SPEC = {
      free), same shape as the other huevas amounts. */
   titleHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   nickHuevas: { min: 0, max: 1000000, minEx: false, int: true },
-  streakShieldHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   caveProtectHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   chestRerollHuevas: { min: 0, max: 1000000, minEx: false, int: true },
   huevasMaderaHuevas: { min: 0, max: 1000000, minEx: false, int: true },
@@ -14200,7 +14199,17 @@ function tgTonRaw(addr) {
    the last absence notice is 24h+ old. One candidate per
    player per due call — absence wins over lives when both are
    due, so nobody gets two DMs in one pass; the lives notice
-   simply stays due for the next pass. */
+   simply stays due for the next pass.
+   GG-B4DAFC: the 'lives' candidate is RETIRED — its DM was
+   reworded into the daily GIFT notice (GG-ADE900) and the
+   gift it announced was the streak moskito; with the streak
+   removed (GG-B4DAFC) there is no gift, so tgBotNotifyDue
+   never offers a 'lives' candidate again and the bot's
+   gift-worded DM can never fire. bot.py is untouched (its
+   NOTIF_LIVES texts simply never get selected). The ledger
+   keeps its livesDay field and tgBotNotifyMark still accepts
+   kind 'lives' (the bot's 'unblocked' report rides it) —
+   both inert. The ABSENCE notice is unchanged. */
 const TG_NOTIF_ACTIVE_MS = 7 * 24 * 3600 * 1000;
 const TG_NOTIF_ABSENCE_MS = 8 * 3600 * 1000;
 const TG_NOTIF_ABS_GAP_MS = 24 * 3600 * 1000;
@@ -14250,10 +14259,11 @@ async function tgBotNotifyDue(now) {
     const absenceDue = at - seen >= TG_NOTIF_ABSENCE_MS
       && Number(bn.absentFor || 0) !== seen
       && at - Number(bn.lastAbsAt || 0) >= TG_NOTIF_ABS_GAP_MS;
+    /* GG-B4DAFC: absence is the ONLY candidate kind now —
+       the 'lives' (gift) branch that stood here is removed;
+       see the retirement note on the module header above. */
     if (absenceDue) {
       candidates.push({ id: row.id, kind: 'absence', seen, lang: String(p.uiLang || p.lang || '') });
-    } else if (String(bn.livesDay || '') !== day) {
-      candidates.push({ id: row.id, kind: 'lives', seen, lang: String(p.uiLang || p.lang || '') });
     }
     if (candidates.length >= TG_NOTIF_DUE_CAP) break;
   }
@@ -18724,11 +18734,14 @@ async function tgPublic(p, s, xUrl) {
     champ: tgChampView(p, pricesNow), /* GG-BF2987: LA TIENDA DEL CAMPEÓN's face — the six items with live mixed prices + the caller's held cave-protection charges; the champ sheet renders from it */
     fighterNicks: tgNicksView(p),
     /* GG-D907D5 batch 2: the UTILITY huevas prices + faces —
-       the streak-shield price, the cave-protection price, the
-       chest-reroll price with its armed flag, and the
-       huevas→madera rate with today's exchanges left (cap
-       10 per ET day, counted on the day state). */
-    streakShieldPrice: Math.max(0, Math.floor(Number(pricesNow.streakShieldHuevas) || 0)),
+       the cave-protection price, the chest-reroll price with
+       its armed flag, and the huevas→madera rate with today's
+       exchanges left (cap 10 per ET day, counted on the day
+       state). GG-B4DAFC: the streak-shield price face that
+       stood here is REMOVED with the streak — its price key
+       left TG_PRICE_DEFAULTS too (the GG-A5974B treatment),
+       so tgGetPrices ignores any stored value and the owner
+       panel can no longer save it. */
     caveProtectPrice: Math.max(0, Math.floor(Number(pricesNow.caveProtectHuevas) || 0)),
     chestRerollPrice: Math.max(0, Math.floor(Number(pricesNow.chestRerollHuevas) || 0)),
     chestRerollArmed: !!p.chestRerollArmed,
@@ -19512,6 +19525,19 @@ async function tgSwampPublic() {
    player per day (an NX claim on the day key elects the one
    claimer; the mutation lands on the player record inside
    that election).
+   GG-B4DAFC (Goliath): LA RACHA IS REMOVED — "ya no se va a
+   dar moskitos gratis": the daily claim no longer exists.
+   tgStreakTouch is a pure view now (no claim key, no credit,
+   no save), the Events card and the gift popup are gone from
+   the page, the streak shield's sale is closed
+   (tgStreakShieldBuy refuses), and the bot's gift-worded
+   daily DM can never fire again (tgBotNotifyDue offers no
+   'lives' candidates — see the GG-76F6B0 note there).
+   Moskitos now come only from play (the manual-King-win
+   accrual), the huevas exchange and the market. Records keep
+   their historical streak fields untouched; moskitos already
+   paid are NOT clawed back. The text above stands as the
+   history of how it worked.
 
    EL TORNEO (the weekend tournament): GG-0D1654 put the
    tournament on CUBA time — America/Havana, NOT the game's
@@ -19714,50 +19740,23 @@ function tgStreakView(p, now, claimInfo) {
     shieldSaved: !!(claimInfo && claimInfo.shieldSaved),
   };
 }
-/* The streak touch on the hello/state lazy path: pays the
-   day's moskito on the first open of a new ET day, exactly
-   once. Mutates + saves p when it claims; returns the view.
-   NEVER throws — a streak failure must not break a load. */
+/* GG-B4DAFC: the streak touch is a PURE VIEW now — the
+   daily streak is REMOVED (Goliath: no more free moskitos),
+   so the hello/state lazy path claims nothing, credits
+   nothing and writes nothing: no streakclaim key, no
+   moskito, no save. The face still rides the push (an old
+   page can render an inert card from it) with claimedNow
+   permanently false; the record's historical streak fields
+   are left exactly as they stand, and moskitos already paid
+   are never clawed back. NEVER throws — a streak failure
+   must not break a load. */
 async function tgStreakTouch(p, now) {
   try {
     if (!p) return null;
-    const today = fflDay(now);
-    const st = tgStreakNorm(p.streak);
-    if (st.lastDay === today) return tgStreakView(p, now, null);
-    const nx = await packPipeline([['SET', tgKey('streakclaim:' + p.id + ':' + today), '1', 'NX', 'EX', '259200']]);
-    if (!(nx && nx[0] && nx[0].result)) {
-      /* A concurrent load claimed it — adopt the saved
-         record's streak + balances for this response. */
-      const fresh = await tgGetPlayer(p.id);
-      if (fresh && tgStreakNorm(fresh.streak).lastDay === today) {
-        p.streak = fresh.streak; p.moskPalo = fresh.moskPalo; p.moskPlata = fresh.moskPlata;
-        p.streakShield = fresh.streakShield ? 1 : 0;
-      }
-      return tgStreakView(p, now, null);
-    }
-    /* GG-D907D5: the streak SHIELD — when a gap would RESET
-       the chain (last claim neither today nor yesterday) and
-       a shield is held, the shield is consumed and the count
-       is PRESERVED: the missed day pays no reward and does
-       not advance the cycle day (today's claim pays at the
-       preserved count's cycle day, not count+1); only the
-       reset is prevented. A player with no chain (count 0)
-       has nothing to save — the shield is never spent. */
-    let shieldSaved = false;
-    let count;
-    if (st.lastDay === tgEtYesterdayStr(now)) count = st.count + 1;
-    else if (st.count > 0 && st.lastDay && p.streakShield) { count = st.count; shieldSaved = true; p.streakShield = 0; }
-    else count = 1;
-    const cycleDay = tgStreakCycleDay(count);
-    const reward = tgStreakReward(cycleDay);
-    if (reward === 'plata') p.moskPlata = Math.max(0, Math.floor(Number(p.moskPlata) || 0)) + 1;
-    else p.moskPalo = Math.max(0, Math.floor(Number(p.moskPalo) || 0)) + 1;
-    p.streak = { lastDay: today, count };
-    await tgSavePlayer(p);
-    return tgStreakView(p, now, { claimedNow: true, reward, shieldSaved });
+    return tgStreakView(p, now, null);
   } catch (e) {
     console.error('streak touch failed:', e && e.message);
-    try { return tgStreakView(p, now, null); } catch (e2) { return null; }
+    return null;
   }
 }
 /* ---- EL TORNEO ---- */
@@ -21973,7 +21972,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'miss3-1';
+const TG_PVP_BUILD = 'streak0-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -27071,8 +27070,15 @@ export async function tgHandler(req, res) {
 
     /* The streak shield: at most ONE held; buying while
        holding refuses (shield_held) and charges nothing.
-       tgStreakTouch consumes it when a gap would reset. */
+       tgStreakTouch consumes it when a gap would reset.
+       GG-B4DAFC: the daily streak is REMOVED, so the shield
+       protects nothing and its SALE IS CLOSED — the action
+       refuses cleanly BEFORE any read, claim or debit, with
+       zero side effects. The legacy body below the return is
+       unreachable history. Shields already held stay on
+       their records, harmless. */
     if (action === 'tgStreakShieldBuy') {
+      return res.status(410).json({ ok: false, tg: true, error: 'streak removed', code: 'streak_removed' });
       const buyId = String(body.buyId || '').trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(buyId)) return res.status(400).json({ ok: false, error: 'bad buy id' });
       const now = Date.now();
@@ -30389,10 +30395,10 @@ export async function tgHandler(req, res) {
         const pIs = await tgGetPlayer(uid);
         if (pIs) p = pIs;
       }
-      /* GG-276416: the daily STREAK claims on this load too:
-         the first open of a new ET day pays its moskito by
-         itself (tgStreakTouch mutates + saves p when it
-         claims). */
+      /* GG-276416: the daily STREAK claimed on this load.
+         GG-B4DAFC: the streak is REMOVED — tgStreakTouch is
+         a pure view now and pays nothing; only the inert
+         face still rides the push below. */
       const streakView = await tgStreakTouch(p, Date.now());
       /* GG-089A58: the Pond settles on this same load — the
          lazy accrual banks whatever the player's frogs have
@@ -30454,9 +30460,10 @@ export async function tgHandler(req, res) {
          so listing statuses here are fresh. */
       pub.listedFighters = await tgListedFighterAddrs(uid);
       /* GG-276416: the streak + tournament faces ride this
-         same push — the Events page cards and the claim
-         toast render from them (see tgStreakTouch /
-         tgTourneyPublic). */
+         same push (see tgStreakTouch / tgTourneyPublic).
+         GG-B4DAFC: the streak face is inert history now —
+         the Events streak card is deleted and no page reads
+         pub.streak; the tournament face is live as ever. */
       pub.streak = streakView;
       pub.tourney = await tgTourneyPublic(p, Date.now());
       /* GG-4D8BB3: the monthly SPECIAL tournament's face rides
