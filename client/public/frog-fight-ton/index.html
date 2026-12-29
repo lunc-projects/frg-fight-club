@@ -1141,7 +1141,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.88';
+window.GAME_VERSION = '1.0.89';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -9786,7 +9786,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'home1-1';
+const PVP_BUILD = 'sheet1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -18626,6 +18626,41 @@ body.playing #tgHomeBubbles,body.playing #tgHomeWalletBtn{display:none!important
 </div>
 <button type="button" id="tgHomeWalletBtn"><span class="thwIco">💼</span><span class="thwLbl" data-thb-tx="wallet">Mi billetera</span></button>
 
+<!-- GG-3BEB57 (Goliath): BUBBLE SHEETS — every Home bubble opens
+     a FULL-SCREEN sheet carrying exactly its tab's content. One
+     generic shell (#tgBubbleSheet); the tab's real nodes are
+     ADOPTED into its body for the visit and restored to their
+     recorded parent + child index on close, so every renderer
+     (which writes by id) keeps painting live inside the sheet
+     and the bottom-nav views keep the same content at home.
+     z-index 410: above Home chrome (bubbles 275, conn pill 285,
+     bottom nav 290, hub bubble 390, market modal 400) and BELOW
+     every nested flow the adopted content can open — shop list
+     415, pay sheet 420, hub 430, withdraw 435, guide/lock 440,
+     deposit/alchemy 445, fighter 450, cave/VIP/title/champ/
+     island/Dios/evo 460, cosm 462, nick 465, onboarding 460,
+     language picker 470, gift popup 10001. The two bubbles
+     whose content already lives in a dedicated sheet ABOVE 410
+     (Cofres → #ffbListSheet 415, Dios Sapo → #tgDiosSheet 460)
+     present THAT sheet full-screen via the .tgFull class
+     instead of adopting — one source of truth per tab. -->
+<style>
+#tgBubbleSheet{position:fixed;inset:0;z-index:410;background:linear-gradient(180deg,#0d2015,#07130c);display:none;flex-direction:column}
+#tgBubbleSheet.open{display:flex}
+#tgBubbleHead{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;border-bottom:1.5px solid rgba(232,193,90,.5);background:rgba(6,20,12,.97);flex:0 0 auto}
+#tgBubbleTitle{flex:1;min-width:0;font-size:19px;font-weight:900;letter-spacing:.03em;color:#ffe9a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tgBubbleClose{flex:0 0 auto;width:40px;height:40px;border-radius:50%;border:1.5px solid rgba(232,193,90,.6);background:rgba(20,40,26,.9);color:#ffe9a8;font-size:16px;font-weight:900;cursor:pointer}
+html[dir="rtl"] #tgBubbleHead{flex-direction:row}
+#tgBubbleBody{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 10px calc(20px + env(safe-area-inset-bottom,0px))}
+#tgBubbleBody>*{margin-left:auto;margin-right:auto}
+#ffbListSheet.tgFull,#tgDiosSheet.tgFull{align-items:stretch;justify-content:stretch}
+#ffbListSheet.tgFull .ffGuideCard,#tgDiosSheet.tgFull .ffGuideCard{width:100%;max-height:none;height:100%;border-radius:0;border:none;animation:none}
+</style>
+<div id="tgBubbleSheet" role="dialog" aria-modal="true">
+  <div id="tgBubbleHead"><b id="tgBubbleTitle"></b><button type="button" id="tgBubbleClose" aria-label="Close">✖</button></div>
+  <div id="tgBubbleBody"></div>
+</div>
+
 <nav id="bnavBar" aria-label="Main">
   <button type="button" class="bnavBtn" data-bnav="market"><span class="bnavIco">🛒</span><span data-bnav-tx="market">Market</span></button>
   <button type="button" class="bnavBtn" data-bnav="wallet"><span class="bnavIco">🎒</span><span data-bnav-tx="wallet">My wallet</span></button>
@@ -25372,6 +25407,10 @@ body.playing #tgHomeBubbles,body.playing #tgHomeWalletBtn{display:none!important
       renderSheet();
     }).catch(function(){ evBusy = false; if (evNote) evNote.textContent = S().fail; renderEvCard(); });
   });
+  /* GG-3BEB57: the Eventos bubble sheet shows the Events tab
+     without navigating — it stamps seen through this export,
+     the exact markSeen the view-open path runs. */
+  window.__tgIslandMarkSeen = markSeen;
   /* GG-CC1395: opening the Events view stamps the current
      event seen and pulls a fresh view for the card. The wrap
      preserves the original navigation for every caller (the
@@ -26947,8 +26986,13 @@ body.playing #tgHomeBubbles,body.playing #tgHomeWalletBtn{display:none!important
   function scrollLater(id, delays){
     delays.forEach(function(ms){ setTimeout(function(){ scrollTo(byId(id)); }, ms); });
   }
+  /* GG-3BEB57: the bubbles no longer navigate or scroll — each
+     one opens its FULL-SCREEN bubble sheet (window.__tgBubbleOpen,
+     the module at the end of this file). The pre-sheet1-1 flows
+     stay as the fallback if that module ever fails to load. */
+  function bub(kind, fallback){ return function(){ if (typeof window.__tgBubbleOpen === 'function') window.__tgBubbleOpen(kind); else fallback(); }; }
   var acts = {
-    chests: function(){
+    chests: bub('chests', function(){
       go('market');
       var done = false;
       var open = function(){
@@ -26958,19 +27002,19 @@ body.playing #tgHomeBubbles,body.playing #tgHomeWalletBtn{display:none!important
         if (typeof window.__ffbOpenList === 'function') { window.__ffbOpenList('chests'); done = true; }
       };
       setTimeout(open, 350); setTimeout(open, 950);
-    },
-    rank: function(){ go('rank'); },
-    events: function(){ go('events'); },
-    mint: function(){ /* GG-D92D02/GG-57E2DC, absorbed: the mint sign's exact flow */
+    }),
+    rank: bub('rank', function(){ go('rank'); }),
+    events: bub('events', function(){ go('events'); }),
+    mint: bub('mint', function(){ /* GG-D92D02/GG-57E2DC, absorbed: the mint sign's exact flow */
       go('market'); scrollLater('nfrogCard', [60, 450]);
-    },
-    missions: function(){ go('events'); scrollLater('ffmCard', [60, 450]); },
-    dios: function(){
+    }),
+    missions: bub('missions', function(){ go('events'); scrollLater('ffmCard', [60, 450]); }),
+    dios: bub('dios', function(){
       if (typeof window.__tgDiosOpen === 'function') window.__tgDiosOpen();
       else scrollTo(byId('tgDiosCard'));
-    },
-    pond: function(){ scrollTo(byId('ffPondCard')); },
-    cave: function(){ var b = byId('tgCavePitchBtn'); if (b) b.click(); }
+    }),
+    pond: bub('pond', function(){ scrollTo(byId('ffPondCard')); }),
+    cave: bub('cave', function(){ var b = byId('tgCavePitchBtn'); if (b) b.click(); })
   };
   bubbles.querySelectorAll('[data-thb]').forEach(function(b){
     b.addEventListener('click', function(){ var f = acts[b.getAttribute('data-thb')]; if (f) f(); });
@@ -27000,6 +27044,171 @@ body.playing #tgHomeBubbles,body.playing #tgHomeWalletBtn{display:none!important
   sync();
   var lastLang = lg();
   setInterval(function(){ sync(); if (lg() !== lastLang) { lastLang = lg(); labels(); } else renderBanner(); }, 1200);
+})();
+</script>
+<script>
+/* ===== BUBBLE SHEETS (GG-3BEB57, Goliath) =====
+   "Cada burbuja flotante que se toque debe levantar una hoja
+   nueva a pantalla completa con exactamente lo que tiene que
+   mostrar esa pestaña." Every Home bubble opens ONE generic
+   full-screen sheet (#tgBubbleSheet, z-index 410 — rationale in
+   the CSS comment by its markup). Content is ADOPTED, never
+   cloned: the tab's real nodes move into the sheet body for the
+   visit (parent + child index recorded per node) and are
+   restored BEFORE anything else proceeds on close — ✕, any
+   bottom-nav tap (the __bnavGo wrap below), another bubble, or
+   a deep-link opener. Renderers write by id, so adoption keeps
+   them live: the Rey Dorado ffGkRender paints the home card and
+   the adopted rank twin in one pass, the island countdown keeps
+   ticking inside the adopted Events nodes, the missions card
+   keeps updating. Two bubbles present their EXISTING dedicated
+   sheet full-screen instead (both already sit above 410, so
+   their nested flows keep working): 🎁 Cofres →
+   #ffbListSheet.tgFull via __ffbOpenList('chests'), 🧩 Dios
+   Sapo → #tgDiosSheet.tgFull via __tgDiosOpen. The bottom nav
+   itself is untouched: it still goes to the real views, where
+   the same content sits back in its original place. */
+(function(){
+  'use strict';
+  var byId = function(id){ return document.getElementById(id); };
+  var sheet = byId('tgBubbleSheet'), body = byId('tgBubbleBody'), titleEl = byId('tgBubbleTitle');
+  if (!sheet || !body) return;
+
+  function lg(){ try { return String(lang || 'en').slice(0, 2); } catch (e) { return 'en'; } }
+  var EN = { chests:'Chests', rank:'Ranking', events:'Events', mint:'Mint a fighter', missions:'Missions', dios:'Dios Sapo', pond:'The Pond', cave:'The Cave' };
+  var ES = { chests:'Cofres', rank:'Ranking', events:'Eventos', mint:'Acuñar', missions:'Misiones', dios:'Dios Sapo', pond:'Estanque', cave:'La Cueva' };
+  function S(){ return lg() === 'es' ? ES : __tgRuObj(EN); }
+
+  var ADOPT = {
+    rank: ['ffGkRankCard', 'ffbRankCard', 'ffSwampCard'],
+    missions: ['ffmCard'],
+    mint: ['nfrogCard'],
+    pond: ['ffPondCard'],
+    cave: ['tgCavePitchCard']
+  };
+  var openKind = null;      /* bubble kind while its sheet stands */
+  var adopted = [];         /* [{el, parent, index}] in adopt order */
+  var fullEl = null;        /* dedicated sheet presented .tgFull */
+
+  function setTitle(){ if (titleEl && openKind) titleEl.textContent = S()[openKind] || EN[openKind] || openKind; }
+
+  /* Record EVERY node's parent + child index BEFORE moving any
+     of them — adopting one sibling shifts the indices of the
+     rest, so a record-as-you-go pass would restore them in the
+     wrong slots. */
+  function adoptAll(nodes){
+    var recs = [];
+    nodes.forEach(function(el){
+      var parent = el.parentNode; if (!parent) return;
+      var index = 0, n = parent.firstElementChild;
+      while (n && n !== el) { index++; n = n.nextElementSibling; }
+      recs.push({ el: el, parent: parent, index: index });
+    });
+    recs.forEach(function(r){ body.appendChild(r.el); });
+    adopted = recs;
+  }
+  function restore(){
+    adopted.forEach(function(r){
+      var ref = r.parent.children[r.index] || null;
+      if (ref === r.el) return;
+      r.parent.insertBefore(r.el, ref);
+    });
+    adopted = [];
+  }
+  function closeFull(){
+    if (!fullEl) return;
+    var el = fullEl; fullEl = null;
+    el.classList.remove('tgFull');
+    if (el.classList.contains('open')) {
+      var x = el.querySelector('.ffSetHead button, #ffbListClose, #tgDiosClose');
+      if (x) x.click(); else el.classList.remove('open');
+    }
+  }
+  function close(){
+    if (!openKind) return;
+    openKind = null;
+    restore();
+    sheet.classList.remove('open');
+    body.scrollTop = 0;
+    closeFull();
+  }
+  window.__tgBubbleClose = close;
+
+  function open(kind){
+    if (openKind === kind && (sheet.classList.contains('open') || fullEl)) return;
+    close(); /* another bubble (or a stray state): restore first */
+    if (kind === 'chests') {
+      openKind = kind;
+      if (typeof window.__ffbOpenList === 'function') window.__ffbOpenList('chests');
+      var ls = byId('ffbListSheet');
+      if (ls && ls.classList.contains('open')) { ls.classList.add('tgFull'); fullEl = ls; }
+      else openKind = null;
+      return;
+    }
+    if (kind === 'dios') {
+      openKind = kind;
+      if (typeof window.__tgDiosOpen === 'function') window.__tgDiosOpen();
+      var ds = byId('tgDiosSheet');
+      if (ds && ds.classList.contains('open')) { ds.classList.add('tgFull'); fullEl = ds; }
+      else openKind = null;
+      return;
+    }
+    var nodes = [];
+    if (kind === 'events') {
+      var ev = byId('viewEvents');
+      if (ev) for (var i = 0; i < ev.children.length; i++) nodes.push(ev.children[i]);
+    } else (ADOPT[kind] || []).forEach(function(id){ var el = byId(id); if (el) nodes.push(el); });
+    if (!nodes.length) return;
+    openKind = kind;
+    setTitle();
+    adoptAll(nodes);
+    sheet.classList.add('open');
+    body.scrollTop = 0;
+    if (kind === 'events' && typeof window.__tgIslandMarkSeen === 'function') {
+      try { window.__tgIslandMarkSeen(); } catch (e) {}
+    }
+  }
+  window.__tgBubbleOpen = open;
+
+  var cx = byId('tgBubbleClose');
+  if (cx) cx.addEventListener('click', close);
+
+  /* If the player closes a .tgFull dedicated sheet with its own
+     ✕ (Cofres / Bóveda), strip the full-screen class and clear
+     the bubble state — the next ordinary open of that sheet
+     must come up as the normal bottom sheet again. */
+  [['ffbListSheet', 'chests'], ['tgDiosSheet', 'dios']].forEach(function(pair){
+    var el = byId(pair[0]); if (!el || !window.MutationObserver) return;
+    new MutationObserver(function(){
+      if (!el.classList.contains('open') && el.classList.contains('tgFull')) {
+        el.classList.remove('tgFull');
+        if (fullEl === el) fullEl = null;
+        if (openKind === pair[1]) openKind = null;
+      }
+    }).observe(el, { attributes: true, attributeFilter: ['class'] });
+  });
+
+  /* Leaving Home closes the sheet FIRST (restore), then the
+     navigation proceeds — the home module's own wrap already
+     chained onto __bnavGo below this one in source order for
+     its sync(), so the sequence is: restore → navigate → sync. */
+  if (typeof window.__bnavGo === 'function') {
+    var prevGo = window.__bnavGo;
+    window.__bnavGo = function(v){ close(); prevGo(v); };
+  }
+  /* Deep-link / programmatic openers that can fire while a
+     bubble sheet stands (startapp=dios, startapp=isla): close +
+     restore first, then the original opener runs untouched.
+     (startapp=mkt_* and market/panel ride __bnavGo, covered
+     above; ref_* opens nothing visual.) */
+  ['__tgDiosOpen', '__tgIslandOpen'].forEach(function(name){
+    var orig = window[name];
+    if (typeof orig !== 'function') return;
+    window[name] = function(){ if (openKind && openKind !== 'dios') close(); return orig.apply(null, arguments); };
+  });
+
+  var lastLang = lg();
+  setInterval(function(){ if (lg() !== lastLang) { lastLang = lg(); if (openKind && sheet.classList.contains('open')) setTitle(); } }, 1500);
 })();
 </script>
 
