@@ -19553,8 +19553,15 @@ export function tgEventsBuildRows(now, inp) {
   const isl = (inp && inp.island) || null;
   const prices = (inp && inp.prices) || null;
   if (gk && Number(gk.endsAt) > 0 && Number(gk.poolLeftNano) > 0) {
-    if (gk.active) rows.push({ key: 'rey', icon: '👑', startsAt: Math.floor(Number(gk.startsAt) || 0), endsAt: Math.floor(Number(gk.endsAt) || 0), state: 'live' });
-    else if (now < Number(gk.startsAt) && Number(gk.startsAt) - now <= TG_EVENTS_SOON_MS) rows.push({ key: 'rey', icon: '👑', startsAt: Math.floor(Number(gk.startsAt) || 0), endsAt: Math.floor(Number(gk.endsAt) || 0), state: 'soon' });
+    /* GG-4CF0AA-5: the row follows the RESOLVER's active
+       event — while the Amanecer is the face (funded, in or
+       near its window) the row carries its name, its x3 and
+       its 🌅; the Rey's row is byte-identical to before. */
+    const gkNext = gk.which === 'next';
+    const gkRow = { key: 'rey', icon: gkNext ? '🌅' : '👑', startsAt: Math.floor(Number(gk.startsAt) || 0), endsAt: Math.floor(Number(gk.endsAt) || 0) };
+    if (gkNext) { gkRow.name = String(gk.name || ''); gkRow.mult = Math.floor(Number(gk.mult) || 0); }
+    if (gk.active) rows.push({ ...gkRow, state: 'live' });
+    else if (now < Number(gk.startsAt) && Number(gk.startsAt) - now <= TG_EVENTS_SOON_MS) rows.push({ ...gkRow, state: 'soon' });
   }
   if (now < TG_EVENTS_DEC31_ENDS_AT) rows.push({ key: 'dec31', icon: '🎉', startsAt: 0, endsAt: TG_EVENTS_DEC31_ENDS_AT, state: 'live' });
   if (isl && Number(isl.opensAt) > 0) {
@@ -22455,97 +22462,199 @@ const TG_GK_POOL_NANO = 5000000000;            /* exactly 5 GRAM — the whole e
 const TG_GK_MULT = 5;
 const TG_GK_STARTS_AT = 1798417800000;         /* 2026-12-27 19:30 America/Havana (UTC-5 in December) */
 const TG_GK_ENDS_AT = 1798763400000;           /* 2026-12-31 19:30 America/Havana (UTC-5 in December) */
+const TG_GK_NAME = 'El Rey Dorado';
+/* GG-4CF0AA-5: EL AMANECER DEL PANTANO — the New Year King
+   event CHAINED after El Rey Dorado (Goliath's «Todos» #5:
+   "el Rey Dorado cierra el 31 — que el 1° de enero ya haya
+   otra meta esperándolos"). Its record lives at
+   tg:goldking:next, SEEDED LAZILY by this build's code path
+   (tgGkNextEnsure — an NX write wherever the Rey record is
+   ensured and on every face read) with poolNano EXACTLY 0:
+   the event stays DORMANT until the owner funds the pool
+   from his panel (tgGkNextSavePool). Window: Jan 1, 2027
+   00:00:00 -> Jan 3, 2027 23:59:59 America/Havana, computed
+   with the same tgTzInstant zone math the Rey window's
+   Havana constants encode. Multiplier x3. The draw rules
+   are the Rey's own, unchanged (minted-free half first ->
+   xmult -> capped at the pool remaining, committed in the
+   same write set); only the record the draw lands on
+   changes, picked by the resolver below. */
+const TG_GK_NEXT_NAME = 'El Amanecer del Pantano';
+const TG_GK_NEXT_MULT = 3;
+const TG_GK_NEXT_STARTS_AT = tgTzInstant(2027, 1, 1, 0, 0, 'America/Havana');   /* 2027-01-01 00:00:00 Havana */
+const TG_GK_NEXT_ENDS_AT = tgTzInstant(2027, 1, 4, 0, 0, 'America/Havana') - 1000; /* 2027-01-03 23:59:59 Havana */
+const TG_GK_REY_BASE = { poolNano: TG_GK_POOL_NANO, startsAt: TG_GK_STARTS_AT, endsAt: TG_GK_ENDS_AT, mult: TG_GK_MULT, name: TG_GK_NAME };
+const TG_GK_NEXT_BASE = { poolNano: 0, startsAt: TG_GK_NEXT_STARTS_AT, endsAt: TG_GK_NEXT_ENDS_AT, mult: TG_GK_NEXT_MULT, name: TG_GK_NEXT_NAME };
 function tgGkBlankRec(now) {
-  return { poolNano: TG_GK_POOL_NANO, paidNano: 0, startsAt: TG_GK_STARTS_AT, endsAt: TG_GK_ENDS_AT, mult: TG_GK_MULT, announcedEnd: false, createdAt: now };
+  return { poolNano: TG_GK_POOL_NANO, paidNano: 0, startsAt: TG_GK_STARTS_AT, endsAt: TG_GK_ENDS_AT, mult: TG_GK_MULT, name: TG_GK_NAME, announcedEnd: false, createdAt: now };
 }
-function tgGkNorm(rec) {
+function tgGkNextBlankRec(now) {
+  return { poolNano: 0, paidNano: 0, startsAt: TG_GK_NEXT_STARTS_AT, endsAt: TG_GK_NEXT_ENDS_AT, mult: TG_GK_NEXT_MULT, name: TG_GK_NEXT_NAME, announcedEnd: false, createdAt: now };
+}
+function tgGkNorm(rec, base) {
   if (!rec || typeof rec !== 'object') return null;
+  const b = base || TG_GK_REY_BASE;
   return {
     poolNano: Math.max(0, Math.floor(Number(rec.poolNano) || 0)),
     paidNano: Math.max(0, Math.floor(Number(rec.paidNano) || 0)),
-    startsAt: Math.floor(Number(rec.startsAt) || TG_GK_STARTS_AT),
-    endsAt: Math.floor(Number(rec.endsAt) || TG_GK_ENDS_AT),
-    mult: Math.max(1, Math.floor(Number(rec.mult) || TG_GK_MULT)),
+    startsAt: Math.floor(Number(rec.startsAt) || b.startsAt),
+    endsAt: Math.floor(Number(rec.endsAt) || b.endsAt),
+    mult: Math.max(1, Math.floor(Number(rec.mult) || b.mult)),
+    name: String(rec.name || b.name),
     announcedEnd: !!rec.announcedEnd,
     createdAt: Math.floor(Number(rec.createdAt) || 0),
   };
 }
+function tgGkNormNext(rec) { return tgGkNorm(rec, TG_GK_NEXT_BASE); }
 function tgGkPoolLeft(rec) {
   return Math.max(0, (rec ? rec.poolNano : TG_GK_POOL_NANO) - (rec ? rec.paidNano : 0));
 }
-function tgGkActive(rec, now) {
+function tgGkRecLive(rec, now) {
   return !!rec && now >= rec.startsAt && now < rec.endsAt && tgGkPoolLeft(rec) > 0;
 }
-async function tgGkGet() {
-  const out = await packPipeline([['GET', tgKey('goldking')]]);
-  const raw = out && out[0] && out[0].result;
-  if (raw) { try { return tgGkNorm(JSON.parse(raw)); } catch (e) { /* fall through */ } }
+/* GG-4CF0AA-5: THE ACTIVATION RESOLVER — a pure function of
+   (now, reyRecord, nextRecord): the ONE place that decides
+   which King event is live right now. The Rey record wins
+   while its own window stands with pool left; the Amanecer
+   record takes over only while ITS window stands AND it was
+   funded (poolNano > 0) AND pool remains; otherwise NO event
+   is live and every surface (the tgFight draw, the gk face,
+   the home card/chip, the calendar row) goes quiet — a
+   dormant, unfunded next event shows NOTHING anywhere. The
+   returned record is a copy carrying its store key, its
+   face discriminator (which) and its display name; the Rey
+   record itself is never mutated by the chain and stays as
+   history. Exported for the QA harness, like
+   tgEventsBuildRows. */
+export function tgGkActive(now, rey, next) {
+  const r = tgGkNorm(rey);
+  if (tgGkRecLive(r, now)) return { ...r, key: 'goldking', which: 'rey' };
+  const n = tgGkNormNext(next);
+  if (n && Number(n.poolNano) > 0 && tgGkRecLive(n, now)) return { ...n, key: 'goldking:next', which: 'next' };
   return null;
 }
-async function tgGkSave(rec) {
-  await packPipeline([['SET', tgKey('goldking'), JSON.stringify(rec)]]);
-  return rec;
+/* Per-event announcement metadata: each event queues its
+   OWN exactly-once 'rey' record (its own NX key + listingId)
+   so the Amanecer's end can never consume or collide with
+   the Rey's. */
+function tgGkMeta(key) {
+  return key === 'goldking:next'
+    ? { key, listId: 'goldking-next', title: TG_GK_NEXT_NAME, emoji: '🌅' }
+    : { key: 'goldking', listId: 'goldking', title: TG_GK_NAME, emoji: '👑' };
 }
+async function tgGkGetKey(key, base) {
+  const out = await packPipeline([['GET', tgKey(key)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) { try { return tgGkNorm(JSON.parse(raw), base); } catch (e) { /* fall through */ } }
+  return null;
+}
+async function tgGkGet() { return tgGkGetKey('goldking', TG_GK_REY_BASE); }
+async function tgGkNextGet() { return tgGkGetKey('goldking:next', TG_GK_NEXT_BASE); }
+async function tgGkSaveKey(key, rec) {
+  const clean = tgGkNorm(rec, key === 'goldking:next' ? TG_GK_NEXT_BASE : TG_GK_REY_BASE);
+  await packPipeline([['SET', tgKey(key), JSON.stringify(clean)]]);
+  return clean;
+}
+async function tgGkSave(rec) { return tgGkSaveKey('goldking', rec); }
 /* First touch creates the record exactly once (NX): a lost
    race re-reads the winner's record. */
 async function tgGkEnsure(now) {
   let rec = await tgGkGet();
-  if (rec) return rec;
-  rec = tgGkBlankRec(now);
-  const nx = await packPipeline([['SET', tgKey('goldking'), JSON.stringify(rec), 'NX']]);
-  if (!(nx && nx[0] && nx[0].result)) rec = (await tgGkGet()) || rec;
+  if (!rec) {
+    rec = tgGkBlankRec(now);
+    const nx = await packPipeline([['SET', tgKey('goldking'), JSON.stringify(rec), 'NX']]);
+    if (!(nx && nx[0] && nx[0].result)) rec = (await tgGkGet()) || rec;
+  }
+  /* GG-4CF0AA-5: the chained next event is seeded wherever
+     the current record is ensured — same NX discipline, its
+     pool born at exactly 0. A seed failure never breaks the
+     Rey path. */
+  try { await tgGkNextEnsure(now); } catch (e) { console.error('goldking next seed failed:', e && e.message); }
   return rec;
 }
-/* Queue the ONE end announcement — a self-contained 'rey'
-   record (see tgBotAnnounceDue), posted as-is by the bot into
-   the market topic and never closed. NEVER throws. */
-async function tgGkAnnounceEnd(rec) {
+/* GG-4CF0AA-5: the next event's lazy seed — idempotent NX,
+   poolNano 0, paidNano 0, announcedEnd false. This code path
+   is the ONLY creator of tg:goldking:next; the build ships
+   no manual production write and no nonzero pool. */
+async function tgGkNextEnsure(now) {
+  let rec = await tgGkNextGet();
+  if (rec) return rec;
+  rec = tgGkNextBlankRec(now);
+  const nx = await packPipeline([['SET', tgKey('goldking:next'), JSON.stringify(rec), 'NX']]);
+  if (!(nx && nx[0] && nx[0].result)) rec = (await tgGkNextGet()) || rec;
+  return rec;
+}
+/* Queue the ONE end announcement for ONE event — a
+   self-contained 'rey' record (see tgBotAnnounceDue), posted
+   as-is by the bot into the market topic and never closed.
+   The Rey's text is byte-identical to GG-1824D1's; the
+   Amanecer carries its own name on its own NX key. NEVER
+   throws. */
+async function tgGkAnnounceEnd(rec, meta) {
   try {
     if (!(rec.paidNano > 0)) return;
-    const text = '👑 El Rey Dorado terminó — se repartieron ' + tgIslandGramFmt(rec.paidNano)
+    const text = meta.emoji + ' ' + meta.title + ' terminó — se repartieron ' + tgIslandGramFmt(rec.paidNano)
       + ' GRAM entre los cazadores del Rey. ¡Gracias por jugar! 🐸';
     const arec = {
-      market: 'rey', listingId: 'goldking', status: 'pending',
+      market: 'rey', listingId: meta.listId, status: 'pending',
       text, param: 'rey', btn: '👑 Jugar / Play',
       created: Date.now(), messageId: 0, sentAt: 0, closedAt: 0, closedKind: '',
     };
-    await packPipeline([['SET', tgKey('announce:rey:goldking'), JSON.stringify(arec), 'NX']]);
+    await packPipeline([['SET', tgKey('announce:rey:' + meta.listId), JSON.stringify(arec), 'NX']]);
   } catch (e) { console.error('goldking announce queue failed:', e && e.message); }
 }
-/* Lazy end detection: the first touch after the pool empties
-   or the window closes stamps announcedEnd and queues the
-   post — exactly once, and never when nothing was paid. */
-async function tgGkMaybeAnnounceEnd(rec, now) {
+/* Lazy end detection, per event: the first touch after the
+   pool empties or the window closes stamps announcedEnd on
+   THAT event's record and queues its post — exactly once,
+   and never when nothing was paid. */
+async function tgGkMaybeAnnounceEnd(rec, now, meta) {
   try {
     if (!rec || rec.announcedEnd || !(rec.paidNano > 0)) return;
     if (tgGkPoolLeft(rec) > 0 && now < rec.endsAt) return;
     rec.announcedEnd = true;
-    await tgGkSave(rec);
-    await tgGkAnnounceEnd(rec);
+    await tgGkSaveKey(meta.key, rec);
+    await tgGkAnnounceEnd(rec, meta);
   } catch (e) { console.error('goldking end announce failed:', e && e.message); }
 }
 /* Plan a pool draw for a manual King kill whose NORMAL
-   (post-half-pay) bounty is baseNano: returns { credit, rec }
-   with the record already mutated IN MEMORY (paidNano grown
-   by credit), or null when the event is not paying. The
+   (post-half-pay) bounty is baseNano: the resolver picks the
+   live event, and the draw is { credit, rec, key } with the
+   ACTIVE event's record already mutated IN MEMORY (paidNano
+   grown by credit), or null when no event is paying. The
    caller commits rec in the same write set as the player's
    credit (tgGkCommitFight) — plan and commit are one
-   invocation apart, never one request apart. */
+   invocation apart, never one request apart. Identical
+   rules for both events: the figure handed in already had
+   the minted-free half applied by tgFight; here it is
+   multiplied by the ACTIVE event's mult and capped at what
+   its pool still holds. */
 async function tgGkDrawPlan(baseNano, now) {
   if (!(baseNano > 0)) return null;
-  if (now < TG_GK_STARTS_AT || now >= TG_GK_ENDS_AT) return null; /* the wall clock gates before any store read */
+  if (!((now >= TG_GK_STARTS_AT && now < TG_GK_ENDS_AT) || (now >= TG_GK_NEXT_STARTS_AT && now < TG_GK_NEXT_ENDS_AT))) {
+    /* outside BOTH chained windows the wall clock gates
+       before any store read — the pre-window discipline of
+       GG-1824D1, kept. (A record whose own stored window
+       disagrees with the constants is honored by the
+       resolver below whenever either constant window
+       stands.) */
+    const reyPeek = await tgGkGet();
+    const nextPeek = reyPeek ? await tgGkNextGet() : null;
+    if (!tgGkActive(now, reyPeek, nextPeek)) return null;
+  }
   const rec = await tgGkEnsure(now);
-  if (!tgGkActive(rec, now)) return null;
-  const credit = Math.min(baseNano * rec.mult, tgGkPoolLeft(rec));
+  const next = await tgGkNextEnsure(now);
+  const act = tgGkActive(now, rec, next);
+  if (!act) return null;
+  const credit = Math.min(baseNano * act.mult, tgGkPoolLeft(act));
   if (!(credit > 0)) return null;
-  rec.paidNano += credit;
-  return { credit, rec };
+  act.paidNano += credit;
+  return { credit, rec: act, key: act.key };
 }
 /* The fight settlement's write set WITH a pool draw riding
-   it: player record + day state + goldking record in ONE
-   packPipeline round trip (tgSavePlayer / tgSaveState's own
-   writes, verbatim, plus the pool's). */
-async function tgGkCommitFight(p, uid, s, rec) {
+   it: player record + day state + the ACTIVE event's record
+   in ONE packPipeline round trip (tgSavePlayer /
+   tgSaveState's own writes, verbatim, plus the pool's). */
+async function tgGkCommitFight(p, uid, s, rec, key) {
   if (p.gramEarned === null || p.gramEarned === undefined || !Number.isFinite(Number(p.gramEarned))) {
     p.gramEarned = Math.max(0, Math.floor(Number(p.gram) || 0));
   }
@@ -22553,24 +22662,55 @@ async function tgGkCommitFight(p, uid, s, rec) {
   await packPipeline([
     ['SET', tgKey('player:' + p.id), JSON.stringify(p)],
     ['SET', tgKey('state:' + uid), JSON.stringify(s), 'EX', String(TG_STATE_TTL_SEC)],
-    ['SET', tgKey('goldking'), JSON.stringify(rec)],
+    ['SET', tgKey(key || 'goldking'), JSON.stringify(tgGkNorm(rec, (key || 'goldking') === 'goldking:next' ? TG_GK_NEXT_BASE : TG_GK_REY_BASE))],
   ]);
 }
 /* The compact event face riding tgPublic (the island-face
-   pattern): the active flag + the LIVE remaining pool. A
-   face read never creates the record — before first touch
-   it serves the pristine pool — but it does run the lazy
-   end-announce check, the way the island's loads run its
-   settle. */
+   pattern): the resolver's active event + the LIVE remaining
+   pool, plus the next event's standing face (gk.next) for
+   the owner panel's «🌅 Próximo evento del Rey» block. A
+   face read never creates the REY record — before first
+   touch it serves the pristine pool — but it DOES seed the
+   next record (tgGkNextEnsure, pool 0) and runs BOTH
+   events' lazy end-announce checks, the way the island's
+   loads run its settle. */
 async function tgGkFace(now) {
   try {
     const rec = await tgGkGet();
-    if (!rec) return { active: now >= TG_GK_STARTS_AT && now < TG_GK_ENDS_AT, poolLeftNano: TG_GK_POOL_NANO, paidNano: 0, mult: TG_GK_MULT, startsAt: TG_GK_STARTS_AT, endsAt: TG_GK_ENDS_AT }; /* no record yet = nobody has drawn: the pool is pristine, and inside the window the event IS live (the banner shows before the first kill) */
-    await tgGkMaybeAnnounceEnd(rec, now);
-    return { active: tgGkActive(rec, now), poolLeftNano: tgGkPoolLeft(rec), paidNano: Math.max(0, Math.floor(Number(rec.paidNano) || 0)), mult: rec.mult, startsAt: rec.startsAt, endsAt: rec.endsAt };
+    const next = await tgGkNextEnsure(now);
+    if (rec) await tgGkMaybeAnnounceEnd(rec, now, tgGkMeta('goldking'));
+    if (next) await tgGkMaybeAnnounceEnd(next, now, tgGkMeta('goldking:next'));
+    const nextFace = next ? { name: next.name, mult: next.mult, startsAt: next.startsAt, endsAt: next.endsAt, poolNano: next.poolNano, paidNano: next.paidNano, poolLeftNano: tgGkPoolLeft(next) } : null;
+    const act = tgGkActive(now, rec, next);
+    if (act) return { active: true, which: act.which, name: act.name, poolLeftNano: tgGkPoolLeft(act), paidNano: act.paidNano, mult: act.mult, startsAt: act.startsAt, endsAt: act.endsAt, next: nextFace };
+    /* No live event: a FUNDED Amanecer still ahead of its
+       window (the Rey's window already closed) stands as
+       the face, inactive — the calendar's SOON row and the
+       home surfaces read it; an unfunded one stays silent. */
+    if (next && Number(next.poolNano) > 0 && now >= (rec ? rec.endsAt : TG_GK_ENDS_AT) && now < next.endsAt) {
+      return { active: false, which: 'next', name: next.name, poolLeftNano: tgGkPoolLeft(next), paidNano: next.paidNano, mult: next.mult, startsAt: next.startsAt, endsAt: next.endsAt, next: nextFace };
+    }
+    if (!rec) return { active: now >= TG_GK_STARTS_AT && now < TG_GK_ENDS_AT, which: 'rey', name: TG_GK_NAME, poolLeftNano: TG_GK_POOL_NANO, paidNano: 0, mult: TG_GK_MULT, startsAt: TG_GK_STARTS_AT, endsAt: TG_GK_ENDS_AT, next: nextFace }; /* no record yet = nobody has drawn: the pool is pristine, and inside the window the event IS live (the banner shows before the first kill) */
+    return { active: false, which: 'rey', name: rec.name, poolLeftNano: tgGkPoolLeft(rec), paidNano: Math.max(0, Math.floor(Number(rec.paidNano) || 0)), mult: rec.mult, startsAt: rec.startsAt, endsAt: rec.endsAt, next: nextFace };
   } catch (e) {
-    return { active: false, poolLeftNano: 0, paidNano: 0, mult: TG_GK_MULT, startsAt: TG_GK_STARTS_AT, endsAt: TG_GK_ENDS_AT };
+    return { active: false, which: 'rey', name: TG_GK_NAME, poolLeftNano: 0, paidNano: 0, mult: TG_GK_MULT, startsAt: TG_GK_STARTS_AT, endsAt: TG_GK_ENDS_AT, next: null };
   }
+}
+/* GG-4CF0AA-5: the owner panel's pool save for the NEXT
+   event — the ONLY writer of a nonzero Amanecer pool, and
+   the owner's call alone (this build ships the pool at 0
+   and never writes a nonzero one anywhere). The GRAM figure
+   arrives as a decimal; it is stored as integer nanograms
+   on the next record, never below what the event already
+   paid out. */
+async function tgGkNextSavePool(poolGram, now) {
+  const g = Number(poolGram);
+  if (!Number.isFinite(g) || g < 0 || g > 100000) return null;
+  const poolNano = Math.round(g * 1e9);
+  const rec = await tgGkNextEnsure(now);
+  if (poolNano < rec.paidNano) return null;
+  rec.poolNano = poolNano;
+  return tgGkSaveKey('goldking:next', rec);
 }
 /* ============================================================
    GG-FD551B + GG-A1812A (Goliath): THE WINNER SHARE CARD —
@@ -22908,7 +23048,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'avisos1-1';
+const TG_PVP_BUILD = 'amanecer1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -26515,6 +26655,20 @@ export async function tgHandler(req, res) {
        the whole gate — any other id gets a 403 and NOTHING is
        written. Every supplied field must clean into its range or
        the whole save is rejected (no partial writes). */
+    /* GG-4CF0AA-5: EL AMANECER DEL PANTANO — the owner
+       panel's pool save for the chained next King event.
+       Owner-gated exactly like tgAdminSavePrices (the same
+       TG_ADMIN_ID); the figure is GRAM (decimal) and lands
+       as integer nanograms on tg:goldking:next — the only
+       writer of that record's pool besides its lazy seed
+       (which writes 0). Saving 0 keeps the event dormant. */
+    if (action === 'tgGkNextSavePool') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const savedNext = await tgGkNextSavePool(body.poolGram, Date.now());
+      if (!savedNext) return res.status(400).json({ ok: false, error: 'bad pool' });
+      return res.status(200).json({ ok: true, tg: true, gkNext: { name: savedNext.name, mult: savedNext.mult, startsAt: savedNext.startsAt, endsAt: savedNext.endsAt, poolNano: savedNext.poolNano, paidNano: savedNext.paidNano, poolLeftNano: tgGkPoolLeft(savedNext) } });
+    }
+
     if (action === 'tgAdminSavePrices') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       const inc = (body.prices && typeof body.prices === 'object') ? body.prices : {};
@@ -32972,23 +33126,29 @@ export async function tgHandler(req, res) {
            lazy face check would catch it on the next load
            regardless; the announcedEnd stamp + the NX
            queue key make it exactly-once either way). */
-        await tgGkCommitFight(p, uid, s, gkDraw.rec);
+        await tgGkCommitFight(p, uid, s, gkDraw.rec, gkDraw.key);
         if (tgGkPoolLeft(gkDraw.rec) <= 0 && !gkDraw.rec.announcedEnd) {
+          /* GG-4CF0AA-5: the stamp + queue land on the ACTIVE
+             event's own record and its own announce key — an
+             Amanecer drain never touches the Rey's history. */
           gkDraw.rec.announcedEnd = true;
-          await tgGkSave(gkDraw.rec);
-          await tgGkAnnounceEnd(gkDraw.rec);
+          await tgGkSaveKey(gkDraw.key, gkDraw.rec);
+          await tgGkAnnounceEnd(gkDraw.rec, tgGkMeta(gkDraw.key));
         }
       } else {
         await tgSavePlayer(p);
         await tgSaveState(uid, s);
       }
       /* GG-4CF0AA-2: the winners feed hears about the Rey
-         Dorado payout — the ×5 draw committed with the save
+         Dorado payout — the draw committed with the save
          above, and this line sits below the fight: NX claim,
          so a replayed report (which returns dup far above)
          can never post it twice. The detail is the credited
          figure itself. */
       if (gkDraw && bountyNano > 0) {
+        /* GG-4CF0AA-5: an Amanecer payout posts the same 'rey'
+           entry — the kind stays 'rey', the detail is the
+           credited figure itself (the ×3 figure as computed). */
         await tgWinFeedAdd({ at: Date.now(), name: p.name, kind: 'rey', detail: tgIslandGramFmt(bountyNano) + ' GRAM' });
       }
       /* GG-FD551B: the WINNER SHARE CARD's offer — a manual
