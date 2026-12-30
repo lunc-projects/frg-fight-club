@@ -14326,13 +14326,63 @@ function tgTonRaw(addr) {
    NOTIF_LIVES texts simply never get selected). The ledger
    keeps its livesDay field and tgBotNotifyMark still accepts
    kind 'lives' (the bot's 'unblocked' report rides it) —
-   both inert. The ABSENCE notice is unchanged. */
+   both inert. The ABSENCE notice is unchanged.
+   GG-4CF0AA-4 (Goliath «Todos» #4): two OPT-IN wave kinds
+   join the absence notice. Both require p.notify === true
+   (the Profile-sheet toggle; tgNotifySet is the only writer)
+   on top of the standing rules above (ledger not blocked,
+   lastSeen at most 7 days old):
+   - 'sunday' — the COMBINED Sunday-evening wave: the Isla
+     opens in an hour (19:00 Havana) AND the weekend
+     tournament closes that night (Mon 00:00 Havana); the
+     bot sends ONE DM carrying both lines. Fires while the
+     Havana wall clock is Sunday 17:55–18:30; the ledger's
+     sundayKey (the Havana date) settles it per player.
+   - 'refill' — the morning lives wave: «tus vidas están
+     completas otra vez». Fires while the ET wall clock is
+     07:55–08:30, only for players active in the previous
+     3 days (lastSeen — the durable last-open stamp; there
+     is no other activity field on the record); the
+     ledger's refillDay (the ET day) settles it per player.
+   One candidate per player per due call, as before — the
+   perishable waves outrank the absence notice (sunday >
+   refill > absence); the loser simply stays due for the
+   next pass. A 'blocked' mark on ANY kind now also clears
+   p.notify: Telegram refused the chat, so the opt-in ends
+   until the player turns it back on in the game (the
+   ledger's blocked mark separately clears on 'unblocked',
+   exactly as before). */
 const TG_NOTIF_ACTIVE_MS = 7 * 24 * 3600 * 1000;
 const TG_NOTIF_ABSENCE_MS = 8 * 3600 * 1000;
 const TG_NOTIF_ABS_GAP_MS = 24 * 3600 * 1000;
 const TG_NOTIF_DUE_CAP = 200;
 function tgBotNotifBlank(id) {
-  return { id: String(id), livesDay: '', absentFor: 0, lastAbsAt: 0, blocked: false, blockedAt: 0, updated: 0 };
+  return { id: String(id), livesDay: '', absentFor: 0, lastAbsAt: 0, blocked: false, blockedAt: 0, updated: 0, sundayKey: '', refillDay: '' /* GG-4CF0AA-4: the two opt-in wave settlements (Havana Sunday date / ET day) */ };
+}
+/* GG-4CF0AA-4: the wave windows, computed off the two wall
+   clocks the game already lives by — Havana for the Sunday
+   events, New York (ET) for the daily lives. Pure and
+   exported for the harness (the tgEventsBuildRows
+   precedent): given an instant, which waves stand open and
+   under which period keys. */
+const TG_NOTIF_REFILL_ACTIVE_MS = 3 * 24 * 3600 * 1000;
+function tgZoneParts(now, tz) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date(now || Date.now()));
+  const p = {};
+  for (const x of parts) p[x.type] = x.value;
+  const wd = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[p.weekday];
+  return { date: p.year + '-' + p.month + '-' + p.day, weekday: (wd === undefined ? -1 : wd), minutes: (Number(p.hour) % 24) * 60 + Number(p.minute) };
+}
+export function tgNotifyWaves(now) {
+  const at = Number(now || Date.now());
+  const hav = tgZoneParts(at, 'America/Havana');
+  const et = tgZoneParts(at, 'America/New_York');
+  return {
+    sundayOpen: hav.weekday === 0 && hav.minutes >= 17 * 60 + 55 && hav.minutes < 18 * 60 + 30,
+    sundayKey: hav.date,
+    refillOpen: et.minutes >= 7 * 60 + 55 && et.minutes < 8 * 60 + 30,
+    refillDay: et.date,
+  };
 }
 async function tgBotNotifGet(id) {
   const out = await packPipeline([['GET', tgKey('botnotif:' + id)]]);
@@ -14364,6 +14414,7 @@ async function tgBotNotifMap(ids) {
 async function tgBotNotifyDue(now) {
   const at = Number(now || Date.now());
   const day = fflDay(at);
+  const waves = tgNotifyWaves(at); /* GG-4CF0AA-4: the opt-in wave windows for this instant */
   const rows = await tgAllPlayers();
   const ledgers = await tgBotNotifMap(rows.map((r) => r.id));
   const candidates = [];
@@ -14376,10 +14427,22 @@ async function tgBotNotifyDue(now) {
     const absenceDue = at - seen >= TG_NOTIF_ABSENCE_MS
       && Number(bn.absentFor || 0) !== seen
       && at - Number(bn.lastAbsAt || 0) >= TG_NOTIF_ABS_GAP_MS;
-    /* GG-B4DAFC: absence is the ONLY candidate kind now —
-       the 'lives' (gift) branch that stood here is removed;
-       see the retirement note on the module header above. */
-    if (absenceDue) {
+    /* GG-4CF0AA-4: the opt-in waves — the perishable kinds
+       outrank the absence notice, one candidate per player
+       per pass, exactly the standing discipline. */
+    const optIn = p.notify === true;
+    const sundayDue = optIn && waves.sundayOpen && String(bn.sundayKey || '') !== waves.sundayKey;
+    const refillDue = optIn && waves.refillOpen && String(bn.refillDay || '') !== waves.refillDay
+      && at - seen <= TG_NOTIF_REFILL_ACTIVE_MS;
+    if (sundayDue) {
+      candidates.push({ id: row.id, kind: 'sunday', seen, lang: String(p.uiLang || p.lang || '') });
+    } else if (refillDue) {
+      candidates.push({ id: row.id, kind: 'refill', seen, lang: String(p.uiLang || p.lang || '') });
+    } else if (absenceDue) {
+      /* GG-B4DAFC: absence is the only NON-opt-in kind —
+         the 'lives' (gift) branch that stood here is
+         removed; see the retirement note on the module
+         header above. */
       candidates.push({ id: row.id, kind: 'absence', seen, lang: String(p.uiLang || p.lang || '') });
     }
     if (candidates.length >= TG_NOTIF_DUE_CAP) break;
@@ -14401,7 +14464,7 @@ async function tgBotNotifyMark(body, now) {
     await tgBotNotifSave(bn);
     return { ok: true };
   }
-  if (kind !== 'lives' && kind !== 'absence') return { ok: false, error: 'bad kind' };
+  if (kind !== 'lives' && kind !== 'absence' && kind !== 'sunday' && kind !== 'refill') return { ok: false, error: 'bad kind' };
   if (result === 'failed') {
     /* A transient send failure records NOTHING — the
        candidate returns on the next due pass; the bot's
@@ -14411,6 +14474,13 @@ async function tgBotNotifyMark(body, now) {
   if (result !== 'sent' && result !== 'blocked') return { ok: false, error: 'bad result' };
   if (kind === 'lives') {
     bn.livesDay = fflDay(at);
+  } else if (kind === 'sunday') {
+    /* GG-4CF0AA-4: settle the combined Sunday wave under
+       the Havana date of the send. */
+    bn.sundayKey = tgNotifyWaves(at).sundayKey;
+  } else if (kind === 'refill') {
+    /* GG-4CF0AA-4: settle the morning wave under its ET day. */
+    bn.refillDay = fflDay(at);
   } else {
     /* Pin the episode to the lastSeen the bot was shown at
        due time (body.seen) — the record's lastSeen may have
@@ -14421,7 +14491,16 @@ async function tgBotNotifyMark(body, now) {
     if (seen) bn.absentFor = seen;
     bn.lastAbsAt = at;
   }
-  if (result === 'blocked') { bn.blocked = true; bn.blockedAt = at; }
+  if (result === 'blocked') {
+    bn.blocked = true; bn.blockedAt = at;
+    /* GG-4CF0AA-4: a hard Telegram refusal also ends the
+       opt-in — the bot cannot write to this chat at all, so
+       the waves stop being offered (the ledger mark above
+       already excludes him) and the Profile toggle reads
+       OFF until the player turns it back on in the game. */
+    const bp = await tgGetPlayer(id);
+    if (bp && bp.notify) { bp.notify = false; await tgSavePlayer(bp); }
+  }
   await tgBotNotifSave(bn);
   return { ok: true };
 }
@@ -18342,6 +18421,7 @@ function tgBlankPlayer(id, now) {
        (ghostW/ghostL = my attacks, ghostDefW/ghostDefL = my
        frog defending while I was offline). Nothing else in
        the game reads them: no ladder, no missions, no money. */
+    notify: false, /* GG-4CF0AA-4: the OPT-IN for the bot's event/refill DMs (Isla + torneo Sunday-evening wave, morning lives-refill wave) — default false, written ONLY by tgNotifySet, read by tgBotNotifyDue; a 'blocked' mark clears it again. Absent on old records, reads as false. */
     ghostW: 0, ghostL: 0, ghostDefW: 0, ghostDefL: 0,
     /* GG-01618F: COSMÉTICOS — owned item ids + the equip
        ({ item, frame }); absent on older records, the
@@ -19507,6 +19587,7 @@ async function tgPublic(p, s, xUrl) {
     ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '', username: p.username || '',
     obStep: Math.max(0, Math.floor(Number(p.obStep) || 0)), /* GG-E14F1B: onboarding step for the page's first-entry flow (0 = done / not a new user) */
     uiLang: (p.uiLang === 'es' || p.uiLang === 'en' || p.uiLang === 'ru' || p.uiLang === 'ar' || p.uiLang === 'fa') ? p.uiLang : '', /* GG-A99D37: the caller's account-saved game language ('' = never chosen) — the page applies it on load, asks only when it's empty AND the device carries no local choice, and persists a local choice silently through tgLangSet */
+    notify: p.notify === true, /* GG-4CF0AA-4: the caller's bot-notifications opt-in — the Profile sheet's 🔔 toggle paints from it on every push; written only by tgNotifySet */
     points: Number(p.points || 0), totalPoints: Number(p.totalPoints || 0),
     stars: Number(p.stars || 0), /* GG-5F350B: the in-game Stars counter — since GG-D65F63 a real balance (see tgStarsBalanceCredit) */
     starsWd: (p.starsWd && typeof p.starsWd === 'object')
@@ -22827,7 +22908,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'calendario1-1';
+const TG_PVP_BUILD = 'avisos1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -24661,7 +24742,8 @@ export async function tgHandler(req, res) {
        same bot-token-only authentication as tgBotPayment /
        tgBotReferral (the bot holds no store credentials; the
        token header is the credential). Ops: 'due' answers who
-       the bot should DM right now (lives-reset + 8h-absence,
+       the bot should DM right now (8h-absence + the GG-4CF0AA-4
+       opt-in waves — Sunday Isla/torneo + morning refill —
        computed from the lastSeen feed and the tg:botnotif
        ledger); 'mark' records what the bot did with a
        candidate (sent / blocked / failed / unblocked). No
@@ -32513,6 +32595,26 @@ export async function tgHandler(req, res) {
       const p = await tgGetPlayer(uid);
       if (!p) return res.status(404).json({ ok: false, error: 'no player' });
       if (p.uiLang !== lang) { p.uiLang = lang; await tgSavePlayer(p); }
+      const s = await tgGetState(uid);
+      return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
+    }
+
+    /* ================= BOT NOTIFICATIONS OPT-IN (GG-4CF0AA-4) =================
+       Goliath («Todos» #4): the bot may DM a player that his
+       lives refilled, that the Isla starts in an hour and that
+       the weekend tournament is closing — but ONLY players who
+       asked for it. The opt-in lives on the player record
+       (notify, default false) and this action is its only
+       in-game writer (a 'blocked' mark in tgBotNotifyMark is
+       the other: a hard Telegram refusal ends the opt-in).
+       tgBotNotifyDue does the scheduling; the Profile sheet's
+       🔔 toggle is the only caller. Idempotent: re-saving the
+       standing value writes nothing. */
+    if (action === 'tgNotifySet') {
+      const want = body.on === true || body.on === 1 || body.on === '1' || body.on === 'true';
+      const p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      if ((p.notify === true) !== want) { p.notify = want; await tgSavePlayer(p); }
       const s = await tgGetState(uid);
       return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
     }
