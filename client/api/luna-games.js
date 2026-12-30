@@ -12048,6 +12048,48 @@ async function tgFirstFrogFace(uid, p, prices) {
   }
   return { show: false };
 }
+/* GG-709E87: LA RANA PRESTADA — the swamp's borrowed house
+   frog (Goliath's design, approved on GG-709E87). A player who
+   owns NO fighter at all — no collection NFT in his linked
+   wallet and no minted-free frog — is frog-less: on entry the
+   game presents him DIRECTLY with a King fight fought by the
+   borrowed frog, and the borrowed frog stays selectable for
+   manual King fights until he owns a fighter of his own.
+   THE FROG: not an NFT, not a record — a PRESENTATION. Its
+   face is the classic green class cutout (the page renders
+   newfrog-fight/green.webp wherever the frog-less placeholder
+   stood) and its stat block IS the standard hero build every
+   manual fight already runs (100 HP, the shared ATK table,
+   no boosts/scales) — there is nothing extra to tune: the
+   borrowed frog is exactly as strong as any player's frog in
+   a manual fight, so its wins are possible but earned, and
+   after the intro its King is the normal King with the normal
+   daily scaling. The ONLY special tuning is the INTRO match:
+   the page softens that one King with the multipliers below
+   (served on this face, applied client-side to that match
+   only) so a newcomer's first fight is winnable but real.
+   REWARD DISCIPLINE lives in tgFight and keys off
+   SERVER-VERIFIED non-ownership (tgOwnsCollectionNft), never
+   off a client claim: a borrowed King kill pays huevas + XP
+   only — no GRAM, no moskitos, no streak, no tournament
+   bumps, no Dios rolls, and the Rey Dorado / Amanecer pools
+   are never even read for it. The ONE exception is the share
+   flow: the win still opens a share-win record whose base is
+   the computed base bounty, so a completed share credits the
+   standard bonus through the untouched tgShareDone pipeline.
+   RETIREMENT is automatic: the moment the ownership read
+   flips (NFT linked / minted-free minted / transferred in),
+   this face closes and tgFight's discipline lifts with it. */
+const TG_PRESTADA_KING_HP_MUL = 0.59; /* the post-escalera King (220 HP) × 0.59 ≈ 130 HP for the intro */
+const TG_PRESTADA_KING_DMG_MUL = 0.72; /* the post-escalera King (dmg 1.49) × 0.72 ≈ 1.07 for the intro */
+async function tgBorrowedFace(p) {
+  if (await tgOwnsCollectionNft(p)) return { available: false, intro: false };
+  return {
+    available: true,
+    intro: !Math.floor(Number(p.prestadaSeen) || 0) && Math.floor(Number(p.fights) || 0) === 0,
+    kingHpMul: TG_PRESTADA_KING_HP_MUL, kingDmgMul: TG_PRESTADA_KING_DMG_MUL,
+  };
+}
 /* GG-D65F63: the buyer-aware price of a P2P listing in Stars.
    The listing record is the only price source. Refusals carry
    an HTTP status so the invoice and balance-pay paths answer
@@ -18552,6 +18594,7 @@ function tgBlankPlayer(id, now) {
        frog defending while I was offline). Nothing else in
        the game reads them: no ladder, no missions, no money. */
     notify: false, /* GG-4CF0AA-4: the OPT-IN for the bot's event/refill DMs (Isla + torneo Sunday-evening wave, morning lives-refill wave) — default false, written ONLY by tgNotifySet, read by tgBotNotifyDue; a 'blocked' mark clears it again. Absent on old records, reads as false. */
+    prestadaSeen: 0, /* GG-709E87: the borrowed-frog intro stamp — 0 until the player has been shown the «rana prestada» intro sheet once (written ONLY by tgPrestadaSeen). The intro auto-presents only while this is 0 AND the player has never fought. Absent on old records, reads as 0. */
     ghostW: 0, ghostL: 0, ghostDefW: 0, ghostDefL: 0,
     /* GG-01618F: COSMÉTICOS — owned item ids + the equip
        ({ item, frame }); absent on older records, the
@@ -19753,6 +19796,7 @@ async function tgPublic(p, s, xUrl) {
     champ: tgChampView(p, pricesNow), /* GG-BF2987: LA TIENDA DEL CAMPEÓN's face — the six items with live mixed prices + the caller's held cave-protection charges; the champ sheet renders from it */
     roulette: tgRouletteFace(pricesNow, p, Date.now()), /* GG-B0065A: LA RULETA DE PREMIOS's face — the fixed 10-Star price, its GRAM twin at the LIVE starValueTon rate, and the 13 segment ids the page's wheel renders and animates from; GG-22D5C2: + the caller's daily-limit counters and hit history (the weights no longer ride the face) */
     firstFrog: await tgFirstFrogFace(p.id, p, pricesNow), /* GG-4CF0AA-1: TU PRIMERA RANA — the caller's visible path to his first frog ({ show:false } for owners; otherwise the live tgMintPriceFor quote expressed as a progress pct + the Stars still missing); the Home strip renders from it */
+    borrowed: await tgBorrowedFace(p), /* GG-709E87: LA RANA PRESTADA's face (see tgBorrowedFace) — available only while the player owns no fighter at all; `intro` rides true exactly until the intro sheet has been shown once to a player who has never fought */
     winFeed: await tgWinFeedGet(10), /* GG-4CF0AA-2: LA TIRA DE GANADORES — the last 10 entries of the live winners ring buffer (tg:winfeed), newest first, read-only; the Home ticker rotates them and its sheet lists them with relative times */
     events: tgEventsBuildRows(nowPub, { gk: gkFace, island: islandFace, prices: pricesNow }), /* GG-4CF0AA-3: EL CALENDARIO DE EVENTOS — the Home calendar rows (live first, then upcoming), each in its owning feature's own timezone rules, as absolute instants the page counts down locally */
     fighterNicks: tgNicksView(p),
@@ -22908,7 +22952,7 @@ async function tgShareWinGet(uid, winId) {
           uid: String(r.uid), winId: String(r.winId),
           baseNano: Math.max(0, Math.floor(Number(r.baseNano) || 0)),
           paidNano: Math.max(0, Math.floor(Number(r.paidNano) || 0)),
-          evolved: !!r.evolved, half: !!r.half,
+          evolved: !!r.evolved, half: !!r.half, borrowed: !!r.borrowed,
           createdAt: Math.floor(Number(r.createdAt) || 0),
           shares: Math.max(0, Math.floor(Number(r.shares) || 0)),
           paid: !!r.paid, capped: !!r.capped,
@@ -22965,7 +23009,25 @@ const TG_SHARE_TEXTS = {
   ar: '🐸 هزمتُ الملك للتو في Frog Fight وحصلت على +{amt} GRAM! سحوبات أسبوعية حقيقية. العب هنا: {link}',
   fa: '🐸 همین الان شاه را در Frog Fight شکست دادم و +{amt} GRAM گرفتم! برداشت هفتگی واقعی. اینجا بازی کن: {link}',
 };
+/* GG-709E87: a BORROWED-frog win's share text. The win itself
+   credited no GRAM (the borrowed discipline), so the standard
+   «cobré +X» line would be a lie — this text tells the true
+   story instead: he beat the King with the swamp's borrowed
+   frog. The BONUS the share earns is unchanged (the record's
+   baseNano, credited by tgShareDone exactly as always). */
+const TG_SHARE_TEXTS_BORROWED = {
+  es: '🐸 ¡Le gané al Rey en Frog Fight con la rana prestada del pantano! Entra gratis y pelea tú también: {link}',
+  en: '🐸 I beat the King in Frog Fight with the swamp’s borrowed frog! Join free and fight too: {link}',
+  ru: '🐸 Я победил Короля в Frog Fight лягушкой болота, взятой напрокат! Заходи бесплатно и сражайся: {link}',
+  ar: '🐸 هزمتُ الملك في Frog Fight بضفدع المستنقع المستعار! ادخل مجانًا وقاتل أنت أيضًا: {link}',
+  fa: '🐸 در Frog Fight با قورباغهٔ امانتی مرداب، شاه را شکست دادم! رایگان وارد شو و تو هم بجنگ: {link}',
+};
 function tgShareTextFor(rec, lang, withLink) {
+  if (rec.borrowed) {
+    const btpl = TG_SHARE_TEXTS_BORROWED[lang] || TG_SHARE_TEXTS_BORROWED.en;
+    const blink = tgShareRefLink(rec.uid);
+    return withLink ? btpl.replace('{link}', blink) : btpl.replace(/:?\s*\{link\}\s*$/, '').trim();
+  }
   const tpl = TG_SHARE_TEXTS[lang] || TG_SHARE_TEXTS.en;
   const amt = tgShareGramFmt(rec.paidNano, lang);
   const link = tgShareRefLink(rec.uid);
@@ -23275,7 +23337,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'escalera1-1';
+const TG_PVP_BUILD = 'prestada1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -33034,6 +33096,18 @@ export async function tgHandler(req, res) {
       return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
     }
 
+    /* GG-709E87: the borrowed-frog intro has been shown — stamp
+       it so the sheet never auto-presents again (the Home card
+       keeps offering the borrowed King fight while the player
+       stays frog-less). Idempotent; answers the fresh face. */
+    if (action === 'tgPrestadaSeen') {
+      const p = await tgGetPlayer(uid);
+      if (!p) return res.status(404).json({ ok: false, error: 'no player' });
+      if (!Math.floor(Number(p.prestadaSeen) || 0)) { p.prestadaSeen = Date.now(); await tgSavePlayer(p); }
+      const s = await tgGetState(uid);
+      return res.status(200).json(await tgPublic(p, s, await tgMissionXUrl()));
+    }
+
     if (action === 'tgLifeStart') {
       const runId = String(body.runId || '').trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(runId)) return res.status(400).json({ ok: false, error: 'bad run id' });
@@ -33142,8 +33216,27 @@ export async function tgHandler(req, res) {
          +15 huevas bonus GG-94398A shipped is removed. The
          fight itself still counts for everyone below (fights /
          wins / kingWins are records, not huevas). */
+      /* GG-709E87: LA RANA PRESTADA discipline. A King match
+         (win OR loss) reported by a player who owns NO fighter
+         is a BORROWED fight. Ownership is read server-side
+         here (the cached chain read), never from the client's
+         fighter claim — the 'prestada' claim below is used
+         ONLY to suppress a Dios roll on non-King reports, a
+         direction that can never pay a false claimant. A
+         borrowed fight settles huevas + XP only: no GRAM
+         credit, no event-pool draw (the Rey Dorado / Amanecer
+         records are never even read for it), no moskito
+         counters, no tournament bumps, no streak movement in
+         either direction, no Dios rolls — enforced at each
+         site below. The ONE exception is the share flow: the
+         win still opens a share-win record carrying the
+         computed base bounty, so a completed share credits
+         the standard bonus through the untouched pipeline. */
       let ownsNft = false;
-      if (kingDown) ownsNft = await tgOwnsCollectionNft(p);
+      const kingMatch = rivalIdx === TG_LAST_RIVAL_IDX; /* the TG ladder's King position (4 since the escalera cut, GG-9B839C) — NOT the Terra FFR constant */
+      if (kingMatch) ownsNft = await tgOwnsCollectionNft(p);
+      const borrowedClaim = String(body.fighter || '') === 'prestada';
+      const borrowedFight = kingMatch ? !ownsNft : borrowedClaim;
       /* GG-B8BED0: points land ONLY on a King kill (TG_PTS_WIN is
          0, so a normal win records the fight but earns nothing).
          Fights/wins/kingWins below still count every match —
@@ -33240,7 +33333,16 @@ export async function tgHandler(req, res) {
            together or not at all — and gramEarned below grows
            by the drawn figure, the amount actually credited. */
         shareBaseNano = bountyNano; /* GG-FD551B: the share bonus base — post-rate, post-half, PRE-draw */
-        if (bountyNano > 0) {
+        if (borrowedFight) {
+          /* GG-709E87: a borrowed kill NEVER touches the Rey
+             Dorado / Amanecer pools — no draw is even planned,
+             so both event records stay byte-untouched — and
+             credits no GRAM (the credit block below keys off
+             bountyNano). The base survives ONLY as
+             shareBaseNano: the share bonus still pays it in
+             full when the player completes the share flow. */
+          bountyNano = 0;
+        } else if (bountyNano > 0) {
           gkDraw = await tgGkDrawPlan(bountyNano, Date.now());
           if (gkDraw) bountyNano = gkDraw.credit;
         }
@@ -33271,7 +33373,7 @@ export async function tgHandler(req, res) {
       if (matchWon) {
         p.wins = Number(p.wins || 0) + 1;
         s.wins = Number(s.wins || 0) + 1;
-        if (kingDown) {
+        if (kingDown && !borrowedFight) { /* GG-709E87: a borrowed kill grows NONE of these — no kingWins record, no moskito counter, no tournament bumps (the plain fight/wins records above still count: the fight happened) */
           p.kingWins = Number(p.kingWins || 0) + 1; s.kingWins = Number(s.kingWins || 0) + 1;
           /* GG-E3CB53: the MANUAL King-wins counter — this
              handler is the only place it grows (the cave
@@ -33311,7 +33413,7 @@ export async function tgHandler(req, res) {
          at most once per ET day. */
       let streakPrize = false;
       let goldCredited = false;
-      if (kingDown) {
+      if (kingDown && !borrowedFight) { /* GG-709E87: a borrowed fight moves the streak in NEITHER direction */
         s.streak = Math.max(0, Math.floor(Number(s.streak) || 0)) + 1;
         if (s.streak > Math.max(0, Math.floor(Number(p.bestStreak) || 0))) p.bestStreak = s.streak;
         if (s.streak === TG_STREAK_PRIZE_AT && String(s.streakPrizeDay || '') !== s.day) {
@@ -33319,7 +33421,7 @@ export async function tgHandler(req, res) {
           s.streakPrizeDay = s.day;
           streakPrize = true;
         }
-      } else if (!matchWon && rivalIdx === TG_LAST_RIVAL_IDX) {
+      } else if (!matchWon && rivalIdx === TG_LAST_RIVAL_IDX && !borrowedFight) {
         s.streak = 0;
       }
       if (body.goldCaught === true && String(s.goldDay || '') !== s.day) {
@@ -33341,11 +33443,11 @@ export async function tgHandler(req, res) {
          one report, the second award's notice stays on
          pendingDios and pops on the next state read. */
       let diosDrop = null;
-      if (goldCredited) {
+      if (goldCredited && !borrowedFight) { /* GG-709E87: the golden moskito's HUEVAS above still credit on a borrowed fight — only its Dios roll is skipped */
         const nd = await tgDiosDropTry(p, 'gold', Date.now());
         if (nd) diosDrop = { piece: nd.piece, noticeId: nd.id };
       }
-      if (rivalIdx === TG_LAST_RIVAL_IDX) {
+      if (rivalIdx === TG_LAST_RIVAL_IDX && !borrowedFight) { /* GG-709E87: borrowed King fights never grow the Dios fights counter */
         try {
           const drec = await tgDiosDropsGet(uid);
           drec.fightsKing = Math.floor(Number(drec.fightsKing) || 0) + 1;
@@ -33427,6 +33529,12 @@ export async function tgHandler(req, res) {
           uid: String(uid), winId: fightId,
           baseNano: shareBaseNano, paidNano: bountyNano,
           evolved: !!bountyEvolved, half: !!bountyHalf,
+          /* GG-709E87: a borrowed win's record — paidNano is 0
+             (the win credited no GRAM) and the flag switches
+             the share text to the truthful borrowed story;
+             baseNano, the bonus base, is untouched, so the
+             completed share pays the standard bonus. */
+          borrowed: !!borrowedFight,
           createdAt: Date.now(), shares: 0, paid: false, capped: false, paidAt: 0,
         };
         try {
@@ -33434,7 +33542,7 @@ export async function tgHandler(req, res) {
           shareOffer = { winId: fightId, baseNano: shareBaseNano, bonusNano: shareBaseNano, need: TG_SHARE_NEED, shares: 0 };
         } catch (e) { console.error('share win save failed:', e && e.message); }
       }
-      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull, streakPrize, goldCredited, ...(gkDraw ? { gkBountyNano: bountyNano, gkPoolLeftNano: tgGkPoolLeft(gkDraw.rec) } : {}), ...(diosDrop ? { diosDrop } : {}), ...(fightGiftNow ? { xpGiftNow: true } : {}), ...(shareOffer ? { shareOffer } : {}) });
+      return res.status(200).json({ ...(await tgPublic(p, s, '')), earned, varietyBonus, kingDown, ownsNft, bountyNano, bountyEvolved, bountyHalf, huevasFaltan, huevasFull, streakPrize, goldCredited, ...(borrowedFight ? { borrowedFight: true } : {}), ...(gkDraw ? { gkBountyNano: bountyNano, gkPoolLeftNano: tgGkPoolLeft(gkDraw.rec) } : {}), ...(diosDrop ? { diosDrop } : {}), ...(fightGiftNow ? { xpGiftNow: true } : {}), ...(shareOffer ? { shareOffer } : {}) });
     }
 
     /* GG-FD551B: SHARE PREP — prepare the winner card's
