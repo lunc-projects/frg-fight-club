@@ -1241,7 +1241,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.119';
+window.GAME_VERSION = '1.0.120';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -7770,7 +7770,7 @@ async function ffmktLoad(){
         /* GG-A6DDA7: the evolved mark rides the board too —
            the buyer sees the frog is evolved before he pays. */
         ffmktEvoBadge(l) +
-        '<span class="left">' + esc(t('tgmktSeller')) + ' ' + esc(String(l.sellerWallet || '').slice(0, 10)) + '…</span>';
+        '<span class="left">' + esc(t('tgmktSeller')) + ' ID ' + esc(String(l.sellerTgId || '')) + '</span>';
       if (l.currency === 'stars') {
         /* GG-80DFD6: Stars listings show the Stars price only —
            no GRAM twin on a purchase surface. */
@@ -10126,7 +10126,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'profmove1-1';
+const PVP_BUILD = 'sellid1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -20790,7 +20790,7 @@ ffmsRender();
       return '<div class="ffbRowItem"><img src="' + ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
         + '<div class="ffbRowMain"><div class="ffbRowTop"><b>' + escH(L.typeNames[l.type]) + ' × ' + Number(l.qty || 0) + '</b>'
         + '<span class="pr">⭐ ' + Number(l.totalStars || 0) + '</span></div>'
-        + '<span class="left">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + ' · ⭐ ' + Number(l.unitStars || 0) + ' ' + escH(L.each) + '</span></div>'
+        + '<span class="left">' + escH(L.seller) + ': ID ' + escH(l.sellerId || '') + ' · ⭐ ' + Number(l.unitStars || 0) + ' ' + escH(L.each) + '</span></div>'
         + '<button type="button" data-mosk-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button></div>';
     }).join('');
     bodyEl.querySelectorAll('[data-mosk-buy]').forEach(function(b){
@@ -21521,7 +21521,7 @@ ffmsRender();
       var owned = ownedBgs.indexOf(Number(l.bgId)) >= 0;
       return '<div class="ffbItem"><img src="bgs/bg-' + Number(l.bgId) + '.webp" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
         + '<b>' + escH(bgName(Number(l.bgId))) + '</b>'
-        + '<span class="left">' + escH(bgRar(Number(l.bgId))) + ' · ' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>'
+        + '<span class="left">' + escH(bgRar(Number(l.bgId))) + ' · ' + escH(L.seller) + ': ID ' + escH(l.sellerId || '') + '</span>'
         + '<span class="pr">⭐ ' + Number(l.priceStars || 0) + '</span>'
         + (mine ? '<span class="left">' + escH(L.stLive) + '</span>'
           : owned ? '<span class="left">✓ ' + escH(es() ? 'YA LA TIENES' : __tgRuStr('YOU OWN IT')) + '</span>'
@@ -21726,7 +21726,7 @@ ffmsRender();
       var per100 = (Number(l.qty) > 0) ? (Number(l.totalStars || 0) * 100 / Number(l.qty)) : 0;
       return '<div class="ffbRowItem"><div class="ffbRowMain"><div class="ffbRowTop"><b>🥚 × ' + Number(l.qty || 0) + '</b>'
         + '<span class="pr">⭐ ' + Number(l.totalStars || 0) + '</span></div>'
-        + '<span class="left">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + ' · ⭐ ' + fmtNum(per100) + ' ' + escH(L.per100) + '</span></div>'
+        + '<span class="left">' + escH(L.seller) + ': ID ' + escH(l.sellerId || '') + ' · ⭐ ' + fmtNum(per100) + ' ' + escH(L.per100) + '</span></div>'
         + '<button type="button" data-huevas-buy="' + escH(l.id) + '">' + escH(L.buy) + '</button></div>';
     }).join('');
     bodyEl.querySelectorAll('[data-huevas-buy]').forEach(function(b){
@@ -22892,7 +22892,12 @@ ffmsRender();
     }).catch(function(){});
   }
 
-  /* ---- cards ---- */
+  /* ---- cards ----
+     GG-A45B11 (Goliath): a seller is NEVER named in the
+     market — every card, row, detail sheet and the offers
+     inbox identifies him by his Telegram ID ('ID ' +
+     sellerId, sellerTgId on the fighter board). The API
+     faces no longer carry sellerName / buyerName at all. */
   function lastSaleLine(st, unitMode, scale){
     var L = S();
     if (!st || !st.lastSale) return '';
@@ -22919,7 +22924,7 @@ ffmsRender();
         + '<span class="qty">' + Number(l.qty || 0) + '</span>' + (isMineId(l.sellerId) ? '<span class="own">' + escH(L.yours) + '</span>' : '')
         + '<img src="' + MOSK_ART[l.type] + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
         + '<b class="nm">' + escH(L.typeNames[l.type] || l.type) + ' × ' + Number(l.qty || 0) + '</b>'
-        + '<span class="fx">⭐ ' + fmtNum(l.unitStars) + ' ' + escH(L.each) + ' · ' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>'
+        + '<span class="fx">⭐ ' + fmtNum(l.unitStars) + ' ' + escH(L.each) + ' · ' + escH(L.seller) + ': ID ' + escH(l.sellerId || '') + '</span>'
         + lastSaleLine(st, true, 1);
     } else if (kind === 'arena') {
       h += '<span class="pr">⭐ ' + Number(l.priceStars || 0) + '<small>≈ ' + fmtGram(l.priceStars) + ' GRAM</small></span>'
@@ -22934,7 +22939,7 @@ ffmsRender();
         + '<span class="qty">' + Number(l.qty || 0) + '</span>' + (isMineId(l.sellerId) ? '<span class="own">' + escH(L.yours) + '</span>' : '')
         + '<img src="mosk-art/huevas.webp" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
         + '<b class="nm">🥚 ' + escH(L.huevasName) + ' × ' + Number(l.qty || 0) + '</b>'
-        + '<span class="fx">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>'
+        + '<span class="fx">' + escH(L.seller) + ': ID ' + escH(l.sellerId || '') + '</span>'
         + lastSaleLine(data.huevasStats, true, 100);
     } else if (kind === 'boosts') {
       var bcB = boostCat(l.code);
@@ -22957,7 +22962,7 @@ ffmsRender();
         + '<span class="qty">1</span>' + (isMineId(l.sellerId) ? '<span class="own">' + escH(L.yours) + '</span>' : '')
         + '<img src="' + escH(diosTile(l)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
         + '<b class="nm">🧩 ' + Math.floor(Number(l.piece) || 0) + '/100</b>'
-        + '<span class="fx">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>';
+        + '<span class="fx">' + escH(L.seller) + ': ID ' + escH(l.sellerId || '') + '</span>';
     } else if (kind === 'cosm') {
       /* GG-01618F: a cosmetic item — its SVG art, the
          localized item name (the cosmetics module owns it),
@@ -22966,7 +22971,7 @@ ffmsRender();
         + '<span class="qty">1</span>' + (isMineId(l.sellerId) ? '<span class="own">' + escH(L.yours) + '</span>' : '')
         + '<img src="' + escH(window.__tgCosmArt ? window.__tgCosmArt(l.itemId) : 'cosmetics/' + l.itemId + '.svg') + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
         + '<b class="nm">🎨 ' + escH(window.__tgCosmName ? window.__tgCosmName(l.itemId) : String(l.itemId || '')) + '</b>'
-        + '<span class="fx">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</span>';
+        + '<span class="fx">' + escH(L.seller) + ': ID ' + escH(l.sellerId || '') + '</span>';
     }
     return h + '</button>';
   }
@@ -23144,7 +23149,7 @@ ffmsRender();
     var ownedArena = kind === 'arena' && snap.bgs.indexOf(Number(l.bgId)) >= 0;
     return '<div class="ffbRowItem"><img src="' + escH(img) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
       + '<div class="ffbRowMain"><div class="ffbRowTop"><b>' + escH(name) + '</b><span class="pr">⭐ ' + priceTxt + '</span></div>'
-      + '<span class="left">' + escH(L.seller) + ': ' + escH(kind === 'fighter' ? String(l.sellerWallet || '').slice(0, 10) + '…' : (l.sellerName || '')) + '</span></div>'
+      + '<span class="left">' + escH(L.seller) + ': ID ' + escH(kind === 'fighter' ? String(l.sellerTgId || '') : String(l.sellerId || '')) + '</span></div>'
       + (mine ? '<span class="left">' + escH(L.yours) + '</span>' : ownedArena ? '<span class="left">' + escH(L.ownedYes) + '</span>' : '<button type="button" data-mkt-buy="' + kind + '" data-mkt-id="' + escH(l.id) + '">' + escH(L.buyNow) + '</button>' + offerBtnHtml(kind, l))
       + '</div>';
   }
@@ -23319,7 +23324,7 @@ ffmsRender();
         + statBox(L.supply, '1', L.unique)
         + '</div>'
         + '<div class="tgMktDetDesc"><div>' + escH(L.catDiosD) + '</div><div style="margin-top:4px">' + escH(L.moskTax) + '</div></div>'
-        + '<p class="note" style="margin:10px 0 0">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</p>'
+        + '<p class="note" style="margin:10px 0 0">' + escH(L.seller) + ': ID ' + escH(l.sellerId || '') + '</p>'
         + '<div class="tgMktDetPrice">⭐ ' + Number(l.priceStars || 0) + '<small>≈ ' + fmtGram(l.priceStars) + ' GRAM</small></div>'
         + '<div class="tgMktDetBtns">'
         + (isMineId(l.sellerId) ? '' : '<button type="button" class="btn gold" data-mkt-buy="dios" data-mkt-id="' + escH(l.id) + '">' + escH(L.buyNow) + '</button>')
@@ -23337,7 +23342,7 @@ ffmsRender();
         + statBox(L.supply, '1', L.unique)
         + '</div>'
         + '<div class="tgMktDetDesc"><div>' + escH(L.catCosmD) + '</div><div style="margin-top:4px">' + escH(L.moskTax) + '</div></div>'
-        + '<p class="note" style="margin:10px 0 0">' + escH(L.seller) + ': ' + escH(l.sellerName || '') + '</p>'
+        + '<p class="note" style="margin:10px 0 0">' + escH(L.seller) + ': ID ' + escH(l.sellerId || '') + '</p>'
         + '<div class="tgMktDetPrice">⭐ ' + Number(l.priceStars || 0) + '<small>≈ ' + fmtGram(l.priceStars) + ' GRAM</small></div>'
         + '<div class="tgMktDetBtns">'
         + (isMineId(l.sellerId) ? '' : '<button type="button" class="btn gold" data-mkt-buy="cosm" data-mkt-id="' + escH(l.id) + '">' + escH(L.buyNow) + '</button>')
@@ -23455,7 +23460,7 @@ ffmsRender();
     var h = '<div class="subTitle" style="margin:2px 0 0">' + escH(L.offReceived) + '</div>';
     if (!offersState.receivedList.length) h += '<p class="note">' + escH(L.offEmpty) + '</p>';
     h += offersState.receivedList.map(function(o){
-      var r = '<div class="tgOffRow"><div class="oi"><div class="on">' + escH(o.label) + '</div><div class="oe">⭐ ' + Number(o.amount || 0) + ' (' + escH(L.offerAsk) + ': ⭐ ' + Number(o.ask || 0) + ') · ' + escH(L.offFrom) + ' ' + escH(o.buyerName || o.buyerId) + '<br>' + escH(offStatusText(o)) + offLeft(o) + '</div></div>';
+      var r = '<div class="tgOffRow"><div class="oi"><div class="on">' + escH(o.label) + '</div><div class="oe">⭐ ' + Number(o.amount || 0) + ' (' + escH(L.offerAsk) + ': ⭐ ' + Number(o.ask || 0) + ') · ' + escH(L.offFrom) + ' ID ' + escH(o.buyerId || '') + '<br>' + escH(offStatusText(o)) + offLeft(o) + '</div></div>';
       if (o.status === 'open') r += '<button type="button" class="ob" data-off-acc="' + escH(o.id) + '">' + escH(L.offAccept) + '</button><button type="button" class="ob ghost" data-off-rej="' + escH(o.id) + '">' + escH(L.offDecline) + '</button>';
       return r + '</div>';
     }).join('');

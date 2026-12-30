@@ -14439,9 +14439,19 @@ function tgAnnounceItemPrice(market, l) {
   }
   return { item, price };
 }
+/* GG-A45B11 (Goliath): a seller is identified in every
+   market announcement by his Telegram ID, never his name.
+   The label derives from the LISTING itself (sellerId on
+   the lot boards, sellerTgId on the fighter board); the
+   sellerName argument the queue functions still receive is
+   no longer used for display. */
+function tgSellerIdLabel(l) {
+  const sid = String((l && (l.sellerId || l.sellerTgId)) || '').trim();
+  return sid ? 'ID ' + sid : '';
+}
 function tgAnnounceText(market, l, sellerName) {
   const { item, price } = tgAnnounceItemPrice(market, l);
-  const seller = String(sellerName || '').trim().slice(0, 64);
+  const seller = tgSellerIdLabel(l);
   return '🛒 ¡NUEVO EN EL MERCADO!'
     + '\n' + item
     + '\n💰 ' + price
@@ -14454,7 +14464,9 @@ function tgAnnounceText(market, l, sellerName) {
    lines from the record's fields for its sale branch. */
 function tgAnnounceSaleText(market, l, sellerName, buyerName) {
   const { item, price } = tgAnnounceItemPrice(market, l);
-  const seller = String(sellerName || '').trim().slice(0, 64) || 'Un jugador';
+  /* GG-A45B11: the seller shows as his Telegram ID (from
+     the listing); the BUYER's name stays as it was. */
+  const seller = tgSellerIdLabel(l) || 'Un jugador';
   const buyer = String(buyerName || '').trim().slice(0, 64) || 'Un jugador';
   return '✅ VENDIDO en el mercado / SOLD on the market'
     + '\n' + item + ' — ' + price
@@ -14514,7 +14526,10 @@ async function tgAnnounceSaleQueue(market, listing, sellerName, buyerName) {
       kind: 'sale', status: 'pending', self: true,
       item, price,
       priceStars: Math.floor(Number(listing.paidStars != null ? listing.paidStars : listing.priceStars != null ? listing.priceStars : listing.totalStars) || 0),
-      seller: String(sellerName || '').trim().slice(0, 64),
+      /* GG-A45B11: the bot composes the group sale post from
+         this field — it carries the seller's Telegram ID
+         label, never his name. */
+      seller: tgSellerIdLabel(listing),
       buyer: String(buyerName || '').trim().slice(0, 64),
       text: tgAnnounceSaleText(market, listing, sellerName, buyerName),
       param: tgAnnounceParam(market, id),
@@ -15565,9 +15580,16 @@ async function tgMoskMktAll() {
   }
   return rows;
 }
+/* GG-A45B11 (Goliath): the market never shows a seller's
+   NAME — every board identifies the seller by his Telegram
+   ID. The six *Public projections below therefore no longer
+   carry sellerName at all (the stored listing record keeps
+   it for the owner's server-side reads and sale DMs); the
+   Mine views spread these projections, so the name leaves
+   those faces too. The page renders 'ID ' + sellerId. */
 function tgMoskMktPublic(l) {
   return {
-    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    id: l.id, sellerId: String(l.sellerId || ''),
     type: l.type, qty: Math.floor(Number(l.qty) || 0),
     unitStars: Math.floor(Number(l.unitStars) || 0), totalStars: Math.floor(Number(l.totalStars) || 0),
     status: l.status, created: Number(l.created) || 0,
@@ -15746,7 +15768,7 @@ async function tgArenaAll() {
 }
 function tgArenaPublic(l) {
   return {
-    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    id: l.id, sellerId: String(l.sellerId || ''),
     bgId: Math.floor(Number(l.bgId) || 0), priceStars: Math.floor(Number(l.priceStars) || 0),
     status: l.status, created: Number(l.created) || 0,
   };
@@ -15856,7 +15878,7 @@ function tgBoostMktPublic(l) {
   const rarity = Math.floor(Number(l.rarity) || 0);
   const isScale = l.coll === 'ffbp';
   return {
-    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    id: l.id, sellerId: String(l.sellerId || ''),
     coll: isScale ? 'ffbp' : 'ffb',
     code: String(l.code || ''), rarity,
     priceStars: Math.floor(Number(l.priceStars) || 0),
@@ -16357,7 +16379,7 @@ async function tgDiosMktAll() {
 }
 function tgDiosMktPublic(l) {
   return {
-    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    id: l.id, sellerId: String(l.sellerId || ''),
     piece: Math.floor(Number(l.piece) || 0),
     priceStars: Math.floor(Number(l.priceStars) || 0),
     status: l.status, created: Number(l.created) || 0,
@@ -16437,7 +16459,7 @@ async function tgCosmMktAll() {
 }
 function tgCosmMktPublic(l) {
   return {
-    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    id: l.id, sellerId: String(l.sellerId || ''),
     itemId: String(l.itemId || ''),
     priceStars: Math.floor(Number(l.priceStars) || 0),
     status: l.status, created: Number(l.created) || 0,
@@ -16590,7 +16612,7 @@ async function tgHuevasAll() {
 }
 function tgHuevasPublic(l) {
   return {
-    id: l.id, sellerId: String(l.sellerId || ''), sellerName: String(l.sellerName || ''),
+    id: l.id, sellerId: String(l.sellerId || ''),
     qty: Math.floor(Number(l.qty) || 0), totalStars: Math.floor(Number(l.totalStars) || 0),
     status: l.status, created: Number(l.created) || 0,
   };
@@ -17179,7 +17201,11 @@ function tgOfferView(o) {
     id: String(o.id || ''), board: String(o.board || ''), listingId: String(o.listingId || ''),
     label: String(o.label || ''), amount: Math.floor(Number(o.amount) || 0), ask: Math.floor(Number(o.ask) || 0),
     status: String(o.status || ''), created: Math.floor(Number(o.created) || 0), expiresAt: Math.floor(Number(o.expiresAt) || 0),
-    buyerId: String(o.buyerId || ''), buyerName: String(o.buyerName || ''), sellerId: String(o.sellerId || ''),
+    /* GG-A45B11: no buyerName on the offer face — the
+       offers inbox identifies the offerer by Telegram ID
+       (buyerId), like every other market surface. The
+       stored record keeps the name for the private DMs. */
+    buyerId: String(o.buyerId || ''), sellerId: String(o.sellerId || ''),
   };
 }
 /* The refund: the escrow returns to the offerer's Stars
@@ -22298,7 +22324,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'profmove1-1';
+const TG_PVP_BUILD = 'sellid1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
