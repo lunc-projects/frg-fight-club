@@ -988,6 +988,23 @@ body.playing .topbar{display:none;}
 .ffbRowItem.caveUse{border:2px solid #ff8c1a;box-shadow:0 0 0 1px rgba(255,140,26,.35),0 0 10px rgba(255,140,26,.22)}
 .ffbRowItem button{flex:none;border:1px solid rgba(23,214,124,.55);border-radius:10px;padding:9px 12px;font-weight:800;font-size:13px;background:linear-gradient(180deg,#1fe08a,#0da35e 55%,#078048);color:#04160c;min-height:42px}
 .ffbRowItem button:disabled{opacity:.45;filter:grayscale(.6)}
+/* GG-DA1426 (Goliath): a market pubRow's two actions lost
+   their size relationship — the 🤝 Ofertar button is a
+   .ghostBtn (display:block;width:100% by design), so inside
+   the .ffbRowItem flex row it claimed the whole row as its
+   flex base: .ffbRowMain (flex:1;min-width:0) was crushed to
+   zero, its text wrapped word-by-word, and the offer button
+   overflowed off the row's right edge. The actions now wrap
+   onto their own full-width strip (.ffbRowBtns) under the
+   info — the cueva1-1 house pattern — where both buttons
+   split the width evenly and share the row button height.
+   Only pubRow carries .pubRow/.ffbRowBtns; every other
+   .ffbRowItem (cave desk, sell rows, moskito list) is
+   byte-for-byte the layout it was. */
+.ffbRowItem.pubRow{flex-wrap:wrap}
+.ffbRowItem .ffbRowBtns{flex:1 1 100%;display:flex;gap:8px;min-width:0}
+.ffbRowItem .ffbRowBtns button{flex:1 1 0%;min-width:0}
+.ffbRowItem .ffbRowBtns .ghostBtn{width:auto}
 .ffbItem button{margin-top:6px;width:100%;border:1px solid rgba(23,214,124,.55);border-radius:10px;padding:9px 4px;font-weight:800;font-size:13px;background:linear-gradient(180deg,#1fe08a,#0da35e 55%,#078048);color:#04160c;min-height:42px;}
 .ffbItem button:disabled{opacity:.45;filter:grayscale(.6);}
 .propTag{font-size:9.5px;background:#634691;color:#e9d5ff;border-radius:6px;padding:2px 6px;letter-spacing:.08em;vertical-align:middle;}
@@ -1318,7 +1335,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.136';
+window.GAME_VERSION = '1.0.137';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -10362,7 +10379,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'adstrk1-1';
+const PVP_BUILD = 'botones1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -24364,10 +24381,10 @@ ffmsRender();
        button either — the same guard the arena board and
        the detail header apply (the server refuses it). */
     var ownedArena = kind === 'arena' && snap.bgs.indexOf(Number(l.bgId)) >= 0;
-    return '<div class="ffbRowItem"><img src="' + escH(img) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+    return '<div class="ffbRowItem pubRow"><img src="' + escH(img) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
       + '<div class="ffbRowMain"><div class="ffbRowTop"><b>' + escH(name) + '</b><span class="pr">⭐ ' + priceTxt + '</span></div>'
       + '<span class="left">' + escH(L.seller) + ': ID ' + escH(kind === 'fighter' ? String(l.sellerTgId || '') : String(l.sellerId || '')) + '</span></div>'
-      + (mine ? '<span class="left">' + escH(L.yours) + '</span>' : ownedArena ? '<span class="left">' + escH(L.ownedYes) + '</span>' : '<button type="button" data-mkt-buy="' + kind + '" data-mkt-id="' + escH(l.id) + '">' + escH(L.buyNow) + '</button>' + offerBtnHtml(kind, l))
+      + (mine ? '<span class="left">' + escH(L.yours) + '</span>' : ownedArena ? '<span class="left">' + escH(L.ownedYes) + '</span>' : '<div class="ffbRowBtns"><button type="button" data-mkt-buy="' + kind + '" data-mkt-id="' + escH(l.id) + '">' + escH(L.buyNow) + '</button>' + offerBtnHtml(kind, l) + '</div>')
       + '</div>';
   }
   function wireDetail(){
