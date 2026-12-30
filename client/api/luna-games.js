@@ -22838,29 +22838,121 @@ function tgShareTextFor(rec, lang, withLink) {
   out = withLink ? out.replace('{link}', link) : out.replace(/:?\s*\{link\}\s*$/, '').trim();
   return out;
 }
+/* GG-4CF0AA-6: THE PVP VICTORY SHARE CARD — the King card's
+   twin for LIVE PvP wins (Goliath: "cada jugador que presume
+   trae jugadores"). Pure bragging: NO bonus, NO stake or
+   prize figure anywhere in the text (a test-refund settle
+   makes any winnings figure untrue — the card celebrates the
+   WIN, never a payout), and tg:sharepaid / the King bonus are
+   untouched. The prepared message rides the SAME machinery
+   (tgSharePrepare → savePreparedInlineMessage, the
+   t.me/share/url fallback, the winner's own referral link);
+   the only server state is a count-only record
+   tg:pvpshare:<uid>:<matchId> { uid, matchId, shares, at } —
+   a sent flow bumps the counter, nothing is ever credited.
+   Eligibility is read off the settled match record itself
+   (tgPvpMatchGet): status 'settled' and winner === caller,
+   so the loser (and any third party) can neither prep nor
+   report. The offer lives exactly as long as the settled
+   match record (TG_PVP_MATCH_TTL_SEC) — the victory screen
+   is the moment that matters. Ghost matches never reach
+   this code: they settle through the single-player path and
+   their finish screen offers nothing. */
+function tgPvpShareKey(uid, matchId) { return tgKey('pvpshare:' + uid + ':' + matchId); }
+function tgPvpShareIdOk(matchId) { return /^mtc[a-z0-9]{6,40}$/.test(String(matchId || '')); }
+function tgPvpShareClean(v, dflt, cap) {
+  const s = String(v || '').replace(/[\u0000-\u001f\u007f<>"']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, cap || 24);
+  return s || dflt;
+}
+/* The winner frog's framed art as an absolute URL for the
+   article thumbnail — the descriptor's artUrl passed the
+   ffpvpCleanFighter gate (https, root-relative, or the
+   page-relative newfrog-* forms); anything else reads as
+   no thumbnail. */
+function tgPvpShareArtAbs(u) {
+  const s = String(u || '');
+  if (/^https:\/\//i.test(s)) return s;
+  if (/^(?:newfrog-fight|newfrog-art)\/[^\s"'\\]+$/.test(s)) return FFMETA_TON_ART_BASE + s;
+  if (/^\/(?!\/)[^\s"'\\]+$/.test(s)) return FFMETA_TON_ART_BASE + s.slice(1);
+  return '';
+}
+function tgPvpShareSides(m, uid) {
+  const iAmA = String(m.a) === String(uid);
+  const wF = (iAmA ? m.aFighter : m.bFighter) || {};
+  const lF = (iAmA ? m.bFighter : m.aFighter) || {};
+  return {
+    wname: tgPvpShareClean(iAmA ? m.aName : m.bName, 'PLAYER', 24),
+    lname: tgPvpShareClean(iAmA ? m.bName : m.aName, 'RIVAL', 24),
+    w: tgPvpShareClean(wF.label, 'Frog Fighter', 40),
+    l: tgPvpShareClean(lF.label, 'Frog Fighter', 40),
+    art: tgPvpShareArtAbs(wF.artUrl),
+  };
+}
+const TG_PVP_SHARE_TEXTS = {
+  es: '🐸⚔️ ¡VICTORIA en Frog Fight! {wname} y su {w} derrotaron a {lname} y su {l}. ¿Te atreves contra mí? Juega aquí: {link}',
+  en: '🐸⚔️ VICTORY in Frog Fight! {wname} and their {w} defeated {lname} and their {l}. Dare to face me? Play here: {link}',
+  ru: '🐸⚔️ ПОБЕДА в Frog Fight! {wname} и его {w} победили {lname} и его {l}. Осмелишься против меня? Играй здесь: {link}',
+  ar: '🐸⚔️ نصر في Frog Fight! {wname} و{w} هزما {lname} و{l}. هل تجرؤ على مواجهتي؟ العب هنا: {link}',
+  fa: '🐸⚔️ پیروزی در Frog Fight! {wname} و {w} او، {lname} و {l} او را شکست دادند. جرأت داری با من بجنگی؟ اینجا بازی کن: {link}',
+};
+function tgPvpShareTextFor(m, uid, lang, withLink) {
+  const tpl = TG_PVP_SHARE_TEXTS[lang] || TG_PVP_SHARE_TEXTS.en;
+  const s = tgPvpShareSides(m, uid);
+  let out = tpl.replace('{wname}', s.wname).replace('{lname}', s.lname).replace('{w}', s.w).replace('{l}', s.l);
+  const link = tgShareRefLink(uid);
+  out = withLink ? out.replace('{link}', link) : out.replace(/:?\s*\{link\}\s*$/, '').trim();
+  return out;
+}
+/* The eligibility read shared by prep + done: the settled
+   match record is the only stamp — no record is created at
+   settle time, so the settlement path is untouched. */
+async function tgPvpShareMatchFor(uid, matchId) {
+  if (!tgPvpShareIdOk(matchId)) return { status: 400, error: 'bad match id' };
+  const m = await tgPvpMatchGet(matchId);
+  if (!m) return { status: 404, error: 'no such match' };
+  if (m.status !== 'settled' || !m.winner) return { status: 409, error: 'match not settled' };
+  if (String(m.winner) !== String(uid)) return { status: 403, error: 'not the winner' };
+  return { m };
+}
+async function tgPvpShareCountGet(uid, matchId) {
+  const out = await packPipeline([['GET', tgPvpShareKey(uid, matchId)]]);
+  const raw = out && out[0] && out[0].result;
+  if (raw) {
+    try {
+      const r = JSON.parse(raw);
+      if (r && String(r.uid) === String(uid)) return Math.max(0, Math.floor(Number(r.shares) || 0));
+    } catch (e) { /* fall through */ }
+  }
+  return 0;
+}
 /* savePreparedInlineMessage with the bot token this surface
    already holds — the SAME fetch pattern as
    tgStarsCreateInvoiceLink (token rides the URL, never
    logged; TG_API_BASE lets the harness mock Telegram).
    Returns the prepared message id, or null on ANY failure —
    the caller then falls back to the t.me/share/url link. */
-async function tgSharePrepare(token, uid, text, refLink) {
+async function tgSharePrepare(token, uid, text, refLink, opts) {
   if (!token) return null;
   const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, '');
+  const result = {
+    type: 'article',
+    id: crypto.randomBytes(8).toString('hex'),
+    title: (opts && opts.title) || 'Frog Fight 👑',
+    description: 'Frog Fight',
+    input_message_content: { message_text: text },
+    reply_markup: { inline_keyboard: [[{ text: '🐸 Jugar / Play', url: refLink }]] },
+  };
+  /* GG-4CF0AA-6: the PvP card carries the winner frog's art
+     as the article thumbnail — the King card passes no opts
+     and its prepared message is byte-identical to before. */
+  if (opts && opts.thumbUrl) result.thumb_url = opts.thumbUrl;
   try {
     const r = await fetch(base + '/bot' + token + '/savePreparedInlineMessage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         user_id: Number(uid),
-        result: {
-          type: 'article',
-          id: crypto.randomBytes(8).toString('hex'),
-          title: 'Frog Fight 👑',
-          description: 'Frog Fight',
-          input_message_content: { message_text: text },
-          reply_markup: { inline_keyboard: [[{ text: '🐸 Jugar / Play', url: refLink }]] },
-        },
+        result,
         allow_user_chats: true,
         allow_bot_chats: false,
         allow_group_chats: true,
@@ -23048,7 +23140,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'amanecer1-1';
+const TG_PVP_BUILD = 'pvpcard1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -33255,6 +33347,45 @@ export async function tgHandler(req, res) {
       }
       await tgShareWinSave(rec);
       return res.status(200).json({ ok: true, tg: true, ...(await face()) });
+    }
+
+    /* GG-4CF0AA-6: PVP SHARE PREP — prepare the PvP victory
+       card's message for Telegram.WebApp.shareMessage. Same
+       discipline as tgSharePrep (prepared route primary, the
+       t.me/share/url fallback on any failure, the winner's
+       own referral link) but the text names BOTH fighters —
+       winner and loser, players and frogs — and carries NO
+       amount of any kind. Read-only: nothing is counted
+       here. Only the settled match's winner may prep. */
+    if (action === 'tgPvpSharePrep') {
+      const matchId = String(body.matchId || '').trim().toLowerCase();
+      const got = await tgPvpShareMatchFor(uid, matchId);
+      if (got.error) return res.status(got.status).json({ ok: false, error: got.error });
+      const lang = tgShareLang(body.lang);
+      const refLink = tgShareRefLink(uid);
+      const text = tgPvpShareTextFor(got.m, uid, lang, true);
+      const sides = tgPvpShareSides(got.m, uid);
+      const preparedId = await tgSharePrepare(token, uid, text, refLink, { title: 'Frog Fight ⚔️', thumbUrl: sides.art || undefined });
+      if (preparedId) return res.status(200).json({ ok: true, tg: true, preparedId, text, link: refLink });
+      const shareUrl = 'https://t.me/share/url?url=' + encodeURIComponent(refLink) + '&text=' + encodeURIComponent(tgPvpShareTextFor(got.m, uid, lang, false));
+      return res.status(200).json({ ok: true, tg: true, preparedId: null, shareUrl, text, link: refLink });
+    }
+
+    /* GG-4CF0AA-6: PVP SHARE DONE — one completed share flow
+       for a PvP win, reported by the page (the shareMessage
+       callback's sent=true, or the fallback's
+       return-from-sheet signal). COUNT ONLY: the counter on
+       tg:pvpshare:<uid>:<matchId> grows by one and that is
+       all — no claim key, no credit, no player/state write,
+       so a share can never pay anything. Only the winner may
+       report, and only while the settled match record lives. */
+    if (action === 'tgPvpShareDone') {
+      const matchId = String(body.matchId || '').trim().toLowerCase();
+      const got = await tgPvpShareMatchFor(uid, matchId);
+      if (got.error) return res.status(got.status).json({ ok: false, error: got.error });
+      const shares = (await tgPvpShareCountGet(uid, matchId)) + 1;
+      await packPipeline([['SET', tgPvpShareKey(uid, matchId), JSON.stringify({ uid: String(uid), matchId, shares, at: Date.now() }), 'EX', String(TG_SHARE_REC_TTL_SEC)]]);
+      return res.status(200).json({ ok: true, tg: true, pvpShareState: { matchId, shares } });
     }
 
     if (action === 'tgMissionClaim') {
