@@ -1335,7 +1335,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.138';
+window.GAME_VERSION = '1.0.139';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5155,15 +5155,15 @@ function ffMyUglyCut(){ return ffUglyCutFor(ffMyTgId()); }
    class skin — not a specific token — is picked) and per ladder rival. */
 const SKIN_ART = { green:'23', soldier:'21', cosmo:'27', blue:'18', warrior:'24', gold:'214', special:'2',
   king:'6', queen:'11', princess:'13', burn:'16' };
-const RIVAL_ART = ['3', '19', '22', '20', '17', '1', '88']; /* Green · Soldier · Cosmonaut · Warrior · Blue · Special · KAIJU #88 */
-const RIVAL_COLL = ['A', 'A', 'A', 'A', 'A', 'A', 'K'];
+const RIVAL_ART = ['22', '20', '17', '1', '88']; /* Cosmonaut · Warrior · Blue · Special · KAIJU #88 (GG-69EB6F: Green '3' and Soldier '19' left with Mossback and Cadet Croak) */
+const RIVAL_COLL = ['A', 'A', 'A', 'A', 'K'];
 /* The KING is the biggest Kaiju (Goliath, Nov 23, 2026): Kaiju #88 —
    the golden titan — carries the heaviest art of all 371 Kaiju
    (largest opaque mass in the collection's cutouts, full-frame) and
    now fights as THE FROG KING. His stats/rewards role are the old
    King's, unchanged; only the fighter himself changed. */
 function rivalArtUrl(ci){ return RIVAL_COLL[ci] === 'K' ? KAIJU_IMG(RIVAL_ART[ci]) : AMPH_IMG(RIVAL_ART[ci]); }
-/* GG-540271 (Goliath): the first 6 ladder rivals fight under NEW
+/* GG-540271 (Goliath): the ladder rivals fight under NEW
    faces — scary skinny frogs with bones and bone masks, painted
    for this game and cut out with the same rembg pipeline as the
    evolution cutouts (RGBA WebP, 640 tall, local to this page).
@@ -5171,17 +5171,19 @@ function rivalArtUrl(ci){ return RIVAL_COLL[ci] === 'K' ? KAIJU_IMG(RIVAL_ART[ci
    every rival surface reads (fight scene, VS portrait, menu
    preload) — so the Amphibians tokens behind RIVAL_ART keep
    their own art everywhere else: a player who OWNS one of those
-   tokens still sees his own frog, untouched. The KING (ci 6,
-   Kaiju #88) is not in the map and keeps his art. Practice
-   fights ladder [0] -> rival 0, so the practice frog wears
-   bone face #1, as Goliath asked. */
+   tokens still sees his own frog, untouched. The KING (ci 4
+   since GG-69EB6F, Kaiju #88) is not in the map and keeps his
+   art. GG-69EB6F: the faces stay with their FROGS after the
+   ladder cut — Major Orbit keeps bone face #3, Blade #4,
+   Captain Splash #5, Shadow Ops #6; faces #1 and #2 retired
+   with Mossback and Cadet Croak. Practice fights ladder [0]
+   -> rival 0, so the practice frog is now Major Orbit under
+   bone face #3. */
 const RIVAL_BONE_CUT = {
-  0: 'newfrog-fight/rival-bone-1.webp',
-  1: 'newfrog-fight/rival-bone-2.webp',
-  2: 'newfrog-fight/rival-bone-3.webp',
-  3: 'newfrog-fight/rival-bone-4.webp',
-  4: 'newfrog-fight/rival-bone-5.webp',
-  5: 'newfrog-fight/rival-bone-6.webp'
+  0: 'newfrog-fight/rival-bone-3.webp',
+  1: 'newfrog-fight/rival-bone-4.webp',
+  2: 'newfrog-fight/rival-bone-5.webp',
+  3: 'newfrog-fight/rival-bone-6.webp'
 };
 function rivalCutUrl(ci){ return RIVAL_BONE_CUT[ci] || cutUrl(RIVAL_COLL[ci], RIVAL_ART[ci]); }
 /* GG-14E6C1: the ONLY URLs allowed to become a fighter's in-arena
@@ -5199,8 +5201,8 @@ function ffFightCutUrl(u){
   if (/^https?:\/\//i.test(u) || u.indexOf('//') === 0) return null;
   return u;
 }
-/* The run's ladder maps a fight POSITION (0..6) to a rival character
-   index — the first six are shuffled every run (see buildLadder). */
+/* The run's ladder maps a fight POSITION (0..4) to a rival character
+   index — the first four are shuffled every run (see buildLadder). */
 function ladderChar(pos){ return (G && G.ladder) ? G.ladder[pos] : pos; }
 const artCache = {};
 function artImg(url, isCut){
@@ -5270,7 +5272,7 @@ function ffWaitFightArt(recs, done){
 }
 function ffPreloadFightArt(){
   /* menu-time warm-up, called once the cutout manifest lands: the
-     seven rival cutouts every run needs, the player's own cutout,
+     five rival cutouts every run needs, the player's own cutout,
      and the light NFROG class set — all local and light, spread
      over idle menu time instead of a multi-MB burst at fight start */
   RIVAL_ART.forEach((id, ci) => artImg(rivalCutUrl(ci), true));
@@ -5699,14 +5701,21 @@ function ffDrawFighterRaw(f, time){
 }
 
 /* ================= Fight engine ================= */
+/* GG-69EB6F (Goliath): THE LADDER SHRINKS — the two weakest
+   rivals (Mossback, Cadet Croak) are OUT, and every remaining
+   rival plus THE FROG KING carries +10% on his whole stat
+   block: hp / dmg / block / aggro x1.1, and decide x0.9 —
+   decide is an inverse stat (milliseconds between decisions),
+   so his +10% lands as 10% FASTER reactions, never slower.
+   The figures below are the raised bases; the daily tier
+   scalings (ffKingTiers / ffRivalTiers) compound on top of
+   them exactly as before. */
 const RIVALS = [
-  { name:'Mossback',       skin:'green',   hp:90,  dmg:0.80, decide:640, block:0.08, aggro:0.45, glove:'#43a047' },
-  { name:'Cadet Croak',    skin:'soldier', hp:100, dmg:0.90, decide:560, block:0.14, aggro:0.55, glove:'#5b7a99' },
-  { name:'Major Orbit',    skin:'cosmo',   hp:110, dmg:1.00, decide:490, block:0.20, aggro:0.60, glove:'#35a7e8' },
-  { name:'Blade',          skin:'warrior', hp:122, dmg:1.10, decide:420, block:0.26, aggro:0.70, glove:'#a8742c' },
-  { name:'Captain Splash', skin:'blue',    hp:136, dmg:1.15, decide:360, block:0.32, aggro:0.75, glove:'#2f6fd0' },
-  { name:'Shadow Ops',     skin:'special', hp:152, dmg:1.25, decide:300, block:0.38, aggro:0.82, glove:'#37474f' },
-  { name:'THE FROG KING',  skin:'king',    hp:200, dmg:1.35, decide:240, block:0.44, aggro:0.88, glove:'#ffb52e' }
+  { name:'Major Orbit',    skin:'cosmo',   hp:121, dmg:1.10, decide:441, block:0.22, aggro:0.66, glove:'#35a7e8' },
+  { name:'Blade',          skin:'warrior', hp:134, dmg:1.21, decide:378, block:0.29, aggro:0.77, glove:'#a8742c' },
+  { name:'Captain Splash', skin:'blue',    hp:150, dmg:1.27, decide:324, block:0.35, aggro:0.83, glove:'#2f6fd0' },
+  { name:'Shadow Ops',     skin:'special', hp:167, dmg:1.38, decide:270, block:0.42, aggro:0.90, glove:'#37474f' },
+  { name:'THE FROG KING',  skin:'king',    hp:220, dmg:1.49, decide:216, block:0.48, aggro:0.97, glove:'#ffb52e' }
 ];
 const ATK = {
   punch:   { dur:0.26, hitAt:0.07, reach:104, dmg:6,  meter:16, kb:170, shake:3, stop:0.045 },
@@ -5769,11 +5778,13 @@ function banner(main, sub, show){
   $('bannerMain').textContent = main || ''; $('bannerSub').textContent = sub || '';
   $('bannerTxt').style.display = show ? 'flex' : 'none';
 }
-/* RANDOM LADDER (Goliath, Nov 23, 2026): the first 6 opponents are
-   shuffled every run — the same six frogs, never the same order —
-   and the King is always the 7th and final fight. */
+/* RANDOM LADDER (Goliath, Nov 23, 2026): the ladder opponents are
+   shuffled every run — the same frogs, never the same order —
+   and the King is always the last and final fight. GG-69EB6F:
+   the ladder is RIVALS[0..3] (four rivals since the two weakest
+   were cut) and the King closes the run at position 4. */
 function buildLadder(){
-  const first = [0, 1, 2, 3, 4, 5];
+  const first = [0, 1, 2, 3];
   for (let i = first.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); const tmp = first[i]; first[i] = first[j]; first[j] = tmp; }
   first.push(RIVALS.length - 1);
   return first;
@@ -5910,7 +5921,7 @@ function ffKingFormLabel(n){
   let lg = 'en'; try { lg = String(lang || 'en').slice(0, 2); } catch (e) {}
   return lg === 'es' ? ('👑 Forma demoníaca ' + n) : (__tgRuStr('👑 Demon form ') + n);
 }
-/* RIVAL SCALING (Goliath, Dec 7, 2026): the first 6 rivals
+/* RIVAL SCALING (Goliath, Dec 7, 2026): the 4 ladder rivals
    harden as the player keeps felling the King — every 5 King
    wins TODAY raises each of them by +20 HP and +5% damage per
    hit. Same ET day boundary as the King scaling: at the start
@@ -6953,7 +6964,7 @@ function aiControl(dt){
   /* ENGAGEMENT (Goliath report via Tom, Dec 7, 2026): fighters
      stood around without attacking. Root cause: the decision
      dice are memoryless — in range, only aggro*0.62 of think
-     ticks attack (28% for Mossback) and the leftover band was
+     ticks attack (41% for Major Orbit) and the leftover band was
      "do nothing", so an AI could stand at point blank for ~2s
      between swings; out of range, the approach roll could pick
      stand/retreat tick after tick, and the 108px trigger sat
@@ -10391,7 +10402,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'huevasimg1-1';
+const PVP_BUILD = 'escalera1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -11842,7 +11853,7 @@ window.__ffrCreditMatch = function(playerWon){
     /* the "you earned LUNC" toast fires ONLY on a King defeat — under
        the King rule nothing else earns, so the old any-rounds toast
        would promise a bounty that can never be credited */
-    if (!ownedAddr && playerWon && G.rivalIdx === 6) ffrToast('🏆 ' + t('ffrLinkWallet'));
+    if (!ownedAddr && playerWon && G.rivalIdx === RIVALS.length - 1) ffrToast('🏆 ' + t('ffrLinkWallet')); /* GG-69EB6F: the King is the run's LAST position, whatever the ladder's size (was hardcoded 6) */
     ffrFlushCredits();
   } catch (e) {}
 };

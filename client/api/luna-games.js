@@ -19200,7 +19200,8 @@ function tgXpThreshold(n) {
   return TG_XP_T[k];
 }
 const TG_XP_NFT_FLOOR = TG_XP_T[5]; /* = T(5) (214 under the GG-CC30E7 curve): owning a fighter NFT lifts a non-veteran to the Nv 5 threshold, once */
-const TG_XP_FIGHT_WIN = 8, TG_XP_FIGHT_LOSS = 0, TG_XP_KING_WIN = 0, TG_XP_GHOST_WIN = 10, TG_XP_PVP_WIN = 30, TG_XP_CAVE_STAY = 40; /* GG-FB5A91: Goliath's fight-XP rebalance — a ladder-rival kill pays +8 (was +15), a KING kill pays NO XP at all (was +50; his GRAM bounty, +10 huevas, streak, golden moskito and Dios rolls are untouched), and a loss pays 0 (was +5): XP is for kills of the first 6 rivals only. Ghost/PvP/Cave/feeding awards and every curve threshold are unchanged. */
+const TG_XP_FIGHT_WIN = 8, TG_XP_FIGHT_LOSS = 0, TG_XP_KING_WIN = 0, TG_XP_GHOST_WIN = 10, TG_XP_PVP_WIN = 30, TG_XP_CAVE_STAY = 40;
+const TG_LAST_RIVAL_IDX = 4; /* GG-69EB6F: the TG ladder's LAST fight position — 4 rivals + THE FROG KING closing at position 4 since the ladder cut (the page's buildLadder always deals the King last, so position 4 IS the King). NOT FFR_LAST_RIVAL_IDX: that constant is the TERRA ladder's (7 positions, King at 6) and still governs the ffrCredit handlers and the cave's own server-side climb, which the escalera does not touch. tgFight validates and reads King kills against THIS constant only. */ /* GG-FB5A91: Goliath's fight-XP rebalance — a ladder-rival kill pays +8 (was +15), a KING kill pays NO XP at all (was +50; his GRAM bounty, +10 huevas, streak, golden moskito and Dios rolls are untouched), and a loss pays 0 (was +5): XP is for kills of the first 4 rivals only. Ghost/PvP/Cave/feeding awards and every curve threshold are unchanged. */
 const TG_XP_FEED_MOSK = { madera: 25, plata: 150, brillante: 1000 }; /* one moskito of the kind, burned */
 const TG_XP_FEED_MOSK_FIELD = { madera: 'moskPalo', plata: 'moskPlata', brillante: 'moskBrill' };
 function tgXpNorm(p) {
@@ -21593,7 +21594,11 @@ function tgCaveMinKills(runsCompleted) {
 }
 /* The King's own line from the page engine's RIVALS table —
    the LEGACY cave King fight (pre-GG-E1EC89 runs only) uses
-   these exact figures. */
+   these exact figures. GG-69EB6F: the page King's line rose
+   +10% with the ladder cut; this copy deliberately keeps the
+   PRE-escalera figures — legacy stays resolve against the
+   King they started with, and cave balance is not ladder
+   balance, so the escalera never reaches in here. */
 const TG_CAVE_KING = { hp: 200, dmg: 1.35, block: 0.44, aggro: 0.88, decideMs: 240 };
 /* The base fighter the engine fields (playerMaxHp 100, dmgMul
    1, the ATK table) played by a competent auto-pilot: decide
@@ -23270,7 +23275,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'huevasimg1-1';
+const TG_PVP_BUILD = 'escalera1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -33064,7 +33069,7 @@ export async function tgHandler(req, res) {
       const rivalIdx = Number(body.rivalIdx);
       const matchWon = body.matchWon === true;
       if (!Number.isInteger(roundsWon) || roundsWon < 0 || roundsWon > 2) return res.status(400).json({ ok: false, error: 'bad rounds' });
-      if (!Number.isInteger(rivalIdx) || rivalIdx < 0 || rivalIdx > FFR_LAST_RIVAL_IDX) return res.status(400).json({ ok: false, error: 'bad rival' });
+      if (!Number.isInteger(rivalIdx) || rivalIdx < 0 || rivalIdx > TG_LAST_RIVAL_IDX) return res.status(400).json({ ok: false, error: 'bad rival' });
       if (matchWon && roundsWon !== 2) return res.status(400).json({ ok: false, error: 'a won match has exactly 2 rounds won' });
       if (!matchWon && roundsWon > 1) return res.status(400).json({ ok: false, error: 'a lost match has at most 1 round won' });
       const p = (await tgGetPlayer(uid)) || tgBlankPlayer(uid, Date.now());
@@ -33117,7 +33122,7 @@ export async function tgHandler(req, res) {
           return res.status(409).json({ ok: false, tg: true, error: 'fighter_listed', code: 'fighter_listed', addr: fightAddrRaw, listingId: openListing.id });
         }
       }
-      const kingDown = matchWon && rivalIdx === FFR_LAST_RIVAL_IDX;
+      const kingDown = matchWon && rivalIdx === TG_LAST_RIVAL_IDX;
       /* GG-BC1264 (Goliath): the huevas award was for
          NON-OWNERS only — a King kill paid TG_PTS_KING_WIN to
          a player who owned no collection NFT and 0 to an
@@ -33314,7 +33319,7 @@ export async function tgHandler(req, res) {
           s.streakPrizeDay = s.day;
           streakPrize = true;
         }
-      } else if (!matchWon && rivalIdx === FFR_LAST_RIVAL_IDX) {
+      } else if (!matchWon && rivalIdx === TG_LAST_RIVAL_IDX) {
         s.streak = 0;
       }
       if (body.goldCaught === true && String(s.goldDay || '') !== s.day) {
@@ -33340,7 +33345,7 @@ export async function tgHandler(req, res) {
         const nd = await tgDiosDropTry(p, 'gold', Date.now());
         if (nd) diosDrop = { piece: nd.piece, noticeId: nd.id };
       }
-      if (rivalIdx === FFR_LAST_RIVAL_IDX) {
+      if (rivalIdx === TG_LAST_RIVAL_IDX) {
         try {
           const drec = await tgDiosDropsGet(uid);
           drec.fightsKing = Math.floor(Number(drec.fightsKing) || 0) + 1;
