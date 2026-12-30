@@ -18574,7 +18574,34 @@ function tgChampGrant(p, s, itemId, now, buyId) {
    gate, no daily cap — he named neither; the price is the
    cap. NO commission / referral rides a spin (the champ /
    VIP precedent for balance spends). */
+/* GG-22D5C2 (Goliath, after playing it live): "Elimina de
+   abajo las probabilidades, en cambio pon el historial de
+   aciertos y el límite de 2 veces x dia." Three changes,
+   the wheel / weights / prices / grants untouched:
+   (1) THE ODDS LEAVE THE CLIENT — the face's prize table
+   carried the per-1000 weights only so the sheet's legend
+   could print them as %; the wheel's segments are EQUAL
+   (the page never sized them by weight), so the weights
+   no longer ride the face at all and no client surface
+   can show a player the odds. The draw still reads
+   TG_ROULETTE_PRIZES server-side, unchanged.
+   (2) A DAILY LIMIT — 2 spins per player per day across
+   BOTH payment kinds, on the game's own day boundary
+   (fflDay, the America/New_York calendar date every daily
+   counter in this file uses), enforced in tgRouletteSpin
+   BEFORE the claim: a refused spin burns no id and leaves
+   no trace. The counter + history live on the player
+   record (p.rouletteDay / p.rouletteCount /
+   p.rouletteHist), so the bump and the history row land
+   in the SAME save as the spin's debit + grant — a replay
+   can never double-record, and a grant failure (which
+   saves nothing) records nothing.
+   (3) THE HISTORY — the caller's last 10 spin outcomes
+   (the stored prize detail + its stamp), newest first,
+   ride the face for the sheet's new bottom block. History
+   starts with spins made after this build — no backfill. */
 const TG_ROULETTE_STARS = 10;
+const TG_ROULETTE_DAILY_MAX = 2;
 const TG_ROULETTE_PRIZES = [
   { id: 'madera10', w: 220 },
   { id: 'stars15', w: 20 },
@@ -18600,13 +18627,44 @@ function tgRouletteGramNano(prices) {
   if (!(rate > 0)) return 0;
   return Math.round(TG_ROULETTE_STARS * rate * 1e9);
 }
-function tgRouletteFace(prices) {
+/* GG-22D5C2: the caller's daily-limit + history view off
+   his record — read-only (the spin action's tgRouletteTouch
+   is the mutating twin). A stale day reads as a fresh one. */
+function tgRouletteDayCount(p, now) {
+  if (!p || String(p.rouletteDay || '') !== fflDay(now)) return 0;
+  return Math.max(0, Math.floor(Number(p.rouletteCount) || 0));
+}
+function tgRouletteHistView(p) {
+  const raw = (p && Array.isArray(p.rouletteHist)) ? p.rouletteHist : [];
+  const out = [];
+  for (const h of raw) {
+    if (!h || typeof h !== 'object' || typeof h.prize !== 'string') continue;
+    out.push({ ...h, at: Math.max(0, Math.floor(Number(h.at) || 0)) });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+function tgRouletteTouch(p, now) {
+  const day = fflDay(now);
+  if (String(p.rouletteDay || '') !== day) { p.rouletteDay = day; p.rouletteCount = 0; }
+  else p.rouletteCount = Math.max(0, Math.floor(Number(p.rouletteCount) || 0));
+  if (!Array.isArray(p.rouletteHist)) p.rouletteHist = [];
+}
+function tgRouletteFace(prices, p, now) {
   const nano = tgRouletteGramNano(prices);
+  const used = tgRouletteDayCount(p, now || Date.now());
   return {
     stars: TG_ROULETTE_STARS,
     gram: nano / 1e9,
     gramNano: String(nano),
-    prizes: TG_ROULETTE_PRIZES.map((x) => ({ id: x.id, w: x.w })),
+    /* GG-22D5C2: ids + wheel order ONLY — no weights (see
+       the note above); the sheet renders the limit line +
+       the caller's hit history from the fields below. */
+    prizes: TG_ROULETTE_PRIZES.map((x) => ({ id: x.id })),
+    spinsUsed: used,
+    spinsMax: TG_ROULETTE_DAILY_MAX,
+    spinsLeft: Math.max(0, TG_ROULETTE_DAILY_MAX - used),
+    hist: tgRouletteHistView(p),
   };
 }
 /* The grant side of tgRouletteSpin — one branch per prize,
@@ -19275,7 +19333,7 @@ async function tgPublic(p, s, xUrl) {
     nickPrice: Math.max(0, Math.floor(Number(pricesNow.nickHuevas) || 0)),
     titleCatalog: TG_TITLES,
     champ: tgChampView(p, pricesNow), /* GG-BF2987: LA TIENDA DEL CAMPEÓN's face — the six items with live mixed prices + the caller's held cave-protection charges; the champ sheet renders from it */
-    roulette: tgRouletteFace(pricesNow), /* GG-B0065A: LA RULETA DE PREMIOS's face — the fixed 10-Star price, its GRAM twin at the LIVE starValueTon rate, and the 13-segment weight table the page's wheel renders and animates from */
+    roulette: tgRouletteFace(pricesNow, p, Date.now()), /* GG-B0065A: LA RULETA DE PREMIOS's face — the fixed 10-Star price, its GRAM twin at the LIVE starValueTon rate, and the 13 segment ids the page's wheel renders and animates from; GG-22D5C2: + the caller's daily-limit counters and hit history (the weights no longer ride the face) */
     fighterNicks: tgNicksView(p),
     offers: await tgOfferFace(p), /* GG-1391C3: the 📨 inbox counts + the level-20 Ofertar gate */
     /* GG-D907D5 batch 2: the UTILITY huevas prices + faces —
@@ -22517,7 +22575,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'frames2-1';
+const TG_PVP_BUILD = 'ruleta2-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -29507,7 +29565,12 @@ export async function tgHandler(req, res) {
        one save, and a grant failure refunds the debited leg
        in full on a fresh read and answers 502. The draw is
        the server's (tgRouletteDraw); the response names the
-       segment so the page can animate its wheel to it. */
+       segment so the page can animate its wheel to it.
+       GG-22D5C2: a 2-per-ET-day limit across both payment
+       kinds is checked on the fresh record BEFORE the claim
+       (a refused spin burns no id, writes no history), and
+       the counter bump + history row ride the grant's own
+       save. */
     if (action === 'tgRouletteSpin') {
       if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_sales' });
       const spinId = String(body.spinId || '').trim().toLowerCase();
@@ -29527,6 +29590,16 @@ export async function tgHandler(req, res) {
         let seenRec = null;
         try { seenRec = JSON.parse(seenSpin[0].result); } catch (e) { /* a bare claim still reads as a dup */ }
         return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, ...(seenRec && seenRec.prize ? { rouletteSpin: { pay: String(seenRec.pay || pay), prize: seenRec.prize, dup: true } } : {}) });
+      }
+      /* GG-22D5C2: the daily limit — 2 spins per ET day
+         across BOTH payment kinds, checked on the fresh
+         record BEFORE the claim (a refused spin burns no
+         id and leaves no trace, exactly like the balance
+         refusals below; a replay of a landed spin still
+         answered dup above, limit or not). */
+      tgRouletteTouch(p, now);
+      if (p.rouletteCount >= TG_ROULETTE_DAILY_MAX) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'roulette daily limit', code: 'roulette_daily_limit', spinsUsed: p.rouletteCount, spinsMax: TG_ROULETTE_DAILY_MAX });
       }
       const prices = await tgGetPrices();
       const gramNano = tgRouletteGramNano(prices);
@@ -29550,6 +29623,15 @@ export async function tgHandler(req, res) {
       try {
         const prizeId = tgRouletteDraw();
         det = await tgRouletteGrant(p, prizeId, now, spinId);
+        /* GG-22D5C2: the day's counter bump and the
+           hit-history row ride the SAME save as the debit +
+           grant — a replay can never double-record, and a
+           grant failure above saved nothing at all. */
+        p.rouletteCount = Math.max(0, Math.floor(Number(p.rouletteCount) || 0)) + 1;
+        const histPrize = { ...det };
+        delete histPrize.diosSource;
+        p.rouletteHist.unshift({ ...histPrize, at: now });
+        if (p.rouletteHist.length > 10) p.rouletteHist.length = 10;
         await tgSavePlayer(p);
         if (det.diosSource) {
           spinDrop = await tgDiosDropTry(p, det.diosSource, now);
