@@ -1318,7 +1318,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.135';
+window.GAME_VERSION = '1.0.136';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -10362,7 +10362,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'guia1-1';
+const PVP_BUILD = 'adstrk1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -16471,7 +16471,12 @@ ffmsRender();
      other start params (e.g. 'market', from the seller DM's
      button) are navigation, never a referrer code, so they
      are kept off the hello. */
-  call('tgHello', { ref: startParam.indexOf('ref_') === 0 ? startParam : '', name: profName() }).then(function(res){
+  /* GG-8204AA: an ads_<campaignId>_<bannerId>_<publisherId>_
+     <clickId> start_param (an AdsGram campaign link, macros
+     substituted by AdsGram at click time) rides the same
+     hello as attribution — it is never a referrer code, and
+     a ref_ param never rides as ads. */
+  call('tgHello', { ref: startParam.indexOf('ref_') === 0 ? startParam : '', ads: startParam.indexOf('ads_') === 0 ? startParam : '', name: profName() }).then(function(res){
     if (res.d && res.d.tg && res.d.ok) {
       /* GG-C6C750: stale-page self-heal (see pvpBuildGuard).
          Runs on this boot hello; GG-028EEE also feeds it from

@@ -13927,6 +13927,129 @@ async function tgStarsPreCheckout(ev) {
   }
   return { ok: true };
 }
+/* ============ GG-8204AA: ADSGRAM CONVERSION TRACKING ============
+   Goliath advertises Frog Fight on AdsGram. A campaign's
+   destination link is
+     https://t.me/FrogFigthbot?startapp=ads_{campaign_id}_{banner_id}_{publisher_id}_{click_id}
+   AdsGram substitutes the macros at click time; the values
+   arrive in the WebApp start_param and the page forwards an
+   ads_ param on the boot tgHello next to the ref_ one (the
+   start_param path the referral code already rides). tgHello
+   stamps the player record (p.adsgram — FIRST stamp wins,
+   never overwritten) and this block reports the conversion
+   ladder back to AdsGram's Conversion Confirmation API:
+     goaltype 1 — registration (a NEW record born stamped)
+     goaltype 2 — first REAL payment (a Telegram Stars charge
+                  reaching 'credited' in tgStarsProcessPayment;
+                  balance-paid purchases are NOT deposits —
+                  the same line tgMyHistory draws, GG-320758)
+     goaltype 3 — each later real payment
+   After 10 conversions AdsGram unlocks Target CPA bidding.
+   The account token is a credential: it lives ONLY in the
+   tg:config:prices record (adsgramToken, written by the
+   owner out-of-band) and is read by tgAdsConfig straight
+   from the raw record — it is NEVER part of tgGetPrices
+   output, because tgPrices serves that object publicly.
+   Absent/empty token → no postback fires and nothing errors
+   (fail closed, silent). Every fire is best-effort: stamped
+   on the record BEFORE the fetch (exactly-once discipline),
+   the fetch itself is timeout-capped and fully swallowed —
+   a lost postback can never break a registration or a
+   payment. adsgramApiBase in the same config record may
+   override the endpoint (the test harness points it at a
+   local stub); it is accepted only as an https URL, or http
+   to a loopback host. */
+const TG_ADSGRAM_API_BASE = 'https://api.adsgram.ai/confirm_conversion';
+function tgAdsTokenClean(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (s.length < 8 || s.length > 256) return '';
+  return /^[A-Za-z0-9._~-]+$/.test(s) ? s : '';
+}
+function tgAdsApiBaseClean(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    if (u.username || u.password || u.search || u.hash) return '';
+    if (u.protocol === 'https:') return s.replace(/\/$/, '');
+    if (u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost')) return s.replace(/\/$/, '');
+  } catch (e) { /* malformed → default */ }
+  return '';
+}
+async function tgAdsConfig() {
+  const out = { token: '', base: TG_ADSGRAM_API_BASE };
+  try {
+    const r = await packPipeline([['GET', tgKey('config:prices')]]);
+    const raw = r && r[0] && r[0].result;
+    if (raw) {
+      const stored = JSON.parse(raw);
+      out.token = tgAdsTokenClean(stored && stored.adsgramToken);
+      out.base = tgAdsApiBaseClean(stored && stored.adsgramApiBase) || TG_ADSGRAM_API_BASE;
+    }
+  } catch (e) { /* no config → no token → silent */ }
+  return out;
+}
+/* Parse an ads_ start_param: ads_<campaignId>_<bannerId>_
+   <publisherId>_<clickId>. The campaignId must be numeric
+   (AdsGram's Conversion API refuses a conversion without
+   it); the rest may be empty when a macro was not offered,
+   but a literal unsubstituted "{...}" segment anywhere
+   means the link was broken — the whole stamp is ignored.
+   Returns null for anything malformed; never throws. */
+function tgAdsParseStartParam(raw) {
+  const s = String(raw || '').trim();
+  if (s.indexOf('ads_') !== 0) return null;
+  const parts = s.slice(4).split('_');
+  for (const x of parts) { if (x.indexOf('{') >= 0 || x.indexOf('}') >= 0) return null; }
+  if (!/^\d{1,20}$/.test(parts[0] || '')) return null;
+  const num = (x) => (/^\d{1,20}$/.test(x || '') ? String(x) : '');
+  const tok = (x) => { const t = String(x || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 64); return t; };
+  return { campaignId: String(parts[0]), bannerId: num(parts[1]), publisherId: num(parts[2]), clickId: tok(parts[3]) };
+}
+async function tgAdsPostback(cfg, p, goaltype) {
+  try {
+    const q = new URLSearchParams({ token: cfg.token, tgid: String(p.id), goaltype: String(goaltype), campaignid: String(p.adsgram.campaignId) });
+    const ctl = new AbortController();
+    const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* already settled */ } }, 2500);
+    try { await fetch(cfg.base + '?' + q.toString(), { method: 'GET', signal: ctl.signal }); }
+    finally { clearTimeout(timer); }
+  } catch (e) { /* a lost postback never breaks the game */ }
+}
+/* goaltype 1 — called from tgHello's creation branch with
+   the newborn record (already saved once with its stamp). */
+async function tgAdsOnRegister(p) {
+  if (!p || !p.adsgram || !p.adsgram.campaignId) return;
+  if (p.adsConv && p.adsConv.g1) return;
+  const cfg = await tgAdsConfig();
+  if (!cfg.token) return;
+  p.adsConv = (p.adsConv && typeof p.adsConv === 'object') ? p.adsConv : {};
+  p.adsConv.g1 = Date.now();
+  await tgSavePlayer(p);
+  await tgAdsPostback(cfg, p, 1);
+}
+/* goaltype 2/3 — called from tgStarsProcessPayment right
+   after a charge reaches 'credited'. The caller is replay-
+   safe by construction (an already-credited charge answers
+   at the top of that function and never reaches here); the
+   g2 stamp and the g3last charge id dedupe regardless. */
+async function tgAdsOnPayment(uid, chargeId) {
+  const cfg = await tgAdsConfig();
+  if (!cfg.token) return;
+  const p = await tgGetPlayer(uid);
+  if (!p || !p.adsgram || !p.adsgram.campaignId) return;
+  p.adsConv = (p.adsConv && typeof p.adsConv === 'object') ? p.adsConv : {};
+  if (!p.adsConv.g2) {
+    p.adsConv.g2 = Date.now();
+    p.adsConv.g2Charge = String(chargeId || '');
+    await tgSavePlayer(p);
+    await tgAdsPostback(cfg, p, 2);
+  } else if (String(p.adsConv.g3last || '') !== String(chargeId || '')) {
+    p.adsConv.g3last = String(chargeId || '');
+    p.adsConv.g3n = Math.floor(Number(p.adsConv.g3n) || 0) + 1;
+    await tgSavePlayer(p);
+    await tgAdsPostback(cfg, p, 3);
+  }
+}
 /* successful_payment processing (relayed by the bot) — THE
    crediting point of the Stars route. Idempotent on the
    Telegram charge id: an existing terminal record answers
@@ -14029,6 +14152,13 @@ async function tgStarsProcessPayment(ev) {
       await tgStarsSavePayment(rec);
     }
   }
+  /* GG-8204AA: the AdsGram conversion ladder for a buyer who
+     arrived through a campaign — his FIRST credited charge
+     fires goaltype 2, each later one goaltype 3 (see the
+     AdsGram block above). A replay never reaches here (an
+     already-credited record answers at the top), and the
+     helper dedupes on the charge id regardless. */
+  try { await tgAdsOnPayment(rec.uid, chargeId); } catch (e) { console.error('adsgram payment conversion failed:', e && e.message); }
   inv.status = 'paid';
   inv.chargeId = chargeId;
   await packPipeline([['SET', tgKey('starsinv:' + nonce), JSON.stringify(inv), 'EX', String(TG_STARS_INV_TTL_SEC)]]);
@@ -18405,7 +18535,7 @@ function tgBlankPlayer(id, now) {
      (mandatory), 2 = community pending (optional), 3 = practice
      pending (the page launches the practice fight, then reports
      'practiced' to close the flow). */
-  return { id: String(id), name: '', username: '', photo: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, bothWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], streak: null, created: Number(now || Date.now()), updated: 0, lastSeen: 0, /* GG-BDB9F2: photo = the player's Telegram photo_url, refreshed from the validated initData at hello/state; the PvP lobby row paints it (initials when empty). GG-276416: streak = { lastDay (ET), count } — the daily-streak record (see tgStreakTouch); null on records born before the streak existed, read as never-claimed. GG-76F6B0: lastSeen = the durable last-open stamp for the bot's engagement notifications (the presence key proves 5 minutes only, updated moves only on saves) — stamped throttled on tgHello/tgState, read by tgBotNotifyDue; absent on old records, reads as 0 = never seen */
+  return { id: String(id), name: '', username: '', photo: '', points: 0, totalPoints: 0, stars: 0, starsWd: null, gram: 0, gramEarned: null, gramWd: null, bothWd: null, boosts: [], eqBoosts: [], bgs: [], bgSel: 0, evos: [], wins: 0, fights: 0, kingWins: 0, refBy: '', adsgram: null, adsConv: null, refsDay: '', refsCount: 0, wallet: '', cycle: '', obStep: 0, pond: null, caves: [], streak: null, created: Number(now || Date.now()), updated: 0, lastSeen: 0, /* GG-BDB9F2: photo = the player's Telegram photo_url, refreshed from the validated initData at hello/state; the PvP lobby row paints it (initials when empty). GG-276416: streak = { lastDay (ET), count } — the daily-streak record (see tgStreakTouch); null on records born before the streak existed, read as never-claimed. GG-76F6B0: lastSeen = the durable last-open stamp for the bot's engagement notifications (the presence key proves 5 minutes only, updated moves only on saves) — stamped throttled on tgHello/tgState, read by tgBotNotifyDue; absent on old records, reads as 0 = never seen */
     /* GG-A87127: MOSKITOS — the lifetime MANUAL-lives counter
        (moskLife, fed ONLY by tgLifeStart — cave debits never
        touch it), the three moskito balances, and the award
@@ -23140,7 +23270,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'guia1-1';
+const TG_PVP_BUILD = 'adstrk1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -31726,6 +31856,17 @@ export async function tgHandler(req, res) {
               await tgRefOpenPending(ref, uid);
             }
           }
+          /* GG-8204AA: AdsGram attribution — the campaign
+             link's ads_<campaignId>_<bannerId>_<publisherId>_
+             <clickId> startapp param (forwarded by the page
+             as body.ads, the same hello the ref code rides)
+             stamps the newborn record BEFORE its first save,
+             so the registration postback (goaltype 1, fired
+             just after the save below) already sees it. A
+             ref_ arrival never parses as ads_ and vice versa:
+             the prefixes are disjoint. */
+          const adsStamp = tgAdsParseStartParam(body.ads);
+          if (adsStamp) p.adsgram = { campaignId: adsStamp.campaignId, bannerId: adsStamp.bannerId, publisherId: adsStamp.publisherId, clickId: adsStamp.clickId, at: Date.now() };
           /* GG-941862 + GG-D9E251: the bot-join proof may already
              exist — a user who /started the bot through a
              referral link BEFORE ever opening the game has a
@@ -31748,6 +31889,14 @@ export async function tgHandler(req, res) {
           }
         }
         await tgSavePlayer(p);
+        /* GG-8204AA: the registration postback (goaltype 1)
+           fires once for a newborn record carrying the
+           AdsGram stamp — the helper stamps adsConv.g1 on
+           the record before firing, and stays silent while
+           no AdsGram token is configured. */
+        if (action === 'tgHello' && p.adsgram) {
+          try { await tgAdsOnRegister(p); } catch (e) { console.error('adsgram register conversion failed:', e && e.message); }
+        }
       } else {
         const cycChanged = tgCycleTouch(p, Date.now());
         const bstChanged = tgBoostsClean(p, Date.now());
@@ -31757,6 +31906,21 @@ export async function tgHandler(req, res) {
         if (cycChanged || bstChanged || eqChanged || bgChanged || evoChanged || (bodyName && bodyName !== p.name) || (tgUsername && tgUsername !== p.username)) {
           if (bodyName && bodyName !== p.name) p.name = bodyName;
           if (tgUsername && tgUsername !== p.username) p.username = tgUsername;
+          await tgSavePlayer(p);
+        }
+      }
+      /* GG-8204AA: a player whose record already exists (born
+         before AdsGram tracking, or born through a plain open)
+         who NOW arrives through a campaign link takes the
+         stamp here — FIRST stamp wins, an existing stamp is
+         never overwritten. No goaltype 1 fires for him: that
+         conversion belongs to the registration moment, which
+         already passed; his payments still climb the ladder
+         (goaltype 2/3) under this stamp's campaign. */
+      if (action === 'tgHello' && !p.adsgram) {
+        const adsLate = tgAdsParseStartParam(body.ads);
+        if (adsLate) {
+          p.adsgram = { campaignId: adsLate.campaignId, bannerId: adsLate.bannerId, publisherId: adsLate.publisherId, clickId: adsLate.clickId, at: Date.now() };
           await tgSavePlayer(p);
         }
       }
