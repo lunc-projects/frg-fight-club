@@ -19361,6 +19361,66 @@ function tgXpProductNeed(product) {
   return 2; /* 'bg', shop 'boost:<CODE>', 'chest:<CODE>' and every P2P buy (p2p:/mosk:/arena:/huevas:/boost-mkt/cosm:) */
 }
 
+/* ============================================================
+   GG-4CF0AA-2 (Goliath, «Todos» #2): LA TIRA DE GANADORES —
+   the in-game LIVE WINNERS feed. A single server-kept ring
+   buffer (tg:winfeed, newest first, capped at 30) of REAL
+   paid events: withdrawals the owner marked paid, Rey
+   Dorado ×5 payouts, Isla / weekend-tournament / monthly-
+   special / Swamp settles, and the roulette's BIG wins only.
+   Every append rides the settle / mark operation that paid
+   the money (per-row feedPosted stamps on the settle records,
+   the mark-paid status flip, the fight's NX claim, the
+   spin's claim), so a replayed settle can never post an
+   entry twice, and an amount is composed from the settled
+   record at append time — never recomputed later. Names are
+   the in-game display name (the Ranking board's form — the
+   seller-ID-only rule is a MARKET-surface rule, not this
+   feed's); no wallet addresses ever ride it. The face serves
+   the last 10; the page's sheet lists the last 20 off the
+   same face history it already holds. Append NEVER throws —
+   a feed failure must not break the payment it rides. */
+const TG_WINFEED_KINDS = ['retiro', 'rey', 'isla', 'torneo', 'swamp', 'ruleta', 'especial'];
+const TG_WINFEED_CAP = 30;
+function tgWinFeedNorm(list) {
+  const out = [];
+  if (!Array.isArray(list)) return out;
+  for (const e of list) {
+    if (!e || typeof e !== 'object') continue;
+    const kind = TG_WINFEED_KINDS.includes(String(e.kind || '')) ? String(e.kind) : '';
+    if (!kind) continue;
+    const name = ffrCleanName(e.name);
+    const detail = String(e.detail || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 48);
+    const at = Math.max(0, Math.floor(Number(e.at) || 0));
+    if (!name || !detail || !(at > 0)) continue;
+    out.push({ at, name, kind, detail });
+    if (out.length >= TG_WINFEED_CAP) break;
+  }
+  return out;
+}
+async function tgWinFeedGet(limit) {
+  try {
+    const out = await packPipeline([['GET', tgKey('winfeed')]]);
+    const raw = out && out[0] && out[0].result;
+    if (!raw) return [];
+    let parsed = null;
+    try { parsed = JSON.parse(raw); } catch (e) { return []; }
+    const list = tgWinFeedNorm(parsed);
+    const n = Math.max(0, Math.floor(Number(limit) || 0));
+    return n > 0 ? list.slice(0, n) : list;
+  } catch (e) { return []; }
+}
+async function tgWinFeedAdd(entry) {
+  try {
+    const e = tgWinFeedNorm([entry])[0];
+    if (!e) return false;
+    const cur = await tgWinFeedGet(0);
+    cur.unshift(e);
+    await packPipeline([['SET', tgKey('winfeed'), JSON.stringify(cur.slice(0, TG_WINFEED_CAP))]]);
+    return true;
+  } catch (e) { console.error('winfeed append failed:', e && e.message); return false; }
+}
+
 async function tgPublic(p, s, xUrl) {
   const cyc = tgCycle(Date.now());
   const evosServed = await tgEvosServed(p, Date.now()); /* GG-A6DDA7: computed once — evos + evolvedAddrs below both read it */
@@ -19396,6 +19456,7 @@ async function tgPublic(p, s, xUrl) {
     champ: tgChampView(p, pricesNow), /* GG-BF2987: LA TIENDA DEL CAMPEÓN's face — the six items with live mixed prices + the caller's held cave-protection charges; the champ sheet renders from it */
     roulette: tgRouletteFace(pricesNow, p, Date.now()), /* GG-B0065A: LA RULETA DE PREMIOS's face — the fixed 10-Star price, its GRAM twin at the LIVE starValueTon rate, and the 13 segment ids the page's wheel renders and animates from; GG-22D5C2: + the caller's daily-limit counters and hit history (the weights no longer ride the face) */
     firstFrog: await tgFirstFrogFace(p.id, p, pricesNow), /* GG-4CF0AA-1: TU PRIMERA RANA — the caller's visible path to his first frog ({ show:false } for owners; otherwise the live tgMintPriceFor quote expressed as a progress pct + the Stars still missing); the Home strip renders from it */
+    winFeed: await tgWinFeedGet(10), /* GG-4CF0AA-2: LA TIRA DE GANADORES — the last 10 entries of the live winners ring buffer (tg:winfeed), newest first, read-only; the Home ticker rotates them and its sheet lists them with relative times */
     fighterNicks: tgNicksView(p),
     offers: await tgOfferFace(p), /* GG-1391C3: the 📨 inbox counts + the level-20 Ofertar gate */
     /* GG-D907D5 batch 2: the UTILITY huevas prices + faces —
@@ -20133,10 +20194,21 @@ async function tgSwampMaybeSettle(now) {
        persisted before moving on, so a resumed settle skips
        it), through the one Stars-balance writer. */
     for (const row of dist.rows) {
-      if (row.paid) continue;
-      await tgStarsBalanceCredit(row.id, row.stars);
-      row.paid = true;
-      await tgSwampDistSave(dist);
+      if (!row.paid) {
+        await tgStarsBalanceCredit(row.id, row.stars);
+        row.paid = true;
+        await tgSwampDistSave(dist);
+      }
+      /* GG-4CF0AA-2: the winners feed — one entry per paid
+         row, stamped on the row (feedPosted, persisted with
+         the dist) so a resumed settle never posts it twice
+         and a row paid by an earlier partial run still posts
+         when the settle resumes past it. */
+      if (!row.feedPosted) {
+        await tgWinFeedAdd({ at: now, name: row.name, kind: 'swamp', detail: Math.max(0, Math.floor(Number(row.stars) || 0)) + ' ⭐' });
+        row.feedPosted = true;
+        await tgSwampDistSave(dist);
+      }
     }
     led = await tgSwampLedger();
     const paidMilli = Math.max(0, Math.floor(Number(dist.totalStars) || 0)) * 1000;
@@ -20668,18 +20740,28 @@ async function tgTourneyMaybeSettle(now) {
     let paidAny = false;
     for (let i = 0; i < dist.rows.length; i++) {
       const row = dist.rows[i];
-      if (row.paid) continue;
-      const credited = Math.floor(Number(row.amount) || 0) > 0;
-      if (credited) {
-        await tgTourneyPrizeCredit(row);
-        paidAny = true;
+      if (!row.paid) {
+        const credited = Math.floor(Number(row.amount) || 0) > 0;
+        if (credited) {
+          await tgTourneyPrizeCredit(row);
+          paidAny = true;
+        }
+        row.paid = true;
+        await tgTourneyPodiumSave(dist);
+        /* GG-2AF255: the winner hears it — one DM per winner,
+           after his paid flag is persisted (the DM's own NX
+           claim makes a resumed settle unable to re-send). */
+        if (credited) await tgTourneyWinDm(dist, row, i + 1);
       }
-      row.paid = true;
-      await tgTourneyPodiumSave(dist);
-      /* GG-2AF255: the winner hears it — one DM per winner,
-         after his paid flag is persisted (the DM's own NX
-         claim makes a resumed settle unable to re-send). */
-      if (credited) await tgTourneyWinDm(dist, row, i + 1);
+      /* GG-4CF0AA-2: the winners feed — one entry per credited
+         row, stamped on the row (feedPosted) so a resumed
+         settle never posts it twice. The detail is the
+         prize label the winner's own DM carries. */
+      if (row.paid && !row.feedPosted && Math.floor(Number(row.amount) || 0) > 0) {
+        await tgWinFeedAdd({ at: now, name: row.name, kind: 'torneo', detail: tgTourneyPrizeLabel(row).es });
+        row.feedPosted = true;
+        await tgTourneyPodiumSave(dist);
+      }
     }
     dist.done = true;
     await tgTourneyPodiumSave(dist);
@@ -20857,6 +20939,17 @@ async function tgSpecialPodiumSave(dist) {
    machinery, brillante / plata onto the plain moskito
    balances (the streak-grant discipline — watermarks and
    lifetime counters never move). */
+/* GG-4CF0AA-2: the special prize in words for the winners
+   feed (the podium face paints its own from kind + amount). */
+function tgSpecialPrizeLabel(row) {
+  const n = Math.max(0, Math.floor(Number(row && row.amount) || 0));
+  switch (String(row && row.kind || '')) {
+    case 'chest': return 'Cofre de BRONCE 🎁';
+    case 'brill': return n + (n === 1 ? ' brillante' : ' brillantes') + ' 🦟';
+    case 'plata': return n + ' plata 🦟';
+    default: return String(n);
+  }
+}
 async function tgSpecialPrizeCredit(row) {
   const amount = Math.max(0, Math.floor(Number(row.amount) || 0));
   const p = await tgGetPlayer(row.id);
@@ -20893,11 +20986,20 @@ async function tgSpecialTourneyMaybeSettle(now) {
     }
     let paidAny = false;
     for (const row of dist.rows) {
-      if (row.paid) continue;
-      await tgSpecialPrizeCredit(row);
-      paidAny = true;
-      row.paid = true;
-      await tgSpecialPodiumSave(dist);
+      if (!row.paid) {
+        await tgSpecialPrizeCredit(row);
+        paidAny = true;
+        row.paid = true;
+        await tgSpecialPodiumSave(dist);
+      }
+      /* GG-4CF0AA-2: the winners feed — one entry per paid
+         row, stamped on the row (feedPosted) so a resumed
+         settle never posts it twice. */
+      if (!row.feedPosted) {
+        await tgWinFeedAdd({ at: now, name: row.name, kind: 'especial', detail: tgSpecialPrizeLabel(row) });
+        row.feedPosted = true;
+        await tgSpecialPodiumSave(dist);
+      }
     }
     dist.done = true;
     await tgSpecialPodiumSave(dist);
@@ -21964,6 +22066,15 @@ async function tgIslandSettleEvent(ev, now) {
       row.paid = true;
       await tgIslandRecSave(rec);
     }
+    /* GG-4CF0AA-2: the winners feed — one entry per paid
+       ticket holder, stamped on the row (feedPosted) so a
+       resumed settle never posts it twice. A zero-nano row
+       paid nobody anything and never posts. */
+    if (!row.feedPosted && Math.floor(Number(row.nano) || 0) > 0) {
+      await tgWinFeedAdd({ at: now, name: row.name, kind: 'isla', detail: tgIslandGramFmt(row.nano) + ' GRAM' });
+      row.feedPosted = true;
+      await tgIslandRecSave(rec);
+    }
     paidSum += Math.floor(Number(row.nano) || 0);
   }
   rec.rolloverOut = Math.max(0, Math.floor(Number(rec.potNano) || 0) - paidSum);
@@ -22637,7 +22748,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'camino1-1';
+const TG_PVP_BUILD = 'ganadores1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -29726,6 +29837,20 @@ export async function tgHandler(req, res) {
         chargeId: 'ruleta_' + spinId, uid: String(uid), product: 'roulette', stars: pay === 'stars' ? TG_ROULETTE_STARS : 0, gram: pay === 'gram' ? gramNano / 1e9 : 0, currency: 'XTR',
         status: 'balance_paid', at: now, detail: prizeOut,
       })]]);
+      /* GG-4CF0AA-2: the winners feed hears about BIG wins
+         only — the 15-Star prize, the GOLD chest, the
+         brillante and the Dios fragment (a converted fragment
+         posts as the GOLD chest it became). Small prizes
+         never post. The spin's claim makes a replay answer
+         dup far above, so a landed spin posts at most once. */
+      {
+        const wfDetail = prizeOut.prize === 'stars15' ? '15 ⭐'
+          : prizeOut.prize === 'chestGold' ? 'Cofre de ORO'
+          : prizeOut.prize === 'brill1' ? '1 brillante 🦟'
+          : prizeOut.prize === 'dios' ? (prizeOut.piece ? 'Pieza ' + Math.floor(Number(prizeOut.piece) || 0) + '/100 de Dios Sapo 🧩' : 'Cofre de ORO')
+          : '';
+        if (wfDetail) await tgWinFeedAdd({ at: now, name: p.name, kind: 'ruleta', detail: wfDetail });
+      }
       const s2 = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s2, '')), rouletteSpin: { pay, prize: prizeOut }, ...(spinDrop ? { diosDrop: { piece: spinDrop.piece, noticeId: spinDrop.id } } : {}) });
     }
@@ -30278,6 +30403,11 @@ export async function tgHandler(req, res) {
          channel (inert while payChannel is blank; a failed
          post changes nothing — the record stands paid). */
       try { await tgPayoutChannelPost(wd, 'stars'); } catch (e) { console.error('payout channel post failed:', e && e.message); }
+      /* GG-4CF0AA-2: the winners feed hears about the paid
+         withdrawal — exactly once, because an already-paid
+         record answered above and never reaches this line.
+         The detail is the record's own Stars leg. */
+      await tgWinFeedAdd({ at: Date.now(), name: wd.name, kind: 'retiro', detail: Math.max(0, Math.floor(Number(wd.stars) || 0)) + ' ⭐' });
       return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
     }
 
@@ -30673,6 +30803,9 @@ export async function tgHandler(req, res) {
          channel (inert while payChannel is blank; a failed
          post changes nothing — the record stands paid). */
       try { await tgPayoutChannelPost(wd, 'gram'); } catch (e) { console.error('payout channel post failed:', e && e.message); }
+      /* GG-4CF0AA-2: the winners feed, as on the Stars
+         mark-paid — the record's own GRAM leg, exactly once. */
+      await tgWinFeedAdd({ at: Date.now(), name: wd.name, kind: 'retiro', detail: tgIslandGramFmt(wd.gramNano) + ' GRAM' });
       return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
     }
 
@@ -30720,6 +30853,9 @@ export async function tgHandler(req, res) {
       /* GG-892BC4: the paid announcement, as on both old
          kinds (inert while payChannel is blank). */
       try { await tgPayoutChannelPost(wd, 'both'); } catch (e) { console.error('payout channel post failed:', e && e.message); }
+      /* GG-4CF0AA-2: the winners feed, as on both old kinds —
+         ONE entry carrying BOTH of the record's legs. */
+      await tgWinFeedAdd({ at: Date.now(), name: wd.name, kind: 'retiro', detail: Math.max(0, Math.floor(Number(wd.stars) || 0)) + ' ⭐ + ' + tgIslandGramFmt(wd.gramNano) + ' GRAM' });
       return res.status(200).json({ ok: true, tg: true, withdrawal: wd });
     }
 
@@ -32664,6 +32800,15 @@ export async function tgHandler(req, res) {
       } else {
         await tgSavePlayer(p);
         await tgSaveState(uid, s);
+      }
+      /* GG-4CF0AA-2: the winners feed hears about the Rey
+         Dorado payout — the ×5 draw committed with the save
+         above, and this line sits below the fight: NX claim,
+         so a replayed report (which returns dup far above)
+         can never post it twice. The detail is the credited
+         figure itself. */
+      if (gkDraw && bountyNano > 0) {
+        await tgWinFeedAdd({ at: Date.now(), name: p.name, kind: 'rey', detail: tgIslandGramFmt(bountyNano) + ' GRAM' });
       }
       /* GG-FD551B: the WINNER SHARE CARD's offer — a manual
          King kill with a real base bounty opens a share-win
