@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<base href="/tomjerry-airdrop-5tkev6/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tom &amp; Jerry — Last Airdrop</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#0c1f16;color:#eaf5ee}
+  .wrap{max-width:560px;margin:0 auto;padding:18px 14px 40px}
+  h1{font-size:21px;line-height:1.25;margin:6px 0 4px;text-align:center}
+  .sub{text-align:center;color:#a9cbb6;font-size:14px;margin:0 0 16px}
+  .card{background:#12291d;border:1px solid #1f4430;border-radius:16px;padding:16px 14px;margin-bottom:14px}
+  .btnCol{display:flex;flex-direction:column;gap:10px}
+  .btnCol button{width:100%;padding:15px 12px;font-size:16px;font-weight:700;border:0;border-radius:12px;background:#1d5c38;color:#fff;cursor:pointer}
+  .btnCol button:active{transform:scale(.99)}
+  #nftStatus{font-size:13.5px;line-height:1.5;margin-top:10px;min-height:18px;color:#cfe8d8;word-break:break-word}
+  #nftPairBox{display:none;margin-top:12px;text-align:center}
+  #nftPairBox.on{display:block}
+  #nftPairQr{background:#fff;border-radius:12px}
+  #nftPairUri{width:100%;margin-top:8px;padding:9px;font-size:11px;border-radius:8px;border:1px solid #2c5a40;background:#0c1f16;color:#cfe8d8}
+  #nftPairActs{display:none;gap:8px;justify-content:center;margin-top:8px}
+  #nftPairActs a,#nftPairActs button{padding:10px 14px;font-size:14px;font-weight:700;border-radius:10px;border:1px solid #2c5a40;background:#173a26;color:#fff;text-decoration:none;cursor:pointer}
+  .row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #1c3a29;font-size:15px}
+  .row span{color:#a9cbb6}
+  .row b{text-align:right;word-break:break-all}
+  .fine{color:#8fb59d;font-size:12.5px;margin:8px 0 0}
+  .wrong{margin-top:4px;padding:13px;border-radius:12px;background:#3a2413;border:1px solid #6b4423;font-size:15px;line-height:1.45}
+  label{display:block;margin:14px 0 6px;font-size:14px;color:#a9cbb6}
+  #tjMemo{width:100%;padding:13px;font-size:16px;border-radius:12px;border:1px solid #2c5a40;background:#0c1f16;color:#fff}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+  th,td{padding:5px 4px;border-bottom:1px solid #1c3a29;text-align:right;font-variant-numeric:tabular-nums}
+  th{color:#a9cbb6;font-weight:600}
+  th:first-child,td:first-child{text-align:left}
+  td.addr{font-size:11px;word-break:break-all;color:#cfe8d8}
+  tr.tot td{font-weight:700;border-top:2px solid #2c5a40}
+  details{margin-top:12px}
+  summary{cursor:pointer;color:#a9cbb6;font-size:14px;padding:6px 0}
+  #tjSendBtn{width:100%;margin-top:16px;padding:17px;font-size:18px;font-weight:800;border:0;border-radius:13px;background:#e8a33d;color:#1c1305;cursor:pointer}
+  #tjSendBtn:disabled{opacity:.45;cursor:not-allowed}
+  #tjResult{margin-top:12px;font-size:14.5px;line-height:1.55;word-break:break-word}
+  #tjResult a{color:#7fd8cd}
+  #tjCheck{list-style:none;padding:0;margin:10px 0 0;font-size:13.5px;line-height:1.7}
+  #tjCheck li{border-bottom:1px solid #1c3a29;padding:3px 0;word-break:break-all}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Tom &amp; Jerry — Last Airdrop</h1>
+  <p class="sub">One transaction sends the last airdrop to all 21 NFT holders.<br>Your wallet signs. This page holds no keys.</p>
+
+  <section class="card">
+    <div class="btnCol">
+      <button id="nftConnectBtn" type="button">🔗 CONNECT KEPLR</button>
+      <button id="nftGalaxyBtn" type="button">🌌 CONNECT GALAXY STATION</button>
+      <button id="nftDashRowBtn" type="button">🚀 CONNECT LUNCDASH</button>
+    </div>
+    <div id="nftPairBox">
+      <canvas id="nftPairQr" width="180" height="180" style="display:none"></canvas>
+      <input type="text" id="nftPairUri" readonly>
+      <div id="nftPairActs">
+        <a id="nftPairOpen" href="#">Open in wallet</a>
+        <button id="nftPairCopy" type="button">Copy link</button>
+      </div>
+    </div>
+    <div id="nftStatus"></div>
+  </section>
+
+  <section class="card" id="tjPanel" hidden>
+    <div class="row"><span>Sending wallet</span><b id="tjAddr"></b></div>
+
+    <div id="tjWrong" class="wrong" hidden>
+      ⚠️ Wrong wallet. This airdrop only sends from the Tom &amp; Jerry tax wallet
+      (<b>terra1d2yc2tt…yzqkcm</b>). Connect that wallet to continue — nothing can be sent from this one.
+    </div>
+
+    <div id="tjReview" hidden>
+      <div class="row"><span>LUNC in wallet</span><b id="tjBalLunc"></b></div>
+      <div class="row"><span>LUNC going out</span><b id="tjOutLunc"></b></div>
+      <div class="row"><span>Transaction fee (held back)</span><b id="tjFee"></b></div>
+      <p class="fine">The fee comes out of the wallet's 2,000 LUNC, so the LUNC each holder gets is a little less than a plain split — the fee line above is exactly what is held back. The four tokens split evenly across all 60 NFTs, untouched.</p>
+
+      <label for="tjMemo">Memo on the transaction</label>
+      <input id="tjMemo" type="text" maxlength="200" value="Last payment for Tom Jerry NFTs airdrop" autocomplete="off">
+
+      <details>
+        <summary>See all 21 holders and their amounts</summary>
+        <div style="overflow-x:auto">
+        <table id="tjTable">
+          <thead><tr><th>Holder</th><th>NFTs</th><th>LUNC</th><th>TOM</th><th>JERRY</th><th>TomJerry</th><th>SPIKE</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        </div>
+      </details>
+
+      <div class="row" style="margin-top:12px"><span>Total TOM</span><b id="tjTotTom"></b></div>
+      <div class="row"><span>Total JERRY</span><b id="tjTotJerry"></b></div>
+      <div class="row"><span>Total TomJerry</span><b id="tjTotTj"></b></div>
+      <div class="row"><span>Total SPIKE</span><b id="tjTotSpike"></b></div>
+      <p class="fine">One transaction, one signature — it sends to everyone at once, or no one. Review everything above before you press send.</p>
+
+      <button id="tjSendBtn" type="button" disabled>SEND THE AIRDROP — ONE TRANSACTION</button>
+      <div id="tjResult"></div>
+      <ul id="tjCheck"></ul>
+    </div>
+  </section>
+</main>
+
+<script>const $ = id => document.getElementById(id);</script>
+<script src="lpwallet.js"></script>
+<script>
+/* ================= airdrop page glue =================
+   Renders the review from the kit's fixed send list and runs the
+   one-transaction send. All math on raw 6-decimal integers with
+   BigInt; the review shows exactly what the button will sign. */
+let tjCur = { addr: '', connected: false, via: '', balances: null };
+let tjBusy = false;
+let tjDone = false;
+
+function fmtUnits(raw){
+  let v = BigInt(raw || '0');
+  const neg = v < 0n; if (neg) v = -v;
+  const whole = v / 1000000n, frac = v % 1000000n;
+  const f = frac.toString().padStart(6, '0').replace(/0+$/, '');
+  return (neg ? '-' : '') + whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? '.' + f : '');
+}
+function shortAddr(a){ return a && a.length > 20 ? a.slice(0, 12) + '…' + a.slice(-6) : (a || ''); }
+
+function tjTotals(){
+  const W = window.__tjwallet;
+  const t = { lunc: 0n, tom: 0n, jerry: 0n, tj: 0n, spike: 0n };
+  for (const r of W.sendList){ t.lunc += BigInt(r.lunc); t.tom += BigInt(r.tom); t.jerry += BigInt(r.jerry); t.tj += BigInt(r.tj); t.spike += BigInt(r.spike); }
+  return t;
+}
+function tjEnough(){
+  if (!tjCur.balances) return false;
+  const W = window.__tjwallet, t = tjTotals(), b = tjCur.balances;
+  return BigInt(b.luncRaw) >= t.lunc + BigInt(W.feeUluna)
+    && BigInt(b.tomRaw) >= t.tom && BigInt(b.jerryRaw) >= t.jerry
+    && BigInt(b.tjRaw) >= t.tj && BigInt(b.spikeRaw) >= t.spike;
+}
+
+function render(){
+  const W = window.__tjwallet;
+  const panel = $('tjPanel');
+  if (!tjCur.addr){ panel.hidden = true; return; }
+  panel.hidden = false;
+  $('tjAddr').textContent = tjCur.addr;
+  const isTax = tjCur.addr === W.taxWallet;
+  $('tjWrong').hidden = isTax;
+  $('tjReview').hidden = !isTax;
+  if (!isTax) return;
+  const t = tjTotals(), b = tjCur.balances || { luncRaw: '0', tomRaw: '0', jerryRaw: '0', tjRaw: '0', spikeRaw: '0' };
+  $('tjBalLunc').textContent = fmtUnits(b.luncRaw) + ' LUNC';
+  $('tjOutLunc').textContent = fmtUnits(t.lunc.toString()) + ' LUNC';
+  $('tjFee').textContent = fmtUnits(W.feeUluna) + ' LUNC';
+  $('tjTotTom').textContent = fmtUnits(t.tom.toString()) + ' TOM';
+  $('tjTotJerry').textContent = fmtUnits(t.jerry.toString()) + ' JERRY';
+  $('tjTotTj').textContent = fmtUnits(t.tj.toString()) + ' TomJerry';
+  $('tjTotSpike').textContent = fmtUnits(t.spike.toString()) + ' SPIKE';
+  const tb = $('tjTable').querySelector('tbody');
+  tb.innerHTML = '';
+  for (const r of W.sendList){
+    const tr = document.createElement('tr');
+    const cells = [r.addr, String(r.nfts), fmtUnits(r.lunc), fmtUnits(r.tom), fmtUnits(r.jerry), fmtUnits(r.tj), fmtUnits(r.spike)];
+    cells.forEach((c, i) => {
+      const td = document.createElement('td');
+      if (i === 0) td.className = 'addr';
+      td.textContent = c;
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  }
+  const tr = document.createElement('tr');
+  tr.className = 'tot';
+  ['Total', '60', fmtUnits(t.lunc.toString()), fmtUnits(t.tom.toString()), fmtUnits(t.jerry.toString()), fmtUnits(t.tj.toString()), fmtUnits(t.spike.toString())].forEach((c, i) => {
+    const td = document.createElement('td');
+    if (i === 0) td.className = 'addr';
+    td.textContent = c;
+    tr.appendChild(td);
+  });
+  tb.appendChild(tr);
+  const btn = $('tjSendBtn');
+  if (tjDone){ btn.disabled = true; btn.textContent = '✅ AIRDROP SENT'; return; }
+  btn.disabled = tjBusy || !tjCur.connected || !tjEnough();
+  if (!tjBusy && tjCur.connected && !tjEnough())
+    $('tjResult').textContent = '⚠️ This wallet does not hold enough to cover the send plus the fee — check the balances above.';
+}
+
+window.__tjOnWallet = function(st){
+  tjCur = { addr: st.addr, connected: st.connected, via: st.via, balances: st.balances || null };
+  render();
+};
+
+$('tjSendBtn').onclick = async () => {
+  if (tjBusy || tjDone) return;
+  const memo = $('tjMemo').value.trim();
+  tjBusy = true;
+  const btn = $('tjSendBtn');
+  btn.disabled = true; btn.textContent = 'SIGN IN YOUR WALLET…';
+  $('tjResult').textContent = 'Waiting for your wallet to sign the one transaction…';
+  $('tjCheck').innerHTML = '';
+  try {
+    const out = await window.__tjwallet.send(memo);
+    const hash = out && out.transactionHash;
+    tjDone = true;
+    const res = $('tjResult');
+    res.innerHTML = '';
+    res.appendChild(document.createTextNode('✅ Sent — the whole airdrop went out in this one transaction. '));
+    if (hash){
+      const a = document.createElement('a');
+      a.href = 'https://finder.terraclassic.community/columbus-5/tx/' + hash;
+      a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = 'View the transaction: ' + hash;
+      res.appendChild(a);
+    }
+    const ul = $('tjCheck');
+    for (const r of window.__tjwallet.sendList){
+      const li = document.createElement('li');
+      li.textContent = '✅ ' + shortAddr(r.addr) + ' — ' + r.nfts + ' NFT' + (r.nfts > 1 ? 's' : '') + ': '
+        + fmtUnits(r.lunc) + ' LUNC, ' + fmtUnits(r.tom) + ' TOM, ' + fmtUnits(r.jerry) + ' JERRY, '
+        + fmtUnits(r.tj) + ' TomJerry, ' + fmtUnits(r.spike) + ' SPIKE';
+      ul.appendChild(li);
+    }
+    await window.__tjwallet.refresh();
+  } catch (e) {
+    $('tjResult').textContent = '❌ ' + ((e && e.message) || 'Send failed — nothing was sent.');
+  }
+  tjBusy = false;
+  btn.textContent = tjDone ? '✅ AIRDROP SENT' : 'SEND THE AIRDROP — ONE TRANSACTION';
+  render();
+};
+
+/* if a stored session restored before this glue loaded, adopt it */
+setTimeout(() => {
+  if (!tjCur.addr && window.__tjwallet){
+    const st = window.__tjwallet.state();
+    if (st.addr) window.__tjOnWallet(st);
+  }
+}, 1200);
+</script>
+<script src="/t.js" defer></script>
+</body>
+</html>
