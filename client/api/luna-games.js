@@ -210,7 +210,6 @@ const GAMES = {
      whole-run average is ~1000 pts/s (max-boost kick spam, perfect
      play, late-match bonuses amortised), so the cap now sits above
      anything a real run can reach. */
-  frogfight: { prefix: 'frogfight', maxScore: 500000, minSec: 10, maxSec: 3600, rateMul: 1000, rateBase: 5000 },
   /* Frog Arena (client/public/frog-arena/): MK-style 1v1 — score =
      damage dealt x10 (accumulates across the whole ladder run) + match
      win 1000 + stage x500 + remaining-HP bonus (<=300) + 5000 champion;
@@ -7776,7 +7775,12 @@ export async function dairyHandler(req, res) {
 }
 /* dairy-photo:end */
 
-/* lunc-pack:start — FROG FIGHT LUNC PACKS (client/public/frog-fight/ — the
+/* GG-0967DF: the FROG FIGHT LUNC PACK surface (packHandler + order
+   helpers) was removed with the Terra game. What remains of the old
+   lunc-pack block is ONLY the shared store transport below
+   (packPipeline / packRunnerOk — used across this router).
+   Original block header, kept for the record:
+   lunc-pack:start — FROG FIGHT LUNC PACKS (client/public/frog-fight/ — the
    "Buy LUNC packs" panel in the shop area).
    Goliath's pack sales: players who don't know exchanges connect MetaMask /
    Trust Wallet on BNB Chain, pay USDT (BEP20) to GOLIATH's BNB wallet, and
@@ -7804,16 +7808,6 @@ export async function dairyHandler(req, res) {
    there. Runner actions are gated by packRunnerOk like the dairy/fa2
    blocks. Statuses: paid-claimed -> sent (terraTx set) | failed (error
    set) | waiting (low LUNC stock; the runner retries on later passes). */
-const PACK_ORDER_TTL_SEC = 30 * 24 * 3600;
-const PACK_MAX_PACKS_PER_ORDER = 20;
-/* Fees cushion (Tom's rule, Nov 22, 2026: "always purchase extra for
-   processing fees"): the page offers +10% of a pack on top (1,000 LUNC
-   on a 10,000 pack) so the buyer still has fee money after Luna
-   Classic's 1.5% burn tax eats into their in-game spends. The order
-   carries it as extraUlunc; this bound is only a sanity cap (25% of a
-   pack) — the runner enforces the exact offer (page PACK_CUSHION_PCT,
-   runner config cushionPct) before sending. */
-const PACK_MAX_CUSHION_ULUNA_PER_PACK = 2500 * 1000000;
 
 async function packPipeline(cmds) {
   return storePipeline(cmds, 'store');
@@ -7830,125 +7824,6 @@ async function packRunnerOk(bhash) {
   return stored === String(bhash);
 }
 
-async function packGetOrder(hash) {
-  const out = await packPipeline([['GET', 'pack:order:' + hash]]);
-  const raw = out && out[0] && out[0].result;
-  if (!raw) return null;
-  try { return JSON.parse(raw); } catch (e) { return null; }
-}
-
-async function packSaveOrder(o) {
-  await packPipeline([
-    ['SET', 'pack:order:' + o.bscTxHash, JSON.stringify(o), 'EX', String(PACK_ORDER_TTL_SEC)],
-  ]);
-  return o;
-}
-
-function packPublicOrder(o) {
-  return {
-    bscTxHash: o.bscTxHash, status: o.status, terraAddress: o.terraAddress,
-    fromWallet: o.fromWallet, packCount: o.packCount, extraUlunc: Number(o.extraUlunc || 0), usdtQuoted: o.usdtQuoted,
-    terraTx: o.terraTx || '', error: o.error || '', created: o.created || 0,
-  };
-}
-
-export async function packHandler(req, res) {
-  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
-  if (!((process.env.KICKBACK_UPSTASH_URL && process.env.KICKBACK_UPSTASH_TOKEN) ||
-        (process.env.NEONRUSH_UPSTASH_URL && process.env.NEONRUSH_UPSTASH_TOKEN))) {
-    return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
-  }
-  res.setHeader('Cache-Control', 'no-store');
-  let body = req.body;
-  if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }
-  if (!body || typeof body !== 'object') return res.status(400).json({ ok: false, error: 'bad body' });
-  const action = String(body.action || '');
-  const hashOf = (v) => {
-    const h = String(v || '').trim().toLowerCase();
-    return /^0x[0-9a-f]{64}$/.test(h) ? h : '';
-  };
-  try {
-    if (action === 'packOrder') {
-      const bscTxHash = hashOf(body.bscTxHash);
-      if (!bscTxHash) return res.status(400).json({ ok: false, error: 'bad bsc tx hash' });
-      const terraAddress = String(body.terraAddress || '').trim().toLowerCase();
-      if (!tdaTerraAddrStrict(terraAddress)) return res.status(400).json({ ok: false, error: 'bad terra address' });
-      const fromWallet = String(body.fromWallet || '').trim().toLowerCase();
-      if (!/^0x[0-9a-f]{40}$/.test(fromWallet)) return res.status(400).json({ ok: false, error: 'bad wallet' });
-      const packCount = Number(body.packCount);
-      if (!Number.isInteger(packCount) || packCount < 1 || packCount > PACK_MAX_PACKS_PER_ORDER) {
-        return res.status(400).json({ ok: false, error: 'bad pack count' });
-      }
-      const extraN = body.extraUlunc === undefined || body.extraUlunc === null ? 0 : Number(body.extraUlunc);
-      if (!Number.isInteger(extraN) || extraN < 0 || extraN > packCount * PACK_MAX_CUSHION_ULUNA_PER_PACK) {
-        return res.status(400).json({ ok: false, error: 'bad cushion amount' });
-      }
-      const extraUlunc = extraN;
-      const qn = Number(body.usdtQuoted);
-      if (!Number.isFinite(qn) || qn <= 0 || qn > 100000) return res.status(400).json({ ok: false, error: 'bad quote' });
-      const usdtQuoted = qn.toFixed(4);
-      const existing = await packGetOrder(bscTxHash);
-      if (existing) {
-        if (existing.terraAddress === terraAddress && existing.fromWallet === fromWallet && existing.packCount === packCount && Number(existing.extraUlunc || 0) === extraUlunc) {
-          return res.status(200).json({ ok: true, order: packPublicOrder(existing) });
-        }
-        return res.status(409).json({ ok: false, error: 'this BSC payment is already registered to a different order' });
-      }
-      const o = {
-        bscTxHash, terraAddress, fromWallet, packCount, extraUlunc, usdtQuoted,
-        status: 'paid-claimed', terraTx: '', error: '', created: Date.now(),
-      };
-      await packPipeline([
-        ['SET', 'pack:order:' + bscTxHash, JSON.stringify(o), 'EX', String(PACK_ORDER_TTL_SEC)],
-        ['LPUSH', 'pack:orders', bscTxHash],
-        ['LTRIM', 'pack:orders', '0', '499'],
-      ]);
-      return res.status(200).json({ ok: true, order: packPublicOrder(o) });
-    }
-    if (action === 'packOrderStatus') {
-      const bscTxHash = hashOf(body.bscTxHash);
-      if (!bscTxHash) return res.status(400).json({ ok: false, error: 'bad bsc tx hash' });
-      const o = await packGetOrder(bscTxHash);
-      if (!o) return res.status(404).json({ ok: false, error: 'order not found' });
-      return res.status(200).json({ ok: true, order: packPublicOrder(o) });
-    }
-    if (action === 'packOrders' || action === 'packOrderDone' || action === 'packOrderFail' || action === 'packOrderWait') {
-      if (!(await packRunnerOk(body.bhash))) return res.status(403).json({ ok: false, error: 'runner not authorized' });
-      if (action === 'packOrders') {
-        const out = await packPipeline([['LRANGE', 'pack:orders', '0', '199']]);
-        const hashes = (out && out[0] && out[0].result) || [];
-        const orders = [];
-        for (const h of hashes) {
-          const o = await packGetOrder(h);
-          if (o && (o.status === 'paid-claimed' || o.status === 'waiting')) orders.push(packPublicOrder(o));
-        }
-        return res.status(200).json({ ok: true, orders });
-      }
-      const bscTxHash = hashOf(body.bscTxHash);
-      if (!bscTxHash) return res.status(400).json({ ok: false, error: 'bad bsc tx hash' });
-      const o = await packGetOrder(bscTxHash);
-      if (!o) return res.status(404).json({ ok: false, error: 'order not found' });
-      if (action === 'packOrderDone') {
-        const terraTx = String(body.terraTx || '').trim().toUpperCase();
-        if (!/^[0-9A-F]{64}$/.test(terraTx)) return res.status(400).json({ ok: false, error: 'bad terra tx' });
-        o.status = 'sent'; o.terraTx = terraTx; o.error = ''; o.doneAt = Date.now();
-      } else if (action === 'packOrderFail') {
-        if (o.status === 'sent') return res.status(200).json({ ok: true, order: packPublicOrder(o) });
-        o.status = 'failed'; o.error = String(body.error || 'payment could not be verified').slice(0, 140);
-      } else {
-        if (o.status === 'sent') return res.status(200).json({ ok: true, order: packPublicOrder(o) });
-        o.status = 'waiting'; o.error = String(body.error || 'waiting for LUNC stock').slice(0, 140);
-      }
-      await packSaveOrder(o);
-      return res.status(200).json({ ok: true, order: packPublicOrder(o) });
-    }
-    return res.status(400).json({ ok: false, error: 'unknown action' });
-  } catch (e) {
-    console.error('pack action failed', action, e && e.message);
-    return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
-  }
-}
-/* lunc-pack:end */
 
 /* frog-rewards:start
    Frog Fight LUNC REWARDS (Goliath's spec, approved by Tom Nov 22,
@@ -9646,92 +9521,6 @@ export async function ffrHandler(req, res) {
     return tdaTerraAddrStrict(w) ? w : '';
   };
   try {
-    if (action === 'ffrCredit') {
-      const wallet = walletOf();
-      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
-      const fightId = String(body.fightId || '').trim().toLowerCase();
-      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(fightId)) return res.status(400).json({ ok: false, error: 'bad fight id' });
-      const roundsWon = Number(body.roundsWon);
-      const rivalIdx = Number(body.rivalIdx);
-      const matchWon = body.matchWon === true;
-      if (!Number.isInteger(roundsWon) || roundsWon < 0 || roundsWon > 2) return res.status(400).json({ ok: false, error: 'bad rounds' });
-      if (!Number.isInteger(rivalIdx) || rivalIdx < 0 || rivalIdx > FFR_LAST_RIVAL_IDX) return res.status(400).json({ ok: false, error: 'bad rival' });
-      if (matchWon && roundsWon !== 2) return res.status(400).json({ ok: false, error: 'a won match has exactly 2 rounds won' });
-      if (!matchWon && roundsWon > 1) return res.status(400).json({ ok: false, error: 'a lost match has at most 1 round won' });
-      /* KING RULE (Goliath's spec, Nov 23, 2026): LUNC is paid ONLY
-         for beating the 7th rival, THE FROG KING — "if the King is
-         not defeated there should not be a reward". The amount is
-         computed HERE, never taken from the client: a champion run
-         wins exactly 2 rounds in each of the 7 matches (a won match
-         is enforced as exactly 2 rounds won above, and a run only
-         reaches the King by winning all 6 earlier matches), so the
-         run's accrued rounds are structurally 2 x 7 = 14 and the
-         King credit pays 14 x perRound + kingBonus at the OWNER's
-         current rates (ffr:config; defaults 3 / 10). Every other
-         match result earns 0 LUNC — the bounty built up over the
-         run is lost — while season fights/wins, the holder gate
-         and the fight-id dedupe below are unchanged, so the season
-         ranking still counts every match exactly as before. */
-      const ffrCfg = await ffrGetConfig();
-      const kingDown = matchWon && rivalIdx === FFR_LAST_RIVAL_IDX;
-      const earned = kingDown
-        ? Math.round(((2 * (FFR_LAST_RIVAL_IDX + 1)) * ffrCfg.perRound + ffrCfg.kingBonus) * 1e6) / 1e6
-        : 0;
-      const season = ffrSeason(Date.now());
-      const holder = await ffrIsHolder(wallet);
-      const bal = await ffrGetBalLive(wallet);
-      if (!holder) {
-        return res.status(200).json({ ok: true, holder: false, earned: 0, balance: Number(bal.balLunc || 0) });
-      }
-      const nx = await packPipeline([['SET', 'ffr:fight:' + wallet + ':' + fightId, '1', 'NX', 'EX', String(FFR_FIGHT_TTL_SEC)]]);
-      if (!(nx && nx[0] && nx[0].result)) {
-        const sv = ffrSeasonView(bal, season);
-        return res.status(200).json({ ok: true, holder: true, dup: true, earned: 0, balance: Number(bal.balLunc || 0), seasonWins: sv.wins });
-      }
-      if (Number(bal.seasonId) !== season.id) { bal.seasonId = season.id; bal.seasonWins = 0; bal.seasonFights = 0; bal.seasonKingWins = 0; }
-      /* The player's display name rides the credit so the public
-         ranking ladder can show it (see ffrLadderRows). Display
-         only — it never affects holder checks or amounts. */
-      const creditName = ffrCleanName(body.name);
-      if (creditName) bal.name = creditName;
-      /* EVOLUCIÓN 🧬 branch (Goliath GG-0BCEA4; King-only gate
-         corrected per GG-15442A): an EVOLVED player earns the
-         flat FFEVO_WIN_LUNC (30 LUNC) ONLY for beating the King
-         (kingDown — the same King-only gate as the normal
-         formula); the flat 30 REPLACES the 14-rounds + kingBonus
-         computation on a King kill, and every other match pays
-         an evolved player 0, exactly like everyone else.
-         Everything else about the credit is unchanged: the
-         fight-id dedupe already ran, season fights/wins and the
-         King-kill counter below still count exactly as before
-         (a non-King evolved win still counts as a season win),
-         and the credit still lands in lots. */
-      const earnedFinal = bal.evolved === true ? (kingDown ? FFEVO_WIN_LUNC : 0) : earned;
-      /* The credit lands in a burn lot stamped with its cycle
-         deadline (see the burn block); balLunc is the lot sum. */
-      if (earnedFinal > 0) {
-        const dl = ffrClaimDeadlineFor(Date.now());
-        const lot = (bal.lots || []).find((l) => Number(l.dl) === dl);
-        if (lot) lot.amt = ffrRound6(Number(lot.amt || 0) + earnedFinal);
-        else bal.lots = [...(bal.lots || []), { amt: earnedFinal, dl }];
-        bal.balLunc = ffrLotsSum(bal);
-      }
-      bal.totalEarnedLunc = Number(bal.totalEarnedLunc || 0) + earnedFinal;
-      bal.seasonFights = Number(bal.seasonFights || 0) + 1;
-      if (matchWon) {
-        bal.seasonWins = Number(bal.seasonWins || 0) + 1;
-        /* GG-DD2157 (Goliath): per-player King-kill counter — the
-           production ladder ranks by this ("POR VICTORIAS AL REY").
-           Incremented ONLY on a verified King kill (kingDown: a won
-           match against the last rival), reset with the other season
-           counters above. Historical kills were never recorded, so
-           the count starts at 0 for everyone. */
-        if (kingDown) bal.seasonKingWins = Number(bal.seasonKingWins || 0) + 1;
-        await packPipeline([['HINCRBY', 'ffr:season:' + season.id + ':wins', wallet, '1']]);
-      }
-      await ffrSaveBal(wallet, bal);
-      return res.status(200).json({ ok: true, holder: true, earned: earnedFinal, evolved: bal.evolved === true, balance: bal.balLunc, seasonWins: bal.seasonWins });
-    }
     if (action === 'ffrLadder') {
       /* Public global ranking ladder — no wallet needed: the same
          board for every visitor (see ffrLadderRows). */
@@ -10336,176 +10125,6 @@ export async function ffrHandler(req, res) {
     }
     /* ----- PvP live matches + ledger bets (see the FFPVP block
        above ffrHandler for the full design) ----- */
-    if (action === 'ffpvpSend') {
-      const wallet = walletOf();
-      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
-      const to = String(body.to || '').trim().toLowerCase();
-      if (!tdaTerraAddrStrict(to)) return res.status(400).json({ ok: false, error: 'bad opponent wallet' });
-      if (to === wallet) return res.status(400).json({ ok: false, error: 'you cannot challenge yourself' });
-      const bet = Number(body.bet) === FFPVP_BET_LUNC ? FFPVP_BET_LUNC : 0;
-      const fighter = ffpvpCleanFighter(body.fighter);
-      if (bet > 0) {
-        const bal = await ffrGetBalLive(wallet);
-        if (Number(bal.balLunc || 0) < FFPVP_BET_LUNC) return res.status(400).json({ ok: false, error: 'need80', balance: Number(bal.balLunc || 0) });
-      }
-      const live = await packPipeline([['GET', 'ffpvp:live:' + wallet]]);
-      if (live && live[0] && live[0].result) return res.status(409).json({ ok: false, error: 'already in a live match' });
-      const dup = await packPipeline([['SET', 'ffpvp:dup:' + wallet + ':' + to, '1', 'NX', 'EX', String(FFPVP_REQ_TTL_SEC)]]);
-      if (!(dup && dup[0] && dup[0].result)) return res.status(409).json({ ok: false, error: 'a request to that player is already open' });
-      const o = { id: ffpvpId('pvp'), from: wallet, fromName: fighter.name, to, bet, status: 'open', matchId: '', created: Date.now(), fighter };
-      await ffpvpSet('ffpvp:req:' + o.id, o, FFPVP_REQ_TTL_SEC);
-      await packPipeline([
-        ['LPUSH', 'ffpvp:inbox:' + to, o.id], ['LTRIM', 'ffpvp:inbox:' + to, '0', '49'],
-        ['LPUSH', 'ffpvp:outbox:' + wallet, o.id], ['LTRIM', 'ffpvp:outbox:' + wallet, '0', '49'],
-      ]);
-      return res.status(200).json({ ok: true, request: ffpvpPublicReq(o), bet: FFPVP_BET_LUNC });
-    }
-    if (action === 'ffpvpInbox') {
-      const wallet = walletOf();
-      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
-      const readList = async (key) => {
-        const out = await packPipeline([['LRANGE', key, '0', '49']]);
-        const ids = (out && out[0] && out[0].result) || [];
-        const reqs = [];
-        for (const id of ids) { const r = await ffpvpGetReq(String(id)); if (r) reqs.push(r); }
-        return reqs;
-      };
-      const inReqs = await readList('ffpvp:inbox:' + wallet);
-      const outReqs = await readList('ffpvp:outbox:' + wallet);
-      let match = null;
-      const liveOut = await packPipeline([['GET', 'ffpvp:live:' + wallet]]);
-      const liveId = liveOut && liveOut[0] && liveOut[0].result;
-      if (liveId) {
-        let m = await ffpvpGetMatch(String(liveId));
-        if (m) {
-          await ffpvpHbTouch(m.id, wallet);
-          m = await ffpvpTryFinish(m);
-          if (m.status === 'live' || m.status === 'settled') match = ffpvpPublicMatch(m, wallet);
-        }
-      }
-      const bal = await ffrGetBalLive(wallet);
-      return res.status(200).json({
-        ok: true, balance: Number(bal.balLunc || 0), bet: FFPVP_BET_LUNC, win: FFPVP_WIN_LUNC, fee: FFPVP_FEE_LUNC,
-        incoming: inReqs.filter((r) => r.status === 'open').map(ffpvpPublicReq),
-        outgoing: outReqs.filter((r) => r.status === 'open' || r.status === 'accepted').map(ffpvpPublicReq),
-        match,
-      });
-    }
-    if (action === 'ffpvpAccept') {
-      const wallet = walletOf();
-      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
-      const r = await ffpvpGetReq(String(body.reqId || ''));
-      if (!r || r.status !== 'open') return res.status(409).json({ ok: false, error: 'request not open' });
-      if (r.to !== wallet) return res.status(403).json({ ok: false, error: 'not your request' });
-      const fighter = ffpvpCleanFighter(body.fighter);
-      if (Number(r.bet) > 0) {
-        const mine = await ffrGetBalLive(wallet);
-        if (Number(mine.balLunc || 0) < FFPVP_BET_LUNC) return res.status(400).json({ ok: false, error: 'need80', who: 'you', balance: Number(mine.balLunc || 0) });
-        const theirs = await ffrGetBalLive(r.from);
-        if (Number(theirs.balLunc || 0) < FFPVP_BET_LUNC) return res.status(400).json({ ok: false, error: 'need80', who: 'foe', balance: Number(theirs.balLunc || 0) });
-      }
-      const m = {
-        id: ffpvpId('pvpm'), reqId: r.id, a: r.from, b: wallet,
-        aName: r.fromName, bName: fighter.name, bet: Number(r.bet || 0), status: 'live',
-        aFighter: r.fighter, bFighter: fighter,
-        created: Date.now(), startedAt: Date.now(), repA: null, repB: null,
-        winner: '', reason: '', settle: null, endedAt: 0,
-      };
-      const la = await packPipeline([['SET', 'ffpvp:live:' + m.a, m.id, 'NX', 'EX', String(FFPVP_MATCH_TTL_SEC)]]);
-      if (!(la && la[0] && la[0].result)) return res.status(409).json({ ok: false, error: 'opponent is already in a match' });
-      const lb = await packPipeline([['SET', 'ffpvp:live:' + m.b, m.id, 'NX', 'EX', String(FFPVP_MATCH_TTL_SEC)]]);
-      if (!(lb && lb[0] && lb[0].result)) {
-        await packPipeline([['DEL', 'ffpvp:live:' + m.a]]);
-        return res.status(409).json({ ok: false, error: 'already in a live match' });
-      }
-      await ffpvpSet('ffpvp:match:' + m.id, m, FFPVP_MATCH_TTL_SEC);
-      r.status = 'accepted'; r.matchId = m.id;
-      await ffpvpSet('ffpvp:req:' + r.id, r, FFPVP_REQ_TTL_SEC);
-      await packPipeline([['DEL', 'ffpvp:dup:' + r.from + ':' + r.to]]);
-      await ffpvpHbTouch(m.id, wallet);
-      return res.status(200).json({ ok: true, match: ffpvpPublicMatch(m, wallet) });
-    }
-    if (action === 'ffpvpDecline' || action === 'ffpvpCancel') {
-      const wallet = walletOf();
-      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
-      const r = await ffpvpGetReq(String(body.reqId || ''));
-      if (!r || r.status !== 'open') return res.status(409).json({ ok: false, error: 'request not open' });
-      if (action === 'ffpvpDecline' && r.to !== wallet) return res.status(403).json({ ok: false, error: 'not your request' });
-      if (action === 'ffpvpCancel' && r.from !== wallet) return res.status(403).json({ ok: false, error: 'not your request' });
-      r.status = action === 'ffpvpDecline' ? 'declined' : 'cancelled';
-      await ffpvpSet('ffpvp:req:' + r.id, r, FFPVP_REQ_TTL_SEC);
-      await packPipeline([['DEL', 'ffpvp:dup:' + r.from + ':' + r.to]]);
-      return res.status(200).json({ ok: true, request: ffpvpPublicReq(r) });
-    }
-    if (action === 'ffpvpSnap') {
-      const wallet = walletOf();
-      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
-      const m = await ffpvpGetMatch(String(body.matchId || ''));
-      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
-      if (wallet !== m.a && wallet !== m.b) return res.status(403).json({ ok: false, error: 'not your match' });
-      if (wallet !== m.a) return res.status(403).json({ ok: false, error: 'only the host streams state' });
-      if (m.status !== 'live') return res.status(200).json({ ok: true, match: ffpvpPublicMatch(m, wallet) });
-      const snap = ffpvpCleanSnap(body.snap, m);
-      if (snap) await ffpvpSet('ffpvp:snap:' + m.id, snap, 120);
-      await ffpvpHbTouch(m.id, wallet);
-      const input = await ffpvpGet('ffpvp:in:' + m.id);
-      const guestAge = await ffpvpHbAge(m.id, m.b);
-      const done = await ffpvpTryFinish(m);
-      return res.status(200).json({
-        ok: true, input: input || null,
-        guestHbAge: guestAge === Infinity ? null : Math.round(guestAge),
-        match: ffpvpPublicMatch(done, wallet),
-      });
-    }
-    if (action === 'ffpvpPoll') {
-      const wallet = walletOf();
-      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
-      const m = await ffpvpGetMatch(String(body.matchId || ''));
-      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
-      if (wallet !== m.a && wallet !== m.b) return res.status(403).json({ ok: false, error: 'not your match' });
-      if (body.input && wallet === m.b) {
-        const input = ffpvpCleanInput(body.input);
-        if (input) await ffpvpSet('ffpvp:in:' + m.id, input, 120);
-      }
-      await ffpvpHbTouch(m.id, wallet);
-      const done = await ffpvpTryFinish(m);
-      const snap = await ffpvpGet('ffpvp:snap:' + m.id);
-      const foeAge = await ffpvpHbAge(m.id, wallet === m.a ? m.b : m.a);
-      return res.status(200).json({
-        ok: true, snap: snap || null,
-        foeHbAge: foeAge === Infinity ? null : Math.round(foeAge),
-        match: ffpvpPublicMatch(done, wallet),
-      });
-    }
-    if (action === 'ffpvpReport') {
-      const wallet = walletOf();
-      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
-      const m = await ffpvpGetMatch(String(body.matchId || ''));
-      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
-      if (wallet !== m.a && wallet !== m.b) return res.status(403).json({ ok: false, error: 'not your match' });
-      const winner = String(body.winner || '').trim().toLowerCase();
-      if (winner !== m.a && winner !== m.b) return res.status(400).json({ ok: false, error: 'bad winner' });
-      const rep = { winner, reason: body.reason === 'disconnect' ? 'disconnect' : 'ko', at: Date.now() };
-      if (wallet === m.a) m.repA = rep; else m.repB = rep;
-      if (m.status === 'live') await ffpvpSet('ffpvp:match:' + m.id, m, FFPVP_MATCH_TTL_SEC);
-      await ffpvpHbTouch(m.id, wallet);
-      const done = await ffpvpTryFinish(m);
-      return res.status(200).json({ ok: true, match: ffpvpPublicMatch(done, wallet) });
-    }
-    if (action === 'ffpvpLeave') {
-      const wallet = walletOf();
-      if (!wallet) return res.status(400).json({ ok: false, error: 'bad wallet' });
-      const m = await ffpvpGetMatch(String(body.matchId || ''));
-      if (!m) return res.status(404).json({ ok: false, error: 'no such match' });
-      if (wallet !== m.a && wallet !== m.b) return res.status(403).json({ ok: false, error: 'not your match' });
-      /* Leaving = going silent: age out my own heartbeat so the
-         disconnect rule resolves the match by remaining life on
-         the next evaluation (or aborts it if no state ever
-         streamed). */
-      await packPipeline([['SET', 'ffpvp:hb:' + m.id + ':' + wallet, '1', 'EX', '60']]);
-      const done = await ffpvpTryFinish(m);
-      return res.status(200).json({ ok: true, match: ffpvpPublicMatch(done, wallet) });
-    }
     return res.status(400).json({ ok: false, error: 'unknown action' });
   } catch (e) {
     console.error('ffr action failed', action, e && e.message);
@@ -23337,7 +22956,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'lila1-1';
+const TG_PVP_BUILD = 'terraout1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -47822,11 +47441,9 @@ export default async function handler(req, res) {
      above). Photo jobs in Upstash; the VM runner reads them with
      the Groq vision model and posts the result back. */
   if (req.query && req.query.dairy !== undefined) return dairyHandler(req, res);
-  /* Frog Fight LUNC packs: the game page calls /api/luna-games?pack=1
-     directly (see the lunc-pack block above). Orders in the KICKBACK
-     Upstash store; the VM pack runner verifies BSC payments and sends
-     the LUNC. */
-  if (req.query && req.query.pack !== undefined) return packHandler(req, res);
+  /* GG-0967DF: the Frog Fight LUNC pack route (?pack=1) was removed
+     with the Terra game — packHandler is gone; packPipeline /
+     packRunnerOk stay above as shared store transport. */
   /* Frog Fight LUNC rewards: the game page calls
      /api/luna-games?ffrewards=1 directly (see the frog-rewards
      block above). Balances + withdrawal requests in the KICKBACK
