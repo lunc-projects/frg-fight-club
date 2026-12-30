@@ -16257,6 +16257,46 @@ async function tgDiosDropTry(p, source, now) {
     return notice;
   } catch (e) { console.error('dios drop try failed:', e && e.message); return null; }
 }
+/* GG-B0065A: the roulette's fragment award — the drop
+   mutation WITHOUT the pct roll (the wheel's weighted draw
+   already decided): the same ledger discipline as
+   tgDiosDropTry (a random UNISSUED piece, history
+   kind 'drop' source-tagged 'roulette', the drops counter
+   bumped, the same two announcements). The caller checks
+   NFT ownership first (tgDiosOwnsCached) — a non-owner
+   never reaches here. Returns the piece number, or null
+   when the vault is redeemed / no unissued piece remains.
+   NEVER throws. */
+async function tgDiosAwardPiece(p, now) {
+  try {
+    if (!p || !p.id) return null;
+    const at = Number(now || Date.now());
+    const uid = String(p.id);
+    const L = await tgDiosLedgerLive(at, false);
+    if (L.redeemed) return null;
+    const free = [];
+    for (let n = 1; n <= TG_DIOS_TOTAL; n++) {
+      const pc = L.pieces[String(n)];
+      if (pc && pc.state === 'unissued') free.push(n);
+    }
+    if (!free.length) return null;
+    const piece = free[Math.floor(Math.random() * free.length)];
+    const pc = L.pieces[String(piece)];
+    pc.state = 'held'; pc.holder = uid; pc.since = at; pc.listingId = '';
+    L.history.push({ kind: 'drop', source: 'roulette', piece, to: uid, at });
+    if (L.history.length > 200) L.history = L.history.slice(-200);
+    await tgDiosLedgerSave(L);
+    p.dios = tgDiosNormPieces([...tgDiosNormPieces(p.dios), piece]);
+    const notice = { id: 'd' + at.toString(36) + Math.random().toString(36).slice(2, 8), piece, source: 'roulette', at };
+    p.pendingDios = notice;
+    const rec = await tgDiosDropsGet(uid);
+    rec.total = Math.floor(Number(rec.total) || 0) + 1;
+    rec.lastPiece = piece; rec.lastAt = at;
+    await tgDiosDropsSave(uid, rec);
+    try { await tgDiosDropAnnounce(p, piece, 'roulette', at); } catch (e) { console.error('dios award announce failed:', e && e.message); }
+    return piece;
+  } catch (e) { console.error('dios award failed:', e && e.message); return null; }
+}
 /* The uid-mode twin for hooks that hold no player record
    (mission claim, the P2P credit call sites): loads fresh,
    rolls, saves on an award. Returns the notice or null. */
@@ -18495,6 +18535,158 @@ function tgChampGrant(p, s, itemId, now, buyId) {
   }
   throw new Error('champ: unknown item ' + itemId);
 }
+/* ================= 🎡 LA RULETA DE PREMIOS (GG-B0065A) =================
+   Goliath: "Crea una burbuja nueva debajo de misiones
+   diarias — ahí vas a poner una ruleta con varios premios…
+   El costo 10 estrellas o el equivalente en gram de saldo
+   interno" and "Acomoda las probabilidades para q el mayor
+   % se de 1 Star, 10 moskitos de palo, 1 boost X2".
+   A paid spin on the in-game balances ONLY (no invoice, no
+   huevas entry — his cost line names Stars / GRAM): EITHER
+   10 whole Stars off p.stars OR the GRAM equivalent off
+   p.gram at the LIVE starValueTon rate (10 × rate, in
+   nanograms, rounded) — the same tgVipBuy / tgChampBuy
+   discipline: balances validate BEFORE the claim, the claim
+   (tgKey 'roulette:<uid>:<spinId>') is taken NX, debit +
+   draw + grant land in ONE save, a replay returns the
+   stored outcome verbatim, and a grant failure refunds the
+   debited leg in full on a fresh read and answers 502 (the
+   claim stands, so the same spinId reads as a dup and a NEW
+   spinId is a fresh spin). The draw is the server's alone:
+   a weighted pick over TG_ROULETTE_PRIZES (per-1000
+   weights; his top three — 1 Star / 10 madera / X2 — carry
+   62% between them); the page only animates its wheel to
+   the segment the response names. Every grant reuses an
+   existing path, never a fork: balances credit in place,
+   the X2 rides tgBoostMint as a plain Común instance
+   (default 45-day TTL, like a chest draw), the chests ride
+   tgMoskChestGrant (contents drawn at grant, as everywhere
+   in this game — plus the champ cofre's chestFx reveal
+   stamp and the caller's Dios 'chest' roll), the cosmetic
+   prizes take a random UNOWNED common of the anchor off
+   TG_COSMETICS (all-common-owned falls back to 500
+   huevas), and the Dios Sapo fragment allocates a REAL
+   unique piece off the tg:diossapo ledger through
+   tgDiosAwardPiece — NFT owners only, per the standing
+   GG-36BD63 rule: a non-owner whose spin lands on the
+   fragment (or an owner when the vault stands empty /
+   redeemed) receives the GOLD chest instead. No level
+   gate, no daily cap — he named neither; the price is the
+   cap. NO commission / referral rides a spin (the champ /
+   VIP precedent for balance spends). */
+const TG_ROULETTE_STARS = 10;
+const TG_ROULETTE_PRIZES = [
+  { id: 'madera10', w: 220 },
+  { id: 'stars15', w: 20 },
+  { id: 'x2', w: 180 },
+  { id: 'brill1', w: 8 },
+  { id: 'stars1', w: 220 },
+  { id: 'frame', w: 30 },
+  { id: 'plata5', w: 60 },
+  { id: 'chestGold', w: 12 },
+  { id: 'huevas500', w: 80 },
+  { id: 'aura', w: 25 },
+  { id: 'stars5', w: 100 },
+  { id: 'dios', w: 5 },
+  { id: 'chestBronze', w: 40 },
+];
+function tgRouletteDraw() {
+  let r = crypto.randomInt(0, 1000);
+  for (const pz of TG_ROULETTE_PRIZES) { if (r < pz.w) return pz.id; r -= pz.w; }
+  return TG_ROULETTE_PRIZES[0].id;
+}
+function tgRouletteGramNano(prices) {
+  const rate = Number(prices && prices.starValueTon);
+  if (!(rate > 0)) return 0;
+  return Math.round(TG_ROULETTE_STARS * rate * 1e9);
+}
+function tgRouletteFace(prices) {
+  const nano = tgRouletteGramNano(prices);
+  return {
+    stars: TG_ROULETTE_STARS,
+    gram: nano / 1e9,
+    gramNano: String(nano),
+    prizes: TG_ROULETTE_PRIZES.map((x) => ({ id: x.id, w: x.w })),
+  };
+}
+/* The grant side of tgRouletteSpin — one branch per prize,
+   every branch an existing grant path. Mutates p (the
+   caller saves); returns the public prize detail the page
+   celebrates. det.diosSource rides the caller's post-save
+   Dios roll, exactly like the champ cofre. */
+async function tgRouletteGrant(p, prizeId, now, spinId) {
+  switch (prizeId) {
+    case 'stars1': case 'stars5': case 'stars15': {
+      const n = prizeId === 'stars1' ? 1 : prizeId === 'stars5' ? 5 : 15;
+      p.stars = Math.max(0, Math.floor(Number(p.stars) || 0)) + n;
+      return { prize: prizeId, stars: n };
+    }
+    case 'madera10': {
+      p.moskPalo = Math.max(0, Math.floor(Number(p.moskPalo) || 0)) + 10;
+      return { prize: prizeId, moskPalo: 10 };
+    }
+    case 'plata5': {
+      p.moskPlata = Math.max(0, Math.floor(Number(p.moskPlata) || 0)) + 5;
+      return { prize: prizeId, moskPlata: 5 };
+    }
+    case 'brill1': {
+      p.moskBrill = Math.max(0, Math.floor(Number(p.moskBrill) || 0)) + 1;
+      return { prize: prizeId, moskBrill: 1 };
+    }
+    case 'huevas500': {
+      p.points = Math.max(0, Math.floor(Number(p.points) || 0)) + 500;
+      p.totalPoints = Math.max(0, Math.floor(Number(p.totalPoints) || 0)) + 500;
+      return { prize: prizeId, huevas: 500 };
+    }
+    case 'x2': {
+      tgBoostMint(p, { coll: 'ffb', code: 'X2', at: now });
+      return { prize: prizeId, boost: { coll: 'ffb', code: 'X2', rarity: 0 } };
+    }
+    case 'chestBronze': case 'chestGold': {
+      const code = prizeId === 'chestGold' ? 'GOLD' : 'BRONZE';
+      tgBoostsClean(p, now);
+      const drawn = tgMoskChestGrant(p, code);
+      p.chestFx = { id: 'ruleta_' + String(spinId || ''), chest: code, boosts: drawn, at: now, rerolled: !!p.chestRerolled };
+      delete p.chestRerolled;
+      tgBgsClean(p);
+      return { prize: prizeId, chest: code, boosts: drawn, diosSource: 'chest' };
+    }
+    case 'frame': case 'aura': {
+      const owned = tgCosmOwned(p);
+      const pool = TG_COSMETICS.filter((c) => c.anchor === prizeId && c.tier === 'common' && !c.lvlOnly && !owned.includes(c.id));
+      if (!pool.length) {
+        /* Every common of this anchor is already his — the
+           prize converts to 500 huevas (the elixir grant
+           pattern: points AND totalPoints). */
+        p.points = Math.max(0, Math.floor(Number(p.points) || 0)) + 500;
+        p.totalPoints = Math.max(0, Math.floor(Number(p.totalPoints) || 0)) + 500;
+        return { prize: prizeId, huevas: 500, fallback: 'huevas' };
+      }
+      const pick = pool[crypto.randomInt(0, pool.length)];
+      if (!Array.isArray(p.cosmetics)) p.cosmetics = [];
+      p.cosmetics.push(pick.id);
+      return { prize: prizeId, cosm: pick.id };
+    }
+    case 'dios': {
+      /* NFT owners only (GG-36BD63's standing rule): a
+         non-owner's fragment converts to the GOLD chest,
+         and so does an owner's when no unissued piece
+         remains or the vault stands redeemed. */
+      if (await tgDiosOwnsCached(p, now)) {
+        const piece = await tgDiosAwardPiece(p, now);
+        if (piece) return { prize: prizeId, piece };
+      }
+      tgBoostsClean(p, now);
+      const drawn = tgMoskChestGrant(p, 'GOLD');
+      p.chestFx = { id: 'ruleta_' + String(spinId || ''), chest: 'GOLD', boosts: drawn, at: now, rerolled: !!p.chestRerolled };
+      delete p.chestRerolled;
+      tgBgsClean(p);
+      return { prize: prizeId, chest: 'GOLD', boosts: drawn, converted: 'chestGold', diosSource: 'chest' };
+    }
+  }
+  throw new Error('roulette: unknown prize ' + prizeId);
+}
+
 function tgNickClean(v) {
   const a = String(v == null ? '' : v).trim().replace(/\s+/g, ' ');
   if (a.length < 2 || a.length > 16) return '';
@@ -19083,6 +19275,7 @@ async function tgPublic(p, s, xUrl) {
     nickPrice: Math.max(0, Math.floor(Number(pricesNow.nickHuevas) || 0)),
     titleCatalog: TG_TITLES,
     champ: tgChampView(p, pricesNow), /* GG-BF2987: LA TIENDA DEL CAMPEÓN's face — the six items with live mixed prices + the caller's held cave-protection charges; the champ sheet renders from it */
+    roulette: tgRouletteFace(pricesNow), /* GG-B0065A: LA RULETA DE PREMIOS's face — the fixed 10-Star price, its GRAM twin at the LIVE starValueTon rate, and the 13-segment weight table the page's wheel renders and animates from */
     fighterNicks: tgNicksView(p),
     offers: await tgOfferFace(p), /* GG-1391C3: the 📨 inbox counts + the level-20 Ofertar gate */
     /* GG-D907D5 batch 2: the UTILITY huevas prices + faces —
@@ -22324,7 +22517,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'frames1-1';
+const TG_PVP_BUILD = 'ruleta1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -29300,6 +29493,97 @@ export async function tgHandler(req, res) {
       })]]);
       const s2 = await tgGetState(uid);
       return res.status(200).json({ ...(await tgPublic(p, s2, '')), champBought: { item: itemId, gram: gramPrice, stars: starsPrice, ...(det.pub || {}) }, ...(champDrop ? { diosDrop: { piece: champDrop.piece, noticeId: champDrop.id } } : {}) });
+    }
+
+    /* ================= 🎡 LA RULETA DE PREMIOS (GG-B0065A) =================
+       tgRouletteSpin { pay: 'stars'|'gram', spinId }: ONE
+       paid spin — 10 whole Stars off the in-game Stars
+       balance OR its GRAM twin (10 × the LIVE starValueTon)
+       off the in-game GRAM balance, never both, never an
+       invoice. The tgChampBuy discipline verbatim: the
+       stored claim answers a replay, balances validate
+       BEFORE the claim (a refused spin never burns its id),
+       the claim is taken NX, debit + draw + grant land in
+       one save, and a grant failure refunds the debited leg
+       in full on a fresh read and answers 502. The draw is
+       the server's (tgRouletteDraw); the response names the
+       segment so the page can animate its wheel to it. */
+    if (action === 'tgRouletteSpin') {
+      if (TG_TEST_MODE) return res.status(503).json({ ok: false, error: 'preview_no_sales' });
+      const spinId = String(body.spinId || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{7,63}$/.test(spinId)) return res.status(400).json({ ok: false, error: 'bad spin id' });
+      const pay = String(body.pay || '').trim().toLowerCase();
+      if (pay !== 'stars' && pay !== 'gram') return res.status(400).json({ ok: false, error: 'bad pay', code: 'bad_pay' });
+      const now = Date.now();
+      let p = await tgGetPlayer(uid);
+      if (!p) p = tgBlankPlayer(uid, now);
+      tgCycleTouch(p, now);
+      tgBoostsClean(p, now);
+      tgCaveNorm(p);
+      tgBgsClean(p);
+      const s = await tgGetState(uid);
+      const seenSpin = await packPipeline([['GET', tgKey('roulette:' + uid + ':' + spinId)]]);
+      if (seenSpin && seenSpin[0] && seenSpin[0].result) {
+        let seenRec = null;
+        try { seenRec = JSON.parse(seenSpin[0].result); } catch (e) { /* a bare claim still reads as a dup */ }
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true, ...(seenRec && seenRec.prize ? { rouletteSpin: { pay: String(seenRec.pay || pay), prize: seenRec.prize, dup: true } } : {}) });
+      }
+      const prices = await tgGetPrices();
+      const gramNano = tgRouletteGramNano(prices);
+      if (pay === 'gram' && !(gramNano > 0)) return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'roulette price off', code: 'roulette_off' });
+      const balStars = Math.max(0, Math.floor(Number(p.stars) || 0));
+      const balNano = Math.max(0, Math.floor(Number(p.gram) || 0));
+      if (pay === 'stars' && balStars < TG_ROULETTE_STARS) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient Stars balance', code: 'stars_insufficient', balance: balStars, need: TG_ROULETTE_STARS });
+      }
+      if (pay === 'gram' && balNano < gramNano) {
+        return res.status(409).json({ ...(await tgPublic(p, s, '')), ok: false, error: 'insufficient GRAM', code: 'gram_insufficient', gram: balNano / 1e9, need: gramNano / 1e9 });
+      }
+      const nx = await packPipeline([['SET', tgKey('roulette:' + uid + ':' + spinId), JSON.stringify({ pay, at: now }), 'NX', 'EX', '86400']]);
+      if (!(nx && nx[0] && nx[0].result)) {
+        return res.status(200).json({ ...(await tgPublic(p, s, '')), dup: true });
+      }
+      if (pay === 'stars') p.stars = balStars - TG_ROULETTE_STARS;
+      else p.gram = balNano - gramNano;
+      let det = null;
+      let spinDrop = null;
+      try {
+        const prizeId = tgRouletteDraw();
+        det = await tgRouletteGrant(p, prizeId, now, spinId);
+        await tgSavePlayer(p);
+        if (det.diosSource) {
+          spinDrop = await tgDiosDropTry(p, det.diosSource, now);
+          if (spinDrop) await tgSavePlayer(p);
+        }
+      } catch (e) {
+        /* The grant failed AFTER the debit: refund the
+           debited leg in full on a fresh read (the
+           tgChampBuy discipline) and answer 502 — the claim
+           stands, so a retry with the same spinId reads as
+           a dup for the owner's review; a NEW spinId is a
+           fresh spin. */
+        try {
+          const p2 = (await tgGetPlayer(uid)) || p;
+          if (pay === 'stars') p2.stars = Math.max(0, Math.floor(Number(p2.stars) || 0)) + TG_ROULETTE_STARS;
+          else p2.gram = Math.max(0, Math.floor(Number(p2.gram) || 0)) + gramNano;
+          await tgSavePlayer(p2);
+        } catch (e2) { console.error('roulette refund failed:', e2 && e2.message); }
+        return res.status(502).json({ ok: false, error: 'credit_failed' });
+      }
+      const prizeOut = { ...det };
+      delete prizeOut.diosSource;
+      /* Stamp the outcome onto the claim so a replay returns
+         it verbatim. */
+      await packPipeline([['SET', tgKey('roulette:' + uid + ':' + spinId), JSON.stringify({ pay, prize: prizeOut, at: now }), 'EX', '86400']]);
+      /* The spin's payment record — the balance-sale ledger
+         shape, so the owner's payment views see the spins
+         like any balance sale. */
+      await packPipeline([['SET', tgKey('payments:ruleta_' + spinId), JSON.stringify({
+        chargeId: 'ruleta_' + spinId, uid: String(uid), product: 'roulette', stars: pay === 'stars' ? TG_ROULETTE_STARS : 0, gram: pay === 'gram' ? gramNano / 1e9 : 0, currency: 'XTR',
+        status: 'balance_paid', at: now, detail: prizeOut,
+      })]]);
+      const s2 = await tgGetState(uid);
+      return res.status(200).json({ ...(await tgPublic(p, s2, '')), rouletteSpin: { pay, prize: prizeOut }, ...(spinDrop ? { diosDrop: { piece: spinDrop.piece, noticeId: spinDrop.id } } : {}) });
     }
 
     /* LA ISLA DEL PANTANO (GG-34180B): the island view — the
