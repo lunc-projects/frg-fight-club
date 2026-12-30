@@ -11987,6 +11987,67 @@ async function tgMintPriceFor(uid, prices) {
   }
   return { stars, fullStars, discountStars: appliedDisc, huevasUsed, vipDiscountStars, vip: vipDiscountStars > 0, wallet: String(p.wallet), ownsNft: owns, points };
 }
+/* GG-4CF0AA-1 (Goliath, «Todos» #1): TU PRIMERA RANA — the
+   visible path to the caller's first frog. The huevas
+   discount toward the first mint has existed since the mint
+   opened, but nothing ever showed it: a player without an
+   NFT could grind huevas and King wins for weeks without
+   seeing he was advancing. This face prices him with the
+   SAME tgMintPriceFor the invoice path charges with (no
+   second math anywhere) and expresses the quote as a
+   journey: pct = 100 × (starsBalance + (basePrice −
+   finalDue)) / basePrice — the discount leg (huevas, plus
+   the VIP leg folded into the final figure) counts as
+   covered, the Stars balance counts as covered, and
+   `missing` is the Stars still owed after the balance.
+   Owners get { show:false } — ownership is the quote's own
+   verdict (tgOwnsCollectionNft inside tgMintPriceFor), so a
+   frog gained by mint, moskito-mint or transfer retires the
+   strip on the next push. A wallet-less caller cannot be
+   quoted (the NFT delivery needs the wallet): his face is
+   assembled from the same helpers tgMintPriceFor is built
+   from (tgMintBaseNano / tgDiscountCapNano /
+   tgVipDiscountStars over the same cycle-scoped points), so
+   the figures agree with the quote the moment he links —
+   and the strip's line tells him to link. Read-only: the
+   face records nothing. */
+async function tgFirstFrogFace(uid, p, prices) {
+  const q = await tgMintPriceFor(uid, prices);
+  const starsBal = Math.max(0, Math.floor(Number(p.stars) || 0));
+  if (q && !q.error) {
+    if (q.ownsNft) return { show: false };
+    const base = Math.max(1, Math.floor(Number(q.fullStars) || 0));
+    const due = Math.max(0, Math.floor(Number(q.stars) || 0));
+    const discount = Math.max(0, base - due);
+    const pct = Math.max(0, Math.min(100, Math.round(100 * (starsBal + discount) / base)));
+    const missing = Math.max(0, due - starsBal);
+    return { show: true, needsWallet: false, pct, baseStars: base, dueStars: due, discountStars: discount, stars: starsBal, missing, ready: missing === 0, vip: !!q.vip };
+  }
+  if (q && q.code === 'no_wallet') {
+    const rateNano = Math.round(Number(prices.starValueTon) * 1e9);
+    if (!(rateNano > 0)) return { show: false };
+    const baseNano = tgMintBaseNano(prices);
+    const base = Math.max(1, Math.round(baseNano / rateNano));
+    const cyc = tgCycle(Date.now());
+    const points = String(p.cycle || '') === cyc.id ? Math.max(0, Math.floor(Number(p.points) || 0)) : 0;
+    const microPer100 = Math.round(Number(prices.redeemTonPer100) * 1e6);
+    const perPointNano = microPer100 * 10;
+    let discountStars = 0;
+    if (points > 0 && perPointNano > 0) {
+      discountStars = Math.floor(Math.min(points * perPointNano, tgDiscountCapNano(prices)) / rateNano);
+    }
+    const pctClean = Number(prices.discountMaxPct);
+    const floorStars = Math.ceil(base * (100 - (Number.isFinite(pctClean) && pctClean >= 0 && pctClean <= 100 ? pctClean : 25)) / 100);
+    let due = Math.max(base - discountStars, floorStars, 1);
+    let vip = false;
+    if (tgVipActive(p, Date.now())) { const vDue = tgVipDiscountStars(due); vip = vDue < due; due = vDue; }
+    const discount = Math.max(0, base - due);
+    const pct = Math.max(0, Math.min(100, Math.round(100 * (starsBal + discount) / base)));
+    const missing = Math.max(0, due - starsBal);
+    return { show: true, needsWallet: true, pct, baseStars: base, dueStars: due, discountStars: discount, stars: starsBal, missing, ready: missing === 0, vip };
+  }
+  return { show: false };
+}
 /* GG-D65F63: the buyer-aware price of a P2P listing in Stars.
    The listing record is the only price source. Refusals carry
    an HTTP status so the invoice and balance-pay paths answer
@@ -19334,6 +19395,7 @@ async function tgPublic(p, s, xUrl) {
     titleCatalog: TG_TITLES,
     champ: tgChampView(p, pricesNow), /* GG-BF2987: LA TIENDA DEL CAMPEÓN's face — the six items with live mixed prices + the caller's held cave-protection charges; the champ sheet renders from it */
     roulette: tgRouletteFace(pricesNow, p, Date.now()), /* GG-B0065A: LA RULETA DE PREMIOS's face — the fixed 10-Star price, its GRAM twin at the LIVE starValueTon rate, and the 13 segment ids the page's wheel renders and animates from; GG-22D5C2: + the caller's daily-limit counters and hit history (the weights no longer ride the face) */
+    firstFrog: await tgFirstFrogFace(p.id, p, pricesNow), /* GG-4CF0AA-1: TU PRIMERA RANA — the caller's visible path to his first frog ({ show:false } for owners; otherwise the live tgMintPriceFor quote expressed as a progress pct + the Stars still missing); the Home strip renders from it */
     fighterNicks: tgNicksView(p),
     offers: await tgOfferFace(p), /* GG-1391C3: the 📨 inbox counts + the level-20 Ofertar gate */
     /* GG-D907D5 batch 2: the UTILITY huevas prices + faces —
@@ -22575,7 +22637,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'ruleta2-1';
+const TG_PVP_BUILD = 'camino1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
