@@ -19421,10 +19421,88 @@ async function tgWinFeedAdd(entry) {
   } catch (e) { console.error('winfeed append failed:', e && e.message); return false; }
 }
 
+/* ================= GG-4CF0AA-3 (Goliath «Todos» #3): EL CALENDARIO
+   DE EVENTOS — the Home events calendar's server face. The rows
+   are assembled from the SAME records/faces the owning features
+   serve, each in its OWN timezone rules, and shipped as absolute
+   epoch ms so the page only ticks a local countdown (no extra
+   server calls):
+   - rey      — the tgGkFace of EL REY DORADO (its record's own
+                startsAt/endsAt, born from the Havana constants).
+                A row stands while the face says the event is
+                ACTIVE (window open + pool left), or SOON while
+                its start is at most 7 days out with pool still
+                standing; in-window with the pool empty, or past
+                the end, the event is over and the row is gone.
+   - dec31    — the Dec-31 Ranking event (rank31-1): its card
+                counts to Dec 31, 2026 23:59:59 America/New_York
+                (the page card's own target, Date.UTC(2027,0,1,
+                4,59,59)); the row is LIVE until that instant and
+                drops the moment it passes. startsAt 0: the event
+                is a live-standings race, it has no future start.
+   - isla     — the tgIslandFace of LA ISLA DEL PANTANO (Havana
+                Sundays 19:00-19:15): 'open' maps to LIVE with
+                the face's closesAt, 'countdown' to SOON with the
+                face's opensAt. The next opening is never more
+                than 7 days out, so the row always stands.
+   - torneo   — tgTourneyAt's geometry (Fri 00:00 -> Mon 00:00
+                Havana): the LIVE span, or the NEXT span while
+                it starts within 7 days (off-window is Mon->Fri,
+                so it always qualifies).
+   - especial — tgSpecialAt's current Havana calendar month:
+                a month-long live table, LIVE until the month
+                closes (the lazy settle runs after that instant).
+   - promo    — the mint promo: it stands exactly while the
+                LIVE mintStars price is under the standard 299
+                (the price is the truth — an early restore or an
+                extension moves the row with it). Its announced
+                end is the close of Jan 5, 2027 in New York (the
+                restore lands Jan 6 00:05 ET); past that instant
+                the row keeps the bare price line while the
+                price stands.
+   Order: LIVE rows first (nearest end first), then SOON rows
+   (nearest start first) — the page renders the list as-is.
+   Exported for the QA harness (the tsVerifyTx precedent): the
+   builder is pure — `now` and the two faces are injected. */
+const TG_EVENTS_DEC31_ENDS_AT = tgTzInstant(2027, 1, 1, 0, 0, 'America/New_York') - 1000; /* Dec 31, 2026 23:59:59 America/New_York — the rank card's own target instant */
+const TG_EVENTS_PROMO_ENDS_AT = tgTzInstant(2027, 1, 6, 0, 0, 'America/New_York'); /* the 199 promo was announced through Jan 5, 2027 (NY); the restore cron lands Jan 6 00:05 ET */
+const TG_EVENTS_SOON_MS = 7 * 86400000;
+export function tgEventsBuildRows(now, inp) {
+  const rows = [];
+  const gk = (inp && inp.gk) || null;
+  const isl = (inp && inp.island) || null;
+  const prices = (inp && inp.prices) || null;
+  if (gk && Number(gk.endsAt) > 0 && Number(gk.poolLeftNano) > 0) {
+    if (gk.active) rows.push({ key: 'rey', icon: '👑', startsAt: Math.floor(Number(gk.startsAt) || 0), endsAt: Math.floor(Number(gk.endsAt) || 0), state: 'live' });
+    else if (now < Number(gk.startsAt) && Number(gk.startsAt) - now <= TG_EVENTS_SOON_MS) rows.push({ key: 'rey', icon: '👑', startsAt: Math.floor(Number(gk.startsAt) || 0), endsAt: Math.floor(Number(gk.endsAt) || 0), state: 'soon' });
+  }
+  if (now < TG_EVENTS_DEC31_ENDS_AT) rows.push({ key: 'dec31', icon: '🎉', startsAt: 0, endsAt: TG_EVENTS_DEC31_ENDS_AT, state: 'live' });
+  if (isl && Number(isl.opensAt) > 0) {
+    if (isl.state === 'open') rows.push({ key: 'isla', icon: '🏝️', startsAt: Math.floor(Number(isl.opensAt) || 0), endsAt: Math.floor(Number(isl.closesAt) || 0), state: 'live' });
+    else rows.push({ key: 'isla', icon: '🏝️', startsAt: Math.floor(Number(isl.opensAt) || 0), endsAt: Math.floor(Number(isl.closesAt) || 0), state: 'soon' });
+  }
+  const t = tgTourneyAt(now);
+  if (t.live) rows.push({ key: 'torneo', icon: '🏆', startsAt: t.live.start, endsAt: t.live.end, state: 'live' });
+  else if (t.next && t.next.start - now <= TG_EVENTS_SOON_MS) rows.push({ key: 'torneo', icon: '🏆', startsAt: t.next.start, endsAt: t.next.end, state: 'soon' });
+  const sp = tgSpecialAt(now).current;
+  rows.push({ key: 'especial', icon: '🎁', startsAt: sp.start, endsAt: sp.end, state: 'live' });
+  const ms = Math.floor(Number(prices && prices.mintStars) || 0);
+  if (ms > 0 && ms < 299) rows.push({ key: 'promo', icon: '🐸', startsAt: 0, endsAt: TG_EVENTS_PROMO_ENDS_AT, state: 'live', priceStars: ms });
+  rows.sort((a, b) => {
+    const la = a.state === 'live' ? 0 : 1, lb = b.state === 'live' ? 0 : 1;
+    if (la !== lb) return la - lb;
+    return (a.state === 'live' ? a.endsAt - b.endsAt : a.startsAt - b.startsAt);
+  });
+  return rows;
+}
+
 async function tgPublic(p, s, xUrl) {
   const cyc = tgCycle(Date.now());
   const evosServed = await tgEvosServed(p, Date.now()); /* GG-A6DDA7: computed once — evos + evolvedAddrs below both read it */
   const pricesNow = await tgGetPrices(); /* GG-D907D5: read once — the cave view and the presence faces below share it */
+  const nowPub = Date.now();
+  const gkFace = await tgGkFace(nowPub); /* GG-4CF0AA-3: hoisted — the events calendar below reads these same two faces (one read per push, not two) */
+  const islandFace = await tgIslandFace(nowPub, p);
   return {
     ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '', username: p.username || '',
     obStep: Math.max(0, Math.floor(Number(p.obStep) || 0)), /* GG-E14F1B: onboarding step for the page's first-entry flow (0 = done / not a new user) */
@@ -19457,6 +19535,7 @@ async function tgPublic(p, s, xUrl) {
     roulette: tgRouletteFace(pricesNow, p, Date.now()), /* GG-B0065A: LA RULETA DE PREMIOS's face — the fixed 10-Star price, its GRAM twin at the LIVE starValueTon rate, and the 13 segment ids the page's wheel renders and animates from; GG-22D5C2: + the caller's daily-limit counters and hit history (the weights no longer ride the face) */
     firstFrog: await tgFirstFrogFace(p.id, p, pricesNow), /* GG-4CF0AA-1: TU PRIMERA RANA — the caller's visible path to his first frog ({ show:false } for owners; otherwise the live tgMintPriceFor quote expressed as a progress pct + the Stars still missing); the Home strip renders from it */
     winFeed: await tgWinFeedGet(10), /* GG-4CF0AA-2: LA TIRA DE GANADORES — the last 10 entries of the live winners ring buffer (tg:winfeed), newest first, read-only; the Home ticker rotates them and its sheet lists them with relative times */
+    events: tgEventsBuildRows(nowPub, { gk: gkFace, island: islandFace, prices: pricesNow }), /* GG-4CF0AA-3: EL CALENDARIO DE EVENTOS — the Home calendar rows (live first, then upcoming), each in its owning feature's own timezone rules, as absolute instants the page counts down locally */
     fighterNicks: tgNicksView(p),
     offers: await tgOfferFace(p), /* GG-1391C3: the 📨 inbox counts + the level-20 Ofertar gate */
     /* GG-D907D5 batch 2: the UTILITY huevas prices + faces —
@@ -19511,8 +19590,8 @@ async function tgPublic(p, s, xUrl) {
     crazy: tgCrazyHour(Date.now()), /* GG-2C8F1E batch 2: La Hora del Rey Loco — { active, kind, endsAt } off the Havana wall clock; the page's local engine applies it (never PvP, never the cave, no rewards) */
     dios: await tgDiosFace(p), /* DIOS SAPO: the caller's fragment face off the world ledger — { mine, count, total, circulating, redeemed, redeemerName, collectionAddr, buybackGram }; the wallet card and the Bóveda sheet render from it, the sheet pulls tgDiosView for the board */
     pendingDios: (p.pendingDios && Math.floor(Number(p.pendingDios.piece) || 0) > 0) ? { id: String(p.pendingDios.id || ''), piece: Math.floor(Number(p.pendingDios.piece) || 0), source: String(p.pendingDios.source || ''), at: Number(p.pendingDios.at) || 0 } : null, /* GG-E0064E: an un-popped DROP notice — the page celebrates it once and clears it via tgDiosAck; hook responses that carry diosDrop consume it on their path instead */
-    island: await tgIslandFace(Date.now(), p), /* GG-34180B: La Isla del Pantano's compact face — { state, opensAt, closesAt, potGram } off the Havana wall clock; the page's chip renders it, the sheet pulls tgIslandView for the full picture. GG-CC1395: the face also carries eventId / onSale / totalTickets / the caller's seen stamp (the Events card + the Events button's green dot) */
-    gk: await tgGkFace(Date.now()), /* GG-1824D1: EL REY DORADO's compact face — { active, poolLeftNano, paidNano, mult, startsAt, endsAt }; the page's home card + fight chip render the LIVE pool from it, the owner panel reads the paid total off it */
+    island: islandFace, /* GG-34180B: La Isla del Pantano's compact face — { state, opensAt, closesAt, potGram } off the Havana wall clock; the page's chip renders it, the sheet pulls tgIslandView for the full picture. GG-CC1395: the face also carries eventId / onSale / totalTickets / the caller's seen stamp (the Events card + the Events button's green dot) */
+    gk: gkFace, /* GG-1824D1: EL REY DORADO's compact face — { active, poolLeftNano, paidNano, mult, startsAt, endsAt }; the page's home card + fight chip render the LIVE pool from it, the owner panel reads the paid total off it */
     kingForm: Math.min(5, Math.floor(Number((s && s.used) || 0) / 5)), /* GG-3C770C: THE KING TRANSFORMS — the demon-form index (0–5) from TODAY's manual lives spent (s.used, the counter tgLifeStart charges — the same counter the cave's snapshot comment calls the one the manual King reads): one form per 5 lives, capped at the fifth; the day state itself is born fresh each ET day (tgGetState), so a new day serves 0 and the King is himself again. Display only — his HP/damage scaling stays the page engine's ffKingTiers read of the same lives. */
     ghostW: Math.max(0, Math.floor(Number(p.ghostW) || 0)), ghostL: Math.max(0, Math.floor(Number(p.ghostL) || 0)),
     ghostDefW: Math.max(0, Math.floor(Number(p.ghostDefW) || 0)), ghostDefL: Math.max(0, Math.floor(Number(p.ghostDefL) || 0)), /* GG-CD5A9E: the ghost-PvP record rides hello/state so the page paints the player's own ghost line — display only */
@@ -22748,7 +22827,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'ganadores1-1';
+const TG_PVP_BUILD = 'calendario1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
