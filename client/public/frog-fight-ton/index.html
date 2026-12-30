@@ -1311,7 +1311,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.131';
+window.GAME_VERSION = '1.0.132';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1714,6 +1714,14 @@ body.playing #tgIslandChip{display:none!important}
 #tgCaveBox .caveBtn{margin-left:auto;padding:9px 10px;border-radius:10px;border:1px solid rgba(232,193,90,.65);background:#175c2c;color:#fff;font-size:12.5px;font-weight:900;cursor:pointer;white-space:nowrap}
 #tgCaveBox .caveBtn.rescue{background:#7a4d12}
 #tgCaveBox .caveMeta{font-size:12.5px;color:#cfe8d8;line-height:1.4}
+/* GG-DBA4C6: a completed stay's adventure log (.caveStory) rides
+   the desk row's middle cell; beside the nowrap RESCATAR button
+   that cell collapsed to a sliver and the story fell one word per
+   line down the screen (Goliath's photo). A story row wraps: the
+   name + log take the row's full width and the rescue button
+   drops to its own full-width line BELOW the text. */
+#tgCaveBox .caveRow.hasStory{flex-wrap:wrap;align-items:flex-start}
+#tgCaveBox .caveRow.hasStory .caveBtn{flex:1 1 100%;margin-left:0}
 #tgCaveBox .caveBatchBar{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 #tgCaveBox .caveBatchBtn{flex:1 1 30%;padding:10px 8px;border-radius:12px;border:1px solid rgba(232,193,90,.65);background:rgba(232,193,90,.14);color:#ffe9a8;font-size:13px;font-weight:900;cursor:pointer;white-space:nowrap}
 #tgCaveBox .caveBatchBtn:disabled{opacity:.5;cursor:default}
@@ -10347,7 +10355,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'amanecer1-1';
+const PVP_BUILD = 'cueva1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -25439,6 +25447,11 @@ ffmsRender();
       if (selMode && !elig && r && pickSel[r]) delete pickSel[r]; /* a picked frog that became ineligible drops out */
       var row = document.createElement('div');
       row.className = 'caveRow' + (selMode && r && pickSel[r] ? ' picked' : '');
+      /* GG-DBA4C6: a completed stay carrying its adventure log
+         wraps (see the .hasStory CSS) — the log flows at full
+         width and RESCATAR sits below it, never squeezing the
+         text into a one-word-per-line column. */
+      if (st && st.complete && st.story) row.classList.add('hasStory');
       if (selMode && elig) {
         var pick = document.createElement('button');
         pick.type = 'button';
