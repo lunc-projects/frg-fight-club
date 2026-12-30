@@ -158,7 +158,7 @@ window.tgChestFixedStars = function(code){
 #ffadmCard{display:none!important}
 #tonBar{max-width:560px;margin:10px auto 0;padding:12px 14px;background:rgba(14,26,20,.92);
   border:1px solid rgba(232,193,90,.55);border-radius:14px;text-align:center}
-#tonBar .tbT{font-weight:800;letter-spacing:.4px;color:#e8c15a;font-size:15px}
+#tonBar .tbT,#tgProfWallet .tbT{font-weight:800;letter-spacing:.4px;color:#e8c15a;font-size:15px}
 #tonBar .tbN{color:var(--mut);font-size:12.5px;margin-top:5px;line-height:1.45}
 #tonConnectBtn{margin-top:9px;width:100%;padding:13px;border-radius:12px;border:1px solid rgba(232,193,90,.55);
   background:linear-gradient(180deg,#123324,#0b2016);color:#e9f5ee;font-size:15.5px;font-weight:800;cursor:pointer}
@@ -1058,7 +1058,7 @@ body.playing .topbar{display:none;}
 .heroArt img.heroFlip{transform:scaleX(-1);}
 .vsBadge{flex:none;align-self:center;line-height:0;filter:drop-shadow(0 0 10px rgba(80,140,255,.85)) drop-shadow(0 0 24px rgba(168,85,247,.28));}
 /* ===== Onboarding (Goliath GG-4F8354, Nov 25, 2026): first-entry guide, practice tips, first-steps checklist ===== */
-#ffGuide{position:fixed;inset:0;z-index:300;pointer-events:none;}
+#ffGuide{position:fixed;inset:0;z-index:480;pointer-events:none;}
 /* Daily Missions board (Goliath, Dec 7, 2026) */
 .ffmsRow{border-top:1px solid rgba(255,255,255,.10);padding-top:10px;margin-top:10px;}
 .ffmsHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:800;font-size:15px;}
@@ -1241,7 +1241,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.118';
+window.GAME_VERSION = '1.0.119';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#0b1712;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1791,13 +1791,11 @@ body.playing #tgStrip{display:none!important}
      #tgIslandSheet. -->
 <div id="tgIslandChip" role="button" tabindex="0"></div>
 <div id="tonBar">
-  <div class="tbT">🐸 FROG FIGHT · TELEGRAM / GRAM — VISTA PREVIA</div>
-  <button id="tonConnectBtn" type="button" disabled>💎 Conectar billetera GRAM</button>
-  <div id="tonWalletBox" style="display:none">
-    <div id="tonAddrLine"></div>
-    <div id="tonBalLine"></div>
-    <button id="tonDiscBtn" type="button">Desconectar</button>
-  </div>
+  <!-- GG-B49993 (Goliath): the wallet-connection section
+       (.tbT + #tonConnectBtn + #tonWalletBox + #tgRefBox)
+       MOVED to the profile sheet (#tgMainSheet ›
+       #tgProfWallet) — the bar keeps only the guest note
+       and the owner panels, and collapses while empty. -->
   <!-- GG-D1123E (Goliath): the ⭐ spawn line that lived here
        (#tgPtsLine — balance + cycle / redeem / earn notes) was
        removed at his request (struck through in his photo). Every
@@ -1805,15 +1803,6 @@ body.playing #tgStrip{display:none!important}
        the line's own show toggle), so they no-op without it; the
        spawn balance still shows in the 🥚 strip pill and the
        discount still applies at the mint sheet. -->
-  <div id="tgRefBox" style="display:none;margin-top:9px;color:#bfe3c8;font-size:13.5px;font-weight:700">
-    <span id="tgRefLbl">🔗 Tu link de referidos — compártelo para invitar a jugar:</span>
-    <div style="display:flex;gap:6px;margin-top:5px;max-width:540px">
-      <input id="tgRefLink" type="text" readonly value="" style="flex:1;min-width:0;padding:7px 9px;border-radius:9px;border:1px solid #3f7d4e;background:#0d2417;color:#ffe9a8;font-size:12.5px;font-weight:700">
-      <button id="tgRefCopy" type="button" style="padding:7px 13px;border-radius:9px;border:1px solid #3f7d4e;background:#175c2c;color:#ffffff;font-size:13px;font-weight:800;cursor:pointer">📋 Copiar</button>
-    </div>
-    <span id="tgRefDone" style="display:none;color:#ffe9a8;font-size:12.5px">✅ ¡Copiado! / Copied!</span>
-    <div id="tgRefReward" style="margin-top:5px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>
-  </div>
   <div id="tgGuestNote" class="tbN">🎮 <b>Modo invitado:</b> juegas la vista previa, sin huevas. Para jugar <b>POR HUEVAS</b> (vidas, misiones y ranking de Telegram) abre el juego desde el bot <b>@FrogFigthbot</b> en Telegram. / <b>Guest mode:</b> preview only, no spawn — open the game from the <b>@FrogFigthbot</b> bot in Telegram to play for spawn.</div>
   <!-- GG-E9E76F (Goliath): the stale owner-only explainer banner
        that lived here (#tgTonInfo, GG-0EDD5C) is REMOVED entirely:
@@ -3399,6 +3388,34 @@ body.playing #tgStrip{display:none!important}
       <div id="tgMainXpTotal"></div>
       <div class="tgMainBarWrap"><div class="tgMainBar" id="tgMainBar" style="width:0%"></div></div>
       <div class="note" id="tgMainXpSub"></div>
+      <!-- GG-B49993 (Goliath): the wallet-connection section
+           MOVED here from the top bar (#tonBar) — connect
+           button, connected-wallet box (address + on-chain
+           balance + disconnect) and the referral box (link +
+           copy + reward line). The profile is where a
+           player's wallet identity lives. Everything binds
+           by id, so the wallet / referral / deposit modules
+           work exactly as before; the first-entry guide
+           opens this sheet for its step-1 target through
+           window.__tgMainOpen. -->
+      <div id="tgProfWallet" style="margin-top:12px;text-align:center">
+        <div class="tbT">🐸 FROG FIGHT · TELEGRAM / GRAM — VISTA PREVIA</div>
+        <button id="tonConnectBtn" type="button" disabled>💎 Conectar billetera GRAM</button>
+        <div id="tonWalletBox" style="display:none">
+          <div id="tonAddrLine"></div>
+          <div id="tonBalLine"></div>
+          <button id="tonDiscBtn" type="button">Desconectar</button>
+        </div>
+        <div id="tgRefBox" style="display:none;margin-top:9px;color:#bfe3c8;font-size:13.5px;font-weight:700">
+          <span id="tgRefLbl">🔗 Tu link de referidos — compártelo para invitar a jugar:</span>
+          <div style="display:flex;gap:6px;margin-top:5px;max-width:540px">
+            <input id="tgRefLink" type="text" readonly value="" style="flex:1;min-width:0;padding:7px 9px;border-radius:9px;border:1px solid #3f7d4e;background:#0d2417;color:#ffe9a8;font-size:12.5px;font-weight:700">
+            <button id="tgRefCopy" type="button" style="padding:7px 13px;border-radius:9px;border:1px solid #3f7d4e;background:#175c2c;color:#ffffff;font-size:13px;font-weight:800;cursor:pointer">📋 Copiar</button>
+          </div>
+          <span id="tgRefDone" style="display:none;color:#ffe9a8;font-size:12.5px">✅ ¡Copiado! / Copied!</span>
+          <div id="tgRefReward" style="margin-top:5px;color:#bfe3c8;font-size:12.5px;font-weight:700"></div>
+        </div>
+      </div>
       <div class="note" id="tgMainSelTitle" style="font-weight:800;margin-top:10px"></div>
       <div class="tgMainSlots" id="tgMainSlots"></div>
       <div class="note" id="tgMainFeedTitle" style="font-weight:800;margin-top:12px"></div>
@@ -10109,7 +10126,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'fragonly1-1';
+const PVP_BUILD = 'profmove1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -12305,6 +12322,9 @@ ffmsRender();
   function guideFinish(){
     lsSet('ff_guide_done', '1');
     guideIdx = -1;
+    /* GG-B49993: if the guide opened the profile sheet for
+       step 1, it closes it again on the way out. */
+    if (window.__tgMainClose) { try { window.__tgMainClose(); } catch (e) {} }
     var g = $id('ffGuide'); if (g) g.style.display = 'none';
     var ring = $id('ffGuideRing'); if (ring) ring.style.display = 'none';
     if (guideTimer) { clearInterval(guideTimer); guideTimer = null; }
@@ -12327,6 +12347,12 @@ ffmsRender();
     $id('ffGuideNext').textContent = (i === GUIDE.length - 1) ? t('ffgDone') : t('ffgNext');
     $id('ffGuideSkip').textContent = t('ffgSkip');
     var el = document.querySelector(GUIDE[i].sel);
+    /* GG-B49993: step 1's target (the wallet connect button)
+       lives in the profile sheet now — open the sheet for
+       it, and close the sheet again when the guide moves on
+       to a target outside it. */
+    if (el && el.closest('#tgMainSheet')) { if (window.__tgMainOpen) { try { window.__tgMainOpen(); } catch (e) {} } }
+    else if (window.__tgMainClose) { try { window.__tgMainClose(); } catch (e) {} }
     /* GG-68BF68: a guide target may live in another bottom-bar
        view (the mint button is in Mercado now) — navigate first. */
     if (el && window.__bnavGo) { var vw = el.closest('[data-bnav-view]'); if (vw) window.__bnavGo(vw.getAttribute('data-bnav-view')); }
@@ -12457,6 +12483,27 @@ ffmsRender();
   var balLine = document.getElementById('tonBalLine');
   var discBtn = document.getElementById('tonDiscBtn');
   if (!btn) return;
+  /* GG-B49993: the connect section moved to the profile
+     sheet, so the top bar now carries only the guest note
+     and the owner panels — collapse it whenever nothing
+     inside it is visible (a Telegram player who is not the
+     owner would otherwise stare at an empty slab). Any
+     child mounting or un-hiding re-opens it. */
+  var tonBarEl = document.getElementById('tonBar');
+  if (tonBarEl) {
+    var tonBarSync = function(){
+      var any = false;
+      for (var i = 0; i < tonBarEl.children.length; i++) {
+        if (getComputedStyle(tonBarEl.children[i]).display !== 'none') { any = true; break; }
+      }
+      var want = any ? '' : 'none';
+      if (tonBarEl.style.display !== want) tonBarEl.style.display = want;
+    };
+    try {
+      new MutationObserver(tonBarSync).observe(tonBarEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    } catch (e) {}
+    tonBarSync();
+  }
   var tc = null, wallet = null, sdkReady = false;
 
   function T(k){ try { return t(k); } catch (e) { return k; } }
@@ -15195,9 +15242,13 @@ ffmsRender();
        own TEST block, which the backgrounds module mounts at
        the end of this panel while the gate passes. */
     adminBox.innerHTML = h;
-    var anchor = document.getElementById('tgRefBox');
-    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(adminBox, anchor.nextSibling);
-    else { var bar = document.getElementById('tonBar'); if (bar) bar.appendChild(adminBox); }
+    /* GG-B49993: the referral box moved to the profile
+       sheet with the wallet section — the owner desk stays
+       in #tonBar, mounted ahead of the guest note. */
+    var bar = document.getElementById('tonBar');
+    var guest = document.getElementById('tgGuestNote');
+    if (bar && guest) bar.insertBefore(adminBox, guest);
+    else if (bar) bar.appendChild(adminBox);
     wireClears();
     wireChestClears();
     /* GG-CB924E: the backgrounds module mounts its promo box
@@ -27407,6 +27458,12 @@ ffmsRender();
     }
   }
   function closeSheet(){ if (sheet) sheet.classList.remove('open'); }
+  /* GG-B49993: the wallet connect button lives in this
+     sheet now, and the first-entry guide's step 1 targets
+     it — the guide opens/closes the sheet through these
+     hooks (its overlay rides above the sheet, z 480). */
+  window.__tgMainOpen = openSheet;
+  window.__tgMainClose = closeSheet;
   if (bubble) bubble.addEventListener('click', openSheet);
   var closeBtn = byId('tgMainClose');
   if (closeBtn) closeBtn.addEventListener('click', closeSheet);
