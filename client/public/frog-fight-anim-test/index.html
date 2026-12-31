@@ -33,6 +33,8 @@
   .fighter .bob { will-change: transform; }
   .fighter.idle .bob { animation: breathe 2.6s ease-in-out infinite; }
   @keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.018); } }
+  .fighter.walking .bob { animation: walkbob .36s ease-in-out infinite; }
+  @keyframes walkbob { 0%,100% { transform: translateY(0) rotate(0deg); } 25% { transform: translateY(-7px) rotate(1.3deg); } 75% { transform: translateY(-2px) rotate(-1.3deg); } }
   .fighter img { display: block; height: 100%; width: 100%; object-fit: contain; pointer-events: none;
                  -webkit-user-drag: none; user-select: none; }
   #p1 { left: 12%; z-index: 3; }
@@ -246,7 +248,20 @@ function play(S, f, m){
   const meta = MAN.fighters[f].moves[m];
   if (!meta) return;
   S.move = m; S.fighter = f; S.frame = -1; S.t0 = performance.now();
-  const lg = m === 'especial' ? Math.round((S.el.clientHeight || 200) * 0.42) : 0;
+  let lg = 0;
+  if (m === 'especial'){
+    // GG-B03A87: from far away the attacker dashes the WHOLE gap so the
+    // tongue lands on the rival (the min-separation clamp trims any excess)
+    walkPulse(S.el);
+    lg = Math.round((S.el.clientHeight || 200) * 0.42);
+    const W = stage.clientWidth, w1 = p1el.clientWidth, w2 = p2el.clientWidth;
+    if (W && w1 && w2){
+      const gap = (W - w2 + p2x + lunge2) - (p1x + lunge1 + w1);
+      const minGap = -Math.min(w1, w2) * 0.275;
+      const need = Math.round(gap - minGap);
+      if (S === S1) lg = Math.max(lg, need); else lg = Math.max(lg, need);
+    }
+  }
   if (S === S1) lunge1 = lg; else lunge2 = -lg;
   applyPos();
   S.speed = speedFor(f, m, meta); S.impactDone = false; S.down = false;
@@ -311,13 +326,13 @@ function aiTick(now){
   if (now < aiNext || S2.move) return;
   aiNext = now + 1000 + Math.random() * 900;
   if (!aiRange()){
-    if (Math.random() < 0.85){ p2x = Math.max(-150, p2x - 26); applyPos(); }
+    if (Math.random() < 0.85){ p2x = Math.max(-150, p2x - 26); walkPulse(p2el); applyPos(); }
     return;
   }
   const strikes = ['punetazo', 'patada', 'especial'].filter(m => F2.moves[m]);
   const r = Math.random();
   if (strikes.length && r < 0.75) play(S2, f2, strikes[Math.floor(Math.random() * strikes.length)]);
-  else if (r < 0.88){ p2x = Math.min(60, p2x + 26); applyPos(); }
+  else if (r < 0.88){ p2x = Math.min(60, p2x + 26); walkPulse(p2el); applyPos(); }
 }
 function tick(now){
   aiTick(now);
@@ -419,6 +434,12 @@ document.addEventListener('keydown', e => {
   }
 });
 let lunge1 = 0, lunge2 = 0;
+const walktimers = new WeakMap();
+function walkPulse(el){
+  el.classList.add('walking');
+  clearTimeout(walktimers.get(el));
+  walktimers.set(el, setTimeout(() => el.classList.remove('walking'), 430));
+}
 function applyPos(){
   let t1 = p1x + lunge1, t2 = p2x + lunge2;
   // minimum separation: strikes may reach INTO the rival's space (~22% of the
@@ -436,6 +457,7 @@ function applyPos(){
   p2el.style.transform = `translateX(${t2}px)`;
 }
 function stepMove(dir){
+  walkPulse(p1el);
   p1x += dir * 26;
   p1x = Math.max(-60, Math.min(150, p1x));
   applyPos();
