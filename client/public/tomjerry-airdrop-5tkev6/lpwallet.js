@@ -5,10 +5,15 @@
    Dash (Keplr + Galaxy Station + LUNCDash). Page-specific parts:
    the fixed send list (21 NFT holders, equal split per NFT across
    all 60 Tom vs Jerry NFTs), the tax-wallet balance reads, and the
-   one-transaction send (105 messages: 84 CW20 transfers + 21 LUNC
-   bank sends, one memo, one signature). This page holds NO keys —
-   the connected wallet signs everything. It only sends when the
-   connected wallet IS the tax wallet below.
+   FIVE-leg send: one transaction per asset (TOM, JERRY, TomJerry,
+   SPIKE — 21 CW20 transfers each — plus one LUNC transaction of 21
+   bank sends), one signature per leg. (The first build sent all
+   105 messages in a single transaction; Galaxy Station could not
+   confirm a transaction that size — its WalletConnect session
+   dropped into "reconnecting" — so the send is split into legs of
+   normal size.) This page holds NO keys — the connected wallet
+   signs everything. It only sends when the connected wallet IS
+   the tax wallet below.
    ===================================================================== */
 const TAX_WALLET = 'terra1d2yc2tt4v8h0j598622rfpv4pr8wpk5qyzqkcm';
 const TJ_TOKENS = {
@@ -18,35 +23,46 @@ const TJ_TOKENS = {
   spike: 'terra1cdj2hvk7fxdryt4upw256t5wadradwxzvma37uzz0zz0mkusyn0ssgrh2l',
 };
 const TJ_TOKEN_ORDER = ['tom', 'jerry', 'tj', 'spike'];
-/* fee from the live LCD simulation of this exact transaction
-   (gas_used 8,888,344 on 2026-12-30): gas limit = simulated x 1.4,
-   fee = limit x 28.325 uluna (the kit gas price). The fee is held
-   back out of the 2,000 LUNC in the tax wallet — the per-holder
-   LUNC amounts below already have it taken out. */
-const TJ_GAS_LIMIT = '12447118';
-const TJ_FEE_ULUNA = '352564618';
+/* fees from live LCD simulations of each leg's exact transaction
+   (Hexxagon LCD, 2026-12-30): gas limit = simulated gas_used x 1.4,
+   fee = limit x 28.325 uluna (the kit gas price). Simulated
+   gas_used — TOM 2,043,585 · JERRY 2,043,680 · TomJerry 2,046,109
+   · SPIKE 2,058,728 · LUNC 829,570. The five fees total
+   357,754,435 uluna (357.754435 LUNC); they come out of the 2,000
+   LUNC in the tax wallet, and the per-holder LUNC amounts below
+   already have the total taken out (per-NFT LUNC = (2,000,000,000
+   - 357,754,435) / 60 floored = 27,370,759 uluna). */
+const TJ_LEGS = [
+  { id: 'tom',   label: 'TOM',      kind: 'cw20', gasLimit: '2861019', feeUluna: '81038363' },
+  { id: 'jerry', label: 'JERRY',    kind: 'cw20', gasLimit: '2861152', feeUluna: '81042130' },
+  { id: 'tj',    label: 'TomJerry', kind: 'cw20', gasLimit: '2864553', feeUluna: '81138463' },
+  { id: 'spike', label: 'SPIKE',    kind: 'cw20', gasLimit: '2882220', feeUluna: '81638881' },
+  { id: 'lunc',  label: 'LUNC',     kind: 'bank', gasLimit: '1161398', feeUluna: '32896598' },
+];
+const TJ_TOTAL_FEE_ULUNA = '357754435';
+const TJ_LUNC_START_ULUNA = '2000000000';
 const TJ_SEND_LIST = [
-  { addr: 'terra1s9pyxc9yjmtx8kfudm03hcwxslsd45adkgm4d9', nfts: 8, lunc: '219658050', tom: '879930270792', jerry: '1414890736464', tj: '14871759178592', spike: '167953520795568' },
-  { addr: 'terra1gm0kmywqdy5zu3pdfwvktfp98wu282363yq7as', nfts: 6, lunc: '164743538', tom: '659947703094', jerry: '1061168052348', tj: '11153819383944', spike: '125965140596676' },
-  { addr: 'terra1yzdn7a08wyvezwqr2l25dpgn5p9ea3r8vr4paq', nfts: 6, lunc: '164743538', tom: '659947703094', jerry: '1061168052348', tj: '11153819383944', spike: '125965140596676' },
-  { addr: 'terra1zg70ylpt09c2mz7w5xeff9m49wayvc4tsfgh6u', nfts: 5, lunc: '137286281', tom: '549956419245', jerry: '884306710290', tj: '9294849486620', spike: '104970950497230' },
-  { addr: 'terra184japx96stev0w6eqd7r80lak85m74tyhcfh0q', nfts: 5, lunc: '137286281', tom: '549956419245', jerry: '884306710290', tj: '9294849486620', spike: '104970950497230' },
-  { addr: 'terra1czzg8vqlf7cdwxkmdn9m94dcgq5wg2yefr63ry', nfts: 4, lunc: '109829025', tom: '439965135396', jerry: '707445368232', tj: '7435879589296', spike: '83976760397784' },
-  { addr: 'terra1exl6tuekq3xmz7muskxjpl35vhlv4pt7dyfqur', nfts: 3, lunc: '82371769', tom: '329973851547', jerry: '530584026174', tj: '5576909691972', spike: '62982570298338' },
-  { addr: 'terra1kur3cr4vask4lgs3tr4gww7lr0zvc944gjfcqc', nfts: 3, lunc: '82371769', tom: '329973851547', jerry: '530584026174', tj: '5576909691972', spike: '62982570298338' },
-  { addr: 'terra1r2w86sltj9vx8curzhlytsnfqa9wpfxn6xr8ud', nfts: 2, lunc: '54914512', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
-  { addr: 'terra1ujw30kn9l6np7qw9flws6u36ympl6mpdf2fce5', nfts: 2, lunc: '54914512', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
-  { addr: 'terra1zf23yzlxshw53gljj3g0hfrp80rsqehqv5zjhk', nfts: 2, lunc: '54914512', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
-  { addr: 'terra1glzgz2vc2m0vxz6sc3nrdtjr22vwj67fzwq09c', nfts: 2, lunc: '54914512', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
-  { addr: 'terra103n0qsl4mfvaea2kg7xqvx02wy4m7kcvvsw9va', nfts: 2, lunc: '54914512', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
-  { addr: 'terra16kwctv9ye5ztfa0wcpfh20q53gn5w7cjw4qy7y', nfts: 2, lunc: '54914512', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
-  { addr: 'terra1wz83ps8ky5tnt0jn5sf348kvxm42j8uwnn3h74', nfts: 2, lunc: '54914512', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
-  { addr: 'terra1esjldm40evm76vs8x2255k4cwhhxkesqsguenp', nfts: 1, lunc: '27457256', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' },
-  { addr: 'terra1c9xwzxtfs7s8yd4a2xypgv2mdvay62cql02f07', nfts: 1, lunc: '27457256', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' },
-  { addr: 'terra1cm9v57jr0pz2vf9fe0e8hhk7ws3wg354mkervf', nfts: 1, lunc: '27457256', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' },
-  { addr: 'terra17md5k9qp2j48aczqpk0zdpxekc53ma6c2nf9uz', nfts: 1, lunc: '27457256', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' },
-  { addr: 'terra14t35sq909x2khre3tgq00ay45sfg0n58v6vg8a', nfts: 1, lunc: '27457256', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' },
-  { addr: 'terra1ru0sxnm523egng8k90fa6lk6kavewwtfgv5l0c', nfts: 1, lunc: '27457256', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' }
+  { addr: 'terra1s9pyxc9yjmtx8kfudm03hcwxslsd45adkgm4d9', nfts: 8, lunc: '218966072', tom: '879930270792', jerry: '1414890736464', tj: '14871759178592', spike: '167953520795568' },
+  { addr: 'terra1gm0kmywqdy5zu3pdfwvktfp98wu282363yq7as', nfts: 6, lunc: '164224554', tom: '659947703094', jerry: '1061168052348', tj: '11153819383944', spike: '125965140596676' },
+  { addr: 'terra1yzdn7a08wyvezwqr2l25dpgn5p9ea3r8vr4paq', nfts: 6, lunc: '164224554', tom: '659947703094', jerry: '1061168052348', tj: '11153819383944', spike: '125965140596676' },
+  { addr: 'terra1zg70ylpt09c2mz7w5xeff9m49wayvc4tsfgh6u', nfts: 5, lunc: '136853795', tom: '549956419245', jerry: '884306710290', tj: '9294849486620', spike: '104970950497230' },
+  { addr: 'terra184japx96stev0w6eqd7r80lak85m74tyhcfh0q', nfts: 5, lunc: '136853795', tom: '549956419245', jerry: '884306710290', tj: '9294849486620', spike: '104970950497230' },
+  { addr: 'terra1czzg8vqlf7cdwxkmdn9m94dcgq5wg2yefr63ry', nfts: 4, lunc: '109483036', tom: '439965135396', jerry: '707445368232', tj: '7435879589296', spike: '83976760397784' },
+  { addr: 'terra1exl6tuekq3xmz7muskxjpl35vhlv4pt7dyfqur', nfts: 3, lunc: '82112277', tom: '329973851547', jerry: '530584026174', tj: '5576909691972', spike: '62982570298338' },
+  { addr: 'terra1kur3cr4vask4lgs3tr4gww7lr0zvc944gjfcqc', nfts: 3, lunc: '82112277', tom: '329973851547', jerry: '530584026174', tj: '5576909691972', spike: '62982570298338' },
+  { addr: 'terra1r2w86sltj9vx8curzhlytsnfqa9wpfxn6xr8ud', nfts: 2, lunc: '54741518', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
+  { addr: 'terra1ujw30kn9l6np7qw9flws6u36ympl6mpdf2fce5', nfts: 2, lunc: '54741518', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
+  { addr: 'terra1zf23yzlxshw53gljj3g0hfrp80rsqehqv5zjhk', nfts: 2, lunc: '54741518', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
+  { addr: 'terra1glzgz2vc2m0vxz6sc3nrdtjr22vwj67fzwq09c', nfts: 2, lunc: '54741518', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
+  { addr: 'terra103n0qsl4mfvaea2kg7xqvx02wy4m7kcvvsw9va', nfts: 2, lunc: '54741518', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
+  { addr: 'terra16kwctv9ye5ztfa0wcpfh20q53gn5w7cjw4qy7y', nfts: 2, lunc: '54741518', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
+  { addr: 'terra1wz83ps8ky5tnt0jn5sf348kvxm42j8uwnn3h74', nfts: 2, lunc: '54741518', tom: '219982567698', jerry: '353722684116', tj: '3717939794648', spike: '41988380198892' },
+  { addr: 'terra1esjldm40evm76vs8x2255k4cwhhxkesqsguenp', nfts: 1, lunc: '27370759', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' },
+  { addr: 'terra1c9xwzxtfs7s8yd4a2xypgv2mdvay62cql02f07', nfts: 1, lunc: '27370759', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' },
+  { addr: 'terra1cm9v57jr0pz2vf9fe0e8hhk7ws3wg354mkervf', nfts: 1, lunc: '27370759', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' },
+  { addr: 'terra17md5k9qp2j48aczqpk0zdpxekc53ma6c2nf9uz', nfts: 1, lunc: '27370759', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' },
+  { addr: 'terra14t35sq909x2khre3tgq00ay45sfg0n58v6vg8a', nfts: 1, lunc: '27370759', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' },
+  { addr: 'terra1ru0sxnm523egng8k90fa6lk6kavewwtfgv5l0c', nfts: 1, lunc: '27370759', tom: '109991283849', jerry: '176861342058', tj: '1858969897324', spike: '20994190099446' }
 ];
 const GD_RPC = 'https://terra-classic-rpc.publicnode.com';
 let fa2DashWc = null;   /* retained LUNCDash WC connector (the DEX keeps the same handle for its amino sign path) */
@@ -824,15 +840,14 @@ try { kitBootFlow(); } catch (e) {}
 try { gdLuncDashRestore(); } catch (e) {}
 
 
-/* ================= AIRDROP — the one-transaction send =================
-   ONE transaction, ONE signature: for each of the 21 holders, four
-   CW20 transfers (TOM, JERRY, TomJerry, SPIKE — plain `transfer`,
-   which the tokens' tax map rates at 0% for wallet-to-wallet) plus
-   one LUNC bank send = 105 messages, all-or-nothing. The fee is
-   the simulated fee with margin, baked in above; it comes out of
-   the same wallet, and the LUNC amounts in TJ_SEND_LIST already
-   leave it behind. Keplr / Galaxy sign direct; LUNCDash signs
-   amino over its WalletConnect connector (the kit pattern). */
+/* ================= AIRDROP — the five-leg send =================
+   FIVE transactions, one per asset, ONE signature each: TOM,
+   JERRY, TomJerry and SPIKE legs carry 21 CW20 transfers apiece
+   (plain `transfer`, which the tokens' tax map rates at 0% for
+   wallet-to-wallet); the LUNC leg carries 21 bank sends. Each leg
+   has its own simulated fee (TJ_LEGS). The memo rides on every
+   leg. Keplr / Galaxy sign direct; LUNCDash signs amino over its
+   WalletConnect connector (the kit pattern). */
 let lpCwPromise = null;
 function lpLoadCw(){
   if (!lpCwPromise){
@@ -841,24 +856,31 @@ function lpLoadCw(){
   }
   return lpCwPromise;
 }
-function tjBuildMsgs(){
+function tjLegDef(legId){ for (const L of TJ_LEGS) if (L.id === legId) return L; return null; }
+function tjBuildLegMsgs(legId){
   const enc = (o) => new TextEncoder().encode(JSON.stringify(o));
   const msgs = [];
-  for (const r of TJ_SEND_LIST){
-    for (const t of TJ_TOKEN_ORDER){
-      msgs.push({ typeUrl: '/cosmwasm.wasm.v1.MsgExecuteContract',
-        value: { sender: TAX_WALLET, contract: TJ_TOKENS[t], msg: enc({ transfer: { recipient: r.addr, amount: r[t] } }), funds: [] } });
+  if (legId === 'lunc'){
+    for (const r of TJ_SEND_LIST){
+      msgs.push({ typeUrl: '/cosmos.bank.v1beta1.MsgSend',
+        value: { fromAddress: TAX_WALLET, toAddress: r.addr, amount: [{ denom: 'uluna', amount: r.lunc }] } });
     }
-    msgs.push({ typeUrl: '/cosmos.bank.v1beta1.MsgSend',
-      value: { fromAddress: TAX_WALLET, toAddress: r.addr, amount: [{ denom: 'uluna', amount: r.lunc }] } });
+    return msgs;
+  }
+  const contract = TJ_TOKENS[legId];
+  for (const r of TJ_SEND_LIST){
+    msgs.push({ typeUrl: '/cosmwasm.wasm.v1.MsgExecuteContract',
+      value: { sender: TAX_WALLET, contract, msg: enc({ transfer: { recipient: r.addr, amount: r[legId] } }), funds: [] } });
   }
   return msgs;
 }
-async function tjSendAirdrop(memo) {
+async function tjSendLeg(legId, memo) {
   if (!gdWalletConnected || !gdWallet) throw new Error('Connect your wallet first.');
   if (gdWallet !== TAX_WALLET) throw new Error('Wrong wallet — this page only sends from the Tom & Jerry tax wallet.');
-  const msgs = tjBuildMsgs();
-  const fee = { amount: [{ denom: 'uluna', amount: TJ_FEE_ULUNA }], gas: TJ_GAS_LIMIT };
+  const leg = tjLegDef(legId);
+  if (!leg) throw new Error('Unknown send leg.');
+  const msgs = tjBuildLegMsgs(legId);
+  const fee = { amount: [{ denom: 'uluna', amount: leg.feeUluna }], gas: leg.gasLimit };
   const cw = await lpLoadCw();
   const libs = await loadKitLibs();
   const gasPrice = libs.cosmjs.GasPrice.fromString(GD_GAS_PRICE + 'uluna');
@@ -901,8 +923,20 @@ async function tjSendAirdrop(memo) {
     const client = await cw.SigningCosmWasmClient.connectWithSigner(GD_RPC, signer, { gasPrice });
     delivered = await client.signAndBroadcast(gdWallet, msgs, fee, memo);
   }
-  if (delivered.code) throw new Error('The send failed on-chain (code ' + delivered.code + (delivered.rawLog ? ': ' + String(delivered.rawLog).slice(0, 160) : '') + '). Nothing was delivered.');
+  if (delivered.code) throw new Error('This send failed on-chain (code ' + delivered.code + (delivered.rawLog ? ': ' + String(delivered.rawLog).slice(0, 160) : '') + '). That token was not delivered.');
   return { transactionHash: delivered.transactionHash };
+}
+/* read a broadcast transaction back from the LCD so the glue can
+   confirm a leg on chain before it marks the leg done. */
+async function tjFetchTx(hash){
+  try {
+    const r = await fetch(GD_LCD + '/cosmos/tx/v1beta1/txs/' + hash);
+    if (!r.ok) return { found: false };
+    const j = await r.json();
+    const resp = j && j.tx_response;
+    if (!resp || !resp.txhash) return { found: false };
+    return { found: true, code: resp.code || 0, height: String(resp.height || '') };
+  } catch (e) { return { found: false }; }
 }
 
 /* ---- panel wiring (connect rows) ---- */
@@ -916,9 +950,11 @@ window.__tjwallet = {
   taxWallet: TAX_WALLET,
   tokens: TJ_TOKENS,
   sendList: TJ_SEND_LIST,
-  feeUluna: TJ_FEE_ULUNA,
-  gasLimit: TJ_GAS_LIMIT,
+  legs: TJ_LEGS,
+  totalFeeUluna: TJ_TOTAL_FEE_ULUNA,
+  luncStartUluna: TJ_LUNC_START_ULUNA,
   state: () => ({ addr: gdWallet, connected: gdWalletConnected, via: gdWalletVia, balances: lpState }),
-  send: tjSendAirdrop,
+  sendLeg: tjSendLeg,
+  fetchTx: tjFetchTx,
   refresh: () => { if (gdWallet) return gdApplyWallet(gdWallet, gdWalletConnected, gdWalletVia); },
 };
