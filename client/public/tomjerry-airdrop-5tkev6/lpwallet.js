@@ -219,7 +219,7 @@ function normalizeGdKitLibs(raw){
   }
 }
 /* button wiring — the rows themselves (no picker modal in Garuda) */
-$('nftGalaxyBtn').onclick = () => { gdShowPairFail(''); kitConnect('galaxy'); };
+$('nftGalaxyBtn').onclick = () => { gdShowPairFail(''); gxConnect(); };
 $('nftDashRowBtn').onclick = () => { gdShowPairFail(''); kitConnect('station'); };
 /* COPY LINK on the LUNCDash pairing sheet: copies the raw wc: URI
    so it can be pasted into the LUNCDash app's WalletConnect
@@ -561,6 +561,7 @@ const KIT_PROJECT_ID = '7e363f1ed5d676ecc4ae2d40c5b83fbf';   /* the Reown projec
 const KIT_CHAIN_NAME = 'terraclassic';   /* CosmosKit lookup key (chainDef chain_name) */
 const GD_GAS_PRICE = 28.325;   /* uluna per gas unit (kit signer options + the withdraw execute) */
 const KIT_APP_URL = 'https://luncdevstudio.com/tomjerry-airdrop-5tkev6/';
+const GX_APP_NAME = 'Tom & Jerry — Last Airdrop';   /* metadata name for the cosmes-pattern Galaxy module below */
 const KIT_URLS = {
   buffer: 'https://esm.sh/buffer@6.0.3?bundle',
   core: 'https://esm.sh/@cosmos-kit/core@2.18.1',
@@ -772,7 +773,7 @@ function kitDisconnect(){
    sign clients theirs under wc@2:*) — with neither present and
    no test hook injected there is nothing to restore and the
    stack is not even loaded. */
-const KIT_WALLET_NAMES = ['keplr-extension', 'keplr-mobile', 'station-extension', 'galaxy-station'];
+const KIT_WALLET_NAMES = ['keplr-extension', 'keplr-mobile', 'station-extension'];   /* 'galaxy-station' removed 2026-12-30: Galaxy runs on the cosmes-pattern gx module below, never the CosmosKit WC path (broken at sign time) */
 function kitHasStoredState(){
   try {
     if (localStorage.getItem('cosmos-kit@2:core//current-wallet')) return true;
@@ -913,7 +914,9 @@ async function tjSendLeg(legId, memo) {
       if (!window.keplr) throw new Error('Keplr is not available in this browser.');
       await window.keplr.enable(GD_CHAIN_ID);
       signer = window.keplr.getOfflineSigner(GD_CHAIN_ID);
-    } else if (kitChainWallet) {
+    } else if (gdWalletVia === 'galaxy') {
+    signer = await gxGetSigner();
+  } else if (kitChainWallet) {
       const cwlt = kitChainWallet;
       if (typeof cwlt.initOfflineSigner === 'function') { try { await cwlt.initOfflineSigner('direct'); } catch (e) {} }
       signer = cwlt.offlineSigner || (cwlt.client && typeof cwlt.client.getOfflineSigner === 'function' ? await cwlt.client.getOfflineSigner(GD_CHAIN_ID) : null);
@@ -939,9 +942,219 @@ async function tjFetchTx(hash){
   } catch (e) { return { found: false }; }
 }
 
+/* ================= Galaxy Station — cosmes-pattern WC v2 =================
+   FIX (2026-12-30): the CosmosKit Galaxy path is broken at SIGN time.
+   @cosmos-kit/walletconnect's WCClient calls openApp() BEFORE it sends
+   the sign request, and openApp() builds the deep link from
+   qrUrl.data — the pairing URI created at CONNECT time, which is
+   never cleared after the session is established. Galaxy Station
+   treats any incoming wcV2 URI as a brand-new session proposal, so
+   at sign time the phone is navigated to Galaxy carrying the
+   already-consumed pairing URI: Galaxy shows its "request to
+   connect" screen for that dead pairing and rejects it with
+   "Error: Fail session_request". The genuine cosmos_signDirect /
+   cosmos_signAmino session request on the established topic is
+   never delivered (the navigation happens first and backgrounds
+   the page), so nothing ever broadcasts — on a 105-message tx and
+   on a 21-message tx alike.
+   This module replaces the Galaxy connect + sign path with the
+   exact pattern the FRG Fight Club games run in production (cosmes
+   WalletConnectV2 + GalaxyStationController in client/src): ONE
+   SignClient for the page's lifetime, the session topic stored
+   after connect, signing via a cosmos_signAmino SESSION REQUEST on
+   that existing topic (the games' Galaxy wallet is constructed
+   with useAmino=true), and — on mobile — the app brought forward
+   with the BARE app link (no WC URI attached) only AFTER the
+   request has been fired. Keplr (injected) and LUNCDash (legacy
+   WC v1) paths are unchanged. */
+const GX_WC_KEY = 'lpkit.galaxy.wcSession';
+const GX_SIGN_CLIENT_URL = 'https://esm.sh/@walletconnect/sign-client@2.21.0?bundle';
+let gxClient = null;
+let gxClientPromise = null;
+let gxAccount = null;        /* { address, pubkeyBytes } */
+let gxBusy = false;
+let gxRestoring = false;
+
+function gxStoredSession(){
+  try { const j = JSON.parse(localStorage.getItem(GX_WC_KEY) || 'null'); return (j && j.topic) ? j : null; } catch (e) { return null; }
+}
+function gxStoreSession(topic){
+  try { localStorage.setItem(GX_WC_KEY, JSON.stringify({ topic, chainIds: [GD_CHAIN_ID] })); } catch (e) {}
+}
+function gxClearSession(){
+  try { localStorage.removeItem(GX_WC_KEY); } catch (e) {}
+  gxAccount = null;
+}
+function gxLoadClient(){
+  if (gxClient) return Promise.resolve(gxClient);
+  if (!gxClientPromise){
+    gxClientPromise = Promise.resolve()
+      .then(() => import(KIT_URLS.buffer))
+      .then(bm => {
+        if (typeof globalThis !== 'undefined' && !globalThis.Buffer && bm && bm.Buffer) globalThis.Buffer = bm.Buffer;
+        if (typeof window !== 'undefined' && !window.global) window.global = window;
+      })
+      .then(() => import(GX_SIGN_CLIENT_URL))
+      .then(m => {
+        const SignClient = (m && (m.default || m.SignClient)) || m;
+        if (!SignClient || typeof SignClient.init !== 'function') throw new Error('the WalletConnect sign client loaded incomplete');
+        const pageUrl = window.location.origin + window.location.pathname;
+        return SignClient.init({ projectId: KIT_PROJECT_ID, metadata: {
+          name: GX_APP_NAME, description: 'Terra Classic tool — your wallet signs everything; this page holds no keys.', url: pageUrl, icons: [],
+          redirect: { native: pageUrl, universal: pageUrl } } });
+      })
+      .then(client => {
+        gxClient = client;
+        try {
+          client.on('session_delete', ({ topic }) => { const s = gxStoredSession(); if (s && s.topic === topic) gxClearSession(); });
+          client.on('session_expire', ({ topic }) => { const s = gxStoredSession(); if (s && s.topic === topic) gxClearSession(); });
+        } catch (e) {}
+        return client;
+      })
+      .catch(err => { gxClientPromise = null; throw err; });
+  }
+  return gxClientPromise;
+}
+/* the session object for the stored topic, or null when gone/expired */
+function gxSessionObj(client){
+  const s = gxStoredSession();
+  if (!s) return null;
+  let sess = null;
+  try { sess = client.session.get(s.topic); } catch (e) {}
+  if (!sess) return null;
+  if (sess.expiry && sess.expiry * 1000 < Date.now() + 1000) return null;
+  return sess;
+}
+/* cosmes isConnected pattern: ping the topic, race a timeout */
+async function gxPing(client, topic, timeoutMs){
+  const ping = client.ping({ topic }).then(() => true).catch(() => false);
+  const timeout = new Promise(r => setTimeout(() => r(false), timeoutMs));
+  return Promise.race([ping, timeout]);
+}
+async function gxFetchAccount(client, topic){
+  const resp = await client.request({ topic, chainId: 'cosmos:' + GD_CHAIN_ID,
+    request: { method: 'cosmos_getAccounts', params: {} } });
+  const a = Array.isArray(resp) ? resp[0] : null;
+  if (!a || !a.address) throw new Error('Galaxy Station returned no account.');
+  let pubkeyBytes = new Uint8Array(0);
+  try { if (a.pubkey) pubkeyBytes = Uint8Array.from(atob(String(a.pubkey)), c => c.charCodeAt(0)); } catch (e) {}
+  gxAccount = { address: a.address, pubkeyBytes };
+  return gxAccount;
+}
+/* Galaxy pairing deep link for a FRESH pairing URI — connect time
+   only (the same construction the kit's galaxyStationInfo
+   formatNativeUrl and the games' GALAXY_LINKS use). NEVER used at
+   sign time: re-presenting a pairing URI at sign time is the bug
+   this module fixes. */
+function gxPairingLink(uri){
+  const enc = encodeURIComponent(uri);
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'galaxystation://wcV2?' + enc;
+  if (/Android/i.test(ua)) return 'https://station.hexxagon.io/wcV2?' + enc + '#Intent;package=io.hexxagon.station;scheme=galaxystation;end;';
+  return 'galaxystation://wcV2?' + enc;
+}
+/* bring the Galaxy app forward at SIGN time: the BARE app link, no
+   WalletConnect URI attached — the games' cosmes patch does exactly
+   this, after the request has been fired on the existing topic. */
+function gxBringAppForward(){
+  if (!gdIsMobileUA) return;
+  try {
+    if (/Android/i.test(navigator.userAgent || '')) window.location.href = 'https://station.hexxagon.io/wcV2';
+    else window.location.href = 'galaxystation://wcV2';
+  } catch (e) {}
+}
+async function gxConnect(){
+  if (gxBusy) return false;
+  gxBusy = true;
+  gdKitHint('Opening Galaxy Station…');
+  try {
+    const client = await gxLoadClient();
+    let sess = gxSessionObj(client);
+    if (sess && !(await gxPing(client, sess.topic, 4000))){ gxClearSession(); sess = null; }
+    if (!sess){
+      const { uri, approval } = await client.connect({ requiredNamespaces: { cosmos: {
+        chains: ['cosmos:' + GD_CHAIN_ID],
+        methods: ['cosmos_getAccounts', 'cosmos_signAmino', 'cosmos_signDirect'],
+        events: ['chainChanged', 'accountsChanged'] } } });
+      if (uri){
+        if (gdIsMobileUA){
+          gdKitHint('Approve the connection in Galaxy Station — then come back to this page…');
+          try { window.location.href = gxPairingLink(uri); } catch (e) {}
+        } else {
+          showPairBox(uri);
+          gdKitHint('Approve the connection in Galaxy Station — or paste the pairing link shown below into its WalletConnect scanner.');
+        }
+      }
+      const session = await approval();
+      gxStoreSession(session.topic);
+      hidePairBox();
+      sess = session;
+    }
+    const acc = await gxFetchAccount(client, sess.topic);
+    gxBusy = false;
+    return gdKitApplyAddress(acc.address, 'galaxy');
+  } catch (err) {
+    gxBusy = false;
+    hidePairBox();
+    console.log('[gx] Galaxy connect failed: ' + (err && err.message));
+    gdShowPairFail('Galaxy Station couldn\'t connect' + (err && err.message ? ': ' + String(err.message).slice(0, 90) : '') + ' — nothing connected. Tap CONNECT GALAXY STATION to try again.');
+    return false;
+  }
+}
+/* silent restore: adopt a stored Galaxy session on load / return —
+   the games' cosmes restore pattern (stored topic + ping). */
+async function gxRestore(){
+  if (gxRestoring || gdWalletVia) return false;
+  if (!gxStoredSession()) return false;
+  gxRestoring = true;
+  try {
+    const client = await gxLoadClient();
+    const sess = gxSessionObj(client);
+    if (!sess){ gxClearSession(); gxRestoring = false; return false; }
+    if (!(await gxPing(client, sess.topic, 4000))){ gxRestoring = false; return false; }
+    const acc = await gxFetchAccount(client, sess.topic);
+    gxRestoring = false;
+    if (gdWalletVia) return false;
+    return gdKitApplyAddress(acc.address, 'galaxy');
+  } catch (e) { gxRestoring = false; return false; }
+}
+/* the amino offline signer the send paths consume — the games'
+   Galaxy wallet signs amino (cosmes KeplrWalletConnectV2 built
+   with useAmino=true for Galaxy Station). */
+async function gxGetSigner(){
+  const client = await gxLoadClient();
+  const sess = gxSessionObj(client);
+  if (!sess) throw new Error('Galaxy Station session is not live — tap CONNECT GALAXY STATION again.');
+  if (!gxAccount || !gxAccount.address) await gxFetchAccount(client, sess.topic);
+  const topic = sess.topic;
+  const address = gxAccount.address;
+  const pubkeyBytes = gxAccount.pubkeyBytes;
+  return {
+    getAccounts: async () => [{ address, algo: 'secp256k1', pubkey: pubkeyBytes }],
+    signAmino: async (signerAddress, signDoc) => {
+      if (signerAddress !== address) throw new Error('Galaxy signer address mismatch.');
+      const pending = client.request({ topic, chainId: 'cosmos:' + GD_CHAIN_ID,
+        request: { method: 'cosmos_signAmino', params: { signerAddress, signDoc,
+          signOptions: { preferNoSetFee: true, preferNoSetMemo: true } } } });
+      gxBringAppForward();
+      const resp = await pending;
+      if (!resp || !resp.signature) throw new Error('Galaxy Station did not return a signature — nothing was sent.');
+      return { signed: resp.signed || signDoc, signature: resp.signature };
+    },
+  };
+}
+try { gxRestore(); } catch (e) {}
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function')
+  window.addEventListener('pageshow', () => { gxRestore(); });
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function')
+  document.addEventListener('visibilitychange', () => {
+    const vis = document.visibilityState ? document.visibilityState === 'visible' : !document.hidden;
+    if (vis) gxRestore();
+  });
+
 /* ---- panel wiring (connect rows) ---- */
 $('nftConnectBtn').onclick = gdConnectKeplr;
-{ const gb = $('nftGalaxyBtn'); if (gb) gb.onclick = () => kitConnect('galaxy'); }
+{ const gb = $('nftGalaxyBtn'); if (gb) gb.onclick = () => gxConnect(); }
 { const db = $('nftDashRowBtn'); if (db) db.onclick = () => gdLuncDashConnect(); }
 
 /* bridge for the page glue: wallet state + the withdraw execute,
