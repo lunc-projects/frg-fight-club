@@ -29,7 +29,7 @@
              linear-gradient(180deg, #2c3c34 0%, #22301f 46%, #18251a 78%, #0f1a10 100%); }
   #stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 9.5%; height: 2px;
                   background: rgba(174,234,0,.18); }
-  .fighter { position: absolute; bottom: 10%; z-index: 2; will-change: transform; }
+  .fighter { position: absolute; bottom: 10%; z-index: 2; will-change: transform; transition: transform .38s ease; }
   .fighter .bob { will-change: transform; }
   .fighter.idle .bob { animation: breathe 2.6s ease-in-out infinite; }
   @keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.018); } }
@@ -244,6 +244,9 @@ function play(S, f, m){
   const meta = MAN.fighters[f].moves[m];
   if (!meta) return;
   S.move = m; S.fighter = f; S.frame = -1; S.t0 = performance.now();
+  const lg = m === 'especial' ? 100 : 0;
+  if (S === S1) lunge1 = lg; else lunge2 = -lg;
+  applyPos();
   S.speed = speedFor(f, m, meta); S.impactDone = false; S.down = false;
   S.el = (S === S1 ? p1el : p2el); S.el.classList.remove('idle');
 }
@@ -306,13 +309,13 @@ function aiTick(now){
   if (now < aiNext || S2.move) return;
   aiNext = now + 1000 + Math.random() * 900;
   if (!aiRange()){
-    if (Math.random() < 0.85){ p2x = Math.max(-150, p2x - 26); p2el.style.transform = `translateX(${p2x}px)`; }
+    if (Math.random() < 0.85){ p2x = Math.max(-150, p2x - 26); applyPos(); }
     return;
   }
   const strikes = ['punetazo', 'patada', 'especial'].filter(m => F2.moves[m]);
   const r = Math.random();
   if (strikes.length && r < 0.75) play(S2, f2, strikes[Math.floor(Math.random() * strikes.length)]);
-  else if (r < 0.88){ p2x = Math.min(60, p2x + 26); p2el.style.transform = `translateX(${p2x}px)`; }
+  else if (r < 0.88){ p2x = Math.min(60, p2x + 26); applyPos(); }
 }
 function tick(now){
   aiTick(now);
@@ -342,6 +345,8 @@ function tick(now){
       if (el * 1000 > (meta.frames / fpsFor(S.fighter)) * 1000 + hold){
         const wasFall = S.move === 'caida';
         S.move = null;
+        if (S === S1) lunge1 = 0; else lunge2 = 0;
+        applyPos();
         idleSide(S, S === S1 ? fighter : p2f());
         if (S === S1 && !wasFall) curDesc = 'En guardia';
         if (S === S1 && wasFall) curDesc = 'Se levanta';
@@ -411,10 +416,15 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
   }
 });
+let lunge1 = 0, lunge2 = 0;
+function applyPos(){
+  p1el.style.transform = `translateX(${p1x + lunge1}px)`;
+  p2el.style.transform = `translateX(${p2x + lunge2}px)`;
+}
 function stepMove(dir){
   p1x += dir * 26;
   p1x = Math.max(-60, Math.min(150, p1x));
-  p1el.style.transform = `translateX(${p1x}px)`;
+  applyPos();
   $('optrange').checked = p1x > -40;
   updateReadout();
 }
