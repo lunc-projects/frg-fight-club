@@ -95,6 +95,7 @@
     <button id="adv-mirror" class="on">🪞 Compañero espejo</button>
     <button id="adv-hueso1">💀 Hueso №1</button>
     <button id="adv-hueso2">💀 Hueso №2</button>
+    <button id="adv-hueso3">💀 Hueso №3</button>
   </div>
   <div class="panel" id="advAtk" hidden>
     <h3 id="advAtkTitle">💀 El Hueso №1 ataca — tu rana reacciona</h3>
@@ -157,7 +158,8 @@ const LABELS = {
   espada:  { punetazo:'⚔️ Estocada', patada:'🦵 Patada parada', especial:'👅 Lengüetazo' },
   orbit:   { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo (visor)' },
   hueso1:  { punetazo:'🩸 Zarpazo', patada:'🦵 Patada', especial:'👅 Lengüetazo' },
-  hueso2:  { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo' }
+  hueso2:  { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo' },
+  hueso3:  { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo' }
 };
 const PREVIEWS = {
   hueso1: { name: '💀 Hueso №1', src: 'stills/hueso1.webp', ar: 0.9774 },
@@ -364,7 +366,7 @@ function setFighter(f){
   if (adversary !== 'mirror'){
     img2.style.filter = 'none';
     p2el.classList.add('prev');
-    $('tag2').textContent = (adversary === 'hueso1' ? '💀 Hueso №1' : '💀 Hueso №2') + ' — ⚔️ ADVERSARIO';
+    $('tag2').textContent = ADV_NAMES[adversary] + ' — ⚔️ ADVERSARIO';
   }
   layout(); idleAll(); curDesc = 'En guardia'; updateReadout();
 }
@@ -411,12 +413,13 @@ function setPreview(key){
 }
 document.querySelectorAll('[data-prev]').forEach(b =>
   b.addEventListener('click', () => setPreview(b.dataset.prev)));
-const ADV_NAMES = { hueso1: '💀 Hueso №1', hueso2: '💀 Hueso №2' };
+const ADV_NAMES = { hueso1: '💀 Hueso №1', hueso2: '💀 Hueso №2', hueso3: '💀 Hueso №3' };
 function setAdversary(a){
   adversary = a;
   $('adv-mirror').classList.toggle('on', a === 'mirror');
   $('adv-hueso1').classList.toggle('on', a === 'hueso1');
   $('adv-hueso2').classList.toggle('on', a === 'hueso2');
+  $('adv-hueso3').classList.toggle('on', a === 'hueso3');
   $('advAtk').hidden = a === 'mirror';
   if (a !== 'mirror'){
     $('advAtkTitle').textContent = ADV_NAMES[a] + ' ataca — tu rana reacciona';
@@ -433,6 +436,7 @@ function setAdversary(a){
 $('adv-mirror').addEventListener('click', () => setAdversary('mirror'));
 $('adv-hueso1').addEventListener('click', () => setAdversary('hueso1'));
 $('adv-hueso2').addEventListener('click', () => setAdversary('hueso2'));
+$('adv-hueso3').addEventListener('click', () => setAdversary('hueso3'));
 function advStrike(m){
   if (!MAN || preview || adversary === 'mirror') return;
   lastInputT = performance.now(); latencyMs = null;
