@@ -274,30 +274,49 @@ async function poolMap(items, n, fn) {
   return out;
 }
 
+/* The factory's own pairs listing only ever returns its first page
+   (it ignores start_after), so the full set is enumerated from the
+   chain itself: every contract running the pair code, filtered to
+   the ones this factory created, merged with the factory listing. */
+async function enumeratePairAddrs() {
+  const addrs = new Map();
+  try {
+    const data = await smart(FACTORY, { pairs: { limit: 30 } });
+    ((data && data.pairs) || []).forEach(p => addrs.set(p.contract, [p.asset1, p.asset2]));
+  } catch (e) {}
+  try {
+    let key = null, guard = 0;
+    const all = [];
+    while (guard++ < 12) {
+      let url = LCD + '/cosmwasm/wasm/v1/code/' + PAIR_CODE + '/contracts?pagination.limit=100';
+      if (key) url += '&pagination.key=' + encodeURIComponent(key);
+      const j = await jget(url);
+      (j.contracts || []).forEach(a => all.push(a));
+      key = j.pagination && j.pagination.next_key;
+      if (!key) break;
+    }
+    await poolMap(all, 4, async (a) => {
+      if (addrs.has(a)) return;
+      try { const ci = await cinfo(a); if (ci.creator === FACTORY) addrs.set(a, null); } catch (e) {}
+    });
+  } catch (e) {}
+  return [...addrs.entries()].map(([contract, assets]) => ({ contract, assets }));
+}
+
 async function loadMarkets() {
   const body = $('mktBody');
-  let pairs = [], startAfter = null, guard = 0;
-  while (guard++ < 60) {
-    const q = { pairs: { limit: 30 } };
-    if (startAfter) q.pairs.start_after = startAfter;
-    const data = await smart(FACTORY, q);
-    const batch = (data && data.pairs) || [];
-    if (!batch.length) break;
-    const fresh = batch.filter(p => !pairs.some(x => x.contract === p.contract));
-    if (!fresh.length) break;
-    pairs = pairs.concat(fresh);
-    const last = batch[batch.length - 1];
-    startAfter = [last.asset1, last.asset2];
-    if (batch.length < 10) break;
-  }
+  const pairs = await enumeratePairAddrs();
   if (!pairs.length) { body.innerHTML = '<tr><td colspan="4" class="muted">No pools answered from the chain right now — reload to try again.</td></tr>'; return; }
 
   await poolMap(pairs, 4, async (p) => {
     try {
       const pool = await smart(p.contract, { pool: {} });
-      const [m1, m2] = await Promise.all([assetMeta(p.asset1), assetMeta(p.asset2)]);
+      const a1 = pool.asset1 || (p.assets && p.assets[0]);
+      const a2 = pool.asset2 || (p.assets && p.assets[1]);
+      if (!a1 || !a2) return;
+      const [m1, m2] = await Promise.all([assetMeta(a1), assetMeta(a2)]);
       markets.push({
-        pair: p.contract, rawA: [p.asset1, p.asset2], a: [m1, m2],
+        pair: p.contract, rawA: [a1, a2], a: [m1, m2],
         r: [String(pool.reserve1 || '0'), String(pool.reserve2 || '0')],
         lp: pool.liquidity_token || '', shield: { state: 'wait' },
       });
