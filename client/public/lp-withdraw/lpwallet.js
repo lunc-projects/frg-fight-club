@@ -9,6 +9,28 @@
    Keplr/Galaxy, terra_signAmino for LUNCDash). This page holds NO
    keys — the connected wallet signs everything.
    ===================================================================== */
+/* one-time stale-session sweep (2026-12-30 fee-fix build): Galaxy
+   sessions created by the pre-fix kit versions (the CosmosKit WC
+   path, and gx pairings made before this build) can hold dead
+   topics that a restore would try to resurrect — Galaxy answers
+   those with 'Fail session_request'. On first load of this build,
+   drop the WalletConnect v2 storage and the gx session key so the
+   next Galaxy connect pairs fresh. The LUNCDash legacy session
+   ('walletconnect' + 'cosmes.wallet.luncdash.wcSession') and this
+   page's own progress records are deliberately NOT touched. */
+(function(){
+  try {
+    if (localStorage.getItem('lpkit.sweep.20261230b')) return;
+    const drop = [];
+    for (let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (k.indexOf('wc@2:') === 0 || k.indexOf('cosmoskit') === 0 || k.indexOf('@cosmos-kit') === 0 || k === 'lpkit.galaxy.wcSession') drop.push(k);
+    }
+    for (const k of drop) localStorage.removeItem(k);
+    localStorage.setItem('lpkit.sweep.20261230b', '1');
+  } catch (e) {}
+})();
 const LP_PAIR = 'terra1a63458gqlpsj5pza0csr09230cljc74acygxhf04lys05nryepeqv67uzp';
 const LP_TOKEN = 'terra1j70zrpfwv7a3hp02589f9lc5es0z60mry3zqxf799vx9vlanhhlsvl6jqf';
 const LP_FRG = 'terra14rfnhc2aru7jp304lht3yf903necsnrt4cxd464cftsfcksw0rtsgundnt';
@@ -503,6 +525,22 @@ function galaxyKitFrom(wc){
 const KIT_PROJECT_ID = '7e363f1ed5d676ecc4ae2d40c5b83fbf';   /* the Reown project id the owner's other apps use */
 const KIT_CHAIN_NAME = 'terraclassic';   /* CosmosKit lookup key (chainDef chain_name) */
 const GD_GAS_PRICE = 28.325;   /* uluna per gas unit (kit signer options + the withdraw execute) */
+/* fee buffer (2026-12-30): a node's required fee is ceil(gas x min
+   gas price) — a fee computed at exactly that line can land 1 uluna
+   short and be rejected at broadcast (observed live on the Tom &
+   Jerry airdrop page: code 13, short by exactly 1 uluna), and any
+   gas-price wobble breaks it the same way. Every explicit fee in
+   this kit is therefore bumped x1.05 and rounded UP to the next
+   whole LUNC (lpBufferedFeeAmount). 'auto' fees are priced off
+   GD_FEE_GAS_PRICE (the same +5%) at the signing client instead —
+   cosmjs already ceils its 'auto' fee math, the bump covers the
+   price side. */
+const GD_FEE_GAS_PRICE = (GD_GAS_PRICE * 1.05).toFixed(5);
+function lpBufferedFeeAmount(gas){
+  const base = Math.ceil(Number(gas) * GD_GAS_PRICE);
+  return String(Math.ceil(base * 1.05 / 1000000) * 1000000);
+}
+
 const KIT_APP_URL = 'https://frg-fight-club.vercel.app/lp-withdraw/';
 const GX_APP_NAME = 'LP Withdraw — LUNC Dev Studio';   /* metadata name for the cosmes-pattern Galaxy module below */
 const KIT_URLS = {
@@ -832,7 +870,7 @@ async function lpWithdraw(amountRaw) {
       },
     };
     const gas = 600000;
-    const fee = { amount: [{ denom: 'uluna', amount: String(Math.ceil(gas * GD_GAS_PRICE)) }], gas: String(gas) };
+    const fee = { amount: [{ denom: 'uluna', amount: lpBufferedFeeAmount(gas) }], gas: String(gas) };
     const msg = { typeUrl: '/cosmwasm.wasm.v1.MsgExecuteContract',
       value: { sender: gdWallet, contract: LP_TOKEN, msg: new TextEncoder().encode(JSON.stringify(execMsg)), funds: [] } };
     const signing = await cw.SigningCosmWasmClient.connectWithSigner(GD_RPC, dashSigner, { gasPrice });
@@ -854,7 +892,7 @@ async function lpWithdraw(amountRaw) {
     if (!signer) throw new Error('This wallet cannot sign here — try Keplr or LUNCDash.');
   }
   if (!signer) throw new Error('No signer available — connect Keplr, Galaxy Station or LUNCDash.');
-  const client = await cw.SigningCosmWasmClient.connectWithSigner(GD_RPC, signer, { gasPrice });
+  const client = await cw.SigningCosmWasmClient.connectWithSigner(GD_RPC, signer, { gasPrice: libs.cosmjs.GasPrice.fromString(GD_FEE_GAS_PRICE + 'uluna') });
   const result = await client.execute(gdWallet, LP_TOKEN, execMsg, 'auto');
   return { transactionHash: result.transactionHash };
 }
@@ -885,7 +923,7 @@ async function lpWithdraw(amountRaw) {
    request has been fired. Keplr (injected) and LUNCDash (legacy
    WC v1) paths are unchanged. */
 const GX_WC_KEY = 'lpkit.galaxy.wcSession';
-const GX_SIGN_CLIENT_URL = '/lpwallet-vendor/sign-client.bundle.js'; /* self-hosted @walletconnect/sign-client@2.21.0 + Buffer, esbuild bundle served from this site — no CDN fetch anywhere in the Galaxy connect/sign path */
+const GX_SIGN_CLIENT_URL = '/lpwallet-vendor/sign-client.bundle.js?v=01d67024'; /* self-hosted @walletconnect/sign-client@2.21.0 + Buffer, esbuild bundle served from this site — no CDN fetch anywhere in the Galaxy connect/sign path */
 let gxClient = null;
 let gxClientPromise = null;
 let gxAccount = null;        /* { address, pubkeyBytes } */
