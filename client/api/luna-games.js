@@ -14081,6 +14081,23 @@ function tgTonRaw(addr) {
   const wc = buf[1] > 127 ? buf[1] - 256 : buf[1];
   return wc + ':' + buf.subarray(2, 34).toString('hex');
 }
+/* GG-27552D: raw "wc:hex" -> friendly bounceable (EQ…) form,
+   the inverse of tgTonRaw. The mint-delivery detection
+   (tgMintFindNft) answers in this form — the form the owner
+   pastes and verifies everywhere else. null on an
+   unparseable raw address. */
+function tgTonFriendly(rawAddr) {
+  const m = /^(-?\d+):([0-9a-fA-F]{64})$/.exec(String(rawAddr || '').trim());
+  if (!m) return null;
+  const buf = Buffer.alloc(36);
+  buf[0] = 0x11; /* bounceable */
+  buf[1] = Number(m[1]) & 0xFF;
+  Buffer.from(m[2], 'hex').copy(buf, 2);
+  const crc = tgCrc16(buf.subarray(0, 34));
+  buf[34] = (crc >> 8) & 0xFF;
+  buf[35] = crc & 0xFF;
+  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
+}
 /* GG-76F6B0: BOT ENGAGEMENT NOTIFICATIONS — the data half.
    Goliath asked the bot to DM a player (1) when his daily
    lives reset at the ET rollover and (2) once after 8 hours
@@ -22956,7 +22973,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'orig15-1';
+const TG_PVP_BUILD = 'otcpre1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -30537,6 +30554,51 @@ export async function tgHandler(req, res) {
         await tgSaveState(buyerId, bs);
       }
       return res.status(200).json({ ok: true, tg: true, order: o, mintLives: TG_MINT_LIVES });
+    }
+
+    /* Mint NFT detection (GG-27552D): OWNER ONLY — the same
+       validated-id gate as tgMintDeliveries. The owner's one
+       remaining copy-paste in the delivery flow was hunting
+       the freshly minted item's address to paste into the
+       order row. This read finds it for him: the buyer's
+       wallet items in the Frog Fighters collection, read
+       FRESH through the same tonapi path as tgNftsFor (the
+       60 s cache must not hide a just-landed mint), minus
+       every item address already recorded as nftAddress on
+       a DELIVERED mint order; the highest collection index
+       wins — the newest unrecorded item is the one he just
+       minted. Read-only: it records nothing, and the owner
+       still confirms the delivery himself with
+       tgMintMarkDelivered. A failed chain read is a 502 —
+       the panel keeps polling rather than guessing. */
+    if (action === 'tgMintFindNft') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const orderId = String(body.orderId || '').trim().slice(0, 140);
+      if (!orderId) return res.status(400).json({ ok: false, error: 'bad order' });
+      const o = await tgMintOrderGet(orderId);
+      if (!o) return res.status(404).json({ ok: false, error: 'not found' });
+      if (o.state !== 'paid') return res.status(409).json({ ok: false, error: 'order not paid' });
+      const wallet = String(o.wallet || '').trim();
+      const wRaw = tgTonRaw(wallet);
+      if (!wRaw) return res.status(422).json({ ok: false, error: 'bad buyer wallet' });
+      let items;
+      try { items = await tgNftsFor(wRaw, wallet, true); }
+      catch (e) { return res.status(502).json({ ok: false, error: 'chain read failed' }); }
+      const recorded = new Set();
+      for (const x of await tgMintOrdersAll()) {
+        if (x && x.state === 'delivered' && x.nftAddress) {
+          const r = tgTonRaw(String(x.nftAddress));
+          if (r) recorded.add(r);
+        }
+      }
+      let best = null;
+      for (const it of (items || [])) {
+        const r = tgTonRaw(String((it && it.address) || ''));
+        if (!r || recorded.has(r)) continue;
+        if (!best || it.index > best.index) best = { index: it.index, raw: r };
+      }
+      if (!best) return res.status(200).json({ ok: true, tg: true, found: false });
+      return res.status(200).json({ ok: true, tg: true, found: true, nftAddress: tgTonFriendly(best.raw), index: best.index });
     }
 
     /* P2P refund queue (GG-D65F63): OWNER ONLY. The sales
