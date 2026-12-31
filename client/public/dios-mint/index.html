@@ -72,18 +72,18 @@
   <div class="card">
     <h2>Qué pasó</h2>
     <p>El ítem 0 de la colección salió con la metadata rota: apunta a un archivo que ya no existe, por eso Getgems lo muestra como «Metadata Unavailable».</p>
-    <p>La solución: acuñar el ítem № 1 con la metadata buena (alojada en nuestro servidor) y después quemar el ítem 0 roto. La colección sigue siendo 1 de 1.</p>
+    <p>La solución: acuñar el ítem № 2 con la metadata buena (alojada en nuestro servidor) y después quemar el ítem 0 roto. (El intento anterior dejó el índice 1 vacío, sin dueño: es invisible y no cuenta — el Dios Sapo vivo será el № 2.)</p>
   </div>
 
   <div class="card">
-    <h2><span class="step-num">1</span>Acuñar el ítem nuevo (№ 1)</h2>
+    <h2><span class="step-num">1</span>Acuñar el ítem nuevo (№ 2)</h2>
     <p>Metadata del ítem nuevo:<br>
       <a href="https://frg-fight-club.vercel.app/frog-fight-ton/dios/item.json" target="_blank" rel="noopener">frog-fight-ton/dios/item.json</a>
     </p>
     <p class="small">Dirección que tendrá el ítem nuevo:</p>
-    <div class="addr">EQDLej4E…PJXcqgGs</div>
-    <p class="small">La transacción envía 0.08 TON a la colección (0.05 TON pasan a la creación del ítem; el resto cubre comisiones y vuelve el sobrante).</p>
-    <button class="action" id="mint-btn" disabled>✍️ Firmar acuñación (0.08 TON)</button>
+    <div class="addr">EQDNYtFm…F73VmXpK</div>
+    <p class="small">La transacción envía 0.07 TON a la colección (0.06 TON pasan a la creación del ítem; el resto cubre comisiones y vuelve el sobrante).</p>
+    <button class="action" id="mint-btn" disabled>✍️ Firmar acuñación (0.07 TON)</button>
     <div class="ok" id="mint-ok">✅ Enviada — espera a que el ítem aparezca en tu wallet. Puede tardar un par de minutos.</div>
   </div>
 
@@ -103,7 +103,7 @@
   var COLLECTION = 'EQDWFGtXb999iQY9NDdgXbAl3he1h9ijL6EpdGUZ5J5WgI9P';
   var ITEM0 = 'EQAOwqFVMqbitwdZWDmRfj2_OhO1jKLcipSuR5j3yy8ZCXxD';
   var OWNER_RAW = '0:77f3d4958a3e5ffb601fd7c6e2d952dc4d62528ca392bacf3a70da047b6646a8';
-  var MINT_B64 = 'te6cckEBAgEAXgABMQAAAAEAAAAAAAAAAAAAAAAAAAABQC+vCAgBAIABaHR0cHM6Ly9mcmctZmlnaHQtY2x1Yi52ZXJjZWwuYXBwL2Zyb2ctZmlnaHQtdG9uL2Rpb3MvaXRlbS5qc29ualGsGg==';
+  var MINT_B64 = 'te6cckEBAwEAggABMQAAAAEAAAAAAAAAAAAAAAAAAAACQDk4cAgBAUOADv56krFHy/9sA/r43FsqW4msSlGUcldZ504bQI9syNUQAgB+aHR0cHM6Ly9mcmctZmlnaHQtY2x1Yi52ZXJjZWwuYXBwL2Zyb2ctZmlnaHQtdG9uL2Rpb3MvaXRlbS5qc29uCGyzeA==';
   var BURN_B64 = 'te6cckEBAQEAUwAAoV/MPRQAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAB389SVij5f+2Af18bi2VLcTWJSjKOSus86cNoEe2ZGqAgKCdOqY4=';
 
   var mintBtn = document.getElementById('mint-btn');
@@ -131,10 +131,10 @@
       statusEl.textContent = 'Wallet dueña conectada ✔';
       ownerWarn.classList.remove('show');
     }
-    mintBtn.disabled = !(isOwner && nextIndex === 1 && !mintSent);
+    mintBtn.disabled = !(isOwner && nextIndex === 2 && !mintSent);
     burnBtn.disabled = !(isOwner && !burnSent);
-    if (nextIndex !== null && nextIndex !== 1){
-      indexWarn.textContent = '⚠️ Ojo: el próximo índice de la colección ya no es 1 (ahora es ' + nextIndex + '). La acuñación preparada quedó desactualizada — NO firmes y avisa para que la preparemos de nuevo.';
+    if (nextIndex !== null && nextIndex !== 2){
+      indexWarn.textContent = '⚠️ Ojo: el próximo índice de la colección ya no es 2 (ahora es ' + nextIndex + '). La acuñación preparada quedó desactualizada — NO firmes y avisa para que la preparemos de nuevo.';
       indexWarn.classList.add('show');
     } else {
       indexWarn.classList.remove('show');
@@ -176,7 +176,7 @@
     if (mintBtn.disabled) return;
     var tx = {
       validUntil: Math.floor(Date.now()/1000) + 600,
-      messages: [{ address: COLLECTION, amount: '80000000', payload: MINT_B64 }]
+      messages: [{ address: COLLECTION, amount: '70000000', payload: MINT_B64 }]
     };
     ui.sendTransaction(tx).then(function(){
       mintSent = true;
