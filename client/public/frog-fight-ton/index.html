@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.146';
+window.GAME_VERSION = '1.0.147';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -10514,7 +10514,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'otcpre1-1';
+const PVP_BUILD = 'huevasdbl1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -24496,7 +24496,7 @@ ffmsRender();
       h += '<span class="pr">⭐ ' + Number(l.totalStars || 0) + '<small>⭐ ' + fmtNum(per100) + ' ' + escH(L.per100.replace('⭐ ', '')) + '</small></span>'
         + '<span class="qty">' + Number(l.qty || 0) + '</span>' + (isMineId(l.sellerId) ? '<span class="own">' + escH(L.yours) + '</span>' : '')
         + '<img src="mosk-art/huevas.webp" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
-        + '<b class="nm">🥚 ' + escH(L.huevasName) + ' × ' + Number(l.qty || 0) + '</b>'
+        + '<b class="nm">' + escH(L.huevasName) + ' × ' + Number(l.qty || 0) + '</b>'
         + '<span class="fx">' + escH(L.seller) + ': ID ' + escH(l.sellerId || '') + '</span>'
         + lastSaleLine(data.huevasStats, true, 100);
     } else if (kind === 'boosts') {
@@ -24566,7 +24566,11 @@ ffmsRender();
     if (kind === 'mosk') return (L.typeNames[l.type] || l.type) + ' × ' + Number(l.qty || 0);
     if (kind === 'arena') return bgName(Number(l.bgId));
     if (kind === 'boosts') return boostName(l) + (l.coll === 'ffbp' ? '' : ' · ' + boostTierName(l.rarity)); /* GG-BB64F4: scales carry no tier */
-    return '🥚 × ' + Number(l.qty || 0);
+    /* GG-94E535: huevas labels carry NO 🥚 glyph — the card already
+       renders the huevas art <img>, and the GG-1A1575 pass turns any
+       rendered glyph into a second image (the doubling Goliath saw).
+       Same rule in cardHtml's huevas name and the huevas pubRow. */
+    return '× ' + Number(l.qty || 0);
   }
   function novImg(kind, l){
     if (kind === 'fighter') return fighterImg(l);
@@ -24835,7 +24839,7 @@ ffmsRender();
         + '<button type="button" class="ghostBtn" data-mkt-sell="huevas">' + escH(L.sellNow) + '</button>'
         + '</div>'
         + '<div class="subTitle" style="margin:14px 0 2px">📌 ' + escH(L.pubs) + '</div>'
-        + data.huevas.map(function(x){ return pubRow('huevas', x, '🥚 × ' + Number(x.qty || 0), 'mosk-art/huevas.webp', String(Number(x.totalStars || 0))); }).join('');
+        + data.huevas.map(function(x){ return pubRow('huevas', x, '× ' + Number(x.qty || 0), 'mosk-art/huevas.webp', String(Number(x.totalStars || 0))); }).join('');
     } else if (kind === 'boosts') {
       /* GG-849679 + GG-F70CA2: a PLAYER-BOOST listing — the
          detail groups by code + rarity like the moskito
