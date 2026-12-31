@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<base href="/tomjerry-airdrop2-6jq5ij/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tom &amp; Jerry — Second Airdrop Payment</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#0c1f16;color:#eaf5ee}
+  .wrap{max-width:560px;margin:0 auto;padding:18px 14px 40px}
+  h1{font-size:21px;line-height:1.25;margin:6px 0 4px;text-align:center}
+  .sub{text-align:center;color:#a9cbb6;font-size:14px;margin:0 0 16px}
+  .card{background:#12291d;border:1px solid #1f4430;border-radius:16px;padding:16px 14px;margin-bottom:14px}
+  .btnCol{display:flex;flex-direction:column;gap:10px}
+  .btnCol button{width:100%;padding:15px 12px;font-size:16px;font-weight:700;border:0;border-radius:12px;background:#1d5c38;color:#fff;cursor:pointer}
+  .btnCol button:active{transform:scale(.99)}
+  #nftStatus{font-size:13.5px;line-height:1.5;margin-top:10px;min-height:18px;color:#cfe8d8;word-break:break-word}
+  #nftPairBox{display:none;margin-top:12px;text-align:center}
+  #nftPairBox.on{display:block}
+  #nftPairQr{background:#fff;border-radius:12px}
+  #nftPairUri{width:100%;margin-top:8px;padding:9px;font-size:11px;border-radius:8px;border:1px solid #2c5a40;background:#0c1f16;color:#cfe8d8}
+  #nftPairActs{display:none;gap:8px;justify-content:center;margin-top:8px}
+  #nftPairActs a,#nftPairActs button{padding:10px 14px;font-size:14px;font-weight:700;border-radius:10px;border:1px solid #2c5a40;background:#173a26;color:#fff;text-decoration:none;cursor:pointer}
+  .row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #1c3a29;font-size:15px}
+  .row span{color:#a9cbb6}
+  .row b{text-align:right;word-break:break-all}
+  .fine{color:#8fb59d;font-size:12.5px;margin:8px 0 0}
+  .wrong{margin-top:4px;padding:13px;border-radius:12px;background:#3a2413;border:1px solid #6b4423;font-size:15px;line-height:1.45}
+  label{display:block;margin:14px 0 6px;font-size:14px;color:#a9cbb6}
+  #tjMemo{width:100%;padding:13px;font-size:16px;border-radius:12px;border:1px solid #2c5a40;background:#0c1f16;color:#fff}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+  th,td{padding:5px 4px;border-bottom:1px solid #1c3a29;text-align:right;font-variant-numeric:tabular-nums}
+  th{color:#a9cbb6;font-weight:600}
+  th:first-child,td:first-child{text-align:left}
+  td.addr{font-size:11px;word-break:break-all;color:#cfe8d8}
+  tr.tot td{font-weight:700;border-top:2px solid #2c5a40}
+  details{margin-top:12px}
+  summary{cursor:pointer;color:#a9cbb6;font-size:14px;padding:6px 0}
+  .leg{border:1px solid #1f4430;border-radius:12px;padding:13px 12px;margin-top:12px;background:#0e2317}
+  .legHead{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+  .legHead b{font-size:16px}
+  .legState{font-size:13px;font-weight:700;color:#a9cbb6;white-space:nowrap}
+  .legState.done{color:#7fd8a0}
+  .legMeta{color:#8fb59d;font-size:12.5px;margin:5px 0 0}
+  .legBtn{width:100%;margin-top:11px;padding:15px;font-size:16px;font-weight:800;border:0;border-radius:12px;background:#e8a33d;color:#1c1305;cursor:pointer}
+  .legBtn:disabled{opacity:.45;cursor:not-allowed}
+  .legBtn.done{background:#1d5c38;color:#fff}
+  .legRes{margin-top:9px;font-size:13.5px;line-height:1.5;word-break:break-word}
+  .legRes a{color:#7fd8cd}
+  #tjAllDone{display:none;margin-top:14px;padding:14px;border-radius:12px;background:#173a26;border:1px solid #2c5a40;font-size:15.5px;line-height:1.5}
+  #tjAllDone.on{display:block}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Tom &amp; Jerry — Second Payment</h1>
+  <p class="sub">The second airdrop payment goes out in four sends — one per token — because one giant transaction was too big for the wallet to sign. Sign each send once.<br>Your wallet signs. This page holds no keys.</p>
+
+  <section class="card">
+    <div class="btnCol">
+      <button id="nftConnectBtn" type="button">🔗 CONNECT KEPLR</button>
+      <button id="nftGalaxyBtn" type="button">🌌 CONNECT GALAXY STATION</button>
+      <button id="nftDashRowBtn" type="button">🚀 CONNECT LUNCDASH</button>
+    </div>
+    <div id="nftPairBox">
+      <canvas id="nftPairQr" width="180" height="180" style="display:none"></canvas>
+      <input type="text" id="nftPairUri" readonly>
+      <div id="nftPairActs">
+        <a id="nftPairOpen" href="#">Open in wallet</a>
+        <button id="nftPairCopy" type="button">Copy link</button>
+      </div>
+    </div>
+    <div id="nftStatus"></div>
+  </section>
+
+  <section class="card" id="tjPanel" hidden>
+    <div class="row"><span>Sending wallet</span><b id="tjAddr"></b></div>
+
+    <div id="tjWrong" class="wrong" hidden>
+      ⚠️ Wrong wallet. This airdrop only sends from the project wallet
+      (<b>terra1v0vxm7…j2ugxq9</b>). Connect that wallet to continue — nothing can be sent from this one.
+    </div>
+
+    <div id="tjReview" hidden>
+      <div class="row"><span>LUNC in wallet</span><b id="tjBalLunc"></b></div>
+      <div class="row"><span>Fees for all four sends (total)</span><b id="tjFee"></b></div>
+      <p class="fine">This is the second Tom &amp; Jerry airdrop payment: the trading-fee money that had been moved to the project wallet in August, now going out to the same 21 holders, split evenly across all 60 NFTs. Four sends — TOM, JERRY, TomJerry and SPIKE. Only the amounts listed below go out; the wallet keeps the rest.</p>
+
+      <label for="tjMemo">Memo on every send</label>
+      <input id="tjMemo" type="text" maxlength="200" value="Tom Jerry NFTs airdrop - second payment" autocomplete="off">
+
+      <details>
+        <summary>See all 21 holders and their amounts</summary>
+        <div style="overflow-x:auto">
+        <table id="tjTable">
+          <thead><tr><th>Holder</th><th>NFTs</th><th>TOM</th><th>JERRY</th><th>TomJerry</th><th>SPIKE</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        </div>
+      </details>
+
+      <div class="row" style="margin-top:12px"><span>Total TOM</span><b id="tjTotTom"></b></div>
+      <div class="row"><span>Total JERRY</span><b id="tjTotJerry"></b></div>
+      <div class="row"><span>Total TomJerry</span><b id="tjTotTj"></b></div>
+      <div class="row"><span>Total SPIKE</span><b id="tjTotSpike"></b></div>
+      <p class="fine">Four sends, one per token — sign each one. Before a send can be pressed, this page reads the live chain balance for that token. If a send already went out, it shows DONE and cannot be sent again — so a dropped connection can never make a send go twice.</p>
+
+      <div id="tjLegs"></div>
+      <div id="tjAllDone">✅ <b>All four sends are done.</b> The second Tom &amp; Jerry airdrop payment is fully out — every holder has their TOM, JERRY, TomJerry and SPIKE.</div>
+    </div>
+  </section>
+</main>
+
+<script>const $ = id => document.getElementById(id);</script>
+<script src="lpwallet.js?v=e4fd000b"></script>
+<script>
+/* ================= airdrop page glue (four-leg send, second payment) =================
+   Renders the review from the kit's fixed send list and runs the
+   five per-asset sends. All math on raw 6-decimal integers with
+   BigInt; the review shows exactly what each button will sign.
+
+   ANTI-DOUBLE-SEND: a leg counts as DONE when (a) this page holds
+   its broadcast tx hash (kept in localStorage), or (b) the live
+   chain balance of the leg's asset in the tax wallet has already
+   dropped below what the leg would send. Before a leg's button
+   arms — and again the moment it is pressed — the balances are
+   re-read from the chain, so a dropped/reconnecting wallet
+   session can never send the same leg twice. After a broadcast,
+   the leg's transaction is read back from the chain and only then
+   marked complete. */
+let tjCur = { addr: '', connected: false, via: '', balances: null };
+let tjBusyLeg = '';
+const tjLegMsg = {};        /* legId -> last status line for that leg */
+const tjUnconfirmed = {};   /* legId -> hash broadcast but not yet chain-confirmed this session */
+const TJ_STORE_KEY = 'tjAirdrop2LegsV1';
+let tjHashes = {};
+try { tjHashes = JSON.parse(localStorage.getItem(TJ_STORE_KEY) || '{}') || {}; } catch (e) { tjHashes = {}; }
+function tjSaveHashes(){ try { localStorage.setItem(TJ_STORE_KEY, JSON.stringify(tjHashes)); } catch (e) {} }
+
+function fmtUnits(raw){
+  let v = BigInt(raw || '0');
+  const neg = v < 0n; if (neg) v = -v;
+  const whole = v / 1000000n, frac = v % 1000000n;
+  const f = frac.toString().padStart(6, '0').replace(/0+$/, '');
+  return (neg ? '-' : '') + whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? '.' + f : '');
+}
+
+function legTotal(legId){
+  const W = window.__tjwallet;
+  let s = 0n;
+  for (const r of W.sendList) s += BigInt(r[legId]);
+  return s;
+}
+function tjTotals(){
+  return { lunc: legTotal('lunc'), tom: legTotal('tom'), jerry: legTotal('jerry'), tj: legTotal('tj'), spike: legTotal('spike') };
+}
+/* a CW20 leg is done when its hash is recorded or the wallet's live
+   balance of that token can no longer cover the leg (it already left) */
+function cwLegDone(leg){
+  if (tjHashes[leg.id] || tjUnconfirmed[leg.id]) return true;
+  if (!tjCur.balances) return false;
+  return BigInt(tjCur.balances[leg.id + 'Raw']) < legTotal(leg.id);
+}
+function legStatus(leg){
+  const W = window.__tjwallet;
+  if (tjHashes[leg.id]) return { st: 'done', hash: tjHashes[leg.id] };
+  if (tjUnconfirmed[leg.id]) return { st: 'unconfirmed', hash: tjUnconfirmed[leg.id] };
+  if (!tjCur.balances) return { st: 'wait' };
+  const b = tjCur.balances;
+  if (leg.kind === 'cw20'){
+    if (cwLegDone(leg)) return { st: 'done', hash: '' };
+    if (BigInt(b.luncRaw) < BigInt(leg.feeUluna)) return { st: 'short', shortBy: BigInt(leg.feeUluna) - BigInt(b.luncRaw) };
+    return { st: 'ready' };
+  }
+  /* LUNC leg: expected pre-send balance = the 2,000 LUNC the wallet
+     started with, minus the fees of the token legs already done */
+  const totalOut = legTotal('lunc'), fee = BigInt(leg.feeUluna), live = BigInt(b.luncRaw);
+  if (live >= totalOut + fee) return { st: 'ready' };
+  /* once the wallet is topped up, the start-balance math below no
+     longer holds; if every token leg is done and the wallet can no
+     longer cover the LUNC payout, the LUNC send has already gone
+     out (its payout is ~the whole balance, so this cannot misfire
+     before the send: right now the balance still covers it) */
+  let allCwDone = true;
+  for (const L of W.legs) if (L.kind === 'cw20' && !cwLegDone(L)) allCwDone = false;
+  if (allCwDone && live < totalOut) return { st: 'done', hash: '' };
+  let othersFee = 0n;
+  for (const L of W.legs) if (L.id !== 'lunc' && cwLegDone(L)) othersFee += BigInt(L.feeUluna);
+  const remainder = BigInt(W.luncStartUluna) - othersFee - totalOut - fee;
+  if (live <= remainder + 2000000n) return { st: 'done', hash: '' };
+  return { st: 'short', shortBy: totalOut + fee - live };
+}
+
+function buildLegs(){
+  const W = window.__tjwallet;
+  const box = $('tjLegs');
+  box.innerHTML = '';
+  W.legs.forEach((leg, i) => {
+    const div = document.createElement('div');
+    div.className = 'leg'; div.id = 'leg-' + leg.id;
+    const head = document.createElement('div');
+    head.className = 'legHead';
+    const b = document.createElement('b');
+    b.textContent = 'Send ' + (i + 1) + ' of ' + W.legs.length + ' — ' + leg.label;
+    const st = document.createElement('span');
+    st.className = 'legState'; st.id = 'legState-' + leg.id;
+    head.appendChild(b); head.appendChild(st);
+    const meta = document.createElement('p');
+    meta.className = 'legMeta';
+    meta.textContent = fmtUnits(legTotal(leg.id).toString()) + ' ' + leg.label + ' to all 21 holders · fee ' + fmtUnits(leg.feeUluna) + ' LUNC';
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'legBtn'; btn.id = 'legBtn-' + leg.id;
+    btn.textContent = 'SEND ' + leg.label.toUpperCase();
+    btn.onclick = () => tjSendLegFlow(leg);
+    const res = document.createElement('div');
+    res.className = 'legRes'; res.id = 'legRes-' + leg.id;
+    div.appendChild(head); div.appendChild(meta); div.appendChild(btn); div.appendChild(res);
+    box.appendChild(div);
+  });
+}
+
+function renderLegs(){
+  const W = window.__tjwallet;
+  let allDone = true;
+  for (const leg of W.legs){
+    const st = legStatus(leg);
+    if (st.st !== 'done') allDone = false;
+    const stateEl = $('legState-' + leg.id), btn = $('legBtn-' + leg.id), res = $('legRes-' + leg.id);
+    if (!stateEl || !btn || !res) continue;
+    btn.classList.remove('done');
+    if (tjBusyLeg === leg.id){
+      stateEl.textContent = 'WORKING…'; stateEl.classList.remove('done');
+      btn.disabled = true; btn.textContent = 'SIGN IN YOUR WALLET…';
+    } else if (st.st === 'done'){
+      stateEl.textContent = '✅ DONE'; stateEl.classList.add('done');
+      btn.disabled = true; btn.classList.add('done'); btn.textContent = '✅ ' + leg.label.toUpperCase() + ' SENT';
+    } else if (st.st === 'unconfirmed'){
+      stateEl.textContent = 'SENT — CHECKING'; stateEl.classList.remove('done');
+      btn.disabled = true; btn.textContent = 'SENT — DO NOT SEND AGAIN';
+    } else if (st.st === 'ready'){
+      stateEl.textContent = 'READY'; stateEl.classList.remove('done');
+      btn.disabled = !!tjBusyLeg || !tjCur.connected;
+      btn.textContent = 'SEND ' + leg.label.toUpperCase() + ' — SIGN ONCE';
+    } else if (st.st === 'short'){
+      stateEl.textContent = 'NEEDS LUNC'; stateEl.classList.remove('done');
+      btn.disabled = true; btn.textContent = 'SEND ' + leg.label.toUpperCase();
+    } else {
+      stateEl.textContent = ''; stateEl.classList.remove('done');
+      btn.disabled = true; btn.textContent = 'SEND ' + leg.label.toUpperCase();
+    }
+    /* result line: flow message first, else the recorded hash / shortfall note */
+    res.innerHTML = '';
+    if (tjLegMsg[leg.id]) res.textContent = tjLegMsg[leg.id];
+    else if (st.st === 'done' && st.hash){
+      res.appendChild(document.createTextNode('✅ Confirmed on chain. '));
+      const a = document.createElement('a');
+      a.href = 'https://finder.terraclassic.community/columbus-5/tx/' + st.hash;
+      a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = 'View the transaction';
+      res.appendChild(a);
+    }
+    else if (st.st === 'done') res.textContent = '✅ Already sent — the chain shows this token has left the wallet.';
+    else if (st.st === 'unconfirmed') res.textContent = 'Broadcast, and the chain is confirming it. Reload this page in a moment — the balance check will show it done. Do NOT send it again.';
+    else if (st.st === 'short') res.textContent = '⚠️ The wallet is about ' + fmtUnits(st.shortBy.toString()) + ' LUNC short for this send and its fee. That happens if an earlier send failed after its fee was charged. Top the sending wallet up with that much LUNC and this send will arm.';
+  }
+  $('tjAllDone').classList.toggle('on', allDone);
+}
+
+function render(){
+  const W = window.__tjwallet;
+  const panel = $('tjPanel');
+  if (!tjCur.addr){ panel.hidden = true; return; }
+  panel.hidden = false;
+  $('tjAddr').textContent = tjCur.addr;
+  const isTax = tjCur.addr === W.taxWallet;
+  $('tjWrong').hidden = isTax;
+  $('tjReview').hidden = !isTax;
+  if (!isTax) return;
+  const t = tjTotals(), b = tjCur.balances || { luncRaw: '0', tomRaw: '0', jerryRaw: '0', tjRaw: '0', spikeRaw: '0' };
+  $('tjBalLunc').textContent = fmtUnits(b.luncRaw) + ' LUNC';
+  $('tjFee').textContent = fmtUnits(W.totalFeeUluna) + ' LUNC';
+  $('tjTotTom').textContent = fmtUnits(t.tom.toString()) + ' TOM';
+  $('tjTotJerry').textContent = fmtUnits(t.jerry.toString()) + ' JERRY';
+  $('tjTotTj').textContent = fmtUnits(t.tj.toString()) + ' TomJerry';
+  $('tjTotSpike').textContent = fmtUnits(t.spike.toString()) + ' SPIKE';
+  const tb = $('tjTable').querySelector('tbody');
+  tb.innerHTML = '';
+  for (const r of W.sendList){
+    const tr = document.createElement('tr');
+    const cells = [r.addr, String(r.nfts), fmtUnits(r.tom), fmtUnits(r.jerry), fmtUnits(r.tj), fmtUnits(r.spike)];
+    cells.forEach((c, i) => {
+      const td = document.createElement('td');
+      if (i === 0) td.className = 'addr';
+      td.textContent = c;
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  }
+  const tr = document.createElement('tr');
+  tr.className = 'tot';
+  ['Total', '60', fmtUnits(t.tom.toString()), fmtUnits(t.jerry.toString()), fmtUnits(t.tj.toString()), fmtUnits(t.spike.toString())].forEach((c, i) => {
+    const td = document.createElement('td');
+    if (i === 0) td.className = 'addr';
+    td.textContent = c;
+    tr.appendChild(td);
+  });
+  tb.appendChild(tr);
+  renderLegs();
+}
+
+async function tjSendLegFlow(leg){
+  if (tjBusyLeg) return;
+  const W = window.__tjwallet;
+  tjBusyLeg = leg.id;
+  tjLegMsg[leg.id] = 'Reading the chain again before this send…';
+  render();
+  try { await W.refresh(); } catch (e) {}
+  let st = legStatus(leg);
+  if (st.st === 'done' || st.st === 'unconfirmed'){
+    tjLegMsg[leg.id] = st.st === 'done'
+      ? 'Already sent — the chain shows this one is done. Nothing was sent again.'
+      : 'This send is already broadcast and confirming. Do NOT send it again.';
+    tjBusyLeg = '';
+    render();
+    return;
+  }
+  if (st.st !== 'ready'){
+    tjLegMsg[leg.id] = 'Not ready yet — check the note on this send.';
+    tjBusyLeg = '';
+    render();
+    return;
+  }
+  const memo = $('tjMemo').value.trim();
+  tjLegMsg[leg.id] = 'Waiting for your wallet to sign the ' + leg.label + ' send…';
+  render();
+  try {
+    const out = await W.sendLeg(leg.id, memo);
+    const hash = out && out.transactionHash;
+    if (!hash) throw new Error('The wallet did not return a transaction hash — check the wallet before trying again.');
+    tjLegMsg[leg.id] = 'Sent — confirming it on chain before this send is marked done…';
+    render();
+    let ok = false, failed = false;
+    for (let i = 0; i < 40 && !ok && !failed; i++){
+      const t = await W.fetchTx(hash);
+      if (t.found){ if (t.code === 0) ok = true; else failed = true; }
+      else await new Promise(r => setTimeout(r, 3000));
+    }
+    if (ok){
+      tjHashes[leg.id] = hash;
+      tjSaveHashes();
+      delete tjUnconfirmed[leg.id];
+      tjLegMsg[leg.id] = '';
+    } else if (failed){
+      tjLegMsg[leg.id] = '❌ That send failed on chain — the token did not move (its fee was still charged). You can press send again to retry it.';
+    } else {
+      tjUnconfirmed[leg.id] = hash;
+      tjLegMsg[leg.id] = '';
+    }
+  } catch (e) {
+    tjLegMsg[leg.id] = '❌ ' + ((e && e.message) || 'Send failed — nothing was sent.');
+  }
+  tjBusyLeg = '';
+  try { await W.refresh(); } catch (e) {}
+  render();
+}
+
+window.__tjOnWallet = function(st){
+  tjCur = { addr: st.addr, connected: st.connected, via: st.via, balances: st.balances || null };
+  render();
+};
+
+buildLegs();
+
+/* if a stored session restored before this glue loaded, adopt it */
+setTimeout(() => {
+  if (!tjCur.addr && window.__tjwallet){
+    const st = window.__tjwallet.state();
+    if (st.addr) window.__tjOnWallet(st);
+  }
+}, 1200);
+</script>
+<script src="/t.js" defer></script>
+</body>
+</html>
