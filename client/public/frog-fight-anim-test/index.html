@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Laboratorio de movimientos — Frog Fight (prueba)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #10160f; color: #e8f5e9; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { max-width: 900px; margin: 0 auto; padding: 10px 10px 26px; }
+  h1 { font-size: 19px; text-align: center; color: #aeea00; letter-spacing: .3px; }
+  .sub { text-align: center; font-size: 12.5px; color: #b9c9b4; margin: 4px 0 10px; }
+  .picker { display: flex; gap: 8px; justify-content: center; margin-bottom: 10px; }
+  .picker button { flex: 1; max-width: 260px; padding: 11px 6px; font-size: 15px; font-weight: 700; border-radius: 12px;
+                   border: 2px solid #3d5a34; background: #1d2b1a; color: #cfe8c2; cursor: pointer; }
+  .picker button.on { background: #33691e; border-color: #aeea00; color: #fff; }
+  #stage { position: relative; height: 50vh; min-height: 300px; border-radius: 16px; overflow: hidden;
+           border: 2px solid #3d5a34;
+           background:
+             radial-gradient(ellipse 90% 42% at 50% 108%, rgba(0,0,0,.55), rgba(0,0,0,0) 70%),
+             radial-gradient(ellipse 60% 30% at 18% -6%, rgba(174,234,0,.13), rgba(0,0,0,0) 70%),
+             radial-gradient(ellipse 55% 28% at 85% -4%, rgba(0,150,136,.14), rgba(0,0,0,0) 70%),
+             linear-gradient(180deg, #2c3c34 0%, #22301f 46%, #18251a 78%, #0f1a10 100%); }
+  #stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 9.5%; height: 2px;
+                  background: rgba(174,234,0,.18); }
+  .fighter { position: absolute; bottom: 10%; z-index: 2; will-change: transform; }
+  .fighter .bob { will-change: transform; }
+  .fighter.idle .bob { animation: breathe 2.6s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.018); } }
+  .fighter img { display: block; height: 100%; width: 100%; object-fit: contain; pointer-events: none;
+                 -webkit-user-drag: none; user-select: none; }
+  #p1 { left: 6%; }
+  #p2 { right: 6%; }
+  #p2 img { filter: hue-rotate(135deg) saturate(.65) brightness(.9); }
+  .tag { position: absolute; top: -24px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+         font-size: 11.5px; font-weight: 700; color: #dcedc8; background: rgba(0,0,0,.45);
+         padding: 2px 8px; border-radius: 8px; }
+  #readout { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; align-items: center;
+             background: #16220f; border: 1px solid #3d5a34; border-radius: 12px;
+             padding: 8px 12px; margin: 10px 0; font-size: 13.5px; min-height: 38px; }
+  #readout b { color: #aeea00; }
+  #loadbar { font-size: 13px; color: #ffecb3; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .grid button, .wide button { padding: 15px 4px; font-size: 15.5px; font-weight: 700; border-radius: 14px;
+    border: 2px solid #3d5a34; background: #22371e; color: #e8f5e9; cursor: pointer; touch-action: manipulation; }
+  .grid button small { display: block; font-size: 11px; font-weight: 600; color: #9db894; margin-top: 2px; }
+  .grid button:active, .wide button:active { background: #33691e; }
+  .grid button:disabled { opacity: .38; cursor: not-allowed; }
+  .grid button:disabled small { color: #c9a227; }
+  .wide { margin-top: 8px; }
+  .wide button { width: 100%; background: #4e342e; border-color: #8d6e63; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: center; margin: 12px 0 2px; font-size: 14px; }
+  .opts label { display: flex; gap: 7px; align-items: center; cursor: pointer; }
+  .opts input { width: 19px; height: 19px; accent-color: #7cb342; }
+  .keys { text-align: center; font-size: 12.5px; color: #9db894; margin-top: 10px; line-height: 1.7; }
+  .keys b { color: #dcedc8; background: #263238; border-radius: 5px; padding: 0 6px; }
+  #next { margin-top: 16px; background: #16220f; border: 1px solid #3d5a34; border-radius: 14px;
+          padding: 12px; display: flex; gap: 12px; align-items: flex-start; }
+  #next img { width: 108px; border-radius: 10px; border: 1px solid #3d5a34; }
+  #next h2 { font-size: 15px; color: #aeea00; margin-bottom: 5px; }
+  #next p { font-size: 13px; color: #cfe0c4; line-height: 1.5; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+  <h1>🐸 Laboratorio de movimientos</h1>
+  <p class="sub">Página de PRUEBA de Frog Fight — aquí se prueban las animaciones de pelea por comandos antes de tocar el juego.</p>
+
+  <div class="picker">
+    <button id="pick-clasica" class="on">🐸 Rana clásica</button>
+    <button id="pick-espada">⚔️ Rana espada</button>
+  </div>
+
+  <div id="stage">
+    <div class="fighter idle" id="p1"><div class="tag" id="tag1">Tú</div><div class="bob"><img id="img1" alt="Luchador"></div></div>
+    <div class="fighter idle" id="p2"><div class="tag">Compañero (mismos movimientos, espejo)</div><div class="bob"><img id="img2" alt="Compañero"></div></div>
+  </div>
+
+  <div id="readout"><span id="loadbar">Cargando fotogramas…</span></div>
+
+  <div class="grid">
+    <button data-cmd="punetazo" disabled><span id="lbl-punetazo">👊 Puñetazo</span><small>tecla J</small></button>
+    <button data-cmd="patada" disabled><span id="lbl-patada">🦵 Patada</span><small>tecla K</small></button>
+    <button data-cmd="especial" disabled><span id="lbl-especial">👅 Lengüetazo</span><small>tecla U</small></button>
+    <button data-cmd="defensa" disabled><span id="lbl-defensa">🛡️ Defensa</span><small>tecla L</small></button>
+    <button data-cmd="recibe" disabled><span id="lbl-recibe">💥 Recibir golpe</span><small>tecla H</small></button>
+    <button data-cmd="caida" disabled><span id="lbl-caida">💫 Caída</span><small>tecla G</small></button>
+  </div>
+  <div class="wide"><button id="combo" disabled>⚡ Combo: golpe → patada → especial</button></div>
+
+  <div class="opts">
+    <label><input type="checkbox" id="optblock"> El compañero bloquea los golpes (si no, los recibe)</label>
+    <label><input type="checkbox" id="optrange" checked> Golpes en alcance (acercar con ← →)</label>
+  </div>
+  <p class="keys">Teclado: <b>J</b> golpe · <b>K</b> patada · <b>U</b> especial · <b>L</b> defensa · <b>H</b> recibir · <b>G</b> caída · <b>←</b><b>→</b> moverse</p>
+
+  <div id="next">
+    <img src="frames/enemigo-hueso1.jpg" alt="Enemigo de hueso №1">
+    <div>
+      <h2>⏭️ Próximos</h2>
+      <p>Los <b>enemigos</b> (como este, el enemigo de hueso №1) tendrán su propio set de movimientos con el mismo sistema de comandos.</p>
+      <p>📏 <b>Regla de armas:</b> todo luchador que lleve espada o cuchillo reemplaza el puñetazo por un golpe de arma (estocada o tajo, según el arma). Por eso la rana espada usa «Estocada» en el botón J.</p>
+      <p>Faltan por generar de la rana espada: lengüetazo, recibir golpe y caída (botones marcados «pendiente»).</p>
+    </div>
+  </div>
+
+<script>
+"use strict";
+const FPS = 12;
+let MAN = null;                 // manifest
+const cache = {};               // fighter -> move -> [Image]
+const $ = id => document.getElementById(id);
+const stage = $('stage'), img1 = $('img1'), img2 = $('img2'), p1el = $('p1'), p2el = $('p2');
+let fighter = 'clasica';        // selected fighter for P1
+let p1x = 0;                    // shuffle offset in px (←/→)
+const NAMES = { punetazo:'Puñetazo', patada:'Patada', especial:'Lengüetazo',
+                defensa:'Defensa', recibe:'Recibir golpe', caida:'Caída' };
+const LABELS = {
+  clasica: { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo' },
+  espada:  { punetazo:'⚔️ Estocada', patada:'🦵 Patada parada', especial:'👅 Lengüetazo' }
+};
+
+function frameURL(f, m, i){ return `frames/${f}/${m}/f${String(i).padStart(2,'0')}.webp`; }
+
+async function preload(){
+  MAN = await (await fetch('frames/manifest.json')).json();
+  let total = 0, done = 0;
+  for (const f in MAN.fighters) for (const m in MAN.fighters[f].moves) total += MAN.fighters[f].moves[m].frames;
+  const jobs = [];
+  for (const f in MAN.fighters){
+    cache[f] = {};
+    for (const m in MAN.fighters[f].moves){
+      cache[f][m] = [];
+      for (let i = 0; i < MAN.fighters[f].moves[m].frames; i++){
+        const im = new Image();
+        const p = new Promise(res => { im.onload = im.onerror = () => { done++;
+          $('loadbar').textContent = `Cargando fotogramas… ${done}/${total}`; res(); }; });
+        im.src = frameURL(f, m, i);
+        cache[f][m].push(im); jobs.push(p);
+      }
+    }
+  }
+  await Promise.all(jobs);
+  $('loadbar').innerHTML = '✅ Fotogramas listos. Toca un comando.';
+  document.querySelectorAll('[data-cmd], #combo').forEach(b => b.disabled = false);
+  layout(); setFighter('clasica'); idleAll();
+  requestAnimationFrame(tick);
+}
+
+function layout(){
+  // size fighter boxes from the selected fighter's canvas aspect
+  const F = MAN.fighters[fighter], H = Math.min(stage.clientHeight * 0.82, 430);
+  for (const [el, f] of [[p1el, fighter], [p2el, 'clasica']]){
+    const a = MAN.fighters[f];
+    el.style.height = H + 'px';
+    el.style.width = (H * a.w / a.h) + 'px';
+  }
+  p2el.querySelector('img').style.transform = 'scaleX(-1)';
+}
+window.addEventListener('resize', layout);
+
+// ---- playback state ----
+function mkSide(img){ return { img, move:null, frame:-1, t0:0, impactDone:false, down:false }; }
+const S1 = mkSide(img1), S2 = mkSide(img2);
+let lastInputT = 0, latencyMs = null, curDesc = 'En guardia';
+
+function speedFor(f, m, meta){
+  // whip-fast strikes: reach the impact frame in ~0.42 s, then recover at 1x
+  return meta.kind === 'strike' ? Math.min(2.5, Math.max(1, ((meta.impact + 1) / FPS) / 0.42)) : 1;
+}
+function play(S, f, m){
+  const meta = MAN.fighters[f].moves[m];
+  if (!meta) return;
+  S.move = m; S.fighter = f; S.frame = -1; S.t0 = performance.now();
+  S.speed = speedFor(f, m, meta); S.impactDone = false; S.down = false;
+  S.el = (S === S1 ? p1el : p2el); S.el.classList.remove('idle');
+}
+function showFrame(S, i){
+  const meta = MAN.fighters[S.fighter].moves[S.move];
+  i = Math.max(0, Math.min(i, meta.frames - 1));
+  if (i === S.frame) return;
+  S.frame = i;
+  S.img.src = cache[S.fighter][S.move][i].src;
+  if (S === S1) updateReadout();
+}
+function idleSide(S, f){
+  S.move = null; S.frame = -1; S.down = false;
+  S.img.src = cache[f].defensa[0].src;
+  (S === S1 ? p1el : p2el).classList.add('idle');
+}
+function idleAll(){ idleSide(S1, fighter); idleSide(S2, 'clasica'); }
+
+let comboQueue = [];   // moves chained at their impact frames
+function command(m, isComboStep){
+  const meta = MAN.fighters[fighter].moves[m];
+  if (!meta) return;
+  if (!isComboStep) comboQueue = [];
+  lastInputT = performance.now(); latencyMs = null;
+  play(S1, fighter, m);
+  curDesc = (LABELS[fighter][m] || NAMES[m]).replace(/^\S+\s/, '');
+}
+function doCombo(){
+  const seq = ['punetazo', 'patada', 'especial'].filter(m => MAN.fighters[fighter].moves[m]);
+  if (!seq.length) return;
+  comboQueue = seq.slice(1);
+  command(seq[0], true);
+}
+function partnerReact(){
+  if ($('optblock').checked || S2.move === 'defensa') play(S2, 'clasica', 'defensa');
+  else play(S2, 'clasica', 'recibe');
+}
+
+function tick(now){
+  for (const S of [S1, S2]){
+    if (!S.move) continue;
+    const meta = MAN.fighters[S.fighter].moves[S.move];
+    const el = (now - S.t0) / 1000;
+    // two-phase: fast until impact (strikes), then 1x
+    let idx;
+    if (meta.kind === 'strike'){
+      const tImp = (meta.impact + 1) / FPS / S.speed;
+      if (el <= tImp) idx = Math.floor(el * FPS * S.speed);
+      else idx = meta.impact + 1 + Math.floor((el - tImp) * FPS);
+    } else idx = Math.floor(el * FPS);
+    if (latencyMs === null && S === S1 && idx >= 0){ latencyMs = Math.round(now - lastInputT); }
+    showFrame(S, idx);
+    if (meta.kind === 'strike' && !S.impactDone && idx >= meta.impact){
+      S.impactDone = true;
+      if (S === S1){
+        if ($('optrange').checked) partnerReact();
+        if (comboQueue.length) command(comboQueue.shift(), true);
+      }
+    }
+    if (idx >= meta.frames - 1){
+      const hold = S.move === 'caida' ? 900 : 120;   // stay down a beat after a fall
+      if (el * 1000 > (meta.frames / FPS) * 1000 + hold){
+        const wasFall = S.move === 'caida';
+        S.move = null;
+        idleSide(S, S === S1 ? fighter : 'clasica');
+        if (S === S1 && !wasFall) curDesc = 'En guardia';
+        if (S === S1 && wasFall) curDesc = 'Se levanta';
+        if (S === S1) updateReadout();
+      }
+    }
+  }
+  requestAnimationFrame(tick);
+}
+function updateReadout(){
+  const lat = latencyMs === null ? '—' : latencyMs + ' ms';
+  const fr = S1.move ? `fotograma ${S1.frame + 1}/${MAN.fighters[S1.fighter].moves[S1.move].frames}` : '—';
+  $('readout').innerHTML =
+    `<span>Movimiento: <b>${curDesc}</b></span><span>${fr}</span>` +
+    `<span>Respuesta al comando: <b>${lat}</b></span>` +
+    `<span>${$('optrange').checked ? 'En alcance ✅' : 'Fuera de alcance'}</span>`;
+}
+
+// ---- controls ----
+document.querySelectorAll('[data-cmd]').forEach(b =>
+  b.addEventListener('click', () => command(b.dataset.cmd)));
+$('combo').addEventListener('click', doCombo);
+function setFighter(f){
+  fighter = f;
+  $('pick-clasica').classList.toggle('on', f === 'clasica');
+  $('pick-espada').classList.toggle('on', f === 'espada');
+  $('tag1').textContent = f === 'clasica' ? 'Tú — Rana clásica' : 'Tú — Rana espada';
+  for (const m of ['punetazo', 'patada', 'especial']){
+    $('lbl-' + m).textContent = LABELS[f][m];
+  }
+  document.querySelectorAll('[data-cmd]').forEach(b => {
+    const m = b.dataset.cmd, has = !!MAN.fighters[f].moves[m];
+    b.disabled = !has;
+    const small = b.querySelector('small');
+    small.textContent = has ? small.textContent.replace(' — pendiente', '') :
+      (m === 'punetazo' ? 'tecla J' : m === 'patada' ? 'tecla K' : m === 'especial' ? 'tecla U' :
+       m === 'defensa' ? 'tecla L' : m === 'recibe' ? 'tecla H' : 'tecla G') + ' — pendiente';
+  });
+  $('combo').textContent = f === 'clasica' ? '⚡ Combo: puñetazo → patada → lengüetazo'
+                                           : '⚡ Combo: estocada → patada parada';
+  layout(); idleAll(); curDesc = 'En guardia'; updateReadout();
+}
+$('pick-clasica').addEventListener('click', () => setFighter('clasica'));
+$('pick-espada').addEventListener('click', () => setFighter('espada'));
+document.addEventListener('keydown', e => {
+  if (e.repeat) return;
+  const k = e.key.toLowerCase();
+  const map = { j:'punetazo', k:'patada', u:'especial', l:'defensa', h:'recibe', g:'caida' };
+  if (map[k]){ command(map[k]); e.preventDefault(); return; }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){
+    p1x += e.key === 'ArrowLeft' ? -26 : 26;
+    p1x = Math.max(-60, Math.min(150, p1x));
+    p1el.style.transform = `translateX(${p1x}px)`;
+    $('optrange').checked = p1x > -40;
+    updateReadout(); e.preventDefault();
+  }
+});
+preload().catch(err => { $('loadbar').textContent = 'Error cargando: ' + err.message; });
+</script>
+</body>
+</html>
