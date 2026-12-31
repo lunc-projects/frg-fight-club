@@ -1007,7 +1007,7 @@ async function lpExecMulti(list, dashGas) {
    request has been fired. Keplr (injected) and LUNCDash (legacy
    WC v1) paths are unchanged. */
 const GX_WC_KEY = 'lpkit.galaxy.wcSession';
-const GX_SIGN_CLIENT_URL = 'https://esm.sh/@walletconnect/sign-client@2.21.0?bundle';
+const GX_SIGN_CLIENT_URL = '/lpwallet-vendor/sign-client.bundle.js'; /* self-hosted @walletconnect/sign-client@2.21.0 + Buffer, esbuild bundle served from this site — no CDN fetch anywhere in the Galaxy connect/sign path */
 let gxClient = null;
 let gxClientPromise = null;
 let gxAccount = null;        /* { address, pubkeyBytes } */
@@ -1028,12 +1028,12 @@ function gxLoadClient(){
   if (gxClient) return Promise.resolve(gxClient);
   if (!gxClientPromise){
     gxClientPromise = Promise.resolve()
-      .then(() => import(KIT_URLS.buffer))
-      .then(bm => {
-        if (typeof globalThis !== 'undefined' && !globalThis.Buffer && bm && bm.Buffer) globalThis.Buffer = bm.Buffer;
-        if (typeof window !== 'undefined' && !window.global) window.global = window;
-      })
       .then(() => import(GX_SIGN_CLIENT_URL))
+      .then(m => {
+        if (typeof globalThis !== 'undefined' && !globalThis.Buffer && m && m.Buffer) globalThis.Buffer = m.Buffer;
+        if (typeof window !== 'undefined' && !window.global) window.global = window;
+        return m;
+      })
       .then(m => {
         const SignClient = (m && (m.default || m.SignClient)) || m;
         if (!SignClient || typeof SignClient.init !== 'function') throw new Error('the WalletConnect sign client loaded incomplete');
