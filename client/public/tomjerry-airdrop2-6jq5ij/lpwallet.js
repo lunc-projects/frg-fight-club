@@ -367,20 +367,28 @@ function gdLuncDashOpenHref(uri){
     return 'intent://wallet_connect?' + encodeURIComponent('payload=' + encodeURIComponent(uri)) + '#Intent;scheme=luncdash;package=com.luncdash.wallet;end;';
   return gdLuncDashDeepLink(uri);
 }
-/* SIGN-TIME APP FORWARD (round 2, 2026-12-30 late): there is
-   deliberately NO helper here anymore. Round 1 replaced the sign
-   block with "fire the request first, then bring the app forward
-   with the BARE wallet_connect link" — live result: the phone
-   jumped to LUNCDash and bounced straight back to the website
-   before any approval screen appeared (the bare link carries no
-   payload query at all, so the app's WalletConnect activity has
-   nothing to hold it open, and the request fired into a page that
-   was already being backgrounded). The sign block below is now
-   byte-for-byte the FIRST airdrop page's proven flow — navigate
-   to gdLuncDashOpenHref() FIRST, then send terra_signAmino over
-   the live bridge session — the exact sequence that landed all
-   five sends on page 1 tonight. Do not "improve" the ordering or
-   the link again. */
+/* SIGN-TIME APP FORWARD (round 4, 2026-12-30 late — CORRECTION of
+   the round-2 note that stood here): the sign block navigates to
+   gdLuncDashOpenHref(wc.uri) — WITH the live session URI as the
+   argument. The no-argument call it replaced encoded the literal
+   string "undefined" as the deep-link payload
+   (encodeURIComponent(undefined) === "undefined"), so at sign time
+   the app received a wallet_connect link it could not parse: it
+   rendered its connect screen and failed with "Error: Fail
+   session_request", and it never re-subscribed to the session
+   topic, so the terra_signAmino request published right after was
+   never presented (page waited out its 120 s timeout, every time).
+   In WalletConnect v1 the handshake topic in the URI IS the
+   session topic for the life of the session
+   (@walletconnect/client@1.8.0: get uri() = _formatUri() over the
+   connector's current handshakeTopic/bridge/key; incoming call
+   requests are handled on the handshakeTopic) — so wc.uri at sign
+   time is the session's own address, the same URI the connect
+   flow hands the app at pairing time. Page 1's five sends landed
+   with the broken no-arg call only because the app's transport
+   from its connect minutes earlier was still alive and already
+   subscribed to the topic; the link itself contributed nothing.
+   Do NOT remove the wc.uri argument again. */
 function gdPairExtras(on, uri){
   const acts = $('nftPairActs');
   if (acts) acts.style.display = on ? 'flex' : 'none';
@@ -955,7 +963,7 @@ async function tjSendLeg(legId, memo) {
       getAccounts: async () => [{ address: gdWallet, algo: 'secp256k1', pubkey: Uint8Array.from(atob(pubKey.key), c => c.charCodeAt(0)) }],
       signAmino: async (signerAddress, signDoc) => {
         if (signerAddress !== gdWallet) throw new Error('LUNCDash signer address mismatch.');
-        if (/Android|iPhone|iPad/i.test(navigator.userAgent)) { try { window.location.href = gdLuncDashOpenHref(); } catch (e) {} }
+        if (/Android|iPhone|iPad/i.test(navigator.userAgent)) { try { window.location.href = gdLuncDashOpenHref(wc.uri); } catch (e) {} }
         const res = await Promise.race([
           wc.sendCustomRequest({ id: Math.floor(Math.random() * 1e9), jsonrpc: '2.0', method: 'terra_signAmino', params: [signDoc] }),
           new Promise((_, rej) => setTimeout(() => rej(new Error('LUNCDash sign timed out after 120 seconds — nothing was sent.')), 120000)),
