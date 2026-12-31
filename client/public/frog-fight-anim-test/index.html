@@ -131,6 +131,7 @@
 
   <div class="opts">
     <label><input type="checkbox" id="optblock"> El compañero bloquea los golpes (si no, los recibe)</label>
+    <label><input type="checkbox" id="optai"> 🤖 IA controla al adversario</label>
     <label><input type="checkbox" id="optrange" checked> Golpes en alcance (acercar con ← →)</label>
   </div>
   <p class="keys">Teclado: <b>J</b> golpe · <b>K</b> patada · <b>U</b> especial · <b>L</b> defensa · <b>H</b> recibir · <b>G</b> caída · <b>←</b><b>→</b> moverse</p>
@@ -292,7 +293,29 @@ function react1(){
   else play(S1, fighter, 'recibe');
 }
 
+let p2x = 0, aiNext = 0;
+function aiRange(){ return $('optrange').checked || p2x <= -70; }
+function aiTick(now){
+  if (!$('optai').checked || preview || adversary === 'mirror') return;
+  const f2 = p2f(), F2 = MAN.fighters[f2];
+  if (!S2.move && S1.move && MAN.fighters[fighter].moves[S1.move].kind === 'strike'
+      && !S1.impactDone && $('optrange').checked && Math.random() < 0.055){
+    play(S2, f2, (Math.random() < 0.55 && F2.moves.defensa) ? 'defensa' : (F2.moves.recibe ? 'recibe' : 'defensa'));
+    return;
+  }
+  if (now < aiNext || S2.move) return;
+  aiNext = now + 1000 + Math.random() * 900;
+  if (!aiRange()){
+    if (Math.random() < 0.85){ p2x = Math.max(-150, p2x - 26); p2el.style.transform = `translateX(${p2x}px)`; }
+    return;
+  }
+  const strikes = ['punetazo', 'patada', 'especial'].filter(m => F2.moves[m]);
+  const r = Math.random();
+  if (strikes.length && r < 0.75) play(S2, f2, strikes[Math.floor(Math.random() * strikes.length)]);
+  else if (r < 0.88){ p2x = Math.min(60, p2x + 26); p2el.style.transform = `translateX(${p2x}px)`; }
+}
 function tick(now){
+  aiTick(now);
   for (const S of [S1, S2]){
     if (!S.move) continue;
     const meta = MAN.fighters[S.fighter].moves[S.move];
@@ -398,6 +421,7 @@ function stepMove(dir){
 $('mvL').addEventListener('click', () => stepMove(-1));
 $('mvR').addEventListener('click', () => stepMove(1));
 function setPreview(key){
+  $('optai').checked = false;
   adversary = 'mirror';
   $('adv-mirror').classList.add('on');
   $('adv-hueso1').classList.remove('on');
@@ -442,6 +466,9 @@ function setAdversary(a){
 }
 $('adv-mirror').addEventListener('click', () => setAdversary('mirror'));
 $('adv-hueso1').addEventListener('click', () => setAdversary('hueso1'));
+$('optai').addEventListener('change', () => {
+  if ($('optai').checked && adversary === 'mirror') setAdversary('hueso1');
+});
 $('adv-hueso2').addEventListener('click', () => setAdversary('hueso2'));
 $('adv-hueso3').addEventListener('click', () => setAdversary('hueso3'));
 function advStrike(m){
