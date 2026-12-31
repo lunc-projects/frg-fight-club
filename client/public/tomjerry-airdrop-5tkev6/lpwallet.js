@@ -110,15 +110,47 @@ const TJ_TOKEN_ORDER = ['tom', 'jerry', 'tj', 'spike'];
    wallet holds 2,486 LUNC (live-checked) — payout + fee =
    1,674.99996 LUNC, covered with ~811 LUNC to spare, no
    top-up needed. Fee total across the five sends as now
-   configured: 398 LUNC (86 x 4 + 54). */
+   configured: 398 LUNC (86 x 4 + 54).
+   SEND 5 TAX FIX (later the same night): the multisend's
+   first live try (tx C977920C…, fee 54 LUNC consumed) failed
+   code 4 'sum inputs != sum outputs' even though the message
+   as broadcast was exactly balanced (input = outputs =
+   1,620,999,960). Cause, from the chain's own source
+   (classic-terra/core v4 x/tax): this chain charges a 1.5%
+   burn tax on bank sends. When the declared fee does NOT
+   cover tax + minimum gas fee, the ante handler flags the
+   tx 'reverse charge' and the bank msg server NETS the tax
+   out of the message before the bank keeper sees it —
+   input loses trunc(1,620,999,960 x 1.5%) = 24,314,999,
+   outputs lose trunc(each x 1.5%) summed = 24,314,979, and
+   the 20-uluna truncation gap between the two sides trips
+   the keeper's sum check. (Simulation never shows this:
+   the reverse-charge decision is skipped in simulate mode.)
+   With the old 54 LUNC fee: tax 24,314,999 leaves
+   29,685,001, below the 50,985,000 minimum gas fee for the
+   1,800,000 limit at 28.325 — reverse charge was forced.
+   FIX: the LUNC leg's fee is now 85 LUNC, which covers the
+   tax (24,314,999) AND the minimum gas fee (50,985,000)
+   with ~9.7 LUNC of headroom (minimum sufficient fee =
+   75,299,999). The ante handler then charges the tax out
+   of the fee, the message executes exactly as written, and
+   every holder receives the FULL listed amount — the same
+   way a live plain MsgSend behaved minutes after the
+   failure (10,000 LUNC sent, 10,000 LUNC received, tax paid
+   inside its fee). Corrected tx re-simulated: success,
+   gas 442,444, all 21 amounts exact. Wallet now holds
+   2,432 LUNC (after the 54 LUNC loss) — payout + new fee =
+   1,705.99996 LUNC, still covered, no top-up needed. Fee
+   total across the five sends as now configured: 429 LUNC
+   (86 x 4 + 85). */
 const TJ_LEGS = [
   { id: 'tom',   label: 'TOM',      kind: 'cw20', gasLimit: '2861019', feeUluna: '86000000' },
   { id: 'jerry', label: 'JERRY',    kind: 'cw20', gasLimit: '2861152', feeUluna: '86000000' },
   { id: 'tj',    label: 'TomJerry', kind: 'cw20', gasLimit: '2864553', feeUluna: '86000000' },
   { id: 'spike', label: 'SPIKE',    kind: 'cw20', gasLimit: '2882220', feeUluna: '86000000' },
-  { id: 'lunc',  label: 'LUNC',     kind: 'multisend', gasLimit: '1800000', feeUluna: '54000000' },
+  { id: 'lunc',  label: 'LUNC',     kind: 'multisend', gasLimit: '1800000', feeUluna: '85000000' },
 ];
-const TJ_TOTAL_FEE_ULUNA = '398000000';
+const TJ_TOTAL_FEE_ULUNA = '429000000';
 const TJ_LUNC_START_ULUNA = '2000000000';
 const TJ_SEND_LIST = [
   { addr: 'terra1s9pyxc9yjmtx8kfudm03hcwxslsd45adkgm4d9', nfts: 8, lunc: '216133328', tom: '879930270792', jerry: '1414890736464', tj: '14871759178592', spike: '167953520795568' },
