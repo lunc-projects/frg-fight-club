@@ -90,6 +90,19 @@
     <button data-prev="rey">👑 El Rey</button>
   </div>
 
+  <div class="row">
+    <span style="align-self:center; font-size:13px; color:#b9cdb2">Adversario animado:</span>
+    <button id="adv-mirror" class="on">🪞 Compañero espejo</button>
+    <button id="adv-hueso1">💀 Hueso №1</button>
+  </div>
+  <div class="panel" id="advAtk" hidden>
+    <h3>💀 El Hueso №1 ataca — tu rana reacciona</h3>
+    <div class="row">
+      <button data-adv="punetazo">🩸 Zarpazo</button>
+      <button data-adv="patada">🦵 Patada</button>
+      <button data-adv="especial">👅 Lengüetazo</button>
+    </div>
+  </div>
   <div id="stage">
     <div class="fighter idle" id="p1"><div class="tag" id="tag1">Tú</div><div class="bob"><img id="img1" alt="Luchador"></div></div>
     <div class="fighter idle" id="p2"><div class="tag" id="tag2">Compañero (mismos movimientos, espejo)</div><div class="bob"><img id="img2" alt="Compañero"></div></div>
@@ -121,7 +134,7 @@
     <img src="frames/enemigo-hueso1.jpg" alt="Enemigo de hueso №1">
     <div>
       <h2>⏭️ Próximos</h2>
-      <p>La <b>rana orbital</b> ya tiene su set completo (su lengüetazo abre el cristal del casco). Los <b>enemigos de hueso</b> se pueden ver en la vista previa de arriba; sus movimientos se irán haciendo uno por uno.</p>
+      <p>El <b>Hueso №1</b> ya pelea como adversario animado (su «recibir golpe» está en regeneración — por ahora se defiende). Siguen los huesos №2–№6, uno por uno, y los movimientos que faltan de la espada (lengüetazo, recibir golpe y caída).</p>
       <p>📏 <b>Regla de armas:</b> todo luchador que lleve espada o cuchillo reemplaza el puñetazo por un golpe de arma (estocada o tajo, según el arma). Por eso la rana espada usa «Estocada» en el botón J.</p>
       <p>Faltan por generar de la rana espada: lengüetazo, recibir golpe y caída (botones marcados «pendiente»).</p>
     </div>
@@ -155,6 +168,8 @@ const PREVIEWS = {
   rey:    { name: '👑 El Rey', src: 'stills/rey.webp', ar: 0.5616 }
 };
 let preview = null;             // preview still key for P1, or null
+let adversary = 'mirror';       // 'mirror' (partner) or 'hueso1' (animated enemy)
+function p2f(){ return adversary === 'hueso1' ? 'hueso1' : 'clasica'; }
 
 function frameURL(f, m, i){ return `frames/${f}/${m}/f${String(i).padStart(2,'0')}.webp`; }
 
@@ -190,7 +205,7 @@ function layout(){
     p2el.style.height = H + 'px';
     p2el.style.width = (H * PREVIEWS[preview].ar) + 'px';
   } else {
-    const a2 = MAN.fighters['clasica'];
+    const a2 = MAN.fighters[adversary === 'hueso1' ? 'hueso1' : 'clasica'];
     p2el.style.height = H + 'px';
     p2el.style.width = (H * a2.w / a2.h) + 'px';
   }
@@ -202,7 +217,7 @@ function layout(){
     p1el.style.height = H + 'px';
     p1el.style.width = (H * a.w / a.h) + 'px';
   }
-  img2.style.transform = preview ? '' : 'scaleX(-1)';
+  img2.style.transform = (preview || adversary === 'hueso1') ? '' : 'scaleX(-1)';
 }
 window.addEventListener('resize', layout);
 
@@ -237,7 +252,7 @@ function idleSide(S, f){
   S.img.src = cache[f].defensa[0].src;
   (S === S1 ? p1el : p2el).classList.add('idle');
 }
-function idleAll(){ idleSide(S1, fighter); idleSide(S2, 'clasica'); }
+function idleAll(){ idleSide(S1, fighter); idleSide(S2, p2f()); }
 
 let comboQueue = [];   // moves chained at their impact frames
 function command(m, isComboStep){
@@ -257,8 +272,14 @@ function doCombo(){
 }
 function partnerReact(){
   if (preview) return;
-  if ($('optblock').checked || S2.move === 'defensa') play(S2, 'clasica', 'defensa');
-  else play(S2, 'clasica', 'recibe');
+  const f2 = p2f();
+  if ($('optblock').checked || S2.move === 'defensa') play(S2, f2, 'defensa');
+  else play(S2, f2, MAN.fighters[f2].moves.recibe ? 'recibe' : 'defensa');
+}
+function react1(){
+  if (S1.move === 'caida') return;
+  if ($('optblock').checked || S1.move === 'defensa') play(S1, fighter, 'defensa');
+  else play(S1, fighter, 'recibe');
 }
 
 function tick(now){
@@ -280,14 +301,14 @@ function tick(now){
       if (S === S1){
         if ($('optrange').checked) partnerReact();
         if (comboQueue.length) command(comboQueue.shift(), true);
-      }
+      } else if ($('optrange').checked) react1();
     }
     if (idx >= meta.frames - 1){
       const hold = S.move === 'caida' ? 900 : 120;   // stay down a beat after a fall
       if (el * 1000 > (meta.frames / FPS) * 1000 + hold){
         const wasFall = S.move === 'caida';
         S.move = null;
-        idleSide(S, S === S1 ? fighter : 'clasica');
+        idleSide(S, S === S1 ? fighter : p2f());
         if (S === S1 && !wasFall) curDesc = 'En guardia';
         if (S === S1 && wasFall) curDesc = 'Se levanta';
         if (S === S1) updateReadout();
@@ -336,6 +357,11 @@ function setFighter(f){
   $('combo').textContent = f === 'clasica' ? '⚡ Combo: puñetazo → patada → lengüetazo'
                          : f === 'espada' ? '⚡ Combo: estocada → patada parada'
                                           : '⚡ Combo: puñetazo → patada → lengüetazo (visor)';
+  if (adversary === 'hueso1'){
+    img2.style.filter = 'none';
+    p2el.classList.add('prev');
+    $('tag2').textContent = '💀 Hueso №1 — ⚔️ ADVERSARIO';
+  }
   layout(); idleAll(); curDesc = 'En guardia'; updateReadout();
 }
 $('pick-clasica').addEventListener('click', () => setFighter('clasica'));
@@ -361,6 +387,10 @@ function stepMove(dir){
 $('mvL').addEventListener('click', () => stepMove(-1));
 $('mvR').addEventListener('click', () => stepMove(1));
 function setPreview(key){
+  adversary = 'mirror';
+  $('adv-mirror').classList.add('on');
+  $('adv-hueso1').classList.remove('on');
+  $('advAtk').hidden = true;
   setFighter('clasica');
   preview = key;
   const P = PREVIEWS[key];
@@ -377,6 +407,25 @@ function setPreview(key){
 }
 document.querySelectorAll('[data-prev]').forEach(b =>
   b.addEventListener('click', () => setPreview(b.dataset.prev)));
+function setAdversary(a){
+  adversary = a;
+  $('adv-mirror').classList.toggle('on', a === 'mirror');
+  $('adv-hueso1').classList.toggle('on', a === 'hueso1');
+  $('advAtk').hidden = a !== 'hueso1';
+  setFighter(fighter);
+  if (a === 'hueso1') curDesc = 'El Hueso №1 pelea de verdad — atácalo o haz que ataque';
+  updateReadout();
+}
+$('adv-mirror').addEventListener('click', () => setAdversary('mirror'));
+$('adv-hueso1').addEventListener('click', () => setAdversary('hueso1'));
+function advStrike(m){
+  if (!MAN || preview || adversary !== 'hueso1') return;
+  lastInputT = performance.now(); latencyMs = null;
+  play(S2, 'hueso1', m);
+  curDesc = '¡El Hueso №1 ataca!';
+}
+document.querySelectorAll('[data-adv]').forEach(b =>
+  b.addEventListener('click', () => advStrike(b.dataset.adv)));
 preload().catch(err => { $('loadbar').textContent = 'Error cargando: ' + err.message; });
 </script>
 </body>
