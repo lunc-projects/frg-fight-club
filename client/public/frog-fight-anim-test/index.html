@@ -418,8 +418,20 @@ document.addEventListener('keydown', e => {
 });
 let lunge1 = 0, lunge2 = 0;
 function applyPos(){
-  p1el.style.transform = `translateX(${p1x + lunge1}px)`;
-  p2el.style.transform = `translateX(${p2x + lunge2}px)`;
+  let t1 = p1x + lunge1, t2 = p2x + lunge2;
+  // minimum separation: strikes may reach INTO the rival's space (~22% of the
+  // smaller box — fists and tongues live there) but bodies never overlap
+  const W = stage.clientWidth, w1 = p1el.clientWidth, w2 = p2el.clientWidth;
+  if (W && w1 && w2){
+    const gap = (W - w2 + t2) - (t1 + w1);
+    const minGap = -Math.min(w1, w2) * 0.22;
+    if (gap < minGap){
+      const ex = Math.ceil((minGap - gap) / 2);
+      t1 -= ex; t2 += ex;
+    }
+  }
+  p1el.style.transform = `translateX(${t1}px)`;
+  p2el.style.transform = `translateX(${t2}px)`;
 }
 function stepMove(dir){
   p1x += dir * 26;
