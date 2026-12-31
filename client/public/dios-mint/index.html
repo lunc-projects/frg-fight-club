@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Dios Sapo — acuñación nueva</title>
+<script src="https://unpkg.com/@tonconnect/ui@2/dist/tonconnect-ui.min.js"></script>
+<style>
+  :root{
+    --bg:#0d1f14; --bg2:#12291a; --card:#173521; --card2:#1c4028;
+    --line:#2c5a3a; --txt:#e8f5e9; --dim:#a7c4ae; --accent:#7bd88f;
+    --gold:#ffd54f; --danger:#ff8a80; --btn:#2e7d32; --btn-off:#33523a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:radial-gradient(120% 90% at 50% 0%, var(--bg2) 0%, var(--bg) 60%);
+    color:var(--txt); min-height:100vh; padding:20px 16px 48px;
+  }
+  .wrap{max-width:560px; margin:0 auto;}
+  header{text-align:center; margin:8px 0 18px;}
+  header .frog{font-size:52px; line-height:1;}
+  h1{font-size:24px; margin:8px 0 4px; color:var(--accent);}
+  header p{color:var(--dim); margin:0; font-size:14px;}
+  .card{
+    background:linear-gradient(180deg, var(--card2), var(--card));
+    border:1px solid var(--line); border-radius:16px; padding:18px; margin:16px 0;
+    box-shadow:0 6px 18px rgba(0,0,0,.35);
+  }
+  .card h2{margin:0 0 10px; font-size:19px;}
+  .card p{margin:8px 0; font-size:15px; line-height:1.45; color:var(--txt);}
+  .card .small{font-size:13px; color:var(--dim);}
+  .addr{font-family:ui-monospace,Menlo,Consolas,monospace; background:#0a1a0f; border:1px solid var(--line);
+    border-radius:10px; padding:10px 12px; font-size:13px; word-break:break-all; color:var(--accent);}
+  a{color:var(--gold);}
+  button.action{
+    display:block; width:100%; border:0; border-radius:14px; padding:18px 14px; margin-top:14px;
+    font-size:18px; font-weight:700; color:#fff; background:var(--btn); cursor:pointer;
+  }
+  button.action:disabled{background:var(--btn-off); color:#9db8a4; cursor:not-allowed;}
+  button.action.burn{background:#8e3b2f;}
+  button.action.burn:disabled{background:#4a322c; color:#b09a94;}
+  .warn{
+    display:none; background:#3d2f10; border:1px solid #8a6d1f; color:var(--gold);
+    border-radius:12px; padding:12px 14px; font-size:14px; margin:14px 0; line-height:1.4;
+  }
+  .warn.show{display:block;}
+  .warn.err{background:#3d1610; border-color:#8a3524; color:var(--danger);}
+  .ok{display:none; background:#12351c; border:1px solid var(--line); color:var(--accent);
+    border-radius:12px; padding:12px 14px; font-size:15px; margin-top:14px; line-height:1.4;}
+  .ok.show{display:block;}
+  #tc-button{display:flex; justify-content:center; margin:18px 0 4px; min-height:44px;}
+  .status{text-align:center; color:var(--dim); font-size:13px; margin-top:6px; min-height:18px;}
+  .step-num{display:inline-block; background:var(--btn); color:#fff; border-radius:999px;
+    width:26px; height:26px; line-height:26px; text-align:center; font-size:14px; margin-right:8px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="frog">🐸</div>
+    <h1>Dios Sapo — acuñación nueva</h1>
+    <p>Colección «Dios Sapo — Edición Única» · Frog Fight</p>
+  </header>
+
+  <div id="tc-button"></div>
+  <div class="status" id="wallet-status">Conecta tu wallet para continuar.</div>
+
+  <div class="warn" id="owner-warn">⚠️ Conecta la wallet dueña de la colección (la de Goliath). Con otra wallet los botones quedan bloqueados.</div>
+  <div class="warn err" id="index-warn"></div>
+
+  <div class="card">
+    <h2>Qué pasó</h2>
+    <p>El ítem 0 de la colección salió con la metadata rota: apunta a un archivo que ya no existe, por eso Getgems lo muestra como «Metadata Unavailable».</p>
+    <p>La solución: acuñar el ítem № 1 con la metadata buena (alojada en nuestro servidor) y después quemar el ítem 0 roto. La colección sigue siendo 1 de 1.</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="step-num">1</span>Acuñar el ítem nuevo (№ 1)</h2>
+    <p>Metadata del ítem nuevo:<br>
+      <a href="https://frg-fight-club.vercel.app/frog-fight-ton/dios/item.json" target="_blank" rel="noopener">frog-fight-ton/dios/item.json</a>
+    </p>
+    <p class="small">Dirección que tendrá el ítem nuevo:</p>
+    <div class="addr">EQDLej4E…PJXcqgGs</div>
+    <p class="small">La transacción envía 0.08 TON a la colección (0.05 TON pasan a la creación del ítem; el resto cubre comisiones y vuelve el sobrante).</p>
+    <button class="action" id="mint-btn" disabled>✍️ Firmar acuñación (0.08 TON)</button>
+    <div class="ok" id="mint-ok">✅ Enviada — espera a que el ítem aparezca en tu wallet. Puede tardar un par de minutos.</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="step-num">2</span>Quemar el ítem 0 roto</h2>
+    <p>Esto transfiere el ítem 0 (el de la metadata rota) a la dirección de quema <span style="font-family:ui-monospace,Menlo,monospace;">0:000…000</span>, de donde nunca puede salir. Así la edición queda única de verdad: solo vive el ítem nuevo.</p>
+    <p><strong>⚠️ Hazlo SOLO después de ver el ítem nuevo en tu wallet.</strong></p>
+    <button class="action burn" id="burn-btn" disabled>🔥 Firmar quema del ítem 0 (0.05 TON)</button>
+    <div class="ok" id="burn-ok">✅ Quema enviada — el ítem 0 va camino a la dirección de quema.</div>
+  </div>
+
+  <p class="small" style="text-align:center;color:var(--dim);">Esta página solo prepara las dos transacciones descritas. Nada se envía sin que firmes en tu wallet.</p>
+</div>
+
+<script>
+(function(){
+  var COLLECTION = 'EQDWFGtXb999iQY9NDdgXbAl3he1h9ijL6EpdGUZ5J5WgI9P';
+  var ITEM0 = 'EQAOwqFVMqbitwdZWDmRfj2_OhO1jKLcipSuR5j3yy8ZCXxD';
+  var OWNER_RAW = '0:77f3d4958a3e5ffb601fd7c6e2d952dc4d62528ca392bacf3a70da047b6646a8';
+  var MINT_B64 = 'te6cckEBAgEAXgABMQAAAAEAAAAAAAAAAAAAAAAAAAABQC+vCAgBAIABaHR0cHM6Ly9mcmctZmlnaHQtY2x1Yi52ZXJjZWwuYXBwL2Zyb2ctZmlnaHQtdG9uL2Rpb3MvaXRlbS5qc29ualGsGg==';
+  var BURN_B64 = 'te6cckEBAQEAUwAAoV/MPRQAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAB389SVij5f+2Af18bi2VLcTWJSjKOSus86cNoEe2ZGqAgKCdOqY4=';
+
+  var mintBtn = document.getElementById('mint-btn');
+  var burnBtn = document.getElementById('burn-btn');
+  var statusEl = document.getElementById('wallet-status');
+  var ownerWarn = document.getElementById('owner-warn');
+  var indexWarn = document.getElementById('index-warn');
+  var mintOk = document.getElementById('mint-ok');
+  var burnOk = document.getElementById('burn-ok');
+
+  var walletRaw = null;      // raw address of connected wallet, lowercase
+  var nextIndex = null;      // fresh next_item_index read from chain
+  var mintSent = false;
+  var burnSent = false;
+
+  function refresh(){
+    var isOwner = !!walletRaw && walletRaw === OWNER_RAW;
+    if (!walletRaw){
+      statusEl.textContent = 'Conecta tu wallet para continuar.';
+      ownerWarn.classList.remove('show');
+    } else if (!isOwner){
+      statusEl.textContent = 'Wallet conectada, pero no es la dueña de la colección.';
+      ownerWarn.classList.add('show');
+    } else {
+      statusEl.textContent = 'Wallet dueña conectada ✔';
+      ownerWarn.classList.remove('show');
+    }
+    mintBtn.disabled = !(isOwner && nextIndex === 1 && !mintSent);
+    burnBtn.disabled = !(isOwner && !burnSent);
+    if (nextIndex !== null && nextIndex !== 1){
+      indexWarn.textContent = '⚠️ Ojo: el próximo índice de la colección ya no es 1 (ahora es ' + nextIndex + '). La acuñación preparada quedó desactualizada — NO firmes y avisa para que la preparemos de nuevo.';
+      indexWarn.classList.add('show');
+    } else {
+      indexWarn.classList.remove('show');
+    }
+  }
+
+  // Fresh read of next_item_index on load.
+  fetch('https://tonapi.io/v2/blockchain/accounts/' + COLLECTION + '/methods/get_collection_data')
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      var v = null;
+      if (j && j.decoded && typeof j.decoded.next_item_index !== 'undefined') v = parseInt(j.decoded.next_item_index, 10);
+      else if (j && j.stack && j.stack[0] && typeof j.stack[0].num === 'string') v = parseInt(j.stack[0].num, 16);
+      nextIndex = v;
+      refresh();
+    })
+    .catch(function(){
+      nextIndex = null;
+      indexWarn.textContent = '⚠️ No se pudo verificar el estado de la colección (sin conexión con el explorador). Recarga la página antes de firmar.';
+      indexWarn.classList.add('show');
+      refresh();
+    });
+
+  var ui = new TON_CONNECT_UI.TonConnectUI({
+    manifestUrl: 'https://frg-fight-club.vercel.app/frog-fight-ton/tonconnect-manifest.json',
+    buttonRootId: 'tc-button'
+  });
+
+  ui.onStatusChange(function(wallet){
+    if (wallet && wallet.account && wallet.account.address){
+      walletRaw = String(wallet.account.address).toLowerCase();
+    } else {
+      walletRaw = null;
+    }
+    refresh();
+  });
+
+  mintBtn.addEventListener('click', function(){
+    if (mintBtn.disabled) return;
+    var tx = {
+      validUntil: Math.floor(Date.now()/1000) + 600,
+      messages: [{ address: COLLECTION, amount: '80000000', payload: MINT_B64 }]
+    };
+    ui.sendTransaction(tx).then(function(){
+      mintSent = true;
+      mintOk.classList.add('show');
+      refresh();
+    }).catch(function(){ /* user rejected or wallet closed — leave button as-is */ });
+  });
+
+  burnBtn.addEventListener('click', function(){
+    if (burnBtn.disabled) return;
+    var tx = {
+      validUntil: Math.floor(Date.now()/1000) + 600,
+      messages: [{ address: ITEM0, amount: '50000000', payload: BURN_B64 }]
+    };
+    ui.sendTransaction(tx).then(function(){
+      burnSent = true;
+      burnOk.classList.add('show');
+      refresh();
+    }).catch(function(){ /* user rejected or wallet closed — leave button as-is */ });
+  });
+
+  refresh();
+})();
+</script>
+</body>
+</html>
