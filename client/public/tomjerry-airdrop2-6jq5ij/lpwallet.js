@@ -48,15 +48,13 @@
    progress record (tjAirdrop2LegsV1) is NOT touched. */
 (function(){
   try {
-    if (localStorage.getItem('lpkit.sweep.airdrop2.20261230c')) return;
     const drop = [];
     for (let i = 0; i < localStorage.length; i++){
       const k = localStorage.key(i);
       if (!k) continue;
-      if (k.indexOf('wc@2:') === 0 || k.indexOf('cosmoskit') === 0 || k.indexOf('@cosmos-kit') === 0 || k === 'lpkit.galaxy.wcSession' || k === 'cosmes.wallet.luncdash.wcSession' || k === 'walletconnect') drop.push(k);
+      if (k.indexOf('wc@2:') === 0 || k.indexOf('cosmoskit') === 0 || k.indexOf('@cosmos-kit') === 0 || k === 'lpkit.galaxy.wcSession' || k === 'cosmes.wallet.luncdash.wcSession' || k === 'lpkit.airdrop2.luncdash.wcSession' || k === 'walletconnect') drop.push(k);
     }
     for (const k of drop) localStorage.removeItem(k);
-    localStorage.setItem('lpkit.sweep.airdrop2.20261230c', '1');
   } catch (e) {}
 })();
 const TAX_WALLET = 'terra1v0vxm7uctuenjfpqheztvy8wmuq69agj2ugxq9';
@@ -324,7 +322,7 @@ if (gdPairOpenBtn) gdPairOpenBtn.onclick = () => {
    walletconnect web route, a dead page; that route is gone).
    Read-only: only the session's accounts are read \u2014 no request
    is ever sent to the wallet. */
-const GD_DASH_WC_KEY = 'cosmes.wallet.luncdash.wcSession';
+const GD_DASH_WC_KEY = 'lpkit.airdrop2.luncdash.wcSession';
 let gdDashWcPromise = null;
 function gdDashLoadLegacyClient(){
   if (!gdDashWcPromise){
@@ -404,9 +402,7 @@ function gdLuncDashConnect(){
   gdDashBusy = true;
   gdKitHint('Opening LUNCDash\u2026 getting a pairing link from the LUNCDash WalletConnect bridge.');
   return gdDashLoadLegacyClient().then(WC => {
-    let cached = null;
-    try { cached = JSON.parse(localStorage.getItem(GD_DASH_WC_KEY) || 'null'); } catch (e) {}
-    const wc = new WC({ bridge: 'https://walletconnect.luncdash.com', qrcode: false, session: cached || undefined });
+    const wc = new WC({ bridge: 'https://walletconnect.luncdash.com', qrcode: false });
     fa2DashWc = wc;
     return new Promise((resolve) => {
       let settled = false;
@@ -423,11 +419,6 @@ function gdLuncDashConnect(){
         gdShowPairFail('LUNCDash closed the WalletConnect session before an address came back \u2014 nothing connected. Tap CONNECT LUNCDASH to try again.');
         done(false);
       });
-      if (wc.connected && cached && cached.accounts && cached.accounts[0]){
-        try { localStorage.setItem(GD_DASH_WC_KEY, JSON.stringify(wc.session)); } catch (e) {}
-        done(true, cached.accounts[0]);
-        return;
-      }
       if (wc.connected){ try { wc.killSession(); } catch (e) {} }
       wc.createSession().then(() => {
         const uri = wc.uri;
@@ -458,16 +449,11 @@ function gdLuncDashConnect(){
    is still cached, adopt its address quietly (the cosmes restore
    pattern \u2014 nothing loads when no session is cached). */
 function gdLuncDashRestore(){
-  if (typeof gdWalletVia !== 'undefined' && gdWalletVia) return;
-  let cached = null;
-  try { cached = JSON.parse(localStorage.getItem(GD_DASH_WC_KEY) || 'null'); } catch (e) {}
-  if (!cached || !cached.accounts || !cached.accounts[0]) return;
-  gdDashLoadLegacyClient().then(WC => {
-    if (gdWalletVia) return;
-    const wc = new WC({ bridge: 'https://walletconnect.luncdash.com', qrcode: false, session: cached });
-    fa2DashWc = wc;
-    if (wc.connected && wc.accounts && wc.accounts[0]) gdKitApplyAddress(wc.accounts[0], 'luncdash');
-  }).catch(() => { /* a stale session restores nothing; the row still works */ });
+  /* never adopt a stored LUNCDash session: a persisted v1 session keeps
+     reading 'connected' long after the bridge side is dead, and signing
+     into that corpse is what produced 'Fail session_request'. Drop any
+     stored session instead — connect on this page always pairs fresh. */
+  try { localStorage.removeItem(GD_DASH_WC_KEY); } catch (e) {}
 }
 /* ---- the chain definition: the LNC app's chainDef.js, verbatim
    (LCD/RPC inlined from its config.js — the publicnode endpoints).
@@ -618,7 +604,7 @@ function galaxyKitFrom(wc){
 const KIT_PROJECT_ID = '7e363f1ed5d676ecc4ae2d40c5b83fbf';   /* the Reown project id the owner's other apps use */
 const KIT_CHAIN_NAME = 'terraclassic';   /* CosmosKit lookup key (chainDef chain_name) */
 const GD_GAS_PRICE = 28.325;   /* uluna per gas unit (kit signer options + the withdraw execute) */
-const KIT_APP_URL = 'https://luncdevstudio.com/tomjerry-airdrop-5tkev6/';
+const KIT_APP_URL = 'https://luncdevstudio.com/tomjerry-airdrop2-6jq5ij/';
 const GX_APP_NAME = 'Tom & Jerry — Last Airdrop';   /* metadata name for the cosmes-pattern Galaxy module below */
 const KIT_URLS = {
   buffer: 'https://esm.sh/buffer@6.0.3?bundle',
@@ -1229,7 +1215,7 @@ function lpResetWalletConnection(){
     for (let i = 0; i < localStorage.length; i++){
       const k = localStorage.key(i);
       if (!k) continue;
-      if (k.indexOf('wc@2:') === 0 || k.indexOf('cosmoskit') === 0 || k.indexOf('@cosmos-kit') === 0 || k === 'lpkit.galaxy.wcSession' || k === 'cosmes.wallet.luncdash.wcSession' || k === 'walletconnect') drop.push(k);
+      if (k.indexOf('wc@2:') === 0 || k.indexOf('cosmoskit') === 0 || k.indexOf('@cosmos-kit') === 0 || k === 'lpkit.galaxy.wcSession' || k === 'cosmes.wallet.luncdash.wcSession' || k === 'lpkit.airdrop2.luncdash.wcSession' || k === 'walletconnect') drop.push(k);
     }
     for (const k of drop) localStorage.removeItem(k);
   } catch (e) {}
