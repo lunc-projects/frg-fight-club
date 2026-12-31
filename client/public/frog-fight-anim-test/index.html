@@ -209,7 +209,9 @@ async function preload(){
 
 function layout(){
   // size fighter boxes from the selected fighter's canvas aspect
-  const H = Math.min(stage.clientHeight * 0.70, 380);
+  // live-game size: in the real game a fighter is drawn 231 of the 880-tall
+  // stage (~26%) — GG-65E62A: match that proportion here
+  const H = Math.max(80, stage.clientHeight * 0.2625);
   if (preview){
     p2el.style.height = H + 'px';
     p2el.style.width = (H * PREVIEWS[preview].ar) + 'px';
@@ -244,7 +246,7 @@ function play(S, f, m){
   const meta = MAN.fighters[f].moves[m];
   if (!meta) return;
   S.move = m; S.fighter = f; S.frame = -1; S.t0 = performance.now();
-  const lg = m === 'especial' ? 100 : 0;
+  const lg = m === 'especial' ? Math.round((S.el.clientHeight || 200) * 0.42) : 0;
   if (S === S1) lunge1 = lg; else lunge2 = -lg;
   applyPos();
   S.speed = speedFor(f, m, meta); S.impactDone = false; S.down = false;
