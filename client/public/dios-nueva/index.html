@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dios Sapo — colección nueva</title>
+<script src="https://unpkg.com/@tonconnect/ui@2/dist/tonconnect-ui.min.js"></script>
+<style>
+  :root{ --bg:#0d1a12; --card:#152619; --line:#2c4a33; --txt:#e8f3e4; --mut:#9db894; --acc:#57c46a; --warn:#e8b23f; --err:#e86a5e; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--txt); font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; padding:16px; }
+  .wrap{ max-width:560px; margin:0 auto; }
+  h1{ font-size:22px; margin:6px 0 2px; }
+  h2{ font-size:17px; margin:0 0 8px; display:flex; align-items:center; gap:8px; }
+  .step-num{ background:var(--acc); color:#08130b; border-radius:50%; width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; font-size:14px; font-weight:700; flex:none; }
+  p{ line-height:1.45; color:var(--txt); }
+  .small{ font-size:13px; color:var(--mut); }
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin:14px 0; }
+  .addr{ font-family:ui-monospace,Menlo,monospace; font-size:13px; word-break:break-all; background:#0a140d; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  button.action{ width:100%; padding:14px; font-size:16px; font-weight:700; border:0; border-radius:12px; background:var(--acc); color:#08130b; cursor:pointer; margin-top:10px; }
+  button.action:disabled{ background:#33513a; color:#7d9a80; cursor:not-allowed; }
+  button.burn{ background:#c4543f; color:#fff; }
+  button.burn:disabled{ background:#5a352c; color:#a08a84; }
+  .warn{ display:none; border-radius:10px; padding:10px 12px; font-size:14px; margin:10px 0; }
+  .warn.show{ display:block; }
+  .warn.err{ background:#3a1d18; border:1px solid var(--err); }
+  .warn.ok{ background:#17351d; border:1px solid var(--acc); }
+  #ton-connect{ display:flex; justify-content:center; margin:10px 0 2px; }
+  a{ color:#8fd694; }
+  .done-tag{ color:var(--acc); font-weight:700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🐸👑 Dios Sapo — colección nueva</h1>
+  <p>La colección vieja quedó atada a la carpeta de Getgems y por eso las billeteras no muestran la imagen. Esta colección nueva apunta a los archivos del propio juego (<span class="addr" style="display:inline;padding:2px 6px">diossapo/collection.json</span>), así el Dios Sapo se verá bien en todas partes.</p>
+  <div id="ton-connect"></div>
+  <div class="warn err" id="owner-warn">⚠️ Conecta la wallet dueña de la colección (la tuya) para activar los botones.</div>
+  <div class="warn err" id="read-warn"></div>
+
+  <div class="card">
+    <h2><span class="step-num">1</span>Desplegar la colección nueva</h2>
+    <p class="small">Dirección que tendrá la colección (ya calculada y verificada):</p>
+    <div class="addr">EQBrIQp6KA9m4Ni3SCyJzhRCjo3HDv4IY5JinMV7Bves3Z8L</div>
+    <p class="small">El despliegue envía 0.25 TON a esa dirección con el contrato y sus datos; el sobrante queda como saldo de la colección.</p>
+    <div class="warn ok" id="deploy-done">✅ La colección ya está desplegada.</div>
+    <button class="action" id="deploy-btn" disabled>🚀 Firmar despliegue (0.25 TON)</button>
+  </div>
+
+  <div class="card">
+    <h2><span class="step-num">2</span>Acuñar el Dios Sapo (ítem 0)</h2>
+    <p class="small">Metadata del ítem (archivo del juego):<br>
+    <a href="https://frg-fight-club.vercel.app/frog-fight-ton/diossapo/item-1.json" target="_blank" rel="noopener">frog-fight-ton/diossapo/item-1.json</a></p>
+    <p class="small">Dirección que tendrá el ítem:</p>
+    <div class="addr">EQC8tion1rB45bfhLnJdOt-34fZPeuC5YOHFlbJAmlj71m7j</div>
+    <div class="warn ok" id="mint-done">✅ El ítem ya está acuñado — míralo en tu billetera.</div>
+    <button class="action" id="mint-btn" disabled>✍️ Firmar acuñación (0.07 TON)</button>
+  </div>
+
+  <div class="card">
+    <h2><span class="step-num">3</span>Quemar el ítem 2 de la colección vieja <span class="small">(opcional)</span></h2>
+    <p>Esto envía el Dios Sapo de la colección vieja (el que no se ve) a la dirección de quema, para que exista un solo Dios Sapo: el nuevo. <strong>Hazlo SOLO después de ver el nuevo en tu billetera.</strong></p>
+    <button class="action burn" id="burn-btn" disabled>🔥 Firmar quema del ítem 2 viejo (0.05 TON)</button>
+  </div>
+
+  <div class="card">
+    <h2>🏁 Al terminar</h2>
+    <p>Registra la colección nueva en tu panel del juego: pega la dirección del Paso 1 en el campo de la sección <b>DIOS SAPO</b> y toca <b>«💾 Guardar colección»</b>. Desde ese momento el juego trabaja con la colección nueva.</p>
+  </div>
+</div>
+<script>
+  var NEWCOLL = 'EQBrIQp6KA9m4Ni3SCyJzhRCjo3HDv4IY5JinMV7Bves3Z8L';
+  var OLD_ITEM2 = 'EQDNYtFmivenl5vDwCrGW8h5Dp9w9-L_Zb7juAC3F73VmXpK';
+  var OWNER_RAW = '0:77f3d4958a3e5ffb601fd7c6e2d952dc4d62528ca392bacf3a70da047b6646a8';
+  var STATEINIT_B64 = 'te6cckECJwEABN4AAgE0ARUBFP8A9KQT9LzyyAsCAgFiAw4CAs0ECQTn0QY4BIrfAA6GmBgLjYSK3wfSAYAOmP6Z/2omh9IGmf6mpqGEEINJ6cqClAXUcUG6+CgOhBCFRlgFa4QAhkZYKoAueLEn0BCmW1CeWP5Z+A54tkwCB9gHAbKLnjgvlwyJLgAPGBEuABcYES4AHxgRgZgeACQFBgcIAGA1AtM/UxO78uGSUxO6AfoA1DAoEDRZ8AaOEgGkQ0PIUAXPFhPLP8zMzMntVJJfBeIApjVwA9QwjjeAQPSWb6UgjikGpCCBAPq+k/LBj96BAZMhoFMlu/L0AvoA1DAiVEsw8AYjupMCpALeBJJsIeKz5jAyUERDE8hQBc8WE8s/zMzMye1UACwyNAH6QDBBRMhQBc8WE8s/zMzMye1UADyOFdTUMBA0QTDIUAXPFhPLP8zMzMntVOBfBIQP8vACASAKDQIBIAsMAC0AcjLP/gozxbJcCDIywET9AD0AMsAyYAAbPkAdMjLAhLKB8v/ydCAAPUWvAEcCHwBXeAGMjLBVjPFlAE+gITy2sSzMzJcfsAgCASAPFAIBIBARAEO4tdMe1E0PpA0z/U1NQwECRfBNDUMdQw0HHIywcBzxbMyYAgEgEhMAL7Xa/aiaH0gaZ/qamoYNiDoaYfph/0gGEAAttPR9qJofSBpn+pqahgKL4J4AjgA+ALAAJbyC32omh9IGmf6mpqGC3oahgsQDU4AO/nqSsUfL/2wD+vjcWypbiaxKUZRyV1nnThtAj2zI1QAAAAAAAAAAEBYZJgIAFxgAlAFodHRwczovL2ZyZy1maWdodC1jbHViLnZlcmNlbC5hcHAvZnJvZy1maWdodC10b24vZGlvc3NhcG8vY29sbGVjdGlvbi5qc29uAH5odHRwczovL2ZyZy1maWdodC1jbHViLnZlcmNlbC5hcHAvZnJvZy1maWdodC10b24vZGlvc3NhcG8vaXRlbS0BFP8A9KQT9LzyyAsaAgFiGyUCAs4cIgIBIB0hAtsMiHHAJJfA+DQ0wMBcbCSXwPg+kD6QDH6ADFx1yH6ADH6ADDwAgSzjhQwbCI0UjLHBfLhlQH6QNQwECPwA+AG0x/TP4IQX8w9FFIwuo6JMhA3XjJAE9s84DA0NDU1ghAvyyaiErrjAl8EhA/y8IB4gAfZRNccF8uGR+kAh8AH6QNIAMfoAggr68IAboSGUUxWgod4i1wsBwwAgkgahkTbiIML/8uGSIY4+ghAFE42RyFAJzxZQC88WcSRJFFRGoHCAEMjLBVAHzxZQBfoCFctqEssfyz8ibrOUWM8XAZEy4gHJAfsAEEeUECo3W+IfAIICjjUm8AGCENUydtsQN0QAbXFwgBDIywVQB88WUAX6AhXLahLLH8s/Im6zlFjPFwGRMuIByQH7AJMwMjTiVQLwAwBycIIQi3cXNQXIy/9QBM8WECSAQHCAEMjLBVAHzxZQBfoCFctqEssfyz8ibrOUWM8XAZEy4gHJAfsAABE+kQwcLry4U2ACASAjJAA7O1E0NM/+kAg10nCAJp/AfpA1DAQJBAj4DBwWW1tgAB0A8jLP1jPFgHPFszJ7VSAACaEfn+AFAEsACgBkgA7+epKxR8v/bAP6+NxbKluJrEpRlHJXWedOG0CPbMjVEPN5+7Q=';
+  var MINT_B64 = 'te6cckEBAwEASQABMQAAAAEAAAAAAAAAAAAAAAAAAAAAQDk4cAgBAUOADv56krFHy/9sA/r43FsqW4msSlGUcldZ504bQI9syNUQAgAMMS5qc29uzL9VIQ==';
+  var BURN_B64 = 'te6cckEBAQEAUwAAoV/MPRQAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAB389SVij5f+2Af18bi2VLcTWJSjKOSus86cNoEe2ZGqAgKCdOqY4=';
+  var deployBtn = document.getElementById('deploy-btn');
+  var mintBtn = document.getElementById('mint-btn');
+  var burnBtn = document.getElementById('burn-btn');
+  var ownerWarn = document.getElementById('owner-warn');
+  var readWarn = document.getElementById('read-warn');
+  var deployDone = document.getElementById('deploy-done');
+  var mintDone = document.getElementById('mint-done');
+  var isOwner = false, deployed = false, nextIndex = null, deploySent = false, mintSent = false;
+
+  var tonConnectUI = new TON_CONNECT_UI.TonConnectUI({
+    manifestUrl: 'https://frg-fight-club.vercel.app/frog-fight-ton/tonconnect-manifest.json',
+    buttonRootId: 'ton-connect'
+  });
+
+  function refresh(){
+    deployBtn.disabled = !(isOwner && !deployed && !deploySent);
+    mintBtn.disabled = !(isOwner && deployed && nextIndex === 0 && !mintSent);
+    burnBtn.disabled = !isOwner;
+    ownerWarn.classList.toggle('show', !isOwner);
+    deployDone.classList.toggle('show', deployed);
+    mintDone.classList.toggle('show', deployed && nextIndex !== null && nextIndex >= 1);
+  }
+  tonConnectUI.onStatusChange(function(wallet){
+    if (wallet && wallet.account && wallet.account.address){
+      isOwner = wallet.account.address.toLowerCase() === OWNER_RAW;
+    } else isOwner = false;
+    refresh();
+  });
+
+  function readState(){
+    fetch('https://tonapi.io/v2/blockchain/accounts/' + NEWCOLL)
+      .then(function(r){ if (r.status === 404){ deployed = false; nextIndex = null; refresh(); return null; } return r.json(); })
+      .then(function(j){
+        if (!j) return;
+        deployed = j.status === 'active';
+        if (!deployed){ refresh(); return; }
+        return fetch('https://tonapi.io/v2/blockchain/accounts/' + NEWCOLL + '/methods/get_collection_data')
+          .then(function(r){ return r.json(); })
+          .then(function(d){
+            if (d && d.decoded && typeof d.decoded.next_item_index !== 'undefined') nextIndex = parseInt(d.decoded.next_item_index, 10);
+            refresh();
+          });
+      })
+      .catch(function(){
+        readWarn.textContent = '⚠️ No se pudo verificar el estado en cadena (sin conexión con el explorador). Recarga la página antes de firmar.';
+        readWarn.classList.add('show');
+      });
+  }
+  readState();
+
+  deployBtn.addEventListener('click', function(){
+    tonConnectUI.sendTransaction({
+      validUntil: Math.floor(Date.now() / 1000) + 600,
+      messages: [{ address: NEWCOLL, amount: '250000000', stateInit: STATEINIT_B64 }]
+    }).then(function(){ deploySent = true; deployBtn.textContent = '✅ Despliegue enviado — espera unos segundos y recarga'; refresh(); setTimeout(readState, 8000); })
+      .catch(function(){});
+  });
+  mintBtn.addEventListener('click', function(){
+    tonConnectUI.sendTransaction({
+      validUntil: Math.floor(Date.now() / 1000) + 600,
+      messages: [{ address: NEWCOLL, amount: '70000000', payload: MINT_B64 }]
+    }).then(function(){ mintSent = true; mintBtn.textContent = '✅ Acuñación enviada — revisa tu billetera'; refresh(); setTimeout(readState, 8000); })
+      .catch(function(){});
+  });
+  burnBtn.addEventListener('click', function(){
+    tonConnectUI.sendTransaction({
+      validUntil: Math.floor(Date.now() / 1000) + 600,
+      messages: [{ address: OLD_ITEM2, amount: '50000000', payload: BURN_B64 }]
+    }).then(function(){ burnBtn.textContent = '✅ Quema enviada'; burnBtn.disabled = true; })
+      .catch(function(){});
+  });
+  refresh();
+</script>
+</body>
+</html>
