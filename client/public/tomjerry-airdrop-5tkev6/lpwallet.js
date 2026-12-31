@@ -74,15 +74,51 @@ const TJ_TOKEN_ORDER = ['tom', 'jerry', 'tj', 'spike'];
    UNCHANGED (1,620,999,960 uluna total; per-holder amounts
    below untouched) — the extra fee money comes from a top-up of
    the tax wallet, not from the holders. Fee total across all
-   five sends is now 404 LUNC (86 x 4 + 60). */
+   five sends is now 404 LUNC (86 x 4 + 60).
+   SEND 5 REBUILD (2026-12-30, after THREE on-chain out-of-gas
+   failures of the 21 x MsgSend shape — diagnosis from the chain,
+   full write-up in lpwallet-sign-fix-2026-12-30.md): attempt 1
+   (tx A8E89E2E…, limit 1,161,398) died at gasUsed 1,166,580
+   (ReadPerByte); attempts 2 and 3 (txs 3E419A42… and ACE2751C…,
+   limit 2,000,000, fee 60 LUNC) both died at gasUsed 2,000,754
+   (ReadFlat). 155 LUNC of fees burned across the three tries.
+   The shape was the problem, not the limit: this chain's LCD
+   SIMULATION prices the 21-message bank send at ~833,000 gas
+   (each extra MsgSend adds only ~28,000 in simulation), but in
+   DELIVER mode a single uluna MsgSend really costs ~262,000–
+   311,000 gas (100 consecutive live single-send transactions
+   checked) — the per-message tax-machinery charge simulation
+   applies only once per transaction lands on EVERY message for
+   real, so 21 MsgSends need on the order of 5.6M gas and no
+   plausible limit bump was ever going to save the shape. All 21
+   recipients are plain accounts with small balance lists (2–37
+   denoms) — no poison recipient; the messages, memo and amounts
+   in the failed txs were exactly as designed.
+   NEW SHAPE: Send 5 is now ONE MsgMultiSend — a single bank
+   message with 1 input and 21 outputs. Per-output pricing is
+   the cheap path on this chain (live proof: an 11-message
+   MsgMultiSend tx carrying 55 outputs used 1,373,805 gas total,
+   ~25,000 per extra output; 1-output multisends cost the same
+   ~270,000 fixed as a single send). Simulation of this exact
+   multisend: 443,009 gas. Expected real cost ~0.8M. The limit
+   is set to 1,800,000 anyway (≈4x simulation, ≈2.3x the
+   chain-observed real-cost model) because simulation has
+   proven unreliable for bank shapes tonight; fee = the kit's
+   buffered method on that limit (x 28.325 x 1.05, rounded UP
+   to the next whole LUNC) = 54 LUNC. Payout UNCHANGED:
+   1,620,999,960 uluna across the same 21 holders. The tax
+   wallet holds 2,486 LUNC (live-checked) — payout + fee =
+   1,674.99996 LUNC, covered with ~811 LUNC to spare, no
+   top-up needed. Fee total across the five sends as now
+   configured: 398 LUNC (86 x 4 + 54). */
 const TJ_LEGS = [
   { id: 'tom',   label: 'TOM',      kind: 'cw20', gasLimit: '2861019', feeUluna: '86000000' },
   { id: 'jerry', label: 'JERRY',    kind: 'cw20', gasLimit: '2861152', feeUluna: '86000000' },
   { id: 'tj',    label: 'TomJerry', kind: 'cw20', gasLimit: '2864553', feeUluna: '86000000' },
   { id: 'spike', label: 'SPIKE',    kind: 'cw20', gasLimit: '2882220', feeUluna: '86000000' },
-  { id: 'lunc',  label: 'LUNC',     kind: 'bank', gasLimit: '2000000', feeUluna: '60000000' },
+  { id: 'lunc',  label: 'LUNC',     kind: 'multisend', gasLimit: '1800000', feeUluna: '54000000' },
 ];
-const TJ_TOTAL_FEE_ULUNA = '404000000';
+const TJ_TOTAL_FEE_ULUNA = '398000000';
 const TJ_LUNC_START_ULUNA = '2000000000';
 const TJ_SEND_LIST = [
   { addr: 'terra1s9pyxc9yjmtx8kfudm03hcwxslsd45adkgm4d9', nfts: 8, lunc: '216133328', tom: '879930270792', jerry: '1414890736464', tj: '14871759178592', spike: '167953520795568' },
@@ -888,7 +924,9 @@ try { gdLuncDashRestore(); } catch (e) {}
    FIVE transactions, one per asset, ONE signature each: TOM,
    JERRY, TomJerry and SPIKE legs carry 21 CW20 transfers apiece
    (plain `transfer`, which the tokens' tax map rates at 0% for
-   wallet-to-wallet); the LUNC leg carries 21 bank sends. Each leg
+   wallet-to-wallet); the LUNC leg is ONE MsgMultiSend with 21
+   outputs (rebuilt 2026-12-30 — the 21-bank-send shape ran out
+   of gas three times; see the SEND 5 REBUILD note at TJ_LEGS). Each leg
    has its own simulated fee (TJ_LEGS). The memo rides on every
    leg. Keplr / Galaxy sign direct; LUNCDash signs amino over its
    WalletConnect connector (the kit pattern). */
@@ -905,10 +943,23 @@ function tjBuildLegMsgs(legId){
   const enc = (o) => new TextEncoder().encode(JSON.stringify(o));
   const msgs = [];
   if (legId === 'lunc'){
+    /* ONE MsgMultiSend for all 21 holders — the 21 x MsgSend
+       shape burned 155 LUNC of fees across three out-of-gas
+       failures (see the SEND 5 REBUILD note at TJ_LEGS): on
+       this chain each MsgSend message carries a full
+       tax-machinery charge in deliver mode that simulation
+       only prices once, while a multisend's outputs are
+       priced per output. Same holders, same amounts, one
+       message, one signature. */
+    let total = 0n;
+    const outputs = [];
     for (const r of TJ_SEND_LIST){
-      msgs.push({ typeUrl: '/cosmos.bank.v1beta1.MsgSend',
-        value: { fromAddress: TAX_WALLET, toAddress: r.addr, amount: [{ denom: 'uluna', amount: r.lunc }] } });
+      total += BigInt(r.lunc);
+      outputs.push({ address: r.addr, coins: [{ denom: 'uluna', amount: r.lunc }] });
     }
+    msgs.push({ typeUrl: '/cosmos.bank.v1beta1.MsgMultiSend',
+      value: { inputs: [{ address: TAX_WALLET, coins: [{ denom: 'uluna', amount: total.toString() }] }],
+               outputs } });
     return msgs;
   }
   const contract = TJ_TOKENS[legId];
