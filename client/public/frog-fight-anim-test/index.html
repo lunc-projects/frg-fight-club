@@ -234,9 +234,10 @@ function mkSide(img){ return { img, move:null, frame:-1, t0:0, impactDone:false,
 const S1 = mkSide(img1), S2 = mkSide(img2);
 let lastInputT = 0, latencyMs = null, curDesc = 'En guardia';
 
+function fpsFor(f){ return (MAN.fighters[f] && MAN.fighters[f].fps) || FPS; }
 function speedFor(f, m, meta){
   // whip-fast strikes: reach the impact frame in ~0.42 s, then recover at 1x
-  return meta.kind === 'strike' ? Math.min(2.5, Math.max(1, ((meta.impact + 1) / FPS) / 0.42)) : 1;
+  return meta.kind === 'strike' ? Math.min(2.5, Math.max(1, ((meta.impact + 1) / fpsFor(f)) / 0.42)) : 1;
 }
 function play(S, f, m){
   const meta = MAN.fighters[f].moves[m];
@@ -298,11 +299,12 @@ function tick(now){
     const el = (now - S.t0) / 1000;
     // two-phase: fast until impact (strikes), then 1x
     let idx;
+    const F = fpsFor(S.fighter);
     if (meta.kind === 'strike'){
-      const tImp = (meta.impact + 1) / FPS / S.speed;
-      if (el <= tImp) idx = Math.floor(el * FPS * S.speed);
-      else idx = meta.impact + 1 + Math.floor((el - tImp) * FPS);
-    } else idx = Math.floor(el * FPS);
+      const tImp = (meta.impact + 1) / F / S.speed;
+      if (el <= tImp) idx = Math.floor(el * F * S.speed);
+      else idx = meta.impact + 1 + Math.floor((el - tImp) * F);
+    } else idx = Math.floor(el * F);
     if (latencyMs === null && S === S1 && idx >= 0){ latencyMs = Math.round(now - lastInputT); }
     showFrame(S, idx);
     if (meta.kind === 'strike' && !S.impactDone && idx >= meta.impact){
@@ -314,7 +316,7 @@ function tick(now){
     }
     if (idx >= meta.frames - 1){
       const hold = S.move === 'caida' ? 900 : 120;   // stay down a beat after a fall
-      if (el * 1000 > (meta.frames / FPS) * 1000 + hold){
+      if (el * 1000 > (meta.frames / fpsFor(S.fighter)) * 1000 + hold){
         const wasFall = S.move === 'caida';
         S.move = null;
         idleSide(S, S === S1 ? fighter : p2f());
