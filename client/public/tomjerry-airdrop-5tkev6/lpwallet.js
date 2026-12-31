@@ -59,15 +59,30 @@ const TJ_TOKEN_ORDER = ['tom', 'jerry', 'tj', 'spike'];
    379,000,000 uluna (379 LUNC); they come out of the 2,000 LUNC in
    the tax wallet, and the per-holder LUNC amounts below already
    have the total taken out (per-NFT LUNC = (2,000,000,000
-   - 379,000,000) / 60 floored = 27,016,666 uluna). */
+   - 379,000,000) / 60 floored = 27,016,666 uluna).
+   SEND 5 GAS FIX (2026-12-30, after a live out-of-gas failure):
+   legs 1-4 landed and are confirmed. The first Send 5 broadcast
+   FAILED on chain with code 11 (out of gas, ReadPerByte): its gas
+   limit was 1,161,398 but the send burned 1,166,580, and its
+   35 LUNC fee was consumed by the failed transaction. The exact
+   21-output bank send was re-simulated (Hexxagon LCD): gas_used
+   830,398. New LUNC-leg gas limit = simulation x 1.75 floored at
+   2,000,000 -> 2,000,000 (sim x 1.75 = 1,453,197, so the floor
+   governs; the limit is also 1.72x the gas the failed send
+   actually burned). New Send 5 fee = limit x 28.325 x 1.05
+   rounded UP to the next whole LUNC = 60 LUNC. The payout is
+   UNCHANGED (1,620,999,960 uluna total; per-holder amounts
+   below untouched) — the extra fee money comes from a top-up of
+   the tax wallet, not from the holders. Fee total across all
+   five sends is now 404 LUNC (86 x 4 + 60). */
 const TJ_LEGS = [
   { id: 'tom',   label: 'TOM',      kind: 'cw20', gasLimit: '2861019', feeUluna: '86000000' },
   { id: 'jerry', label: 'JERRY',    kind: 'cw20', gasLimit: '2861152', feeUluna: '86000000' },
   { id: 'tj',    label: 'TomJerry', kind: 'cw20', gasLimit: '2864553', feeUluna: '86000000' },
   { id: 'spike', label: 'SPIKE',    kind: 'cw20', gasLimit: '2882220', feeUluna: '86000000' },
-  { id: 'lunc',  label: 'LUNC',     kind: 'bank', gasLimit: '1161398', feeUluna: '35000000' },
+  { id: 'lunc',  label: 'LUNC',     kind: 'bank', gasLimit: '2000000', feeUluna: '60000000' },
 ];
-const TJ_TOTAL_FEE_ULUNA = '379000000';
+const TJ_TOTAL_FEE_ULUNA = '404000000';
 const TJ_LUNC_START_ULUNA = '2000000000';
 const TJ_SEND_LIST = [
   { addr: 'terra1s9pyxc9yjmtx8kfudm03hcwxslsd45adkgm4d9', nfts: 8, lunc: '216133328', tom: '879930270792', jerry: '1414890736464', tj: '14871759178592', spike: '167953520795568' },
