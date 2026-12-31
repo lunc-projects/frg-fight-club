@@ -38,6 +38,7 @@
   #p1 { left: 0; z-index: 3; }
   #p2 { right: 0; z-index: 2; }
   #p2 img { filter: hue-rotate(135deg) saturate(.65) brightness(.9); }
+  #p2.prev .tag { left: auto; right: 2px; transform: none; }
   .tag { position: absolute; top: -24px; left: 50%; transform: translateX(-50%); white-space: nowrap;
          font-size: 11.5px; font-weight: 700; color: #dcedc8; background: rgba(0,0,0,.45);
          padding: 2px 8px; border-radius: 8px; }
@@ -74,6 +75,7 @@
   <div class="picker">
     <button id="pick-clasica" class="on">🐸 Rana clásica</button>
     <button id="pick-espada">⚔️ Rana espada</button>
+    <button id="pick-orbit">🚀 Rana orbital</button>
   </div>
   <p class="sub" style="margin:8px 0 4px">👀 Vista previa — así se ven en el escenario (movimientos pendientes):</p>
   <div class="picker small" id="previews">
@@ -83,7 +85,6 @@
     <button data-prev="hueso4">💀 Hueso №4</button>
     <button data-prev="hueso5">💀 Hueso №5</button>
     <button data-prev="hueso6">💀 Hueso №6</button>
-    <button data-prev="orbit">🚀 Orbit</button>
     <button data-prev="splash">💦 Splash</button>
     <button data-prev="shadow">🌑 Shadow</button>
     <button data-prev="rey">👑 El Rey</button>
@@ -120,7 +121,7 @@
     <img src="frames/enemigo-hueso1.jpg" alt="Enemigo de hueso №1">
     <div>
       <h2>⏭️ Próximos</h2>
-      <p>Los <b>enemigos</b> ya se pueden ver en el escenario con la vista previa de arriba; su propio set de movimientos llegará con el mismo sistema de comandos.</p>
+      <p>La <b>rana orbital</b> ya tiene su set completo (su lengüetazo abre el cristal del casco). Los <b>enemigos de hueso</b> se pueden ver en la vista previa de arriba; sus movimientos se irán haciendo uno por uno.</p>
       <p>📏 <b>Regla de armas:</b> todo luchador que lleve espada o cuchillo reemplaza el puñetazo por un golpe de arma (estocada o tajo, según el arma). Por eso la rana espada usa «Estocada» en el botón J.</p>
       <p>Faltan por generar de la rana espada: lengüetazo, recibir golpe y caída (botones marcados «pendiente»).</p>
     </div>
@@ -139,19 +140,19 @@ const NAMES = { punetazo:'Puñetazo', patada:'Patada', especial:'Lengüetazo',
                 defensa:'Defensa', recibe:'Recibir golpe', caida:'Caída' };
 const LABELS = {
   clasica: { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo' },
-  espada:  { punetazo:'⚔️ Estocada', patada:'🦵 Patada parada', especial:'👅 Lengüetazo' }
+  espada:  { punetazo:'⚔️ Estocada', patada:'🦵 Patada parada', especial:'👅 Lengüetazo' },
+  orbit:   { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo (visor)' }
 };
 const PREVIEWS = {
-  hueso1: { name: '💀 Hueso №1', src: 'stills/hueso1.jpg', ar: 0.9774 },
-  hueso2: { name: '💀 Hueso №2', src: 'stills/hueso2.jpg', ar: 0.4498 },
-  hueso3: { name: '💀 Hueso №3', src: 'stills/hueso3.jpg', ar: 0.8754 },
-  hueso4: { name: '💀 Hueso №4', src: 'stills/hueso4.jpg', ar: 0.9774 },
-  hueso5: { name: '💀 Hueso №5', src: 'stills/hueso5.jpg', ar: 0.775 },
-  hueso6: { name: '💀 Hueso №6', src: 'stills/hueso6.jpg', ar: 1.0216 },
-  orbit:  { name: '🚀 Major Orbit', src: 'stills/orbit.jpg', ar: 1.0 },
-  splash: { name: '💦 Captain Splash', src: 'stills/splash.jpg', ar: 0.7192 },
-  shadow: { name: '🌑 Shadow Ops', src: 'stills/shadow.jpg', ar: 1.0 },
-  rey:    { name: '👑 El Rey', src: 'stills/rey.jpg', ar: 0.5616 }
+  hueso1: { name: '💀 Hueso №1', src: 'stills/hueso1.webp', ar: 0.9774 },
+  hueso2: { name: '💀 Hueso №2', src: 'stills/hueso2.webp', ar: 0.4498 },
+  hueso3: { name: '💀 Hueso №3', src: 'stills/hueso3.webp', ar: 0.8754 },
+  hueso4: { name: '💀 Hueso №4', src: 'stills/hueso4.webp', ar: 0.9774 },
+  hueso5: { name: '💀 Hueso №5', src: 'stills/hueso5.webp', ar: 0.775 },
+  hueso6: { name: '💀 Hueso №6', src: 'stills/hueso6.webp', ar: 1.0216 },
+  splash: { name: '💦 Captain Splash', src: 'stills/splash.webp', ar: 0.7192 },
+  shadow: { name: '🌑 Shadow Ops', src: 'stills/shadow.webp', ar: 1.0 },
+  rey:    { name: '👑 El Rey', src: 'stills/rey.webp', ar: 0.5616 }
 };
 let preview = null;             // preview still key for P1, or null
 
@@ -311,11 +312,14 @@ $('combo').addEventListener('click', doCombo);
 function setFighter(f){
   preview = null;
   img1.style.transform = '';
+  img2.style.filter = '';
+  p2el.classList.remove('prev');
   document.querySelectorAll('[data-prev]').forEach(b => b.classList.remove('on'));
   fighter = f;
   $('pick-clasica').classList.toggle('on', f === 'clasica');
   $('pick-espada').classList.toggle('on', f === 'espada');
-  $('tag1').textContent = f === 'clasica' ? 'Tú — Rana clásica' : 'Tú — Rana espada';
+  $('pick-orbit').classList.toggle('on', f === 'orbit');
+  $('tag1').textContent = f === 'clasica' ? 'Tú — Rana clásica' : f === 'espada' ? 'Tú — Rana espada' : 'Tú — Rana orbital';
   $('tag2').textContent = 'Compañero (mismos movimientos, espejo)';
   for (const m of ['punetazo', 'patada', 'especial']){
     $('lbl-' + m).textContent = LABELS[f][m];
@@ -330,11 +334,13 @@ function setFighter(f){
   });
   $('combo').disabled = false;
   $('combo').textContent = f === 'clasica' ? '⚡ Combo: puñetazo → patada → lengüetazo'
-                                           : '⚡ Combo: estocada → patada parada';
+                         : f === 'espada' ? '⚡ Combo: estocada → patada parada'
+                                          : '⚡ Combo: puñetazo → patada → lengüetazo (visor)';
   layout(); idleAll(); curDesc = 'En guardia'; updateReadout();
 }
 $('pick-clasica').addEventListener('click', () => setFighter('clasica'));
 $('pick-espada').addEventListener('click', () => setFighter('espada'));
+$('pick-orbit').addEventListener('click', () => setFighter('orbit'));
 document.addEventListener('keydown', e => {
   if (e.repeat) return;
   const k = e.key.toLowerCase();
@@ -361,6 +367,8 @@ function setPreview(key){
   S2.move = null;
   document.querySelectorAll('[data-prev]').forEach(b => b.classList.toggle('on', b.dataset.prev === key));
   img2.style.transform = '';
+  img2.style.filter = 'none';
+  p2el.classList.add('prev');
   img2.src = P.src;
   $('tag2').textContent = P.name + ' — ⚔️ ADVERSARIO';
   p2el.classList.add('idle');
