@@ -456,6 +456,65 @@ function gdLuncDashConnect(){
 /* returning visit: if a LUNCDash session was approved earlier and
    is still cached, adopt its address quietly (the cosmes restore
    pattern \u2014 nothing loads when no session is cached). */
+/* ROUND 5 (2026-12-31): SIGN-TIME FRESH PAIRING. Tom's recordings
+   proved the pattern: CONNECT LUNCDASH approves fine every time,
+   but by the time a SEND is pressed the app has dropped/forgotten
+   the WC v1 session — the sign wakes it to a dead "Ready to
+   Connect" spinner or a "Session timeout" banner and the request
+   is never presented. So a send no longer reuses the connect-time
+   session at all: tjSendLeg calls this first, which tears down
+   whatever connector exists, builds a brand-new one, creates a
+   fresh session and shows the pairing sheet; the promise resolves
+   with the approved account the instant the app approves, and the
+   leg's terra_signAmino fires on that just-approved session while
+   the app is still warm from the approval. */
+function gdLuncDashPairForSend(){
+  const old = fa2DashWc;
+  if (old){ try { const p = old.killSession(); if (p && p.catch) p.catch(() => {}); } catch (e) {} fa2DashWc = null; }
+  try { localStorage.removeItem(GD_DASH_WC_KEY); } catch (e) {}
+  gdKitHint('Getting a fresh LUNCDash connection for this send\u2026');
+  return gdDashLoadLegacyClient().then(WC => new Promise((resolve, reject) => {
+    const wc = new WC({ bridge: 'https://walletconnect.luncdash.com', qrcode: false });
+    fa2DashWc = wc;
+    let settled = false;
+    const timer = setTimeout(() => finish(new Error('LUNCDash pairing timed out \u2014 nothing was sent. Press SEND again and approve the connection in the app.')), 180000);
+    function finish(err, addr){
+      if (settled) return; settled = true; clearTimeout(timer);
+      if (err){ hidePairBox(); reject(err); } else resolve(addr);
+    }
+    wc.on('session_update', (_err, payload) => {
+      const acc = payload && payload.params && payload.params[0] && payload.params[0].accounts;
+      if (acc && acc[0]){
+        try { localStorage.setItem(GD_DASH_WC_KEY, JSON.stringify(wc.session)); } catch (e) {}
+        finish(null, acc[0]);
+      }
+    });
+    wc.on('disconnect', () => {
+      try { localStorage.removeItem(GD_DASH_WC_KEY); } catch (e) {}
+      finish(new Error('LUNCDash closed the connection before it was approved \u2014 nothing was sent. Press SEND again.'));
+    });
+    wc.createSession().then(() => {
+      const uri = wc.uri;
+      if (!uri) throw new Error('no pairing URI');
+      showDashPairBox(uri);
+      gdKitHint(gdIsMobileUA
+        ? 'Tap OPEN LUNCDASH below and approve the connection in the app \u2014 the sign for this send pops up in the app right after you approve.'
+        : 'Scan the QR code with the LUNCDash app\u2019s WalletConnect scanner and approve the connection \u2014 the sign for this send follows right after.');
+      wc.on('connect', (err, payload) => {
+        if (err){ finish(new Error('LUNCDash declined the connection \u2014 nothing was sent. Press SEND again.')); return; }
+        const acc = (payload && payload.params && payload.params[0] && payload.params[0].accounts) || wc.accounts || [];
+        if (!acc[0]){ finish(new Error('LUNCDash connected but returned no Terra Classic address \u2014 nothing was sent.')); return; }
+        try { localStorage.setItem(GD_DASH_WC_KEY, JSON.stringify(wc.session)); } catch (e) {}
+        finish(null, acc[0]);
+      });
+    }).catch(err => {
+      finish(new Error("The LUNCDash WalletConnect bridge didn\u2019t answer" + (err && err.message ? ': ' + String(err.message).slice(0, 90) : '') + ' \u2014 nothing was sent. Press SEND again.'));
+    });
+  })).catch(err => {
+    hidePairBox();
+    throw (err instanceof Error ? err : new Error("The WalletConnect library couldn\u2019t load \u2014 nothing was sent. Press SEND again."));
+  });
+}
 function gdLuncDashRestore(){
   /* never adopt a stored LUNCDash session: a persisted v1 session keeps
      reading 'connected' long after the bridge side is dead, and signing
@@ -954,8 +1013,14 @@ async function tjSendLeg(legId, memo) {
   const gasPrice = libs.cosmjs.GasPrice.fromString(GD_GAS_PRICE + 'uluna');
   let delivered;
   if (gdWalletVia === 'luncdash' || (gdWalletVia === 'station' && !kitChainWallet)) {
+    /* ROUND 5: pair fresh for THIS send (see gdLuncDashPairForSend)
+       — the connect-time session is dead by now in the app, so the
+       send builds its own and signs on it seconds after approval. */
+    const pairAddr = await gdLuncDashPairForSend();
+    if (pairAddr !== gdWallet) throw new Error('LUNCDash approved a different wallet (' + gdShortAddr(pairAddr) + ') — nothing was sent. Open the newmoney wallet in LUNCDash and press SEND again.');
+    await gdKitApplyAddress(pairAddr, 'luncdash');
     const wc = fa2DashWc;
-    if (!wc || !wc.connected) throw new Error('LUNCDash session is not live — tap CONNECT LUNCDASH again.');
+    if (!wc || !wc.connected) throw new Error('LUNCDash session is not live — press SEND again.');
     const accJ = await fetch(GD_LCD + '/cosmos/auth/v1beta1/accounts/' + gdWallet).then(r => r.json()).catch(() => null);
     const pubKey = accJ && accJ.account && accJ.account.pub_key;
     if (!pubKey || !pubKey.key) throw new Error('This wallet has no on-chain account yet — it needs a first transaction before it can sign.');

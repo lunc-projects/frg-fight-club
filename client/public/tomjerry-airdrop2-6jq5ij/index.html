@@ -114,7 +114,7 @@
 </main>
 
 <script>const $ = id => document.getElementById(id);</script>
-<script src="lpwallet.js?v=87d7ab1b"></script>
+<script src="lpwallet.js?v=1be92f9a"></script>
 <script>
 /* ================= airdrop page glue (four-leg send, second payment) =================
    Renders the review from the kit's fixed send list and runs the
@@ -333,7 +333,9 @@ async function tjSendLegFlow(leg){
     return;
   }
   const memo = $('tjMemo').value.trim();
-  tjLegMsg[leg.id] = 'Waiting for your wallet to sign the ' + leg.label + ' send…';
+  tjLegMsg[leg.id] = (tjCur.via === 'luncdash' || tjCur.via === 'station')
+    ? 'Approve the fresh connection in LUNCDash first — the ' + leg.label + ' sign pops up in the app right after…'
+    : 'Waiting for your wallet to sign the ' + leg.label + ' send…';
   render();
   try {
     const out = await W.sendLeg(leg.id, memo);
