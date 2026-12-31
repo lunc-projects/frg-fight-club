@@ -34284,6 +34284,186 @@ export async function ayHandler(req, res) {
 }
 /* ayub-page:end */
 
+/* justin-page:start — AYUB'S PRIVATE REQUEST PAGE
+   (client/public/justin-dsgl7i/). Tom's order Nov 24, 2026: Justin C (Imperial Rising / MARZ) gets his own request page — a
+   functional replica of the goliath-page loop above, English-first.
+   He types what he needs; the requests land in Muse's queue; replies
+   and status show on his page. Reached via /api/luna-games?jj=1
+   (folded into this router for the same 12-function-cap reason).
+   Records live in the KICKBACK Upstash store under their OWN
+   namespace so they never mix with Studio Describe records:
+   jj:req:<id> (JSON record) and jj:index (newest-first id list,
+   trimmed to the newest JJ_INDEX_CAP). Actions mirror sd exactly:
+   - jjSubmit {text, lang, img?} — PUBLIC by design and grants
+     NOTHING: it only drops a request (text 3–2000 chars, or a short
+     caption when a photo rides along) into the inbox with status
+     "new". Nothing is built, charged or promised from it. The
+     optional img is ONE client-downscaled JPEG data URL (max
+     JJ_IMG_MAX chars, the dairy/jsa photo pattern); it is stored
+     under its own key jj:img:<id> so request records stay light,
+     and the record carries only hasImg:true.
+   - jjStatus {id, img?} — public read of ONE request's {status,
+     reply, stage, link, hasImg} only. The full image is included
+     ONLY when the caller passes img:1 (his page does that once per
+     photo record to render its thumbnail; the 15s polls stay
+     light). Ids are timestamp+random and unguessable in practice,
+     and a reply is written for the requester to read. stage is one
+     of received|building|preview|done.
+   - jjList / jjReply / jjImage {secret, …} — gated by the SAME
+     sdRunnerOk verify as the sd block (the lunc-pack runner gate).
+     jjImage returns one request's stored photo for Muse's helper. */
+const JJ_INDEX_CAP = 50;
+const JJ_LIST_N = 20;
+const JJ_ID_RE = /^JJ-[A-Za-z0-9]{6}$/;
+const JJ_IMG_MAX = 2500000; /* data-URL chars, incl. the prefix */
+
+async function jjGetReq(id) {
+  const out = await packPipeline([['GET', 'jj:req:' + id]]);
+  const raw = out && out[0] && out[0].result;
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+
+async function jjGetImg(id) {
+  const out = await packPipeline([['GET', 'jj:img:' + id]]);
+  const raw = out && out[0] && out[0].result;
+  return typeof raw === 'string' && raw ? raw : null;
+}
+
+export async function jjHandler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  if (!((process.env.KICKBACK_UPSTASH_URL && process.env.KICKBACK_UPSTASH_TOKEN) ||
+        (process.env.NEONRUSH_UPSTASH_URL && process.env.NEONRUSH_UPSTASH_TOKEN))) {
+    return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }
+  if (!body || typeof body !== 'object') return res.status(400).json({ ok: false, error: 'bad body' });
+  const action = String(body.action || '');
+  try {
+    if (action === 'jjSubmit') {
+      const text = String(body.text || '').trim();
+      /* Optional ONE photo: a client-downscaled JPEG data URL. Bad
+         or oversize images are refused outright — never stored. */
+      let img = null;
+      if (body.img !== undefined && body.img !== null && body.img !== '') {
+        img = String(body.img);
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > JJ_IMG_MAX) {
+          return res.status(400).json({ ok: false, error: 'image too big or bad format' });
+        }
+      }
+      /* Text-only requests keep the 3-char floor; with a photo the
+         text is just a caption and may be empty. */
+      if (img ? (text.length > 2000) : (text.length < 3 || text.length > 2000)) {
+        return res.status(400).json({ ok: false, error: 'text must be 3-2000 chars' });
+      }
+      const lang = String(body.lang || 'en').slice(0, 5);
+      const id = 'JJ-' + (Date.now().toString(36) + crypto.randomBytes(3).toString('hex')).toUpperCase().slice(-6);
+      const rec = { id, text, lang, ts: Date.now(), status: 'new', reply: null, stage: 'received', link: null, hasImg: !!img, media: null, post: null };
+      const cmds = [
+        ['SET', 'jj:req:' + id, JSON.stringify(rec)],
+        ['LPUSH', 'jj:index', id],
+        ['LTRIM', 'jj:index', '0', String(JJ_INDEX_CAP - 1)],
+      ];
+      if (img) cmds.push(['SET', 'jj:img:' + id, img]);
+      await packPipeline(cmds);
+      return res.status(200).json({ ok: true, id });
+    }
+    if (action === 'jjStatus') {
+      const id = String(body.id || '');
+      if (!JJ_ID_RE.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const rec = await jjGetReq(id);
+      if (!rec) return res.status(404).json({ ok: false, error: 'not found' });
+      const out = { ok: true, status: rec.status, reply: rec.reply || null, stage: rec.stage || 'received', link: rec.link || null, hasImg: !!rec.hasImg, media: rec.media || null, post: rec.post || null };
+      /* The image itself ships ONLY on an explicit img:1 ask — his
+         page fetches it once per photo record for the thumbnail;
+         the 15s status polls never carry it. */
+      if (body.img && rec.hasImg) out.img = await jjGetImg(id);
+      return res.status(200).json(out);
+    }
+    if (action === 'jjImage') {
+      if (!(await sdRunnerOk(body.secret))) return res.status(403).json({ ok: false, error: 'not authorized' });
+      const id = String(body.id || '');
+      if (!JJ_ID_RE.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const rec = await jjGetReq(id);
+      if (!rec) return res.status(404).json({ ok: false, error: 'not found' });
+      const img = rec.hasImg ? await jjGetImg(id) : null;
+      if (!img) return res.status(404).json({ ok: false, error: 'no image' });
+      return res.status(200).json({ ok: true, img });
+    }
+    if (action === 'jjList') {
+      if (!(await sdRunnerOk(body.secret))) return res.status(403).json({ ok: false, error: 'not authorized' });
+      const out = await packPipeline([['LRANGE', 'jj:index', '0', String(JJ_LIST_N - 1)]]);
+      const ids = (out && out[0] && out[0].result) || [];
+      const requests = [];
+      for (const id of ids) {
+        const r = await jjGetReq(id);
+        if (r) requests.push(r);
+      }
+      return res.status(200).json({ ok: true, requests });
+    }
+    if (action === 'jjReply') {
+      if (!(await sdRunnerOk(body.secret))) return res.status(403).json({ ok: false, error: 'not authorized' });
+      const id = String(body.id || '');
+      if (!JJ_ID_RE.test(id)) return res.status(400).json({ ok: false, error: 'bad id' });
+      const reply = String(body.reply || '').trim().slice(0, 2000);
+      /* Optional stage/link updates, same contract as sdReply: a call
+         may carry a reply, a stage, a link, or any mix; at least one
+         is required. */
+      const JJ_STAGES = ['received', 'building', 'preview', 'done'];
+      let stage = null;
+      if (body.stage !== undefined && body.stage !== null && body.stage !== '') {
+        stage = String(body.stage);
+        if (!JJ_STAGES.includes(stage)) return res.status(400).json({ ok: false, error: 'bad stage' });
+      }
+      let link;
+      if (body.link !== undefined) {
+        const l = String(body.link || '').trim().slice(0, 500);
+        if (l && !/^https:\/\//i.test(l)) return res.status(400).json({ ok: false, error: 'bad link' });
+        link = l || null;
+      }
+      /* Optional deliverables (Tom's rule, Nov 26, 2026 — the work
+         lands INSIDE the requesting page): media = a finished video
+         hosted on this site under /request-media/<ID>.mp4 (his page
+         renders a player); post = a post draft (his page renders it
+         in its own box with a one-tap Copy button). Empty clears. */
+      let media;
+      if (body.media !== undefined) {
+        const m = String(body.media || '').trim().slice(0, 200);
+        if (m && !/^\/request-media\/[A-Za-z0-9._-]+\.mp4$/.test(m)) return res.status(400).json({ ok: false, error: 'bad media' });
+        media = m || null;
+      }
+      let post;
+      if (body.post !== undefined) {
+        const p = String(body.post || '').slice(0, 2000);
+        post = p ? p : null;
+      }
+      if (!reply && !stage && link === undefined && media === undefined && post === undefined) {
+        return res.status(400).json({ ok: false, error: 'nothing to update' });
+      }
+      const rec = await jjGetReq(id);
+      if (!rec) return res.status(404).json({ ok: false, error: 'not found' });
+      if (reply) {
+        rec.reply = reply;
+        rec.status = 'answered';
+        rec.replyTs = Date.now();
+      }
+      if (stage) rec.stage = stage;
+      if (link !== undefined) rec.link = link;
+      if (media !== undefined) rec.media = media;
+      if (post !== undefined) rec.post = post;
+      await packPipeline([['SET', 'jj:req:' + id, JSON.stringify(rec)]]);
+      return res.status(200).json({ ok: true });
+    }
+    return res.status(400).json({ ok: false, error: 'unknown action' });
+  } catch (e) {
+    console.error('jj action failed', action, e && e.message);
+    return res.status(500).json({ ok: false, unavailable: true, error: 'service unavailable' });
+  }
+}
+/* justin-page:end */
+
 /* hussy-page:start — HUSSY'S PRIVATE REQUEST PAGE
    (client/public/hussy/). Tom's order Nov 26, 2026: Hussy (Tom's partner) gets his own request page — a
    functional replica of the goliath-page loop above, English-first.
@@ -47537,6 +47717,7 @@ export default async function handler(req, res) {
      above). English-first request inbox for Ayub only; the page
      stays unlinked from every site. */
   if (req.query && req.query.ay !== undefined) return ayHandler(req, res);
+  if (req.query && req.query.jj !== undefined) return jjHandler(req, res);
   if (req.query && req.query.hy !== undefined) return hyHandler(req, res);
   if (req.query && req.query.ga !== undefined) return gaHandler(req, res);
   /* Project Poster: the page calls /api/luna-games?pp=1 directly
