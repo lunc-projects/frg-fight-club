@@ -409,8 +409,22 @@ function gdLuncDashConnect(){
   if (gdDashBusy) return Promise.resolve(false);
   gdDashBusy = true;
   gdKitHint('Opening LUNCDash\u2026 getting a pairing link from the LUNCDash WalletConnect bridge.');
-  return gdDashLoadLegacyClient().then(WC => {
-    const wc = new WC({ bridge: 'https://walletconnect.luncdash.com', qrcode: false });
+  return gdDashLoadLegacyClient().then(async WC => {
+    let wc = new WC({ bridge: 'https://walletconnect.luncdash.com', qrcode: false });
+    if (wc.connected){
+      /* ROUND 6: the constructor adopted a stored session (the v1
+         library persists it under localStorage["walletconnect"] and
+         resurrects it when no session option is passed). Tear it down
+         AWAITED and clear BOTH stored keys, then build a sessionless
+         connector before pairing \u2014 the round-5 un-awaited kill raced
+         the new approval (the app answered Tom's Allow tap with a
+         "Wallet disconnected" toast), and createSession() on a
+         still-connected connector throws "Session currently
+         connected". No kill is issued after createSession() below. */
+      await gdDashKillConnector(wc);
+      wc = new WC({ bridge: 'https://walletconnect.luncdash.com', qrcode: false });
+      if (wc.connected) await gdDashKillConnector(wc);
+    }
     fa2DashWc = wc;
     return new Promise((resolve) => {
       let settled = false;
@@ -427,7 +441,6 @@ function gdLuncDashConnect(){
         gdShowPairFail('LUNCDash closed the WalletConnect session before an address came back \u2014 nothing connected. Tap CONNECT LUNCDASH to try again.');
         done(false);
       });
-      if (wc.connected){ try { wc.killSession(); } catch (e) {} }
       wc.createSession().then(() => {
         const uri = wc.uri;
         if (!uri) throw new Error('no pairing URI');
@@ -468,52 +481,97 @@ function gdLuncDashConnect(){
    with the approved account the instant the app approves, and the
    leg's terra_signAmino fires on that just-approved session while
    the app is still warm from the approval. */
-function gdLuncDashPairForSend(){
-  const old = fa2DashWc;
-  if (old){ try { const p = old.killSession(); if (p && p.catch) p.catch(() => {}); } catch (e) {} fa2DashWc = null; }
+/* ROUND 6 (2026-12-31): the WalletConnect v1 LIBRARY keeps its own
+   session under localStorage["walletconnect"] (the bundle's default
+   storageId) and its constructor adopts any stored session when no
+   session option is passed \u2014 so the round-5 "new" connector was
+   born connected off the CONNECT flow's leftover session, and
+   createSession() threw "Session currently connected" on every SEND
+   (pressing SEND again could never help: nothing ever removed the
+   library's key). Round 5 also fired the old connector's
+   killSession() un-awaited. The helpers below are the single
+   teardown path: awaited kill, BOTH stored keys cleared; and
+   createSession() is only ever called on a connector that reports
+   !connected \u2014 a resurrected session for the right wallet is
+   reused for the sign instead of re-paired. No kill is ever issued
+   after createSession(). */
+function gdDashClearStoredSessions(){
   try { localStorage.removeItem(GD_DASH_WC_KEY); } catch (e) {}
+  try { localStorage.removeItem('walletconnect'); } catch (e) {}
+}
+async function gdDashKillConnector(wc){
+  if (!wc) return;
+  try { await wc.killSession(); } catch (e) {}
+  gdDashClearStoredSessions();
+}
+async function gdLuncDashPairForSend(){
+  const old = fa2DashWc;
+  fa2DashWc = null;
+  if (old) await gdDashKillConnector(old);
+  gdDashClearStoredSessions();
   gdKitHint('Getting a fresh LUNCDash connection for this send\u2026');
-  return gdDashLoadLegacyClient().then(WC => new Promise((resolve, reject) => {
-    const wc = new WC({ bridge: 'https://walletconnect.luncdash.com', qrcode: false });
-    fa2DashWc = wc;
-    let settled = false;
-    const timer = setTimeout(() => finish(new Error('LUNCDash pairing timed out \u2014 nothing was sent. Press SEND again and approve the connection in the app.')), 180000);
-    function finish(err, addr){
-      if (settled) return; settled = true; clearTimeout(timer);
-      if (err){ hidePairBox(); reject(err); } else resolve(addr);
+  let WC;
+  try { WC = await gdDashLoadLegacyClient(); }
+  catch (e) { hidePairBox(); throw new Error("The WalletConnect library couldn\u2019t load \u2014 nothing was sent. Press SEND again."); }
+  let wc = new WC({ bridge: 'https://walletconnect.luncdash.com', qrcode: false });
+  if (wc.connected){
+    const storedAcc = (wc.accounts && wc.accounts[0]) || '';
+    if (storedAcc && storedAcc === gdWallet){
+      /* the library resurrected a live session for the right wallet \u2014
+         reuse it for the sign instead of throwing or re-pairing */
+      fa2DashWc = wc;
+      try { localStorage.setItem(GD_DASH_WC_KEY, JSON.stringify(wc.session)); } catch (e) {}
+      return storedAcc;
     }
-    wc.on('session_update', (_err, payload) => {
-      const acc = payload && payload.params && payload.params[0] && payload.params[0].accounts;
-      if (acc && acc[0]){
-        try { localStorage.setItem(GD_DASH_WC_KEY, JSON.stringify(wc.session)); } catch (e) {}
-        finish(null, acc[0]);
+    await gdDashKillConnector(wc);
+    wc = new WC({ bridge: 'https://walletconnect.luncdash.com', qrcode: false });
+    if (wc.connected){
+      await gdDashKillConnector(wc);
+      throw new Error('LUNCDash still holds an old connection \u2014 nothing was sent. Open LUNCDash, disconnect this site there, then press SEND again.');
+    }
+  }
+  fa2DashWc = wc;
+  try {
+    return await new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => finish(new Error('LUNCDash pairing timed out \u2014 nothing was sent. Press SEND again and approve the connection in the app.')), 180000);
+      function finish(err, addr){
+        if (settled) return; settled = true; clearTimeout(timer);
+        if (err){ hidePairBox(); reject(err); } else resolve(addr);
       }
-    });
-    wc.on('disconnect', () => {
-      try { localStorage.removeItem(GD_DASH_WC_KEY); } catch (e) {}
-      finish(new Error('LUNCDash closed the connection before it was approved \u2014 nothing was sent. Press SEND again.'));
-    });
-    wc.createSession().then(() => {
-      const uri = wc.uri;
-      if (!uri) throw new Error('no pairing URI');
-      showDashPairBox(uri);
-      gdKitHint(gdIsMobileUA
-        ? 'Tap OPEN LUNCDASH below and approve the connection in the app \u2014 the sign for this send pops up in the app right after you approve.'
-        : 'Scan the QR code with the LUNCDash app\u2019s WalletConnect scanner and approve the connection \u2014 the sign for this send follows right after.');
-      wc.on('connect', (err, payload) => {
-        if (err){ finish(new Error('LUNCDash declined the connection \u2014 nothing was sent. Press SEND again.')); return; }
-        const acc = (payload && payload.params && payload.params[0] && payload.params[0].accounts) || wc.accounts || [];
-        if (!acc[0]){ finish(new Error('LUNCDash connected but returned no Terra Classic address \u2014 nothing was sent.')); return; }
-        try { localStorage.setItem(GD_DASH_WC_KEY, JSON.stringify(wc.session)); } catch (e) {}
-        finish(null, acc[0]);
+      wc.on('session_update', (_err, payload) => {
+        const acc = payload && payload.params && payload.params[0] && payload.params[0].accounts;
+        if (acc && acc[0]){
+          try { localStorage.setItem(GD_DASH_WC_KEY, JSON.stringify(wc.session)); } catch (e) {}
+          finish(null, acc[0]);
+        }
       });
-    }).catch(err => {
-      finish(new Error("The LUNCDash WalletConnect bridge didn\u2019t answer" + (err && err.message ? ': ' + String(err.message).slice(0, 90) : '') + ' \u2014 nothing was sent. Press SEND again.'));
+      wc.on('disconnect', () => {
+        try { localStorage.removeItem(GD_DASH_WC_KEY); } catch (e) {}
+        finish(new Error('LUNCDash closed the connection before it was approved \u2014 nothing was sent. Press SEND again.'));
+      });
+      wc.createSession().then(() => {
+        const uri = wc.uri;
+        if (!uri) throw new Error('no pairing URI');
+        showDashPairBox(uri);
+        gdKitHint(gdIsMobileUA
+          ? 'Tap OPEN LUNCDASH below and approve the connection in the app \u2014 the sign for this send pops up in the app right after you approve.'
+          : 'Scan the QR code with the LUNCDash app\u2019s WalletConnect scanner and approve the connection \u2014 the sign for this send follows right after.');
+        wc.on('connect', (err, payload) => {
+          if (err){ finish(new Error('LUNCDash declined the connection \u2014 nothing was sent. Press SEND again.')); return; }
+          const acc = (payload && payload.params && payload.params[0] && payload.params[0].accounts) || wc.accounts || [];
+          if (!acc[0]){ finish(new Error('LUNCDash connected but returned no Terra Classic address \u2014 nothing was sent.')); return; }
+          try { localStorage.setItem(GD_DASH_WC_KEY, JSON.stringify(wc.session)); } catch (e) {}
+          finish(null, acc[0]);
+        });
+      }).catch(err => {
+        finish(new Error("The LUNCDash WalletConnect bridge didn\u2019t answer" + (err && err.message ? ': ' + String(err.message).slice(0, 90) : '') + ' \u2014 nothing was sent. Press SEND again.'));
+      });
     });
-  })).catch(err => {
+  } catch (err) {
     hidePairBox();
-    throw (err instanceof Error ? err : new Error("The WalletConnect library couldn\u2019t load \u2014 nothing was sent. Press SEND again."));
-  });
+    throw err;
+  }
 }
 function gdLuncDashRestore(){
   /* never adopt a stored LUNCDash session: a persisted v1 session keeps
