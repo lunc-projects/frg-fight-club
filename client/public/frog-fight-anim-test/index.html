@@ -185,9 +185,14 @@ async function preload(){
 function layout(){
   // size fighter boxes from the selected fighter's canvas aspect
   const H = Math.min(stage.clientHeight * 0.70, 380);
-  const a2 = MAN.fighters['clasica'];
-  p2el.style.height = H + 'px';
-  p2el.style.width = (H * a2.w / a2.h) + 'px';
+  if (preview){
+    p2el.style.height = H + 'px';
+    p2el.style.width = (H * PREVIEWS[preview].ar) + 'px';
+  } else {
+    const a2 = MAN.fighters['clasica'];
+    p2el.style.height = H + 'px';
+    p2el.style.width = (H * a2.w / a2.h) + 'px';
+  }
   if (preview){
     p1el.style.height = H + 'px';
     p1el.style.width = (H * PREVIEWS[preview].ar) + 'px';
@@ -196,7 +201,7 @@ function layout(){
     p1el.style.height = H + 'px';
     p1el.style.width = (H * a.w / a.h) + 'px';
   }
-  p2el.querySelector('img').style.transform = 'scaleX(-1)';
+  img2.style.transform = preview ? '' : 'scaleX(-1)';
 }
 window.addEventListener('resize', layout);
 
@@ -225,7 +230,8 @@ function showFrame(S, i){
   if (S === S1) updateReadout();
 }
 function idleSide(S, f){
-  if (S === S1 && preview){ S.move = null; p1el.classList.add('idle'); return; }
+  if (S === S2 && preview){ S.move = null; S.frame = -1; S.down = false;
+    img2.src = PREVIEWS[preview].src; p2el.classList.add('idle'); return; }
   S.move = null; S.frame = -1; S.down = false;
   S.img.src = cache[f].defensa[0].src;
   (S === S1 ? p1el : p2el).classList.add('idle');
@@ -249,6 +255,7 @@ function doCombo(){
   command(seq[0], true);
 }
 function partnerReact(){
+  if (preview) return;
   if ($('optblock').checked || S2.move === 'defensa') play(S2, 'clasica', 'defensa');
   else play(S2, 'clasica', 'recibe');
 }
@@ -348,20 +355,16 @@ function stepMove(dir){
 $('mvL').addEventListener('click', () => stepMove(-1));
 $('mvR').addEventListener('click', () => stepMove(1));
 function setPreview(key){
+  setFighter('clasica');
   preview = key;
   const P = PREVIEWS[key];
-  S1.move = null; comboQueue = [];
-  $('pick-clasica').classList.remove('on');
-  $('pick-espada').classList.remove('on');
+  S2.move = null;
   document.querySelectorAll('[data-prev]').forEach(b => b.classList.toggle('on', b.dataset.prev === key));
-  img1.style.transform = 'scaleX(-1)';
-  img1.src = P.src;
-  $('tag1').textContent = P.name + ' — ⚔️ ADVERSARIO';
-  $('tag2').textContent = 'Tu rana (referencia)';
-  document.querySelectorAll('[data-cmd]').forEach(b => b.disabled = true);
-  $('combo').disabled = true;
-  p1el.classList.add('idle');
-  curDesc = 'Vista previa — movimientos pendientes';
+  img2.style.transform = '';
+  img2.src = P.src;
+  $('tag2').textContent = P.name + ' — ⚔️ ADVERSARIO';
+  p2el.classList.add('idle');
+  curDesc = 'Adversario a la derecha — pruébale tus golpes';
   layout(); updateReadout();
 }
 document.querySelectorAll('[data-prev]').forEach(b =>
