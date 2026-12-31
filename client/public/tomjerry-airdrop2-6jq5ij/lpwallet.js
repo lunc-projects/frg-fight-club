@@ -37,6 +37,28 @@
     localStorage.setItem('lpkit.sweep.20261230b', '1');
   } catch (e) {}
 })();
+/* page-2 build sweep (2026-12-30 late): the sweep above deliberately
+   kept the LUNCDash legacy session — but on THIS page no send has
+   completed yet, and a LUNCDash bridge session left over from the
+   first page is dead at the bridge while still reading as
+   'connected' from storage, so the restore path resurrects it and
+   the sign request dies in the app as 'Fail session_request'.
+   On first load of this build, drop the LUNCDash session keys too,
+   so the next connect on this page pairs fresh. This page's own
+   progress record (tjAirdrop2LegsV1) is NOT touched. */
+(function(){
+  try {
+    if (localStorage.getItem('lpkit.sweep.airdrop2.20261230c')) return;
+    const drop = [];
+    for (let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (k.indexOf('wc@2:') === 0 || k.indexOf('cosmoskit') === 0 || k.indexOf('@cosmos-kit') === 0 || k === 'lpkit.galaxy.wcSession' || k === 'cosmes.wallet.luncdash.wcSession' || k === 'walletconnect') drop.push(k);
+    }
+    for (const k of drop) localStorage.removeItem(k);
+    localStorage.setItem('lpkit.sweep.airdrop2.20261230c', '1');
+  } catch (e) {}
+})();
 const TAX_WALLET = 'terra1v0vxm7uctuenjfpqheztvy8wmuq69agj2ugxq9';
 const TJ_TOKENS = {
   tom: 'terra1t4cj2tquy8qykjl2yt930mjkjl8fr29qctlch3ucpwtx2y7nr7tqmvnrap',
@@ -346,6 +368,23 @@ function gdLuncDashOpenHref(uri){
   if (typeof gdIsMobileUA !== 'undefined' && gdIsMobileUA && /Android/i.test(navigator.userAgent || ''))
     return 'intent://wallet_connect?' + encodeURIComponent('payload=' + encodeURIComponent(uri)) + '#Intent;scheme=luncdash;package=com.luncdash.wallet;end;';
   return gdLuncDashDeepLink(uri);
+}
+/* bring the LUNCDash app forward at SIGN time: the same app link
+   with NO payload. A wallet_connect link carrying a payload IS a
+   pairing request — at sign time the app must only be brought
+   forward, because the sign request itself travels over the
+   already-live bridge session. (The previous build navigated to
+   gdLuncDashOpenHref() with no URI at sign time, which encodes the
+   literal payload 'undefined': the app read it as a brand-new
+   session request and rejected it — 'Error: Fail session_request'
+   — while the navigation raced the real sign request into the
+   background, so no sign prompt ever arrived.) */
+function gdDashBringAppForward(){
+  if (!/Android|iPhone|iPad/i.test(navigator.userAgent || '')) return;
+  try {
+    if (/Android/i.test(navigator.userAgent || '')) window.location.href = 'intent://wallet_connect#Intent;scheme=luncdash;package=com.luncdash.wallet;end;';
+    else window.location.href = 'luncdash://wallet_connect';
+  } catch (e) {}
 }
 function gdPairExtras(on, uri){
   const acts = $('nftPairActs');
@@ -933,11 +972,25 @@ async function tjSendLeg(legId, memo) {
       getAccounts: async () => [{ address: gdWallet, algo: 'secp256k1', pubkey: Uint8Array.from(atob(pubKey.key), c => c.charCodeAt(0)) }],
       signAmino: async (signerAddress, signDoc) => {
         if (signerAddress !== gdWallet) throw new Error('LUNCDash signer address mismatch.');
-        if (/Android|iPhone|iPad/i.test(navigator.userAgent)) { try { window.location.href = gdLuncDashOpenHref(); } catch (e) {} }
-        const res = await Promise.race([
-          wc.sendCustomRequest({ id: Math.floor(Math.random() * 1e9), jsonrpc: '2.0', method: 'terra_signAmino', params: [signDoc] }),
-          new Promise((_, rej) => setTimeout(() => rej(new Error('LUNCDash sign timed out after 120 seconds — nothing was sent.')), 120000)),
-        ]);
+        /* fire the sign request on the live bridge session FIRST,
+           then bring the app forward with the bare link (the games'
+           ordering — a payload-carrying wallet_connect link here
+           would be a new pairing request, not a sign prompt). If
+           the request fails or times out, the stored session is
+           dead at the bridge: wipe it so the next CONNECT LUNCDASH
+           pairs fresh instead of resurrecting the corpse. */
+        const reqP = wc.sendCustomRequest({ id: Math.floor(Math.random() * 1e9), jsonrpc: '2.0', method: 'terra_signAmino', params: [signDoc] });
+        gdDashBringAppForward();
+        let res;
+        try {
+          res = await Promise.race([
+            reqP,
+            new Promise((_, rej) => setTimeout(() => rej(new Error('LUNCDash sign timed out after 120 seconds — nothing was sent.')), 120000)),
+          ]);
+        } catch (e) {
+          try { localStorage.removeItem(GD_DASH_WC_KEY); localStorage.removeItem('walletconnect'); } catch (e2) {}
+          throw e;
+        }
         const r0 = Array.isArray(res) ? res[0] : res;
         if (!r0 || !r0.signed || !r0.signature) throw new Error('LUNCDash did not return a signature — nothing was sent.');
         return { signed: r0.signed, signature: r0.signature };
@@ -1180,6 +1233,25 @@ async function gxGetSigner(){
     },
   };
 }
+/* manual escape hatch (page 2): wipe every wallet-session key this
+   kit stores — WalletConnect v2 storage, CosmosKit storage, the gx
+   Galaxy session and the LUNCDash legacy session — then reload, so
+   the next connect pairs completely fresh and no dead stored topic
+   can be resurrected. The page's own progress record
+   (tjAirdrop2LegsV1) is deliberately NOT wiped: its recorded leg
+   hashes are the anti-double-send guard. */
+function lpResetWalletConnection(){
+  try {
+    const drop = [];
+    for (let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (k.indexOf('wc@2:') === 0 || k.indexOf('cosmoskit') === 0 || k.indexOf('@cosmos-kit') === 0 || k === 'lpkit.galaxy.wcSession' || k === 'cosmes.wallet.luncdash.wcSession' || k === 'walletconnect') drop.push(k);
+    }
+    for (const k of drop) localStorage.removeItem(k);
+  } catch (e) {}
+  try { window.location.reload(); } catch (e) {}
+}
 try { gxRestore(); } catch (e) {}
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function')
   window.addEventListener('pageshow', () => { gxRestore(); });
@@ -1193,6 +1265,7 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
 $('nftConnectBtn').onclick = gdConnectKeplr;
 { const gb = $('nftGalaxyBtn'); if (gb) gb.onclick = () => gxConnect(); }
 { const db = $('nftDashRowBtn'); if (db) db.onclick = () => gdLuncDashConnect(); }
+{ const rb = $('tjResetConn'); if (rb) rb.onclick = () => lpResetWalletConnection(); }
 
 /* bridge for the page glue: wallet state + the withdraw execute,
    without the glue touching the copied kit stack. */
