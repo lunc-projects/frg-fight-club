@@ -14,6 +14,12 @@
   .picker button { flex: 1; max-width: 260px; padding: 11px 6px; font-size: 15px; font-weight: 700; border-radius: 12px;
                    border: 2px solid #3d5a34; background: #1d2b1a; color: #cfe8c2; cursor: pointer; }
   .picker button.on { background: #33691e; border-color: #aeea00; color: #fff; }
+  .picker.small { flex-wrap: wrap; }
+  .picker.small button { flex: 0 1 auto; max-width: none; font-size: 12.5px; padding: 7px 9px; border-radius: 10px; }
+  .mvrow { display: flex; gap: 8px; margin-top: 8px; }
+  .mvrow button { flex: 1; padding: 11px 4px; font-size: 16px; font-weight: 700; border-radius: 14px;
+                  background: #37474f; color: #eceff1; border: 2px solid #78909c; cursor: pointer; }
+  .mvrow button:active { background: #546e7a; }
   #stage { position: relative; height: 50vh; min-height: 300px; border-radius: 16px; overflow: hidden;
            border: 2px solid #3d5a34;
            background:
@@ -69,6 +75,19 @@
     <button id="pick-clasica" class="on">🐸 Rana clásica</button>
     <button id="pick-espada">⚔️ Rana espada</button>
   </div>
+  <p class="sub" style="margin:8px 0 4px">👀 Vista previa — así se ven en el escenario (movimientos pendientes):</p>
+  <div class="picker small" id="previews">
+    <button data-prev="hueso1">💀 Hueso №1</button>
+    <button data-prev="hueso2">💀 Hueso №2</button>
+    <button data-prev="hueso3">💀 Hueso №3</button>
+    <button data-prev="hueso4">💀 Hueso №4</button>
+    <button data-prev="hueso5">💀 Hueso №5</button>
+    <button data-prev="hueso6">💀 Hueso №6</button>
+    <button data-prev="orbit">🚀 Orbit</button>
+    <button data-prev="splash">💦 Splash</button>
+    <button data-prev="shadow">🌑 Shadow</button>
+    <button data-prev="rey">👑 El Rey</button>
+  </div>
 
   <div id="stage">
     <div class="fighter idle" id="p1"><div class="tag" id="tag1">Tú</div><div class="bob"><img id="img1" alt="Luchador"></div></div>
@@ -86,6 +105,10 @@
     <button data-cmd="caida" disabled><span id="lbl-caida">💫 Caída</span><small>tecla G</small></button>
   </div>
   <div class="wide"><button id="combo" disabled>⚡ Combo: golpe → patada → especial</button></div>
+  <div class="mvrow">
+    <button id="mvL">◀ Retroceder</button>
+    <button id="mvR">Avanzar ▶</button>
+  </div>
 
   <div class="opts">
     <label><input type="checkbox" id="optblock"> El compañero bloquea los golpes (si no, los recibe)</label>
@@ -97,7 +120,7 @@
     <img src="frames/enemigo-hueso1.jpg" alt="Enemigo de hueso №1">
     <div>
       <h2>⏭️ Próximos</h2>
-      <p>Los <b>enemigos</b> (como este, el enemigo de hueso №1) tendrán su propio set de movimientos con el mismo sistema de comandos.</p>
+      <p>Los <b>enemigos</b> ya se pueden ver en el escenario con la vista previa de arriba; su propio set de movimientos llegará con el mismo sistema de comandos.</p>
       <p>📏 <b>Regla de armas:</b> todo luchador que lleve espada o cuchillo reemplaza el puñetazo por un golpe de arma (estocada o tajo, según el arma). Por eso la rana espada usa «Estocada» en el botón J.</p>
       <p>Faltan por generar de la rana espada: lengüetazo, recibir golpe y caída (botones marcados «pendiente»).</p>
     </div>
@@ -118,6 +141,19 @@ const LABELS = {
   clasica: { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo' },
   espada:  { punetazo:'⚔️ Estocada', patada:'🦵 Patada parada', especial:'👅 Lengüetazo' }
 };
+const PREVIEWS = {
+  hueso1: { name: '💀 Hueso №1', src: 'stills/hueso1.jpg', ar: 0.9774 },
+  hueso2: { name: '💀 Hueso №2', src: 'stills/hueso2.jpg', ar: 0.4498 },
+  hueso3: { name: '💀 Hueso №3', src: 'stills/hueso3.jpg', ar: 0.8754 },
+  hueso4: { name: '💀 Hueso №4', src: 'stills/hueso4.jpg', ar: 0.9774 },
+  hueso5: { name: '💀 Hueso №5', src: 'stills/hueso5.jpg', ar: 0.775 },
+  hueso6: { name: '💀 Hueso №6', src: 'stills/hueso6.jpg', ar: 1.0216 },
+  orbit:  { name: '🚀 Major Orbit', src: 'stills/orbit.jpg', ar: 1.0 },
+  splash: { name: '💦 Captain Splash', src: 'stills/splash.jpg', ar: 0.7192 },
+  shadow: { name: '🌑 Shadow Ops', src: 'stills/shadow.jpg', ar: 1.0 },
+  rey:    { name: '👑 El Rey', src: 'stills/rey.jpg', ar: 0.5616 }
+};
+let preview = null;             // preview still key for P1, or null
 
 function frameURL(f, m, i){ return `frames/${f}/${m}/f${String(i).padStart(2,'0')}.webp`; }
 
@@ -148,11 +184,17 @@ async function preload(){
 
 function layout(){
   // size fighter boxes from the selected fighter's canvas aspect
-  const F = MAN.fighters[fighter], H = Math.min(stage.clientHeight * 0.70, 380);
-  for (const [el, f] of [[p1el, fighter], [p2el, 'clasica']]){
-    const a = MAN.fighters[f];
-    el.style.height = H + 'px';
-    el.style.width = (H * a.w / a.h) + 'px';
+  const H = Math.min(stage.clientHeight * 0.70, 380);
+  const a2 = MAN.fighters['clasica'];
+  p2el.style.height = H + 'px';
+  p2el.style.width = (H * a2.w / a2.h) + 'px';
+  if (preview){
+    p1el.style.height = H + 'px';
+    p1el.style.width = (H * PREVIEWS[preview].ar) + 'px';
+  } else {
+    const a = MAN.fighters[fighter];
+    p1el.style.height = H + 'px';
+    p1el.style.width = (H * a.w / a.h) + 'px';
   }
   p2el.querySelector('img').style.transform = 'scaleX(-1)';
 }
@@ -183,6 +225,7 @@ function showFrame(S, i){
   if (S === S1) updateReadout();
 }
 function idleSide(S, f){
+  if (S === S1 && preview){ S.move = null; p1el.classList.add('idle'); return; }
   S.move = null; S.frame = -1; S.down = false;
   S.img.src = cache[f].defensa[0].src;
   (S === S1 ? p1el : p2el).classList.add('idle');
@@ -191,6 +234,7 @@ function idleAll(){ idleSide(S1, fighter); idleSide(S2, 'clasica'); }
 
 let comboQueue = [];   // moves chained at their impact frames
 function command(m, isComboStep){
+  if (preview) return;
   const meta = MAN.fighters[fighter].moves[m];
   if (!meta) return;
   if (!isComboStep) comboQueue = [];
@@ -258,6 +302,9 @@ document.querySelectorAll('[data-cmd]').forEach(b =>
   b.addEventListener('click', () => command(b.dataset.cmd)));
 $('combo').addEventListener('click', doCombo);
 function setFighter(f){
+  preview = null;
+  img1.style.transform = '';
+  document.querySelectorAll('[data-prev]').forEach(b => b.classList.remove('on'));
   fighter = f;
   $('pick-clasica').classList.toggle('on', f === 'clasica');
   $('pick-espada').classList.toggle('on', f === 'espada');
@@ -273,6 +320,7 @@ function setFighter(f){
       (m === 'punetazo' ? 'tecla J' : m === 'patada' ? 'tecla K' : m === 'especial' ? 'tecla U' :
        m === 'defensa' ? 'tecla L' : m === 'recibe' ? 'tecla H' : 'tecla G') + ' — pendiente';
   });
+  $('combo').disabled = false;
   $('combo').textContent = f === 'clasica' ? '⚡ Combo: puñetazo → patada → lengüetazo'
                                            : '⚡ Combo: estocada → patada parada';
   layout(); idleAll(); curDesc = 'En guardia'; updateReadout();
@@ -285,13 +333,37 @@ document.addEventListener('keydown', e => {
   const map = { j:'punetazo', k:'patada', u:'especial', l:'defensa', h:'recibe', g:'caida' };
   if (map[k]){ command(map[k]); e.preventDefault(); return; }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){
-    p1x += e.key === 'ArrowLeft' ? -26 : 26;
-    p1x = Math.max(-60, Math.min(150, p1x));
-    p1el.style.transform = `translateX(${p1x}px)`;
-    $('optrange').checked = p1x > -40;
-    updateReadout(); e.preventDefault();
+    stepMove(e.key === 'ArrowLeft' ? -1 : 1);
+    e.preventDefault();
   }
 });
+function stepMove(dir){
+  p1x += dir * 26;
+  p1x = Math.max(-60, Math.min(150, p1x));
+  p1el.style.transform = `translateX(${p1x}px)`;
+  $('optrange').checked = p1x > -40;
+  updateReadout();
+}
+$('mvL').addEventListener('click', () => stepMove(-1));
+$('mvR').addEventListener('click', () => stepMove(1));
+function setPreview(key){
+  preview = key;
+  const P = PREVIEWS[key];
+  S1.move = null; comboQueue = [];
+  $('pick-clasica').classList.remove('on');
+  $('pick-espada').classList.remove('on');
+  document.querySelectorAll('[data-prev]').forEach(b => b.classList.toggle('on', b.dataset.prev === key));
+  img1.style.transform = 'scaleX(-1)';
+  img1.src = P.src;
+  $('tag1').textContent = P.name + ' — vista previa';
+  document.querySelectorAll('[data-cmd]').forEach(b => b.disabled = true);
+  $('combo').disabled = true;
+  p1el.classList.add('idle');
+  curDesc = 'Vista previa — movimientos pendientes';
+  layout(); updateReadout();
+}
+document.querySelectorAll('[data-prev]').forEach(b =>
+  b.addEventListener('click', () => setPreview(b.dataset.prev)));
 preload().catch(err => { $('loadbar').textContent = 'Error cargando: ' + err.message; });
 </script>
 </body>
