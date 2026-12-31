@@ -369,23 +369,20 @@ function gdLuncDashOpenHref(uri){
     return 'intent://wallet_connect?' + encodeURIComponent('payload=' + encodeURIComponent(uri)) + '#Intent;scheme=luncdash;package=com.luncdash.wallet;end;';
   return gdLuncDashDeepLink(uri);
 }
-/* bring the LUNCDash app forward at SIGN time: the same app link
-   with NO payload. A wallet_connect link carrying a payload IS a
-   pairing request — at sign time the app must only be brought
-   forward, because the sign request itself travels over the
-   already-live bridge session. (The previous build navigated to
-   gdLuncDashOpenHref() with no URI at sign time, which encodes the
-   literal payload 'undefined': the app read it as a brand-new
-   session request and rejected it — 'Error: Fail session_request'
-   — while the navigation raced the real sign request into the
-   background, so no sign prompt ever arrived.) */
-function gdDashBringAppForward(){
-  if (!/Android|iPhone|iPad/i.test(navigator.userAgent || '')) return;
-  try {
-    if (/Android/i.test(navigator.userAgent || '')) window.location.href = 'intent://wallet_connect#Intent;scheme=luncdash;package=com.luncdash.wallet;end;';
-    else window.location.href = 'luncdash://wallet_connect';
-  } catch (e) {}
-}
+/* SIGN-TIME APP FORWARD (round 2, 2026-12-30 late): there is
+   deliberately NO helper here anymore. Round 1 replaced the sign
+   block with "fire the request first, then bring the app forward
+   with the BARE wallet_connect link" — live result: the phone
+   jumped to LUNCDash and bounced straight back to the website
+   before any approval screen appeared (the bare link carries no
+   payload query at all, so the app's WalletConnect activity has
+   nothing to hold it open, and the request fired into a page that
+   was already being backgrounded). The sign block below is now
+   byte-for-byte the FIRST airdrop page's proven flow — navigate
+   to gdLuncDashOpenHref() FIRST, then send terra_signAmino over
+   the live bridge session — the exact sequence that landed all
+   five sends on page 1 tonight. Do not "improve" the ordering or
+   the link again. */
 function gdPairExtras(on, uri){
   const acts = $('nftPairActs');
   if (acts) acts.style.display = on ? 'flex' : 'none';
@@ -972,25 +969,11 @@ async function tjSendLeg(legId, memo) {
       getAccounts: async () => [{ address: gdWallet, algo: 'secp256k1', pubkey: Uint8Array.from(atob(pubKey.key), c => c.charCodeAt(0)) }],
       signAmino: async (signerAddress, signDoc) => {
         if (signerAddress !== gdWallet) throw new Error('LUNCDash signer address mismatch.');
-        /* fire the sign request on the live bridge session FIRST,
-           then bring the app forward with the bare link (the games'
-           ordering — a payload-carrying wallet_connect link here
-           would be a new pairing request, not a sign prompt). If
-           the request fails or times out, the stored session is
-           dead at the bridge: wipe it so the next CONNECT LUNCDASH
-           pairs fresh instead of resurrecting the corpse. */
-        const reqP = wc.sendCustomRequest({ id: Math.floor(Math.random() * 1e9), jsonrpc: '2.0', method: 'terra_signAmino', params: [signDoc] });
-        gdDashBringAppForward();
-        let res;
-        try {
-          res = await Promise.race([
-            reqP,
-            new Promise((_, rej) => setTimeout(() => rej(new Error('LUNCDash sign timed out after 120 seconds — nothing was sent.')), 120000)),
-          ]);
-        } catch (e) {
-          try { localStorage.removeItem(GD_DASH_WC_KEY); localStorage.removeItem('walletconnect'); } catch (e2) {}
-          throw e;
-        }
+        if (/Android|iPhone|iPad/i.test(navigator.userAgent)) { try { window.location.href = gdLuncDashOpenHref(); } catch (e) {} }
+        const res = await Promise.race([
+          wc.sendCustomRequest({ id: Math.floor(Math.random() * 1e9), jsonrpc: '2.0', method: 'terra_signAmino', params: [signDoc] }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('LUNCDash sign timed out after 120 seconds — nothing was sent.')), 120000)),
+        ]);
         const r0 = Array.isArray(res) ? res[0] : res;
         if (!r0 || !r0.signed || !r0.signature) throw new Error('LUNCDash did not return a signature — nothing was sent.');
         return { signed: r0.signed, signature: r0.signature };
