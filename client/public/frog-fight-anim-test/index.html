@@ -91,7 +91,7 @@
 
   <div id="stage">
     <div class="fighter idle" id="p1"><div class="tag" id="tag1">Tú</div><div class="bob"><img id="img1" alt="Luchador"></div></div>
-    <div class="fighter idle" id="p2"><div class="tag">Compañero (mismos movimientos, espejo)</div><div class="bob"><img id="img2" alt="Compañero"></div></div>
+    <div class="fighter idle" id="p2"><div class="tag" id="tag2">Compañero (mismos movimientos, espejo)</div><div class="bob"><img id="img2" alt="Compañero"></div></div>
   </div>
 
   <div id="readout"><span id="loadbar">Cargando fotogramas…</span></div>
@@ -309,6 +309,7 @@ function setFighter(f){
   $('pick-clasica').classList.toggle('on', f === 'clasica');
   $('pick-espada').classList.toggle('on', f === 'espada');
   $('tag1').textContent = f === 'clasica' ? 'Tú — Rana clásica' : 'Tú — Rana espada';
+  $('tag2').textContent = 'Compañero (mismos movimientos, espejo)';
   for (const m of ['punetazo', 'patada', 'especial']){
     $('lbl-' + m).textContent = LABELS[f][m];
   }
@@ -355,7 +356,8 @@ function setPreview(key){
   document.querySelectorAll('[data-prev]').forEach(b => b.classList.toggle('on', b.dataset.prev === key));
   img1.style.transform = 'scaleX(-1)';
   img1.src = P.src;
-  $('tag1').textContent = P.name + ' — vista previa';
+  $('tag1').textContent = P.name + ' — ⚔️ ADVERSARIO';
+  $('tag2').textContent = 'Tu rana (referencia)';
   document.querySelectorAll('[data-cmd]').forEach(b => b.disabled = true);
   $('combo').disabled = true;
   p1el.classList.add('idle');
