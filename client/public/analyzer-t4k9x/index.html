@@ -220,6 +220,31 @@
   .chip.n{ color:#a9c6e8; background:rgba(120,170,255,.09); border:1px solid rgba(120,170,255,.3);
     box-shadow:0 0 10px rgba(90,150,255,.14); }
   .chip.n i{ box-shadow:0 0 7px rgba(140,190,255,.9); }
+  .chip.u{ color:#9db1c7; background:rgba(148,170,196,.07); border:1px solid rgba(148,170,196,.3); }
+  .chip.u i{ box-shadow:none; }
+
+  /* universe (unaudited) rows */
+  .lp-tag{ font-size:8.5px; font-weight:800; letter-spacing:.12em; color:#8fd8ff; background:rgba(110,180,255,.1);
+    border:1px solid rgba(110,180,255,.35); border-radius:5px; padding:1px 5px; vertical-align:2px; margin-left:5px; }
+  .avatar-wrap{ position:relative; width:38px; height:38px; flex:0 0 auto; }
+  .avatar-wrap .avatar{ position:absolute; inset:0; }
+  .avatar-wrap.big{ width:54px; height:54px; }
+  .avatar-wrap.big .avatar{ font-size:20px; }
+  .logo-img{ position:absolute; inset:0; width:100%; height:100%; border-radius:50%; object-fit:cover;
+    background:#0a1524; border:1px solid rgba(255,255,255,.16); }
+  .d-uni{ display:flex; gap:14px; align-items:flex-start; margin-bottom:12px; }
+  .u-note{ font-size:12.5px; line-height:1.55; color:var(--muted); max-width:860px; }
+  .u-note b{ color:#c7d5e6; }
+
+  /* pager (browse / search) */
+  .pager{ display:flex; align-items:center; justify-content:center; gap:14px; padding:13px 16px;
+    border-top:1px solid var(--line); background:rgba(6,12,24,.5); }
+  .pager[hidden]{ display:none; }
+  .pg-btn{ cursor:pointer; background:rgba(255,255,255,.04); color:var(--text); border:1px solid var(--line);
+    border-radius:9px; font-size:12.5px; padding:7px 16px; font-weight:700; font-family:var(--sans); }
+  .pg-btn:hover:not(:disabled){ color:var(--teal); border-color:rgba(25,211,197,.5); }
+  .pg-btn:disabled{ opacity:.35; cursor:default; }
+  .pg-info{ font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
 
   /* detail expansion */
   .tdetail{ display:none; padding:4px 18px 18px 58px; border-bottom:1px solid rgba(120,180,255,.09);
@@ -429,8 +454,9 @@
       <div class="tick"><span class="tk">BLOCK HEIGHT</span><span class="tv live-val" data-bind="block">31,972,389</span></div>
       <div class="tick"><span class="tk">LUNC SUPPLY</span><span class="tv live-val" data-bind="luncSupplyC">6.434T</span></div>
       <div class="tick"><span class="tk">BONDED (STAKED)</span><span class="tv live-val" data-bind="bondedC">888.02B</span></div>
-      <div class="tick"><span class="tk">TOKENS ON THIS PAGE</span><span class="tv">32</span></div>
+      <div class="tick"><span class="tk">TOKENS TRACKED</span><span class="tv" id="tickTracked">2,183</span></div>
       <div class="tick"><span class="tk">FULL AUDITS POSTED</span><span class="tv">30</span></div>
+      <div class="tick"><span class="tk">TOKEN LOGOS</span><span class="tv" id="tickLogos">462</span></div>
       <div class="tick-src">CHAIN: PUBLIC LCD NODE · PRICES: GATE.IO</div>
     </div>
   </div>
@@ -441,7 +467,7 @@
   <div class="head-row">
     <div class="hl">
       <h1>Terra Classic Tokens</h1>
-      <p class="lede">Supply, burns, holders and pool state read from the chain itself — plus a <b>full audit verdict on every token listed</b>, with the evidence one click away. Every figure carries its as-of block or audit date. Nothing here is estimated.</p>
+      <p class="lede">Supply, burns, holders and pool state read from the chain itself — plus a <b>full audit verdict on every audited token</b>, with the evidence one click away. Every CW20 token on the chain is listed; one that has not been through the audit yet is marked <b>NOT AUDITED</b> — unchecked, not unsafe. Every figure carries its as-of block or audit date. Nothing here is estimated.</p>
       <div class="fresh"><span class="fdot"></span><span id="freshText">Snapshot read on chain at block 31,972,389 · live refresh running</span></div>
     </div>
     <div class="searchbar">
@@ -460,6 +486,8 @@
     <button class="fchip" data-f="risk">Risk Note <span class="n" id="nRk"></span></button>
     <button class="fchip" data-f="not">Not Approved <span class="n" id="nNt"></span></button>
     <button class="fchip" data-f="native">Native Coins <span class="n">2</span></button>
+    <button class="fchip" id="browseBtn" type="button">Browse all tokens <span class="n" id="nUni">2,183</span></button>
+    <button class="fchip" id="lpBtn" type="button" style="display:none">LP tokens <span class="n" id="nLp">736</span></button>
     <div class="chip-right">
       <a class="meth-link" href="methodology.html">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg>
@@ -478,7 +506,7 @@
     <section class="panel glass" id="tokens">
       <div class="panel-head">
         <span class="ph-dot"></span><span class="ph-t">TOKEN UNIVERSE</span>
-        <span class="ph-m"><span id="visCount">32</span> tokens shown · Terra Classic (columbus-5) · click a row for the full audit</span>
+        <span class="ph-m"><span id="visCount">32</span> <span id="phNote">tokens shown · Terra Classic (columbus-5) · click a row for the full audit</span></span>
       </div>
       <div class="tscroll">
         <div class="tgrid">
@@ -489,11 +517,17 @@
           </div>
           <div id="rows"></div>
           <div class="empty" id="empty">No token matches that search.</div>
+          <div class="pager" id="pager" hidden>
+            <button class="pg-btn" id="pgPrev" type="button">← Prev</button>
+            <span class="pg-info" id="pgInfo"></span>
+            <button class="pg-btn" id="pgNext" type="button">Next →</button>
+          </div>
           <div class="panel-foot">
             <span><i class="lg-dot" style="background:var(--green); box-shadow:0 0 7px rgba(47,224,140,.8)"></i><b>APPROVED</b> — passed the full audit</span>
             <span><i class="lg-dot" style="background:var(--amber); box-shadow:0 0 7px rgba(255,176,46,.8)"></i><b>RISK NOTE</b> — passed, with a stated risk in its detail</span>
             <span><i class="lg-dot" style="background:var(--red); box-shadow:0 0 7px rgba(255,90,106,.8)"></i><b>NOT APPROVED</b> — failed on a proven on-chain finding</span>
             <span><i class="lg-dot" style="background:#7db3f0; box-shadow:0 0 7px rgba(125,179,240,.8)"></i><b>NATIVE</b> — chain coin, live data only</span>
+            <span><i class="lg-dot" style="background:#8fa3ba; box-shadow:0 0 7px rgba(143,163,186,.6)"></i><b>NOT AUDITED</b> — listed from the chain registry, not yet through the audit — unchecked, not unsafe</span>
           </div>
         </div>
       </div>
@@ -1127,53 +1161,170 @@ function detailHTML(t){
     <div class="d-strip">${parts.join("")}</div>
     ${checks}${warn}${mkt}${basis}`;
 }
+function attrEsc(s){ return esc(s).replace(/"/g, "&quot;"); }
+function auditedRowHTML(t, i){
+  const L = t.L || {}; const st = STATUS[t.status];
+  const bp = t.native ? null : burnedPct(t);
+  const price = fmtPrice(L.price);
+  const pool = fmtUsd(L.pool);
+  const chg = (L.chg !== undefined && L.chg !== null)
+    ? `<span class="c-chg ${L.chg >= 0 ? "up" : "dn"}">${L.chg >= 0 ? "▲" : "▼"} ${Math.abs(L.chg).toFixed(2)}%</span>` : `<span class="dash">—</span>`;
+  const burnedCell = (!t.native && L.burned !== null && L.burned !== undefined)
+    ? `<span class="c-burn">${compact(L.burned)} <span class="u">${esc(t.sym)}</span></span>` : `<span class="dash">—</span>`;
+  const burnPctCell = bp !== null
+    ? `<span class="burncell"><span class="burnbar"><i style="width:${Math.max(bp, 0.6)}%"></i></span><span class="burnpct">${bp.toFixed(2)}%</span></span>` : `<span class="dash">—</span>`;
+  const holders = L.holders ? full(L.holders) : (t.holders ? esc(t.holders) : null);
+  return `<div class="trow s-${t.status} ${openSym === t.sym ? "open" : ""}" data-sym="${esc(t.sym)}" style="animation-delay:${Math.min(i * 28, 560)}ms">
+    <div class="rk">${i + 1}</div>
+    <div class="tok"><div class="avatar" style="--h:${hue(t.sym)}">${esc(t.sym.slice(0,1))}</div>
+      <div style="min-width:0"><div class="sym">${esc(t.sym)}</div><div class="sub">${esc(t.sub || "")}</div></div></div>
+    <div class="r c-price">${price || `<span class="dash">—</span>`}</div>
+    <div class="r">${chg}</div>
+    <div class="r c-sup">${L.supply !== undefined ? `${compact(L.supply)} <span class="u">${esc(t.sym)}</span>` : `<span class="dash">—</span>`}</div>
+    <div class="r">${burnedCell}</div>
+    <div class="r">${burnPctCell}</div>
+    <div class="r c-hold">${holders || `<span class="dash">—</span>`}</div>
+    <div class="r c-pool">${pool || `<span class="dash">—</span>`}</div>
+    <div class="r"><span class="dash">—</span></div>
+    <div><span class="chip ${st.cls}"><i></i>${st.label}</span></div>
+  </div>
+  <div class="tdetail ${openSym === t.sym ? "open" : ""}" data-detail="${esc(t.sym)}">${openSym === t.sym ? detailHTML(t) : ""}</div>`;
+}
+function uniAvatarHTML(u, big){
+  const letter = (u.sym || u.name || "?").replace(/[^A-Za-z0-9]/g, "").slice(0, 1).toUpperCase() || "?";
+  const av = `<div class="avatar" style="--h:${hue(u.sym || u.addr)}">${esc(letter)}</div>`;
+  if (!u.logo) return big ? `<div class="avatar-wrap big">${av}</div>` : av;
+  return `<div class="avatar-wrap${big ? " big" : ""}">${av}<img class="logo-img" src="${attrEsc(u.logo)}" alt="" loading="lazy" onerror="this.remove()"></div>`;
+}
+function uniRowHTML(u, i){
+  const info = UNI_INFO[u.addr];
+  const sup = (info && info.supply !== null && info.supply !== undefined)
+    ? `${compact(info.supply)} <span class="u">${esc(info.symbol || u.sym || "")}</span>` : null;
+  const dash = `<span class="dash">—</span>`;
+  return `<div class="trow s-unaudited ${openAddr === u.addr ? "open" : ""}" data-addr="${u.addr}" style="animation-delay:${Math.min(i * 28, 560)}ms">
+    <div class="rk">${i + 1}</div>
+    <div class="tok">${uniAvatarHTML(u, false)}
+      <div style="min-width:0"><div class="sym">${esc(u.dsym)}${u.lp ? `<span class="lp-tag">LP</span>` : ""}</div><div class="sub">${esc(u.dsub)}</div></div></div>
+    <div class="r c-price">${dash}</div>
+    <div class="r">${dash}</div>
+    <div class="r c-sup">${sup || dash}</div>
+    <div class="r">${dash}</div>
+    <div class="r">${dash}</div>
+    <div class="r c-hold">${dash}</div>
+    <div class="r c-pool">${dash}</div>
+    <div class="r">${dash}</div>
+    <div><span class="chip u"><i></i>NOT AUDITED</span></div>
+  </div>
+  <div class="tdetail ${openAddr === u.addr ? "open" : ""}" data-detail-addr="${u.addr}">${openAddr === u.addr ? detailUniHTML(u) : ""}</div>`;
+}
+function detailUniHTML(u){
+  const info = UNI_INFO[u.addr];
+  let supplyLine;
+  if (!info) supplyLine = `<span>Supply <b>reading from chain…</b></span>`;
+  else if (info.err || info.supply === null || info.supply === undefined) supplyLine = `<span>Supply <b>could not be read from chain</b></span>`;
+  else supplyLine = `<span>Supply <b>${full(info.supply)} ${esc(info.symbol || u.sym || "")}</b> (live read, just now)</span>`;
+  const parts = [supplyLine];
+  if (u.decimals !== null && u.decimals !== undefined) parts.push(`<span>Decimals <b>${u.decimals}</b></span>`);
+  if (u.lp) parts.push(`<span>Type <b>Terraport LP token</b></span>`);
+  return `<div class="d-addr"><span>${esc(u.addr)}</span><button data-copy="${u.addr}">Copy</button><a class="d-ev" href="https://finder.terraclassic.community/mainnet/address/${u.addr}" target="_blank" rel="noopener">Evidence: chain record ↗</a></div>
+    <div class="d-uni">${uniAvatarHTML(u, true)}<div class="u-note"><b>This token has not been audited yet.</b> It is listed because it exists on chain — NOT AUDITED means unchecked, not unsafe. Audits are published token by token; until this one's turn comes, this page shows only what the chain itself reports.</div></div>
+    <div class="d-strip">${parts.join("")}</div>`;
+}
+function dispKey(x){ return x.kind === "a" ? x.t.sym.toLowerCase() : (x.u.sym || x.u.name || x.u.addr).toLowerCase(); }
+function buildView(){
+  const q = $("#q").value.trim().toLowerCase();
+  const searching = q.length > 0;
+  if (!searching && mode === "audited"){
+    const rows = rowData().filter(t => filter === "all" || t.status === filter || (filter === "native" && t.native));
+    return { items: rows.map(t => ({ kind: "a", t })), total: rows.length, paged: false, searching: false };
+  }
+  const addrQ = q.startsWith("terra1") && q.length >= 12;
+  const audMatch = t => (filter === "all" || t.status === filter || (filter === "native" && t.native)) &&
+    (!searching || t.sym.toLowerCase().includes(q) || (t.sub || "").toLowerCase().includes(q) || (t.addr && t.addr.toLowerCase().includes(q)));
+  let items = rowData().filter(audMatch).map(t => ({ kind: "a", t }));
+  if (filter === "all" && UNI){
+    const unis = [];
+    for (const u of UNI){
+      if (u.lp && !includeLP && !addrQ) continue;
+      if (searching && !(u.sym.toLowerCase().includes(q) || u.name.toLowerCase().includes(q) || u.addr.toLowerCase().includes(q))) continue;
+      unis.push({ kind: "u", u });
+    }
+    if (searching) unis.sort((a, b) => dispKey(a).localeCompare(dispKey(b)));
+    items = items.concat(unis);
+  }
+  if (!searching){
+    const nat = items.filter(x => x.kind === "a" && x.t.native);
+    const rest = items.filter(x => !(x.kind === "a" && x.t.native));
+    rest.sort((a, b) => dispKey(a).localeCompare(dispKey(b)));
+    items = nat.concat(rest);
+  }
+  return { items, total: items.length, paged: true, searching };
+}
 function render(){
   const q = $("#q").value.trim().toLowerCase();
-  const list = rowData().filter(t =>
-    (filter === "all" || t.status === filter || (filter === "native" && t.native)) &&
-    (!q || t.sym.toLowerCase().includes(q) || (t.sub || "").toLowerCase().includes(q) || (t.addr && t.addr.toLowerCase().includes(q)))
-  );
-  $("#visCount").textContent = list.length;
-  $("#empty").style.display = list.length ? "none" : "block";
-  $("#rows").innerHTML = list.map((t, i) => {
-    const L = t.L || {}; const st = STATUS[t.status];
-    const bp = t.native ? null : burnedPct(t);
-    const price = fmtPrice(L.price);
-    const pool = fmtUsd(L.pool);
-    const chg = (L.chg !== undefined && L.chg !== null)
-      ? `<span class="c-chg ${L.chg >= 0 ? "up" : "dn"}">${L.chg >= 0 ? "▲" : "▼"} ${Math.abs(L.chg).toFixed(2)}%</span>` : `<span class="dash">—</span>`;
-    const burnedCell = (!t.native && L.burned !== null && L.burned !== undefined)
-      ? `<span class="c-burn">${compact(L.burned)} <span class="u">${esc(t.sym)}</span></span>` : `<span class="dash">—</span>`;
-    const burnPctCell = bp !== null
-      ? `<span class="burncell"><span class="burnbar"><i style="width:${Math.max(bp, 0.6)}%"></i></span><span class="burnpct">${bp.toFixed(2)}%</span></span>` : `<span class="dash">—</span>`;
-    const holders = L.holders ? full(L.holders) : (t.holders ? esc(t.holders) : null);
-    return `<div class="trow s-${t.status} ${openSym === t.sym ? "open" : ""}" data-sym="${esc(t.sym)}" style="animation-delay:${Math.min(i * 28, 560)}ms">
-      <div class="rk">${i + 1}</div>
-      <div class="tok"><div class="avatar" style="--h:${hue(t.sym)}">${esc(t.sym.slice(0,1))}</div>
-        <div style="min-width:0"><div class="sym">${esc(t.sym)}</div><div class="sub">${esc(t.sub || "")}</div></div></div>
-      <div class="r c-price">${price || `<span class="dash">—</span>`}</div>
-      <div class="r">${chg}</div>
-      <div class="r c-sup">${L.supply !== undefined ? `${compact(L.supply)} <span class="u">${esc(t.sym)}</span>` : `<span class="dash">—</span>`}</div>
-      <div class="r">${burnedCell}</div>
-      <div class="r">${burnPctCell}</div>
-      <div class="r c-hold">${holders || `<span class="dash">—</span>`}</div>
-      <div class="r c-pool">${pool || `<span class="dash">—</span>`}</div>
-      <div class="r"><span class="dash">—</span></div>
-      <div><span class="chip ${st.cls}"><i></i>${st.label}</span></div>
-    </div>
-    <div class="tdetail ${openSym === t.sym ? "open" : ""}" data-detail="${esc(t.sym)}">${openSym === t.sym ? detailHTML(t) : ""}</div>`;
-  }).join("");
+  const sig = [q, filter, mode, includeLP, sortBy].join("|");
+  if (sig !== lastSig){ page = 0; lastSig = sig; }
+  const view = buildView();
+  let items = view.items, start = 0;
+  const pager = $("#pager");
+  if (view.paged){
+    const pages = Math.max(1, Math.ceil(view.total / PAGE_SIZE));
+    if (page >= pages) page = pages - 1;
+    if (page < 0) page = 0;
+    start = page * PAGE_SIZE;
+    items = items.slice(start, start + PAGE_SIZE);
+    pager.hidden = view.total <= PAGE_SIZE;
+    $("#pgInfo").textContent = `Page ${page + 1} of ${pages} · ${view.total.toLocaleString("en-US")} tokens`;
+    $("#pgPrev").disabled = page === 0;
+    $("#pgNext").disabled = page >= pages - 1;
+    $("#visCount").textContent = view.total ? `${start + 1}–${start + items.length}` : "0";
+    $("#phNote").textContent = view.searching
+      ? `matching tokens · Terra Classic (columbus-5) · click a row for its detail`
+      : `of ${view.total.toLocaleString("en-US")} tokens tracked · 30 fully audited · click a row for its detail`;
+  } else {
+    pager.hidden = true;
+    $("#visCount").textContent = view.total;
+    $("#phNote").textContent = `tokens shown · Terra Classic (columbus-5) · click a row for the full audit`;
+  }
+  const emptyEl = $("#empty");
+  if (!items.length){
+    emptyEl.style.display = "block";
+    emptyEl.textContent = UNI_ERR
+      ? "The full token list could not be loaded — check your connection and reload the page. The audited tokens still work."
+      : (!UNI_READY && (mode === "all" || q))
+        ? "Loading the full token list…"
+        : (!includeLP && q)
+          ? "No token matches that search. LP tokens are currently hidden — tap the LP tokens chip to include them."
+          : "No token matches that search.";
+  } else emptyEl.style.display = "none";
+  $("#rows").innerHTML = items.map((x, i) => x.kind === "a" ? auditedRowHTML(x.t, start + i) : uniRowHTML(x.u, start + i)).join("");
   $$("#rows [data-copy]").forEach(b => b.onclick = ev => {
     ev.stopPropagation();
     if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy);
     b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1200);
   });
   $$("#rows .trow").forEach(r => r.onclick = () => {
-    const s = r.dataset.sym;
-    openSym = (openSym === s) ? null : s;
-    render();
+    if (r.dataset.sym){
+      const s = r.dataset.sym;
+      openSym = (openSym === s) ? null : s;
+      render();
+    } else if (r.dataset.addr){
+      const a = r.dataset.addr;
+      openAddr = (openAddr === a) ? null : a;
+      if (openAddr && UNI){
+        const u = UNI.find(x => x.addr === a);
+        if (u) fetchTokenInfo(u);
+      }
+      render();
+    }
   });
+  $("#browseBtn").classList.toggle("on", mode === "all");
+  const lpBtn = $("#lpBtn");
+  lpBtn.style.display = (mode === "all" || q) ? "" : "none";
+  lpBtn.classList.toggle("on", includeLP);
+  $("#sortSel").disabled = (mode === "all" || !!q);
 }
+
 function renderBurnBars(){
   const items = TOKENS.map(t => ({ sym: t.sym, pct: burnedPct(t) }))
     .filter(x => x.pct !== null).sort((a,b) => b.pct - a.pct).slice(0, 5);
@@ -1214,6 +1365,83 @@ $("#searchBtn").onclick = () => { render(); $("#tokens").scrollIntoView({ behavi
 document.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k"){ e.preventDefault(); $("#q").focus(); $("#q").select(); }
 });
+
+/* ================= full token universe =================
+   Stage 2: every CW20 token on the chain, from universe.json (built from
+   LuncScan + asset registries + the token contracts themselves). Audited
+   tokens keep their verdict rows; the rest render as NOT AUDITED (gray —
+   unchecked, not unsafe). The file loads in the background; the audited
+   view never waits on it. Supplies for unaudited tokens are read live from
+   the chain only when a row is opened — nothing is bulk-queried. */
+let mode = "audited", page = 0, includeLP = false, lastSig = null, openAddr = null;
+const PAGE_SIZE = 50;
+let UNIVERSE_RAW = null, UNI = null, UNI_READY = false, UNI_ERR = false, uniLoadStarted = false;
+const UNI_INFO = {}, UNI_FETCHING = new Set();
+const AUDITED_ADDRS = new Set(TOKENS.map(t => t.addr).filter(Boolean));
+function applyCounts(){
+  if (!UNIVERSE_RAW) return;
+  const total = UNIVERSE_RAW.length;
+  const logos = UNIVERSE_RAW.filter(u => u.logoUrl).length;
+  const tt = $("#tickTracked"); if (tt) tt.textContent = total.toLocaleString("en-US");
+  const tl = $("#tickLogos"); if (tl) tl.textContent = logos.toLocaleString("en-US");
+  const nu = $("#nUni"); if (nu) nu.textContent = total.toLocaleString("en-US");
+  const nl = $("#nLp"); if (nl && UNI) nl.textContent = UNI.filter(u => u.lp).length.toLocaleString("en-US");
+}
+async function loadUniverse(){
+  if (uniLoadStarted) return;
+  uniLoadStarted = true;
+  try {
+    const r = await fetch("universe.json", { cache: "force-cache" });
+    if (!r.ok) throw new Error("http " + r.status);
+    UNIVERSE_RAW = await r.json();
+    UNI = UNIVERSE_RAW.filter(u => !AUDITED_ADDRS.has(u.address)).map(u => {
+      const name = (u.name || "").trim(), sym = (u.symbol || "").trim();
+      let dsub;
+      if (sym && name && name !== sym) dsub = name;
+      else if (!sym && !name) dsub = "Unnamed token";
+      else dsub = "Terra Classic CW20";
+      return {
+        addr: u.address, name, sym,
+        decimals: (u.decimals === undefined ? null : u.decimals),
+        logo: u.logoUrl || null,
+        lp: sym === "uLP" && name.toLowerCase() === "terraport liquidity token",
+        dsym: sym || name || (u.address.slice(0, 10) + "…" + u.address.slice(-6)),
+        dsub
+      };
+    });
+    UNI_READY = true;
+    applyCounts();
+    render();
+  } catch (e) {
+    UNI_ERR = true;
+    render();
+  }
+}
+async function fetchTokenInfo(u){
+  const key = u.addr;
+  if (UNI_INFO[key] || UNI_FETCHING.has(key)) return;
+  UNI_FETCHING.add(key);
+  try {
+    const q = btoa(JSON.stringify({ token_info: {} }));
+    const r = await fetch(`${LCD}/cosmwasm/wasm/v1/contract/${key}/smart/${encodeURIComponent(q)}`, { cache: "no-store" });
+    if (!r.ok) throw new Error("http " + r.status);
+    const j = await r.json();
+    const d = j.data || {};
+    const dec = (d.decimals !== undefined && d.decimals !== null) ? d.decimals : (u.decimals !== null && u.decimals !== undefined ? u.decimals : 6);
+    const raw = Number(d.total_supply);
+    UNI_INFO[key] = { supply: isNaN(raw) ? null : raw / Math.pow(10, dec), decimals: dec, symbol: d.symbol || u.sym || "", name: d.name || u.name || "" };
+  } catch (e) {
+    UNI_INFO[key] = { err: true, supply: null };
+  }
+  UNI_FETCHING.delete(key);
+  render();
+}
+$("#browseBtn").onclick = () => { mode = (mode === "all") ? "audited" : "all"; render(); };
+$("#lpBtn").onclick = () => { includeLP = !includeLP; render(); };
+$("#pgPrev").onclick = () => { if (page > 0){ page--; render(); $("#tokens").scrollIntoView({ behavior: "smooth", block: "start" }); } };
+$("#pgNext").onclick = () => { page++; render(); $("#tokens").scrollIntoView({ behavior: "smooth", block: "start" }); };
+loadUniverse();
+
 render(); renderBurnBars(); donut();
 
 /* ================= live engine =================
