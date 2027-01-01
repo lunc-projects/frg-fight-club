@@ -12619,6 +12619,37 @@ function tgBothWithdrawAmount(stars, gramNano, prices, feePctOverride) {
     payable: comb.payable,
   };
 }
+/* GG-E46DF1: the split of a CHOSEN combined-withdrawal
+   gross (integer nanograms) across the two legs — the GRAM
+   leg first at face value, then WHOLE Stars at the live
+   rate for the remainder (a Star is indivisible here: its
+   nano value is rateMicro x 1000, so the Stars leg is
+   FLOORED and can never over-debit); the sub-Star dust the
+   floored Stars leg leaves behind is absorbed by the GRAM
+   leg while it still has room. Returns { stars, gramNano }
+   with gramNano + stars-leg-gross === target exactly, or
+   null when the exact target cannot be formed (the GRAM
+   leg is exhausted AND a dust remainder is left that no
+   whole Star can make up) — the caller refuses with
+   'amount_not_formable' and nothing is debited. */
+function tgPartialWithdrawSplit(targetNano, stars, gramNano, prices) {
+  const target = Math.max(0, Math.floor(Number(targetNano) || 0));
+  const sBal = Math.max(0, Math.floor(Number(stars) || 0));
+  const gBal = Math.max(0, Math.floor(Number(gramNano) || 0));
+  const rateMicro = Math.round(Number(prices.starValueTon) * 1e6);
+  const starNano = rateMicro * 1000;
+  let gLeg = Math.min(gBal, target);
+  const rest = target - gLeg;
+  let sLeg = 0;
+  if (rest > 0 && starNano > 0) sLeg = Math.min(sBal, Math.floor(rest / starNano));
+  const dust = rest - sLeg * starNano;
+  if (dust > 0) {
+    if (gLeg + dust > gBal) return null;
+    gLeg += dust;
+  }
+  if (gLeg + sLeg * starNano !== target) return null;
+  return { stars: sLeg, gramNano: gLeg };
+}
 
 /* GG-A04387: the random Background Skin draw. Rarity tiers by
    catalog id (the ranges tgBgsClean documents) weighted by
@@ -22974,7 +23005,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'huesoslad1-1';
+const TG_PVP_BUILD = 'wdamount1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -26451,6 +26482,115 @@ export async function tgHandler(req, res) {
       }
       const prices = await tgGetPrices();
       const feeFor = await tgWithdrawFeeFor(p, prices);
+      /* GG-E46DF1: a CHOSEN amount (body.amountGram — GRAM,
+         decimal) — the withdraw-all sheet deadlocked every
+         player whose balance passes the 5 GRAM weekly cap
+         (the full gross always refused, no way to ask for
+         less: Berserk's 5.515 GRAM after his prize). With
+         an amount, the SAME gates above stand (Nv 2, one
+         pending, wallet, NFT), the SAME fee/min/cap rules
+         apply to the REQUESTED gross, and the debit splits
+         GRAM-leg-first then whole Stars (tgPartialWithdraw
+         Split). The record takes the EXISTING kind of its
+         actual composition — both legs: a 'both' record in
+         tg:bothwd with p.bothWd; GRAM only: a 'gram' record
+         in tg:gramwd with p.gramWd (the tgGramWithdraw
+         shape); Stars only: a 'stars' record in tg:starswd
+         with p.starsWd (the tgStarsWithdraw shape) — so
+         mark-paid, the self-cancel core and the winfeed
+         work on partial records exactly as they do on the
+         legacy ones, and each kind's Swamp accrual follows
+         its own legacy formula. NO amount (undefined /
+         null / '') falls through to the withdraw-all path
+         below, byte-for-byte unchanged. */
+      if (body.amountGram !== undefined && body.amountGram !== null && body.amountGram !== '') {
+        const reqGram = Number(body.amountGram);
+        const reqNano = Math.round(reqGram * 1e9);
+        if (!Number.isFinite(reqGram) || !(reqNano >= 1)) {
+          return res.status(400).json({ ok: false, error: 'bad amount', code: 'bad_amount', stars: starsBal, gramNano: String(gramBal) });
+        }
+        const totalGrossNano = gramBal + (Number(tgStarsWithdrawAmount(starsBal, prices, feeFor.pct).grossNano) || 0);
+        if (reqNano > totalGrossNano) {
+          return res.status(400).json({ ok: false, error: 'bad amount', code: 'bad_amount', stars: starsBal, gramNano: String(gramBal), grossTon: totalGrossNano / 1e9 });
+        }
+        const split = tgPartialWithdrawSplit(reqNano, starsBal, gramBal, prices);
+        if (!split) {
+          return res.status(409).json({ ok: false, error: 'amount_not_formable', code: 'amount_not_formable', stars: starsBal, gramNano: String(gramBal) });
+        }
+        const amtP = tgBothWithdrawAmount(split.stars, split.gramNano, prices, feeFor.pct);
+        if (!amtP.payable) {
+          return res.status(409).json({
+            ok: false, error: 'below-min', stars: split.stars, gramNano: String(split.gramNano),
+            grossTon: amtP.grossTon, netTon: amtP.netTon, withdrawMinTon: prices.withdrawMinTon,
+          });
+        }
+        /* The WEEKLY CAP against the REQUESTED gross: the
+           refusal now bites only when the amount the player
+           actually asked for passes what is left of his
+           week — never because his whole balance would. */
+        const wkUseP = await tgWdWeekUsageNano(uid, Date.now());
+        if (wkUseP.usedNano + Number(amtP.grossNano) > TG_WD_WEEK_CAP_NANO) {
+          return res.status(409).json({
+            ok: false, error: 'weekly_cap', code: 'weekly_cap', stars: split.stars, gramNano: String(split.gramNano),
+            remainingNano: String(wkUseP.remainingNano), remainingTon: wkUseP.remainingNano / 1e9,
+            weekCapTon: TG_WD_WEEK_CAP_NANO / 1e9,
+          });
+        }
+        const wdNoP = await tgNextWdNo();
+        const atP = Date.now();
+        const kindP = split.stars > 0 && split.gramNano > 0 ? 'both' : (split.gramNano > 0 ? 'gram' : 'stars');
+        let wdP, nsP, accrueP;
+        if (kindP === 'both') {
+          const swampMilliP = tgSwampMilliFromNano(Number(amtP.feeNano), prices);
+          wdP = {
+            id: 'b' + atP.toString(36) + Math.random().toString(36).slice(2, 8),
+            tgId: String(uid), name: String(p.name || ''), kind: 'both',
+            stars: split.stars, gramNano: String(split.gramNano),
+            starsGrossNano: amtP.starsGrossNano, rateMicro: amtP.rateMicro, rateTon: amtP.rateTon,
+            grossNano: amtP.grossNano, feeNano: amtP.feeNano, netNano: amtP.netNano,
+            feePct: feeFor.pct, evoFee: feeFor.evo, wdNo: wdNoP,
+            swampMilli: swampMilliP,
+            wallet: String(p.wallet), status: 'pending', at: atP,
+          };
+          p.bothWd = { id: wdP.id, stars: split.stars, gramNano: split.gramNano, grossNano: amtP.grossNano, netNano: amtP.netNano, at: atP, wdNo: wdNoP };
+          nsP = 'bothwd:';
+          accrueP = swampMilliP;
+        } else if (kindP === 'gram') {
+          wdP = {
+            id: 'g' + atP.toString(36) + Math.random().toString(36).slice(2, 8),
+            tgId: String(uid), name: String(p.name || ''), gramNano: String(split.gramNano),
+            grossNano: amtP.grossNano, feeNano: amtP.feeNano, netNano: amtP.netNano,
+            feePct: feeFor.pct, evoFee: feeFor.evo, wdNo: wdNoP,
+            wallet: String(p.wallet), status: 'pending', at: atP,
+          };
+          p.gramWd = { id: wdP.id, gramNano: split.gramNano, netNano: amtP.netNano, at: atP, wdNo: wdNoP };
+          nsP = 'gramwd:';
+          accrueP = tgSwampMilliFromNano(Number(amtP.feeNano), prices);
+        } else {
+          wdP = {
+            id: 'w' + atP.toString(36) + Math.random().toString(36).slice(2, 8),
+            tgId: String(uid), name: String(p.name || ''), stars: split.stars,
+            grossNano: amtP.grossNano, feeNano: amtP.feeNano, netNano: amtP.netNano,
+            feePct: feeFor.pct, evoFee: feeFor.evo, wdNo: wdNoP,
+            wallet: String(p.wallet), status: 'pending', at: atP,
+          };
+          p.starsWd = { id: wdP.id, stars: split.stars, netNano: amtP.netNano, at: atP, wdNo: wdNoP };
+          nsP = 'starswd:';
+          accrueP = Math.floor(split.stars * Math.round(feeFor.pct * 1e6) / 100000);
+        }
+        p.stars = starsBal - split.stars;
+        p.gram = gramBal - split.gramNano;
+        tgCycleTouch(p, Date.now());
+        await tgSavePlayer(p);
+        await packPipeline([['SET', tgKey(nsP + wdP.id), JSON.stringify(wdP)]]);
+        await tgWdNotifyQueue(kindP, wdP);
+        await tgSwampAccrue('wd:' + wdP.id, accrueP, feeFor.evo ? 'evoWd' : 'wd');
+        const sP = await tgGetState(uid);
+        return res.status(200).json({
+          ...(await tgPublic(p, sP, '')),
+          withdrawal: { id: wdP.id, kind: kindP, stars: split.stars, gramNano: String(split.gramNano), gramTon: split.gramNano / 1e9, starsGrossTon: amtP.starsGrossTon, rateTon: amtP.rateTon, grossTon: amtP.grossTon, feeTon: amtP.feeTon, netTon: amtP.netTon, feePct: feeFor.pct, evoFee: feeFor.evo, wdNo: wdNoP, memo: tgWithdrawalMemo(wdP) },
+        });
+      }
       const amt = tgBothWithdrawAmount(starsBal, gramBal, prices, feeFor.pct);
       if (!amt.payable) {
         return res.status(409).json({
