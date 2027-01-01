@@ -2,401 +2,210 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<base href="/dev-studio/">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>LUNC Dev Studio — Store</title>
-<meta name="description" content="LUNC Dev Studio store: order a racing game, a live signals page, or a token launch on Luna Classic. Send the order — we confirm price and payment with you directly, then we build it.">
-<meta name="theme-color" content="#070b09">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LUNC Dev Studio — Free tools for the Terra Classic community</title>
+<meta name="description" content="LUNC Dev Studio is a public-good project: free tools for the Terra Classic community. Wallet Scope, Chain Analyzer, games, Dev Rewards and the LUNC Dev Studio validator. Nothing here is for sale.">
 <link rel="icon" href="/dev-studio/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="/dev-studio/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/dev-studio/icon-192.png">
 <link rel="apple-touch-icon" href="/dev-studio/apple-touch-icon.png">
-<link rel="manifest" href="/dev-studio/manifest.webmanifest">
+<meta property="og:title" content="LUNC Dev Studio">
+<meta property="og:description" content="Free tools for the Terra Classic community. Nothing here is for sale.">
+<meta property="og:image" content="https://luncdevstudio.com/dev-studio/og-card.png">
+<meta name="theme-color" content="#04070f">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#070b09; --card:#101812; --card2:#0c120d; --gold:#ffd76a; --amber:#ffb14e;
-  --green:#3ddc84; --green-deep:#139134; --txt:#e8f2ea; --dim:#9db8a6; --line:#1e2f23;
-  --red:#ff6b6b; --radius:18px;
+  --bg0:#04070f; --bg:#060d1a;
+  --panel:rgba(10,21,43,.66); --panel2:rgba(13,27,54,.78);
+  --teal:#19d3c5; --teal2:#0fb5a8;
+  --line:rgba(120,180,255,.13); --line2:rgba(25,211,197,.16);
+  --text:#eaf2ff; --muted:#8fa8c8; --muted2:#63799a;
+  --disp:"Space Grotesk",-apple-system,"Segoe UI",Roboto,sans-serif;
+  --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
 }
-*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-html,body{margin:0; padding:0;}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
 body{
-  background:radial-gradient(1200px 600px at 50% -10%, #12240f 0%, var(--bg) 55%) fixed, var(--bg);
-  color:var(--txt);
-  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  margin:0; color:var(--text); font-family:var(--sans);
+  background:
+    radial-gradient(900px 480px at 50% -120px, rgba(25,211,197,.10), rgba(25,211,197,0) 60%),
+    radial-gradient(700px 500px at 85% 0%, rgba(74,144,226,.07), rgba(74,144,226,0) 55%),
+    linear-gradient(180deg, var(--bg) 0%, var(--bg0) 340px);
+  background-color:var(--bg0);
   min-height:100vh;
 }
-.wrap{max-width:560px; margin:0 auto; padding:20px 16px 40px;}
-header.brand{text-align:center; padding:14px 0 4px;}
-.crescent{width:74px; height:74px; margin:0 auto 8px; display:block; filter:drop-shadow(0 0 14px rgba(255,215,106,.35));}
-.brandname{font-size:27px; font-weight:800; letter-spacing:2.5px; margin:0;}
-.brandname .gold{color:var(--gold);}
-.brandsub{color:var(--dim); font-size:12.5px; letter-spacing:3px; margin:5px 0 0; text-transform:uppercase;}
-.langrow{margin:18px 0 4px;}
-.langrow label{display:block; font-size:12px; color:var(--dim); letter-spacing:1.5px; margin-bottom:6px; text-transform:uppercase;}
+header{
+  position:sticky; top:0; z-index:20;
+  background:rgba(4,8,17,.86); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.hbar{max-width:780px; margin:0 auto; padding:12px 20px; display:flex; align-items:center; gap:12px}
+.brand{display:flex; align-items:center; gap:10px; min-width:0}
+.brand svg{flex:0 0 auto}
+.brand .name{font-family:var(--disp); font-weight:700; font-size:18px; letter-spacing:.2px; white-space:nowrap}
+.hbar .sp{flex:1}
 #langSel{
-  width:100%; font-size:18px; font-weight:600; padding:14px 12px; border-radius:14px;
-  background:var(--card); color:var(--txt); border:1.5px solid var(--amber); outline:none;
+  font-family:var(--sans); font-size:14px; font-weight:600; color:var(--text);
+  background:var(--panel2); border:1px solid var(--line); border-radius:10px;
+  padding:8px 10px; max-width:46vw; cursor:pointer;
 }
-h1.hero{font-size:25px; line-height:1.25; margin:20px 0 6px; text-align:center;}
-p.herosub{color:var(--dim); font-size:15px; line-height:1.5; text-align:center; margin:0 0 18px;}
-.steps{background:var(--card2); border:1px solid var(--line); border-radius:var(--radius); padding:14px 16px; margin-bottom:20px;}
-.steps h2{font-size:13px; letter-spacing:2px; color:var(--amber); margin:0 0 10px; text-transform:uppercase;}
-.steps ol{margin:0; padding:0; list-style:none; counter-reset:st;}
-.steps li{font-size:15px; line-height:1.45; padding:7px 0 7px 40px; position:relative; border-top:1px dashed var(--line);}
-.steps li:first-of-type{border-top:none;}
-.steps li::before{
-  counter-increment:st; content:counter(st); position:absolute; left:0; top:6px;
-  width:28px; height:28px; border-radius:50%; background:var(--green-deep); color:#fff;
-  font-weight:800; font-size:15px; display:flex; align-items:center; justify-content:center;
+#langSel:focus{outline:2px solid var(--teal2); outline-offset:1px}
+main{max-width:780px; margin:0 auto; padding:0 20px 8px}
+.hero{padding:52px 0 6px}
+.hero h1{font-family:var(--disp); font-weight:700; font-size:clamp(30px,6.4vw,44px); line-height:1.12; margin:0 0 14px}
+.hero .sub{color:var(--muted); font-size:clamp(15.5px,3.6vw,17.5px); line-height:1.55; margin:0; max-width:620px}
+.good{
+  display:inline-block; margin-top:22px; padding:9px 15px;
+  border:1px solid var(--line2); border-radius:999px;
+  background:rgba(25,211,197,.07); color:var(--teal);
+  font-size:14px; font-weight:600; line-height:1.45;
 }
-.pcard{
-  background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
-  padding:18px 16px; margin-bottom:14px; box-shadow:0 6px 22px rgba(0,0,0,.35);
+.doors{display:flex; flex-direction:column; gap:16px; padding:34px 0 10px}
+.card{
+  display:flex; align-items:center; gap:16px;
+  padding:20px; min-height:84px;
+  background:linear-gradient(180deg, rgba(255,255,255,.045) 0%, rgba(255,255,255,.012) 42%, rgba(255,255,255,0) 100%), var(--panel);
+  border:1px solid var(--line); border-radius:16px;
+  color:var(--text); text-decoration:none;
+  transition:transform .18s ease, border-color .18s ease;
+  -webkit-tap-highlight-color:transparent;
 }
-.pcard .icon{font-size:38px; line-height:1;}
-.pcard h3{font-size:21px; margin:8px 0 6px;}
-.pcard p{color:var(--dim); font-size:14.5px; line-height:1.5; margin:0 0 14px;}
-.orderbtn{
-  width:100%; font-size:17px; font-weight:800; padding:14px; border:none; border-radius:13px;
-  background:linear-gradient(180deg, var(--gold), var(--amber)); color:#241a02; cursor:pointer;
+.card:hover{transform:translateY(-2px); border-color:var(--line2)}
+.card:active{transform:translateY(0)}
+.card .bar{flex:0 0 auto; width:4px; align-self:stretch; border-radius:4px; background:linear-gradient(180deg, var(--teal), var(--teal2))}
+.card .ic{flex:0 0 auto; width:46px; height:46px; display:flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:12px; background:rgba(25,211,197,.06); color:var(--teal)}
+.card .tx{flex:1; min-width:0}
+.card .tt{display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-family:var(--disp); font-weight:600; font-size:19px; line-height:1.25}
+.card .ds{display:block; color:var(--muted); font-size:14.5px; line-height:1.5; margin-top:3px}
+.card .chev{flex:0 0 auto; color:var(--muted2); font-size:22px; line-height:1}
+[dir="rtl"] .card .chev{transform:scaleX(-1)}
+.tag{
+  font-family:var(--sans); font-size:11.5px; font-weight:700; letter-spacing:.3px;
+  color:#04231f; background:var(--teal); border-radius:999px; padding:3px 9px; white-space:nowrap;
 }
-.orderbtn:active{transform:scale(.99);}
-.special{
-  text-align:center; color:var(--dim); font-size:14.5px; line-height:1.55;
-  border:1px dashed var(--line); border-radius:var(--radius); padding:14px 16px; margin:20px 0 12px;
-}
-.safety{color:var(--dim); font-size:13px; line-height:1.55; text-align:center; margin:14px 4px 0;}
-footer{text-align:center; color:var(--dim); font-size:12.5px; letter-spacing:1.5px; margin-top:22px;}
-/* ---- order panel (bottom sheet) ---- */
-.overlay{
-  position:fixed; inset:0; background:rgba(2,5,3,.72); display:none; z-index:50;
-  align-items:flex-end; justify-content:center;
-}
-.overlay.open{display:flex;}
-.sheet{
-  background:var(--card); width:100%; max-width:560px; max-height:92vh; overflow-y:auto;
-  border-radius:22px 22px 0 0; border:1px solid var(--line); border-bottom:none;
-  padding:20px 18px calc(20px + env(safe-area-inset-bottom));
-  animation:up .18s ease-out;
-}
-@keyframes up{from{transform:translateY(24px); opacity:.4;} to{transform:none; opacity:1;}}
-.sheet .icon{font-size:34px;}
-.sheet h3{font-size:22px; margin:6px 0 6px;}
-.sheet .what{color:var(--dim); font-size:14.5px; line-height:1.55; margin:0 0 12px;}
-.sheet h4{font-size:13px; letter-spacing:2px; color:var(--amber); margin:14px 0 8px; text-transform:uppercase;}
-.sheet ul.inc{margin:0; padding:0; list-style:none;}
-.sheet ul.inc li{font-size:14.5px; line-height:1.5; padding:5px 0 5px 26px; position:relative;}
-.sheet ul.inc li::before{content:"✓"; position:absolute; left:2px; color:var(--green); font-weight:800;}
-.field{margin-top:14px;}
-.field label{display:block; font-size:13.5px; font-weight:700; margin-bottom:6px;}
-.field input,.field textarea{
-  width:100%; font-size:16px; padding:12px; border-radius:12px; border:1.5px solid var(--line);
-  background:var(--card2); color:var(--txt); outline:none; font-family:inherit;
-}
-.field input:focus,.field textarea:focus{border-color:var(--amber);}
-.field textarea{min-height:74px; resize:vertical;}
-.honest{
-  margin:16px 0 0; font-size:14px; line-height:1.55; color:var(--txt);
-  background:rgba(255,177,78,.09); border:1px solid rgba(255,177,78,.35);
-  border-radius:12px; padding:11px 13px;
-}
-.err{display:none; color:var(--red); font-size:14px; margin-top:12px; line-height:1.5;}
-.err.on{display:block;}
-.okbox{
-  display:none; margin-top:14px; background:rgba(61,220,132,.1); border:1px solid rgba(61,220,132,.45);
-  border-radius:12px; padding:12px 14px; font-size:14.5px; line-height:1.55;
-}
-.okbox.on{display:block;}
-.okbox b{color:var(--green);}
-.sheetbtns{display:flex; gap:10px; margin-top:16px;}
-.sendbtn{
-  flex:1; font-size:17px; font-weight:800; padding:14px; border:none; border-radius:13px;
-  background:linear-gradient(180deg, var(--gold), var(--amber)); color:#241a02; cursor:pointer;
-}
-.sendbtn:disabled{opacity:.55;}
-.closebtn{
-  font-size:15px; font-weight:700; padding:14px 16px; border-radius:13px; cursor:pointer;
-  background:transparent; color:var(--dim); border:1.5px solid var(--line);
-}
-[dir="rtl"] .steps li{padding:7px 40px 7px 0;}
-[dir="rtl"] .steps li::before{left:auto; right:0;}
-[dir="rtl"] .sheet ul.inc li{padding:5px 26px 5px 0;}
-[dir="rtl"] .sheet ul.inc li::before{left:auto; right:2px;}
-/* ---- wide screens (PC): use the full width, product cards in two columns.
-   Below 1024px nothing changes — the phone layout is exactly as before. ---- */
-@media (min-width:1024px){
-  .wrap{max-width:1120px; display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start;}
-  .wrap>*{grid-column:1/-1; min-width:0;}
-  .wrap>.pcard{grid-column:auto; margin-bottom:0; height:100%; display:flex; flex-direction:column;}
-  .wrap>.pcard p{flex:1;}
-  .langrow{width:100%; max-width:520px; margin-left:auto; margin-right:auto;}
-  .steps{margin-bottom:0;}
-  .special{margin:4px 0 0;}
-  .safety{margin-top:0;}
-  footer{margin-top:6px;}
-}
+footer{border-top:1px solid var(--line); margin-top:26px}
+.fin{max-width:780px; margin:0 auto; padding:18px 20px 30px; color:var(--muted2); font-size:12.5px; line-height:1.6}
+.fin .fb{font-family:var(--disp); font-weight:600; color:var(--muted); font-size:13px; margin-bottom:6px}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header class="brand">
-    <svg class="crescent" viewBox="0 0 100 100" aria-hidden="true">
-      <defs>
-        <linearGradient id="gg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#ffd76a"/><stop offset="1" stop-color="#ffb14e"/>
-        </linearGradient>
-      </defs>
-      <path fill="url(#gg)" d="M64.5 6 A45 45 0 1 0 64.5 94 A36.5 36.5 0 1 1 64.5 6 Z"/>
-      <circle cx="71" cy="30" r="3.4" fill="#ffd76a"/>
-      <circle cx="76" cy="52" r="2.4" fill="#ffd76a"/>
-    </svg>
-    <p class="brandname">LUNC <span class="gold">DEV STUDIO</span></p>
-    <p class="brandsub">Luna Classic</p>
-  </header>
-
-  <div class="langrow">
-    <label for="langSel" data-i="langLabel">Language</label>
+<header>
+  <div class="hbar">
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13.5" fill="none" stroke="#19d3c5" stroke-width="2.4"/><path d="M21.5 7.5a10.5 10.5 0 1 0 0 17 12.5 12.5 0 0 1 0-17z" fill="#19d3c5"/></svg>
+      <span class="name">LUNC Dev Studio</span>
+    </div>
+    <div class="sp"></div>
     <select id="langSel" aria-label="Language"></select>
   </div>
-
-  <h1 class="hero" data-i="heroH">The Studio Store</h1>
-  <p class="herosub" data-i="heroSub">Pick a product, send the short order form, and we build it for you — real builds by LUNC Dev Studio, on Luna Classic.</p>
-
-  <section class="steps">
-    <h2 data-i="stepsH">How it works</h2>
-    <ol>
-      <li data-i="step1">Pick a product below</li>
-      <li data-i="step2">Send the short order form</li>
-      <li data-i="step3">We reply to confirm the price and payment with you — then we build it</li>
-    </ol>
+</header>
+<main>
+  <section class="hero">
+    <h1 data-i18n="hero">Free tools for the Terra Classic community</h1>
+    <p class="sub" data-i18n="sub">Wallet tools, token analysis, games, rewards and staking — all free, nothing for sale.</p>
+    <div><span class="good" data-i18n="good">LUNC Dev Studio is a public-good project: free tools for the Terra Classic community. Nothing here is for sale.</span></div>
   </section>
-
-  <section class="pcard">
-    <div class="icon">🏎️</div>
-    <h3 data-i="racing_t">Racing Game</h3>
-    <p data-i="racing_d">Your own racing game, built on the proven Luna Classic Grand Prix engine — with your name and branding in it.</p>
-    <button class="orderbtn" data-open="racing" data-i="order">Order</button>
-  </section>
-
-  <section class="pcard">
-    <div class="icon">📈</div>
-    <h3 data-i="signals_t">Signals Page</h3>
-    <p data-i="signals_d">A live signals page for the markets you follow — MACD + DeMarker, and a signal only when both agree.</p>
-    <button class="orderbtn" data-open="signals" data-i="order">Order</button>
-  </section>
-
-  <section class="pcard">
-    <div class="icon">🪙</div>
-    <h3 data-i="token_t">Token Launch</h3>
-    <p data-i="token_d">Your own token, launched for you on Luna Classic — your name, your symbol, your supply.</p>
-    <button class="orderbtn" data-open="token" data-i="order">Order</button>
-  </section>
-
-
-  <section class="pcard">
-    <div class="icon">🏭</div>
-    <h3 data-i="tf_t">Token Factory</h3>
-    <p data-i="tf_d">Create your own token on Luna Classic yourself — your wallet, your keys, live in minutes. Add liquidity right from the page.</p>
-    <a class="orderbtn" style="display:block;text-align:center;text-decoration:none" href="/lunc-dev-tokens/" data-i="tf_btn">Open the Token Factory</a>
-  </section>
-
-  <section class="pcard">
-    <div class="icon">🖼️</div>
-    <h3 data-i="nf_t">NFT Factory</h3>
-    <p data-i="nf_d">Launch your own NFT collection on Luna Classic — on-chain royalties, a layered-art generator, and your own showcase page.</p>
-    <a class="orderbtn" style="display:block;text-align:center;text-decoration:none" href="/lunc-dev-nfts/" data-i="nf_btn">Open the NFT Factory</a>
-  </section>
-
-
-  <section class="pcard">
-    <div class="icon">🎮</div>
-    <h3 data-i="games_t">Free Games</h3>
-    <p data-i="games_d">Play the LUNC Arcade — all our games, free to play right in your browser.</p>
-    <a class="orderbtn" style="display:block;text-align:center;text-decoration:none" href="/arcade/" data-i="games_btn">Play Free Games</a>
-  </section>
-
-  <section class="pcard">
-    <div class="icon">🔭</div>
-    <h3 data-i="scope_t">Wallet Scope</h3>
-    <p data-i="scope_d">See everything in your wallet — balances, staking and rewards across 7 chains. Paste your address only: no wallet connect, nothing to sign, ever.</p>
-    <a class="orderbtn" style="display:block;text-align:center;text-decoration:none" href="https://luncscope.com/" data-i="scope_btn">Open Wallet Scope</a>
-  </section>
-
-  <section class="pcard">
-    <div class="icon">📜</div>
-    <h3 data-i="ledger_t">The Ledger</h3>
-    <p data-i="ledger_d">The DO ledger — complete wallet histories, checked line by line against the chain.</p>
-    <a class="orderbtn" style="display:block;text-align:center;text-decoration:none" href="/do-report/" data-i="ledger_btn">Open the Ledger</a>
-  </section>
-
-  <section class="pcard">
-    <div class="icon">🌙</div>
-    <h3 data-i="lcledger_t">Luna Classic Ledger</h3>
-    <p data-i="lcledger_d">Complete wallet histories for Luna Classic — every transaction, tracked.</p>
-    <a class="orderbtn" style="display:block;text-align:center;text-decoration:none" href="/lunc-ledger/" data-i="lcledger_btn">Open the Ledger</a>
-  </section>
-
-  <section class="pcard">
-    <div class="icon">🔄</div>
-    <h3 data-i="dex_t">Dev DEX</h3>
-    <p data-i="dex_d">Trade on Luna Classic — live pools, swaps and liquidity, with Dev Shield checks on every trade.</p>
-    <a class="orderbtn" style="display:block;text-align:center;text-decoration:none" href="/dev-dex-trading/" data-i="dex_btn">Open the DEX</a>
-  </section>
-
-
-
-
-
-  <p class="special" data-i="special">Need something different? Special builds are handled by direct chat with the studio.</p>
-  <p class="safety" data-i="safety">🔒 We will never ask for your seed phrase, password or keys. Anyone who does is a scammer — even if they claim to be us.</p>
-  <footer data-i="foot">LUNC Dev Studio · Luna Classic</footer>
-</div>
-
-<div class="overlay" id="overlay" role="dialog" aria-modal="true">
-  <div class="sheet">
-    <div class="icon" id="pIcon">🏎️</div>
-    <h3 id="pTitle"></h3>
-    <p class="what" id="pWhat"></p>
-    <h4 data-i="incH">What's included</h4>
-    <ul class="inc" id="pInc"></ul>
-    <form id="orderForm" novalidate>
-      <div class="field">
-        <label for="fName" id="fNameL"></label>
-        <input id="fName" type="text" autocomplete="off">
-      </div>
-      <div class="field">
-        <label for="fDetails" data-i="detL">Details</label>
-        <textarea id="fDetails"></textarea>
-      </div>
-      <div class="field">
-        <label for="fContact" data-i="contactL">Telegram handle or contact</label>
-        <input id="fContact" type="text" autocomplete="off">
-      </div>
-      <p class="honest" data-i="honest">Send the order and we reply to you directly to confirm the price and payment — then we build it. Nothing is charged on this page.</p>
-      <p class="err" id="formErr"></p>
-      <div class="okbox" id="okBox"></div>
-      <div class="sheetbtns">
-        <button type="submit" class="sendbtn" id="sendBtn" data-i="send">Send order</button>
-        <button type="button" class="closebtn" id="closeBtn" data-i="close">Close</button>
-      </div>
-    </form>
+  <nav class="doors" aria-label="Tools">
+    <a class="card" href="https://luncscope.com">
+      <span class="bar"></span>
+      <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8a2 2 0 0 1 2-2h13a1 1 0 0 0 1-1V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2z"/><path d="M4 8v10a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1H5a1 1 0 0 1-1-1z"/><circle cx="16.8" cy="15" r="1.15" fill="currentColor" stroke="none"/></svg></span>
+      <span class="tx">
+        <span class="tt">Wallet Scope</span>
+        <span class="ds" data-i18n="scope_d">Paste a wallet address and see what it holds and what it’s worth. No wallet connect, ever.</span>
+      </span>
+      <span class="chev" aria-hidden="true">›</span>
+    </a>
+    <a class="card" href="https://luncdevstudio.com/analyzer-t4k9x/">
+      <span class="bar"></span>
+      <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M8 17v-6"/><path d="M13 17V7"/><path d="M18 17v-9"/></svg></span>
+      <span class="tx">
+        <span class="tt">Chain Analyzer</span>
+        <span class="ds" data-i18n="ana_d">Token audits and live chain trackers, every token judged by the same published standard.</span>
+      </span>
+      <span class="chev" aria-hidden="true">›</span>
+    </a>
+    <a class="card" href="https://luncgames.com">
+      <span class="bar"></span>
+      <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M8 11v4M6 13h4"/><circle cx="16.6" cy="11.4" r="1" fill="currentColor" stroke="none"/><circle cx="19" cy="14.4" r="1" fill="currentColor" stroke="none"/></svg></span>
+      <span class="tx">
+        <span class="tt" data-i18n="games_t">Games</span>
+        <span class="ds" data-i18n="games_d">48 games, free to play.</span>
+      </span>
+      <span class="chev" aria-hidden="true">›</span>
+    </a>
+    <a class="card" href="https://rewards.luncdevstudio.com">
+      <span class="bar"></span>
+      <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="8" width="17" height="4"/><path d="M5 12v8h14v-8"/><path d="M12 8v12"/><path d="M12 8c-4.2 0-4.6-4.2-2.6-4.7C11.4 2.8 12 5.8 12 8zM12 8c4.2 0 4.6-4.2 2.6-4.7C12.6 2.8 12 5.8 12 8z"/></svg></span>
+      <span class="tx">
+        <span class="tt">Dev Rewards</span>
+        <span class="ds" data-i18n="rew_d">Stake with the validator, register your wallet, share the monthly rewards.</span>
+      </span>
+      <span class="chev" aria-hidden="true">›</span>
+    </a>
+    <a class="card" href="https://luncdevstudio.com/analyzer-t4k9x/#validators">
+      <span class="bar"></span>
+      <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 2.8v5.4c0 4.8-3.4 7.9-7 9.8-3.6-1.9-7-5-7-9.8V5.8z"/><path d="M9 11.8l2.2 2.2 4-4.2"/></svg></span>
+      <span class="tx">
+        <span class="tt"><span data-i18n="val_t">Validator</span><span class="tag" data-i18n="val_tag">Validator · 2.5%</span></span>
+        <span class="ds" data-i18n="val_d">The LUNC Dev Studio validator — 2.5% commission, independent operation.</span>
+      </span>
+      <span class="chev" aria-hidden="true">›</span>
+    </a>
+  </nav>
+</main>
+<footer>
+  <div class="fin">
+    <div class="fb">LUNC Dev Studio</div>
+    <div data-i18n="foot">Information from the chain record, provided as-is. Nothing here is financial advice. The tools are free and self-serve; custom work is not offered.</div>
   </div>
-</div>
-
+</footer>
 <script>
 "use strict";
-var LANGS = [["en","English"],["es","Español"],["pt","Português"],["fr","Français"],["de","Deutsch"],["it","Italiano"],["nl","Nederlands"],["ru","Русский"],["uk","Українська"],["tr","Türkçe"],["ar","العربية"],["hi","हिन्दी"],["id","Bahasa Indonesia"],["vi","Tiếng Việt"],["th","ไทย"],["ko","한국어"],["ja","日本語"],["zh","简体中文"]];
-var I = {
-en:{langLabel:"Language",heroH:"The Studio Store",heroSub:"Pick a product, send the short order form, and we build it for you — real builds by LUNC Dev Studio, on Luna Classic.",stepsH:"How it works",step1:"Pick a product below",step2:"Send the short order form",step3:"We reply to confirm the price and payment with you — then we build it",order:"Order",racing_t:"Racing Game",racing_d:"Your own racing game, built on the proven Luna Classic Grand Prix engine — with your name and branding in it.",signals_t:"Signals Page",signals_d:"A live signals page for the markets you follow — MACD + DeMarker, and a signal only when both agree.",token_t:"Token Launch",token_d:"Your own token, launched for you on Luna Classic — your name, your symbol, your supply.",tf_t:"Token Factory",tf_d:"Create your own token on Luna Classic yourself — your wallet, your keys, live in minutes. Add liquidity right from the page.",tf_btn:"Open the Token Factory",nf_t:"NFT Factory",nf_d:"Launch your own NFT collection on Luna Classic — on-chain royalties, a layered-art generator, and your own showcase page.",nf_btn:"Open the NFT Factory",lp_t:"Launchpad (TRON) — TEST",lp_d:"Launch your own token on TRON with a bonding curve — you create it yourself, in your own wallet. Test version on the Nile testnet: no real money.",lp_btn:"Open the Launchpad",incH:"What's included",detL:"Details",contactL:"Telegram handle or contact",contactPh:"@yourname or your email",honest:"Send the order and we reply to you directly to confirm the price and payment — then we build it. Nothing is charged on this page.",send:"Send order",sending:"Sending…",close:"Close",sentOk:"✓ Order sent — your reference is {ref}. We will reply to your contact to confirm the price and payment.",sendFail:"The order didn't go through. Check your connection and try again — nothing was sent.",valName:"Please add a name first.",valContact:"Please add a contact so we can reply to you.",games_t:"Free Games",games_d:"Play the LUNC Arcade — all our games, free to play right in your browser.",games_btn:"Play Free Games",scope_t:"Wallet Scope",scope_d:"See everything in your wallet — balances, staking and rewards across 7 chains. Paste your address only: no wallet connect, nothing to sign, ever.",scope_btn:"Open Wallet Scope",ledger_t:"The Ledger",ledger_d:"The DO ledger — complete wallet histories, checked line by line against the chain.",ledger_btn:"Open the Ledger",lcledger_t:"Luna Classic Ledger",lcledger_d:"Complete wallet histories for Luna Classic — every transaction, tracked.",lcledger_btn:"Open the Ledger",dex_t:"Dev DEX",dex_d:"Trade on Luna Classic — live pools, swaps and liquidity, with Dev Shield checks on every trade.",dex_btn:"Open the DEX",special:"Need something different? Special builds are handled by direct chat with the studio.",safety:"🔒 We will never ask for your seed phrase, password or keys. Anyone who does is a scammer — even if they claim to be us.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Game name",racing_namePh:"e.g. Turbo Frogs Racing",racing_detPh:"Colours, logo, theme — anything you want in the game…",racing_inc:["The full Grand Prix racing engine — the same one our own game runs on","Your name, logo and colours worked into the game","Plays on phone and computer, with a leaderboard"],signals_nameL:"Page name",signals_namePh:"e.g. My Crypto Signals",signals_detPh:"Which coins or markets do you want it to watch?",signals_inc:["Live prices from real markets, updating on your page","MACD (12, 26, 9) and DeMarker (7) — a signal only when both agree","An honest record of every signal, kept from zero"],token_nameL:"Token name & symbol",token_namePh:"e.g. MoonCat (MCAT)",token_detPh:"What is the token for? Anything else we should know?",token_inc:["Your token name, symbol and total supply","Launched on Luna Classic by the studio","The tokens are sent to your wallet — you hold your keys"]},
-es:{langLabel:"Idioma",heroH:"La tienda del estudio",heroSub:"Elige un producto, envía el formulario corto de pedido y lo construimos para ti — construcciones reales de LUNC Dev Studio, en Luna Classic.",stepsH:"Cómo funciona",step1:"Elige un producto abajo",step2:"Envía el formulario corto de pedido",step3:"Te respondemos para confirmar el precio y el pago contigo — luego lo construimos",order:"Pedir",racing_t:"Juego de carreras",racing_d:"Tu propio juego de carreras, construido sobre el probado motor Luna Classic Grand Prix — con tu nombre y tu marca dentro.",signals_t:"Página de señales",signals_d:"Una página de señales en vivo para los mercados que sigues — MACD + DeMarker, y una señal solo cuando ambos coinciden.",token_t:"Lanzamiento de token",token_d:"Tu propio token, lanzado para ti en Luna Classic — tu nombre, tu símbolo, tu suministro.",tf_t:"Fábrica de Tokens",tf_d:"Crea tu propio token en Luna Classic tú mismo — tu billetera, tus claves, en vivo en minutos. Añade liquidez desde la misma página.",tf_btn:"Abrir la Fábrica de Tokens",nf_t:"Fábrica de NFT",nf_d:"Lanza tu propia colección NFT en Luna Classic — regalías en cadena, un generador de arte por capas y tu propia página de exhibición.",nf_btn:"Abrir la Fábrica de NFT",lp_t:"Launchpad (TRON) — PRUEBA",lp_d:"Lanza tu propio token en TRON con una curva de vinculación — lo creas tú mismo, en tu propia billetera. Versión de prueba en la red Nile: sin dinero real.",lp_btn:"Abrir el Launchpad",incH:"Qué incluye",detL:"Detalles",contactL:"Usuario de Telegram o contacto",contactPh:"@tunombre o tu correo",honest:"Envía el pedido y te respondemos directamente para confirmar el precio y el pago — luego lo construimos. No se cobra nada en esta página.",send:"Enviar pedido",sending:"Enviando…",close:"Cerrar",sentOk:"✓ Pedido enviado — tu referencia es {ref}. Responderemos a tu contacto para confirmar el precio y el pago.",sendFail:"El pedido no se envió. Revisa tu conexión e inténtalo de nuevo — no se envió nada.",valName:"Añade primero un nombre.",valContact:"Añade un contacto para poder responderte.",games_t:"Juegos gratis",games_d:"Juega al LUNC Arcade — todos nuestros juegos, gratis en tu navegador.",games_btn:"Jugar gratis",scope_t:"Wallet Scope",scope_d:"Mira todo lo que hay en tu billetera — saldos, staking y recompensas en 7 cadenas. Solo pega tu dirección: sin conectar billetera, nada que firmar, nunca.",scope_btn:"Abrir Wallet Scope",ledger_t:"El Ledger",ledger_d:"El ledger de DO — historiales completos de billeteras, revisados línea por línea contra la cadena.",ledger_btn:"Abrir el Ledger",lcledger_t:"Luna Classic Ledger",lcledger_d:"Historiales completos de billeteras para Luna Classic — cada transacción, registrada.",lcledger_btn:"Abrir el Ledger",dex_t:"Dev DEX",dex_d:"Opera en Luna Classic — pools en vivo, swaps y liquidez, con controles Dev Shield en cada operación.",dex_btn:"Abrir el DEX",special:"¿Necesitas algo diferente? Las construcciones especiales se tratan por chat directo con el estudio.",safety:"🔒 Nunca te pediremos tu frase semilla, contraseña o claves. Quien lo haga es un estafador — aunque diga ser nosotros.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Nombre del juego",racing_namePh:"ej. Turbo Frogs Racing",racing_detPh:"Colores, logo, tema — lo que quieras en el juego…",racing_inc:["El motor de carreras Grand Prix completo — el mismo que usa nuestro propio juego","Tu nombre, logo y colores integrados en el juego","Funciona en teléfono y ordenador, con tabla de clasificación"],signals_nameL:"Nombre de la página",signals_namePh:"ej. Mis Señales Cripto",signals_detPh:"¿Qué monedas o mercados quieres que siga?",signals_inc:["Precios en vivo de mercados reales, actualizándose en tu página","MACD (12, 26, 9) y DeMarker (7) — señal solo cuando ambos coinciden","Un registro honesto de cada señal, desde cero"],token_nameL:"Nombre y símbolo del token",token_namePh:"ej. MoonCat (MCAT)",token_detPh:"¿Para qué es el token? ¿Algo más que debamos saber?",token_inc:["El nombre, símbolo y suministro total de tu token","Lanzado en Luna Classic por el estudio","Los tokens se envían a tu billetera — tú guardas tus claves"]},
-pt:{langLabel:"Idioma",heroH:"A loja do estúdio",heroSub:"Escolha um produto, envie o formulário curto de pedido e nós construímos para você — construções reais da LUNC Dev Studio, na Luna Classic.",stepsH:"Como funciona",step1:"Escolha um produto abaixo",step2:"Envie o formulário curto de pedido",step3:"Respondemos para confirmar o preço e o pagamento com você — depois construímos",order:"Pedir",racing_t:"Jogo de corrida",racing_d:"Seu próprio jogo de corrida, construído sobre o comprovado motor Luna Classic Grand Prix — com seu nome e sua marca nele.",signals_t:"Página de sinais",signals_d:"Uma página de sinais ao vivo para os mercados que você acompanha — MACD + DeMarker, e um sinal só quando os dois concordam.",token_t:"Lançamento de token",token_d:"Seu próprio token, lançado para você na Luna Classic — seu nome, seu símbolo, sua oferta.",lp_t:"Launchpad (TRON) — TESTE",lp_d:"Lance seu próprio token na TRON com uma curva de vinculação — você mesmo cria, na sua própria carteira. Versão de teste na rede Nile: sem dinheiro real.",lp_btn:"Abrir o Launchpad",incH:"O que está incluído",detL:"Detalhes",contactL:"Usuário do Telegram ou contato",contactPh:"@seunome ou seu e-mail",honest:"Envie o pedido e respondemos diretamente para confirmar o preço e o pagamento — depois construímos. Nada é cobrado nesta página.",send:"Enviar pedido",sending:"Enviando…",close:"Fechar",sentOk:"✓ Pedido enviado — sua referência é {ref}. Responderemos ao seu contato para confirmar o preço e o pagamento.",sendFail:"O pedido não foi enviado. Verifique sua conexão e tente de novo — nada foi enviado.",valName:"Adicione um nome primeiro.",valContact:"Adicione um contato para podermos responder.",special:"Precisa de algo diferente? Construções especiais são tratadas por chat direto com o estúdio.",safety:"🔒 Nunca pediremos sua frase-semente, senha ou chaves. Quem pedir é um golpista — mesmo que diga ser nós.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Nome do jogo",racing_namePh:"ex. Turbo Frogs Racing",racing_detPh:"Cores, logo, tema — o que você quiser no jogo…",racing_inc:["O motor de corrida Grand Prix completo — o mesmo do nosso próprio jogo","Seu nome, logo e cores dentro do jogo","Funciona no celular e no computador, com ranking"],signals_nameL:"Nome da página",signals_namePh:"ex. Meus Sinais Cripto",signals_detPh:"Quais moedas ou mercados você quer acompanhar?",signals_inc:["Preços ao vivo de mercados reais, atualizando na sua página","MACD (12, 26, 9) e DeMarker (7) — sinal só quando os dois concordam","Um registro honesto de cada sinal, desde zero"],token_nameL:"Nome e símbolo do token",token_namePh:"ex. MoonCat (MCAT)",token_detPh:"Para que serve o token? Algo mais que devemos saber?",token_inc:["O nome, símbolo e oferta total do seu token","Lançado na Luna Classic pelo estúdio","Os tokens são enviados para sua carteira — você guarda suas chaves"]},
-fr:{langLabel:"Langue",heroH:"La boutique du studio",heroSub:"Choisissez un produit, envoyez le court formulaire de commande, et nous le construisons pour vous — de vraies constructions par LUNC Dev Studio, sur Luna Classic.",stepsH:"Comment ça marche",step1:"Choisissez un produit ci-dessous",step2:"Envoyez le court formulaire de commande",step3:"Nous vous répondons pour confirmer le prix et le paiement avec vous — puis nous le construisons",order:"Commander",racing_t:"Jeu de course",racing_d:"Votre propre jeu de course, construit sur le moteur éprouvé Luna Classic Grand Prix — avec votre nom et votre marque dedans.",signals_t:"Page de signaux",signals_d:"Une page de signaux en direct pour les marchés que vous suivez — MACD + DeMarker, et un signal seulement quand les deux sont d'accord.",token_t:"Lancement de token",token_d:"Votre propre token, lancé pour vous sur Luna Classic — votre nom, votre symbole, votre offre.",lp_t:"Launchpad (TRON) — TEST",lp_d:"Lancez votre propre jeton sur TRON avec une courbe de liaison — vous le créez vous-même, dans votre propre portefeuille. Version test sur le réseau Nile : aucun argent réel.",lp_btn:"Ouvrir le Launchpad",incH:"Ce qui est inclus",detL:"Détails",contactL:"Pseudo Telegram ou contact",contactPh:"@votrenom ou votre e-mail",honest:"Envoyez la commande et nous vous répondons directement pour confirmer le prix et le paiement — puis nous le construisons. Rien n'est facturé sur cette page.",send:"Envoyer la commande",sending:"Envoi…",close:"Fermer",sentOk:"✓ Commande envoyée — votre référence est {ref}. Nous répondrons à votre contact pour confirmer le prix et le paiement.",sendFail:"La commande n'est pas passée. Vérifiez votre connexion et réessayez — rien n'a été envoyé.",valName:"Ajoutez d'abord un nom.",valContact:"Ajoutez un contact pour que nous puissions vous répondre.",special:"Besoin d'autre chose ? Les constructions spéciales se font par chat direct avec le studio.",safety:"🔒 Nous ne vous demanderons jamais votre phrase de récupération, votre mot de passe ou vos clés. Quiconque le fait est un escroc — même s'il prétend être nous.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Nom du jeu",racing_namePh:"ex. Turbo Frogs Racing",racing_detPh:"Couleurs, logo, thème — tout ce que vous voulez dans le jeu…",racing_inc:["Le moteur de course Grand Prix complet — le même que celui de notre propre jeu","Votre nom, logo et couleurs intégrés au jeu","Jouable sur téléphone et ordinateur, avec un classement"],signals_nameL:"Nom de la page",signals_namePh:"ex. Mes Signaux Crypto",signals_detPh:"Quelles pièces ou quels marchés voulez-vous suivre ?",signals_inc:["Des prix en direct de marchés réels, mis à jour sur votre page","MACD (12, 26, 9) et DeMarker (7) — un signal seulement quand les deux sont d'accord","Un registre honnête de chaque signal, tenu depuis zéro"],token_nameL:"Nom et symbole du token",token_namePh:"ex. MoonCat (MCAT)",token_detPh:"À quoi sert le token ? Autre chose à nous dire ?",token_inc:["Le nom, le symbole et l'offre totale de votre token","Lancé sur Luna Classic par le studio","Les tokens sont envoyés dans votre portefeuille — vous gardez vos clés"]},
-de:{langLabel:"Sprache",heroH:"Der Studio-Shop",heroSub:"Wählen Sie ein Produkt, senden Sie das kurze Bestellformular, und wir bauen es für Sie — echte Builds von LUNC Dev Studio, auf Luna Classic.",stepsH:"So funktioniert es",step1:"Wählen Sie unten ein Produkt",step2:"Senden Sie das kurze Bestellformular",step3:"Wir antworten Ihnen und bestätigen Preis und Zahlung direkt mit Ihnen — dann bauen wir es",order:"Bestellen",racing_t:"Rennspiel",racing_d:"Ihr eigenes Rennspiel, gebaut auf der bewährten Luna Classic Grand Prix Engine — mit Ihrem Namen und Ihrem Branding.",signals_t:"Signale-Seite",signals_d:"Eine Live-Signale-Seite für die Märkte, die Sie verfolgen — MACD + DeMarker, und ein Signal nur, wenn beide übereinstimmen.",token_t:"Token-Launch",token_d:"Ihr eigener Token, für Sie auf Luna Classic gestartet — Ihr Name, Ihr Symbol, Ihr Angebot.",lp_t:"Launchpad (TRON) — TEST",lp_d:"Starten Sie Ihren eigenen Token auf TRON mit einer Bonding-Kurve — Sie erstellen ihn selbst, in Ihrer eigenen Wallet. Testversion im Nile-Testnetz: kein echtes Geld.",lp_btn:"Launchpad öffnen",incH:"Was enthalten ist",detL:"Details",contactL:"Telegram-Name oder Kontakt",contactPh:"@ihrname oder Ihre E-Mail",honest:"Senden Sie die Bestellung, und wir antworten Ihnen direkt, um Preis und Zahlung zu bestätigen — dann bauen wir es. Auf dieser Seite wird nichts berechnet.",send:"Bestellung senden",sending:"Senden…",close:"Schließen",sentOk:"✓ Bestellung gesendet — Ihre Referenz ist {ref}. Wir antworten an Ihren Kontakt, um Preis und Zahlung zu bestätigen.",sendFail:"Die Bestellung ging nicht durch. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut — es wurde nichts gesendet.",valName:"Bitte zuerst einen Namen eintragen.",valContact:"Bitte einen Kontakt eintragen, damit wir antworten können.",special:"Brauchen Sie etwas anderes? Spezial-Builds laufen über den direkten Chat mit dem Studio.",safety:"🔒 Wir fragen niemals nach Ihrer Seed-Phrase, Ihrem Passwort oder Ihren Schlüsseln. Wer das tut, ist ein Betrüger — auch wenn er behauptet, wir zu sein.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Spielname",racing_namePh:"z. B. Turbo Frogs Racing",racing_detPh:"Farben, Logo, Thema — alles, was Sie im Spiel haben möchten…",racing_inc:["Die komplette Grand-Prix-Renn-Engine — dieselbe wie in unserem eigenen Spiel","Ihr Name, Logo und Ihre Farben ins Spiel eingearbeitet","Spielbar auf Handy und Computer, mit Bestenliste"],signals_nameL:"Seitenname",signals_namePh:"z. B. Meine Krypto-Signale",signals_detPh:"Welche Coins oder Märkte soll sie beobachten?",signals_inc:["Live-Preise von echten Märkten, aktualisiert auf Ihrer Seite","MACD (12, 26, 9) und DeMarker (7) — ein Signal nur, wenn beide übereinstimmen","Eine ehrliche Aufzeichnung jedes Signals, von null an geführt"],token_nameL:"Token-Name & Symbol",token_namePh:"z. B. MoonCat (MCAT)",token_detPh:"Wofür ist der Token? Noch etwas, das wir wissen sollten?",token_inc:["Name, Symbol und Gesamtangebot Ihres Tokens","Vom Studio auf Luna Classic gestartet","Die Tokens gehen an Ihre Wallet — Sie behalten Ihre Schlüssel"]},
-it:{langLabel:"Lingua",heroH:"Il negozio dello studio",heroSub:"Scegli un prodotto, invia il breve modulo d'ordine e lo costruiamo per te — build reali di LUNC Dev Studio, su Luna Classic.",stepsH:"Come funziona",step1:"Scegli un prodotto qui sotto",step2:"Invia il breve modulo d'ordine",step3:"Ti rispondiamo per confermare prezzo e pagamento con te — poi lo costruiamo",order:"Ordina",racing_t:"Gioco di corse",racing_d:"Il tuo gioco di corse, costruito sul collaudato motore Luna Classic Grand Prix — con il tuo nome e il tuo marchio dentro.",signals_t:"Pagina di segnali",signals_d:"Una pagina di segnali in tempo reale per i mercati che segui — MACD + DeMarker, e un segnale solo quando entrambi concordano.",token_t:"Lancio del token",token_d:"Il tuo token, lanciato per te su Luna Classic — il tuo nome, il tuo simbolo, la tua offerta.",lp_t:"Launchpad (TRON) — TEST",lp_d:"Lancia il tuo token su TRON con una curva di bonding — lo crei tu stesso, nel tuo portafoglio. Versione di prova sulla rete Nile: nessun denaro reale.",lp_btn:"Apri il Launchpad",incH:"Cosa include",detL:"Dettagli",contactL:"Nome Telegram o contatto",contactPh:"@tuonome o la tua email",honest:"Invia l'ordine e ti rispondiamo direttamente per confermare prezzo e pagamento — poi lo costruiamo. Su questa pagina non viene addebitato nulla.",send:"Invia ordine",sending:"Invio…",close:"Chiudi",sentOk:"✓ Ordine inviato — il tuo riferimento è {ref}. Risponderemo al tuo contatto per confermare prezzo e pagamento.",sendFail:"L'ordine non è passato. Controlla la connessione e riprova — non è stato inviato nulla.",valName:"Aggiungi prima un nome.",valContact:"Aggiungi un contatto così possiamo risponderti.",special:"Ti serve qualcosa di diverso? Le build speciali si gestiscono in chat diretta con lo studio.",safety:"🔒 Non ti chiederemo mai la frase seed, la password o le chiavi. Chi lo fa è un truffatore — anche se dice di essere noi.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Nome del gioco",racing_namePh:"es. Turbo Frogs Racing",racing_detPh:"Colori, logo, tema — tutto quello che vuoi nel gioco…",racing_inc:["Il motore di corse Grand Prix completo — lo stesso del nostro gioco","Il tuo nome, logo e colori inseriti nel gioco","Si gioca su telefono e computer, con classifica"],signals_nameL:"Nome della pagina",signals_namePh:"es. I Miei Segnali Crypto",signals_detPh:"Quali monete o mercati vuoi che osservi?",signals_inc:["Prezzi in tempo reale da mercati veri, aggiornati sulla tua pagina","MACD (12, 26, 9) e DeMarker (7) — un segnale solo quando entrambi concordano","Un registro onesto di ogni segnale, tenuto da zero"],token_nameL:"Nome e simbolo del token",token_namePh:"es. MoonCat (MCAT)",token_detPh:"A cosa serve il token? Altro che dobbiamo sapere?",token_inc:["Nome, simbolo e offerta totale del tuo token","Lanciato su Luna Classic dallo studio","I token vengono inviati al tuo wallet — le chiavi le tieni tu"]}
+var LANGS=[["en","English"],["es","Español"],["pt","Português"],["fr","Français"],["de","Deutsch"],["it","Italiano"],["nl","Nederlands"],["ru","Русский"],["uk","Українська"],["tr","Türkçe"],["ar","العربية"],["hi","हिन्दी"],["id","Bahasa Indonesia"],["vi","Tiếng Việt"],["th","ไทย"],["ko","한국어"],["ja","日本語"],["zh","简体中文"]];
+var T={
+en:{title:"LUNC Dev Studio — Free tools for the Terra Classic community",hero:"Free tools for the Terra Classic community",sub:"Wallet tools, token analysis, games, rewards and staking — all free, nothing for sale.",good:"LUNC Dev Studio is a public-good project: free tools for the Terra Classic community. Nothing here is for sale.",scope_d:"Paste a wallet address and see what it holds and what it’s worth. No wallet connect, ever.",ana_d:"Token audits and live chain trackers, every token judged by the same published standard.",games_t:"Games",games_d:"48 games, free to play.",rew_d:"Stake with the validator, register your wallet, share the monthly rewards.",val_t:"Validator",val_d:"The LUNC Dev Studio validator — 2.5% commission, independent operation.",val_tag:"Validator · 2.5%",foot:"Information from the chain record, provided as-is. Nothing here is financial advice. The tools are free and self-serve; custom work is not offered."},
+es:{title:"LUNC Dev Studio — Herramientas gratuitas para la comunidad de Terra Classic",hero:"Herramientas gratuitas para la comunidad de Terra Classic",sub:"Herramientas de billetera, análisis de tokens, juegos, recompensas y staking — todo gratis, nada a la venta.",good:"LUNC Dev Studio es un proyecto de bien público: herramientas gratuitas para la comunidad de Terra Classic. Aquí no se vende nada.",scope_d:"Pega una dirección de billetera y mira qué contiene y cuánto vale. Sin conectar la billetera, nunca.",ana_d:"Auditorías de tokens y rastreadores de la cadena en vivo; cada token se juzga con el mismo estándar publicado.",games_t:"Juegos",games_d:"48 juegos, gratis para jugar.",rew_d:"Delega con el validador, registra tu billetera y comparte las recompensas mensuales.",val_t:"Validador",val_d:"El validador de LUNC Dev Studio: comisión del 2,5 %, operación independiente.",val_tag:"Validador · 2,5 %",foot:"Información del registro de la cadena, proporcionada tal cual. Nada de esto es asesoramiento financiero. Las herramientas son gratuitas y de autoservicio; no se ofrece trabajo personalizado."},
+pt:{title:"LUNC Dev Studio — Ferramentas gratuitas para a comunidade Terra Classic",hero:"Ferramentas gratuitas para a comunidade Terra Classic",sub:"Ferramentas de carteira, análise de tokens, jogos, recompensas e staking — tudo grátis, nada à venda.",good:"O LUNC Dev Studio é um projeto de bem público: ferramentas gratuitas para a comunidade Terra Classic. Nada aqui está à venda.",scope_d:"Cole um endereço de carteira e veja o que ela guarda e quanto vale. Sem conectar a carteira, nunca.",ana_d:"Auditorias de tokens e rastreadores da cadeia em tempo real, cada token julgado pelo mesmo padrão publicado.",games_t:"Jogos",games_d:"48 jogos, grátis para jogar.",rew_d:"Faça staking com o validador, registe a sua carteira e partilhe as recompensas mensais.",val_t:"Validador",val_d:"O validador LUNC Dev Studio — comissão de 2,5%, operação independente.",val_tag:"Validador · 2,5%",foot:"Informação do registo da cadeia, fornecida tal como está. Nada aqui é aconselhamento financeiro. As ferramentas são gratuitas e de autosserviço; não se oferece trabalho personalizado."},
+fr:{title:"LUNC Dev Studio — Outils gratuits pour la communauté Terra Classic",hero:"Des outils gratuits pour la communauté Terra Classic",sub:"Outils de portefeuille, analyse de tokens, jeux, récompenses et staking — tout est gratuit, rien n’est à vendre.",good:"LUNC Dev Studio est un projet d’intérêt public : des outils gratuits pour la communauté Terra Classic. Rien n’est à vendre ici.",scope_d:"Collez une adresse de portefeuille et voyez ce qu’elle détient et ce que cela vaut. Aucune connexion de portefeuille, jamais.",ana_d:"Audits de tokens et suivi de la chaîne en direct, chaque token jugé selon le même standard publié.",games_t:"Jeux",games_d:"48 jeux, gratuits.",rew_d:"Stakez avec le validateur, enregistrez votre portefeuille et partagez les récompenses mensuelles.",val_t:"Validateur",val_d:"Le validateur LUNC Dev Studio — commission de 2,5 %, exploitation indépendante.",val_tag:"Validateur · 2,5 %",foot:"Informations issues du registre de la chaîne, fournies telles quelles. Rien ici n’est un conseil financier. Les outils sont gratuits et en libre-service ; aucun travail sur mesure n’est proposé."},
+de:{title:"LUNC Dev Studio — Kostenlose Tools für die Terra Classic Community",hero:"Kostenlose Tools für die Terra Classic Community",sub:"Wallet-Tools, Token-Analysen, Spiele, Rewards und Staking — alles kostenlos, nichts zu verkaufen.",good:"LUNC Dev Studio ist ein Projekt für das Gemeinwohl: kostenlose Tools für die Terra Classic Community. Hier wird nichts verkauft.",scope_d:"Wallet-Adresse einfügen und sehen, was sie enthält und was es wert ist. Niemals eine Wallet verbinden.",ana_d:"Token-Audits und Live-Chain-Tracker — jeder Token wird nach demselben veröffentlichten Standard beurteilt.",games_t:"Spiele",games_d:"48 Spiele, kostenlos spielbar.",rew_d:"Beim Validator staken, Wallet registrieren und die monatlichen Rewards teilen.",val_t:"Validator",val_d:"Der LUNC Dev Studio Validator — 2,5 % Provision, unabhängiger Betrieb.",val_tag:"Validator · 2,5 %",foot:"Informationen aus dem Chain-Register, bereitgestellt wie sie sind. Nichts hier ist Finanzberatung. Die Tools sind kostenlos und zur Selbstbedienung; individuelle Arbeiten werden nicht angeboten."},
+it:{title:"LUNC Dev Studio — Strumenti gratuiti per la community di Terra Classic",hero:"Strumenti gratuiti per la community di Terra Classic",sub:"Strumenti per wallet, analisi dei token, giochi, ricompense e staking — tutto gratis, niente in vendita.",good:"LUNC Dev Studio è un progetto di pubblica utilità: strumenti gratuiti per la community di Terra Classic. Qui non si vende niente.",scope_d:"Incolla un indirizzo wallet e vedi cosa contiene e quanto vale. Nessuna connessione del wallet, mai.",ana_d:"Audit dei token e tracker della chain in tempo reale, ogni token giudicato con lo stesso standard pubblicato.",games_t:"Giochi",games_d:"48 giochi, gratuiti.",rew_d:"Fai staking con il validatore, registra il tuo wallet e condividi le ricompense mensili.",val_t:"Validatore",val_d:"Il validatore LUNC Dev Studio — commissione del 2,5%, gestione indipendente.",val_tag:"Validatore · 2,5%",foot:"Informazioni dal registro della chain, fornite così come sono. Niente qui è consulenza finanziaria. Gli strumenti sono gratuiti e self-service; non si offrono lavori su misura."},
+nl:{title:"LUNC Dev Studio — Gratis tools voor de Terra Classic-community",hero:"Gratis tools voor de Terra Classic-community",sub:"Wallet-tools, tokenanalyse, games, beloningen en staking — alles gratis, niets te koop.",good:"LUNC Dev Studio is een project voor het algemeen belang: gratis tools voor de Terra Classic-community. Hier wordt niets verkocht.",scope_d:"Plak een walletadres en zie wat het bevat en wat het waard is. Nooit een wallet koppelen.",ana_d:"Tokenaudits en live chaintrackers, elke token beoordeeld volgens dezelfde gepubliceerde standaard.",games_t:"Games",games_d:"48 games, gratis te spelen.",rew_d:"Stake bij de validator, registreer je wallet en deel de maandelijkse beloningen.",val_t:"Validator",val_d:"De LUNC Dev Studio-validator — 2,5% commissie, onafhankelijke werking.",val_tag:"Validator · 2,5%",foot:"Informatie uit het chainregister, verstrekt zoals ze is. Niets hier is financieel advies. De tools zijn gratis en zelfbediening; maatwerk wordt niet aangeboden."},
+ru:{title:"LUNC Dev Studio — Бесплатные инструменты для сообщества Terra Classic",hero:"Бесплатные инструменты для сообщества Terra Classic",sub:"Инструменты для кошельков, анализ токенов, игры, награды и стейкинг — всё бесплатно, ничего не продаётся.",good:"LUNC Dev Studio — проект для общего блага: бесплатные инструменты для сообщества Terra Classic. Здесь ничего не продаётся.",scope_d:"Вставьте адрес кошелька и посмотрите, что в нём хранится и сколько это стоит. Без подключения кошелька — никогда.",ana_d:"Аудиты токенов и живые трекеры сети: каждый токен оценивается по одному опубликованному стандарту.",games_t:"Игры",games_d:"48 игр, играть бесплатно.",rew_d:"Стейкайте у валидатора, регистрируйте кошелёк и делите ежемесячные награды.",val_t:"Валидатор",val_d:"Валидатор LUNC Dev Studio — комиссия 2,5 %, независимая работа.",val_tag:"Валидатор · 2,5 %",foot:"Информация из реестра сети, предоставляется как есть. Ничто здесь не является финансовой рекомендацией. Инструменты бесплатны и работают в режиме самообслуживания; индивидуальные работы не предлагаются."},
+uk:{title:"LUNC Dev Studio — Безкоштовні інструменти для спільноти Terra Classic",hero:"Безкоштовні інструменти для спільноти Terra Classic",sub:"Інструменти для гаманців, аналіз токенів, ігри, винагороди та стейкінг — усе безкоштовно, нічого не продається.",good:"LUNC Dev Studio — проєкт для спільного блага: безкоштовні інструменти для спільноти Terra Classic. Тут нічого не продається.",scope_d:"Вставте адресу гаманця й подивіться, що в ньому зберігається та скільки це коштує. Без підключення гаманця — ніколи.",ana_d:"Аудити токенів і живі трекери мережі: кожен токен оцінюється за одним опублікованим стандартом.",games_t:"Ігри",games_d:"48 ігор, грати безкоштовно.",rew_d:"Стейкайте у валідатора, реєструйте гаманець і діліть щомісячні винагороди.",val_t:"Валідатор",val_d:"Валідатор LUNC Dev Studio — комісія 2,5 %, незалежна робота.",val_tag:"Валідатор · 2,5 %",foot:"Інформація з реєстру мережі, надається як є. Ніщо тут не є фінансовою порадою. Інструменти безкоштовні та самообслуговувані; індивідуальні роботи не пропонуються."},
+tr:{title:"LUNC Dev Studio — Terra Classic topluluğu için ücretsiz araçlar",hero:"Terra Classic topluluğu için ücretsiz araçlar",sub:"Cüzdan araçları, token analizi, oyunlar, ödüller ve staking — hepsi ücretsiz, hiçbir şey satılık değil.",good:"LUNC Dev Studio bir kamu yararı projesidir: Terra Classic topluluğu için ücretsiz araçlar. Burada hiçbir şey satılmaz.",scope_d:"Bir cüzdan adresi yapıştırın, içinde ne olduğunu ve değerini görün. Cüzdan bağlamak asla gerekmez.",ana_d:"Token denetimleri ve canlı zincir takipçileri; her token aynı yayımlanmış standarda göre değerlendirilir.",games_t:"Oyunlar",games_d:"48 oyun, oynaması ücretsiz.",rew_d:"Validatörde stake edin, cüzdanınızı kaydedin ve aylık ödülleri paylaşın.",val_t:"Validatör",val_d:"LUNC Dev Studio validatörü — %2,5 komisyon, bağımsız işletim.",val_tag:"Validatör · %2,5",foot:"Zincir kaydından alınan bilgiler, olduğu gibi sunulur. Buradaki hiçbir şey finansal tavsiye değildir. Araçlar ücretsiz ve self servistir; özel iş teklif edilmez."},
+ar:{title:"LUNC Dev Studio — أدوات مجانية لمجتمع Terra Classic",hero:"أدوات مجانية لمجتمع Terra Classic",sub:"أدوات المحفظة وتحليل الرموز والألعاب والمكافآت والتحصيص — كلها مجانية، ولا شيء للبيع.",good:"LUNC Dev Studio مشروع للمنفعة العامة: أدوات مجانية لمجتمع Terra Classic. لا يُباع أي شيء هنا.",scope_d:"الصق عنوان محفظة وشاهد ما تحتويه وقيمته. دون توصيل المحفظة أبدًا.",ana_d:"تدقيقات للرموز ومتتبعات مباشرة للسلسلة، ويُحكم على كل رمز وفق المعيار المنشور نفسه.",games_t:"الألعاب",games_d:"48 لعبة، مجانية اللعب.",rew_d:"حصّص لدى المدقّق، وسجّل محفظتك، وشارك المكافآت الشهرية.",val_t:"المدقّق",val_d:"مدقّق LUNC Dev Studio — عمولة 2.5٪، تشغيل مستقل.",val_tag:"المدقّق · 2.5٪",foot:"معلومات من سجل السلسلة، مقدَّمة كما هي. لا شيء هنا نصيحة مالية. الأدوات مجانية وذاتية الخدمة؛ ولا يُعرض عمل مخصص."},
+hi:{title:"LUNC Dev Studio — Terra Classic समुदाय के लिए मुफ़्त टूल",hero:"Terra Classic समुदाय के लिए मुफ़्त टूल",sub:"वॉलेट टूल, टोकन विश्लेषण, गेम, रिवॉर्ड और स्टेकिंग — सब मुफ़्त, कुछ भी बिक्री के लिए नहीं।",good:"LUNC Dev Studio एक जनहित परियोजना है: Terra Classic समुदाय के लिए मुफ़्त टूल। यहाँ कुछ भी बिक्री के लिए नहीं है।",scope_d:"वॉलेट पता चिपकाएँ और देखें कि उसमें क्या है और उसकी कीमत क्या है। वॉलेट कनेक्ट कभी नहीं।",ana_d:"टोकन ऑडिट और लाइव चेन ट्रैकर, हर टोकन का मूल्यांकन एक ही प्रकाशित मानक से।",games_t:"गेम",games_d:"48 गेम, खेलने के लिए मुफ़्त।",rew_d:"वैलिडेटर के साथ स्टेक करें, अपना वॉलेट पंजीकृत करें और मासिक रिवॉर्ड साझा करें।",val_t:"वैलिडेटर",val_d:"LUNC Dev Studio वैलिडेटर — 2.5% कमीशन, स्वतंत्र संचालन।",val_tag:"वैलिडेटर · 2.5%",foot:"चेन रिकॉर्ड से जानकारी, जैसी है वैसी दी गई है। यहाँ कुछ भी वित्तीय सलाह नहीं है। टूल मुफ़्त और स्वयं-सेवा हैं; कस्टम कार्य की पेशकश नहीं की जाती।"},
+id:{title:"LUNC Dev Studio — Alat gratis untuk komunitas Terra Classic",hero:"Alat gratis untuk komunitas Terra Classic",sub:"Alat dompet, analisis token, game, reward, dan staking — semuanya gratis, tidak ada yang dijual.",good:"LUNC Dev Studio adalah proyek untuk kepentingan publik: alat gratis untuk komunitas Terra Classic. Tidak ada yang dijual di sini.",scope_d:"Tempel alamat dompet dan lihat isinya serta nilainya. Tanpa menghubungkan dompet, selamanya.",ana_d:"Audit token dan pelacak rantai langsung, setiap token dinilai dengan standar terbitan yang sama.",games_t:"Game",games_d:"48 game, gratis dimainkan.",rew_d:"Stake di validator, daftarkan dompet Anda, dan bagikan reward bulanan.",val_t:"Validator",val_d:"Validator LUNC Dev Studio — komisi 2,5%, dioperasikan secara independen.",val_tag:"Validator · 2,5%",foot:"Informasi dari catatan rantai, disediakan apa adanya. Tidak ada di sini yang merupakan nasihat keuangan. Alat-alatnya gratis dan mandiri; pekerjaan khusus tidak ditawarkan."},
+vi:{title:"LUNC Dev Studio — Công cụ miễn phí cho cộng đồng Terra Classic",hero:"Công cụ miễn phí cho cộng đồng Terra Classic",sub:"Công cụ ví, phân tích token, trò chơi, phần thưởng và staking — tất cả miễn phí, không bán gì cả.",good:"LUNC Dev Studio là một dự án vì lợi ích cộng đồng: công cụ miễn phí cho cộng đồng Terra Classic. Không có gì được bán ở đây.",scope_d:"Dán địa chỉ ví và xem ví chứa gì và trị giá bao nhiêu. Không bao giờ cần kết nối ví.",ana_d:"Kiểm toán token và theo dõi chuỗi trực tiếp, mọi token được đánh giá theo cùng một tiêu chuẩn đã công bố.",games_t:"Trò chơi",games_d:"48 trò chơi, chơi miễn phí.",rew_d:"Stake với validator, đăng ký ví của bạn và chia sẻ phần thưởng hằng tháng.",val_t:"Validator",val_d:"Validator LUNC Dev Studio — hoa hồng 2,5%, vận hành độc lập.",val_tag:"Validator · 2,5%",foot:"Thông tin từ bản ghi trên chuỗi, được cung cấp nguyên trạng. Không có gì ở đây là lời khuyên tài chính. Các công cụ miễn phí và tự phục vụ; không nhận công việc theo yêu cầu."},
+th:{title:"LUNC Dev Studio — เครื่องมือฟรีสำหรับชุมชน Terra Classic",hero:"เครื่องมือฟรีสำหรับชุมชน Terra Classic",sub:"เครื่องมือกระเป๋าเงิน การวิเคราะห์โทเคน เกม รางวัล และการสเตกกิ้ง — ฟรีทั้งหมด ไม่มีอะไรขาย",good:"LUNC Dev Studio เป็นโครงการเพื่อสาธารณประโยชน์: เครื่องมือฟรีสำหรับชุมชน Terra Classic ที่นี่ไม่มีอะไรขาย",scope_d:"วางที่อยู่กระเป๋าเงินแล้วดูว่ามีอะไรอยู่และมีมูลค่าเท่าใด ไม่ต้องเชื่อมต่อกระเป๋าเงินเลย",ana_d:"การตรวจสอบโทเคนและตัวติดตามเชนแบบสด ทุกโทเคนตัดสินด้วยมาตรฐานที่เผยแพร่เดียวกัน",games_t:"เกม",games_d:"48 เกม เล่นฟรี",rew_d:"สเตกกับผู้ตรวจสอบ ลงทะเบียนกระเป๋าเงินของคุณ และแบ่งรางวัลรายเดือน",val_t:"ผู้ตรวจสอบ",val_d:"ผู้ตรวจสอบ LUNC Dev Studio — ค่าคอมมิชชัน 2.5% ดำเนินการอิสระ",val_tag:"ผู้ตรวจสอบ · 2.5%",foot:"ข้อมูลจากบันทึกบนเชน นำเสนอตามสภาพที่เป็นอยู่ ไม่มีสิ่งใดที่นี่เป็นคำแนะนำทางการเงิน เครื่องมือฟรีและใช้บริการด้วยตนเอง ไม่รับงานสั่งทำ"},
+ko:{title:"LUNC Dev Studio — Terra Classic 커뮤니티를 위한 무료 도구",hero:"Terra Classic 커뮤니티를 위한 무료 도구",sub:"지갑 도구, 토큰 분석, 게임, 리워드, 스테이킹 — 전부 무료이며 판매하는 것은 없습니다.",good:"LUNC Dev Studio는 공익 프로젝트입니다: Terra Classic 커뮤니티를 위한 무료 도구. 이곳에서는 아무것도 판매하지 않습니다.",scope_d:"지갑 주소를 붙여넣으면 보유 자산과 가치를 확인할 수 있습니다. 지갑 연결은 절대 필요 없습니다.",ana_d:"토큰 감사와 실시간 체인 트래커, 모든 토큰이 동일한 공개 기준에 따라 평가됩니다.",games_t:"게임",games_d:"48개 게임, 무료로 플레이.",rew_d:"검증인에 스테이킹하고 지갑을 등록하면 월간 리워드를 나눕니다.",val_t:"검증인",val_d:"LUNC Dev Studio 검증인 — 수수료 2.5%, 독립 운영.",val_tag:"검증인 · 2.5%",foot:"체인 기록에서 가져온 정보를 있는 그대로 제공합니다. 이곳의 어떤 내용도 금융 조언이 아닙니다. 도구는 무료이며 셀프서비스입니다; 맞춤 작업은 제공하지 않습니다."},
+ja:{title:"LUNC Dev Studio — Terra Classicコミュニティのための無料ツール",hero:"Terra Classicコミュニティのための無料ツール",sub:"ウォレットツール、トークン分析、ゲーム、報酬、ステーキング — すべて無料で、販売するものはありません。",good:"LUNC Dev Studioは公益プロジェクトです。Terra Classicコミュニティのための無料ツール。ここでは何も販売していません。",scope_d:"ウォレットアドレスを貼るだけで、保有内容と価値が分かります。ウォレット接続は一切不要です。",ana_d:"トークン監査とライブチェーントラッカー。すべてのトークンが同じ公開基準で評価されます。",games_t:"ゲーム",games_d:"48本のゲーム、無料でプレイできます。",rew_d:"バリデータにステークし、ウォレットを登録すると、毎月の報酬を分け合えます。",val_t:"バリデータ",val_d:"LUNC Dev Studioバリデータ — 手数料2.5%、独立運営。",val_tag:"バリデータ · 2.5%",foot:"チェーン記録からの情報をそのまま提供しています。ここにあるものは一切、金融アドバイスではありません。ツールは無料のセルフサービスです。カスタム作業は提供していません。"},
+zh:{title:"LUNC Dev Studio — 为 Terra Classic 社区提供的免费工具",hero:"为 Terra Classic 社区提供的免费工具",sub:"钱包工具、代币分析、游戏、奖励与质押——全部免费,不出售任何东西。",good:"LUNC Dev Studio 是一个公益项目:为 Terra Classic 社区提供免费工具。这里不出售任何东西。",scope_d:"粘贴钱包地址,即可查看其持有资产及价值。永不连接钱包。",ana_d:"代币审计与实时链上追踪,每个代币都按同一公开标准评判。",games_t:"游戏",games_d:"48 款游戏,免费畅玩。",rew_d:"在验证者处质押,注册您的钱包,分享每月奖励。",val_t:"验证者",val_d:"LUNC Dev Studio 验证者——佣金 2.5%,独立运营。",val_tag:"验证者 · 2.5%",foot:"信息来自链上记录,按现状提供。此处任何内容均不构成财务建议。工具免费且为自助服务;不提供定制工作。"}
 };
-
-I.nl={langLabel:"Taal",heroH:"De studiowinkel",heroSub:"Kies een product, stuur het korte bestelformulier, en wij bouwen het voor je — echte builds van LUNC Dev Studio, op Luna Classic.",stepsH:"Zo werkt het",step1:"Kies hieronder een product",step2:"Stuur het korte bestelformulier",step3:"Wij antwoorden om de prijs en betaling met je te bevestigen — daarna bouwen we het",order:"Bestellen",racing_t:"Racegame",racing_d:"Je eigen racegame, gebouwd op de bewezen Luna Classic Grand Prix-engine — met jouw naam en branding erin.",signals_t:"Signalenpagina",signals_d:"Een live signalenpagina voor de markten die je volgt — MACD + DeMarker, en een signaal alleen als beide het eens zijn.",token_t:"Tokenlancering",token_d:"Je eigen token, voor jou gelanceerd op Luna Classic — jouw naam, jouw symbool, jouw aanbod.",lp_t:"Launchpad (TRON) — TEST",lp_d:"Lanceer je eigen token op TRON met een bonding curve — je maakt hem zelf, in je eigen wallet. Testversie op het Nile-testnet: geen echt geld.",lp_btn:"Open het Launchpad",incH:"Wat is inbegrepen",detL:"Details",contactL:"Telegram-naam of contact",contactPh:"@jouwnaam of je e-mail",honest:"Stuur de bestelling en wij antwoorden je direct om de prijs en betaling te bevestigen — daarna bouwen we het. Op deze pagina wordt niets in rekening gebracht.",send:"Bestelling sturen",sending:"Versturen…",close:"Sluiten",sentOk:"✓ Bestelling verstuurd — je referentie is {ref}. We antwoorden op je contact om de prijs en betaling te bevestigen.",sendFail:"De bestelling is niet doorgekomen. Controleer je verbinding en probeer opnieuw — er is niets verstuurd.",valName:"Voeg eerst een naam toe.",valContact:"Voeg een contact toe zodat we kunnen antwoorden.",special:"Iets anders nodig? Speciale builds lopen via directe chat met de studio.",safety:"🔒 We vragen nooit om je seed phrase, wachtwoord of sleutels. Wie dat wel doet, is een oplichter — ook als hij zegt dat hij ons is.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Gamenaam",racing_namePh:"bijv. Turbo Frogs Racing",racing_detPh:"Kleuren, logo, thema — alles wat je in de game wilt…",racing_inc:["De volledige Grand Prix-race-engine — dezelfde als in onze eigen game","Je naam, logo en kleuren in de game verwerkt","Speelbaar op telefoon en computer, met ranglijst"],signals_nameL:"Paginanaam",signals_namePh:"bijv. Mijn Crypto Signalen",signals_detPh:"Welke munten of markten moet hij volgen?",signals_inc:["Live prijzen van echte markten, bijgewerkt op je pagina","MACD (12, 26, 9) en DeMarker (7) — een signaal alleen als beide het eens zijn","Een eerlijk overzicht van elk signaal, vanaf nul bijgehouden"],token_nameL:"Tokennaam & symbool",token_namePh:"bijv. MoonCat (MCAT)",token_detPh:"Waar is de token voor? Nog iets dat we moeten weten?",token_inc:["De naam, het symbool en het totale aanbod van je token","Door de studio gelanceerd op Luna Classic","De tokens worden naar je wallet gestuurd — jij bewaart je sleutels"]};
-I.ru={langLabel:"Язык",heroH:"Магазин студии",heroSub:"Выберите продукт, отправьте короткую форму заказа — и мы сделаем его для вас. Настоящие сборки LUNC Dev Studio на Luna Classic.",stepsH:"Как это работает",step1:"Выберите продукт ниже",step2:"Отправьте короткую форму заказа",step3:"Мы ответим, чтобы подтвердить цену и оплату лично с вами, — затем сделаем",order:"Заказать",racing_t:"Гоночная игра",racing_d:"Ваша собственная гоночная игра на проверенном движке Luna Classic Grand Prix — с вашим именем и брендингом.",signals_t:"Страница сигналов",signals_d:"Живая страница сигналов по рынкам, за которыми вы следите, — MACD + DeMarker, и сигнал только когда оба согласны.",token_t:"Запуск токена",token_d:"Ваш собственный токен, запущенный для вас на Luna Classic: ваше имя, ваш символ, ваш объём.",lp_t:"Launchpad (TRON) — ТЕСТ",lp_d:"Запустите свой токен на TRON с бондинг-кривой — вы создаёте его сами, в своём кошельке. Тестовая версия в сети Nile: без настоящих денег.",lp_btn:"Открыть Launchpad",incH:"Что включено",detL:"Детали",contactL:"Telegram или контакт",contactPh:"@вашеимя или ваша почта",honest:"Отправьте заказ — и мы ответим вам напрямую, чтобы подтвердить цену и оплату, а затем сделаем. На этой странице ничего не списывается.",send:"Отправить заказ",sending:"Отправка…",close:"Закрыть",sentOk:"✓ Заказ отправлен — ваш номер: {ref}. Мы ответим на ваш контакт, чтобы подтвердить цену и оплату.",sendFail:"Заказ не прошёл. Проверьте соединение и попробуйте снова — ничего не было отправлено.",valName:"Сначала укажите название.",valContact:"Укажите контакт, чтобы мы могли ответить.",special:"Нужно что-то другое? Специальные сборки обсуждаются в прямом чате со студией.",safety:"🔒 Мы никогда не попросим вашу сид-фразу, пароль или ключи. Кто просит — мошенник, даже если представляется нами.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Название игры",racing_namePh:"например, Turbo Frogs Racing",racing_detPh:"Цвета, логотип, тема — всё, что хотите видеть в игре…",racing_inc:["Полный гоночный движок Grand Prix — тот же, что и в нашей собственной игре","Ваше имя, логотип и цвета, вписанные в игру","Играется на телефоне и компьютере, с таблицей лидеров"],signals_nameL:"Название страницы",signals_namePh:"например, Мои криптосигналы",signals_detPh:"За какими монетами или рынками следить?",signals_inc:["Живые цены с настоящих рынков, обновляются на вашей странице","MACD (12, 26, 9) и DeMarker (7) — сигнал только когда оба согласны","Честная запись каждого сигнала, ведётся с нуля"],token_nameL:"Название и символ токена",token_namePh:"например, MoonCat (MCAT)",token_detPh:"Для чего этот токен? Что ещё нам нужно знать?",token_inc:["Название, символ и общий объём вашего токена","Запущен студией на Luna Classic","Токены отправляются на ваш кошелёк — ключи остаются у вас"]};
-I.uk={langLabel:"Мова",heroH:"Магазин студії",heroSub:"Оберіть продукт, надішліть коротку форму замовлення — і ми зробимо його для вас. Справжні збірки LUNC Dev Studio на Luna Classic.",stepsH:"Як це працює",step1:"Оберіть продукт нижче",step2:"Надішліть коротку форму замовлення",step3:"Ми відповімо, щоб підтвердити ціну та оплату особисто з вами, — потім зробимо",order:"Замовити",racing_t:"Гоночна гра",racing_d:"Ваша власна гоночна гра на перевіреному рушії Luna Classic Grand Prix — з вашим іменем і брендингом.",signals_t:"Сторінка сигналів",signals_d:"Жива сторінка сигналів за ринками, за якими ви стежите, — MACD + DeMarker, і сигнал лише коли обидва згодні.",token_t:"Запуск токена",token_d:"Ваш власний токен, запущений для вас на Luna Classic: ваше ім'я, ваш символ, ваш обсяг.",lp_t:"Launchpad (TRON) — ТЕСТ",lp_d:"Запустіть свій токен на TRON з бондинг-кривою — ви створюєте його самі, у своєму гаманці. Тестова версія в мережі Nile: без справжніх грошей.",lp_btn:"Відкрити Launchpad",incH:"Що включено",detL:"Деталі",contactL:"Telegram або контакт",contactPh:"@вашеім'я або ваша пошта",honest:"Надішліть замовлення — і ми відповімо вам напряму, щоб підтвердити ціну та оплату, а потім зробимо. На цій сторінці нічого не списується.",send:"Надіслати замовлення",sending:"Надсилання…",close:"Закрити",sentOk:"✓ Замовлення надіслано — ваш номер: {ref}. Ми відповімо на ваш контакт, щоб підтвердити ціну та оплату.",sendFail:"Замовлення не пройшло. Перевірте з'єднання та спробуйте знову — нічого не було надіслано.",valName:"Спочатку вкажіть назву.",valContact:"Вкажіть контакт, щоб ми могли відповісти.",special:"Потрібно щось інше? Спеціальні збірки обговорюються в прямому чаті зі студією.",safety:"🔒 Ми ніколи не попросимо вашу сід-фразу, пароль чи ключі. Хто просить — шахрай, навіть якщо представляється нами.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Назва гри",racing_namePh:"наприклад, Turbo Frogs Racing",racing_detPh:"Кольори, логотип, тема — все, що хочете бачити в грі…",racing_inc:["Повний гоночний рушій Grand Prix — той самий, що й у нашій власній грі","Ваше ім'я, логотип і кольори, вписані в гру","Грається на телефоні та комп'ютері, з таблицею лідерів"],signals_nameL:"Назва сторінки",signals_namePh:"наприклад, Мої криптосигнали",signals_detPh:"За якими монетами чи ринками стежити?",signals_inc:["Живі ціни зі справжніх ринків, оновлюються на вашій сторінці","MACD (12, 26, 9) і DeMarker (7) — сигнал лише коли обидва згодні","Чесний запис кожного сигналу, ведеться з нуля"],token_nameL:"Назва і символ токена",token_namePh:"наприклад, MoonCat (MCAT)",token_detPh:"Для чого цей токен? Що ще нам треба знати?",token_inc:["Назва, символ і загальний обсяг вашого токена","Запущено студією на Luna Classic","Токени надсилаються на ваш гаманець — ключі залишаються у вас"]};
-I.tr={langLabel:"Dil",heroH:"Stüdyo Mağazası",heroSub:"Bir ürün seçin, kısa sipariş formunu gönderin, sizin için yapalım — Luna Classic üzerinde LUNC Dev Studio'nun gerçek işleri.",stepsH:"Nasıl çalışır",step1:"Aşağıdan bir ürün seçin",step2:"Kısa sipariş formunu gönderin",step3:"Fiyatı ve ödemeyi sizinle teyit etmek için cevap veririz — sonra yaparız",order:"Sipariş ver",racing_t:"Yarış Oyunu",racing_d:"Kanıtlanmış Luna Classic Grand Prix motoru üzerine kurulu, adınız ve markanız içinde olan kendi yarış oyununuz.",signals_t:"Sinyal Sayfası",signals_d:"Takip ettiğiniz piyasalar için canlı bir sinyal sayfası — MACD + DeMarker, ve sinyal yalnızca ikisi de aynı fikirdeyse.",token_t:"Token Lansmanı",token_d:"Luna Classic üzerinde sizin için çıkarılan kendi tokeniniz — adınız, sembolünüz, arzınız.",lp_t:"Launchpad (TRON) — TEST",lp_d:"TRON üzerinde bonding eğrisiyle kendi tokeninizi başlatın — kendiniz oluşturursunuz, kendi cüzdanınızda. Nile test ağında test sürümü: gerçek para yok.",lp_btn:"Launchpad'i aç",incH:"Neler dahil",detL:"Detaylar",contactL:"Telegram adı veya iletişim",contactPh:"@adiniz veya e-postanız",honest:"Siparişi gönderin, fiyatı ve ödemeyi teyit etmek için size doğrudan cevap verelim — sonra yapalım. Bu sayfada hiçbir ücret alınmaz.",send:"Siparişi gönder",sending:"Gönderiliyor…",close:"Kapat",sentOk:"✓ Sipariş gönderildi — referansınız: {ref}. Fiyatı ve ödemeyi teyit etmek için iletişiminize cevap vereceğiz.",sendFail:"Sipariş gitmedi. Bağlantınızı kontrol edip tekrar deneyin — hiçbir şey gönderilmedi.",valName:"Önce bir ad ekleyin.",valContact:"Cevap verebilmemiz için bir iletişim ekleyin.",special:"Farklı bir şey mi lazım? Özel işler stüdyo ile doğrudan sohbette ele alınır.",safety:"🔒 Tohum cümlenizi, şifrenizi veya anahtarlarınızı asla istemeyiz. İsteyen dolandırıcıdır — biz olduğunu söylese bile.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Oyun adı",racing_namePh:"örn. Turbo Frogs Racing",racing_detPh:"Renkler, logo, tema — oyunda istediğiniz her şey…",racing_inc:["Tam Grand Prix yarış motoru — kendi oyunumuzda çalışan aynısı","Adınız, logonuz ve renkleriniz oyuna işlenmiş","Telefon ve bilgisayarda oynanır, liderlik tablosuyla"],signals_nameL:"Sayfa adı",signals_namePh:"örn. Kripto Sinyallerim",signals_detPh:"Hangi coinleri veya piyasaları izlesin?",signals_inc:["Gerçek piyasalardan canlı fiyatlar, sayfanızda güncellenir","MACD (12, 26, 9) ve DeMarker (7) — sinyal yalnızca ikisi de aynı fikirdeyse","Her sinyalin dürüst kaydı, sıfırdan tutulur"],token_nameL:"Token adı ve sembolü",token_namePh:"örn. MoonCat (MCAT)",token_detPh:"Token ne için? Bilmemiz gereken başka bir şey var mı?",token_inc:["Tokeninizin adı, sembolü ve toplam arzı","Stüdyo tarafından Luna Classic üzerinde çıkarıldı","Tokenler cüzdanınıza gönderilir — anahtarlar sizde kalır"]};
-I.ar={langLabel:"اللغة",heroH:"متجر الاستوديو",heroSub:"اختر منتجًا، أرسل نموذج الطلب القصير، وسنبنيه لك — أعمال حقيقية من LUNC Dev Studio على Luna Classic.",stepsH:"كيف يعمل",step1:"اختر منتجًا بالأسفل",step2:"أرسل نموذج الطلب القصير",step3:"نرد عليك لتأكيد السعر والدفع معك — ثم نبنيه",order:"اطلب",racing_t:"لعبة سباقات",racing_d:"لعبة سباقات خاصة بك، مبنية على محرك Luna Classic Grand Prix المُجرَّب — باسمك وعلامتك داخلها.",signals_t:"صفحة إشارات",signals_d:"صفحة إشارات مباشرة للأسواق التي تتابعها — MACD + DeMarker، وإشارة فقط عندما يتفق الاثنان.",token_t:"إطلاق عملة",token_d:"عملتك الخاصة، تُطلق لك على Luna Classic — اسمك ورمزك وإجمالي المعروض منك.",lp_t:"منصة الإطلاق (TRON) — اختبار",lp_d:"أطلق عملتك الخاصة على TRON بمنحنى ربط — تنشئها بنفسك، في محفظتك الخاصة. نسخة تجريبية على شبكة Nile: لا أموال حقيقية.",lp_btn:"افتح منصة الإطلاق",incH:"ما الذي يتضمنه",detL:"التفاصيل",contactL:"معرّف تيليجرام أو وسيلة تواصل",contactPh:"@اسمك أو بريدك الإلكتروني",honest:"أرسل الطلب وسنرد عليك مباشرة لتأكيد السعر والدفع — ثم نبنيه. لا يتم تحصيل أي مبلغ في هذه الصفحة.",send:"إرسال الطلب",sending:"جارٍ الإرسال…",close:"إغلاق",sentOk:"✓ تم إرسال الطلب — رقمك المرجعي هو {ref}. سنرد على وسيلة تواصلك لتأكيد السعر والدفع.",sendFail:"لم يصل الطلب. تحقق من اتصالك وحاول مرة أخرى — لم يُرسل شيء.",valName:"أضف اسمًا أولًا من فضلك.",valContact:"أضف وسيلة تواصل حتى نتمكن من الرد عليك.",special:"تحتاج شيئًا مختلفًا؟ الأعمال الخاصة تتم عبر محادثة مباشرة مع الاستوديو.",safety:"🔒 لن نطلب منك أبدًا عبارة الاسترداد أو كلمة المرور أو مفاتيحك. من يطلبها محتال — حتى لو ادعى أنه نحن.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"اسم اللعبة",racing_namePh:"مثال: Turbo Frogs Racing",racing_detPh:"الألوان والشعار والطابع — أي شيء تريده في اللعبة…",racing_inc:["محرك سباقات Grand Prix الكامل — نفسه الذي يعمل عليه لعبتنا","اسمك وشعارك وألوانك مدمجة في اللعبة","تعمل على الهاتف والكمبيوتر، مع لوحة متصدرين"],signals_nameL:"اسم الصفحة",signals_namePh:"مثال: إشاراتي للعملات",signals_detPh:"ما العملات أو الأسواق التي تريد أن تراقبها؟",signals_inc:["أسعار مباشرة من أسواق حقيقية، تُحدَّث في صفحتك","MACD (12, 26, 9) وDeMarker (7) — إشارة فقط عندما يتفق الاثنان","سجل صادق لكل إشارة، يُحفظ من الصفر"],token_nameL:"اسم العملة ورمزها",token_namePh:"مثال: MoonCat (MCAT)",token_detPh:"ما الغرض من العملة؟ هل هناك شيء آخر يجب أن نعرفه؟",token_inc:["اسم عملتك ورمزها وإجمالي معروضها","أطلقها الاستوديو على Luna Classic","تُرسل العملات إلى محفظتك — مفاتيحك تبقى معك"]};
-I.hi={langLabel:"भाषा",heroH:"स्टूडियो स्टोर",heroSub:"एक उत्पाद चुनें, छोटा ऑर्डर फ़ॉर्म भेजें, और हम इसे आपके लिए बनाते हैं — Luna Classic पर LUNC Dev Studio की असली बनाई हुई चीज़ें.",stepsH:"यह कैसे काम करता है",step1:"नीचे एक उत्पाद चुनें",step2:"छोटा ऑर्डर फ़ॉर्म भेजें",step3:"हम जवाब देकर कीमत और भुगतान की पुष्टि करते हैं — फिर बनाते हैं",order:"ऑर्डर करें",racing_t:"रेसिंग गेम",racing_d:"आपका अपना रेसिंग गेम, आज़माए हुए Luna Classic Grand Prix इंजन पर बना — आपके नाम और ब्रांडिंग के साथ.",signals_t:"सिग्नल पेज",signals_d:"आपके बाज़ारों के लिए लाइव सिग्नल पेज — MACD + DeMarker, और सिग्नल तभी जब दोनों सहमत हों.",token_t:"टोकन लॉन्च",token_d:"आपका अपना टोकन, Luna Classic पर आपके लिए लॉन्च किया गया — आपका नाम, आपका सिंबल, आपकी सप्लाई.",lp_t:"लॉन्चपैड (TRON) — परीक्षण",lp_d:"TRON पर बॉन्डिंग कर्व के साथ अपना टोकन लॉन्च करें — आप इसे खुद बनाते हैं, अपने वॉलेट में। Nile टेस्टनेट पर परीक्षण संस्करण: कोई असली पैसा नहीं।",lp_btn:"लॉन्चपैड खोलें",incH:"क्या शामिल है",detL:"विवरण",contactL:"Telegram हैंडल या संपर्क",contactPh:"@आपकानाम या आपका ईमेल",honest:"ऑर्डर भेजें और हम सीधे जवाब देकर कीमत और भुगतान की पुष्टि करेंगे — फिर बनाएंगे. इस पेज पर कोई शुल्क नहीं लिया जाता.",send:"ऑर्डर भेजें",sending:"भेजा जा रहा है…",close:"बंद करें",sentOk:"✓ ऑर्डर भेजा गया — आपका संदर्भ है {ref}. कीमत और भुगतान की पुष्टि के लिए हम आपके संपर्क पर जवाब देंगे.",sendFail:"ऑर्डर नहीं गया. अपना कनेक्शन जांचें और फिर कोशिश करें — कुछ नहीं भेजा गया.",valName:"पहले एक नाम जोड़ें.",valContact:"एक संपर्क जोड़ें ताकि हम जवाब दे सकें.",special:"कुछ अलग चाहिए? विशेष काम स्टूडियो के साथ सीधी चैट में होते हैं.",safety:"🔒 हम कभी आपकी सीड फ़्रेज़, पासवर्ड या कुंजियाँ नहीं मांगेंगे. जो मांगे वह ठग है — चाहे वह खुद को हम बताए.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"गेम का नाम",racing_namePh:"जैसे Turbo Frogs Racing",racing_detPh:"रंग, लोगो, थीम — गेम में जो चाहें…",racing_inc:["पूरा Grand Prix रेसिंग इंजन — वही जो हमारे अपने गेम में चलता है","आपका नाम, लोगो और रंग गेम में शामिल","फ़ोन और कंप्यूटर पर खेला जाता है, लीडरबोर्ड के साथ"],signals_nameL:"पेज का नाम",signals_namePh:"जैसे मेरे क्रिप्टो सिग्नल",signals_detPh:"यह किन कॉइनों या बाज़ारों पर नज़र रखे?",signals_inc:["असली बाज़ारों से लाइव कीमतें, आपके पेज पर अपडेट होती हुई","MACD (12, 26, 9) और DeMarker (7) — सिग्नल तभी जब दोनों सहमत हों","हर सिग्नल का ईमानदार रिकॉर्ड, शून्य से रखा गया"],token_nameL:"टोकन का नाम और सिंबल",token_namePh:"जैसे MoonCat (MCAT)",token_detPh:"टोकन किस लिए है? और कुछ जो हमें जानना चाहिए?",token_inc:["आपके टोकन का नाम, सिंबल और कुल सप्लाई","स्टूडियो द्वारा Luna Classic पर लॉन्च किया गया","टोकन आपके वॉलेट में भेजे जाते हैं — कुंजियाँ आपके पास रहती हैं"]};
-
-I.id={langLabel:"Bahasa",heroH:"Toko Studio",heroSub:"Pilih produk, kirim formulir pesanan singkat, dan kami buatkan untuk Anda — karya nyata LUNC Dev Studio, di Luna Classic.",stepsH:"Cara kerjanya",step1:"Pilih produk di bawah",step2:"Kirim formulir pesanan singkat",step3:"Kami membalas untuk mengonfirmasi harga dan pembayaran dengan Anda — lalu kami membuatnya",order:"Pesan",racing_t:"Game Balap",racing_d:"Game balap Anda sendiri, dibangun di atas mesin Luna Classic Grand Prix yang terbukti — dengan nama dan merek Anda di dalamnya.",signals_t:"Halaman Sinyal",signals_d:"Halaman sinyal langsung untuk pasar yang Anda ikuti — MACD + DeMarker, dan sinyal hanya saat keduanya sepakat.",token_t:"Peluncuran Token",token_d:"Token Anda sendiri, diluncurkan untuk Anda di Luna Classic — nama Anda, simbol Anda, pasokan Anda.",lp_t:"Launchpad (TRON) — TES",lp_d:"Luncurkan token Anda sendiri di TRON dengan kurva bonding — Anda membuatnya sendiri, di dompet Anda sendiri. Versi tes di testnet Nile: tanpa uang asli.",lp_btn:"Buka Launchpad",incH:"Yang termasuk",detL:"Detail",contactL:"Nama Telegram atau kontak",contactPh:"@namaanda atau email Anda",honest:"Kirim pesanan dan kami membalas Anda langsung untuk mengonfirmasi harga dan pembayaran — lalu kami membuatnya. Tidak ada biaya apa pun di halaman ini.",send:"Kirim pesanan",sending:"Mengirim…",close:"Tutup",sentOk:"✓ Pesanan terkirim — referensi Anda adalah {ref}. Kami akan membalas kontak Anda untuk mengonfirmasi harga dan pembayaran.",sendFail:"Pesanan tidak terkirim. Periksa koneksi Anda dan coba lagi — tidak ada yang terkirim.",valName:"Tambahkan nama dulu.",valContact:"Tambahkan kontak agar kami bisa membalas.",special:"Butuh sesuatu yang berbeda? Pekerjaan khusus ditangani lewat obrolan langsung dengan studio.",safety:"🔒 Kami tidak akan pernah meminta frasa pemulihan, kata sandi, atau kunci Anda. Siapa pun yang memintanya adalah penipu — meski mengaku sebagai kami.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Nama game",racing_namePh:"cth. Turbo Frogs Racing",racing_detPh:"Warna, logo, tema — apa pun yang Anda inginkan di dalam game…",racing_inc:["Mesin balap Grand Prix lengkap — yang sama dengan yang dipakai game kami sendiri","Nama, logo, dan warna Anda dimasukkan ke dalam game","Bisa dimainkan di ponsel dan komputer, dengan papan peringkat"],signals_nameL:"Nama halaman",signals_namePh:"cth. Sinyal Kripto Saya",signals_detPh:"Koin atau pasar apa yang ingin dipantau?",signals_inc:["Harga langsung dari pasar nyata, diperbarui di halaman Anda","MACD (12, 26, 9) dan DeMarker (7) — sinyal hanya saat keduanya sepakat","Catatan jujur setiap sinyal, disimpan dari nol"],token_nameL:"Nama & simbol token",token_namePh:"cth. MoonCat (MCAT)",token_detPh:"Token ini untuk apa? Ada lagi yang perlu kami tahu?",token_inc:["Nama, simbol, dan total pasokan token Anda","Diluncurkan di Luna Classic oleh studio","Token dikirim ke dompet Anda — kunci tetap di tangan Anda"]};
-I.vi={langLabel:"Ngôn ngữ",heroH:"Cửa hàng Studio",heroSub:"Chọn một sản phẩm, gửi biểu mẫu đặt hàng ngắn, và chúng tôi sẽ làm cho bạn — sản phẩm thật của LUNC Dev Studio, trên Luna Classic.",stepsH:"Cách thức hoạt động",step1:"Chọn một sản phẩm bên dưới",step2:"Gửi biểu mẫu đặt hàng ngắn",step3:"Chúng tôi trả lời để xác nhận giá và thanh toán với bạn — rồi chúng tôi mới làm",order:"Đặt hàng",racing_t:"Game đua xe",racing_d:"Game đua xe của riêng bạn, xây trên engine Luna Classic Grand Prix đã được kiểm chứng — với tên và thương hiệu của bạn trong đó.",signals_t:"Trang tín hiệu",signals_d:"Trang tín hiệu trực tiếp cho các thị trường bạn theo dõi — MACD + DeMarker, và chỉ có tín hiệu khi cả hai cùng đồng ý.",token_t:"Ra mắt token",token_d:"Token của riêng bạn, được ra mắt cho bạn trên Luna Classic — tên của bạn, ký hiệu của bạn, nguồn cung của bạn.",lp_t:"Launchpad (TRON) — THỬ NGHIỆM",lp_d:"Ra mắt token của riêng bạn trên TRON với đường cong bonding — bạn tự tạo, trong ví của chính bạn. Phiên bản thử nghiệm trên testnet Nile: không có tiền thật.",lp_btn:"Mở Launchpad",incH:"Bao gồm những gì",detL:"Chi tiết",contactL:"Tên Telegram hoặc liên hệ",contactPh:"@tenban hoặc email của bạn",honest:"Gửi đơn hàng và chúng tôi sẽ trả lời trực tiếp để xác nhận giá và thanh toán — rồi chúng tôi mới làm. Trang này không thu bất kỳ khoản nào.",send:"Gửi đơn hàng",sending:"Đang gửi…",close:"Đóng",sentOk:"✓ Đã gửi đơn hàng — mã tham chiếu của bạn là {ref}. Chúng tôi sẽ trả lời liên hệ của bạn để xác nhận giá và thanh toán.",sendFail:"Đơn hàng không gửi được. Kiểm tra kết nối và thử lại — chưa có gì được gửi.",valName:"Hãy thêm tên trước.",valContact:"Hãy thêm liên hệ để chúng tôi trả lời bạn.",special:"Cần thứ gì khác? Các yêu cầu đặc biệt được trao đổi qua trò chuyện trực tiếp với studio.",safety:"🔒 Chúng tôi không bao giờ hỏi cụm từ khôi phục, mật khẩu hay khóa của bạn. Ai hỏi đều là kẻ lừa đảo — kể cả khi họ nói họ là chúng tôi.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"Tên game",racing_namePh:"vd. Turbo Frogs Racing",racing_detPh:"Màu sắc, logo, chủ đề — bất cứ thứ gì bạn muốn trong game…",racing_inc:["Engine đua xe Grand Prix đầy đủ — cùng loại mà game của chúng tôi đang chạy","Tên, logo và màu sắc của bạn được đưa vào game","Chơi được trên điện thoại và máy tính, có bảng xếp hạng"],signals_nameL:"Tên trang",signals_namePh:"vd. Tín Hiệu Crypto Của Tôi",signals_detPh:"Bạn muốn nó theo dõi những đồng coin hay thị trường nào?",signals_inc:["Giá trực tiếp từ thị trường thật, cập nhật trên trang của bạn","MACD (12, 26, 9) và DeMarker (7) — chỉ có tín hiệu khi cả hai cùng đồng ý","Bản ghi trung thực của mọi tín hiệu, lưu từ con số không"],token_nameL:"Tên & ký hiệu token",token_namePh:"vd. MoonCat (MCAT)",token_detPh:"Token dùng để làm gì? Còn điều gì chúng tôi cần biết?",token_inc:["Tên, ký hiệu và tổng nguồn cung token của bạn","Được studio ra mắt trên Luna Classic","Token được gửi vào ví của bạn — khóa do bạn giữ"]};
-I.th={langLabel:"ภาษา",heroH:"ร้านของสตูดิโอ",heroSub:"เลือกสินค้า ส่งแบบฟอร์มสั่งซื้อสั้น ๆ แล้วเราจะสร้างให้คุณ — งานจริงจาก LUNC Dev Studio บน Luna Classic",stepsH:"วิธีการสั่ง",step1:"เลือกสินค้าด้านล่าง",step2:"ส่งแบบฟอร์มสั่งซื้อสั้น ๆ",step3:"เราจะตอบกลับเพื่อยืนยันราคาและการชำระเงินกับคุณ — จากนั้นจึงเริ่มสร้าง",order:"สั่งซื้อ",racing_t:"เกมแข่งรถ",racing_d:"เกมแข่งรถของคุณเอง สร้างบนเครื่องยนต์ Luna Classic Grand Prix ที่พิสูจน์แล้ว — พร้อมชื่อและแบรนด์ของคุณในเกม",signals_t:"หน้าสัญญาณ",signals_d:"หน้าสัญญาณสดสำหรับตลาดที่คุณติดตาม — MACD + DeMarker และจะมีสัญญาณเฉพาะเมื่อทั้งสองเห็นตรงกัน",token_t:"เปิดตัวโทเค็น",token_d:"โทเค็นของคุณเอง เปิดตัวให้คุณบน Luna Classic — ชื่อของคุณ สัญลักษณ์ของคุณ จำนวนของคุณ",lp_t:"Launchpad (TRON) — ทดสอบ",lp_d:"เปิดตัวโทเค็นของคุณเองบน TRON ด้วย bonding curve — คุณสร้างเอง ในกระเป๋าของคุณเอง เวอร์ชันทดสอบบน Nile testnet: ไม่มีเงินจริง",lp_btn:"เปิด Launchpad",incH:"สิ่งที่รวมอยู่",detL:"รายละเอียด",contactL:"ชื่อ Telegram หรือช่องทางติดต่อ",contactPh:"@ชื่อของคุณ หรืออีเมล",honest:"ส่งคำสั่งซื้อแล้วเราจะตอบกลับหาคุณโดยตรงเพื่อยืนยันราคาและการชำระเงิน — จากนั้นจึงสร้างให้ ไม่มีค่าใช้จ่ายใด ๆ ในหน้านี้",send:"ส่งคำสั่งซื้อ",sending:"กำลังส่ง…",close:"ปิด",sentOk:"✓ ส่งคำสั่งซื้อแล้ว — เลขอ้างอิงของคุณคือ {ref} เราจะตอบกลับไปยังช่องทางติดต่อของคุณเพื่อยืนยันราคาและการชำระเงิน",sendFail:"ส่งคำสั่งซื้อไม่สำเร็จ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง — ยังไม่มีอะไรถูกส่ง",valName:"กรุณาใส่ชื่อก่อน",valContact:"กรุณาใส่ช่องทางติดต่อเพื่อให้เราตอบกลับได้",special:"ต้องการอย่างอื่น? งานพิเศษคุยกันได้โดยตรงกับสตูดิโอทางแชท",safety:"🔒 เราจะไม่มีวันขอ seed phrase รหัสผ่าน หรือกุญแจของคุณ ใครที่ขอคือมิจฉาชีพ — แม้จะอ้างว่าเป็นเรา",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"ชื่อเกม",racing_namePh:"เช่น Turbo Frogs Racing",racing_detPh:"สี โลโก้ ธีม — อะไรก็ได้ที่คุณอยากให้มีในเกม…",racing_inc:["เครื่องยนต์แข่งรถ Grand Prix ตัวเต็ม — ตัวเดียวกับที่เกมของเราใช้","ชื่อ โลโก้ และสีของคุณถูกใส่เข้าไปในเกม","เล่นได้ทั้งบนมือถือและคอมพิวเตอร์ พร้อมตารางอันดับ"],signals_nameL:"ชื่อหน้า",signals_namePh:"เช่น สัญญาณคริปโตของฉัน",signals_detPh:"อยากให้เฝ้าดูเหรียญหรือตลาดไหนบ้าง?",signals_inc:["ราคาสดจากตลาดจริง อัปเดตบนหน้าของคุณ","MACD (12, 26, 9) และ DeMarker (7) — สัญญาณเฉพาะเมื่อทั้งสองเห็นตรงกัน","บันทึกสัญญาณทุกตัวอย่างซื่อสัตย์ เริ่มจากศูนย์"],token_nameL:"ชื่อและสัญลักษณ์โทเค็น",token_namePh:"เช่น MoonCat (MCAT)",token_detPh:"โทเค็นนี้ใช้ทำอะไร? มีอะไรอีกที่เราควรรู้?",token_inc:["ชื่อ สัญลักษณ์ และจำนวนทั้งหมดของโทเค็นของคุณ","เปิดตัวบน Luna Classic โดยสตูดิโอ","โทเค็นถูกส่งไปยังกระเป๋าของคุณ — กุญแจอยู่กับคุณ"]};
-I.ko={langLabel:"언어",heroH:"스튜디오 스토어",heroSub:"제품을 고르고 짧은 주문서를 보내면 저희가 만들어 드립니다 — Luna Classic 위 LUNC Dev Studio의 실제 제작물입니다.",stepsH:"이용 방법",step1:"아래에서 제품을 고르세요",step2:"짧은 주문서를 보내세요",step3:"저희가 답장하여 가격과 결제를 확인한 뒤 제작합니다",order:"주문하기",racing_t:"레이싱 게임",racing_d:"검증된 Luna Classic Grand Prix 엔진으로 만든 당신만의 레이싱 게임 — 당신의 이름과 브랜딩이 들어갑니다.",signals_t:"시그널 페이지",signals_d:"당신이 보는 시장을 위한 실시간 시그널 페이지 — MACD + DeMarker, 둘 다 동의할 때만 신호가 뜹니다.",token_t:"토큰 출시",token_d:"Luna Classic에서 당신을 위해 출시되는 당신만의 토큰 — 이름도, 심볼도, 공급량도 당신 것입니다.",lp_t:"런치패드 (TRON) — 테스트",lp_d:"본딩 커브로 TRON에서 나만의 토큰을 출시하세요 — 직접 만들고, 내 지갑에 보관합니다. Nile 테스트넷 테스트 버전: 실제 돈은 없습니다.",lp_btn:"런치패드 열기",incH:"포함 내용",detL:"세부 사항",contactL:"텔레그램 아이디 또는 연락처",contactPh:"@아이디 또는 이메일",honest:"주문을 보내면 저희가 직접 답장하여 가격과 결제를 확인한 뒤 제작합니다. 이 페이지에서는 어떤 금액도 청구되지 않습니다.",send:"주문 보내기",sending:"보내는 중…",close:"닫기",sentOk:"✓ 주문이 전송되었습니다 — 참조 번호는 {ref}입니다. 가격과 결제 확인을 위해 남기신 연락처로 답장하겠습니다.",sendFail:"주문이 전송되지 않았습니다. 연결을 확인하고 다시 시도하세요 — 아무것도 전송되지 않았습니다.",valName:"먼저 이름을 입력하세요.",valContact:"답장할 수 있도록 연락처를 입력하세요.",special:"다른 것이 필요하신가요? 특수 제작은 스튜디오와의 직접 채팅으로 진행됩니다.",safety:"🔒 저희는 시드 구절, 비밀번호, 키를 절대 묻지 않습니다. 묻는 사람은 사기꾼입니다 — 저희라고 주장해도 마찬가지입니다.",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"게임 이름",racing_namePh:"예: Turbo Frogs Racing",racing_detPh:"색상, 로고, 테마 — 게임에 넣고 싶은 것 무엇이든…",racing_inc:["완전한 Grand Prix 레이싱 엔진 — 저희 게임이 쓰는 바로 그 엔진","당신의 이름, 로고, 색상이 게임에 반영됩니다","휴대폰과 컴퓨터에서 플레이 가능, 리더보드 포함"],signals_nameL:"페이지 이름",signals_namePh:"예: 내 크립토 시그널",signals_detPh:"어떤 코인이나 시장을 지켜보게 할까요?",signals_inc:["실제 시장의 실시간 가격이 당신의 페이지에 업데이트됩니다","MACD (12, 26, 9)와 DeMarker (7) — 둘 다 동의할 때만 신호","모든 신호의 정직한 기록, 0부터 보관됩니다"],token_nameL:"토큰 이름 & 심볼",token_namePh:"예: MoonCat (MCAT)",token_detPh:"이 토큰은 무엇에 쓰이나요? 저희가 알아야 할 다른 것이 있나요?",token_inc:["토큰의 이름, 심볼, 총 공급량","스튜디오가 Luna Classic에 출시","토큰은 당신의 지갑으로 전송됩니다 — 키는 당신이 보관합니다"]};
-I.ja={langLabel:"言語",heroH:"スタジオストア",heroSub:"商品を選んで短い注文フォームを送れば、私たちがあなたのために作ります — Luna Classic 上の LUNC Dev Studio の本物の制作物です。",stepsH:"ご利用の流れ",step1:"下から商品を選ぶ",step2:"短い注文フォームを送る",step3:"私たちが返信して価格と支払いを確認してから、制作します",order:"注文する",racing_t:"レーシングゲーム",racing_d:"実績ある Luna Classic Grand Prix エンジンで作る、あなただけのレーシングゲーム — あなたの名前とブランディング入り。",signals_t:"シグナルページ",signals_d:"あなたが追う市場のためのライブシグナルページ — MACD + DeMarker、両方が一致したときだけシグナルが出ます。",token_t:"トークンローンチ",token_d:"Luna Classic であなたのために発行される、あなただけのトークン — 名前も、シンボルも、供給量もあなた次第。",lp_t:"ローンチパッド (TRON) — テスト",lp_d:"ボンディングカーブでTRON上に独自トークンをローンチ — 自分で作成し、自分のウォレットで管理します。Nileテストネットのテスト版：実際のお金は使いません。",lp_btn:"ローンチパッドを開く",incH:"含まれるもの",detL:"詳細",contactL:"Telegram ハンドルまたは連絡先",contactPh:"@あなたの名前 またはメール",honest:"注文を送っていただければ、私たちが直接返信して価格と支払いを確認し、それから制作します。このページで料金が発生することはありません。",send:"注文を送る",sending:"送信中…",close:"閉じる",sentOk:"✓ 注文を送信しました — 参照番号は {ref} です。価格と支払いの確認のため、ご連絡先に返信します。",sendFail:"注文が送信されませんでした。接続を確認してもう一度お試しください — 何も送信されていません。",valName:"まず名前を入力してください。",valContact:"返信できるよう連絡先を入力してください。",special:"別のものが必要ですか？ 特別な制作はスタジオとの直接チャットで対応します。",safety:"🔒 私たちがシードフレーズ、パスワード、キーを求めることは決してありません。求める者は詐欺師です — 私たちを名乗っていても同じです。",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"ゲーム名",racing_namePh:"例：Turbo Frogs Racing",racing_detPh:"色、ロゴ、テーマ — ゲームに入れたいもの何でも…",racing_inc:["Grand Prix レーシングエンジンの完全版 — 私たち自身のゲームが使うものと同じ","あなたの名前、ロゴ、色がゲームに組み込まれます","スマホとパソコンで遊べて、リーダーボード付き"],signals_nameL:"ページ名",signals_namePh:"例：私のクリプトシグナル",signals_detPh:"どのコインや市場を見張らせますか？",signals_inc:["実在の市場からのライブ価格が、あなたのページで更新されます","MACD (12, 26, 9) と DeMarker (7) — 両方が一致したときだけシグナル","すべてのシグナルの正直な記録、ゼロから保管"],token_nameL:"トークン名とシンボル",token_namePh:"例：MoonCat (MCAT)",token_detPh:"このトークンは何のためですか？ 他に伝えておくことは？",token_inc:["トークンの名前、シンボル、総供給量","スタジオが Luna Classic で発行","トークンはあなたのウォレットへ送られます — キーはあなたが保管"]};
-I.zh={langLabel:"语言",heroH:"工作室商店",heroSub:"选一个产品，发送简短的订单表，我们就为您制作 — LUNC Dev Studio 在 Luna Classic 上的真实作品。",stepsH:"如何订购",step1:"在下方选择一个产品",step2:"发送简短的订单表",step3:"我们回复与您确认价格和付款 — 然后开始制作",order:"订购",racing_t:"赛车游戏",racing_d:"您自己的赛车游戏，基于经过验证的 Luna Classic Grand Prix 引擎打造 — 带有您的名字和品牌。",signals_t:"信号页面",signals_d:"为您关注的市场打造的实时信号页面 — MACD + DeMarker，只有两者一致时才发出信号。",token_t:"代币发行",token_d:"您自己的代币，在 Luna Classic 上为您发行 — 您的名字、您的符号、您的供应量。",lp_t:"发射台 (TRON) — 测试",lp_d:"在 TRON 上用联合曲线发行你自己的代币 — 由你亲手创建，存放在你自己的钱包里。Nile 测试网测试版：不涉及真实资金。",lp_btn:"打开发射台",incH:"包含内容",detL:"详情",contactL:"Telegram 账号或联系方式",contactPh:"@您的名字 或您的邮箱",honest:"发送订单后，我们会直接回复您确认价格和付款 — 然后开始制作。本页面不收取任何费用。",send:"发送订单",sending:"发送中…",close:"关闭",sentOk:"✓ 订单已发送 — 您的参考编号是 {ref}。我们会回复您的联系方式以确认价格和付款。",sendFail:"订单未能发送。请检查网络后重试 — 尚未发送任何内容。",valName:"请先填写名称。",valContact:"请填写联系方式，以便我们回复您。",special:"需要别的东西？特殊制作通过与工作室的直接聊天处理。",safety:"🔒 我们绝不会索要您的助记词、密码或密钥。任何索要者都是骗子 — 即使对方自称是我们。",foot:"LUNC Dev Studio · Luna Classic",racing_nameL:"游戏名称",racing_namePh:"例如 Turbo Frogs Racing",racing_detPh:"颜色、标志、主题 — 您想放进游戏的任何东西…",racing_inc:["完整的 Grand Prix 赛车引擎 — 与我们自己的游戏使用的同一个","您的名字、标志和颜色融入游戏中","可在手机和电脑上游玩，带排行榜"],signals_nameL:"页面名称",signals_namePh:"例如 我的加密信号",signals_detPh:"您想让它关注哪些币种或市场？",signals_inc:["来自真实市场的实时价格，在您的页面上更新","MACD (12, 26, 9) 和 DeMarker (7) — 只有两者一致时才发出信号","每个信号的诚实记录，从零开始保存"],token_nameL:"代币名称和符号",token_namePh:"例如 MoonCat (MCAT)",token_detPh:"这个代币是做什么用的？还有什么我们需要知道的？",token_inc:["您代币的名称、符号和总供应量","由工作室在 Luna Classic 上发行","代币发送到您的钱包 — 密钥由您保管"]};
-
-var PRODUCTS = {
-  racing: { icon: "🏎️", en: "Racing Game" },
-  signals: { icon: "📈", en: "Signals Page" },
-  token: { icon: "🪙", en: "Token Launch" }
-};
-var INTAKE = "https://intake-production-a98b.up.railway.app";
-var lang = localStorage.getItem("lds_lang") || "en";
-if (!I[lang]) lang = "en";
-var langSel = document.getElementById("langSel");
-LANGS.forEach(function(L){ var o = document.createElement("option"); o.value = L[0]; o.textContent = "🌐 " + L[1]; langSel.appendChild(o); });
-langSel.value = lang;
-var current = null;
-function t(k){ var d = I[lang]; return (d && d[k]) || I.en[k] || ""; }
-function fillPanel(p, keepValues){
-  document.getElementById("pIcon").textContent = PRODUCTS[p].icon;
-  document.getElementById("pTitle").textContent = t(p + "_t");
-  document.getElementById("pWhat").textContent = t(p + "_d");
-  var ul = document.getElementById("pInc"); ul.innerHTML = "";
-  (I[lang][p + "_inc"] || I.en[p + "_inc"]).forEach(function(s){ var li = document.createElement("li"); li.textContent = s; ul.appendChild(li); });
-  document.getElementById("fNameL").textContent = t(p + "_nameL");
-  document.getElementById("fName").placeholder = t(p + "_namePh");
-  document.getElementById("fDetails").placeholder = t(p + "_detPh");
-  if (!keepValues){
-    document.getElementById("fName").value = "";
-    document.getElementById("fDetails").value = "";
-    document.getElementById("fContact").value = "";
-    document.getElementById("formErr").classList.remove("on");
-    document.getElementById("okBox").classList.remove("on");
-    var sb = document.getElementById("sendBtn"); sb.disabled = false; sb.textContent = t("send");
-  }
+var sel=document.getElementById("langSel");
+LANGS.forEach(function(L){var o=document.createElement("option");o.value=L[0];o.textContent=L[1];sel.appendChild(o);});
+function applyLang(l){
+  var d=T[l]||T.en;
+  document.querySelectorAll("[data-i18n]").forEach(function(el){
+    var k=el.getAttribute("data-i18n");
+    if(d[k]){el.textContent=d[k];}
+  });
+  document.title=d.title;
+  document.documentElement.lang=l;
+  document.documentElement.dir=(l==="ar")?"rtl":"ltr";
+  sel.value=l;
 }
-function applyLang(){
-  document.querySelectorAll("[data-i]").forEach(function(el){ var v = t(el.getAttribute("data-i")); if (v) el.textContent = v; });
-  document.getElementById("fContact").placeholder = t("contactPh");
-  document.documentElement.lang = lang;
-  document.documentElement.dir = (lang === "ar") ? "rtl" : "ltr";
-  if (current) fillPanel(current, true);
-}
-langSel.addEventListener("change", function(){ lang = langSel.value; localStorage.setItem("lds_lang", lang); applyLang(); });
-function openPanel(p){ current = p; fillPanel(p, false); document.getElementById("overlay").classList.add("open"); document.body.style.overflow = "hidden"; }
-function closePanel(){ document.getElementById("overlay").classList.remove("open"); document.body.style.overflow = ""; }
-document.querySelectorAll("[data-open]").forEach(function(b){ b.addEventListener("click", function(){ openPanel(b.getAttribute("data-open")); }); });
-document.getElementById("closeBtn").addEventListener("click", closePanel);
-document.getElementById("overlay").addEventListener("click", function(e){ if (e.target === this) closePanel(); });
-var sending = false;
-document.getElementById("orderForm").addEventListener("submit", async function(e){
-  e.preventDefault();
-  if (sending || !current) return;
-  var err = document.getElementById("formErr"), ok = document.getElementById("okBox");
-  err.classList.remove("on"); ok.classList.remove("on");
-  var name = document.getElementById("fName").value.trim();
-  var details = document.getElementById("fDetails").value.trim();
-  var contact = document.getElementById("fContact").value.trim();
-  if (!name){ err.textContent = t("valName"); err.classList.add("on"); return; }
-  if (!contact){ err.textContent = t("valContact"); err.classList.add("on"); return; }
-  sending = true;
-  var sb = document.getElementById("sendBtn"); sb.disabled = true; sb.textContent = t("sending");
-  var payload = {
-    build: "custom", builds: ["custom"],
-    project: PRODUCTS[current].en + ": " + name,
-    contact: contact,
-    spec: { building: PRODUCTS[current].en, purpose: details, whyNew: "" },
-    extras: [],
-    payment: { quote: "LUNC", method: "Decide with the studio", wallet: "Keplr extension" }
-  };
-  try {
-    var res = await fetch(INTAKE + "/request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
-    var data = await res.json().catch(function(){ return null; });
-    if (res.status === 201 && data && data.ref){
-      ok.innerHTML = "";
-      var parts = t("sentOk").split("{ref}");
-      ok.appendChild(document.createTextNode(parts[0]));
-      var b = document.createElement("b"); b.textContent = data.ref; ok.appendChild(b);
-      ok.appendChild(document.createTextNode(parts[1] || ""));
-      ok.classList.add("on");
-      sb.textContent = t("send");
-    } else {
-      err.textContent = t("sendFail"); err.classList.add("on");
-      sb.disabled = false; sb.textContent = t("send");
-    }
-  } catch (ex) {
-    err.textContent = t("sendFail"); err.classList.add("on");
-    sb.disabled = false; sb.textContent = t("send");
-  }
-  sending = false;
+var saved=null;
+try{saved=localStorage.getItem("ws_lang");}catch(e){}
+if(!saved||!T[saved]){saved="en";}
+applyLang(saved);
+sel.addEventListener("change",function(){
+  try{localStorage.setItem("ws_lang",sel.value);}catch(e){}
+  applyLang(sel.value);
 });
-applyLang();
 </script>
-<script src="/t.js" defer></script>
 </body>
 </html>
