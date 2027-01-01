@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.172';
+window.GAME_VERSION = '1.0.173';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -6432,7 +6432,7 @@ const FFA = {
       const sec = m && m.fighters && m.fighters[key];
       if (!sec || !sec.moves || !sec.w || !sec.h){ FFA.dead[key] = true; FFA.state = 'idle'; return; }
       FFA.cacheVer = ver;
-      FFA.man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, crop: ffAnimCropOf(sec) };
+      FFA.man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, geom: FFA_RIVAL_GEOM[key] || null, crop: ffAnimCropOf(sec) };
       FFA.imgs = {};
       ffAnimLoadMoves(FFA, key, seq, base, fromCache ? () => { setTimeout(() => ffAnimRevalidate(key, base, ver), 2000); } : null);
     });
@@ -6459,7 +6459,7 @@ const FFA = {
     ffAnimManifest(key, base, (m, ver, fromCache) => {
       const sec = m && m.fighters && m.fighters[key];
       if (!sec || !sec.moves || !sec.w || !sec.h){ FFA.warming[key] = false; return; }
-      const man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, crop: ffAnimCropOf(sec) };
+      const man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, geom: FFA_RIVAL_GEOM[key] || null, crop: ffAnimCropOf(sec) };
       const imgs = {}; let pending = 0, failed = false;
       const done = () => { if (!failed && pending === 0){ FFA.cache[key] = { man: man, imgs: imgs }; FFA.warming[key] = false; if (fromCache) setTimeout(() => ffAnimRevalidate(key, base, ver), 2000); } };
       for (const mv in sec.moves){
@@ -6605,8 +6605,21 @@ function ffAnimCropOf(sec){
    floor-aligned them), so one guard measurement anchors
    the whole set. */
 const FFA_RIVAL_GEOM = {
-  hueso1: { cx: 116, bottom: 239, h: 235 },
-  hueso2: { cx: 106, bottom: 445, h: 443 }
+  hueso1: { cx: 116, bottom: 239, h: 235, face: -1 },
+  hueso2: { cx: 106, bottom: 445, h: 443, face: -1 },
+  /* GG-8A83FC (Goliath: "Aumenta el tamaño de la rana de la
+     espada que tenga el mismo tamaño de huesos 1"): the espada
+     PLAYER set joins the guard-normalized family. Its frames
+     were drawn by whole canvas (240 tall -> 231), so its guard
+     content (203 of 240 — the raised sword eats the top of the
+     frame) landed at only ~195 units and the frog read ~23%
+     smaller than Hueso №1, whose guard content is normalized
+     to the full 231. Measured off the production defensa f00
+     (241x240): bbox x[0,237] y[22,224] -> cx 118, bottom 225,
+     h 203. face: +1 — espada frames face RIGHT natively (she
+     is a player), the bones face left; ffAnimRect multiplies
+     f.face by the set's native facing. */
+  espada: { cx: 118, bottom: 225, h: 203, face: 1 }
 };
 /* GG-049F9B: ladder position -> animated rival set. Only the
    first two rungs are mounted: position 0 fights as Hueso №1,
@@ -6703,24 +6716,26 @@ function ffAnimBlit(f, img, x, y, w, h){
   ctx.restore();
 }
 /* GG-049F9B: the blit rect (and facing) for one animated
-   frame of a set. The player's sets carry no guard geometry:
-   the full canvas scales to the standard height H = S * 1.1
-   and centers on the fighter — the original GG-5F6A31 math,
-   unchanged. A rival set carries its guard geometry (man.geom):
-   the set scales by k = H / geom.h so the GUARD pose's height
-   is the standard fighter height, the guard's feet (geom.bottom)
-   land on the floor line (+4, where every fighter's feet sit)
-   and the guard's content center (geom.cx) lands on the
-   fighter's x; the rival frames face LEFT natively, so the
-   flip is -f.face (the player's right-facing frames use
-   f.face). The overlays in ffAnimDrawFrame reuse this same
-   rect, so the block tint and the hit flash sit exactly on
+   frame of a set. A set WITHOUT guard geometry (the player's
+   clasica/orbit) draws by whole canvas: the full canvas scales
+   to the standard height H = S * 1.1 and centers on the
+   fighter — the original GG-5F6A31 math, unchanged. A set
+   WITH guard geometry (man.geom — the rival bones, and since
+   GG-8A83FC the player's espada) scales by k = H / geom.h so
+   the GUARD pose's height is the standard fighter height, the
+   guard's feet (geom.bottom) land on the floor line (+4,
+   where every fighter's feet sit) and the guard's content
+   center (geom.cx) lands on the fighter's x; the flip is the
+   set's native facing (geom.face: -1 for the left-facing
+   bones, +1 for the right-facing espada) times f.face. The
+   overlays in ffAnimDrawFrame reuse this same rect, so the
+   block tint and the hit flash sit exactly on
    the frame for both sides. */
 function ffAnimRect(store, f){
   const S = 210 * (f.scale || 1), H = S * 1.1, man = store.man, g = man.geom;
   let R;
   if (!g){ const W = H * man.w / man.h; R = { x: -W / 2, y: -H + 4, w: W, h: H, flip: f.face }; }
-  else { const k = H / g.h; R = { x: -g.cx * k, y: 4 - g.bottom * k, w: man.w * k, h: man.h * k, flip: -f.face }; }
+  else { const k = H / g.h; R = { x: -g.cx * k, y: 4 - g.bottom * k, w: man.w * k, h: man.h * k, flip: (g.face || -1) * f.face }; }
   /* GG-2DF769: a cropped set's frames cover only man.crop of
      the original canvas — shrink R to that sub-rectangle
      (both branches scale uniformly, s = R.w / man.w), so the
@@ -11646,7 +11661,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'marcobambu1-1';
+const PVP_BUILD = 'espadatam1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
