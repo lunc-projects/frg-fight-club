@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.153';
+window.GAME_VERSION = '1.0.154';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5832,12 +5832,48 @@ function ffCosmFrameDraw(){
    animated blit of the player's frog (idle, strikes, defensa,
    recibe, caída — ffAnimBlit) then runs through that color's
    CSS filter (FFA.evoFilters); the opponent and the stage are
-   never touched (ffAnimDraw only ever draws G.p), the block
+   never touched (the filter wraps only the player's own blits —
+   GG-049F9B's rival blits pass through ffAnimBlit too, but a
+   rival never carries animEvo, so they always draw plain), the block
    and hit-flash overlays keep their own filters, and a filter
    the engine rejects degrades to the plain blit. Non-evolved
    fighters stamp animEvo null and draw unfiltered, exactly as
    before; pending evolutions are not evolved yet and stay on
-   the current renderer. */
+   the current renderer.
+   GG-049F9B (Goliath: "Monta hueso 1 y 2… agrégalos y
+   sustitúyelo por los que tenemos listos") — the FOURTH piece:
+   the RIVAL side. The first two ladder rivals stop fighting
+   under the current renderer (class body + bone-face cutout)
+   and fight fully animated with their complete lab sets:
+   ladder position 0 (G.rivalIdx 0) -> 'hueso1', position 1 ->
+   'hueso2'; positions 2, 3 and the King keep the current
+   renderer, and ghost/sparring/PvP/cave rivals never enter
+   through startMatchGo and are never stamped. The rival set
+   lives in its OWN store (FFR below) so it loads, fails and
+   dies independently of the player's set — a dead rival set
+   never blocks the player's animation and vice versa. The
+   draw itself is the same ffAnimDrawSet engine: the rival's
+   strikes ride the rival's own ATK windows (impact frame
+   exactly at its ATK.hitAt, recovery compressed the same
+   GG-137261 way), recibe plays on the same 0.9 s clock,
+   defensa/caída hold, idle is the guardia with the same
+   breathing. Two rival-specifics: (1) the hueso frames are
+   adversary-native — they face LEFT as drawn — so the rival
+   blit is never mirrored the way the player's right-facing
+   frames are (the flip is -f.face, not f.face); (2) GEOMETRY:
+   the hueso canvases are not filled the way the frog sets
+   are (hueso2's canvas is 400x890), so the rival draw is
+   normalized by each set's GUARD-frame alpha content
+   (FFA_RIVAL_GEOM, measured off defensa f00): the guard
+   pose's height lands on the standard fighter height
+   (S * 1.1, the very H the current rival cutout draws at),
+   its feet land on the same floor line (bottom at +4) and
+   its content center sits on the rival's x — the same
+   footprint the bone-cutout rival occupies today. The sets
+   run at their lab speed (the manifest section's fps: 20).
+   No evo filter on rivals (player-only), no fight-logic
+   change, and the loop's canvas tongue overlay stays
+   untouched, exactly as on the player side. */
 const FFA = {
   key: null,          /* GG-7D4BAF: the animated fighter this load serves ('clasica' | 'orbit') */
   dead: {},           /* GG-7D4BAF: keys whose set failed to load — dead for the session, never retried */
@@ -5929,6 +5965,77 @@ const FFA = {
     }).catch(() => { if (FFA.key === key){ FFA.dead[key] = true; FFA.state = 'idle'; } });
   }
 };
+/* GG-049F9B: the RIVAL's animated-set store — the same shape
+   and the same load discipline as FFA, but fully independent:
+   its own key/man/imgs/state/dead, so a rival set that fails
+   to load dies on its own and can never block, evict or mark
+   dead the player's set (and the player's failures never
+   touch it). Two differences from FFA.load: the set's speed
+   comes from the manifest SECTION's fps when it carries one
+   (the hueso sections run at 20 fps; the frog sections carry
+   none and fall back to the manifest fps, exactly like FFA),
+   and the parsed manifest records the set's guard geometry
+   (FFA_RIVAL_GEOM) for the normalized rival draw. */
+const FFR = {
+  key: null,          /* the animated rival this load serves ('hueso1' | 'hueso2') */
+  dead: {},           /* keys whose set failed to load — dead for the session, never retried */
+  man: null,
+  imgs: null,
+  state: 'idle',      /* idle | loading | ready */
+  load: function(key){
+    if (!key || FFR.dead[key]) return;
+    if (FFR.key === key && (FFR.state === 'loading' || FFR.state === 'ready')) return;
+    FFR.key = key; FFR.state = 'loading'; FFR.man = null; FFR.imgs = null;
+    const base = 'anim/' + key + '/';
+    fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
+      if (FFR.key !== key) return; /* a newer stamp superseded this load */
+      const sec = m && m.fighters && m.fighters[key];
+      if (!sec || !sec.moves || !sec.w || !sec.h){ FFR.dead[key] = true; FFR.state = 'idle'; return; }
+      FFR.man = { fps: sec.fps || m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, geom: FFA_RIVAL_GEOM[key] || null };
+      const imgs = {}; let pending = 0, failed = false;
+      const done = () => { if (!failed && pending === 0 && FFR.key === key){ FFR.imgs = imgs; FFR.state = 'ready'; } };
+      for (const mv in sec.moves){
+        imgs[mv] = [];
+        for (let i = 0; i < sec.moves[mv].frames; i++){
+          const im = new Image(); pending++;
+          im.onload = () => { pending--; done(); };
+          im.onerror = () => { failed = true; if (FFR.key === key){ FFR.dead[key] = true; FFR.state = 'idle'; FFR.man = null; FFR.imgs = null; } };
+          im.src = base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
+          imgs[mv].push(im);
+        }
+      }
+    }).catch(() => { if (FFR.key === key){ FFR.dead[key] = true; FFR.state = 'idle'; } });
+  }
+};
+/* GG-049F9B: each rival set's GUARD geometry, measured off the
+   alpha content of its defensa f00 (the guardia frame the set
+   idles on; alpha > 16, stable across thresholds):
+   hueso1 (canvas 400x400): bbox (12,7)-(375,398);
+   hueso2 (canvas 400x890): bbox (43,5)-(382,890).
+   cx = the guard content's horizontal center, bottom = its
+   feet line, h = its height — the rival draw scales the set
+   so h lands on the standard fighter height, bottom lands
+   on the floor line and cx lands on the rival's x. Every
+   move of each set shares the same feet line (hueso1 bottoms
+   396-400, hueso2 a flat 890 — the lab floor-aligned them),
+   so one guard measurement anchors the whole set. */
+const FFA_RIVAL_GEOM = {
+  hueso1: { cx: 193.5, bottom: 398, h: 391 },
+  hueso2: { cx: 212.5, bottom: 890, h: 885 }
+};
+/* GG-049F9B: ladder position -> animated rival set. Only the
+   first two rungs are mounted: position 0 fights as Hueso №1,
+   position 1 as Hueso №2. Positions 2 and 3 and the King
+   (position 4) resolve null and keep the current renderer.
+   The stamp is written in startMatchGo — the ladder/King
+   entry point — so ghost, sparring, PvP and cave rivals,
+   which build their fighters elsewhere, never resolve a set. */
+function ffAnimRivalKey(){
+  if (!G) return null;
+  if (G.rivalIdx === 0) return 'hueso1';
+  if (G.rivalIdx === 1) return 'hueso2';
+  return null;
+}
 /* the player's fight class, read off the same inputs playerCutUrl
    resolves the arena art from — 'green' is the classic class (the
    lab's clásica) and 'cosmo' the Cosmonaut (the lab's orbital
@@ -5990,8 +6097,9 @@ function ffAnimFighter(){
    draws through its evolution color's filter; everyone else
    draws plain. The filter wraps ONLY this draw — the block
    and hit-flash overlays keep their own filters, and the
-   opponent never passes through here (ffAnimDraw is only
-   ever called for G.p). A filter the engine rejects or
+   opponent is never tinted (GG-049F9B: the rival's animated
+   blits pass through here too, but G.r never carries
+   animEvo, so his always take the plain path). A filter the engine rejects or
    ignores degrades to the plain blit: the assignment is
    try/caught (the same discipline as the overlays below) and
    the draw itself is unconditional. The filter strings are
@@ -6005,16 +6113,37 @@ function ffAnimBlit(f, img, x, y, w, h){
   ctx.drawImage(img, x, y, w, h);
   ctx.restore();
 }
-function ffAnimDrawFrame(f, time, img, blockFx){
-  const S = 210 * (f.scale || 1), H = S * 1.1, W = H * FFA.man.w / FFA.man.h;
+/* GG-049F9B: the blit rect (and facing) for one animated
+   frame of a set. The player's sets carry no guard geometry:
+   the full canvas scales to the standard height H = S * 1.1
+   and centers on the fighter — the original GG-5F6A31 math,
+   unchanged. A rival set carries its guard geometry (man.geom):
+   the set scales by k = H / geom.h so the GUARD pose's height
+   is the standard fighter height, the guard's feet (geom.bottom)
+   land on the floor line (+4, where every fighter's feet sit)
+   and the guard's content center (geom.cx) lands on the
+   fighter's x; the rival frames face LEFT natively, so the
+   flip is -f.face (the player's right-facing frames use
+   f.face). The overlays in ffAnimDrawFrame reuse this same
+   rect, so the block tint and the hit flash sit exactly on
+   the frame for both sides. */
+function ffAnimRect(store, f){
+  const S = 210 * (f.scale || 1), H = S * 1.1, man = store.man, g = man.geom;
+  if (!g){ const W = H * man.w / man.h; return { x: -W / 2, y: -H + 4, w: W, h: H, flip: f.face }; }
+  const k = H / g.h;
+  return { x: -g.cx * k, y: 4 - g.bottom * k, w: man.w * k, h: man.h * k, flip: -f.face };
+}
+function ffAnimDrawFrame(f, time, img, blockFx, store){
+  store = store || FFA;
+  const S = 210 * (f.scale || 1), R = ffAnimRect(store, f);
   ctx.save();
   ctx.translate(f.x, FLOOR);
   softShadow(S * 0.4, 1 - f.jump * 0.0035);
   ctx.translate(0, -f.jump);
-  ctx.scale(f.face, 1);
-  ffAnimBlit(f, img, -W / 2, -H + 4, W, H);
-  if (blockFx){ ctx.save(); ctx.globalAlpha = .30; try { ctx.filter = 'brightness(1.5) hue-rotate(160deg)'; } catch(e){} ctx.drawImage(img, -W / 2, -H + 4, W, H); ctx.restore(); }
-  if (f.flash > 0){ ctx.save(); ctx.globalAlpha = Math.min(0.7, f.flash * 2.4); try { ctx.filter = 'brightness(2.8) saturate(.3)'; } catch(e){} ctx.drawImage(img, -W / 2, -H + 4, W, H); ctx.restore(); }
+  ctx.scale(R.flip, 1);
+  ffAnimBlit(f, img, R.x, R.y, R.w, R.h);
+  if (blockFx){ ctx.save(); ctx.globalAlpha = .30; try { ctx.filter = 'brightness(1.5) hue-rotate(160deg)'; } catch(e){} ctx.drawImage(img, R.x, R.y, R.w, R.h); ctx.restore(); }
+  if (f.flash > 0){ ctx.save(); ctx.globalAlpha = Math.min(0.7, f.flash * 2.4); try { ctx.filter = 'brightness(2.8) saturate(.3)'; } catch(e){} ctx.drawImage(img, R.x, R.y, R.w, R.h); ctx.restore(); }
   ctx.restore();
   if (blockFx){
     ctx.strokeStyle = 'rgba(120,220,255,.75)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
@@ -6027,59 +6156,72 @@ function ffAnimDrawFrame(f, time, img, blockFx){
   }
   return true;
 }
-function ffAnimDrawIdle(f, time){
-  const img = FFA.imgs.defensa && FFA.imgs.defensa[0];
+function ffAnimDrawIdle(f, time, store){
+  store = store || FFA;
+  const img = store.imgs.defensa && store.imgs.defensa[0];
   if (!img) return false;
-  const S = 210 * (f.scale || 1), H = S * 1.1, W = H * FFA.man.w / FFA.man.h;
+  const S = 210 * (f.scale || 1), R = ffAnimRect(store, f);
   ctx.save();
   ctx.translate(f.x, FLOOR);
   softShadow(S * 0.4, 1 - f.jump * 0.0035);
   ctx.translate(0, -f.jump);
-  ctx.scale(f.face, 1);
+  ctx.scale(R.flip, 1);
   const br = 1 + Math.sin(time * (Math.PI * 2 / 2.6)) * 0.018; /* the lab's breathing: breathe 2.6s, scale 1↔1.018 */
   ctx.scale(1, br);
-  ffAnimBlit(f, img, -W / 2, -H + 4, W, H);
-  if (f.flash > 0){ ctx.save(); ctx.globalAlpha = Math.min(0.7, f.flash * 2.4); try { ctx.filter = 'brightness(2.8) saturate(.3)'; } catch(e){} ctx.drawImage(img, -W / 2, -H + 4, W, H); ctx.restore(); }
+  ffAnimBlit(f, img, R.x, R.y, R.w, R.h);
+  if (f.flash > 0){ ctx.save(); ctx.globalAlpha = Math.min(0.7, f.flash * 2.4); try { ctx.filter = 'brightness(2.8) saturate(.3)'; } catch(e){} ctx.drawImage(img, R.x, R.y, R.w, R.h); ctx.restore(); }
   ctx.restore();
   return true;
 }
-function ffAnimDraw(f, time){
-  if (FFA.state !== 'ready' || !FFA.imgs || !FFA.man || FFA.key !== f.animKey) return false;
+/* GG-049F9B: the ONE state-machine draw engine, parameterized
+   by store — the player's entry (ffAnimDraw, FFA) and the
+   rival's (ffAnimDrawRival, FFR) run the identical timing
+   rules (the ATK helpers and clocks live on FFA and are
+   shared); only the set being read (state/man/imgs/key) and
+   the blit geometry (ffAnimRect) differ by side. */
+function ffAnimDrawSet(store, f, time){
+  if (store.state !== 'ready' || !store.imgs || !store.man || store.key !== f.animKey) return false;
   const A = f._fa || (f._fa = { move: null, t0: 0, lastState: '', done: false });
   const st = f.state, mv = FFA.moveForState(st);
   if (mv === 'punetazo' || mv === 'patada' || mv === 'especial'){
-    const meta = FFA.man.moves[mv];
+    const meta = store.man.moves[mv];
     const atk = ATK[st];
     A.move = null; A.done = false; A.lastState = st;
     /* GG-137261: once the compressed move has completed inside a
        longer turn window, the frog is back on guard for the
        remainder instead of holding stretched recovery frames. */
     const end = FFA.strikeEnd(atk);
-    if (end > 0 && atk && end < atk.dur && f.tState >= end) return ffAnimDrawIdle(f, time);
-    const img = FFA.imgs[mv] && FFA.imgs[mv][FFA.strikeFrame(meta, atk, f.tState)];
-    return img ? ffAnimDrawFrame(f, time, img, false) : false;
+    if (end > 0 && atk && end < atk.dur && f.tState >= end) return ffAnimDrawIdle(f, time, store);
+    const img = store.imgs[mv] && store.imgs[mv][FFA.strikeFrame(meta, atk, f.tState)];
+    return img ? ffAnimDrawFrame(f, time, img, false, store) : false;
   }
   if (mv){ /* recibe / defensa / caída — wall clock from state entry;
               GG-137261: recibe runs on its own 0.9 s clock */
     if (A.move !== mv || A.lastState !== st){ A.move = mv; A.t0 = time; A.done = false; }
     A.lastState = st;
-    const meta = FFA.man.moves[mv];
-    const fps = mv === 'recibe' ? meta.frames / FFA.recibeSecs : FFA.man.fps;
+    const meta = store.man.moves[mv];
+    const fps = mv === 'recibe' ? meta.frames / FFA.recibeSecs : store.man.fps;
     const idx = FFA.timedFrame(meta, time - A.t0, fps);
     if (mv === 'recibe' && idx >= meta.frames - 1 && (time - A.t0) > FFA.recibeSecs) A.done = true;
-    const img = FFA.imgs[mv] && FFA.imgs[mv][idx];
-    return img ? ffAnimDrawFrame(f, time, img, mv === 'defensa') : false;
+    const img = store.imgs[mv] && store.imgs[mv][idx];
+    return img ? ffAnimDrawFrame(f, time, img, mv === 'defensa', store) : false;
   }
   if (A.move === 'recibe' && !A.done){ /* a recibe plays out into idle (lab rule) */
-    const meta = FFA.man.moves.recibe;
+    const meta = store.man.moves.recibe;
     const idx = FFA.timedFrame(meta, time - A.t0, meta.frames / FFA.recibeSecs);
     A.lastState = st;
     if (idx >= meta.frames - 1 && (time - A.t0) > FFA.recibeSecs){ A.move = null; A.done = false; }
-    else { const img = FFA.imgs.recibe[idx]; return img ? ffAnimDrawFrame(f, time, img, false) : false; }
+    else { const img = store.imgs.recibe[idx]; return img ? ffAnimDrawFrame(f, time, img, false, store) : false; }
   }
   A.move = null; A.done = false; A.lastState = st;
-  return ffAnimDrawIdle(f, time);
+  return ffAnimDrawIdle(f, time, store);
 }
+function ffAnimDraw(f, time){ return ffAnimDrawSet(FFA, f, time); }
+/* GG-049F9B: the rival's draw entry — same engine, rival store.
+   A rival with no stamp, or whose set is not the loaded one,
+   returns false and the current renderer draws him, exactly
+   like the player's fallback. */
+function ffAnimDrawRival(f, time){ return ffAnimDrawSet(FFR, f, time); }
 function ffDrawFighter(f, time){
   if (!f) return; /* the deferred startMatchGo window can pass an unassigned fighter — the old dispatch threw inside the renderer */
   const ox = f.fxOx || 0, sx = f.fxSx || 1, sy = f.fxSy || 1;
@@ -6102,6 +6244,11 @@ function ffDrawFighterRaw(f, time){
      when the stamp and the loaded frames allow — any doubt falls
      through to the renderers below, untouched. */
   if (f.animKey && G && f === G.p && ffAnimDraw(f, time)) return;
+  /* GG-049F9B: the lab-animated rival (Hueso №1 / №2 on the
+     first two ladder rungs, per the stamp's key) stands in for
+     the ladder rival the same way — any doubt falls through to
+     the renderers below, untouched. */
+  if (f.animKey && G && f === G.r && ffAnimDrawRival(f, time)) return;
   if (f.ugly){ drawUglyFrog(f, time); return; }
   if (G.mode === '2d') drawArtFrog(f, time); else drawFrog(f, time);
 }
@@ -6465,10 +6612,18 @@ function startMatchGo(idx, fresh){
      color (G.p.animEvo) when the selected fighter is a ready
      evolution of an animated class — ffAnimDraw tints every
      one of its clips with that color's filter. Non-evolved
-     fighters stamp null and draw unfiltered. */
+     fighters stamp null and draw unfiltered.
+     GG-049F9B: the RIVAL stamp rides the same entry point —
+     the first two ladder positions fight as the animated
+     Hueso №1 / №2 (ffAnimRivalKey reads this match's
+     G.rivalIdx, set at the top of this function); the rival
+     set warms in its own store (FFR) and, until it lands or
+     if it ever fails, the rival draws as he always has. */
   G.p.animKey = ffAnimFighter();
   G.p.animEvo = G.p.animKey ? ffAnimEvoColor() : null;
   if (G.p.animKey) FFA.load(G.p.animKey);
+  G.r.animKey = ffAnimRivalKey();
+  if (G.r.animKey) FFR.load(G.r.animKey);
   /* GG-14E6C1: fighters no longer carry framed art into the arena
      at all — drawArtFrog never draws it (GG-7E62F9 already skipped
      the fetch when a cutout exists; now a fighter whose cutout
@@ -10852,7 +11007,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'evofilter1-1';
+const PVP_BUILD = 'huesoslad1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
