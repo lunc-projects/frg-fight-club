@@ -464,20 +464,22 @@
   .th-title{ font-size:10.5px; font-weight:800; letter-spacing:.15em; color:var(--muted); text-transform:uppercase; }
   .th-asof{ font-size:11px; color:var(--muted2); }
   .th-list{ display:flex; flex-direction:column; }
-  .th-row{ position:relative; display:grid; grid-template-columns:24px minmax(0,auto) auto 1fr auto; gap:10px;
+  .th-row{ position:relative; display:grid; grid-template-columns:24px minmax(0,1fr) auto auto; gap:10px;
     align-items:center; padding:9px 8px; border-bottom:1px solid rgba(120,180,255,.06); overflow:hidden; border-radius:6px; }
   .th-row:last-child{ border-bottom:0; }
   .th-bar{ position:absolute; left:0; top:0; bottom:0; background:rgba(25,211,197,.06); pointer-events:none; }
   .th-rk{ position:relative; font-size:11px; font-weight:800; color:var(--muted2); font-variant-numeric:tabular-nums; }
+  .th-id{ position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:3px; min-width:0; overflow:hidden; }
   .th-addr{ position:relative; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px;
-    color:var(--text); text-decoration:none; white-space:nowrap; }
+    color:var(--text); text-decoration:none; white-space:nowrap; max-width:100%;
+    overflow:hidden; text-overflow:ellipsis; }
   .th-addr:hover{ color:var(--teal); }
   .th-tag{ position:relative; font-size:10px; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap;
     background:rgba(120,180,255,.08); color:var(--muted); border:1px solid rgba(120,180,255,.16); }
   .th-tag.burn{ background:rgba(255,140,46,.1); color:#ffb02e; border-color:rgba(255,140,46,.3); }
   .th-tag.pair{ background:rgba(25,211,197,.08); color:#7de8df; border-color:rgba(25,211,197,.28); }
   .th-tag.contract{ background:rgba(74,144,226,.1); color:#9ec2f5; border-color:rgba(74,144,226,.3); }
-  .th-amt{ position:relative; text-align:right; font-weight:700; font-variant-numeric:tabular-nums; font-size:12.5px; }
+  .th-amt{ position:relative; text-align:right; font-weight:700; font-variant-numeric:tabular-nums; font-size:12.5px; white-space:nowrap; }
   .th-amt small{ color:var(--muted2); font-weight:600; font-size:10.5px; }
   .th-pct{ position:relative; text-align:right; font-weight:750; font-variant-numeric:tabular-nums; font-size:12.5px; min-width:52px; }
   .th-extra{ display:none; }
@@ -554,7 +556,9 @@
     .fine{ font-size:12px; }
     .panel-foot{ font-size:11px; }
     .th-block{ padding:11px 10px 10px; }
-    .th-row{ grid-template-columns:20px minmax(0,auto) auto 1fr auto; gap:7px; padding:8px 6px; }
+    .th-row{ grid-template-columns:20px minmax(0,1fr) auto; grid-template-areas:"rk id pct" "amt amt amt";
+      column-gap:7px; row-gap:3px; padding:8px 6px; }
+    .th-rk{ grid-area:rk; } .th-id{ grid-area:id; } .th-pct{ grid-area:pct; } .th-amt{ grid-area:amt; }
     .th-pct{ min-width:46px; }
   }
 
@@ -2151,7 +2155,7 @@ function topHoldersHTML(t){
   const meta = t.topMeta || {};
   const rows = t.top.map((r, i) => {
     const tag = r[3] ? `<span class="th-tag ${TAGCLS[r[3]] || ""}">${tr("tag_" + r[3])}</span>` : "";
-    return `<div class="th-row ${i >= 3 ? "th-extra" : ""}"><span class="th-bar" style="width:${r[4]}%"></span><span class="th-rk">${i + 1}</span><a class="th-addr" href="https://finder.terraclassic.community/mainnet/address/${r[0]}" target="_blank" rel="noopener">${shortAddr(r[0])}</a>${tag}<span class="th-amt">${r[1]} <small>${esc(t.sym)}</small></span><span class="th-pct">${r[2]}%</span></div>`;
+    return `<div class="th-row ${i >= 3 ? "th-extra" : ""}"><span class="th-bar" style="width:${r[4]}%"></span><span class="th-rk">${i + 1}</span><span class="th-id"><a class="th-addr" href="https://finder.terraclassic.community/mainnet/address/${r[0]}" target="_blank" rel="noopener">${shortAddr(r[0])}</a>${tag}</span><span class="th-amt">${r[1]} <small>${esc(t.sym)}</small></span><span class="th-pct">${r[2]}%</span></div>`;
   }).join("");
   const asof = meta.src === "audit" ? tr("th_asof_audit", { date: meta.date }) : tr("th_asof_snap", { block: meta.block, date: meta.date });
   const more = t.top.length > 3 ? `<button class="th-more" data-top-toggle="${esc(t.sym)}">${tr(expandedTop.has(t.sym) ? "th_less" : "th_view_all")}</button>` : "";
