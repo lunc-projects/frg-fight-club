@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.161';
+window.GAME_VERSION = '1.0.162';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5496,30 +5496,43 @@ function drawArtFrog(f, time){
    contract as drawArtFrog — the sprite rides the exact positional
    state the engine already drives (idle/walk bob, hurt squash,
    punch/kick/special lunge off armExt/legExt, block crouch, win
-   bounce, KO fall, jump offset, facing) — but sized to the slot
-   the 3D toon frog occupied (S = 152, the old art-fighter slot)
-   instead of the NFT art's 210, with the pixel offsets scaled by
-   the same ratio so its motion matches its size. Positional
-   only: no combat math reads anything drawn here. Until the
-   sprite lands it falls back to the toon frog, the same
-   placeholder discipline drawArtFrog uses. */
+   bounce, KO fall, jump offset, facing). Positional only: no
+   combat math reads anything drawn here. Until the sprite lands
+   it falls back to the toon frog, the same placeholder
+   discipline drawArtFrog uses.
+   GG-C9A9E7 (Goliath's photo: his free frog stood in the corner
+   as a small pale "ghost" while the animated Hueso №1 loomed
+   over it): the GG-9E445E size (S = 152, the retired toon-era
+   art-fighter slot) left this frog at ~167 stage units while
+   EVERY other arena fighter — NFT art frogs, the classic bone
+   rivals, the lab-animated huesos (guard-normalized) — stands
+   at ~231. A 38%-shorter, pale-beige frog against a 231-tall
+   near-black skeleton reads as a child being stood on, and at
+   the sim's legal minGap the rival's art necessarily crosses
+   the space the little frog stands in. The 152 slot was a
+   layout inheritance, never a balance choice, so the frog now
+   draws at the standard art-fighter size (S = 210) with the
+   standard offsets — drawArtFrog's own numbers, which the old
+   152 offsets were merely scaled copies of. ffCosmRect's
+   cutout branch follows (the aura/cosmetic box tracks the
+   sprite's real rect); the toon-fallback box is untouched. */
 function drawUglyFrog(f, time){
   const cut = (f.cut && f.cut.ok && !f.cut.failed) ? f.cut : null;
   if (!cut){ drawFrog(f, time); return; }
   const rec = cut;
-  const S = 152 * (f.scale || 1), ph = f.phase || 0;
+  const S = 210 * (f.scale || 1), ph = f.phase || 0;
   ctx.save();
   ctx.translate(f.x, FLOOR);
   softShadow(S * 0.4, 1 - f.jump * 0.0035);
   let sx = 1, sy = 1, rot = 0, ox = 0, oy = 0;
-  if (f.state === 'idle'){ sy = 1 + Math.sin(time * 4 + ph) * 0.03; sx = 1 - (sy - 1) * 0.6; oy = -Math.abs(Math.sin(time * 4 + ph)) * 2.5; }
-  if (f.state === 'walk'){ const b = Math.abs(Math.sin(time * 11 + ph)); oy = -b * 13; sx = 1 + b * 0.05; sy = 1 - b * 0.05; rot = 0.045; }
+  if (f.state === 'idle'){ sy = 1 + Math.sin(time * 4 + ph) * 0.03; sx = 1 - (sy - 1) * 0.6; oy = -Math.abs(Math.sin(time * 4 + ph)) * 3.5; }
+  if (f.state === 'walk'){ const b = Math.abs(Math.sin(time * 11 + ph)); oy = -b * 18; sx = 1 + b * 0.05; sy = 1 - b * 0.05; rot = 0.045; }
   if (f.state === 'hurt'){ sx = 1.14; sy = 0.86; rot = -0.08; }
-  if (f.state === 'punch'){ const e = f.armExt || 0; ox = e * 38; sx = 1 + e * 0.26; sy = 1 - e * 0.07; }
-  if (f.state === 'kick'){ const e = f.legExt || 0; ox = e * 30; sx = 1 + e * 0.2; sy = 1 - e * 0.04; rot = -e * 0.09; oy = -e * 7; }
-  if (f.state === 'block'){ sy = 0.85; sx = 1.07; oy = 4; }
-  if (f.state === 'special'){ const w = Math.min(1, f.tState / 0.3), e = f.armExt || 0; ox = e * 46; sx = 1 + w * 0.08 + e * 0.32; sy = 1 - w * 0.13; }
-  if (f.state === 'win'){ const b = Math.abs(Math.sin(time * 7 + ph)); oy = -b * 17; sy = 1 + b * 0.05; sx = 1 - b * 0.03; }
+  if (f.state === 'punch'){ const e = f.armExt || 0; ox = e * 52; sx = 1 + e * 0.26; sy = 1 - e * 0.07; }
+  if (f.state === 'kick'){ const e = f.legExt || 0; ox = e * 41; sx = 1 + e * 0.2; sy = 1 - e * 0.04; rot = -e * 0.09; oy = -e * 10; }
+  if (f.state === 'block'){ sy = 0.85; sx = 1.07; oy = 5; }
+  if (f.state === 'special'){ const w = Math.min(1, f.tState / 0.3), e = f.armExt || 0; ox = e * 64; sx = 1 + w * 0.08 + e * 0.32; sy = 1 - w * 0.13; }
+  if (f.state === 'win'){ const b = Math.abs(Math.sin(time * 7 + ph)); oy = -b * 23; sy = 1 + b * 0.05; sx = 1 - b * 0.03; }
   if (f.state === 'ko'){ rot = -1.35; oy = -2; }
   ctx.translate(f.face * ox, oy - f.jump);
   ctx.scale(f.face, 1);
@@ -5741,7 +5754,7 @@ function ffCosmRect(f){
   const sc = f.scale || 1;
   const cutLive = (f.ugly || (typeof G !== 'undefined' && G && G.mode === '2d')) && f.cut && f.cut.ok && !f.cut.failed && f.cut.img && f.cut.img.naturalWidth > 0;
   if (cutLive){
-    const H = (f.ugly ? 152 : 210) * sc * 1.1;
+    const H = 210 * sc * 1.1; /* GG-C9A9E7: every cutout fighter — the ugly sprite included, since drawUglyFrog moved to S = 210 — paints into the standard art-fighter rect */
     const W = H * f.cut.img.naturalWidth / f.cut.img.naturalHeight;
     return { x: f.x - W / 2, y: FLOOR - (f.jump || 0) - H + 4, w: W, h: H, key: ffCosmCutKey(f) };
   }
@@ -11330,7 +11343,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'animprog1-1';
+const PVP_BUILD = 'crucefix1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
