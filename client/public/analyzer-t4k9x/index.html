@@ -388,6 +388,10 @@
   body.stale .statusbar .ok i{ background:var(--amber); box-shadow:0 0 8px rgba(255,176,46,.8); }
   .statusbar .right{ margin-left:auto; display:flex; gap:20px; flex-wrap:wrap; }
   .statusbar b{ color:var(--muted); font-weight:650; }
+  .statusbar .srcrow{ border-top:1px solid var(--line); align-items:center; }
+  .srcbtn{ margin-left:auto; color:#052e2a; background:var(--teal); font-weight:800; font-size:12px;
+    padding:6px 14px; border-radius:999px; letter-spacing:.04em; white-space:nowrap; text-decoration:none; }
+  .srcbtn:hover{ background:var(--teal2); color:#052e2a; }
 
   /* ---------- stacked layout (<=1180px): tracker cards above the table ----------
      DOM order stays table-first for the desktop rail; flex order re-sorts the
@@ -664,6 +668,10 @@
       <span><b>CHAIN ANALYZER</b> · <span data-i18n="built_by">Built by</span> LUNC Dev Studio</span>
       <span data-i18n="foot_nfa">Not financial advice</span>
     </span>
+  </div>
+  <div class="statusbar-in srcrow">
+    <span data-i18n="foot_src_line">Everything on this page is run through its sources — the chain record, the CW20 standard and live market data.</span>
+    <a class="srcbtn" href="methodology.html#sources" data-i18n="foot_src_btn">Sources</a>
   </div>
 </footer>
 
@@ -1146,6 +1154,75 @@ const TOKENS = [
       { t: "Contract admin (wasm) — No contract admin — no account can migrate the contract (an admin could only be restored by a passed governance proposal executing MsgUpdateAdmin).", k: "p" },
       { t: "Admin give-outs followed by dumping — Give-outs from project-side wallets were recorded as data; no recipient sold the pattern share (≥40% of receipts and ≥0.5% of genesis) into the main pair in the crawled records.", k: "p" },
       { t: "Project-side selling — Project-side wallets sold 35,683,692.68588 JIL into pairs in the crawled records. Selling one's own allocation is recorded as data; it is not a finding.", k: "p" },
+      { t: "Liquidity (LP) — LP at the burn address: 0.00%; the rest is held by its providers (project-side wallets hold 0.00%).", k: "p" },
+      { t: "Transfer tax — The contract exposes no transfer tax in the queries and records checked.", k: "p" }
+    ]
+  },
+  {
+    sym: "BOYS", sub: "TheBoys", date: "Jan 1, 2027",
+    addr: "terra1a4x7t4w7a5hwqph0q0m5maqu45j99cpkgt82rllvrh4hc6g53k7spulsqj",
+    supply: "61,923,411,414 BOYS",
+    status: "not", warn: "Project-side wallets gave 44,627,023,233 BOYS to terra13x8me4drxlr0tv9xh09g9zk6mngw0a59fgnpj7, which sold 20,450,416,813.348503 BOYS into the main pair.",
+    checks: [
+      { t: "Minter — Minter terra1wasx6du7uujhwgg2rrzw3qtuu4qp85k4xu4y7e was set at creation and has been removed; no future minter can be set (spec behaviour for the standard contract).", k: "p" },
+      { t: "Post-creation minting — No post-creation mint events in the crawled minter/project-side histories.", k: "p" },
+      { t: "Supply reconciliation — 100,000,000,000 genesis + 0 minted − 38,076,588,586 burned = 61,923,411,414 live supply. Exact.", k: "p" },
+      { t: "Burn address balance — 4,549,215 BOYS is held at the burn address (a balance; it remains part of total supply).", k: "p" },
+      { t: "Contract admin (wasm) — No contract admin — no account can migrate the contract (an admin could only be restored by a passed governance proposal executing MsgUpdateAdmin).", k: "p" },
+      { t: "Admin give-outs followed by dumping — Project-side wallets gave 44,627,023,233 BOYS to terra13x8me4drxlr0tv9xh09g9zk6mngw0a59fgnpj7, which sold 20,450,416,813.348503 BOYS into the main pair. Evidence: tx 326902C98C94E3D281B6DF24504ACC3C976FD74E0884F115F621204E8F01E902; tx 39DC61E06B9ED43092F09CF0D3104133CEE6DE7FD10422272D7929A0BBFFA497; tx 85A0A3C8BEAAB6CFD9CA2431B7523A6D7ACCDCA3B56417A6B6D20B09B4532730.", k: "f" },
+      { t: "Project-side selling — Project-side wallets sold 600,000,000.187698 BOYS into pairs in the crawled records. Selling one's own allocation is recorded as data; it is not a finding.", k: "p" },
+      { t: "Liquidity (LP) — Project-side wallets hold 23.19% of the main pair's LP unlocked — that liquidity can be withdrawn. LP at the burn address: 0.00%.", k: "r" },
+      { t: "Transfer tax — The contract exposes no transfer tax in the queries and records checked.", k: "p" },
+      { t: "Non-standard functions — Non-standard execute messages recorded: set_circulating_supply (contract-specific functions, inventoried as data).", k: "p" }
+    ]
+  },
+  {
+    sym: "Hmeme", sub: "Hamstermeme", date: "Jan 1, 2027",
+    addr: "terra1jy0qqp7nyj5uz34t0w5yav006lak4zgspa6d89c0jlzy7zhknpsqz0q9vs",
+    supply: "9,900,326,415 Hmeme",
+    status: "not", warn: "2 post-creation mint(s) totalling 1,048,000,000 Hmeme (10.48% of genesis supply), executed by the minter wallet after creation.",
+    checks: [
+      { t: "Minter — Minter terra1cqwjtzaf48ky6t7qjw8mljfc05sktn4rtxuf7y was set at creation and has been removed; no future minter can be set (spec behaviour for the standard contract).", k: "p" },
+      { t: "Post-creation minting — 2 post-creation mint(s) totalling 1,048,000,000 Hmeme (10.48% of genesis supply), executed by the minter wallet after creation. Evidence: tx F153DFB2E08F4FE53CF6E4D4B3DDBC80F8D174CA858480FD5FD527D892221731; tx CDAFA4AD2D6D402652E943FC1EF3F98D28EFD0A31CBCB134C36A13B3E6D1AF64.", k: "f" },
+      { t: "Supply reconciliation — 10,000,000,000 genesis + 1,048,000,000 minted − 1,147,673,585 burned = 9,900,326,415 live supply. Exact.", k: "p" },
+      { t: "Burn address balance — 63,648.065797 Hmeme is held at the burn address (a balance; it remains part of total supply).", k: "p" },
+      { t: "Contract admin (wasm) — Contract admin (wasm) is set to terra1cqwjtzaf48ky6t7qjw8mljfc05sktn4rtxuf7y — that address can migrate the contract to new code.", k: "r" },
+      { t: "Admin give-outs followed by dumping — Project-side wallets distributed 11,655,976,479.801234 Hmeme across 40 material recipient wallets (each >=0.1% of genesis) — a broad distribution. 3 recipient wallet(s) sold the pattern share of what they received into the main pair, but the selling is not a concentrated leg (it is not confined to <=2 wallets holding a grant-sized allocation of >=2% of genesis). Under the v2 breadth qualifier this is recorded as distribution data, not a give-out->dump finding: a public launch distribution is not the concentrated grant pattern, and common ownership of the recipient wallets is not established on chain.", k: "r" },
+      { t: "Project-side selling — Project-side wallets sold 1,463,734,910.077112 Hmeme into pairs in the crawled records. Selling one's own allocation is recorded as data; it is not a finding.", k: "p" },
+      { t: "Liquidity (LP) — LP at the burn address: 0.00%; the rest is held by its providers (project-side wallets hold 0.00%).", k: "p" },
+      { t: "Transfer tax — The contract exposes no transfer tax in the queries and records checked.", k: "p" },
+      { t: "Non-standard functions — Non-standard execute messages recorded: provide_liquidity, token_info, update_admin (contract-specific functions, inventoried as data).", k: "p" }
+    ]
+  },
+  {
+    sym: "Jup", sub: "Jupiter", date: "Jan 1, 2027",
+    addr: "terra1m73rx8dnrgkxkdfnyeevzjywqjj76mvvnpdusdp6dd8hhaa5wp4quxwm83",
+    supply: "999,640,737.24 Jup",
+    status: "not", warn: "1 post-creation mint(s) totalling 618,000,000 Jup (61.80% of genesis supply), executed by the minter wallet after creation.",
+    checks: [
+      { t: "Minter — A live minter exists: terra1tdgqgyzhyuqgrjzp9hgh42st8u4h00gcvdp6y0 can create new supply. It can mint up to the cap of 1,000,000,000 Jup (359,262.76 Jup of headroom).", k: "r" },
+      { t: "Post-creation minting — 1 post-creation mint(s) totalling 618,000,000 Jup (61.80% of genesis supply), executed by the minter wallet after creation. Evidence: tx F2AB861F4B3A6DF7DE7E170600CDBCD55FD51240834CA04D5781CCDAC9B8CF48.", k: "f" },
+      { t: "Supply reconciliation — 1,000,000,000 genesis + 618,000,000 minted − 618,359,262.76 burned = 999,640,737.24 live supply. Exact.", k: "p" },
+      { t: "Burn address balance — 13,747.37 Jup is held at the burn address (a balance; it remains part of total supply).", k: "p" },
+      { t: "Contract admin (wasm) — Contract admin (wasm) is set to terra1tdgqgyzhyuqgrjzp9hgh42st8u4h00gcvdp6y0 — that address can migrate the contract to new code.", k: "r" },
+      { t: "Project-side selling — Project-side wallets sold 384,804,844.987202 Jup into pairs in the crawled records. Selling one's own allocation is recorded as data; it is not a finding.", k: "p" },
+      { t: "Liquidity (LP) — Project-side wallets hold 95.48% of the main pair's LP unlocked — that liquidity can be withdrawn. LP at the burn address: 0.00%.", k: "r" },
+      { t: "Transfer tax — The contract exposes no transfer tax in the queries and records checked.", k: "p" }
+    ]
+  },
+  {
+    sym: "Futureflare", sub: "Futureflare", date: "Jan 1, 2027",
+    addr: "terra1rk57qhszgdxt7vp6f7xhuqq5k7kdrqz5cevee4jfvyw7rgga6snqv4tj6m",
+    supply: "40,285,700 Futureflare",
+    status: "risk", warn: "Contract admin (wasm) is set to terra1cpsqwgw0p6hg30s3nmpnd08mckcu5sc3gelng3ezs3z5sp2aqfpsckvca8 — that address can migrate the contract to new code. 3 post-creation mint(s) totalling 2,700 Futureflare (0.01% of genesis supply), executed by the minter wallet after creation — at this size the mint was probably a test mint.",
+    checks: [
+      { t: "Minter — Minter terra1exprmurfnwg0fqea7cgsn0tzg6zlprhx7mz44d was set at creation and has been removed; no future minter can be set (spec behaviour for the standard contract).", k: "p" },
+      { t: "Post-creation minting — 3 post-creation mint(s) totalling 2,700 Futureflare (0.01% of genesis supply), executed by the minter wallet after creation. The total is at or below the published materiality line of 0.1% of genesis supply, so it is recorded here as a fact: at this size the mint was probably a test mint. Minting above that line is a finding. Evidence: tx E676E806DDF5AC7521FCCB6743A2A0A07196637614EB60300993A66608EE36FA (one transaction carrying the 3 mint messages).", k: "r" },
+      { t: "Supply reconciliation — 40,404,800 genesis + 2,700 minted − 121,800 burned = 40,285,700 live supply. Exact.", k: "p" },
+      { t: "Burn address balance — 250,000.103049 Futureflare is held at the burn address (a balance; it remains part of total supply).", k: "p" },
+      { t: "Contract admin (wasm) — Contract admin (wasm) is set to terra1cpsqwgw0p6hg30s3nmpnd08mckcu5sc3gelng3ezs3z5sp2aqfpsckvca8 — that address can migrate the contract to new code.", k: "r" },
+      { t: "Admin give-outs followed by dumping — Project-side wallets distributed 51,411,753.501671 Futureflare across 15 material recipient wallets (each >=0.1% of genesis) — a broad distribution. 1 recipient wallet(s) sold the pattern share of what they received into the main pair, but the selling is not a concentrated leg (it is not confined to <=2 wallets holding a grant-sized allocation of >=2% of genesis). Under the v2 breadth qualifier this is recorded as distribution data, not a give-out->dump finding: a public launch distribution is not the concentrated grant pattern, and common ownership of the recipient wallets is not established on chain.", k: "r" },
+      { t: "Project-side selling — Project-side wallets sold 28,899,454.8068 Futureflare into pairs in the crawled records. Selling one's own allocation is recorded as data; it is not a finding.", k: "p" },
       { t: "Liquidity (LP) — LP at the burn address: 0.00%; the rest is held by its providers (project-side wallets hold 0.00%).", k: "p" },
       { t: "Transfer tax — The contract exposes no transfer tax in the queries and records checked.", k: "p" }
     ]
