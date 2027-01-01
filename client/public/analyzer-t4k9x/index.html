@@ -470,6 +470,12 @@
   .card-gauge .cg-t{ display:flex; flex-direction:column; }
   .card-gauge .cg-v{ font-family:var(--disp); font-size:21px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
   .card-gauge .cg-l{ font-size:10px; font-weight:800; letter-spacing:.14em; color:var(--muted); text-transform:uppercase; }
+  /* 24h burn gauge: paired with the card's main gauge, stacks when narrow */
+  .gauge-pair{ display:flex; gap:2px 22px; flex-wrap:wrap; }
+  .gauge-pair .card-gauge{ flex:1 1 148px; min-width:0; }
+  .gauge-pair .cg-v{ white-space:nowrap; }
+  .b24-meta{ position:relative; z-index:1; margin-top:11px; }
+  .b24-meta .bs{ font-size:12px; color:var(--muted); margin-top:4px; font-variant-numeric:tabular-nums; }
   .b-lunc{ position:relative; z-index:1; margin-top:11px; font-size:11.5px; line-height:1.55; color:var(--muted);
     background:rgba(25,211,197,.05); border:1px solid rgba(25,211,197,.14); border-radius:10px; padding:8px 11px; }
   .b-lunc b{ color:var(--text); font-variant-numeric:tabular-nums; }
@@ -808,10 +814,23 @@
         </div>
         <div class="rc-note" data-i18n-html="burn_note1_html">LUNC sent to the burn address is <b>destroyed by the chain itself</b> — the address is a burn-module account whose bank balance is <b>0 by design</b> (checked on chain at the block above). Burns therefore show up as supply going down, which is why this page tracks the supply line daily instead of a balance.</div>
 
+        <div class="gauge-pair">
           <div class="card-gauge" id="burnGauge">
             <svg width="76" height="46" viewBox="0 0 120 68" aria-hidden="true"><path d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="10" stroke-linecap="round"/><path id="burnArc" d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="#ffa02e" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 150.8"/></svg>
             <div class="cg-t"><span class="cg-v" id="burnGaugeVal">—</span><span class="cg-l" id="burnGaugeLab"></span></div>
           </div>
+          <div class="card-gauge" id="burn24Gauge">
+            <svg width="76" height="46" viewBox="0 0 120 68" aria-hidden="true"><path d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="10" stroke-linecap="round"/><path id="burn24Arc" d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="#ffa02e" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 150.8"/></svg>
+            <div class="cg-t"><span class="cg-v" id="burn24Val">—</span><span class="cg-l" data-i18n="burn24_lab">LUNC burned · last 24 hours</span></div>
+          </div>
+        </div>
+        <div class="b24-meta">
+          <div class="bs" id="burn24Window">—</div>
+          <div class="bs"><span data-i18n="burn24_taxlab">Via the burn tax:</span> <span id="burn24Tax">—</span></div>
+          <div class="bs"><span data-i18n="burn24_direct">Sent straight to the burn address:</span> <span id="burn24Direct">—</span></div>
+        </div>
+        <div class="rc-note" data-i18n="burn24_scale">Gauge scale 0–150,000,000 LUNC per 24 hours.</div>
+        <div class="rc-note" data-i18n="burn24_note">Counted from the transactions themselves over the trailing 24 hours of chain time — the same count as the Burn Velocity card, over a full day. If a complete window cannot be read, the gauge keeps its last complete reading with its window shown; a partial count is never presented as a full day.</div>
         <div class="mini-bars" id="burnBars">
           <div class="mb-lab">Deepest burns among audited tokens</div>
         </div>
@@ -2479,6 +2498,100 @@ function renderVelocity(){
 setTimeout(fetchBurnVelocity, 2600);
 setInterval(fetchBurnVelocity, 60000);
 
+/* ---- 24-hour burn gauge (Burn Record card, beside the deepest-burn
+   gauge) — Tom's request, Jan 1, 2027. The same count as the velocity
+   card — fee-collector -> burn-address transfers are the burn tax,
+   every other sender is a direct burn — summed over the trailing
+   24 hours of chain time instead of 1,000 blocks. The window start is
+   found by walking block headers to the last block at or before
+   now-24h. Completeness is proven, not assumed: a count query over the
+   whole window must equal the deduped transaction count (one retry on
+   500-block chunks); if it does not, the last complete reading stays
+   on screen with its window — a partial sum is never shown as 24h.
+   Method exercised end-to-end in Node before shipping (Jan 1, 2027):
+   window 31,966,773–31,981,276, 1,022 of 1,022 transactions counted,
+   123,543,299.624 LUNC via the tax + 10,384.35 direct in ~7s. */
+const BURN24_SCALE = 150000000;
+const burn24 = { data: null, lastOk: 0, lastRun: 0, busy: false };
+function fmtUtc(t){
+  const d = new Date(t), p = n => String(n).padStart(2, "0");
+  return d.getUTCFullYear() + "-" + p(d.getUTCMonth() + 1) + "-" + p(d.getUTCDate()) +
+    " " + p(d.getUTCHours()) + ":" + p(d.getUTCMinutes()) + " UTC";
+}
+async function burn24Window(lo, H, chunk){
+  const q = (a, b) => "transfer.recipient='" + BURN_ADDR + "' AND tx.height>" + a + " AND tx.height<=" + b;
+  const cnt = await jgetC("/cosmos/tx/v1beta1/txs?query=" + encodeURIComponent(q(lo, H)) + "&pagination.limit=1");
+  const expected = (cnt.total !== undefined && cnt.total !== null) ? Number(cnt.total) : null;
+  const chunks = [];
+  for (let a = lo; a < H; a += chunk) chunks.push([a, Math.min(a + chunk, H)]);
+  const seen = new Set();
+  let tax = 0, direct = 0, idx = 0;
+  async function worker(){
+    while (idx < chunks.length){
+      const [a, b] = chunks[idx++];
+      const raw = await txSearchRanged(q, a, b, 0);
+      for (const tr of raw){
+        if (seen.has(tr.txhash)) continue;
+        seen.add(tr.txhash);
+        const r = burnTransfers(tr); tax += r.tax; direct += r.direct;
+      }
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);
+  if (expected === null || seen.size !== expected) return null;
+  return { tax: tax / 1e6, direct: direct / 1e6, ntx: seen.size };
+}
+async function fetchBurn24(){
+  if (burn24.busy || document.hidden) return;
+  const now = Date.now();
+  if (now - burn24.lastRun < 290000) return;
+  burn24.busy = true; burn24.lastRun = now;
+  try {
+    const latest = await jgetC("/cosmos/base/tendermint/v1beta1/blocks/latest");
+    const H = Number(latest.block.header.height);
+    const endT = latest.block.header.time;
+    const target = new Date(endT).getTime() - 24 * 3600 * 1000;
+    const hAvg = await jgetC("/cosmos/base/tendermint/v1beta1/blocks/" + (H - 1000));
+    const avgSec = (new Date(endT) - new Date(hAvg.block.header.time)) / 1000 / 1000;
+    let lo = H - Math.round(86400 / avgSec);
+    for (let i = 0; i < 6; i++){
+      const hb = await jgetC("/cosmos/base/tendermint/v1beta1/blocks/" + lo);
+      const diffSec = (new Date(hb.block.header.time).getTime() - target) / 1000;
+      if (Math.abs(diffSec) < avgSec) break;
+      lo -= Math.round(diffSec / avgSec);
+    }
+    let hbLo = await jgetC("/cosmos/base/tendermint/v1beta1/blocks/" + lo);
+    if (new Date(hbLo.block.header.time).getTime() > target){
+      lo -= 1;
+      hbLo = await jgetC("/cosmos/base/tendermint/v1beta1/blocks/" + lo);
+    }
+    const hbNext = await jgetC("/cosmos/base/tendermint/v1beta1/blocks/" + (lo + 1));
+    const startT = hbNext.block.header.time;
+    let res = await burn24Window(lo, H, 1000);
+    if (!res) res = await burn24Window(lo, H, 500);
+    if (res){
+      burn24.data = { total: res.tax + res.direct, tax: res.tax, direct: res.direct,
+        from: lo + 1, to: H, startT, endT, ntx: res.ntx };
+      burn24.lastOk = Date.now();
+      renderBurn24();
+    }
+  } catch (e) { /* keep the last complete reading on screen */ }
+  burn24.busy = false;
+}
+function renderBurn24(){
+  const d = burn24.data; if (!d) return;
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  set("#burn24Val", compact(d.total) || "—");
+  set("#burn24Tax", full(Math.round(d.tax)) + " LUNC");
+  set("#burn24Direct", full(Math.round(d.direct)) + " LUNC");
+  set("#burn24Window", tr("burn24_window", { from: Number(d.from).toLocaleString("en-US"),
+    to: Number(d.to).toLocaleString("en-US"), start: fmtUtc(d.startT), end: fmtUtc(d.endT), n: d.ntx }));
+  const arc = $("#burn24Arc");
+  if (arc) arc.setAttribute("stroke-dasharray", (Math.min(d.total / BURN24_SCALE, 1) * 150.8).toFixed(1) + " 150.8");
+}
+setTimeout(fetchBurn24, 3400);
+setInterval(fetchBurn24, 60000);
+
 /* ---- whale watch ---- */
 const WHALE_LUNC = 50000000, WHALE_USTC = 100000;
 const whales = { list: [], from: 0, to: 0, lastOk: 0, busy: false, started: false,
@@ -2712,7 +2825,7 @@ function applyLang(){
   $("#sysWord").textContent = stale ? tr("sys_stale") : tr("sys_ok");
   paintFresh();
   render(); renderBurnBars(); renderVals(); renderGov();
-  renderVelocity(); renderWhales(); renderExchanges();
+  renderVelocity(); renderWhales(); renderExchanges(); renderBurn24();
   const vsel = $("#valSort");
   if (vsel){
     const vk = { power: "val_sort_power", comm: "val_sort_comm", self: "val_sort_self" };
