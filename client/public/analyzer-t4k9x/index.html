@@ -95,7 +95,13 @@
   /* ---------- layout ---------- */
   .wrap{ max-width:1560px; margin:0 auto; padding:22px 20px 30px; }
   .layout{ display:grid; grid-template-columns:minmax(0,1fr) 348px; gap:16px; align-items:start; }
-  @media (max-width:1180px){ .layout{ grid-template-columns:1fr; } .rail{ grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); display:grid; } }
+  @media (max-width:1180px){
+    .layout{ grid-template-columns:minmax(0,1fr); }
+    .panel{ min-width:0; }
+    .rail{ grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); display:grid; }
+  }
+  /* anchor jumps clear the sticky top bar on both layouts */
+  #burn-card, #supply-card, #holders-card, #tokens{ scroll-margin-top:86px; }
 
   /* ---------- heading + search ---------- */
   .head-row{ display:flex; align-items:flex-end; gap:26px; flex-wrap:wrap; margin-bottom:16px; }
@@ -342,6 +348,44 @@
   body.stale .statusbar .ok i{ background:var(--amber); box-shadow:0 0 8px rgba(255,176,46,.8); }
   .statusbar .right{ margin-left:auto; display:flex; gap:20px; flex-wrap:wrap; }
   .statusbar b{ color:var(--muted); font-weight:650; }
+
+  /* ---------- stacked layout (<=1180px): tracker cards above the table ----------
+     DOM order stays table-first for the desktop rail; flex order re-sorts the
+     stacked view: heading/search, BURN RECORD, SUPPLY SPLIT, HOLDER COUNTS,
+     filters, TOKEN UNIVERSE table. Placed last so it wins the cascade. */
+  @media (max-width:1180px){
+    .wrap{ display:flex; flex-direction:column; }
+    .head-row{ order:1; }
+    #burn-card{ order:2; } #supply-card{ order:3; } #holders-card{ order:4; }
+    .chip-row{ order:5; }
+    #tokens{ order:6; }
+    .how{ order:7; } .fine{ order:8; }
+    .layout{ display:contents; }
+    .rail{ display:contents; }
+    .rcard{ margin-bottom:16px; }
+
+    /* table rows become flex so the # + Token columns can stick while the
+       rest of the row scrolls sideways inside the panel */
+    .thead, .trow{ display:flex; gap:10px; padding-left:0; }
+    .thead > div, .trow > div{ flex:0 0 auto; }
+    .thead > div:nth-child(1), .trow > div:nth-child(1){ flex-basis:48px; }
+    .thead > div:nth-child(2), .trow > div:nth-child(2){ flex-basis:152px; }
+    .thead > div:nth-child(3), .trow > div:nth-child(3){ flex-basis:95px; }
+    .thead > div:nth-child(4), .trow > div:nth-child(4){ flex-basis:62px; }
+    .thead > div:nth-child(5), .trow > div:nth-child(5){ flex-basis:109px; }
+    .thead > div:nth-child(6), .trow > div:nth-child(6){ flex-basis:107px; }
+    .thead > div:nth-child(7), .trow > div:nth-child(7){ flex-basis:101px; }
+    .thead > div:nth-child(8), .trow > div:nth-child(8){ flex-basis:70px; }
+    .thead > div:nth-child(9), .trow > div:nth-child(9){ flex-basis:95px; }
+    .thead > div:nth-child(10), .trow > div:nth-child(10){ flex-basis:58px; }
+    .thead > div:nth-child(11), .trow > div:nth-child(11){ flex-basis:107px; }
+    .thead > div:nth-child(-n+2), .trow > div:nth-child(-n+2){
+      position:sticky; z-index:3; background:#0a152b; }
+    .thead > div:nth-child(1), .trow > div:nth-child(1){ left:0; padding-left:16px; }
+    .thead > div:nth-child(2), .trow > div:nth-child(2){ left:48px;
+      box-shadow:10px 0 14px -8px rgba(0,0,0,.65); }
+    .trow::before{ z-index:4; }
+  }
 </style>
 </head>
 <body id="top">
