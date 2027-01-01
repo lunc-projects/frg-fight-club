@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.163';
+window.GAME_VERSION = '1.0.164';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -6012,12 +6012,215 @@ function ffCosmFrameDraw(){
      (the GG-29FABD lesson stands). A load in flight keeps
      running between matches, and a later match stamped
      with the same key inherits every move already loaded:
-     load() of the live key is a no-op, as before. */
+     load() of the live key is a no-op, as before.
+   GG-2713CC (Goliath: "Debería ser automático en cuanto
+   entre a la pelea ya su rana y sus oponentes deben estar
+   cargados") — the SEVENTH piece: the sets now persist on
+   the player's device in a page-managed Cache Storage
+   bucket, so a set downloads from the network ONCE and
+   every later visit serves its manifest and frames from
+   the device — see the ffAnimCache block below
+   ffAnimResolveFrame for the full design (versioned by
+   manifest content, stale-while-revalidate, total
+   fallback to today's behavior when the bucket is
+   unusable). Load triggers, priority order, per-move
+   readiness and cross-match inheritance are untouched. */
 /* GG-9989B4: the move load priority — defensa first (idle
    and block live on it, so the fighter animates soonest),
    then recibe, the two basic strikes, especial, and the
    KO fall last (it is needed latest and least often). */
 const FF_ANIM_MOVE_ORDER = ['defensa', 'recibe', 'punetazo', 'patada', 'especial', 'caida'];
+/* GG-2713CC (Goliath: "¿No hay forma de que la animación se
+   descargue una sola vez al almacenamiento de cada usuario
+   y no sea necesario que cada vez que entre se vea obligado
+   a descargar esa animación?") — the SEVENTH piece:
+   PERSISTENT ON-DEVICE CACHING of the animation sets.
+   Until now the frames rode the ordinary HTTP cache, which
+   Telegram's in-app browser evicts aggressively — on the
+   owner's ~8 KB/s connection any re-download is fatal, so
+   whole visits started cold again. The sets now ALSO live
+   in the page-managed Cache Storage bucket 'ff-anim-v1'
+   (no service worker — Telegram WebView SW support is
+   unreliable; everything below is plain page JS):
+   - MANIFESTS resolve cache-first. A set's manifest is
+     stored as a small wrapper {v, t} (raw text + its
+     version) under '<base>manifest.json?ffmeta=1'. The
+     version is DERIVED FROM THE MANIFEST CONTENT (FNV-1a
+     hash + byte length of the raw JSON), so shipping
+     changed frames for a set — which always ships a
+     changed manifest — mints a new version for that set
+     alone. A cache hit means the fight's manifest costs
+     ZERO network; a miss runs the exact legacy fetch and
+     writes the wrapper through.
+   - FRAMES resolve cache-first under versioned keys
+     ('<frame URL>?ffv=<ver>'): a hit serves the bytes from
+     the device as a blob: URL (no network at all); a miss
+     fetches ONCE over the network, writes through to the
+     cache and serves that same download as a blob: URL —
+     never a double download. A frame that fails to DECODE
+     from a cached blob (corrupt/partial entry) evicts the
+     entry and retries ONCE from the network, then follows
+     the normal per-move failure discipline.
+   - STALE-WHILE-REVALIDATE: when a set settles from a
+     CACHED manifest, one background revalidation per set
+     per session re-fetches the manifest (deferred 2 s past
+     the settle, so it never competes with the fight's own
+     frames — the GG-29FABD lesson). If the version moved,
+     the wrapper is replaced and the old version's frame
+     entries are deleted; the NEXT load of that set (this
+     session or a later one) re-downloads only that set.
+   - FALLBACK IS TOTAL: no Cache Storage (API missing,
+     quota, private mode, non-secure context) → every
+     helper below degrades to the pre-GG-2713CC behavior
+     byte for byte (plain fetch + r.json() manifests, plain
+     Image src frames, store.cacheVer stays null). A cache
+     write failure never breaks a load; nothing here ever
+     throws into the loader.
+   - Blob object URLs are deliberately NOT revoked during
+     the session: a set's frames stay drawable for as long
+     as its store can reference them, and the whole bucket
+     is ~10 MB across the four sets. Only the four sets
+     (clasica / orbit / hueso1 / hueso2) ever enter it.
+   - Loads still start ONLY at the match stamp — no boot
+     preload, no new triggers (GG-29FABD stands). */
+const FF_ANIM_CACHE_NAME = 'ff-anim-v1';
+const ffAnimCacheBox = { promise: null, unusable: false, revalidated: {}, persistAsked: false };
+/* Opens the bucket once; resolves null (never rejects)
+   when Cache Storage is unavailable, and remembers the
+   verdict for the session. Also asks — fire-and-forget,
+   no UI — for persistent storage where the platform
+   offers it. */
+function ffAnimCacheOpen(){
+  if (ffAnimCacheBox.unusable) return Promise.resolve(null);
+  if (!ffAnimCacheBox.promise){
+    ffAnimCacheBox.promise = (async () => {
+      try {
+        if (typeof caches === 'undefined' || !caches || typeof caches.open !== 'function'){ ffAnimCacheBox.unusable = true; return null; }
+        const c = await caches.open(FF_ANIM_CACHE_NAME);
+        if (!ffAnimCacheBox.persistAsked){
+          ffAnimCacheBox.persistAsked = true;
+          try {
+            if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function'){
+              const p = navigator.storage.persist();
+              if (p && typeof p.catch === 'function') p.catch(() => {});
+            }
+          } catch (e) {}
+        }
+        return c;
+      } catch (e) { ffAnimCacheBox.unusable = true; return null; }
+    })();
+  }
+  return ffAnimCacheBox.promise;
+}
+/* The set version: FNV-1a over the manifest's raw text +
+   its length. Any content change — a resized canvas, a
+   frame count, a new impact — mints a new version. */
+function ffAnimVersionOf(text){
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++){ h ^= text.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
+  return ('0000000' + h.toString(16)).slice(-8) + '-' + text.length;
+}
+/* Network leg of manifest resolution (cache present but
+   no usable wrapper): fetch fresh, parse, write the
+   wrapper through. Any failure reports null — the caller
+   applies the usual manifest-failure discipline. */
+function ffAnimManifestNet(key, base, cache, cb){
+  fetch(base + 'manifest.json', { cache: 'no-cache' }).then(r => r.ok ? r.text() : null).then(t => {
+    if (t == null){ cb(null, null, false); return; }
+    let m = null; try { m = JSON.parse(t); } catch (e) {}
+    if (!m){ cb(null, null, false); return; }
+    const ver = ffAnimVersionOf(t);
+    try {
+      cache.put(base + 'manifest.json?ffmeta=1', new Response(JSON.stringify({ v: ver, t: t }), { headers: { 'Content-Type': 'application/json' } })).catch(() => {});
+    } catch (e) {}
+    cb(m, ver, false);
+  }).catch(() => cb(null, null, false));
+}
+/* Resolves a set's manifest: cb(manifest|null, ver|null,
+   fromCache). Cache-first when the bucket is usable;
+   the exact legacy fetch when it is not (ver null). */
+function ffAnimManifest(key, base, cb){
+  ffAnimCacheOpen().then(cache => {
+    if (!cache){
+      fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => cb(m, null, false)).catch(() => cb(null, null, false));
+      return;
+    }
+    const metaKey = base + 'manifest.json?ffmeta=1';
+    cache.match(metaKey).then(res => {
+      if (!res){ ffAnimManifestNet(key, base, cache, cb); return; }
+      res.json().then(w => {
+        let m = null;
+        if (w && typeof w.t === 'string' && typeof w.v === 'string'){ try { m = JSON.parse(w.t); } catch (e) {} }
+        if (m){ cb(m, w.v, true); return; }
+        cache.delete(metaKey).catch(() => {}); /* corrupt wrapper — drop it and go to the network */
+        ffAnimManifestNet(key, base, cache, cb);
+      }).catch(() => ffAnimManifestNet(key, base, cache, cb));
+    }).catch(() => ffAnimManifestNet(key, base, cache, cb));
+  });
+}
+/* Background revalidation (stale-while-revalidate): once
+   per set per session, after a cached-manifest set has
+   settled. If the manifest's version moved, the wrapper
+   is replaced and the old version's frame entries are
+   deleted, so storage never holds two versions of a set.
+   Never touches a live store — the next load() sees it. */
+function ffAnimRevalidate(key, base, ver){
+  if (!ver || ffAnimCacheBox.revalidated[key]) return;
+  ffAnimCacheBox.revalidated[key] = true;
+  ffAnimCacheOpen().then(cache => {
+    if (!cache) return;
+    fetch(base + 'manifest.json', { cache: 'no-cache' }).then(r => r.ok ? r.text() : null).then(t => {
+      if (t == null) return;
+      const ver2 = ffAnimVersionOf(t);
+      if (ver2 === ver) return;
+      let m = null; try { m = JSON.parse(t); } catch (e) {}
+      if (!m || !m.fighters || !m.fighters[key]) return; /* never poison the bucket with a bad manifest */
+      try {
+        cache.put(base + 'manifest.json?ffmeta=1', new Response(JSON.stringify({ v: ver2, t: t }), { headers: { 'Content-Type': 'application/json' } })).catch(() => {});
+      } catch (e) {}
+      cache.keys().then(reqs => {
+        for (const rq of reqs){
+          const u = rq.url;
+          if (u.indexOf('/anim/' + key + '/') >= 0 && u.indexOf('ffv=') >= 0 && u.indexOf('ffv=' + ver2) < 0) cache.delete(rq).catch(() => {});
+        }
+      }).catch(() => {});
+    }).catch(() => {});
+  });
+}
+/* Resolves ONE frame's loadable source: cb(src|null,
+   fromCache). With no live version (cache unavailable)
+   the source is the plain network URL — today's exact
+   path, synchronously. Otherwise cache-first under the
+   versioned key; a miss downloads once, writes through
+   and serves the blob. forceNet skips the lookup (the
+   corrupt-entry retry). A null src means the frame could
+   not be fetched at all — the caller treats it exactly
+   like a frame error. */
+function ffAnimResolveFrame(ver, url, cb, forceNet){
+  if (!ver){ cb(url, false); return; }
+  ffAnimCacheOpen().then(cache => {
+    if (!cache){ cb(url, false); return; }
+    const ck = url + '?ffv=' + ver;
+    const fromNet = () => {
+      fetch(url).then(r => {
+        if (!r.ok) throw new Error('ff-anim http');
+        try { cache.put(ck, r.clone()).catch(() => {}); } catch (e) {}
+        return r.blob();
+      }).then(b => cb(URL.createObjectURL(b), false)).catch(() => cb(null, false));
+    };
+    if (forceNet){ fromNet(); return; }
+    cache.match(ck).then(res => {
+      if (!res){ fromNet(); return; }
+      res.blob().then(b => cb(URL.createObjectURL(b), true)).catch(fromNet);
+    }).catch(fromNet);
+  });
+}
+/* Drops one frame's cache entry (the corrupt-blob retry
+   evicts before re-fetching). Fire-and-forget. */
+function ffAnimEvictFrame(ver, url){
+  if (!ver) return;
+  ffAnimCacheOpen().then(cache => { if (cache) cache.delete(url + '?ffv=' + ver).catch(() => {}); });
+}
 /* GG-9989B4: the ONE progressive loader both stores run.
    After a load() has fetched + validated the manifest and
    published store.man/store.imgs, this walks the set's
@@ -6041,7 +6244,7 @@ const FF_ANIM_MOVE_ORDER = ['defensa', 'recibe', 'punetazo', 'patada', 'especial
    superseded by a newer stamp halts where it stands and
    can neither land frames nor poison the new set's maps. */
 const FF_ANIM_FRAME_WINDOW = 6;
-function ffAnimLoadMoves(store, key, seq, base){
+function ffAnimLoadMoves(store, key, seq, base, onSettle){
   const moves = store.man.moves;
   const order = [];
   for (const mv of FF_ANIM_MOVE_ORDER) if (moves[mv]) order.push(mv);
@@ -6049,7 +6252,7 @@ function ffAnimLoadMoves(store, key, seq, base){
   let mi = 0;
   const step = () => {
     if (store.key !== key || store.loadSeq !== seq) return; /* superseded — halt */
-    if (mi >= order.length){ store.state = 'ready'; return; }
+    if (mi >= order.length){ store.state = 'ready'; if (onSettle){ const f = onSettle; onSettle = null; f(); } return; }
     const mv = order[mi++];
     const n = moves[mv] && moves[mv].frames;
     const arr = []; store.imgs[mv] = arr;
@@ -6065,9 +6268,34 @@ function ffAnimLoadMoves(store, key, seq, base){
         const i = started++; inFlight++;
         const im = new Image();
         arr[i] = im;
-        im.onload = () => { if (store.key !== key || store.loadSeq !== seq) return; inFlight--; got[i] = true; doneCount++; pump(); };
-        im.onerror = () => { if (store.key !== key || store.loadSeq !== seq) return; inFlight--; if (!failed){ failed = true; store.moveFailed[mv] = true; } pump(); };
-        im.src = base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
+        /* GG-2713CC: the frame's source resolves through
+           the persistent cache first (ffAnimResolveFrame):
+           a device-cached frame arrives as a blob: URL with
+           zero network; a miss downloads once and writes
+           through. With the cache unavailable the resolver
+           hands back the plain URL synchronously — the
+           exact pre-GG-2713CC path. A frame occupies its
+           window slot from resolution start until its Image
+           settles, so the priority order holds under a
+           throttled pipe exactly as before. A blob that
+           fails to decode (corrupt cache entry) evicts the
+           entry and retries ONCE from the network before
+           the move-failure discipline applies. */
+        const fUrl = base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
+        let retried = false;
+        const settleErr = () => { inFlight--; if (!failed){ failed = true; store.moveFailed[mv] = true; } pump(); };
+        const useSrc = (src, fromCache) => {
+          if (store.key !== key || store.loadSeq !== seq) return; /* superseded — halt */
+          if (src == null){ settleErr(); return; }
+          im.onload = () => { if (store.key !== key || store.loadSeq !== seq) return; inFlight--; got[i] = true; doneCount++; pump(); };
+          im.onerror = () => {
+            if (store.key !== key || store.loadSeq !== seq) return;
+            if (fromCache && !retried){ retried = true; ffAnimEvictFrame(store.cacheVer, fUrl); ffAnimResolveFrame(store.cacheVer, fUrl, (s2) => useSrc(s2, false), true); return; }
+            settleErr();
+          };
+          im.src = src;
+        };
+        ffAnimResolveFrame(store.cacheVer, fUrl, useSrc);
       }
     };
     pump();
@@ -6100,6 +6328,7 @@ const FFA = {
   moveFailed: null,   /* GG-9989B4: move -> true once any frame of the move errored — that move alone stays on the classic renderer for the session */
   moveFrames: null,   /* GG-9989B4: move -> per-frame loaded flags (idle reads defensa frame 0 off this) */
   loadSeq: 0,         /* GG-9989B4: stamp of the live load — a superseded load's continuations check it and halt */
+  cacheVer: null,     /* GG-2713CC: the live load's persistent-cache version (derived from its manifest); null when the device bucket is unusable and frames ride the plain network path */
   state: 'idle',      /* idle | loading | ready (ready = every move resolved, ready or failed; a manifest failure marks the key dead and returns to idle) */
   recoverSecs: 0.38,  /* GG-137261: post-impact recovery budget — a strike completes at min(ATK.dur, ATK.hitAt + recoverSecs) */
   recibeSecs: 0.9,    /* GG-137261: the full recibe reaction plays in this many seconds from state entry */
@@ -6184,16 +6413,26 @@ const FFA = {
       return; }
     FFA.key = key; FFA.state = 'loading'; FFA.man = null; FFA.imgs = null;
     FFA.moveReady = {}; FFA.moveFailed = {}; FFA.moveFrames = {};
+    FFA.cacheVer = null;
     const seq = (FFA.loadSeq = (FFA.loadSeq || 0) + 1);
     const base = 'anim/' + key + '/';
-    fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
+    /* GG-2713CC: the manifest resolves through the
+       persistent-cache layer — cache-first from the device
+       bucket, the legacy fetch when the bucket is
+       unusable. The helper never rejects: a null manifest
+       IS the failure, and it lands in the same dead-key
+       discipline the old fetch .catch enforced. When the
+       manifest came from the bucket, the settle schedules
+       the one background revalidation for this set. */
+    ffAnimManifest(key, base, (m, ver, fromCache) => {
       if (FFA.key !== key || FFA.loadSeq !== seq) return; /* a newer stamp superseded this load */
       const sec = m && m.fighters && m.fighters[key];
       if (!sec || !sec.moves || !sec.w || !sec.h){ FFA.dead[key] = true; FFA.state = 'idle'; return; }
+      FFA.cacheVer = ver;
       FFA.man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, crop: ffAnimCropOf(sec) };
       FFA.imgs = {};
-      ffAnimLoadMoves(FFA, key, seq, base);
-    }).catch(() => { if (FFA.key === key && FFA.loadSeq === seq){ FFA.dead[key] = true; FFA.state = 'idle'; } });
+      ffAnimLoadMoves(FFA, key, seq, base, fromCache ? () => { setTimeout(() => ffAnimRevalidate(key, base, ver), 2000); } : null);
+    });
   },
   /* GG-2DF769: preload(key) — the BOOT warm. The same
      fetch/Image flow as load(), but it writes ONLY into
@@ -6210,24 +6449,31 @@ const FFA = {
     if (FFA.key === key && (FFA.state === 'loading' || FFA.state === 'ready')) return;
     FFA.warming[key] = true;
     const base = 'anim/' + key + '/';
-    fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
+    /* GG-2713CC: the warm rides the same persistent-cache
+       layer as the match load — a warmed set may itself be
+       served from the device bucket, and a network warm
+       writes its frames through to it. */
+    ffAnimManifest(key, base, (m, ver, fromCache) => {
       const sec = m && m.fighters && m.fighters[key];
       if (!sec || !sec.moves || !sec.w || !sec.h){ FFA.warming[key] = false; return; }
       const man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, crop: ffAnimCropOf(sec) };
       const imgs = {}; let pending = 0, failed = false;
-      const done = () => { if (!failed && pending === 0){ FFA.cache[key] = { man: man, imgs: imgs }; FFA.warming[key] = false; } };
+      const done = () => { if (!failed && pending === 0){ FFA.cache[key] = { man: man, imgs: imgs }; FFA.warming[key] = false; if (fromCache) setTimeout(() => ffAnimRevalidate(key, base, ver), 2000); } };
       for (const mv in sec.moves){
         imgs[mv] = [];
         for (let i = 0; i < sec.moves[mv].frames; i++){
           const im = new Image(); pending++;
-          im.onload = () => { pending--; done(); };
-          im.onerror = () => { failed = true; FFA.warming[key] = false; };
-          im.src = base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
           imgs[mv].push(im);
+          ffAnimResolveFrame(ver, base + mv + '/f' + String(i).padStart(2, '0') + '.webp', (src) => {
+            if (src == null){ failed = true; FFA.warming[key] = false; return; }
+            im.onload = () => { pending--; done(); };
+            im.onerror = () => { failed = true; FFA.warming[key] = false; };
+            im.src = src;
+          });
         }
       }
       if (pending === 0) FFA.warming[key] = false;
-    }).catch(() => { FFA.warming[key] = false; });
+    });
   }
 };
 /* GG-049F9B: the RIVAL's animated-set store — the same shape
@@ -6252,6 +6498,7 @@ const FFR = {
   moveFailed: null,   /* GG-9989B4: move -> true once any frame of the move errored — that move alone stays classic for the session */
   moveFrames: null,   /* GG-9989B4: move -> per-frame loaded flags */
   loadSeq: 0,         /* GG-9989B4: stamp of the live load — superseded continuations halt on it */
+  cacheVer: null,     /* GG-2713CC: the live load's persistent-cache version (see FFA.cacheVer) */
   state: 'idle',      /* idle | loading | ready (ready = every move resolved, ready or failed) */
   load: function(key){
     if (!key || FFR.dead[key]) return;
@@ -6265,16 +6512,23 @@ const FFR = {
       return; }
     FFR.key = key; FFR.state = 'loading'; FFR.man = null; FFR.imgs = null;
     FFR.moveReady = {}; FFR.moveFailed = {}; FFR.moveFrames = {};
+    FFR.cacheVer = null;
     const seq = (FFR.loadSeq = (FFR.loadSeq || 0) + 1);
     const base = 'anim/' + key + '/';
-    fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
+    /* GG-2713CC: manifest through the persistent-cache
+       layer, same contract as FFA.load — never rejects,
+       null is the failure, dead-key discipline unchanged.
+       A bucket-served manifest schedules the background
+       revalidation when the set settles. */
+    ffAnimManifest(key, base, (m, ver, fromCache) => {
       if (FFR.key !== key || FFR.loadSeq !== seq) return; /* a newer stamp superseded this load */
       const sec = m && m.fighters && m.fighters[key];
       if (!sec || !sec.moves || !sec.w || !sec.h){ FFR.dead[key] = true; FFR.state = 'idle'; return; }
+      FFR.cacheVer = ver;
       FFR.man = { fps: sec.fps || m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, geom: FFA_RIVAL_GEOM[key] || null, crop: ffAnimCropOf(sec) };
       FFR.imgs = {};
-      ffAnimLoadMoves(FFR, key, seq, base);
-    }).catch(() => { if (FFR.key === key && FFR.loadSeq === seq){ FFR.dead[key] = true; FFR.state = 'idle'; } });
+      ffAnimLoadMoves(FFR, key, seq, base, fromCache ? () => { setTimeout(() => ffAnimRevalidate(key, base, ver), 2000); } : null);
+    });
   },
   /* GG-2DF769: preload(key) — the BOOT warm, rival store.
      The same discipline as FFA.preload: writes ONLY into
@@ -6286,24 +6540,29 @@ const FFR = {
     if (FFR.key === key && (FFR.state === 'loading' || FFR.state === 'ready')) return;
     FFR.warming[key] = true;
     const base = 'anim/' + key + '/';
-    fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
+    /* GG-2713CC: the warm rides the persistent-cache layer
+       too (see FFA.preload). */
+    ffAnimManifest(key, base, (m, ver, fromCache) => {
       const sec = m && m.fighters && m.fighters[key];
       if (!sec || !sec.moves || !sec.w || !sec.h){ FFR.warming[key] = false; return; }
       const man = { fps: sec.fps || m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, geom: FFA_RIVAL_GEOM[key] || null, crop: ffAnimCropOf(sec) };
       const imgs = {}; let pending = 0, failed = false;
-      const done = () => { if (!failed && pending === 0){ FFR.cache[key] = { man: man, imgs: imgs }; FFR.warming[key] = false; } };
+      const done = () => { if (!failed && pending === 0){ FFR.cache[key] = { man: man, imgs: imgs }; FFR.warming[key] = false; if (fromCache) setTimeout(() => ffAnimRevalidate(key, base, ver), 2000); } };
       for (const mv in sec.moves){
         imgs[mv] = [];
         for (let i = 0; i < sec.moves[mv].frames; i++){
           const im = new Image(); pending++;
-          im.onload = () => { pending--; done(); };
-          im.onerror = () => { failed = true; FFR.warming[key] = false; };
-          im.src = base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
           imgs[mv].push(im);
+          ffAnimResolveFrame(ver, base + mv + '/f' + String(i).padStart(2, '0') + '.webp', (src) => {
+            if (src == null){ failed = true; FFR.warming[key] = false; return; }
+            im.onload = () => { pending--; done(); };
+            im.onerror = () => { failed = true; FFR.warming[key] = false; };
+            im.src = src;
+          });
         }
       }
       if (pending === 0) FFR.warming[key] = false;
-    }).catch(() => { FFR.warming[key] = false; });
+    });
   }
 };
 /* GG-2DF769: a set's manifest section may record a crop box —
@@ -11379,7 +11638,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'huesosrey1-1';
+const PVP_BUILD = 'animcache1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
