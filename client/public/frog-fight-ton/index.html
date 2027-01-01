@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.160';
+window.GAME_VERSION = '1.0.161';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5935,15 +5935,130 @@ function ffCosmFrameDraw(){
    ffAnimRect) — clasica/orbit carry none and draw exactly
    as before. FFA_RIVAL_GEOM was re-measured off the new
    guard frames. Timing, gates, on-stage geometry and
-   fallback are otherwise untouched. */
+   fallback are otherwise untouched.
+   GG-9989B4 (Goliath: "Aún no me carga la animación de la
+   rana luchadora") — the SIXTH piece: PROGRESSIVE PER-MOVE
+   loading. The slimming halved the bytes, but the stores
+   were still all-or-nothing — a set drew NOTHING until its
+   every frame had landed — and on the owner's ~10 KB/s
+   connection even a slimmed set (1.75–3.2 MB) never
+   completes inside one fight, so he had literally never
+   seen the animation. Both stores now load their moves
+   ONE AT A TIME in a fixed priority order (defensa first,
+   then recibe, the strikes, especial, caída last —
+   ffAnimLoadMoves below), and readiness is tracked PER
+   MOVE (store.moveReady / moveFailed / moveFrames):
+   - the draw engine no longer waits for the whole set.
+     It consults the fighter's CURRENT move: a move whose
+     frames are all in draws animated (timing, impact sync
+     and the GG-137261 cadence untouched); a move still in
+     flight — or failed — returns false and the classic
+     renderer draws that action, exactly the old fallback
+     but per move instead of per set. Idle/breathing needs
+     only defensa frame 0, so the fighter visibly comes
+     alive the moment the first frame lands, and each
+     move joins as its own frames complete.
+   - a move whose frames fail is dead FOR THAT MOVE ONLY
+     (store.moveFailed), for the session; the rest of the
+     set keeps loading and animating. What still kills a
+     whole set is a MANIFEST failure (fetch error or an
+     unparseable section): with no manifest nothing can be
+     known, so the key keeps the old dead-for-the-session
+     discipline, per store as always.
+   - loads still start ONLY at the match stamp
+     (startMatchGo) — no boot preload, no new triggers
+     (the GG-29FABD lesson stands). A load in flight keeps
+     running between matches, and a later match stamped
+     with the same key inherits every move already loaded:
+     load() of the live key is a no-op, as before. */
+/* GG-9989B4: the move load priority — defensa first (idle
+   and block live on it, so the fighter animates soonest),
+   then recibe, the two basic strikes, especial, and the
+   KO fall last (it is needed latest and least often). */
+const FF_ANIM_MOVE_ORDER = ['defensa', 'recibe', 'punetazo', 'patada', 'especial', 'caida'];
+/* GG-9989B4: the ONE progressive loader both stores run.
+   After a load() has fetched + validated the manifest and
+   published store.man/store.imgs, this walks the set's
+   moves in FF_ANIM_MOVE_ORDER and loads ONE move at a
+   time — a small window of frames in flight within the
+   move (FF_ANIM_FRAME_WINDOW), the next move never
+   starting until the current one resolves — so under a
+   throttled pipe moves COMPLETE in priority order and
+   defensa always lands first. Per move it fills
+   store.imgs[mv] (the Image list, in frame order),
+   store.moveFrames[mv] (per-frame loaded flags — idle
+   reads defensa's frame 0 off it) and finally
+   store.moveReady[mv] (every frame in) or
+   store.moveFailed[mv] (any frame errored: the move is
+   skipped, its remaining frames abandoned, and the walk
+   moves on — one bad move can no longer kill a set).
+   When every move has resolved the store's state settles
+   to 'ready' (its old meaning — nothing left to load —
+   though the draw no longer waits for it). Every
+   continuation re-checks the load's seq + key: a load
+   superseded by a newer stamp halts where it stands and
+   can neither land frames nor poison the new set's maps. */
+const FF_ANIM_FRAME_WINDOW = 6;
+function ffAnimLoadMoves(store, key, seq, base){
+  const moves = store.man.moves;
+  const order = [];
+  for (const mv of FF_ANIM_MOVE_ORDER) if (moves[mv]) order.push(mv);
+  for (const mv in moves) if (order.indexOf(mv) < 0) order.push(mv);
+  let mi = 0;
+  const step = () => {
+    if (store.key !== key || store.loadSeq !== seq) return; /* superseded — halt */
+    if (mi >= order.length){ store.state = 'ready'; return; }
+    const mv = order[mi++];
+    const n = moves[mv] && moves[mv].frames;
+    const arr = []; store.imgs[mv] = arr;
+    const got = []; store.moveFrames[mv] = got;
+    if (!(n > 0)){ store.moveReady[mv] = true; step(); return; }
+    let started = 0, doneCount = 0, inFlight = 0, failed = false, advanced = false;
+    const advance = () => { if (!advanced){ advanced = true; step(); } };
+    const pump = () => {
+      if (store.key !== key || store.loadSeq !== seq) return; /* superseded — halt */
+      if (failed){ advance(); return; }
+      if (doneCount >= n){ store.moveReady[mv] = true; advance(); return; }
+      while (inFlight < FF_ANIM_FRAME_WINDOW && started < n){
+        const i = started++; inFlight++;
+        const im = new Image();
+        arr[i] = im;
+        im.onload = () => { if (store.key !== key || store.loadSeq !== seq) return; inFlight--; got[i] = true; doneCount++; pump(); };
+        im.onerror = () => { if (store.key !== key || store.loadSeq !== seq) return; inFlight--; if (!failed){ failed = true; store.moveFailed[mv] = true; } pump(); };
+        im.src = base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
+      }
+    };
+    pump();
+  };
+  step();
+}
+/* GG-9989B4: is this move fully in? A store built whole by
+   hand (no loader maps — the cache-adoption branch fills
+   them, so this is belt-and-braces) reads as ready when
+   the store itself settled 'ready'. */
+function ffAnimMoveReady(store, mv){
+  if (store.moveReady) return !!store.moveReady[mv];
+  return store.state === 'ready';
+}
+/* GG-9989B4: is this single frame in? (idle needs only
+   defensa frame 0.) Same hand-built-store fallback. */
+function ffAnimFrameOk(store, mv, i){
+  const mf = store.moveFrames && store.moveFrames[mv];
+  if (mf) return !!mf[i];
+  return store.state === 'ready';
+}
 const FFA = {
   key: null,          /* GG-7D4BAF: the animated fighter this load serves ('clasica' | 'orbit') */
-  dead: {},           /* GG-7D4BAF: keys whose set failed to load — dead for the session, never retried */
+  dead: {},           /* GG-7D4BAF: keys whose MANIFEST failed — dead for the session, never retried (GG-9989B4: frame failures no longer land here; they kill only their move, see moveFailed) */
   cache: {},          /* GG-2DF769: sets fully loaded by a boot preload — load() adopts them with zero fetches */
   warming: {},        /* GG-2DF769: keys with a boot preload currently in flight */
   man: null,          /* parsed manifest: fps + canvas + the moves table */
-  imgs: null,         /* { move: [HTMLImageElement] } once fully loaded */
-  state: 'idle',      /* idle | loading | ready (a failed set marks its key dead and returns to idle) */
+  imgs: null,         /* { move: [HTMLImageElement] } — published when the manifest lands, filled move by move (GG-9989B4) */
+  moveReady: null,    /* GG-9989B4: move -> true once EVERY frame of the move has loaded (null until a load assigns the maps; ffAnimMoveReady/ffAnimFrameOk treat null as a whole-built store) */
+  moveFailed: null,   /* GG-9989B4: move -> true once any frame of the move errored — that move alone stays on the classic renderer for the session */
+  moveFrames: null,   /* GG-9989B4: move -> per-frame loaded flags (idle reads defensa frame 0 off this) */
+  loadSeq: 0,         /* GG-9989B4: stamp of the live load — a superseded load's continuations check it and halt */
+  state: 'idle',      /* idle | loading | ready (ready = every move resolved, ready or failed; a manifest failure marks the key dead and returns to idle) */
   recoverSecs: 0.38,  /* GG-137261: post-impact recovery budget — a strike completes at min(ATK.dur, ATK.hitAt + recoverSecs) */
   recibeSecs: 0.9,    /* GG-137261: the full recibe reaction plays in this many seconds from state entry */
   /* GG-55CEB7: evolution color -> CSS filter for an evolved
@@ -6003,35 +6118,40 @@ const FFA = {
      anim/<key>/; calling it with the other key switches sets
      (the previous set is dropped and the renderer covers the
      gap, exactly like a first load). A superseded load never
-     lands: every continuation re-checks FFA.key. */
+     lands: every continuation re-checks FFA.key.
+     GG-9989B4: the frames no longer load all-at-once under
+     an all-or-nothing gate — once the manifest lands, the
+     shared progressive loader (ffAnimLoadMoves) walks the
+     moves in priority order and publishes each move as it
+     completes; only a MANIFEST failure still marks the key
+     dead. The load carries a seq stamp so a superseded
+     load's continuations halt instead of landing. */
   load: function(key){
     if (!key || FFA.dead[key]) return;
     if (FFA.key === key && (FFA.state === 'loading' || FFA.state === 'ready')) return;
     /* GG-2DF769: a set warmed by the boot preload is adopted
        as-is — no fetch, no Image, the store simply points at
-       the cached manifest + frames and is ready at once. */
+       the cached manifest + frames and is ready at once.
+       GG-9989B4: adoption also fills the per-move maps —
+       a warmed set is complete by construction, so every
+       move reads ready and every frame reads loaded. */
     const warm = FFA.cache[key];
-    if (warm){ FFA.key = key; FFA.man = warm.man; FFA.imgs = warm.imgs; FFA.state = 'ready'; return; }
+    if (warm){ FFA.key = key; FFA.man = warm.man; FFA.imgs = warm.imgs; FFA.state = 'ready';
+      FFA.moveReady = {}; FFA.moveFailed = {}; FFA.moveFrames = {};
+      for (const mv in warm.man.moves){ FFA.moveReady[mv] = true; FFA.moveFrames[mv] = (warm.imgs[mv] || []).map(() => true); }
+      return; }
     FFA.key = key; FFA.state = 'loading'; FFA.man = null; FFA.imgs = null;
+    FFA.moveReady = {}; FFA.moveFailed = {}; FFA.moveFrames = {};
+    const seq = (FFA.loadSeq = (FFA.loadSeq || 0) + 1);
     const base = 'anim/' + key + '/';
     fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
-      if (FFA.key !== key) return; /* a newer stamp superseded this load */
+      if (FFA.key !== key || FFA.loadSeq !== seq) return; /* a newer stamp superseded this load */
       const sec = m && m.fighters && m.fighters[key];
       if (!sec || !sec.moves || !sec.w || !sec.h){ FFA.dead[key] = true; FFA.state = 'idle'; return; }
       FFA.man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, crop: ffAnimCropOf(sec) };
-      const imgs = {}; let pending = 0, failed = false;
-      const done = () => { if (!failed && pending === 0 && FFA.key === key){ FFA.imgs = imgs; FFA.state = 'ready'; } };
-      for (const mv in sec.moves){
-        imgs[mv] = [];
-        for (let i = 0; i < sec.moves[mv].frames; i++){
-          const im = new Image(); pending++;
-          im.onload = () => { pending--; done(); };
-          im.onerror = () => { failed = true; if (FFA.key === key){ FFA.dead[key] = true; FFA.state = 'idle'; FFA.man = null; FFA.imgs = null; } };
-          im.src = base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
-          imgs[mv].push(im);
-        }
-      }
-    }).catch(() => { if (FFA.key === key){ FFA.dead[key] = true; FFA.state = 'idle'; } });
+      FFA.imgs = {};
+      ffAnimLoadMoves(FFA, key, seq, base);
+    }).catch(() => { if (FFA.key === key && FFA.loadSeq === seq){ FFA.dead[key] = true; FFA.state = 'idle'; } });
   },
   /* GG-2DF769: preload(key) — the BOOT warm. The same
      fetch/Image flow as load(), but it writes ONLY into
@@ -6081,38 +6201,38 @@ const FFA = {
    (FFA_RIVAL_GEOM) for the normalized rival draw. */
 const FFR = {
   key: null,          /* the animated rival this load serves ('hueso1' | 'hueso2') */
-  dead: {},           /* keys whose set failed to load — dead for the session, never retried */
+  dead: {},           /* keys whose MANIFEST failed — dead for the session, never retried (GG-9989B4: frame failures kill only their move, see moveFailed) */
   cache: {},          /* GG-2DF769: sets fully loaded by a boot preload — load() adopts them with zero fetches */
   warming: {},        /* GG-2DF769: keys with a boot preload currently in flight */
   man: null,
-  imgs: null,
-  state: 'idle',      /* idle | loading | ready */
+  imgs: null,         /* published when the manifest lands, filled move by move (GG-9989B4) */
+  moveReady: null,    /* GG-9989B4: move -> true once EVERY frame of the move has loaded (null until a load assigns the maps) */
+  moveFailed: null,   /* GG-9989B4: move -> true once any frame of the move errored — that move alone stays classic for the session */
+  moveFrames: null,   /* GG-9989B4: move -> per-frame loaded flags */
+  loadSeq: 0,         /* GG-9989B4: stamp of the live load — superseded continuations halt on it */
+  state: 'idle',      /* idle | loading | ready (ready = every move resolved, ready or failed) */
   load: function(key){
     if (!key || FFR.dead[key]) return;
     if (FFR.key === key && (FFR.state === 'loading' || FFR.state === 'ready')) return;
-    /* GG-2DF769: adopt a boot-warmed set as-is (see FFA.load). */
+    /* GG-2DF769: adopt a boot-warmed set as-is (see FFA.load).
+       GG-9989B4: adoption also fills the per-move maps. */
     const warm = FFR.cache[key];
-    if (warm){ FFR.key = key; FFR.man = warm.man; FFR.imgs = warm.imgs; FFR.state = 'ready'; return; }
+    if (warm){ FFR.key = key; FFR.man = warm.man; FFR.imgs = warm.imgs; FFR.state = 'ready';
+      FFR.moveReady = {}; FFR.moveFailed = {}; FFR.moveFrames = {};
+      for (const mv in warm.man.moves){ FFR.moveReady[mv] = true; FFR.moveFrames[mv] = (warm.imgs[mv] || []).map(() => true); }
+      return; }
     FFR.key = key; FFR.state = 'loading'; FFR.man = null; FFR.imgs = null;
+    FFR.moveReady = {}; FFR.moveFailed = {}; FFR.moveFrames = {};
+    const seq = (FFR.loadSeq = (FFR.loadSeq || 0) + 1);
     const base = 'anim/' + key + '/';
     fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
-      if (FFR.key !== key) return; /* a newer stamp superseded this load */
+      if (FFR.key !== key || FFR.loadSeq !== seq) return; /* a newer stamp superseded this load */
       const sec = m && m.fighters && m.fighters[key];
       if (!sec || !sec.moves || !sec.w || !sec.h){ FFR.dead[key] = true; FFR.state = 'idle'; return; }
       FFR.man = { fps: sec.fps || m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, geom: FFA_RIVAL_GEOM[key] || null, crop: ffAnimCropOf(sec) };
-      const imgs = {}; let pending = 0, failed = false;
-      const done = () => { if (!failed && pending === 0 && FFR.key === key){ FFR.imgs = imgs; FFR.state = 'ready'; } };
-      for (const mv in sec.moves){
-        imgs[mv] = [];
-        for (let i = 0; i < sec.moves[mv].frames; i++){
-          const im = new Image(); pending++;
-          im.onload = () => { pending--; done(); };
-          im.onerror = () => { failed = true; if (FFR.key === key){ FFR.dead[key] = true; FFR.state = 'idle'; FFR.man = null; FFR.imgs = null; } };
-          im.src = base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
-          imgs[mv].push(im);
-        }
-      }
-    }).catch(() => { if (FFR.key === key){ FFR.dead[key] = true; FFR.state = 'idle'; } });
+      FFR.imgs = {};
+      ffAnimLoadMoves(FFR, key, seq, base);
+    }).catch(() => { if (FFR.key === key && FFR.loadSeq === seq){ FFR.dead[key] = true; FFR.state = 'idle'; } });
   },
   /* GG-2DF769: preload(key) — the BOOT warm, rival store.
      The same discipline as FFA.preload: writes ONLY into
@@ -6327,8 +6447,13 @@ function ffAnimDrawFrame(f, time, img, blockFx, store){
 }
 function ffAnimDrawIdle(f, time, store){
   store = store || FFA;
-  const img = store.imgs.defensa && store.imgs.defensa[0];
+  const img = store.imgs && store.imgs.defensa && store.imgs.defensa[0];
   if (!img) return false;
+  /* GG-9989B4: idle needs only defensa frame 0 — but the
+     frame must actually be IN (progressive loading), and a
+     defensa move that failed stays classic like any move. */
+  if (store.moveFailed && store.moveFailed.defensa) return false;
+  if (!ffAnimFrameOk(store, 'defensa', 0)) return false;
   const S = 210 * (f.scale || 1), R = ffAnimRect(store, f);
   ctx.save();
   ctx.translate(f.x, FLOOR);
@@ -6349,10 +6474,16 @@ function ffAnimDrawIdle(f, time, store){
    shared); only the set being read (state/man/imgs/key) and
    the blit geometry (ffAnimRect) differ by side. */
 function ffAnimDrawSet(store, f, time){
-  if (store.state !== 'ready' || !store.imgs || !store.man || store.key !== f.animKey) return false;
+  /* GG-9989B4: the gate is per MOVE now, not per set — the
+     manifest + the fighter's stamp open the door, and each
+     branch below animates only when ITS move is fully in
+     (ffAnimMoveReady); anything else returns false and the
+     classic renderer draws that action. */
+  if (!store.imgs || !store.man || store.key !== f.animKey) return false;
   const A = f._fa || (f._fa = { move: null, t0: 0, lastState: '', done: false });
   const st = f.state, mv = FFA.moveForState(st);
   if (mv === 'punetazo' || mv === 'patada' || mv === 'especial'){
+    if (!ffAnimMoveReady(store, mv)) return false; /* this strike still loading (or failed) — classic draws it */
     const meta = store.man.moves[mv];
     const atk = ATK[st];
     A.move = null; A.done = false; A.lastState = st;
@@ -6365,7 +6496,13 @@ function ffAnimDrawSet(store, f, time){
     return img ? ffAnimDrawFrame(f, time, img, false, store) : false;
   }
   if (mv){ /* recibe / defensa / caída — wall clock from state entry;
-              GG-137261: recibe runs on its own 0.9 s clock */
+              GG-137261: recibe runs on its own 0.9 s clock.
+              GG-9989B4: while the move is still loading (or
+              failed) the classic renderer draws it and the
+              reaction clock stays untouched — A.t0 starts
+              when the move can actually play, so a reaction
+              that lands mid-state plays whole, just late. */
+    if (!ffAnimMoveReady(store, mv)) return false;
     if (A.move !== mv || A.lastState !== st){ A.move = mv; A.t0 = time; A.done = false; }
     A.lastState = st;
     const meta = store.man.moves[mv];
@@ -6380,7 +6517,7 @@ function ffAnimDrawSet(store, f, time){
     const idx = FFA.timedFrame(meta, time - A.t0, meta.frames / FFA.recibeSecs);
     A.lastState = st;
     if (idx >= meta.frames - 1 && (time - A.t0) > FFA.recibeSecs){ A.move = null; A.done = false; }
-    else { const img = store.imgs.recibe[idx]; return img ? ffAnimDrawFrame(f, time, img, false, store) : false; }
+    else { const img = store.imgs.recibe && store.imgs.recibe[idx]; return img ? ffAnimDrawFrame(f, time, img, false, store) : false; }
   }
   A.move = null; A.done = false; A.lastState = st;
   return ffAnimDrawIdle(f, time, store);
@@ -11193,7 +11330,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'diosrespaldo1-1';
+const PVP_BUILD = 'animprog1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
