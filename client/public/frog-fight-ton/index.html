@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.149';
+window.GAME_VERSION = '1.0.150';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5762,6 +5762,166 @@ function ffCosmFrameDraw(){
   ctx.drawImage(rec.img, 0, 0, W, H);
   ctx.restore();
 }
+/* ================= GG-5F6A31: LAB ANIMATION IN PRODUCTION — CLÁSICA ONLY =================
+   Goliath's order: mount the animation lab's clásica frame set in
+   real fights, piece by piece ("montémoslo poco a poco"). Scope of
+   this first piece, exactly:
+   - the PLAYER's frog only, in manual ladder/King matches only —
+     startMatchGo stamps G.p.animClasica, and ghost/sparring/PvP
+     build their fighters elsewhere and never carry the stamp;
+   - only when the player's fighter IS the classic green class
+     (ffAnimPlayerClass mirrors playerCutUrl's own inputs: a
+     selected collection-N token of class 'green', the no-token
+     holder's 'green' skin, or the borrowed frog — the classic
+     green fighter by definition);
+   - the KING and every other surface keep the current renderer.
+   The frames are the lab's own (anim/clasica/, keyed from the
+   approved clips). Timing reuses the lab player's model — 12 fps,
+   two-phase strikes — re-keyed onto the sim's own clock: a strike's
+   impact frame lands exactly on ATK.hitAt, the instant
+   fighterUpdate calls resolveHit, and the move completes at
+   ATK.dur. Recibe/defensa/caída run on the lab's 12 fps wall clock
+   from state entry; a recibe plays out into idle and any new state
+   interrupts it, exactly like the lab. Idle is the lab's guardia:
+   defensa frame 0 with the 2.6 s breathing.
+   FALLBACK DISCIPLINE: unless every frame has loaded healthy,
+   ffAnimDraw returns false and the existing renderer draws — the
+   fight can never break, stall or soft-lock on the animation. */
+const FFA = {
+  base: 'anim/clasica/',
+  man: null,          /* parsed manifest: fps + canvas + the moves table */
+  imgs: null,         /* { move: [HTMLImageElement] } once fully loaded */
+  state: 'idle',      /* idle | loading | ready | dead (dead = fallback forever) */
+  moveForState: function(st){
+    if (st === 'punch') return 'punetazo';
+    if (st === 'kick') return 'patada';
+    if (st === 'special') return 'especial';
+    if (st === 'hurt') return 'recibe';
+    if (st === 'block') return 'defensa';
+    if (st === 'ko') return 'caida';
+    return null;
+  },
+  /* two-phase strike on the sim's ATK timing: frames [0..impact]
+     spread across [0, hitAt], frames [impact+1..N-1] across
+     [hitAt, dur] — the impact frame is on screen at the exact
+     resolveHit instant, and the last frame lands at ATK.dur. */
+  strikeFrame: function(meta, atk, t){
+    const n = meta.frames, imp = meta.impact || 0;
+    if (!atk || !(atk.dur > 0) || !(atk.hitAt > 0)) return Math.max(0, Math.min(n - 1, Math.floor(t * 12)));
+    if (t <= 0) return 0;
+    if (t < atk.hitAt) return Math.min(imp, Math.floor(t / atk.hitAt * (imp + 1)));
+    const rest = n - 1 - imp;
+    if (rest <= 0) return imp;
+    return Math.min(n - 1, imp + Math.floor((t - atk.hitAt) / Math.max(0.001, atk.dur - atk.hitAt) * (rest + 1)));
+  },
+  /* plain wall-clock moves (recibe / defensa / caída) at the
+     manifest's fps, clamped to the segment */
+  timedFrame: function(meta, el, fps){
+    const i = Math.floor(Math.max(0, el) * (fps || 12));
+    return Math.max(0, Math.min(meta.frames - 1, i));
+  },
+  load: function(){
+    if (FFA.state !== 'idle') return;
+    FFA.state = 'loading';
+    fetch(FFA.base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
+      const sec = m && m.fighters && m.fighters.clasica;
+      if (!sec || !sec.moves || !sec.w || !sec.h){ FFA.state = 'dead'; return; }
+      FFA.man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves };
+      const imgs = {}; let pending = 0, failed = false;
+      const done = () => { if (!failed && pending === 0){ FFA.imgs = imgs; FFA.state = 'ready'; } };
+      for (const mv in sec.moves){
+        imgs[mv] = [];
+        for (let i = 0; i < sec.moves[mv].frames; i++){
+          const im = new Image(); pending++;
+          im.onload = () => { pending--; done(); };
+          im.onerror = () => { failed = true; FFA.state = 'dead'; };
+          im.src = FFA.base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
+          imgs[mv].push(im);
+        }
+      }
+    }).catch(() => { FFA.state = 'dead'; });
+  }
+};
+/* the player's fight class, read off the same inputs playerCutUrl
+   resolves the arena art from — 'green' is the classic class (the
+   lab's clásica); anything else (another class, a per-token art
+   cutout, an evolved form, the ugly placeholder) is not her. */
+function ffAnimPlayerClass(){
+  try {
+    if (selectedToken){ const tk = ownedTokens.find(o => o.uid === selectedToken);
+      if (tk){ if (window.__tgEvoArtFor && window.__tgEvoArtFor(tk)) return null;
+        return tk.coll === 'N' ? String(tk.cls || '') : null; } }
+    if (!ffHasNft()){ try { if (window.__tgBorrowedOn && window.__tgBorrowedOn()) return 'green'; } catch (e) {} return null; }
+    return tgSkinClass();
+  } catch (e) { return null; }
+}
+function ffAnimDrawFrame(f, time, img, blockFx){
+  const S = 210 * (f.scale || 1), H = S * 1.1, W = H * FFA.man.w / FFA.man.h;
+  ctx.save();
+  ctx.translate(f.x, FLOOR);
+  softShadow(S * 0.4, 1 - f.jump * 0.0035);
+  ctx.translate(0, -f.jump);
+  ctx.scale(f.face, 1);
+  ctx.drawImage(img, -W / 2, -H + 4, W, H);
+  if (blockFx){ ctx.save(); ctx.globalAlpha = .30; try { ctx.filter = 'brightness(1.5) hue-rotate(160deg)'; } catch(e){} ctx.drawImage(img, -W / 2, -H + 4, W, H); ctx.restore(); }
+  if (f.flash > 0){ ctx.save(); ctx.globalAlpha = Math.min(0.7, f.flash * 2.4); try { ctx.filter = 'brightness(2.8) saturate(.3)'; } catch(e){} ctx.drawImage(img, -W / 2, -H + 4, W, H); ctx.restore(); }
+  ctx.restore();
+  if (blockFx){
+    ctx.strokeStyle = 'rgba(120,220,255,.75)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(f.x + f.face * S * 0.26, FLOOR - S * 0.46, S * 0.32, f.face > 0 ? -1.1 : Math.PI - 1.1, f.face > 0 ? 1.1 : Math.PI + 1.1); ctx.stroke();
+  }
+  if (f.state === 'ko'){
+    ctx.fillStyle = '#ffd76e';
+    for (let i = 0; i < 3; i++){ const a = time * 2.6 + i * 2.1, sxp = f.x + Math.cos(a) * S * 0.22, syp = FLOOR - S * 0.76 + Math.sin(a) * 8;
+      ctx.save(); ctx.translate(sxp, syp); ctx.rotate(a); ctx.fillRect(-2.2, -7, 4.4, 14); ctx.fillRect(-7, -2.2, 14, 4.4); ctx.restore(); }
+  }
+  return true;
+}
+function ffAnimDrawIdle(f, time){
+  const img = FFA.imgs.defensa && FFA.imgs.defensa[0];
+  if (!img) return false;
+  const S = 210 * (f.scale || 1), H = S * 1.1, W = H * FFA.man.w / FFA.man.h;
+  ctx.save();
+  ctx.translate(f.x, FLOOR);
+  softShadow(S * 0.4, 1 - f.jump * 0.0035);
+  ctx.translate(0, -f.jump);
+  ctx.scale(f.face, 1);
+  const br = 1 + Math.sin(time * (Math.PI * 2 / 2.6)) * 0.018; /* the lab's breathing: breathe 2.6s, scale 1↔1.018 */
+  ctx.scale(1, br);
+  ctx.drawImage(img, -W / 2, -H + 4, W, H);
+  if (f.flash > 0){ ctx.save(); ctx.globalAlpha = Math.min(0.7, f.flash * 2.4); try { ctx.filter = 'brightness(2.8) saturate(.3)'; } catch(e){} ctx.drawImage(img, -W / 2, -H + 4, W, H); ctx.restore(); }
+  ctx.restore();
+  return true;
+}
+function ffAnimDraw(f, time){
+  if (FFA.state !== 'ready' || !FFA.imgs || !FFA.man) return false;
+  const A = f._fa || (f._fa = { move: null, t0: 0, lastState: '', done: false });
+  const st = f.state, mv = FFA.moveForState(st);
+  if (mv === 'punetazo' || mv === 'patada' || mv === 'especial'){
+    const meta = FFA.man.moves[mv];
+    const img = FFA.imgs[mv] && FFA.imgs[mv][FFA.strikeFrame(meta, ATK[st], f.tState)];
+    A.move = null; A.done = false; A.lastState = st;
+    return img ? ffAnimDrawFrame(f, time, img, false) : false;
+  }
+  if (mv){ /* recibe / defensa / caída — wall clock from state entry */
+    if (A.move !== mv || A.lastState !== st){ A.move = mv; A.t0 = time; A.done = false; }
+    A.lastState = st;
+    const meta = FFA.man.moves[mv];
+    const idx = FFA.timedFrame(meta, time - A.t0, FFA.man.fps);
+    if (mv === 'recibe' && idx >= meta.frames - 1 && (time - A.t0) > meta.frames / FFA.man.fps) A.done = true;
+    const img = FFA.imgs[mv] && FFA.imgs[mv][idx];
+    return img ? ffAnimDrawFrame(f, time, img, mv === 'defensa') : false;
+  }
+  if (A.move === 'recibe' && !A.done){ /* a recibe plays out into idle (lab rule) */
+    const meta = FFA.man.moves.recibe;
+    const idx = FFA.timedFrame(meta, time - A.t0, FFA.man.fps);
+    A.lastState = st;
+    if (idx >= meta.frames - 1 && (time - A.t0) > meta.frames / FFA.man.fps){ A.move = null; A.done = false; }
+    else { const img = FFA.imgs.recibe[idx]; return img ? ffAnimDrawFrame(f, time, img, false) : false; }
+  }
+  A.move = null; A.done = false; A.lastState = st;
+  return ffAnimDrawIdle(f, time);
+}
 function ffDrawFighter(f, time){
   if (!f) return; /* the deferred startMatchGo window can pass an unassigned fighter — the old dispatch threw inside the renderer */
   const ox = f.fxOx || 0, sx = f.fxSx || 1, sy = f.fxSy || 1;
@@ -5779,6 +5939,10 @@ function ffDrawFighter(f, time){
   ffCosmDraw(f, false);
 }
 function ffDrawFighterRaw(f, time){
+  /* GG-5F6A31: the lab-animated clásica stands in for the player's
+     frog when the stamp and the loaded frames allow — any doubt
+     falls through to the renderers below, untouched. */
+  if (f.animClasica && G && f === G.p && ffAnimDraw(f, time)) return;
   if (f.ugly){ drawUglyFrog(f, time); return; }
   if (G.mode === '2d') drawArtFrog(f, time); else drawFrog(f, time);
 }
@@ -6131,6 +6295,14 @@ function startMatchGo(idx, fresh){
   G.p.cut = artImg(pCutU, true);
   G.r.cut = artImg(rCutU, true);
   G.p.ugly = ffIsUglyCut(pCutU); /* GG-9E445E: non-owner -> his ugly 2D frog */
+  /* GG-5F6A31: the lab-animation stamp — this entry point is the
+     ladder/King one (ghost/sparring/PvP never enter through
+     startMatchGo), and the stamp rides only when the player's
+     fighter is the classic green class. The frame load warms now;
+     until it lands (or if it ever fails) the renderers below draw
+     as they always have. */
+  G.p.animClasica = ffAnimPlayerClass() === 'green';
+  if (G.p.animClasica) FFA.load();
   /* GG-14E6C1: fighters no longer carry framed art into the arena
      at all — drawArtFrog never draws it (GG-7E62F9 already skipped
      the fetch when a cutout exists; now a fighter whose cutout
@@ -10514,7 +10686,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'huevasicon1-1';
+const PVP_BUILD = 'animprod1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
