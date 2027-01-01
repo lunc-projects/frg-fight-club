@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Chain Analyzer — LUNC Dev Studio</title>
-<meta name="description" content="LUNC Dev Studio Chain Analyzer: full on-chain audit results for Terra Classic tokens — approved, approved with risk note, or not approved, with the specific finding on every token.">
+<meta name="description" content="LUNC Dev Studio Chain Analyzer: Terra Classic token data — supply, burns, holders, pools — read directly from the blockchain, plus full on-chain audit results for every listed token.">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root{
@@ -118,6 +118,10 @@
     border:1px solid var(--line); border-radius:7px; font-size:11px; padding:3px 8px; font-weight:700; }
   .addr button:hover{ color:var(--teal); border-color:var(--teal2); }
   .addr .none{ font-family:inherit; font-size:12.5px; color:var(--muted2); font-style:italic; }
+  .data{ display:flex; flex-wrap:wrap; gap:6px 14px; margin-bottom:9px; font-size:12.5px; color:var(--muted); }
+  .data b{ color:var(--text); font-weight:750; }
+  .data span{ white-space:nowrap; }
+  .ev{ display:inline-block; margin-top:6px; font-family:inherit; font-size:12px; font-weight:700; }
   .checks{ display:flex; flex-wrap:wrap; gap:6px; }
   .chk{ font-size:11.5px; font-weight:650; padding:4px 9px; border-radius:999px; white-space:nowrap;
     background:rgba(47,224,140,.07); color:#9fe8c6; border:1px solid rgba(47,224,140,.25); }
@@ -168,14 +172,14 @@
     <div class="crumb">Home &nbsp;/&nbsp; <b>Chain Analyzer</b></div>
     <div class="eyebrow">LUNC DEV STUDIO —</div>
     <h1>CHAIN ANALYZER</h1>
-    <p class="lede">Full on-chain audit results for Terra Classic tokens. Every token below was audited across its complete transaction history — creation, minting, distributions, selling and liquidity — read directly from the blockchain. The result posts the same way for every project: approved, approved with a risk note, or not approved, with the specific finding in plain words.</p>
+    <p class="lede">Terra Classic token data, read directly from the blockchain: supply, burns, holders, creation and pool state for every token — and a full on-chain audit of its creation, minting, distributions, selling and liquidity. The same scan runs for every project and the result posts either way: approved, approved with a risk note, or not approved, with the specific finding in plain words.</p>
     <div class="searchbar">
       <label class="searchbox">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8fa8c8" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
         <input id="q" type="text" placeholder="Search by token name or contract address…" autocomplete="off" spellcheck="false">
       </label>
     </div>
-    <div class="updated">Audits completed December 29–31, 2026 · Results are chain records only — every figure is verifiable on chain.</div>
+    <div class="updated">Audits completed December 29, 2026 – January 1, 2027 · Every figure is a chain record — each entry links to its contract's chain record so anyone can verify it.</div>
   </section>
 
   <section class="stats" id="stats"></section>
@@ -186,7 +190,7 @@
       <span class="count" id="count"></span>
       <div class="chips" id="chips"></div>
     </div>
-    <div class="thead"><div>Token</div><div>Contract Address</div><div>Audit Checks</div><div>Status</div></div>
+    <div class="thead"><div>Token</div><div>Contract Address</div><div>Token Data &amp; Audit Checks</div><div>Status</div></div>
     <div id="rows"></div>
     <div class="empty" id="empty">No token matches that search.</div>
   </section>
@@ -207,6 +211,8 @@
       <p>Every token gets the same checks and the result posts either way. Nobody gets a friendly pass and nobody gets singled out — the scan runs, and what it says is what goes on this page.</p>
     </div>
   </section>
+
+  <div class="fine">📐&nbsp; <a href="methodology.html">Methodology — every check on this page is defined by the CW20 standard</a></div>
 
   <footer>
     <div>© 2026 LUNC Dev Studio — Built for the Terra Classic community</div>
@@ -392,6 +398,229 @@ const TOKENS = [
       { t: "Launch grants to fresh wallets", ok: false },
       { t: "Grant wallets sold 43.64% of supply", ok: false }
     ]
+  },
+  {
+    sym: "GRDX", sub: "Garuda DeFi", date: "Jan 1, 2027",
+    addr: "terra12f3f5fzfzxckc0qlv3rmwwkjfhzevpwmx77345n0zuu2678vxf0sm6vvcw",
+    supply: "96,139,823 GRDX", burned: "903,860,177 GRDX", created: "Aug 22, 2023",
+    status: "risk", warn: "LP is not burned on the checked pairs (0 LP at the burn address) — LP holders can withdraw the liquidity",
+    market: "Garuda DEX pair: 17,092,095 GRDX / 12,596,437 LUNC; Terraswap pair: 13,906 GRDX / 9,894 LUNC; Terraport pair: 1,624,300 GRDX / 1,182,614 LUNC",
+    checks: [
+      { t: "No minter — zero post-creation mints", ok: true },
+      { t: "No contract admin (wasm) — no account can migrate the contract", ok: true },
+      { t: "Supply reconciles: 1,000,000,000 created − 903,860,177 burned = 96,139,823", ok: true },
+      { t: "Genesis: single allocation of 100% to the creator wallet — no separate grants", ok: true },
+      { t: "LP not burned on the checked pairs — liquidity can be withdrawn by its holders", ok: false }
+    ]
+  },
+  {
+    sym: "GDEX", sub: "Garuda DeFi", date: "Jan 1, 2027",
+    addr: "terra16hzl7lge3jjnlazvut2ypt7upk68z5dycc9rwy608fah8q0y3fuslkenzc",
+    supply: "98,799,941 GDEX", created: "Nov 15, 2024",
+    status: "risk", warn: "A live minter exists: the contract itself can create new supply up to its 181,481,481 GDEX cap through its sale mechanism; contract admin (wasm) is not renounced and can migrate the contract",
+    checks: [
+      { t: "Supply was created only through recorded LUNC buys under the contract's own sale config (328 buys, 137 wallets, in the documented first window)", ok: true },
+      { t: "No give-outs followed by dumping established — creator, admin and both proceeds-share wallets hold 0 GDEX", ok: true },
+      { t: "No token tax configured (tax_info returns all null)", ok: true },
+      { t: "Live minter: the contract itself, cap 181,481,481 GDEX — new supply can be created up to the cap", ok: false },
+      { t: "Contract admin (wasm) not renounced — the contract can be migrated to new code", ok: false }
+    ]
+  },
+  {
+    sym: "JURIS", sub: "Juris Protocol", date: "Jan 1, 2027",
+    addr: "terra1vhgq25vwuhdhn9xjll0rhl2s67jzw78a4g2t78y5kz89q9lsdskq2pxcj2",
+    supply: "999,142,070,627 JURIS", burned: "857,929,373 JURIS", created: "Mar 26, 2024",
+    status: "risk", warn: "LP is not burned on the checked pair (0 LP at the burn address) — LP holders can withdraw the liquidity",
+    market: "Checked pair: 17,532,239,693 JURIS / 15,811 of its IBC pair asset",
+    checks: [
+      { t: "No minter today — at creation the minter cap equalled the genesis allocation, leaving no mint headroom", ok: true },
+      { t: "No contract admin (wasm) — no account can migrate the contract", ok: true },
+      { t: "Supply reconciles: 1,000,000,000,000 created − 857,929,373 burned = 999,142,070,627", ok: true },
+      { t: "Dec 24, 2026: an outside party released 3,924,142,616 JURIS of escrowed bridge collateral — no JURIS was minted, supply unchanged", ok: true },
+      { t: "LP not burned on the checked pair — liquidity can be withdrawn by its holders", ok: false }
+    ]
+  },
+  {
+    sym: "TERRA", sub: "Terraport", date: "Jan 1, 2027",
+    addr: "terra1ex0hjv3wurhj4wgup4jzlzaqj4av6xqd8le4etml7rg9rs207y4s8cdvrp",
+    supply: "628,073,603 TERRA", burned: "371,926,397 TERRA", holders: "6,532", created: "Nov 7, 2023",
+    status: "risk", warn: "A live minter exists (governance contract, cap 1,000,000,000 TERRA): new supply can be created up to the cap. Contract admin (wasm) not renounced: the contract can be migrated to new code.",
+    market: "Terraport LUNC pair: 12,798,532 TERRA / 115,987,064 LUNC · USTC pair: 3,058,158 TERRA / 320,973 USTC · LP not burned",
+    checks: [
+      { t: "No post-creation mints — complete histories of both minter-role wallets show zero mint executions", ok: true },
+      { t: "Supply fell from 1,000,000,000 to 628,073,603 TERRA — burns only", ok: true },
+      { t: "Genesis distributed to project contracts (governance, vesting, staking, burn contract)", ok: true },
+      { t: "Live minter (cap 1B): new supply can be created up to the cap — never used", ok: false },
+      { t: "Contract admin (wasm) not renounced: contract can be migrated to new code", ok: false }
+    ]
+  },
+  {
+    sym: "WESO", sub: "WESO Token", date: "Jan 1, 2027",
+    addr: "terra13ryrrlcskwa05cd94h54c8rnztff9l82pp0zqnfvlwt77za8wjjsld36ms",
+    supply: "1,016,008,192 WESO", created: "Dec 30, 2024",
+    status: "risk", warn: "The contract is its own minter with no cap: new supply can be created by its buy function. Contract admin (wasm) not renounced and has migrated the contract 35 times: the contract can be migrated to new code.",
+    checks: [
+      { t: "Genesis 40,000,000 WESO moved to a DAO treasury contract at launch — still held (balance 72,096,978)", ok: true },
+      { t: "Supply growth is the contract's buy/burn swaps, open to any wallet at the same terms", ok: true },
+      { t: "Project wallets hold almost nothing: creator 28, admin 1,239, receiver 0 WESO", ok: true },
+      { t: "Contract is its own minter, no cap: new supply can be created", ok: false },
+      { t: "Contract admin (wasm) not renounced, 35 migrations: contract can be migrated to new code", ok: false }
+    ]
+  },
+  {
+    sym: "TRIT", sub: "Terra Tritium Token", date: "Jan 1, 2027",
+    addr: "terra1g6fm3yu79gv0rc8067n2nnfpf0vks6n0wpzaf4u7w48tdrmj98zsy7uu00",
+    supply: "481,292,571 TRIT", burned: "13,707,429 TRIT", holders: "1,524", created: "Nov 19, 2023",
+    status: "approved", warn: "",
+    market: "Terraport LUNC pair: 5,294,527 TRIT / 15,984,630 LUNC · USTC pair: 852,465 TRIT / 31,352 USTC · LP not burned",
+    checks: [
+      { t: "No minter — minting is not possible under CW20", ok: true },
+      { t: "No contract admin (wasm) — no account can migrate the contract", ok: true },
+      { t: "Supply reconciles exactly: 495,000,000 − 13,707,429 burned = 481,292,571", ok: true },
+      { t: "Creator genesis ledger reconciles to the unit, including 15,000,000 in bridge transfers", ok: true },
+      { t: "No selling by the creator wallet in its complete history", ok: true }
+    ]
+  },
+  {
+    sym: "PIZZAB", sub: "Pizzaboy", date: "Jan 1, 2027",
+    addr: "terra1vxhnzlr44ajzq84xra07gtvyv5saxmsyz6cd5cewqm479znvsepqzdkk05",
+    supply: "256,110,102.695635 PIZZAB", burned: "3,889,897.304365 PIZZAB", created: "May 25, 2024",
+    status: "risk", warn: "Contract admin (wasm) not renounced: the contract can still be migrated to new code. Live 5% tax on sends. Creator wallet holds 31.18% of the LP unlocked: that liquidity can be withdrawn.",
+    market: "Pool: 22,786,301.342950 PIZZAB / 30,734,653.259670 LUNC",
+    checks: [
+      { t: "No minter — supply only decreased since creation", ok: true },
+      { t: "Supply reconciles: 260,000,000 created − 3,889,897.304365 burned = live supply", ok: true },
+      { t: "No admin give-out-and-dump pattern found in the creator wallet's complete history", ok: true },
+      { t: "Contract admin (wasm) not renounced — contract can still be migrated", ok: false },
+      { t: "Live 5% tax on sends; 31.18% of LP held unlocked by the creator wallet", ok: false }
+    ]
+  },
+  {
+    sym: "FOOD", sub: "Food Token", date: "Jan 1, 2027",
+    addr: "terra15gjgmln8xj72rf69tx2zlrtcjzzvkcrdvrvfnmxja6kacz07pg0ssflecz",
+    supply: "75,286,066,668 FOOD", burned: "1,713,933,332 FOOD", created: "Mar 12, 2024",
+    status: "risk", warn: "Contract admin (wasm) not renounced: the contract can still be migrated to new code. Live 5% tax on pair-side sends and transfers. LP not burned: 0 LP held at the burn address.",
+    market: "Pool: 21,519,863.614065 FOOD / 22,305.153246 LUNC",
+    checks: [
+      { t: "No minter — supply only decreased since creation", ok: true },
+      { t: "Supply reconciles: 77,000,000,000 created − 1,713,933,332 burned = live supply", ok: true },
+      { t: "Creator and admin wallets: zero pair sales in their complete histories; largest recipient staked 30,000,000,000 FOOD, sold zero", ok: true },
+      { t: "Contract admin (wasm) not renounced — contract can still be migrated", ok: false },
+      { t: "Live 5% pair-side tax; 0 LP held at the burn address", ok: false }
+    ]
+  },
+  {
+    sym: "ROTTI", sub: "Rottweiler", date: "Jan 1, 2027",
+    addr: "terra12j3xuxx52cg045qk37ee4k4u4fsgvyuf8d89dh7c9mr706jvxdascahqej",
+    supply: "3,615,484,010,866.825194 ROTTI", burned: "4,384,515,989,133.174806 ROTTI", created: "May 18, 2024",
+    status: "risk", warn: "Live 2% tax on sends under the contract's tax configuration.",
+    market: "Pool: 113,288,982,977.227537 ROTTI / 6,314,554.175518 LUNC",
+    checks: [
+      { t: "No minter — supply only decreased since creation", ok: true },
+      { t: "No contract admin (wasm) — no account can migrate the contract", ok: true },
+      { t: "Supply reconciles: 8,000,000,000,000 created − 4,384,515,989,133.174806 burned = live supply", ok: true },
+      { t: "Creator wallet: zero pair sales; it burned 4,000,000,000,000 ROTTI itself", ok: true },
+      { t: "98.79% of LP held at the burn address", ok: true },
+      { t: "Live 2% tax on sends", ok: false }
+    ]
+  },
+  {
+    sym: "ALPHA", sub: "Terra Classic CW20", date: "Jan 1, 2027",
+    addr: "terra1x6e64es6yhauhvs3prvpdg2gkqdtfru840wgnhs935x8axr7zxkqzysuxz",
+    supply: "1,328,073,898.91 ALPHA", burned: "71,926,101.09 ALPHA", created: "Jul 17, 2024",
+    status: "risk", warn: "Contract admin (wasm) is live: the contract can be migrated to new code. LP is held unlocked: the liquidity can be withdrawn. Live tax in config: 4.5% buy / 1% sell.",
+    market: "Pool: 3,686,350 ALPHA / 558,113 LUNC",
+    checks: [
+      { t: "No minter — zero post-creation mints", ok: true },
+      { t: "No admin give-outs followed by dumping found", ok: true },
+      { t: "Tax in live config: 4.5% buy / 1% sell / 0% transfer", ok: true },
+      { t: "Contract admin (wasm) not renounced — contract can be migrated", ok: false },
+      { t: "LP held unlocked — liquidity can be withdrawn", ok: false }
+    ]
+  },
+  {
+    sym: "CATWIFHAT", sub: "Terra Classic CW20", date: "Jan 1, 2027",
+    addr: "terra1m58hc296srr6xygrrfyu6u0e32pl8d459nfs55pmegke8zlv94rqsjz882",
+    supply: "77,391,885,003.06 CAT", burned: "22,608,114,996.94 CAT", created: "Apr 6, 2024",
+    status: "risk", warn: "Contract admin (wasm) is live: the contract can be migrated to new code. LP is held unlocked: the liquidity can be withdrawn.",
+    market: "Pool: 18,455,014,282 CAT / 10,059,049 LUNC",
+    checks: [
+      { t: "No minter — zero post-creation mints", ok: true },
+      { t: "No admin give-outs followed by dumping found", ok: true },
+      { t: "Trade tax currently set to 0% in live config", ok: true },
+      { t: "Contract admin (wasm) not renounced — contract can be migrated", ok: false },
+      { t: "LP held unlocked — liquidity can be withdrawn", ok: false }
+    ]
+  },
+  {
+    sym: "SELE", sub: "Terra Classic CW20", date: "Jan 1, 2027",
+    addr: "terra1v0z94pr8ynzq8zmuyv3j0eraqjs4m5zpm4ptgru459y5fye2at7q0e4jtd",
+    supply: "8,402,555.35 SELE", burned: "0 SELE", created: "Mar 24, 2025",
+    status: "not", warn: "Post-creation mint: on Jun 25, 2025 the minter wallet minted 2,142,669.35 SELE to itself (+34.22% over the genesis supply) and moved it to a vesting contract; the minter is still live",
+    market: "Pool: 260,274.82 SELE / 33,542,855.83 LUNC",
+    checks: [
+      { t: "Post-creation minting by a project-side wallet — 2,142,669.35 SELE minted Jun 25, 2025", ok: false },
+      { t: "Live minter — new supply can be created (cap 43,733,485 SELE)", ok: false },
+      { t: "Contract admin (wasm) not renounced — contract can be migrated", ok: false },
+      { t: "LP held unlocked — liquidity can be withdrawn", ok: false },
+      { t: "No contract burns — burn total 0", ok: true }
+    ]
+  },
+  {
+    sym: "ELON", sub: "Terra Classic CW20", date: "Jan 1, 2027",
+    addr: "terra13d6xlk4d6cfa6c5c7n2ffua5d5fk5ggfq8vsxr34xnxr07nmke0qajzu8y",
+    supply: "394,487,000,000,000 ELON", burned: "305,513,000,000 ELON", created: "Mar 6, 2024",
+    status: "risk", warn: "Live minter: new supply can be created up to the cap (about 305.5 trillion ELON of headroom opened by burns); the tax admin can change the 1.2% trade tax; the main pool's LP is not burned",
+    market: "Pool: 199,872,727,581,170 ELON / 6,311,814 LUNC · LP not at the burn address",
+    checks: [
+      { t: "No post-creation mints found — the minter wallet has never used its mint rights", ok: true },
+      { t: "Supply reconciles exactly (genesis − burns = live supply)", ok: true },
+      { t: "Live minter with cap headroom — new supply can be created", ok: false },
+      { t: "1.2% trade tax paid to a proceeds wallet; the tax admin can change the tax", ok: false },
+      { t: "Main pool LP is not burned — it is held by liquidity-provider wallets", ok: false }
+    ]
+  },
+  {
+    sym: "KNEEL", sub: "Terra Classic CW20", date: "Jan 1, 2027",
+    addr: "terra1genyaw32qah4544m0sfgmchegf7emft77u7hug63cc6a72mvpntsfupzmd",
+    supply: "91,957,483.870346 KNEEL", burned: "28,042,516.129654 KNEEL", created: "Mar 10, 2025",
+    status: "risk", warn: "Contract admin (wasm) is live: the contract can be migrated to new code; a 2% trade tax is live and its recipient was changed in Dec 2025; about 8% of the main pool's LP is not at the burn address",
+    market: "Pool: 72,607,708 KNEEL / 10,885,963 LUNC · 91.94% of LP at the burn address",
+    checks: [
+      { t: "Minter removed — the minter query returns none, and the only wallet that held mint rights has zero mint events", ok: true },
+      { t: "Supply reconciles exactly (genesis − burns = live supply)", ok: true },
+      { t: "91.94% of the main pool's LP is held at the burn address", ok: true },
+      { t: "Contract admin (wasm) live — the contract can be migrated to new code", ok: false },
+      { t: "2% trade tax is live; the tax recipient was changed in Dec 2025", ok: false }
+    ]
+  },
+  {
+    sym: "TKMN", sub: "Terra Classic CW20", date: "Jan 1, 2027",
+    addr: "terra1nv36kq4dpxf4d00w4mv4w095ek8kv48f54v46qduruy4fwd2dtzq2uk70j",
+    supply: "99,545,000 TKMN", burned: "900,455,000 TKMN", created: "Apr 19, 2024",
+    status: "risk", warn: "Contract admin (wasm) is live: the contract can be migrated to new code; the tax admin can change the 1% trade tax and the wallet that receives it; one wallet holds 64.29% of the live supply; the admin wallet holds 61.11% of the main pool's LP, so that liquidity can be withdrawn",
+    market: "Pool: 16,368,341 TKMN / 9,294,593 LUNC · LP 61.11% held by the admin wallet",
+    checks: [
+      { t: "No minter — minting is not possible on this contract", ok: true },
+      { t: "Supply reconciles exactly (genesis − burns = live supply)", ok: true },
+      { t: "Contract admin (wasm) live — the contract can be migrated to new code", ok: false },
+      { t: "One wallet holds 64.29% of the live supply", ok: false },
+      { t: "Admin wallet holds 61.11% of the main pool's LP — that liquidity can be withdrawn", ok: false }
+    ]
+  },
+  {
+    sym: "ELPACO", sub: "Terra Classic CW20", date: "Jan 1, 2027",
+    addr: "terra1ljyvgw50u67r3ep7pp7qexgnsgy96fl57q0suut325ehed7eal8qwdtdq4",
+    supply: "1,818,531.5 ELPACO", burned: "998,181,468.5 ELPACO", created: "May 2, 2025",
+    status: "risk", warn: "Contract admin (wasm) is live: the contract can be migrated to new code; a 1% trade tax is live and its tax admin is the creator wallet",
+    market: "Pool: 432,151 ELPACO / 5,851,462 LUNC · 99.99997% of LP at the burn address",
+    checks: [
+      { t: "No minter — minting is not possible on this contract", ok: true },
+      { t: "Supply reconciles exactly (genesis − burns = live supply)", ok: true },
+      { t: "99.99997% of the main pool's LP is held at the burn address", ok: true },
+      { t: "Contract admin (wasm) live — the contract can be migrated to new code", ok: false },
+      { t: "1% trade tax paid to a proceeds wallet; the tax admin is the creator wallet", ok: false }
+    ]
   }
 ];
 
@@ -438,8 +667,14 @@ function renderRows(){
   document.getElementById("rows").innerHTML = list.map(t=>{
     const st = STATUS[t.status];
     const addr = t.addr
-      ? `<span title="${t.addr}">${shortAddr(t.addr)}</span><button data-copy="${t.addr}">Copy</button>`
+      ? `<span><span title="${t.addr}">${shortAddr(t.addr)}</span><button data-copy="${t.addr}">Copy</button><br><a class="ev" href="https://finder.terraclassic.community/mainnet/address/${t.addr}" target="_blank" rel="noopener">Evidence: chain record ↗</a></span>`
       : `<span class="none">Address not published</span>`;
+    const dparts = [];
+    if (t.supply) dparts.push(`<span>Supply <b>${esc(t.supply)}</b></span>`);
+    if (t.burned) dparts.push(`<span>Burned <b>${esc(t.burned)}</b></span>`);
+    if (t.holders) dparts.push(`<span>Holders <b>${esc(t.holders)}</b></span>`);
+    if (t.created) dparts.push(`<span>Created <b>${esc(t.created)}</b></span>`);
+    const data = dparts.length ? `<div class="data">${dparts.join("")}</div>` : "";
     const checks = t.checks.map(c=>`<span class="chk ${c.ok?"":"bad"}">${c.ok?"✓":"✕"} ${esc(c.t)}</span>`).join("");
     const mkt = t.market ? `<div class="mkt ${t.marketDead?"dead":""}"><b>MARKET</b> · ${esc(t.market)}</div>` : "";
     const warn = t.warn ? `<div class="warn ${st.cls}">⚠ ${esc(t.warn)}</div>` : "";
@@ -447,7 +682,7 @@ function renderRows(){
       <div class="tok"><div class="avatar">${esc(t.sym.slice(0,1))}</div>
         <div><div class="sym">${esc(t.sym)}</div><div class="sub">${esc(t.sub)}</div><div class="date">Audited ${esc(t.date)}</div></div></div>
       <div class="addr">${addr}</div>
-      <div><div class="checks">${checks}</div>${mkt}</div>
+      <div>${data}<div class="checks">${checks}</div>${mkt}</div>
       <div><span class="badge ${st.cls}">${st.label}</span>${warn}</div>
     </div>`;
   }).join("");

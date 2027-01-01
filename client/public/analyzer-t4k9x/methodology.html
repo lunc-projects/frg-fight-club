@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Methodology — Chain Analyzer · LUNC Dev Studio</title>
+<meta name="description" content="How Chain Analyzer audits Terra Classic tokens: every check is defined by the CW20 standard (CosmWasm cw-plus) and verified against the chain record.">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root{
+    --bg:#060d1a; --bg2:#0a1526; --card:#0c1a30; --card2:#0f2140; --line:#1d3557;
+    --text:#eaf2ff; --muted:#8fa8c8; --muted2:#6d86a8;
+    --teal:#19d3c5; --teal2:#0fb5a8; --green:#2fe08c; --amber:#ffb02e; --red:#ff5a6a;
+    --radius:14px;
+  }
+  html,body{ background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased; }
+  body{ min-height:100vh; background:
+    radial-gradient(1000px 500px at 85% -10%, rgba(25,211,197,.10), transparent 60%),
+    radial-gradient(800px 460px at -10% 20%, rgba(25,120,211,.10), transparent 60%),
+    var(--bg); }
+  a{ color:var(--teal); text-decoration:none; }
+  .wrap{ max-width:860px; margin:0 auto; padding:0 16px 56px; }
+  header.top{ position:sticky; top:0; z-index:20; background:rgba(6,13,26,.88);
+    backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
+  .top-in{ max-width:860px; margin:0 auto; padding:12px 16px; display:flex; align-items:center; gap:14px; }
+  .logo{ width:38px; height:38px; border-radius:10px; display:grid; place-items:center;
+    background:linear-gradient(145deg,#0e2c4f,#0a1c33); border:1px solid var(--line);
+    font-weight:900; font-size:19px; color:var(--teal); }
+  .brand-name{ font-size:16px; font-weight:800; letter-spacing:.04em; white-space:nowrap; }
+  .brand-name span{ color:var(--teal); }
+  .brand-div{ width:1px; height:24px; background:var(--line); }
+  .brand-sub{ font-size:12px; letter-spacing:.22em; color:var(--muted); font-weight:700; white-space:nowrap; }
+  @media (max-width:560px){ .brand-div,.brand-sub{ display:none; } }
+  .hero{ padding:34px 0 6px; }
+  .crumb{ font-size:12.5px; color:var(--muted2); margin-bottom:16px; }
+  .crumb b{ color:var(--muted); font-weight:600; }
+  .eyebrow{ font-size:12px; letter-spacing:.3em; color:var(--teal); font-weight:800; margin-bottom:8px; }
+  h1{ font-size:clamp(30px,5.5vw,44px); font-weight:900; line-height:1.08; }
+  .lede{ margin-top:12px; color:var(--muted); font-size:15px; line-height:1.6; }
+  section.blk{ margin-top:26px; background:linear-gradient(180deg,var(--card2),var(--card));
+    border:1px solid var(--line); border-radius:var(--radius); padding:20px; }
+  section.blk h2{ font-size:18px; font-weight:850; margin-bottom:10px; }
+  section.blk h3{ font-size:14.5px; font-weight:800; margin:16px 0 6px; color:var(--teal); }
+  section.blk p, section.blk li{ font-size:14px; line-height:1.65; color:var(--muted); }
+  section.blk ul{ padding-left:20px; margin-top:6px; }
+  section.blk li{ margin-top:4px; }
+  section.blk b{ color:var(--text); }
+  code{ font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.5px;
+    background:var(--bg2); border:1px solid var(--line); border-radius:6px; padding:1px 6px; color:var(--text); }
+  table{ width:100%; border-collapse:collapse; margin-top:10px; }
+  th,td{ text-align:left; font-size:13px; line-height:1.55; padding:8px 10px; border-bottom:1px solid rgba(29,53,87,.6); vertical-align:top; }
+  th{ color:var(--muted2); font-size:11px; letter-spacing:.12em; text-transform:uppercase; }
+  td:first-child{ color:var(--text); font-weight:650; white-space:nowrap; }
+  .g{ color:var(--green); font-weight:800; } .a{ color:var(--amber); font-weight:800; } .r{ color:var(--red); font-weight:800; }
+  footer{ margin-top:26px; padding-top:18px; border-top:1px solid var(--line);
+    display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; font-size:12.5px; color:var(--muted2); }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-in">
+    <div class="logo">L</div>
+    <div class="brand-name">LUNC <span>DEV STUDIO</span></div>
+    <div class="brand-div"></div>
+    <div class="brand-sub">CHAIN ANALYZER</div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <section class="hero">
+    <div class="crumb"><a href="index.html">Chain Analyzer</a> &nbsp;/&nbsp; <b>Methodology</b></div>
+    <div class="eyebrow">LUNC DEV STUDIO —</div>
+    <h1>How every check is defined</h1>
+    <p class="lede">Chain Analyzer's checks are not opinions. Each one is defined by the <b>CW20 standard</b> — the CosmWasm specification every Terra Classic token contract is built against — and verified against the token's own chain record. This page states the definitions, the verdict bar, and the wording rules, so any project can check our work against the same sources.</p>
+  </section>
+
+  <section class="blk">
+    <h2>Sources</h2>
+    <ul>
+      <li>The CW20 specification: CosmWasm/cw-plus, <code>packages/cw20/README.md</code> ("CW20 Spec: Fungible Tokens").</li>
+      <li>The reference implementation: CosmWasm/cw-plus, <code>contracts/cw20-base</code> (instantiation and query definitions).</li>
+      <li>The chain itself: each token's contract record, configuration queries and transaction history on Terra Classic.</li>
+    </ul>
+  </section>
+
+  <section class="blk">
+    <h2>The CW20 standard, in brief</h2>
+    <h3>Roles — there are only two</h3>
+    <p>CW20 defines exactly two roles. The <b>minter</b> (Mintable extension) is the only address that can create new tokens, and only if one was set when the contract was created; a mint <b>cap</b> may limit the maximum supply that can ever exist. The <b>marketing</b> role (Marketing extension) can update display metadata only — the spec states it cannot affect on-chain logic. <b>CW20 has no token-level "admin" or "owner."</b> Any contract exposing such a role is running custom code, and that role's powers are whatever its own code says.</p>
+    <h3>The minter can be removed — permanently</h3>
+    <p>Under the spec's <code>UpdateMinter</code> message, callable only by the current minter, setting the new minter to none removes the role, after which <b>no future minter may be set</b> (that is the cw20-base behavior; for custom contracts we verify the behavior the contract itself exposes). If no minter was set at creation, the contract can never mint — not "has not yet," <i>cannot</i>.</p>
+    <h3>Genesis and supply</h3>
+    <p>A token's genesis supply is exactly the sum of the <code>initial_balances</code> in its creation message. There is no other creation path: any later supply must have come through a <code>Mint</code> by the minter. Every audit therefore reconciles supply with all three terms stated: <b>genesis + all mints − all burns = current total supply</b>.</p>
+    <h3>Burns — two different things</h3>
+    <p>A <code>Burn</code> (or <code>BurnFrom</code>, spending an allowance) destroys tokens and reduces total supply. Tokens <b>sent to a burn address</b> are an ordinary transfer: they still exist, still count in total supply, and sit as a balance at that address. We report the two separately — "burned" means supply-reducing burn events only; burn-address balances are reported as held at the burn address. The same applies to LP tokens: an "LP held at the burn address" figure is a balance fact about the pair's LP token.</p>
+    <h3>Allowances</h3>
+    <p>An allowance lets one account spend from another's balance, up to a set amount and an optional expiry. It is a spending permission, not a role or a form of control — it is also the ordinary mechanism DEX contracts use (for example, LP withdrawals). Allowance activity by itself is never a finding.</p>
+    <h3>The wasm layer is a separate layer</h3>
+    <p>Independently of the token, the contract itself has a chain-level record with a <b>creator</b> (who instantiated it — a historical fact) and an optional <b>contract admin (wasm)</b>. Only that admin can migrate the contract to new code, or update/clear the admin. The two layers are independent: a token can have no minter while its contract can still be migrated, and vice versa — so our entries always state the two layers separately, in those terms. Where no contract admin exists, we say no <i>account</i> can migrate the contract; a passed governance proposal executing <code>MsgUpdateAdmin</code> is the one chain-level route that can restore an admin, and our wording does not hide it.</p>
+    <h3>Non-standard contracts</h3>
+    <p>Many Terra Classic tokens are not vanilla cw20-base: transfer-tax code, token-factory issuance, custom owner roles, bridge/warp supply. For those, the audit reads the contract's own configuration queries (for example its <code>tax_info</code>) and its observed behavior, and documents each extension in the contract's own terms. Base-spec behavior is never assumed for a contract that is not running base code; the contract's code ID and its changes are part of every audit.</p>
+  </section>
+
+  <section class="blk">
+    <h2>The verdict bar</h2>
+    <p>Every token gets one of three results. The bar is the same for every project, and the result posts either way.</p>
+    <ul>
+      <li><span class="g">✓ APPROVED</span> — the audit found no wrongdoing pattern and no open capability note.</li>
+      <li><span class="a">⚠ APPROVED WITH RISK NOTE</span> — no wrongdoing pattern, but a real capability exists (below).</li>
+      <li><span class="r">✕ NOT APPROVED</span> — the proven pattern, on chain: <b>admin-side give-outs or grants followed by dumping</b>, and/or <b>post-creation minting by a project-side wallet</b>. Nothing else fails a token.</li>
+    </ul>
+    <h3>What is NOT a finding</h3>
+    <ul>
+      <li>An owner's own tokens are their property. Holding them, or selling their own allocation, is not a finding and not a risk note — it is reported as plain data at most.</li>
+      <li>Low activity, dormancy, small holder counts and thin volume are never risk findings. A quiet project is a quiet project.</li>
+      <li>Project tokens given out are not a problem in themselves; the fail pattern is give-outs <i>followed by dumping</i>.</li>
+    </ul>
+    <h3>Capability is flagged as capability</h3>
+    <p>A capability is a legitimate community risk, stated as a capability and never as conduct: "A live minter exists: new supply can be created." "Contract admin (wasm) is set: the contract can be migrated to new code." "LP held unlocked: the liquidity can be withdrawn." Conduct fails a token; capability flags the risk.</p>
+    <h3>"Project-side wallet" — the definition we use</h3>
+    <p>A wallet is project-side for a token if the chain itself ties it to the project: the creator of record, the contract admin (wasm), the minter, the marketing wallet of record, a genesis recipient of record, or a wallet directly funded by one of those at launch. A wallet that merely bought on the market is never project-side. Where a report cannot establish a wallet's connection this way, the wallet is reported as unidentified and its activity is data, not a finding.</p>
+  </section>
+
+  <section class="blk">
+    <h2>Wording rules</h2>
+    <ul>
+      <li>Every published line is a chain fact traceable to specific transactions, in neutral language. We state what the chain shows — amounts, wallets, dates — never motive or intent.</li>
+      <li>Findings are statements about the contract's current code ID and state at audit time; each entry carries its audit date. If a contract migrates to a new code ID, its findings are stale until a re-audit.</li>
+      <li>Every entry links to its contract's chain record (the "Evidence" link), so any figure can be verified independently.</li>
+    </ul>
+  </section>
+
+  <section class="blk">
+    <h2>The checks, traced to the standard</h2>
+    <table>
+      <tr><th>Published check</th><th>Basis</th></tr>
+      <tr><td>No minter — zero post-creation mints</td><td>Mintable extension: the <code>Minter</code> query returns no minter (or none was configured at creation), and no <code>Mint</code> events exist in the history</td></tr>
+      <tr><td>Minter removed (date)</td><td><code>UpdateMinter</code> with new minter = none — per the spec, no future minter may be set</td></tr>
+      <tr><td>Live minter (cap …)</td><td>The <code>Minter</code> query returns an address and cap — that address can mint new supply up to the cap. Capability language only</td></tr>
+      <tr><td>Contract admin (wasm) …</td><td>The chain-level contract record — migration power at the wasm layer, stated separately from token roles</td></tr>
+      <tr><td>Supply fully accounted</td><td>Genesis (<code>initial_balances</code>) + all <code>Mint</code> events − all <code>Burn</code>/<code>BurnFrom</code> events = live <code>TokenInfo</code> total supply</td></tr>
+      <tr><td>LP held at the burn address</td><td>A balance fact about the pair's LP token (itself a CW20), not a supply burn</td></tr>
+      <tr><td>Tax lines</td><td>The contract's own tax configuration response — an extension beyond the standard, documented in the contract's terms</td></tr>
+    </table>
+  </section>
+
+  <footer>
+    <div>© 2026 LUNC Dev Studio — Built for the Terra Classic community</div>
+    <div><a href="index.html">← Chain Analyzer</a></div>
+  </footer>
+
+</div>
+</body>
+</html>
