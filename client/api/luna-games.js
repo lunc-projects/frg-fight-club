@@ -19431,6 +19431,7 @@ async function tgPublic(p, s, xUrl) {
   const nowPub = Date.now();
   const gkFace = await tgGkFace(nowPub); /* GG-4CF0AA-3: hoisted — the events calendar below reads these same two faces (one read per push, not two) */
   const islandFace = await tgIslandFace(nowPub, p);
+  const swampPub = await tgSwampPublic(); /* GG-6E6924: hoisted — the swamp face below AND the Dios face's backstopMilli both read this one ledger read */
   return {
     ok: true, tg: true, env: TG_ENV_NAME, id: p.id, name: p.name || '', username: p.username || '',
     obStep: Math.max(0, Math.floor(Number(p.obStep) || 0)), /* GG-E14F1B: onboarding step for the page's first-entry flow (0 = done / not a new user) */
@@ -19518,7 +19519,7 @@ async function tgPublic(p, s, xUrl) {
     wins: Number(p.wins || 0), fights: Number(p.fights || 0), kingWins: Number(p.kingWins || 0),
     bestStreak: Math.max(0, Math.floor(Number(p.bestStreak) || 0)), /* GG-2C8F1E: the lifetime best King-win streak (grown in tgFight beside the day streak) — the 🔥 chip's record figure */
     crazy: tgCrazyHour(Date.now()), /* GG-2C8F1E batch 2: La Hora del Rey Loco — { active, kind, endsAt } off the Havana wall clock; the page's local engine applies it (never PvP, never the cave, no rewards) */
-    dios: await tgDiosFace(p), /* DIOS SAPO: the caller's fragment face off the world ledger — { mine, count, total, circulating, redeemed, redeemerName, collectionAddr, buybackGram }; the wallet card and the Bóveda sheet render from it, the sheet pulls tgDiosView for the board */
+    dios: { ...(await tgDiosFace(p)), backstopMilli: swampPub.milli }, /* DIOS SAPO: the caller's fragment face off the world ledger — { mine, count, total, circulating, redeemed, redeemerName, collectionAddr, buybackGram }; the wallet card and the Bóveda sheet render from it, the sheet pulls tgDiosView for the board. GG-6E6924: + backstopMilli — the retired Swamp Fund pot, now the Dios Sapo Stars backstop; the home card's golden-cartel counter renders it live from here. */
     pendingDios: (p.pendingDios && Math.floor(Number(p.pendingDios.piece) || 0) > 0) ? { id: String(p.pendingDios.id || ''), piece: Math.floor(Number(p.pendingDios.piece) || 0), source: String(p.pendingDios.source || ''), at: Number(p.pendingDios.at) || 0 } : null, /* GG-E0064E: an un-popped DROP notice — the page celebrates it once and clears it via tgDiosAck; hook responses that carry diosDrop consume it on their path instead */
     island: islandFace, /* GG-34180B: La Isla del Pantano's compact face — { state, opensAt, closesAt, potGram } off the Havana wall clock; the page's chip renders it, the sheet pulls tgIslandView for the full picture. GG-CC1395: the face also carries eventId / onSale / totalTickets / the caller's seen stamp (the Events card + the Events button's green dot) */
     gk: gkFace, /* GG-1824D1: EL REY DORADO's compact face — { active, poolLeftNano, paidNano, mult, startsAt, endsAt }; the page's home card + fight chip render the LIVE pool from it, the owner panel reads the paid total off it */
@@ -19536,8 +19537,10 @@ async function tgPublic(p, s, xUrl) {
     ptsWin: TG_PTS_WIN, ptsKingWin: TG_PTS_KING_WIN,
     /* GG-B505E8: the Swamp Fund's public balance (whole Stars)
        + the next distribution instant — the fund's balance is
-       public in the game by Goliath's formulation. */
-    swamp: await tgSwampPublic(),
+       public in the game by Goliath's formulation. GG-6E6924:
+       the hoisted swampPub (same single read) — its milli
+       also rides the Dios face above as the backstop total. */
+    swamp: swampPub,
     /* GG-892BC4: the player's remaining WEEKLY withdrawal
        allowance (5 GRAM/week across both balances) —
        server-computed from the withdrawal records
@@ -19742,7 +19745,19 @@ async function tgLadderRows() {
    A distribution is recorded per week (tg:swamp:dist:<week>)
    with per-player paid flags, so an interrupted settle resumes
    exactly where it stopped and never pays a row twice; the
-   settle claim (tg:swamp:settle:<week>) elects one settler. */
+   settle claim (tg:swamp:settle:<week>) elects one settler.
+   GG-6E6924 (Goliath, owner order): THE WEEKLY DISTRIBUTION
+   IS RETIRED — TG_SWAMP_DISTRIBUTION_OFF below turns the
+   settle into bookkeeping only (the week is marked settled,
+   nobody is paid, the pot is never touched). The fund's
+   inflows keep accruing into the same ledger exactly as
+   before, but the pot is now the DIOS SAPO STARS BACKSTOP:
+   it only accumulates, and its live total rides the Dios
+   face (tgPublic's dios.backstopMilli) to the counter on
+   the golden cartel under the Dios Sapo. The distribution
+   machinery below is kept intact and dormant — flipping
+   the flag back re-arms it exactly as it was. */
+const TG_SWAMP_DISTRIBUTION_OFF = true;
 function tgSwampWeek(now) {
   const p = ffrEtParts(now);
   const sinceMon = (p.wd + 6) % 7; /* Mon=0 … Sun=6 */
@@ -20099,6 +20114,20 @@ async function tgSwampMaybeSettle(now) {
     const prev = tgSwampWeek(cur.start - 1);
     let led = await tgSwampLedger();
     if (led.settled === prev.id) return false;
+    /* GG-6E6924: distribution OFF (owner order) — the week
+       that just ended is marked settled with the same week
+       rollover a completed settle performs, but NOBODY is
+       paid: no dist record is built, no Stars balance is
+       credited, no winfeed row is posted, and led.milli is
+       never reduced here. The pot only grows (the backstop).
+       A dist record an interrupted pre-retirement settle may
+       have left behind stays untouched history. */
+    if (TG_SWAMP_DISTRIBUTION_OFF) {
+      led.settled = prev.id;
+      if (led.weekId !== cur.id) { led.weekId = cur.id; led.weekWdMilli = 0; led.weekEvoWdMilli = 0; led.weekPvpMilli = 0; }
+      await tgSwampSaveLedger(led);
+      return false;
+    }
     let dist = await tgSwampDistGet(prev.id);
     if (dist && dist.done) {
       led.settled = prev.id;
@@ -20237,14 +20266,22 @@ async function tgSwampMaybeSettle(now) {
     return false;
   }
 }
-/* The fund's public face for tgPublic: whole Stars only —
-   the balance is public by Goliath's formulation ("el saldo
-   del fondo se ve en el juego, público"). */
+/* The fund's public face for tgPublic: whole Stars for the
+   Ranking-view card, plus the raw milli (GG-6E6924: tgPublic
+   forwards it onto the Dios face as the backstop total the
+   Dios Sapo cartel counter renders — the counter shows
+   tenths of a Star, so whole Stars are not enough). The
+   balance is public by Goliath's formulation ("el saldo
+   del fondo se ve en el juego, público"). nextAt stays for
+   the surfaces that already read it; with the distribution
+   retired (GG-6E6924) it no longer promises a payout. */
 async function tgSwampPublic() {
   const led = await tgSwampLedger();
   const cur = tgSwampWeek(Date.now());
+  const milli = Math.max(0, Math.floor(Number(led.milli) || 0));
   return {
-    stars: Math.floor(Math.max(0, Math.floor(Number(led.milli) || 0)) / 1000),
+    stars: Math.floor(milli / 1000),
+    milli,
     nextAt: cur.next,
   };
 }
@@ -23005,7 +23042,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'peleaslim1-1';
+const TG_PVP_BUILD = 'diosrespaldo1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -27511,7 +27548,10 @@ export async function tgHandler(req, res) {
        the owner's panel — balance, this week's inflows by
        source, lifetime totals, the last distribution's detail
        and the next distribution instant. OWNER-ONLY, the same
-       validated-id gate as every owner action here. */
+       validated-id gate as every owner action here.
+       GG-6E6924: the payload also carries distributionOff so
+       the panel labels the pot as what it now is — the Dios
+       Sapo backstop — and stops promising a next payout. */
     if (action === 'tgSwampInfo') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       const led = await tgSwampLedger();
@@ -27524,6 +27564,7 @@ export async function tgHandler(req, res) {
       return res.status(200).json({
         ok: true, tg: true,
         fund: {
+          distributionOff: TG_SWAMP_DISTRIBUTION_OFF, /* GG-6E6924: true — the pot is the Dios Sapo backstop now; the panel renders no next-payout line */
           milli: Math.max(0, Math.floor(Number(led.milli) || 0)),
           stars: Math.floor(Math.max(0, Math.floor(Number(led.milli) || 0)) / 1000),
           weekId: cur.id, nextAt: cur.next,
@@ -31928,7 +31969,11 @@ export async function tgHandler(req, res) {
          tournament draw (above) has already taken its prize
          from. If THIS player received Stars, the record is
          reloaded so the same response carries the fresh
-         balance. A no-op in any ordinary week. */
+         balance. A no-op in any ordinary week. GG-6E6924:
+         the distribution is RETIRED (TG_SWAMP_DISTRIBUTION_OFF)
+         — the settle now only marks the week settled and the
+         pot accumulates as the Dios Sapo backstop, so this
+         call never pays anyone and never returns true. */
       if (await tgSwampMaybeSettle(Date.now())) {
         const pSw = await tgGetPlayer(uid);
         if (pSw) p = pSw;
