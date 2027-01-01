@@ -63,6 +63,14 @@
   .chain-pill{ display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; color:var(--text);
     background:rgba(255,255,255,.04); border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
   .chain-pill svg{ opacity:.9; }
+  .langwrap{ display:flex; align-items:center; gap:7px; font-size:12.5px; font-weight:700; color:var(--text);
+    background:rgba(255,255,255,.04); border:1px solid var(--line); border-radius:10px; padding:0 10px; min-height:37px; }
+  .langwrap .globe{ font-size:16px; line-height:1; }
+  .langwrap .lword{ white-space:nowrap; }
+  #langSel{ appearance:none; -webkit-appearance:none; background:transparent; border:0; outline:0; color:var(--text);
+    font:inherit; font-size:13px; font-weight:700; cursor:pointer; max-width:150px; }
+  #langSel option{ background:#0a1526; color:#eaf2ff; font-size:14px; }
+  .langwrap .chev{ color:var(--teal); font-size:12px; pointer-events:none; }
   .live-ind{ text-align:right; line-height:1.25; }
   .live-ind .li1{ display:flex; align-items:center; gap:7px; font-size:12px; font-weight:800; letter-spacing:.1em; color:var(--green); }
   .live-ind .li2{ font-size:11.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
@@ -74,6 +82,13 @@
   @keyframes pulseA{ 0%{box-shadow:0 0 0 0 rgba(255,176,46,.5)} 70%{box-shadow:0 0 0 8px rgba(255,176,46,0)} 100%{box-shadow:0 0 0 0 rgba(255,176,46,0)} }
   @media (max-width:1080px){ nav.main{ display:none; } }
   @media (max-width:620px){ .chain-pill{ display:none; } .brand .b2{ display:none; } }
+  @media (max-width:900px){
+    .top-right{ flex:1 1 100%; order:5; margin-left:0; }
+    .langwrap{ flex:1; min-height:52px; justify-content:center; }
+    .langwrap .globe{ font-size:20px; }
+    #langSel{ flex:1; max-width:none; font-size:16px; min-height:50px; text-align:center; }
+    #burn-card, #supply-card, #holders-card, #tokens{ scroll-margin-top:132px; }
+  }
 
   /* ---------- ticker ---------- */
   .ticker{ border-bottom:1px solid var(--line); background:rgba(6,12,24,.72); }
@@ -427,37 +442,43 @@
       <div class="b2">BY LUNC DEV STUDIO</div>
     </div>
     <nav class="main">
-      <a href="#top" class="on">Overview</a>
-      <a href="#tokens">Tokens</a>
-      <a href="#burn-card">Burns</a>
-      <a href="#supply-card">Supply</a>
-      <a href="#holders-card">Holders</a>
-      <a href="#tokens">Pools</a>
-      <a href="methodology.html">Methodology</a>
+      <a href="#top" class="on" data-i18n="nav_overview">Overview</a>
+      <a href="#tokens" data-i18n="nav_tokens">Tokens</a>
+      <a href="#burn-card" data-i18n="nav_burns">Burns</a>
+      <a href="#supply-card" data-i18n="nav_supply">Supply</a>
+      <a href="#holders-card" data-i18n="nav_holders">Holders</a>
+      <a href="#tokens" data-i18n="nav_pools">Pools</a>
+      <a href="methodology.html" data-i18n="nav_methodology">Methodology</a>
     </nav>
     <div class="top-right">
+      <div class="langwrap">
+        <span class="globe" aria-hidden="true">🌐</span>
+        <span class="lword" data-i18n="language_word">Language</span>
+        <select id="langSel" aria-label="Language"></select>
+        <span class="chev" aria-hidden="true">▾</span>
+      </div>
       <div class="chain-pill">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2 21 12 12 22 3 12 12 2Z" stroke="#19d3c5" stroke-width="1.8"/><path d="M12 7.5 16.5 12 12 16.5 7.5 12 12 7.5Z" fill="#19d3c5" opacity=".55"/></svg>
         Terra Classic
       </div>
       <div class="live-ind">
         <div class="li1"><span class="pulse-dot"></span><span id="liveWord">MAINNET LIVE</span></div>
-        <div class="li2">Block <span class="live-val" data-bind="block">31,972,389</span> · columbus-5</div>
+        <div class="li2"><span data-i18n="block_word">Block</span> <span class="live-val" data-bind="block">31,972,389</span> · columbus-5</div>
       </div>
     </div>
   </div>
   <div class="ticker">
     <div class="ticker-in">
-      <div class="tick-lab"><i></i>LIVE TICKER</div>
+      <div class="tick-lab"><i></i><span data-i18n="live_ticker">LIVE TICKER</span></div>
       <div class="tick"><span class="tk">LUNC</span><span class="tv">$<span class="live-val" data-bind="luncPrice">0.00003419</span><span class="chg dn live-val" data-bind="luncChg">▼ 5.57%</span></span></div>
       <div class="tick"><span class="tk">USTC</span><span class="tv">$<span class="live-val" data-bind="ustcPrice">0.002963</span><span class="chg dn live-val" data-bind="ustcChg">▼ 4.45%</span></span></div>
-      <div class="tick"><span class="tk">BLOCK HEIGHT</span><span class="tv live-val" data-bind="block">31,972,389</span></div>
-      <div class="tick"><span class="tk">LUNC SUPPLY</span><span class="tv live-val" data-bind="luncSupplyC">6.434T</span></div>
-      <div class="tick"><span class="tk">BONDED (STAKED)</span><span class="tv live-val" data-bind="bondedC">888.02B</span></div>
-      <div class="tick"><span class="tk">TOKENS TRACKED</span><span class="tv" id="tickTracked">2,183</span></div>
-      <div class="tick"><span class="tk">FULL AUDITS POSTED</span><span class="tv">30</span></div>
-      <div class="tick"><span class="tk">TOKEN LOGOS</span><span class="tv" id="tickLogos">462</span></div>
-      <div class="tick-src">CHAIN: PUBLIC LCD NODE · PRICES: GATE.IO</div>
+      <div class="tick"><span class="tk" data-i18n="tk_block">BLOCK HEIGHT</span><span class="tv live-val" data-bind="block">31,972,389</span></div>
+      <div class="tick"><span class="tk" data-i18n="tk_supply">LUNC SUPPLY</span><span class="tv live-val" data-bind="luncSupplyC">6.434T</span></div>
+      <div class="tick"><span class="tk" data-i18n="tk_bonded">BONDED (STAKED)</span><span class="tv live-val" data-bind="bondedC">888.02B</span></div>
+      <div class="tick"><span class="tk" data-i18n="tk_tracked">TOKENS TRACKED</span><span class="tv" id="tickTracked">2,183</span></div>
+      <div class="tick"><span class="tk" data-i18n="tk_audits">FULL AUDITS POSTED</span><span class="tv">30</span></div>
+      <div class="tick"><span class="tk" data-i18n="tk_logos">TOKEN LOGOS</span><span class="tv" id="tickLogos">462</span></div>
+      <div class="tick-src" data-i18n="tick_src">CHAIN: PUBLIC LCD NODE · PRICES: GATE.IO</div>
     </div>
   </div>
 </header>
@@ -466,8 +487,8 @@
 
   <div class="head-row">
     <div class="hl">
-      <h1>Terra Classic Tokens</h1>
-      <p class="lede">Supply, burns, holders and pool state read from the chain itself — plus a <b>full audit verdict on every audited token</b>, with the evidence one click away. Every CW20 token on the chain is listed; one that has not been through the audit yet is marked <b>NOT AUDITED</b> — unchecked, not unsafe. Every figure carries its as-of block or audit date. Nothing here is estimated.</p>
+      <h1 data-i18n="h1">Terra Classic Tokens</h1>
+      <p class="lede" data-i18n-html="lede_html">Supply, burns, holders and pool state read from the chain itself — plus a <b>full audit verdict on every audited token</b>, with the evidence one click away. Every CW20 token on the chain is listed; one that has not been through the audit yet is marked <b>NOT AUDITED</b> — unchecked, not unsafe. Every figure carries its as-of block or audit date. Nothing here is estimated.</p>
       <div class="fresh"><span class="fdot"></span><span id="freshText">Snapshot read on chain at block 31,972,389 · live refresh running</span></div>
     </div>
     <div class="searchbar">
@@ -475,23 +496,23 @@
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#8fa8c8" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
         <input id="q" type="text" placeholder="Search token, contract, wallet… e.g. MARZ, terra1…" autocomplete="off" spellcheck="false">
         <kbd>⌘K</kbd>
-        <button class="search-btn" id="searchBtn" type="button">SEARCH</button>
+        <button class="search-btn" id="searchBtn" type="button" data-i18n="search_btn">SEARCH</button>
       </label>
     </div>
   </div>
 
   <div class="chip-row" id="chipRow">
-    <button class="fchip on" data-f="all">All Tokens <span class="n">32</span></button>
-    <button class="fchip" data-f="approved">Approved <span class="n" id="nAp"></span></button>
-    <button class="fchip" data-f="risk">Risk Note <span class="n" id="nRk"></span></button>
-    <button class="fchip" data-f="not">Not Approved <span class="n" id="nNt"></span></button>
-    <button class="fchip" data-f="native">Native Coins <span class="n">2</span></button>
-    <button class="fchip" id="browseBtn" type="button">Browse all tokens <span class="n" id="nUni">2,183</span></button>
-    <button class="fchip" id="lpBtn" type="button" style="display:none">LP tokens <span class="n" id="nLp">736</span></button>
+    <button class="fchip on" data-f="all"><span data-i18n="chip_all">All Tokens</span> <span class="n">32</span></button>
+    <button class="fchip" data-f="approved"><span data-i18n="chip_approved">Approved</span> <span class="n" id="nAp"></span></button>
+    <button class="fchip" data-f="risk"><span data-i18n="chip_risk">Risk Note</span> <span class="n" id="nRk"></span></button>
+    <button class="fchip" data-f="not"><span data-i18n="chip_not">Not Approved</span> <span class="n" id="nNt"></span></button>
+    <button class="fchip" data-f="native"><span data-i18n="chip_native">Native Coins</span> <span class="n">2</span></button>
+    <button class="fchip" id="browseBtn" type="button"><span data-i18n="chip_browse">Browse all tokens</span> <span class="n" id="nUni">2,183</span></button>
+    <button class="fchip" id="lpBtn" type="button" style="display:none"><span data-i18n="chip_lp">LP tokens</span> <span class="n" id="nLp">736</span></button>
     <div class="chip-right">
       <a class="meth-link" href="methodology.html">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg>
-        How each check is defined
+        <span data-i18n="meth_link">How each check is defined</span>
       </a>
       <select class="sortsel" id="sortSel" aria-label="Sort tokens">
         <option value="pool">Sort: Pool Value</option>
@@ -505,29 +526,29 @@
   <div class="layout">
     <section class="panel glass" id="tokens">
       <div class="panel-head">
-        <span class="ph-dot"></span><span class="ph-t">TOKEN UNIVERSE</span>
+        <span class="ph-dot"></span><span class="ph-t" data-i18n="panel_title">TOKEN UNIVERSE</span>
         <span class="ph-m"><span id="visCount">32</span> <span id="phNote">tokens shown · Terra Classic (columbus-5) · click a row for the full audit</span></span>
       </div>
       <div class="tscroll">
         <div class="tgrid">
           <div class="thead">
-            <div>#</div><div>Token</div><div class="r">Live Price</div><div class="r">24h %</div>
-            <div class="r">Total Supply</div><div class="r">Amount Burned</div><div class="r">Burned %</div>
-            <div class="r">Holders</div><div class="r">Pool Value</div><div class="r">Trend</div><div>Status</div>
+            <div>#</div><div><span data-i18n="th_token">Token</span></div><div class="r"><span data-i18n="th_price">Live Price</span></div><div class="r"><span data-i18n="th_chg">24h %</span></div>
+            <div class="r"><span data-i18n="th_supply">Total Supply</span></div><div class="r"><span data-i18n="th_burned">Amount Burned</span></div><div class="r"><span data-i18n="th_burnpct">Burned %</span></div>
+            <div class="r"><span data-i18n="th_holders">Holders</span></div><div class="r"><span data-i18n="th_pool">Pool Value</span></div><div class="r"><span data-i18n="th_trend">Trend</span></div><div><span data-i18n="th_status">Status</span></div>
           </div>
           <div id="rows"></div>
           <div class="empty" id="empty">No token matches that search.</div>
           <div class="pager" id="pager" hidden>
-            <button class="pg-btn" id="pgPrev" type="button">← Prev</button>
+            <button class="pg-btn" id="pgPrev" type="button" data-i18n="pg_prev">← Prev</button>
             <span class="pg-info" id="pgInfo"></span>
-            <button class="pg-btn" id="pgNext" type="button">Next →</button>
+            <button class="pg-btn" id="pgNext" type="button" data-i18n="pg_next">Next →</button>
           </div>
           <div class="panel-foot">
-            <span><i class="lg-dot" style="background:var(--green); box-shadow:0 0 7px rgba(47,224,140,.8)"></i><b>APPROVED</b> — passed the full audit</span>
-            <span><i class="lg-dot" style="background:var(--amber); box-shadow:0 0 7px rgba(255,176,46,.8)"></i><b>RISK NOTE</b> — passed, with a stated risk in its detail</span>
-            <span><i class="lg-dot" style="background:var(--red); box-shadow:0 0 7px rgba(255,90,106,.8)"></i><b>NOT APPROVED</b> — failed on a proven on-chain finding</span>
-            <span><i class="lg-dot" style="background:#7db3f0; box-shadow:0 0 7px rgba(125,179,240,.8)"></i><b>NATIVE</b> — chain coin, live data only</span>
-            <span><i class="lg-dot" style="background:#8fa3ba; box-shadow:0 0 7px rgba(143,163,186,.6)"></i><b>NOT AUDITED</b> — listed from the chain registry, not yet through the audit — unchecked, not unsafe</span>
+            <span><i class="lg-dot" style="background:var(--green); box-shadow:0 0 7px rgba(47,224,140,.8)"></i><b data-i18n="st_approved">APPROVED</b> <span data-i18n="foot_approved">— passed the full audit</span></span>
+            <span><i class="lg-dot" style="background:var(--amber); box-shadow:0 0 7px rgba(255,176,46,.8)"></i><b data-i18n="st_risk">RISK NOTE</b> <span data-i18n="foot_risk">— passed, with a stated risk in its detail</span></span>
+            <span><i class="lg-dot" style="background:var(--red); box-shadow:0 0 7px rgba(255,90,106,.8)"></i><b data-i18n="st_not">NOT APPROVED</b> <span data-i18n="foot_not">— failed on a proven on-chain finding</span></span>
+            <span><i class="lg-dot" style="background:#7db3f0; box-shadow:0 0 7px rgba(125,179,240,.8)"></i><b data-i18n="st_native">NATIVE</b> <span data-i18n="foot_native">— chain coin, live data only</span></span>
+            <span><i class="lg-dot" style="background:#8fa3ba; box-shadow:0 0 7px rgba(143,163,186,.6)"></i><b data-i18n="st_unaudited">NOT AUDITED</b> <span data-i18n="foot_unaudited">— listed from the chain registry, not yet through the audit — unchecked, not unsafe</span></span>
           </div>
         </div>
       </div>
@@ -540,21 +561,21 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.9 1.8c.3-.4 1-.2 1.1.3.4 2.9 1.6 4.6 2.9 6.2 1.2 1.5 2.4 3.1 2.4 5.6A7.3 7.3 0 0 1 12 20.2a7.3 7.3 0 0 1-7.3-7.3c0-1.9.7-3.4 1.6-4.9.3.7.8 1.3 1.5 1.7-.2-2.3.6-4.9 2.3-6.6.9-1 1.9-1.6 2.8-1.3Z"/></svg>
           </div>
           <div>
-            <div class="rc-title">BURN RECORD</div>
-            <div class="rc-sub">Native LUNC + audited CW20 tokens</div>
+            <div class="rc-title" data-i18n="burn_title">BURN RECORD</div>
+            <div class="rc-sub" data-i18n="burn_sub">Native LUNC + audited CW20 tokens</div>
           </div>
-          <div class="rc-asof">AS OF BLOCK<br><span data-bind="block">31,972,389</span></div>
+          <div class="rc-asof"><span data-i18n="asof_block">AS OF BLOCK</span><br><span data-bind="block">31,972,389</span></div>
         </div>
         <div class="rc-big">
-          <div class="bl">LUNC total supply — falls with every burn</div>
+          <div class="bl" data-i18n="burn_bl">LUNC total supply — falls with every burn</div>
           <div class="bv"><span class="live-val" data-bind="luncSupplyFull" data-count="1">6,434,105,532,049</span> <span class="u">LUNC</span></div>
-          <div class="bs">Bonded (staked) <span class="live-val" data-bind="bondedFull">888,017,723,423</span> · Community pool <span class="live-val" data-bind="poolFull">9,939,221,226</span></div>
+          <div class="bs"><span data-i18n="bonded_staked">Bonded (staked)</span> <span class="live-val" data-bind="bondedFull">888,017,723,423</span> · <span data-i18n="community_pool">Community pool</span> <span class="live-val" data-bind="poolFull">9,939,221,226</span></div>
         </div>
-        <div class="rc-note">LUNC sent to the burn address is <b>destroyed by the chain itself</b> — the address is a burn-module account whose bank balance is <b>0 by design</b> (checked on chain at the block above). Burns therefore show up as supply going down, which is why this page tracks the supply line daily instead of a balance.</div>
+        <div class="rc-note" data-i18n-html="burn_note1_html">LUNC sent to the burn address is <b>destroyed by the chain itself</b> — the address is a burn-module account whose bank balance is <b>0 by design</b> (checked on chain at the block above). Burns therefore show up as supply going down, which is why this page tracks the supply line daily instead of a balance.</div>
         <div class="mini-bars" id="burnBars">
           <div class="mb-lab">Deepest burns among audited tokens</div>
         </div>
-        <div class="rc-note">Daily supply snapshots began <b>Jan 1, 2027</b>. The supply-reduction curve draws itself as real daily points collect — no estimated line is shown in the meantime.</div>
+        <div class="rc-note" data-i18n-html="burn_note2_html">Daily supply snapshots began <b>Jan 1, 2027</b>. The supply-reduction curve draws itself as real daily points collect — no estimated line is shown in the meantime.</div>
       </div>
 
       <div class="rcard glass" id="supply-card">
@@ -563,10 +584,10 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 22 8.5 12 14 2 8.5 12 3Z"/><path d="M2 13.5 12 19l10-5.5" opacity=".65"/><path d="M2 18.5 12 24 22 18.5" opacity=".35" transform="translate(0 -5)"/></svg>
           </div>
           <div>
-            <div class="rc-title">SUPPLY SPLIT</div>
-            <div class="rc-sub">LUNC · read live from chain</div>
+            <div class="rc-title" data-i18n="supply_title">SUPPLY SPLIT</div>
+            <div class="rc-sub" data-i18n="supply_sub">LUNC · read live from chain</div>
           </div>
-          <div class="rc-asof"><span style="color:var(--green)">●</span> LIVE<br><span data-bind="block">31,972,389</span></div>
+          <div class="rc-asof"><span style="color:var(--green)">●</span> <span data-i18n="live_small">LIVE</span><br><span data-bind="block">31,972,389</span></div>
         </div>
         <div class="donut-flex">
           <div class="donut-box">
@@ -581,17 +602,17 @@
             </svg>
             <div class="donut-center">
               <div class="dc-v live-val" data-bind="luncSupplyC">6.434T</div>
-              <div class="dc-l">TOTAL SUPPLY</div>
+              <div class="dc-l" data-i18n="total_supply_uc">TOTAL SUPPLY</div>
             </div>
           </div>
           <div class="legend">
-            <div class="leg-row"><span class="leg-dot" style="background:#19d3c5; box-shadow:0 0 7px rgba(25,211,197,.8)"></span><span class="ln">Bonded (staked)</span><span class="lv live-val" data-bind="bondedC">888.02B</span><span class="lp" id="pctBond">13.80%</span></div>
-            <div class="leg-row"><span class="leg-dot" style="background:#4a90e2; box-shadow:0 0 7px rgba(74,144,226,.8)"></span><span class="ln">Community pool</span><span class="lv live-val" data-bind="poolC">9.939B</span><span class="lp" id="pctPool">0.15%</span></div>
-            <div class="leg-row"><span class="leg-dot" style="background:#2a4a73"></span><span class="ln">In wallets &amp; pools</span><span class="lv live-val" data-bind="restC">5.536T</span><span class="lp" id="pctRest">86.04%</span></div>
-            <div class="leg-row"><span class="leg-dot" style="background:#19d3c5; opacity:.45"></span><span class="ln">USTC supply</span><span class="lv live-val" data-bind="ustcSupplyC">6.067B</span><span class="lp">USTC</span></div>
+            <div class="leg-row"><span class="leg-dot" style="background:#19d3c5; box-shadow:0 0 7px rgba(25,211,197,.8)"></span><span class="ln" data-i18n="bonded_staked">Bonded (staked)</span><span class="lv live-val" data-bind="bondedC">888.02B</span><span class="lp" id="pctBond">13.80%</span></div>
+            <div class="leg-row"><span class="leg-dot" style="background:#4a90e2; box-shadow:0 0 7px rgba(74,144,226,.8)"></span><span class="ln" data-i18n="community_pool">Community pool</span><span class="lv live-val" data-bind="poolC">9.939B</span><span class="lp" id="pctPool">0.15%</span></div>
+            <div class="leg-row"><span class="leg-dot" style="background:#2a4a73"></span><span class="ln" data-i18n="leg_wallets">In wallets &amp; pools</span><span class="lv live-val" data-bind="restC">5.536T</span><span class="lp" id="pctRest">86.04%</span></div>
+            <div class="leg-row"><span class="leg-dot" style="background:#19d3c5; opacity:.45"></span><span class="ln" data-i18n="leg_ustc">USTC supply</span><span class="lv live-val" data-bind="ustcSupplyC">6.067B</span><span class="lp">USTC</span></div>
           </div>
         </div>
-        <div class="rc-note">Split is computed from three live chain reads — total supply, the staking pool and the community pool — at the block shown. It re-reads itself while this page is open.</div>
+        <div class="rc-note" data-i18n="supply_note">Split is computed from three live chain reads — total supply, the staking pool and the community pool — at the block shown. It re-reads itself while this page is open.</div>
       </div>
 
       <div class="rcard glass" id="holders-card">
@@ -600,52 +621,53 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.4"/><path d="M3.5 19.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="17" cy="9" r="2.6"/><path d="M16 15.2c2.3.2 3.9 1.6 4.4 4.3"/></svg>
           </div>
           <div>
-            <div class="rc-title">HOLDER COUNTS</div>
-            <div class="rc-sub">Only audit-established counts</div>
+            <div class="rc-title" data-i18n="holders_title">HOLDER COUNTS</div>
+            <div class="rc-sub" data-i18n="holders_sub">Only audit-established counts</div>
           </div>
-          <div class="rc-asof">FROM FULL<br>AUDITS</div>
+          <div class="rc-asof" data-i18n-html="holders_asof_html">FROM FULL<br>AUDITS</div>
         </div>
-        <div class="hold-row"><div class="hold-rk">1</div><div><div class="hs">TERRA</div><div class="hn">Terraport · audited Jan 1, 2027</div></div><div class="hv">6,532<small>holders</small></div></div>
-        <div class="hold-row"><div class="hold-rk">2</div><div><div class="hs">TRIT</div><div class="hn">Terra Tritium · audited Jan 1, 2027</div></div><div class="hv">1,524<small>holders</small></div></div>
-        <div class="rc-note">A holder count is only published when a full audit has actually counted it. Chain-wide holder rankings need a complete balance indexer — rather than estimate them, this card stays short until the counts are real. Counts for the other listed tokens are in each token's audit detail.</div>
+        <div class="hold-row"><div class="hold-rk">1</div><div><div class="hs">TERRA</div><div class="hn">Terraport · <span data-i18n="audited_word">audited</span> Jan 1, 2027</div></div><div class="hv">6,532<small data-i18n="holders_word">holders</small></div></div>
+        <div class="hold-row"><div class="hold-rk">2</div><div><div class="hs">TRIT</div><div class="hn">Terra Tritium · <span data-i18n="audited_word">audited</span> Jan 1, 2027</div></div><div class="hv">1,524<small data-i18n="holders_word">holders</small></div></div>
+        <div class="rc-note" data-i18n="holders_note">A holder count is only published when a full audit has actually counted it. Chain-wide holder rankings need a complete balance indexer — rather than estimate them, this card stays short until the counts are real. Counts for the other listed tokens are in each token's audit detail.</div>
       </div>
     </aside>
   </div>
 
   <section class="how">
     <div class="card glass">
-      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#19d3c5" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>How a token gets audited</h3>
-      <p>The token's complete transaction history is crawled from creation to today — every transfer, burn, swap and liquidity event — and the supply is reconciled against the live chain. Nothing is taken from a project's own claims.</p>
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#19d3c5" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span data-i18n="how1_h">How a token gets audited</span></h3>
+      <p data-i18n="how1_p">The token's complete transaction history is crawled from creation to today — every transfer, burn, swap and liquidity event — and the supply is reconciled against the live chain. Nothing is taken from a project's own claims.</p>
     </div>
     <div class="card glass">
-      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ff5a6a" stroke-width="2.2" stroke-linecap="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3Z"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg>What fails a token</h3>
-      <p>Wrongdoing only: post-creation minting, hidden distribution of supply to project wallets, and grant or insider wallets dumping on buyers. Concentration, unlocked liquidity and unrenounced admins are flagged as risk notes — they are risks, not failures.</p>
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ff5a6a" stroke-width="2.2" stroke-linecap="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3Z"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg><span data-i18n="how2_h">What fails a token</span></h3>
+      <p data-i18n="how2_p">Wrongdoing only: post-creation minting, hidden distribution of supply to project wallets, and grant or insider wallets dumping on buyers. Concentration, unlocked liquidity and unrenounced admins are flagged as risk notes — they are risks, not failures.</p>
     </div>
     <div class="card glass">
-      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2fe08c" stroke-width="2.2" stroke-linecap="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg>Same scan, every project</h3>
-      <p>Every token gets the same checks and the result posts either way. Nobody gets a friendly pass and nobody gets singled out — the scan runs, and what it says is what goes on this page.</p>
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2fe08c" stroke-width="2.2" stroke-linecap="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg><span data-i18n="how3_h">Same scan, every project</span></h3>
+      <p data-i18n="how3_p">Every token gets the same checks and the result posts either way. Nobody gets a friendly pass and nobody gets singled out — the scan runs, and what it says is what goes on this page.</p>
     </div>
   </section>
 
   <div class="fine">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#19d3c5" stroke-width="2.2" stroke-linecap="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg>
-    <span>Results rest on full on-chain history analysis — <a href="methodology.html">read the methodology, every check is defined by the CW20 standard</a>. Always do your own research before trading.</span>
+    <span data-i18n-html="fine_html">Results rest on full on-chain history analysis — <a href="methodology.html">read the methodology, every check is defined by the CW20 standard</a>. Always do your own research before trading.</span>
   </div>
 </div>
 
 <footer class="statusbar">
   <div class="statusbar-in">
     <span class="ok"><i></i><span id="sysWord">All systems operational</span></span>
-    <span>Chain data: <b>terra-classic-lcd.publicnode.com</b></span>
-    <span>Block <b data-bind="block">31,972,389</b></span>
-    <span>Prices: <b>Gate.io</b></span>
+    <span><span data-i18n="foot_chain">Chain data:</span> <b>terra-classic-lcd.publicnode.com</b></span>
+    <span><span data-i18n="block_word">Block</span> <b data-bind="block">31,972,389</b></span>
+    <span><span data-i18n="foot_prices">Prices:</span> <b>Gate.io</b></span>
     <span class="right">
-      <span><b>CHAIN ANALYZER</b> · Built by LUNC Dev Studio</span>
-      <span>Not financial advice</span>
+      <span><b>CHAIN ANALYZER</b> · <span data-i18n="built_by">Built by</span> LUNC Dev Studio</span>
+      <span data-i18n="foot_nfa">Not financial advice</span>
     </span>
   </div>
 </footer>
 
+<script src="i18n.js"></script>
 <script>
 const TOKENS = [
   {
@@ -1044,10 +1066,10 @@ const META = {"block": "31972389", "blockTime": "2027-01-01T05:51:56.811119429Z"
 
 /* ================= rendering ================= */
 const STATUS = {
-  approved: { label: "APPROVED", cls: "g" },
-  risk:     { label: "RISK NOTE", cls: "a" },
-  not:      { label: "NOT APPROVED", cls: "r" },
-  native:   { label: "NATIVE", cls: "n" }
+  approved: { key: "st_approved", cls: "g" },
+  risk:     { key: "st_risk", cls: "a" },
+  not:      { key: "st_not", cls: "r" },
+  native:   { key: "st_native", cls: "n" }
 };
 const NATIVES = [
   { sym:"LUNC", sub:"Terra Classic", native:true, status:"native",
@@ -1116,46 +1138,45 @@ function rowData(){
   return [...natives, ...rest];
 }
 const TIERS = [
-  { k: "f", cls: "find", mark: "✕", head: "FINDINGS" },
-  { k: "r", cls: "risk", mark: "⚠", head: "RISK NOTES" },
-  { k: "p", cls: "pass", mark: "✓", head: "PASSED" }
+  { k: "f", cls: "find", mark: "✕", headKey: "tier_findings" },
+  { k: "r", cls: "risk", mark: "⚠", headKey: "tier_risknotes" },
+  { k: "p", cls: "pass", mark: "✓", headKey: "tier_passed" }
 ];
 function detailHTML(t){
   if (t.native){
-    const facts = t.facts.map(f => `<span class="chk">✓ ${esc(f)}</span>`).join("");
-    const src = t.sym === "LUNC"
-      ? "Live reads: bank module supply, staking pool, community pool — refreshed while this page is open."
-      : "Live reads: bank module supply — refreshed while this page is open. Price: Gate.io ticker, refreshed with the chain data.";
+    const factKeys = t.sym === "LUNC" ? ["nat_lunc_f1", "nat_lunc_f2", "nat_lunc_f3"] : ["nat_ustc_f1", "nat_ustc_f2"];
+    const facts = factKeys.map(k => `<span class="chk">✓ ${esc(tr(k))}</span>`).join("");
+    const src = t.sym === "LUNC" ? tr("nat_src_lunc") : tr("nat_src_ustc");
     return `<div class="d-strip">
-        <span>Supply <b>${full(t.L.supply)} ${t.sym}</b></span>
-        <span>Price <b>${fmtPrice(t.L.price) || "—"}</b></span>
+        <span>${tr("d_supply")} <b>${full(t.L.supply)} ${t.sym}</b></span>
+        <span>${tr("d_price")} <b>${fmtPrice(t.L.price) || "—"}</b></span>
         <span>24h <b>${t.L.chg > 0 ? "+" : ""}${t.L.chg}%</b></span>
       </div>
       <div class="d-checks">${facts}</div>
-      <div class="d-basis">${src} Native coins carry no audit verdict — the verdicts on this page belong to the audited CW20 tokens below.</div>`;
+      <div class="d-basis">${src} ${tr("nat_tail")}</div>`;
   }
   const L = t.L || {};
   const st = STATUS[t.status];
   const addr = t.addr
-    ? `<span>${esc(t.addr)}</span><button data-copy="${t.addr}">Copy</button><a class="d-ev" href="https://finder.terraclassic.community/mainnet/address/${t.addr}" target="_blank" rel="noopener">Evidence: chain record ↗</a>`
-    : `<span>Address not published</span>`;
+    ? `<span>${esc(t.addr)}</span><button data-copy="${t.addr}">${tr("copy_btn")}</button><a class="d-ev" href="https://finder.terraclassic.community/mainnet/address/${t.addr}" target="_blank" rel="noopener">${tr("evidence_link")}</a>`
+    : `<span>${tr("addr_unpub")}</span>`;
   const parts = [];
-  if (L.supply !== undefined) parts.push(`<span>Supply <b>${full(L.supply)} ${esc(t.sym)}</b> (live read, Jan 1, 2027)</span>`);
-  if (L.burned !== null && L.burned !== undefined) parts.push(`<span>Burned <b>${full(L.burned)} ${esc(t.sym)}</b></span>`);
-  if (L.holders) parts.push(`<span>Holders <b>${full(L.holders)}</b></span>`);
-  else if (t.holders) parts.push(`<span>Holders <b>${esc(t.holders)}</b></span>`);
-  if (t.created) parts.push(`<span>Created <b>${esc(t.created)}</b></span>`);
-  parts.push(`<span>Audited <b>${esc(t.date)}</b></span>`);
+  if (L.supply !== undefined) parts.push(`<span>${tr("d_supply")} <b>${full(L.supply)} ${esc(t.sym)}</b> (${tr("live_read")}, Jan 1, 2027)</span>`);
+  if (L.burned !== null && L.burned !== undefined) parts.push(`<span>${tr("d_burned")} <b>${full(L.burned)} ${esc(t.sym)}</b></span>`);
+  if (L.holders) parts.push(`<span>${tr("d_holders")} <b>${full(L.holders)}</b></span>`);
+  else if (t.holders) parts.push(`<span>${tr("d_holders")} <b>${esc(t.holders)}</b></span>`);
+  if (t.created) parts.push(`<span>${tr("d_created")} <b>${esc(t.created)}</b></span>`);
+  parts.push(`<span>${tr("d_audited")} <b>${esc(t.date)}</b></span>`);
   const checks = TIERS.map(g => {
     const items = (t.checks || []).filter(c => c.k === g.k);
     if (!items.length) return "";
-    return `<div class="d-tier ${g.cls}"><div class="d-tier-h">${g.head}</div><div class="d-checks">${items.map(c => `<span class="chk ${g.cls}">${g.mark} ${esc(c.t)}</span>`).join("")}</div></div>`;
+    return `<div class="d-tier ${g.cls}"><div class="d-tier-h">${tr(g.headKey)}</div><div class="d-checks">${items.map(c => `<span class="chk ${g.cls}">${g.mark} ${esc(c.t)}</span>`).join("")}</div></div>`;
   }).join("");
-  const legend = `<div class="d-legend"><b class="f">Findings</b> are proven on chain. <b class="r">Risk notes</b> describe what an admin can do — not what they did.</div>`;
-  const mkt = t.market ? `<div class="d-mkt ${t.marketDead ? "dead" : ""}"><b>MARKET</b> · ${esc(t.market)}</div>` : "";
+  const legend = `<div class="d-legend"><b class="f">${tr("lg_find")}</b> ${tr("lg_find_rest")} <b class="r">${tr("lg_risk")}</b> ${tr("lg_risk_rest")}</div>`;
+  const mkt = t.market ? `<div class="d-mkt ${t.marketDead ? "dead" : ""}"><b>${tr("d_market")}</b> · ${esc(t.market)}</div>` : "";
   const warn = t.warn ? `<div class="d-warn ${st.cls}">⚠ ${esc(t.warn)}</div>` : "";
-  const basis = L.poolBasis ? `<div class="d-basis">Price basis: ${esc(L.poolBasis)}. Pool value = both sides of that pool at this price. Audit figures are as of the audit date shown; supply was re-read live on Jan 1, 2027.</div>`
-    : `<div class="d-basis">No price is shown for this token: no main-pool reserves were established in its audit, and this page does not estimate prices. Audit figures are as of the audit date shown; supply was re-read live on Jan 1, 2027.</div>`;
+  const basis = L.poolBasis ? `<div class="d-basis">${tr("basis_price", { basis: esc(L.poolBasis) })}</div>`
+    : `<div class="d-basis">${tr("basis_none")}</div>`;
   return `<div class="d-addr">${addr}</div>
     ${legend}
     <div class="d-strip">${parts.join("")}</div>
@@ -1186,7 +1207,7 @@ function auditedRowHTML(t, i){
     <div class="r c-hold">${holders || `<span class="dash">—</span>`}</div>
     <div class="r c-pool">${pool || `<span class="dash">—</span>`}</div>
     <div class="r"><span class="dash">—</span></div>
-    <div><span class="chip ${st.cls}"><i></i>${st.label}</span></div>
+    <div><span class="chip ${st.cls}"><i></i>${tr(st.key)}</span></div>
   </div>
   <div class="tdetail ${openSym === t.sym ? "open" : ""}" data-detail="${esc(t.sym)}">${openSym === t.sym ? detailHTML(t) : ""}</div>`;
 }
@@ -1204,7 +1225,7 @@ function uniRowHTML(u, i){
   return `<div class="trow s-unaudited ${openAddr === u.addr ? "open" : ""}" data-addr="${u.addr}" style="animation-delay:${Math.min(i * 28, 560)}ms">
     <div class="rk">${i + 1}</div>
     <div class="tok">${uniAvatarHTML(u, false)}
-      <div style="min-width:0"><div class="sym">${esc(u.dsym)}${u.lp ? `<span class="lp-tag">LP</span>` : ""}</div><div class="sub">${esc(u.dsub)}</div></div></div>
+      <div style="min-width:0"><div class="sym">${esc(u.dsym)}${u.lp ? `<span class="lp-tag">LP</span>` : ""}</div><div class="sub">${esc(u.unnamed ? tr("unnamed_token") : u.dsub)}</div></div></div>
     <div class="r c-price">${dash}</div>
     <div class="r">${dash}</div>
     <div class="r c-sup">${sup || dash}</div>
@@ -1213,21 +1234,21 @@ function uniRowHTML(u, i){
     <div class="r c-hold">${dash}</div>
     <div class="r c-pool">${dash}</div>
     <div class="r">${dash}</div>
-    <div><span class="chip u"><i></i>NOT AUDITED</span></div>
+    <div><span class="chip u"><i></i>${tr("st_unaudited")}</span></div>
   </div>
   <div class="tdetail ${openAddr === u.addr ? "open" : ""}" data-detail-addr="${u.addr}">${openAddr === u.addr ? detailUniHTML(u) : ""}</div>`;
 }
 function detailUniHTML(u){
   const info = UNI_INFO[u.addr];
   let supplyLine;
-  if (!info) supplyLine = `<span>Supply <b>reading from chain…</b></span>`;
-  else if (info.err || info.supply === null || info.supply === undefined) supplyLine = `<span>Supply <b>could not be read from chain</b></span>`;
-  else supplyLine = `<span>Supply <b>${full(info.supply)} ${esc(info.symbol || u.sym || "")}</b> (live read, just now)</span>`;
+  if (!info) supplyLine = `<span>${tr("d_supply")} <b>${tr("uni_reading")}</b></span>`;
+  else if (info.err || info.supply === null || info.supply === undefined) supplyLine = `<span>${tr("d_supply")} <b>${tr("uni_err")}</b></span>`;
+  else supplyLine = `<span>${tr("d_supply")} <b>${full(info.supply)} ${esc(info.symbol || u.sym || "")}</b> (${tr("uni_live_now")})</span>`;
   const parts = [supplyLine];
-  if (u.decimals !== null && u.decimals !== undefined) parts.push(`<span>Decimals <b>${u.decimals}</b></span>`);
-  if (u.lp) parts.push(`<span>Type <b>Terraport LP token</b></span>`);
-  return `<div class="d-addr"><span>${esc(u.addr)}</span><button data-copy="${u.addr}">Copy</button><a class="d-ev" href="https://finder.terraclassic.community/mainnet/address/${u.addr}" target="_blank" rel="noopener">Evidence: chain record ↗</a></div>
-    <div class="d-uni">${uniAvatarHTML(u, true)}<div class="u-note"><b>This token has not been audited yet.</b> It is listed because it exists on chain — NOT AUDITED means unchecked, not unsafe. Audits are published token by token; until this one's turn comes, this page shows only what the chain itself reports.</div></div>
+  if (u.decimals !== null && u.decimals !== undefined) parts.push(`<span>${tr("d_decimals")} <b>${u.decimals}</b></span>`);
+  if (u.lp) parts.push(`<span>${tr("d_type")} <b>${tr("type_lp")}</b></span>`);
+  return `<div class="d-addr"><span>${esc(u.addr)}</span><button data-copy="${u.addr}">${tr("copy_btn")}</button><a class="d-ev" href="https://finder.terraclassic.community/mainnet/address/${u.addr}" target="_blank" rel="noopener">${tr("evidence_link")}</a></div>
+    <div class="d-uni">${uniAvatarHTML(u, true)}<div class="u-note">${tr("uni_note_html")}</div></div>
     <div class="d-strip">${parts.join("")}</div>`;
 }
 function dispKey(x){ return x.kind === "a" ? x.t.sym.toLowerCase() : (x.u.sym || x.u.name || x.u.addr).toLowerCase(); }
@@ -1274,34 +1295,34 @@ function render(){
     start = page * PAGE_SIZE;
     items = items.slice(start, start + PAGE_SIZE);
     pager.hidden = view.total <= PAGE_SIZE;
-    $("#pgInfo").textContent = `Page ${page + 1} of ${pages} · ${view.total.toLocaleString("en-US")} tokens`;
+    $("#pgInfo").textContent = tr("pg_info", { p: page + 1, pages, total: view.total.toLocaleString("en-US") });
     $("#pgPrev").disabled = page === 0;
     $("#pgNext").disabled = page >= pages - 1;
     $("#visCount").textContent = view.total ? `${start + 1}–${start + items.length}` : "0";
     $("#phNote").textContent = view.searching
-      ? `matching tokens · Terra Classic (columbus-5) · click a row for its detail`
-      : `of ${view.total.toLocaleString("en-US")} tokens tracked · 30 fully audited · click a row for its detail`;
+      ? tr("ph_matching")
+      : tr("ph_of", { total: view.total.toLocaleString("en-US") });
   } else {
     pager.hidden = true;
     $("#visCount").textContent = view.total;
-    $("#phNote").textContent = `tokens shown · Terra Classic (columbus-5) · click a row for the full audit`;
+    $("#phNote").textContent = tr("ph_shown");
   }
   const emptyEl = $("#empty");
   if (!items.length){
     emptyEl.style.display = "block";
     emptyEl.textContent = UNI_ERR
-      ? "The full token list could not be loaded — check your connection and reload the page. The audited tokens still work."
+      ? tr("empty_err")
       : (!UNI_READY && (mode === "all" || q))
-        ? "Loading the full token list…"
+        ? tr("empty_loading")
         : (!includeLP && q)
-          ? "No token matches that search. LP tokens are currently hidden — tap the LP tokens chip to include them."
-          : "No token matches that search.";
+          ? tr("empty_lp")
+          : tr("empty_default");
   } else emptyEl.style.display = "none";
   $("#rows").innerHTML = items.map((x, i) => x.kind === "a" ? auditedRowHTML(x.t, start + i) : uniRowHTML(x.u, start + i)).join("");
   $$("#rows [data-copy]").forEach(b => b.onclick = ev => {
     ev.stopPropagation();
     if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy);
-    b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1200);
+    b.textContent = tr("copied"); setTimeout(() => b.textContent = tr("copy_btn"), 1200);
   });
   $$("#rows .trow").forEach(r => r.onclick = () => {
     if (r.dataset.sym){
@@ -1328,7 +1349,7 @@ function render(){
 function renderBurnBars(){
   const items = TOKENS.map(t => ({ sym: t.sym, pct: burnedPct(t) }))
     .filter(x => x.pct !== null).sort((a,b) => b.pct - a.pct).slice(0, 5);
-  $("#burnBars").innerHTML = `<div class="mb-lab">Deepest burns among audited tokens</div>` + items.map(x =>
+  $("#burnBars").innerHTML = `<div class="mb-lab">${tr("burn_bars_lab")}</div>` + items.map(x =>
     `<div class="mb-row"><span class="ms">${esc(x.sym)}</span><span class="mb-track"><i style="width:0%"></i></span><span class="mp">${x.pct.toFixed(1)}%</span></div>`).join("");
   requestAnimationFrame(() => requestAnimationFrame(() => {
     $$("#burnBars .mb-track i").forEach((el, i) => el.style.width = items[i].pct + "%");
@@ -1406,7 +1427,8 @@ async function loadUniverse(){
         logo: u.logoUrl || null,
         lp: sym === "uLP" && name.toLowerCase() === "terraport liquidity token",
         dsym: sym || name || (u.address.slice(0, 10) + "…" + u.address.slice(-6)),
-        dsub
+        dsub,
+        unnamed: (!sym && !name)
       };
     });
     UNI_READY = true;
@@ -1453,7 +1475,7 @@ render(); renderBurnBars(); donut();
 const LCD = "https://terra-classic-lcd.publicnode.com";
 const state = { block: META.block, luncSupply: META.luncSupply, ustcSupply: META.ustcSupply,
   bonded: META.bonded, poolLunc: META.poolLunc, luncUsd: META.luncUsd, ustcUsd: META.ustcUsd,
-  luncChg: META.luncChg, ustcChg: META.ustcChg, lastOk: Date.now(), fails: 0, wsLive: false, lastFetch: 0 };
+  luncChg: META.luncChg, ustcChg: META.ustcChg, lastOk: Date.now(), fails: 0, wsLive: false, lastFetch: 0, fetched: false };
 const BURN_ADDR = "terra1sk06e3dyexuq4shw77y3dsv480xv42mq73anxu";
 
 function setBind(name, text){
@@ -1533,29 +1555,35 @@ async function fetchLive(){
     if (cp) state.poolLunc = Number(cp.amount) / 1e6;
     if (Array.isArray(gL) && gL[0]){ state.luncUsd = Number(gL[0].last); state.luncChg = Number(gL[0].change_percentage); }
     if (Array.isArray(gU) && gU[0]){ state.ustcUsd = Number(gU[0].last); state.ustcChg = Number(gU[0].change_percentage); }
-    state.lastOk = Date.now(); state.fails = 0;
+    state.lastOk = Date.now(); state.fails = 0; state.fetched = true;
     document.body.classList.remove("stale");
-    $("#sysWord").textContent = "All systems operational";
+    $("#sysWord").textContent = tr("sys_ok");
+    $("#liveWord").textContent = tr("live_word");
     paintLive();
   } catch (err) {
     state.fails++;
     if (state.fails >= 2){
       document.body.classList.add("stale");
-      $("#sysWord").textContent = "Feed interrupted — showing last good data";
-      $("#liveWord").textContent = "MAINNET · STALE";
+      $("#sysWord").textContent = tr("sys_stale");
+      $("#liveWord").textContent = tr("live_word_stale");
     }
     $$(".live-val").forEach(el => el.classList.add("on"));
   }
 }
 /* freshness readout */
-setInterval(() => {
-  const s = Math.round((Date.now() - state.lastOk) / 1000);
-  const el = $("#freshText");
-  if (document.body.classList.contains("stale"))
-    el.textContent = `Connection interrupted — showing data as of block ${Number(state.block).toLocaleString("en-US")} · retrying`;
-  else
-    el.textContent = s <= 2 ? "Live — chain data just refreshed" : `Live — updated ${s}s ago · block ${Number(state.block).toLocaleString("en-US")}`;
-}, 1000);
+function paintFresh(){
+  const el = $("#freshText"); if (!el) return;
+  const blk = Number(state.block).toLocaleString("en-US");
+  if (document.body.classList.contains("stale")){
+    el.textContent = tr("fresh_stale", { block: blk });
+  } else if (!state.fetched){
+    el.textContent = tr("fresh_snapshot", { block: Number(META.block).toLocaleString("en-US") });
+  } else {
+    const s = Math.round((Date.now() - state.lastOk) / 1000);
+    el.textContent = s <= 2 ? tr("fresh_now") : tr("fresh_ago", { s, block: blk });
+  }
+}
+setInterval(paintFresh, 1000);
 /* websocket heartbeat */
 let wsRetry = 0, pollTimer = null;
 function startWs(){
@@ -1595,6 +1623,26 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) fetc
 startWs();
 schedulePoll(30000);
 setTimeout(fetchLive, 600);
+
+/* ================= language (house i18n) ================= */
+function applyLang(){
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = tr(el.getAttribute("data-i18n")); });
+  document.querySelectorAll("[data-i18n-html]").forEach(el => { el.innerHTML = tr(el.getAttribute("data-i18n-html")); });
+  const qEl = $("#q"); if (qEl) qEl.placeholder = tr("search_ph");
+  const lsel = $("#langSel"); if (lsel) lsel.setAttribute("aria-label", tr("language_word"));
+  const ssel = $("#sortSel");
+  if (ssel){
+    ssel.setAttribute("aria-label", tr("sort_aria"));
+    const sk = { pool: "sort_pool", supply: "sort_supply", burned: "sort_burned", sym: "sort_name" };
+    ssel.querySelectorAll("option").forEach(o => { if (sk[o.value]) o.textContent = tr(sk[o.value]); });
+  }
+  const stale = document.body.classList.contains("stale");
+  $("#liveWord").textContent = stale ? tr("live_word_stale") : tr("live_word");
+  $("#sysWord").textContent = stale ? tr("sys_stale") : tr("sys_ok");
+  paintFresh();
+  render(); renderBurnBars();
+}
+caInitLang(applyLang);
 </script>
 </body>
 </html>
