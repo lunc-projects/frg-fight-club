@@ -358,6 +358,33 @@
   .hold-row .hv{ font-weight:750; font-variant-numeric:tabular-nums; font-size:13px; text-align:right; }
   .hold-row .hv small{ display:block; color:var(--muted2); font-weight:600; font-size:10.5px; }
 
+  /* ---------- layout fix (Jan 1): card loading states + collapsible method notes ----------
+     A live card never sits on screen as a wall of dashes: while its first
+     read is in flight it shows one compact loading line, and its value
+     body stays hidden until the first successful read paints it. A failed
+     refresh never re-hides the body, so the last good values stay up.
+     Long explainer text lives behind a "How this works" button, closed by
+     default; the toggle is one delegated handler on [data-how]. */
+  .card-load{ position:relative; z-index:1; display:flex; align-items:center; gap:9px; margin-top:13px;
+    font-size:12.5px; color:var(--muted); }
+  .card-load .pl-dot{ width:8px; height:8px; border-radius:50%; background:var(--teal); flex:0 0 auto;
+    box-shadow:0 0 9px rgba(25,211,197,.8); animation:plpulse 1.25s ease-in-out infinite; }
+  @keyframes plpulse{ 0%,100%{ opacity:.3; transform:scale(.8); } 50%{ opacity:1; transform:scale(1.2); } }
+  .live-body[hidden], .card-gauge[hidden], .b24-meta[hidden]{ display:none; }
+  .how-btn{ position:relative; z-index:1; margin-top:12px; cursor:pointer; display:inline-flex; align-items:center; gap:7px;
+    background:rgba(255,255,255,.04); color:var(--muted); border:1px solid var(--line); border-radius:9px;
+    font-size:12px; font-weight:700; font-family:var(--sans); padding:6px 13px; }
+  .how-btn:hover{ color:var(--teal); border-color:rgba(25,211,197,.5); }
+  .how-btn .chev{ font-size:10px; transition:transform .25s ease; }
+  .how-btn[aria-expanded="true"] .chev{ transform:rotate(180deg); }
+  .how-body{ display:none; }
+  .how-body.open{ display:block; animation:rowin .3s both; }
+  .sec-how{ padding:0 16px 12px; }
+  .sec-how .how-btn{ margin-top:2px; }
+  .sec-how .how-body .sec-note{ border-top:0; padding:10px 0 0; }
+  .sec-load{ animation:secpulse 1.6s ease-in-out infinite; }
+  @keyframes secpulse{ 0%,100%{ opacity:.45; } 50%{ opacity:1; } }
+
   /* live value ghost-focus + change flash (bench) */
   .live-val{ opacity:.55; filter:blur(1.2px); transition:opacity .6s ease, filter .6s ease; }
   .live-val.on{ opacity:1; filter:none; }
@@ -743,7 +770,7 @@
   </div>
 
   <div class="chip-row" id="chipRow">
-    <button class="fchip on" data-f="all"><span data-i18n="chip_all">All Tokens</span> <span class="n">32</span></button>
+    <button class="fchip on" data-f="all"><span data-i18n="chip_all">All Tokens</span> <span class="n" id="nAll">54</span></button>
     <button class="fchip" data-f="approved"><span data-i18n="chip_approved">Approved</span> <span class="n" id="nAp"></span></button>
     <button class="fchip" data-f="risk"><span data-i18n="chip_risk">Risk Note</span> <span class="n" id="nRk"></span></button>
     <button class="fchip" data-f="not"><span data-i18n="chip_not">Not Approved</span> <span class="n" id="nNt"></span></button>
@@ -768,7 +795,7 @@
     <section class="panel glass" id="tokens">
       <div class="panel-head">
         <span class="ph-dot"></span><span class="ph-t" data-i18n="panel_title">TOKEN UNIVERSE</span>
-        <span class="ph-m"><span id="visCount">32</span> <span id="phNote">tokens shown · Terra Classic (columbus-5) · click a row for the full audit</span></span>
+        <span class="ph-m"><span id="visCount">56</span> <span id="phNote">tokens shown · Terra Classic (columbus-5) · click a row for the full audit</span></span>
       </div>
       <div class="tscroll">
         <div class="tgrid">
@@ -812,29 +839,32 @@
           <div class="bv"><span class="live-val" data-bind="luncSupplyFull" data-count="1">6,434,105,532,049</span> <span class="u">LUNC</span></div>
           <div class="bs"><span data-i18n="bonded_staked">Bonded (staked)</span> <span class="live-val" data-bind="bondedFull">888,017,723,423</span> · <span data-i18n="community_pool">Community pool</span> <span class="live-val" data-bind="poolFull">9,939,221,226</span></div>
         </div>
-        <div class="rc-note" data-i18n-html="burn_note1_html">LUNC sent to the burn address is <b>destroyed by the chain itself</b> — the address is a burn-module account whose bank balance is <b>0 by design</b> (checked on chain at the block above). Burns therefore show up as supply going down, which is why this page tracks the supply line daily instead of a balance.</div>
-
         <div class="gauge-pair">
           <div class="card-gauge" id="burnGauge">
             <svg width="76" height="46" viewBox="0 0 120 68" aria-hidden="true"><path d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="10" stroke-linecap="round"/><path id="burnArc" d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="#ffa02e" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 150.8"/></svg>
             <div class="cg-t"><span class="cg-v" id="burnGaugeVal">—</span><span class="cg-l" id="burnGaugeLab"></span></div>
           </div>
-          <div class="card-gauge" id="burn24Gauge">
+          <div class="card-gauge" id="burn24Gauge" hidden>
             <svg width="76" height="46" viewBox="0 0 120 68" aria-hidden="true"><path d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="10" stroke-linecap="round"/><path id="burn24Arc" d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="#ffa02e" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 150.8"/></svg>
             <div class="cg-t"><span class="cg-v" id="burn24Val">—</span><span class="cg-l" data-i18n="burn24_lab">LUNC burned · last 24 hours</span></div>
           </div>
         </div>
-        <div class="b24-meta">
+        <div class="card-load" id="burn24Load"><span class="pl-dot"></span><span data-i18n="sec_loading">Reading from the chain…</span></div>
+        <div class="b24-meta" id="burn24Meta" hidden>
           <div class="bs" id="burn24Window">—</div>
           <div class="bs"><span data-i18n="burn24_taxlab">Via the burn tax:</span> <span id="burn24Tax">—</span></div>
           <div class="bs"><span data-i18n="burn24_direct">Sent straight to the burn address:</span> <span id="burn24Direct">—</span></div>
         </div>
-        <div class="rc-note" data-i18n="burn24_scale">Gauge scale 0–150,000,000 LUNC per 24 hours.</div>
-        <div class="rc-note" data-i18n="burn24_note">Counted from the transactions themselves over the trailing 24 hours of chain time — the same count as the Burn Velocity card, over a full day. If a complete window cannot be read, the gauge keeps its last complete reading with its window shown; a partial count is never presented as a full day.</div>
         <div class="mini-bars" id="burnBars">
           <div class="mb-lab">Deepest burns among audited tokens</div>
         </div>
+        <button class="how-btn" type="button" data-how aria-expanded="false"><span data-i18n="how_btn">How this works</span><span class="chev">▾</span></button>
+        <div class="how-body">
+        <div class="rc-note" data-i18n-html="burn_note1_html">LUNC sent to the burn address is <b>destroyed by the chain itself</b> — the address is a burn-module account whose bank balance is <b>0 by design</b> (checked on chain at the block above). Burns therefore show up as supply going down, which is why this page tracks the supply line daily instead of a balance.</div>
+        <div class="rc-note" data-i18n="burn24_scale">Gauge scale 0–150,000,000 LUNC per 24 hours.</div>
+        <div class="rc-note" data-i18n="burn24_note">Counted from the transactions themselves over the trailing 24 hours of chain time — the same count as the Burn Velocity card, over a full day. If a complete window cannot be read, the gauge keeps its last complete reading with its window shown; a partial count is never presented as a full day.</div>
         <div class="rc-note" data-i18n-html="burn_note2_html">Daily supply snapshots began <b>Jan 1, 2027</b>. The supply-reduction curve draws itself as real daily points collect — no estimated line is shown in the meantime.</div>
+        </div>
       </div>
 
       <div class="rcard glass" id="velocity-card">
@@ -846,8 +876,10 @@
             <div class="rc-title" data-i18n="vel_title">BURN VELOCITY</div>
             <div class="rc-sub" data-i18n="vel_sub">The burn tax, counted from the transactions</div>
           </div>
-          <div class="rc-asof"><span data-i18n="asof_block">AS OF BLOCK</span><br><span id="velBlock">—</span></div>
+          <div class="rc-asof"><span data-i18n="asof_block">AS OF BLOCK</span><br><span id="velBlock"></span></div>
         </div>
+        <div class="card-load" id="velLoad"><span class="pl-dot"></span><span data-i18n="sec_loading">Reading from the chain…</span></div>
+        <div class="live-body" id="velBody" hidden>
         <div class="rc-big">
           <div class="bl" data-i18n="vel_tax_lab">LUNC burned via the burn tax in the window</div>
           <div class="bv"><span id="velTax">—</span> <span class="u">LUNC</span></div>
@@ -858,8 +890,12 @@
           <svg width="76" height="46" viewBox="0 0 120 68" aria-hidden="true"><path d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="10" stroke-linecap="round"/><path id="velArc" d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="#ffa02e" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 150.8"/></svg>
           <div class="cg-t"><span class="cg-v" id="velRate">—</span><span class="cg-l" data-i18n="vel_rate_lab">LUNC PER HOUR AT THE WINDOW'S RATE</span></div>
         </div>
+        </div>
+        <button class="how-btn" type="button" data-how aria-expanded="false"><span data-i18n="how_btn">How this works</span><span class="chev">▾</span></button>
+        <div class="how-body">
         <div class="rc-note" data-i18n="vel_scale">Gauge scale 0–5,000,000 LUNC per hour.</div>
         <div class="rc-note" data-i18n="vel_note">Every taxed transfer pays the chain's 1.5% burn tax inside its transaction fee, and the chain sends 80% of the tax to the burn address in the same transaction. This card adds up those transfers over the last 1,000 blocks, counted from the transactions themselves — the method was checked against the 1.5% rate on real transfers. The per-hour line is the window count divided by the window's length; it moves as the window moves.</div>
+        </div>
       </div>
 
       <div class="rcard glass" id="supply-card">
@@ -900,7 +936,10 @@
             <svg width="76" height="46" viewBox="0 0 120 68" aria-hidden="true"><path d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="10" stroke-linecap="round"/><path id="bondArc" d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="#19d3c5" stroke-width="10" stroke-linecap="round" stroke-dasharray="20.8 150.8"/></svg>
             <div class="cg-t"><span class="cg-v" id="bondGaugeVal">13.80%</span><span class="cg-l" data-i18n="bonded_staked">Bonded (staked)</span></div>
           </div>
+        <button class="how-btn" type="button" data-how aria-expanded="false"><span data-i18n="how_btn">How this works</span><span class="chev">▾</span></button>
+        <div class="how-body">
         <div class="rc-note" data-i18n="supply_note">Split is computed from three live chain reads — total supply, the staking pool and the community pool — at the block shown. It re-reads itself while this page is open.</div>
+        </div>
       </div>
 
       <div class="rcard glass" id="holders-card">
@@ -918,7 +957,10 @@
         <div class="hold-row"><div class="hold-rk">1</div><div><div class="hs">TERRA</div><div class="hn">Terraport · <span data-i18n="audited_word">audited</span> Jan 1, 2027</div></div><div class="hv">6,532<small data-i18n="holders_word">holders</small></div></div>
         <div class="hold-row"><div class="hold-rk">2</div><div><div class="hs">TRIT</div><div class="hn">Terra Tritium · <span data-i18n="audited_word">audited</span> Jan 1, 2027</div></div><div class="hv">1,524<small data-i18n="holders_word">holders</small></div></div>
         </div>
+        <button class="how-btn" type="button" data-how aria-expanded="false"><span data-i18n="how_btn">How this works</span><span class="chev">▾</span></button>
+        <div class="how-body">
         <div class="rc-note" data-i18n="holders_note">A holder count is only published when a full audit has actually counted it. Chain-wide holder rankings need a complete balance indexer — rather than estimate them, this card stays short until the counts are real. Counts for the other listed tokens are in each token's audit detail.</div>
+        </div>
       </div>
       <div class="rcard glass" id="burns-card">
         <div class="rc-head">
@@ -932,7 +974,10 @@
         </div>
         <div class="b-lunc"><span data-i18n="burns_lunc">Native LUNC burns reduce the supply itself — that falling line is tracked in the Burn Record card above.</span> <b class="live-val" data-bind="luncSupplyC">6.434T</b></div>
         <div class="b-list" id="burnRows"></div>
+        <button class="how-btn" type="button" data-how aria-expanded="false"><span data-i18n="how_btn">How this works</span><span class="chev">▾</span></button>
+        <div class="how-body">
         <div class="rc-note" data-i18n="burns_note">Burn transactions recorded in the token audits and their chain crawls — newest first, at most two per token. A recorded set, not a live stream; every entry carries its date and a link to the transaction.</div>
+        </div>
       </div>
     </aside>
   </div>
@@ -959,7 +1004,7 @@
         <div id="valRows"><div class="sec-load" data-i18n="sec_loading">Reading from the chain…</div></div>
       </div>
     </div>
-    <div class="sec-note" data-i18n="val_note">Voting power is a validator's share of all bonded (staked) LUNC. Self-bond is the operator's own delegation as a share of their validator's total stake — the operator's own money on the line. Every row is read the same way, straight from the staking module, and the section re-reads itself while this page is open.</div>
+    <div class="sec-how"><button class="how-btn" type="button" data-how aria-expanded="false"><span data-i18n="how_btn">How this works</span><span class="chev">▾</span></button><div class="how-body"><div class="sec-note" data-i18n="val_note">Voting power is a validator's share of all bonded (staked) LUNC. Self-bond is the operator's own delegation as a share of their validator's total stake — the operator's own money on the line. Every row is read the same way, straight from the staking module, and the section re-reads itself while this page is open.</div></div></div>
     <div class="sec-fresh"><span class="fdot"></span><span id="valFresh"></span></div>
   </section>
 
@@ -969,7 +1014,7 @@
       <span class="ph-m" id="govMeta"></span>
     </div>
     <div class="g-wrap" id="govBody"><div class="sec-load" data-i18n="sec_loading">Reading from the chain…</div></div>
-    <div class="sec-note" data-i18n="gov_note">Tallies are read live from the governance module. The trajectory line applies the chain's own pass rules to the current tally — quorum of bonded stake, Yes above the threshold of non-abstain votes, veto at or under its limit. That is arithmetic on the current tally, not a prediction.</div>
+    <div class="sec-how"><button class="how-btn" type="button" data-how aria-expanded="false"><span data-i18n="how_btn">How this works</span><span class="chev">▾</span></button><div class="how-body"><div class="sec-note" data-i18n="gov_note">Tallies are read live from the governance module. The trajectory line applies the chain's own pass rules to the current tally — quorum of bonded stake, Yes above the threshold of non-abstain votes, veto at or under its limit. That is arithmetic on the current tally, not a prediction.</div></div></div>
     <div class="sec-fresh"><span class="fdot"></span><span id="govFresh"></span></div>
   </section>
 
@@ -979,7 +1024,7 @@
       <span class="ph-m" id="whaleMeta"></span>
     </div>
     <div class="w-wrap" id="whaleBody"><div class="sec-load" data-i18n="sec_loading">Reading from the chain…</div></div>
-    <div class="sec-note" data-i18n="whale_note">Bank sends of 50,000,000 LUNC or 100,000 USTC or more, from the chain's transaction records. The scan reads the most recent 2,000 blocks when the page opens and keeps up while the page stays open — only what it has actually read is shown. A tag appears only where this page's own records identify the receiving address; an untagged address is simply one the records do not name.</div>
+    <div class="sec-how"><button class="how-btn" type="button" data-how aria-expanded="false"><span data-i18n="how_btn">How this works</span><span class="chev">▾</span></button><div class="how-body"><div class="sec-note" data-i18n="whale_note">Bank sends of 50,000,000 LUNC or 100,000 USTC or more, from the chain's transaction records. The scan reads the most recent 2,000 blocks when the page opens and keeps up while the page stays open — only what it has actually read is shown. A tag appears only where this page's own records identify the receiving address; an untagged address is simply one the records do not name.</div></div></div>
     <div class="sec-fresh"><span class="fdot"></span><span id="whaleFresh"></span></div>
   </section>
 
@@ -989,8 +1034,8 @@
       <span class="ph-m" id="exchMeta"></span>
     </div>
     <div class="x-wrap" id="exchBody"><div class="sec-load" data-i18n="sec_loading">Reading from the chain…</div></div>
-    <div class="sec-note" data-i18n="exch_note">These are known exchange wallets — addresses an exchange itself, or the chain's governance, has publicly tied to an exchange. They are not all of any exchange's wallets: no exchange publishes a complete list, and no total exchange holding is claimed. If an exchange's wallets cannot be verified to this standard, they are not listed.</div>
-    <div class="sec-note" data-i18n="exch_tier_def" style="border-top:0; padding-top:0;">Confirmed — named in the exchange's own announcement or in the chain's governance-run registry. Probable — strong on-chain evidence, no official naming.</div>
+    <div class="sec-how"><button class="how-btn" type="button" data-how aria-expanded="false"><span data-i18n="how_btn">How this works</span><span class="chev">▾</span></button><div class="how-body"><div class="sec-note" data-i18n="exch_note">These are known exchange wallets — addresses an exchange itself, or the chain's governance, has publicly tied to an exchange. They are not all of any exchange's wallets: no exchange publishes a complete list, and no total exchange holding is claimed. If an exchange's wallets cannot be verified to this standard, they are not listed.</div>
+    <div class="sec-note" data-i18n="exch_tier_def">Confirmed — named in the exchange's own announcement or in the chain's governance-run registry. Probable — strong on-chain evidence, no official naming.</div></div></div>
     <div class="sec-fresh"><span class="fdot"></span><span id="exchFresh"></span></div>
   </section>
 
@@ -2050,7 +2095,7 @@ function render(){
     $("#visCount").textContent = view.total ? `${start + 1}–${start + items.length}` : "0";
     $("#phNote").textContent = view.searching
       ? tr("ph_matching")
-      : tr("ph_of", { total: view.total.toLocaleString("en-US") });
+      : tr("ph_of", { total: view.total.toLocaleString("en-US"), audited: TOKENS.length });
   } else {
     pager.hidden = true;
     $("#visCount").textContent = view.total;
@@ -2133,6 +2178,16 @@ document.addEventListener("click", e => {
   if (blk) blk.classList.toggle("expanded", expandedTop.has(s));
   b.textContent = tr(expandedTop.has(s) ? "th_less" : "th_view_all");
 });
+/* "How this works" toggles: the button sits immediately before its
+   .how-body; one delegated handler drives every card and section. */
+document.addEventListener("click", e => {
+  const b = e.target.closest ? e.target.closest("[data-how]") : null;
+  if (!b) return;
+  const body = b.nextElementSibling;
+  if (!body || !body.classList.contains("how-body")) return;
+  const open = body.classList.toggle("open");
+  b.setAttribute("aria-expanded", open ? "true" : "false");
+});
 
 function renderBurnBars(){
   const items = TOKENS.map(t => ({ sym: t.sym, pct: burnedPct(t) }))
@@ -2163,13 +2218,18 @@ function donut(){
   $("#pctRest").textContent = (rest / total * 100).toFixed(2) + "%";
 }
 
-/* counts in filter chips */
+/* counts in filter chips — all four read from the same TOKENS array the
+   table renders, so a chip can never disagree with the rows under it */
+$("#nAll").textContent = TOKENS.length;
 $("#nAp").textContent = TOKENS.filter(t => t.status === "approved").length;
 $("#nRk").textContent = TOKENS.filter(t => t.status === "risk").length;
 $("#nNt").textContent = TOKENS.filter(t => t.status === "not").length;
-$$("#chipRow .fchip").forEach(c => c.onclick = () => {
+$$("#chipRow .fchip[data-f]").forEach(c => c.onclick = () => {
   $$("#chipRow .fchip").forEach(x => x.classList.remove("on"));
-  c.classList.add("on"); filter = c.dataset.f; render();
+  /* a filter chip always means the audited table: if the reader is in the
+     browse-all view, tapping one brings the audited table back instead of
+     leaving them in the universe pager with the filter applied there */
+  c.classList.add("on"); filter = c.dataset.f; mode = "audited"; render();
 });
 $("#sortSel").onchange = e => { sortBy = e.target.value; render(); };
 $("#q").addEventListener("input", render);
@@ -2705,6 +2765,11 @@ async function fetchBurnVelocity(){
 }
 function renderVelocity(){
   const d = vel.data; if (!d) return;
+  /* first successful read: swap the loading line for the value body.
+     This only ever runs on success, so a failed refresh can never
+     re-hide the body — the last good values stay on screen. */
+  const vl = $("#velLoad"); if (vl) vl.style.display = "none";
+  const vb = $("#velBody"); if (vb) vb.hidden = false;
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   set("#velBlock", Number(d.to).toLocaleString("en-US"));
   set("#velTax", full(Math.round(d.tax)));
@@ -2800,6 +2865,12 @@ async function fetchBurn24(){
 }
 function renderBurn24(){
   const d = burn24.data; if (!d) return;
+  /* first complete read: swap the loading line for the gauge + figures.
+     Runs only on a verified-complete window, so a failed or partial
+     refresh leaves the last complete reading untouched. */
+  const bl = $("#burn24Load"); if (bl) bl.style.display = "none";
+  const bg = $("#burn24Gauge"); if (bg) bg.hidden = false;
+  const bm = $("#burn24Meta"); if (bm) bm.hidden = false;
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   set("#burn24Val", compact(d.total) || "—");
   set("#burn24Tax", full(Math.round(d.tax)) + " LUNC");
