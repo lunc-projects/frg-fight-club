@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.166';
+window.GAME_VERSION = '1.0.167';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5840,7 +5840,8 @@ function ffCosmFrameDraw(){
    frog joins the clásica. The mount is now keyed by animated
    fighter: ffAnimFighter() maps the player's game class onto a
    frame set — 'green' (the classic class) -> 'clasica', 'cosmo'
-   (the Cosmonaut: helmet, suit, pack) -> 'orbit' — the stamp on
+   (the Cosmonaut: helmet, suit, pack) -> 'orbit', 'warrior'
+   (the armored sword frog) -> 'espada' (GG-A202D1) — the stamp on
    G.p records the key (G.p.animKey), FFA loads that set from
    anim/<key>/ and the draw only ever uses the set whose key
    matches the stamp. Each set draws on its OWN manifest canvas
@@ -6664,6 +6665,9 @@ function ffAnimEvoColor(){
 /* GG-7D4BAF: game class -> animated fighter key. 'green' is
    the classic class (the lab's clásica); 'cosmo' — the
    Cosmonaut, helmet/suit/pack — is the lab's orbital frog.
+   GG-A202D1: 'warrior' — the armored sword frog of
+   newfrog-fight/warrior.webp, the very character the lab's
+   espada set was keyed from — is the lab's espada.
    Every other class, and every exclusion ffAnimPlayerClass
    still applies (a per-token art cutout, the ugly placeholder,
    a ready evolution whose color cannot be resolved), stays
@@ -6674,6 +6678,7 @@ function ffAnimFighter(){
   const cls = ffAnimPlayerClass();
   if (cls === 'green') return 'clasica';
   if (cls === 'cosmo') return 'orbit';
+  if (cls === 'warrior') return 'espada';
   return null;
 }
 /* GG-55CEB7: the one blit every animated frame of the
@@ -7237,7 +7242,8 @@ function startMatchGo(idx, fresh){
      point is the ladder/King one (ghost/sparring/PvP never enter
      through startMatchGo), and the stamp records WHICH animated
      fighter the player's class maps to ('clasica' for the classic
-     green class, 'orbit' for the cosmo class, nothing otherwise).
+     green class, 'orbit' for the cosmo class, 'espada' for the
+     warrior class — GG-A202D1, nothing otherwise).
      The frame load warms now; until it lands (or if it ever
      fails) the renderers below draw as they always have.
      GG-55CEB7: the stamp also records the fighter's evolution
@@ -11640,7 +11646,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'marcohielo1-1';
+const PVP_BUILD = 'espadaprod1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
