@@ -20275,6 +20275,18 @@ async function tgSwampMaybeSettle(now) {
    del fondo se ve en el juego, público"). nextAt stays for
    the surfaces that already read it; with the distribution
    retired (GG-6E6924) it no longer promises a payout. */
+/* GG-2B77DB: the owner toggle for the public Swamp Fund
+   card — stored apart from the ledger (tg:swampui) so the
+   money record is never touched by a display switch.
+   Missing or unreadable = ON (the card has always shown). */
+async function tgSwampCardOn() {
+  try {
+    const out = await packPipeline([['GET', tgKey('swampui')]]);
+    const raw = out && out[0] && out[0].result;
+    if (raw) { const ui = JSON.parse(raw); if (ui && ui.cardOn === false) return false; }
+  } catch (e) { /* display flag only — fail open */ }
+  return true;
+}
 async function tgSwampPublic() {
   const led = await tgSwampLedger();
   const cur = tgSwampWeek(Date.now());
@@ -20283,6 +20295,7 @@ async function tgSwampPublic() {
     stars: Math.floor(milli / 1000),
     milli,
     nextAt: cur.next,
+    cardOn: await tgSwampCardOn(), /* GG-2B77DB: the page hides the public card when false */
   };
 }
 
@@ -23042,7 +23055,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'lenguetazo1-1';
+const TG_PVP_BUILD = 'fondotoggle1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
@@ -27565,6 +27578,7 @@ export async function tgHandler(req, res) {
         ok: true, tg: true,
         fund: {
           distributionOff: TG_SWAMP_DISTRIBUTION_OFF, /* GG-6E6924: true — the pot is the Dios Sapo backstop now; the panel renders no next-payout line */
+          cardOn: await tgSwampCardOn(), /* GG-2B77DB: the owner box renders the public-card toggle from this */
           milli: Math.max(0, Math.floor(Number(led.milli) || 0)),
           stars: Math.floor(Math.max(0, Math.floor(Number(led.milli) || 0)) / 1000),
           weekId: cur.id, nextAt: cur.next,
@@ -27603,6 +27617,16 @@ export async function tgHandler(req, res) {
        ever returns the bot's figure, to the owner alone. A
        Telegram failure answers 200 ok:false so the page
        renders "—" instead of inventing a number. */
+    /* GG-2B77DB: owner-only — show/hide the public Swamp
+       Fund card in the front end. Display only: the ledger,
+       the accrual and the Dios backstop counter are not
+       touched by this switch. */
+    if (action === 'tgSwampCardSet') {
+      if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
+      const on = !!(body && body.on);
+      await packPipeline([['SET', tgKey('swampui'), JSON.stringify({ cardOn: on })]]);
+      return res.status(200).json({ ok: true, tg: true, cardOn: on });
+    }
     if (action === 'tgBotStarsBalance') {
       if (uid !== TG_ADMIN_ID) return res.status(403).json({ ok: false, error: 'owner only' });
       const bal = token ? await tgBotStarsBalanceFetch(token) : null;

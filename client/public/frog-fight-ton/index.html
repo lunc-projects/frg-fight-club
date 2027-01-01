@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.178';
+window.GAME_VERSION = '1.0.179';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -11661,7 +11661,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'lenguetazo1-1';
+const PVP_BUILD = 'fondotoggle1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -22594,6 +22594,10 @@ ffmsRender();
   }
   function renderCard(){
     if (!card) return;
+    /* GG-2B77DB: the owner's toggle — off hides the public
+       card for everyone (display only; the pot keeps
+       accruing and the Dios counter keeps counting). */
+    card.style.display = (swamp && swamp.cardOn === false) ? 'none' : '';
     var t = document.getElementById('ffSwampTitle');
     var line = document.getElementById('ffSwampLine');
     if (t) t.textContent = es() ? 'FONDO DEL PANTANO' : __tgRuStr('SWAMP FUND');
@@ -22617,6 +22621,7 @@ ffmsRender();
       wd: 'Retiros (5%)', evoWd: 'Retiros de evolucionados (regla anterior)', pvp: 'Excedente PvP (2 ⭐ por duelo)',
       totalIn: 'Total entrado', totalOut: 'Total repartido', last: 'Último reparto', none: 'Todavía ninguno.',
       corr: '✏️ Reparto corregido',
+      cardRow: 'Tarjeta pública en el Ranking', cardOn: 'VISIBLE', cardOff: 'OCULTA', cardBtnOn: '👁️ Mostrar la tarjeta', cardBtnOff: '🚫 Ocultar la tarjeta',
       note: 'El reparto semanal está desactivado: el fondo se acumula como respaldo del Dios Sapo.',
       next: 'Próximo reparto', frogs: 'ranas', refresh: '↻ Actualizar', fail: 'No se pudo cargar.'
     } : __tgRuObj({
@@ -22624,6 +22629,7 @@ ffmsRender();
       wd: 'Withdrawals (5%)', evoWd: 'Evolved withdrawals (former rule)', pvp: 'PvP surplus (2 ⭐ per match)',
       totalIn: 'Total in', totalOut: 'Total paid out', last: 'Last payout', none: 'None yet.',
       corr: '✏️ Payout corrected',
+      cardRow: 'Public card in the Ranking', cardOn: 'VISIBLE', cardOff: 'HIDDEN', cardBtnOn: '👁️ Show the card', cardBtnOff: '🚫 Hide the card',
       note: 'The weekly payout is off: the fund now piles up as the Dios Sapo backstop.',
       next: 'Next payout', frogs: 'frogs', refresh: '↻ Refresh', fail: 'Could not load.'
     });
@@ -22660,7 +22666,32 @@ ffmsRender();
          server flag ever flips back. */
       (f.distributionOff
         ? '<div style="margin-top:6px;color:#fcd34d;font-size:12.5px;font-weight:800">' + L.note + '</div>'
-        : '<div style="margin-top:6px">' + L.next + ': ' + escH(fmtDate(f.nextAt)) + '</div>');
+        : '<div style="margin-top:6px">' + L.next + ': ' + escH(fmtDate(f.nextAt)) + '</div>') +
+      /* GG-2B77DB: the public-card toggle — flips
+         tg:swampui.cardOn via the owner-only tgSwampCardSet;
+         the public card re-renders at once from the same
+         flag so the owner sees the change live. */
+      '<div style="margin-top:8px;border-top:1px solid rgba(126,226,160,.15);padding-top:6px">' +
+        '<div>' + L.cardRow + ': <b>' + (f.cardOn === false ? L.cardOff : L.cardOn) + '</b></div>' +
+        '<button type="button" id="tgSwampCardBtn" style="margin-top:5px;width:100%;padding:8px;border-radius:10px;border:1px solid rgba(126,226,160,.35);background:rgba(20,40,28,.6);color:#dff5e4;font-weight:800;cursor:pointer">' +
+          (f.cardOn === false ? L.cardBtnOn : L.cardBtnOff) + '</button>' +
+      '</div>';
+    var cbtn = document.getElementById('tgSwampCardBtn');
+    if (cbtn) cbtn.addEventListener('click', function(){
+      /* its own busy flag: a click must never be swallowed
+         just because a panel refresh is in flight */
+      if (cbtn.disabled) return; cbtn.disabled = true;
+      var turnOn = f.cardOn === false;
+      fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tgSwampCardSet', initData: INIT, on: turnOn }) })
+        .then(function(r){ return r.json().catch(function(){ return null; }); })
+        .then(function(d){
+          if (d && d.ok) {
+            if (window.__tgSwampApply) window.__tgSwampApply({ swamp: { stars: (swamp ? swamp.stars : 0), milli: (swamp ? swamp.milli : 0), cardOn: d.cardOn } });
+            loadBox();
+          } else renderBox(null);
+        })
+        .catch(function(){ renderBox(null); });
+    });
   }
   function loadBox(){
     if (!box || busy) return;
