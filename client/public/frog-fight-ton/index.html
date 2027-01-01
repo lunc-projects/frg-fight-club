@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.156';
+window.GAME_VERSION = '1.0.157';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5879,7 +5879,8 @@ function ffCosmFrameDraw(){
    blit is never mirrored the way the player's right-facing
    frames are (the flip is -f.face, not f.face); (2) GEOMETRY:
    the hueso canvases are not filled the way the frog sets
-   are (hueso2's canvas is 400x890), so the rival draw is
+   are (hueso2's canvas was 400x890 at mount time; GG-2DF769
+   slimmed the sets — see the FIFTH piece below), so the rival draw is
    normalized by each set's GUARD-frame alpha content
    (FFA_RIVAL_GEOM, measured off defensa f00): the guard
    pose's height lands on the standard fighter height
@@ -5890,10 +5891,44 @@ function ffCosmFrameDraw(){
    run at their lab speed (the manifest section's fps: 20).
    No evo filter on rivals (player-only), no fight-logic
    change, and the loop's canvas tongue overlay stays
-   untouched, exactly as on the player side. */
+   untouched, exactly as on the player side.
+   GG-2DF769 (Goliath: "Huesos 1 y 2 no salen en el juego,
+   los eliminamos de la escalera. Ponlos de nuevo") — the
+   FIFTH piece: the bones were never removed; they never
+   APPEARED for him. The hueso sets weigh 4.8 MB / 7.0 MB
+   and only started loading when a match began — on his
+   ~14.5 KB/s connection they cannot land inside one fight,
+   so the fallback renderer drew the normal rival every
+   time. Two fixes: (1) BOOT PRELOAD — both stores gain a
+   preload() that warms a set into a per-store cache in the
+   background (ffAnimPreloadBoot, fired from the tg state
+   face and the roster load); a later load() ADOPTS the
+   warmed set with zero new fetches, and a failed preload
+   marks nothing dead, so the match-start load keeps its
+   exact discipline. (2) SLIM SETS — the hueso frames were
+   re-scaled to the size the stage actually draws them at
+   and re-encoded at the lab pipeline's own settings (WebP
+   q52, method 6, premultiplied-alpha Lanczos): hueso1
+   400x400 -> 240x240 (it draws ~236 px wide), hueso2
+   400x890 -> 200x445 (it draws ~104 px wide). Totals:
+   4,647,398 -> 2,604,374 bytes (-44%) and 6,964,792 ->
+   3,245,202 (-53%). A plain re-encode could not slim them
+   (the lab originals are already q52-tight) and their
+   measured union alpha-content bbox is the FULL canvas
+   (cape tips, claws and the fallen pose touch all four
+   edges), so no pixel could be cropped either; the
+   manifests record that crop box (the full canvas), and
+   the loaders/draw honor a real crop whenever a section
+   carries one (ffAnimCropOf + the sub-rect step in
+   ffAnimRect) — clasica/orbit carry none and draw exactly
+   as before. FFA_RIVAL_GEOM was re-measured off the new
+   guard frames. Timing, gates, on-stage geometry and
+   fallback are otherwise untouched. */
 const FFA = {
   key: null,          /* GG-7D4BAF: the animated fighter this load serves ('clasica' | 'orbit') */
   dead: {},           /* GG-7D4BAF: keys whose set failed to load — dead for the session, never retried */
+  cache: {},          /* GG-2DF769: sets fully loaded by a boot preload — load() adopts them with zero fetches */
+  warming: {},        /* GG-2DF769: keys with a boot preload currently in flight */
   man: null,          /* parsed manifest: fps + canvas + the moves table */
   imgs: null,         /* { move: [HTMLImageElement] } once fully loaded */
   state: 'idle',      /* idle | loading | ready (a failed set marks its key dead and returns to idle) */
@@ -5960,13 +5995,18 @@ const FFA = {
   load: function(key){
     if (!key || FFA.dead[key]) return;
     if (FFA.key === key && (FFA.state === 'loading' || FFA.state === 'ready')) return;
+    /* GG-2DF769: a set warmed by the boot preload is adopted
+       as-is — no fetch, no Image, the store simply points at
+       the cached manifest + frames and is ready at once. */
+    const warm = FFA.cache[key];
+    if (warm){ FFA.key = key; FFA.man = warm.man; FFA.imgs = warm.imgs; FFA.state = 'ready'; return; }
     FFA.key = key; FFA.state = 'loading'; FFA.man = null; FFA.imgs = null;
     const base = 'anim/' + key + '/';
     fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
       if (FFA.key !== key) return; /* a newer stamp superseded this load */
       const sec = m && m.fighters && m.fighters[key];
       if (!sec || !sec.moves || !sec.w || !sec.h){ FFA.dead[key] = true; FFA.state = 'idle'; return; }
-      FFA.man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves };
+      FFA.man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, crop: ffAnimCropOf(sec) };
       const imgs = {}; let pending = 0, failed = false;
       const done = () => { if (!failed && pending === 0 && FFA.key === key){ FFA.imgs = imgs; FFA.state = 'ready'; } };
       for (const mv in sec.moves){
@@ -5980,6 +6020,40 @@ const FFA = {
         }
       }
     }).catch(() => { if (FFA.key === key){ FFA.dead[key] = true; FFA.state = 'idle'; } });
+  },
+  /* GG-2DF769: preload(key) — the BOOT warm. The same
+     fetch/Image flow as load(), but it writes ONLY into
+     FFA.cache: the store's key/man/imgs/state are never
+     touched, so a warm can never disturb a match in
+     progress, and a warmed set is adopted by a later
+     load(key) with zero new fetches. A FAILED preload
+     marks NOTHING dead and clears its warming flag, so
+     the set stays fully retryable — the match-start
+     load() then runs with its usual discipline (its
+     dead-on-failure rule stays match-load-only). */
+  preload: function(key){
+    if (!key || FFA.dead[key] || FFA.cache[key] || FFA.warming[key]) return;
+    if (FFA.key === key && (FFA.state === 'loading' || FFA.state === 'ready')) return;
+    FFA.warming[key] = true;
+    const base = 'anim/' + key + '/';
+    fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
+      const sec = m && m.fighters && m.fighters[key];
+      if (!sec || !sec.moves || !sec.w || !sec.h){ FFA.warming[key] = false; return; }
+      const man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, crop: ffAnimCropOf(sec) };
+      const imgs = {}; let pending = 0, failed = false;
+      const done = () => { if (!failed && pending === 0){ FFA.cache[key] = { man: man, imgs: imgs }; FFA.warming[key] = false; } };
+      for (const mv in sec.moves){
+        imgs[mv] = [];
+        for (let i = 0; i < sec.moves[mv].frames; i++){
+          const im = new Image(); pending++;
+          im.onload = () => { pending--; done(); };
+          im.onerror = () => { failed = true; FFA.warming[key] = false; };
+          im.src = base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
+          imgs[mv].push(im);
+        }
+      }
+      if (pending === 0) FFA.warming[key] = false;
+    }).catch(() => { FFA.warming[key] = false; });
   }
 };
 /* GG-049F9B: the RIVAL's animated-set store — the same shape
@@ -5996,19 +6070,24 @@ const FFA = {
 const FFR = {
   key: null,          /* the animated rival this load serves ('hueso1' | 'hueso2') */
   dead: {},           /* keys whose set failed to load — dead for the session, never retried */
+  cache: {},          /* GG-2DF769: sets fully loaded by a boot preload — load() adopts them with zero fetches */
+  warming: {},        /* GG-2DF769: keys with a boot preload currently in flight */
   man: null,
   imgs: null,
   state: 'idle',      /* idle | loading | ready */
   load: function(key){
     if (!key || FFR.dead[key]) return;
     if (FFR.key === key && (FFR.state === 'loading' || FFR.state === 'ready')) return;
+    /* GG-2DF769: adopt a boot-warmed set as-is (see FFA.load). */
+    const warm = FFR.cache[key];
+    if (warm){ FFR.key = key; FFR.man = warm.man; FFR.imgs = warm.imgs; FFR.state = 'ready'; return; }
     FFR.key = key; FFR.state = 'loading'; FFR.man = null; FFR.imgs = null;
     const base = 'anim/' + key + '/';
     fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
       if (FFR.key !== key) return; /* a newer stamp superseded this load */
       const sec = m && m.fighters && m.fighters[key];
       if (!sec || !sec.moves || !sec.w || !sec.h){ FFR.dead[key] = true; FFR.state = 'idle'; return; }
-      FFR.man = { fps: sec.fps || m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, geom: FFA_RIVAL_GEOM[key] || null };
+      FFR.man = { fps: sec.fps || m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, geom: FFA_RIVAL_GEOM[key] || null, crop: ffAnimCropOf(sec) };
       const imgs = {}; let pending = 0, failed = false;
       const done = () => { if (!failed && pending === 0 && FFR.key === key){ FFR.imgs = imgs; FFR.state = 'ready'; } };
       for (const mv in sec.moves){
@@ -6022,23 +6101,76 @@ const FFR = {
         }
       }
     }).catch(() => { if (FFR.key === key){ FFR.dead[key] = true; FFR.state = 'idle'; } });
+  },
+  /* GG-2DF769: preload(key) — the BOOT warm, rival store.
+     The same discipline as FFA.preload: writes ONLY into
+     FFR.cache, never touches the store's live fields, and
+     a failure marks nothing dead (the set stays retryable
+     by the match-start load, which keeps its own rules). */
+  preload: function(key){
+    if (!key || FFR.dead[key] || FFR.cache[key] || FFR.warming[key]) return;
+    if (FFR.key === key && (FFR.state === 'loading' || FFR.state === 'ready')) return;
+    FFR.warming[key] = true;
+    const base = 'anim/' + key + '/';
+    fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
+      const sec = m && m.fighters && m.fighters[key];
+      if (!sec || !sec.moves || !sec.w || !sec.h){ FFR.warming[key] = false; return; }
+      const man = { fps: sec.fps || m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, geom: FFA_RIVAL_GEOM[key] || null, crop: ffAnimCropOf(sec) };
+      const imgs = {}; let pending = 0, failed = false;
+      const done = () => { if (!failed && pending === 0){ FFR.cache[key] = { man: man, imgs: imgs }; FFR.warming[key] = false; } };
+      for (const mv in sec.moves){
+        imgs[mv] = [];
+        for (let i = 0; i < sec.moves[mv].frames; i++){
+          const im = new Image(); pending++;
+          im.onload = () => { pending--; done(); };
+          im.onerror = () => { failed = true; FFR.warming[key] = false; };
+          im.src = base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
+          imgs[mv].push(im);
+        }
+      }
+      if (pending === 0) FFR.warming[key] = false;
+    }).catch(() => { FFR.warming[key] = false; });
   }
 };
+/* GG-2DF769: a set's manifest section may record a crop box —
+   the rectangle of the ORIGINAL canvas that the shipped
+   frames actually cover (frames cropped to the set's union
+   alpha-content bbox to save bytes). Returns the validated
+   box, or null when the section carries none (every set
+   before GG-2DF769), when the box is malformed or escapes
+   the canvas, or when it IS the full canvas — the two hueso
+   sets: their art spans edge to edge (cape tips, claws and
+   the fallen pose touch all four sides), so their measured
+   union is the canvas itself and the recorded box resolves
+   to no crop. */
+function ffAnimCropOf(sec){
+  const c = sec && sec.crop;
+  if (!c) return null;
+  const x = Number(c.x) || 0, y = Number(c.y) || 0, w = Number(c.w) || 0, h = Number(c.h) || 0;
+  if (!(w > 0) || !(h > 0) || x < 0 || y < 0 || x + w > sec.w || y + h > sec.h) return null;
+  if (x === 0 && y === 0 && w === sec.w && h === sec.h) return null; /* a full-canvas crop is no crop */
+  return { x: x, y: y, w: w, h: h };
+}
 /* GG-049F9B: each rival set's GUARD geometry, measured off the
    alpha content of its defensa f00 (the guardia frame the set
    idles on; alpha > 16, stable across thresholds):
    hueso1 (canvas 400x400): bbox (12,7)-(375,398);
    hueso2 (canvas 400x890): bbox (43,5)-(382,890).
+   GG-2DF769 re-measured the same boxes off the SLIMMED
+   production frames (hueso1 canvas 240x240: bbox
+   (7,4)-(225,239); hueso2 canvas 200x445: bbox
+   (21,2)-(191,445)) — the constants below are the new
+   measurements, so the on-stage footprint is unchanged.
    cx = the guard content's horizontal center, bottom = its
    feet line, h = its height — the rival draw scales the set
    so h lands on the standard fighter height, bottom lands
    on the floor line and cx lands on the rival's x. Every
-   move of each set shares the same feet line (hueso1 bottoms
-   396-400, hueso2 a flat 890 — the lab floor-aligned them),
-   so one guard measurement anchors the whole set. */
+   move of each set shares the same feet line (the lab
+   floor-aligned them), so one guard measurement anchors
+   the whole set. */
 const FFA_RIVAL_GEOM = {
-  hueso1: { cx: 193.5, bottom: 398, h: 391 },
-  hueso2: { cx: 212.5, bottom: 890, h: 885 }
+  hueso1: { cx: 116, bottom: 239, h: 235 },
+  hueso2: { cx: 106, bottom: 445, h: 443 }
 };
 /* GG-049F9B: ladder position -> animated rival set. Only the
    first two rungs are mounted: position 0 fights as Hueso №1,
@@ -6146,9 +6278,17 @@ function ffAnimBlit(f, img, x, y, w, h){
    the frame for both sides. */
 function ffAnimRect(store, f){
   const S = 210 * (f.scale || 1), H = S * 1.1, man = store.man, g = man.geom;
-  if (!g){ const W = H * man.w / man.h; return { x: -W / 2, y: -H + 4, w: W, h: H, flip: f.face }; }
-  const k = H / g.h;
-  return { x: -g.cx * k, y: 4 - g.bottom * k, w: man.w * k, h: man.h * k, flip: -f.face };
+  let R;
+  if (!g){ const W = H * man.w / man.h; R = { x: -W / 2, y: -H + 4, w: W, h: H, flip: f.face }; }
+  else { const k = H / g.h; R = { x: -g.cx * k, y: 4 - g.bottom * k, w: man.w * k, h: man.h * k, flip: -f.face }; }
+  /* GG-2DF769: a cropped set's frames cover only man.crop of
+     the original canvas — shrink R to that sub-rectangle
+     (both branches scale uniformly, s = R.w / man.w), so the
+     frame's content lands exactly where the uncropped frame
+     landed. No crop recorded -> R passes through untouched. */
+  const c = man.crop;
+  if (c){ const s = R.w / man.w; R = { x: R.x + c.x * s, y: R.y + c.y * s, w: c.w * s, h: c.h * s, flip: R.flip }; }
+  return R;
 }
 function ffAnimDrawFrame(f, time, img, blockFx, store){
   store = store || FFA;
@@ -6239,6 +6379,23 @@ function ffAnimDraw(f, time){ return ffAnimDrawSet(FFA, f, time); }
    returns false and the current renderer draws him, exactly
    like the player's fallback. */
 function ffAnimDrawRival(f, time){ return ffAnimDrawSet(FFR, f, time); }
+/* GG-2DF769: the BOOT WARM. The rival hueso sets need no
+   player state, so they warm on the first call; the player's
+   own set warms as soon as ffAnimFighter() resolves (holder
+   skin and the borrowed frog resolve off the state face; a
+   selected token resolves when the roster lands). Called
+   from the tg module's applyState — every state push, the
+   calls no-op once a set is warm, warming, ready or dead —
+   and from the roster's syncFighter. It only STARTS store
+   preloads: it never blocks boot, never delays a render,
+   and a failed warm leaves every set retryable (see
+   FFA.preload / FFR.preload). */
+function ffAnimPreloadBoot(){
+  try { FFR.preload('hueso1'); } catch (e) {}
+  try { FFR.preload('hueso2'); } catch (e) {}
+  try { const k = ffAnimFighter(); if (k) FFA.preload(k); } catch (e) {}
+}
+try { window.ffAnimPreloadBoot = ffAnimPreloadBoot; } catch (e) {}
 function ffDrawFighter(f, time){
   if (!f) return; /* the deferred startMatchGo window can pass an unassigned fighter — the old dispatch threw inside the renderer */
   const ox = f.fxOx || 0, sx = f.fxSx || 1, sy = f.fxSy || 1;
@@ -11024,7 +11181,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'auratransp1-1';
+const PVP_BUILD = 'huesopre1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -13700,6 +13857,7 @@ ffmsRender();
     try { updateProfNft(); } catch (e) {}
     try { ffModeGate(); } catch (e) {} /* 2D is NFT-only — TON ownership just (re)loaded, re-gate it (GG-7EE6A5: production re-gates at the end of fetchOwned; the TON loader never called it, so the lock note/button stayed stale for TON holders) */
     try { artImg(playerCutUrl(), true); } catch (e) {} /* warm the pick's fight cutout, like applySkin */
+    try { if (window.ffAnimPreloadBoot) window.ffAnimPreloadBoot(); } catch (e) {} /* GG-2DF769: the roster just landed — a token holder's class resolves now, warm its animation set */
   }
   function clearFighter(){
     ownedTokens = [];
@@ -14910,6 +15068,12 @@ ffmsRender();
     /* GG-F60154: the splash's state gate — an applied tg state
        means the game's data channel is live. */
     try { if (window.__splashGate) window.__splashGate('state'); } catch (e) {}
+    /* GG-2DF769: an applied state is also the boot-warm
+       trigger for the fight-animation sets (ffAnimPreloadBoot
+       in the fight module) — the rival huesos warm at once,
+       the player's set as soon as its class resolves here.
+       Idempotent: no-ops once a set is warm. */
+    try { if (window.ffAnimPreloadBoot) window.ffAnimPreloadBoot(); } catch (e) {}
     var nv = document.getElementById('tgNameVal'); if (nv) nv.textContent = (window.__tgVipCrown ? '👑 ' : '') + (d.name || '');
     /* Monthly cycle note (GG-3C54A7): the accumulated points zero
        at 00:00 ET on the 28th — the server sends the current
