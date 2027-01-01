@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.162';
+window.GAME_VERSION = '1.0.163';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5275,7 +5275,12 @@ function rivalArtUrl(ci){ return RIVAL_COLL[ci] === 'K' ? KAIJU_IMG(RIVAL_ART[ci
    Captain Splash #5, Shadow Ops #6; faces #1 and #2 retired
    with Mossback and Cadet Croak. Practice fights ladder [0]
    -> rival 0, so the practice frog is now Major Orbit under
-   bone face #3. */
+   bone face #3.
+   GG-96FF9E SUPERSEDES the last two sentences for positions
+   0/1: ladderRivalCutUrl / ladderRivalName (just below) put
+   faces #1/#2 and the Hueso names on those rungs — practice
+   now faces Hueso №1 himself. This character map still serves
+   positions 2+ exactly as written. */
 const RIVAL_BONE_CUT = {
   0: 'newfrog-fight/rival-bone-3.webp',
   1: 'newfrog-fight/rival-bone-4.webp',
@@ -5283,6 +5288,28 @@ const RIVAL_BONE_CUT = {
   3: 'newfrog-fight/rival-bone-6.webp'
 };
 function rivalCutUrl(ci){ return RIVAL_BONE_CUT[ci] || cutUrl(RIVAL_COLL[ci], RIVAL_ART[ci]); }
+/* GG-96FF9E (Goliath, Option A): ladder positions 0 and 1 ARE
+   Hueso №1 and Hueso №2 — not Major Orbit and Blade wearing
+   bone faces. The two bones keep the RIVALS[0] / RIVALS[1]
+   stat blocks (the ladder's difficulty curve is untouched),
+   but every surface that NAMES or PICTURES the rival at those
+   positions shows the bone himself: the name plates read
+   «HUESO №1» / «HUESO №2», and the cut that feeds both the
+   VS card and the classic in-fight fallback is the bone's
+   own still (rival-bone-1 / rival-bone-2 — the two faces the
+   GG-69EB6F cut retired with Mossback and Cadet Croak, back
+   as their rightful owners). Positions 2+ resolve exactly
+   as before, through the character map above. */
+function ladderRivalName(pos){
+  if (pos === 0) return 'HUESO №1';
+  if (pos === 1) return 'HUESO №2';
+  return RIVALS[ladderChar(pos)].name;
+}
+function ladderRivalCutUrl(pos){
+  if (pos === 0) return 'newfrog-fight/rival-bone-1.webp';
+  if (pos === 1) return 'newfrog-fight/rival-bone-2.webp';
+  return rivalCutUrl(ladderChar(pos));
+}
 /* GG-14E6C1: the ONLY URLs allowed to become a fighter's in-arena
    sprite. Every verified cutout in this game is a LOCAL file (the
    /frog-art/ manifest set, the newfrog-fight/ cut set, the bone
@@ -5299,7 +5326,8 @@ function ffFightCutUrl(u){
   return u;
 }
 /* The run's ladder maps a fight POSITION (0..4) to a rival character
-   index — the first four are shuffled every run (see buildLadder). */
+   index — positions 0/1 are fixed (the Hueso stat blocks, see
+   buildLadder), 2/3 shuffle between themselves, the King closes. */
 function ladderChar(pos){ return (G && G.ladder) ? G.ladder[pos] : pos; }
 const artCache = {};
 function artImg(url, isCut){
@@ -5373,6 +5401,7 @@ function ffPreloadFightArt(){
      and the light NFROG class set — all local and light, spread
      over idle menu time instead of a multi-MB burst at fight start */
   RIVAL_ART.forEach((id, ci) => artImg(rivalCutUrl(ci), true));
+  artImg('newfrog-fight/rival-bone-1.webp', true); artImg('newfrog-fight/rival-bone-2.webp', true); /* GG-96FF9E: the bones' own stills warm too — they open every run now */
   artImg(playerCutUrl(), true);
   FF_UGLY_CUTS.forEach(u => artImg(u, true)); /* GG-9E445E: warm all three ugly frogs — a PvP rival's frog is one of them and must not stand in as the toon while it loads */
   ['green','warrior','soldier','blue','cosmo','special','gold'].forEach(c => artImg('newfrog-fight/' + c + '.webp'));
@@ -5398,7 +5427,7 @@ function loadCutman(){
        arrived — re-snapshot its fighters so they upgrade in place */
     if (G && G.p && G.r && G.mode === '2d'){
       G.p.cut = artImg(ffFightCutUrl(playerCutUrl()), true);
-      G.r.cut = artImg(ffFightCutUrl(rivalCutUrl(ladderChar(G.rivalIdx))), true);
+      G.r.cut = artImg(ffFightCutUrl(ladderRivalCutUrl(G.rivalIdx)), true);
     }
   }).catch(() => { cutmanLoading = false; });
 }
@@ -6671,12 +6700,18 @@ function banner(main, sub, show){
    shuffled every run — the same frogs, never the same order —
    and the King is always the last and final fight. GG-69EB6F:
    the ladder is RIVALS[0..3] (four rivals since the two weakest
-   were cut) and the King closes the run at position 4. */
+   were cut) and the King closes the run at position 4.
+   GG-96FF9E (Goliath, Option A): the shuffle no longer reaches
+   the first two rungs. Positions 0 and 1 are FIXED as character
+   0 and 1 — the stat blocks Hueso №1 and Hueso №2 now fight
+   under (ladderRivalName / ladderRivalCutUrl present them as
+   the bones themselves; Major Orbit and Blade no longer appear
+   as named rivals). Only Captain Splash and Shadow Ops still
+   shuffle, between positions 2 and 3; the King closes at 4. */
 function buildLadder(){
-  const first = [0, 1, 2, 3];
-  for (let i = first.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); const tmp = first[i]; first[i] = first[j]; first[j] = tmp; }
-  first.push(RIVALS.length - 1);
-  return first;
+  const tail = [2, 3];
+  for (let i = tail.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); const tmp = tail[i]; tail[i] = tail[j]; tail[j] = tmp; }
+  return [0, 1].concat(tail, [RIVALS.length - 1]);
 }
 function startRun(){
   const nm = ($('nameInput').value || '').trim().slice(0, 16) || t('guest');
@@ -6911,7 +6946,7 @@ function startMatchGo(idx, fresh){
      startPrestadaKing; every later borrowed fight — and every
      owned fight — meets the normal King above, untouched. */
   try { if (G.introKing && ci === RIVALS.length - 1 && window.__tgBorrowedIntro) { rHp = Math.max(60, Math.round(rHp * (Number(window.__tgBorrowedIntro.hpMul) || 1))); rDmg = rDmg * (Number(window.__tgBorrowedIntro.dmgMul) || 1); } } catch (e) {}
-  G.r = mkFighter(565, -1, rv.skin, rv.name, rHp, rv.glove);
+  G.r = mkFighter(565, -1, rv.skin, ladderRivalName(idx), rHp, rv.glove); /* GG-96FF9E: positions 0/1 are named as the bones (ladderRivalName); the skin/stat block still rides rv */
   G.r.dmgMul = rDmg; G.r.ai = { nextThink:0.5, moveDir:0, blockUntil:0, lastAtk:-10 };
   G.mode = gameMode;
   /* GG-2C8F1E: the per-match fun state starts clean — no
@@ -6925,7 +6960,7 @@ function startMatchGo(idx, fresh){
     if (!G.practice && window.__tgFun && window.__tgFun.goldLeft > 0 && Math.random() < 1 / 12) G.goldAt = 2.5 + Math.random() * 6;
   } catch (e) {}
   const pCutU = ffFightCutUrl(playerCutUrl());
-  let rCutU = ffFightCutUrl(rivalCutUrl(ci));
+  let rCutU = ffFightCutUrl(ladderRivalCutUrl(idx)); /* GG-96FF9E: position-aware — the bones' own stills at 0/1 (VS card + classic fallback), the character map elsewhere */
   /* GG-3C770C: THE KING TRANSFORMS — a King at demon form
      1..5 fights under that form's portrait: the one rCutU
      feeds BOTH the VS card (showVs below) and the in-fight
@@ -6968,6 +7003,7 @@ function startMatchGo(idx, fresh){
   G.p.art = null;
   G.r.art = null;
   if (ci === RIVALS.length - 1) G.r.scale = 1.3; /* the King is the biggest Kaiju in the pond — he fights BIG */
+  else if (idx === 1) G.r.scale = 1.3; /* GG-C17C71 (Goliath): Hueso №2 fights at the King's size — every rival renderer (animated ffAnimRect, classic drawArtFrog, toon drawFrog) already honors f.scale, so the bone towers at ~300 in all of them */
   /* GG-2C8F1E batch 2: crazy hour GIANT — both frogs grow
      (the King's own 1.3 included: in the crazy hour even he
      is just a big frog among big frogs). Local fights only;
@@ -7113,7 +7149,7 @@ function endMatch(playerWon){
       window.__tgShareOffer = null; /* GG-FD551B: the new run's verdict refills it (sendFight) */
       window.__tgKingBannerUp = true;
       banner('🏆 ' + t('matchWon'), t('championSub'), true);
-    } else banner(t('matchWon'), t('nextRival') + ': ' + RIVALS[ladderChar(G.rivalIdx + 1)].name, true); }
+    } else banner(t('matchWon'), t('nextRival') + ': ' + ladderRivalName(G.rivalIdx + 1), true); }
   else banner('', t('defeated'), true);
   updateHud();
 }
@@ -11343,7 +11379,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'crucefix1-1';
+const PVP_BUILD = 'huesosrey1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
