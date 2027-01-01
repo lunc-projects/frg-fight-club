@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.150';
+window.GAME_VERSION = '1.0.151';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5784,6 +5784,17 @@ function ffCosmFrameDraw(){
    from state entry; a recibe plays out into idle and any new state
    interrupts it, exactly like the lab. Idle is the lab's guardia:
    defensa frame 0 with the 2.6 s breathing.
+   GG-137261 CADENCE RETUNE (Goliath): the lab's cadence was for
+   inspection; the game runs snappier. A strike's post-impact
+   recovery now completes within FFA.recoverSecs (0.38 s) of the
+   impact — strikeEnd = min(ATK.dur, ATK.hitAt + 0.38) — and once
+   it has completed inside a longer turn window the frog is back
+   on guard (idle) for the remainder instead of holding stretched
+   recovery frames. The impact frame still lands exactly on
+   ATK.hitAt: damage sync is untouched. Recibe now plays its full
+   reaction in FFA.recibeSecs (0.9 s) instead of 26 frames at
+   12 fps (~2.17 s). Defensa, caída and the idle breathing are
+   unchanged.
    FALLBACK DISCIPLINE: unless every frame has loaded healthy,
    ffAnimDraw returns false and the existing renderer draws — the
    fight can never break, stall or soft-lock on the animation. */
@@ -5792,6 +5803,8 @@ const FFA = {
   man: null,          /* parsed manifest: fps + canvas + the moves table */
   imgs: null,         /* { move: [HTMLImageElement] } once fully loaded */
   state: 'idle',      /* idle | loading | ready | dead (dead = fallback forever) */
+  recoverSecs: 0.38,  /* GG-137261: post-impact recovery budget — a strike completes at min(ATK.dur, ATK.hitAt + recoverSecs) */
+  recibeSecs: 0.9,    /* GG-137261: the full recibe reaction plays in this many seconds from state entry */
   moveForState: function(st){
     if (st === 'punch') return 'punetazo';
     if (st === 'kick') return 'patada';
@@ -5801,10 +5814,19 @@ const FFA = {
     if (st === 'ko') return 'caida';
     return null;
   },
+  /* GG-137261: the instant a strike's animation completes —
+     the recovery is compressed into recoverSecs after the impact
+     instead of stretching to ATK.dur; when ATK.dur is shorter
+     than that, the move still completes at ATK.dur. */
+  strikeEnd: function(atk){
+    if (!atk || !(atk.dur > 0) || !(atk.hitAt > 0)) return 0;
+    return Math.min(atk.dur, atk.hitAt + FFA.recoverSecs);
+  },
   /* two-phase strike on the sim's ATK timing: frames [0..impact]
      spread across [0, hitAt], frames [impact+1..N-1] across
-     [hitAt, dur] — the impact frame is on screen at the exact
-     resolveHit instant, and the last frame lands at ATK.dur. */
+     [hitAt, strikeEnd] — the impact frame is on screen at the
+     exact resolveHit instant, and the last frame lands at
+     strikeEnd (GG-137261: min(ATK.dur, hitAt + 0.38 s)). */
   strikeFrame: function(meta, atk, t){
     const n = meta.frames, imp = meta.impact || 0;
     if (!atk || !(atk.dur > 0) || !(atk.hitAt > 0)) return Math.max(0, Math.min(n - 1, Math.floor(t * 12)));
@@ -5812,7 +5834,9 @@ const FFA = {
     if (t < atk.hitAt) return Math.min(imp, Math.floor(t / atk.hitAt * (imp + 1)));
     const rest = n - 1 - imp;
     if (rest <= 0) return imp;
-    return Math.min(n - 1, imp + Math.floor((t - atk.hitAt) / Math.max(0.001, atk.dur - atk.hitAt) * (rest + 1)));
+    const end = FFA.strikeEnd(atk);
+    if (t >= end) return n - 1;
+    return Math.min(n - 1, imp + Math.floor((t - atk.hitAt) / Math.max(0.001, end - atk.hitAt) * (rest + 1)));
   },
   /* plain wall-clock moves (recibe / defensa / caída) at the
      manifest's fps, clamped to the segment */
@@ -5899,24 +5923,32 @@ function ffAnimDraw(f, time){
   const st = f.state, mv = FFA.moveForState(st);
   if (mv === 'punetazo' || mv === 'patada' || mv === 'especial'){
     const meta = FFA.man.moves[mv];
-    const img = FFA.imgs[mv] && FFA.imgs[mv][FFA.strikeFrame(meta, ATK[st], f.tState)];
+    const atk = ATK[st];
     A.move = null; A.done = false; A.lastState = st;
+    /* GG-137261: once the compressed move has completed inside a
+       longer turn window, the frog is back on guard for the
+       remainder instead of holding stretched recovery frames. */
+    const end = FFA.strikeEnd(atk);
+    if (end > 0 && atk && end < atk.dur && f.tState >= end) return ffAnimDrawIdle(f, time);
+    const img = FFA.imgs[mv] && FFA.imgs[mv][FFA.strikeFrame(meta, atk, f.tState)];
     return img ? ffAnimDrawFrame(f, time, img, false) : false;
   }
-  if (mv){ /* recibe / defensa / caída — wall clock from state entry */
+  if (mv){ /* recibe / defensa / caída — wall clock from state entry;
+              GG-137261: recibe runs on its own 0.9 s clock */
     if (A.move !== mv || A.lastState !== st){ A.move = mv; A.t0 = time; A.done = false; }
     A.lastState = st;
     const meta = FFA.man.moves[mv];
-    const idx = FFA.timedFrame(meta, time - A.t0, FFA.man.fps);
-    if (mv === 'recibe' && idx >= meta.frames - 1 && (time - A.t0) > meta.frames / FFA.man.fps) A.done = true;
+    const fps = mv === 'recibe' ? meta.frames / FFA.recibeSecs : FFA.man.fps;
+    const idx = FFA.timedFrame(meta, time - A.t0, fps);
+    if (mv === 'recibe' && idx >= meta.frames - 1 && (time - A.t0) > FFA.recibeSecs) A.done = true;
     const img = FFA.imgs[mv] && FFA.imgs[mv][idx];
     return img ? ffAnimDrawFrame(f, time, img, mv === 'defensa') : false;
   }
   if (A.move === 'recibe' && !A.done){ /* a recibe plays out into idle (lab rule) */
     const meta = FFA.man.moves.recibe;
-    const idx = FFA.timedFrame(meta, time - A.t0, FFA.man.fps);
+    const idx = FFA.timedFrame(meta, time - A.t0, meta.frames / FFA.recibeSecs);
     A.lastState = st;
-    if (idx >= meta.frames - 1 && (time - A.t0) > meta.frames / FFA.man.fps){ A.move = null; A.done = false; }
+    if (idx >= meta.frames - 1 && (time - A.t0) > FFA.recibeSecs){ A.move = null; A.done = false; }
     else { const img = FFA.imgs.recibe[idx]; return img ? ffAnimDrawFrame(f, time, img, false) : false; }
   }
   A.move = null; A.done = false; A.lastState = st;
@@ -10686,7 +10718,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'animprod1-1';
+const PVP_BUILD = 'cadencia1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
