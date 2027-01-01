@@ -127,6 +127,12 @@
   .badge.g{ color:var(--green); background:rgba(47,224,140,.1); border:1px solid rgba(47,224,140,.45); }
   .badge.a{ color:var(--amber); background:rgba(255,176,46,.1); border:1px solid rgba(255,176,46,.45); white-space:normal; }
   .badge.r{ color:var(--red); background:rgba(255,90,106,.1); border:1px solid rgba(255,90,106,.45); }
+  .mkt{ margin-top:9px; font-size:12.5px; line-height:1.5; color:var(--muted);
+    background:rgba(25,211,197,.05); border:1px solid rgba(25,211,197,.18);
+    border-radius:9px; padding:7px 10px; }
+  .mkt b{ color:var(--teal); font-weight:800; letter-spacing:.04em; }
+  .mkt.dead{ color:#ffb3ba; background:rgba(255,90,106,.05); border-color:rgba(255,90,106,.22); }
+  .mkt.dead b{ color:var(--red); }
   .warn{ margin-top:8px; font-size:12.5px; line-height:1.5; }
   .warn.a{ color:#ffd58a; } .warn.r{ color:#ffb3ba; }
   .empty{ padding:34px 16px; text-align:center; color:var(--muted); font-size:14.5px; display:none; }
@@ -215,6 +221,10 @@
    To add a token tomorrow: copy one object, fill it in from the
    audit report, done. Status is one of: "approved" | "risk" | "not".
    Checks: { t: "label", ok: true|false } — ok:false renders red.
+   Market (optional): market = one plain line on the token's main pool,
+   ONLY chain-read or audit-established values — never invented.
+   marketDead: true renders the line red (pool pulled / no live pool).
+   Live price/reserve wiring can be added per token later.
    ================================================================ */
 const TOKENS = [
   {
@@ -300,6 +310,7 @@ const TOKENS = [
     sym: "DO", sub: "Terra Classic CW20", date: "Dec 30, 2026",
     addr: "terra15p8su45k45axng8ue59rl6zph4at27s49u3agr6uqrx3dhcxpg3qt0ekdt",
     status: "approved", warn: "",
+    market: "Main pool (DO/LUNC): 1,038,401,442,730 DO · 7,241,375.53 LUNC in reserves — live chain read, Jan 1, 2027.",
     checks: [
       { t: "Complete history crawled — 310,307 transactions", ok: true },
       { t: "No minter — zero post-creation mints", ok: true },
@@ -321,6 +332,7 @@ const TOKENS = [
     sym: "MARZ", sub: "Terra Classic CW20", date: "Dec 31, 2026",
     addr: "terra122eam0kf6mnhptpjx2ur8wxcyk527nfw57hwshwac45vr8eeeneqhsgk5p",
     status: "approved", warn: "",
+    market: "Main pool (MARZ/LUNC): 7,504.04 MARZ · 1,221,746.49 LUNC in reserves — live chain read, Jan 1, 2027.",
     checks: [
       { t: "No minter — zero post-creation mints", ok: true },
       { t: "Admin wallet never held or sold the token", ok: true },
@@ -333,6 +345,8 @@ const TOKENS = [
     addr: "terra1a8rmymsc58p9jg45p8ghy2ueqhmmhsxgd2tvuxma0pxa3g40tw8s0tjg82",
     status: "risk",
     warn: "Main pool LP was withdrawn and is held by the project admin — not burned. The contract admin has not been renounced.",
+    market: "Main pool (ORBIT/LUNC on LUNCSwap): the liquidity was pulled — effectively all of the pool's LP was withdrawn by the project (audit, Dec 31, 2026). No LP-backed pool stands behind this token.",
+    marketDead: true,
     checks: [
       { t: "No minter — zero post-creation mints", ok: true },
       { t: "Supply reconciles exactly", ok: true },
@@ -346,6 +360,7 @@ const TOKENS = [
     addr: "terra1wx48f5g06l9qxw8k4gn3200lmseu85vkgangwyn9xdu66mtfsfxq60hkdt",
     status: "risk",
     warn: "The creator wallet still holds about 80% of the total supply, and the main pool's LP is held unlocked — not burned.",
+    market: "Main pool (LCW/LUNC) at audit (Dec 31, 2026): 25,528,695 LCW · 31,501,670.19 LUNC in reserves — pool live, but its LP sits unlocked in the creator's wallet.",
     checks: [
       { t: "Zero post-creation mints — supply equals genesis exactly", ok: true },
       { t: "Minter renounced (Jan 7, 2025)", ok: true },
@@ -359,6 +374,7 @@ const TOKENS = [
     addr: "terra1vs5xa8jr5ek5shxvqz3zyyvrexfxs0myd7gqhplmz46xldg7k7lscc8fyj",
     status: "not",
     warn: "Fraudulent activity found on chain: the admin wallet handed out 15,204,360 SKI (24.97% of supply) to project wallets, which sold it into the market — 1,826,684.56 SKI sold for 2,874,818.44 LUNC.",
+    market: "SKI/LUNC pool is live; 95.20% of its LP sits in the burn address (audit, Dec 31, 2026).",
     checks: [
       { t: "No minter — zero post-creation mints", ok: true },
       { t: "Hidden distribution from the admin wallet", ok: false },
@@ -370,6 +386,7 @@ const TOKENS = [
     addr: "terra1pkhx09w725qw0tyzgd0f7chmqd036vkylrknx2g3yjdkg7ddyxgsd8f7v2",
     status: "not",
     warn: "Fraudulent activity found on chain: on launch day the admin sent 2,000,000,000 LMC each to three wallets within 78 seconds; those grant wallets sold 7,780,387,683.49 LMC (43.64% of supply) for 34,405,804.93 LUNC.",
+    market: "LMC/LUNC pool is live; 95.83% of its LP sits in the burn address (audit, Dec 31, 2026).",
     checks: [
       { t: "No minter — zero post-creation mints", ok: true },
       { t: "Launch grants to fresh wallets", ok: false },
@@ -424,12 +441,13 @@ function renderRows(){
       ? `<span title="${t.addr}">${shortAddr(t.addr)}</span><button data-copy="${t.addr}">Copy</button>`
       : `<span class="none">Address not published</span>`;
     const checks = t.checks.map(c=>`<span class="chk ${c.ok?"":"bad"}">${c.ok?"✓":"✕"} ${esc(c.t)}</span>`).join("");
+    const mkt = t.market ? `<div class="mkt ${t.marketDead?"dead":""}"><b>MARKET</b> · ${esc(t.market)}</div>` : "";
     const warn = t.warn ? `<div class="warn ${st.cls}">⚠ ${esc(t.warn)}</div>` : "";
     return `<div class="row s-${t.status}">
       <div class="tok"><div class="avatar">${esc(t.sym.slice(0,1))}</div>
         <div><div class="sym">${esc(t.sym)}</div><div class="sub">${esc(t.sub)}</div><div class="date">Audited ${esc(t.date)}</div></div></div>
       <div class="addr">${addr}</div>
-      <div class="checks">${checks}</div>
+      <div><div class="checks">${checks}</div>${mkt}</div>
       <div><span class="badge ${st.cls}">${st.label}</span>${warn}</div>
     </div>`;
   }).join("");
