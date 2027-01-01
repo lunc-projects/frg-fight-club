@@ -1311,12 +1311,11 @@ const TOKENS = [
     sym: "WESO", holders: 1019, top: [["terra1xym3yrnzqpqxnvdn8txtpfvx0hvknp5deg3pcng6m6820jz5ddjqs3pce3", "321,458,220.633197", "31.64", "contract", 31.64], ["terra1rtxcnpcc4url2hhwwaplzw2m03ftf2wn3tm60e", "165,090,009.811927", "16.25", null, 16.25], ["terra1y43q9f7hnfxruvxagz6vpg3p6xs75km3yjtllm", "139,758,127.005133", "13.76", null, 13.76], ["terra1a0pag2uq8any3yl0krm90qt970z8aes7wqqs6v", "91,217,514.971142", "8.98", null, 8.98], ["terra1wkdm6wcm4srahrvp09jea7csfq3yuacc4gmyft6p6n6pls9wy5js9lqhqq", "72,096,978.04322", "7.10", "contract", 7.1], ["terra14mdfz7tqflsmyymtkqfszyfytl2rrdmcv73ll5", "58,055,569.526928", "5.71", null, 5.71], ["terra1uumw94tlt6t8k6nwlmgzvp39avpmzgfmggvhws", "49,314,867.46722", "4.85", null, 4.85], ["terra1y2e20vlgeqg6zhnqt958zva37pyclna5pgpdnk", "24,875,945", "2.45", null, 2.45], ["terra1cgndkgm76fsxcxa7uxrw64vtyjr7uanmf98pzg", "16,057,505.358805", "1.58", null, 1.58], ["terra1gjn0hda2lfstyyqmsp5p2xg65h8u6x96hwmgft", "10,529,072.34541", "1.04", null, 1.04]], topMeta: {"src": "snap", "block": "31,980,369", "date": "Jan 1, 2027", "comb": "93.36", "combNum": 93.36}, sub: "WESO Token", date: "Jan 1, 2027",
     addr: "terra13ryrrlcskwa05cd94h54c8rnztff9l82pp0zqnfvlwt77za8wjjsld36ms",
     supply: "1,016,008,192 WESO", created: "Dec 30, 2024",
-    status: "risk", warn: "The contract is its own minter with no cap: new supply can be created by its buy function. Contract admin (wasm) not renounced and has migrated the contract 35 times: the contract can be migrated to new code.",
+    status: "risk", mech: "bonding", warn: "Contract admin (wasm) not renounced and has migrated the contract 35 times: the contract can be migrated to new code.",
     checks: [
       { t: "Genesis 40,000,000 WESO moved to a DAO treasury contract at launch — still held (balance 72,096,978)", k: "p" },
-      { t: "Supply growth is the contract's buy/burn swaps, open to any wallet at the same terms", k: "p" },
+      { t: "Bonding-curve design: the contract is its own minter — new WESO is created only inside its buy function, when a buyer pays LUNC into the contract's reserve, and is burned when a seller sells back. No wallet can mint. In the audit window (Sep 15, 2026 – Jan 1, 2027) all supply creation was paid buys — 6,874 buys, zero mints outside them", k: "p" },
       { t: "Project wallets hold almost nothing: creator 28, admin 1,239, receiver 0 WESO", k: "p" },
-      { t: "Contract is its own minter, no cap: new supply can be created", k: "r" },
       { t: "Contract admin (wasm) not renounced, 35 migrations: contract can be migrated to new code", k: "r" }
     ]
   },
@@ -1960,6 +1959,7 @@ function detailHTML(t){
     ? `<span>${esc(t.addr)}</span><button data-copy="${t.addr}">${tr("copy_btn")}</button><a class="d-ev" href="https://finder.terraclassic.community/mainnet/address/${t.addr}" target="_blank" rel="noopener">${tr("evidence_link")}</a>`
     : `<span>${tr("addr_unpub")}</span>`;
   const parts = [];
+  if (t.mech === "bonding") parts.push(`<span><span class="chip n"><i></i>${tr("mech_bonding")}</span></span>`);
   if (L.supply !== undefined) parts.push(`<span>${tr("d_supply")} <b>${full(L.supply)} ${esc(t.sym)}</b> (${tr("live_read")}, Jan 1, 2027)</span>`);
   if (L.burned !== null && L.burned !== undefined) parts.push(`<span>${tr("d_burned")} <b>${full(L.burned)} ${esc(t.sym)}</b></span>`);
   const bpGauge = burnedPct(t); if (bpGauge !== null) parts.push(gaugeArcHTML(bpGauge));
@@ -2007,7 +2007,7 @@ function auditedRowHTML(t, i){
     <div class="r c-hold">${holders || `<span class="dash">—</span>`}</div>
     <div class="r c-pool">${pool || `<span class="dash">—</span>`}</div>
     <div class="r"><span class="dash">—</span></div>
-    <div><span class="chip ${st.cls}"><i></i>${tr(st.key)}</span></div>
+    <div><span class="chip ${st.cls}"><i></i>${tr(st.key)}</span>${t.mech === "bonding" ? `<span class="chip n" style="margin-left:6px"><i></i>${tr("mech_bonding")}</span>` : ""}</div>
   </div>
   <div class="tdetail ${openSym === t.sym ? "open" : ""}" data-detail="${esc(t.sym)}">${openSym === t.sym ? detailHTML(t) : ""}</div>`;
 }
