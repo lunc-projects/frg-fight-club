@@ -670,11 +670,13 @@
   .x-row{ display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:4px 14px; align-items:baseline;
     padding:7px 0; border-bottom:1px solid rgba(120,180,255,.06); }
   .x-row:last-child{ border-bottom:0; }
+  .x-id{ display:flex; flex-direction:column; align-items:flex-start; gap:3px; min-width:0; overflow:hidden; }
   .x-addr{ font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px;
-    color:var(--text); text-decoration:none; white-space:nowrap; }
+    color:var(--text); text-decoration:none; white-space:nowrap; max-width:100%;
+    overflow:hidden; text-overflow:ellipsis; }
   .x-addr:hover{ color:var(--teal); }
   .x-role{ font-size:10px; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap;
-    background:rgba(25,211,197,.08); color:#7de8df; border:1px solid rgba(25,211,197,.25); margin-left:8px; }
+    background:rgba(25,211,197,.08); color:#7de8df; border:1px solid rgba(25,211,197,.25); }
   .x-amt{ text-align:right; font-weight:700; font-variant-numeric:tabular-nums; font-size:12.5px; white-space:nowrap; }
   .x-amt small{ color:var(--muted2); font-weight:600; font-size:10.5px; }
   .x-amt2{ text-align:right; font-variant-numeric:tabular-nums; font-size:12px; color:var(--muted);
@@ -3096,7 +3098,7 @@ function renderExchanges(){
       <div class="cg-t"><span class="cg-v">${share.toFixed(1)}%</span><span class="cg-l">${tr("exch_share_lab")}</span></div>
     </div>
     <div class="x-src">${tr("exch_src_binance")} ${d.liveReg ? tr("exch_reg_live") : tr("exch_reg_snap")}</div>
-    <div class="x-list">${d.rows.map(r => `<div class="x-row"><span><a class="x-addr" href="${FINDER}/address/${esc(r.a)}" target="_blank" rel="noopener">${shortAddr(r.a)}</a>${roleTag(r.role)}</span><span class="x-amt">${full(Math.round(r.l))} <small>LUNC</small></span><span class="x-amt2">${full(Math.round(r.u))} <small>USTC</small></span></div>`).join("")}</div>`;
+    <div class="x-list">${d.rows.map(r => `<div class="x-row"><span class="x-id"><a class="x-addr" href="${FINDER}/address/${esc(r.a)}" target="_blank" rel="noopener">${shortAddr(r.a)}</a>${roleTag(r.role)}</span><span class="x-amt">${full(Math.round(r.l))} <small>LUNC</small></span><span class="x-amt2">${full(Math.round(r.u))} <small>USTC</small></span></div>`).join("")}</div>`;
 }
 
 /* ================= language (house i18n) ================= */
