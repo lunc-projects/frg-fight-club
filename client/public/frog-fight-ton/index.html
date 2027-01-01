@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.155';
+window.GAME_VERSION = '1.0.156';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -1908,7 +1908,7 @@ body.tgProfBar #tgStrip{margin-top:calc(100px + env(safe-area-inset-top,0px))}
 #tgLockSheet.open{display:flex}
 .tgMainPortrait{position:relative;width:150px;height:150px;margin:10px auto 4px;border-radius:18px;overflow:hidden;background:#304136;border:1px solid rgba(255,255,255,.18)}
 .tgMainPortrait img.frog{position:relative;width:100%;height:100%;object-fit:cover;display:block}
-.tgMainPortrait img.aura{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;mix-blend-mode:screen;pointer-events:none}
+.tgMainPortrait img.aura{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .tgMainBarWrap{height:14px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin:6px 0 2px}
 .tgMainBar{height:100%;background:linear-gradient(90deg,#37e08b,#ffd54a);border-radius:999px;transition:width .7s ease}
 /* GG-3C03B0: the XP TOTAL is the panel's big moving figure
@@ -5626,10 +5626,13 @@ function ffFxDraw(){
    the fight. Goliath's final direction: NOTHING may ever
    draw over the NFT's pixels. The wearable overlays are
    gone from the game entirely; what renders in a fight is
-   only (a) the equipped AURA — rendered light art on a
-   black ground, drawn BEHIND the fighter with 'screen'
-   blending so its black centre adds nothing and the frog
-   paints over it untouched — and (b) the LOCAL player's
+   only (a) the equipped AURA — rendered light art with a
+   real transparent ground (GG-113DF7: the baked black of
+   the old JPGs was un-premultiplied into the alpha channel,
+   reproducing the old 'screen' look with plain blending),
+   drawn BEHIND the fighter so its transparent centre adds
+   nothing and the frog paints over it untouched — and
+   (b) the LOCAL player's
    FRAME bordering the arena (personal, via
    ffCosmFrameDraw). Both passes compose INSIDE the
    flourish transform (ffDrawFighter wraps the raw draw).
@@ -5643,8 +5646,8 @@ function ffCosmImg(id){
   if (rec) return rec;
   rec = ffCosmCache[id] = { img: new Image(), ok: false };
   rec.img.onload = () => { rec.ok = true; };
-  /* the auras are rendered JPG art; the frames stay SVG */
-  rec.img.src = 'cosmetics/' + id + (/^aura-/.test(id) ? '.jpg' : '.svg');
+  /* the auras are transparent WEBP art (GG-113DF7); the frames stay SVG */
+  rec.img.src = 'cosmetics/' + id + (/^aura-/.test(id) ? '.webp' : '.svg');
   return rec;
 }
 /* GG-3DEE09 step 2 — CALIBRATED cosmetic anchors.
@@ -5741,13 +5744,15 @@ function ffCosmDraw(f, behind){
   /* GG-E75A3F: only the BEHIND pass draws anything now, and
      all it draws is the fighter's AURA. The front pass is a
      deliberate no-op: no cosmetic may ever paint over the
-     frog again. The aura art is a light effect on a black
-     ground; drawn behind the fighter at ~1.35x his draw
-     box (ffCosmRect — the same rect his cutout paints
-     into, or the legacy box) with 'screen' blending, its
-     black centre contributes nothing and the frog's own
-     pixels stay exactly his. The composite op is always
-     restored. */
+     frog again. The aura art is a light effect on a REAL
+     transparent ground (GG-113DF7: alpha = the glow's own
+     brightness, colours un-premultiplied — the old black-
+     ground JPGs' screen-blend look, reproduced with plain
+     source-over); drawn behind the fighter at ~1.35x his
+     draw box (ffCosmRect — the same rect his cutout paints
+     into, or the legacy box), its transparent centre
+     contributes nothing and the frog's own pixels stay
+     exactly his. */
   if (!behind) return;
   const id = f && f.cosmAura;
   if (!id) return;
@@ -5757,7 +5762,9 @@ function ffCosmDraw(f, behind){
   const W2 = R.w * 1.35, H2 = R.h * 1.35;
   const cx = R.x + R.w / 2, cy = R.y + R.h / 2;
   ctx.save();
-  ctx.globalCompositeOperation = 'screen';
+  /* GG-113DF7: no 'screen' op anymore — the WEBP's baked
+     alpha already carries the glow (see the note above), so
+     plain source-over reproduces the old screen look. */
   ctx.drawImage(rec.img, cx - W2 / 2, cy - H2 / 2, W2, H2);
   ctx.restore();
 }
@@ -9919,7 +9926,7 @@ function ffbRenderRank(){
         (r.title && window.__tgTitleName ? ' <span class="rankTitle">🏷️ ' + esc(window.__tgTitleName(r.title)) + '</span>' : '') +
         /* GG-01618F: the row's equipped cosmetic — mini icon
            + localized name beside the player's name. */
-        (r.cosmAura && window.__tgCosmName ? ' <span class="rankCosm"><img src="' + esc(window.__tgCosmArt ? window.__tgCosmArt(r.cosmAura) : 'cosmetics/' + r.cosmAura + '.jpg') + '" alt="">' + esc(window.__tgCosmName(r.cosmAura)) + '</span>' : '') + '</span><span class="sc">' +
+        (r.cosmAura && window.__tgCosmName ? ' <span class="rankCosm"><img src="' + esc(window.__tgCosmArt ? window.__tgCosmArt(r.cosmAura) : 'cosmetics/' + r.cosmAura + '.webp') + '" alt="">' + esc(window.__tgCosmName(r.cosmAura)) + '</span>' : '') + '</span><span class="sc">' +
         '👑 ' + (r.kingWins || 0) + ' ' + t('ffbWins') + '</span></div>';
       if (tgUid && ffbRankOpen === String(r.wallet)) {
         const ghostBtn = String(r.wallet) !== String(fflWallet() || '')
@@ -11017,7 +11024,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'wdamount1-1';
+const PVP_BUILD = 'auratransp1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -23266,7 +23273,7 @@ ffmsRender();
      keep the ⭐+number text — a star IS the object. The
      tier names on the chest labels are the game's own
      (BRONZE / GOLD read the same in every language). */
-  var ART = { madera10: 'mosk-art/palo.webp', x2: 'boost-art/x2.webp', brill1: 'mosk-art/brill.webp', frame: 'cosmetics/espinas.svg', plata5: 'mosk-art/plata.webp', chestGold: 'boost-art/chest-gold.webp', huevas500: 'mosk-art/huevas.webp', aura: 'cosmetics/aura-viento.jpg', dios: 'diossapo/tiles/tile-001.webp', chestBronze: 'boost-art/chest-bronze.webp' };
+  var ART = { madera10: 'mosk-art/palo.webp', x2: 'boost-art/x2.webp', brill1: 'mosk-art/brill.webp', frame: 'cosmetics/espinas.svg', plata5: 'mosk-art/plata.webp', chestGold: 'boost-art/chest-gold.webp', huevas500: 'mosk-art/huevas.webp', aura: 'cosmetics/aura-viento.webp', dios: 'diossapo/tiles/tile-001.webp', chestBronze: 'boost-art/chest-bronze.webp' };
   var ART_LABEL = { madera10: '×10', brill1: '×1', plata5: '×5', huevas500: '500', chestGold: 'GOLD', chestBronze: 'BRONZE' };
   /* GG-22D5C2: segment ids + wheel order only — the
      weights never belonged on the client (the legend that
@@ -29190,7 +29197,8 @@ ffmsRender();
    THE CUT (Goliath's final direction): nothing may ever
    draw over the NFT's pixels. The catalog is now 4 AURAS
    (rendered light effects that wrap AROUND the fighter —
-   cosmetics/aura-*.jpg) + the 12 arena FRAMES (SVG). The
+   cosmetics/aura-*.webp, transparent since GG-113DF7) + the
+   12 arena FRAMES (SVG). The
    house SHOP lives here: the 🎨 button by the name (and the
    Market's shop row) opens #tgCosmSheet — the items grouped
    by anchor, bought with huevas through tgCosmBuy
@@ -29305,12 +29313,12 @@ ffmsRender();
   function priceOf(c){ return Math.max(0, Math.floor(Number((face.prices || {})[c.tier]) || 0)); }
   window.__tgCosmName = nameOf;
   window.__tgCosmAnchor = function(id){ var c = byId(id); return c ? c.anchor : ''; };
-  /* GG-E75A3F: the art path — auras are rendered JPGs,
-     frames stay SVG. Every surface that shows a cosmetic
-     reads the path through here. */
+  /* GG-E75A3F: the art path — auras are transparent WEBPs
+     (GG-113DF7), frames stay SVG. Every surface that shows
+     a cosmetic reads the path through here. */
   function artOf(id){
     var c = byId(id);
-    return 'cosmetics/' + id + ((c && c.anchor === 'aura') || /^aura-/.test(String(id || '')) ? '.jpg' : '.svg');
+    return 'cosmetics/' + id + ((c && c.anchor === 'aura') || /^aura-/.test(String(id || '')) ? '.webp' : '.svg');
   }
   window.__tgCosmArt = artOf;
   window.__tgCosmItem = function(id){
@@ -29687,15 +29695,15 @@ ffmsRender();
   /* The equipped AURA's backdrop for the panel portrait —
      { art } or null (no aura equipped). GG-E75A3F: the
      wearable overlay that used to ride the portrait is
-     GONE; the aura draws BEHIND the portrait with screen
-     blending on the panel's dark ground — never over the
-     frog. */
+     GONE; the aura draws BEHIND the portrait (transparent
+     WEBP since GG-113DF7 — no blend mode needed) on the
+     panel's ground — never over the frog. */
   function cosmAuraBack(){
     try {
       if (!ST) return null;
       var aura = (ST.cosmEquip && ST.cosmEquip.aura) || (window.__tgCosm && window.__tgCosm.aura) || '';
       if (!aura) return null;
-      return { art: window.__tgCosmArt ? window.__tgCosmArt(aura) : 'cosmetics/' + aura + '.jpg' };
+      return { art: window.__tgCosmArt ? window.__tgCosmArt(aura) : 'cosmetics/' + aura + '.webp' };
     } catch (e) { return null; }
   }
 
