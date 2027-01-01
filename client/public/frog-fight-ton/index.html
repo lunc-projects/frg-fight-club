@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.151';
+window.GAME_VERSION = '1.0.152';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5762,18 +5762,30 @@ function ffCosmFrameDraw(){
   ctx.drawImage(rec.img, 0, 0, W, H);
   ctx.restore();
 }
-/* ================= GG-5F6A31: LAB ANIMATION IN PRODUCTION — CLÁSICA ONLY =================
+/* ================= GG-5F6A31 + GG-7D4BAF: LAB ANIMATION IN PRODUCTION — CLÁSICA + ORBIT =================
+   GG-7D4BAF (Goliath: "Montala") — the SECOND piece: the orbital
+   frog joins the clásica. The mount is now keyed by animated
+   fighter: ffAnimFighter() maps the player's game class onto a
+   frame set — 'green' (the classic class) -> 'clasica', 'cosmo'
+   (the Cosmonaut: helmet, suit, pack) -> 'orbit' — the stamp on
+   G.p records the key (G.p.animKey), FFA loads that set from
+   anim/<key>/ and the draw only ever uses the set whose key
+   matches the stamp. Each set draws on its OWN manifest canvas
+   (clásica 400x533, orbit 400x377) at the same stage footprint
+   and floor line. Everything else — scope, timing, fallback —
+   is exactly the clásica discipline below, unchanged.
    Goliath's order: mount the animation lab's clásica frame set in
    real fights, piece by piece ("montémoslo poco a poco"). Scope of
    this first piece, exactly:
    - the PLAYER's frog only, in manual ladder/King matches only —
-     startMatchGo stamps G.p.animClasica, and ghost/sparring/PvP
+     startMatchGo stamps G.p.animKey, and ghost/sparring/PvP
      build their fighters elsewhere and never carry the stamp;
-   - only when the player's fighter IS the classic green class
-     (ffAnimPlayerClass mirrors playerCutUrl's own inputs: a
-     selected collection-N token of class 'green', the no-token
-     holder's 'green' skin, or the borrowed frog — the classic
-     green fighter by definition);
+   - only when the player's fighter is one of the animated
+     classes (GG-7D4BAF: 'green' -> clásica, 'cosmo' -> orbit;
+     ffAnimPlayerClass mirrors playerCutUrl's own inputs: a
+     selected collection-N token of that class, the no-token
+     holder's skin of that class, or the borrowed frog — the
+     classic green fighter by definition);
    - the KING and every other surface keep the current renderer.
    The frames are the lab's own (anim/clasica/, keyed from the
    approved clips). Timing reuses the lab player's model — 12 fps,
@@ -5795,14 +5807,18 @@ function ffCosmFrameDraw(){
    reaction in FFA.recibeSecs (0.9 s) instead of 26 frames at
    12 fps (~2.17 s). Defensa, caída and the idle breathing are
    unchanged.
-   FALLBACK DISCIPLINE: unless every frame has loaded healthy,
-   ffAnimDraw returns false and the existing renderer draws — the
-   fight can never break, stall or soft-lock on the animation. */
+   FALLBACK DISCIPLINE: unless every frame of the stamped set
+   has loaded healthy, ffAnimDraw returns false and the existing
+   renderer draws — the fight can never break, stall or soft-lock
+   on the animation. A set that fails to load is dead for the
+   session (per key, GG-7D4BAF) and never retried; the other set
+   is unaffected. */
 const FFA = {
-  base: 'anim/clasica/',
+  key: null,          /* GG-7D4BAF: the animated fighter this load serves ('clasica' | 'orbit') */
+  dead: {},           /* GG-7D4BAF: keys whose set failed to load — dead for the session, never retried */
   man: null,          /* parsed manifest: fps + canvas + the moves table */
   imgs: null,         /* { move: [HTMLImageElement] } once fully loaded */
-  state: 'idle',      /* idle | loading | ready | dead (dead = fallback forever) */
+  state: 'idle',      /* idle | loading | ready (a failed set marks its key dead and returns to idle) */
   recoverSecs: 0.38,  /* GG-137261: post-impact recovery budget — a strike completes at min(ATK.dur, ATK.hitAt + recoverSecs) */
   recibeSecs: 0.9,    /* GG-137261: the full recibe reaction plays in this many seconds from state entry */
   moveForState: function(st){
@@ -5844,32 +5860,41 @@ const FFA = {
     const i = Math.floor(Math.max(0, el) * (fps || 12));
     return Math.max(0, Math.min(meta.frames - 1, i));
   },
-  load: function(){
-    if (FFA.state !== 'idle') return;
-    FFA.state = 'loading';
-    fetch(FFA.base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
-      const sec = m && m.fighters && m.fighters.clasica;
-      if (!sec || !sec.moves || !sec.w || !sec.h){ FFA.state = 'dead'; return; }
+  /* GG-7D4BAF: load(key) warms ONE fighter's set from
+     anim/<key>/; calling it with the other key switches sets
+     (the previous set is dropped and the renderer covers the
+     gap, exactly like a first load). A superseded load never
+     lands: every continuation re-checks FFA.key. */
+  load: function(key){
+    if (!key || FFA.dead[key]) return;
+    if (FFA.key === key && (FFA.state === 'loading' || FFA.state === 'ready')) return;
+    FFA.key = key; FFA.state = 'loading'; FFA.man = null; FFA.imgs = null;
+    const base = 'anim/' + key + '/';
+    fetch(base + 'manifest.json').then(r => r.ok ? r.json() : null).then(m => {
+      if (FFA.key !== key) return; /* a newer stamp superseded this load */
+      const sec = m && m.fighters && m.fighters[key];
+      if (!sec || !sec.moves || !sec.w || !sec.h){ FFA.dead[key] = true; FFA.state = 'idle'; return; }
       FFA.man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves };
       const imgs = {}; let pending = 0, failed = false;
-      const done = () => { if (!failed && pending === 0){ FFA.imgs = imgs; FFA.state = 'ready'; } };
+      const done = () => { if (!failed && pending === 0 && FFA.key === key){ FFA.imgs = imgs; FFA.state = 'ready'; } };
       for (const mv in sec.moves){
         imgs[mv] = [];
         for (let i = 0; i < sec.moves[mv].frames; i++){
           const im = new Image(); pending++;
           im.onload = () => { pending--; done(); };
-          im.onerror = () => { failed = true; FFA.state = 'dead'; };
-          im.src = FFA.base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
+          im.onerror = () => { failed = true; if (FFA.key === key){ FFA.dead[key] = true; FFA.state = 'idle'; FFA.man = null; FFA.imgs = null; } };
+          im.src = base + mv + '/f' + String(i).padStart(2, '0') + '.webp';
           imgs[mv].push(im);
         }
       }
-    }).catch(() => { FFA.state = 'dead'; });
+    }).catch(() => { if (FFA.key === key){ FFA.dead[key] = true; FFA.state = 'idle'; } });
   }
 };
 /* the player's fight class, read off the same inputs playerCutUrl
    resolves the arena art from — 'green' is the classic class (the
-   lab's clásica); anything else (another class, a per-token art
-   cutout, an evolved form, the ugly placeholder) is not her. */
+   lab's clásica) and 'cosmo' the Cosmonaut (the lab's orbital
+   frog); anything else (another class, a per-token art cutout,
+   an evolved form, the ugly placeholder) maps to no frame set. */
 function ffAnimPlayerClass(){
   try {
     if (selectedToken){ const tk = ownedTokens.find(o => o.uid === selectedToken);
@@ -5878,6 +5903,18 @@ function ffAnimPlayerClass(){
     if (!ffHasNft()){ try { if (window.__tgBorrowedOn && window.__tgBorrowedOn()) return 'green'; } catch (e) {} return null; }
     return tgSkinClass();
   } catch (e) { return null; }
+}
+/* GG-7D4BAF: game class -> animated fighter key. 'green' is
+   the classic class (the lab's clásica); 'cosmo' — the
+   Cosmonaut, helmet/suit/pack — is the lab's orbital frog.
+   Every other class, and every exclusion ffAnimPlayerClass
+   already applies (an evolved form, a per-token art cutout,
+   the ugly placeholder), stays on the current renderer. */
+function ffAnimFighter(){
+  const cls = ffAnimPlayerClass();
+  if (cls === 'green') return 'clasica';
+  if (cls === 'cosmo') return 'orbit';
+  return null;
 }
 function ffAnimDrawFrame(f, time, img, blockFx){
   const S = 210 * (f.scale || 1), H = S * 1.1, W = H * FFA.man.w / FFA.man.h;
@@ -5918,7 +5955,7 @@ function ffAnimDrawIdle(f, time){
   return true;
 }
 function ffAnimDraw(f, time){
-  if (FFA.state !== 'ready' || !FFA.imgs || !FFA.man) return false;
+  if (FFA.state !== 'ready' || !FFA.imgs || !FFA.man || FFA.key !== f.animKey) return false;
   const A = f._fa || (f._fa = { move: null, t0: 0, lastState: '', done: false });
   const st = f.state, mv = FFA.moveForState(st);
   if (mv === 'punetazo' || mv === 'patada' || mv === 'especial'){
@@ -5971,10 +6008,11 @@ function ffDrawFighter(f, time){
   ffCosmDraw(f, false);
 }
 function ffDrawFighterRaw(f, time){
-  /* GG-5F6A31: the lab-animated clásica stands in for the player's
-     frog when the stamp and the loaded frames allow — any doubt
-     falls through to the renderers below, untouched. */
-  if (f.animClasica && G && f === G.p && ffAnimDraw(f, time)) return;
+  /* GG-5F6A31 + GG-7D4BAF: the lab-animated fighter (clásica or
+     orbit, per the stamp's key) stands in for the player's frog
+     when the stamp and the loaded frames allow — any doubt falls
+     through to the renderers below, untouched. */
+  if (f.animKey && G && f === G.p && ffAnimDraw(f, time)) return;
   if (f.ugly){ drawUglyFrog(f, time); return; }
   if (G.mode === '2d') drawArtFrog(f, time); else drawFrog(f, time);
 }
@@ -6327,14 +6365,15 @@ function startMatchGo(idx, fresh){
   G.p.cut = artImg(pCutU, true);
   G.r.cut = artImg(rCutU, true);
   G.p.ugly = ffIsUglyCut(pCutU); /* GG-9E445E: non-owner -> his ugly 2D frog */
-  /* GG-5F6A31: the lab-animation stamp — this entry point is the
-     ladder/King one (ghost/sparring/PvP never enter through
-     startMatchGo), and the stamp rides only when the player's
-     fighter is the classic green class. The frame load warms now;
-     until it lands (or if it ever fails) the renderers below draw
-     as they always have. */
-  G.p.animClasica = ffAnimPlayerClass() === 'green';
-  if (G.p.animClasica) FFA.load();
+  /* GG-5F6A31 + GG-7D4BAF: the lab-animation stamp — this entry
+     point is the ladder/King one (ghost/sparring/PvP never enter
+     through startMatchGo), and the stamp records WHICH animated
+     fighter the player's class maps to ('clasica' for the classic
+     green class, 'orbit' for the cosmo class, nothing otherwise).
+     The frame load warms now; until it lands (or if it ever
+     fails) the renderers below draw as they always have. */
+  G.p.animKey = ffAnimFighter();
+  if (G.p.animKey) FFA.load(G.p.animKey);
   /* GG-14E6C1: fighters no longer carry framed art into the arena
      at all — drawArtFrog never draws it (GG-7E62F9 already skipped
      the fetch when a cutout exists; now a fighter whose cutout
@@ -10718,7 +10757,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'cadencia1-1';
+const PVP_BUILD = 'orbitprod1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
