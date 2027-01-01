@@ -10661,7 +10661,7 @@ const TG_ADMIN_ID = '5767128118'; /* Goliath — the ONLY Telegram id that may s
    2408 x perPoint >= the 2.5 GRAM cap). These defaults ARE
    Goliath's decision; the stored config is saved to the
    same figures, so a dark store changes nothing either. */
-const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Stars: 10, tourneyP2Plata: 1, tourneyP3Boost: 1, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, caveProtectHuevas: 100, chestRerollHuevas: 250, huevasMaderaHuevas: 250, arenaRentHuevas: 300, cosmPriceCommon: 150, cosmPriceRare: 400, cosmPriceEpic: 1000, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, champFuriaGram: 0.35, champFuriaStars: 25, champPildoraGram: 0.15, champPildoraStars: 11, champElixirGram: 0.2, champElixirStars: 14, champCofreGram: 1.2, champCofreStars: 86, champProtecGram: 0.3, champProtecStars: 21, champTituloGram: 0.7, champTituloStars: 50, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
+const TG_PRICE_DEFAULTS = { withdrawFeePct: 5, withdrawMinTon: 0.1, chestTon: 5.2, redeemTonPer100: 0.103821, discountMaxPct: 50, lifeBoxTon: 0.007749, starValueTon: 0.01, bgPriceStars: 50, evoTon: 2.6, mintTon: 5, evoSpeedStars: 50, evoSpeedMixStars: 25, kingBountyGram: 0.00103, kingBountyEvoGram: 0.0012875, mintStars: 357, evoStars: 186, evoScaleStars: 25, bgScalesCost: 1, lifeBoxStars: 1, pvpTestRefund: 1, moskPaloStars: 1, moskPlataStars: 10, moskBrillStars: 100, tourneyP1Boost: 1, tourneyP2Palo: 10, tourneyP3Huevas: 200, evoSpeedHuevas: 500, caveRestSkipHourHuevas: 10, specialTourneyHuevas: 100, alchemyHuevas: 100, alchemyMadera: 10, titleHuevas: 500, nickHuevas: 200, caveProtectHuevas: 100, chestRerollHuevas: 250, huevasMaderaHuevas: 250, arenaRentHuevas: 300, cosmPriceCommon: 150, cosmPriceRare: 400, cosmPriceEpic: 1000, vipPassGram: 1, vipPassStars: 71, islandPotGram: 0.05, champFuriaGram: 0.35, champFuriaStars: 25, champPildoraGram: 0.15, champPildoraStars: 11, champElixirGram: 0.2, champElixirStars: 14, champCofreGram: 1.2, champCofreStars: 86, champProtecGram: 0.3, champProtecStars: 21, champTituloGram: 0.7, champTituloStars: 50, diosPctGold: 10, diosPctCave: 7, diosPctMission: 10, diosPctBoost: 10, diosPctWitch: 10, diosPctFights: 50, diosPctPvp: 10, diosPctChest: 4, diosPctP2p: 2 }; /* GG-E0064E + GG-ADF650: the DIOS SAPO DROP chances — whole percents 0..100, one per drop source (golden moskito / cave week / daily mission / shop boost / Frogwitch combine / every-100 manual King fights / PvP win / chest opening / P2P purchase), panel-editable like every price here; the defaults are the retuned ~6-month discovery pace (GG-ADF650). */ /* GG-34180B: La Isla del Pantano's weekly pot in GRAM (the tgIsland* module below) — the event's effective pot is this price plus whatever rolled forward from earlier events. */ /* GG-AD5438: the VIP season pass — vipPassGram is its price in GRAM (charged from the player's in-game GRAM balance by tgVipBuy, never a deposit), vipPassStars its whole-Star price on the Stars routes (the 'vippass' product). */ /* GG-A59700: the Frogwitch combine fee — the player's choice of 100 huevas (points, burned) OR 10 moskito madera (moskPalo) per combine, flat for every tier step; panel-editable like caveRestSkipHourHuevas, 0 makes combining free in that currency. */ /* GG-4D8BB3: the three HUEVAS amounts of the new huevas uses (all burned points, never Stars — the evolution speed-up's mixed-payment huevas leg, the Cave rest skip, the monthly special tournament's entry). GG-635728: the Cave rest skip is PER HOUR now — caveRestSkipHourHuevas (default 10) replaces the flat caveRestSkipHuevas 25; the old key leaves the defaults, so tgGetPrices ignores any stored value and the panel can no longer save it (the GG-A5974B treatment). GG-60E880: withdrawMinTon default 0.1 (was 0.4). GG-276416 + GG-D19B26: the weekend tournament's prizes, one KIND per place set by Goliath — 1st: tourneyP1Stars internal Stars (15), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (100); the amounts are panel-editable, the kinds are fixed. GG-2AF255 (Goliath, the tournament RESTART): the prize table is now 1st: tourneyP1Stars internal Stars (10), 2nd: tourneyP2Plata moskito PLATA (1), 3rd: tourneyP3Boost LILY boosts (1); the retired keys (tourneyP2Palo / tourneyP3Huevas) leave the defaults, so tgGetPrices ignores any stored value and the panel can no longer save them (the GG-A5974B treatment). GG-DE611C (Goliath): the prize table is now 1st: tourneyP1Boost LILY boosts (1), 2nd: tourneyP2Palo moskito palo (10), 3rd: tourneyP3Huevas huevas (200) — no Stars prize at all, so the settlement Swamp draw is 0 and the podium stamps fundPaidStars / housePaidStars 0/0; tourneyP1Stars / tourneyP2Plata / tourneyP3Boost retire the same GG-A5974B way, and tourneyP2Palo / tourneyP3Huevas are live keys again. GG-D24C9C: evoSpeedMixStars 25 — the mixed speed-up's own Stars price (before, it was derived as ceil(evoSpeedStars/2) inside tgStarsPriceFor and could not be priced on its own). */
 /* GG-A5974B: packTon + markup are GONE from the defaults/spec —
    Goliath removed pack sales from the TON copy entirely, so
    tgPrices no longer serves the keys and the owner panel no
@@ -10757,14 +10757,14 @@ const TG_PRICE_SPEC = {
   moskPlataStars: { min: 1, max: 100000, minEx: false, int: true },
   moskBrillStars: { min: 1, max: 100000, minEx: false, int: true },
   /* GG-276416 + GG-D19B26: the weekend tournament's prize
-     AMOUNTS (the kind of each place is fixed in code: Stars /
-     moskito plata / LILY boost — GG-2AF255; before it: Stars /
-     moskito palo / huevas). Whole units; 0 is allowed (the
-     owner can zero a slot from his panel; the podium still
-     stamps the place). */
-  tourneyP1Stars: { min: 0, max: 100000, minEx: false, int: true },
-  tourneyP2Plata: { min: 0, max: 100000, minEx: false, int: true },
-  tourneyP3Boost: { min: 0, max: 100000, minEx: false, int: true },
+     AMOUNTS (the kind of each place is fixed in code: LILY
+     boost / moskito palo / huevas — GG-DE611C; before it:
+     Stars / moskito plata / LILY boost — GG-2AF255). Whole
+     units; 0 is allowed (the owner can zero a slot from his
+     panel; the podium still stamps the place). */
+  tourneyP1Boost: { min: 0, max: 100000, minEx: false, int: true },
+  tourneyP2Palo: { min: 0, max: 100000, minEx: false, int: true },
+  tourneyP3Huevas: { min: 0, max: 100000, minEx: false, int: true },
   /* GG-4D8BB3: the HUEVAS amounts of the three new huevas
      uses — whole points, burned at use (never Stars, never
      totalPoints): the evolution speed-up's mixed-payment leg
@@ -20265,12 +20265,12 @@ async function tgSwampPublic() {
    point, tgFight's manual King-kill credit (the moskito
    brillante precedent: moskKingWins is manual-only too);
    cave-rescue kills, floored or not, add NOTHING. Prizes
-   (GG-2AF255, Goliath's restart figures; before them
-   GG-D19B26's): one KIND per place — 1st 10 internal
-   Stars, 2nd 1 moskito PLATA, 3rd 1 LILY boost; the
-   AMOUNTS ride the prices record (tourneyP1Stars
-   / tourneyP2Plata / tourneyP3Boost, owner-panel
-   editable), the kinds are fixed in code. No entry fee, every player
+   (GG-DE611C, Goliath; before them GG-2AF255's restart
+   figures): one KIND per place — 1st 1 LILY boost, 2nd
+   10 moskito palo, 3rd 200 huevas; the AMOUNTS ride
+   the prices record (tourneyP1Boost / tourneyP2Palo /
+   tourneyP3Huevas, owner-panel editable), the kinds
+   are fixed in code. No entry fee, every player
    eligible. Standings live in
    per-player per-window keys (tg:tourney:<winId>:<uid>), so
    two players' kills can never race one shared record.
@@ -20568,17 +20568,18 @@ async function tgTourneyPodiumSave(dist) {
   if (dist.done) await packPipeline([['SET', tgKey('tourney:podium'), JSON.stringify(dist)]]);
   return dist;
 }
-/* The three prize slots (GG-2AF255; before it GG-D19B26):
+/* The three prize slots (GG-DE611C; before it GG-2AF255):
    kind fixed per place, amount from the prices record —
-   1st internal Stars, 2nd moskito PLATA, 3rd LILY boosts
-   (the boost slot carries its code: the kind alone does
-   not say WHICH boost). */
+   1st LILY boosts, 2nd moskito palo, 3rd huevas (the
+   boost slot carries its code: the kind alone does not
+   say WHICH boost). No Stars slot any more: the settle's
+   Swamp draw finds no stars row and stamps 0/0. */
 function tgTourneyPrizeSlots(prices) {
   const amt = (v) => Math.max(0, Math.floor(Number(v) || 0));
   return [
-    { kind: 'stars', amount: amt(prices && prices.tourneyP1Stars) },
-    { kind: 'plata', amount: amt(prices && prices.tourneyP2Plata) },
-    { kind: 'boost', code: 'LILY', amount: amt(prices && prices.tourneyP3Boost) },
+    { kind: 'boost', code: 'LILY', amount: amt(prices && prices.tourneyP1Boost) },
+    { kind: 'palo', amount: amt(prices && prices.tourneyP2Palo) },
+    { kind: 'huevas', amount: amt(prices && prices.tourneyP3Huevas) },
   ];
 }
 /* Credit ONE podium row in its own kind: Stars through the
@@ -20587,8 +20588,8 @@ function tgTourneyPrizeSlots(prices) {
    counter moves); a boost as shop-bought instances in the
    inventory (the tgStarsApplyCredit boost shape — { coll:
    'ffb', code, at } after tgBoostsClean, so it carries the
-   standard instance lifetime). The legacy palo / huevas
-   branches stay so a podium PLANNED before GG-2AF255 can
+   standard instance lifetime). The legacy stars / plata
+   branches stay so a podium PLANNED before GG-DE611C can
    still finish paying if a settlement ever resumes across
    the deploy. */
 async function tgTourneyPrizeCredit(row) {
@@ -22973,7 +22974,7 @@ const TG_PVP_MATCH_TTL_SEC = 1800;
    seen), and tgIslandBurn sells tickets for the UPCOMING
    event from the moment the previous one settles (early
    sales land in the same tg:island:<eventId> record). */
-const TG_PVP_BUILD = 'huevasdbl1-1';
+const TG_PVP_BUILD = 'premios1-1';
 function tgPvpBuildTag(v) { return String(v || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24); }
 /* GG-B2F098: WS fast-path TELEMETRY. The mtcmxzb8gwo8p7p3v
    post-mortem (Goliath host, Berserk guest) had to be rebuilt
