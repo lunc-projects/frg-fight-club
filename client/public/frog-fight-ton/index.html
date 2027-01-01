@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.152';
+window.GAME_VERSION = '1.0.153';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5812,7 +5812,32 @@ function ffCosmFrameDraw(){
    renderer draws — the fight can never break, stall or soft-lock
    on the animation. A set that fails to load is dead for the
    session (per key, GG-7D4BAF) and never retried; the other set
-   is unaffected. */
+   is unaffected.
+   GG-55CEB7 (Goliath: "Aplica un filtro de color violeta,
+   naranja o roja al jugador evolucionado para todos sus clips,
+   en correspondencia con la evolución que tenga") — the THIRD
+   piece: an EVOLVED animated-class fighter now animates too,
+   and every one of its clips is tinted with its own evolution
+   color. The game already assigns each evolution a color —
+   TG_EVO_COLORS (red / violet / orange) server-side; the served
+   evo record carries it and the evolutions module resolves it
+   per token (window.__tgEvoColorFor: ready state only, valid
+   colors only). The gate change is narrow: a selected token
+   with a READY evolution and a resolvable color passes
+   ffAnimPlayerClass like any other token of its class, and
+   startMatchGo also stamps the color (G.p.animEvo); a ready
+   evo whose color does NOT resolve still excludes the fighter
+   (it keeps its own repainted art — an evolved form we cannot
+   tint faithfully is never shown in the wrong colors). Every
+   animated blit of the player's frog (idle, strikes, defensa,
+   recibe, caída — ffAnimBlit) then runs through that color's
+   CSS filter (FFA.evoFilters); the opponent and the stage are
+   never touched (ffAnimDraw only ever draws G.p), the block
+   and hit-flash overlays keep their own filters, and a filter
+   the engine rejects degrades to the plain blit. Non-evolved
+   fighters stamp animEvo null and draw unfiltered, exactly as
+   before; pending evolutions are not evolved yet and stay on
+   the current renderer. */
 const FFA = {
   key: null,          /* GG-7D4BAF: the animated fighter this load serves ('clasica' | 'orbit') */
   dead: {},           /* GG-7D4BAF: keys whose set failed to load — dead for the session, never retried */
@@ -5821,6 +5846,20 @@ const FFA = {
   state: 'idle',      /* idle | loading | ready (a failed set marks its key dead and returns to idle) */
   recoverSecs: 0.38,  /* GG-137261: post-impact recovery budget — a strike completes at min(ATK.dur, ATK.hitAt + recoverSecs) */
   recibeSecs: 0.9,    /* GG-137261: the full recibe reaction plays in this many seconds from state entry */
+  /* GG-55CEB7: evolution color -> CSS filter for an evolved
+     fighter's animated draw. The base frogs are yellow-green
+     (mean hue ~90° on their green pixels): the angles below
+     were tuned against the real frames with the CSS
+     hue-rotate/saturate matrices so the frog's own hue lands
+     at red ~0°, orange ~33°, violet ~275° — each reads
+     unmistakably as its evolution color while the frog's
+     shading and details survive. Saturation stays above 1 so
+     the tint never washes out. */
+  evoFilters: {
+    red: 'hue-rotate(-92deg) saturate(1.3)',
+    orange: 'hue-rotate(-54deg) saturate(1.25)',
+    violet: 'hue-rotate(185deg) saturate(1.25)'
+  },
   moveForState: function(st){
     if (st === 'punch') return 'punetazo';
     if (st === 'kick') return 'patada';
@@ -5894,27 +5933,77 @@ const FFA = {
    resolves the arena art from — 'green' is the classic class (the
    lab's clásica) and 'cosmo' the Cosmonaut (the lab's orbital
    frog); anything else (another class, a per-token art cutout,
-   an evolved form, the ugly placeholder) maps to no frame set. */
+   the ugly placeholder) maps to no frame set. GG-55CEB7: an
+   evolved form is no longer an exclusion by itself — see the
+   selected-token branch. */
 function ffAnimPlayerClass(){
   try {
     if (selectedToken){ const tk = ownedTokens.find(o => o.uid === selectedToken);
-      if (tk){ if (window.__tgEvoArtFor && window.__tgEvoArtFor(tk)) return null;
+      if (tk){ /* GG-55CEB7: a READY evolution with a resolvable
+           color passes like any other token of its class — the
+           animation applies and the color tints it (the stamp
+           also records it, ffAnimEvoColor below). A ready evo
+           whose color does NOT resolve stays excluded: that
+           fighter keeps its own repainted art rather than
+           animating in the wrong colors. A pending evolution
+           resolves no evo art at all, so it never reaches this
+           branch — it is not evolved yet. */
+        if (window.__tgEvoArtFor && window.__tgEvoArtFor(tk) && !ffAnimEvoColor()) return null;
         return tk.coll === 'N' ? String(tk.cls || '') : null; } }
     if (!ffHasNft()){ try { if (window.__tgBorrowedOn && window.__tgBorrowedOn()) return 'green'; } catch (e) {} return null; }
     return tgSkinClass();
+  } catch (e) { return null; }
+}
+/* GG-55CEB7: the SELECTED fighter's ready-evolution color —
+   'red' | 'violet' | 'orange' | null. Only the selected-token
+   path can carry one: an evolution belongs to a single NFT,
+   so the no-token holder skin and the borrowed frog (no NFT
+   at all) never resolve a color. The color rides the server's
+   evo state — window.__tgEvoColorFor, defined beside
+   __tgEvoArtFor in the evolutions module, reads the served
+   record (normed server-side from TG_EVO_COLORS) and answers
+   only for state 'ready' with a valid color. */
+function ffAnimEvoColor(){
+  try {
+    if (selectedToken){ const tk = ownedTokens.find(o => o.uid === selectedToken);
+      if (tk && tk.coll === 'N' && window.__tgEvoColorFor) return window.__tgEvoColorFor(tk) || null; }
+    return null;
   } catch (e) { return null; }
 }
 /* GG-7D4BAF: game class -> animated fighter key. 'green' is
    the classic class (the lab's clásica); 'cosmo' — the
    Cosmonaut, helmet/suit/pack — is the lab's orbital frog.
    Every other class, and every exclusion ffAnimPlayerClass
-   already applies (an evolved form, a per-token art cutout,
-   the ugly placeholder), stays on the current renderer. */
+   still applies (a per-token art cutout, the ugly placeholder,
+   a ready evolution whose color cannot be resolved), stays
+   on the current renderer. GG-55CEB7: a ready evolution WITH
+   its color resolved is NOT an exclusion anymore — it
+   animates, tinted (see G.p.animEvo). */
 function ffAnimFighter(){
   const cls = ffAnimPlayerClass();
   if (cls === 'green') return 'clasica';
   if (cls === 'cosmo') return 'orbit';
   return null;
+}
+/* GG-55CEB7: the one blit every animated frame of the
+   player's frog goes through. An evolved fighter (f.animEvo)
+   draws through its evolution color's filter; everyone else
+   draws plain. The filter wraps ONLY this draw — the block
+   and hit-flash overlays keep their own filters, and the
+   opponent never passes through here (ffAnimDraw is only
+   ever called for G.p). A filter the engine rejects or
+   ignores degrades to the plain blit: the assignment is
+   try/caught (the same discipline as the overlays below) and
+   the draw itself is unconditional. The filter strings are
+   constants on FFA.evoFilters — nothing is allocated per
+   frame. */
+function ffAnimBlit(f, img, x, y, w, h){
+  const flt = f.animEvo ? FFA.evoFilters[f.animEvo] : null;
+  if (!flt){ ctx.drawImage(img, x, y, w, h); return; }
+  ctx.save();
+  try { ctx.filter = flt; } catch (e) {}
+  ctx.drawImage(img, x, y, w, h);
+  ctx.restore();
 }
 function ffAnimDrawFrame(f, time, img, blockFx){
   const S = 210 * (f.scale || 1), H = S * 1.1, W = H * FFA.man.w / FFA.man.h;
@@ -5923,7 +6012,7 @@ function ffAnimDrawFrame(f, time, img, blockFx){
   softShadow(S * 0.4, 1 - f.jump * 0.0035);
   ctx.translate(0, -f.jump);
   ctx.scale(f.face, 1);
-  ctx.drawImage(img, -W / 2, -H + 4, W, H);
+  ffAnimBlit(f, img, -W / 2, -H + 4, W, H);
   if (blockFx){ ctx.save(); ctx.globalAlpha = .30; try { ctx.filter = 'brightness(1.5) hue-rotate(160deg)'; } catch(e){} ctx.drawImage(img, -W / 2, -H + 4, W, H); ctx.restore(); }
   if (f.flash > 0){ ctx.save(); ctx.globalAlpha = Math.min(0.7, f.flash * 2.4); try { ctx.filter = 'brightness(2.8) saturate(.3)'; } catch(e){} ctx.drawImage(img, -W / 2, -H + 4, W, H); ctx.restore(); }
   ctx.restore();
@@ -5949,7 +6038,7 @@ function ffAnimDrawIdle(f, time){
   ctx.scale(f.face, 1);
   const br = 1 + Math.sin(time * (Math.PI * 2 / 2.6)) * 0.018; /* the lab's breathing: breathe 2.6s, scale 1↔1.018 */
   ctx.scale(1, br);
-  ctx.drawImage(img, -W / 2, -H + 4, W, H);
+  ffAnimBlit(f, img, -W / 2, -H + 4, W, H);
   if (f.flash > 0){ ctx.save(); ctx.globalAlpha = Math.min(0.7, f.flash * 2.4); try { ctx.filter = 'brightness(2.8) saturate(.3)'; } catch(e){} ctx.drawImage(img, -W / 2, -H + 4, W, H); ctx.restore(); }
   ctx.restore();
   return true;
@@ -6371,8 +6460,14 @@ function startMatchGo(idx, fresh){
      fighter the player's class maps to ('clasica' for the classic
      green class, 'orbit' for the cosmo class, nothing otherwise).
      The frame load warms now; until it lands (or if it ever
-     fails) the renderers below draw as they always have. */
+     fails) the renderers below draw as they always have.
+     GG-55CEB7: the stamp also records the fighter's evolution
+     color (G.p.animEvo) when the selected fighter is a ready
+     evolution of an animated class — ffAnimDraw tints every
+     one of its clips with that color's filter. Non-evolved
+     fighters stamp null and draw unfiltered. */
   G.p.animKey = ffAnimFighter();
+  G.p.animEvo = G.p.animKey ? ffAnimEvoColor() : null;
   if (G.p.animKey) FFA.load(G.p.animKey);
   /* GG-14E6C1: fighters no longer carry framed art into the arena
      at all — drawArtFrog never draws it (GG-7E62F9 already skipped
@@ -10757,7 +10852,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'orbitprod1-1';
+const PVP_BUILD = 'evofilter1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -18940,6 +19035,21 @@ ffmsRender();
     if (!tk || tk.coll !== 'N' || !tk.addr) return null;
     var e = evoOf(tk);
     return (e && e.state === 'ready') ? (evoArtPath(e, tk) || null) : null;
+  };
+  /* GG-55CEB7: the ready evolution's COLOR for a token —
+     'red' | 'violet' | 'orange' | null. The production fight
+     animation (the FFA module) tints an evolved animated-class
+     fighter's clips with exactly this color. The served
+     records were normed server-side from TG_EVO_COLORS, so
+     this is a read of the server's own truth; any other value
+     (a missing or hand-edited color) resolves null, and the
+     FFA gate then keeps the fighter on its own repainted art
+     instead of animating it in the wrong colors. */
+  window.__tgEvoColorFor = function(tk){
+    if (!tk || tk.coll !== 'N' || !tk.addr) return null;
+    var e = evoOf(tk);
+    if (!e || e.state !== 'ready') return null;
+    return (e.color === 'red' || e.color === 'violet' || e.color === 'orange') ? e.color : null;
   };
   /* GG-631927: the FIGHT cutout of an evolved form — the frog
      alone, transparent background, like every other fighter's
