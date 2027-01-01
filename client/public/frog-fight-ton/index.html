@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.164';
+window.GAME_VERSION = '1.0.165';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5700,8 +5700,10 @@ function ffCosmImg(id){
   if (rec) return rec;
   rec = ffCosmCache[id] = { img: new Image(), ok: false };
   rec.img.onload = () => { rec.ok = true; };
-  /* the auras are transparent WEBP art (GG-113DF7); the frames stay SVG */
-  rec.img.src = 'cosmetics/' + id + (/^aura-/.test(id) ? '.webp' : '.svg');
+  /* the auras are transparent WEBP art (GG-113DF7); the frames stay SVG —
+     except espinas, whose art is now Goliath's own raster (GG-7A884F),
+     a transparent WEBP like the auras */
+  rec.img.src = 'cosmetics/' + id + (/^aura-/.test(id) || id === 'espinas' ? '.webp' : '.svg');
   return rec;
 }
 /* GG-3DEE09 step 2 — CALIBRATED cosmetic anchors.
@@ -11638,7 +11640,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'animcache1-1';
+const PVP_BUILD = 'marcoespinas1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
@@ -23910,7 +23912,7 @@ ffmsRender();
      keep the ⭐+number text — a star IS the object. The
      tier names on the chest labels are the game's own
      (BRONZE / GOLD read the same in every language). */
-  var ART = { madera10: 'mosk-art/palo.webp', x2: 'boost-art/x2.webp', brill1: 'mosk-art/brill.webp', frame: 'cosmetics/espinas.svg', plata5: 'mosk-art/plata.webp', chestGold: 'boost-art/chest-gold.webp', huevas500: 'mosk-art/huevas.webp', aura: 'cosmetics/aura-viento.webp', dios: 'diossapo/tiles/tile-001.webp', chestBronze: 'boost-art/chest-bronze.webp' };
+  var ART = { madera10: 'mosk-art/palo.webp', x2: 'boost-art/x2.webp', brill1: 'mosk-art/brill.webp', frame: 'cosmetics/espinas.webp', plata5: 'mosk-art/plata.webp', chestGold: 'boost-art/chest-gold.webp', huevas500: 'mosk-art/huevas.webp', aura: 'cosmetics/aura-viento.webp', dios: 'diossapo/tiles/tile-001.webp', chestBronze: 'boost-art/chest-bronze.webp' };
   var ART_LABEL = { madera10: '×10', brill1: '×1', plata5: '×5', huevas500: '500', chestGold: 'GOLD', chestBronze: 'BRONZE' };
   /* GG-22D5C2: segment ids + wheel order only — the
      weights never belonged on the client (the legend that
@@ -29962,10 +29964,13 @@ ffmsRender();
   window.__tgCosmAnchor = function(id){ var c = byId(id); return c ? c.anchor : ''; };
   /* GG-E75A3F: the art path — auras are transparent WEBPs
      (GG-113DF7), frames stay SVG. Every surface that shows
-     a cosmetic reads the path through here. */
+     a cosmetic reads the path through here.
+     GG-7A884F: espinas is the one raster frame — Goliath's own
+     thorn-frame art replaced the code-drawn SVG; it ships as a
+     transparent WEBP and resolves .webp like the auras. */
   function artOf(id){
     var c = byId(id);
-    return 'cosmetics/' + id + ((c && c.anchor === 'aura') || /^aura-/.test(String(id || '')) ? '.webp' : '.svg');
+    return 'cosmetics/' + id + ((c && c.anchor === 'aura') || /^aura-/.test(String(id || '')) || id === 'espinas' ? '.webp' : '.svg');
   }
   window.__tgCosmArt = artOf;
   window.__tgCosmItem = function(id){
