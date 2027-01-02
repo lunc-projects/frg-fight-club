@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.187';
+window.GAME_VERSION = '1.0.188';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5795,6 +5795,14 @@ function ffCosmRect(f){
 function ffCosmPt(R, f, fx, fy){
   return [R.x + ((f.face < 0) ? (1 - fx) : fx) * R.w, R.y + fy * R.h];
 }
+/* GG-558CB5: auras with a FRAME CYCLE for the fight canvas —
+   n stills at cosmetics/<id>-fNN.webp advancing at fps (the
+   loop's own duration / n). The matching cosmetics/<id>.webp
+   is an ANIMATED webp for the <img> surfaces (portrait, shop),
+   which play it natively; a canvas drawImage only ever shows
+   an animated image's first frame, so the fight pass steps
+   through these stills itself (see ffCosmDraw). */
+const FF_AURA_ANIM = { 'aura-fuego': { n: 12, fps: 25 / 3 } };
 function ffCosmDraw(f, behind){
   if (!TG_COSM_FIGHT_SHOW) return; /* the ONE in-fight cosmetics gate — see the flag */
   /* GG-E75A3F: only the BEHIND pass draws anything now, and
@@ -5812,7 +5820,16 @@ function ffCosmDraw(f, behind){
   if (!behind) return;
   const id = f && f.cosmAura;
   if (!id) return;
-  const rec = ffCosmImg(id);
+  let rec = ffCosmImg(id);
+  /* GG-558CB5: an animated aura steps through its still
+     frames on the wall clock; a frame that has not loaded
+     yet falls back to the base image for that tick. */
+  const spec = FF_AURA_ANIM[id];
+  if (spec) {
+    const idx = Math.floor((performance.now() / 1000) * spec.fps) % spec.n;
+    const fr = ffCosmImg(id + '-f' + String(idx).padStart(2, '0'));
+    if (fr.ok) rec = fr;
+  }
   if (!rec.ok) return;
   const R = ffCosmRect(f);
   const W2 = R.w * 1.35, H2 = R.h * 1.35;
@@ -11731,7 +11748,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'orbitcamina1-1';
+const PVP_BUILD = 'aurafuego1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
