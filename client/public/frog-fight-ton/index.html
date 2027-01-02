@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.184';
+window.GAME_VERSION = '1.0.185';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -6843,9 +6843,12 @@ function ffAnimDrawSet(store, f, time){
     const meta = store.man.moves[mv];
     const fps = mv === 'recibe' ? meta.frames / FFA.recibeSecs : store.man.fps;
     /* GG-99F562: 'loop' moves (camina) cycle for as long as the
-       state lasts instead of clamping on the last frame. */
+       state lasts instead of clamping on the last frame.
+       GG-F0F894: a loop move may carry its OWN fps (meta.fps) —
+       hueso1's strikes run at the set's 20 fps but his walk
+       was sampled at 12, like the clásica's. */
     const idx = meta.kind === 'loop'
-      ? Math.floor(Math.max(0, time - A.t0) * (store.man.fps || 12)) % meta.frames
+      ? Math.floor(Math.max(0, time - A.t0) * (meta.fps || store.man.fps || 12)) % meta.frames
       : FFA.timedFrame(meta, time - A.t0, fps);
     if (mv === 'recibe' && idx >= meta.frames - 1 && (time - A.t0) > FFA.recibeSecs) A.done = true;
     const img = store.imgs[mv] && store.imgs[mv][idx];
@@ -11728,7 +11731,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'nopasa1-1';
+const PVP_BUILD = 'huesocamina1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
