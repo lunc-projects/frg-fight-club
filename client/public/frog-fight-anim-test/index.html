@@ -29,16 +29,14 @@
              linear-gradient(180deg, #2c3c34 0%, #22301f 46%, #18251a 78%, #0f1a10 100%); }
   #stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 9.5%; height: 2px;
                   background: rgba(174,234,0,.18); }
-  .fighter { position: absolute; bottom: 10%; z-index: 2; will-change: transform; transition: transform .38s ease; }
+  .fighter { position: absolute; bottom: 10%; z-index: 2; will-change: transform; }
   .fighter .bob { will-change: transform; }
   .fighter.idle .bob { animation: breathe 2.6s ease-in-out infinite; }
   @keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.018); } }
-  .fighter.walking .bob { animation: walkbob .36s ease-in-out infinite; }
-  @keyframes walkbob { 0%,100% { transform: translateY(0) rotate(0deg); } 25% { transform: translateY(-7px) rotate(1.3deg); } 75% { transform: translateY(-2px) rotate(-1.3deg); } }
   .fighter img { display: block; height: 100%; width: 100%; object-fit: contain; pointer-events: none;
                  -webkit-user-drag: none; user-select: none; }
-  #p1 { left: 12%; z-index: 3; }
-  #p2 { right: 12%; z-index: 2; }
+  #p1 { left: 0; z-index: 3; }
+  #p2 { right: 0; z-index: 2; }
   #p2 img { filter: hue-rotate(135deg) saturate(.65) brightness(.9); }
   #p2.prev .tag { left: auto; right: 2px; transform: none; }
   .tag { position: absolute; top: -24px; left: 50%; transform: translateX(-50%); white-space: nowrap;
@@ -78,6 +76,10 @@
     <button id="pick-clasica" class="on">🐸 Rana clásica</button>
     <button id="pick-espada">⚔️ Rana espada</button>
     <button id="pick-orbit">🚀 Rana orbital</button>
+    <button id="pick-hueso1">💀 Hueso №1</button>
+    <button id="pick-hueso2">💀 Hueso №2</button>
+    <button id="pick-hueso3">💀 Hueso №3</button>
+    <button id="pick-hueso6">💀 Hueso №6</button>
   </div>
   <p class="sub" style="margin:8px 0 4px">👀 Vista previa — así se ven en el escenario (movimientos pendientes):</p>
   <div class="picker small" id="previews">
@@ -98,16 +100,14 @@
     <button id="adv-hueso1">💀 Hueso №1</button>
     <button id="adv-hueso2">💀 Hueso №2</button>
     <button id="adv-hueso3">💀 Hueso №3</button>
+    <button id="adv-hueso6">💀 Hueso №6</button>
   </div>
   <div class="panel" id="advAtk" hidden>
-    <h3 id="advAtkTitle">💀 El Hueso №1 ataca — tu rana reacciona</h3>
+    <h3 id="advAtkTitle">💀 El adversario ataca — tu luchador reacciona</h3>
     <div class="row">
       <button data-adv="punetazo">🩸 Zarpazo</button>
       <button data-adv="patada">🦵 Patada</button>
       <button data-adv="especial">👅 Lengüetazo</button>
-    <button data-adv="defensa">🛡️ Defensa</button>
-    <button data-adv="recibe">🥊 Recibir golpe</button>
-    <button data-adv="caida">💥 Caída</button>
     </div>
   </div>
   <div id="stage">
@@ -133,7 +133,6 @@
 
   <div class="opts">
     <label><input type="checkbox" id="optblock"> El compañero bloquea los golpes (si no, los recibe)</label>
-    <label><input type="checkbox" id="optai"> 🤖 IA controla al adversario</label>
     <label><input type="checkbox" id="optrange" checked> Golpes en alcance (acercar con ← →)</label>
   </div>
   <p class="keys">Teclado: <b>J</b> golpe · <b>K</b> patada · <b>U</b> especial · <b>L</b> defensa · <b>H</b> recibir · <b>G</b> caída · <b>←</b><b>→</b> moverse</p>
@@ -142,9 +141,9 @@
     <img src="frames/enemigo-hueso1.jpg" alt="Enemigo de hueso №1">
     <div>
       <h2>⏭️ Próximos</h2>
-      <p>El <b>Hueso №1</b> ya pelea como adversario animado con su set completo (su «recibir golpe» lo generó Goliath con Viggle). El <b>Hueso №2</b> también está <b>completo</b> como adversario animado, con sus seis movimientos de sus propios clips de Viggle. Siguen los huesos №3–№6, uno por uno, y la espada también quedó completa (lengüetazo, recibir golpe y caída hechos por Goliath con Viggle). Los cuatro luchadores tienen su set entero.</p>
+      <p><b>Todo lo que existe en producción está montado aquí</b> (GG-8C807E): las tres ranas con su caminata, los Huesos №1 y №2 completos como adversarios animados, y los sets parciales del №3 (4 de 6) y el №6 (2 de 6) con los movimientos que tienen — el resto entra cuando lleguen sus clips.</p>
       <p>📏 <b>Regla de armas:</b> todo luchador que lleve espada o cuchillo reemplaza el puñetazo por un golpe de arma (estocada o tajo, según el arma). Por eso la rana espada usa «Estocada» en el botón J.</p>
-      <p>Faltan por generar de la rana espada: lengüetazo, recibir golpe y caída (botones marcados «pendiente»).</p>
+      <p>Los botones de un movimiento que un luchador aún no tiene quedan marcados «pendiente» y desactivados.</p>
     </div>
   </div>
 
@@ -163,10 +162,24 @@ const LABELS = {
   clasica: { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo' },
   espada:  { punetazo:'⚔️ Estocada', patada:'🦵 Patada parada', especial:'👅 Lengüetazo' },
   orbit:   { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo (visor)' },
-  hueso1:  { punetazo:'🩸 Zarpazo', patada:'🦵 Patada', especial:'👅 Lengüetazo' },
-  hueso2:  { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo' },
-  hueso3:  { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo' }
+  hueso1:  { punetazo:'🩸 Zarpazo' },
+  hueso6:  { punetazo:'🔪 Cuchillada' }
 };
+const DEFAULT_LBL = { punetazo:'👊 Puñetazo', patada:'🦵 Patada', especial:'👅 Lengüetazo',
+                      defensa:'🛡️ Defensa', recibe:'💥 Recibir golpe', caida:'💫 Caída' };
+function labelFor(f, m){ return (LABELS[f] && LABELS[f][m]) || DEFAULT_LBL[m] || NAMES[m]; }
+/* GG-8C807E: every production set is playable in the lab. face = the
+   direction the set's art natively faces (+1 right, -1 left). */
+const FIGHTERS = {
+  clasica: { name:'🐸 Rana clásica', face: 1 },
+  espada:  { name:'⚔️ Rana espada', face: 1 },
+  orbit:   { name:'🚀 Rana orbital', face: 1 },
+  hueso1:  { name:'💀 Hueso №1', face: -1 },
+  hueso2:  { name:'💀 Hueso №2', face: -1 },
+  hueso3:  { name:'💀 Hueso №3', face: -1 },
+  hueso6:  { name:'💀 Hueso №6', face: -1 }
+};
+function faceOf(f){ return (FIGHTERS[f] && FIGHTERS[f].face) || 1; }
 const PREVIEWS = {
   hueso1: { name: '💀 Hueso №1', src: 'stills/hueso1.webp', ar: 0.9774 },
   hueso2: { name: '💀 Hueso №2', src: 'stills/hueso2.webp', ar: 0.4498 },
@@ -211,9 +224,7 @@ async function preload(){
 
 function layout(){
   // size fighter boxes from the selected fighter's canvas aspect
-  // live-game size: in the real game a fighter is drawn 231 of the 880-tall
-  // stage (~26%) — GG-65E62A: match that proportion here
-  const H = Math.max(80, stage.clientHeight * 0.2625);
+  const H = Math.min(stage.clientHeight * 0.70, 380);
   if (preview){
     p2el.style.height = H + 'px';
     p2el.style.width = (H * PREVIEWS[preview].ar) + 'px';
@@ -230,7 +241,7 @@ function layout(){
     p1el.style.height = H + 'px';
     p1el.style.width = (H * a.w / a.h) + 'px';
   }
-  img2.style.transform = (preview || adversary !== 'mirror') ? '' : 'scaleX(-1)';
+  img2.style.transform = preview ? '' : (faceOf(p2f()) > 0 ? 'scaleX(-1)' : '');
 }
 window.addEventListener('resize', layout);
 
@@ -248,22 +259,6 @@ function play(S, f, m){
   const meta = MAN.fighters[f].moves[m];
   if (!meta) return;
   S.move = m; S.fighter = f; S.frame = -1; S.t0 = performance.now();
-  let lg = 0;
-  if (m === 'especial'){
-    // GG-B03A87: from far away the attacker dashes the WHOLE gap so the
-    // tongue lands on the rival (the min-separation clamp trims any excess)
-    walkPulse(S.el);
-    lg = Math.round((S.el.clientHeight || 200) * 0.42);
-    const W = stage.clientWidth, w1 = p1el.clientWidth, w2 = p2el.clientWidth;
-    if (W && w1 && w2){
-      const gap = (W - w2 + p2x + lunge2) - (p1x + lunge1 + w1);
-      const minGap = -Math.min(w1, w2) * 0.275;
-      const need = Math.round(gap - minGap);
-      if (S === S1) lg = Math.max(lg, need); else lg = Math.max(lg, need);
-    }
-  }
-  if (S === S1) lunge1 = lg; else lunge2 = -lg;
-  applyPos();
   S.speed = speedFor(f, m, meta); S.impactDone = false; S.down = false;
   S.el = (S === S1 ? p1el : p2el); S.el.classList.remove('idle');
 }
@@ -279,8 +274,7 @@ function idleSide(S, f){
   if (S === S2 && preview){ S.move = null; S.frame = -1; S.down = false;
     img2.src = PREVIEWS[preview].src; p2el.classList.add('idle'); return; }
   S.move = null; S.frame = -1; S.down = false;
-  const idleMv = MAN.fighters[f].moves.defensa ? 'defensa' : Object.keys(MAN.fighters[f].moves)[0];
-  S.img.src = cache[f][idleMv][0].src;
+  S.img.src = cache[f].defensa[0].src;
   (S === S1 ? p1el : p2el).classList.add('idle');
 }
 function idleAll(){ idleSide(S1, fighter); idleSide(S2, p2f()); }
@@ -293,7 +287,7 @@ function command(m, isComboStep){
   if (!isComboStep) comboQueue = [];
   lastInputT = performance.now(); latencyMs = null;
   play(S1, fighter, m);
-  curDesc = (LABELS[fighter][m] || NAMES[m]).replace(/^\S+\s/, '');
+  curDesc = labelFor(fighter, m).replace(/^\S+\s/, '');
 }
 function doCombo(){
   const seq = ['punetazo', 'patada', 'especial'].filter(m => MAN.fighters[fighter].moves[m]);
@@ -313,41 +307,19 @@ function react1(){
   else play(S1, fighter, 'recibe');
 }
 
-let p2x = 0, aiNext = 0;
-function aiRange(){ return $('optrange').checked || p2x <= -70; }
-function aiTick(now){
-  if (!$('optai').checked || preview || adversary === 'mirror') return;
-  const f2 = p2f(), F2 = MAN.fighters[f2];
-  if (!S2.move && S1.move && MAN.fighters[fighter].moves[S1.move].kind === 'strike'
-      && !S1.impactDone && $('optrange').checked && Math.random() < 0.055){
-    play(S2, f2, (Math.random() < 0.55 && F2.moves.defensa) ? 'defensa' : (F2.moves.recibe ? 'recibe' : 'defensa'));
-    return;
-  }
-  if (now < aiNext || S2.move) return;
-  aiNext = now + 1000 + Math.random() * 900;
-  if (!aiRange()){
-    if (Math.random() < 0.85){ p2x = Math.max(-150, p2x - 26); walkPulse(p2el); applyPos(); }
-    return;
-  }
-  const strikes = ['punetazo', 'patada', 'especial'].filter(m => F2.moves[m]);
-  const r = Math.random();
-  if (strikes.length && r < 0.75) play(S2, f2, strikes[Math.floor(Math.random() * strikes.length)]);
-  else if (r < 0.88){ p2x = Math.min(60, p2x + 26); walkPulse(p2el); applyPos(); }
-}
 function tick(now){
-  aiTick(now);
   for (const S of [S1, S2]){
     if (!S.move) continue;
     const meta = MAN.fighters[S.fighter].moves[S.move];
     const el = (now - S.t0) / 1000;
+    const FF = fpsFor(S.fighter);
     // two-phase: fast until impact (strikes), then 1x
     let idx;
-    const F = fpsFor(S.fighter);
     if (meta.kind === 'strike'){
-      const tImp = (meta.impact + 1) / F / S.speed;
-      if (el <= tImp) idx = Math.floor(el * F * S.speed);
-      else idx = meta.impact + 1 + Math.floor((el - tImp) * F);
-    } else idx = Math.floor(el * F);
+      const tImp = (meta.impact + 1) / FF / S.speed;
+      if (el <= tImp) idx = Math.floor(el * FF * S.speed);
+      else idx = meta.impact + 1 + Math.floor((el - tImp) * FF);
+    } else idx = Math.floor(el * FF);
     if (latencyMs === null && S === S1 && idx >= 0){ latencyMs = Math.round(now - lastInputT); }
     showFrame(S, idx);
     if (meta.kind === 'strike' && !S.impactDone && idx >= meta.impact){
@@ -359,11 +331,9 @@ function tick(now){
     }
     if (idx >= meta.frames - 1){
       const hold = S.move === 'caida' ? 900 : 120;   // stay down a beat after a fall
-      if (el * 1000 > (meta.frames / fpsFor(S.fighter)) * 1000 + hold){
+      if (el * 1000 > (meta.frames / FF) * 1000 + hold){
         const wasFall = S.move === 'caida';
         S.move = null;
-        if (S === S1) lunge1 = 0; else lunge2 = 0;
-        applyPos();
         idleSide(S, S === S1 ? fighter : p2f());
         if (S === S1 && !wasFall) curDesc = 'En guardia';
         if (S === S1 && wasFall) curDesc = 'Se levanta';
@@ -388,18 +358,16 @@ document.querySelectorAll('[data-cmd]').forEach(b =>
 $('combo').addEventListener('click', doCombo);
 function setFighter(f){
   preview = null;
-  img1.style.transform = '';
+  img1.style.transform = faceOf(f) < 0 ? 'scaleX(-1)' : '';
   img2.style.filter = '';
   p2el.classList.remove('prev');
   document.querySelectorAll('[data-prev]').forEach(b => b.classList.remove('on'));
   fighter = f;
-  $('pick-clasica').classList.toggle('on', f === 'clasica');
-  $('pick-espada').classList.toggle('on', f === 'espada');
-  $('pick-orbit').classList.toggle('on', f === 'orbit');
-  $('tag1').textContent = f === 'clasica' ? 'Tú — Rana clásica' : f === 'espada' ? 'Tú — Rana espada' : 'Tú — Rana orbital';
+  for (const k in FIGHTERS) $('pick-' + k).classList.toggle('on', f === k);
+  $('tag1').textContent = 'Tú — ' + FIGHTERS[f].name;
   $('tag2').textContent = 'Compañero (mismos movimientos, espejo)';
   for (const m of ['punetazo', 'patada', 'especial']){
-    $('lbl-' + m).textContent = LABELS[f][m];
+    $('lbl-' + m).textContent = labelFor(f, m);
   }
   document.querySelectorAll('[data-cmd]').forEach(b => {
     const m = b.dataset.cmd, has = !!MAN.fighters[f].moves[m];
@@ -410,19 +378,17 @@ function setFighter(f){
        m === 'defensa' ? 'tecla L' : m === 'recibe' ? 'tecla H' : 'tecla G') + ' — pendiente';
   });
   $('combo').disabled = false;
-  $('combo').textContent = f === 'clasica' ? '⚡ Combo: puñetazo → patada → lengüetazo'
-                         : f === 'espada' ? '⚡ Combo: estocada → patada parada'
-                                          : '⚡ Combo: puñetazo → patada → lengüetazo (visor)';
+  $('combo').textContent = '⚡ Combo: ' + ['punetazo', 'patada', 'especial']
+    .filter(m => MAN.fighters[f].moves[m])
+    .map(m => labelFor(f, m).replace(/^\S+\s/, '')).join(' → ');
   if (adversary !== 'mirror'){
     img2.style.filter = 'none';
     p2el.classList.add('prev');
-    $('tag2').textContent = ADV_NAMES[adversary] + ' — ⚔️ ADVERSARIO';
+    $('tag2').textContent = FIGHTERS[adversary].name + ' — ⚔️ ADVERSARIO';
   }
   layout(); idleAll(); curDesc = 'En guardia'; updateReadout();
 }
-$('pick-clasica').addEventListener('click', () => setFighter('clasica'));
-$('pick-espada').addEventListener('click', () => setFighter('espada'));
-$('pick-orbit').addEventListener('click', () => setFighter('orbit'));
+for (const k in FIGHTERS) $('pick-' + k).addEventListener('click', () => setFighter(k));
 document.addEventListener('keydown', e => {
   if (e.repeat) return;
   const k = e.key.toLowerCase();
@@ -433,44 +399,19 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
   }
 });
-let lunge1 = 0, lunge2 = 0;
-const walktimers = new WeakMap();
-function walkPulse(el){
-  el.classList.add('walking');
-  clearTimeout(walktimers.get(el));
-  walktimers.set(el, setTimeout(() => el.classList.remove('walking'), 430));
-}
-function applyPos(){
-  let t1 = p1x + lunge1, t2 = p2x + lunge2;
-  // minimum separation: strikes may reach INTO the rival's space (~22% of the
-  // smaller box — fists and tongues live there) but bodies never overlap
-  const W = stage.clientWidth, w1 = p1el.clientWidth, w2 = p2el.clientWidth;
-  if (W && w1 && w2){
-    const gap = (W - w2 + t2) - (t1 + w1);
-    const minGap = -Math.min(w1, w2) * 0.275;
-    if (gap < minGap){
-      const ex = Math.ceil((minGap - gap) / 2);
-      t1 -= ex; t2 += ex;
-    }
-  }
-  p1el.style.transform = `translateX(${t1}px)`;
-  p2el.style.transform = `translateX(${t2}px)`;
-}
 function stepMove(dir){
-  walkPulse(p1el);
   p1x += dir * 26;
   p1x = Math.max(-60, Math.min(150, p1x));
-  applyPos();
+  p1el.style.transform = `translateX(${p1x}px)`;
   $('optrange').checked = p1x > -40;
   updateReadout();
 }
 $('mvL').addEventListener('click', () => stepMove(-1));
 $('mvR').addEventListener('click', () => stepMove(1));
 function setPreview(key){
-  $('optai').checked = false;
   adversary = 'mirror';
   $('adv-mirror').classList.add('on');
-  $('adv-hueso1').classList.remove('on');
+  for (const k in FIGHTERS) { const b = $('adv-' + k); if (b) b.classList.remove('on'); }
   $('advAtk').hidden = true;
   setFighter('clasica');
   preview = key;
@@ -488,40 +429,30 @@ function setPreview(key){
 }
 document.querySelectorAll('[data-prev]').forEach(b =>
   b.addEventListener('click', () => setPreview(b.dataset.prev)));
-const ADV_NAMES = { hueso1: '💀 Hueso №1', hueso2: '💀 Hueso №2', hueso3: '💀 Hueso №3' };
 function setAdversary(a){
   adversary = a;
   $('adv-mirror').classList.toggle('on', a === 'mirror');
-  $('adv-hueso1').classList.toggle('on', a === 'hueso1');
-  $('adv-hueso2').classList.toggle('on', a === 'hueso2');
-  $('adv-hueso3').classList.toggle('on', a === 'hueso3');
+  for (const k in FIGHTERS) { const b = $('adv-' + k); if (b) b.classList.toggle('on', a === k); }
   $('advAtk').hidden = a === 'mirror';
   if (a !== 'mirror'){
-    $('advAtkTitle').textContent = ADV_NAMES[a] + ' ataca — tu rana reacciona';
+    $('advAtkTitle').textContent = FIGHTERS[a].name + ' ataca — tu luchador reacciona';
     document.querySelectorAll('[data-adv]').forEach(b => {
-      const mv = b.dataset.adv;
-      b.hidden = !MAN.fighters[a].moves[mv];
-      const EXTRA = { defensa: '🛡️ Defensa', recibe: '🥊 Recibir golpe', caida: '💥 Caída' };
-      if (LABELS[a] && LABELS[a][mv]) b.textContent = LABELS[a][mv];
-      else if (EXTRA[mv]) b.textContent = EXTRA[mv];
+      const m = b.dataset.adv, has = !!MAN.fighters[a].moves[m];
+      b.disabled = !has;
+      b.textContent = labelFor(a, m) + (has ? '' : ' — pendiente');
     });
   }
   setFighter(fighter);
-  if (a !== 'mirror') curDesc = ADV_NAMES[a] + ' pelea de verdad — atácalo o haz que ataque';
+  if (a !== 'mirror') curDesc = FIGHTERS[a].name + ' pelea de verdad — atácalo o haz que ataque';
   updateReadout();
 }
 $('adv-mirror').addEventListener('click', () => setAdversary('mirror'));
-$('adv-hueso1').addEventListener('click', () => setAdversary('hueso1'));
-$('optai').addEventListener('change', () => {
-  if ($('optai').checked && adversary === 'mirror') setAdversary('hueso1');
-});
-$('adv-hueso2').addEventListener('click', () => setAdversary('hueso2'));
-$('adv-hueso3').addEventListener('click', () => setAdversary('hueso3'));
+for (const k in FIGHTERS) { const b = $('adv-' + k); if (b) b.addEventListener('click', () => setAdversary(k)); }
 function advStrike(m){
   if (!MAN || preview || adversary === 'mirror') return;
   lastInputT = performance.now(); latencyMs = null;
   play(S2, adversary, m);
-  curDesc = '¡' + ADV_NAMES[adversary].replace('💀 ', 'El ') + ' ataca!';
+  curDesc = '¡' + FIGHTERS[adversary].name + ' ataca!';
 }
 document.querySelectorAll('[data-adv]').forEach(b =>
   b.addEventListener('click', () => advStrike(b.dataset.adv)));
