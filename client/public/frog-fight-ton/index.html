@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.181';
+window.GAME_VERSION = '1.0.182';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -7517,6 +7517,23 @@ function startAttack(f, kind){
   if (f.state === 'punch' || f.state === 'kick' || f.state === 'special' || f.state === 'hurt' || f.state === 'ko') return false;
   if (kind === 'special'){ if (f.meter < 100) return false; f.meter = 0; }
   f.state = kind; f.tState = 0; f.hitDone = false; f.kind = kind;
+  /* GG-246892: the lab's special rule, ported — when the
+     lengüetazo fires, the fighter DASHES at his enemy
+     (GG-A7302A base dash + GG-B03A87 distance-adaptive:
+     from far away he dashes the whole gap so the tongue
+     lands). The dash is sim-side: it travels during the
+     windup (arrives by hitAt) and the fighter STAYS at
+     the new spot — clampStage's min separation trims any
+     excess, exactly like the lab's clamp. */
+  f.lungeLeft = 0; f.lungeDir = 0; f.lungeSpeed = 0;
+  if (kind === 'special' && typeof G !== 'undefined' && G){
+    const foe = (f === G.p) ? G.r : (f === G.r ? G.p : null);
+    if (foe){
+      const dist = Math.abs(foe.x - f.x);
+      const lunge = Math.min(Math.max(97, dist - 56), Math.max(0, dist - 56));
+      if (lunge > 0){ f.lungeLeft = lunge; f.lungeDir = Math.sign(foe.x - f.x) || f.face; f.lungeSpeed = lunge / ATK.special.hitAt; }
+    }
+  }
   /* GG-F274F4: every attack the LOCAL player actually starts in
      a local-engine fight feeds the anti-spam learner and the
      match move histogram (the histogram rides the tgFight
@@ -8135,8 +8152,15 @@ function fighterUpdate(f, foe, dt){
   if ((f.state === 'punch' || f.state === 'kick' || f.state === 'special') && A){
     if (f.state === 'punch') f.armExt = f.tState < A.hitAt ? f.tState / A.hitAt : Math.max(0, 1 - (f.tState - A.hitAt) / (A.dur - A.hitAt));
     if (f.state === 'kick') f.legExt = f.tState < A.hitAt ? (f.tState / A.hitAt) * 0.4 : Math.min(1, 0.4 + (f.tState - A.hitAt) / 0.07);
+    if (f.state === 'special' && f.lungeLeft > 0){
+      /* travel during the windup; on the hitAt frame any
+         remainder lands at once, so the dash always
+         completes exactly as the tongue fires */
+      const mv = f.tState < A.hitAt ? Math.min(f.lungeLeft, f.lungeSpeed * dt) : f.lungeLeft;
+      f.x += f.lungeDir * mv; f.lungeLeft -= mv;
+    }
     if (!f.hitDone && f.tState >= A.hitAt){ f.hitDone = true; resolveHit(f, foe, f.kind); }
-    if (f.tState >= A.dur){ f.state = 'idle'; f.tState = 0; f.armExt = 0; f.legExt = 0; }
+    if (f.tState >= A.dur){ f.state = 'idle'; f.tState = 0; f.armExt = 0; f.legExt = 0; f.lungeLeft = 0; }
     return;
   }
   if (f.state === 'hurt'){ if (f.tState >= 0.28) { f.state = 'idle'; f.tState = 0; } return; }
@@ -11672,7 +11696,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'lenguafix1-1';
+const PVP_BUILD = 'avalancha1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
