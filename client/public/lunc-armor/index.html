@@ -56,6 +56,9 @@
   #joyZone{position:fixed;left:0;bottom:0;width:46%;height:58%;z-index:22}
   #joyBase{position:fixed;width:112px;height:112px;border-radius:50%;border:2px solid rgba(255,255,255,.4);background:radial-gradient(circle,rgba(255,255,255,.10) 0%,rgba(255,255,255,.03) 70%);z-index:23;pointer-events:none;display:none}
   #joyKnob{position:fixed;width:52px;height:52px;border-radius:50%;background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.55),rgba(160,170,200,.35) 60%,rgba(90,100,130,.4));border:2px solid rgba(255,255,255,.55);z-index:24;pointer-events:none;display:none;box-shadow:0 3px 10px rgba(0,0,0,.5)}
+  #joyZoneR{position:fixed;right:0;top:208px;bottom:130px;width:46%;z-index:22}
+  #joyBaseR{position:fixed;width:112px;height:112px;border-radius:50%;border:2px solid rgba(245,185,66,.55);background:radial-gradient(circle,rgba(245,185,66,.12) 0%,rgba(245,185,66,.03) 70%);z-index:23;pointer-events:none;display:none}
+  #joyKnobR{position:fixed;width:52px;height:52px;border-radius:50%;background:radial-gradient(circle at 35% 30%,rgba(255,230,170,.65),rgba(230,170,80,.4) 60%,rgba(150,105,40,.45));border:2px solid rgba(245,185,66,.7);z-index:24;pointer-events:none;display:none;box-shadow:0 3px 10px rgba(0,0,0,.5)}
   #fireBtn{position:fixed;right:20px;bottom:calc(24px + env(safe-area-inset-bottom));z-index:26;width:92px;height:92px;border-radius:50%;border:3px solid rgba(255,180,150,.75);background:radial-gradient(circle at 35% 28%,#ff9a5c,#d63c22 58%,#8f1f10);color:#fff;font-weight:800;font-size:17px;letter-spacing:.08em;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 5px 18px rgba(0,0,0,.55),inset 0 -6px 14px rgba(0,0,0,.35);user-select:none;-webkit-user-select:none}
   #fireBtn.on{transform:scale(.93);filter:brightness(1.25)}
 
@@ -82,6 +85,7 @@
   @media (max-width:560px){ #brandTag{display:none} }
   @media (max-height:420px){ /* landscape phones */
     #minimap{width:88px;height:88px;top:calc(84px + env(safe-area-inset-top))}
+    #joyZoneR{top:178px;bottom:100px}
     #fireBtn{width:78px;height:78px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom))}
     #healthWrap{width:170px;bottom:calc(8px + env(safe-area-inset-bottom))}
     .scoreBox .sv{font-size:19px}#timer{font-size:16px}
@@ -113,6 +117,8 @@
 <div id="healthWrap" class="hidden"><div id="healthLabel">ARMOR</div><div id="healthBarOuter"><div id="healthBar"></div></div></div>
 <div id="joyZone" class="hidden"></div>
 <div id="joyBase"></div><div id="joyKnob"></div>
+<div id="joyZoneR" class="hidden"></div>
+<div id="joyBaseR"></div><div id="joyKnobR"></div>
 <button id="fireBtn" class="hidden">FIRE</button>
 
 <!-- MENU -->
@@ -128,8 +134,8 @@
   </div>
   <div class="howto">
     <b>Capture the points A–E.</b> Hold more points than the enemy to score. First team to <b>100</b> wins.<br>
-    📱 <b>Phone:</b> left thumb joystick drives · turret auto-aims · hold <b>FIRE</b>.<br>
-    🖥️ <b>Desktop:</b> WASD drives · mouse aims · click / space fires.
+    📱 <b>Phone:</b> left stick drives · right stick aims the turret · hold <b>FIRE</b> to shoot.<br>
+    🖥️ <b>Desktop:</b> WASD drives · mouse or arrow keys aim the turret · click / space fires.
   </div>
   <div id="loadNote">LOADING BATTLEFIELD…</div>
 </div>
@@ -726,7 +732,7 @@ function collide(t){
 
 /* ---------------- shells ---------------- */
 const shells = [];
-let shotsFired = 0, playerShots = 0;
+let shotsFired = 0, playerShots = 0, lastPlayerShot = null;
 const shellGeo = new THREE.SphereGeometry(0.24, 8, 8);
 const shellMat = new THREE.MeshBasicMaterial({ color:0xffcf7a });
 const tracerMat = new THREE.MeshBasicMaterial({ color:0xff9a3c, transparent:true, opacity:0.75, blending:THREE.AdditiveBlending, depthWrite:false });
@@ -742,7 +748,7 @@ function fireShell(t){
   scene.add(mesh);
   shells.push({ mesh, x:wp.x, y:wp.y, z:wp.z, vx:dir.x*78, vy:0, vz:dir.z*78, team:t.team, owner:t, life:1.6 });
   shotsFired++;
-  if(t.isPlayer) playerShots++;
+  if(t.isPlayer){ playerShots++; lastPlayerShot = { vx:dir.x*78, vz:dir.z*78, turretAngle:t.turretAngle }; }
   flash.position.copy(wp); flash.visible = true; flashT = 0.07;
   flash.material.rotation = Math.random()*Math.PI;
   flash.scale.set(2.2, 2.2, 1);
@@ -995,10 +1001,36 @@ function joyMove(cx, cy){
 }
 function joyEnd(){ joyActive = false; joyId = null; joyVec.x = 0; joyVec.y = 0; joyBase.style.display='none'; joyKnob.style.display='none'; }
 joyZone.addEventListener('touchstart', e=>{ e.preventDefault(); const tc = e.changedTouches[0]; joyId = tc.identifier; joyStart(tc.clientX, tc.clientY); }, { passive:false });
-window.addEventListener('touchmove', e=>{ if(joyId===null) return; for(const tc of e.changedTouches){ if(tc.identifier===joyId){ e.preventDefault(); joyMove(tc.clientX, tc.clientY); } } }, { passive:false });
-window.addEventListener('touchend', e=>{ for(const tc of e.changedTouches){ if(tc.identifier===joyId) joyEnd(); } });
-window.addEventListener('touchcancel', ()=> joyEnd());
+window.addEventListener('touchmove', e=>{
+  for(const tc of e.changedTouches){
+    if(tc.identifier===joyId){ e.preventDefault(); joyMove(tc.clientX, tc.clientY); }
+    if(tc.identifier===turId){ e.preventDefault(); turMove(tc.clientX, tc.clientY); }
+  }
+}, { passive:false });
+window.addEventListener('touchend', e=>{ for(const tc of e.changedTouches){ if(tc.identifier===joyId) joyEnd(); if(tc.identifier===turId) turEnd(); } });
+window.addEventListener('touchcancel', ()=>{ joyEnd(); turEnd(); });
 joyZone.addEventListener('mousedown', e=>{ joyStart(e.clientX, e.clientY); const mv = ev=> joyMove(ev.clientX, ev.clientY); const up = ()=>{ joyEnd(); window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); }; window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up); });
+
+/* right stick — turret aim (independent of the hull) */
+let turVec = { x:0, y:0 }, turActive = false, turId = null, turCX = 0, turCY = 0;
+const joyZoneR = $('joyZoneR'), joyBaseR = $('joyBaseR'), joyKnobR = $('joyKnobR');
+function turStart(cx, cy){
+  turCX = cx; turCY = cy;
+  joyBaseR.style.display = 'block'; joyKnobR.style.display = 'block';
+  joyBaseR.style.left = (cx-56)+'px'; joyBaseR.style.top = (cy-56)+'px';
+  joyKnobR.style.left = (cx-26)+'px'; joyKnobR.style.top = (cy-26)+'px';
+  turActive = true;
+}
+function turMove(cx, cy){
+  let dx = cx - turCX, dy = cy - turCY;
+  const len = Math.hypot(dx, dy), max = 46;
+  if(len > max){ dx = dx/len*max; dy = dy/len*max; }
+  joyKnobR.style.left = (turCX+dx-26)+'px'; joyKnobR.style.top = (turCY+dy-26)+'px';
+  turVec.x = dx/max; turVec.y = dy/max;
+}
+function turEnd(){ turActive = false; turId = null; turVec.x = 0; turVec.y = 0; joyBaseR.style.display='none'; joyKnobR.style.display='none'; }
+joyZoneR.addEventListener('touchstart', e=>{ e.preventDefault(); const tc = e.changedTouches[0]; turId = tc.identifier; turStart(tc.clientX, tc.clientY); }, { passive:false });
+joyZoneR.addEventListener('mousedown', e=>{ turStart(e.clientX, e.clientY); const mv = ev=> turMove(ev.clientX, ev.clientY); const up = ()=>{ turEnd(); window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); }; window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up); });
 
 const fireBtn = $('fireBtn');
 function fireOn(e){ e.preventDefault(); fireBtnHeld = true; fireBtn.classList.add('on'); }
@@ -1031,13 +1063,13 @@ $('muteBtn').addEventListener('click', ()=>{
 /* ---------------- player control ---------------- */
 function playerDrive(dt){
   const t = player;
-  // camera-relative move vector
+  // hull: left stick / WASD (camera-relative)
   let mx = 0, mz = 0;
   if(joyActive){ mx = joyVec.x; mz = joyVec.y; }
-  if(keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
-  if(keys['KeyD'] || keys['ArrowRight']) mx += 1;
-  if(keys['KeyW'] || keys['ArrowUp']) mz -= 1;
-  if(keys['KeyS'] || keys['ArrowDown']) mz += 1;
+  if(keys['KeyA']) mx -= 1;
+  if(keys['KeyD']) mx += 1;
+  if(keys['KeyW']) mz -= 1;
+  if(keys['KeyS']) mz += 1;
   const mag = Math.hypot(mx, mz);
   if(mag > 0.08){
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
@@ -1047,23 +1079,30 @@ function playerDrive(dt){
   } else {
     driveTank(t, dt, null, 0);
   }
-  // turret: mouse aim wins; otherwise auto-aim nearest enemy
-  let turretTarget = null, wantFire = false;
-  const firing = fireBtnHeld || spaceHeld || mouseHeld || debugFire;
-  if(mouseAim){
-    turretTarget = Math.atan2(mouseAim.x - t.x, mouseAim.z - t.z);
-    wantFire = firing;
-  } else {
-    const foe = nearestEnemy(t, 74);
-    if(foe){
-      const e = foe.tank;
-      const lead = clamp(foe.dist/78, 0, 1) * 0.5;
-      turretTarget = Math.atan2((e.x + Math.sin(e.angle)*e.speed*lead) - t.x, (e.z + Math.cos(e.angle)*e.speed*lead) - t.z);
-      wantFire = firing && t.locked;
-    }
+  // turret: right stick wins, then arrow keys, then mouse position.
+  // No input = the turret holds its current angle. No auto-aim.
+  let ax = 0, az = 0, stickAim = false;
+  if(turActive && Math.hypot(turVec.x, turVec.y) > 0.22){ ax = turVec.x; az = turVec.y; stickAim = true; }
+  else {
+    if(keys['ArrowLeft']) ax -= 1;
+    if(keys['ArrowRight']) ax += 1;
+    if(keys['ArrowUp']) az -= 1;
+    if(keys['ArrowDown']) az += 1;
+    if(ax !== 0 || az !== 0) stickAim = true;
   }
-  aimAndFire(t, dt, turretTarget, wantFire, 76);
-  t.locked = t.locked && (mouseAim? true : !!nearestEnemy(t, 76));
+  let turretTarget = null;
+  if(stickAim){
+    const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
+    const rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
+    const wx = fx*(-az) + rx*ax, wz = fz*(-az) + rz*ax;
+    turretTarget = Math.atan2(wx, wz);
+  } else if(mouseAim){
+    turretTarget = Math.atan2(mouseAim.x - t.x, mouseAim.z - t.z);
+  }
+  // fire: the gun shoots along wherever the turret is pointing
+  const firing = fireBtnHeld || spaceHeld || mouseHeld || debugFire;
+  aimAndFire(t, dt, turretTarget, firing, 76);
+  t.locked = false;
 }
 
 /* ---------------- HUD ---------------- */
@@ -1122,9 +1161,9 @@ function updateHUD(){
   }
 }
 function showHUD(on){
-  for(const id of ['topbar','brandTag','muteBtn','minimap','crosshair','healthWrap','joyZone','fireBtn'])
+  for(const id of ['topbar','brandTag','muteBtn','minimap','crosshair','healthWrap','joyZone','joyZoneR','fireBtn'])
     $(id).classList.toggle('hidden', !on);
-  if(!on) $('lockChip').classList.add('hidden');
+  if(!on){ $('lockChip').classList.add('hidden'); joyEnd(); turEnd(); }
 }
 
 /* ---------------- match flow ---------------- */
@@ -1237,12 +1276,15 @@ $('loadNote').textContent = 'READY — PRESS PLAY';
 window.LA = {
   start: name => { AudioSys.init(); if(name) $('nameInput').value = name; startMatch(); },
   state: () => state,
-  player: () => player? { x:player.x, z:player.z, hp:player.hp, alive:player.alive, angle:player.angle, speed:player.speed, camYaw, joy:{ x:joyVec.x, y:joyVec.y, active:joyActive } } : null,
+  player: () => player? { x:player.x, z:player.z, hp:player.hp, alive:player.alive, angle:player.angle, turretAngle:player.turretAngle, speed:player.speed, camYaw, joy:{ x:joyVec.x, y:joyVec.y, active:joyActive }, tur:{ x:turVec.x, y:turVec.y, active:turActive } } : null,
   scores: () => ({ ...scores }),
   points: () => points.map(p=>({ letter:p.letter, owner:p.owner, value:Math.round(p.value*100)/100 })),
   tanks: () => TANKS.map(t=>({ name:t.name, team:t.team, hp:t.hp, alive:t.alive, x:Math.round(t.x), z:Math.round(t.z) })),
   setJoy: (x,y) => { joyVec.x = x; joyVec.y = y; joyActive = true; },
   clearJoy: () => { joyActive = false; joyVec.x = 0; joyVec.y = 0; },
+  setTur: (x,y) => { turVec.x = x; turVec.y = y; turActive = true; },
+  clearTur: () => { turActive = false; turVec.x = 0; turVec.y = 0; },
+  lastShot: () => lastPlayerShot,
   fire: b => { debugFire = !!b; },
   shots: () => playerShots,
   totalShots: () => shotsFired,
