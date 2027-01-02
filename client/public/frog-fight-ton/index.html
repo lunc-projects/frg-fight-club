@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.191';
+window.GAME_VERSION = '1.0.192';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -5308,6 +5308,7 @@ function ladderRivalName(pos){
 function ladderRivalCutUrl(pos){
   if (pos === 0) return 'newfrog-fight/rival-bone-1.webp';
   if (pos === 1) return 'newfrog-fight/rival-bone-2.webp';
+  if (ladderChar(pos) === 4) return 'newfrog-fight/rival-bone-3.webp'; /* GG-2893D0: Hueso №3's own still */
   return rivalCutUrl(ladderChar(pos));
 }
 /* GG-14E6C1: the ONLY URLs allowed to become a fighter's in-arena
@@ -6636,6 +6637,7 @@ function ffAnimCropOf(sec){
 const FFA_RIVAL_GEOM = {
   hueso1: { cx: 116, bottom: 239, h: 235, face: -1 },
   hueso2: { cx: 238, bottom: 470, h: 443, face: -1 },
+  hueso3: { cx: 112, bottom: 237, h: 233, face: -1 }, /* GG-2893D0: measured off the slimmed defensa f00 (bbox (10,4)-(214,236)) */
   /* GG-8A83FC (Goliath: "Aumenta el tamaño de la rana de la
      espada que tenga el mismo tamaño de huesos 1"): the espada
      PLAYER set joins the guard-normalized family. Its frames
@@ -6661,6 +6663,7 @@ function ffAnimRivalKey(){
   if (!G) return null;
   if (G.rivalIdx === 0) return 'hueso1';
   if (G.rivalIdx === 1) return 'hueso2';
+  if (G.ladder && G.ladder[G.rivalIdx] === 4) return 'hueso3'; /* GG-2893D0: Hueso №3, dealt at position 2 or 3 (reads G.ladder directly — ladderChar's own definition — so the FFA module stays self-contained) */
   return null;
 }
 /* the player's fight class, read off the same inputs playerCutUrl
@@ -6950,6 +6953,7 @@ const RIVALS = [
   { name:'Blade',          skin:'warrior', hp:134, dmg:1.21, decide:378, block:0.29, aggro:0.77, glove:'#a8742c' },
   { name:'Captain Splash', skin:'blue',    hp:150, dmg:1.27, decide:324, block:0.35, aggro:0.83, glove:'#2f6fd0' },
   { name:'Shadow Ops',     skin:'special', hp:167, dmg:1.38, decide:270, block:0.42, aggro:0.90, glove:'#37474f' },
+  { name:'HUESO №3',       skin:'special', hp:158, dmg:1.32, decide:297, block:0.38, aggro:0.86, glove:'#57e389' },
   { name:'THE FROG KING',  skin:'king',    hp:220, dmg:1.49, decide:216, block:0.48, aggro:0.97, glove:'#ffb52e' }
 ];
 const ATK = {
@@ -7026,9 +7030,14 @@ function banner(main, sub, show){
    as named rivals). Only Captain Splash and Shadow Ops still
    shuffle, between positions 2 and 3; the King closes at 4. */
 function buildLadder(){
-  const tail = [2, 3];
+  /* GG-2893D0: Hueso №3 (char 4) joins the shuffle pool — each
+     run deals 2 of {Captain Splash, Shadow Ops, Hueso №3} into
+     positions 2 and 3; the King still closes at position 4
+     (RIVALS.length - 1), so run length and every server reward
+     rule keyed to the King at position 4 are untouched. */
+  const tail = [2, 3, 4];
   for (let i = tail.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); const tmp = tail[i]; tail[i] = tail[j]; tail[j] = tmp; }
-  return [0, 1].concat(tail, [RIVALS.length - 1]);
+  return [0, 1].concat(tail.slice(0, 2), [RIVALS.length - 1]);
 }
 function startRun(){
   const nm = ($('nameInput').value || '').trim().slice(0, 16) || t('guest');
@@ -11748,7 +11757,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'aurafuego2-1';
+const PVP_BUILD = 'hueso3prod1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
