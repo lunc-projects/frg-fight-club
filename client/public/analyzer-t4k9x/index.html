@@ -170,13 +170,39 @@
   .sortsel option{ background:#0a1526; color:var(--text); }
 
   /* ---------- table panel ---------- */
-  .panel{ overflow:hidden; }
+  .panel{ overflow:hidden; position:relative; }
   .panel-head{ display:flex; align-items:center; gap:12px; padding:14px 16px; border-bottom:1px solid var(--line);
     background:linear-gradient(180deg, rgba(255,255,255,.03), transparent); }
   .panel-head .ph-t{ font-size:12px; font-weight:800; letter-spacing:.22em; color:var(--text); }
   .panel-head .ph-dot{ width:7px; height:7px; border-radius:50%; background:var(--green); box-shadow:0 0 8px rgba(47,224,140,.8); }
   .panel-head .ph-m{ margin-left:auto; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
   .tscroll{ overflow-x:auto; }
+  /* sideways-scroll cue: right-edge fade + teal chevron on any panel table
+     that overflows its panel, so phone users can see the table slides.
+     Positioned by JS (top/height matched to the .tscroll box); pure CSS
+     otherwise, pointer-events off, fades out once the user slides. */
+  .scroll-cue{ position:absolute; right:0; width:56px; z-index:6; pointer-events:none;
+    background:linear-gradient(90deg, rgba(6,13,26,0), rgba(6,13,26,.9) 78%);
+    opacity:0; transition:opacity .35s ease; }
+  .scroll-cue.on{ opacity:1; }
+  /* the chevron rides a sticky carrier so it stays mid-viewport however
+     tall the table grows, instead of sitting at the table's midpoint */
+  .scroll-cue .cue-mid{ position:sticky; top:46vh; display:flex;
+    justify-content:flex-end; padding-right:8px; }
+  .scroll-cue .cue-chev{ width:11px; height:11px; flex:0 0 auto;
+    border-top:3px solid var(--teal); border-right:3px solid var(--teal);
+    transform:rotate(45deg); filter:drop-shadow(0 0 6px rgba(25,211,197,.75));
+    animation:cueNudge 1.6s ease-in-out infinite; }
+  @keyframes cueNudge{ 0%,100%{ translate:0 0; } 50%{ translate:3px 0; } }
+  [dir="rtl"] .scroll-cue{ right:auto; left:0;
+    background:linear-gradient(270deg, rgba(6,13,26,0), rgba(6,13,26,.9) 78%); }
+  [dir="rtl"] .scroll-cue .cue-mid{ justify-content:flex-start; padding-right:0; padding-left:8px; }
+  [dir="rtl"] .scroll-cue .cue-chev{ transform:rotate(-135deg); }
+  /* mobile-only hint line under the token table header */
+  .slide-hint{ display:none; align-items:center; padding:9px 16px; font-size:12px; font-weight:700;
+    letter-spacing:.02em; color:var(--teal); background:rgba(25,211,197,.05);
+    border-bottom:1px solid var(--line); }
+  @media (max-width:1180px){ .slide-hint{ display:flex; } .slide-hint.gone{ display:none; } }
   .tgrid{ min-width:1120px; }
   .thead, .trow{ display:grid; align-items:center; gap:10px; padding:0 16px;
     grid-template-columns:32px 1.5fr .92fr .6fr 1.06fr 1.04fr .98fr .68fr .92fr .56fr 1.04fr; }
@@ -437,19 +463,19 @@
 
     /* table rows become flex so the # + Token columns can stick while the
        rest of the row scrolls sideways inside the panel */
-    .thead, .trow{ display:flex; gap:10px; padding-left:0; }
+    .thead, .trow{ display:flex; gap:8px; padding-left:0; }
     .thead > div, .trow > div{ flex:0 0 auto; }
     .thead > div:nth-child(1), .trow > div:nth-child(1){ flex-basis:48px; }
     .thead > div:nth-child(2), .trow > div:nth-child(2){ flex-basis:152px; }
-    .thead > div:nth-child(3), .trow > div:nth-child(3){ flex-basis:95px; }
-    .thead > div:nth-child(4), .trow > div:nth-child(4){ flex-basis:62px; }
-    .thead > div:nth-child(5), .trow > div:nth-child(5){ flex-basis:109px; }
-    .thead > div:nth-child(6), .trow > div:nth-child(6){ flex-basis:107px; }
-    .thead > div:nth-child(7), .trow > div:nth-child(7){ flex-basis:101px; }
-    .thead > div:nth-child(8), .trow > div:nth-child(8){ flex-basis:70px; }
-    .thead > div:nth-child(9), .trow > div:nth-child(9){ flex-basis:95px; }
-    .thead > div:nth-child(10), .trow > div:nth-child(10){ flex-basis:58px; }
-    .thead > div:nth-child(11), .trow > div:nth-child(11){ flex-basis:107px; }
+    .thead > div:nth-child(3), .trow > div:nth-child(3){ flex-basis:88px; }
+    .thead > div:nth-child(4), .trow > div:nth-child(4){ flex-basis:56px; }
+    .thead > div:nth-child(5), .trow > div:nth-child(5){ flex-basis:102px; }
+    .thead > div:nth-child(6), .trow > div:nth-child(6){ flex-basis:100px; }
+    .thead > div:nth-child(7), .trow > div:nth-child(7){ flex-basis:94px; }
+    .thead > div:nth-child(8), .trow > div:nth-child(8){ flex-basis:64px; }
+    .thead > div:nth-child(9), .trow > div:nth-child(9){ flex-basis:88px; }
+    .thead > div:nth-child(10), .trow > div:nth-child(10){ flex-basis:54px; }
+    .thead > div:nth-child(11), .trow > div:nth-child(11){ flex-basis:102px; }
     .thead > div:nth-child(-n+2), .trow > div:nth-child(-n+2){
       position:sticky; z-index:3; background:#0a152b; }
     .thead > div:nth-child(1), .trow > div:nth-child(1){ left:0; padding-left:16px; }
@@ -803,6 +829,7 @@
         <span class="ph-dot"></span><span class="ph-t" data-i18n="panel_title">TOKEN UNIVERSE</span>
         <span class="ph-m"><span id="visCount">56</span> <span id="phNote">tokens shown · Terra Classic (columbus-5) · click a row for the full audit</span></span>
       </div>
+      <div class="slide-hint" id="slideHint"><span data-i18n="slide_hint">Slide the table sideways for price, supply and holders →</span></div>
       <div class="tscroll">
         <div class="tgrid">
           <div class="thead">
@@ -3185,6 +3212,39 @@ function applyLang(){
   }
 }
 caInitLang(applyLang);
+
+/* sideways-scroll cue: a right-edge fade + teal chevron rides every panel
+   table that overflows sideways, so phone users can see the table slides.
+   Fades out once the user slides (or reaches the end); CSS-only besides
+   positioning, pointer-events off. */
+(function(){
+  function setup(ts){
+    var panel = ts.closest('.panel'); if (!panel) return;
+    var cue = document.createElement('div');
+    cue.className = 'scroll-cue'; cue.setAttribute('aria-hidden', 'true');
+    cue.innerHTML = '<span class="cue-mid"><span class="cue-chev"></span></span>';
+    panel.appendChild(cue);
+    function upd(){
+      cue.style.top = ts.offsetTop + 'px';
+      cue.style.height = ts.offsetHeight + 'px';
+      var max = ts.scrollWidth - ts.clientWidth;
+      var sl = Math.abs(ts.scrollLeft);
+      cue.classList.toggle('on', max > 4 && sl < 30 && sl < max - 4);
+      if (panel.id === 'tokens' && sl >= 30){
+        var h = document.getElementById('slideHint');
+        if (h) h.classList.add('gone');
+      }
+    }
+    ts.addEventListener('scroll', upd, { passive:true });
+    window.addEventListener('resize', upd);
+    if (window.ResizeObserver){
+      new ResizeObserver(upd).observe(ts);
+      if (ts.firstElementChild) new ResizeObserver(upd).observe(ts.firstElementChild);
+    }
+    upd();
+  }
+  document.querySelectorAll('.tscroll').forEach(setup);
+})();
 </script>
 </body>
 </html>
