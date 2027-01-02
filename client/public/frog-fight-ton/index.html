@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.180';
+window.GAME_VERSION = '1.0.181';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -6087,7 +6087,7 @@ const FF_ANIM_MOVE_ORDER = ['defensa', 'recibe', 'punetazo', 'patada', 'especial
    - Loads still start ONLY at the match stamp — no boot
      preload, no new triggers (GG-29FABD stands). */
 const FF_ANIM_CACHE_NAME = 'ff-anim-v1';
-const ffAnimCacheBox = { promise: null, unusable: false, revalidated: {}, persistAsked: false };
+const ffAnimCacheBox = { promise: null, unusable: false, revalidated: {}, stale: {}, persistAsked: false };
 /* Opens the bucket once; resolves null (never rejects)
    when Cache Storage is unavailable, and remembers the
    verdict for the session. Also asks — fire-and-forget,
@@ -6176,6 +6176,13 @@ function ffAnimRevalidate(key, base, ver){
       if (t == null) return;
       const ver2 = ffAnimVersionOf(t);
       if (ver2 === ver) return;
+      /* GG-0C53B4: the version moved — the NEXT load() of
+         this key must restart from the new manifest even
+         inside this session (the settle-gated schedule
+         alone stranded slow connections on the old set
+         forever: their set never settles within a session,
+         so the wrapper never updated). */
+      ffAnimCacheBox.stale[key] = true;
       let m = null; try { m = JSON.parse(t); } catch (e) {}
       if (!m || !m.fighters || !m.fighters[key]) return; /* never poison the bucket with a bad manifest */
       try {
@@ -6402,7 +6409,8 @@ const FFA = {
      load's continuations halt instead of landing. */
   load: function(key){
     if (!key || FFA.dead[key]) return;
-    if (FFA.key === key && (FFA.state === 'loading' || FFA.state === 'ready')) return;
+    if (FFA.key === key && (FFA.state === 'loading' || FFA.state === 'ready') && !ffAnimCacheBox.stale[key]) return;
+    if (ffAnimCacheBox.stale[key]) delete ffAnimCacheBox.stale[key]; /* GG-0C53B4: version moved mid-session — fall through and reload from the new manifest */
     /* GG-2DF769: a set warmed by the boot preload is adopted
        as-is — no fetch, no Image, the store simply points at
        the cached manifest + frames and is ready at once.
@@ -6434,7 +6442,8 @@ const FFA = {
       FFA.cacheVer = ver;
       FFA.man = { fps: m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, geom: FFA_RIVAL_GEOM[key] || null, crop: ffAnimCropOf(sec) };
       FFA.imgs = {};
-      ffAnimLoadMoves(FFA, key, seq, base, fromCache ? () => { setTimeout(() => ffAnimRevalidate(key, base, ver), 2000); } : null);
+      if (fromCache) setTimeout(() => ffAnimRevalidate(key, base, ver), 2000); /* GG-0C53B4: revalidate at manifest time, NOT at settle */
+      ffAnimLoadMoves(FFA, key, seq, base, null);
     });
   },
   /* GG-2DF769: preload(key) — the BOOT warm. The same
@@ -6505,7 +6514,8 @@ const FFR = {
   state: 'idle',      /* idle | loading | ready (ready = every move resolved, ready or failed) */
   load: function(key){
     if (!key || FFR.dead[key]) return;
-    if (FFR.key === key && (FFR.state === 'loading' || FFR.state === 'ready')) return;
+    if (FFR.key === key && (FFR.state === 'loading' || FFR.state === 'ready') && !ffAnimCacheBox.stale[key]) return;
+    if (ffAnimCacheBox.stale[key]) delete ffAnimCacheBox.stale[key]; /* GG-0C53B4: version moved mid-session — fall through and reload from the new manifest */
     /* GG-2DF769: adopt a boot-warmed set as-is (see FFA.load).
        GG-9989B4: adoption also fills the per-move maps. */
     const warm = FFR.cache[key];
@@ -6530,7 +6540,8 @@ const FFR = {
       FFR.cacheVer = ver;
       FFR.man = { fps: sec.fps || m.fps || 12, w: sec.w, h: sec.h, moves: sec.moves, geom: FFA_RIVAL_GEOM[key] || null, crop: ffAnimCropOf(sec) };
       FFR.imgs = {};
-      ffAnimLoadMoves(FFR, key, seq, base, fromCache ? () => { setTimeout(() => ffAnimRevalidate(key, base, ver), 2000); } : null);
+      if (fromCache) setTimeout(() => ffAnimRevalidate(key, base, ver), 2000); /* GG-0C53B4: revalidate at manifest time, NOT at settle */
+      ffAnimLoadMoves(FFR, key, seq, base, null);
     });
   },
   /* GG-2DF769: preload(key) — the BOOT warm, rival store.
@@ -11661,7 +11672,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'patada2-1';
+const PVP_BUILD = 'lenguafix1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
