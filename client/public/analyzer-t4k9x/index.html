@@ -1983,6 +1983,12 @@ function detailHTML(t){
     ${topHoldersHTML(t)}${checks}${warn}${mkt}${basis}`;
 }
 function attrEsc(s){ return esc(s).replace(/"/g, "&quot;"); }
+function audAvatarHTML(t){
+  const av = `<div class="avatar" style="--h:${hue(t.sym)}">${esc((t.sym || "?").slice(0,1))}</div>`;
+  const logo = t.addr ? LOGO_BY_ADDR[t.addr] : null;
+  if (!logo) return av;
+  return `<div class="avatar-wrap">${av}<img class="logo-img" src="${attrEsc(logo)}" alt="" loading="lazy" onerror="this.remove()"></div>`;
+}
 function auditedRowHTML(t, i){
   const L = t.L || {}; const st = STATUS[t.status];
   const bp = t.native ? null : burnedPct(t);
@@ -1997,7 +2003,7 @@ function auditedRowHTML(t, i){
   const holders = L.holders ? full(L.holders) : (t.holders ? esc(t.holders) : null);
   return `<div class="trow s-${t.status} ${openSym === t.sym ? "open" : ""}" data-sym="${esc(t.sym)}" style="animation-delay:${Math.min(i * 28, 560)}ms">
     <div class="rk">${i + 1}</div>
-    <div class="tok"><div class="avatar" style="--h:${hue(t.sym)}">${esc(t.sym.slice(0,1))}</div>
+    <div class="tok">${audAvatarHTML(t)}
       <div style="min-width:0"><div class="sym">${esc(t.sym)}</div><div class="sub">${esc(t.sub || "")}</div></div></div>
     <div class="r c-price">${price || `<span class="dash">—</span>`}</div>
     <div class="r">${chg}</div>
@@ -2255,6 +2261,7 @@ let mode = "audited", page = 0, includeLP = false, lastSig = null, openAddr = nu
 const PAGE_SIZE = 50;
 let UNIVERSE_RAW = null, UNI = null, UNI_READY = false, UNI_ERR = false, uniLoadStarted = false;
 const UNI_INFO = {}, UNI_FETCHING = new Set();
+const LOGO_BY_ADDR = {};
 const AUDITED_ADDRS = new Set(TOKENS.map(t => t.addr).filter(Boolean));
 function applyCounts(){
   if (!UNIVERSE_RAW) return;
@@ -2272,6 +2279,7 @@ async function loadUniverse(){
     const r = await fetch("universe.json", { cache: "force-cache" });
     if (!r.ok) throw new Error("http " + r.status);
     UNIVERSE_RAW = await r.json();
+    for (const u of UNIVERSE_RAW) if (u.logoUrl) LOGO_BY_ADDR[u.address] = u.logoUrl;
     UNI = UNIVERSE_RAW.filter(u => !AUDITED_ADDRS.has(u.address)).map(u => {
       const name = (u.name || "").trim(), sym = (u.symbol || "").trim();
       let dsub;
