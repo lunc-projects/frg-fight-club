@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.183';
+window.GAME_VERSION = '1.0.184';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -7244,6 +7244,7 @@ function startMatchGo(idx, fresh){
      owned fight — meets the normal King above, untouched. */
   try { if (G.introKing && ci === RIVALS.length - 1 && window.__tgBorrowedIntro) { rHp = Math.max(60, Math.round(rHp * (Number(window.__tgBorrowedIntro.hpMul) || 1))); rDmg = rDmg * (Number(window.__tgBorrowedIntro.dmgMul) || 1); } } catch (e) {}
   G.r = mkFighter(565, -1, rv.skin, ladderRivalName(idx), rHp, rv.glove); /* GG-96FF9E: positions 0/1 are named as the bones (ladderRivalName); the skin/stat block still rides rv */
+  G._sideLR = 1; /* GG-D9C791: the committed side order clampStage restores — the player starts left, the rival right, and they can never legitimately change sides */
   G.r.dmgMul = rDmg; G.r.ai = { nextThink:0.5, moveDir:0, blockUntil:0, lastAtk:-10 };
   G.mode = gameMode;
   /* GG-2C8F1E: the per-match fun state starts clean — no
@@ -8163,6 +8164,17 @@ function fighterUpdate(f, foe, dt){
          completes exactly as the tongue fires */
       const mv = f.tState < A.hitAt ? Math.min(f.lungeLeft, f.lungeSpeed * dt) : f.lungeLeft;
       f.x += f.lungeDir * mv; f.lungeLeft -= mv;
+      /* GG-D9C791: hard stop at the min-separation line,
+         measured against the foe's CURRENT position. The
+         foe can step into the dash (or dash himself) while
+         the travel is committed, and the raw travel could
+         carry the attacker THROUGH him — clampStage then
+         resolves the overlap by their current sides and
+         the two fighters end up swapped for good (player
+         report via Israidel). The dash now stops at the
+         line no matter what the foe does mid-windup. */
+      if (foe){ const stopX = foe.x - f.lungeDir * 56;
+        if ((f.lungeDir > 0 && f.x > stopX) || (f.lungeDir < 0 && f.x < stopX)){ f.x = stopX; f.lungeLeft = 0; } }
     }
     if (!f.hitDone && f.tState >= A.hitAt){ f.hitDone = true; resolveHit(f, foe, f.kind); }
     if (f.tState >= A.dur){ f.state = 'idle'; f.tState = 0; f.armExt = 0; f.legExt = 0; f.lungeLeft = 0; }
@@ -8176,8 +8188,23 @@ function clampStage(){
   const p = G.p, r = G.r;
   p.x = Math.max(52, Math.min(W - 52, p.x)); r.x = Math.max(52, Math.min(W - 52, r.x));
   const minGap = 56;
-  if (Math.abs(p.x - r.x) < minGap){ const mid = (p.x + r.x) / 2, push = (minGap - Math.abs(p.x - r.x)) / 2 * Math.sign(p.x - r.x || 1);
-    p.x += push; r.x -= push;
+  /* GG-D9C791: side integrity. The fighters can never pass
+     through each other in this game (no jump-over exists;
+     the special's dash stops at the separation line), so
+     the left/right order seen while they are properly
+     separated is the order an overlap must restore. One
+     big frame step on a slow phone can carry a fighter
+     past the other inside a single tick (a mutual dash at
+     long range closes ~60u per tick by itself); resolving
+     the overlap by the CURRENT sign then ratified the
+     crossing and the two ended up swapped for good —
+     the Israidel report. Resolution now uses the last
+     committed side order; with no crossing it is exactly
+     the old symmetric push. */
+  if (Math.abs(p.x - r.x) >= minGap) G._sideLR = p.x <= r.x ? 1 : -1;
+  if (Math.abs(p.x - r.x) < minGap){ const s = G._sideLR || (p.x <= r.x ? 1 : -1);
+    const mid = (p.x + r.x) / 2;
+    p.x = mid - s * minGap / 2; r.x = mid + s * minGap / 2;
     p.x = Math.max(52, Math.min(W - 52, p.x)); r.x = Math.max(52, Math.min(W - 52, r.x)); }
   p.face = p.x <= r.x ? 1 : -1; r.face = -p.face;
 }
@@ -11701,7 +11728,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'camina1-1';
+const PVP_BUILD = 'nopasa1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
