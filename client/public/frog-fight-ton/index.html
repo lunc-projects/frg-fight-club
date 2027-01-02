@@ -1362,7 +1362,7 @@ window.__tgEnvApply = function(env){
          GAME_URL_V in the bot (frog-fight-ton-bot/bot.py).
    The tag is what forces stale Telegram webviews to reload onto
    the new build; the version is what the player sees. */
-window.GAME_VERSION = '1.0.182';
+window.GAME_VERSION = '1.0.183';
 </script>
 <style>
 #ffSplash{position:fixed;inset:0;z-index:100000;background:#303a36;overflow:hidden;touch-action:none;font-family:inherit;transition:opacity .45s ease}
@@ -6032,7 +6032,7 @@ function ffCosmFrameDraw(){
    and block live on it, so the fighter animates soonest),
    then recibe, the two basic strikes, especial, and the
    KO fall last (it is needed latest and least often). */
-const FF_ANIM_MOVE_ORDER = ['defensa', 'recibe', 'punetazo', 'patada', 'especial', 'caida'];
+const FF_ANIM_MOVE_ORDER = ['defensa', 'recibe', 'punetazo', 'patada', 'especial', 'caida', 'camina'];
 /* GG-2713CC (Goliath: "¿No hay forma de que la animación se
    descargue una sola vez al almacenamiento de cada usuario
    y no sea necesario que cada vez que entre se vea obligado
@@ -6362,6 +6362,7 @@ const FFA = {
     if (st === 'special') return 'especial';
     if (st === 'hurt') return 'recibe';
     if (st === 'block') return 'defensa';
+    if (st === 'walk') return 'camina';
     if (st === 'ko') return 'caida';
     return null;
   },
@@ -6841,7 +6842,11 @@ function ffAnimDrawSet(store, f, time){
     A.lastState = st;
     const meta = store.man.moves[mv];
     const fps = mv === 'recibe' ? meta.frames / FFA.recibeSecs : store.man.fps;
-    const idx = FFA.timedFrame(meta, time - A.t0, fps);
+    /* GG-99F562: 'loop' moves (camina) cycle for as long as the
+       state lasts instead of clamping on the last frame. */
+    const idx = meta.kind === 'loop'
+      ? Math.floor(Math.max(0, time - A.t0) * (store.man.fps || 12)) % meta.frames
+      : FFA.timedFrame(meta, time - A.t0, fps);
     if (mv === 'recibe' && idx >= meta.frames - 1 && (time - A.t0) > FFA.recibeSecs) A.done = true;
     const img = store.imgs[mv] && store.imgs[mv][idx];
     return img ? ffAnimDrawFrame(f, time, img, mv === 'defensa', store) : false;
@@ -11696,7 +11701,7 @@ function tgpJoinAndEnter(m){
    +1 on its last number (the constant sits with the splash
    block near the top of this file — see the discipline note
    there). */
-const PVP_BUILD = 'avalancha1-1';
+const PVP_BUILD = 'camina1-1';
 let TG_PVP = null;
 let TG_PVP_LAST = null; /* GG-2C8F1E batch 3: the last finished match's { foe, foeName, stake } — the finish screen's 🔁 Revancha re-challenges exactly this */
 /* GG-2E0A76: the guest's playout delay for snapshot
